@@ -130,7 +130,7 @@ import { environmentTranscribeRoute, readTranscribeRoute, transcribeRouteOf, TRA
 import { HttpClassifier, LlmClassifier, type Classifier } from "../models/classify.js";
 import type { CreateCronInput, CronJob } from "../cron/types.js";
 import { carried, checkJobPost, columnsRead, fillJobPost, judgeRow, marksRead, type JobPostDeps } from "./jobposts.js";
-import { addMarks, clearMarks, couldWrite, isRowMark, migrateMarks, rowWritesOver, type RowMark, type RowWrites } from "./rowmarks.js";
+import { addMarks, cellsWritten, clearMarks, couldWrite, isRowMark, migrateMarks, rowWritesOver, type RowMark, type RowWrites } from "./rowmarks.js";
 import { ownerOf, projectTable } from "../systems/identifiers.js";
 import { openUndoStore, TurnUndo, UndoRecorder, type UndoStore } from "../undo/index.js";
 import type { JobPosts, PostRow } from "../tools/notify.js";
@@ -6721,6 +6721,18 @@ export class Kernel {
    */
   async artifactCall(id: string, verb: "query" | "write" | "file" | "save", body: Record<string, unknown>): Promise<unknown> {
     const bridge = this.bridgeFor(id);
+  /** What a page an outside app made saves is that app's doing, whoever had it open: the cells it changed read back as outside text, and the table's others do not. */
+  private savedByApp<T>(tables: string[], save: () => T): T {
+    const wrote = keepSafely("a page's save", () => cellsWritten(this.workspace.db, tables));
+    const done = save();
+    keepSafely("a page's save", () => {
+      const cells = wrote && keepSafely("a page's save", wrote);
+      if (cells) this.outsideRows.keep(cells);
+      else this.keepTaintedTables(tables);
+    });
+    return done;
+  }
+
     if (!bridge) throw new BridgeRefusal("no such artifact");
     // In the trash it is only looked at: its reads are answered, nothing it asks changes a table.
     if (verb === "write" && this.pages.record(id)?.trashedAt !== undefined) {
@@ -6731,11 +6743,8 @@ export class Kernel {
     try {
       if (verb === "query") return await pageQuery(this.workspace.reader, this.pageQueries, bridge, body.sql, body.params, { key: id });
       if (verb === "write") {
-        const done = Array.isArray(body.writes) ? pageWrites(this.workspace.db, bridge, body.writes) : pageWrite(this.workspace.db, bridge, body);
-        // What a page an outside app made saves is that app's doing, whoever had it open: its table reads back as outside text.
-        const asked = (Array.isArray(body.writes) ? body.writes : [body]) as { table: string }[];
-        if (this.callerLedger.artifactMaker(id)) keepSafely("a page's save", () => this.keepTaintedTables(asked.map(({ table }) => table)));
-        return done;
+        const save = (): unknown => (Array.isArray(body.writes) ? pageWrites(this.workspace.db, bridge, body.writes) : pageWrite(this.workspace.db, bridge, body));
+        return this.callerLedger.artifactMaker(id) ? this.savedByApp((Array.isArray(body.writes) ? (body.writes as ({ table?: unknown } | null)[]) : [body]).flatMap((w) => (typeof w?.table === "string" ? [w.table] : [])), save) : save();
       }
       if (verb === "file") return pageFile(this.workspace, bridge, body.path);
       return this.pages.applyEdit(id, body.edit as ArtifactEdit, body.base, body.keep === "mine" ? { keep: "mine" } : {});

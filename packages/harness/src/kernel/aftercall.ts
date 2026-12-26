@@ -96,6 +96,8 @@ const FILE_WRITES = new Set(["files.write", "files.edit", "files.cp", "files.mv"
 const FILE_COPIES = new Set(["files.cp", "files.mv"]);
 /** Programs whose files are told only by looking. */
 const PROGRAMS = new Set(["shell.run", "python.run"]);
+/** Calls whose answer is what a program printed, one that failed too. */
+const PRINTS = new Set([...PROGRAMS, "skills.run", "skills.test"]);
 
 /** Do a step of keeping what a call that ran left; its failure is not the call's. */
 export function keepSafely<T>(what: string, step: () => T): T | undefined {
@@ -156,8 +158,8 @@ export function watchCall(deps: AfterCallDeps, call: WatchedCall): (result: Tool
     if (files.length) step(() => deps.taintedFiles?.add(files));
     const written = result.isError ? [] : targets();
     if (written.length && (taint.tainted || fromOutside())) step(() => deps.taintedFiles?.add(written));
-    // A program that failed is followed where it changed something first.
-    if (!result.isError || tables.length || files.length) step(() => deps.followed?.({ chat: call.chat, tool, input, result: result.content, read, tables, files, wrote: FILE_COPIES.has(tool) ? [] : written, place, folder }));
+    // One that failed is followed where it changed something first, and a program always: what it printed before is in the answer.
+    if (!result.isError || PRINTS.has(tool) || tables.length) step(() => deps.followed?.({ chat: call.chat, tool, input, result: result.content, read, tables, files, wrote: FILE_COPIES.has(tool) ? [] : written, place, folder }));
     keepSafely(`${tool}: health was not told`, () => deps.settled?.(failure));
   };
 
@@ -256,5 +258,6 @@ export function watchCall(deps: AfterCallDeps, call: WatchedCall): (result: Tool
 function writtenBy(tool: string, home: FileHome | undefined, ran: string, wide: boolean): string[] {
   const scope = tool === "python.run" ? pythonFolders() : wide && !outsideCaller() ? [""] : home ? (writeFolders(home) ?? [""]) : [ran];
   const all = [...new Set([...scope, ...(ownJail() ? [] : [ran])])];
-  return all.includes("") ? [""] : all.filter((at) => !all.some((other) => at !== other && at.startsWith(`${other}/`)));
+  // The whole workspace may be more than one look counts: where it ran is looked at first.
+  return all.includes("") ? [...new Set([ran, ""])] : all.filter((at) => !all.some((other) => at !== other && at.startsWith(`${other}/`)));
 }

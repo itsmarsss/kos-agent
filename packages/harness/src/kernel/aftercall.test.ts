@@ -9,6 +9,7 @@ import type { ToolExecution } from "../agent/registry.js";
 import type { Inference } from "../agent/loop.js";
 import { Taint } from "../risk/taint.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
+import { watchCall } from "./aftercall.js";
 import { Kernel } from "./kernel.js";
 import { OutsideRows } from "./outsiderows.js";
 
@@ -402,6 +403,13 @@ describe("what a call leaves behind it", () => {
       await inTurn("tasks.set_due", { instance: list, id: 2, due: "2026-12-31T09:00" }, new Taint([PAGE]), chatIn());
       expect(await listed(true)).toEqual([]);
     });
+  });
+
+  it("looks first in the folder a program ran in, where all of the workspace is more than one look counts", () => {
+    const looked: string[] = [];
+    const marks = { files: (folder: string): Map<string, string> => (looked.push(folder), new Map()) };
+    watchCall({ registry: { untrusted: () => undefined }, marks }, { tool: "shell.run", input: { command: "ls", cwd: "notes", writes: ["notes"] }, taint: new Taint([PAGE]) });
+    expect(looked).toEqual(["notes", ""]);
   });
 
   it("loses no mark however many files a tainted build writes", async () => {

@@ -229,6 +229,13 @@ export function couldWrite(db: Db, tool: string, input: Record<string, unknown>)
   return projectTables(db).filter((t) => t.toLowerCase() === `${list}_items`);
 }
 
+/** Look at the tables a write names, and at any its triggers or foreign keys reach, before it runs: what it returns says which cells it changed. */
+export function cellsWritten(db: Db, written: readonly string[]): () => RowMark[] {
+  const tables = reachesFurther(db, written) ? projectTables(db) : written;
+  const before = snapshot(db, tables);
+  return () => changes(before, snapshot(db, tables), written.map((t) => t.toLowerCase()));
+}
+
 /** What a row watcher is told by the kernel. */
 export interface RowWatchDeps {
   marks: { get(): RowMark[]; set(marks: RowMark[]): void };
