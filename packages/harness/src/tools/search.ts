@@ -1,3 +1,4 @@
+import { listed } from "../risk/outsidefiles.js";
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -66,7 +67,7 @@ export function withholdOutside(output: string, outside: readonly string[]): str
   const files = new Set<string>();
   let left = 0;
   for (const line of output.split("\n")) {
-    const path = pathsOf(line).find((p) => INBOUND_PATH.test(p) || outside.includes(p));
+    const path = pathsOf(line).find((p) => INBOUND_PATH.test(p) || listed(outside, p));
     if (path !== undefined) {
       left++;
       files.add(path);

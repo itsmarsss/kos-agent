@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { Workspace } from "../store/workspace.js";
-import { addMarks, BYTES_MAX, changes, clearMarks, migrateMarks, ROWS_MAX, rowWritesOver, snapshot, type RowMark } from "./rowmarks.js";
+import { addMarks, BYTES_MAX, changes, clearMarks, givesItsValues, migrateMarks, ROWS_MAX, rowWritesOver, snapshot, type RowMark } from "./rowmarks.js";
 
 describe("row marks", () => {
   let root: string;
@@ -86,6 +86,27 @@ describe("row marks", () => {
     // A clean write reading nothing marked is not watched.
     ws.db.exec(`CREATE TABLE clean_rows (v TEXT)`);
     expect(watcher(marks).watch("sql", { sql: "INSERT INTO clean_rows VALUES ('x')" }, false)).toBeUndefined();
+  });
+
+  it("tells a write that gives all its values from one that could copy", () => {
+    const given = ["UPDATE t SET a = 'it''s b', n = -2 WHERE id = 3", "update main.t set a = ?, b = :b", "INSERT INTO t (a, b) VALUES ('x', NULL), (?1, 2)", "INSERT INTO t VALUES ('select a from b');"];
+    const copies = ["UPDATE t SET a = b", "UPDATE t SET a = 'x' || b", "UPDATE t SET a = 'x', b = upper(a)", "UPDATE t SET a = 'x' FROM u", "UPDATE t SET a = 'x' WHERE id = 1 RETURNING b", "UPDATE t SET a = \"b\"", "INSERT INTO t SELECT a FROM t", "INSERT INTO t VALUES ((SELECT a FROM t))", "INSERT INTO t (a) VALUES ('x') ON CONFLICT DO UPDATE SET a = b", "UPDATE t SET a = 'x' WHERE id = 1; UPDATE t SET a = b"];
+    for (const sql of given) expect([sql, givesItsValues(sql)]).toEqual([sql, true]);
+    for (const sql of copies) expect([sql, givesItsValues(sql)]).toEqual([sql, false]);
+  });
+
+  it("keeps outside words by row: a tainted write's, and a clean copy's of a table that holds them", () => {
+    const marks = { list: [] as RowMark[] };
+    const kept: RowMark[] = [];
+    const outside = new Set<string>();
+    const rows = watcher(marks, { keepOutside: (cells) => void kept.push(...cells), taintedTable: (t) => outside.has(t) });
+    write(rows, "UPDATE board_posts SET title = 'from a page' WHERE rowid = 1", true);
+    expect(kept.splice(0)).toEqual([{ table: "board_posts", rowid: 1, columns: ["title"] }]);
+    outside.add("board_posts");
+    write(rows, "UPDATE board_posts SET title = 'mine' WHERE rowid = 2", false);
+    expect(kept).toEqual([]);
+    write(rows, "UPDATE board_posts SET url = title WHERE rowid = 1", false);
+    expect(kept).toEqual([{ table: "board_posts", rowid: 1, columns: ["url"] }]);
   });
 
   it("marks a clean copy within one row, read through the write cursor alone", () => {

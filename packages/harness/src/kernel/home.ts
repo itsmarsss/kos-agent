@@ -1,5 +1,8 @@
 import { ROOT_HOME, WORKSPACE_MARK, type FileHome } from "@kos/shared";
 
+import { ownFolder } from "../mcpserver/ceiling.js";
+import { outsideCaller } from "./caller.js";
+
 /**
  * The folder a conversation's files belong in: its project's, else its
  * blob's, else the workspace root. A blob dispatched into a project works
@@ -30,4 +33,22 @@ export function homeNote(home: FileHome): string | undefined {
     `To reach anywhere else, write the path from the workspace root: ${WORKSPACE_MARK}<path> (${WORKSPACE_MARK}projects/other/notes.md), or a path that starts with one of KOS's own folders (projects/, blobs/, skills/, scratch/). Reading elsewhere is fine; writing, moving or deleting outside ${home.folder}/ asks the owner first, so do it only when the owner wants the file there.`,
     "Tool results name files by their workspace path (projects/...), which works as a path from here and in @file: references.",
   ].join("\n");
+}
+
+/**
+ * The folders of the workspace a shell line of the calling turn may write:
+ * its home's own and scratch; undefined, all of it, at the root. An outside
+ * app's work never writes the whole: its named project and its own folder.
+ */
+export function writeFolders(home: FileHome): string[] | undefined {
+  const app = outsideCaller();
+  // A blob's folder is its instructions, so of homes only a project's is an app's to write.
+  if (app) return [...(home.folder.startsWith("projects/") ? [home.folder] : []), ownFolder(app)];
+  return home.folder === "" ? undefined : [home.folder, ...(home.also ?? []), "scratch"];
+}
+
+/** The same for a Python run, which writes what it makes and nothing else. */
+export function pythonFolders(): string[] {
+  const app = outsideCaller();
+  return [app ? ownFolder(app) : "scratch/python"];
 }

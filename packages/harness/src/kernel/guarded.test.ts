@@ -1338,7 +1338,7 @@ describe("GuardedTools", () => {
         conversationId: "c1",
         permissionContext: () => ({ home: { folder: "projects/a" } }),
         taintedFiles: { list: () => files, add: (p: readonly string[]) => void files.push(...p) },
-        taintedTables: { list: () => tables, add: (t: readonly string[]) => void tables.push(...t) },
+        taintedTables: { among: (names: readonly string[]) => names.find((n) => tables.includes(n)), add: (t: readonly string[]) => void tables.push(...t) },
         marks: { files: (folder: string) => fileMarks(root, folder), tables: () => tableMarks(ws.db) },
       };
       // Untainted and naming nothing from outside: not watched.

@@ -1,10 +1,17 @@
 import { placePath, type FileHome, type TaintSource } from "@kos/shared";
 
 import type { ToolExecution, ToolRegistry } from "../agent/registry.js";
+import { writtenTables } from "../risk/rules.js";
 import { noteFollowed, type Taint } from "../risk/taint.js";
+import { namedIn } from "../risk/outsidefiles.js";
 import { fileTainted, readFrom, readsPrivate, type ReadContext } from "../risk/untrusted.js";
+import { ownJail } from "../sandbox/jail.js";
+import { codeOf } from "../tools/fence.js";
+import { outsideCaller } from "./caller.js";
+import { pythonFolders, writeFolders } from "./home.js";
 import { changed } from "./marks.js";
-import type { RowWrites } from "./rowmarks.js";
+import type { OutsideRowids } from "./outsiderows.js";
+import { writesAnyTable, type RowWrites } from "./rowmarks.js";
 
 /**
  * What a call leaves behind it, kept by one function for every call that
@@ -15,21 +22,24 @@ import type { RowWrites } from "./rowmarks.js";
  * for whoever reads it back; and where a connected account's text went,
  * and whose files these are, is followed with it.
  *
- * It happens after the call did. So a step of it that fails is reported
- * and passed over, never told as the call's own failure.
+ * It happens after the call did. So a step of it that fails is reported and
+ * passed over, never told as the call's own failure; and since what it
+ * would have found is then unknown, the turn counts as tainted, and so does
+ * all the call could have written, and health says so.
  */
 
 export interface AfterCallDeps {
   registry: Pick<ToolRegistry, "untrusted">;
   /** Table-name prefixes of projects a guest may write in: rows read from them taint the turn. */
   guestTables?: () => readonly string[];
-  /** Tables tainted turns wrote, and the hook that keeps more: rows read back from them taint the turn that reads them. */
-  taintedTables?: { list(): readonly string[]; add(tables: readonly string[]): void };
+  /** Which of the names given is a table holding what a tainted turn wrote, and the hook that keeps all a table holds now: rows read back from them taint the turn that reads them. */
+  taintedTables?: { among(names: readonly string[]): string | undefined; add(tables: readonly string[]): void };
+  /** Which of a table's rows hold what a tainted turn wrote, for a tool that says which rows it read. */
+  outsideRows?: (table: string) => OutsideRowids;
   /**
    * Reads what a call could write before it runs and returns what compares
    * after (kernel/rowmarks.ts): a tainted turn's changes are kept cell by
-   * cell, and a clean write clears what it rewrote. A job's fixed post read
-   * from a kept row asks (kernel/jobposts.ts).
+   * cell. A job's fixed post read from a kept row asks (kernel/jobposts.ts).
    */
   rowWrites?: RowWrites;
   /** Whether a chat's history holds text the owner did not write, for a call reading that chat. */
@@ -40,6 +50,10 @@ export interface AfterCallDeps {
   taintedFiles?: { list(): readonly string[]; add(paths: readonly string[]): void };
   /** Told of each call that ran, once what it changed is known: how a connected account's text and an outside app's files are followed. */
   followed?: (call: FollowedCall) => void;
+  /** Told, once a call's marks are kept, that they were, or why some could not be. */
+  settled?: (failure?: string) => void;
+  /** Told that a call that ran is on the record, or why it could not be. */
+  recorded?: (failure?: string) => void;
 }
 
 /** A call that ran, as what follows text through it reads it. */
@@ -70,6 +84,8 @@ export interface WatchedCall {
   job?: number | undefined;
   /** Where its paths start from. */
   home?: FileHome | undefined;
+  /** The site its browser tab is on, read once it has run: a step may have moved it. */
+  site?: () => string | undefined;
 }
 
 /** File tools that write, copy or move: where a file came from goes with it. */
@@ -89,52 +105,109 @@ export function keepSafely<T>(what: string, step: () => T): T | undefined {
   }
 }
 
+/** Put a call that ran on the record. A row that cannot be written is not the call's failure, and health says so. */
+export function recordSafely(deps: Pick<AfterCallDeps, "recorded">, tool: string, record: () => unknown): void {
+  let failure: string | undefined;
+  try {
+    record();
+  } catch (err) {
+    failure = err instanceof Error ? err.message : String(err);
+    console.error(`${tool} ran, and is not on the record: ${failure}`);
+  }
+  deps.recorded?.(failure);
+}
+
 /** Where a call's path lands, from the workspace's root. */
 export const placedIn = (home: FileHome | undefined) => (path: string): string => (home ? placePath(home, path).path : path.replace(/^workspace:/i, "").replace(/^(\.?\/)+/, ""));
 
 /** The folder a program runs in. */
 export const ranFrom = (input: Record<string, unknown>, home: FileHome | undefined): string => (typeof input["cwd"] === "string" ? placedIn(home)(input["cwd"]) : (home?.folder ?? ""));
 
-/** Look before a call runs at what it could change unseen. The hook returned keeps what it read and left, told what it answered and, for a browser step, the site its tab is on by then. */
-export function watchCall(deps: AfterCallDeps, call: WatchedCall): (result: ToolExecution, site?: string) => void {
+/** Look before a call runs at what it could change unseen. The hook returned keeps what it read and left, told what it answered. */
+export function watchCall(deps: AfterCallDeps, call: WatchedCall): (result: ToolExecution) => void {
   const { tool, input, taint, home } = call;
+  const { marks } = deps;
   const place = placedIn(home);
   const folder = ranFrom(input, home);
-  const programFiles = watchFiles(deps, call, folder, place);
-  const programTables = tool === "skills.run" ? deps.marks?.tables() : undefined;
-  // Whether this turn had read outside text before the call, not after what the call itself returns.
-  const rows = deps.rowWrites?.watch(tool, input, taint.tainted, call.job);
+  let failure: string | undefined;
+  const programFiles = marks && PROGRAMS.has(tool) && (step(leavesOutsideText) ?? true) ? between(() => new Map(writtenBy(tool, home, folder, input["writes"] !== undefined).flatMap((at) => [...marks.files(at)]))) : undefined;
+  const programTables = marks && tool === "skills.run" ? between(() => marks.tables()) : undefined;
+  const rows = watchRows();
 
-  return (result, site) => {
-    const step = <T>(work: () => T): T | undefined => keepSafely(`${tool} ran, and what it left was not all kept`, work);
-    const tables = (rows && step(rows)) ?? [];
-    const files = (programFiles && step(programFiles)) ?? [];
-    const read = step(() => source(result, site));
+  return (result) => {
+    const tables = result.isError ? [] : rows();
+    const files = programFiles?.() ?? [];
+    const read = step(() => source(result));
     step(() => {
       if (read) {
         taint.mark(read);
         taint.saw(result.content);
       }
+    });
+    step(() => {
       if (readsPrivate(tool, input)) {
         taint.markPrivate();
         taint.notePrivate(result.content);
       }
       noteFollowed(tool, input, taint);
     });
-    // What a tainted turn stores is as untrusted as what it read: the tables whose cells it changed, as SQLite told them.
-    if (taint.tainted && tables.length) step(() => deps.taintedTables?.add(tables));
-    if (programTables) step(() => deps.taintedTables?.add(changed(programTables, deps.marks!.tables())));
+    if (programTables) step(() => deps.taintedTables?.add(programTables()));
     if (files.length) step(() => deps.taintedFiles?.add(files));
-    if (result.isError) return;
-    step(written);
-    step(() => deps.followed?.({ chat: call.chat, tool, input, result: result.content, read, tables, files, wrote: FILE_COPIES.has(tool) ? [] : targets(), place, folder }));
+    const written = result.isError ? [] : targets();
+    if (written.length && (taint.tainted || fromOutside())) step(() => deps.taintedFiles?.add(written));
+    if (!result.isError) step(() => deps.followed?.({ chat: call.chat, tool, input, result: result.content, read, tables, files, wrote: FILE_COPIES.has(tool) ? [] : written, place, folder }));
+    keepSafely(`${tool}: health was not told`, () => deps.settled?.(failure));
   };
 
-  function context(site?: string): ReadContext {
+  /** One step of the marking. When it fails, what it would have marked is unknown: the turn is tainted. */
+  function step<T>(work: () => T): T | undefined {
+    const what = `${tool}: what it read and left was not all kept`;
+    return keepSafely(what, () => {
+      try {
+        return work();
+      } catch (err) {
+        failure ??= err instanceof Error ? err.message : String(err);
+        keepSafely(what, () => taint.mark({ kind: "program", where: tool }));
+        throw err;
+      }
+    });
+  }
+
+  /** What differs once the hook runs from what is there now; all that either look saw, where one of them failed. */
+  function between(look: () => Map<string, string>): () => string[] {
+    const before = step(look);
+    return () => {
+      const after = step(look);
+      return before && after ? changed(before, after) : [...(before ?? after ?? new Map<string, string>()).keys()];
+    };
+  }
+
+  /** Keeps the cells the call changed and names their tables; every table it could write, whole, where they could not be compared. */
+  function watchRows(): () => readonly string[] {
+    const whole = (): readonly string[] => {
+      const all = step(couldWrite) ?? [];
+      step(() => deps.taintedTables?.add(all));
+      return all;
+    };
+    // Whether this turn had read outside text before the call, not after what the call itself returns.
+    const watched = step(() => ({ after: deps.rowWrites?.watch(tool, input, taint.tainted, call.job) }));
+    if (!watched) return whole;
+    const { after } = watched;
+    return () => (after ? (step(after) ?? whole()) : []);
+  }
+
+  function couldWrite(): string[] {
+    if (tool === "sql") return typeof input["sql"] === "string" ? writtenTables(codeOf(input["sql"])) : [];
+    return writesAnyTable(tool) ? [...(marks?.tables().keys() ?? [])] : [];
+  }
+
+  function context(): ReadContext {
+    const site = tool.startsWith("browser.") ? call.site?.() : undefined;
     return {
       ...(site ? { site } : {}),
       guestTables: deps.guestTables?.() ?? [],
-      taintedTables: deps.taintedTables?.list() ?? [],
+      taintedAmong: (names) => deps.taintedTables?.among(names),
+      ...(deps.outsideRows ? { outsideRows: deps.outsideRows } : {}),
       ...(deps.chatTainted ? { chatTainted: deps.chatTainted } : {}),
       taintedFiles: deps.taintedFiles?.list() ?? [],
       place,
@@ -142,8 +215,8 @@ export function watchCall(deps: AfterCallDeps, call: WatchedCall): (result: Tool
     };
   }
 
-  function source(result: ToolExecution, site: string | undefined): TaintSource | undefined {
-    const known = context(site);
+  function source(result: ToolExecution): TaintSource | undefined {
+    const known = context();
     return readFrom(tool, input, result.content, known) ?? deps.registry.untrusted(tool, input, result, known);
   }
 
@@ -154,33 +227,32 @@ export function watchCall(deps: AfterCallDeps, call: WatchedCall): (result: Tool
     return tool === "tex.pdf" ? named.map((path) => path.replace(/\.tex$/i, ".pdf")) : named;
   }
 
-  /** A file keeps where it came from: written by a tainted turn, moved, copied or typeset from one that came from outside, or exported from rows that did. */
-  function written(): void {
-    const known = context();
-    const from = ["from", ...(tool === "tex.pdf" ? ["path"] : [])].some((key) => typeof input[key] === "string" && fileTainted(place(input[key]), known));
-    const rows = tool === "export.query" && readFrom("sql", { sql: input["query"] }, "", known) !== undefined;
-    if ((taint.tainted || from || rows) && targets().length) deps.taintedFiles?.add(targets());
+  /** A file keeps where it came from: moved, copied or typeset from one that came from outside, or exported from rows that did. */
+  function fromOutside(): boolean {
+    return (
+      step(() => {
+        const known = context();
+        if (tool === "export.query") return readFrom("sql", { sql: input["query"] }, "", known) !== undefined;
+        return ["from", ...(tool === "tex.pdf" ? ["path"] : [])].some((key) => typeof input[key] === "string" && fileTainted(place(input[key]), known));
+      }) ?? true
+    );
+  }
+
+  /** Whether a program's files are looked at: in a tainted turn's run, or one naming a file from outside. */
+  function leavesOutsideText(): boolean {
+    if (taint.tainted) return true;
+    const said = ["command", "code"].map((key) => (typeof input[key] === "string" ? input[key] : "")).join("\n");
+    return fileTainted(said, {}) || namedIn(said, deps.taintedFiles?.list() ?? [], home?.folder) !== undefined;
   }
 }
 
-/** The files a program may change, looked at now: for a tainted turn's run, or one naming a file from outside. The hook returned names those it did. */
-function watchFiles(deps: AfterCallDeps, { tool, input, taint, home }: WatchedCall, folder: string, place: (path: string) => string): (() => string[]) | undefined {
-  const { marks } = deps;
-  if (!marks || !PROGRAMS.has(tool)) return undefined;
-  const outside = deps.taintedFiles?.list() ?? [];
-  const said = ["command", "code"].map((key) => (typeof input[key] === "string" ? input[key] : "")).join("\n");
-  // A path named as the workspace names it, or as the run's own folder does.
-  const own = home?.folder ? `${home.folder}/` : "";
-  const names = outside.some((file) => said.includes(file) || (own !== "" && file.startsWith(own) && said.includes(file.slice(own.length))));
-  if (!taint.tainted && !names && !fileTainted(said, {})) return undefined;
-  const look = (): Map<string, string> => new Map(foldersOf(home, folder, input["writes"] !== undefined, place).flatMap((at) => [...marks.files(at)]));
-  const before = look();
-  return () => changed(before, look());
-}
-
-/** Where a run may leave files: the whole workspace from the root or when it may write it all, else its home's folders, scratch and where it ran. */
-function foldersOf(home: FileHome | undefined, ran: string, wide: boolean, place: (path: string) => string): string[] {
-  if (wide || !home || home.folder === "") return [""];
-  const all = [home.folder, ...(home.also ?? []).map(place), "scratch", ran];
-  return [...new Set(all)].filter((at, _i, folders) => !folders.some((other) => at !== other && at.startsWith(`${other}/`)));
+/**
+ * The folders a program's files are looked at in: those its sandbox lets it
+ * write, so a file saved beside it meanwhile is not taken for the
+ * program's. Where only the container holds it, where it ran besides.
+ */
+function writtenBy(tool: string, home: FileHome | undefined, ran: string, wide: boolean): string[] {
+  const scope = tool === "python.run" ? pythonFolders() : wide && !outsideCaller() ? [""] : home ? (writeFolders(home) ?? [""]) : [ran];
+  const all = [...new Set([...scope, ...(ownJail() ? [] : [ran])])];
+  return all.includes("") ? [""] : all.filter((at) => !all.some((other) => at !== other && at.startsWith(`${other}/`)));
 }

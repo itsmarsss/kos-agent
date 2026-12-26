@@ -5,7 +5,7 @@ import { foldName, outsideHome, placePath, reachWords, ROOT_HOME, type FileHome,
 
 import { outsideCaller } from "../kernel/caller.js";
 import { inMaintenance } from "../kernel/caretaker.js";
-import { ownFolder } from "../mcpserver/ceiling.js";
+import { writeFolders } from "../kernel/home.js";
 import type { ModuleContext } from "../modules/loader.js";
 import type { Reach } from "../risk/tiers.js";
 import { foldedPath, type Workspace } from "../store/workspace.js";
@@ -80,11 +80,8 @@ export function homeDirs(ws: Workspace, ctx: ModuleContext): { tmp: string; cach
 export function writeScope(ws: Workspace, ctx: ModuleContext): string[] | undefined {
   const home = callerHome(ctx);
   const { tmp, cache } = homeDirs(ws, ctx);
-  const app = outsideCaller();
-  // A blob's folder is its instructions, so of homes only a project's is an app's to write.
-  if (app) return [...[...(home.folder.startsWith("projects/") ? [home.folder] : []), ownFolder(app)].map((folder) => join(ws.root, folder)), tmp, cache];
-  if (home.folder === "" || inMaintenance(ctx.services?.callerProject?.())) return undefined;
-  return [...[home.folder, ...(home.also ?? []), "scratch"].map((folder) => join(ws.root, folder)), tmp, cache];
+  const folders = !outsideCaller() && inMaintenance(ctx.services?.callerProject?.()) ? undefined : writeFolders(home);
+  return folders && [...folders.map((folder) => join(ws.root, folder)), tmp, cache];
 }
 
 /** Said to Auto for a write into another project's folder or a blob's: the owner decides those, whatever the chat's mode. */

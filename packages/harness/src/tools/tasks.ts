@@ -6,7 +6,6 @@ import { maintains, reachable } from "./fence.js";
 import { reachOf } from "./sql.js";
 import { dueOf, type TaskMade, TaskMakers, writeDue } from "../calendar/tasks.js";
 import { outsideName } from "../kernel/appvoice.js";
-import { readFrom } from "../risk/untrusted.js";
 
 /**
  * First-party multi-instance tasks module. Blueprint = this module; each
@@ -235,11 +234,17 @@ function defineTasksTools(ctx: ModuleContext): void {
     },
     {
       floor: "safe",
-      // Rows an outside app's work, a guest or a turn that had read outside text wrote are as untrusted read here as through sql.
+      // Only the rows it shows count: a task written after reading outside text, until the owner words it anew.
       untrusted: (input, result, context) => {
-        const slug = str(input, "instance");
-        const by = result.isError ? undefined : /"made_by":"([\w-]+)/.exec(result.content)?.[1];
-        return by === undefined ? readFrom("sql", { sql: `SELECT * FROM ${itemsTable(slug)}` }, "", context) : { kind: "agent", where: by };
+        if (result.isError) return undefined;
+        const by = /"made_by":"([\w-]+)/.exec(result.content)?.[1];
+        if (by !== undefined) return { kind: "agent", where: by };
+        const table = itemsTable(str(input, "instance"));
+        const outside = context.outsideRows?.(table) ?? [];
+        const kept = new Set(outside === "all" ? [] : outside);
+        const shown = (JSON.parse(result.content) as { id: number; title: string }[]).filter((row) => outside === "all" || kept.has(row.id));
+        // By its title, which an ask names, so the owner knows which task to tick off or reword.
+        return shown[0] && { kind: "stored", where: shown.length > 1 ? `${shown.length} tasks, one "${shown[0].title}"` : `the task "${shown[0].title}"` };
       },
     },
     { tags: ["tasks"] },

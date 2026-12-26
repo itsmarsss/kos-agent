@@ -19,9 +19,10 @@ const FILES_MAX = 20_000;
 
 /**
  * The files under a folder, from the workspace's root, each with its inode,
- * size and time: compared before and after a run. The inode tells a file
+ * size and times: compared before and after a run. The inode tells a file
  * moved over another of the same size within the same millisecond apart,
- * which size and time alone do not; a path new or gone counts whatever it
+ * and the time of its last change of any kind one whose modified time the
+ * program put back; a path new or gone counts whatever it
  * holds (`changed`).
  */
 export function fileMarks(root: string, folder: string): Map<string, string> {
@@ -40,7 +41,7 @@ export function fileMarks(root: string, folder: string): Map<string, string> {
       try {
         const st = statSync(join(root, path));
         if (st.isDirectory()) walk(path);
-        else if (st.isFile()) out.set(path, `${st.ino}:${st.size}:${st.mtimeMs}`);
+        else if (st.isFile()) out.set(path, `${st.ino}:${st.size}:${st.mtimeMs}:${st.ctimeMs}`);
       } catch {
         // Gone between the listing and the look: not this run's to claim.
       }

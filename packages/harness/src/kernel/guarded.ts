@@ -16,7 +16,7 @@ import { READ_OUTSIDE, Taint, TAINT_REASON, taintBars, taintRaises, type TaintBa
 import type { BrowseGrants } from "./browsegrants.js";
 import type { RiskAssessment } from "../risk/tiers.js";
 import type { CallPlace } from "../undo/index.js";
-import { keepSafely, watchCall, type AfterCallDeps } from "./aftercall.js";
+import { keepSafely, recordSafely, watchCall, type AfterCallDeps } from "./aftercall.js";
 import { LEAVES_PAGE, SeenRefs, SWITCHES_TAB } from "./seenrefs.js";
 import { hasSecretRef, placeSecrets, secretsNamed } from "../secrets/inject.js";
 import type { SecretsRegistry } from "../secrets/secrets.js";
@@ -397,6 +397,11 @@ export class GuardedTools implements ToolBox {
     if (name.startsWith("browser.") && !LEAVES_PAGE.has(name)) this.seen.note(result.page);
   }
 
+  /** Tell the host of a call that ran; its failure is not the call's. */
+  private taken(name: string, result: ToolExecution): void {
+    keepSafely(`${name} ran, and KOS did not take it up`, () => this.deps.onExecuted?.(name, result));
+  }
+
   /**
    * Keep the words of the owner's own data in front of the turn: a browsing
    * grant's card marks a search that holds one, so the owner sees it.
@@ -576,9 +581,17 @@ export class GuardedTools implements ToolBox {
       calling.then(tell, (err: unknown) => tell({ content: this.deps.secrets.scrub(err instanceof Error ? err.message : String(err)), isError: true }));
       return { content: STOPPED_RESULT, isError: true };
     }
-    const kept = this.deps.shelve && !called.isError ? { ...called, content: await this.deps.shelve(name, input, called.content, this.cutHuge) } : called;
+    let content = called.content;
+    if (this.deps.shelve && !called.isError) {
+      try {
+        content = await this.deps.shelve(name, input, content, this.cutHuge);
+      } catch (err) {
+        // Whole as it came: the call ran either way.
+        console.error(`${name} ran, and its result was not set aside: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
     // A result's own text never passes for the owner's line; their real words ride beside it.
-    const result = { ...kept, content: defang(kept.content) };
+    const result = { ...called, content: defang(content) };
     const heard = signal?.aborted ? undefined : this.deps.heard?.();
     return heard ? { ...result, heard } : result;
   }
@@ -628,7 +641,7 @@ export class GuardedTools implements ToolBox {
         const bare = (): Promise<ToolExecution> => (site ? onSite.run(site, () => registry.execute(n, placed.input)) : registry.execute(n, placed.input));
         const execute = (): Promise<ToolExecution> => (hold ? onGrant.run(hold, bare) : bare());
         const given = this.deps.permissionContext?.(n);
-        const settle = watchCall(this.deps, { tool: n, input: placed.input, taint: this.taint, chat: conversationId, job: this.deps.scheduled, home: given?.home });
+        const settle = watchCall(this.deps, { tool: n, input: placed.input, taint: this.taint, chat: conversationId, job: this.deps.scheduled, home: given?.home, site: () => this.deps.permissionContext?.(n)?.browser?.site });
         // Journaled from the call as stamped, its secrets still named rather than placed.
         const journaled = this.deps.undo?.(n, i, { home: given?.home ?? { folder: "" } });
         let done: ToolExecution;
@@ -645,8 +658,7 @@ export class GuardedTools implements ToolBox {
         const refs = done.page?.refs;
         const scrubbed = { ...done, ...timed, content: secrets.scrub(done.content), ...(refs ? { page: { ...done.page, refs: Object.fromEntries(Object.entries(refs).map(([ref, t]) => [ref, t.name !== undefined ? { ...t, name: secrets.scrub(t.name) } : t])) } } : {}) };
         this.noteSeen(n, scrubbed);
-        // The site is where the tab is now: a step may have moved it.
-        settle(scrubbed, n.startsWith("browser.") ? this.deps.permissionContext?.(n)?.browser?.site : undefined);
+        settle(scrubbed);
         return scrubbed;
       } finally {
         ended?.();
@@ -714,6 +726,8 @@ export class GuardedTools implements ToolBox {
       const kept = registry.audited(name, args, ran);
       return { args: kept.args, result: kept.result, isError: ran.isError };
     };
+
+    const recorded = (entry: Parameters<AuditLog["record"]>[0]): void => recordSafely(this.deps, name, () => audit.record(entry));
 
     // A secret where its tool declared no slot for one, or bound for another host: refused before anyone is asked.
     const misplaced = placeSecrets(name, input, registry.secretSlots(name), secrets, who);
@@ -816,8 +830,8 @@ export class GuardedTools implements ToolBox {
         };
         // Run as the grant wrote it: each search typed as the owner approved it.
         const granted = await run(name, verdict.input, undefined, undefined, hold);
-        audit.record({ tool: name, ...audited(granted, verdict.input), ...(turnId ? { turnId } : {}), riskTier: "risky", approvedBy: `browse grant #${grant.id}`, decidedVia: BROWSE_GRANT_VIA, ...(userId ? { userId } : {}), ...(conversationId ? { conversationId } : {}) });
-        this.deps.onExecuted?.(name, granted);
+        recorded({ tool: name, ...audited(granted, verdict.input), ...(turnId ? { turnId } : {}), riskTier: "risky", approvedBy: `browse grant #${grant.id}`, decidedVia: BROWSE_GRANT_VIA, ...(userId ? { userId } : {}), ...(conversationId ? { conversationId } : {}) });
+        this.taken(name, granted);
         return granted;
       }
       // Off the grant's sites and nothing else: the owner's yes adds them, one tap.
@@ -864,8 +878,8 @@ export class GuardedTools implements ToolBox {
         this.deps.onAutoRan?.();
         this.spendGrant(name, input);
         const ran = await stepGated(() => underAuto.run(true, () => run(name, input)));
-        audit.record({ tool: name, ...audited(ran), ...(turnId ? { turnId } : {}), riskTier: "risky", approvedBy: AUTO_DECIDER, decidedVia: "auto", approvalId: settled.id, ...(userId ? { userId } : {}) });
-        this.deps.onExecuted?.(name, ran);
+        recorded({ tool: name, ...audited(ran), ...(turnId ? { turnId } : {}), riskTier: "risky", approvedBy: AUTO_DECIDER, decidedVia: "auto", approvalId: settled.id, ...(userId ? { userId } : {}) });
+        this.taken(name, ran);
         return autoResult(ran);
       }
       // What asks every time is covered by no session's yes and no remembered decision either.
@@ -874,8 +888,8 @@ export class GuardedTools implements ToolBox {
       if (always && !bar && (await within(async () => registry.granted(name, input)))) {
         this.spendGrant(name, input);
         const granted = await run(name, input);
-        audit.record({ tool: name, ...audited(granted), ...(turnId ? { turnId } : {}), riskTier: "risky", approvedBy: GRANT_DECIDER, decidedVia: "grant", ...(userId ? { userId } : {}), ...(conversationId ? { conversationId } : {}) });
-        this.deps.onExecuted?.(name, granted);
+        recorded({ tool: name, ...audited(granted), ...(turnId ? { turnId } : {}), riskTier: "risky", approvedBy: GRANT_DECIDER, decidedVia: "grant", ...(userId ? { userId } : {}), ...(conversationId ? { conversationId } : {}) });
+        this.taken(name, granted);
         return granted;
       }
       // In a tainted turn, a call that reaches outside is the owner's to decide now: no session's yes or saved rule covers it.
@@ -898,7 +912,7 @@ export class GuardedTools implements ToolBox {
         this.spendGrant(name, input);
         // A learned yes was read for a checkout; a standing rule or a session's yes is the owner's for the site, checkout or not.
         const allowedResult = await (learned !== false ? stepGated(() => run(name, input, bound)) : run(name, input, bound));
-        audit.record({
+        recorded({
           tool: name,
           ...audited(allowedResult),
           ...(turnId ? { turnId } : {}),
@@ -907,7 +921,7 @@ export class GuardedTools implements ToolBox {
           ...(userId ? { userId } : {}),
           ...(conversationId ? { conversationId } : {}),
         });
-        this.deps.onExecuted?.(name, allowedResult);
+        this.taken(name, allowedResult);
         return allowedResult;
       }
       // Named now, while the caller's situation is known: the rule a yes-
@@ -1047,7 +1061,7 @@ export class GuardedTools implements ToolBox {
       // named none, or whose page could not be read, is held to a reading at each step, the first too: the yes may be minutes old.
       const approved = (): Promise<ToolExecution> => run(name, approvedInput, undefined, { id: action.id, by: decided?.decidedBy ?? userId ?? "owner", askedOrder: askOrder(action.id) });
       const approvedRun = await (namesCheckout(pageSays) ? approved() : stepGated(approved, pageSays !== undefined));
-      audit.record({
+      recorded({
         tool: name,
         ...audited(approvedRun),
         ...(turnId ? { turnId } : {}),
@@ -1057,7 +1071,7 @@ export class GuardedTools implements ToolBox {
         ...(userId ? { userId } : {}),
         ...(conversationId ? { conversationId } : {}),
       });
-      this.deps.onExecuted?.(name, approvedRun);
+      this.taken(name, approvedRun);
       // A browser step approved one by one, with no grant in this chat: the model is told a grant asks once.
       const hint = name.startsWith("browser.") && owner && !guest && conversationId && this.deps.browseGrants && !this.deps.browseGrants.live(conversationId);
       const shown = approvedResult(approvedRun);
@@ -1068,7 +1082,7 @@ export class GuardedTools implements ToolBox {
 
     // Safe: run (secrets placed as it starts) and audit.
     const result = await run(name, input);
-    audit.record({
+    recorded({
       tool: name,
       ...audited(result), // pre-injection; AuditLog also redacts defensively
       ...(turnId ? { turnId } : {}),
@@ -1076,7 +1090,7 @@ export class GuardedTools implements ToolBox {
       ...(userId ? { userId } : {}),
       ...(conversationId ? { conversationId } : {}),
     });
-    this.deps.onExecuted?.(name, result);
+    this.taken(name, result);
     return result;
   }
 }

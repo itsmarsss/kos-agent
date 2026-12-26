@@ -1,4 +1,4 @@
-import { PRIVATE_TOOLS, summarizeAction, toolWords, typedVia, usesSecret, type ActionHome, type AskDetached, type DecidedVia, type LapseVia, type TaintSource } from "@kos/shared";
+import { PRIVATE_TOOLS, summarizeAction, toolWords, typedVia, usesSecret, type ActionHome, type AskDetached, type DecidedVia, type LapseVia } from "@kos/shared";
 
 import type { DecidedHow, PendingAction } from "../ops/approvals.js";
 import type { PermissionContext } from "../ops/permissions.js";
@@ -8,7 +8,7 @@ import { placeSecrets, type SecretSlots } from "../secrets/inject.js";
 import type { SecretsRegistry } from "../secrets/secrets.js";
 import { deletesData } from "../risk/learned.js";
 import { Taint } from "../risk/taint.js";
-import { keepSafely } from "./aftercall.js";
+import { keepSafely, recordSafely } from "./aftercall.js";
 import type { ToolExecution } from "../agent/registry.js";
 import { approvedAs, askOrder, attendance, callKey, caller, guested, outsideJob, ownership, scheduled, tainting, type OutsideCaller } from "./caller.js";
 import { primarySessionId } from "./session.js";
@@ -173,6 +173,8 @@ export interface DecisionsDeps {
   jobMadeAt?: (id: number) => number | undefined;
   /** Where the asking chat's file paths land, for the line that tells it the outcome. */
   homeOf?: (conversationId: string | null) => Pick<PermissionContext, "home" | "root">;
+  /** Told that an approved call that ran is on the record, or why it could not be. */
+  recorded?: (failure?: string) => void;
   audit: { record: (entry: { tool: string; args: Record<string, unknown>; result: string; isError: boolean; riskTier: "risky"; userId: string; decidedVia: DecidedVia; approvalId: number; conversationId?: string; runId?: number }) => unknown };
   registry: {
     execute: (tool: string, input: Record<string, unknown>) => Promise<{ content: string; isError: boolean }>;
@@ -199,9 +201,9 @@ export interface DecisionsDeps {
   inConversation: <T>(conversationId: string | null, work: () => Promise<T>) => Promise<T>;
   /** Something a tool did that the kernel must notice, e.g. a schedule changed. */
   onToolRan: (tool: string) => void;
-  /** Carry a held turn on; `unattended` when nobody started the turn that asked (a schedule's run), so it is resumed as that run. */
+  /** Carry a held turn on, with all it had read; `unattended` when nobody started the turn that asked (a schedule's run), so it is resumed as that run. */
   /** `approved` is which way it went. `job` is the held action's own job, when a schedule's run asked: the only way a carried-on turn is that job's run. */
-  handleMessage: (text: string, opts: { sessionId: string; userId: string; origin: "system"; approved: boolean; unattended?: boolean; tainted?: readonly TaintSource[]; job?: number }) => Promise<{ reply: string }>;
+  handleMessage: (text: string, opts: { sessionId: string; userId: string; origin: "system"; approved: boolean; unattended?: boolean; taint: Taint; job?: number }) => Promise<{ reply: string }>;
   /**
    * Why a yes on an ask that places a secret may be KOS's own hand, if it
    * may: decided on the device KOS is working on in that chat, or a moment
@@ -286,7 +288,7 @@ export class Decisions {
    * outcomes are held and the chat resumes once, when the last is decided,
    * told everything that was decided.
    */
-  private readonly held = new Map<string, string[]>();
+  private readonly held = new Map<string, { lines: string[]; taint: Taint }>();
 
   /** The other pending actions of the same conversation, by id. */
   private siblingsWaiting(conversationId: string | null, id: number): number[] {
@@ -296,9 +298,27 @@ export class Decisions {
       .map((a) => a.id);
   }
 
-  /** The resume, with every outcome held for this conversation and this one. */
-  private resumeText(sessionId: string, outcome: string): string {
-    const lines = [...(this.held.get(sessionId) ?? []), outcome];
+  /** What the turn a decision resumes starts tainted with: all the asking turn had read, and what the outcomes held for the same chat read. */
+  private taintOf(sessionId: string, action: PendingAction): Taint {
+    const taint = new Taint(action.taint ?? []);
+    const held = this.held.get(sessionId);
+    if (held) taint.join(held.taint);
+    return taint;
+  }
+
+  /** Hold an outcome, and what its call read, until the chat's last ask is decided. */
+  private hold(sessionId: string, outcome: string, taint: Taint): void {
+    const held = this.held.get(sessionId) ?? { lines: [], taint: new Taint() };
+    held.lines.push(outcome);
+    held.taint.join(taint);
+    this.held.set(sessionId, held);
+  }
+
+  /** The resume, with every outcome held for this conversation and this one, its turn tainted by what they all read. */
+  private resumeText(sessionId: string, outcome: string, taint: Taint): string {
+    const held = this.held.get(sessionId);
+    if (held) taint.join(held.taint);
+    const lines = [...(held?.lines ?? []), outcome];
     this.held.delete(sessionId);
     return [
       `${RESUME_HEAD} ${lines.length === 1 ? "the pending action" : "the pending actions"}:`,
@@ -412,12 +432,12 @@ export class Decisions {
         ? await d.outside(action, stored).catch((err: unknown) => ({ content: err instanceof Error ? err.message : String(err), isError: true }))
         : { content: "nothing here performs an outside app's request", isError: true };
       const r = { ...ran, content: d.secrets.scrub(ran.content) };
-      d.audit.record({ tool: action.tool, args: stored, result: r.content, isError: r.isError, riskTier: "risky", userId: by, decidedVia: how.via, approvalId: id, ...(action.conversationId ? { conversationId: action.conversationId } : {}) });
+      recordSafely(d, action.tool, () => d.audit.record({ tool: action.tool, args: stored, result: r.content, isError: r.isError, riskTier: "risky", userId: by, decidedVia: how.via, approvalId: id, ...(action.conversationId ? { conversationId: action.conversationId } : {}) }));
       return done({ ok: true, message: r.content, isError: r.isError });
     }
 
-    // What the asking turn had read, and then what the approved call does: the turn carried on is as tainted as both.
-    const taint = new Taint(action.taint ?? []);
+    const sessionId = action.conversationId ?? primarySessionId(d.ownerId);
+    const taint = this.taintOf(sessionId, action);
     const result = await d.queue.enqueue(async () => {
       // Secrets only in the slots the tool declared, as GuardedTools places them.
       const placed = placeSecrets(action.tool, stored, d.registry.secretSlots(action.tool), d.secrets, { conversationId: action.conversationId, attended: action.attended, guest: action.guest !== null && action.guest !== undefined });
@@ -455,23 +475,21 @@ export class Decisions {
       const r = { ...ran, content: d.secrets.scrub(ran.content) };
       const kept = d.registry.audited?.(action.tool, stored, r) ?? { args: stored, result: r.content };
       // A step of the run that asked, however long after it the yes came.
-      d.audit.record({ tool: action.tool, args: kept.args, result: kept.result, isError: r.isError, riskTier: "risky", userId: by, decidedVia: how.via, approvalId: id, ...(action.conversationId ? { conversationId: action.conversationId } : {}), ...(action.runId !== null ? { runId: action.runId } : {}) });
+      recordSafely(d, action.tool, () => d.audit.record({ tool: action.tool, args: kept.args, result: kept.result, isError: r.isError, riskTier: "risky", userId: by, decidedVia: how.via, approvalId: id, ...(action.conversationId ? { conversationId: action.conversationId } : {}), ...(action.runId !== null ? { runId: action.runId } : {}) }));
       if (!r.isError) keepSafely(`${action.tool} ran, and KOS did not take it up`, () => d.onToolRan(action.tool));
       return r;
     }, action.conversationId ?? SHARED_LANE);
 
-    const sessionId = action.conversationId ?? primarySessionId(d.ownerId);
     const outcome = decidedLine(id, action.tool, action.args, { approved: true, isError: result.isError, result: result.content }, this.whereOf(action.conversationId));
     const waiting = this.siblingsWaiting(action.conversationId, id);
     if (waiting.length > 0) {
-      this.held.set(sessionId, [...(this.held.get(sessionId) ?? []), outcome]);
+      this.hold(sessionId, outcome, taint);
       return done({ ok: true, message: `${result.content} ${this.stillWaiting(waiting)}`, isError: result.isError });
     }
     let reply: string | undefined;
     let stuck: string | undefined;
     try {
-      const tainted = taint.sources;
-      reply = (await outsideJob.run(origin, () => d.handleMessage(this.resumeText(sessionId, outcome), { sessionId, userId: by, origin: "system", approved: true, ...(action.attended ? {} : { unattended: true }), ...(tainted.length ? { tainted } : {}), ...(action.job != null ? { job: action.job } : {}) }))).reply;
+      reply = (await outsideJob.run(origin, () => d.handleMessage(this.resumeText(sessionId, outcome, taint), { sessionId, userId: by, origin: "system", approved: true, ...(action.attended ? {} : { unattended: true }), taint, ...(action.job != null ? { job: action.job } : {}) }))).reply;
     } catch (err) {
       stuck = err instanceof Error ? err.message : String(err);
       reply = `Approved @approval:${id} but resume failed: ${stuck}`;
@@ -494,16 +512,17 @@ export class Decisions {
     // Nothing of KOS's asked: the caller that did reads the no when it next polls.
     if (denied.tool.startsWith(OUTSIDE_ACTION_PREFIX)) return { ok: true, message: `Declined #${id}.` };
     const sessionId = denied.conversationId ?? primarySessionId(d.ownerId);
+    const taint = this.taintOf(sessionId, denied);
     const outcome = decidedLine(id, denied.tool, denied.args, { approved: false }, this.whereOf(denied.conversationId));
     const waiting = this.siblingsWaiting(denied.conversationId, id);
     if (waiting.length > 0) {
-      this.held.set(sessionId, [...(this.held.get(sessionId) ?? []), outcome]);
+      this.hold(sessionId, outcome, taint);
       return { ok: true, message: `Denied @approval:${id}. ${this.stillWaiting(waiting)}` };
     }
     let reply: string | undefined;
     let stuck: string | undefined;
     try {
-      reply = (await outsideJob.run(d.outsideOrigin?.(denied)?.caller, () => d.handleMessage(this.resumeText(sessionId, outcome), { sessionId, userId: decidedBy ?? d.ownerId, origin: "system", approved: false, ...(denied.attended ? {} : { unattended: true }), ...(denied.taint ? { tainted: denied.taint } : {}), ...(denied.job != null ? { job: denied.job } : {}) }))).reply;
+      reply = (await outsideJob.run(d.outsideOrigin?.(denied)?.caller, () => d.handleMessage(this.resumeText(sessionId, outcome, taint), { sessionId, userId: decidedBy ?? d.ownerId, origin: "system", approved: false, ...(denied.attended ? {} : { unattended: true }), taint, ...(denied.job != null ? { job: denied.job } : {}) }))).reply;
     } catch (err) {
       stuck = err instanceof Error ? err.message : String(err);
       reply = `Denied @approval:${id}.`;

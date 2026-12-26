@@ -644,6 +644,15 @@ could have triggered.
 | Dec 25 | supervised run, K1 | M | On a Mac the jail shut the home HOME named. A host started with another HOME left the account's real one (keys, `~/.kos`, the workspace) open to every program KOS runs, a read-only shell line that asks nobody included. | Both are shut: HOME's, and the account's as the system lists it (`shutHomes`), with `~/.kos` in each. Tested by a jailed read of a made-up file, on a Mac and on Linux. |
 | Dec 25 | supervised run, K2 | M | An env file kept outside the home (`KOS_ENV_FILE`) could be read by any jailed program, a read-only shell line included: it holds KOS's keys. | It is among the files no jailed program reads, wherever it is (`kosSecretFiles`). The `secrets` folder beside it is not: a connected account's server reads its own credentials there. |
 | Dec 25 | account home, audit J1 | L | On a Mac other people's homes, `/Users/Shared` and mounted disks were left to file permissions; a host started as root shut only root's home. | `/Users` and `/Volumes` are shut whole, the workspace and the folders a run is given carved back out (`shutFolders`). |
+| Dec 25 | approved calls | M, injection | A call approved after its turn had gone on left fewer marks than one its turn ran: the files and rows it wrote after outside text read back clean, the resumed turn did not know it had read the owner's data, and what one approved call read was lost when another ask of the chat was decided last. | One function keeps what every call that ran leaves (`kernel/aftercall.ts`), and the resumed turn is handed the taint itself, with that of every outcome held for its chat. |
+| Dec 25 | approved calls | M | A step after a call that ran (its marks, its undo, the audit row, a schedule's reload) could throw, so the call was told as failed and its marks were lost in silence. | Never told as the call's failure. Where the marking fails the turn counts as tainted and so does all the call could have written; marks the disk will not take are held in memory and tried again; health shows it until then. |
+| Dec 25 | approved calls, D1 | M, injection | The list of files from outside dropped its oldest past 5,000, so one build in a tainted turn wiped the marks of earlier ones. | Nothing is dropped: past the cap the fullest folder is marked whole. An inbound folder is one entry. |
+| Dec 25 | approved calls, D2 | M, injection | `tasks.list` never tainted, so a task written after reading outside text read back clean; `sql` tainted by the whole table, for good, after one such row. | By row: a task counts while it still says what the tainted turn left (`outside_cells`), and `sql` while its table holds such a row. Worded anew by the owner, it is clean. |
+| Dec 25 | approved calls, audit T1 | M | One `sql` call worked out every marked table once for each word in its statement: with 4,000 marked rows, up to 80,000 rows read while the host waited. | Asked once a call, of the tables the statement names, and no further than the first row that counts. Tested by the number of rows read. |
+| Dec 25 | approved calls, audit T2 and T3 | M, injection | `tasks.list` passed over a table marked whole (a skill's, a failed marking, one from before marks by row), and nothing the owner did cleared such a table. | It counts every row of one. A table is marked whole only where its rows cannot be compared; else the rows it holds are, at the next start for older marks, and clear as any other. |
+| Dec 25 | approved calls, audit T4 | M | A call that ran and could not be put on the record left only a line in the log. | Health shows it (`record`), told once the disk takes it where that failed too. |
+| Dec 25 | approved calls, audit T5 | L | At the cap, one unpacked archive cost a round of the whole list for each folder, and each new file could fold a project, or `projects/`, whole. | One pass. Files fold to their own folder or to the one that call wrote in, never above; the log names it. |
+| Dec 25 | approved calls, audit T6 and T7 | L, injection | A trim or a new id washed a row's mark; a deleted project's table left its mark to a new one of that name. | Letters and digits alone are compared, a write to a key counts as a copy, and marks go with their table. |
 
 ## Connected accounts
 
@@ -1416,7 +1425,10 @@ tool's name; `ToolRisk.untrusted` for what only the tool knows):
 - A file under an `uploads/` or `downloads/` folder however it is spelled
   (`workspace:`, any case), or one kept as from outside (`taint.files`: sent
   with the owner's message, moved or copied from such a file, or written by
-  a tainted turn), read, found by a search, or named by a shell or Python
+  a tainted turn; past 5,000 entries the fullest folders are marked whole,
+  or the folder one call's files are all in, never one above it, and the
+  log says which: no mark is dropped, and a list with nothing left to fold
+  grows past the cap), read, found by a search, or named by a shell or Python
   run; any shell or Python run in a folder holding one; an artifact
   (`artifacts.get`, `artifacts.files`).
 - Memory: a claim kept from outside text recalled into the turn, and a
@@ -1426,11 +1438,27 @@ tool's name; `ToolRisk.untrusted` for what only the tool knows):
   (`skills.commit`, pinned by hash as a script skill is).
 - Discord reads, a guest's own turn, room talk, a reply quoting someone
   else's message, the Chrome panel's tab and the Mac window's title.
-- `sql` reading a table of a project with a place opened to guests, or a
-  table a tainted turn wrote (kept in `taint.tables`).
+- `sql` reading a table of a project with a place opened to guests, or one
+  that holds a row a tainted turn wrote, for as long as the row still says
+  what that turn left in it (`outside_cells`, by a digest of each cell's
+  letters and digits, so a trim or new punctuation is no rewrite; numbers
+  and dates are not kept; a changed id takes the mark along). `tasks.list`
+  when a task it shows is such a row, and the ask names the task. Where
+  the cells written are not known (a skill's, or a marking that failed)
+  every row the table then holds is kept so. Only a table past 5000 rows
+  or 8 MB, or without rowids, is kept whole (`taint.tables`).
 - `chats.read`, `chats.search`, `kos.log`, `daemons.logs`, `skills.run` and
   `skills.test` output, a quoted page, and a kept result brought back with
   `context.recall` (as tainted as the read that kept it).
+
+How the owner clears such a row: tick the task off (`tasks.list` shows
+open ones; `sql` and the calendar read ticked ones too), word it anew, or
+delete it. An open task added from a mail or a page makes each chat or job
+that lists it ask, in Auto too, until then. Trusting the chat again clears
+that chat, not the row. Deleting the project drops its tables' marks. A
+table kept whole clears only once it is small enough, at the next start,
+and its rows are then cleared as above. The same start does it for tables
+marked whole before marks were kept by row.
 
 A turn also notes when it read the owner's own data (memory, their files,
 tables, chats, the secrets list, artifacts): with that and outside text in
@@ -1440,7 +1468,11 @@ The taint is one object for the turn, handed to whatever it dispatches or
 hands off (carried as reach is, `caller.ts`, `tainting`), so a read there
 taints the turn waiting on the reply. An ask keeps its sources
 (`pending_actions.taint`), and the turn a decision resumes starts tainted
-with them and with what the approved call itself read. A suggestion keeps
+with them and with what the approved call itself read, the owner's own data
+included. A call approved after its turn had gone on is marked by the same
+function as one a turn ran (`kernel/aftercall.ts`). Where that marking fails,
+the turn and all the call could have written count as tainted, the call is
+not told as failed, and health says so. A suggestion keeps
 them too, and the turn its "Do it" opens starts with them.
 
 While tainted, Auto, a burst, a saved Always, a job's consent, a session's
@@ -1586,8 +1618,9 @@ through the write cursor alone), or a program while anything is kept, and
 approved calls resumed later too. A promoted skill whose files are as
 approved, in a clean turn, is the owner's code: its writes are not kept,
 except a changed cell in a table a fixed post reads whose new value holds
-a kept cell's text (eight characters or more) whole, which is. The tables whose cells changed are what `taint.tables`
-keeps, as SQLite reports them. A clean write never clears a mark.
+a kept cell's text (eight characters or more) whole, which is. A write whose
+values are all given in it (literals and parameters) copies nothing, so it
+keeps nothing. A clean write never clears a mark.
 
 A template's query must be one SELECT of one table read row by row (no
 subquery, join, WITH, GROUP BY, DISTINCT, aggregate call or compound), so
@@ -1951,6 +1984,10 @@ outside text. Now:
   file from outside, has the files it changed in its folder kept as
   tainted (looked at before and after, up to 20,000 files, skipping
   dependencies and history).
+- Marks that could not be written down are held in memory: a restart before
+  the disk takes them loses them, though health and the log said so.
+- A folder of files moved by a tool is marked only where its own path was:
+  the marked files in it are not followed to the new name.
 - `memory.thread` of a job's thread reads only its latest run: an earlier
   run's history, set aside, is not read and so not judged.
 - Shell and Python output is a source only when the command names
