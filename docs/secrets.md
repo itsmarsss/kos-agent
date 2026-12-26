@@ -403,7 +403,9 @@ the scrubber runs on:
 Shapes never run on what is written to the database: a timestamp or an id
 there must come back as it was, so only the exact scrubber and the index
 run on that path; a pasted card is masked by shape at the door, before it is
-stored. Elsewhere a shape leaves a bare JSON number, an unseparated run of
+stored, and KOS's own words as the turn settles (`wordsMasked`): its reply,
+which memory, a channel and the next turn then get, and what it says before a
+step. Never a provider's signed thinking, a call's input or an older chat. Elsewhere a shape leaves a bare JSON number, an unseparated run of
 13 or of 17 or more digits, and a run inside a longer number or an id alone.
 
 **A reply as it streams** goes out as it comes, scrubbed, all but an end that

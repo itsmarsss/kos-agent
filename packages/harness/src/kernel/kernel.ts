@@ -1915,7 +1915,7 @@ export class Kernel {
           this.progress.emit({ kind: "delta", conversationId: sessionId, of: "text", text: `${stepwiseLine(outcome.why)}\n\n` });
           // What it did stays in the turn: sent to the model that carries on, and kept with the chat.
           if (this.behaviour().engine === "sdk") {
-            if (useSession && outcome.messages.length) this.sessions.append(sessionId, outcome.messages);
+            if (useSession && outcome.messages.length) this.sessions.append(sessionId, this.wordsMasked(outcome.messages));
           } else input = afterLive(input, outcome.messages, liveNote);
           liveWhy = outcome.why;
           return undefined;
@@ -2004,7 +2004,7 @@ export class Kernel {
               ? {
                   onCall: (call: SdkToolCall) => {
                     told.add(call.id);
-                    this.sessions.append(sessionId, sdkCallMessages(call));
+                    this.sessions.append(sessionId, this.wordsMasked(sdkCallMessages(call)));
                   },
                 }
               : {}),
@@ -2054,7 +2054,7 @@ export class Kernel {
 
           const settleSdk = async (sdk: SdkChatResult, resumed = false): Promise<string> => {
             // A turn the step limit or an error ended says so, as on the other engine.
-            const reply = afterLiveLine(replyLine(sdk.text, { stopped: stop.signal.aborted, stuck: sdk.stopped }));
+            const reply = this.secrets.scrub(afterLiveLine(replyLine(sdk.text, { stopped: stop.signal.aborted, stuck: sdk.stopped })));
             if (useSession) {
               /*
                * The calls, then the reply.
@@ -2065,7 +2065,7 @@ export class Kernel {
                * reloaded. Stored in the same shape the other engine uses, so
                * the transcript renders them the same way.
                */
-              const madeCalls = sdk.calls.flatMap(sdkCallMessages);
+              const madeCalls = this.wordsMasked(sdk.calls.flatMap(sdkCallMessages));
               // Each call was written as it landed; moved to the end with the reply, the order is what one write at the end made.
               this.sessions.record(sessionId, [
                 ...withoutCalls(this.sessions.get(sessionId), told),
@@ -5517,7 +5517,7 @@ export class Kernel {
     // the reader that is silence: the agent looks like it ignored them. It
     // happens when the loop hits its iteration cap, which is exactly when the
     // reader most needs to hear that it got stuck.
-    const reply = replyLine(result.finalText, { stopped: result.stopped === true, stuck: result.exhausted });
+    const reply = this.secrets.scrub(replyLine(result.finalText, { stopped: result.stopped === true, stuck: result.exhausted }));
 
     if (useSession) {
       // Persist the loop's own message list so tool calls and their results
@@ -5548,7 +5548,7 @@ export class Kernel {
        * the model was asked anything) is taken out and the turn's own
        * messages go on the end, where they belong by the time they ended.
        */
-      const mine = whole.slice(ctx.before ?? 0);
+      const mine = this.wordsMasked(whole.slice(ctx.before ?? 0));
       const current = this.sessions.get(sessionId);
       const opening = mine[0];
       // Found by when it was stored, not where: a trim at the turn's start (or
@@ -5579,6 +5579,18 @@ export class Kernel {
     if (useSession) this.said(sessionId, text, reply, origin ?? "owner", ctx.channel, ctx.kept ?? [], { resumed: ctx.resumed ?? false, from: ctx.from, dm: ctx.dm });
     this.finishTurnRun(runId, sessionId);
     return reply;
+  }
+
+  /**
+   * A turn's own messages with what KOS said in them masked, as the owner's
+   * words are at the door: the database is never scrubbed by shape, so with
+   * the vault locked a card KOS wrote would be kept as written and shown once
+   * the turn ends. Only words for the reader: a provider's own thinking block
+   * is signed and goes back as it came, and a call's input is what ran.
+   */
+  private wordsMasked(messages: ModelMessage[]): ModelMessage[] {
+    const words = (b: ContentBlock): ContentBlock => (b.type === "text" || b.type === "reasoning" ? { ...b, text: this.secrets.scrub(b.text) } : b);
+    return messages.map((m) => (m.role === "assistant" ? { ...m, content: m.content.map(words) } : m));
   }
 
   /**
