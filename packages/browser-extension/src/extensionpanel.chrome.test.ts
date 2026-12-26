@@ -266,7 +266,7 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
     expect(count("chat.decide")).toBe(decided);
     expect(await devtools.evaluate(panel, "!!document.querySelector('.kos-ask')")).toBe(true);
     expect(await call("chat.settled", { approval: "v-a1", outcome: "expired" })).toMatchObject({ ok: true });
-    expect(await call("chat.show", { conversation: "chrome:owner", title: "Chrome", messages: [{ role: "you", text: "approve" }, { role: "kos", text: "Use the card to approve." }] })).toMatchObject({ ok: true });
+    expect(await call("chat.show", { conversation: "chrome:owner", title: "Chrome", messages: [{ role: "you", text: "yes, approve it" }, { role: "you", text: "approve" }, { role: "kos", text: "Use the card to approve." }] })).toMatchObject({ ok: true });
 
     // While KOS works this Chrome for the chat, speaking pauses the session as the owner's hand would, and their words hand it back.
     // The page beside the panel in front, as it is when the owner talks about it (a picture taken above put the panel there).
