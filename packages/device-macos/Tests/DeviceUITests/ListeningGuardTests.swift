@@ -47,6 +47,7 @@ struct ListeningGuardTests {
   }
 
   /// A Mac whose reading the test sets, with nobody away to begin with.
+  @MainActor
   private final class Seen {
     var away = false
     let center = NotificationCenter()
