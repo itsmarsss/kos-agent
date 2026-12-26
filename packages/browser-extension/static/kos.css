@@ -271,7 +271,6 @@ body.side { width: auto; height: 100vh; padding: 0; overflow: hidden; }
 :root[data-theme="light"] .msg--you { background: color-mix(in srgb, var(--accent) 9%, var(--panel)); }
 .msg--you[data-pending] { opacity: 0.6; }
 .msg--kos { align-self: flex-start; padding: 0 2px; }
-.msg--live { color: var(--muted); }
 .from { font-size: 11px; font-weight: 600; color: var(--violet); margin-bottom: 2px; }
 .note { align-self: center; color: var(--faint); font-size: 11px; text-align: center; }
 /* When a line was said (kit.css .msg-time): the owner's left of their bubble and a note's after it, hung outside them

@@ -374,6 +374,7 @@ function hello(id: string): Hello {
     consent: asksFirst(settings, id) ? "device" : "kos",
     permissions: { tabs: true },
     displays: [],
+    story: 1,
     ...(build ? { build } : {}),
     ...(installType ? { install: installType } : {}),
     ...(live ? { session: live } : {}),

@@ -68,6 +68,19 @@ describe("a turn on the SDK engine", () => {
     expect(heard.heard).toEqual({ mark: "m1", words: [{ text: "and the third" }] });
   });
 
+  it("tells what the engine says as it says it, before the turn ends, and its thinking apart", async () => {
+    const told: string[] = [];
+    kernel.progress.subscribe((e) => void (e.kind === "delta" ? told.push(`${e.of}: ${e.text}`) : e.kind === "turn-end" ? told.push("end") : undefined));
+    sdk.run = async (o) => {
+      o.onDelta?.({ kind: "reasoning", text: "A story." });
+      o.onDelta?.({ kind: "text", text: "Once upon" });
+      o.onDelta?.({ kind: "text", text: " a time" });
+      return answer([], "Once upon a time");
+    };
+    await turn("tell me a story");
+    expect(told).toEqual(["reasoning: A story.", "text: Once upon", "text:  a time", "end"]);
+  });
+
   it("tells the engine, in the turn they open, how words a microphone heard over a session came", async () => {
     const prompts: string[] = [];
     sdk.run = async (o) => {

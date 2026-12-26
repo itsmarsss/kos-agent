@@ -1,8 +1,9 @@
 import { registrableDomain, SECRET_FIELDS, type SecretFieldName } from "@kos/shared";
 
 import { OneTimeCodes } from "./codes.js";
-import { MIN_SCANNED, Scrubber, STREAM_REACH, type Watched } from "./scrub.js";
-import { SHAPE_REACH, scrubShapes } from "./shapes.js";
+import { MIN_SCANNED, Scrubber, type Watched } from "./scrub.js";
+import { scrubShapes, sightShapes } from "./shapes.js";
+import { settled } from "./sight.js";
 import type { SecretCaller } from "./inject.js";
 import type { SecretMeta, Vault } from "./vault.js";
 
@@ -490,12 +491,11 @@ export class SecretsRegistry {
     return { text: out, found: [...hits.keys()], shut };
   }
 
-  /** How much of a stream to hold back so no value is split across its pieces; see Scrubber.holdBack. */
-  holdBack(): number {
-    const exact = this.scrubberNow().holdBack;
+  /** How much of `text`, the end of a stream so far, can be scrubbed and passed on with no value split; see sight.ts. */
+  settled(text: string): number {
+    const scrubber = this.scrubberNow();
     const shut = this.vault?.shut();
-    // A stream holds back no more than an exact value's encoded forms would ask: a longer hold makes a live answer stutter.
-    return shut ? Math.max(exact, Math.min(Math.max((shut.index?.reach ?? 0) - 1, SHAPE_REACH - 1), STREAM_REACH)) : exact;
+    return settled(text, [(t) => scrubber.sight(t), ...(shut?.index ? [(t: string) => shut.index!.sight(t)] : []), ...(shut ? [sightShapes] : [])]);
   }
 
   /** How many values the scrubber has taken out since the host started: the Secrets page's leak counter. */
