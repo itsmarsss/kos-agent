@@ -716,8 +716,8 @@ Auto never covers, whatever the chat is set to (`autoCovers` in
   hooks, no transport, no lazy fetch, and every program-naming setting
   pinned), so `git fetch`, `pull`, `clone` and installs ask, saying they
   need the network. In the container no shell line is
-  covered: the container is the jail there, a command runs unwrapped beside
-  KOS, and nothing narrower holds the network or KOS's ports. The same
+  covered: the container is the jail there, and what narrows a command in
+  it (docs/security.md) does not hold the network or KOS's ports. The same
   goes for `python.run` wherever the macOS jail does not hold it.
   An Auto line also writes no repository's config, hooks, info, modules or
   worktrees, no `.git` file and no git global config under the workspace

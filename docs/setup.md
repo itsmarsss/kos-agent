@@ -363,6 +363,13 @@ docker compose ps        # healthy, once /api/health answers the token
 docker compose exec kos node packages/cli/dist/main.js status
 ```
 
+Commands and Python runs are kept from KOS's keys by the host kernel's
+Landlock, with nothing to install: all of it from Linux 6.12, part of it
+from 5.19. `uname -r; cat /sys/kernel/security/lsm` on the host
+shows both, `landlock` among the names. Settings, System says how far they
+are held, under Commands, and `kos doctor` why when they are not
+([security.md](security.md), The container on a VM).
+
 In the container, keys go in the env file on the host followed by
 `docker compose up -d`. Settings, Models writes only to `/tmp/kos.env`
 inside the container (`KOS_ENV_FILE`, pinned by the image and the compose
