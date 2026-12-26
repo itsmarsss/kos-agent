@@ -29,16 +29,19 @@ public final class ReplyReader: ObservableObject {
   }
 
   /// The chat as KOS just showed it: KOS's words that are new since it was last shown are read, when on. `stopped`:
-  /// the owner pressed Stop on the turn it ends, so what KOS had said by then stays unsaid.
-  public func shown(conversation: String?, lines: [ChatModel.Line], stopped: Bool = false) {
+  /// the owner pressed Stop on the turn it ends, so what KOS had said by then stays unsaid. Whether KOS had new words.
+  @discardableResult
+  public func shown(conversation: String?, lines: [ChatModel.Line], stopped: Bool = false) -> Bool {
     defer { shown = (conversation, lines) }
-    guard on, !stopped, let last = shown, last.conversation == conversation, conversation != nil else { return }
-    for line in Self.added(from: last.lines, to: lines) {
-      if case .kos(let text) = line {
-        let words = SpokenWords.plain(text)
-        if !words.isEmpty { speaker.speak(words) }
-      }
+    guard let last = shown, last.conversation == conversation, conversation != nil else { return false }
+    let new = Self.added(from: last.lines, to: lines).compactMap { line -> String? in
+      if case .kos(let text) = line { return text }
+      return nil
     }
+    if on, !stopped {
+      for words in new.map({ SpokenWords.plain($0) }) where !words.isEmpty { speaker.speak(words) }
+    }
+    return !new.isEmpty
   }
 
   /// Quiet now: Stop, the owner speaking, the app going away.

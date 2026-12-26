@@ -79,6 +79,8 @@ public final class Phone: ObservableObject {
   private var wasOnline = false
   private var taking: Task<Void, Never>?
   private var showing: Task<Void, Never>?
+  /// The press of Stop whose half reply has landed: the replies after it are read aloud, though words still waiting keep the press.
+  private var hushed: Date?
   /// The turn that was working, so its end asks for a fresh glance.
   private var wasWorking = false
   private var watch: Task<Void, Never>?
@@ -252,7 +254,8 @@ public final class Phone: ObservableObject {
       }
       let asks = chat.asks.count
       // Read before the call is drawn, which ends the turn and the press with it.
-      let stopped = chat.stopPressed != nil
+      let pressed = chat.stopPressed
+      let stopped = pressed != nil && pressed != hushed
       switch try ChatCalls.draw(call, as: method, into: chat) {
       case .shown:
         showing?.cancel()
@@ -260,7 +263,8 @@ public final class Phone: ObservableObject {
         // Words the chat does not have yet are still KOS's to take: the wait on them goes on.
         if chat.sending.isEmpty { heardBack() }
         tray.shown(sending: chat.sending)
-        reader.shown(conversation: chat.conversation, lines: chat.lines, stopped: stopped)
+        let landed = reader.shown(conversation: chat.conversation, lines: chat.lines, stopped: stopped)
+        if stopped && landed { hushed = pressed }
         if listenWhenShown && chat.usable { beginListening() }
       case .status:
         heardBack()
