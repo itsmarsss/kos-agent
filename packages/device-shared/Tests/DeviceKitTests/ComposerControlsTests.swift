@@ -47,7 +47,7 @@ struct ComposerControlsTests {
     speech.say("and the chart")
     #expect(now.state.words == .hearing && now.sends)
     // Hands-free takes it over: the main button is the mute, not Send.
-    voice.setHandsFree(true)
+    voice.startHandsFree()
     #expect(now.state.mic == .handsfree && now.row.right == [.mute])
     voice.mute()
     #expect(now.state.mic == .muted && now.row.right == [.send], "words typed by hand are there to send")
@@ -56,7 +56,7 @@ struct ComposerControlsTests {
     chat.join("and the chart", duringSession: false)
     #expect(now.state.words == .heard && now.row.mark)
     // Hands-free, they do not take the microphone's place; the owner's own typing does.
-    voice.setHandsFree(true)
+    voice.startHandsFree()
     #expect(now.row.right == [.mute])
     chat.box(with: voice).wrappedValue += "s"
     #expect(now.state.words == .edited && now.row.right == [.send] && now.row.mark)

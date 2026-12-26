@@ -426,7 +426,7 @@ struct RenderTests {
         try draw("heard", heard)
         work(heard)
         let voice = VoiceModel(recognizer: RenderSpeech(), sleep: { _ in try? await Task.sleep(nanoseconds: 3_600_000_000_000) })
-        voice.setHandsFree(true)
+        voice.startHandsFree()
         try await until { voice.waitingOpen && voice.listening }
         try draw("everything", heard, voice)
         voice.mute()
@@ -470,7 +470,7 @@ struct RenderTests {
     speech.heard?("Now make the chart on slide three", false)
     _ = try draw("chat-voice-listening")
     // Hands-free, mid-turn: Stop stays where it is, and what is heard will steer the turn.
-    voice.setHandsFree(true)
+    voice.startHandsFree()
     let lines: [ChatModel.Line] = [.you("Tidy the title slide", files: []), .kos("Done: the title is centred."), .you("Restyle the chart", files: [])]
     model.show(conversation: "mac:owner", title: "Q3 review", lines: lines)
     model.status(taken: false, story: .some("› Use Studio MacBook: Keynote"), error: nil, said: "Restyle the chart", conversation: "mac:owner")
@@ -946,7 +946,7 @@ enum BoxCases {
     let chat = ChatModel(), speech = RenderSpeech()
     chat.paired = true
     chat.link = .connected
-    chat.models(.init(current: "", choices: ["", "sonnet", "haiku"], labels: ["": "Opus 5.5", "sonnet": "Sonnet 5.5", "haiku": "Haiku 5.5"]))
+    chat.models(.init(current: "", choices: ["", "sonnet", "haiku"], labels: ["": "Default: Opus 5.5", "sonnet": "Sonnet 5.5", "haiku": "Haiku 5.5"]))
     chat.show(conversation: "mac:owner", title: "Q3 review", lines: [.you("Tidy the title slide", files: []), .kos("Done: the title is centred.")], mode: set.contains(.auto) ? auto : .ask)
     if set.contains(.working) {
       chat.say("Restyle the chart")
@@ -956,7 +956,7 @@ enum BoxCases {
     if set.contains(.heard) { chat.join("Make the chart on slide three", duringSession: false) }
     // No pause ever runs out here: a render takes as long as it takes.
     let voice = VoiceModel(recognizer: speech, sleep: { _ in try? await Task.sleep(nanoseconds: 3_600_000_000_000) })
-    if set.contains(.handsFree) { voice.setHandsFree(true) } else if set.contains(.adding) { voice.add() } else if set.contains(.dictating) { voice.press() }
+    if set.contains(.handsFree) { voice.startHandsFree() } else if set.contains(.adding) { voice.add() } else if set.contains(.dictating) { voice.press() }
     if voice.active { try await until { voice.state == .listening } }
     if set.contains(.hearing) { speech.heard?(set.contains(.adding) ? "a bar chart" : "Make the chart on slide three", false) }
     if set.contains(.muted) { voice.mute() }

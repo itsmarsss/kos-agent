@@ -196,6 +196,9 @@ public final class ChatModel: ObservableObject {
     /// What answers, by its name alone: the list says which is the default.
     public var name: String { ModelName.plain(label(current)) }
 
+    /// One model answers every chat, and a pick is for them all.
+    public var everyChat: Bool { labels == nil }
+
     /// Something to pick from, and something chosen to show.
     public var offered: Bool { !choices.isEmpty && (labels != nil || !current.isEmpty) }
   }
@@ -294,6 +297,8 @@ public final class ChatModel: ObservableObject {
   public var sentFromHere: Bool { onWay.contains(where: \.mine) }
   /// Told as this chat is about to be left for another, by the owner here or by KOS: what is being heard is its own.
   public var leaving: () -> Void = {}
+  /// Whether files wait beside the box's words, which are the owner's own hand in it.
+  public var withFiles: () -> Bool = { false }
   /// The boxes of the chats not shown, by chat.
   private var boxes: [String: (draft: String, mark: HeardMark?, typed: Bool)] = [:]
   /// Why the words heard and kept in the box were not sent, while it is said.
@@ -452,10 +457,16 @@ public final class ChatModel: ObservableObject {
   }
 
   /// Words the microphone heard: the owner's, and never a command, whatever they begin with.
+  /// Hands-free, they go with the heard words a mute or a Stop left in the box, after them.
   /// `byHand`: the owner's hand was on the button or the key for them. `ownPause`: the pause on the session is the
   /// voice's own (Said).
   public func sayHeard(_ words: String, duringSession: Bool = false, byHand: Bool = false, ownPause: Bool = false) {
-    say(words, files: [], said: .heard(duringSession: duringSession, byHand: byHand, ownPause: ownPause))
+    guard !byHand, carries, let left = heardInBox.mark else {
+      return say(words, files: [], said: .heard(duringSession: duringSession, byHand: byHand, ownPause: ownPause))
+    }
+    let whole = HeardBox.append.draft(draft, adding: words)
+    draft = ""
+    say(whole, files: [], said: .carried(HeardMark(duringSession: duringSession).joined(left), ownPause: ownPause))
   }
 
   /// Auto whose time runs out is Ask here at that moment, with nothing from KOS: every sign of it goes at once.
@@ -509,7 +520,7 @@ public final class ChatModel: ObservableObject {
     let quoted = command || !quoting ? nil : quote
     if !command {
       if !files.isEmpty { sendingFiles[said] = files }
-      let mark: HeardMark? = if case .kept(let mark) = how { mark } else { how.spoken ? HeardMark(duringSession: how.duringSession) : nil }
+      let mark = how.mark ?? (how.spoken ? HeardMark(duringSession: how.duringSession) : nil)
       onWay.append(OnWay(words: said, mine: true, mark: mark))
       unshown = true
     }
@@ -615,9 +626,13 @@ public final class ChatModel: ObservableObject {
     if fresh { takeOut() }
   }
 
+  /// The box holds heard words alone, nobody's hand in it: what hands-free hears next goes on from them.
+  public var carries: Bool { draftHeard && !draftTyped && !withFiles() }
+
   /// Ties the microphone to the chat: `voice` listens for the one shown, and what it was hearing as that is left stays
   /// in its box.
   public func hears(by voice: VoiceModel) {
+    voice.carries = { [weak self] in self?.carries ?? false }
     leaving = { [weak self, weak voice] in
       guard let self, let heard = voice?.leaveChat() else { return }
       if !put(heard) { error = VoiceWords.notKept }
@@ -625,18 +640,20 @@ public final class ChatModel: ObservableObject {
   }
 
   /// The chat shown, on its KOS.
-  private var place: String? { conversation.map { "\(source) \($0)" } }
+  private var place: String { "\(source) \(conversation ?? "")" }
 
   /// The chat shown is left: its box waits for it.
   private func putAway() {
-    guard let place else { return }
     if !draft.isEmpty { boxes[place] = (draft, heardInBox.mark, draftTyped) }
     draft = ""
   }
 
-  /// The box of the chat now shown, before what was typed while none was.
+  /// The box of the chat now shown, before what was typed while none was, here or before another KOS was looked at.
   private func takeOut() {
-    guard let place, let box = boxes.removeValue(forKey: place) else { return }
+    for key in ["\(source) ", place] { if let box = boxes.removeValue(forKey: key) { takeOut(box) } }
+  }
+
+  private func takeOut(_ box: (draft: String, mark: HeardMark?, typed: Bool)) {
     putting = !box.typed
     draft = draft.isEmpty ? box.draft : "\(box.draft)\n\(draft)"
     putting = false
@@ -647,7 +664,7 @@ public final class ChatModel: ObservableObject {
 
   /// Heard words into the box, marked, where it takes them.
   private func put(_ words: String, _ mark: HeardMark, as box: HeardBox) -> Bool {
-    let next = box.draft(draft, adding: words)
+    let next = (box == .afterHeard ? carries ? .append : .ifEmpty : box).draft(draft, adding: words)
     guard next != draft else { return false }
     putting = true
     draft = next
@@ -659,16 +676,23 @@ public final class ChatModel: ObservableObject {
   /// The box for the owner to type in, whatever the microphone is doing: typed over what is being heard, that joins the
   /// box first and what they typed comes after it.
   public func box(with voice: VoiceModel) -> Binding<String> {
-    Binding(get: { self.draft }, set: { if $0 != self.draft { self.typed($0, over: voice.takeWords()) } })
+    Binding(get: { self.draft }, set: {
+      guard $0 != self.draft else { return }
+      voice.dismiss()
+      self.typed($0, over: voice.takeWords())
+    })
   }
 
   /// What is being heard, into the box now, for the owner to go on from by hand.
   public func takeHeard(from voice: VoiceModel) { typed(draft, over: voice.takeWords()) }
 
-  /// Escape: the microphone closes, hands-free and a mute with it, and what was being heard is in the box.
-  public func endHearing(by voice: VoiceModel) {
+  /// Escape: the microphone closes, hands-free and a mute with it, and what was being heard is in the box. Closed, what
+  /// it had to say for itself goes. Whether there was either.
+  public func endHearing(by voice: VoiceModel) -> Bool {
+    guard voice.mic != .off else { return voice.dismiss() }
     typed(draft, over: voice.takeWords(ending: true))
     voice.cancel()
+    return true
   }
 
   /// Never lost: what the box does not take is said.
@@ -913,10 +937,8 @@ public final class ChatModel: ObservableObject {
 
   /// Another KOS: nothing of the last one's chat stays, its pictures included.
   public func reset() {
-    if conversation != nil {
-      leaving()
-      putAway()
-    }
+    if conversation != nil { leaving() }
+    putAway()
     Thumbnails.shared.clear()
     silent = false
     conversation = nil

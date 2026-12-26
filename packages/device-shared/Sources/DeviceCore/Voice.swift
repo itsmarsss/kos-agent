@@ -73,6 +73,8 @@ public enum HeardBox: Equatable, Sendable {
   case leave
   /// Only in an empty box: what may be the room's never joins the owner's own words, nor piles up under them.
   case ifEmpty
+  /// In an empty box, or after heard words nobody has typed on.
+  case afterHeard
   /// After what is there: one press of theirs, and never lost.
   case append
 
@@ -104,7 +106,7 @@ public struct Unsent: Equatable, Sendable {
   /// what is in the box. Hands-free, what is heard while KOS works may be the room's or the computer's own sound.
   public var box: HeardBox {
     switch why {
-    case .stopped, .muted, .away: return byHand || !duringSession ? .append : .ifEmpty
+    case .stopped, .muted, .away: return byHand || !duringSession ? .append : .afterHeard
     case .working: return .ifEmpty
     case .tookOver: return .leave
     }
@@ -151,9 +153,14 @@ public struct HeardInBox: Equatable, Sendable {
     self.mark = mark.joined(self.mark)
   }
 
+  /// One letter in place of all there was is a message begun anew.
+  public static func anew(from old: String, to new: String) -> Bool {
+    old.count > 2 && new.trimmingCharacters(in: .whitespacesAndNewlines).count == 1
+  }
+
   /// The box changed, by any hand. Typed a letter at a time the same words are the owner's own.
   public mutating func changed(from old: String, to new: String) {
-    if new.allSatisfy(\.isWhitespace) { return mark = nil }
+    if new.allSatisfy(\.isWhitespace) || Self.anew(from: old, to: new) { return mark = nil }
     guard new.count != old.count + 1 else { return }
     for phrase in phrases where new.contains(phrase.words) && !old.contains(phrase.words) { mark = phrase.mark.joined(mark) }
   }
@@ -233,41 +240,56 @@ public enum Said: Equatable, Sendable {
   case heard(duringSession: Bool, byHand: Bool, ownPause: Bool = false)
   /// Sent by the owner's hand from a box that heard words were put in: marked as heard words are.
   case kept(HeardMark)
+  /// Heard hands-free after words a mute or a Stop had left in the box, and sent with them by no hand.
+  case carried(HeardMark, ownPause: Bool)
 
   public var spoken: Bool { self != .typed }
 
   /// How long before `now` each thing in a message sent from the box was heard, in milliseconds.
   func heardAgo(_ now: Date) -> [Int]? {
-    guard case .kept(let mark) = self else { return nil }
-    return mark.at.map { max(0, Int(now.timeIntervalSince($0) * 1000)) }
+    mark?.at.map { max(0, Int(now.timeIntervalSince($0) * 1000)) }
+  }
+
+  /// The box's mark, for words that were in it.
+  public var mark: HeardMark? {
+    switch self {
+    case .kept(let mark), .carried(let mark, _): return mark
+    case .typed, .heard: return nil
+    }
   }
 
   public var duringSession: Bool {
     switch self {
     case .typed: return false
     case .heard(let duringSession, _, _): return duringSession
-    case .kept(let mark): return mark.duringSession
+    case .kept(let mark), .carried(let mark, _): return mark.duringSession
     }
   }
 
   /// Sent by the voice and no key: typed and kept words end with a press of Return of their own.
   public var aloud: Bool {
-    if case .heard = self { return true }
-    return false
+    switch self {
+    case .heard, .carried: return true
+    case .typed, .kept: return false
+    }
   }
 
   /// Whether these words may hand back a paused device: typed, sent from the box, heard with the owner's hand on the
   /// button or the key (`byHand`), or heard over a pause that is only the voice's own (`ownPause`).
   public var handsBack: Bool {
-    if case .heard(_, false, false) = self { return false }
-    return true
+    switch self {
+    case .heard(_, false, false), .carried(_, false): return false
+    default: return true
+    }
   }
 
   /// Whether a hand-back these words make is the voice's alone: no hand was on a button for them, so there is no
   /// pointer leaving one to wait out.
   public var byVoice: Bool {
-    if case .heard(_, false, _) = self { return true }
-    return false
+    switch self {
+    case .heard(_, false, _), .carried: return true
+    default: return false
+    }
   }
 }
 

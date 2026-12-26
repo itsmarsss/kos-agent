@@ -80,13 +80,13 @@ extension RenderTests {
       ("04-working-typed", false, { phone, _ in work(phone); phone.chat.draft = typed }),
       ("05-auto", true, { _, _ in }),
       ("06-dictating", false, { phone, speech in phone.voice.press(); await listen(phone, speech, heard) }),
-      ("07-hands-free", false, { phone, speech in phone.voice.setHandsFree(true); await listen(phone, speech, heard) }),
+      ("07-hands-free", false, { phone, speech in phone.voice.startHandsFree(); await listen(phone, speech, heard) }),
       ("08-heard", false, { phone, _ in phone.chat.join(heard, duringSession: false) }),
       ("10-auto-typed-working", true, { phone, _ in work(phone); phone.chat.draft = typed }),
       ("11-dictating-working-auto", true, { phone, speech in work(phone); phone.voice.press(); await listen(phone, speech, heard) }),
-      ("12-hands-free-waiting", false, { phone, speech in phone.voice.setHandsFree(true); await listen(phone, speech, nil) }),
-      ("13-hands-free-typed", false, { phone, speech in work(phone); phone.chat.draft = typed; phone.voice.setHandsFree(true); await listen(phone, speech, nil) }),
-      ("14-muted", true, { phone, speech in phone.voice.setHandsFree(true); await listen(phone, speech, nil); phone.voice.mute() }),
+      ("12-hands-free-waiting", false, { phone, speech in phone.voice.startHandsFree(); await listen(phone, speech, nil) }),
+      ("13-hands-free-typed", false, { phone, speech in work(phone); phone.chat.draft = typed; phone.voice.startHandsFree(); await listen(phone, speech, nil) }),
+      ("14-muted", true, { phone, speech in phone.voice.startHandsFree(); await listen(phone, speech, nil); phone.voice.mute() }),
       ("15-adding", false, { phone, speech in phone.chat.join(heard, duringSession: false); phone.voice.add(); await listen(phone, speech, "a bar chart") }),
       ("16-heard-auto-working", true, { phone, _ in work(phone); phone.chat.join(heard, duringSession: false) }),
       ("19-auto-working", true, { phone, _ in work(phone) }),
@@ -119,7 +119,7 @@ extension RenderTests {
   }
 
   private func models(_ phone: Phone) {
-    phone.chat.models(.init(current: "", choices: ["", "sonnet", "haiku"], labels: ["": "Opus 5.5", "sonnet": "Sonnet 5.5", "haiku": "Haiku 5.5"]))
+    phone.chat.models(.init(current: "", choices: ["", "sonnet", "haiku"], labels: ["": "Default: Opus 5.5", "sonnet": "Sonnet 5.5", "haiku": "Haiku 5.5"]))
   }
 
   @Test func theBoxAtRestAndWithWords() throws {

@@ -221,14 +221,14 @@ public struct ChatView: View {
             .onSubmit(sendDraft)
             .onChange(of: model.menu?.token.raw) { picked = 0 }
             .onChange(of: typing) { if typing { model.readSelection() } }
-            .onChange(of: model.draft) { voice.note = nil }
             // More dictated on to the box, by the wave or by Send: the keys stay in it.
             .onChange(of: voice.adding) { if voice.adding { typing = true } }
+            .background(CaretAtEnd(typing: typing))
             .onKeyPress(keys: [.upArrow, .downArrow, .tab, .escape, .return]) { press in key(press) }
             // The hint drawn here, not as the field's own: in the faint grey, on one line, cut at its end, as the dashboard's.
             .overlay(alignment: .topLeading) {
               if model.draft.isEmpty && !voice.hearing {
-                Text(voice.waitingOpen ? openHint : model.quote == nil ? "Message KOS" : "Ask about the selection")
+                Text(!model.usable ? "Not connected" : voice.waitingOpen ? openHint : model.quote == nil ? "Message KOS" : "Ask about the selection")
                   .foregroundStyle(Theme.faint)
                   .lineLimit(1)
                   .truncationMode(.tail)
@@ -238,7 +238,7 @@ public struct ChatView: View {
         }
         .opacity(voice.hearing ? 0 : 1)
         if voice.hearing {
-          Heard(draft: voice.adding ? model.draft : "", words: voice.words, asking: voice.state == .asking)
+          Heard(draft: voice.follows ? model.draft : "", words: voice.words, asking: voice.state == .asking)
         }
       }
       .padding(.trailing, controls.row.mark ? HeardMarkButton.width(.desk) : 0)
@@ -281,7 +281,7 @@ public struct ChatView: View {
 
   /// What the plus offers: the clipboard while KOS is there to take it, a command only where one can begin.
   private var additions: [MenuOption<Addition>] {
-    (model.usable ? [.init(.clipboard, "Send clipboard")] : []) + (model.draft.isEmpty ? [.init(.command, "Commands /")] : []) + [.init(.mention, "Mention @")]
+    (model.usable ? [.init(.clipboard, "Send clipboard")] : []) + (model.draft.isEmpty ? [.init(.command, "Commands", keys: "/")] : []) + [.init(.mention, "Mention", keys: "@")]
   }
 
   private func add(_ what: Addition) {
@@ -319,9 +319,7 @@ public struct ChatView: View {
   private func key(_ press: KeyPress) -> KeyPress.Result {
     if press.key == .return { return press.modifiers.contains(.command) ? .handled : .ignored }
     guard let options = commands?.options else {
-      guard press.key == .escape, voice.mic != .off else { return .ignored }
-      model.endHearing(by: voice)
-      return .handled
+      return press.key == .escape && model.endHearing(by: voice) ? .handled : .ignored
     }
     switch press.key {
     case .upArrow: picked = (picked + options.count - 1) % options.count
@@ -336,6 +334,8 @@ public struct ChatView: View {
     // Another menu is open: Return is that one's.
     guard opened == nil else { return }
     if controls.speaks { return voice.press() }
+    // What hands-free hears stands over the box's own words: Return sends nothing the owner does not see.
+    guard !voice.hearing else { return }
     // Return with the menu showing takes the line picked, as Tab does.
     if let options = commands?.options {
       model.take(options[min(picked, options.count - 1)])
@@ -359,6 +359,27 @@ struct FieldLines: Layout {
 
   func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
     subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+  }
+}
+
+/// AppKit selects all a field holds as the keys come to it, so the next one would write over it: the caret goes to the
+/// end. Part of it selected is the owner's own.
+private struct CaretAtEnd: NSViewRepresentable {
+  let typing: Bool
+
+  final class Coordinator { var typing = false }
+
+  func makeCoordinator() -> Coordinator { Coordinator() }
+  func makeNSView(context: Context) -> NSView { NSView() }
+
+  func updateNSView(_ view: NSView, context: Context) {
+    defer { context.coordinator.typing = typing }
+    guard typing, !context.coordinator.typing else { return }
+    DispatchQueue.main.async {
+      guard let field = view.window?.firstResponder as? NSTextView, field.isFieldEditor else { return }
+      let all = (field.string as NSString).length
+      if field.selectedRange().length == all { field.setSelectedRange(NSRange(location: all, length: 0)) }
+    }
   }
 }
 

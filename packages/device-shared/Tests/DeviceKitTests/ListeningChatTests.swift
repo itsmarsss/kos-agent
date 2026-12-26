@@ -55,7 +55,7 @@ struct ListeningChatTests {
 
   /// New chat and another KOS leave this one too, before a word of it could go anywhere else.
   @Test func newChatAndAnotherKOSLeaveIt() async throws {
-    try await hear("half a sentence") { $0.setHandsFree(true) }
+    try await hear("half a sentence") { $0.startHandsFree() }
     chat.say("/new")
     #expect(voice.mic == .off)
     try await hear("and more") { $0.press() }
@@ -78,13 +78,87 @@ struct ListeningChatTests {
   /// Escape: the microphone closes, muted or not, and the words stay.
   @Test func escapeEndsListeningAndKeepsTheWords() async throws {
     chat.draft = "Mine"
-    try await hear("and this") { $0.setHandsFree(true) }
-    chat.endHearing(by: voice)
-    #expect(voice.mic == .off && chat.draft == "Mine and this" && chat.draftHeard)
-    try await hear("") { $0.setHandsFree(true) }
+    try await hear("and this") { $0.startHandsFree() }
+    #expect(chat.endHearing(by: voice) && voice.mic == .off && chat.draft == "Mine and this" && chat.draftHeard)
+    try await hear("") { $0.startHandsFree() }
     voice.mute()
-    chat.endHearing(by: voice)
-    #expect(voice.mic == .off && chat.draft == "Mine and this")
+    #expect(chat.endHearing(by: voice) && voice.mic == .off && chat.draft == "Mine and this")
+    // Closed, Escape puts away what the microphone had to say, and with nothing said it is not the box's.
+    voice.note = "Heard nothing"
+    #expect(chat.endHearing(by: voice) && voice.note == nil && !chat.endHearing(by: voice))
+  }
+
+  /// Heard before a mute, and after it: one message, sent by the pause as hands-free's are, with the mark of both.
+  @Test func whatAMuteCutOffGoesOnAfterIt() async throws {
+    var sent: [(String, Said)] = []
+    chat.send = { words, _, said in sent.append((words, said)) }
+    voice.dropped = { [chat] in chat.keep($0.words, duringSession: $0.duringSession, box: $0.box, why: "Not sent: muted.") }
+    voice.send = { [chat] words, during, byHand in chat.sayHeard(words, duringSession: during, byHand: byHand) }
+    let controls = { ComposerControls(chat: self.chat, voice: self.voice) }
+    voice.setSession(true)
+    try await hear("move the service") { $0.startHandsFree() }
+    voice.mute()
+    #expect(chat.draft == "move the service" && controls().row.right == [.send, .unmute] && controls().enabled(.send))
+    voice.unmute()
+    try await until("listening") { voice.state == .listening }
+    #expect(!voice.follows || voice.words.isEmpty)
+    voice.setSession(false)
+    speech.say("to nine")
+    #expect(voice.follows && controls().row.right == [.mute])
+    speech.say("to nine", final: true)
+    #expect(sent.map(\.0) == ["move the service to nine"] && chat.draft.isEmpty && chat.error == nil && voice.handsFree)
+    let said = try #require(sent.first?.1)
+    #expect(said.spoken && said.aloud && said.duringSession && !said.handsBack && said.mark?.at.count == 2)
+    // Typed on, the box is the owner's, and what is heard goes alone.
+    chat.join("make the chart", duringSession: false)
+    chat.box(with: voice).wrappedValue += " blue"
+    #expect(!voice.follows && controls().row.right == [.send])
+    try await until("listening again") { voice.state == .listening }
+    speech.say("open the report", final: true)
+    #expect(sent.last?.0 == "open the report" && chat.draft == "make the chart blue")
+  }
+
+  /// Why nothing listened, or what became of the words, goes as the owner types; not as the box changes by itself.
+  @Test func aNoteStaysUntilTheOwnerTypes() async throws {
+    chat.draft = "Mine"
+    try await hear("half a sentence") { $0.press() }
+    show("b")
+    #expect(voice.note == VoiceWords.moved)
+    chat.box(with: voice).wrappedValue = "x"
+    #expect(voice.note == nil)
+    speech.access = .denied
+    voice.press()
+    try await until("refused") { voice.denied }
+    chat.box(with: voice).wrappedValue = "xy"
+    #expect(voice.state == .idle && !voice.denied)
+    // A second press puts it away too.
+    voice.press()
+    try await until("refused") { voice.denied }
+    voice.press()
+    try await until("put away") { voice.state == .idle }
+    #expect(!voice.denied)
+  }
+
+  /// A message begun anew over heard words is the owner's own.
+  @Test func oneLetterOverAllOfItIsANewMessage() {
+    chat.join("make the chart", duringSession: false)
+    chat.box(with: voice).wrappedValue = "o"
+    #expect(!chat.draftHeard && chat.draftTyped)
+  }
+
+  /// What was typed while no chat was shown is for the KOS it was typed to.
+  @Test func aDraftBelongsToItsKOS() {
+    let model = ChatModel()
+    model.source = "one"
+    model.draft = "a secret"
+    model.reset()
+    model.source = "two"
+    model.show(conversation: "a", title: "a", lines: [])
+    #expect(model.draft.isEmpty)
+    model.reset()
+    model.source = "one"
+    model.show(conversation: "a", title: "a", lines: [])
+    #expect(model.draft == "a secret")
   }
 
   /// A key while words are heard: they are in the box, what was typed after them, and nothing was sent.
@@ -98,7 +172,7 @@ struct ListeningChatTests {
     box.wrappedValue = "make charts"
     #expect(chat.draft == "make charts in blue" && chat.draftHeard)
     chat.draft = ""
-    try await hear("the room") { $0.setHandsFree(true) }
+    try await hear("the room") { $0.startHandsFree() }
     box.wrappedValue = "?"
     #expect(chat.draft == "the room?" && chat.draftHeard && voice.handsFree)
     chat.draft = ""
@@ -110,7 +184,7 @@ struct ListeningChatTests {
   @Test func theRoomsWordsOverASessionStayOutOfTheOwnersOwn() async throws {
     voice.setSession(true)
     chat.draft = "Mine"
-    try await hear("and forward it") { $0.setHandsFree(true) }
+    try await hear("and forward it") { $0.startHandsFree() }
     chat.box(with: voice).wrappedValue = "Mine,"
     #expect(chat.draft == "Mine," && !chat.draftHeard && chat.error == VoiceWords.notKept)
   }

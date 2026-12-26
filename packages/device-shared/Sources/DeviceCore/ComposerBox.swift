@@ -20,7 +20,7 @@ public enum ComposerBox {
   public enum Mic: String, CaseIterable, Codable, Sendable { case none, off, dictating, handsfree, muted }
 
   /// `narrow` is a row the full chip has no room in; `phone` a box that is one line until there is something to send,
-  /// `tight` such a box whose line has no room for words beside Auto's time.
+  /// `tight` such a box whose line has no room for Auto's time.
   public enum Width: String, CaseIterable, Codable, Sendable { case wide, narrow, phone, tight }
 
   public enum Control: String, Codable, Sendable {
@@ -92,7 +92,8 @@ public enum ComposerBox {
     let one = (state.width == .phone || state.width == .tight) && state.words == .none && closed
     let left: [Control] =
       closed ? [.plus] + chip(state, one: one) : [.cross] + (state.auto ? [.bolt] : []) + [state.mic == .muted ? .muted : .bars]
-    let right: [Control] = (state.mic == .dictating ? [.repeat] : []) + (state.working ? [.stop] : []) + [main(state)]
+    let first: [Control] = state.mic == .dictating ? [.repeat] : state.words == .heard && !closed ? [.send] : []
+    let right: [Control] = first + (state.working ? [.stop] : []) + [main(state)]
     return Row(lines: one ? 1 : 2, left: left, right: right, mark: state.words == .heard || state.words == .edited)
   }
 

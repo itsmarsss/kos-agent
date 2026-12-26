@@ -16,6 +16,9 @@ struct Composer: View {
   @State private var menu: Bool
   /// How wide the box is.
   @State private var across: CGFloat = 0
+  /// How wide Auto's time is, and the word that KOS is out of reach.
+  @State private var timed: CGFloat = 0
+  @State private var unlinked: CGFloat = 0
   /// Which of the controls came into another's place, and when.
   @State private var came = Newcomers()
   @Environment(\.accessibilityReduceMotion) private var still
@@ -102,21 +105,30 @@ struct Composer: View {
     .animation(still ? nil : Theme.spring, value: controls.row)
     .onChange(of: controls.row, initial: true) { _, row in came.stand(row) }
     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { across = $0 }
+    .background {
+      ZStack {
+        ComposerChip(model: nil, mode: chat.mode, open: false, brief: true, size: .thumb) {}.fixedSize().onGeometryChange(for: CGFloat.self) { $0.size.width } action: { timed = $0 }
+        Text(Self.unlinkedWords).font(.kos(.body)).fixedSize().onGeometryChange(for: CGFloat.self) { $0.size.width } action: { unlinked = $0 }
+      }
+      .hidden()
+    }
     .animation(still ? nil : Theme.spring, value: tray.files)
     // It rides the keyboard as one, while what is in it moves on its own spring.
     .geometryGroup()
   }
 
   private var controls: ComposerControls {
-    // A line with no room for words beside Auto's time has its bolt alone: a 320 pt phone's, or a larger text's.
-    let tight = across > 0 && across < KOSType.body.scaled * 20
+    // A line with no room for Auto's time has its bolt alone. Stop's place is kept while there is none, so the time does
+    // not go as a turn begins. Off the line, why is said whole beside it.
+    let ends = chat.usable || chat.stoppable ? 3.0 : 2, beside = chat.usable ? 0 : unlinked + ComposerLayout.gap
+    let tight = across > 0 && across < ends * RoundFace.reach + timed + beside + 6
     return ComposerControls(chat: chat, voice: voice, files: !tray.files.isEmpty, width: tight && chat.draft.isEmpty ? .tight : .phone)
   }
   private var hearing: Bool { voice.hearing }
   /// The words have a line of their own.
   private var open: Bool { controls.row.lines == 2 }
   /// What is in the box, with what is being heard after it.
-  private var said: String { HeardBox.append.draft(voice.adding ? chat.draft : "", adding: voice.words) }
+  private var said: String { HeardBox.append.draft(voice.follows ? chat.draft : "", adding: voice.words) }
 
   /// What is typed, or, listening, what is heard in its place.
   private var words: some View {
@@ -140,9 +152,7 @@ struct Composer: View {
         .submitLabel(.send)
         .onSubmit(sendDraft)
         .onKeyPress(.escape) {
-          guard voice.mic != .off else { return .ignored }
-          chat.endHearing(by: voice)
-          return .handled
+          chat.endHearing(by: voice) ? .handled : .ignored
         }
         .accessibilityLabel("Message KOS")
         .frame(height: hearing ? 0 : nil, alignment: .top)
@@ -180,9 +190,11 @@ struct Composer: View {
     .transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.14).delay(0.1)), removal: .identity))
   }
 
+  private static let unlinkedWords = "Not connected"
+
   /// What the empty box says in place of its hint: no line to KOS, or the microphone open for hands-free.
   private var waiting: String? {
-    if !chat.usable { return "Not connected" }
+    if !chat.usable { return Self.unlinkedWords }
     return voice.waitingOpen ? (voice.reconnecting ? "Reconnecting…" : "Listening, or type") : nil
   }
 
@@ -230,7 +242,8 @@ struct Composer: View {
 
   private func sendDraft() {
     if controls.speaks { return voice.press() }
-    if chat.usable { chat.sendDraft(files: tray.files.map(\.name)) }
+    // What hands-free hears stands over the box's own words: Return sends nothing the owner does not see.
+    if !hearing, chat.usable { chat.sendDraft(files: tray.files.map(\.name)) }
   }
 }
 
@@ -247,7 +260,7 @@ struct ComposerLayout: Layout {
   let line: CGFloat
 
   /// From the lead's last chip to the hint in the row.
-  private static let gap: CGFloat = 10
+  static let gap: CGFloat = 10
   private static let top: CGFloat = 10
   private var between: CGFloat { line * 0.2 }
 

@@ -171,8 +171,12 @@ struct ComposerTests {
     mouse(.leftMouseDown)
     await box.until { box.voice.adding }
     #expect(box.voice.adding)
+    // Held on while the microphone opens, with Send off and on again under the finger: one press all the same.
+    try await box.heard("in")
+    await box.until(turns: 50) { false }
     mouse(.leftMouseUp)
     await box.until(turns: 10) { false }
+    #expect(box.voice.state == .listening)
     try await box.heard("in blue")
     #expect(box.voice.adding && box.sent.isEmpty && box.chat.draft == "Make the chart a bar chart")
     // Send then sends both, once the last words are in.
@@ -220,6 +224,25 @@ struct ComposerTests {
       #expect(box.chat.mode.until == .task)
       return
     }
+  }
+
+  /// The keys come back to a box with words in it: the caret is at their end, and the next key writes over none.
+  @Test func theCaretComesBackToTheEnd() async throws {
+    let box = Box(draft: "Make the chart")
+    box.drawn.window.makeFirstResponder(nil)
+    box.wait()
+    let keys = try box.keys()
+    await box.until { keys.selectedRange().length == 0 }
+    #expect(keys.selectedRange() == NSRange(location: 14, length: 0))
+  }
+
+  /// Hands-free's words stand over the owner's own: Return sends nothing they do not see.
+  @Test func returnSendsNothingHidden() async throws {
+    let box = Box(draft: "Tidy the slide")
+    box.voice.startHandsFree()
+    try await box.heard("what the room says")
+    try box.pressReturn()
+    #expect(box.sent.isEmpty && box.chat.draft == "Tidy the slide")
   }
 
   /// The cross gives the keys back to the box; what stands over the field is there, and can be taken off.
