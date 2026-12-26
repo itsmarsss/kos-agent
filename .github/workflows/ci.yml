@@ -336,17 +336,23 @@ jobs:
 
       - run: swift --version
 
-      # The built tests, kept for a run whose Swift is the same to the byte: the key is git's
-      # own listing of every file in every device package (mode, content and path), the runner's image and
-      # the toolchain, with no fallback to a near match. The tests themselves always run.
-      - name: Name the build
+      # The built tests, kept for a run whose Swift is the same to the byte: the key is git's own listing of
+      # every file in every device package (mode, content and path), the runner's image and the toolchain, with
+      # no fallback to a near match. An empty listing names nothing and fails. The tests themselves always run.
+      - &swiftkey
+        name: Name the build
         id: build
-        run: echo "key=device-macos-$ImageOS-$ImageVersion-$({ swift --version 2>/dev/null; git -C "$GITHUB_WORKSPACE" ls-tree -r HEAD packages | grep $'\tpackages/device-'; } | shasum -a 256 | cut -d ' ' -f 1)" >>"$GITHUB_OUTPUT"
+        run: |
+          files=$(git -c core.quotePath=false -C "$GITHUB_WORKSPACE" ls-tree -r HEAD packages | grep $'\tpackages/device-')
+          swift=$(swift --version 2>/dev/null)
+          test -n "$files" && test -n "$swift"
+          echo "key=$GITHUB_JOB-$ImageOS-$ImageVersion-$(printf '%s\n' "$swift" "$files" | shasum -a 256 | cut -d ' ' -f 1)" >>"$GITHUB_OUTPUT"
 
-      - id: built
+      - &swiftbuilt
+        id: built
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: packages/device-macos/.build
+          path: packages/${{ github.job }}/.build
           key: ${{ steps.build.outputs.key }}
 
       - if: steps.built.outputs.cache-hit != 'true'
@@ -375,18 +381,8 @@ jobs:
     steps:
       - *checkout
 
-      # The built tests, kept for a run whose Swift is the same to the byte: the key is git's
-      # own listing of every file in every device package (mode, content and path), the runner's image and
-      # the toolchain, with no fallback to a near match. The tests themselves always run.
-      - name: Name the build
-        id: build
-        run: echo "key=device-shared-$ImageOS-$ImageVersion-$({ swift --version 2>/dev/null; git -C "$GITHUB_WORKSPACE" ls-tree -r HEAD packages | grep $'\tpackages/device-'; } | shasum -a 256 | cut -d ' ' -f 1)" >>"$GITHUB_OUTPUT"
-
-      - id: built
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: packages/device-shared/.build
-          key: ${{ steps.build.outputs.key }}
+      - *swiftkey
+      - *swiftbuilt
 
       - if: steps.built.outputs.cache-hit != 'true'
         run: swift build --build-tests
@@ -402,18 +398,8 @@ jobs:
     steps:
       - *checkout
 
-      # The built tests, kept for a run whose Swift is the same to the byte: the key is git's
-      # own listing of every file in every device package (mode, content and path), the runner's image and
-      # the toolchain, with no fallback to a near match. The tests themselves always run.
-      - name: Name the build
-        id: build
-        run: echo "key=device-ios-$ImageOS-$ImageVersion-$({ swift --version 2>/dev/null; git -C "$GITHUB_WORKSPACE" ls-tree -r HEAD packages | grep $'\tpackages/device-'; } | shasum -a 256 | cut -d ' ' -f 1)" >>"$GITHUB_OUTPUT"
-
-      - id: built
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: packages/device-ios/.build
-          key: ${{ steps.build.outputs.key }}
+      - *swiftkey
+      - *swiftbuilt
 
       - if: steps.built.outputs.cache-hit != 'true'
         run: swift build --build-tests
