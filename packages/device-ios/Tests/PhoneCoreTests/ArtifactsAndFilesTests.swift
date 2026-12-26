@@ -224,6 +224,23 @@ struct AttachmentTests {
     try await until("the files given back") { rig.phone.tray.files.map(\.name) == ["list.txt"] }
   }
 
+  /// Refused once another chat is shown, they wait with their words in the box of the one they were sent to; that one
+  /// gone, both are in sight.
+  @Test func filesOfAChatSinceLeftWaitWithItsWords() async throws {
+    for gone in [false, true] {
+      let rig = try await Rig.online()
+      let show = { (id: String) in _ = try await rig.line.call("chat.show", #"{"chat":"\#(id)","title":"T","messages":[],"takesChat":true}"#) }
+      try await show("phone:owner")
+      rig.phone.tray.addFile(Data("milk".utf8), name: "list.txt")
+      rig.phone.chat.say("and this", files: ["list.txt"])
+      try await show("phone:2")
+      _ = try await rig.line.call("chat.status", #"{"chat":"phone:owner","said":"and this","error":"why","gone":\#(gone)}"#)
+      #expect(rig.phone.tray.files.map(\.name) == (gone ? ["list.txt"] : []) && rig.phone.chat.draft == (gone ? "and this" : ""))
+      try await show("phone:owner")
+      #expect(rig.phone.tray.files.map(\.name) == (gone ? [] : ["list.txt"]) && rig.phone.chat.draft == (gone ? "" : "and this"))
+    }
+  }
+
   @Test func filesComeBackWithWordsAStopTookBeforeKOSReadThem() async throws {
     let rig = try await Rig.online()
     rig.phone.chat.say("book the flight")

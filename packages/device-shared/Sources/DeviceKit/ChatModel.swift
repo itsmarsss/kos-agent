@@ -291,7 +291,16 @@ public final class ChatModel: ObservableObject {
     var mark: HeardMark?
     /// The owner had typed on what was heard.
     var edited = false
+    /// Said after a /new, for the chat it makes.
+    var forNew = false
+    /// KOS said it has them.
+    var taken = false
   }
+  /// Words sent from here to a chat since left, by its place, the newest few: KOS may still give them back.
+  private var left: [(place: String, sent: OnWay)] = []
+  private static let leftKept = 20
+  /// Words KOS may still refuse: on their way here, or to a chat since left.
+  public var unsettled: [String] { sending + left.filter { !$0.sent.taken }.map(\.sent.words) }
   @Published private var onWay: [OnWay] = [] {
     didSet { sendingFiles = sendingFiles.filter { sending.contains($0.key) } }
   }
@@ -306,6 +315,16 @@ public final class ChatModel: ObservableObject {
   }
   /// Any of the words on their way were sent from here.
   public var sentFromHere: Bool { onWay.contains(where: \.mine) }
+  /// This KOS runs words in the chat they name (`ChatShow.takesChat`), so the last of them may go as that one is left.
+  private var takesChat = false
+  /// The /new said here, until the chat it makes is shown or KOS says it made none.
+  private var begun: String?
+  /// The chat what the owner says or sets now is for, as KOS is told it: nil names none, before a KOS that takes names
+  /// has shown a chat.
+  public var target: ChatTarget? {
+    guard takesChat else { return nil }
+    return begun == nil ? conversation.map(ChatTarget.chat) ?? .new : .new
+  }
   /// Told as this chat is about to be left for another, by the owner here or by KOS: what is being heard is its own.
   public var leaving: () -> Void = {}
   private var settle: () -> Void = {}
@@ -537,12 +556,13 @@ public final class ChatModel: ObservableObject {
     hint = nil
     // A command is about the chat, not the app: it goes without the selection, which waits for the next words.
     let command = !how.spoken && ChatMenus.isCommand(said)
-    if command, said.split(separator: " ").first == "/new" { leaveForAnother() }
+    let another = command && said.split(separator: " ").first == "/new"
+    if another { leaveForAnother() }
     let quoted = command || !quoting ? nil : quote
     if !command {
       if !files.isEmpty { sendingFiles[said] = files }
       let mark = how.mark ?? (how.spoken ? HeardMark(duringSession: how.duringSession) : nil)
-      onWay.append(OnWay(words: said, mine: true, mark: mark, edited: edited))
+      onWay.append(OnWay(words: said, mine: true, mark: mark, edited: edited, forNew: begun != nil))
       unshown = true
     }
     if let quoted {
@@ -551,6 +571,7 @@ public final class ChatModel: ObservableObject {
     }
     working = true
     send(said, quoted, how)
+    if another { begun = said }
     // Words to a chat whose session the owner holds hand it back with them, when their hand sent them: typed, or
     // heard under their press or their key (or the pause was only the voice's own). KOS takes them at its next
     // step, and nobody has to press Hand back first. Not from under their hands: mid-drag or mid-word elsewhere,
@@ -590,7 +611,7 @@ public final class ChatModel: ObservableObject {
   /// to the first: the chat a status named them in, or, before any did, the first one shown. An ask made in the chat now
   /// shown stays, though it came
   /// before it was: the first chat's first turn can ask while the window still shows none.
-  public func show(conversation: String?, title: String, lines: [Line], times: [Date?] = [], notice: (text: String, from: String?, waiting: Bool)? = nil, answering: String? = nil, mode: ChatMode = .ask, pictures: [Int: String] = [:]) {
+  public func show(conversation: String?, title: String, lines: [Line], times: [Date?] = [], notice: (text: String, from: String?, waiting: Bool)? = nil, answering: String? = nil, mode: ChatMode = .ask, takesChat: Bool = false, pictures: [Int: String] = [:]) {
     let fresh = conversation != self.conversation
     if fresh, self.conversation != nil {
       leaving()
@@ -598,6 +619,18 @@ public final class ChatModel: ObservableObject {
     }
     // Words sent while no chat was shown are on their way to the chat they went in, what their turn saw with them.
     let theirs = self.conversation == nil && (upcoming.map { $0 == conversation } ?? unshown)
+    if fresh && !theirs {
+      let last = place
+      left += onWay.filter { $0.mine && !$0.forNew }.map { (place: last, sent: $0) }
+      left = left.suffix(Self.leftKept)
+      // Said after a /new, they are on their way to the chat it made.
+      onWay = onWay.filter(\.forNew)
+    }
+    if fresh || answering == begun {
+      begun = nil
+      for at in onWay.indices { onWay[at].forNew = false }
+    }
+    self.takesChat = takesChat
     if fresh && !theirs {
       self.pictures = [:]
       pictureOrder = []
@@ -608,7 +641,7 @@ public final class ChatModel: ObservableObject {
       return nil
     }
     // Still waiting until the chat has them.
-    onWay = fresh && !theirs ? [] : onWay.filter { !said.contains($0.words) }
+    onWay.removeAll { said.contains($0.words) }
     var kept = fresh ? [] : notices.filter { !$0.waiting }
     if let notice { kept.append(Notice(after: said.count, text: notice.text, from: notice.from, waiting: notice.waiting, said: answering)) }
     notices = kept
@@ -672,14 +705,16 @@ public final class ChatModel: ObservableObject {
   }
 
   /// The owner asks for another chat: what they had finished saying goes to this one before KOS is asked, and the rest
-  /// stays in its box. A chat KOS shows by itself is another matter: what was said would go to that one.
+  /// stays in its box, as all of it does with a KOS that would run it in the other chat. A chat KOS shows by itself is
+  /// another matter: what was said would come after it.
   public func leaveForAnother() {
-    settle()
+    if takesChat { settle() }
     leaving()
   }
 
   /// The chat shown, on its KOS.
-  private var place: String { "\(source) \(conversation ?? "")" }
+  private var place: String { place(of: conversation) }
+  private func place(of chat: String?) -> String { "\(source) \(chat ?? "")" }
 
   /// The chat shown is left: its box waits for it.
   private func putAway() {
@@ -748,6 +783,7 @@ public final class ChatModel: ObservableObject {
   /// Every chat's box is emptied: their KOS is forgotten.
   public func forgetBoxes() {
     boxes = [:]
+    left = []
     draft = ""
   }
 
@@ -757,8 +793,10 @@ public final class ChatModel: ObservableObject {
   /// words `said` before KOS read them, and these are the words as they stood.
   public func status(
     taken: Bool, story: String??, from: String? = nil, error: String?, said: String? = nil, conversation: String? = nil, waiting: Wait? = nil, held: Bool = false,
-    command: Bool? = nil, unread: String? = nil
+    command: Bool? = nil, unread: String? = nil, gone: Bool = false
   ) {
+    if error != nil, said == begun { begun = nil }
+    if let conversation, self.conversation != nil, conversation != self.conversation { return ofLeft(conversation, taken: taken, error: error, said: said, unread: unread, gone: gone) }
     guard isAbout(conversation, said: said, taken: taken) else { return }
     if let error, let unread {
       // One message given back. The turn that was stopped is still ending, and ends by its own status: its words are
@@ -788,6 +826,7 @@ public final class ChatModel: ObservableObject {
       return
     }
     if taken {
+      if let at = onWay.lastIndex(where: { $0.words == said && $0.mine }) { onWay[at].taken = true }
       // Words said somewhere else (on the dashboard, in a Chrome) show here on their way, as if typed here.
       // What KOS took as a command (/stop) is never in the chat's words, so it is never on its way to them.
       if let said, command ?? said.hasPrefix("/") {
@@ -819,6 +858,28 @@ public final class ChatModel: ObservableObject {
     case .none:
       break
     }
+  }
+
+  /// What KOS says of words sent to a chat since left. Given back, they wait in its box, or, that chat gone, in the one
+  /// in sight; ones KOS had begun on are in the chat already.
+  private func ofLeft(_ chat: String, taken: Bool, error: String?, said: String?, unread: String?, gone: Bool) {
+    let at = left.lastIndex { $0.place == place(of: chat) && $0.sent.words == said }
+    if taken, let at { left[at].sent.taken = true }
+    guard let error else { return }
+    let sent = at.map { left.remove(at: $0).sent }
+    guard unread != nil || sent?.taken == false else { return }
+    // How words not known here any more were said is not known either: they are taken for heard.
+    let back = OnWay(words: unread ?? sent?.words ?? "", mark: sent == nil ? HeardMark(duringSession: true) : sent?.mark, edited: sent?.edited == true)
+    self.error = gone ? error : VoiceWords.moved
+    if gone { backInBox([back]) } else { keep(back, in: place(of: chat)) }
+  }
+
+  /// Words given back to the box of a chat not in sight, ahead of what it holds.
+  private func keep(_ back: OnWay, in place: String) {
+    guard !back.words.isEmpty else { return }
+    let box = boxes[place], typed = back.mark == nil || back.edited
+    let mark = back.mark.map { mark in box?.mark?.joined(mark) ?? mark } ?? box?.mark
+    boxes[place] = ([back.words, box?.draft].compactMap { $0 }.joined(separator: "\n"), mark, typed || box?.typed == true)
   }
 
   /// Whether a turn in `chat` is this window's: the chat shown, or, while none is, the one about to be, as KOS took the
@@ -980,6 +1041,9 @@ public final class ChatModel: ObservableObject {
   public func reset() {
     if conversation != nil { leaving() }
     putAway()
+    left = []
+    begun = nil
+    takesChat = false
     Thumbnails.shared.clear()
     silent = false
     conversation = nil
@@ -1013,6 +1077,9 @@ public final class ChatModel: ObservableObject {
     live = []
     backInBox(onWay.filter(\.mine))
     onWay = []
+    for (place, sent) in left where !sent.taken { keep(sent, in: place) }
+    left = []
+    begun = nil
   }
 
   /// Words KOS did not run, back in the box: ahead of what the owner has typed since, never in place of it.

@@ -131,7 +131,7 @@ final class ChatController {
       self?.tell(.switchTo(conversation: id))
     }
     model.chooseModel = { [weak self] choice in self?.tell(.model(choice)) }
-    model.setMode = { [weak self] mode in self?.tell(.mode(mode)) }
+    model.setMode = { [weak self] mode in self?.tell(.mode(mode, for: self?.model.target)) }
     model.askMentions = { [weak self] q in self?.tell(.mentions(q)) }
     model.close = { [weak self] in self?.close() }
     watchFront()
@@ -207,7 +207,7 @@ final class ChatController {
         showing?.invalidate()
         showing = nil
         // Words the chat does not have yet are still KOS's to take: the wait on them goes on.
-        if model.sending.isEmpty { heardBack() }
+        if model.unsettled.isEmpty { heardBack() }
         scope()
       case .status:
         heardBack()
@@ -246,7 +246,7 @@ final class ChatController {
     for file in files {
       for part in AttachmentPart.parts(id: file.id, name: Self.pictureName, mediaType: "image/png", bytes: file.png) { tell(.attach(part)) }
     }
-    tell(.send(text: text, beside: beside(), quote: quote.map { Quote(text: $0.text, from: $0.from) }, files: files.map(\.id), said: said))
+    tell(.send(text: text, to: model.target, beside: beside(), quote: quote.map { Quote(text: $0.text, from: $0.from) }, files: files.map(\.id), said: said))
     // KOS says it has the words at once; nothing back in a while is a KOS that cannot talk here.
     taking?.invalidate()
     taking = Timer.scheduledTimer(withTimeInterval: Self.takeWithin, repeats: false) { [weak self] _ in
@@ -435,7 +435,7 @@ final class ChatController {
   /// KOS stops the chat's turn, ends its sessions here and withdraws any ask for one.
   func tellStop() {
     model.stopTold()
-    tell(.stop)
+    tell(.stop(chat: model.conversation))
   }
 
   private func heardBack() {

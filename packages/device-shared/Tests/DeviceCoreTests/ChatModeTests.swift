@@ -15,7 +15,7 @@ struct ChatModeTests {
   }
 
   private func data(_ mode: ChatMode) throws -> [String: Any] {
-    let frame = try JSONSerialization.jsonObject(with: ChatEvent.mode(mode).frame()) as? [String: Any]
+    let frame = try JSONSerialization.jsonObject(with: ChatEvent.mode(mode, for: nil).frame()) as? [String: Any]
     #expect(frame?["name"] as? String == "chat.mode")
     return try #require(frame?["data"] as? [String: Any])
   }
@@ -27,6 +27,18 @@ struct ChatModeTests {
     #expect(try show(#""auto":true"#).chatMode == ChatMode(.auto))
     #expect(try show(#""auto":false"#).chatMode == .ask)
     #expect(try show("\"x\":1").chatMode == .ask)
+  }
+
+  /// The chat it is for goes beside it, null for one with no id yet.
+  @Test func namesTheChatTheModeIsFor() throws {
+    func named(_ chat: ChatTarget?) throws -> [String: Any] {
+      let frame = try JSONSerialization.jsonObject(with: ChatEvent.mode(ChatMode(.auto, until: .task), for: chat).frame()) as? [String: Any]
+      return try #require(frame?["data"] as? [String: Any])
+    }
+    let one = try named(.chat("mac:owner"))
+    #expect(one["chat"] as? String == "mac:owner" && one["mode"] as? String == "auto" && one["until"] as? String == "task")
+    #expect(try named(.new)["chat"] is NSNull)
+    #expect(try named(nil)["chat"] == nil)
   }
 
   @Test func writesTheModeAsKOSReadsIt() throws {

@@ -341,6 +341,28 @@ struct PhoneTests {
     #expect(rig.line.redialled == 1)
   }
 
+  /// What the owner says, sets and stops names the chat it is for, one asked for with New chat too.
+  @Test func namesTheChatItIsFor() async throws {
+    let rig = try await Rig.online()
+    let shows = #"{"chat":"phone:owner","title":"iPhone","messages":[],"takesChat":true}"#
+    _ = try await rig.line.call("chat.show", shows)
+    rig.phone.chat.say("water the basil")
+    rig.phone.chat.choose(ChatMode(.auto))
+    rig.phone.chat.stop()
+    for event in ["chat.send", "chat.mode", "chat.stop"] { #expect(rig.line.last(event)?["chat"] as? String == "phone:owner", "\(event)") }
+    // Said, then another chat at once: the words go first, for the one they were said in.
+    rig.phone.voice.press()
+    try await until("listening") { rig.phone.voice.state == .listening }
+    rig.speech.say("and the mint")
+    rig.phone.voice.press()
+    rig.phone.chat.switchTo("phone:2")
+    #expect(rig.line.events.suffix(2) == ["chat.send", "chat.switch"])
+    #expect(rig.line.last("chat.send")?["text"] as? String == "and the mint" && rig.line.last("chat.send")?["chat"] as? String == "phone:owner")
+    rig.phone.chat.say("/new")
+    rig.phone.chat.say("plan the trip")
+    #expect(rig.line.last("chat.send")?["chat"] is NSNull)
+  }
+
   @Test func wordsOnTheirWayWhenTheLineDropsComeBack() async throws {
     let rig = try await Rig.online()
     rig.phone.chat.say("are you there?")
