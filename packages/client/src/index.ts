@@ -125,6 +125,8 @@ export class KosClient {
     hooks?: boolean;
     pid?: number;
     workspace?: string;
+    /** How the host holds commands in the container (harness, sandbox/landlock.ts). */
+    host?: { commands?: { holds: "all" | "part" | "none" | "refused"; detail?: string } };
   }> {
     return this.get("/api/status");
   }
@@ -243,7 +245,7 @@ export class KosClient {
 
   /** The servers in mcp.json, with whether each is up. */
   mcpServers(): Promise<{
-    servers: Array<{ name: string; transport: string; command: string; enabled: boolean; risk: string; connected?: boolean; tools?: string[]; error?: string }>;
+    servers: Array<{ name: string; transport: string; command: string; enabled: boolean; risk: string; approval?: { state: "approved" | "waiting" | "refused"; ask?: number }; connected?: boolean; tools?: string[]; error?: string }>;
   }> {
     return this.get("/api/mcp");
   }

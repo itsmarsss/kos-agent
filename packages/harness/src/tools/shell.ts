@@ -282,6 +282,7 @@ export function createShellModule(options: ShellModuleOptions = {}): KosModule {
   const maxOutput = options.maxOutput ?? SHELL_MAX_OUTPUT;
   const contained = options.contained ?? isContained();
   const wall = containerWall(contained)?.holds;
+  const walled = wall !== undefined && wall !== "none";
   const onMac = !contained && (options.platform ?? process.platform) === "darwin";
   return {
     manifest: {
@@ -304,8 +305,8 @@ export function createShellModule(options: ShellModuleOptions = {}): KosModule {
               ? "Every command asks the owner first, even one that only reads. "
               : "A command line that only reads (ls, cat, grep, find, git status/log/diff, and the like, joined by pipes or &&) runs without asking, offline and unable to write; anything that writes, runs code or reaches the network asks the owner first. ") +
             "To see a project's packages, read package.json with files.read; pnpm and yarn ask. Output is capped; long runs time out. " +
-            (wall === "all" || wall === "part" ? "It has no /tmp here: write temporary files in $TMPDIR. " : "") +
-            (contained && wall !== "all" ? "" : "A program an earlier command left running is out of reach: the owner stops it, in a terminal. ") +
+            (walled ? "It has no /tmp and no terminal here: write temporary files in $TMPDIR. " : "") +
+            (wall === "none" || wall === "part" ? "" : "A program an earlier command left running is out of reach: the owner stops it, in a terminal. ") +
             `In a project's or a blob's chat it writes only in your own folder and scratch/; writes: "${WIDE_WRITES}" lets it write anywhere in the workspace, which the owner is asked for by name. ` +
             (onMac ? `It reaches no unix socket outside the workspace, so no docker, tmux or ssh-agent, but with sockets: "${OUTSIDE_SOCKETS}", which the owner is asked for every time. ` : "") +
             "kos.sqlite, KOS's own database, is refused here, not asked about: jobs, chats, tasks, blobs and memory are read through cron.list, chats.list, tasks.list, blobs.list and memory.recall.",
@@ -357,7 +358,7 @@ export function createShellModule(options: ShellModuleOptions = {}): KosModule {
         {
           floor: "risky",
           // In a container whose kernel has no Landlock a project's command is not held to its folder, and the card says so.
-          why: () => (wall === "none" && writeScope(ws, ctx) ? "a command that may write anywhere in the workspace: only the container holds it" : "a command that may write"),
+          why: () => (containerWall(contained)?.holds === "none" && writeScope(ws, ctx) ? "a command that may write anywhere in the workspace: only the container holds it" : "a command that may write"),
           // In the container a read-only line asks as any line does, whatever Landlock holds there.
           relax: (input) => !contained && !outside(input) && typeof input["command"] === "string" && readOnly(input["command"]) !== undefined,
           // Writing the whole workspace is its own ask, beyond Auto; run somewhere outside the turn's own folder, the card says where.

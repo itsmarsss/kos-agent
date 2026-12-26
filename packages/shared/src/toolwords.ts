@@ -112,6 +112,7 @@ export const TOOL_WORDS: Readonly<Record<string, string>> = {
   "blobs.resume": "Resume a blob",
   "blobs.remove": "Remove a blob",
   "builds.run": "Start a build",
+  "mcp.trust": "Start an MCP server",
   "daemons.create": "Set up a background program",
   "daemons.list": "List background programs",
   "daemons.start": "Start a background program",

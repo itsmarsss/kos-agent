@@ -6,7 +6,7 @@ import { envFilePath } from "../secrets/envpath.js";
 import { realOf, vaultDir } from "../secrets/vault.js";
 import { bubblewrap, bwrapCommand } from "./bwrap.js";
 import type { JailNat } from "./jailrun.js";
-import { commandWall, landlock, landlockCommand, type CommandWall } from "./landlock.js";
+import { commandWall, landlock, landlockCommand, landlockForRun, type CommandWall } from "./landlock.js";
 import { OWN_PROCESSES_ONLY } from "./processes.js";
 import { backupFile, connectionsDir, registryFile } from "../connections/registry.js";
 import { googleDir, googlePort } from "../google/account.js";
@@ -54,8 +54,8 @@ export interface JailOptions {
   contained?: boolean;
   /**
    * True for a program the container alone does not hold: Landlock narrows it
-   * there, as far as the kernel's can (landlock.ts). The shell's and
-   * Python's runs so far; the rest run as the container lets them.
+   * there, as far as the kernel's can (landlock.ts). The shell's, Python's,
+   * TeX's and a search's runs so far; the rest run as the container lets them.
    */
   landlock?: boolean;
   /** The bwrap that jails on Linux, or false for none: found and tried once when not given. */
@@ -308,7 +308,7 @@ export function ownJailHolds(platform: NodeJS.Platform = process.platform, bwrap
   return ownJail(platform, bwrap) && (platform === "linux" || !contained);
 }
 
-/** How far the shell's and Python's runs are held in the container; nothing to say outside it. */
+/** How far a command is held in the container, as last found; nothing to say outside it. */
 export function containerWall(contained: boolean = isContained()): CommandWall | undefined {
   if (!contained) return undefined;
   return ownJailHolds(process.platform, undefined, true) ? { holds: "all" } : commandWall(landlock());
@@ -322,7 +322,9 @@ export function jailedProgram(file: string, args: string[], options: JailOptions
   if (bwrap) return bwrapCommand(bwrap, file, args, { ...options, secretFiles: options.secretFiles ?? kosSecretFiles() });
   // The container is the jail. Landlock narrows a run in it, but not off KOS's ports or the network, so shell.run is never Auto's in it.
   if (options.contained ?? isContained()) {
-    const wall = options.landlock && platform === "linux" ? landlock() : undefined;
+    const wall = options.landlock && platform === "linux" ? landlockForRun() : undefined;
+    // Only the kernel's own no lets a run go without the wall.
+    if (wall && "why" in wall && wall.unsure) throw new Error(`not run, as its sandbox could not be set up: ${wall.why}. Try again`);
     if (wall && "abi" in wall) return landlockCommand(wall, file, args, { ...options, homes: options.homes ?? shutHomes(), secretFiles: options.secretFiles ?? kosSecretFiles() });
     return { file, args };
   }

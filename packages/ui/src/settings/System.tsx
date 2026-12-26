@@ -9,12 +9,12 @@ import { onMacHost } from "./scope.js";
 import { ScreenCard } from "./ScreenCard.js";
 import { UpdatesCard } from "./Updates.js";
 
-const WALLS = { all: "Walled off", part: "Partly walled off", none: "Not walled off" };
+const WALLS = { all: "Commands walled off", part: "Commands partly walled off", none: "Commands not walled off", refused: "Commands refused" };
 
 /** How far the container's commands are kept from KOS's keys, and why not whole; nothing to say off a VM. */
 export function commandsFact({ commands }: Pick<HostFacts, "commands">): StatusFact[] {
   if (!commands) return [];
-  return [{ label: "Commands", value: WALLS[commands.holds], ...(commands.detail ? { detail: commands.detail, tone: "warn" } : {}) }];
+  return [{ label: "Sandbox", value: WALLS[commands.holds], ...(commands.detail ? { detail: commands.detail, tone: "warn" } : {}) }];
 }
 
 /** Where KOS runs, its version and updates, what this device measures of its screen, restarting it, and halting it. */

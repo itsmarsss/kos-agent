@@ -8,8 +8,8 @@ describe("what Settings, System says of commands in the container", () => {
   });
 
   it("says they are walled off, and warns with the reason where they are not", () => {
-    expect(commandsFact({ commands: { holds: "all" } })).toEqual([{ label: "Commands", value: "Walled off" }]);
-    expect(commandsFact({ commands: { holds: "part", detail: "why" } })).toEqual([{ label: "Commands", value: "Partly walled off", detail: "why", tone: "warn" }]);
-    expect(commandsFact({ commands: { holds: "none", detail: "why" } })).toMatchObject([{ value: "Not walled off", tone: "warn" }]);
+    expect(commandsFact({ commands: { holds: "all" } })).toEqual([{ label: "Sandbox", value: "Commands walled off" }]);
+    expect(commandsFact({ commands: { holds: "part", detail: "why" } })).toEqual([{ label: "Sandbox", value: "Commands partly walled off", detail: "why", tone: "warn" }]);
+    expect(commandsFact({ commands: { holds: "none", detail: "why" } })).toMatchObject([{ value: "Commands not walled off", tone: "warn" }]);
   });
 });

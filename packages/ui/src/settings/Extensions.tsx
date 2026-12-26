@@ -61,7 +61,7 @@ export function ExtensionsTab({ sub }: { sub: InnerTab | undefined }): ReactElem
       <StatusStrip
         facts={[
           { label: "Skills", value: count(skills?.list), ...(skills?.invalid.length ? { detail: `${skills.invalid.length} could not be read`, tone: "warn" as const } : {}) },
-          { label: "MCP servers", value: count(mcp ?? undefined), ...(mcp?.some((m) => m.error) ? { detail: "One is not connected", tone: "warn" as const } : {}) },
+          { label: "MCP servers", value: count(mcp ?? undefined), ...(mcp?.some((m) => m.error) ? { detail: "One is not connected", tone: "warn" as const } : mcp?.some(waits) ? { detail: "One waits for your yes", tone: "warn" as const } : {}) },
           { label: "Modules", value: count(modules ? [...modules.builtins, ...modules.list.filter((m) => !m.blueprint)] : undefined) },
         ]}
       />
@@ -124,6 +124,18 @@ function Skills({ listed, reload }: { listed: Listed<SkillInfo>; reload: () => v
   );
 }
 
+const waits = (s: McpServerInfo): boolean => s.enabled && s.approval?.state === "waiting";
+
+/** What a server is doing, or what it waits on. */
+export function serverState(s: McpServerInfo): string {
+  if (!s.enabled) return "Off";
+  if (s.approval?.state === "refused") return "Off: you said no";
+  if (waits(s)) return "New or changed in mcp.json. It starts once you approve it.";
+  if (s.error) return `Not connected: ${s.error}`;
+  if (!s.connected) return "Starting";
+  return `Serving ${s.tools?.length ?? 0} tool${s.tools?.length === 1 ? "" : "s"}${s.projects.length ? ` · ${s.projects.join(", ")}` : ""}`;
+}
+
 function McpServers({ servers, reload }: { servers: McpServerInfo[] | null; reload: () => void }): ReactElement {
   return (
     <>
@@ -135,7 +147,8 @@ function McpServers({ servers, reload }: { servers: McpServerInfo[] | null; relo
             label={s.name}
             field="MCP servers"
             pills={<span className="tag">{s.transport}</span>}
-            description={!s.enabled ? "Off" : s.error ? `Not connected: ${s.error}` : s.connected ? `Serving ${s.tools?.length ?? 0} tool${s.tools?.length === 1 ? "" : "s"}${s.projects.length ? ` · ${s.projects.join(", ")}` : ""}` : "Starting"}
+            description={serverState(s)}
+            {...(waits(s) && s.approval?.ask !== undefined ? { below: <a className="btn btn--sm" href={hrefFor({ name: "inbox", id: s.approval.ask })}>Review</a> } : {})}
             about={
               <>
                 <span className="setting-value--mono">{s.command}</span> · {s.risk === "safe" ? "all tools safe" : "risky: each call asks"}
@@ -144,7 +157,7 @@ function McpServers({ servers, reload }: { servers: McpServerInfo[] | null; relo
             }
             actions={[{ label: "Remove", danger: true, act: () => act(api.removeMcpServer(s.name), `Removed ${s.name}`, reload), confirm: { text: `Remove ${s.name} from mcp.json? Its tools go at once.`, yes: `Remove ${s.name}` } }]}
           >
-            <EnabledSwitch name={s.name} on={s.enabled} write={(v) => api.setMcpServerEnabled(s.name, v)} reload={reload} />
+            <EnabledSwitch name={s.name} on={s.enabled && s.approval?.state !== "refused"} write={(v) => api.setMcpServerEnabled(s.name, v)} reload={reload} />
           </MenuRow>
         ))}
       </SettingsCard>

@@ -5,7 +5,7 @@ import { delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
-import { containerWall, isContained, Kernel, SecretsRegistry, Vault } from "@kos/harness";
+import { containerWall, isContained, Kernel, SecretsRegistry, Vault, type CommandWall } from "@kos/harness";
 
 import { credentialsDir, envFilePath } from "./env.js";
 import { serviceTurnedOff } from "./service.js";
@@ -16,6 +16,8 @@ const exec = promisify(execFile);
 export interface DoctorOptions {
   workspace: string;
   envPath?: string;
+  /** How the running host holds commands: its own answer, where one is up. */
+  hostWall?: () => Promise<CommandWall | undefined>;
 }
 
 /** Resolve an executable on PATH without a shell, so aliases cannot fake a hit. */
@@ -141,9 +143,9 @@ export async function runDoctor(options: DoctorOptions): Promise<string> {
   const ws = options.workspace || join(homedir(), "kos-workspace");
   const enable = await serviceTurnedOff(ws);
   if (enable) warn("launchd", `KOS is turned off there and will not start at login; turn it on with: ${enable}`);
-  const wall = containerWall();
+  const wall = containerWall() && ((await options.hostWall?.().catch(() => undefined)) ?? containerWall());
   if (wall?.detail) warn("commands in the container", wall.detail);
-  else if (wall) check(true, "commands in the container", "kept from KOS's keys and home");
+  else if (wall) check(true, "commands in the container", "walled off from KOS's keys and home");
   const transcripts = leftoverTranscripts(ws);
   if (transcripts.length) {
     warn("Claude Code transcripts", `${transcripts.length} kept from before KOS turned them off, holding unscrubbed tool results; delete them once read: ${[...new Set(transcripts.map((p) => dirname(p)))].join(", ")}`);

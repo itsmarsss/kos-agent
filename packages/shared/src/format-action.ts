@@ -733,6 +733,8 @@ export function summarizeAction(
       return `Run the schedule ${named("schedule", a.id, `#${fmtVal(a.id)}`)} now`;
     case "builds.run":
       return `Start a build in ${fmtVal(a.dir)}: ${fmtVal(a.task)}`;
+    case "mcp.trust":
+      return `${a.changed === true ? "Changed" : "New"} server in mcp.json: ${fmtVal(a.server)}`;
     case "daemons.create":
       return `Create daemon “${fmtVal(a.name)}”: ${fmtVal(a.runtime)} ${fmtVal(a.entry)}${Array.isArray(a.args) && a.args.length ? ` ${fmtVal(a.args.join(" "))}` : ""}`;
     case "daemons.start":

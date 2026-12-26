@@ -1,4 +1,4 @@
-import { fullAccessElsewhere, PRIVATE_TOOLS, summarizeAction, toolWords, typedVia, usesSecret, type ActionHome, type AskDetached, type DecidedVia, type LapseVia } from "@kos/shared";
+import { fullAccessElsewhere, PRIVATE_TOOLS, SERVER_TRUST, summarizeAction, toolWords, typedVia, usesSecret, type ActionHome, type AskDetached, type DecidedVia, type LapseVia } from "@kos/shared";
 
 import type { DecidedHow, PendingAction } from "../ops/approvals.js";
 import type { PermissionContext } from "../ops/permissions.js";
@@ -85,7 +85,7 @@ function argsOf(args: string): Record<string, unknown> {
  */
 export function detachedAs(action: Pick<PendingAction, "tool" | "waits" | "detachedAt">, detached: ToolRisk["detached"]): AskDetached | undefined {
   if (action.waits && action.detachedAt === null) return undefined;
-  if (action.tool.startsWith(BUILD_ACTION_PREFIX) || orphanFate(action, detached) === "lapses") return undefined;
+  if (action.tool.startsWith(BUILD_ACTION_PREFIX) || action.tool === SERVER_TRUST || orphanFate(action, detached) === "lapses") return undefined;
   return action.detachedAt !== null ? "stopped" : "unwaited";
 }
 
@@ -403,6 +403,11 @@ export class Decisions {
     if (awaited) return done({ ok: true, message: `Approved @approval:${id}. ${toolWords(action.tool)}: running now.` });
 
     const by = decidedBy ?? d.ownerId;
+    // The gate that asked starts the server on this yes (tools/mcpgate.ts): no tool runs, and no chat waits.
+    if (action.tool === SERVER_TRUST) {
+      d.audit.record({ tool: action.tool, args: stored, result: "approved", isError: false, riskTier: "risky", userId: by, decidedVia: how.via, approvalId: id });
+      return done({ ok: true, message: "Approved. KOS starts the server now." });
+    }
     if (action.tool.startsWith(BUILD_ACTION_PREFIX)) {
       const wanted = action.tool.slice(BUILD_ACTION_PREFIX.length);
       d.audit.record({ tool: action.tool, args: stored, result: `approved; the build runs ${wanted} itself`, isError: false, riskTier: "risky", userId: by, decidedVia: how.via, approvalId: id, ...(action.conversationId ? { conversationId: action.conversationId } : {}), ...(action.runId !== null ? { runId: action.runId } : {}) });
@@ -477,7 +482,7 @@ export class Decisions {
     const awaited = d.approvals.isAwaited(id);
     const denied = d.approvals.deny(id, decidedBy ?? d.ownerId, decidedHow(place));
     if (!denied) return { ok: false, message: `no pending action #${id}` };
-    if (awaited) return { ok: true, message: `Declined #${id}.` };
+    if (awaited || denied.tool === SERVER_TRUST) return { ok: true, message: `Declined #${id}.` };
     if (denied.tool.startsWith(BUILD_ACTION_PREFIX)) {
       return { ok: true, message: `Declined. The build was told it may not ${denied.tool.slice(BUILD_ACTION_PREFIX.length)}.` };
     }

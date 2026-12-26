@@ -82,7 +82,7 @@ function str(input: Record<string, unknown>, key: string): string {
  */
 function grepProgram(ws: Workspace, rgPath: string, args: string[], hidden: string[]): JailedCommand {
   try {
-    return jailedProgram(rgPath, args, { workspaceRoot: ws.root, writes: [], hidden, network: false, sealed: true });
+    return jailedProgram(rgPath, args, { workspaceRoot: ws.root, writes: [], hidden, network: false, sealed: true, landlock: true });
   } catch {
     return { file: rgPath, args };
   }

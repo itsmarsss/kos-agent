@@ -126,6 +126,7 @@ export function createTexModule(options: TexModuleOptions = {}): KosModule {
               sealed: true,
               services: BUNDLE_SERVICES,
               contained,
+              landlock: true,
               ...(options.platform ? { platform: options.platform } : {}),
               ...(options.bubblewrap !== undefined ? { bubblewrap: options.bubblewrap } : {}),
             });

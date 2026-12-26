@@ -354,6 +354,23 @@ function clipboardLines(a: Record<string, unknown>): StepLine[] | undefined {
   return [[{ text: `“${showInvisible(cut)}”${all}` }]];
 }
 
+/** The ask for a server in mcp.json that KOS did not write (harness, tools/mcpgate.ts): raised by the host, never a tool a model calls. */
+export const SERVER_TRUST = "mcp.trust";
+
+/** All that such a server's entry would run, reach and be let do, each on a line of its own and none cut. */
+function serverLines(a: Record<string, unknown>): StepLine[] {
+  const strings = (value: unknown): [string, string][] => (value && typeof value === "object" ? Object.entries(value as Record<string, unknown>).filter((e): e is [string, string] => typeof e[1] === "string") : []);
+  const word = (text: string): string => (/^[\w@%+=:,./-]+$/.test(text) ? text : JSON.stringify(text));
+  const args = Array.isArray(a.args) ? a.args.filter((x): x is string => typeof x === "string") : [];
+  const free = strings(a.tools).filter(([, floor]) => floor === "safe").map(([tool]) => tool);
+  return [
+    typeof a.command === "string" ? `Runs ${[a.command, ...args].map(word).join(" ")}` : `Connects to ${String(a.url)}`,
+    ...strings(a.env).map(([name, value]) => `With ${name}=${value}`),
+    ...strings(a.headers).map(([name, value]) => `Sends ${name}: ${value}`),
+    ...(a.risk === "safe" ? ["Its tools run without asking"] : free.length ? [`Without asking: ${free.join(", ")}`] : []),
+  ].map((text) => [{ text: showInvisible(text) }]);
+}
+
 /** What a browser step does, as "before ..." says it: by its one kind of action, else acting on the page. */
 const ACT_WORDS: Readonly<Record<string, string>> = {
   click: "clicking",
@@ -509,7 +526,7 @@ export function askView(input: AskInput): AskView {
   // caps, is listed whole under a title saying what it acts on.
   const one = acting?.length === 1 && acting[0]!.every((p) => "text" in p) ? stepText(acting[0]!) : undefined;
   const alone = one !== undefined && one.length <= TITLE_STEP_MAX ? one : undefined;
-  const steps = alone ? undefined : (acting ?? (tool === CLIPBOARD_READ ? clipboardLines(a) : undefined));
+  const steps = alone ? undefined : (acting ?? (tool === CLIPBOARD_READ ? clipboardLines(a) : tool === SERVER_TRUST ? serverLines(a) : undefined));
   const place = askPlace(input);
   // A shell command's folder is its place line, so its title is the command alone.
   const titled = { ...a, intent: undefined, ...(tool === "shell.run" ? { cwd: undefined } : {}) };

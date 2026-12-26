@@ -1483,6 +1483,7 @@ export async function handleApiRequest(
     // Off on request: a test, or an owner who wants it in the file first.
     const places = pickPlaces(kernel);
     const server = { ...pickConfig(pick, places), ...(body.enabled === false ? { enabled: false } : {}) };
+    kernel.mcp.gate?.approve({ [pick.name]: server });
     const added = upsertMcpServers(kernel.workspace.root, { [pick.name]: server });
     const status = await kernel.mcp.reload();
     return ok({ added, status: Object.fromEntries(added.map((n) => [n, status[n] ?? { connected: false, tools: [] }])) });
@@ -1503,6 +1504,7 @@ export async function handleApiRequest(
     }
     if (body.risk === "safe") server.risk = "safe";
     if (body.enabled === false) server.enabled = false;
+    kernel.mcp.gate?.approve({ [name]: server });
     const added = upsertMcpServers(kernel.workspace.root, { [name]: server });
     const status = await kernel.mcp.reload();
     return ok({ added, status: Object.fromEntries(added.map((n) => [n, status[n] ?? { connected: false, tools: [] }])) });
@@ -1578,6 +1580,7 @@ export async function handleApiRequest(
       risk: s.risk ?? "risky",
       floors: s.tools ?? {},
       projects: s.projects ?? [],
+      ...(kernel.mcp.gate ? { approval: kernel.mcp.gate.standing(name, s) } : {}),
       ...(status[name] ?? {}),
     }));
     return ok({ servers });
@@ -1598,6 +1601,7 @@ export async function handleApiRequest(
     if (Object.keys(servers).length === 0) {
       return { status: 400, body: { error: "no server in that: it needs a name and a command or a url" } };
     }
+    kernel.mcp.gate?.approve(servers);
     const added = upsertMcpServers(kernel.workspace.root, servers);
     const status = await kernel.mcp.reload();
     return ok({ added, status: Object.fromEntries(added.map((n) => [n, status[n] ?? { connected: false, tools: [] }])) });
@@ -1607,6 +1611,7 @@ export async function handleApiRequest(
     const name = typeof body.name === "string" ? body.name.trim() : "";
     if (!name) return { status: 400, body: { error: "name required" } };
     if (!removeMcpServer(kernel.workspace.root, name)) return { status: 404, body: { error: `no server named ${name} in mcp.json` } };
+    kernel.mcp.gate?.forget(name);
     await kernel.mcp.reload();
     return ok({ removed: name });
   }
@@ -1616,6 +1621,7 @@ export async function handleApiRequest(
     const enabled = body.enabled === true;
     if (!name) return { status: 400, body: { error: "name required" } };
     if (!setMcpServerEnabled(kernel.workspace.root, name, enabled)) return { status: 404, body: { error: `no server named ${name} in mcp.json` } };
+    if (enabled) kernel.mcp.gate?.reconsider(name);
     const status = await kernel.mcp.reload();
     return ok({ name, enabled, ...(status[name] ?? {}) });
   }

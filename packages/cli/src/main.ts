@@ -12,6 +12,8 @@ import {
   AuditLog,
   Kernel,
   MCP_CONFIG_FILE,
+  approveServers,
+  forgetServer,
   MODULES_DIR,
   SKILLS_DIR,
   SKILLS_KEY,
@@ -608,6 +610,7 @@ async function cmdMcp(rootDir: string, rest: string[], flags: Record<string, str
         servers = serversFromJson(entry, arg);
       }
       if (Object.keys(servers).length === 0) throw new Error("no server in that: it needs a name and a command or a url");
+      approveServers(rootDir, servers);
       const added = upsertMcpServers(rootDir, servers);
       console.log(`added ${added.join(", ")} to ${MCP_CONFIG_FILE}; tools are risky until floored safe in the file's "tools" map`);
       await apply();
@@ -621,6 +624,7 @@ async function cmdMcp(rootDir: string, rest: string[], flags: Record<string, str
     }
     if (sub === "remove" && arg) {
       if (!removeMcpServer(rootDir, arg)) throw new Error(`no server named ${arg} in ${MCP_CONFIG_FILE}`);
+      forgetServer(rootDir, arg);
       console.log(`removed ${arg}`);
       await apply();
       return;
@@ -638,7 +642,7 @@ async function cmdMcp(rootDir: string, rest: string[], flags: Record<string, str
         const s = servers[name]!;
         const where = s.command ? [s.command, ...(s.args ?? [])].join(" ") : (s.url ?? "");
         const up = status[name];
-        const state = s.enabled === false ? "off" : up?.connected ? `connected, ${up.tools?.length ?? 0} tools` : up?.error ? `not connected (${up.error})` : "on";
+        const state = s.enabled === false ? "off" : up?.approval?.state === "waiting" ? "waits for your yes in the Inbox" : up?.approval?.state === "refused" ? "off, you said no" : up?.connected ? `connected, ${up.tools?.length ?? 0} tools` : up?.error ? `not connected (${up.error})` : "on";
         console.log(`${name}  ${s.risk ?? "risky"}  ${state}  ${where}`);
       }
       return;
@@ -796,7 +800,7 @@ async function main(): Promise<void> {
   const rootDir = workspaceDir(flags.workspace);
 
   if (command === "doctor") {
-    console.log(await runDoctor({ workspace: rootDir }));
+    console.log(await runDoctor({ workspace: rootDir, hostWall: async () => (await (await resolveLiveClient(rootDir))?.client.status())?.host?.commands }));
     return;
   }
 

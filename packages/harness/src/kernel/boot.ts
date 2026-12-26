@@ -50,6 +50,7 @@ import { ArtifactNotes } from "../systems/artifactnotes.js";
 import { AskTurns } from "../systems/artifactask.js";
 import { createHttpModule } from "../tools/http.js";
 import { createMcpModule, readMcpConfig } from "../tools/mcp.js";
+import { McpGate } from "../tools/mcpgate.js";
 import { createGoogleProvider } from "../google/connection.js";
 import { Connections, serverName } from "../connections/manager.js";
 import { createMicrosoftProvider } from "../connections/microsoft.js";
@@ -275,11 +276,21 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
    * jail. A module or an account sharing a name with an mcp.json server
    * loses: the owner's file wins.
    */
+  const gate = new McpGate({
+    workspaceRoot: workspace.root,
+    approvals,
+    secrets,
+    ownerId: profile.ownerId,
+    reload: () => void mcp.reload().catch((err: unknown) => console.error(`[mcp] ${err instanceof Error ? err.message : String(err)}`)),
+    report: (message) => console.warn(`[mcp] ${message}`),
+  });
   const mcp = createMcpModule({
     workspaceRoot: workspace.root,
     secrets,
+    gate,
     config: () => {
-      const servers = { ...readMcpConfig(workspace.root).servers };
+      // Only as the owner approved each: a command may write the file, and what it names runs in no jail.
+      const servers = gate.sift(readMcpConfig(workspace.root).servers);
       for (const [name, server] of Object.entries(connections.servers())) if (!(name in servers)) servers[name] = server;
       const instancesOf = (module: string): string[] => manifest.listByModule(module).map((p) => p.slug);
       // A module changed since the owner switched it on waits for them to switch it on again.

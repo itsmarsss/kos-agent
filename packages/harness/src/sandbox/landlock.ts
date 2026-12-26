@@ -28,8 +28,12 @@ import { findTrusted } from "./trusted.js";
 /** Readable by every run, and its programs runnable: the image's own, none of it KOS's or the owner's. */
 const SYSTEM = ["/usr", "/bin", "/sbin", "/lib", "/lib64", "/etc", "/opt", "/proc", "/sys/fs/cgroup", "/sys/devices/system"];
 
-/** Written by every run. /tmp is not here: keys saved in Settings are kept there. */
-const DEVICES = ["/dev/null", "/dev/zero", "/dev/full", "/dev/random", "/dev/urandom", "/dev/tty", "/dev/ptmx", "/dev/pts", "/dev/shm"];
+/**
+ * Written by every run. /tmp is not here: keys saved in Settings are kept
+ * there. Nor is a terminal: one of the owner's in the container takes their
+ * sign-in codes and passphrases, and Landlock cannot tell it from a run's own.
+ */
+const DEVICES = ["/dev/null", "/dev/zero", "/dev/full", "/dev/random", "/dev/urandom", "/dev/tty", "/dev/shm"];
 
 /** The oldest Landlock used: the first lets nothing be moved from one folder to another. */
 const OLDEST_ABI = 2;
@@ -154,6 +158,8 @@ export interface Landlock {
 /** Why there is none here, as the owner reads it. */
 export interface NoLandlock {
   why: string;
+  /** The kernel did not say so: the look itself failed, so no run goes without the wall for it, and the next one looks again. */
+  unsure?: true;
 }
 
 const launch = (python: string, plan: LandlockPlan, command: string[]): JailedCommand => ({ file: python, args: ["-IS", "-c", LAUNCHER, JSON.stringify(plan), ...command] });
@@ -166,30 +172,39 @@ export function readProbe(python: string, ran: { status: number | null; stdout: 
   } catch {
     // Said below, in the launcher's own words.
   }
-  if (ran.status !== 0 || typeof said.abi !== "number") return { why: `Landlock could not be tried: ${ran.stderr.trim().split("\n").at(-1) || "no answer"}` };
+  if (ran.status !== 0 || typeof said.abi !== "number") return { why: `Landlock could not be tried: ${ran.stderr.trim().split("\n").at(-1) || "no answer"}`, unsure: true };
   if (said.abi >= OLDEST_ABI) return { python, abi: said.abi };
   if (said.abi === 1) return { why: "this kernel's Landlock is its first, too old to use" };
   if (said.errno === constants.errno.EPERM) return { why: "Docker refuses Landlock's calls: update Docker on the host" };
   if (said.errno === constants.errno.EOPNOTSUPP) return { why: "Landlock is turned off in this kernel (its lsm= setting)" };
-  return { why: "this kernel has no Landlock, or Docker is too old to know it" };
+  if (said.errno === constants.errno.ENOSYS) return { why: "this kernel has no Landlock, or Docker is too old to know it" };
+  return { why: `Landlock could not be tried: error ${said.errno ?? "unknown"}`, unsure: true };
 }
 
-let found: Landlock | NoLandlock | undefined;
-
-/** The Landlock of this machine, tried once with every step a run takes; or why there is none. */
-export function landlock(): Landlock | NoLandlock {
-  found ??= ((): Landlock | NoLandlock => {
-    if (process.platform !== "linux") return { why: "only Linux has Landlock" };
-    const python = findTrusted("python3");
-    if (!python) return { why: "python3 is not in the image" };
-    const filter = offlineFilter();
-    if (!filter) return { why: `no sandbox is made for ${process.arch}` };
-    const { file, args } = launch(python, landlockPlan({ workspaceRoot: "/", writes: [], network: false, secretFiles: [], homes: [] }), []);
-    const ran = spawnSync(file, args, { encoding: "utf8", timeout: 10_000, env: {} });
-    return readProbe(python, { status: ran.status, stdout: ran.stdout ?? "", stderr: ran.stderr || (ran.error?.message ?? "") });
-  })();
-  return found;
+/** Tries a Landlock with every step a run takes, through `ask`; a look that failed is looked at again by the next `forRun`. */
+export function landlockLook(ask: () => Landlock | NoLandlock): { last: () => Landlock | NoLandlock; forRun: () => Landlock | NoLandlock } {
+  let found: Landlock | NoLandlock | undefined;
+  return {
+    last: () => (found ??= ask()),
+    forRun: () => (found && !("unsure" in found) ? found : (found = ask())),
+  };
 }
+
+const look = landlockLook(() => {
+  if (process.platform !== "linux") return { why: "only Linux has Landlock" };
+  if (!offlineFilter()) return { why: `no sandbox is made for ${process.arch}` };
+  const python = findTrusted("python3");
+  if (!python) return { why: "python3 is not in the image", unsure: true };
+  const { file, args } = launch(python, landlockPlan({ workspaceRoot: "/", writes: [], network: false, secretFiles: [], homes: [] }), []);
+  const ran = spawnSync(file, args, { encoding: "utf8", timeout: 10_000, env: {} });
+  return readProbe(python, { status: ran.status, stdout: ran.stdout ?? "", stderr: ran.stderr || (ran.error?.message ?? "") });
+});
+
+/** The Landlock of this machine, or why there is none, as last found: what doctor and Settings say. */
+export const landlock = look.last;
+
+/** The same for a run about to start, looked for again where the last look failed. */
+export const landlockForRun = look.forRun;
 
 function under(path: string, root: string): boolean {
   const rel = relative(root, path);
@@ -234,12 +249,13 @@ export function landlockCommand(wall: Landlock, file: string, args: string[], op
 
 /** How far a command run in the container is held, and what the owner should know of it. */
 export interface CommandWall {
-  holds: "all" | "part" | "none";
+  holds: "all" | "part" | "none" | "refused";
   detail?: string;
 }
 
 /** The wall this Landlock makes, for doctor and Settings. */
 export function commandWall(wall: Landlock | NoLandlock): CommandWall {
+  if ("why" in wall && wall.unsure) return { holds: "refused", detail: `Commands do not run: ${wall.why}. The next one tries again` };
   if ("why" in wall) return { holds: "none", detail: `Commands can read KOS's keys: ${wall.why}` };
   if (wall.abi >= 6) return { holds: "all" };
   return { holds: "part", detail: `Commands can still stop KOS${wall.abi < 3 ? " and empty its files" : ""}: this kernel's Landlock is ${wall.abi}, and 6 is needed` };

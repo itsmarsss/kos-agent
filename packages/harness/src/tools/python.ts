@@ -238,7 +238,7 @@ export function createPythonModule(options: PythonModuleOptions = {}): KosModule
             rmSync(tmp, { recursive: true, force: true });
           }
         },
-        confined ? { floor: "safe" } : { floor: "risky", why: wall === "all" || wall === "part" ? "Python in the container" : "Python with nothing narrower than the host to hold it", beyondAuto: () => CONTAINED_BEYOND_AUTO },
+        confined ? { floor: "safe" } : { floor: "risky", why: contained && wall !== "none" ? "Python in the container" : "Python with nothing narrower than the host to hold it", beyondAuto: () => CONTAINED_BEYOND_AUTO },
       );
     },
   };
