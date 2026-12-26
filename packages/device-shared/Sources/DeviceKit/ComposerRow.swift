@@ -126,7 +126,10 @@ public struct ComposerEnd: View {
     switch control {
     case .repeat: round("repeat", "Hands-free", .bare) { voice.startHandsFree() }
     case .stop:
-      round("stop.fill", chat.stopDown ? "Stopping KOS" : "Stop KOS", help: "Stop KOS (⌘Return)", .danger, action: chat.stop)
+      round("stop.fill", chat.stopDown ? "Stopping KOS" : "Stop KOS", help: "Stop KOS (⌘Return)", .danger) {
+        // Going, it can still be under the second press of two, with nothing left to stop.
+        if chat.stoppable { chat.stop() }
+      }
         .keyboardShortcut(.return, modifiers: .command)
     case .mic: round("mic", "Talk to KOS", .bare, action: listen)
     case .mute, .unmute:
