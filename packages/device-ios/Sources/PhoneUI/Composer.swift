@@ -153,6 +153,7 @@ struct Composer: View {
               .foregroundStyle(Theme.faint)
               .lineLimit(1)
               .allowsHitTesting(false)
+              .accessibilityHidden(true)
               // Shown where the box comes to rest, not on its way there past the chip.
               .id(open)
               .transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.14).delay(0.1)), removal: .identity))
