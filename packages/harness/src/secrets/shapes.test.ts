@@ -97,7 +97,8 @@ describe("scrubShapes finds every card in a run of numbers", () => {
     ["a list marker, an expiry and a CVC around one", "3. 4242 4242 4242 4242 12/27 123", "3. [secret card ••4242] 12/27 123"],
     ["an expiry and a CVC between two", "4242424242424242 12/27 123 5555-5555-5555-4444 01/28 457", "[secret card ••4242] 12/27 123 [secret card ••4444] 01/28 457"],
     ["three, a dash, a slash and encoded spaces between", "1 4242-4242-4242-4242 - 5555%205555%205555%204444/378282246310005 9", "1 [secret card ••4242] - [secret card ••4444]/[secret card ••0005] 9"],
-    ["the same one twice, dotted", "4242.4242.4242.4242.4242.4242.4242.4242", "[secret card ••4242].[secret card ••4242]"],
+    ["the same one twice, dotted, which cannot be told apart", "4242.4242.4242.4242.4242.4242.4242.4242", "[secret card ••4242]"],
+    ["a four-digit number before one, which passes with its first twelve", "pin 4022 5555 5555 5555 4444", "pin [secret card ••4444]"],
     ["a 14-digit Diners between numbers", "7 3056 930902 5904 8", "7 [secret card ••5904] 8"],
   ])("%s", (_how, text, masked) => {
     expect(scrubShapes(`${text}\n`)).toEqual({ text: `${masked}\n`, hits: new Map([["card", masked.split("[").length - 1]]) });
@@ -174,6 +175,20 @@ describe("a run of numbers at random", () => {
       const groups = Array.from({ length: 2 + roll(20) }, kind).flat();
       expect(scrubShapes(groups.join(" ")).hits.get("card") ?? 0, groups.join(" ")).toBe(atAnEnd(groups) ? 1 : 0);
     }
+  });
+
+  it("never leaves a card's last four after a four-digit number before it", () => {
+    const roll = dice(13);
+    let joined = 0;
+    for (let i = 0; i < 6_000; i++) {
+      const body = `4${digits(roll, 14)}`;
+      const card = (body + String([0, 1, 2, 3, 4, 5, 6, 7, 8, 9].find((d) => luhn(body + String(d))))).match(/.{4}/g)!;
+      const before = `4${digits(roll, 3)}`;
+      const out = scrubShapes(`${before} ${card.join(" ")} ok`).text;
+      if (luhn([before, ...card.slice(0, 3)].join(""))) joined += 1;
+      expect(out, `${before} ${card.join(" ")}`).toMatch(new RegExp(`^(?:${before} )?\\[secret card ••${card[3]!}\\] ok$`));
+    }
+    expect(joined).toBeGreaterThan(300);
   });
 
   it("shows no card of two or three among small numbers, however they are written", () => {

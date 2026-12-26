@@ -195,7 +195,7 @@ describe("a stream while the vault is locked", () => {
     for (const [text, masked] of [
       ["Cards 4242 4242 4242 4242 5555 5555 5555 4444 on file.", "Cards [secret card ••4242] [secret card ••4444] on file."],
       ["3. 4242 4242 4242 4242 12/27 123\n4. 3782 822463 10005 / 5555-5555-5555-4444 01/28", "3. [secret card ••4242] 12/27 123\n4. [secret card ••0005] / [secret card ••4444] 01/28"],
-      ["1 4242424242424242 5555%205555%205555%204444 3782-822463-10005 9", "1 [secret card ••4242] [secret card ••4444] [secret card ••0005] 9"],
+      ["1 4242424242424242 5555%205555%205555%204444 7 3782-822463-10005 9", "1 [secret card ••4242] [secret card ••4444] 7 [secret card ••0005] 9"],
     ] as const) {
       for (let n = 1; n <= 60; n++) {
         const { out, after } = streamed(cutUp(text, () => n - 1, n), looks, scrub);

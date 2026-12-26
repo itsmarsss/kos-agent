@@ -59,17 +59,25 @@ interface Card {
   digits: string;
 }
 
-/** Every card in a run that is written as one, begins as an issuer's does and passes Luhn, wherever it is. */
+/**
+ * Every card in a run that is written as one, begins as an issuer's does and
+ * passes Luhn, wherever it is. Ones that overlap are one, by the last one's
+ * digits: a four-digit number before a card can pass with the card's first
+ * twelve, and which is the card cannot be told.
+ */
 function writtenIn(groups: string[]): Card[] {
   const cards: Card[] = [];
-  for (let from = 0; from < groups.length; ) {
+  for (let from = 0; from < groups.length; from++) {
     const layout = LAYOUTS.find((sizes) => {
       if (!sizes.every((size, i) => groups[from + i]?.length === size)) return false;
       const digits = groups.slice(from, from + sizes.length).join("");
       return ISSUED.test(digits) && luhn(digits);
     });
-    if (layout) cards.push({ from, to: from + layout.length, digits: groups.slice(from, from + layout.length).join("") });
-    from += layout?.length ?? 1;
+    if (!layout) continue;
+    const card = { from, to: from + layout.length, digits: groups.slice(from, from + layout.length).join("") };
+    const last = cards.at(-1);
+    if (last && from < last.to) Object.assign(last, { to: Math.max(last.to, card.to), digits: card.digits });
+    else cards.push(card);
   }
   return cards;
 }
