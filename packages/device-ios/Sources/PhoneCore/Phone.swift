@@ -87,7 +87,7 @@ public final class Phone: ObservableObject {
   /// Asked to listen (Ask KOS) before KOS was on the line to hear: it listens once the chat is shown.
   private var listenWhenShown = false
   /// The app is on screen: a line opened to decide from a notification while it is not is closed again after.
-  private var onScreen = false
+  var onScreen = false
   private var loaded = false
   /// Asks KOS said were settled since the line came up, for a decision from a notification to hear its own.
   private var settledByKOS: Set<String> = []
@@ -145,17 +145,26 @@ public final class Phone: ObservableObject {
     guard paired != nil else { return }
     Task { await push.refresh() }
     if chat.online {
+      if listenWhenShown, chat.usable { beginListening() }
       opened()
     } else {
       line?.redialNow()
     }
   }
 
-  /// Off screen: nothing is read aloud to a phone in a pocket. The line is left to the system.
+  /// Off screen: nothing is read aloud to a phone in a pocket, nothing listens, and what was being heard waits in the
+  /// box. The line is left to the system.
   public func background() {
     onScreen = false
+    listenWhenShown = false
     reader.stop()
-    voice.cancel()
+    voice.leave("background")
+  }
+
+  /// Another tab is shown: that is leaving the chat. Listening ends, and what was being heard is its draft.
+  public func leaveChat() {
+    listenWhenShown = false
+    _ = chat.endHearing(by: voice)
   }
 
   /// Ask KOS, from outside the app's screens: listening starts now, or once KOS has shown the chat. Not paired, the
@@ -164,7 +173,8 @@ public final class Phone: ObservableObject {
     guard paired != nil else { return }
     // Never behind an open artifact: the chat it is said in shows.
     artifacts.close()
-    if chat.usable {
+    // Asked for on the way to the screen, it waits for it: nothing listens behind another app.
+    if chat.usable, onScreen {
       beginListening()
     } else {
       listenWhenShown = true
@@ -397,6 +407,7 @@ public final class Phone: ObservableObject {
     }
     chat.list = { [weak self] in self?.tell(.list) }
     chat.hears(by: voice)
+    chat.withFiles = { [weak self] in self?.tray.files.isEmpty == false }
     chat.switchTo = { [weak self] id in
       if id != self?.chat.conversation { self?.chat.leaving() }
       self?.tell(.switchTo(conversation: id))
@@ -417,7 +428,7 @@ public final class Phone: ObservableObject {
     // Spoken words go alone: a question asked hands-free (Ask KOS) takes no file the owner did not see go with it.
     voice.send = { [weak self] words, duringSession, byHand in
       guard let chat = self?.chat else { return }
-      if chat.usable { chat.sayHeard(words) } else { chat.keep(words, duringSession: duringSession, box: byHand ? .append : .ifEmpty, why: VoiceCommand.offlineWords) }
+      if chat.usable { chat.sayHeard(words) } else { chat.keep(words, duringSession: duringSession, box: byHand ? .append : .afterHeard, why: VoiceCommand.offlineWords) }
     }
     // Dictated on to the box: they wait there, or go with it when Send ended them.
     voice.join = { [weak self] words, duringSession, thenSend in
@@ -432,6 +443,7 @@ public final class Phone: ObservableObject {
       self.voice.note = nil
     }
     // The owner's voice wins: a reply being read stops for it.
+    voice.unseen = { [weak self] in self?.onScreen != true }
     voice.willListen = { [weak self] in self?.reader.stop() }
     // A turn ending changes what is running: the glance is asked again.
     watch = Task { [weak self] in

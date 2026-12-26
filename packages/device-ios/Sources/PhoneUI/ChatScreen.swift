@@ -31,7 +31,7 @@ public struct ChatScreen: View {
 
   public var body: some View {
     VStack(spacing: 0) {
-      ChatHeader(chat: chat, open: open)
+      ChatHeader(chat: chat, open: open) { SpeakerOff(reader: phone.reader, voice: phone.voice) }
       Hairline()
       if let line = LineBanner.words(chat) { LineBanner(words: line, tone: chat.link == .connecting ? .muted : .warn) }
       Thread(chat: chat, review: { open(.ask) })
@@ -100,9 +100,10 @@ public struct ChatScreen: View {
 }
 
 /// KOS's face and the chat's name, opening the chats; what waits on the owner in this chat, and a new chat.
-struct ChatHeader: View {
+struct ChatHeader<Sign: View>: View {
   @ObservedObject var chat: ChatModel
   let open: (ChatScreen.Sheet) -> Void
+  @ViewBuilder let sign: Sign
 
   private var mood: BlobMood {
     guard chat.online else { return BlobMood(link: chat.link) }
@@ -141,6 +142,7 @@ struct ChatHeader: View {
       .disabled(!chat.usable)
       .accessibilityLabel("Chat: \(subtitle)")
       .accessibilityHint("Shows your chats")
+      sign
       if !chat.asks.isEmpty {
         HeaderButton(symbol: "hand.raised.fill", label: "\(chat.asks.count) waiting on you", tint: Theme.warn, count: chat.asks.count) { open(.ask) }
       }
@@ -150,6 +152,18 @@ struct ChatHeader: View {
     .padding(.leading, 16)
     .padding(.trailing, 8)
     .padding(.vertical, 6)
+  }
+}
+
+/// Replies are to be spoken, and are not while hands-free listens: it would hear them.
+private struct SpeakerOff: View {
+  @ObservedObject var reader: ReplyReader
+  @ObservedObject var voice: VoiceModel
+
+  var body: some View {
+    if reader.on, voice.handsFree, !voice.muted {
+      Image(systemName: "speaker.slash").font(.kos(.body, .medium)).foregroundStyle(Theme.muted).accessibilityLabel("Speak replies, off")
+    }
   }
 }
 

@@ -23,7 +23,7 @@ public struct PhoneRoot: View {
       } else {
         PhoneHome(phone: phone)
           .modifier(Repairing(flow: phone.pairing, problem: phone.problem))
-          .modifier(Reading(shelf: phone.artifacts, gallery: phone.board.gallery, mode: phone.mode))
+          .modifier(Reading(shelf: phone.artifacts, gallery: phone.board.gallery, mode: phone.mode, opened: phone.leaveChat))
       }
     }
     .id(textSize)
@@ -62,14 +62,19 @@ private struct Reading: ViewModifier {
   @ObservedObject var shelf: ArtifactShelf
   let gallery: GalleryModel
   let mode: ThemeMode
+  /// The chat is out of sight under it.
+  let opened: () -> Void
 
   func body(content: Content) -> some View {
     let open = Binding(get: { shelf.shown != nil }, set: { if !$0 { shelf.close() } })
-    #if os(iOS)
-      content.fullScreenCover(isPresented: open) { viewer }
-    #else
-      content.sheet(isPresented: open) { viewer.frame(width: 390, height: 800) }
-    #endif
+    Group {
+      #if os(iOS)
+        content.fullScreenCover(isPresented: open) { viewer }
+      #else
+        content.sheet(isPresented: open) { viewer.frame(width: 390, height: 800) }
+      #endif
+    }
+    .onChange(of: open.wrappedValue) { _, on in if on { opened() } }
   }
 
   private var viewer: some View {

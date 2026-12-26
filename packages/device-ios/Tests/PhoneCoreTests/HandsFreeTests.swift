@@ -41,6 +41,57 @@ struct HandsFreeTests {
     try await until("listening") { rig.phone.voice.state == .listening }
   }
 
+  /// Another app over it, or the screen locked: listening ends, and what was heard waits in the box, marked. So does a
+  /// Send still waiting for the last words.
+  @Test func leavingTheScreenKeepsTheWords() async throws {
+    for sent in [false, true] {
+      let rig = try await Rig.online()
+      rig.phone.listen()
+      try await until("listening") { rig.phone.voice.state == .listening }
+      rig.speech.say("move the service")
+      if sent { rig.phone.voice.press() }
+      rig.phone.background()
+      #expect(rig.phone.voice.mic == .off && rig.phone.chat.draft == "move the service" && rig.phone.chat.draftHeard)
+      #expect(rig.phone.chat.error == VoiceWords.phone.reason(.away) && !rig.line.events.contains("chat.send"))
+    }
+  }
+
+  /// Nothing opens the microphone behind another app, asked for before the screen went or while it was away.
+  @Test func nothingListensOffScreen() async throws {
+    let rig = try await Rig.online()
+    rig.phone.background()
+    rig.phone.voice.startHandsFree()
+    await settle()
+    #expect(rig.speech.starts == 0)
+    rig.phone.voice.cancel()
+    rig.phone.listen()
+    await settle()
+    #expect(rig.speech.starts == 0)
+    rig.phone.foreground()
+    try await until("listening") { rig.phone.voice.state == .listening }
+
+    let cold = Rig(paired: Rig.pairing)
+    cold.phone.start()
+    cold.phone.listen()
+    cold.phone.background()
+    cold.phone.foreground()
+    cold.line.onStatus?(.connected(name: "iPhone"))
+    _ = try await cold.line.call("chat.show", #"{"chat":"phone:owner","title":"iPhone","messages":[]}"#)
+    await settle()
+    #expect(cold.speech.starts == 0)
+  }
+
+  /// Another tab is another place: hands-free ends, and what was heard is the chat's draft.
+  @Test func anotherTabLeavesTheChat() async throws {
+    let rig = try await Rig.online()
+    rig.phone.voice.startHandsFree()
+    try await until("listening") { rig.phone.voice.state == .listening }
+    rig.speech.say("move the service")
+    rig.phone.leaveChat()
+    #expect(!rig.phone.voice.handsFree && rig.phone.voice.mic == .off)
+    #expect(rig.phone.chat.draft == "move the service" && rig.phone.chat.draftHeard && !rig.line.events.contains("chat.send"))
+  }
+
   @Test func listensToNothingUnpaired() async {
     let rig = Rig()
     rig.phone.start()
