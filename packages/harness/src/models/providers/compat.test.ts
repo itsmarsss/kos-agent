@@ -8,10 +8,12 @@ describe("an OpenAI-compatible endpoint", () => {
   let baseURL: string;
   let seen: { path: string; auth?: string; body: Record<string, unknown> }[];
   let answer: (body: Record<string, unknown>) => unknown;
+  let streams = true;
 
   beforeEach(async () => {
     seen = [];
     answer = () => ({});
+    streams = true;
     server = createServer((req, res) => {
       let raw = "";
       req.on("data", (c: Buffer) => { raw += c.toString(); });
@@ -23,7 +25,7 @@ describe("an OpenAI-compatible endpoint", () => {
           res.end(JSON.stringify({ object: "list", data: [{ id: "local-7b" }, { id: "big-70b", name: "Big 70B" }] }));
           return;
         }
-        if (body["stream"] === true) {
+        if (body["stream"] === true && streams) {
           res.writeHead(200, { "content-type": "text/event-stream" });
           const chunks = [
             { choices: [{ index: 0, delta: { content: "Hel" } }] },
@@ -46,6 +48,14 @@ describe("an OpenAI-compatible endpoint", () => {
   });
   afterEach(async () => {
     await new Promise<void>((r) => server.close(() => r()));
+  });
+
+  it("reads the whole answer of an endpoint that cannot stream, asked once", async () => {
+    streams = false;
+    answer = () => ({ id: "r", object: "chat.completion", created: 0, model: "local-7b", choices: [{ index: 0, finish_reason: "stop", message: { role: "assistant", content: "Whole." } }] });
+    const res = await new OpenAICompatibleProvider(baseURL).generate({ messages: [{ role: "user", content: [{ type: "text", text: "hi" }] }], onDelta: () => undefined }, { model: "local-7b" }, "");
+    expect(res.content).toEqual([{ type: "text", text: "Whole." }]);
+    expect(seen).toHaveLength(1);
   });
 
   it("speaks chat completions with tools, and reads a tool call back", async () => {
