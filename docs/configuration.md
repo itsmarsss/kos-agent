@@ -66,6 +66,9 @@ POST /api/conversations/live { "id": "<chat>", "live": true }
 POST /api/message           { "sessionId": "<chat>", "text": "...", "live": true }
 ```
 
+- `sessionId` names a chat that is there: one made up or deleted is
+  refused with a 400. Leave it out for the Main chat.
+
 - The route needs a provider and a model both, and the provider must be
   one that can hold a live session (`GET /api/settings/live` lists them).
   None ships yet: an adapter is one file against `LiveProvider`
