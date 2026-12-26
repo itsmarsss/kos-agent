@@ -397,7 +397,19 @@ there must come back as it was, so only the exact scrubber and the index
 run on that path; a pasted card is masked by shape at the door, before it is
 stored. Elsewhere a shape leaves a bare JSON number, an unseparated run of
 13 or of 17 or more digits, and a run inside a longer number or an id alone.
-A stream holds back no more than 256 characters for them.
+
+**A reply as it streams** goes out as it comes, scrubbed, all but an end that
+may be the start of a value (`sight.ts`): the longest end that begins any
+stored value in any form it is looked for, a card's or a code's digits
+however they are spaced, and the word they may be in; while the vault is
+locked, the last five characters, any run whose first six match the index,
+and digits or a word that may be a card or a key by its shape. That is a few
+characters of ordinary words, whatever is stored. Only one form keeps a fixed
+hold, a run of digits while the vault is locked: at most 343 characters, the
+longest a card can be written. What is held goes out with the turn's next
+step or its end, and not for what is told beside the words (a chat named, a
+note, a picture). A device's story is scrubbed whole again before it is cut
+into pieces (`computer/src/story.ts`).
 
 When a message is masked while the vault is locked, the turn also tells the
 owner the vault is locked and exact masking is off until it is unlocked.

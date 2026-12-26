@@ -15,12 +15,10 @@
  */
 
 import { CARD_SEP } from "./shapes.js";
+import { lastWord, type Sighting } from "./sight.js";
 
 /** Values shorter than this are not scanned for: they would match ordinary text. */
 export const MIN_SCANNED = 6;
-
-/** Past this, a stream holds back only enough for a value as it is or JSON-escaped, not its longer encodings. */
-export const STREAM_REACH = 256;
 
 /** What a found value is replaced with; a card number keeps its last four digits, as a receipt does. */
 export function scrubbedLabel(name: string, last4?: string): string {
@@ -50,6 +48,14 @@ const DIGITS_MIN = 12;
  */
 function digitsPattern(digits: string): RegExp {
   return new RegExp(`(?<!\\d)${[...digits].join(`${CARD_SEP}{0,3}`)}(?!\\d)`, "g");
+}
+
+/** A separator of more than one character that has begun and not ended: `%20`, `%C2%A0`. */
+const SEP_BEGUN = "%(?:2|[cC](?:2(?:%[aA]?)?)?)?";
+
+/** The end of a text that may be the start of such a number, whatever stands before it; all its digits count until the next character says it goes no further. */
+function digitsBegun(digits: string): RegExp {
+  return new RegExp([...digits].reduceRight((rest, d, i) => `${d}${i === digits.length - 1 ? "$" : `${CARD_SEP}{0,3}(?:$|${SEP_BEGUN}$|${rest})`}`, ""));
 }
 
 /**
@@ -101,6 +107,8 @@ interface State {
   ends?: number;
   /** The nearest state down the fail chain where a needle ends. */
   out: number;
+  /** How much of a needle has been read here, in UTF-16 units. */
+  depth: number;
 }
 
 interface Needle {
@@ -129,12 +137,20 @@ function codePattern(code: string): RegExp {
   return new RegExp(`${CODE_BEFORE}${[...code.replaceAll("-", "")].map(part).join(between)}${CODE_AFTER}`, "gu");
 }
 
+/** The end of a text that may be the start of a code, as `codePattern` reads one, whatever stands before it. */
+function codeBegun(code: string): RegExp {
+  const parts = [...code.replaceAll("-", "")];
+  const part = (ch: string): string => (/\d/.test(ch) ? `(?:${ch}|%3${ch})` : `[${ch.toLowerCase()}${ch.toUpperCase()}]`);
+  const rest = parts.reduceRight((after, ch, i) => `${part(ch)}${i === parts.length - 1 ? "$" : `(?:[ \\u00a0-]|%20|%2[dD])?(?:$|%[23]?$|${after})`}`, "");
+  return new RegExp(`${rest}|%3?$`, "u");
+}
+
 /**
  * Aho-Corasick over every needle, so a long result is read once however many
  * secrets there are. Overlapping matches resolve leftmost, then longest.
  */
 class Automaton {
-  private readonly states: State[] = [{ next: new Map(), fail: 0, out: -1 }];
+  private readonly states: State[] = [{ next: new Map(), fail: 0, out: -1, depth: 0 }];
 
   constructor(private readonly needles: Needle[]) {
     needles.forEach((needle, index) => this.add(needle.text, index));
@@ -146,7 +162,7 @@ class Automaton {
     for (const ch of text) {
       let to = this.states[at]!.next.get(ch);
       if (to === undefined) {
-        to = this.states.push({ next: new Map(), fail: 0, out: -1 }) - 1;
+        to = this.states.push({ next: new Map(), fail: 0, out: -1, depth: this.states[at]!.depth + ch.length }) - 1;
         this.states[at]!.next.set(ch, to);
       }
       at = to;
@@ -173,8 +189,8 @@ class Automaton {
     }
   }
 
-  /** Every needle found in `text`, by UTF-16 offsets. */
-  private find(text: string): Match[] {
+  /** Every needle found in `text`, by UTF-16 offsets, and where the longest one its end may be the start of begins. */
+  find(text: string): { whole: Match[]; open: number } {
     const found: Match[] = [];
     let at = 0;
     let offset = 0;
@@ -187,13 +203,13 @@ class Automaton {
         found.push({ start: offset - needle.text.length, end: offset, name: needle.name });
       }
     }
-    return found;
+    return { whole: found, open: text.length - this.states[at]!.depth };
   }
 
   /** `text` with each found needle replaced, and which secrets were found how often. */
   replace(text: string): { text: string; hits: Map<string, number> } {
     const hits = new Map<string, number>();
-    const found = this.find(text).sort((a, b) => a.start - b.start || b.end - a.end);
+    const found = this.find(text).whole.sort((a, b) => a.start - b.start || b.end - a.end);
     if (found.length === 0) return { text, hits };
     let out = "";
     let from = 0;
@@ -217,61 +233,57 @@ class Automaton {
  */
 export class Scrubber {
   private readonly automaton: Automaton | undefined;
-  /**
-   * How much of a stream to hold back so no value is split between two of
-   * its pieces: one less than the longest needle, an encoded form counted
-   * only up to STREAM_REACH, a value as it is or JSON-escaped in full.
-   */
-  readonly holdBack: number;
   /** Card numbers, each found by its digits however they are spaced. */
-  private readonly numbers: { name: string; pattern: RegExp; last4: string }[] = [];
+  private readonly numbers: { name: string; pattern: RegExp; begun: RegExp; last4: string }[] = [];
   /** One-time codes as they are, each found by its own pattern. */
-  private readonly codes: { name: string; pattern: RegExp }[] = [];
+  private readonly codes: { name: string; pattern: RegExp; begun: RegExp }[] = [];
 
   constructor(
     values: Iterable<Watched>,
     private readonly onHit: (name: string, count: number) => void = () => undefined,
   ) {
     const needles: Needle[] = [];
-    let reach = 0;
     for (const [name, value, mode = "exact"] of values) {
       if (mode === "digits") {
         const digits = value.replace(/\D/g, "");
         if (digits.length < DIGITS_MIN) continue;
-        this.numbers.push({ name, pattern: digitsPattern(digits), last4: digits.slice(-4) });
-        reach = Math.max(reach, digits.length * 19);
+        this.numbers.push({ name, pattern: digitsPattern(digits), begun: digitsBegun(digits), last4: digits.slice(-4) });
         // Its digits as the encodings write them too, as an exact value's are: a page may echo a number in base64 or hex,
         // as it is or written in fours with spaces or dashes.
         for (const written of [digits, ...[" ", "-"].map((sep) => digits.match(/.{1,4}/g)!.join(sep))]) {
           for (const text of needlesOf(written)) {
             if (text === written) continue;
             needles.push({ text, name });
-            reach = Math.max(reach, Math.min(text.length, STREAM_REACH));
           }
         }
         continue;
       }
       if (mode === "code") {
-        this.codes.push({ name, pattern: codePattern(value) });
-        // Spaced, cased and percent-encoded: a code written out in full is several times its length.
-        reach = Math.max(reach, value.length * 6);
+        this.codes.push({ name, pattern: codePattern(value), begun: codeBegun(value) });
         for (const written of new Set([value, value.toUpperCase(), value.toLowerCase()])) {
           for (const text of needlesOf(written)) {
             if (/^[A-Za-z0-9-]+$/.test(text) && text.toLowerCase() === written.toLowerCase()) continue;
             needles.push({ text, name });
-            reach = Math.max(reach, Math.min(text.length, STREAM_REACH));
           }
         }
         continue;
       }
-      const plain = [value, JSON.stringify(value).slice(1, -1)];
-      for (const text of needlesOf(value)) {
-        needles.push({ text, name });
-        reach = Math.max(reach, plain.includes(text) ? text.length : Math.min(text.length, STREAM_REACH));
-      }
+      for (const text of needlesOf(value)) needles.push({ text, name });
     }
     this.automaton = needles.length > 0 ? new Automaton(needles) : undefined;
-    this.holdBack = Math.max(0, reach - 1);
+  }
+
+  /** Every value in text still arriving, in any form looked for, whole or begun at its end. */
+  sight(text: string): Sighting {
+    const exact = this.automaton?.find(text);
+    const whole: Sighting["whole"] = [...(exact?.whole ?? [])];
+    let open = exact?.open ?? text.length;
+    const written = [...this.numbers, ...this.codes];
+    for (const { pattern, begun } of written) {
+      for (const m of text.matchAll(pattern)) whole.push({ start: m.index, end: m.index + m[0].length });
+      open = Math.min(open, begun.exec(text)?.index ?? text.length);
+    }
+    return { whole, open: written.length ? lastWord(text.slice(0, open)) : open };
   }
 
   /** `text` with every known value, in any form looked for, replaced by `[secret <name>]`. */
@@ -282,7 +294,8 @@ export class Scrubber {
   /** `text` scrubbed, and which secrets were found in it how often. */
   found(text: string): { text: string; hits: Map<string, number> } {
     const hits = new Map<string, number>();
-    if (text.length < MIN_SCANNED) return { text, hits };
+    // A code can be shorter than what is looked for exactly.
+    if (text.length < MIN_SCANNED && !this.codes.length) return { text, hits };
     let out = text;
     for (const { name, pattern } of this.codes) {
       out = out.replace(pattern, () => {
