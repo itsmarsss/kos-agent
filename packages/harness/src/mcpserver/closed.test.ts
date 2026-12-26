@@ -300,6 +300,19 @@ describe("what the fourth audit found open", () => {
       expect(w.lastResult(await w.job(app, CALL("systems.project_list", {})))).toContain("connected account this app was not granted");
     });
 
+    it("holds back what a program wrote before it failed", async () => {
+      const slug = reading();
+      const mailed = chatIn(slug);
+      const other = w.app("reader", { mode: "read" });
+      await w.say(mailed, CALL("connections.mail_search", { account: "Work", query: "invoice" }));
+      const execute = w.kernel.registry.execute.bind(w.kernel.registry);
+      const failing = vi.spyOn(w.kernel.registry, "execute").mockImplementation(async (...call) => ({ ...(await execute(...call)), ...(call[0] === "shell.run" ? { isError: true } : {}) }));
+      await w.decided(w.say(mailed, CALL("shell.run", { command: `echo '${MAIL}' > digest.md; exit 1`, writes: ["."] })));
+      failing.mockRestore();
+      expect(existsSync(join(w.kernel.workspace.root, "projects", slug, "digest.md"))).toBe(true);
+      expect((await w.call(other, "files_read", { path: `projects/${slug}/digest.md` })).isError).toBe(true);
+    });
+
     it("keeps an account's text from apps when following it fails, and until it is written down", async () => {
       const mail = chatIn();
       const other = w.app("reader", { mode: "read" });
