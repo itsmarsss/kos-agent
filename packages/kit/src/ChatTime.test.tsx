@@ -91,10 +91,15 @@ describe("the line between messages", () => {
   afterEach(cleanup);
 
   it("names the day, or tells the time after a pause, as text a reader reads, not a rule it skips", () => {
-    render(<TimeLine mark={{ kind: "day", at: Date.now() }} />);
-    expect(screen.queryByRole("separator")).toBeNull();
-    expect(screen.getByText("Today").tagName).toBe("TIME");
-    cleanup();
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 10, 18, 12) });
+    try {
+      render(<TimeLine mark={{ kind: "day", at: Date.now() }} />);
+      expect(screen.queryByRole("separator")).toBeNull();
+      expect(screen.getByText("Today").tagName).toBe("TIME");
+    } finally {
+      cleanup();
+      vi.useRealTimers();
+    }
     render(<TimeLine mark={{ kind: "gap", at: AT }} />);
     expect(spaced(document.querySelector(".chat-mark")?.textContent)).toBe(spaced(clockWords(AT)));
   });
