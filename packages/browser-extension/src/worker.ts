@@ -22,7 +22,7 @@ import { FILLED_PAGE, TAINTS_KEY, editsField, fillField, focusedOn, heldNow, hel
 import { SentFrom } from "./sentfrom.js";
 import { Session, type EndReason, type PageInput } from "./session.js";
 import { DEFAULTS, SENT_THEME_KEY, asksFirst, afterAllowed, afterEndSaid, asksAfterStop, grantCovers, isHidden, originOf, readChosen, readStops, readSettings, siteOf, storedOf, themeOf, withGrant, withoutGrant, type Chosen, type Stops, type ExtensionSettings } from "./settings.js";
-import { VoiceHold } from "./voice.js";
+import { VoiceHold } from "./voicehold.js";
 import { ChordHand, LATE_MS, chordHas } from "./talkchord.js";
 import { FolderWait, ReloadGate, folderHolds, readBuild, runningBuild, type Build, type Kept, type Reloaded, type UpdateNotice } from "./update.js";
 

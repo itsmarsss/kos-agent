@@ -529,3 +529,87 @@ describe("a blob's work for a project", () => {
     expect(within(rail).queryByRole("link", { name: /^Follow ups/ })).toBeNull();
   });
 });
+
+describe("the dashboard's microphone", () => {
+  /** The browser's recognizer, played by the test. */
+  class Heard {
+    static last: Heard;
+    onresult: ((e: unknown) => void) | null = null;
+    onend: (() => void) | null = null;
+    constructor() {
+      Heard.last = this;
+    }
+    start(): void {}
+    stop(): void {}
+    abort(): void {}
+    /** A whole thing said, as the recognizer ends it. */
+    say(words: string): void {
+      this.onresult?.({ results: [[{ transcript: words }]] });
+      this.onend?.();
+    }
+  }
+  beforeEach(() => {
+    vi.stubGlobal("webkitSpeechRecognition", Heard);
+    serve(() => ({ events: [you("Plan the weekend", 1), kos("Here is a plan.", 2)] }));
+  });
+  afterEach(() => void vi.stubGlobal("webkitSpeechRecognition", undefined));
+  const press = async (name: string): Promise<void> => {
+    const button = await screen.findByRole("button", { name });
+    await act(async () => void fireEvent.click(button));
+  };
+  /** `POST /api/message`'s words and how each said it was heard. */
+  const sends = () => {
+    const message = vi.spyOn(api, "message").mockResolvedValue({ reply: "" });
+    return () => message.mock.calls.map(([text, , , heard]) => [text, heard && { during: heard.duringSession, at: heard.at.length }]);
+  };
+
+  it("is not there, nor hands-free, where the browser has no recognizer", async () => {
+    vi.stubGlobal("webkitSpeechRecognition", undefined);
+    page();
+    await screen.findByRole("button", { name: "Send" });
+    for (const name of ["Talk to KOS", "Hands-free", "Mute"]) expect(screen.queryByRole("button", { name })).toBeNull();
+  });
+
+  it("sends what it hears marked as heard, listens on hands-free, and reads no page command in it", async () => {
+    const sent = sends();
+    const aside = vi.fn();
+    render(<ChatsPage {...(pageOf() as React.ReactElement<React.ComponentProps<typeof ChatsPage>>).props} onAside={aside} overWork />);
+    await press("Talk to KOS");
+    await press("Hands-free");
+    await act(async () => Heard.last.say("btw what is this"));
+    expect(sent()).toEqual([["btw what is this", { during: true, at: 1 }]]);
+    await press("Mute");
+    expect(screen.getByText("Muted")).toBeTruthy();
+    await press("Stop listening");
+    expect(aside).not.toHaveBeenCalled();
+  });
+
+  it("types what is typed: no mark, and a page command is the page's", async () => {
+    const sent = sends();
+    const aside = vi.fn();
+    render(<ChatsPage {...(pageOf() as React.ReactElement<React.ComponentProps<typeof ChatsPage>>).props} onAside={aside} />);
+    const field = await screen.findByRole("textbox", { name: "Message Garden" });
+    fireEvent.change(field, { target: { value: "hello" } });
+    await press("Send");
+    fireEvent.change(field, { target: { value: "/btw what is this" } });
+    await press("Send");
+    expect(sent()).toEqual([["hello", undefined]]);
+    expect(aside).toHaveBeenCalledWith("what is this");
+  });
+
+  it("keeps the mark on heard words that wait in the box, whatever is typed over them", async () => {
+    const sent = sends();
+    const aside = vi.fn();
+    render(<ChatsPage {...(pageOf() as React.ReactElement<React.ComponentProps<typeof ChatsPage>>).props} onAside={aside} />);
+    const field = await screen.findByRole("textbox", { name: "Message Garden" });
+    fireEvent.change(field, { target: { value: "Tomorrow:" } });
+    await act(async () => void fireEvent.keyDown(field, { key: "d", ctrlKey: true, metaKey: false }));
+    await act(async () => Heard.last.say("book the lab"));
+    expect((field as HTMLTextAreaElement).value).toBe("Tomorrow: book the lab");
+    expect(screen.getByRole("button", { name: "Heard, not typed" })).toBeTruthy();
+    fireEvent.change(field, { target: { value: "/btw book the lab" } });
+    await press("Send");
+    expect(sent()).toEqual([["/btw book the lab", { during: false, at: 1 }]]);
+    expect(aside).not.toHaveBeenCalled();
+  });
+});

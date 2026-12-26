@@ -29,14 +29,14 @@ import { LazyMotion, MotionConfig, domMax } from "motion/react";
 import { MessageBox, useAutoGrow } from "@kos/kit";
 import { HighlightedInput } from "./HighlightedInput.js";
 const none = () => undefined;
-function Box({ dash, text, words, working, mic, hearing, auto, model, oneLine }) {
+function Box({ dash, text, words, working, mic, hearing, auto, model, oneLine, models = 0 }) {
   const ref = useRef(null);
   useAutoGrow(ref, text, 12, hearing);
   const area = h("textarea", { ref, rows: 1, value: text, onChange: none, className: dash ? "hl-area" : undefined, placeholder: "Message KOS" });
   return h("div", { className: dash ? "chats-composer composer" : "composer" }, h(MessageBox, {
     words, working, sendable: text !== "", oneLine, onStop: none, onSend: none, onMode: none, plus: [{ label: "Commands", act: none }],
     mode: auto ? { mode: "auto", until: Date.now() + 27_630_000 } : { mode: "ask" },
-    model: { name: model, brief: model.replace(/ with.*/, ""), choices: [] },
+    model: { name: model, brief: model.replace(/ with.*/, ""), choices: models ? [{ label: "Model", value: "1", onChange: none, options: Array.from({ length: models }, (_, i) => ({ value: String(i), label: "Model " + i })) }, { label: "Thinking", short: true, value: "", onChange: none, options: [{ value: "", label: "Usual" }] }] : [] },
     voice: { mic, on: mic !== "muted", sendable: Boolean(hearing), start: none, send: none, cancel: none, more: none, moreEnded: none, handsFree: { on: none, mute: none, unmute: none }, ...(hearing === undefined ? {} : { hearing: { before: "", words: hearing, waiting: "Listening…" } }) },
   }, dash ? h(HighlightedInput, { value: text, textareaRef: ref }, area) : area));
 }
@@ -247,6 +247,29 @@ describe.skipIf(!CHROME)("the message box in a real Chrome", () => {
       const tall = async (state: Record<string, unknown>): Promise<number> => (await drawn({ dash: surface === "dash", ...state }), value(`Math.round(document.querySelector(".composer-shell").getBoundingClientRect().height)`));
       const still = await tall({});
       expect([await tall(STATES.typed), await tall(STATES.dictating), await tall(STATES.muted)], surface).toEqual([still, still, still]);
+    }
+  });
+
+  it("opens the one menu inside the window and over the row, its words on one edge and of one size, and scrolls past the room", async () => {
+    for (const [surface, width, height, models] of [["dash", 380, 660, 12], ["dash", 380, 660, 2], ["dash", 1280, 720, 30], ["chrome", 380, 660, 30]] as const) {
+      const what = `${surface} at ${width} by ${height}, ${models} models`;
+      await show(surface, width, surface === "dash" && width < 1280);
+      await raw("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: surface === "dash" && width < 1280 });
+      await drawn({ dash: surface === "dash", auto: true, oneLine: width === 380 && surface === "dash", working: true, models });
+      const m = await value<{ top: number; bottom: number; left: number; right: number; stop: number; scrolls: boolean; thumb: boolean; edges: number[]; sizes: string[] }>(`(async () => {
+        document.querySelector(".composer-left > .composer-chip").click();
+        await new Promise((r) => setTimeout(r, 250));
+        const menu = document.querySelector(".box-menu"), body = menu.querySelector(".box-menu-body"), r = menu.getBoundingClientRect();
+        const words = [...menu.querySelectorAll(".box-menu-switch > span:first-child, .box-menu-link, .box-menu-rows span, .box-menu-short > span"), ...menu.querySelectorAll(".box-menu-chips")];
+        return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, stop: document.querySelector(".send--stop").getBoundingClientRect().top, scrolls: body.scrollHeight > body.clientHeight + 1, thumb: menu.querySelector(".kos-thumb")?.dataset.shown === "",
+          edges: [...new Set(words.map((w) => Math.round(w.getBoundingClientRect().left)))], sizes: [...new Set(words.map((w) => getComputedStyle(w).fontSize))] };
+      })()`);
+      expect(m.top, what).toBeGreaterThanOrEqual(0);
+      expect(m.left, what).toBeGreaterThanOrEqual(0);
+      expect(m.right, what).toBeLessThanOrEqual(width);
+      expect(m.bottom, `${what}: Stop`).toBeLessThanOrEqual(m.stop + 1);
+      expect([m.edges.length, m.sizes.length], `${what}: ${m.edges.join()} ${m.sizes.join()}`).toEqual([1, 1]);
+      expect([m.scrolls, m.thumb], what).toEqual([models > 2, models > 2]);
     }
   });
 });

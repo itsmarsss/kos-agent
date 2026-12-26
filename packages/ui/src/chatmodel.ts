@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { briefModel, effectivePick, engineModel, pickLabel, type EngineChoice, type ModelPick } from "@kos/shared";
+import { briefModel, EFFORT_WORDS, effectivePick, engineModel, pickLabel, type EngineChoice, type ModelPick } from "@kos/shared";
 import type { BoxChoices, BoxModel } from "@kos/kit";
 
 import { api, type Conversation } from "./api.js";
@@ -142,7 +142,7 @@ function useEngineModel(on: boolean, chat: Conversation | undefined, onChanged: 
     label: "Thinking",
     short: true,
     value: pick.effort && efforts.includes(pick.effort) ? pick.effort : "",
-    options: [{ value: "", label: fallbackEffort ? `Default: ${fallbackEffort}` : "Usual", tip: fallbackEffort ? "From Settings, Models" : "The model's own" }, ...efforts.map((e) => ({ value: e, label: e }))],
+    options: [{ value: "", label: fallbackEffort ? `Default: ${EFFORT_WORDS[fallbackEffort]}` : "Usual", tip: fallbackEffort ? "From Settings, Models" : "The model's own" }, ...efforts.map((e) => ({ value: e, label: EFFORT_WORDS[e] }))],
     onChange: (effort) => set({ ...(pick.model ? { model: pick.model } : {}), ...(effort ? { effort: effort as ModelPick["effort"] } : {}) }),
   };
   return {

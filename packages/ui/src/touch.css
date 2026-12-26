@@ -636,7 +636,7 @@ body::before {
   html:root :is(
     .drawer-body, .modal-body, .recall-body, .pal-list, .side-nav, .preview-body, .artifact-notes-panel, .artifact-notes, .presenter-notes-body,
     .chats-thread, .chats-scroll, .chats-inline, .chats-list--project, .chats-list ul, .list-pane-body, .list-pane--sheet, .list-over, .details-card,
-    .set-rail, .set-pane-scroll, .finder-main, .finder-peek-contents, .ov-sheet-scroll, .cal-grid-scroll, .ask-details-scroll, .box-menu, .chips, .chips--scroll
+    .set-rail, .set-pane-scroll, .finder-main, .finder-peek-contents, .ov-sheet-scroll, .cal-grid-scroll, .ask-details-scroll, .box-menu-body, .chips, .chips--scroll
   ) {
     overscroll-behavior-x: auto;
   }

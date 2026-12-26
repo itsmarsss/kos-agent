@@ -43,13 +43,14 @@ export interface MessageBoxProps {
   words: Exclude<BoxWords, "hearing">;
   /** It holds something Send can take now. */
   sendable: boolean;
-  /** Off while KOS cannot be reached. */
+  /** KOS can be reached. While it cannot, the field still takes words, and only what needs KOS is dimmed. */
   usable?: boolean;
   /** One line until there is something to send: a phone's. */
   oneLine?: boolean;
-  /** A turn, or a session, that can be stopped; `stopDown`, Stop was pressed and it has not ended. */
+  /** A turn, or a session, that can be stopped; `stopDown`, Stop was pressed and it has not ended; `stopOff`, a press now would not reach it. */
   working: boolean;
   stopDown?: boolean;
+  stopOff?: boolean;
   onStop: () => void;
   onSend: () => void;
   mode: ChatMode;
@@ -90,7 +91,7 @@ function useNow(ticking: boolean): number {
  * and Auto's bolt. At the right one main button, with Stop straight left of
  * it for as long as there is something to stop.
  */
-export function MessageBox({ children, over, list, words, sendable, usable = true, oneLine = false, working, stopDown = false, onStop, onSend, mode, onMode, model, plus, plusNote, plusRef, voice }: MessageBoxProps): ReactElement {
+export function MessageBox({ children, over, list, words, sendable, usable = true, oneLine = false, working, stopDown = false, stopOff = false, onStop, onSend, mode, onMode, model, plus, plusNote, plusRef, voice }: MessageBoxProps): ReactElement {
   const now = useNow(typeof mode.until === "number");
   const live = liveMode(mode, now);
   const auto = live.mode === "auto";
@@ -165,9 +166,9 @@ export function MessageBox({ children, over, list, words, sendable, usable = tru
 
   const control = row.right.at(-1)!;
   // Said to be off rather than switched off: the button is one element in every state, and a hold that began on it must still hear its lift.
-  const off = control === "send" && (mic === "dictating" || hearing ? !voice?.sendable : !sendable);
+  const off = (!usable && (control === "send" || control === "mic")) || (control === "send" && (mic === "dictating" || hearing ? !voice?.sendable : !sendable));
   const act = (what: BoxControl): void => {
-    if (off || !usable) return;
+    if (off) return;
     if (what === "mic") voice?.start();
     else if (what === "mute") voice?.handsFree?.mute();
     else if (what === "unmute") voice?.handsFree?.unmute();
@@ -177,7 +178,7 @@ export function MessageBox({ children, over, list, words, sendable, usable = tru
   /** The pointer's press under way on the main button, for the control it went down on: another may stand there by the time it lifts. */
   const press = useRef<{ on: BoxControl; void: boolean; held: "talk" | "more" | null; timer: ReturnType<typeof setTimeout> | undefined } | null>(null);
   const down = (e: PointerEvent<HTMLButtonElement>): void => {
-    if (e.button !== 0 || off || !usable) return;
+    if (e.button !== 0 || off) return;
     const mine = { on: control as BoxControl, void: !counts(control), held: null as "talk" | "more" | null, timer: undefined as ReturnType<typeof setTimeout> | undefined };
     press.current = mine;
     if (mine.void) return;
@@ -261,7 +262,7 @@ export function MessageBox({ children, over, list, words, sendable, usable = tru
               ))}
             </span>
             {row.left.includes("plus") && (
-              <IconButton ref={plusButton} className="composer-plus" label={plusNote ? `Add. ${plusNote.words}` : "Add"} aria-haspopup="menu" aria-expanded={menu === "add"} disabled={!usable} data-note={plusNote?.tone} onClick={pressed("plus", () => setMenu((was) => (was === "add" ? null : "add")))}>
+              <IconButton ref={plusButton} className="composer-plus" label={plusNote ? `Add. ${plusNote.words}` : "Add"} aria-haspopup="menu" aria-expanded={menu === "add"} data-note={plusNote?.tone} onClick={pressed("plus", () => setMenu((was) => (was === "add" ? null : "add")))}>
                 <PlusIcon size={17} title="" />
               </IconButton>
             )}
@@ -298,7 +299,7 @@ export function MessageBox({ children, over, list, words, sendable, usable = tru
               </m.span>
             )}
             {row.right.includes("stop") && (
-              <button key="stop" type="button" className="send send--stop" aria-label={stopDown ? "Stopping" : "Stop"} aria-disabled={stopDown || !usable} title={`Stop (${MAC ? "Cmd" : "Ctrl"}+Enter)`} onClick={pressed("stop", () => !stopDown && usable && onStop())}>
+              <button key="stop" type="button" className="send send--stop" aria-label={stopDown ? "Stopping" : "Stop"} aria-disabled={stopDown || stopOff} title={`Stop (${MAC ? "Cmd" : "Ctrl"}+Enter)`} onClick={pressed("stop", () => !stopDown && !stopOff && onStop())}>
                 <StopIcon size={15} />
               </button>
             )}
@@ -310,7 +311,7 @@ export function MessageBox({ children, over, list, words, sendable, usable = tru
               data-main={control}
               aria-label={MAIN}
               title={control === "send" ? `${MAIN} (Enter)` : MAIN}
-              aria-disabled={off || !usable || undefined}
+              aria-disabled={off || undefined}
               onPointerDown={down}
               onPointerUp={lift}
               onPointerCancel={lift}

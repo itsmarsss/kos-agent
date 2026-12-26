@@ -58,18 +58,25 @@ export const AUTO_SPANS: readonly AutoSpan[] = [
   { id: "8h", label: "For 8 hours", short: "8 hours" },
 ];
 
+const HOUR_MS = 3_600_000;
+
 /** The `until` a span sets, from `now`. */
 export function untilOf(span: AutoSpan["id"], now: number): ChatMode["until"] {
   if (span === "task") return "task";
-  if (span === "1h") return now + 3_600_000;
-  if (span === "8h") return now + 8 * 3_600_000;
+  if (span === "1h") return now + HOUR_MS;
+  if (span === "8h") return now + 8 * HOUR_MS;
   return undefined;
 }
 
-/** The span a mode was set for, to light its line in the menu; "timed" for an hour count, which the chip counts down. */
-export function spanOf(mode: ChatMode): Exclude<AutoSpan["id"], "1h" | "8h"> | "timed" {
+/**
+ * The span a mode was set for, to light its line in the menu. A time is kept
+ * as when it ends, not as what was picked: over an hour of it left was 8
+ * hours, and of less either may be what is left, so it is "timed".
+ */
+export function spanOf(mode: ChatMode, now: number): Exclude<AutoSpan["id"], "1h"> | "timed" {
   if (mode.until === "task") return "task";
-  return mode.until === undefined ? "off" : "timed";
+  if (mode.until === undefined) return "off";
+  return mode.until - now > HOUR_MS ? "8h" : "timed";
 }
 
 /** Time left, as a person says it: "45m", "7h", "7h 40m", "under a minute". */

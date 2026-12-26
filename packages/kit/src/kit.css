@@ -984,6 +984,8 @@ p.list-loading { padding: 4px 0; }
 .composer-field[data-mark] > div { padding-right: 32px; }
 .composer-heard { margin: 0; padding: 0.3rem 0; font-size: var(--text-lg); line-height: 1.5; overflow-wrap: anywhere; max-height: 40vh; overflow-y: auto; }
 .composer-waiting { color: var(--faint); }
+/* What became of what was heard, over the field until the owner types. */
+.voice-note { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; color: var(--muted); font-size: var(--text-sm); }
 /* The wave at the end of the first line, over the main button's column. */
 .composer-mark { position: absolute; top: 0; right: 0; display: grid; place-items: center; width: var(--box-h); height: calc(var(--text-lg) * 1.5 + 0.6rem); padding: 0; border: 0; border-radius: var(--r-sm); background: none; color: var(--accent); cursor: pointer; animation: box-arrive 160ms ease-out; }
 .composer-mark[aria-disabled="true"] { cursor: default; }
@@ -1047,7 +1049,8 @@ p.list-loading { padding: 4px 0; }
 }
 
 /* The one menu, on the kit's menu geometry (above) and over everything the box stands in: the mode's chips, a hairline, then what answers. */
-.box-menu { z-index: 1000; gap: 2px; width: min(20.5rem, calc(100vw - 16px)); max-width: none; padding: 10px; overflow-y: auto; overscroll-behavior: contain; }
+.box-menu { z-index: 1000; gap: 2px; width: min(20.5rem, calc(100vw - 16px)); max-width: none; padding: 0; overflow: hidden; font-size: var(--text-sm); }
+.box-menu-body { display: flex; flex-direction: column; gap: 2px; min-height: 0; padding: 12px; overflow-y: auto; overscroll-behavior: contain; }
 :where(.box-menu) button { appearance: none; margin: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .box-menu button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .box-menu-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
@@ -1057,9 +1060,9 @@ p.list-loading { padding: 4px 0; }
 .box-menu-switch { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 30px; cursor: pointer; }
 .box-menu .box-menu-link { align-self: flex-start; padding: 4px 0; border: 0; border-radius: var(--r-xs); color: var(--muted); font-size: var(--text-sm); text-decoration: none; }
 .box-menu .box-menu-link:hover { color: var(--accent); text-decoration: underline; }
-.box-menu > hr { flex: none; width: 100%; height: 1px; margin: 6px 0; border: 0; background: var(--line); }
-.box-menu-rows { display: flex; flex-direction: column; gap: 1px; margin-inline: -4px; }
-.box-menu-rows button { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; min-height: 30px; padding: 5px 8px; border: 0; border-radius: var(--r-sm); overflow-wrap: anywhere; }
+.box-menu-body > hr { flex: none; width: 100%; height: 1px; margin: 6px 0; border: 0; background: var(--line); }
+.box-menu-rows { display: flex; flex-direction: column; gap: 1px; margin-inline: -8px; }
+.box-menu-rows button { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; min-height: 30px; padding: 5px 8px; border: 0; border-radius: var(--r-sm); font-size: inherit; overflow-wrap: anywhere; }
 .box-menu-rows button:hover { background: var(--panel-2); }
 .box-menu-rows button[aria-checked="true"] { background: var(--panel-2); }
 .box-menu-rows svg { flex: none; color: var(--accent); }

@@ -3,7 +3,7 @@ import Foundation
 /// What the microphone button says when it cannot listen or heard nothing it
 /// could send. Each device has its own, since what the owner can do about it
 /// differs: a phone points at Settings and the keyboard, a Mac or a browser
-/// says it in a few words (`desk`, which KOS for Chrome's voice.ts repeats).
+/// says it in a few words (`desk`, which the kit's voice.ts repeats).
 public struct VoiceWords: Equatable, Sendable {
   /// Heard hands-free while KOS worked the device, and not Stop: not sent, and why.
   public let working: String

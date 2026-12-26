@@ -201,6 +201,14 @@ In a chat:
   conversation is, and what memory the last turn was given. Open that to
   see each claim with its scope and the log moments that came along. The
   chip beside the plus is the model and the mode, in one menu.
+- Where your browser has speech recognition the box has a microphone: a
+  press, or a hold, sends what you say; hands-free listens again after
+  each thing said until you mute it, press the cross, or have no chat
+  open. It is the browser's own recognition, so Chrome sends your voice to
+  Google while it listens. What it hears is sent as heard, as from KOS for
+  Chrome ([browser-extension.md](browser-extension.md)): never a command,
+  held for your yes where it was heard while KOS worked a device of yours,
+  and what a Stop, a mute or a lost line cut off waits in the box, marked.
 - A tool call that needs a yes shows who is asking (the blob, the project's
   chat, or KOS itself), then Approve, Always and Deny in place. The same
   name heads the prompt on Discord, iMessage and SMS.

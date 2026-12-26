@@ -1,6 +1,6 @@
 import { ASK, CHAT_COMMANDS, parseChatMode, type AskView, type ChatMode } from "@kos/shared";
 
-import type { HeardMark, Words } from "./draft.js";
+import type { HeardMark, Words } from "@kos/kit";
 import { keep, frameOf, picturesOf, type Pictured } from "./frames.js";
 import type { ConsentRequest } from "./worker.js";
 

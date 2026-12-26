@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { backIn, changed, dictated, EMPTY_DRAFT, keptIn, type Draft } from "./draft.js";
+import { backIn, changed, dictated, EMPTY_DRAFT, keptIn, type Draft } from "./heardbox.js";
 
 const heard = (words: string, d: Draft = EMPTY_DRAFT, duringSession = true): Draft => keptIn(d, { words, why: "working", duringSession, byHand: false }, 100)!;
 const typed = (text: string): Draft => changed(EMPTY_DRAFT, text);

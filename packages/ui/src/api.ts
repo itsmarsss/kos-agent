@@ -1,5 +1,6 @@
 /** Typed client for the KOS dashboard API. */
 
+import type { HeardMark } from "@kos/kit";
 import type { AskBar, AskSecret, AskTargets, BrowsingGrant, CallOutcome, ChatMode, ClaudeCodeStatus, ChatSetBy, ChatSettings, ChatSettingsChange, ChatSettingsRefusal, DrawnTheme, EngineChoice, ModelPick, ExportFormat, HtmlPage, NameProblem, OfficeView, PartAnchor, SearchKind, SearchResults, ThemeMode as Theme, UndoChoice, UndoOutcome, UndoSheet, UndoTurn } from "@kos/shared";
 
 import { missed, reached, StalePage, Unreached, wentStale } from "./reach.js";
@@ -2792,7 +2793,8 @@ export const api = {
   deny: (id: number) =>
     post<{ ok: boolean; message: string; reply?: string; resumed?: false; resumeError?: string }>("/api/deny", { id }),
   setKill: (halted: boolean) => post<Status>("/api/kill", { halted }),
-  message: (text: string, sessionId?: string, attachments?: Attachment[]) =>
+  /** `heard`, words a microphone heard rather than the owner typed: whether over KOS's work, and when, for KOS to look back at its own record. */
+  message: (text: string, sessionId?: string, attachments?: Attachment[], heard?: HeardMark) =>
     post<{
       reply: string;
       isCommand?: boolean;
@@ -2806,6 +2808,7 @@ export const api = {
       text,
       ...(sessionId ? { sessionId } : {}),
       ...(attachments?.length ? { attachments } : {}),
+      ...(heard ? { voice: true, ...(heard.duringSession ? { duringSession: true } : {}), heardAgo: heard.at.map((at) => Math.max(0, Date.now() - at)) } : {}),
     }),
   snapshot: (message?: string) =>
     post<{ sha: string | null; excluded: string[] }>(

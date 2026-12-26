@@ -156,6 +156,42 @@ describe("the chip and the one menu", () => {
     expect(screen.getByRole("button", { name: /^Model and mode:/ }).getAttribute("aria-expanded")).toBe("false");
   });
 
+  it("lights how long Auto was set for, as far as it is known", () => {
+    render(<Box />);
+    const lit = (): (string | null)[] => within(screen.getByRole("group", { name: "Auto lasts" })).getAllByRole("menuitemradio").filter((o) => o.getAttribute("aria-checked") === "true").map((o) => o.textContent);
+    fireEvent.click(chip());
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "Auto" }));
+    expect(lit()).toEqual(["Until off"]);
+    for (const [label, short] of [["For 1 hour", "1 hour"], ["For 8 hours", "8 hours"]] as const) {
+      fireEvent.click(screen.getByRole("menuitemradio", { name: label }));
+      fireEvent.click(chip());
+      expect(lit()).toEqual([short]);
+    }
+    cleanup();
+    // Set elsewhere, the end of either time is only a time.
+    render(<Box mode={{ mode: "auto", until: Date.now() + 1_800_000 }} />);
+    fireEvent.click(chip());
+    expect(lit()).toEqual([]);
+  });
+
+  it("dims only what needs KOS while it cannot be reached: the field and the plus go on, and a mute still mutes", () => {
+    const did = does();
+    const stop = vi.fn();
+    const off = (name: string | RegExp): boolean => { const b = screen.getByRole("button", { name }); return b.getAttribute("aria-disabled") === "true" || (b as HTMLButtonElement).disabled; };
+    render(<Box usable={false} working onStop={stop} words="typed" voice={voiceOf(did)} />);
+    expect([off("Send"), off(/^Model and mode/), off("Add"), off("Stop")]).toEqual([true, true, false, false]);
+    expect((screen.getByLabelText("Message") as HTMLTextAreaElement).disabled).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    expect(stop).toHaveBeenCalledOnce();
+    cleanup();
+    render(<Box usable={false} working stopOff onStop={stop} voice={voiceOf(did, { mic: "handsfree", on: true })} />);
+    expect([off("Stop"), off("Mute")]).toEqual([true, false]);
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    expect(stop).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByRole("button", { name: "Mute" }));
+    expect(did.mute).toHaveBeenCalledOnce();
+  });
+
   it("links to what Auto never covers", () => {
     render(<Box />);
     fireEvent.click(chip());

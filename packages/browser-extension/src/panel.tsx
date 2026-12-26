@@ -1,6 +1,6 @@
 import { askRisk, briefModel, KOS_SEED, timeMarks, writeRef, type AskView, type ChatMode } from "@kos/shared";
 import type { BlobMood } from "@kos/shared/blobmotion";
-import { AskCard, type BoxModel, ChevronDown, Chips, Collapse, ComposeIcon, COMPOSER_ROWS, Countdown, ease, Elapsed, Face, GlobeIcon, HandIcon, HEARD_MARK_ID, IconButton, Markdown, MessageBox, MessageTime, PageIcon, Pill, QuoteLine, spring, StepPicture, StepsIcon, StepTime, stoppingWords, type Stopping, TimeLine, type Tone, useDismiss, useOverlayScroll, useAutoGrow, useTimeReveal, WorkingDots, useStopping } from "@kos/kit";
+import { AskCard, backIn, type BoxModel, BrowserRecognizer, browserSpeech, ChevronDown, Chips, Collapse, ComposeIcon, COMPOSER_ROWS, Countdown, ease, Elapsed, Face, GlobeIcon, HandIcon, HEARD_MARK_ID, type HeardHow, IconButton, Markdown, MessageBox, MessageTime, PageIcon, Pill, QuoteLine, type Recognizer, spring, StepPicture, StepsIcon, StepTime, type Stopping, stoppingWords, TimeLine, type Tone, useAutoGrow, useBoxVoice, useDismiss, useHeardBox, useOverlayScroll, useStopping, useTimeReveal, VOICE_WORDS, VoiceNote, type Words, WorkingDots } from "@kos/kit";
 import { AnimatePresence, LazyMotion, MotionConfig, domMax, m } from "motion/react";
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode, type RefObject } from "react";
 import { createRoot } from "react-dom/client";
@@ -9,10 +9,7 @@ import { asked, DONE, EMPTY, FAILED, givenBack, givenBackAsk, isCommand, isShown
 import { pictureSrc, showable, type Pictured } from "./frames.js";
 import { linkWords } from "./linkwords.js";
 import { lapsed } from "./waiting.js";
-import { canRecord, chromeSpeech, voiceSource, type Recorded, type VoiceSource } from "./recognizers.js";
-import { backIn, changed, dictated, EMPTY_DRAFT, keptIn, type Draft, type Words } from "./draft.js";
-import { isStop, NOT_KEPT, VOICE_WORDS } from "./voice.js";
-import { boxVoice, useVoice, VoiceNote } from "./voicepanel.js";
+import { canRecord, KosRecognizer, micRecording, voiceSource, type Recorded } from "./recognizers.js";
 import { isHidden } from "./settings.js";
 import { ask, minutesLeft, minutesWords } from "./pages.js";
 import type { ConsentRequest, KosState, PopupState } from "./worker.js";
@@ -28,14 +25,6 @@ import type { ConsentRequest, KosState, PopupState } from "./worker.js";
  */
 
 /** A chat the panel may switch to. */
-/** How heard words came: while KOS worked this Chrome, and under the owner's press or hold (hands-free, neither hand was behind them). */
-interface HeardHow {
-  duringSession: boolean;
-  byHand: boolean;
-  /** Sent since from the box: when each thing in it was heard. */
-  at?: number[];
-}
-
 interface ChatItem {
   id: string;
   title: string;
@@ -476,7 +465,12 @@ function Panel(): ReactElement {
   const titleRef = useRef<HTMLButtonElement>(null);
   const usable = online && !silent;
   // What listens, if anything: Chrome's recognizer only by the owner's setting, else their KOS's route.
-  const source = useMemo(() => voiceSource({ chromeSpeech: state?.settings.chromeSpeech === true, chromeHas: chromeSpeech() !== undefined, kosRoute: hears, recorder: canRecord() }), [state?.settings.chromeSpeech, hears]);
+  const recognizer = useMemo((): Recognizer | undefined => {
+    const engine = browserSpeech();
+    const source = voiceSource({ chromeSpeech: state?.settings.chromeSpeech === true, chromeHas: engine !== undefined, kosRoute: hears, recorder: canRecord() });
+    if (source === "kos") return new KosRecognizer(micRecording, transcribe);
+    return source && engine && new BrowserRecognizer(engine, navigator.language);
+  }, [state?.settings.chromeSpeech, hears, transcribe]);
   const mood: BlobMood = !online ? "asleep" : chat.asks.length || chat.consent || reads.length || chat.waiting || held ? "needs-you" : chat.working ? "working" : "idle";
   return (
     <div className="panel">
@@ -567,10 +561,9 @@ function Panel(): ReactElement {
             selection={selection}
             mentions={mentions}
             askMentions={(q) => say({ type: "mentions", q })}
-            source={source}
+            recognizer={recognizer}
             talks={talks}
             heldHeard={heldHeard}
-            transcribe={transcribe}
             speaking={(on, byHand) => say({ type: "speaking", on, ...(byHand ? { hand: true } : {}) })}
             micOpen={micOpen}
             warn={warn}
@@ -1102,6 +1095,11 @@ function ConsentCard({ request, answer }: { request: ConsentRequest; answer: (al
   );
 }
 
+/** The page of the extension's that asks Chrome for the microphone, which a side panel cannot. */
+function allowMicrophone(): void {
+  void chrome.tabs.create({ url: chrome.runtime.getURL("mic.html") });
+}
+
 function Composer({
   online,
   k,
@@ -1119,10 +1117,9 @@ function Composer({
   selection,
   mentions,
   askMentions,
-  source,
+  recognizer,
   talks,
   heldHeard,
-  transcribe,
   speaking,
   micOpen,
   warn,
@@ -1157,26 +1154,19 @@ function Composer({
   mentions: { q: string; list: Mention[] };
   askMentions: (q: string) => void;
   /** What listens for the microphone button; none, and there is no button. */
-  source: VoiceSource | undefined;
+  recognizer: Recognizer | undefined;
   /** The talk shortcut's presses, each a press of the button. */
   talks: number;
   heldHeard: number;
-  transcribe: (audio: Recorded) => Promise<string>;
   /** The owner began to speak to KOS, or their words went: a session at work pauses between the two. */
   speaking: (on: boolean, byHand: boolean) => void;
   /** The microphone opened or closed, hands-free between words included: the toolbar icon says so. */
   micOpen: (on: boolean) => void;
   warn: (why: string) => void;
 }): ReactElement {
-  const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT);
-  /** The box as it stands, for what is heard or given back between two renders. */
-  const held = useRef(draft);
-  const put = (next: Draft): void => {
-    held.current = next;
-    setDraft(next);
-  };
+  const words = useHeardBox();
+  const { draft, setText } = words;
   const text = draft.text;
-  const setText = (next: string): void => put(changed(held.current, next));
   /** What KOS last gave back, for a screen reader, until the owner types or sends. */
   const [returned, setReturned] = useState("");
   const [caret, setCaret] = useState(0);
@@ -1197,13 +1187,13 @@ function Composer({
   useEffect(() => setPicked(0), [token?.raw]);
   useEffect(() => {
     if (!unsent) return;
-    put(backIn(held.current, unsent));
+    words.put(backIn(words.now(), unsent));
     setReturned(`Back in the box: ${unsent.map((u) => u.words).join(", ")}`);
     unsentTaken();
   }, [unsent]);
   const go = (): void => {
     // The box as it stands: words kept in it since it was last drawn go too, with their mark.
-    const { text, mark } = held.current;
+    const { text, mark } = words.now();
     if (!online || !text.trim()) return;
     // Heard words left in the box go as heard, though the owner sent them: never a command, and lifting no Stop.
     // A command is about the chat, not the page: it goes without the selection.
@@ -1214,104 +1204,45 @@ function Composer({
     setText("");
     setCaret(0);
   };
-  // What was said goes as the owner's words, with the selection as typed words take it. Stop, said whole, is the
-  // button; with nothing going there is nothing to stop, and the word goes to KOS.
-  const adding = useRef<{ send: boolean } | undefined>(undefined);
-  const voice = useVoice(source, {
-    heard: (words, duringSession, byHand) => {
-      const more = adding.current;
-      adding.current = undefined;
-      if ((busy || working) && isStop(words)) return stopSaid();
-      // More dictated for what is in the box joins it there; pressed Send meanwhile, the whole of it goes.
-      if (more) {
-        put(dictated(held.current, words, duringSession));
-        if (more.send) go();
-        return;
-      }
-      // Hands-free stays on while KOS's line is down; what it hears then has nowhere to go: said, and kept in the box.
-      if (!online) {
-        const kept = keptIn(held.current, { words, duringSession, byHand });
-        if (kept) put(kept);
-        return warn(`KOS is not connected, so that was not sent.${kept ? "" : ` ${NOT_KEPT}`}`);
-      }
-      send(words, quoting, { duringSession, byHand });
+  const mic = useBoxVoice({
+    recognizer,
+    box: words,
+    online,
+    session: working,
+    onlyStop,
+    stoppable: busy || working,
+    stopSaid,
+    // What was said goes with the selection, as typed words take it.
+    send: (heard, how) => {
+      send(heard, quoting, how);
       if (quoting) setSetAside(quoting.text);
     },
-    // Not sent on purpose: the note under the box says why, and the words wait in it, unsent, unless a press took over.
-    dropped: (unsent) => {
-      const kept = keptIn(held.current, unsent);
-      if (kept) put(kept);
-      return kept !== undefined || unsent.why === "tookOver";
-    },
+    go,
     speaking,
-    transcribe,
-  }, working, onlyStop);
-  // What is heard takes the box's place. Hands-free with nothing heard yet leaves the box the owner's to type in.
-  const listening = voice?.view.active === true && !voice.view.waitingOpen;
+  });
   // Grows with what is typed, as the dashboard's composer does, then scrolls. Words kept while it was hidden are sized as it comes back.
-  useAutoGrow(box, text, COMPOSER_ROWS, listening);
-  const waiting = voice?.view.waitingOpen === true;
-  const waitingWords = voice?.view.reconnecting ? "Reconnecting…" : voice?.view.stopOnly ? "Say Stop, or hold to talk" : "Listening, or type";
-  // Open for as long as it may hear: listening, about to, or hands-free between two things said.
-  const open = voice !== undefined && (voice.view.active || (voice.view.handsFree && !voice.view.muted));
-  useEffect(() => micOpen(open), [open]);
-  // Stop sends nothing of what was being heard, with whatever else it stops: it waits in the box. Hands-free, the owner's to turn off, stays on.
+  useAutoGrow(box, text, COMPOSER_ROWS, mic.covers);
+  useEffect(() => micOpen(mic.open), [mic.open]);
   const stopAll = (): void => {
-    voice?.machine.drop();
+    mic.drop();
     stop();
   };
-  // Dictating more ended with nothing more heard: what the box holds goes alone, if Send was pressed.
-  const active = voice?.view.active === true;
-  useEffect(() => {
-    if (active || !adding.current) return;
-    const { send: goes } = adding.current;
-    adding.current = undefined;
-    if (goes) go();
-  }, [active]);
-  const mic = voice && boxVoice(voice, {
-    start: () => {
-      adding.current = undefined;
-      voice.machine.press();
-    },
-    adding: adding.current !== undefined,
-    text,
-    finish: () => {
-      if (!adding.current) return voice.machine.press();
-      // Not listening yet, there is nothing more to wait for.
-      if (voice.view.state.kind === "asking") {
-        adding.current = undefined;
-        voice.machine.cancel();
-        return go();
-      }
-      adding.current.send = true;
-      voice.machine.press();
-    },
-    more: (byHold) => {
-      adding.current = { send: false };
-      if (byHold) voice.machine.hold();
-      else voice.machine.press();
-    },
-  });
   // The shortcut is a press of the button: start, or send. With nothing to listen with, it says so.
   // Said in the note under the box, where "Not sent" is said: neutral, and gone when the owner types.
   const told = useRef(heldHeard);
   useEffect(() => {
     if (heldHeard === told.current) return;
     told.current = heldHeard;
-    voice?.machine.tell(VOICE_WORDS.heardHeld);
-  }, [heldHeard, voice]);
+    mic.machine?.tell(VOICE_WORDS.heardHeld);
+  }, [heldHeard, mic.machine]);
   const pressed = useRef(talks);
   useEffect(() => {
     if (talks === pressed.current) return;
     pressed.current = talks;
     if (!online) return;
-    if (voice) voice.machine.press();
+    if (mic.machine) mic.machine.press();
     else warn("No speech to text. Set one in KOS: Settings, Models.");
   }, [talks]);
-  // KOS's line went while listening: what was being said could not be sent, and waits in the box. Hands-free stays on.
-  useEffect(() => {
-    if (!online) voice?.machine.drop("offline");
-  }, [online]);
   /** What was picked in the menu, in place of the token typed. */
   const take = (option: Option): void => {
     if (!token) return;
@@ -1362,11 +1293,11 @@ function Composer({
     }
   };
   return (
-    <div className="composer" data-off={!online || undefined}>
+    <div className="composer">
       <MessageBox
         list={
           <AnimatePresence>
-            {options.length > 0 && !listening && (
+            {options.length > 0 && !mic.covers && (
               <m.ul className="ac-menu" role="listbox" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 6 }} transition={ease}>
                 {options.map((o, i) => (
                   <li key={`${o.insert}-${i}`} role="option" aria-selected={i === picked} onMouseDown={(e) => (e.preventDefault(), take(o))} onMouseEnter={() => setPicked(i)}>
@@ -1385,13 +1316,13 @@ function Composer({
                 <QuoteLine text={quoting.text} from={quoting.from} label="Selected text" lines={2} onRemove={() => setSetAside(quoting.text)} />
               </div>
             )}
-            {voice && <VoiceNote view={voice.view} />}
+            <VoiceNote view={mic.view} onAllow={allowMicrophone} />
           </>
         }
         words={!text.trim() ? "none" : draft.mark ? "heard" : "typed"}
         sendable={online && text.trim() !== ""}
         usable={online}
-        working={busy && online}
+        working={busy}
         stopDown={stopping === "pressed"}
         onStop={stopAll}
         onSend={go}
@@ -1402,17 +1333,16 @@ function Composer({
           { label: "Commands", keys: "/", disabled: text.trim() !== "", act: () => typeIn("/") },
           { label: "Mention", keys: "@", act: () => typeIn("@") },
         ]}
-        voice={mic}
+        voice={mic.voice}
       >
         <textarea
           ref={box}
           rows={1}
           value={text}
-          placeholder={online ? (waiting ? waitingWords : quoting ? "Ask about the selection" : "Message KOS, / for commands, @ to name things") : k?.held ? "Disconnected. Connect it from the KOS icon." : k ? `${linkWords(k).word}. See the KOS icon.` : "KOS is not connected"}
-          disabled={!online}
+          placeholder={online ? (mic.hint ?? (quoting ? "Ask about the selection" : "Message KOS, / for commands, @ to name things")) : k?.held ? "Disconnected. Connect it from the KOS icon." : k ? `${linkWords(k).word}. See the KOS icon.` : "KOS is not connected"}
           aria-describedby={draft.mark ? HEARD_MARK_ID : undefined}
           onChange={(e) => {
-            voice?.machine.clearNote();
+            mic.machine?.clearNote();
             setReturned("");
             setText(e.target.value);
             setCaret(e.target.selectionStart ?? e.target.value.length);
