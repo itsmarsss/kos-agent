@@ -45,7 +45,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2]
     steps:
       - *checkout
       - *pnpm
@@ -95,15 +95,15 @@ jobs:
           overwrite: true
           retention-days: 7
 
-  # The suites that drive a real Chrome run apart, one file at a time: Chromes started
-  # together on a runner's few cores can take past every launch bound to answer.
+  # The suites that drive a real Chrome run apart, two files at a time: most of their time is waiting,
+  # and more Chromes started together on a runner's four cores can take past every launch bound to answer.
   chrome:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3]
     steps:
       - *checkout
       - *pnpm
@@ -116,7 +116,7 @@ jobs:
       - name: Chrome present
         run: google-chrome --version
 
-      - run: pnpm exec vitest run --no-file-parallelism .chrome.test.ts --shard=${{ matrix.shard }}/${{ strategy.job-total }} --reporter=default --reporter=json --outputFile.json=report.json
+      - run: pnpm exec vitest run --minWorkers=1 --maxWorkers=2 .chrome.test.ts --shard=${{ matrix.shard }}/${{ strategy.job-total }} --reporter=default --reporter=json --outputFile.json=report.json
 
       - *report
 
