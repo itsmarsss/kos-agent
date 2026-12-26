@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, userInfo } from "node:os";
 import { resolve } from "node:path";
 
 import { realOf, vaultDir } from "../secrets/vault.js";
@@ -22,9 +22,29 @@ import { googleDir, googlePort } from "../google/account.js";
  * else there is no jail, and the shell is refused rather than run unconfined.
  */
 
+/**
+ * The homes shut to a jailed program: the one HOME names, and the account's
+ * own whatever HOME says. A host started with another HOME (a scratch host,
+ * a service's unit) would otherwise leave the owner's real one open to read.
+ */
+export function shutHomes(account: () => string = () => userInfo().homedir): string[] {
+  const homes = [homedir()];
+  try {
+    homes.push(account());
+  } catch {
+    // An account the system does not list has no home of its own.
+  }
+  return [...new Set(homes)].filter((home) => home !== "" && resolve(home) !== "/");
+}
+
+/** Every folder shut to a program jailed on macOS: this account's homes, everyone else's with what they share, and mounted disks. */
+export function shutFolders(): string[] {
+  return [...new Set([...shutHomes(), "/Users", "/Volumes"])];
+}
+
 export interface JailOptions {
   workspaceRoot: string;
-  /** Home directories whose contents the command must not see. The owner's by default. */
+  /** Folders whose contents the command must not see. `shutFolders` by default. */
   homes?: string[];
   platform?: NodeJS.Platform;
   /** True when the host itself runs in the container, which is the jail. */
@@ -94,15 +114,15 @@ export function kosPorts(env: NodeJS.ProcessEnv = process.env): number[] {
 
 /**
  * Files no jailed program may read wherever they are: this boot's write key,
- * KOS's keys under ~/.kos, and the secrets vault's folder (with its key and
+ * the env file KOS_ENV_FILE names, KOS's keys under every home's ~/.kos, and the secrets vault's folder (with its key and
  * scrub index) and sequence record wherever KOS_VAULT_DIR puts them, and
  * the Google sign-in wherever KOS_GOOGLE_DIR puts it, and the owner's
  * connected accounts and their record wherever KOS_CONNECTIONS_DIR puts them.
  */
-export function kosSecretFiles(env: NodeJS.ProcessEnv = process.env): string[] {
+export function kosSecretFiles(env: NodeJS.ProcessEnv = process.env, homes: readonly string[] = shutHomes()): string[] {
   // Real, so a vault folder reached through a link is denied where it really is.
   const vault = realOf(vaultDir(env));
-  return [...new Set([env.KOS_WRITE_KEY_FILE?.trim(), env.KOS_WEBPUSH_KEY_FILE?.trim() ? resolve(env.KOS_WEBPUSH_KEY_FILE.trim()) : undefined, env.KOS_APNS_KEY_FILE?.trim() ? resolve(env.KOS_APNS_KEY_FILE.trim()) : undefined, env.KOS_UNDO_DIR?.trim() ? realOf(env.KOS_UNDO_DIR.trim()) : undefined, resolve(homedir(), ".kos"), vault, `${vault}.seq`, resolve(googleDir(env)), `${resolve(googleDir(env))}.settings.json`, realOf(connectionsDir(env)), registryFile(realOf(connectionsDir(env))), backupFile(realOf(connectionsDir(env)))].filter((p): p is string => !!p))];
+  return [...new Set([env.KOS_WRITE_KEY_FILE?.trim(), env.KOS_ENV_FILE?.trim() ? realOf(env.KOS_ENV_FILE.trim()) : undefined, env.KOS_WEBPUSH_KEY_FILE?.trim() ? resolve(env.KOS_WEBPUSH_KEY_FILE.trim()) : undefined, env.KOS_APNS_KEY_FILE?.trim() ? resolve(env.KOS_APNS_KEY_FILE.trim()) : undefined, env.KOS_UNDO_DIR?.trim() ? realOf(env.KOS_UNDO_DIR.trim()) : undefined, ...homes.map((home) => realOf(resolve(home, ".kos"))), vault, `${vault}.seq`, resolve(googleDir(env)), `${resolve(googleDir(env))}.settings.json`, realOf(connectionsDir(env)), registryFile(realOf(connectionsDir(env))), backupFile(realOf(connectionsDir(env)))].filter((p): p is string => !!p))];
 }
 
 export interface JailedCommand {
@@ -207,7 +227,7 @@ function networkRules(network: JailOptions["network"], ports: readonly number[])
 }
 
 export function sandboxProfile(options: JailOptions): string {
-  const homes = options.homes ?? [homedir()];
+  const homes = options.homes ?? shutFolders();
   const ws = subpaths([options.workspaceRoot]);
   const writes = options.writes ? subpaths(options.writes) : ws;
   const lines = [
