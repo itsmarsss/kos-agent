@@ -98,7 +98,7 @@
   "packages/ui/src/settings/Behaviour.tsx": [52, 20],
   "packages/ui/src/settings/Connections.tsx": [92, 27],
   "packages/ui/src/settings/Devices.tsx": [13, 32],
-  "packages/ui/src/settings/Extensions.tsx": [122, 9],
+  "packages/ui/src/settings/Extensions.tsx": [115, 9],
   "packages/ui/src/settings/General.tsx": [53, 0],
   "packages/ui/src/settings/Memory.tsx": [34, 59],
   "packages/ui/src/settings/Models.tsx": [69, 75],

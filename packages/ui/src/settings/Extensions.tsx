@@ -61,7 +61,7 @@ export function ExtensionsTab({ sub }: { sub: InnerTab | undefined }): ReactElem
       <StatusStrip
         facts={[
           { label: "Skills", value: count(skills?.list), ...(skills?.invalid.length ? { detail: `${skills.invalid.length} could not be read`, tone: "warn" as const } : {}) },
-          { label: "MCP servers", value: count(mcp ?? undefined), ...(mcp?.some((m) => m.error) ? { detail: "One is not connected", tone: "warn" as const } : mcp?.some(waits) ? { detail: "One waits for your yes", tone: "warn" as const } : {}) },
+          { label: "MCP servers", value: count(mcp ?? undefined), ...(mcp?.some((m) => m.error) ? { detail: "One is not connected", tone: "warn" as const } : mcp?.some(waits) ? { detail: "One waiting", tone: "warn" as const } : {}) },
           { label: "Modules", value: count(modules ? [...modules.builtins, ...modules.list.filter((m) => !m.blueprint)] : undefined) },
         ]}
       />
@@ -129,8 +129,8 @@ const waits = (s: McpServerInfo): boolean => s.enabled && s.approval?.state === 
 /** What a server is doing, or what it waits on. */
 export function serverState(s: McpServerInfo): string {
   if (!s.enabled) return "Off";
-  if (s.approval?.state === "refused") return "Off: you said no";
-  if (waits(s)) return s.approval?.ask === undefined ? "New or changed in mcp.json. Turn it off and on to be asked." : "New or changed in mcp.json. It starts once you approve it.";
+  if (s.approval?.state === "refused") return "You refused";
+  if (waits(s)) return s.approval?.ask === undefined ? "Not approved: off and on asks" : "Waits for your yes";
   if (s.error) return `Not connected: ${s.error}`;
   if (!s.connected) return "Starting";
   return `Serving ${s.tools?.length ?? 0} tool${s.tools?.length === 1 ? "" : "s"}${s.projects.length ? ` · ${s.projects.join(", ")}` : ""}`;

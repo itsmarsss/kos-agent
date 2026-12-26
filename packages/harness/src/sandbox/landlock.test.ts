@@ -116,7 +116,8 @@ describe.runIf(held)("a command under Landlock", () => {
     expect((await run(line, "bare")).out).toContain("reached");
     const kept = await run(line);
     expect(kept.code).not.toBe(0);
-    expect(kept.out).not.toContain("reached");
+    // A newer Python repeats the line in its traceback: only a line of its own counts.
+    expect(kept.out.split("\n")).not.toContain("reached");
     expect((await run("ls /dev/pts")).code).not.toBe(0);
   });
   const project = (): Partial<JailOptions> => ({ writes: [join(root, "projects/a"), join(root, ".kos/tmp")], hidden: [join(root, "kos.sqlite"), join(root, ".kos/backup.git")] });
