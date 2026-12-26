@@ -265,15 +265,19 @@ What it does, each time it runs:
   The full run is at 06:17 UTC, a few hours before 04:00 in North America.
   In other time zones 04:00 can be up to a day after it (in Europe it is),
   so a box there takes the commits since then on their own checks alone.
+  An image already built is not asked about again before the restart, which
+  can be a night later when chats stayed busy. A failed full run that is
+  being run again does not count until it ends; the one before it does.
   No code of the new commit runs before that. It only fast-forwards: never
   on local changes, a detached checkout (a tag or commit), or a branch
   rewritten on origin.
 - **Never what builds or runs as root.** A commit that changes any
   Dockerfile, any Compose file anywhere (`*compose*.yml` or `.yaml`, so a
   new one is held too, for you to deploy), `docker/`, `.dockerignore`,
-  `scripts/vm/`, `scripts/ci/` or `.github/workflows/`, or that adds, changes or removes a
-  symlink anywhere, is not taken, at night or on Update now (which the
-  container asks for, so it is no proof of you): it waits for your hand.
+  `scripts/vm/`, `scripts/ci/` (a refresh of CI's recorded times too) or
+  `.github/workflows/`, or that adds, changes or removes a symlink anywhere,
+  is not taken, at night or on Update now (which the container asks for, so
+  it is no proof of you): it waits for your hand.
   The paths come from `git diff --no-renames --raw -z`, so a rename or an
   odd file name cannot hide one, and a diff git cannot make holds the
   update too. Control characters in a name never reach the journal or the
