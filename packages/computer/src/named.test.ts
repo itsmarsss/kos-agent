@@ -155,6 +155,8 @@ for (const surface of PLACES) {
         await vi.waitFor(() => expect(refused()).toHaveLength(4));
         expect(refused()).toEqual([elsewhere, b, null, null].map((chat) => [chat, "water the basil", GONE]));
         expect([said(a), said(elsewhere)]).toEqual([[], []]);
+        // Said so, for the device to give them back where the owner is.
+        expect(device.calls.filter((c) => c.params["gone"] === true)).toHaveLength(4);
       });
     });
   }

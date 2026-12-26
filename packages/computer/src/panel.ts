@@ -757,8 +757,8 @@ export class DevicePanel implements ChannelAdapter {
           // Files that cannot go stop the words too: the owner's words are given back with why, rather than sent without them.
           if (why) {
             const said = { said: text, error: why };
-            // Of a chat that is not this panel's, nothing is told but its id, given back.
-            return void this.tell(device, "chat.status", refused ? { chat: chat ?? null, conversation: chat ?? null, held: false, ...said } : this.statusOf(chat, said));
+            // Of a chat that is not this panel's, nothing is told but its id, given back, and that no box of its waits for the words.
+            return void this.tell(device, "chat.status", refused ? { chat: chat ?? null, conversation: chat ?? null, held: false, gone: true, ...said } : this.statusOf(chat, said));
           }
           this.last = device;
           this.lastBeside = data["beside"];
