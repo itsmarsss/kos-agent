@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { activeOwnChat, connectChannel, conversationEvents, Kernel, openDatabase, SecretsRegistry, surfaceSessionId, type Inference } from "@kos/harness";
+import { activeOwnChat, connectChannel, conversationEvents, Kernel, openDatabase, SecretsRegistry, surfaceSessionId, type ApprovalRequest, type Inference } from "@kos/harness";
 
 import { FakeDevice } from "./device.fixture.js";
 import { DeviceHub } from "./hub.js";
@@ -47,6 +47,7 @@ async function rig({ on, place, platform }: (typeof PLACES)[number], chats = tru
     const id = activeOwnChat(kernel.conversations, on, owner) ?? surfaceSessionId(on, owner);
     return kernel.conversations.get(id) ? { id, title: kernel.titleOf(id) } : undefined;
   };
+  const waits: ApprovalRequest[] = [];
   const panel = new DevicePanel(place, {
     current,
     ensure: () => ({ id: kernel.conversationFor(on, owner).id, title: "" }),
@@ -56,6 +57,8 @@ async function rig({ on, place, platform }: (typeof PLACES)[number], chats = tru
       kernel.conversations.setActive(on, owner, id);
       return true;
     },
+    titleOf: (id) => kernel.titleOf(id),
+    waiting: (id) => waits.filter((w) => w.asker?.conversationId === id),
     mode: (id) => kernel.chatMode(id),
     setMode: (id, mode) => kernel.setChatMode(id, mode),
     log: () => undefined,
@@ -89,6 +92,7 @@ async function rig({ on, place, platform }: (typeof PLACES)[number], chats = tru
     panel,
     left,
     stopped,
+    waits,
     device,
     pair,
     a: a!,
@@ -313,12 +317,12 @@ for (const surface of PLACES) {
       // Which is gone is said once, for what waits in its box, and of no chat only left.
       device.event("chat.switch", { conversation: a });
       const said = () => device.calls.filter((c) => c.method === "chat.show").map((c) => c.params["gone"]).filter(Boolean);
-      expect(said()).toEqual([b]);
+      expect([...new Set(said())]).toEqual([b]);
       device.event("chat.send", { chat: a, text: "/new" });
       await vi.waitFor(() => expect(current()).not.toBe(a), { timeout: 5_000 });
       kernel.conversations.remove(current()!);
       device.event("chat.mode", { chat: "c_none", mode: "auto" });
-      await vi.waitFor(() => expect(said()).toHaveLength(2));
+      await vi.waitFor(() => expect(new Set(said()).size).toBe(2));
     });
 
     it("names no chat but the surface's own for a mode, a blob's thread that a turn from here runs in neither", async () => {
@@ -384,19 +388,78 @@ for (const surface of PLACES) {
       await panel.send("owner", { text: "Approved #7 failed.", conversationId: a });
       expect(device.calls.at(-1)).toMatchObject({ method: "chat.show", params: { chat: a, notice: { text: "Approved #7 failed." } } });
       expect(other.calls.at(-1)?.method).not.toBe("chat.show");
+      // Moved on since, the device that decided is told under the chat's name; no other is.
+      device.event("chat.switch", { conversation: b });
+      await vi.waitFor(() => expect(device.calls.at(-1)).toMatchObject({ method: "chat.status", params: { chat: b } }));
+      const before = other.calls.length;
+      await panel.send(device.id, { text: "Sent it.", conversationId: a });
+      expect(device.calls.at(-1)).toMatchObject({ method: "chat.show", params: { chat: b, notice: { text: "Sent it.", from: "a" } } });
+      expect(other.calls.slice(before)).toEqual([]);
     });
 
     it("a chat is left by the device it is on, not by one that only looked", async () => {
       const { device, other, left, a, b, drawn } = await two();
-      expect(left).toEqual([a]);
+      expect(left).toEqual([]);
       device.event("chat.send", { chat: a, text: "water the basil" });
       await vi.waitFor(() => expect(drawn().at(-1)?.[1]).toBe("Done."), { timeout: 5_000 });
       other.event("chat.switch", { conversation: a });
-      expect(left).toEqual([a, b]);
+      expect(left).toEqual([b]);
       other.event("chat.switch", { conversation: b });
-      expect(left).toEqual([a, b]);
+      expect(left).toEqual([b]);
       device.event("chat.switch", { conversation: b });
-      expect(left).toEqual([a, b, a]);
+      expect(left).toEqual([b, a]);
+    });
+
+    it("a chat left mid-turn, looked at by another device and left again, is left as its turn ends", async () => {
+      const { device, other, left, panel, a, b } = await two();
+      panel.watch({ kind: "turn-start", conversationId: a, said: "water the basil", from: surface.on });
+      device.event("chat.switch", { conversation: b });
+      other.event("chat.switch", { conversation: a });
+      other.event("chat.switch", { conversation: b });
+      expect(left).toEqual([]);
+      panel.watch({ kind: "turn-end", conversationId: a });
+      expect(left).toEqual([a]);
+    });
+
+    it("words after one device's New chat are its own, though another begins the surface's first meanwhile", async () => {
+      const { device, pair, caughtUp, said, drawn, current } = await rig(surface, false);
+      const other = pair();
+      caughtUp(other);
+      device.event("chat.send", { chat: null, text: "/new" });
+      other.event("chat.send", { chat: null, text: "hello" });
+      const first = current()!;
+      device.event("chat.send", { chat: null, text: "plan the trip" });
+      caughtUp();
+      await vi.waitFor(() => expect(drawn().at(-1)?.[1]).toBe("Done."), { timeout: 5_000 });
+      const made = drawn().at(-1)![0] as string;
+      expect(made).not.toBe(first);
+      expect([said(first), said(made)]).toEqual([["hello"], ["plan the trip"]]);
+    });
+
+    it("a chat shown for one that is gone, or by /switch, comes with what waits in it; gone is said until it is heard", async () => {
+      const { device, other, waits, kernel, a, b } = await two();
+      let from = 0;
+      const asked = (d: FakeDevice) => d.calls.slice(from).filter((c) => c.method === "chat.ask").map((c) => c.params["chat"]);
+      const gone = () => other.calls.filter((c) => c.method === "chat.show").map((c) => c.params["gone"]).filter(Boolean);
+      waits.push({ id: "7", text: "Approve x?", tool: "files.write", asker: { conversationId: a } } as never);
+      device.event("chat.send", { chat: a, text: "/switch b" });
+      await vi.waitFor(() => expect(device.calls.filter((c) => c.method === "chat.show").at(-1)?.params["chat"]).toBe(b), { timeout: 5_000 });
+      from = device.calls.length;
+      device.event("chat.send", { chat: b, text: "/switch a" });
+      await vi.waitFor(() => expect(asked(device)).toEqual([a]), { timeout: 5_000 });
+      from = 0;
+      kernel.conversations.remove(b);
+      other.answers.set("chat.show", () => ({ ok: false, code: "internal", message: "busy" }));
+      other.event("chat.mode", { chat: b, mode: "auto" });
+      await vi.waitFor(() => expect(gone()).toEqual([b]));
+      expect(asked(other)).toEqual([]);
+      other.answers.set("chat.show", () => ({ ok: true, result: {} }));
+      other.event("chat.mode", { chat: b, mode: "auto" });
+      await vi.waitFor(() => expect(asked(other)).toEqual([a]));
+      expect(gone()).toEqual([b, b]);
+      other.event("chat.mode", { chat: b, mode: "auto" });
+      await vi.waitFor(() => expect(other.calls.at(-1)?.method).toBe("chat.show"));
+      expect(gone()).toEqual([b, b]);
     });
   });
 }

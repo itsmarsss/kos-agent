@@ -112,6 +112,8 @@ export interface PanelDeps {
   waiting?(conversation: string): ApprovalRequest[];
   /** The chats the owner may continue from the panel. */
   chats?(): PanelChatItem[];
+  /** Any chat's title, for what is said of one the device does not show. */
+  titleOf?(conversation: string): string | undefined;
   /** One of the surface's own chats by id, however old; without it, one of `chats`. */
   chat?(conversation: string): PanelChat | undefined;
   /** Point the panel at another chat; false when there is no such chat to continue. */
@@ -415,26 +417,32 @@ export class DevicePanel implements ChannelAdapter {
 
   /**
    * The owner moved a device to another chat, and so left the one it showed,
-   * unless that is another device's by now. A turn still working there keeps
+   * unless another device still shows it. A turn still working there keeps
    * its session until it ends; one held on an approval is not working, and
    * could hold the session the owner walked away from for as long as the ask
    * lasts, so its session ends now.
    */
   private move(device: string, chat: string): void {
     const left = this.screens.get(device);
-    const by = left ? this.deviceOf(left) : undefined;
     this.screens.set(device, chat);
     this.leftMidTurn.delete(chat);
-    if (!left || left === chat || (by && by !== device)) return;
+    if (!left || left === chat || this.showing(left).length) return;
     const held = (this.deps.waiting?.(left).length ?? 0) > 0;
     if (this.turns.has(left) && !held) this.leftMidTurn.add(left);
     else this.leaving?.(left);
   }
 
-  /** A decision's outcome, or a resumed turn's answer: the devices that show its chat are shown it there, or, with none, every one in its own. */
-  async send(_recipient: string, msg: OutboundMessage): Promise<void> {
-    const there = msg.conversationId ? this.showing(msg.conversationId) : [];
-    await Promise.all((there.length ? there : this.online()).map((d) => this.show(d, msg)));
+  /**
+   * A decision's outcome, or a resumed turn's answer: the devices that show
+   * its chat are shown it there. With none, the device it was decided on is,
+   * under that chat's name. News of no chat goes to every one.
+   */
+  async send(recipient: string, msg: OutboundMessage): Promise<void> {
+    const chat = msg.conversationId;
+    if (!chat) return void (await Promise.all(this.online().map((d) => this.show(d, msg))));
+    const there = this.showing(chat);
+    if (there.length) return void (await Promise.all(there.map((d) => this.show(d, msg))));
+    if (this.online().includes(recipient)) await this.show(recipient, { ...msg, from: { name: this.deps.titleOf?.(chat) || "Another chat" } });
   }
 
   /** An approval a chat asked for, to decide on the devices that show it. One no device shows is not the panel's to show. */
@@ -501,6 +509,7 @@ export class DevicePanel implements ChannelAdapter {
           this.making.get(msg)?.(to);
         }
         await this.showFor(ended(), device, reply, how?.waiting === true || how?.heard === true, msg.text);
+        if (moved) await this.asksOf(device);
         if (moved && this.unseen.get(device) === to) this.unseen.delete(device);
         // A command that moved the panel to a chat with a turn running in it: the turn so far, as on opening it.
         if (command) await this.soFar(device);
@@ -594,10 +603,11 @@ export class DevicePanel implements ChannelAdapter {
     if (!this.busy()) for (const l of [...this.settled]) l();
     if (!running) return;
     for (const d of this.devices()) this.teller.end(d.id, running);
+    const there = this.showing(id);
     // The chat first, so the finished reply is there as the live one goes, and to the speaker too: a turn that waited
     // on a decision made elsewhere was never answered there. Then the end of the story, to all but the speaker.
     void this.showAll(id);
-    void this.everyDevice("chat.status", this.statusOf(id, { ...this.about(running), story: null }), running.speaker);
+    void this.everyOf(there, "chat.status", this.statusOf(id, { ...this.about(running), story: null }), running.speaker);
   }
 
   /** A step's picture as a status carries it; none when it is not kept. */
@@ -660,11 +670,24 @@ export class DevicePanel implements ChannelAdapter {
     const chat = this.on(device);
     // None is shown (the last is gone): a chat begun before it is not what a device means by one it has no id of.
     if (!chat && typeof this.begun.get(device) === "string") this.begun.delete(device);
-    // What waits in the box of a chat that is gone is the device's to bring to this one.
     const was = this.screens.get(device);
-    const gone = was && !this.chat(was) ? { gone: was } : {};
-    if (was !== undefined) this.screens.set(device, chat?.id ?? null);
-    await this.tell(device, "chat.show", { ...this.drawn(chat, said, waiting, about), ...gone });
+    const gone = was && !this.chat(was) ? was : undefined;
+    if (was !== undefined && !gone) this.screens.set(device, chat?.id ?? null);
+    const told = await this.tell(device, "chat.show", { ...this.drawn(chat, said, waiting, about), ...(gone ? { gone } : {}) });
+    // What waits in the box of a chat that is gone is the device's to bring to this one: said until it has heard it.
+    if (!gone || !told || this.screens.get(device) !== gone) return;
+    this.screens.set(device, chat?.id ?? null);
+    await this.asksOf(device);
+    await this.soFar(device);
+  }
+
+  /** What waits on the owner in the chat a device shows, to decide there. */
+  private async asksOf(device: string): Promise<void> {
+    const chat = this.on(device)?.id;
+    for (const req of (chat && this.deps.waiting?.(chat)) || []) {
+      this.showAsk(req.id, chat!);
+      await this.tell(device, "chat.ask", { chat, approval: approvalOf(req) });
+    }
   }
 
   /** A chat as it stands, to every device that shows it. */
@@ -740,10 +763,7 @@ export class DevicePanel implements ChannelAdapter {
     await this.show(device);
     const chat = this.on(device);
     if (!chat) return;
-    for (const req of this.deps.waiting?.(chat.id) ?? []) {
-      this.showAsk(req.id, chat.id);
-      await this.tell(device, "chat.ask", { chat: chat.id, approval: approvalOf(req) });
-    }
+    await this.asksOf(device);
     await this.soFar(device);
     await this.tell(device, "chat.status", this.statusOf(chat.id, {}));
   }

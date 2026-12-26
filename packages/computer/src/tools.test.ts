@@ -1,5 +1,5 @@
 import { generateKeyPairSync } from "node:crypto";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { approvedAs, attendance, callKey, callOrder, openDatabase, origin, ownership, turnStop, type ModuleContext, type ToolRisk } from "@kos/harness";
 
@@ -38,7 +38,9 @@ function setup(opts: { settleMs?: number; sleep?: (ms: number) => Promise<void>;
   const freshes: ((chat: string) => void)[] = [];
   const ends: ((chat: string) => void)[] = [];
   const heards: ((chat: string) => void)[] = [];
+  const deleted: ((e: { kind: "chat:deleted"; conversationId: string }) => void)[] = [];
   const ctx: ModuleContext = {
+    events: { on: (kind, handler) => (kind === "chat:deleted" ? (deleted.push(handler as never), () => undefined) : () => undefined), emit: () => undefined },
     registerTool: (def, handler, risk) => {
       tools.set(def.name, { spec: def, handler: handler as Handler, risk });
     },
@@ -97,7 +99,7 @@ function setup(opts: { settleMs?: number; sleep?: (ms: number) => Promise<void>;
     const stamped = (await tools.get(name)!.risk!.stamp!(input)) as Record<string, unknown>;
     return approvedAs.run({ id: 1, by: "owner", call: callKey(name, stamped), askedOrder: callOrder() }, () => call(name, stamped));
   };
-  return { hub, tools, call, approved, pair, halts, module: mod, stop: (chat: string) => stops.forEach((s) => s(chat)), fresh: (chat: string) => freshes.forEach((f) => f(chat)), endTurn: (chat: string) => ends.forEach((e) => e(chat)), hear: (chat: string) => heards.forEach((h) => h(chat)) };
+  return { erase: (chat: string) => deleted.forEach((d) => d({ kind: "chat:deleted", conversationId: chat })), hub, tools, call, approved, pair, halts, module: mod, stop: (chat: string) => stops.forEach((s) => s(chat)), fresh: (chat: string) => freshes.forEach((f) => f(chat)), endTurn: (chat: string) => ends.forEach((e) => e(chat)), hear: (chat: string) => heards.forEach((h) => h(chat)) };
 }
 
 const textOf = (r: Result): string => (typeof r === "string" ? r : r.text);
@@ -820,6 +822,25 @@ describe("the computer tools", () => {
     halts.forEach((h) => h());
     expect(hub.sessionOf("c1")).toBeUndefined();
     expect(tools.size).toBeGreaterThan(0);
+  });
+
+  it("end with their chat as it is deleted, and an ask for one is withdrawn; what is left of its turn asks for none", async () => {
+    const { call, pair, hub, erase, hear } = setup();
+    const fake = pair();
+    const start = () => ownership.run(true, () => call("computer.start", { task: "watch the export" }));
+    await start();
+    erase("c2");
+    expect(hub.sessionOf("c1")).toBeDefined();
+    erase("c1");
+    expect(hub.sessionOf("c1")).toBeUndefined();
+    await expect(start()).rejects.toThrow("The owner deleted this chat");
+    hear("c1");
+    fake.answers.delete("session.begin");
+    const asked = start();
+    await vi.waitFor(() => expect(fake.calls.at(-1)?.method).toBe("session.begin"));
+    erase("c1");
+    await expect(asked).rejects.toThrow();
+    expect(hub.sessionOf("c1")).toBeUndefined();
   });
 
   it("end a session with the turn that started it, unless it was kept", async () => {

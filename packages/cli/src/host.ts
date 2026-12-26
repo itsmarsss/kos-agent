@@ -710,6 +710,7 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
         .sort((a, b) => b.updatedAt - a.updatedAt)
         .slice(0, 40)
         .map((c) => ({ id: c.id, title: kernel.titleOf(c.id), updatedAt: c.updatedAt, place: placeOf(c) })),
+    titleOf: (id) => (kernel.conversations.get(id) ? kernel.titleOf(id) : undefined),
     chat: (id) => (kernel.conversations.get(id)?.channel === channel ? { id, title: kernel.titleOf(id) } : undefined),
     switchTo: (id) => {
       if (kernel.conversations.get(id)?.channel !== channel) return false;
