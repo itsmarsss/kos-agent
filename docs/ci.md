@@ -18,7 +18,12 @@ The first job, `plan` (`scripts/ci/plan.mjs`), decides what runs:
   and whenever `.github/` or `scripts/ci/` changed, no commit of `main` is
   known to have passed, or GitHub does not answer. The badge in the README
   is the nightly run's, and GitHub mails whoever last set its schedule when
-  it fails; the VM does not update to a commit it failed on.
+  it fails.
+- When the newest full run of `main` (nightly or by hand) did not succeed,
+  every job runs, on `main` and on pull requests, and nothing is taken by
+  reference, until a full run passes: the next one, that one run again, or
+  a push to `main` that ran every job. The VM takes no commit it failed on,
+  nor one that left a job out while it stands ([vm.md](vm.md), Updates).
 
 `check` takes a skipped job only when the plan left it out. A job skipped
 because one before it failed fails it, as does a cancelled one, a plan that
@@ -42,12 +47,20 @@ one, and only among this repository's own runs on `main`. What such a run
 left out was unchanged since one before it that passed, back to a full run;
 the nightly run starts that chain afresh.
 
-**How it could still be fooled.** By someone who can push a branch here: a
-pull request stacked on a branch with another workflow can claim any tree,
-and code under test shares its runner with the step after it. Neither gives
-more than they had: a pull request's checks are its own workflow's word
-already, and `main` can be merged to on them. A fork cannot do it. A wrong
-row in the list can skip a job that mattered; the nightly run catches it.
+**How it could still be fooled.** By someone who can push a branch to this
+repository, which today is the owner alone; a fork cannot. A pull request
+stacked on a branch with another workflow can name its jobs as it likes and
+say `Tree T passed`, and code under test shares its runner with the steps
+after it. This gains them something they did not have: before, `main`'s own
+workflow ran everything again after the merge, and its red stopped the VM.
+Now `main`'s `check` passes on the forged word with nothing run, and nothing
+in the change is held for a hand update. GitHub's record of a run does not
+say which workflow text ran, so the plan cannot tell. What is left against
+it: the VM holds no credential that can push, and the nightly run tests
+everything with `main`'s own workflow, hours later.
+
+A wrong row in the list can skip a job that mattered. The nightly run finds
+it, and from then on every job runs until one full run passes.
 
 ## What a skipped job could miss
 
