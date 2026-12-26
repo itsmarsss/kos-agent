@@ -106,6 +106,7 @@ describe("summarizeAction with a home", () => {
     expect(summarizeAction("files.mv", { from: "a.md", to: "workspace:drafts/a.md" }, undefined, where)).toBe("Move projects/school/a.md → drafts/a.md (outside this project, in drafts/)");
     expect(summarizeAction("shell.run", { command: "ls" }, undefined, where)).toBe("Run: ls (in projects/school)");
     expect(summarizeAction("shell.run", { command: "make", writes: "workspace" }, undefined, where)).toBe("Run: make (in projects/school), writing anywhere in the workspace");
+    expect(summarizeAction("shell.run", { command: "docker ps", sockets: "outside" }, undefined, where)).toBe("Run outside the sandbox: docker ps (in projects/school)");
   });
 
   it("leaves a root chat's steps as they were", () => {

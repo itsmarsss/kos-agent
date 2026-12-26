@@ -680,7 +680,8 @@ any row by a few letters (`settingsindex.ts`). Every old address
 - **Security**: the dashboard token and remembered browsers, the network,
   sites KOS may reach, remembered approvals, the vault, a danger zone.
 - **Extensions**: Skills, MCP servers, Modules; Remove asks first.
-- **System**: where KOS runs, Show in Finder on a Mac host, Restart KOS (once
+- **System**: where KOS runs, the command to turn it back on when something
+  turned its launchd job off, Show in Finder on a Mac host, Restart KOS (once
   no chat is mid-turn and no coding agent is running; the page says what it
   waits on, and Cancel takes it back), and Halt KOS in a danger zone.
 

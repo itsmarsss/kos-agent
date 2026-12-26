@@ -103,6 +103,23 @@ describe("DaemonSupervisor", () => {
     }
   });
 
+  it("keeps a Node daemon's debugger shut in the container, where a tool may signal it", async () => {
+    writeFileSync(join(root, "projects", "app", "server.js"), "console.log(`options:${process.env.NODE_OPTIONS ?? 'none'}`); setInterval(() => {}, 1000);");
+    for (const [inside, said] of [[true, "options:--disable-sigusr1"], [false, "options:none"]] as const) {
+      const made = new DaemonSupervisor({ workspaceRoot: root, contained: inside });
+      try {
+        made.start(daemonFor());
+        await until(() => made.logs(1).some((l) => l.startsWith("options:")));
+        expect(made.logs(1)).toContain(said);
+      } catch (err) {
+        // Not contained and with no jail of its own (Linux without bubblewrap), nothing starts.
+        if (inside || !/needs a jail/.test(String(err))) throw err;
+      } finally {
+        await made.stopAll();
+      }
+    }
+  });
+
   it("refuses to run a program outside the workspace", () => {
     // The jail is the whole perimeter here, so it is checked before anything
     // is spawned rather than after.

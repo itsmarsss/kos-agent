@@ -773,6 +773,25 @@ describe("GuardedTools", () => {
     });
   });
 
+  it("judges a call's refusal again after the owner's yes only where the turn read outside text while it waited", async () => {
+    let ran = 0;
+    let judged = 0;
+    registry.register({ name: "danger", description: "d", inputSchema: { type: "object" } }, () => `ran ${(ran += 1)}`, { ...RISKY, refuse: () => (judged += 1) > 0 && turnTaint()?.tainted === true && "not after what this turn read" });
+    const answer = async (meanwhile: (taint: Taint) => void): Promise<{ content: string; isError: boolean }> => {
+      const tools = guarded({ conversationId: "c1" });
+      const call = tools.execute("danger", {});
+      for (let i = 0; i < 100 && !approvals.pending().length; i += 1) await new Promise((r) => setTimeout(r, 5));
+      meanwhile(tools.taint);
+      approvals.approve(approvals.pending()[0]!.id, "owner", { via: "dashboard" });
+      return call;
+    };
+    expect((await answer(() => undefined)).content).toContain("ran 1");
+    // Once: a rule may do work of its own (the clipboard's reads it).
+    expect(judged).toBe(1);
+    expect(await answer((taint) => taint.mark({ kind: "page", where: "attacker.example" }))).toEqual({ content: "not after what this turn read", isError: true });
+    expect(ran).toBe(1);
+  });
+
   it("refuses a call its rule refuses, before the owner is asked", async () => {
     const ran: string[] = [];
     registry.register(

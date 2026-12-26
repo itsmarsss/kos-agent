@@ -58,7 +58,7 @@ export interface AskView {
   risk?: string;
   /** Why it asks, as the card says it: one plain sentence (askNotice). */
   notice?: string;
-  /** The notice warns (the turn read outside text, or a control's name may mislead): drawn on the warn's tint, else quietly. */
+  /** The notice warns (the turn read outside text, a control's name may mislead, or a yes is as good as full access): drawn on the warn's tint, else quietly. */
   warns?: boolean;
   /** Why it asks in the rule's own words, for Details, where the notice put it plainly. */
   detail?: string;
@@ -80,6 +80,12 @@ export interface AskView {
    * sends the owner to the dashboard.
    */
   tooLong?: boolean;
+  /**
+   * A yes is as good as full access (FULL_ACCESS in the reason): it is given
+   * only on the opened card, under its reason, never from a notification, a
+   * row's swipe or menu, or a menu bar.
+   */
+  openFirst?: boolean;
   /** A job's fixed post, exactly as a yes sends it: drawn whole in a block under the title. */
   post?: string;
 }
@@ -241,6 +247,14 @@ function destination(what: string, names?: ActionNames): string {
   const named = kind ? names?.(kind, id) : undefined;
   if (named) return kind === "channel" && !named.startsWith("#") ? `#${named}` : named;
   return kind === "channel" ? `#${id}` : id;
+}
+
+/** The words a rule's reason uses when a yes to the call is worth the whole machine: such an ask is opened before it can be approved. */
+export const FULL_ACCESS = "as good as full access";
+
+/** Whether an ask's reason says a yes to it is as good as full access. */
+function fullAccess(reason: string | null | undefined): boolean {
+  return reason?.includes(FULL_ACCESS) === true;
 }
 
 /** What a remembered yes covers, as its button says it: the site, the folder, the host, the program, where it sends. */
@@ -420,7 +434,7 @@ function softName(targets: AskTargets | null | undefined): string | undefined {
  * what was read and that it asks even in Auto, which holds whether or not
  * Auto or a saved yes would otherwise have covered it ("KOS read this
  * page's text, so it asks before clicking, even in Auto."). Otherwise the
- * rule's phrase, as a sentence, quietly. A control a page named to sound
+ * rule's phrase, as a sentence, quietly unless it is as good as full access. A control a page named to sound
  * harmless ("Cancel") on such an ask is said to be the page's own name.
  */
 export function askNotice(input: Pick<AskInput, "tool" | "args" | "reason" | "rule" | "yours" | "taint" | "heldByTaint" | "targets">): { words: string; warns: boolean } | undefined {
@@ -433,7 +447,7 @@ export function askNotice(input: Pick<AskInput, "tool" | "args" | "reason" | "ru
   }
   const risk = askRisk(input.reason);
   if (!risk) return caution ? { words: caution.trim(), warns: true } : undefined;
-  return { words: `${/[.!?]$/.test(risk) ? risk : `${risk}.`}${caution}`, warns: caution !== "" };
+  return { words: `${/[.!?]$/.test(risk) ? risk : `${risk}.`}${caution}`, warns: caution !== "" || fullAccess(input.reason) };
 }
 
 /** The longest single action a card is titled by; a longer one (a paragraph typed) is listed whole under its title. */
@@ -519,6 +533,7 @@ export function askView(input: AskInput): AskView {
     ...(risk ? { risk } : {}),
     ...(notice ? { notice: notice.words, ...(notice.warns ? { warns: true } : {}) } : {}),
     ...(detail ? { detail } : {}),
+    ...(fullAccess(reason) ? { openFirst: true } : {}),
     ...(detachedWords(input) ? { detached: detachedWords(input)! } : {}),
     ...(after ? { after } : {}),
     // A call that places a secret is asked about every time: nothing is remembered for it, so nothing is offered.

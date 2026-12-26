@@ -69,8 +69,7 @@ export interface JailOptions {
   unreadable?: string[];
   /**
    * True to keep the program from reaching past the sandbox through the
-   * system's daemons too: no signal past its own process group, no unix socket
-   * outside the workspace, and only the
+   * system's daemons too: no signal past its own process group, and only the
    * mach services a plain program needs, so no LaunchServices, pasteboard or
    * other daemon does its bidding. Apple Events, preference writes and the
    * hand-off programs are denied to every jailed program, sealed or not.
@@ -92,6 +91,12 @@ export interface JailOptions {
    * (a v4 address in v6 form included): see `kosPorts`.
    */
   kosPorts?: number[];
+  /**
+   * True to let it reach unix sockets outside the workspace on macOS, and
+   * through them programs outside the sandbox: only for a command the owner
+   * was told that of. Under bubblewrap no such socket is there.
+   */
+  outsideSockets?: boolean;
   /** Files and folders never read, wherever they are: see `kosSecretFiles`. */
   secretFiles?: string[];
 }
@@ -209,9 +214,10 @@ const HELD = [
 ];
 
 /**
- * A sealed program with the network open reaches unix sockets in the
- * workspace alone, and the resolver's: a terminal multiplexer's or Docker's
- * runs what it is sent outside the sandbox. Without the network it reaches none.
+ * A program with the network open reaches unix sockets in the workspace
+ * alone, and the resolver's: Docker's or a terminal multiplexer's runs what
+ * it is sent outside the sandbox, and ssh-agent signs in as the owner.
+ * Without the network it reaches none.
  */
 function ownSocketsOnly(workspace: string): string[] {
   return ["(deny network-outbound (remote unix-socket))", `(allow network-outbound (literal "/private/var/run/mDNSResponder") ${workspace})`];
@@ -259,7 +265,7 @@ export function sandboxProfile(options: JailOptions): string {
     "(version 1)",
     "(allow default)",
     ...networkRules(options.network, options.kosPorts ?? kosPorts()),
-    ...(options.sealed && (options.network ?? true) === true ? ownSocketsOnly(ws) : []),
+    ...((options.network ?? true) === true && !options.outsideSockets ? ownSocketsOnly(ws) : []),
     "(deny file-write*)",
     `(allow file-write* ${writes} (literal "/dev/null") (literal "/dev/tty"))`,
     // Each home as named and where it really is: a home reached through a link is denied at its real place too.

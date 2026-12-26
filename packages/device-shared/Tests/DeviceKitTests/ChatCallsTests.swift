@@ -132,6 +132,16 @@ struct ChatCallsTests {
     #expect(ask.tooLong && ask.args == nil && ask.stepLines.isEmpty && ask.said == "Paste it")
   }
 
+  @Test func anAskAsGoodAsFullAccessIsOpenedBeforeAYes() throws {
+    let model = ChatModel()
+    try draw(model, "chat.show", #"{"chat":"c1","title":"Chat","messages":[]}"#)
+    try draw(model, "chat.ask", #"{"chat":"c1","approval":{"id":"17","tool":"shell.run","title":"Run outside the sandbox: docker ps","openFirst":true}}"#)
+    try draw(model, "chat.ask", #"{"chat":"c1","approval":{"id":"18","tool":"shell.run","title":"Run: make"}}"#)
+    #expect(model.asks.map(\.opensToApprove) == [true, false])
+    let code = ChatModel.Ask(id: "19", tool: "secrets.fill", secret: .init(handle: "code", label: "One-time code", fields: [], code: true))
+    #expect(code.opensToApprove)
+  }
+
   @Test func theChatsComeWithWhereEachLives() throws {
     let model = ChatModel()
     try draw(model, "chat.chats", #"{"current":"c1","chats":[{"id":"c1","title":"KOS","updatedAt":1800000000000,"place":{"kind":"kos"}},{"id":"c2","title":"Beds","updatedAt":1700000000000,"place":{"kind":"project","name":"Garden"}},{"id":"c3","title":"Scout","updatedAt":1600000000000,"place":{"kind":"blob","name":"scout"}},{"id":"c4","title":"Old","updatedAt":1500000000000}]}"#)

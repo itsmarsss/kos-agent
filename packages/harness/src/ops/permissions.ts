@@ -202,7 +202,8 @@ export function scopeOf(tool: string, input: Record<string, unknown>, context?: 
     // Bash(git:*). A chain or a pipeline is not: a remembered "git" must not
     // let "git status && rm -rf ." through on the strength of its first word.
     // A command allowed to write the whole workspace is asked about every time: no rule names it, so none is made from it.
-    if (input["writes"] === "workspace") return undefined;
+    // So is one allowed to reach programs outside the sandbox.
+    if (input["writes"] === "workspace" || input["sockets"] === "outside") return undefined;
     const program = typeof input["command"] === "string" ? programOf(input["command"]) : undefined;
     return program ? `cmd:${program}` : undefined;
   }

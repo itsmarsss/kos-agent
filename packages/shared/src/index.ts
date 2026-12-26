@@ -122,6 +122,7 @@ export {
   askRisk,
   folded,
   askView,
+  FULL_ACCESS,
   CLIPBOARD_PREVIEW_MAX,
   CLIPBOARD_READ,
   DETACHED_WORDS,
