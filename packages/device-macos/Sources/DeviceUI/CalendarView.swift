@@ -11,7 +11,7 @@ import SwiftUI
 /// the month opens that day.
 public struct CalendarView: View {
   @ObservedObject private var model: CalendarModel
-  private let controls: WindowControls
+  @ObservedObject private var controls: WindowControls
   @State private var editing: Editing?
   /// The words of what just happened, shown for a moment at the foot.
   @State private var said: CalendarModel.Said?
@@ -32,9 +32,10 @@ public struct CalendarView: View {
   /// The narrowest window whose week can be read with the panel beside it.
   static let beside: CGFloat = 900
 
-  public init(model: CalendarModel, controls: WindowControls = WindowControls()) {
+  @MainActor
+  public init(model: CalendarModel, controls: WindowControls? = nil) {
     self.model = model
-    self.controls = controls
+    self.controls = controls ?? WindowControls()
   }
 
   private var clock: CalendarClock { model.clock }
@@ -53,14 +54,17 @@ public struct CalendarView: View {
         .padding(.horizontal, 16)
         .padding(.bottom, model.standing == nil ? 0 : 8)
       Hairline()
-      HStack(spacing: 0) {
-        content(narrow: narrow).frame(maxWidth: .infinity, maxHeight: .infinity)
-        if beside && panelOpen { side() }
-      }
-      .overlay(alignment: .trailing) {
-        if !beside && panelOpen { side(over: true, filling: narrow) }
-      }
-      .clipped()
+      // The panel has one place at every width, so what is being written in it outlives a resize: beside the days they
+      // give it its room, and filling the window they are out of reach under it.
+      content(narrow: narrow)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(.trailing, beside && panelOpen ? Self.panel : 0)
+        .disabled(narrow && panelOpen)
+        .accessibilityHidden(narrow && panelOpen)
+        .overlay(alignment: .trailing) {
+          if panelOpen { side(over: !beside, filling: narrow) }
+        }
+        .clipped()
     }
     .overlay(alignment: .bottomTrailing) { note }
     .background(Theme.bg)
@@ -180,7 +184,7 @@ public struct CalendarView: View {
   // MARK: The panel
 
   /// `over` the days, lifted off them; `filling` the window, where what it left of them would be a sliver.
-  private func side(over: Bool = false, filling: Bool = false) -> some View {
+  private func side(over: Bool, filling: Bool) -> some View {
     card
       .frame(width: filling ? nil : Self.panel)
       // The ground alone casts the shadow: on the card, its words and buttons would each cast one.

@@ -32,7 +32,7 @@ extension NSWindow {
 
   /// Fits a window about to open to its screen; one already up is the owner's to place.
   public func fitScreen(smallest: CGSize) {
-    guard !isVisible, !isMiniaturized, let visible = (screen ?? NSScreen.main)?.visibleFrame else { return }
+    guard !isVisible, !isMiniaturized, !styleMask.contains(.fullScreen), let visible = (screen ?? NSScreen.main)?.visibleFrame else { return }
     setFrame(WindowFit.frame(frame, smallest: smallest, in: visible), display: false)
   }
 }

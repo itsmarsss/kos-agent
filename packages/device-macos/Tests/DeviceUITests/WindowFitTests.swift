@@ -61,6 +61,22 @@ struct WindowFitTests {
               try #require(rep.representation(using: .png, properties: [:])).write(to: URL(fileURLWithPath: dir).appendingPathComponent("bar-\(language)-\(span.rawValue)-\(Int(width)).png"))
             }
           }
+          // And drawn: each piece whole and clear of the others, its title not cut.
+          let day = try #require(clock.date("2027-09-24"))
+          let bar = CalendarBar(
+            clock: clock, span: span, anchor: day, narrow: width < CalendarView.narrow, loading: false, off: false, controls: WindowControls(), step: { _ in }, today: {}, choose: { _ in }, make: {})
+          let shown = Drawn(bar, size: CGSize(width: width, height: heights.max() ?? 0)).frames
+          let titles = [false, true].map { span == .day ? CalendarWords.date(day, clock, weekday: true, short: $0) : CalendarWords.month(day, clock, short: $0) }
+          let title = try #require(titles.first { shown[$0] != nil }, "\(language) at \(width): no title, of \(shown.keys.sorted())")
+          let room = NSHostingController(rootView: Text(verbatim: title).font(.kos(.title, .semibold))).sizeThatFits(in: CGSize(width: 2000, height: 100)).width
+          let pieces = try (["Close", "Minimise", "Full screen", "Before", "Today", "After", "Day", width < CalendarView.narrow ? "3 days" : "Week", "Month", "Agenda", "New"] + [title]).map { ($0, try #require(shown[$0], "\(language) at \(width): no \($0)")) }
+          #expect((shown[title]?.width ?? 0) >= room - 1, "\(language) \(span.rawValue) at \(width): \(title) is cut to \(shown[title]?.width ?? 0) of \(room)")
+          for (n, (words, frame)) in pieces.enumerated() {
+            #expect(frame.minX >= 0 && frame.maxX <= width && frame.minY >= 0 && frame.maxY <= (heights.max() ?? 0), "\(language) at \(width): \(words) runs past the bar")
+            for (other, over) in pieces[(n + 1)...] {
+              #expect(!frame.insetBy(dx: 0.5, dy: 0.5).intersects(over), "\(language) \(span.rawValue) at \(width): \(words) is over \(other)")
+            }
+          }
           #expect(heights.count == 1, "\(language) \(span.rawValue) at \(width) goes between \(heights)")
         }
       }

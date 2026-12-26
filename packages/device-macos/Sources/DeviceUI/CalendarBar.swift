@@ -12,7 +12,7 @@ struct CalendarBar: View {
   let narrow: Bool
   let loading: Bool
   let off: Bool
-  let controls: WindowControls
+  @ObservedObject var controls: WindowControls
   let step: (Int) -> Void
   let today: () -> Void
   let choose: (CalendarModel.Span) -> Void
@@ -28,8 +28,12 @@ struct CalendarBar: View {
           .keyboardShortcut("w", modifiers: .command)
         IconButton(symbol: "minus", label: "Minimise", action: controls.minimise)
           .keyboardShortcut("m", modifiers: .command)
-        IconButton(symbol: "arrow.up.left.and.arrow.down.right", label: "Full screen", action: controls.fullScreen)
-          .keyboardShortcut("f", modifiers: [.command, .control])
+          .disabled(controls.full)
+        IconButton(
+          symbol: controls.full ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
+          label: controls.full ? "Leave full screen" : "Full screen", action: controls.fullScreen
+        )
+        .keyboardShortcut("f", modifiers: [.command, .control])
       }
       HStack(spacing: 8) {
         IconButton(symbol: "chevron.left", label: "Before") { step(-1) }
@@ -95,19 +99,6 @@ struct CalendarBar: View {
 
   private static func longest(_ names: [String]) -> Int {
     names.indices.max { names[$0].count < names[$1].count } ?? 0
-  }
-}
-
-/// What the calendar's window does when its own controls are pressed.
-public struct WindowControls {
-  var close: () -> Void
-  var minimise: () -> Void
-  var fullScreen: () -> Void
-
-  public init(close: @escaping () -> Void = {}, minimise: @escaping () -> Void = {}, fullScreen: @escaping () -> Void = {}) {
-    self.close = close
-    self.minimise = minimise
-    self.fullScreen = fullScreen
   }
 }
 
