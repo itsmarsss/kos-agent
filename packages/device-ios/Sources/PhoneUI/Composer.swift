@@ -17,9 +17,9 @@ struct Composer: View {
   @FocusState private var typing: Bool
   @State private var picking: Picking.Source?
   @State private var modeSheet: Bool
-  /// The field has the box's width. It counts its lines by the width it stands at, so on its way from the row it is
-  /// one line, and takes the rest once it is there: words put in an empty box would be given a line too many.
-  @State private var wide: Bool
+  /// Counts the times words were put in an empty box, as those given back are. The field counts its lines by the
+  /// width it last stood at, which was the row's, and so would keep a line too many: a new one is drawn for them.
+  @State private var given = 0
   @Environment(\.accessibilityReduceMotion) private var still
   @Environment(\.verticalSizeClass) private var height
 
@@ -28,7 +28,6 @@ struct Composer: View {
     self.voice = voice
     self.tray = tray
     _modeSheet = State(initialValue: modeSheet)
-    _wide = State(initialValue: !chat.draft.isEmpty || !tray.files.isEmpty)
   }
 
   /// The thread's own gutter, so the box ends where the bubbles do.
@@ -111,11 +110,7 @@ struct Composer: View {
     .overlay(shape.strokeBorder(typing ? Theme.accent.opacity(0.6) : Theme.line).allowsHitTesting(false))
     .disabled(!chat.usable)
     .animation(still ? nil : Theme.spring, value: open)
-    .animation(still ? nil : Theme.spring, value: wide)
-    .task(id: open) {
-      await Task.yield()
-      wide = open
-    }
+    .onChange(of: open) { _, now in if now, !typing { given += 1 } }
     .animation(still ? nil : Theme.spring, value: voice.state)
     .animation(still ? nil : Theme.spring, value: chat.stoppable)
     .animation(still ? nil : Theme.spring, value: tray.files)
@@ -142,8 +137,9 @@ struct Composer: View {
       } else {
         TextField("", text: $chat.draft, axis: .vertical)
           .textFieldStyle(.plain)
-          .lineLimit(1...(wide ? limit : 1))
+          .lineLimit(1...limit)
           .focused($typing)
+          .id(given)
           .submitLabel(.send)
           .onSubmit(sendDraft)
           .overlay(alignment: .leading) {
