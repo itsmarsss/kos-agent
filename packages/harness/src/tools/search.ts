@@ -11,7 +11,7 @@ import type { EventLog } from "../memory/events.js";
 import type { KosModule, ModuleContext } from "../modules/loader.js";
 import { requireServices } from "../modules/loader.js";
 import { childEnv, findProgram } from "../sandbox/env.js";
-import { isContained, jailedProgram, type JailedCommand } from "../sandbox/jail.js";
+import { isContained, jailedProgram, readyJail, type JailedCommand } from "../sandbox/jail.js";
 import type { Workspace } from "../store/workspace.js";
 import { isKosState, reservedReadRefusal } from "./files.js";
 import { maintains } from "./fence.js";
@@ -151,6 +151,7 @@ async function grepAll(
     if (result.lines.length === 0) return "(no matches)";
     return [...result.lines, result.truncated ? "(stopped early: too many matches or files)" : ""].filter(Boolean).join("\n");
   }
+  await readyJail();
   const program = grepProgram(ws, binary, args, [...left, ".env"].map((name) => join(ws.root, name)));
   const signal = turnStop.getStore();
   try {

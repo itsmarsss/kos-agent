@@ -54,7 +54,7 @@ describe("what Landlock is told to allow", () => {
     writeFileSync(join(root, "real"), "x");
     symlinkSync(join(root, "real"), join(root, "kos.json"));
     mkdirSync(join(root, "home"));
-    expect(landlockPlan({ ...bare, workspaceRoot: root, hidden: [join(root, "kos.json")], homes: [join(root, "home")] }).hidden).toEqual([join(root, "kos.json"), join(root, "real"), join(root, "home")]);
+    expect(landlockPlan({ ...bare, workspaceRoot: root, writes: [], hidden: [join(root, "kos.json")], homes: [join(root, "home")] }).hidden).toEqual([join(root, "kos.json"), join(root, "real"), join(root, "home")]);
   });
 });
 

@@ -15,7 +15,7 @@ import { shellBeyondAuto } from "../risk/shellauto.js";
 import { runCaptured, stopOf, type CapturedRun } from "../sandbox/capture.js";
 import { childEnv } from "../sandbox/env.js";
 import { GIT_CONTROL_WRITES, GIT_INFO_ATTRIBUTES, gitGlobalConfig, gitHeldOn, gitHoldEnv } from "../sandbox/githold.js";
-import { containerWall, isContained, jailedCommand, kosSecretFiles, ownJailHolds, shutHomes, type JailOptions } from "../sandbox/jail.js";
+import { containerWall, isContained, jailedCommand, kosSecretFiles, ownJailHolds, readyJail, shutHomes, type JailOptions } from "../sandbox/jail.js";
 import { outsideScratch } from "./files.js";
 import { homeDirs, INTO_ANOTHER, placeFor, reachOutside, writeScope } from "./home.js";
 
@@ -145,6 +145,15 @@ export function refusedSocket(said: string): boolean {
   return said.split("\n").some((line) => /connect|socket/i.test(line) && /operation not permitted|\bEPERM\b/i.test(line) && /(?:^|[\s"'(=]|unix:\/\/)\/[^\s"')]+/.test(line));
 }
 
+/** What a command at the root is told when the container's sandbox refused it a name at the workspace's top. */
+export const TOP_REFUSED =
+  "In the container a command makes, renames and removes nothing at the workspace's own top, nor writes the dot-files and node_modules there: KOS's own files are beside them. Work in a folder (scratch/, a project's); files.write makes a new one at the top. A program that saves a file by replacing it (sed -i, git, npm) needs a folder too.";
+
+/** Whether a program's words say it was refused a file, as Landlock refuses one. */
+export function refusedAtTop(said: string): boolean {
+  return /permission denied|\bEACCES\b/i.test(said);
+}
+
 /**
  * Where a project's or a blob's command keeps its tools' caches: its home's
  * own cache folder. HOME is the workspace root, which such a command may not
@@ -241,6 +250,7 @@ export async function runShell(
   // A home's own temp and caches, or the workspace's shared temp at the root; a read-only run's fresh temp inside it.
   const shared = opts.dirs?.tmp ?? join(opts.workspaceRoot, ".kos", "tmp");
   for (const dir of [shared, ...(opts.dirs ? [opts.dirs.cache] : [])]) mkdirSync(dir, { recursive: true });
+  await readyJail();
   const tmp = opts.readOnlyRun ? mkdtempSync(join(shared, "read-")) : shared;
   const jail: JailOptions = opts.readOnlyRun
     ? {
@@ -305,7 +315,7 @@ export function createShellModule(options: ShellModuleOptions = {}): KosModule {
               ? "Every command asks the owner first, even one that only reads. "
               : "A command line that only reads (ls, cat, grep, find, git status/log/diff, and the like, joined by pipes or &&) runs without asking, offline and unable to write; anything that writes, runs code or reaches the network asks the owner first. ") +
             "To see a project's packages, read package.json with files.read; pnpm and yarn ask. Output is capped; long runs time out. " +
-            (walled ? "It has no /tmp and no terminal here: write temporary files in $TMPDIR. " : "") +
+            (walled ? "It has no /tmp and no terminal here: write temporary files in $TMPDIR. At the workspace's own top it changes the files and folders that are there but makes, renames and removes none, so clone, install and build in a folder (scratch/, a project's); files.write makes a new one at the top. " : "") +
             (wall === "none" || wall === "part" ? "" : "A program an earlier command left running is out of reach: the owner stops it, in a terminal. ") +
             `In a project's or a blob's chat it writes only in your own folder and scratch/; writes: "${WIDE_WRITES}" lets it write anywhere in the workspace, which the owner is asked for by name. ` +
             (onMac ? `It reaches no unix socket outside the workspace, so no docker, tmux or ssh-agent, but with sockets: "${OUTSIDE_SOCKETS}", which the owner is asked for every time. ` : "") +
@@ -337,7 +347,10 @@ export function createShellModule(options: ShellModuleOptions = {}): KosModule {
           const narrowed = writeScope(ws, ctx);
           const writes = wide(input) ? undefined : narrowed;
           // A project's or a blob's own temp and caches, even when it may write the whole workspace.
-          const dirs = narrowed ? homeDirs(ws, ctx) : undefined;
+          // So has one at the root where Landlock holds it, as HOME is the top it may not write.
+          await readyJail({ contained });
+          const landlocked = containerWall(contained)?.holds;
+          const dirs = narrowed || (landlocked && landlocked !== "none") ? homeDirs(ws, ctx) : undefined;
           for (const dir of writes ?? []) mkdirSync(dir, { recursive: true });
           // The database is unreadable to every command but Maintenance's own, whatever spelling or glob names it.
           const repairs = ctx.services?.callerProject?.() === MAINTENANCE.slug && guestOrigin() === undefined;
@@ -345,7 +358,8 @@ export function createShellModule(options: ShellModuleOptions = {}): KosModule {
           // A line judged read-only ran unasked, so it runs where the judgement cannot matter, as the line that judgement gives.
           const line = outside(input) ? undefined : readOnly(command);
           const result = await runShell(line ?? command, { workspaceRoot: ws.root, cwd, timeoutMs: seconds * 1000, maxOutput, readOnlyRun: line !== undefined, ...stopOf(turnStop.getStore()), ...(line === undefined && underAuto.getStore() ? { auto: true } : {}), ...(writes ? { writes } : {}), ...(outside(input) ? { outsideSockets: true } : {}), ...(hidden ? { hidden } : {}), ...(dirs ? { dirs } : {}) });
-          const hint = onMac && !outside(input) && result.exitCode !== 0 && refusedSocket(`${result.stderr}\n${result.stdout}`) ? { hint: turnTaint()?.tainted ? SOCKETS_SHUT : SOCKETS_HINT } : {};
+          const hint = onMac && !outside(input) && result.exitCode !== 0 && refusedSocket(`${result.stderr}\n${result.stdout}`) ? { hint: turnTaint()?.tainted ? SOCKETS_SHUT : SOCKETS_HINT }
+            : landlocked && landlocked !== "none" && !writes && line === undefined && result.exitCode !== 0 && refusedAtTop(`${result.stderr}\n${result.stdout}`) ? { hint: TOP_REFUSED } : {};
           return JSON.stringify({ ...result, ...hint });
         },
         // Risky by floor, as the spec says; a line that provably only reads

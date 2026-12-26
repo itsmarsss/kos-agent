@@ -12,7 +12,7 @@ import type { KosModule, ModuleContext } from "../modules/loader.js";
 import { requireServices } from "../modules/loader.js";
 import { runCaptured, stopOf, type CapturedRun } from "../sandbox/capture.js";
 import { childEnv, findProgram } from "../sandbox/env.js";
-import { containerWall, isContained, jailedProgram, ownJail } from "../sandbox/jail.js";
+import { containerWall, isContained, jailedProgram, ownJail, readyJail } from "../sandbox/jail.js";
 import { homeDirs, placeFor } from "./home.js";
 
 /**
@@ -196,6 +196,7 @@ export function createPythonModule(options: PythonModuleOptions = {}): KosModule
           const script = join(tmp, "snippet.py");
           writeFileSync(script, code, "utf8");
           try {
+            await readyJail({ contained, ...(options.platform ? { platform: options.platform } : {}), ...(options.bubblewrap !== undefined ? { bubblewrap: options.bubblewrap } : {}) });
             const command = jailedProgram(interpreter.file, [script], {
               workspaceRoot: ws.root,
               writes: [out, tmp, cache],

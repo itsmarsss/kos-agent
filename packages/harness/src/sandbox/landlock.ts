@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { constants } from "node:os";
 import { isAbsolute, join, relative, resolve } from "node:path";
@@ -14,8 +14,10 @@ import { findTrusted } from "./trusted.js";
  *
  * Landlock only allows: what no rule names is refused, and nothing can be
  * carved out of a folder once it is allowed. So a hidden path is left out by
- * allowing its neighbours one by one, and a run that may write the whole
- * workspace has all of it, KOS's database included. Node cannot make the
+ * allowing its neighbours one by one. A run that may write the whole
+ * workspace is given what is in it the same way, never its top: KOS's
+ * database and settings are there, and a program KOS trusts reads its own
+ * there. So such a run makes, renames and removes no name at the top. Node cannot make the
  * calls, so a short Python program (the image has it) does: it closes what
  * it inherited, holds itself to the rules, and becomes the program.
  *
@@ -45,9 +47,21 @@ export interface LandlockPlan {
   devices: string[];
   /** Never readable, though inside what is. */
   hidden: string[];
+  /** Never written, though inside what is. */
+  kept: string[];
+  /** The workspace, for a run that names no folder: each thing in it may be written but KOS's own (TOP_KEPT), and nothing made beside them. */
+  top?: string;
   /** The seccomp filter that refuses every socket but a unix one, in base64: for a run meant to be offline. */
   offline?: string;
 }
+
+/**
+ * What a run may not write at the workspace's top, besides what it is told
+ * (`kept`): every dot-name, .kos, .env and .npmrc among them, and
+ * node_modules. A server KOS starts there has it as HOME and looks for its
+ * settings and programs in those. A repository's .git is not one.
+ */
+const TOP_KEPT = "(name.startswith('.') and name != '.git') or name == 'node_modules'";
 
 /** Run by `python3 -IS -c`, which reads neither the environment's settings nor the user's packages. */
 export const LAUNCHER = `
@@ -93,12 +107,28 @@ def readable(path):
         return allow(path, EXECUTE | READ_FILE | READ_DIR)
     # Something in here is hidden: the names are listed, and all the rest is allowed one by one.
     allow(path, READ_DIR)
+    each(path, readable)
+
+def writable(path):
+    outer = [p for p in hidden + kept if under(p, path)]
+    if path in outer or any(under(path, p) for p in outer):
+        return
+    if not outer:
+        return allow(path, handled & ~(MAKE_CHAR | MAKE_BLOCK))
+    each(path, writable)
+
+def each(path, function):
     try:
         inside = [entry.path for entry in os.scandir(path)]
     except OSError:
         return
     for child in inside:
-        readable(child)
+        function(child)
+
+def at_top(path):
+    name = os.path.basename(path)
+    if not (${TOP_KEPT}):
+        writable(path)
 
 plan = json.loads(sys.argv[1])
 probe = len(sys.argv) == 2
@@ -119,13 +149,15 @@ try:
     # Files; TCP, bind and connect, with no port allowed; abstract sockets and signals.
     attributes = struct.pack("<QQQ", handled, 3 if "offline" in plan else 0, 3)[: 24 if abi >= 6 else 16 if abi >= 4 else 8]
     rules = call(libc.syscall, CREATE, attributes, len(attributes), 0)
-    hidden = plan["hidden"]
+    hidden, kept = plan["hidden"], plan["kept"]
     with open("/proc/self/environ", "rb") as file:
         given = [entry.split(b"=", 1) for entry in file.read().split(b"\\0") if b"=" in entry]
     for path in plan["read"]:
         readable(path)
     for path in plan["write"]:
         allow(path, handled & ~(MAKE_CHAR | MAKE_BLOCK))
+    if "top" in plan:
+        each(plan["top"], at_top)
     for path in plan["devices"]:
         allow(path, WRITE_FILE | READ_FILE | READ_DIR | TRUNCATE | IOCTL | (1 << 5 | 1 << 8 if path == "/dev/shm" else 0))
     call(libc.prctl, 38, 1, 0, 0, 0)
@@ -181,29 +213,36 @@ export function readProbe(python: string, ran: { status: number | null; stdout: 
   return { why: `Landlock could not be tried: error ${said.errno ?? "unknown"}`, unsure: true };
 }
 
-/** Tries a Landlock with every step a run takes, through `ask`; a look that failed is looked at again by the next `forRun`. */
-export function landlockLook(ask: () => Landlock | NoLandlock): { last: () => Landlock | NoLandlock; forRun: () => Landlock | NoLandlock } {
-  let found: Landlock | NoLandlock | undefined;
+/** Tries a Landlock with every step a run takes, through `ask`; a look that failed is taken again by the next `forRun`, once for runs that wait together. */
+export function landlockLook(ask: () => Promise<Landlock | NoLandlock>): { last: () => Landlock | NoLandlock; forRun: () => Promise<Landlock | NoLandlock> } {
+  let found: Landlock | NoLandlock = { why: "KOS has not looked yet", unsure: true };
+  let looking: Promise<Landlock | NoLandlock> | undefined;
   return {
-    last: () => (found ??= ask()),
-    forRun: () => (found && !("unsure" in found) ? found : (found = ask())),
+    last: () => found,
+    forRun: () =>
+      "unsure" in found
+        ? (looking ??= ask()
+            .then((answer) => (found = answer))
+            .finally(() => (looking = undefined)))
+        : Promise.resolve(found),
   };
 }
 
-const look = landlockLook(() => {
+const look = landlockLook(async () => {
   if (process.platform !== "linux") return { why: "only Linux has Landlock" };
   if (!offlineFilter()) return { why: `no sandbox is made for ${process.arch}` };
   const python = findTrusted("python3");
   if (!python) return { why: "python3 is not in the image", unsure: true };
   const { file, args } = launch(python, landlockPlan({ workspaceRoot: "/", writes: [], network: false, secretFiles: [], homes: [] }), []);
-  const ran = spawnSync(file, args, { encoding: "utf8", timeout: 10_000, env: {} });
-  return readProbe(python, { status: ran.status, stdout: ran.stdout ?? "", stderr: ran.stderr || (ran.error?.message ?? "") });
+  return new Promise((done) => {
+    execFile(file, args, { timeout: 10_000, env: {} }, (err, stdout, stderr) => done(readProbe(python, { status: err ? (typeof err.code === "number" ? err.code : null) : 0, stdout, stderr: stderr || (err?.killed ? "no answer in 10 seconds" : (err?.message ?? "")) })));
+  });
 });
 
-/** The Landlock of this machine, or why there is none, as last found: what doctor and Settings say. */
+/** The Landlock of this machine, or why there is none, as last found: what a run is held by, and what doctor and Settings say. */
 export const landlock = look.last;
 
-/** The same for a run about to start, looked for again where the last look failed. */
+/** The same looked for, again where the last look failed: awaited before a run, and never blocking the host. */
 export const landlockForRun = look.forRun;
 
 function under(path: string, root: string): boolean {
@@ -229,12 +268,15 @@ export function landlockPlan(options: JailOptions & { homes: string[]; secretFil
   const both = (paths: string[]): string[] => paths.flatMap((path) => [rebase(path), real(path)]);
   const homes = both(options.homes);
   const filter = options.network === false ? offlineFilter() : undefined;
+  const wide = options.writes === undefined;
   return {
     // An interpreter's own libraries may be in a home, but a whole home is not a library.
     read: [...new Set([...SYSTEM.map(real), ws, ...(options.reads ?? []).map(real).filter((path) => !homes.some((home) => under(home, path)))])],
-    write: options.writes ? options.writes.map(rebase) : [ws],
+    write: options.writes?.map(rebase) ?? [join(ws, ".kos", "tmp"), join(ws, ".kos", "cache")],
     devices: [...new Set(DEVICES.map(real))],
-    hidden: [...new Set([...both(options.hidden ?? []), ...both(options.secretFiles), ...homes.filter((home) => home !== ws && under(home, ws))])],
+    hidden: [...new Set([...both(options.hidden ?? []), ...(wide ? [join(ws, ".env")] : []), ...both(options.secretFiles), ...homes.filter((home) => home !== ws && under(home, ws))])],
+    kept: (options.readOnly ?? []).map(rebase),
+    ...(wide ? { top: ws } : {}),
     ...(filter ? { offline: filter.toString("base64") } : {}),
   };
 }
@@ -243,7 +285,7 @@ export function landlockPlan(options: JailOptions & { homes: string[]; secretFil
 export function landlockCommand(wall: Landlock, file: string, args: string[], options: JailOptions & { homes: string[]; secretFiles: string[] }): JailedCommand {
   const plan = landlockPlan(options);
   // A run nobody approved has git's control watched: Landlock cannot hold a config or a hook by its name.
-  const release = options.unwritable?.length ? watchGit(real(options.workspaceRoot), [...plan.write, ...(options.writableWithin ?? []).map(real)]) : undefined;
+  const release = options.unwritable?.length ? watchGit(real(options.workspaceRoot), [...plan.write, ...(plan.top ? [plan.top] : []), ...(options.writableWithin ?? []).map(real)]) : undefined;
   return { ...launch(wall.python, plan, [file, ...args]), ...(release ? { release } : {}) };
 }
 

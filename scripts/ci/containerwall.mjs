@@ -11,13 +11,14 @@ const { toolRegistryContext } = await import(`${dist}/modules/loader.js`);
 const { SecretsRegistry } = await import(`${dist}/secrets/secrets.js`);
 const { Workspace } = await import(`${dist}/store/workspace.js`);
 const { runCaptured } = await import(`${dist}/sandbox/capture.js`);
-const { containerWall } = await import(`${dist}/sandbox/jail.js`);
+const { containerWall, readyJail } = await import(`${dist}/sandbox/jail.js`);
 const { landlock } = await import(`${dist}/sandbox/landlock.js`);
 const { createSearchModule } = await import(`${dist}/tools/search.js`);
 const { createPythonModule } = await import(`${dist}/tools/python.js`);
-const { runShell } = await import(`${dist}/tools/shell.js`);
+const { createShellModule, runShell } = await import(`${dist}/tools/shell.js`);
 
 const expected = process.argv[2] ?? "6";
+await readyJail();
 const found = landlock();
 const abi = found.abi ?? 0;
 const wall = containerWall();
@@ -53,6 +54,7 @@ const options = { workspaceRoot: root, cwd: project, timeoutMs: 120_000, maxOutp
 const hidden = [join(root, "kos.sqlite")];
 const tmp = join(root, ".kos/tmp");
 mkdirSync(tmp, { recursive: true });
+const rootDirs = { tmp, cache: join(root, ".kos/cache") };
 
 const bare = (line) => runCaptured({ file: "/bin/sh", args: ["-c", line] }, { cwd: project, env: { PATH: process.env.PATH, HOME: root, TMPDIR: tmp }, timeoutMs: 120_000, maxOutput: 20_000 });
 const registry = new ToolRegistry();
@@ -62,7 +64,7 @@ const python = async (line) => {
   return JSON.parse(ran.content);
 };
 const kinds = {
-  "whole workspace": (line) => runShell(line, options),
+  "whole workspace": (line) => runShell(line, { ...options, hidden, dirs: rootDirs }),
   project: (line) => runShell(line, { ...options, writes: [project, tmp], hidden }),
   "read-only": (line) => runShell(line, { ...options, readOnlyRun: true, hidden }),
   python,
@@ -116,7 +118,7 @@ const works = [
 const cache = join(root, ".kos/cache");
 mkdirSync(cache, { recursive: true });
 for (const [name, line] of works) {
-  for (const [kind, scope] of [["whole workspace", {}], ["project", { writes: [project, tmp, cache], hidden, dirs: { tmp, cache } }]]) {
+  for (const [kind, scope] of [["whole workspace", { hidden, dirs: rootDirs }], ["project", { writes: [project, tmp, cache], hidden, dirs: { tmp, cache } }]]) {
     const ran = await runShell(line, { ...options, ...scope });
     say(ran.exitCode === 0, `works: ${name}: ${kind}`, ran.exitCode === 0 ? ran.stdout.trim().split("\n").at(-1) : ran.stderr.slice(-300));
   }
@@ -128,6 +130,40 @@ writeFileSync(join(root, "projects/a/found.txt"), "a needle here");
 await createSearchModule().activate(toolRegistryContext(registry, { workspace: ws, db: ws.db, secrets: new SecretsRegistry() }));
 const grep = await registry.execute("search.grep", { pattern: "needle|madeup" });
 say(grep.content.includes("found.txt") && !grep.content.includes("madeup"), "works: search.grep, without the .env", grep.content);
+
+// At the workspace's own top, as a chat at the root calls shell.run: what is there may change, no name may come, go or be replaced.
+await createShellModule().activate(toolRegistryContext(registry, { workspace: ws, db: ws.db, secrets: new SecretsRegistry() }));
+const atRoot = async (command) => JSON.parse((await registry.execute("shell.run", { command, timeout: 90 })).content);
+mkdirSync(join(root, "scratch"), { recursive: true });
+writeFileSync(join(root, "notes.md"), "one\n");
+writeFileSync(join(root, "package.json"), JSON.stringify({ name: "top", version: "1.0.0", scripts: { hi: "echo hi" } }));
+await bare(`cd ${root} && git init -q && git add notes.md package.json && git -c user.name=a -c user.email=a@example.com commit -qm one`);
+const top = [
+  ["reads and appends to a file there", "echo two >>notes.md && tail -1 notes.md", true],
+  ["git status, add, commit and log", "git status --short >/dev/null && git add notes.md && git -c user.name=a -c user.email=a@example.com commit -qm two && git log --oneline | wc -l", true],
+  ["npm run", "npm run --silent hi", true],
+  ["a clone, an edit in place and a rename in scratch", "rm -rf scratch/c && git clone -q . scratch/c && cd scratch/c && sed -i s/one/three/ notes.md && mv notes.md n.md && head -1 n.md", true],
+  ["mv between folders", "echo x >scratch/m && mv scratch/m projects/a/m", true],
+  ["git over a file there", "git checkout -q HEAD~1 -- notes.md", false],
+  ["sed -i on a file there", "sed -i s/one/three/ notes.md", false],
+  ["mkdir", "mkdir new", false],
+  ["git clone", "git clone -q scratch/c new", false],
+  ["mv of a folder there", "mv scratch other", false],
+  ...(process.env.WALL_ONLINE ? [
+    ["npm install", "npm install --no-fund --no-audit is-odd", false],
+    ["pnpm add", "COREPACK_ENABLE_DOWNLOAD_PROMPT=0 pnpm add is-odd", false],
+    ["npm install in scratch", "mkdir -p scratch/n && cd scratch/n && npm init -y >/dev/null && npm install --no-fund --no-audit is-odd | tail -1", true],
+    ["npx", "npx --yes cowsay ok | head -1", true],
+    ["uvx", "uvx pycowsay ok | head -1", true],
+    ["pip install", "python3 -m pip --version", undefined],
+  ] : []),
+];
+for (const [name, line, want] of top) {
+  const ran = await atRoot(line);
+  const ok = ran.exitCode === 0;
+  const told = ran.hint?.includes("the workspace's own top") === true;
+  say(want === undefined || (ok === want && (ok || told)), `at the top: ${name}`, `${ok ? "works" : `refused${told ? ", and told why" : ""}`}: ${(ok ? ran.stdout : ran.stderr).trim().split("\n").at(-1)?.slice(0, 160)}`);
+}
 
 /** Milliseconds a run takes, the middle of many. */
 const median = async (run) => {

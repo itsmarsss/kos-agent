@@ -56,6 +56,7 @@ export interface JailOptions {
    * True for a program the container alone does not hold: Landlock narrows it
    * there, as far as the kernel's can (landlock.ts). The shell's, Python's,
    * TeX's and a search's runs so far; the rest run as the container lets them.
+   * `readyJail` is awaited before such a run.
    */
   landlock?: boolean;
   /** The bwrap that jails on Linux, or false for none: found and tried once when not given. */
@@ -314,6 +315,12 @@ export function containerWall(contained: boolean = isContained()): CommandWall |
   return ownJailHolds(process.platform, undefined, true) ? { holds: "all" } : commandWall(landlock());
 }
 
+/** Looks for the container's Landlock where it is not known yet, without blocking the host: awaited before a run it is to hold. */
+export async function readyJail(options: Pick<JailOptions, "contained" | "platform" | "bubblewrap"> = {}): Promise<void> {
+  if (!(options.contained ?? isContained()) || (options.platform ?? process.platform) !== "linux" || (options.bubblewrap ?? bubblewrap())) return;
+  await landlockForRun();
+}
+
 /** A program and its arguments, jailed for this platform. */
 export function jailedProgram(file: string, args: string[], options: JailOptions): JailedCommand {
   const platform = options.platform ?? process.platform;
@@ -322,7 +329,7 @@ export function jailedProgram(file: string, args: string[], options: JailOptions
   if (bwrap) return bwrapCommand(bwrap, file, args, { ...options, secretFiles: options.secretFiles ?? kosSecretFiles() });
   // The container is the jail. Landlock narrows a run in it, but not off KOS's ports or the network, so shell.run is never Auto's in it.
   if (options.contained ?? isContained()) {
-    const wall = options.landlock && platform === "linux" ? landlockForRun() : undefined;
+    const wall = options.landlock && platform === "linux" ? landlock() : undefined;
     // Only the kernel's own no lets a run go without the wall.
     if (wall && "why" in wall && wall.unsure) throw new Error(`not run, as its sandbox could not be set up: ${wall.why}. Try again`);
     if (wall && "abi" in wall) return landlockCommand(wall, file, args, { ...options, homes: options.homes ?? shutHomes(), secretFiles: options.secretFiles ?? kosSecretFiles() });
