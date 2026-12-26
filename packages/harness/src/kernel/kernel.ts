@@ -23,7 +23,7 @@ import type { PermissionContext } from "../ops/permissions.js";
 import { FrameStore } from "../ops/frames.js";
 import { SeenPages } from "./seen.js";
 import { CallTimer } from "./calltimer.js";
-import { toolUse } from "./caller.js";
+import { toolUse, turnStop } from "./caller.js";
 import { ChatModes } from "./chatmodes.js";
 import { ownerLinesIn } from "./transcript.js";
 
@@ -528,6 +528,9 @@ export function heardNotRunNote(said: string[]): string {
   return `Heard before you stopped KOS, and not run:\n${shown.join("\n")}${more}`;
 }
 
+/** The one turn that runs under no chat, sent with none named: KOS at the root, as the Main chat is. */
+const noChatId = (userId: string): string => `chat:${userId}`;
+
 /** Said to whoever sent words to a chat that is gone, or that is deleted as they wait there. */
 const CHAT_GONE = "That chat is not here any more. Your words were not sent.";
 
@@ -808,6 +811,8 @@ export class Kernel {
    * stopped at all.
    */
   private readonly stops = new Map<string, Map<string, AbortController>>();
+  /** What runs on a yes after its turn, by chat, each with its stop: a deletion of the chat ends it. */
+  private readonly approvedRuns = new Map<string, Set<AbortController>>();
   /** What is on its way to a turn in each chat, each marked by a Stop or a deletion that lands before its turn comes: those are not run. Held only while they wait. */
   private readonly unread = new Map<string, Set<Waiting>>();
 
@@ -1117,13 +1122,20 @@ export class Kernel {
       inConversation: async (conversationId, work) => {
         const previous = this.currentConversationId;
         if (conversationId) this.currentConversationId = conversationId;
+        const stop = new AbortController();
+        const running = conversationId ? (this.approvedRuns.get(conversationId) ?? new Set()) : new Set<AbortController>();
+        running.add(stop);
+        if (conversationId) this.approvedRuns.set(conversationId, running);
         try {
-          return await work();
+          return await turnStop.run(stop.signal, work);
         } finally {
+          running.delete(stop);
+          if (conversationId && !running.size) this.approvedRuns.delete(conversationId);
           this.currentConversationId = previous;
         }
       },
       onToolRan: (tool) => this.afterToolRan(tool),
+      chatGone: (id) => !this.hasChat(id),
       handleMessage: (text, opts) => this.resumeDecided(text, opts),
       handsOn: (device, conversationId) => this.handsOn?.(device, conversationId),
       halted: () => this.killSwitch.halted,
@@ -1376,8 +1388,8 @@ export class Kernel {
       return { reply: "KOS is halted (kill switch engaged).", halted: true };
     }
     const userId = opts.userId ?? this.profile.ownerId;
-    const sessionId =
-      opts.sessionId ?? `chat:${userId}`;
+    const sessionId = opts.sessionId ?? noChatId(userId);
+    this.assertChat(sessionId, opts);
     /*
      * A secret's value pasted into a message is masked before anything keeps
      * it, sends it to a model or shows it back: the stored words, the model
@@ -1577,6 +1589,7 @@ export class Kernel {
   ): Promise<HandleResult> {
     // Every turn starts here, however it came: a message queued before the switch was thrown, a dispatch, a handoff, a schedule's prompt.
     if (this.killSwitch.halted) return { reply: "KOS is halted (kill switch engaged).", halted: true };
+    this.assertChat(sessionId, opts);
     {
       // Kept with the chat it ran in, so a run in the log leads to its chat.
       // Inside the run that started it while that run is going (a schedule's, or a turn that passed work on); a finished one is a stale context, not a parent.
@@ -3029,8 +3042,7 @@ export class Kernel {
     for (const row of this.pending.leftover()) byChat.set(row.conversationId, [...(byChat.get(row.conversationId) ?? []), row]);
     const lateBy = Date.now() - LATE_RUN_MS;
     for (const [conversationId, rows] of byChat) {
-      const known = this.conversations.get(conversationId);
-      const userId = known?.userId ?? this.profile.ownerId;
+      const userId = this.conversations.get(conversationId)?.userId ?? this.profile.ownerId;
       const runs: { text: string; opts: Parameters<Kernel["handleMessage"]>[1] }[] = [];
       const notRun: string[] = [];
       for (const row of rows) {
@@ -3060,11 +3072,10 @@ export class Kernel {
         const quoted = notRun.map((t) => `> ${t.replace(/\s+/g, " ").slice(0, 200)}`).join("\n");
         this.noteIn(conversationId, `${notRun.length} queued message${notRun.length === 1 ? " was" : "s were"} not run after a restart; resend?\n${quoted}`);
       }
-      // One after another, in the order they were sent, for as long as their chat is there. A comment's turn takes its one-at-a-time place again, and lets it and its leave to reply go when it has really ended.
+      // One after another, in the order they were sent. A comment's turn takes its one-at-a-time place again, and lets it and its leave to reply go when it has really ended.
       void runs.reduce<Promise<unknown>>(
         (prev, r) =>
           prev.then(async () => {
-            if (known && !this.conversations.get(conversationId)) return;
             const asked = r.opts?.replyNote;
             const key = asked ? `note:${asked.artifact}#${asked.note}` : undefined;
             const took = key !== undefined && this.askTurns.begin(key);
@@ -6967,6 +6978,23 @@ export class Kernel {
     for (const w of steered) w.taken(this.pending.get(w.id) ? "gone" : "dropped");
     for (const row of this.pending.forConversation(id)) this.pending.remove(row.id);
     this.stop(id);
+    for (const stop of this.approvedRuns.get(id) ?? []) stop.abort();
+  }
+
+  /** Whether a chat is there: its row is, or it is the one that goes by no chat. A sessionless kernel keeps none to ask after. */
+  private hasChat(id: string): boolean {
+    return this.sessionless || id === noChatId(this.profile.ownerId) || this.conversations.get(id) !== undefined;
+  }
+
+  /**
+   * A turn runs only in a chat that is there. Its project, brief and tool scope are the chat's row, so a turn with no
+   * row, the chat deleted or never made, would reach as KOS at the root does: it is refused instead. An aside is held
+   * to the chat it is asked about.
+   */
+  private assertChat(sessionId: string, opts: { userId?: string; noSession?: boolean; contextFrom?: string }): void {
+    const chat = opts.noSession ? opts.contextFrom : sessionId;
+    if (chat === undefined || chat === noChatId(opts.userId ?? this.profile.ownerId) || this.hasChat(chat)) return;
+    throw new BindingGoneError(CHAT_GONE);
   }
 
   /** Something is on its way to a turn in this chat, until `over`. */

@@ -92,6 +92,7 @@ async function rig(steps: ScriptStep[], over: { route?: boolean; watch?: number;
   const module = computerModule({ hub, chrome: new OwnerChrome(hub), caller: () => booted.kernel?.callerConversationId, titleOf: (id) => id, settleMs: 0, ...(over.timed ? {} : { sleep: async () => undefined }), ...(over.asks ? { asksEachStep: () => true } : {}) });
   const kernel = await Kernel.boot({ rootDir: join(root, "ws"), secrets, inference, extraModules: [module], profileOverrides: { name: "Kenny", timezone: "UTC" } });
   booted.kernel = kernel;
+  kernel.conversations.create({ id: CHAT, userId: kernel.profile.ownerId, title: "Live" });
   kernel.setLiveScreens(module.live);
   if (over.secret) kernel.secrets.watch("door_code", over.secret);
   const made: Rig = {

@@ -690,6 +690,11 @@ export class ApprovalQueue {
     return this.decide(id, "expired", via, { via });
   }
 
+  /** A yes whose call never ran and never will, its chat deleted while it waited its turn: lapsed as that chat's other asks are. */
+  lapseUnrun(id: number): PendingAction | undefined {
+    return this.decide(id, "expired", "chat-deleted", { via: "chat-deleted" }, "approved");
+  }
+
   /**
    * An ask kept pending though the turn that waited on it has gone: a yes
    * runs it for nobody waiting, so its card says so first. Returns it, or
@@ -717,14 +722,15 @@ export class ApprovalQueue {
     status: ApprovalStatus,
     decidedBy: string,
     how: DecidedHow,
+    from: ApprovalStatus = "pending",
   ): PendingAction | undefined {
-    // Only a still-pending action can be decided (idempotent against races).
+    // Only a still-pending action can be decided (idempotent against races), but for a yes taken back.
     const info = this.db
       .prepare(
         `UPDATE pending_actions SET status = ?, decided_at = ?, decided_by = ?, decided_via = ?, decided_device = ?
-         WHERE id = ? AND status = 'pending'`,
+         WHERE id = ? AND status = ?`,
       )
-      .run(status, this.now(), decidedBy, how.via, how.device ?? null, id);
+      .run(status, this.now(), decidedBy, how.via, how.device ?? null, id, from);
     if (info.changes === 0) return undefined;
     const decided = this.get(id);
     // Before the listeners: whoever is suspended on this should be moving

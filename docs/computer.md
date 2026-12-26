@@ -106,6 +106,9 @@ sender: a device is shown another chat, then told each with `error`, `gone`
 and, where the dashboard changed it as it waited, `unread`; a schedule,
 another chat, Discord or the dashboard is told "That chat is not here any
 more. Your words were not sent." as it is told of any failure.
+An ask approved but not yet run lapses with the chat, one that runs is
+stopped, and nothing starts a turn there again: a turn needs its chat's row,
+which holds its project and tool scope.
 
 **Ask and Auto.** The chat's mode ([browser-extension.md](browser-extension.md),
 The chat's mode) is honoured on the Mac too: in Ask (the default) each

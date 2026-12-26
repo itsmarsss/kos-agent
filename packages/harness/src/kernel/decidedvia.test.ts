@@ -10,6 +10,7 @@ import { ApprovalQueue, type EnqueueInput, type PendingAction } from "../ops/app
 import { AuditLog } from "../ops/audit.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
 import { Workspace } from "../store/workspace.js";
+import { turnStop } from "./caller.js";
 import { parseChatCommand } from "./chatcommands.js";
 import { Kernel } from "./kernel.js";
 import { handleApiRequest } from "./server.js";
@@ -153,6 +154,47 @@ describe("where each decision came from, and asks whose turn is gone", () => {
     const ask = kernel.approvals.enqueue({ tool: "danger.run", args: {}, riskTier: "risky", conversationId: chat });
     kernel.conversations.remove(chat);
     expect(kernel.approvals.get(ask.id)).toMatchObject({ status: "expired", decidedVia: "chat-deleted" });
+  });
+
+  it("runs nothing on a yes for a chat deleted since, stops one that runs, and carries neither on in a turn", async () => {
+    const chat = kernel.conversations.create({ userId: owner(), title: "Chores" }).id;
+    const asked = (tool: string) => kernel.approvals.enqueue({ tool, args: {}, riskTier: "risky", conversationId: chat }).id;
+    let stopped = false;
+    kernel.registry.register({ name: "danger.slow", description: "d", inputSchema: { type: "object" } }, () => new Promise((done) => {
+      ran.push("danger.slow");
+      turnStop.getStore()?.addEventListener("abort", () => done((stopped = true) && "ended early"));
+    }), { floor: "risky" });
+    const [slow, next] = [asked("danger.slow"), asked("danger.run")];
+    const yes = [slow, next].map((id) => kernel.approve(id, undefined, { surface: "dashboard" }));
+    await vi.waitFor(() => expect(ran).toEqual(["danger.slow"]));
+    kernel.conversations.remove(chat);
+    const [one, two] = await Promise.all(yes);
+    expect([ran, stopped]).toEqual([["danger.slow"], true]);
+    expect(one).toMatchObject({ ok: true, message: "ended early" });
+    expect(two).toMatchObject({ ok: false, lapsed: true });
+    expect(one!.reply).toBeUndefined();
+    expect(kernel.approvals.get(next!)).toMatchObject({ status: "expired", decidedVia: "chat-deleted" });
+    expect([kernel.sessions.get(chat), kernel.runs.recent(10).filter((r) => r.kind === "chat")]).toEqual([[], []]);
+  });
+
+  it("starts no turn where a chat's row is missing, which would reach as KOS at the root does", async () => {
+    const chat = kernel.conversations.create({ userId: owner(), title: "Scoped", toolAllow: ["files.read"] }).id;
+    kernel.conversations.remove(chat);
+    const gone = { name: "BindingGoneError" };
+    await expect(kernel.handleMessage("clear it", { sessionId: chat, owner: true })).rejects.toMatchObject(gone);
+    await expect(kernel.handleMessage("clear it", { sessionId: "never-made", origin: "system" })).rejects.toMatchObject(gone);
+    await expect(kernel.handleMessage("what of it?", { sessionId: `aside:${chat}`, noSession: true, contextFrom: chat })).rejects.toMatchObject(gone);
+    // Gone as the turn's moment comes, however it was queued.
+    const late = kernel.conversations.create({ userId: owner(), title: "Late" }).id;
+    const sent = kernel.dispatchTo(late, "clear it", undefined, { attended: true, owner: true });
+    kernel.workspace.db.prepare("DELETE FROM conversations WHERE id = ?").run(late);
+    await expect(sent).rejects.toMatchObject(gone);
+    expect([ran, kernel.approvals.pending()]).toEqual([[], []]);
+    // Made anew under its own id, it is there again.
+    const fixed = kernel.ensureOrchestratorConversation().id;
+    kernel.conversations.remove(fixed);
+    kernel.ensureOrchestratorConversation();
+    expect((await kernel.handleMessage("clear it", { sessionId: fixed, owner: true, allow: [] })).halted).toBe(false);
   });
 
   it("lapses asks nobody answered in their hours as the clock's", () => {

@@ -78,6 +78,7 @@ async function rig(rule: boolean): Promise<Rig> {
   const module = computerModule({ hub, chrome: new OwnerChrome(hub), caller: () => booted.kernel?.callerConversationId, titleOf: (id) => id, settleMs: 0, sleep: async () => undefined });
   const kernel = await Kernel.boot({ rootDir: join(root, "ws"), secrets: new SecretsRegistry(), inference, extraModules: [module], profileOverrides: { name: "Kenny", timezone: "UTC" } });
   booted.kernel = kernel;
+  kernel.conversations.create({ id: CHAT, userId: kernel.profile.ownerId, title: "Held" });
   if (rule) kernel.permissions.add({ tool: "computer.act", scope: null, project: null });
   const made: Rig = {
     kernel,
