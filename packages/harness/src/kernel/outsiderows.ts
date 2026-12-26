@@ -2,17 +2,18 @@ import { createHash } from "node:crypto";
 
 import type { Db } from "../store/db.js";
 import { isKernelTable } from "../tools/fence.js";
-import type { RowMark } from "./rowmarks.js";
+import { snapshot, type RowMark } from "./rowmarks.js";
 
 /**
  * The rows whose words came from outside: written in a turn that had read
  * outside text, or copied from such a row. A turn that reads one is tainted
  * by it; the table's other rows are not outside text for standing beside it.
  *
- * Each cell is kept by a digest of all that was left in it, so it counts for as
- * long as it says any of that: rewritten by the owner, in a chat, on a page
- * or by hand, the row is clean, and put back by an undo it is not. Numbers,
- * dates and ticks say nothing, and are not kept. This is apart from the
+ * Each cell is kept by a digest of the letters and digits left in it, so it
+ * counts for as long as it says that, however it is spaced, cased or marked
+ * up: worded anew by the owner, in a chat, on a page or by hand, the row is
+ * clean, and put back by an undo it is not. Numbers, dates and ticks say
+ * nothing, and are not kept. This is apart from the
  * marks a job's fixed post asks by (rowmarks.ts), which only the owner
  * clears.
  */
@@ -29,9 +30,14 @@ function wordsOf(value: unknown): string | undefined {
   return /[^\d\s:.,+\-/TZ]/.test(value) ? value : undefined;
 }
 
+/** A trim, a change of case or of punctuation is no rewrite: letters and digits alone are compared, where there are any. */
 function digest(text: string): string {
-  return createHash("sha256").update(text).digest("hex").slice(0, 24);
+  const said = text.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+  return createHash("sha256").update(said || text).digest("hex").slice(0, 24);
 }
+
+type Row = Record<string, unknown>;
+type Statement = ReturnType<Db["prepare"]>;
 
 export class OutsideRows {
   /** What could not be written down, held until it can be: counted meanwhile as if it had been. */
@@ -64,13 +70,24 @@ export class OutsideRows {
     }
   }
 
+  /**
+   * Keep all these tables' cells as they stand, where a call could have
+   * written any of them. Returns the tables it cannot keep by row: too
+   * big, or without rowids.
+   */
+  keepTables(tables: readonly string[]): string[] {
+    const read = [...snapshot(this.db, tables)];
+    this.keep(read.flatMap(([table, rows]) => (rows === "large" ? [] : [...rows.keys()].map((rowid): RowMark => ({ table, rowid, columns: "*" })))));
+    return read.flatMap(([table, rows]) => (rows === "large" ? [table] : []));
+  }
+
   private write({ table, rowid, columns }: RowMark): void {
     const put = this.db.prepare(`INSERT OR IGNORE INTO outside_cells (tbl, row, col, digest) VALUES (?, ?, ?, ?)`);
     if (rowid === WHOLE) {
       put.run(table, WHOLE, WHOLE, "");
       return;
     }
-    for (const [column, value] of Object.entries(this.rowAt(table, rowid) ?? {})) {
+    for (const [column, value] of Object.entries(this.rowAt(this.rowsOf(table), rowid))) {
       const col = column.toLowerCase();
       if (columns !== "*" && !columns.includes(col)) continue;
       const words = wordsOf(value);
@@ -78,44 +95,62 @@ export class OutsideRows {
     }
   }
 
-  private rowAt(table: string, rowid: number): Record<string, unknown> | undefined {
+  /** Reads a row of the table; undefined when the table is gone, and its words with it. */
+  private rowsOf(table: string): Statement | undefined {
     try {
-      return this.db.prepare(`SELECT * FROM "${table.replace(/"/g, '""')}" WHERE rowid = ?`).get(rowid) as Record<string, unknown> | undefined;
+      return this.db.prepare(`SELECT * FROM "${table.replace(/"/g, '""')}" WHERE rowid = ?`);
     } catch (err) {
-      // Its table is gone, and its words with it; anything else is a read that failed, not an answer.
       if (err instanceof Error && err.message.startsWith("no such table")) return undefined;
       throw err;
     }
   }
 
+  private rowAt(rows: Statement | undefined, rowid: number): Row {
+    return (rows?.get(rowid) as Row | undefined) ?? {};
+  }
+
   /** The table's rows that hold outside words now. */
   of(table: string): OutsideRowids {
     const at = table.toLowerCase();
-    const held = this.unsaved.filter((m) => m.table === at);
-    if (held.some((m) => m.rowid === WHOLE)) return "all";
-    const cells = this.db.prepare(`SELECT row, col, digest FROM outside_cells WHERE tbl = ?`).all(at) as { row: string; col: string; digest: string }[];
-    if (cells.some((c) => c.row === WHOLE)) return "all";
-    const out = new Set(held.flatMap((m) => (m.rowid === WHOLE ? [] : [m.rowid])));
-    const rows = new Map<number, Record<string, unknown>>();
-    for (const cell of cells) {
-      const rowid = Number(cell.row);
-      if (out.has(rowid)) continue;
-      if (!rows.has(rowid)) rows.set(rowid, Object.fromEntries(Object.entries(this.rowAt(at, rowid) ?? {}).map(([k, v]) => [k.toLowerCase(), v])));
-      const words = wordsOf(rows.get(rowid)![cell.col]);
-      if (words !== undefined && digest(words) === cell.digest) out.add(rowid);
-    }
-    return [...out];
+    return this.whole(at) ? "all" : [...this.holding(at)];
   }
 
-  /** Whether any of the table's rows holds outside words now. */
+  /** Whether any of the table's rows holds outside words now: looks no further than the first. */
   has(table: string): boolean {
-    return this.of(table).length > 0;
+    const at = table.toLowerCase();
+    return this.whole(at) || this.holding(at).next().done !== true;
   }
 
-  /** The tables that hold such a row now. */
-  tables(): string[] {
-    const kept = this.db.prepare(`SELECT DISTINCT tbl FROM outside_cells`).pluck().all() as string[];
-    return [...new Set([...kept, ...this.unsaved.map((m) => m.table)])].filter((table) => this.has(table));
+  private whole(table: string): boolean {
+    return this.unsaved.some((m) => m.table === table && m.rowid === WHOLE) || this.db.prepare(`SELECT 1 FROM outside_cells WHERE tbl = ? AND row = ?`).get(table, WHOLE) !== undefined;
+  }
+
+  private *holding(table: string): Generator<number, void> {
+    const held = new Set(this.unsaved.flatMap((m) => (m.table === table && m.rowid !== WHOLE ? [m.rowid] : [])));
+    yield* held;
+    const kept = new Map<number, Map<string, Set<string>>>();
+    for (const { row, col, digest: left } of this.db.prepare(`SELECT row, col, digest FROM outside_cells WHERE tbl = ?`).all(table) as { row: string; col: string; digest: string }[]) {
+      const cells = kept.get(Number(row)) ?? new Map<string, Set<string>>();
+      cells.set(col, (cells.get(col) ?? new Set()).add(left));
+      kept.set(Number(row), cells);
+    }
+    if (!kept.size) return;
+    const rows = this.rowsOf(table);
+    for (const [rowid, cells] of kept) {
+      if (held.has(rowid)) continue;
+      const says = Object.entries(this.rowAt(rows, rowid)).some(([column, value]) => {
+        const words = wordsOf(value);
+        return words !== undefined && cells.get(column.toLowerCase())?.has(digest(words)) === true;
+      });
+      if (says) yield rowid;
+    }
+  }
+
+  /** Tables that are gone take their marks with them: one made later by the same name starts clean. */
+  dropped(tables: readonly string[]): void {
+    const gone = new Set(tables.map((t) => t.toLowerCase()));
+    this.unsaved = this.unsaved.filter((m) => !gone.has(m.table));
+    for (const table of gone) this.db.prepare(`DELETE FROM outside_cells WHERE tbl = ?`).run(table);
   }
 
   /** A table or a column renamed takes its rows with it. */

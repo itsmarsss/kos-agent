@@ -16,7 +16,7 @@ import { READ_OUTSIDE, Taint, TAINT_REASON, taintBars, taintRaises, type TaintBa
 import type { BrowseGrants } from "./browsegrants.js";
 import type { RiskAssessment } from "../risk/tiers.js";
 import type { CallPlace } from "../undo/index.js";
-import { keepSafely, watchCall, type AfterCallDeps } from "./aftercall.js";
+import { keepSafely, recordSafely, watchCall, type AfterCallDeps } from "./aftercall.js";
 import { LEAVES_PAGE, SeenRefs, SWITCHES_TAB } from "./seenrefs.js";
 import { hasSecretRef, placeSecrets, secretsNamed } from "../secrets/inject.js";
 import type { SecretsRegistry } from "../secrets/secrets.js";
@@ -717,8 +717,7 @@ export class GuardedTools implements ToolBox {
       return { args: kept.args, result: kept.result, isError: ran.isError };
     };
 
-    /** On the record as it ran: a row that could not be written is not the call's failure. */
-    const recorded = (entry: Parameters<AuditLog["record"]>[0]): void => void keepSafely(`${name} ran, and is not on the record`, () => audit.record(entry));
+    const recorded = (entry: Parameters<AuditLog["record"]>[0]): void => recordSafely(this.deps, name, () => audit.record(entry));
 
     // A secret where its tool declared no slot for one, or bound for another host: refused before anyone is asked.
     const misplaced = placeSecrets(name, input, registry.secretSlots(name), secrets, who);

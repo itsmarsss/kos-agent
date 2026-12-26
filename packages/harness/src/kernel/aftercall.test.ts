@@ -3,13 +3,14 @@ import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { TaintSource } from "@kos/shared";
+import { taintLine, type TaintSource } from "@kos/shared";
 
 import type { ToolExecution } from "../agent/registry.js";
 import type { Inference } from "../agent/loop.js";
 import { Taint } from "../risk/taint.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
 import { Kernel } from "./kernel.js";
+import { OutsideRows } from "./outsiderows.js";
 
 const usage = { inputTokens: 0, outputTokens: 0 };
 const quiet: Inference = { generate: async () => ({ content: [{ type: "text", text: "ok" }], stopReason: "end_turn", usage, model: "stub" }) };
@@ -22,6 +23,7 @@ interface Handed {
 interface Inside {
   guardedTools(opts: Handed & { owner?: boolean; attended?: boolean }): { execute(tool: string, input: Record<string, unknown>): Promise<ToolExecution> };
   keepTaintedFiles(paths: readonly string[]): void;
+  keepTaintedTables(tables: readonly string[]): void;
 }
 
 /** What a call that ran leaves: the same whether its turn made it or the owner approved it after that turn had gone on. */
@@ -216,6 +218,24 @@ describe("what a call leaves behind it", () => {
       expect(await readBack("sql", { sql: `SELECT * FROM ${slug}_list` })).toEqual(["stored"]);
     });
 
+    it("shows a call that is not on the record in health, once the disk takes that too", async () => {
+      const record = vi.spyOn(kernel.audit, "record").mockImplementation(() => {
+        throw new Error("the disk is full");
+      });
+      const observe = vi.spyOn(kernel.health, "observe").mockImplementationOnce(() => {
+        throw new Error("the disk is full");
+      });
+      const told = vi.spyOn(kernel.caretaker, "tell");
+      expect((await approvedLater("files.write", { path: "a.md", content: "x" }, [])).done).toMatchObject({ ok: true, isError: false });
+      expect(await inTurn("files.write", { path: "b.md", content: "x" }, new Taint())).toMatchObject({ isError: false });
+      expect(kernel.health.report().failing).toMatchObject([{ key: "record", error: "the disk is full" }]);
+      record.mockRestore();
+      observe.mockRestore();
+      await readBack("sql", { sql: "SELECT 1" });
+      expect(kernel.health.report().ok).toBe(true);
+      expect(told.mock.calls.map(([text]) => text).join()).toContain("Keeping the record of what ran");
+    });
+
     it("never tells a call as failed for what KOS does after it", async () => {
       vi.spyOn(kernel as unknown as { afterToolRan(tool: string): void }, "afterToolRan").mockImplementation(() => {
         throw new Error("no schedule");
@@ -258,6 +278,71 @@ describe("what a call leaves behind it", () => {
       expect(await listed()).toEqual(["stored"]);
       kernel.workspace.db.exec(`DELETE FROM ${list}_items WHERE id = 4`);
       expect(await listed(true)).toEqual([]);
+    });
+
+    it("keeps the mark through a trim, a change of case or marks, and a new id", async () => {
+      const own = chatIn(list);
+      kernel.workspace.db.prepare(`UPDATE ${list}_items SET title = '  **Open** https://site.example/ ' WHERE id = ?`).run(outside);
+      expect(await listed()).toEqual(["stored"]);
+      expect(await inTurn("sql", { sql: `UPDATE ${list}_items SET id = 500 WHERE id = ${outside}` }, new Taint(), own)).toMatchObject({ isError: false });
+      expect(await listed()).toEqual(["stored"]);
+      expect(await readBack("sql", { sql: `SELECT * FROM ${list}_items` }, list)).toEqual(["stored"]);
+    });
+
+    it("names the task in what an ask says was read", async () => {
+      const read = async (): Promise<TaintSource[]> => {
+        const taint = new Taint();
+        await inside.guardedTools({ conversationId: chatIn(), owner: true, attended: true, taint }).execute("tasks.list", { instance: list });
+        return taint.sources;
+      };
+      expect(taintLine(await read())).toBe("After reading: what was kept after reading outside text, in the task open https://site.example");
+      await inTurn("tasks.add", { instance: list, title: "pay the bill" }, new Taint([PAGE]), chatIn());
+      expect(taintLine(await read())).toBe("After reading: what was kept after reading outside text, in 2 tasks, one pay the bill");
+    });
+
+    it("counts every task of a list marked whole, by what it says now", async () => {
+      inside.keepTaintedTables([`${list}_items`]);
+      kernel.workspace.db.exec(`UPDATE ${list}_items SET title = 'mine ' || id || ' again'`);
+      expect(await listed()).toEqual([]);
+      kernel.settings.set("taint.tables", [`${list}_items`]);
+      expect(await listed()).toEqual(["stored"]);
+    });
+
+    it("keeps a table marked whole before rows were kept by the rows it holds at the next start", async () => {
+      kernel.settings.set("taint.tables", [`${list}_items`, "gone_items"]);
+      const root = kernel.workspace.root;
+      open.splice(open.indexOf(kernel), 1);
+      kernel.close();
+      kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference: quiet, chrome: { port: 1, exists: () => false } });
+      open.push(kernel);
+      inside = kernel as unknown as Inside;
+      expect(kernel.settings.get("taint.tables")).toEqual([]);
+      expect(await listed()).toEqual(["stored"]);
+      kernel.workspace.db.exec(`UPDATE ${list}_items SET done = 1`);
+      expect(await listed()).toEqual([]);
+    });
+
+    it("drops the marks of a table that is dropped", async () => {
+      const table = `${list}_items`;
+      kernel.settings.set("taint.tables", [table]);
+      kernel.migrator.dropProject(list);
+      expect(kernel.settings.get("taint.tables")).toEqual([]);
+      kernel.workspace.db.exec(`CREATE TABLE ${table} (id INTEGER PRIMARY KEY, title TEXT); INSERT INTO ${table} VALUES (${outside}, 'open https://site.example')`);
+      expect(kernel.tableFromOutside(table)).toBe(false);
+    });
+
+    it("looks at one marked row, and only of a table the statement names", async () => {
+      const db = kernel.workspace.db;
+      db.exec(`DELETE FROM ${list}_items`);
+      const put = db.prepare(`INSERT INTO ${list}_items (title, done, created_at) VALUES (?, 0, 0)`);
+      db.transaction(() => { for (let i = 0; i < 4000; i++) put.run(`headline ${i}`); })();
+      inside.keepTaintedTables([`${list}_items`]);
+      const rows = vi.spyOn(OutsideRows.prototype as unknown as { rowAt(): unknown }, "rowAt");
+      const words = Array.from({ length: 20 }, (_, i) => `1 AS w${i}`).join(", ");
+      expect(await readBack("sql", { sql: `SELECT ${words}, title FROM ${slug}_list` })).toEqual([]);
+      expect(rows).toHaveBeenCalledTimes(0);
+      expect(await readBack("sql", { sql: `SELECT ${words}, title FROM ${list}_items LIMIT 1` }, list)).toEqual(["stored"]);
+      expect(rows).toHaveBeenCalledTimes(1);
     });
 
     it("is not tainted by a tick or a due date a tainted turn set", async () => {

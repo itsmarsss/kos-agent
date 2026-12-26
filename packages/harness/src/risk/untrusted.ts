@@ -19,8 +19,8 @@ export interface ReadContext {
   site?: string;
   /** Table-name prefixes of projects a guest may write in (`leetcode_daily_`): rows read from them are guests' words. */
   guestTables?: readonly string[];
-  /** Tables holding a row a tainted turn wrote: rows read from them are as untrusted as what that turn read. */
-  taintedTables?: readonly string[];
+  /** The first of these tables that holds a row a tainted turn wrote: rows read from it are as untrusted as what that turn read. */
+  taintedAmong?: (tables: readonly string[]) => string | undefined;
   /** Which of a table's rows hold such words now, for a tool that says which rows it read. */
   outsideRows?: (table: string) => OutsideRowids;
   /** Whether a chat's history holds text the owner did not write, for a read of that chat. */
@@ -131,7 +131,7 @@ export function readFrom(tool: string, input: Record<string, unknown>, result: s
     if (names.includes("calendar_events")) return { kind: "stored", where: "the calendar" };
     const table = sql ? guestTablesIn(sql, context.guestTables ?? []) : undefined;
     if (table) return { kind: "rows", where: table };
-    const stored = sql ? namesIn(sql).find((n) => (context.taintedTables ?? []).includes(n)) : undefined;
+    const stored = context.taintedAmong?.([...new Set(names)]);
     return stored ? { kind: "stored", where: stored } : undefined;
   }
   // An artifact's text, whole or as its files, may carry outside text it was written from.

@@ -28,8 +28,8 @@ export interface AfterCallDeps {
   registry: Pick<ToolRegistry, "untrusted">;
   /** Table-name prefixes of projects a guest may write in: rows read from them taint the turn. */
   guestTables?: () => readonly string[];
-  /** Tables that hold what tainted turns wrote, and the hook that keeps one whole: rows read back from them taint the turn that reads them. */
-  taintedTables?: { list(): readonly string[]; add(tables: readonly string[]): void };
+  /** Which of the names given is a table holding what a tainted turn wrote, and the hook that keeps all a table holds now: rows read back from them taint the turn that reads them. */
+  taintedTables?: { among(names: readonly string[]): string | undefined; add(tables: readonly string[]): void };
   /** Which of a table's rows hold what a tainted turn wrote, for a tool that says which rows it read. */
   outsideRows?: (table: string) => OutsideRowids;
   /**
@@ -46,6 +46,8 @@ export interface AfterCallDeps {
   taintedFiles?: { list(): readonly string[]; add(paths: readonly string[]): void };
   /** Told, once a call's marks are kept, that they were, or why some could not be. */
   settled?: (failure?: string) => void;
+  /** Told that a call that ran is on the record, or why it could not be. */
+  recorded?: (failure?: string) => void;
 }
 
 export interface WatchedCall {
@@ -74,6 +76,18 @@ export function keepSafely<T>(what: string, step: () => T): T | undefined {
     console.error(`${what}: ${err instanceof Error ? err.message : String(err)}`);
     return undefined;
   }
+}
+
+/** Put a call that ran on the record. A row that cannot be written is not the call's failure, and health says so. */
+export function recordSafely(deps: Pick<AfterCallDeps, "recorded">, tool: string, record: () => unknown): void {
+  let failure: string | undefined;
+  try {
+    record();
+  } catch (err) {
+    failure = err instanceof Error ? err.message : String(err);
+    console.error(`${tool} ran, and is not on the record: ${failure}`);
+  }
+  deps.recorded?.(failure);
 }
 
 /** Where a call's path lands, from the workspace's root. */
@@ -161,10 +175,7 @@ export function watchCall(deps: AfterCallDeps, call: WatchedCall): (result: Tool
     return {
       ...(site ? { site } : {}),
       guestTables: deps.guestTables?.() ?? [],
-      // Read only for a call that names a table.
-      get taintedTables() {
-        return deps.taintedTables?.list() ?? [];
-      },
+      taintedAmong: (names) => deps.taintedTables?.among(names),
       ...(deps.outsideRows ? { outsideRows: deps.outsideRows } : {}),
       ...(deps.chatTainted ? { chatTainted: deps.chatTainted } : {}),
       taintedFiles: deps.taintedFiles?.list() ?? [],

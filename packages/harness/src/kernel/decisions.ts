@@ -8,7 +8,7 @@ import { placeSecrets, type SecretSlots } from "../secrets/inject.js";
 import type { SecretsRegistry } from "../secrets/secrets.js";
 import { deletesData } from "../risk/learned.js";
 import { Taint } from "../risk/taint.js";
-import { keepSafely } from "./aftercall.js";
+import { keepSafely, recordSafely } from "./aftercall.js";
 import type { ToolExecution } from "../agent/registry.js";
 import { approvedAs, askOrder, attendance, callKey, caller, guested, ownership, scheduled, tainting } from "./caller.js";
 import { primarySessionId } from "./session.js";
@@ -165,6 +165,8 @@ export interface DecisionsDeps {
   jobMadeAt?: (id: number) => number | undefined;
   /** Where the asking chat's file paths land, for the line that tells it the outcome. */
   homeOf?: (conversationId: string | null) => Pick<PermissionContext, "home" | "root">;
+  /** Told that an approved call that ran is on the record, or why it could not be. */
+  recorded?: (failure?: string) => void;
   audit: { record: (entry: { tool: string; args: Record<string, unknown>; result: string; isError: boolean; riskTier: "risky"; userId: string; decidedVia: DecidedVia; approvalId: number; conversationId?: string; runId?: number }) => unknown };
   registry: {
     execute: (tool: string, input: Record<string, unknown>) => Promise<{ content: string; isError: boolean }>;
@@ -443,7 +445,7 @@ export class Decisions {
       const r = { ...ran, content: d.secrets.scrub(ran.content) };
       const kept = d.registry.audited?.(action.tool, stored, r) ?? { args: stored, result: r.content };
       // A step of the run that asked, however long after it the yes came.
-      keepSafely(`${action.tool} ran, and is not on the record`, () => d.audit.record({ tool: action.tool, args: kept.args, result: kept.result, isError: r.isError, riskTier: "risky", userId: by, decidedVia: how.via, approvalId: id, ...(action.conversationId ? { conversationId: action.conversationId } : {}), ...(action.runId !== null ? { runId: action.runId } : {}) }));
+      recordSafely(d, action.tool, () => d.audit.record({ tool: action.tool, args: kept.args, result: kept.result, isError: r.isError, riskTier: "risky", userId: by, decidedVia: how.via, approvalId: id, ...(action.conversationId ? { conversationId: action.conversationId } : {}), ...(action.runId !== null ? { runId: action.runId } : {}) }));
       if (!r.isError) keepSafely(`${action.tool} ran, and KOS did not take it up`, () => d.onToolRan(action.tool));
       return r;
     }, action.conversationId ?? SHARED_LANE);

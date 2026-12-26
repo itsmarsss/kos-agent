@@ -234,6 +234,15 @@ export function givesItsValues(sql: string): boolean {
   return !/["`[]/.test(code) && (LITERAL_UPDATE.test(code) || LITERAL_INSERT.test(code));
 }
 
+/** Whether an update sets its rows' key: the row moves away from its marks, all it holds copied to another. */
+function movesRows(db: Db, sql: string, tables: readonly string[]): boolean {
+  const set = /\bset\b(.*?)(?:\bwhere\b|$)/is.exec(codeOf(sql, "keep").replace(/'(?:[^']|'')*'/g, "?"))?.[1];
+  if (set === undefined) return false;
+  const columns = [...set.matchAll(/(\w+)\s*=/g)].map((m) => m[1]!.toLowerCase());
+  const keys = tables.flatMap((t) => (db.prepare(`SELECT name FROM pragma_table_xinfo(?) WHERE pk > 0`).all(t) as { name: string }[]).map((c) => c.name.toLowerCase()));
+  return columns.some((c) => ROWID_NAMES.has(c) || keys.includes(c));
+}
+
 /** The shortest kept value a copy of is looked for: shorter ones turn up in ordinary text. */
 export const COPY_MIN = 8;
 
@@ -329,7 +338,7 @@ export function rowWritesOver(dbOf: () => Db, deps: RowWatchDeps): RowWrites {
         tables = plan?.writes ?? projectTables(db);
         // A write's own table counts: UPDATE t SET a = b copies within the row, through the write cursor alone.
         const reached = plan ? [...plan.reads, ...plan.writes] : undefined;
-        const given = plan !== undefined && givesItsValues(sql) && !reachesFurther(db, plan.writes);
+        const given = plan !== undefined && givesItsValues(sql) && !movesRows(db, sql, plan.writes) && !reachesFurther(db, plan.writes);
         copies = !given && (reached ? reached.some(tainting) : marks.get().length > 0);
         copiesOutside = copies && (reached?.some((table) => deps.taintedTable?.(table) === true) ?? true);
       } else if (TASK_WRITERS.has(tool)) {

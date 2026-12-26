@@ -230,8 +230,10 @@ function defineTasksTools(ctx: ModuleContext): void {
         if (result.isError) return undefined;
         const table = itemsTable(str(input, "instance"));
         const outside = context.outsideRows?.(table) ?? [];
-        const shown = (JSON.parse(result.content) as { id: number }[]).some((row) => outside === "all" || outside.includes(row.id));
-        return shown ? { kind: "stored", where: table } : undefined;
+        const kept = new Set(outside === "all" ? [] : outside);
+        const shown = (JSON.parse(result.content) as { id: number; title: string }[]).filter((row) => outside === "all" || kept.has(row.id));
+        // By its title, which an ask names, so the owner knows which task to tick off or reword.
+        return shown[0] && { kind: "stored", where: shown.length > 1 ? `${shown.length} tasks, one "${shown[0].title}"` : `the task "${shown[0].title}"` };
       },
     },
     { tags: ["tasks"] },
