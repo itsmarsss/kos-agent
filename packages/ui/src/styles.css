@@ -6419,7 +6419,7 @@ input[type="search"]::-webkit-search-decoration { display: none; -webkit-appeara
 .runs-project-bit .project-mark { width: 14px; height: 14px; font-size: 8.5px; flex: none; }
 .runs-project .sel-button { height: var(--control-h-sm); box-sizing: border-box; }
 .runs-step-detail { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--faint); }
-.runs-step-asked { flex: none; color: var(--warn); font-size: var(--text-sm); }
+.runs-step-asked { flex: none; color: var(--warn); }
 .runs-step-dot { display: block; width: 5px; height: 5px; border-radius: 50%; background: var(--line-strong); }
 .runs-streak { margin: 0; color: var(--danger); font-size: var(--text-sm); font-weight: 500; }
 .runs-error { margin: 0; padding: 8px 10px; border-left: 2px solid var(--danger); border-radius: 0 var(--r-sm) var(--r-sm) 0; background: color-mix(in srgb, var(--danger) 7%, transparent); color: var(--text); font-size: var(--text-base); line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
