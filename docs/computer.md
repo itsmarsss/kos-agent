@@ -1084,9 +1084,9 @@ needs a session ([browser-extension.md](browser-extension.md), and below).
 
 | Method | Params | Result |
 | --- | --- | --- |
-| `session.begin` | `session`, `task`, `requester`, `conversation?`, `target? {app}`, `minutes`, `maxEdge?`, `turn?` (`owner`, `other`; to a Mac) | `granted`, `until`, `space {width,height}`, `target {kind, app?, title?}`, `auto?` (what the owner allowed on the device, this time or always: `{screen: true}`, with `whole: true` in Whole screen, or `{app: <bundle id>}` on a Mac, `{site: <host>}` in a Chrome) |
+| `session.begin` | `session`, `task`, `requester`, `conversation?`, `target? {app}`, `minutes`, `maxEdge?`, `turn?` (`owner`, `other`; to a Mac) | `granted`, `until`, `space {width,height}`, `target {kind, app?, title?}`, `auto?` (what the owner allowed on the device, this time or always: `{screen: true}`, with `whole: true` in Whole screen, and `paymentsAsk` where payments still ask there, or `{app: <bundle id>}` on a Mac, `{site: <host>}` in a Chrome) |
 | `session.end` | `session`, `stopped?` (the owner's Stop, off the device), `halted?` (KOS's kill switch, or computer use going off; sent with no session too, to a Mac whose `grants` is 2) | `{}` |
-| `session.status` | `session`, `step?` (the step under way, as its line says it), `waiting?` (true while the session's chat waits on the owner for an approval), `skipped?` (how many steps just done in Whole screen would have asked outside it, for the owner's count) | `{}` |
+| `session.status` | `session`, `step?` (the step under way, as its line says it), `waiting?` (true while the session's chat waits on the owner for an approval), `skipped?` (how many steps about to go in Whole screen would have asked outside it, for the owner's count) | `{}` |
 | `screen.capture` | `session`, `region? {x,y,width,height}`, `settle?` (ms, at most 1000: after an action, look until two pictures 50 ms apart agree, once the screen has changed or 120 ms have passed, or the time is up), `index?` (the index version KOS reads; with no `region`), `picture?` (`always`, `thin`, `never`; with `index`) | `image?` (base64; left out as `picture` says), `mediaType`, `width`, `height`, `cursor {x,y}`, `app?`, `settled?` (true when it waited as asked; KOS then stops waiting on its side), `index?`, `digest?` |
 | `screen.watch` | `session`, `watch` (the watch's id), `version`, `index` (as a look's; 0 for pictures alone), `pictures` (`never`, `thin`, `changed`), `minIntervalMs`, `maxBytes`, `window` (see [Watching the screen](#watching-the-screen)) | `{}`, and then `screen.changed` events |
 | `screen.unwatch` | `session`, `watch` | `{}` |
@@ -1127,7 +1127,7 @@ bar and in the menu bar, whichever chat its window shows, and a device that
 does not know the call answers `bad_request`, which KOS lets be.
 
 **What is shared.** The owner picks, as a screen-sharing picker offers it: the
-entire screen, or one window. `target.app` is the app KOS would work in; its
+whole screen ("Any app"), or one window. `target.app` is the app KOS would work in; its
 window is offered first. With a window, `space` is that window, a capture is
 that window alone (whatever covers it), every call lands in it after it is
 brought to the front, and the session ends (`window`) if it closes. The
@@ -1227,8 +1227,8 @@ model on both devices; one table on each, keyed by the KOS and the target.
 
 - **The ask.** The first time a session needs a target the device asks
   once: Always allow, This time, or No, the button naming what is kept
-  ("Always allow Safari", "Always allow the screen"). The target is what
-  the owner picks there: on a Mac the whole screen or one app's window;
+  ("Always allow Safari", "Always allow any app"). The target is what
+  the owner picks there: on a Mac Any app (the whole screen) or one app's window;
   in a Chrome the site beside the panel.
 - **A grant.** Always keeps the target on the device, for the KOS that
   asked: another KOS paired with the device has no part in it, the list
@@ -1239,7 +1239,7 @@ model on both devices; one table on each, keyed by the KOS and the target.
   app with the same name, the same bundle id under another signer, or a
   local build claiming Apple's bundle id does not inherit it. An app
   nobody signed (unsigned, or signed ad hoc) can be allowed This time and
-  never Always. The whole screen is a grant of its own; it covers a
+  never Always. Any app, the whole screen, is a grant of its own; it covers a
   window on that screen, and an app's covers nothing but the app. A site
   is one origin (scheme, host and port), which is also what the Chrome
   tells KOS it allowed.
@@ -1326,36 +1326,52 @@ is below is in, but no window shows its switch and nothing turns it on
 until KOS refuses a yes of its own to what waits on the owner meanwhile.
 
 - **On** takes the owner's own switch on the Mac (the menu bar's panel or
-  the window) and their hand proven there (Touch ID, or the Mac's
-  password), for one KOS, picked when several are connected, and 30
+  the window) and their hand proven there (macOS's own sheet:
+  Touch ID, the Mac's password, or an Apple Watch where it unlocks the
+  Mac), for one KOS, picked when several are connected, and 30
   minutes, or the limit set in Settings.
   The Mac must be unlocked, its permissions granted, KOS not paused there
-  and its line up, read again after the proof. It is held in KOS for
+  and its line up, read again after the proof, and the stop key not held
+  by another app or a shortcut of the Mac's, which is said first, where
+  macOS tells. It is held in KOS for
   Mac's memory alone, never written down, and no call sets it: what KOS
   sends can only turn it off.
-- **Who.** The owner's own turns, with them there. `session.begin` says
-  whose turn asks (`turn`: `owner` or `other`). The owner's starts at
-  once, over the ask, after a Stop too; any other is `refused`, with no
-  ask, and KOS refuses its every `computer.act` in the owner's session
-  as well, a look included. A dispatched job is never in it, whoever
-  asked for it: KOS sends no `turn` with it, and it asks as ever. A KOS
-  that says no `turn`, and every other
-  KOS paired, asks as ever. A Mac that leaves its starts to KOS's
-  approvals still has them asked there, since KOS learns of the mode only
-  with a session.
+- **Who.** The owner's own turns, with them there, of the one KOS it is
+  for. `session.begin` says whose turn asks (`turn`: `owner` or
+  `other`). The owner's starts at once, over the ask, after a Stop too.
+  Nothing else starts on that Mac while it is on: a schedule, a guest, a
+  dispatched job whoever asked for it, another KOS paired, or a KOS that
+  says no `turn` is `refused`, with no ask and whatever grant it has,
+  and a yes to an ask that was up as the mode came on gives nothing. KOS
+  refuses the same turns every `computer.act` in the owner's session, a
+  look included. One already live as the mode comes on goes on as
+  itself, with its own border and bar in place of the mode's until it
+  ends. A Mac that leaves its starts to KOS's approvals still has them
+  asked there, since KOS learns of the mode only with a session.
 - **What stops asking.** Every step of `computer.act`, in Ask and in
   Auto: what [Held in Auto](#held-in-auto) would hold goes, and starting
   an app does. Each step is still held to what it was judged to act on
   (`stale`). KOS's other tools keep their rules.
+- **Payments still ask**, a setting, off. On, a step that pays asks once
+  on KOS's own card and runs on that yes: a press of a control named for
+  paying, a submit, Return or Command-Return on a form with payment
+  fields, and a click on something with no name beside such a control
+  (`payGate`, targetrisk.ts), judged as the call arrives and again as the
+  step comes up. It reads the target alone, never the model's `intent`.
+  English names only, and nothing on a screen with no index. A yes
+  pressed on the Mac takes the Mac first, as any touch does: the step
+  goes after Hand back, held to its card.
 - **What is refused**, never asked, whatever the hidden list says
   (`RefusedApps`, compiled in, by bundle id): terminals, script runners,
   launchers and automation, and other Macs' screens; System Settings,
-  Activity Monitor, the login window and its sheets; password apps, which
+  Activity Monitor, the login window and its sheets, Installer and the
+  sheet that opens a downloaded program; password apps, which
   are not seen either; KOS for Mac, iPhone Mirroring and Notification
   Center, where KOS could answer its own asks; and what the owner added in
   Settings, Never touch, kept in the Keychain with their other rules. An app not listed is
   refused when its Info.plist says it runs shells (it opens executables as
-  one, or answers `ssh`, `telnet`, `vnc` or `x-man-page` links), and one
+  one, or answers `ssh`, `telnet`, `vnc` or `x-man-page` links) or is a
+  script saved as an app by Script Editor or Automator, and one
   with no bundle id always, macOS's own programs aside. By click, drag,
   key, pick, `open` and start alike (`refused`). Also the Apple menu, by
   click and while it is open, however it was opened, and the keys that log
@@ -1376,30 +1392,47 @@ until KOS refuses a yes of its own to what waits on the owner meanwhile.
   step began on stops it (`refused`, `stale`). What is left: events reach
   an app a moment after they are posted, so the run or the click under way
   as something appears may land in it; the keyboard may move within one
-  app; and a drag stopped part way lets go where the pointer is.
+  app; and a drag stopped part way is sent Escape, which puts back what
+  most apps carry, before the button goes up where the pointer is.
 - **Seen** for as long as it is on, a session or none: a violet border on
   every display, the bar (its time, +15 min, Take over or Hand back, Stop,
   and the last step refused) and the menu bar's mark, amber while paused.
   Control-Option-Command-Period stops it when the owner set no stop key.
   At its end a note says how many steps it did, would have asked and
-  refused, the second as KOS counts them (`session.status` `skipped`).
+  refused, the second as KOS counts them (`session.status` `skipped`,
+  sent as each step goes).
 - **Paused** by the owner's hand, Take over or their voice; On again only
-  by Hand back or their words typed on the Mac. Nothing starts meanwhile,
-  and the time runs. Pause and more time act on it with no session too.
+  by Hand back or their words typed on the Mac. Nothing starts meanwhile:
+  a start is checked as it is asked for, after each wait in it and as the
+  session is given, and no step goes in any session, whatever the session
+  says of itself (`ScreenUse`). The time runs. Pause and more time act on
+  it with no session too, but a hand on the Mac pauses it only while a
+  session is live: nothing is watched between them. A session in it ends
+  when it does, so more time is one number.
 - **Off** at its time, by a clock that runs through sleep and that setting
   the date does not move, read at each step; on Stop, with a session or
-  none, on the Mac or in a chat with a turn or a session of KOS's going
-  (`session.end` with no session and `stopped`, to every Mac that knows
-  the mode); on lock, sleep, screen saver or user switch (a notice, or two
+  none, on the Mac, said aloud to it, or in a chat with a turn or a
+  session of KOS's going (`session.end` with no session and `stopped`, to
+  every Mac that knows the mode; so a Stop in one chat ends the mode, and
+  with it the session and the turn of another chat that is in it); on
+  lock, sleep, screen saver or user switch (a notice, or two
   looks in a row); on Pause KOS on this Mac, KOS's kill switch, a
-  permission lost, the line dropping, unpairing or quitting. Its session
+  permission lost, the line dropping, unpairing or quitting. With no session live nothing
+  keeps the display on, so one that idles off ends it too. Its session
   ends with it, and nothing brings it back but the switch.
 - **The log.** Each step's entry has `approvedBy` "whole screen",
   `decidedVia` `whole-screen` and `skipped`, the steps of it that would
   have asked and why, or that they were not judged, on a screen with no
-  index. They are columns KOS writes, never the call's arguments.
-  `computer.whole` is written as the mode comes on over a session and as
-  that session ends, with why.
+  index. They are columns KOS writes, never the call's arguments. The
+  dashboard's Log says "Would have asked" on such a step, and the step
+  itself says it was allowed by Whole screen and lists each hold.
+  `computer.whole` is written of a session: as it begins in the mode or
+  the mode comes on over it, and as it ends, with why. The mode with no
+  session is the Mac's alone, and in no log of KOS's.
+- **Kept where.** Its limit, Payments still ask, Never touch and the stop
+  key are in KOS for Mac's Keychain item. What pauses KOS, the longest
+  session and the idle limit are preferences, which another program
+  running as the owner can write.
 - **Versions.** `grants` 2. A KOS from before it reads `auto` as the
   screen and asks as under a grant; a Mac from before it is never read as
   in the mode.
@@ -2268,7 +2301,7 @@ Device: `{ "t": "event", "name": "session.paused", "data": { "session": "...", "
 | `session.resumed` | `session` |
 | `session.scrolled` | `session` (the owner scrolled without taking over; sent once until KOS takes a whole-screen picture, and until then KOS acts on nothing but a look) |
 | `session.extended` | `session`, `until` (the owner gave it more time on the device) |
-| `session.whole` | `session`, `on` (the owner turned [Whole screen](#whole-screen) on under a live session; its end is a `session.ended`) |
+| `session.whole` | `session`, `on`, `until` (the session's end now, the mode's), `paymentsAsk` (the owner turned [Whole screen](#whole-screen) on under a live session, or changed whether payments ask in it; its end is a `session.ended`) |
 | `session.ended` | `session`, `reason` (`owner`, `expired`, `idle`, `quit`, `host`, `window`, `away`: the Mac was locked, slept, started its screen saver or changed user, `permission`: one KOS for Mac needs was taken from it in Whole screen, `detached`: Chrome's debugging bar was closed, `restarted`: a Chrome's worker started again and lost it) |
 | `screen.changed` | `session`, `watch`, `seq`, `full`, `index?`, `picture?`, `masked?`, `app? {name?, bundle?}` (the app in front, as a look says it) (see [Watching the screen](#watching-the-screen)) |
 | `update.state` | `build` (the id KOS told of), `state` (`reloading`: a Chrome reloads into it now; `missing`: its folder never came to hold it, so it is loaded from another, and KOS settles it as still behind) |
