@@ -293,9 +293,10 @@ function storied(c: Chat, message: Record<string, unknown>): Chat {
     if (said !== undefined && c.sending.includes(said)) return { ...without(c, said), working: false, stories: [], live: [], unsent: joined(c.unsent, said) };
     return givenBack(c);
   }
-  // That turn is done; one still going, or words still waiting, keep the foot.
+  // That turn is done; one still going, or words still waiting, keep the foot. One that names no words ends them all.
   if (story === null) {
-    const stories = said !== undefined ? c.stories.filter((x) => x.said !== said) : [];
+    if (said === undefined) return { ...c, working: false, stories: [] };
+    const stories = c.stories.filter((x) => x.said !== said);
     return { ...c, working: stories.length > 0 || pending(c.sending, c.extras).some((t) => t !== said), stories };
   }
   if (typeof story !== "string") return { ...c, working: false };

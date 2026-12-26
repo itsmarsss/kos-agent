@@ -631,10 +631,10 @@ public final class ChatModel: ObservableObject {
       if let at = stories.firstIndex(where: { $0.said == said }) { stories[at] = next } else { stories.append(next) }
       working = true
     case .some(.none):
-      // That turn is done; one still going, or words still waiting, keep the foot.
+      // That turn is done; one still going, or words still waiting, keep the foot. One that names no words ends them all.
       stories.removeAll { said == nil || $0.said == said }
       live.removeAll { said == nil || $0.said == said }
-      working = !stories.isEmpty || owed.contains { $0 != said }
+      working = !stories.isEmpty || (said != nil && owed.contains { $0 != said })
     case .none:
       break
     }

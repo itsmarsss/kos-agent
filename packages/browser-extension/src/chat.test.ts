@@ -296,5 +296,7 @@ describe("a running reply in the side panel", () => {
     c = shown(c, { conversation: "c1", title: "T", messages: [you("a story"), kos("Once.")] });
     c = statused(c, { ...about, story: null });
     expect(c.working).toBe(true);
+    // An end that names no words is everything's.
+    expect(statused(c, { ...about, said: undefined, story: null }).working).toBe(false);
   });
 });
