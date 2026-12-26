@@ -263,6 +263,8 @@ describe.skipIf(!CHROME)("the message box in a real Chrome", () => {
         const tops: number[] = [];
         for (const note of [undefined, "Not sent: muted."]) {
           await drawn({ dash: surface === "dash", ...STATES["heard, kept"], oneLine: finger, ...(note ? { note } : {}) });
+          // Once the box has grown to it.
+          await pause(300);
           // The tops of the capitals, which is what the eye measures from.
           tops.push(await value<number>(`(() => {
             const own = document.querySelector(".voice-note span") ?? document.querySelector("textarea"), look = getComputedStyle(own), pen = document.createElement("canvas").getContext("2d");
