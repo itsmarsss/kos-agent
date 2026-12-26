@@ -45,6 +45,7 @@ describe("a claim's trust and who said it", () => {
     const titles = new Map([["c-1", "Supplier emails"]]);
     expect(fromWords(fact({ source: "c-1" }), titles)).toBe("from Supplier emails");
     expect(fromWords(fact({ trust: "external", source: "caller:resume-ops" }))).toBe("from resume-ops");
+    expect(fromWords(fact({ trust: "external", source: "caller:resume-ops#7" }))).toBe("from resume-ops");
     expect(fromWords(fact({ trust: "external", source: "dashboard" }))).toBe("from outside");
     expect(fromWords(fact({ trust: "agent", source: null }))).toBe("from KOS");
     expect(fromWords(fact({ source: "cron:3" }))).toBe("from a schedule");
@@ -77,6 +78,7 @@ describe("where a claim applies", () => {
     expect(placeWords("project:trip", new Map([["trip", "Lisbon trip"]]))).toBe("Lisbon trip");
     expect(placeWords("project:trip")).toBe("Trip");
     expect(placeWords("caller:resume-ops")).toBe("The app resume-ops");
+    expect(placeWords("caller:resume-ops (2)#7")).toBe("The app resume-ops (2)");
   });
 
   it("keeps the id the store gave it, else its place and key", () => {

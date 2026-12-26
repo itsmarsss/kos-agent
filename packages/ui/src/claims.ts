@@ -1,4 +1,4 @@
-import { kindWord, slugWords, surfaceName } from "@kos/shared";
+import { appOfScope, kindWord, slugWords, surfaceName } from "@kos/shared";
 
 import type { FactRow } from "./api.js";
 import { capWords } from "./blobstate.js";
@@ -32,7 +32,8 @@ export function keyWords(key: string): string {
 export function describeScope(scope: string | undefined): string {
   if (!scope || scope === "global") return "everywhere";
   if (scope.startsWith("project:")) return `project ${scope.slice("project:".length)}`;
-  if (scope.startsWith("caller:")) return `the app ${scope.slice("caller:".length)}`;
+  const app = appOfScope(scope);
+  if (app !== undefined) return `the app ${app}`;
   return scope;
 }
 
@@ -46,7 +47,8 @@ export function placeWords(scope: string | undefined, names?: ReadonlyMap<string
     const slug = s.slice("project:".length);
     return names?.get(slug) ?? slugWords(slug);
   }
-  if (s.startsWith("caller:")) return `The app ${s.slice("caller:".length)}`;
+  const app = appOfScope(s);
+  if (app !== undefined) return `The app ${app}`;
   return names?.get(s) ?? s;
 }
 
@@ -56,7 +58,8 @@ export function describeSource(source: string | null | undefined): string {
   if (source === "dashboard") return "You added it on this page";
   if (source === "chat") return "A chat";
   if (source.startsWith("cron:")) return "A schedule";
-  if (source.startsWith("caller:")) return `The app ${source.slice("caller:".length)}`;
+  const app = appOfScope(source);
+  if (app !== undefined) return `The app ${app}`;
   if (source.startsWith("project:")) return `The ${slugWords(source.slice("project:".length))} orchestrator`;
   if (source.startsWith("agent:")) return `${slugWords(source.slice("agent:".length))}, a blob`;
   const surface = source.replace(/:owner$/, "");
@@ -87,7 +90,7 @@ export function fromWords(f: Pick<FactRow, "trust" | "source">, titles?: Readonl
   const source = f.source ?? null;
   const title = source ? titles?.get(source) : undefined;
   if (title) return `from ${title}`;
-  if (f.trust === "external") return source?.startsWith("caller:") ? `from ${source.slice("caller:".length)}` : "from outside";
+  if (f.trust === "external") return `from ${(source === null ? undefined : appOfScope(source)) ?? "outside"}`;
   if (f.trust === "agent") return "from KOS";
   if (f.trust === "tool") return "from a tool";
   if (source?.startsWith("cron:")) return "from a schedule";

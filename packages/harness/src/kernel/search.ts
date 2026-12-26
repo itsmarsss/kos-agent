@@ -1,4 +1,5 @@
 import {
+  appOfScope,
   errorWords,
   matchText,
   oneLine,
@@ -227,8 +228,8 @@ export interface MemorySourceDeps {
 /** Where a claim applies, in words: every chat, or the project or app it belongs to. */
 export function scopeWords(scope: string): string {
   if (scope === GLOBAL_SCOPE) return "for every chat";
-  const [kind, name] = scope.split(":", 2);
-  return kind === "project" || kind === "caller" ? `in ${slugWords(name ?? scope)}` : "in one place";
+  const place = appOfScope(scope) ?? (scope.startsWith("project:") ? scope.split(":", 2)[1] : undefined);
+  return place === undefined ? "in one place" : `in ${slugWords(place)}`;
 }
 
 /** Memory: the claims, by what recall finds for the query, and the pages written from them. */

@@ -112,7 +112,7 @@ import { estimateBackfill, planBackfill, runBackfill, type BackfillEstimate, typ
 import { MEMORY_JOB } from "../memory/job.js";
 import type { ReviewQueue } from "../memory/review.js";
 import { callerRecall } from "../memory/callermemory.js";
-import type { CallerStore, Grant } from "../memory/callers.js";
+import { givenName, type Caller, type CallerSettings, type CallerStore, type Grant } from "../memory/callers.js";
 import { askOrigin, asksFull, budgetOf, performOutsideAction, schedulesFull } from "../mcpserver/actions.js";
 import { scheduleOf, type CallerLedger } from "../mcpserver/ledger.js";
 import { type BudgetUse, turnShare, yesPast } from "../mcpserver/budget.js";
@@ -1144,6 +1144,7 @@ export class Kernel {
     this.crons.onRemoved((id) => this.permissions.forgetJob(id));
     this.suggestions = args.suggestions;
     this.callers = args.callers;
+    this.facts.keyByApp(this.callers.list());
     this.callerLedger = args.callerLedger;
     args.workspace.foldersFor = ({ id }) => this.callers.get(id)?.grant?.folders ?? [];
     // An artifact written by a turn that read a connected account may hold what it read.
@@ -4719,7 +4720,7 @@ export class Kernel {
       },
       ownsSchedule: (id) => this.schedulesOf(origin.id).some((job) => job.id === id),
       schedulesFull: () => schedulesFull(this, origin),
-      servers: [origin.name, ...(self ? [self] : [])],
+      servers: [givenName(origin.name), ...(self ? [self] : [])],
     };
   }
 

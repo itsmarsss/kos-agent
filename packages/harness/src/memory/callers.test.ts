@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { Workspace } from "../store/workspace.js";
+import { FactsStore } from "./facts.js";
 import { CallerStore, grantOf, mayRead } from "./callers.js";
 
 describe("callers", () => {
@@ -41,6 +42,37 @@ describe("callers", () => {
     expect(store.revoke(caller.id)).toBe(true);
     expect(store.authenticate(token)).toBeUndefined();
     expect(store.revoke(caller.id)).toBe(false);
+  });
+
+  it("numbers a name used before, so no two apps ever go by one", () => {
+    const store = new CallerStore(ws.db);
+    const names = [];
+    for (let i = 0; i < 3; i += 1) {
+      const { caller } = store.create("one");
+      names.push(caller.name);
+      expect(() => store.create("one")).toThrow(/already exists/);
+      store.revoke(caller.id);
+    }
+    expect(names).toEqual(["one", "one (2)", "one (3)"]);
+    // One revoked before its row was kept left only its claims.
+    new FactsStore(ws.db).upsert("u", { key: "k", value: "v", kind: "fact", scope: "caller:old" }, "caller:old");
+    expect(store.create("old").caller.name).toBe("old (2)");
+  });
+
+  it("gives an app its claims by its id once, and leaves those from before it to the owner", () => {
+    let now = 10;
+    const facts = new FactsStore(ws.db, () => now);
+    const put = (key: string, scope: string): void => void facts.upsert("u", { key, value: "v", kind: "fact", scope }, "caller:one");
+    put("before", "caller:one");
+    const app = new CallerStore(ws.db, () => 20).create("two").caller;
+    ws.db.prepare(`UPDATE memory_callers SET name = 'one'`).run();
+    now = 30;
+    put("after", "caller:one");
+    put("shared", "global");
+    for (let i = 0; i < 2; i += 1) facts.keyByApp([{ ...app, name: "one" }]);
+    expect(facts.get("u", "before")).toMatchObject({ scope: "caller:one", source: "caller:one", by: "one" });
+    expect(facts.get("u", "after")).toMatchObject({ scope: `caller:one#${app.id}`, source: `caller:one#${app.id}`, by: "one" });
+    expect(facts.get("u", "shared")).toMatchObject({ scope: "global", source: `caller:one#${app.id}` });
   });
 
   it("reads global only within its tags", () => {

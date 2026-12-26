@@ -92,6 +92,11 @@ export class Origins {
     return new Map(this.db.prepare(`SELECT ref, caller FROM caller_origins WHERE kind = ?`).raw().all(kind) as [string, string][]);
   }
 
+  /** The name an app goes by, once anything is marked as its. */
+  nameOf(callerId: number): string | undefined {
+    return this.db.prepare(`SELECT caller FROM caller_origins WHERE caller_id = ? LIMIT 1`).pluck().get(callerId) as string | undefined;
+  }
+
   /** Who made a schedule: the one with this id made at this moment, never another that has its id. */
   scheduleMaker(schedule: { id: number; createdAt: number }): Origin | undefined {
     const made = this.of("schedule", schedule.id);

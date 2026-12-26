@@ -877,7 +877,7 @@ export async function handleApiRequest(
     const caller = bearer ? kernel.callers.authenticate(bearer) : undefined;
     if (!caller) return { status: 401, body: { error: "unauthorized" } };
     const owner = kernel.profile.ownerId;
-    const mine = callerScope(caller.name);
+    const mine = callerScope(caller);
     const memory = { facts: kernel.facts, ownerId: owner };
     const sub = path.slice(CALLER_PREFIX.length);
 
@@ -924,7 +924,7 @@ export async function handleApiRequest(
           text,
           caller: caller.name,
           trust: "external",
-          conversationId: typeof ev.conversation === "string" ? `caller:${caller.name}:${ev.conversation}` : null,
+          conversationId: typeof ev.conversation === "string" ? `${mine}:${ev.conversation}` : null,
         }));
       }
       return ok({ ingested: ids.length });

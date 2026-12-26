@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
 
+import { appOfScope } from "@kos/shared";
+
 import type { Db } from "../store/db.js";
 import { Origins } from "../store/origins.js";
 import { lengthNorm, onePerKey, rarity, standingWeight } from "./rank.js";
@@ -13,7 +15,7 @@ export interface Fact {
   key: string;
   value: string;
   kind: FactKind;
-  /** global, project:<slug>, or caller:<name>. */
+  /** global, project:<slug>, or caller:<name>#<id>. */
   scope: ClaimScope;
   /** Who wrote it: a conversation id, "chat", "dashboard". */
   source: string | null;
@@ -185,7 +187,8 @@ function forgottenHash(userId: string, key: string, scope: ClaimScope): string {
 /** Key words too common to suggest two claims are about one thing. */
 const GENERIC = new Set(["owner", "the", "and", "for", "with", "has", "is", "user", "my", "name", "info", "preference", "pref"]);
 export const projectScope = (slug: string): string => `project:${slug}`;
-export const callerScope = (name: string): string => `caller:${name}`;
+/** An outside app's own scope, and what it signs its claims by: by its id, so no later app of its name has it, with the name to read. */
+export const callerScope = (app: { id: number; name: string }): string => `caller:${app.name}#${app.id}`;
 
 function parseTags(raw: string | null): string[] {
   if (!raw) return [];
@@ -425,6 +428,19 @@ export class FactsStore {
     })();
   }
 
+  /**
+   * Claims kept when an app's scope was its name alone are now its own by
+   * id. Those from before it was made were another app's of that name: they
+   * stay under the name, the owner's to see and forget, and no app's.
+   */
+  keyByApp(apps: readonly { id: number; name: string; createdAt: number }[]): void {
+    this.db.transaction(() => {
+      for (const app of apps) {
+        for (const column of ["scope", "source"]) this.db.prepare(`UPDATE memory_claims SET ${column} = ? WHERE ${column} = ? AND created_at >= ?`).run(callerScope(app), `caller:${app.name}`, app.createdAt);
+      }
+    })();
+  }
+
   private revise(claimId: number, action: string, actor: string | null, detail: string | null = null, at = this.now()): void {
     this.db.prepare(`INSERT INTO memory_revisions (claim_id, action, actor, at, detail) VALUES (?, ?, ?, ?, ?)`)
       .run(claimId, action, actor, at, detail);
@@ -476,7 +492,7 @@ export class FactsStore {
 
   private fact(row: Row, maker: string | null = this.origins.of("claim", row.id)?.name ?? null): Fact {
     // One an app kept before makers were, or through the caller routes, names it as its source.
-    const by = maker ?? (row.source?.startsWith("caller:") ? row.source.slice("caller:".length) : undefined);
+    const by = maker ?? (row.source === null ? undefined : appOfScope(row.source));
     return { ...toFact(row), ...(by === undefined ? {} : { by }) };
   }
 

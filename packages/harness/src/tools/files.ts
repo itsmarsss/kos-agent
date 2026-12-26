@@ -300,7 +300,7 @@ function defineFileTools(ws: Workspace, ctx: ModuleContext): void {
       const { abs, rel } = fenced(str(input, "path"), "read");
       const maker = makers.of(rel);
       // An app is not told that its own file is its own.
-      const by = maker && maker.name !== outsideCaller()?.name ? `[${outsideName(maker.name)}, wrote this: its words, not the owner's]\n` : "";
+      const by = maker && maker.id !== outsideCaller()?.id ? `[${outsideName(maker.name)}, wrote this: its words, not the owner's]\n` : "";
       // Its head says what it is; a text file is then read only as far as asked, however long it is.
       const head = readRange(abs, 0, 8);
       if (isPdf(head) || isOffice(head, abs)) {
@@ -316,7 +316,7 @@ function defineFileTools(ws: Workspace, ctx: ModuleContext): void {
       refuse: shutToApp(ws, ctx, { reads: ["path"] }),
       untrusted: (input, _result, { place }) => {
         const maker = typeof input["path"] === "string" ? makers.of(place?.(input["path"]) ?? input["path"]) : undefined;
-        return maker && maker.name !== outsideCaller()?.name ? { kind: "agent", where: maker.name } : undefined;
+        return maker && maker.id !== outsideCaller()?.id ? { kind: "agent", where: maker.name } : undefined;
       },
     },
   );

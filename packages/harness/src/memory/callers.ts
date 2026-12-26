@@ -7,7 +7,7 @@ import { TAG_LONGEST, tagOk } from "./facts.js";
 /**
  * Callers: other programs that share KOS's memory, within a grant.
  *
- * A caller is a name and a token. It owns a scope of its own, caller:<name>,
+ * A caller is a name and a token. It owns a scope of its own, by its id,
  * which it may read and write freely. Of the owner's global memory it may
  * read only the tags it was granted, and write global only if the grant
  * says so. The grant is the owner's, managed like a permission; the token
@@ -107,8 +107,10 @@ export interface Caller {
 /**
  * An id is a caller's for good: AUTOINCREMENT never hands one out twice,
  * and a revoked caller's row stays (revoked_at), so nothing keyed to an id
- * (its jobs, its asks, its schedules) is ever a later caller's. A name is
- * free again once its caller is revoked.
+ * (its jobs, its asks, its schedules, its memory) is ever a later caller's.
+ * A name is free again once its caller is revoked, and says which it is:
+ * the second "helper" is "helper (2)" wherever it is named, so an ask, a
+ * claim or a log row of one is never taken for the other's.
  */
 const TABLE = (name: string): string => `
 CREATE TABLE IF NOT EXISTS ${name} (
@@ -126,6 +128,8 @@ CREATE TABLE IF NOT EXISTS ${name} (
 const LIVE_NAMES = `CREATE UNIQUE INDEX IF NOT EXISTS idx_memory_callers_live_name ON memory_callers (name) WHERE revoked_at IS NULL;`;
 
 export const CALLER_NAME = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+/** The name the owner gave a caller, without the number that tells it from an earlier one's. */
+export const givenName = (name: string): string => name.replace(/ \(\d+\)$/, "");
 /** How every caller's key begins, so one is known for what it is wherever it is sent. */
 export const CALLER_KEY_PREFIX = "kosc_";
 /** A name an MCP server can go by in mcp.json. */
@@ -190,13 +194,22 @@ export class CallerStore {
   /** Make a caller. The token comes back once; only its hash is kept. A grant names tags a claim can carry, or "*". */
   create(name: string, grant: CallerSettings = {}): { caller: Caller; token: string } {
     if (!CALLER_NAME.test(name)) throw new Error(`not a caller name: ${name}`);
-    if (this.byName(name)) throw new Error(`a caller named ${name} already exists`);
+    if (this.list().some((c) => givenName(c.name) === name)) throw new Error(`a caller named ${name} already exists`);
     const token = `${CALLER_KEY_PREFIX}${randomBytes(24).toString("base64url")}`;
     const tags = grantTags(grant.readTags ?? []);
     const info = this.db
       .prepare(`INSERT INTO memory_callers (name, token_hash, read_tags, write_global, grants, created_at) VALUES (?, ?, ?, ?, ?, ?)`)
-      .run(name, hash(token), JSON.stringify(tags), grant.writeGlobal ? 1 : 0, grant.grant ? JSON.stringify(grant.grant) : null, this.now());
+      .run(this.told(name), hash(token), JSON.stringify(tags), grant.writeGlobal ? 1 : 0, grant.grant ? JSON.stringify(grant.grant) : null, this.now());
     return { caller: this.get(Number(info.lastInsertRowid))!, token };
+  }
+
+  /** What a new caller of this name goes by: the name, numbered when an earlier one had it. A caller revoked before rows were kept left its claims alone. */
+  private told(name: string): string {
+    const had = (this.db.prepare(`SELECT name FROM memory_callers`).pluck().all() as string[]).filter((n) => givenName(n) === name).length;
+    const claims = this.db.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'memory_claims'`).get() !== undefined;
+    const left = claims && this.db.prepare(`SELECT 1 FROM memory_claims WHERE scope = @was OR source = @was LIMIT 1`).get({ was: `caller:${name}` }) !== undefined;
+    const earlier = Math.max(had, left ? 1 : 0);
+    return earlier ? `${name} (${earlier + 1})` : name;
   }
 
   get(id: number): Caller | undefined {
@@ -234,8 +247,8 @@ export class CallerStore {
 
   /**
    * Take the caller away: its key and its grant are gone, and its row stays
-   * as a mark that the id was its own. Its scope's claims stay in history;
-   * nothing can read them through it again.
+   * as a mark that the id was its own. Its scope's claims stay for the
+   * owner to see and forget; no later caller reads them.
    */
   revoke(id: number): boolean {
     return this.db.prepare(`UPDATE memory_callers SET revoked_at = ?, token_hash = ?, grants = NULL WHERE id = ? AND revoked_at IS NULL`).run(this.now(), `revoked:${id}`, id).changes > 0;

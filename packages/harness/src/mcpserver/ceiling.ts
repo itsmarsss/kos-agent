@@ -1,5 +1,7 @@
 import { inFolder } from "@kos/shared";
 
+import { givenName } from "../memory/callers.js";
+
 import { allowsTool, type OutsideCaller } from "../kernel/caller.js";
 
 /**
@@ -134,9 +136,9 @@ export interface OutsideTurn {
 /** Where every caller's own folder is. */
 export const APPS_FOLDER = "scratch/apps";
 
-/** The folder a caller's turns write unasked: named for it and its id, so it is never a later caller's. A name holds only a-z, 0-9, _ and - (memory/callers.ts), so it is one plain folder. */
+/** The folder a caller's turns write unasked: named for it and its id, so it is never a later caller's. The name given holds only a-z, 0-9, _ and - (memory/callers.ts), so it is one plain folder. */
 export function ownFolder(caller: OutsideCaller): string {
-  return `${APPS_FOLDER}/${caller.name}-${caller.id}`;
+  return `${APPS_FOLDER}/${givenName(caller.name)}-${caller.id}`;
 }
 
 /** Why a call is held, when it is; undefined lets it by. */

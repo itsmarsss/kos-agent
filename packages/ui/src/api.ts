@@ -1678,7 +1678,7 @@ export interface FactRow {
   key: string;
   value: string;
   kind: string;
-  /** global, project:<slug>, or caller:<name>. */
+  /** global, project:<slug>, or caller:<name>#<id>. */
   scope?: string;
   trust?: string;
   source?: string | null;

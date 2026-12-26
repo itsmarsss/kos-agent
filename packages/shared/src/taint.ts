@@ -56,10 +56,18 @@ export function cleanWhere(where: string | undefined): string | undefined {
 /** The longest a title reads in quotes, so a place that holds one is never cut inside them. */
 const QUOTED_MAX = 27;
 
+/** Every mark that could close a quote. */
+export const QUOTES = /["\u201c-\u201f\u2033\u2036\u00ab\u00bb\u300c-\u300f\u301d-\u301f\uff02]+/g;
+
 /** Outside words as a part of KOS's own sentence: in quotes they cannot close, since none of their own is left in. */
 export function inQuotes(words: string): string {
-  const line = (cleanWhere(words.replace(/[\u201c-\u201f\u2033\u2036\u00ab\u00bb\u300c-\u300f\u301d-\u301f\uff02]+/g, " ")) ?? "").trim();
+  const line = (cleanWhere(words.replace(QUOTES, " ")) ?? "").trim();
   return `\u201c${line.length > QUOTED_MAX ? `${line.slice(0, QUOTED_MAX - 1).trimEnd()}\u2026` : line}\u201d`;
+}
+
+/** The outside app a memory scope or source is of (`caller:<name>#<id>`), by its name; one kept before ids has none. Undefined for any other. */
+export function appOfScope(scope: string): string | undefined {
+  return scope.startsWith("caller:") ? scope.slice("caller:".length).replace(/#\d+$/, "") : undefined;
 }
 
 /** Whether two sources are the same one. */

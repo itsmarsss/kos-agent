@@ -202,7 +202,7 @@ function perform(kernel: Kernel, caller: Caller, tool: string, input: Record<str
     }
     case OUTSIDE.forgetMemory: {
       const key = text(input, "key");
-      const scope = input.scope === "global" ? GLOBAL_SCOPE : callerScope(caller.name);
+      const scope = input.scope === "global" ? GLOBAL_SCOPE : callerScope(caller);
       same(claimTarget(kernel, key, scope), "that claim is no longer there");
       const gone = kernel.facts.delete(kernel.profile.ownerId, key, scope);
       if (gone.evidence.length) kernel.events.redact(gone.evidence);

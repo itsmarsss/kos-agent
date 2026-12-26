@@ -26,12 +26,12 @@ export class FileMakers {
     this.origins = new Origins(db);
   }
 
-  of(path: string): Pick<OutsideCaller, "name"> | undefined {
+  of(path: string): OutsideCaller | undefined {
     const at = this.at(path);
     const made = this.origins.of("file", at);
-    if (made) return { name: made.name };
-    const folder = at.slice(APPS_FOLDER.length + 1).split("/")[0]!;
-    return inFolder(at, APPS_FOLDER) && folder ? { name: folder.replace(/-\d+$/, "") } : undefined;
+    if (made) return { id: made.id, name: made.name };
+    const [, name, id] = inFolder(at, APPS_FOLDER) ? (/^(.+)-(\d+)$/.exec(at.slice(APPS_FOLDER.length + 1).split("/")[0]!) ?? []) : [];
+    return name === undefined ? undefined : { id: Number(id), name: this.origins.nameOf(Number(id)) ?? name };
   }
 
   /** Written whole, it is its writer's; changed in part, it is an app's once one changed it. */

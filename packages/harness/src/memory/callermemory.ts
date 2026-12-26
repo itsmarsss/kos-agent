@@ -23,7 +23,7 @@ export class CallerMemoryRefusal extends Error {
 
 /** Whether a claim is the caller's to see: its own scope, or global under a tag it was granted. */
 export function visibleTo(caller: Caller, claim: Fact): boolean {
-  return claim.scope === callerScope(caller.name) || (claim.scope === GLOBAL_SCOPE && mayRead(caller, claim.tags));
+  return claim.scope === callerScope(caller) || (claim.scope === GLOBAL_SCOPE && mayRead(caller, claim.tags));
 }
 
 /**
@@ -49,7 +49,7 @@ export function tagsOf(raw: unknown[], had: readonly string[]): string[] | strin
 
 /** The claims a caller may see, matching `query` when one is given. */
 export function callerRecall(deps: CallerMemoryDeps, caller: Caller, query: string, limit: number): Fact[] {
-  const scopes = [GLOBAL_SCOPE, callerScope(caller.name)];
+  const scopes = [GLOBAL_SCOPE, callerScope(caller)];
   const found = query ? deps.facts.search(deps.ownerId, query, 200, { scopes }) : deps.facts.all(deps.ownerId, scopes);
   return found.filter((f) => visibleTo(caller, f)).slice(0, limit);
 }
@@ -57,14 +57,14 @@ export function callerRecall(deps: CallerMemoryDeps, caller: Caller, query: stri
 /** One claim the caller may see, by name: its own scope under either spelling first, then global as far as the grant reads. */
 export function callerClaim(deps: CallerMemoryDeps, caller: Caller, raw: string): Fact | undefined {
   const names = namesOf(raw);
-  const mine = callerScope(caller.name);
+  const mine = callerScope(caller);
   return [...names.map((k) => deps.facts.get(deps.ownerId, k, mine)), ...names.map((k) => deps.facts.get(deps.ownerId, k, GLOBAL_SCOPE))].find((c): c is Fact => c !== undefined && visibleTo(caller, c));
 }
 
 /**
  * Keep a claim for a caller: in its own scope, or global when it asks and
  * its grant allows. Always as outside text (trust "external"), under the
- * caller's name as its source. A global write adds, and changes what this
+ * caller's scope as its source. A global write adds, and changes what this
  * caller added: a claim anyone else wrote, the owner above all, is never
  * replaced by it.
  */
@@ -72,18 +72,18 @@ export function callerRemember(deps: CallerMemoryDeps, caller: Caller, body: { k
   const raw = typeof body.key === "string" ? body.key : "";
   const value = typeof body.value === "string" ? body.value : "";
   const wantsGlobal = body.scope === "global";
-  const scope = wantsGlobal ? GLOBAL_SCOPE : callerScope(caller.name);
+  const scope = wantsGlobal ? GLOBAL_SCOPE : callerScope(caller);
   // A claim it kept under its own spelling stays there; a new one is named as every writer names keys.
   const key = namesOf(raw).reverse().find((k) => deps.facts.get(deps.ownerId, k, scope)) ?? normalizeKey(raw);
   if (!key || value === "") throw new CallerMemoryRefusal("a key with letters or numbers, and a value, required", 400);
   if (wantsGlobal && !caller.writeGlobal) throw new CallerMemoryRefusal("this caller may not write global memory", 403);
   const had = deps.facts.get(deps.ownerId, key, scope);
-  if (had && had.source !== `caller:${caller.name}`) throw new CallerMemoryRefusal(`${key} is a claim this caller did not write, so it is not its to replace`, 403);
+  if (had && had.source !== callerScope(caller)) throw new CallerMemoryRefusal(`${key} is a claim this caller did not write, so it is not its to replace`, 403);
   const tags = Array.isArray(body.tags) ? tagsOf(body.tags as unknown[], had?.tags ?? []) : undefined;
   if (typeof tags === "string") throw new CallerMemoryRefusal(tags, 400);
   return deps.facts.upsert(
     deps.ownerId,
     { key, value, kind: body.kind === "preference" ? "preference" : "fact", scope, trust: "external", ...(tags ? { tags } : {}) },
-    `caller:${caller.name}`,
+    callerScope(caller),
   );
 }
