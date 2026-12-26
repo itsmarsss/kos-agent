@@ -2,6 +2,12 @@ import { describe, expect, it } from "vitest";
 
 import { ProgressBus, type ProgressEvent } from "./progress.js";
 
+/** What of a stream can go with "sk-live" the one secret: all but an end that begins it. */
+const settled = (text: string): number => {
+  for (let n = Math.min(text.length, "sk-live".length - 1); n > 0; n--) if ("sk-live".startsWith(text.slice(-n))) return text.length - n;
+  return text.length;
+};
+
 describe("ProgressBus", () => {
   it("delivers to every listener", () => {
     const bus = new ProgressBus();
@@ -169,7 +175,7 @@ describe("what a reader who arrives mid-turn is told", () => {
   });
 
   it("takes secrets out of every event's words before a reader or a late reader sees them", () => {
-    const bus = new ProgressBus({ scrub: (text) => text.replaceAll("sk-live", "[secret k]"), holdBack: () => "sk-live".length - 1 });
+    const bus = new ProgressBus({ scrub: (text) => text.replaceAll("sk-live", "[secret k]"), settled });
     const heard: ProgressEvent[] = [];
     bus.subscribe((e) => heard.push(e));
     bus.emit({ kind: "turn-start", conversationId: "c", said: "use sk-live", at: 1 });
@@ -185,7 +191,7 @@ describe("what a reader who arrives mid-turn is told", () => {
   });
 
   it("finds a secret split across streamed pieces, holding back only what could be its start, and lets it go at the turn's end", () => {
-    const bus = new ProgressBus({ scrub: (text) => text.replaceAll("sk-live", "[secret k]"), holdBack: () => "sk-live".length - 1 });
+    const bus = new ProgressBus({ scrub: (text) => text.replaceAll("sk-live", "[secret k]"), settled });
     const heard: ProgressEvent[] = [];
     bus.subscribe((e) => heard.push(e));
     bus.emit({ kind: "turn-start", conversationId: "c", at: 1 });
@@ -201,5 +207,30 @@ describe("what a reader who arrives mid-turn is told", () => {
     bus.emit({ kind: "delta", conversationId: "c", of: "text", text: "done" });
     bus.emit({ kind: "turn-end", conversationId: "c" });
     expect(said()).toBe("the key is [secret k], and that is alldone");
+  });
+
+  it("keeps the start of a secret held through what is told beside the words, and never lets its two halves go apart", () => {
+    const bus = new ProgressBus({ scrub: (text) => text.replaceAll("sk-live", "[secret k]"), settled });
+    const heard: ProgressEvent[] = [];
+    bus.subscribe((e) => heard.push(e));
+    bus.emit({ kind: "turn-start", conversationId: "c", at: 1 });
+    const said = (): string => heard.flatMap((e) => (e.kind === "delta" ? [e.text] : [])).join("");
+    const beside: ProgressEvent[] = [
+      { kind: "renamed", conversationId: "c", title: "Keys" },
+      { kind: "note", conversationId: "c", text: "The backup is done" },
+      { kind: "frame", conversationId: "c", tool: "browser_look", frameId: 1 },
+      { kind: "congregation", conversationId: "c", members: [] },
+      { kind: "tool-end", conversationId: "c", tool: "x", isError: false },
+    ];
+    for (const event of beside) {
+      const before = said();
+      bus.emit({ kind: "delta", conversationId: "c", of: "text", text: "it is sk-l" });
+      bus.emit(event);
+      // Told at once, the words that can go are out, and what may begin the secret is not.
+      expect(heard.at(-1)?.kind, event.kind).toBe(event.kind);
+      expect(said(), event.kind).toBe(`${before}it is `);
+      bus.emit({ kind: "delta", conversationId: "c", of: "text", text: "ive. " });
+      expect(said(), event.kind).toBe(`${before}it is [secret k]. `);
+    }
   });
 });

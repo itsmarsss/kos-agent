@@ -211,8 +211,19 @@ public enum ChatBlock: Equatable {
     return parts.map { $0.hasPrefix(":") && $0.hasSuffix(":") ? .center : $0.hasSuffix(":") ? .trailing : .leading }
   }
 
-  private static func match(_ pattern: String, _ text: String) -> [String]? {
-    guard let re = try? NSRegularExpression(pattern: pattern),
+  /// The patterns a line is read by, each made once: a reply still arriving is read again with every piece of it.
+  /// The cache is safe from any thread.
+  private nonisolated(unsafe) static let patterns = NSCache<NSString, NSRegularExpression>()
+
+  private static func pattern(_ source: String) -> NSRegularExpression? {
+    if let made = patterns.object(forKey: source as NSString) { return made }
+    guard let re = try? NSRegularExpression(pattern: source) else { return nil }
+    patterns.setObject(re, forKey: source as NSString)
+    return re
+  }
+
+  private static func match(_ source: String, _ text: String) -> [String]? {
+    guard let re = pattern(source),
           let m = re.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) else { return nil }
     return (0..<m.numberOfRanges).map { i in
       Range(m.range(at: i), in: text).map { String(text[$0]) } ?? ""

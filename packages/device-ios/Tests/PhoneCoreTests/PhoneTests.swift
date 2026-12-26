@@ -117,6 +117,21 @@ struct PhoneTests {
     #expect(rig.speaker.stops >= 1)
   }
 
+  @Test func theHalfAReplyStopLeftIsNotReadAloud() async throws {
+    let rig = try await Rig.online()
+    rig.phone.reader.on = true
+    _ = try await rig.line.call("chat.show", #"{"chat":"phone:owner","title":"KOS","messages":[{"role":"kos","text":"Hello."}]}"#)
+    rig.phone.chat.say("a story")
+    _ = try await rig.line.call("chat.status", #"{"chat":"phone:owner","said":"a story","story":"Once upon"}"#)
+    rig.phone.chat.stop()
+    _ = try await rig.line.call("chat.show", #"{"chat":"phone:owner","title":"KOS","messages":[{"role":"kos","text":"Hello."},{"role":"you","text":"a story"},{"role":"kos","text":"Once upon"}]}"#)
+    #expect(rig.speaker.said.isEmpty)
+    // The next reply is read, and only it.
+    rig.phone.chat.say("another")
+    _ = try await rig.line.call("chat.show", #"{"chat":"phone:owner","title":"KOS","messages":[{"role":"kos","text":"Hello."},{"role":"you","text":"a story"},{"role":"kos","text":"Once upon"},{"role":"you","text":"another"},{"role":"kos","text":"Brief."}]}"#)
+    #expect(rig.speaker.said == ["Brief."])
+  }
+
   @Test func anAskIsFeltAndDecidedInOneTap() async throws {
     let rig = try await Rig.online()
     _ = try await rig.line.call("chat.ask", #"{"chat":"phone:owner","approval":{"id":"41","tool":"shell.run","mechanics":"run: touch notes.txt","why":"to make the file you asked for"}}"#)

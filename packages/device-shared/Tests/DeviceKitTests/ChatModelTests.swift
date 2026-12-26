@@ -367,6 +367,13 @@ struct ChatModelTests {
     #expect(model.running.words == "Trying the menu instead")
   }
 
+  /// A reply still arriving reads as it will once finished: its paragraphs kept, and what follows a step its own.
+  @Test func aRunningReplyKeepsItsParagraphs() {
+    #expect(ChatModel.read("One.\n\nTwo.").words == "One.\n\nTwo.")
+    #expect(ChatModel.read("Let me look.\n› List x (done)\nThree files.").words == "Let me look.\n\nThree files.")
+    #expect(ChatModel.read("…one long paragraph").words == "…one long paragraph")
+  }
+
   @Test func aFailedTurnGivesTheWordsBack() {
     let model = ChatModel()
     model.say("book it")

@@ -51,10 +51,13 @@ export function connectChannel(
   // The turn's own conversation is known before it runs. A message addressed
   // to an agent runs in the agent's thread; a bound channel's turn runs in
   // the conversation it is bound to.
-  const conversationOf = (ctx: { text?: string; conversationId?: string; channel: string; userId: string; conversationKey?: string; guest?: boolean }): string => {
-    // A guest's words run where the place puts them, never in a blob's own thread.
+  // A guest's words run where the place puts them, never in a blob's own thread.
+  const blobThread = (ctx: { text?: string; guest?: boolean }): string | undefined => {
     const addressed = ctx.text && !ctx.guest ? kernel.addressedAgent(ctx.text) : undefined;
-    return addressed ? agentConversationId(addressed.name) : (ctx.conversationId ?? kernel.conversationFor(ctx.channel, ctx.userId, ctx.conversationKey).id);
+    return addressed && agentConversationId(addressed.name);
+  };
+  const conversationOf = (ctx: { text?: string; conversationId?: string; channel: string; userId: string; conversationKey?: string; guest?: boolean }): string => {
+    return blobThread(ctx) ?? ctx.conversationId ?? kernel.conversationFor(ctx.channel, ctx.userId, ctx.conversationKey).id;
   };
   // Asks decided from this surface, so a second press says so rather than naming the dashboard.
   const decidedHere = new Set<number>();
@@ -85,6 +88,8 @@ export function connectChannel(
     isBusy: (ctx) => kernel.laneDepth(conversationOf(ctx)) > 0,
     // A chat in Auto says so on its story too, as its answer does.
     isAuto: (ctx) => kernel.chatMode(conversationOf(ctx)).mode === "auto",
+    // A blob's story carries its name, as its answer does.
+    answeredBy: (ctx) => kernel.senderFor(blobThread(ctx))?.name,
     // The newest step's picture beside the story.
     pictureOf: (frameId) => kernel.frames.pictureOf(frameId),
     scrub: (text) => kernel.secrets.scrub(text),

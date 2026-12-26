@@ -1,6 +1,7 @@
 import { createHmac } from "node:crypto";
 
 import { needlesOf, scrubbedLabel, type Watched } from "./scrub.js";
+import type { Sighting } from "./sight.js";
 
 /**
  * A scrub index: what the scrubber needs to find the vault's values while
@@ -88,8 +89,6 @@ export function buildIndex(key: Buffer, values: Iterable<Watched>): ScrubIndexFi
 export class ScrubIndex {
   private readonly base: bigint;
   private readonly byPrefix = new Map<bigint, IndexEntry[]>();
-  /** The longest window, for a stream to hold back. */
-  readonly reach: number;
   private readonly power: bigint;
 
   constructor(
@@ -101,7 +100,6 @@ export class ScrubIndex {
       const pk = BigInt(e.pk);
       this.byPrefix.set(pk, [...(this.byPrefix.get(pk) ?? []), e]);
     }
-    this.reach = Math.max(0, ...file.entries.map((e) => e.len));
     let power = 1n;
     for (let i = 1; i < PREFIX; i++) power = (power * this.base) % M;
     this.power = power;
@@ -115,21 +113,7 @@ export class ScrubIndex {
    */
   found(text: string): { text: string; hits: Map<string, number> } {
     const hits = new Map<string, number>();
-    const end = text.length;
-    if (this.byPrefix.size === 0 || end < PREFIX) return { text, hits };
-    const matches: { start: number; end: number; name: string }[] = [];
-    let h = prefixHash(text, this.base);
-    for (let start = 0; ; start++) {
-      const candidates = this.byPrefix.get(h);
-      if (candidates) {
-        for (const e of candidates) {
-          if (start + e.len > end) continue;
-          if (macOf(this.key, text.slice(start, start + e.len)) === e.mac) matches.push({ start, end: start + e.len, name: e.name });
-        }
-      }
-      if (start + PREFIX >= end) break;
-      h = ((((h - BigInt(text.charCodeAt(start)) * this.power) % M) + M) % M * this.base + BigInt(text.charCodeAt(start + PREFIX))) % M;
-    }
+    const matches = this.sight(text).whole;
     if (matches.length === 0) return { text, hits };
     matches.sort((a, b) => a.start - b.start || b.end - a.end);
     let out = "";
@@ -145,5 +129,34 @@ export class ScrubIndex {
       hits.set(m.name, (hits.get(m.name) ?? 0) + 1);
     }
     return { text: out + text.slice(from), hits };
+  }
+
+  /**
+   * Every indexed value whole in `text`, and where the first that may still
+   * be arriving begins. A value is not known by fewer than its first PREFIX
+   * characters, so the last few always may begin one.
+   */
+  sight(text: string): Sighting & { whole: { start: number; end: number; name: string }[] } {
+    const end = text.length;
+    if (this.byPrefix.size === 0) return { whole: [], open: end };
+    let open = Math.max(0, end - (PREFIX - 1));
+    if (end < PREFIX) return { whole: [], open };
+    const matches: { start: number; end: number; name: string }[] = [];
+    let h = prefixHash(text, this.base);
+    for (let start = 0; ; start++) {
+      const candidates = this.byPrefix.get(h);
+      if (candidates) {
+        for (const e of candidates) {
+          if (start + e.len > end) {
+            open = Math.min(open, start);
+            continue;
+          }
+          if (macOf(this.key, text.slice(start, start + e.len)) === e.mac) matches.push({ start, end: start + e.len, name: e.name });
+        }
+      }
+      if (start + PREFIX >= end) break;
+      h = ((((h - BigInt(text.charCodeAt(start)) * this.power) % M) + M) % M * this.base + BigInt(text.charCodeAt(start + PREFIX))) % M;
+    }
+    return { whole: matches, open };
   }
 }

@@ -6,6 +6,8 @@
  * masking anything at all with the vault shut.
  */
 
+import { lastWord, type Sighting } from "./sight.js";
+
 /**
  * A separator between a card's digits: a space, a tab, a dash, a dot, a
  * plus, an underscore, a slash, a no-break space, or a URL-encoded space or
@@ -79,8 +81,25 @@ const KEY = new RegExp(
   "g",
 );
 
-/** The longest a card's span runs (19 digits, three separators of up to six characters between each two), for a stream to hold back. */
-export const SHAPE_REACH = 19 + 18 * 18;
+/** The longest a card's span runs: 19 digits, three separators of up to six characters between each two. */
+const CARD_REACH = 19 + 18 * 18;
+/** A run at the end of a text, which more digits may carry on. */
+const RUN_BEGUN = new RegExp(`(?<![A-Za-z0-9_])\\d+(?:${CARD_SEP}{1,3}\\d+)*${CARD_SEP}{0,3}(?:%(?:2|[cC](?:2(?:%[aA]?)?)?)?)?$`);
+/** A word that is a key's prefix, or the start of one; what follows the whole prefix is the key. */
+const KEY_BEGUN = /^(?:s(?:k(?:[-_].*)?)?|g(?:h(?:[po](?:_.*)?)?|i(?:t(?:h(?:u(?:b(?:_(?:p(?:a(?:t(?:_.*)?)?)?)?)?)?)?)?)?|l(?:p(?:a(?:t(?:-.*)?)?)?)?)?|x(?:o(?:x(?:[a-z](?:-.*)?)?)?)?|A(?:K(?:I(?:A.*)?)?|I(?:z(?:a.*)?)?)?)$/;
+
+/** Every card and key by its shape in text still arriving. A run of digits longer than any card is held only as far back as a card could begin. */
+export function sightShapes(text: string): Sighting {
+  const whole: Sighting["whole"] = [];
+  for (const m of text.matchAll(RUN)) if (cardIn(m[0], text.slice(m.index + m[0].length, m.index + m[0].length + 8))) whole.push({ start: m.index, end: m.index + m[0].length });
+  for (const m of text.matchAll(KEY)) whole.push({ start: m.index, end: m.index + m[0].length });
+  const from = Math.max(0, text.length - CARD_REACH);
+  const run = RUN_BEGUN.exec(text.slice(from));
+  let word = text.length;
+  while (word > 0 && /[A-Za-z0-9_-]/.test(text[word - 1]!)) word -= 1;
+  const key = KEY_BEGUN.test(text.slice(word)) ? word : text.length;
+  return { whole, open: lastWord(text.slice(0, Math.min(run ? from + run.index : text.length, key))) };
+}
 
 export function luhn(digits: string): boolean {
   let sum = 0;
