@@ -347,8 +347,7 @@ describe("an outside app's work, walked", () => {
         expect(w.kernel.pages.list().filter((p) => !had.pages.has(p.id) && w.kernel.callerLedger.artifactMaker(p.id)?.id !== app.id).map((p) => p.id)).toEqual([]);
         // And so is what it cost.
         const cost = w.kernel.workspace.db.prepare(`SELECT DISTINCT caller_id FROM token_usage WHERE id > ?`).pluck().all(paid);
-        // Set steps ask no model, so they cost nothing.
-      expect(cost).toEqual(way === "a schedule of set steps" ? [] : [app.id]);
+        expect(cost).toEqual([app.id]);
 
         // The voice: its words are a quote of its own, by name, wherever KOS says them.
         const told = [...w.kernel.sessions.get(primarySessionId(w.kernel.profile.ownerId)).flatMap((m) => m.content.flatMap((b) => (b.type === "text" ? [b.text] : []))), ...w.notices.map((n) => n.text)];
