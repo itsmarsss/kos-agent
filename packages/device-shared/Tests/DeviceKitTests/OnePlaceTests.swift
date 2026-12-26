@@ -256,4 +256,62 @@ struct OnePlaceTests {
     bench.taken("a", "one")
     #expect(bench.model.draft.isEmpty && !bench.model.draftHeard && !bench.model.draftTyped)
   }
+
+  /// "yes" twice is two messages: a line the chat had before is never taken for one sent since.
+  @Test func theSameWordsAgainAreAnotherMessage() {
+    let ways: [(name: String, walk: (Bench) -> Void, box: String, way: [String])] = [
+      ("the chat drawn again", { $0.model.say("yes"); $0.show("a", said: ["yes"]) }, "", ["yes"]),
+      ("and the line dropped", { $0.model.say("yes"); $0.show("a", said: ["yes"]); $0.model.giveBack("why") }, "yes", []),
+      ("and refused once taken", { $0.model.say("yes"); $0.taken("a", "yes"); $0.show("a", said: ["yes"]); $0.refuse("a", "yes") }, "yes", []),
+      ("there", { $0.model.say("yes"); $0.show("a", said: ["yes", "yes"]); $0.model.giveBack("why") }, "", []),
+      ("two, one of them there", { $0.model.say("yes"); $0.model.say("yes"); $0.show("a", said: ["yes", "yes"]); $0.model.giveBack("why") }, "yes", []),
+      ("two, and drawn again with one there", { bench in
+        for _ in 0..<2 { bench.model.say("yes") }
+        for _ in 0..<2 { bench.show("a", said: ["yes", "yes"]) }
+      }, "", ["yes"]),
+      ("two, both taken", { bench in
+        for _ in 0..<2 { bench.model.say("yes") }
+        for _ in 0..<2 { bench.taken("a", "yes") }
+        bench.model.giveBack("why")
+      }, "", ["yes", "yes"]),
+      ("the chat left and back", { $0.model.say("yes"); $0.show("b", said: ["yes"]); $0.show("a", said: ["yes"]); $0.model.giveBack("why") }, "yes", []),
+      ("the chat left and back, refused once taken", { bench in
+        bench.model.say("yes")
+        bench.taken("a", "yes")
+        bench.show("b")
+        bench.show("a", said: ["yes"])
+        bench.refuse("a", "yes")
+      }, "yes", []),
+      ("there once the chat was left", { $0.model.say("yes"); $0.show("b"); $0.show("a", said: ["yes", "yes"]); $0.model.giveBack("why") }, "", []),
+      ("given back, the chat drawn again", { $0.model.say("yes"); $0.model.giveBack("why"); $0.show("a", said: ["yes"]) }, "yes", []),
+      ("given back, and there after all", { $0.model.say("yes"); $0.model.giveBack("why"); $0.show("a", said: ["yes", "yes"]) }, "", []),
+      ("the older line gone from sight since", { bench in
+        bench.model.say("yes")
+        bench.show("a")
+        bench.show("a", said: ["yes"])
+        bench.model.giveBack("why")
+      }, "", []),
+    ]
+    for way in ways {
+      let bench = Bench()
+      bench.show("a", said: ["yes"])
+      way.walk(bench)
+      #expect(bench.model.draft == way.box && bench.model.sending + bench.model.sentElsewhere == way.way, "\(way.name)")
+    }
+    // Said elsewhere, and told again with their line here already: gone from the way with the next drawing.
+    let bench = Bench()
+    bench.show("a", said: ["yes", "and tea"])
+    bench.taken("a", "yes")
+    bench.show("a", said: ["yes", "and tea"])
+    #expect(bench.model.sending.isEmpty)
+    // Sent before any chat was shown: what this one had is not known, so its line is no arrival, but KOS's word is.
+    for taken in [false, true] {
+      let model = ChatModel()
+      model.say("yes")
+      if taken { model.status(taken: true, story: nil, error: nil, said: "yes", conversation: "a") }
+      model.show(conversation: "a", title: "T", lines: [.you("yes", files: [])], takesChat: true)
+      model.giveBack("why")
+      #expect(model.draft == (taken ? "" : "yes") && model.sending.isEmpty)
+    }
+  }
 }

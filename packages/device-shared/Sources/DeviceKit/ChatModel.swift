@@ -297,9 +297,10 @@ public final class ChatModel: ObservableObject {
     var taken = false
     /// Its place among the messages that went, for those given back to stand in the order they were sent.
     var n = 0
-    /// How many times the chat already had these words, on their way ones included.
-    var had = 0
   }
+  /// The owner's words in each chat shown, as it was last, by place: what a chat had before a message went is not that
+  /// message, though the words are the same.
+  private var had: [String: [String]] = [:]
   private var went = 0
   /// The place of the next message that goes, or of one given back that is not known here.
   private func nextPlace() -> Int {
@@ -599,8 +600,7 @@ public final class ChatModel: ObservableObject {
     if !command {
       if !files.isEmpty { sendingFiles[said] = files }
       let mark = how.mark ?? (how.spoken ? HeardMark(duringSession: how.duringSession) : nil)
-      let had = timesSaid(said, in: lines) + sending.filter { $0 == said }.count
-      onWay.append(OnWay(words: said, mine: true, mark: mark, edited: edited, ahead: begun.count, n: nextPlace(), had: had))
+      onWay.append(OnWay(words: said, mine: true, mark: mark, edited: edited, ahead: begun.count, n: nextPlace()))
       unshown = true
     }
     if let quoted {
@@ -689,9 +689,16 @@ public final class ChatModel: ObservableObject {
       if case .you(let text, _, _) = line { return text }
       return nil
     }
+    let there = place(of: conversation)
+    // Back in a chat left with words not taken yet: they are on their way here again.
+    if fresh { onItsWayAgain { $0.place == there && !$0.sent.taken } }
     // Still waiting until the chat has them.
-    onWay.removeAll { said.contains($0.words) }
-    for sent in noLonger(lapsedWhere: { $0 == place(of: conversation) && timesSaid($1.words, in: lines) > $1.had }) { giveUp(sent) }
+    // One KOS made for the words said here had none before them.
+    let new = made != nil || (conversation != nil && upcoming == conversation)
+    arrived(at: there, said, since: had[there] ?? (new ? [] : nil))
+    had[there] = said
+    // Words said elsewhere are told again to a device back mid-turn, their line here already. They are never given back.
+    onWay.removeAll { !$0.mine && said.contains($0.words) }
     var kept = fresh ? [] : notices.filter { !$0.waiting }
     if let notice { kept.append(Notice(after: said.count, text: notice.text, from: notice.from, waiting: notice.waiting, said: answering)) }
     notices = kept
@@ -870,6 +877,7 @@ public final class ChatModel: ObservableObject {
     titles = [:]
     left = []
     lapsed = []
+    had = [:]
     draft = ""
   }
 
@@ -902,6 +910,10 @@ public final class ChatModel: ObservableObject {
     if gone, let error { return ofGone(conversation, why: error, said: said, unread: unread) }
     if let conversation, self.conversation != nil, conversation != self.conversation { return ofLeft(conversation, taken: taken, error: error, said: said, unread: unread) }
     guard isAbout(conversation, said: said, taken: taken) else { return }
+    // Refused once this chat is back in sight, having been left with them.
+    if error != nil, let said, !sending.contains(said), let sent = left.last(where: { $0.place == place(of: self.conversation) && $0.sent.words == said })?.sent {
+      onItsWayAgain { $0.sent.n == sent.n }
+    }
     if let error, let unread {
       // One message given back. The turn that was stopped is still ending, and ends by its own status: its words are
       // not given back (sent again, they would run the stopped task again), and Stop stays down until it has ended.
@@ -930,7 +942,7 @@ public final class ChatModel: ObservableObject {
       return
     }
     if taken {
-      if let at = onWay.lastIndex(where: { $0.words == said && $0.mine }) { onWay[at].taken = true }
+      if let at = onWay.firstIndex(where: { $0.words == said && $0.mine && !$0.taken }) { onWay[at].taken = true }
       // Words said somewhere else (on the dashboard, in a Chrome) show here on their way, as if typed here.
       // What KOS took as a command (/stop) is never in the chat's words, so it is never on its way to them.
       if let said, command ?? said.hasPrefix("/") {
@@ -938,7 +950,7 @@ public final class ChatModel: ObservableObject {
         return
       }
       guard let said, conversation != nil else { return }
-      if !sending.contains(said) && !awaiting(said) { onWay.append(OnWay(words: said)) }
+      if !sending.contains(said) && !awaiting(said) { onWay.append(OnWay(words: said, taken: true, n: nextPlace())) }
       working = true
       if said != takenWords {
         takenWords = said
@@ -989,9 +1001,9 @@ public final class ChatModel: ObservableObject {
   /// What KOS says of words sent to a chat since left. Given back, they wait in its box; ones KOS had begun on are in
   /// the chat already.
   private func ofLeft(_ chat: String, taken: Bool, error: String?, said: String?, unread: String?) {
-    let at = left.lastIndex { $0.place == place(of: chat) && $0.sent.words == said }
-    if taken, let at { left[at].sent.taken = true }
+    if taken, let at = left.firstIndex(where: { $0.place == place(of: chat) && $0.sent.words == said && !$0.sent.taken }) { left[at].sent.taken = true }
     guard error != nil else { return }
+    let at = left.lastIndex { $0.place == place(of: chat) && $0.sent.words == said }
     let sent = at.map { left.remove(at: $0).sent }
     guard unread != nil || sent?.taken == false else { return }
     // How words not known here any more were said is not known either: they are taken for heard.
@@ -1061,8 +1073,32 @@ public final class ChatModel: ObservableObject {
 
   private static let tookAfterAll = "KOS took that after all."
 
-  private func timesSaid(_ said: String, in lines: [Line]) -> Int {
-    lines.filter { if case .you(let text, _, _) = $0 { return text == said } else { return false } }.count
+  private func onItsWayAgain(_ these: ((place: String, sent: OnWay)) -> Bool) {
+    let back = left.filter(these).map(\.sent)
+    guard !back.isEmpty else { return }
+    left.removeAll(where: these)
+    onWay = (onWay + back).sorted { $0.n < $1.n }
+  }
+
+  /// The chat at `there` shows the owner's words `now`, and showed `before` last. Each it has more often than then is a
+  /// message that got there, the first sent first. Where what it had is not known, only those KOS said it has count,
+  /// and only as the chat's latest.
+  private func arrived(at there: String, _ now: [String], since before: [String]?) {
+    let elsewhere = (left + lapsed).filter { $0.place == there }.map(\.sent)
+    let waiting = (onWay.filter { $0.ahead == 0 } + elsewhere).sorted { $0.n < $1.n }
+    var arrived: Set<Int> = []
+    if let before {
+      for words in Set(waiting.map(\.words)) {
+        let more = now.filter { $0 == words }.count - before.filter { $0 == words }.count
+        arrived.formUnion(waiting.filter { $0.words == words }.prefix(max(0, more)).map(\.n))
+      }
+    } else if let latest = waiting.first(where: { $0.taken && $0.words == now.last }) {
+      arrived.insert(latest.n)
+    }
+    guard !arrived.isEmpty else { return }
+    onWay.removeAll { arrived.contains($0.n) }
+    left.removeAll { arrived.contains($0.sent.n) }
+    for sent in noLonger(lapsedWhere: { arrived.contains($1.n) }) { giveUp(sent) }
   }
 
   /// Whether a turn in `chat` is this window's: the chat shown, or, while none is, the one about to be, as KOS took the

@@ -12,6 +12,7 @@ struct ChatModelTests {
     let model = ChatModel()
     var sent: [String] = []
     model.send = { text, _, _ in sent.append(text) }
+    model.show(conversation: "mac:owner", title: "Mac", lines: [])
     model.say("  what is this?  ")
     model.say("/new")
     #expect(sent == ["what is this?", "/new"])
@@ -33,6 +34,7 @@ struct ChatModelTests {
     let model = ChatModel()
     var sent: [String] = []
     model.send = { text, _, _ in sent.append(text) }
+    model.show(conversation: "phone:owner", title: "iPhone", lines: [])
     model.say("   ")
     model.say("", files: ["receipt.jpg"])
     model.say("and this", files: ["plan.pdf", "b.png"])

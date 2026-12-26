@@ -187,6 +187,7 @@ struct AttachmentTests {
 
   @Test func sendsEachFileAheadInPartsThenTheWordsThatNameThem() async throws {
     let rig = try await Rig.online()
+    _ = try await rig.line.call("chat.show", #"{"chat":"phone:owner","title":"T","messages":[]}"#)
     rig.phone.tray.addFile(Data(repeating: 7, count: AttachmentPart.chars), name: "notes.txt")
     rig.phone.tray.addPicture(try photo(800, 600))
     let ids = rig.phone.tray.files.map(\.id)
@@ -351,6 +352,19 @@ struct AttachmentTests {
     // The other was taken, and comes back as a Stop takes its words before they are read.
     _ = try await rig.line.call("chat.status", #"{"chat":"phone:owner","said":"two","error":"why","unread":"two"}"#)
     #expect(rig.phone.tray.files.map(\.name) == ["b.txt", "a.txt"])
+  }
+
+  /// The same words as a line the chat already has, with a file: that line is not them, and they come back whole.
+  @Test func wordsTheChatAlreadyHadKeepTheirFile() async throws {
+    let rig = try await Rig.online()
+    let shown = #"{"chat":"phone:owner","title":"T","messages":[{"role":"you","text":"and this"},{"role":"kos","text":"Noted."}],"takesChat":true}"#
+    _ = try await rig.line.call("chat.show", shown)
+    rig.phone.tray.addFile(Data("milk".utf8), name: "list.txt")
+    rig.phone.chat.say("and this", files: ["list.txt"])
+    _ = try await rig.line.call("chat.show", shown)
+    #expect(rig.phone.chat.sending == ["and this"])
+    rig.line.onStatus?(.offline("KOS is not answering."))
+    #expect(rig.phone.chat.draft == "and this" && rig.phone.tray.files.map(\.name) == ["list.txt"])
   }
 
   @Test func filesComeBackWithWordsAStopTookBeforeKOSReadThem() async throws {
