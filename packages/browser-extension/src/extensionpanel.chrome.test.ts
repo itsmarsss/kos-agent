@@ -789,6 +789,51 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
   const storedKeys = (): Promise<unknown> =>
     devtools.evaluate(popup, `new Promise((res) => { const r = indexedDB.open("kos", 1); r.onsuccess = () => { const q = r.result.transaction("keys").objectStore("keys").getAllKeys(); q.onsuccess = () => res(q.result); }; })`);
 
+  it("gives words back to the panel that sent them after the worker was started anew, whichever panel it finds first", async () => {
+    const first = await chatting();
+    const second = await extensionPage("/panel.html#second");
+    await until(() => events.filter((e) => e.name === "chat.open").length > 1);
+    expect(await call("chat.show", { conversation: "chrome:owner", title: "Chrome", messages: [{ role: "you", text: "Summarize this page" }, { role: "kos", text: "It is a **shop**." }] })).toMatchObject({ ok: true });
+    const BOX = "document.querySelector('textarea').value";
+    const reads = async (page: string, what: string, is: unknown): Promise<void> => {
+      for (let i = 0; i < 100 && (await devtools.evaluate(page, what)) !== is; i++) await until(() => false, 50);
+      expect(await devtools.evaluate(page, what), what).toBe(is);
+    };
+    for (const page of [first, second]) {
+      await reads(page, "document.body.innerText.includes('It is a shop.')", true);
+      // What the panel tells a worker that finds it again.
+      await devtools.evaluate(page, "void ((real) => (chrome.runtime.connect = (...a) => { const p = real(...a); const post = p.postMessage.bind(p); p.postMessage = (m) => { if (m.type === 'hello') window.__hello = m; post(m); }; return p; }))(chrome.runtime.connect.bind(chrome.runtime))");
+    }
+    // Whichever comes back first, one of the two is not the sender.
+    for (const [from, other, words] of [[second, first, "use the Visa"], [first, second, "and gift wrap it"]] as const) {
+      const about = { chat: "chrome:owner", conversation: "chrome:owner", said: words };
+      await toFront(from);
+      await devtools.evaluate(from, "document.querySelector('textarea').focus()");
+      await devtools.send("Input.insertText", { text: words }, from);
+      await devtools.evaluate(from, "void document.querySelector('textarea').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))");
+      await until(() => events.some((e) => e.name === "chat.send" && e.data["text"] === words));
+      expect(await call("chat.status", { ...about, taken: true, command: false })).toMatchObject({ ok: true });
+      await reads(other, `document.body.innerText.includes(${JSON.stringify(words)})`, true);
+      const line = lines.get("dev_test");
+      for (const page of [first, second]) await devtools.evaluate(page, "void (window.__hello = undefined)");
+      await restartWorker();
+      for (const page of [first, second]) await reads(page, "window.__hello?.type", "hello");
+      expect(await devtools.evaluate(from, "window.__hello.sent")).toEqual([words]);
+      expect(await devtools.evaluate(other, "window.__hello.sent")).toEqual([]);
+      await until(() => lines.get("dev_test") !== line);
+      await until(() => false, 300);
+      expect(await call("chat.status", { ...about, error: "Not sent: Stop was pressed before KOS read this.", unread: words }, lines.get("dev_test"))).toMatchObject({ ok: true });
+      await reads(from, BOX, words);
+      // As typed, and on their way nowhere: neither panel waits on them. In front, since a line leaves a hidden page only once it is seen.
+      for (const page of [other, from]) {
+        await toFront(page);
+        await reads(page, "!!document.querySelector('.composer-heard') || !!document.querySelector('.msg--you[data-pending]')", false);
+      }
+      expect(await devtools.evaluate(other, BOX)).toBe("");
+      await devtools.evaluate(from, `(() => { const ta = document.querySelector('textarea'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(ta, ''); ta.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    }
+  }, 60_000);
+
   it("keeps the key for an id a KOS gives again, and says a KOS that refuses the pairing in its words", async () => {
     expect(await unpairFirst()).toMatchObject({ ok: true });
     expect(await pairBy("test-again")).toMatchObject({ ok: true });

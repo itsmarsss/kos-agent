@@ -1976,8 +1976,8 @@ async function fromPanel(panel: Panel, message: Record<string, unknown>): Promis
       panel.window = Number(message["window"]);
       void watchFront(panel);
       choose(panel, str(message["kos"]), str(message["conversation"]));
-      // Found again by a new worker, which remembers nothing: what is on its way from there.
-      if (panel.kos && Array.isArray(message["sent"])) for (const words of message["sent"]) sentFrom.went(panel, panel.kos, panel.conversation, str(words));
+      // Found again by a new worker, which remembers nothing: what is on its way from there, to the KOS it names.
+      if (panel.kos && panel.kos === message["kos"] && Array.isArray(message["sent"])) for (const words of message["sent"]) sentFrom.went(panel, panel.kos, panel.conversation, str(words));
       // The talk shortcut opened this panel: it was pressed to talk.
       if (talkAsked?.window === panel.window && Date.now() - talkAsked.at < TALK_WAITS_MS) talkIn(panel.window);
       return;

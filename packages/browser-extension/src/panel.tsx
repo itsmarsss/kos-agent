@@ -140,7 +140,7 @@ function useChat(windowId: number | undefined, online: boolean): {
   useEffect(() => {
     shownChat.current = chat.conversation;
     own.current = chat.own.map((o) => o.words);
-  }, [chat.conversation]);
+  }, [chat.conversation, chat.own]);
   const port = useRef<chrome.runtime.Port | null>(null);
   /** What the owner did while the worker was away (a Stop, an approval, words), with when, sent in order once it is back. */
   const outbox = useRef<{ message: Record<string, unknown>; at: number }[]>([]);
