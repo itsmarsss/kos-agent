@@ -314,4 +314,57 @@ struct OnePlaceTests {
       #expect(model.draft == (taken ? "" : "yes") && model.sending.isEmpty)
     }
   }
+
+  /// A chat drops an older line with the same words as the new one lands: a long one trimmed, or one compacted.
+  @Test func aNewLineIsKnownByItsTimeAsAnOlderOneGoes() {
+    let trimmed: [(String, Double)] = [("and tea", 2), ("yes", 9)], compacted: [(String, Double)] = [("yes", 9)]
+    for (way, now) in ["trimmed": trimmed, "compacted": compacted] {
+      let model = ChatModel()
+      let before: [(String, Double)] = [("yes", 1), ("and tea", 2)]
+      show(model, before)
+      model.say("yes")
+      model.status(taken: true, story: nil, error: nil, said: "yes", conversation: "a")
+      show(model, before)
+      #expect(model.sending == ["yes"] && model.working, "\(way)")
+      show(model, now)
+      #expect(model.sending.isEmpty && !model.working, "\(way)")
+      // Older ones back in sight, the latest gone, are no arrival.
+      model.say("yes")
+      show(model, [("yes", 0.5)] + before)
+      #expect(model.sending == ["yes"], "\(way)")
+    }
+  }
+
+  /// The line back, KOS tells the running turn's words again: they are not the same words lost with the line.
+  @Test func theRunningTurnsWordsToldAgainSettleNoOther() throws {
+    for givenBack in [true, false] {
+      let model = ChatModel()
+      show(model, [("yes", 5)], answered: false)
+      model.say("yes")
+      if givenBack { model.giveBack("why") }
+      show(model, [("yes", 5)], answered: false)
+      try tell(model, since: 4000)
+      #expect(model.working)
+      if !givenBack { model.giveBack("why") }
+      #expect(model.draft == "yes" && model.sending.isEmpty)
+      // A turn begun after that line is on another, which may be this one.
+      try tell(model, since: 6000)
+      #expect(model.draft.isEmpty && model.sending == ["yes"])
+    }
+  }
+
+  /// Off the wire, as KOS says it.
+  private func tell(_ model: ChatModel, since: Int) throws {
+    let params = #"{"chat":"a","conversation":"a","said":"yes","taken":true,"command":false,"held":false,"since":\#(since)}"#
+    guard case .call(let call) = try Inbound.decode(Data(#"{"t":"call","id":1,"method":"chat.status","params":\#(params)}"#.utf8)) else {
+      throw DeviceError.badRequest("not a call")
+    }
+    try ChatCalls.draw(call, as: .status, into: model)
+  }
+
+  private func show(_ model: ChatModel, _ said: [(String, Double)], answered: Bool = true) {
+    model.show(
+      conversation: "a", title: "T", lines: said.map { ChatModel.Line.you($0.0, files: []) } + (answered ? [.kos("Done.")] : []),
+      times: said.map { Date(timeIntervalSince1970: $0.1) }, takesChat: true)
+  }
 }

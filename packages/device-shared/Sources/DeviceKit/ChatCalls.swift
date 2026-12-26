@@ -42,7 +42,8 @@ public enum ChatCalls {
       }
       model.status(
         taken: p.taken ?? false, story: story, from: p.from, error: p.error, said: p.said, conversation: p.turnChat,
-        waiting: p.waiting.flatMap { ChatModel.Wait(rawValue: $0.rawValue) }, held: p.held ?? false, command: p.command, unread: p.unread, gone: p.gone ?? false)
+        waiting: p.waiting.flatMap { ChatModel.Wait(rawValue: $0.rawValue) }, held: p.held ?? false, command: p.command, unread: p.unread, gone: p.gone ?? false,
+        since: p.since.map { Date(timeIntervalSince1970: $0 / 1000) })
       return .status
     case .ask:
       let p = try call.params(ChatAsk.self)

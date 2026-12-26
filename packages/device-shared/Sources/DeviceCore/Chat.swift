@@ -106,6 +106,8 @@ public struct ChatStatus: Decodable, Equatable, Sendable {
   /// Which of the owner's messages the turn is for.
   public let said: String?
   public let taken: Bool?
+  /// With `taken`: when the turn on the words began, epoch milliseconds; none where KOS only says it has them.
+  public let since: Double?
   /// KOS took the words as a command, never in the chat's words.
   public let command: Bool?
   public let error: String?
@@ -128,7 +130,7 @@ public struct ChatStatus: Decodable, Equatable, Sendable {
   /// The owner took the Mac over, and the turn waits for it back.
   public let held: Bool?
 
-  enum CodingKeys: String, CodingKey { case conversation, chat, said, taken, command, error, unread, gone, story, keep, more, from, frame, waiting, held }
+  enum CodingKeys: String, CodingKey { case conversation, chat, said, taken, since, command, error, unread, gone, story, keep, more, from, frame, waiting, held }
 
   public init(from decoder: Decoder) throws {
     let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -136,6 +138,7 @@ public struct ChatStatus: Decodable, Equatable, Sendable {
     chat = try c.decodeIfPresent(String.self, forKey: .chat)
     said = try c.decodeIfPresent(String.self, forKey: .said)
     taken = try c.decodeIfPresent(Bool.self, forKey: .taken)
+    since = try c.decodeIfPresent(Double.self, forKey: .since)
     command = try c.decodeIfPresent(Bool.self, forKey: .command)
     error = try c.decodeIfPresent(String.self, forKey: .error)
     unread = try c.decodeIfPresent(String.self, forKey: .unread)
