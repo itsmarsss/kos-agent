@@ -8,6 +8,7 @@ import type { AccountContext, InstallRun, ProviderAdapter, SignInSession } from 
 import type { JailKind } from "./jail.js";
 import { accountPlaces, cleanLabel, connectionsDir, isAccountId, isColor, loadRegistry, migrateLegacyGoogle, newAccountId, readRegistry, writeRegistry, type Migrated } from "./registry.js";
 import { CAPABILITIES, PROVIDERS, type AccountColor, type AccountKind, type AccountRecord, type AccountStatus, type AccountView, type Capabilities, type Capability, type Provider, type Registry, type SignIn } from "./types.js";
+import { asNobody } from "../kernel/caller.js";
 
 /**
  * The owner's connected accounts at run time: which servers run, sign-ins
@@ -501,7 +502,7 @@ export class Connections {
       this.waiting.get(id)!.timer = setTimeout(tick, this.options.pollMs ?? 1000);
     };
     const wait = this.waiting.get(id);
-    if (wait) wait.timer = setTimeout(tick, this.options.pollMs ?? 1000);
+    if (wait) wait.timer = asNobody(() => setTimeout(tick, this.options.pollMs ?? 1000));
   }
 
   /** A sign-in that is not one KOS keeps: its tokens deleted (never revoked, it may be another account's grant), and the sign-in ended saying why. */
@@ -672,12 +673,14 @@ export class Connections {
     if (before) clearTimeout(before.timer);
     const first = this.options.installRetryMs ?? INSTALL_FIRST_RETRY_MS;
     const wait = before ? Math.min(before.wait * 2, Math.max(first, INSTALL_RETRY_MS)) : first;
-    const timer = setTimeout(() => {
-      // Due now, however early the timer fires against KOS's clock: the reload it starts installs.
-      const due = this.installRetry.get(id);
-      if (due) due.at = 0;
-      void this.changed().catch(() => undefined);
-    }, wait);
+    const timer = asNobody(() =>
+      setTimeout(() => {
+        // Due now, however early the timer fires against KOS's clock: the reload it starts installs.
+        const due = this.installRetry.get(id);
+        if (due) due.at = 0;
+        void this.changed().catch(() => undefined);
+      }, wait),
+    );
     timer.unref?.();
     this.installRetry.set(id, { at: this.now() + wait, wait, timer });
   }

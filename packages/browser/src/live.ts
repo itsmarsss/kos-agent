@@ -1,3 +1,5 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+
 import { registrableDomain } from "@kos/shared";
 
 import { CdpClient, type CdpEvent, type CdpSocket } from "./cdp.js";
@@ -8,6 +10,9 @@ import { Page, type PageLimits, type PageShot, type Session } from "./page.js";
 import { urlFor } from "./address.js";
 import { isChallenge } from "./frames.js";
 import { noSecrets, type FilledValue, type Kin, type TabSecrets } from "./taint.js";
+
+/** Run outside whatever call is under way, as when this module loaded. */
+const apart = AsyncLocalStorage.snapshot();
 
 /**
  * The browser, watched.
@@ -968,7 +973,8 @@ export class BrowserLive {
 
   private async attach(): Promise<void> {
     const url = await this.options.chrome.ensure();
-    await this.cdp.dial(url, () => this.onChromeGone());
+    // Chrome's line and its clock are every tab's from here on, so neither keeps the context of the call that opened it.
+    await apart(() => this.cdp.dial(url, () => this.onChromeGone()));
     const listed = await this.cdp.send("Target.getTargets");
     this.targets.clear();
     for (const info of (listed["targetInfos"] as Record<string, unknown>[] | undefined) ?? []) this.remember(info);
@@ -987,7 +993,7 @@ export class BrowserLive {
       await this.cdp.send("Extensions.loadUnpacked", { path }).catch((err: unknown) => this.report(`extension ${path} not loaded: ${err instanceof Error ? err.message : String(err)}`));
     }
     this.stopKeeping();
-    this.keeping = setInterval(() => void this.keepLogins().catch(() => 0), KEEP_LOGINS_MS);
+    this.keeping = apart(() => setInterval(() => void this.keepLogins().catch(() => 0), KEEP_LOGINS_MS));
     this.keeping.unref?.();
     this.emit({ type: "status", status: this.status() });
     this.emitTabs();

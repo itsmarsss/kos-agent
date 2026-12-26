@@ -15,6 +15,7 @@ import { withoutQueries } from "../secrets/scrub.js";
 import { fenced } from "../context/shelf.js";
 import { beyondAutoByName } from "../risk/beyondauto.js";
 import type { RiskTier, ToolRisk } from "../risk/tiers.js";
+import { asNobody } from "../kernel/caller.js";
 
 /**
  * Tools from MCP servers, offered like any other.
@@ -410,7 +411,8 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
 
   async function connect(name: string, server: McpServerConfig): Promise<Connected> {
     const client = new Client({ name: "kos", version: "1.0.0" });
-    await client.connect(transportFor(name, server));
+    // Kept for every chat's calls from here on, so the line to it is nobody's.
+    await asNobody(() => client.connect(transportFor(name, server)));
     const listed = await client.listTools();
     return { client, tools: listed.tools.map((t) => t.name), spec: JSON.stringify(server), ...(server.results ? { results: server.results } : {}) };
   }

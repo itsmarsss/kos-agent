@@ -5,6 +5,8 @@ import type { Calendar } from "./feed.js";
 import { REMINDER_LEAD_MAX } from "./local.js";
 import { type CalendarItem, fromAccount } from "./types.js";
 import { dateAt, daysBetween, wallAt } from "./zone.js";
+import { asNobody } from "../kernel/caller.js";
+import { outsideName } from "../kernel/appvoice.js";
 
 /**
  * Reminders before events, posted to the owner and nowhere else.
@@ -146,7 +148,7 @@ export class Reminders {
 
   start(): void {
     this.stop();
-    this.timer = setInterval(() => void this.tick(), TICK_MS);
+    this.timer = asNobody(() => setInterval(() => void this.tick(), TICK_MS));
     this.timer.unref?.();
   }
 

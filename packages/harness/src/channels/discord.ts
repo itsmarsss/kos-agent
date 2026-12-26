@@ -60,6 +60,7 @@ import type {
   ApprovalOutcome,
   Sender,
 } from "./types.js";
+import { asNobody } from "../kernel/caller.js";
 
 export { ALWAYS_PREFIX, APPROVE_PREFIX, DENY_PREFIX, approvalCard, approvalCustomIds, approvalText, parseApprovalCustomId, settledText, type ApprovalCard } from "./askcard.js";
 export { noPreviews, splitSummary } from "./discordtext.js";
@@ -1115,10 +1116,12 @@ export class DiscordAdapter implements ChannelAdapter {
   /** Try what waits again in a while, for a send the network failed with the gateway still up. */
   private retrySoon(): void {
     if (this.retry) return;
-    this.retry = setTimeout(() => {
-      this.retry = undefined;
-      void this.flushOutbox();
-    }, SEND_RETRY_MS);
+    this.retry = asNobody(() =>
+      setTimeout(() => {
+        this.retry = undefined;
+        void this.flushOutbox();
+      }, SEND_RETRY_MS),
+    );
     this.retry.unref?.();
   }
 

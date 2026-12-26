@@ -4,6 +4,7 @@ import { UNREACHABLE_REASON } from "../models/unreachable.js";
 import { lastOccurrence, shortestGap } from "./occurrence.js";
 import type { CronStore } from "./store.js";
 import type { CronJob } from "./types.js";
+import { asNobody } from "../kernel/caller.js";
 
 /** Shared halt flag. When halted, no cron or self-prompt fires. */
 export interface KillSwitch {
@@ -117,7 +118,12 @@ export class CronScheduler {
     private readonly options: SchedulerOptions = {},
   ) {}
 
+  /** Hold every enabled job's timer. An edit to one makes them all again, from whoever's call it was, so they are made as nobody's. */
   start(): void {
+    asNobody(() => this.hold());
+  }
+
+  private hold(): void {
     this.stop();
     const timezone = this.timezone();
     for (const job of this.store.list(true)) {
@@ -312,7 +318,7 @@ export class CronScheduler {
 
   private watchDeferred(): void {
     if (this.retryTimer) return;
-    this.retryTimer = setInterval(() => void this.lookAgain(), this.options.retryEveryMs ?? DEFAULT_RETRY_EVERY_MS);
+    this.retryTimer = asNobody(() => setInterval(() => void this.lookAgain(), this.options.retryEveryMs ?? DEFAULT_RETRY_EVERY_MS));
     this.retryTimer.unref?.();
   }
 

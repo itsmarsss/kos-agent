@@ -5,7 +5,7 @@ import type { CronJob } from "../cron/types.js";
 import { unreadableNote } from "../ops/backup.js";
 import type { RunRecord, RunStatus } from "../ops/runs.js";
 import { UNREACHABLE_REASON } from "../models/unreachable.js";
-import { ranIn } from "./caller.js";
+import { type OutsideCaller, outsideJob, outsideReach, ranIn } from "./caller.js";
 import { cronSessionId } from "./session.js";
 
 /**
@@ -50,6 +50,8 @@ export interface CronServiceDeps {
   /** Tell the caretaker how the job did, so a failure is noticed and told. */
   report: (key: string, label: string, ok: boolean, error: string | null) => void;
   backup: { ensureRepo: () => Promise<void>; take: (message: string) => Promise<{ skipped: string[] }> };
+  /** The outside app that made the job, when one did. */
+  makerOf: (job: CronJob) => OutsideCaller | undefined;
   /** Run the job in its own thread with the guarded toolbox. The kernel's. */
   run: (job: CronJob) => Promise<CronExecResult>;
   /**
@@ -154,8 +156,17 @@ export class CronService {
     return failure ? { outcome, ok: false, error: failure } : { outcome, ok: true };
   }
 
-  /** One run, on the record: the run log and the health report both hear how it went. */
-  private async runLogged(job: CronJob): Promise<CronExecResult> {
+  /**
+   * One run, wholly its job's maker's work or nobody's: never whoever's
+   * turn pressed Run. How it ended is told in the same name, now or once
+   * the owner has decided what it waited on.
+   */
+  private runLogged(job: CronJob): Promise<CronExecResult> {
+    return outsideReach.run(false, () => outsideJob.run(this.deps.makerOf(job), () => this.logged(job)));
+  }
+
+  /** On the record: the run log and the health report both hear how it went. */
+  private async logged(job: CronJob): Promise<CronExecResult> {
     const runId = this.deps.runs.start("cron", String(job.id));
     const key = `cron:${job.id}`;
     try {

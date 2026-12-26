@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 
 import { CODE_HANDLE, CODE_TTL_MS, codeProblem, ONE_TIME_CODE, typedCode, type SecretSurface } from "@kos/shared";
+import { asNobody } from "../kernel/caller.js";
 
 /**
  * One-time codes, in the host's memory alone. A code is never saved: the
@@ -186,7 +187,7 @@ export class OneTimeCodes {
     this.sweeper = undefined;
     const next = Math.min(...[...this.held.values()].map((c) => c.watched));
     if (Number.isFinite(next)) {
-      this.sweeper = setTimeout(() => this.sweep(), Math.max(0, next - this.now()) + 10);
+      this.sweeper = asNobody(() => setTimeout(() => this.sweep(), Math.max(0, next - this.now()) + 10));
       this.sweeper.unref?.();
     }
     for (const listener of this.listeners) listener();

@@ -13,6 +13,7 @@ import { WebSocket } from "ws";
 import { artifactAssets, colourOf, fontById, fontFaceCss, fontStackVars, pageDocument, sameGround, wrapperDocument, type HtmlPage } from "@kos/shared";
 
 import type { ToolOutput } from "../agent/registry.js";
+import { asNobody } from "../kernel/caller.js";
 
 /**
  * artifacts.check: KOS looks at what it made before the owner does, the way
@@ -368,7 +369,7 @@ export class ArtifactChecker {
     if (!this.cdp?.open) this.close();
     // Counted afresh from each job; closing the last Chrome above would have cleared it.
     if (this.idle) clearTimeout(this.idle);
-    this.idle = setTimeout(() => this.close(), IDLE_MS);
+    this.idle = asNobody(() => setTimeout(() => this.close(), IDLE_MS));
     this.idle.unref?.();
     if (this.cdp?.open) return this.cdp;
     const tmp = this.options.tmp ?? tmpdir();
@@ -393,9 +394,12 @@ export class ArtifactChecker {
       const url = await chrome.ensure();
       if (closed()) throw new Error(CLOSED);
       const client = (cdp = new CdpClient((u) => new WebSocket(u) as unknown as CdpSocket));
-      await client.dial(url, () => {
-        if (this.cdp === client) this.cdp = undefined;
-      });
+      // One Chrome serves every chat's check, so its line is nobody's.
+      await asNobody(() =>
+        client.dial(url, () => {
+          if (this.cdp === client) this.cdp = undefined;
+        }),
+      );
       if (closed()) throw new Error(CLOSED);
       this.cdp = client;
     } catch (err) {

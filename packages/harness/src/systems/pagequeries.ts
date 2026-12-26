@@ -2,6 +2,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { createRequire } from "node:module";
 
 import type { DisplayQueryResult } from "./display.js";
+import { asNobody } from "../kernel/caller.js";
 
 /**
  * Page queries, run apart from the server.
@@ -157,7 +158,7 @@ export class PageQueries {
   }
 
   private arm(job: Job): void {
-    job.timer = setTimeout(() => this.expire(job), Math.max(0, job.deadline - Date.now()));
+    job.timer = asNobody(() => setTimeout(() => this.expire(job), Math.max(0, job.deadline - Date.now())));
     job.timer.unref?.();
   }
 

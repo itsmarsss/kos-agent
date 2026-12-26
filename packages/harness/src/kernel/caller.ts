@@ -251,6 +251,20 @@ export function outsideCaller(): OutsideCaller | undefined {
  */
 export const outsideReach = new AsyncLocalStorage<boolean>();
 
+const nobody = AsyncLocalStorage.snapshot();
+
+/**
+ * Make something that outlives the call it is made in: a timer, a socket,
+ * a listener on either. Node hands such a thing the context it was made
+ * in, whole, for as long as it lives, so one made during a call would tick
+ * for ever after as whoever's call that was: an outside app that saved a
+ * schedule once had every schedule of the owner's run in its name. Made
+ * here it is nobody's, as if made when KOS started.
+ */
+export function asNobody<T>(make: () => T): T {
+  return nobody(make);
+}
+
 /** The conversation the current call is made in, when inside one. */
 export function callerConversationOf(): string | undefined {
   return caller.getStore();

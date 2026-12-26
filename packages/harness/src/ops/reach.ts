@@ -4,6 +4,7 @@ import { connect } from "node:net";
 
 import type { Task } from "../models/router.js";
 import { UNREACHABLE_REASON } from "../models/unreachable.js";
+import { asNobody } from "../kernel/caller.js";
 
 /**
  * Whether a scheduled run can reach its model now, and telling the owner,
@@ -156,7 +157,7 @@ export class ModelReach {
   /** While out of reach, looked at again on its own: the notice does not wait for a job to fire. */
   private watch(): void {
     if (this.timer) return;
-    this.timer = setInterval(() => void this.lookAgain(), this.deps.pollMs ?? DEFAULT_POLL_MS);
+    this.timer = asNobody(() => setInterval(() => void this.lookAgain(), this.deps.pollMs ?? DEFAULT_POLL_MS));
     this.timer.unref?.();
   }
 

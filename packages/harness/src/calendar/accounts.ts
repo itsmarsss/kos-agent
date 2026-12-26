@@ -5,6 +5,7 @@ import { fetchGoogleEvents } from "./google.js";
 import { DEFAULT_CALENDAR, fetchMicrosoftEvents } from "./microsoft.js";
 import type { CalendarItem, Range, ReadOptions, SourceResult, SourceStatus } from "./types.js";
 import { addDays, DAY_MS, dateAt, isoInstant, startOfDate } from "./zone.js";
+import { asNobody } from "../kernel/caller.js";
 
 /**
  * The owner's connected accounts' calendars: one source per account
@@ -421,7 +422,7 @@ export class AccountCalendars {
         this.timer.unref?.();
       });
     };
-    this.timer = setTimeout(tick, 5_000);
+    this.timer = asNobody(() => setTimeout(tick, 5_000));
     this.timer.unref?.();
   }
 

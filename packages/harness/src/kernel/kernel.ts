@@ -170,7 +170,7 @@ import { DB_FILENAME, Workspace } from "../store/workspace.js";
 import { InstanceConfig } from "../systems/config.js";
 import { ProjectManifest } from "../systems/manifest.js";
 import { describeActive, describeProject, type ProjectSchema } from "../systems/schema.js";
-import { allowsTool, askRaised, caller, guestOrigin, isAttended, isOwnerTurn, outsideCaller, outsideJob, ranIn, turnOrigin, turnTaint, type GuestOrigin, type OutsideCaller, type TurnOrigin } from "./caller.js";
+import { allowsTool, approvedAs, askRaised, asNobody, caller, guestOrigin, isAttended, isOwnerTurn, outsideCaller, outsideJob, ranIn, turnOrigin, turnTaint, type GuestOrigin, type OutsideCaller, type TurnOrigin } from "./caller.js";
 import {
   deleteProject as cascadeDeleteProject,
   type DeleteProjectResult,
@@ -1223,6 +1223,7 @@ export class Kernel {
       place: (job) => this.jobPlace(job),
       ready: (job) => this.reach.ready(job.task),
       unreachable: (job, detail) => this.reach.unreachable(job.task, detail),
+      makerOf: (job) => this.originOf(cronSessionId(job.id)),
       reached: (job) => this.reach.reached(job.task),
     });
     this.extractor = new MemoryExtractor({
@@ -6258,7 +6259,7 @@ export class Kernel {
     if (!this.restartHost) throw new Error("nothing would start KOS again: it is not running under launchd or kos start, so restart it by hand");
     if (!this.restartWanted) {
       this.restartWanted = { since: Date.now() };
-      this.restartPoll = setInterval(() => this.restartIfIdle(), RESTART_POLL_MS);
+      this.restartPoll = asNobody(() => setInterval(() => this.restartIfIdle(), RESTART_POLL_MS));
       this.restartPoll.unref?.();
       this.restartIfIdle();
     }
@@ -6761,11 +6762,10 @@ export class Kernel {
       return { ran: false, reason: "no-agent" };
     }
     // A schedule another program made spends from that program's daily budget: past it, the run is left out, and said so in Runs.
-    const maker = this.originOf(cronSessionId(job.id));
+    const maker = outsideCaller();
     if (maker && !this.mayAct(maker.id)) return { ran: false, reason: "grant" };
     if (maker && budgetOf(this, this.callers.get(maker.id) ?? { id: maker.id, grant: null }).over) return { ran: false, reason: "budget" };
-    // A run is its schedule's maker's work, or nobody's: never whoever's turn pressed Run.
-    return outsideJob.run(maker, () => this.runJob(job, maker));
+    return this.runJob(job, maker);
   }
 
   private async runJob(job: CronJob, maker: OutsideCaller | undefined): Promise<CronExecResult> {

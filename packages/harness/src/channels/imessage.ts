@@ -14,6 +14,7 @@ import type {
   OutboundMessage,
   SenderAuthorizer,
 } from "./types.js";
+import { asNobody } from "../kernel/caller.js";
 
 /**
  * iMessage, as one thread the owner talks to themselves in.
@@ -317,9 +318,7 @@ export class IMessageAdapter implements ChannelAdapter {
     });
     // From here on, not from the beginning of the thread.
     this.watermark = this.reader.watermark();
-    this.timer = setInterval(() => {
-      void this.poll();
-    }, this.pollMs);
+    this.timer = asNobody(() => setInterval(() => void this.poll(), this.pollMs));
   }
 
   async stop(): Promise<void> {

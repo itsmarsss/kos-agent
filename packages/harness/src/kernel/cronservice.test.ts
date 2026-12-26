@@ -33,6 +33,7 @@ describe("CronService", () => {
         finish: (id, status, error) => { log.push(`finish:${id}:${status}:${error ?? ""}`); },
         finishedFor: () => [],
       },
+      makerOf: () => undefined,
       health: { failing: () => failing, forget: (key) => { log.push(`forget:${key}`); } },
       report: (key, label, ok, error) => { log.push(`report:${key}:${label}:${ok ? "ok" : "fail"}:${error ?? ""}`); },
       backup: {
