@@ -21,6 +21,8 @@ export interface Went {
   at: number;
   /** KOS said it has it. */
   taken: boolean;
+  /** Its place among all that went, for those given back to stand in the order they were said. */
+  n: number;
   /** How many times its chat already had these words, on their way ones included. */
   had: number;
 }
@@ -28,19 +30,41 @@ export interface Went {
 export class Wents {
   /** The latest last. */
   private all: Went[] = [];
+  /** Those given back as KOS never said it took them, which it may say yet. */
+  private lapsed: Went[] = [];
+  private count = 0;
 
   /** `lines`: the owner's words in the chat it is for, where that is the one shown. */
   add(chat: string | null, words: Words, lines: string[], now = Date.now()): void {
     const had = times(lines, words.words) + this.all.filter((w) => w.chat === chat && w.words.words === words.words).length;
-    this.all = [...this.all, { chat, words, at: now, taken: false, had }].slice(-KEPT);
+    this.all = [...this.all, { chat, words, at: now, taken: false, n: this.place(), had }].slice(-KEPT);
   }
 
-  /** KOS has it, in this chat: one said before the chat had a name is that chat's from here on. */
-  taken(chat: unknown, said: unknown): void {
+  /** The place of one that went from elsewhere: after all that did from here. */
+  place(): number {
+    return (this.count += 1);
+  }
+
+  /**
+   * KOS has it, in this chat: one said before the chat had a name is that chat's from here on. One given back
+   * already is answered, for the box to give up: KOS may yet fail it, so it is kept like the rest.
+   */
+  taken(chat: unknown, said: unknown): Went | undefined {
     const mine = this.all.find((w) => !w.taken && is(w, chat, said));
-    if (!mine) return;
-    mine.taken = true;
-    if (typeof chat === "string") mine.chat = chat;
+    const late = mine ? undefined : this.lapsed.find((w) => is(w, chat, said));
+    const went = mine ?? late;
+    if (!went) return undefined;
+    went.taken = true;
+    if (typeof chat === "string") went.chat = chat;
+    if (!late) return undefined;
+    this.lapsed = this.lapsed.filter((w) => w !== late);
+    this.all = [...this.all, late];
+    return late;
+  }
+
+  /** No longer this panel's to give back: the owner has it in hand. */
+  forget(n: number): void {
+    this.all = this.all.filter((w) => w.n !== n);
   }
 
   /** A KOS that does not say which it took: anything it says of the chat shown is taken for all of them. */
@@ -48,9 +72,13 @@ export class Wents {
     for (const w of this.all) w.taken = true;
   }
 
-  /** A chat as KOS shows it: what it has now is kept there. */
-  shown(chat: string | null, lines: string[]): void {
-    this.all = this.all.filter((w) => w.chat !== chat || times(lines, w.words.words) <= w.had);
+  /** A chat as KOS shows it: what it has now is kept there. Those given back already that it has after all. */
+  shown(chat: string | null, lines: string[]): Went[] {
+    const has = (w: Went): boolean => w.chat === chat && times(lines, w.words.words) > w.had;
+    const late = this.lapsed.filter(has);
+    this.all = this.all.filter((w) => !has(w));
+    this.lapsed = this.lapsed.filter((w) => !late.includes(w));
+    return late;
   }
 
   /** One given back, the latest where they were said twice: it is here no more. */
@@ -61,14 +89,17 @@ export class Wents {
   }
 
   /** Those of one chat, all given back at once. */
-  allBack(chat: string | null): void {
-    this.all = this.all.filter((w) => w.chat !== null && w.chat !== chat);
+  allBack(chat: string | null): Went[] {
+    const back = this.all.filter((w) => w.chat === null || w.chat === chat);
+    this.all = this.all.filter((w) => !back.includes(w));
+    return back;
   }
 
   /** Those KOS has not taken in its time, given back. */
   late(now = Date.now()): Went[] {
     const late = this.all.filter((w) => !w.taken && now - w.at >= TAKE_MS);
     this.all = this.all.filter((w) => !late.includes(w));
+    this.lapsed = [...this.lapsed, ...late].slice(-KEPT);
     return late;
   }
 
@@ -86,6 +117,7 @@ export class Wents {
   /** Another KOS is talked to. */
   clear(): void {
     this.all = [];
+    this.lapsed = [];
   }
 }
 

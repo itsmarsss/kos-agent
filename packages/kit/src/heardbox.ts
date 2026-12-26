@@ -117,10 +117,13 @@ export function dictated(d: Draft, words: string, duringSession: boolean, now = 
   return put(d, text, [{ words, mark: { duringSession, at: [now] } }]);
 }
 
-/** The box with words given back: ahead of what the owner has typed since, never in place of it and never dropped. */
-export function backIn(d: Draft, back: Words[]): Draft {
-  const words = back.map((b) => b.words).join("\n");
-  return put(d, d.text.trim() ? `${words}\n${d.text}` : words, back);
+/**
+ * The box with words given back: ahead of what the owner has typed since, never in place of it and never dropped.
+ * `after`, what the box begins with that they go behind: words given back before that were said before them.
+ */
+export function backIn(d: Draft, back: Words[], after = ""): Draft {
+  const since = after ? d.text.slice(after.length + 1) : d.text;
+  return put(d, [...(after ? [after] : []), ...back.map((b) => b.words), ...(since.trim() ? [since] : [])].join("\n"), back);
 }
 
 /** The box of each chat, the one shown now by default, and the ways its surface changes it. */

@@ -46,6 +46,18 @@ describe("messages that went from the panel", () => {
     expect(went.back("a", "a word")).toBeUndefined();
   });
 
+  it("answers for one given back already when KOS had it after all, once, and holds it for what may come of it", () => {
+    const went = new Wents();
+    went.add("a", { words: "one" }, [], 0);
+    went.add("a", { words: "two" }, [], 0);
+    went.late(TAKE_MS);
+    expect(went.taken("a", "one")?.words.words).toBe("one");
+    expect(went.taken("a", "one")).toBeUndefined();
+    expect(went.back("a", "one")?.words.words).toBe("one");
+    expect(words(went.shown("a", ["two"]))).toEqual(["two"]);
+    expect(went.shown("a", ["two"])).toEqual([]);
+  });
+
   it("waits again from when the line is back", () => {
     const went = new Wents();
     went.add("a", { words: "one" }, [], 0);

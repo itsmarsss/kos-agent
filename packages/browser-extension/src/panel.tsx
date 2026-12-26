@@ -1,6 +1,6 @@
 import { askRisk, briefModel, KOS_SEED, timeMarks, writeRef, type AskView, type ChatMode } from "@kos/shared";
 import type { BlobMood } from "@kos/shared/blobmotion";
-import { AskCard, backIn, type BoxModel, BrowserRecognizer, browserSpeech, ChevronDown, Chips, Collapse, ComposeIcon, COMPOSER_ROWS, Countdown, ease, Elapsed, EMPTY_DRAFT, Face, GlobeIcon, HandIcon, HEARD_MARK_ID, type HeardHow, IconButton, Markdown, MessageBox, MessageTime, PageIcon, Pill, QuoteLine, type Recognizer, spring, StepPicture, StepsIcon, StepTime, type Stopping, stoppingWords, TimeLine, type Tone, useAutoGrow, useBoxVoice, useDismiss, useHeardBox, useOverlayScroll, useStopping, useTimeReveal, wordsIn, VOICE_WORDS, VoiceNote, type Words, WorkingDots } from "@kos/kit";
+import { AskCard, type BoxModel, BrowserRecognizer, browserSpeech, ChevronDown, Chips, Collapse, ComposeIcon, COMPOSER_ROWS, Countdown, ease, Elapsed, Face, GlobeIcon, HandIcon, HEARD_MARK_ID, type HeardHow, IconButton, Markdown, MessageBox, MessageTime, PageIcon, Pill, QuoteLine, type Recognizer, spring, StepPicture, StepsIcon, StepTime, type Stopping, stoppingWords, TimeLine, type Tone, useAutoGrow, useBoxVoice, useDismiss, useHeardBox, useOverlayScroll, useStopping, useTimeReveal, wordsIn, VOICE_WORDS, VoiceNote, type Words, WorkingDots } from "@kos/kit";
 import { AnimatePresence, LazyMotion, MotionConfig, domMax, m } from "motion/react";
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode, type RefObject } from "react";
 import { flushSync } from "react-dom";
@@ -8,12 +8,13 @@ import { createRoot } from "react-dom/client";
 
 import { asked, DONE, EMPTY, FAILED, givenBackAsk, isCommand, isShown, notSent, PANEL_COMMANDS, sent, shown, statused, STEP, storyParts, unsentTaken, yourWords, type Approval, type Chat, type Extra, type Line, type Quote, type Step } from "./chat.js";
 import { pictureSrc, showable, type Pictured } from "./frames.js";
+import { GivenBack } from "./givenback.js";
 import { linkWords } from "./linkwords.js";
 import { lapsed } from "./waiting.js";
 import { canRecord, KosRecognizer, micRecording, voiceSource, type Recorded } from "./recognizers.js";
 import { isHidden } from "./settings.js";
 import { ask, minutesLeft, minutesWords } from "./pages.js";
-import { Wents } from "./went.js";
+import { type Went, Wents } from "./went.js";
 import type { ConsentRequest, KosState, PopupState } from "./worker.js";
 
 /**
@@ -66,13 +67,14 @@ const HEARD_BACK_MS = 30_000;
 /** The box of a chat, by its KOS and the chat; one not made yet has a box too. */
 const NO_CHAT = "new";
 const boxOf = (kos: string | null, chat: string | null): string => `${kos ?? ""}/${chat ?? NO_CHAT}`;
-/** What goes in the box of a chat, that may not be the one shown: words given back, a gone chat's draft, or both. */
-interface Stray {
-  box: string;
-  words?: Words;
-  /** The box of their chat, which is gone: what it holds comes along. */
-  gone?: string;
-}
+/**
+ * What a box is to do, in the order it came: take words given back, by their place among those that went (GivenBack);
+ * take what the box of a chat that is gone holds; or give up words KOS had after all. "" is the box in sight.
+ */
+type BoxTurn = { box: string } & ({ words: Words; n: number } | { gone: string } | { had: number });
+
+const NOT_TAKEN = "KOS did not take that. It may be an older KOS without the side panel, or not reachable now; your words are back in the box.";
+const KEPT_IN = "Not sent: kept in ";
 
 const NEW = /^\/new\b/;
 /** The chat's commands that show another chat. */
@@ -123,13 +125,11 @@ function useChat(windowId: number | undefined, online: boolean): {
   /** Whether a new chat was asked for and is not shown yet, and how many were asked for. */
   newChat: { on: boolean; times: number };
   chatLeft: (box: string) => string | undefined;
-  /** Words given back by chats no longer shown, and that their boxes have them. */
-  strays: Stray[];
-  strayed: () => void;
+  /** What the boxes are to do, and that they did, with those of KOS's words the owner has in hand still. */
+  turns: BoxTurn[];
+  turned: (done: BoxTurn[], inHand: number[]) => void;
   answer: (message: Record<string, unknown>) => void;
   answerRead: (id: string, granted: boolean) => void;
-  /** The box has the words given back: they are not given again. */
-  boxed: () => void;
 } {
   const [chat, drawChat] = useState<Chat>(EMPTY);
   /** The chat as KOS last said it, known as each thing it says is read: two in one breath are each read by what the one before left. */
@@ -167,7 +167,7 @@ function useChat(windowId: number | undefined, online: boolean): {
   const [went] = useState(() => new Wents());
   /** Each chat this KOS showed, by the name to say it by. */
   const titles = useRef(new Map<string, string>());
-  const [strays, setStrays] = useState<Stray[]>([]);
+  const [turns, setTurns] = useState<BoxTurn[]>([]);
   const port = useRef<chrome.runtime.Port | null>(null);
   /** What the owner did while the worker was away (a Stop, an approval, words), with when, sent in order once it is back. */
   const outbox = useRef<{ message: Record<string, unknown>; at: number }[]>([]);
@@ -182,7 +182,7 @@ function useChat(windowId: number | undefined, online: boolean): {
     if (next === undefined || !line.current) return;
     taking.current = setTimeout(() => {
       const late = went.late();
-      for (const { chat, words } of late) notTaken(chat, words, "KOS did not take that. It may be an older KOS without the side panel, or not reachable now; your words are back in the box.");
+      for (const w of late) notTaken(w, NOT_TAKEN);
       waitOn();
     }, Math.max(0, next - Date.now()));
   };
@@ -273,25 +273,35 @@ function useChat(windowId: number | undefined, online: boolean): {
           // The chat asked for, or the answer to a /new that showed no other: none is being made.
           if (conversation !== was || NEW.test(String((message["notice"] as { said?: string } | undefined)?.said ?? ""))) setMaking(false);
           const { gone } = message;
-          if (typeof gone === "string" && gone !== conversation) setStrays((s) => [...s, { box: boxOf(chosen.current, conversation), gone: boxOf(chosen.current, gone) }]);
-          went.shown(conversation, yourWords({ lines, sending: [] }));
+          if (typeof gone === "string" && gone !== conversation) turn({ box: sight(), gone: boxOf(chosen.current, gone) });
+          for (const late of went.shown(conversation, yourWords({ lines, sending: [] }))) turn({ box: boxFor(late.chat), had: late.n });
           if (!names.current.taken && !sending.length) went.allTaken();
           return waitOn();
         }
         case "chat.status": {
           const { chat: about, said, error } = message;
+          let back: Went[] = [];
           if (typeof error === "string") {
             if (NEW.test(String(said ?? "")) || (message["gone"] === true && about === null)) setMaking(false);
-            if (strayedBack(message)) return waitOn();
-          } else if (typeof said === "string") went.taken(about, said);
+            const one = message["elsewhere"] === true ? undefined : went.back(about, said);
+            if (one && strayedBack(one, message)) return waitOn();
+            back = one ? [one] : [];
+          } else if (typeof said === "string") {
+            const late = went.taken(about, said);
+            if (late) turn({ box: boxFor(late.chat), had: late.n });
+          }
           // Another chat's, from a turn the owner moved away from: not drawn over this one.
           if (isShown(now.current, message)) {
             if (!names.current?.taken) went.allTaken();
             if (typeof error === "string") {
-              if (typeof said !== "string") went.allBack(now.current.conversation);
+              if (typeof said !== "string") back = went.allBack(now.current.conversation);
               setError(error);
             }
             setChat((c) => statused(c, message));
+            // Words the chat gives back go in its own box, which is not the one in sight once a New chat was pressed.
+            const { unsent = [], conversation } = now.current;
+            for (const words of unsent) keepIn(conversation, words, back.shift()?.n ?? went.place(), String(error));
+            setChat(unsentTaken);
           }
           return waitOn();
         }
@@ -330,7 +340,7 @@ function useChat(windowId: number | undefined, online: boolean): {
           // The worker could not send it: one message, given back; nothing else of theirs is waited on less for it.
           const why = String(message["message"] ?? "");
           const back = went.back(message["chat"], message["said"]);
-          if (back) notTaken(back.chat, back.words, why);
+          if (back) notTaken(back, why);
           else setError(why);
           return waitOn();
         }
@@ -388,9 +398,14 @@ function useChat(windowId: number | undefined, online: boolean): {
     const id = names.current?.taken && box.startsWith(kosPart) ? box.slice(kosPart.length) : NO_CHAT;
     return id === NO_CHAT ? undefined : id;
   }, []);
-  /** The box has the words given back: they are not given again. */
-  const boxed = useCallback(() => setChat(unsentTaken), []);
-  const strayed = useCallback(() => setStrays([]), []);
+  /** Only what the boxes did is done: more may have come since they were drawn. */
+  const turned = useCallback((done: BoxTurn[], inHand: number[]) => {
+    setTurns((all) => all.filter((t) => !done.includes(t)));
+    const had = done.flatMap((t) => ("had" in t ? [t.had] : []));
+    if (!had.length) return;
+    for (const n of inHand) went.forget(n);
+    setError((was) => (inHand.length ? "KOS took that after all." : was === NOT_TAKEN || was.startsWith(KEPT_IN) ? "" : was));
+  }, []);
   const say = useCallback((message: Record<string, unknown>) => {
     setError("");
     // Stop is said in the panel as it goes; one already said and not yet late is not sent twice, from the button or the keys.
@@ -446,42 +461,55 @@ function useChat(windowId: number | undefined, online: boolean): {
     },
     [say],
   );
-  return { chat, kos, error, shownOnce, silent, chats, models, reads, selection, mentions, quotes, worker, ended, hears, talks, heldHeard, transcribe, warn: setError, say, send, forChat, newChat, chatLeft, strays, strayed, answer, answerRead, boxed };
+  return { chat, kos, error, shownOnce, silent, chats, models, reads, selection, mentions, quotes, worker, ended, hears, talks, heldHeard, transcribe, warn: setError, say, send, forChat, newChat, chatLeft, turns, turned, answer, answerRead };
+
+  function turn(next: BoxTurn): void {
+    setTurns((all) => [...all, next]);
+  }
+
+  /** The box in sight: a new chat's own from the press on, and before any chat was shown, the first's. */
+  function sight(): string {
+    return making.current || !names.current ? "" : boxOf(chosen.current, now.current.conversation);
+  }
+
+  /** The box of a chat; none, of one still being made or never shown, is the one in sight. */
+  function boxFor(chat: string | null): string {
+    return chat === null || !names.current ? sight() : boxOf(chosen.current, chat);
+  }
 
   /**
    * Words given back that the chat shown was not waiting for: to the box they were said in, or, that chat gone, to the
    * one in sight, with what the owner had typed there since. Whether they were.
    */
-  function strayedBack(message: Record<string, unknown>): boolean {
+  function strayedBack({ words: mine, n }: Went, message: Record<string, unknown>): boolean {
     const { chat: about, said, unread, error } = message;
-    if (typeof error !== "string" || message["elsewhere"] === true) return false;
-    const mine = went.back(about, said);
+    const gone = message["gone"] === true;
     const { conversation, own } = now.current;
-    const gone = message["gone"] === true && typeof about === "string" && about !== conversation ? { gone: boxOf(chosen.current, about) } : {};
     const here = typeof about !== "string" || about === conversation;
-    if (here && own.some((o) => o.words === said)) return false;
-    if (!mine || (!mine.words.mark && isCommand(mine.words.words))) return false;
-    const words: Words = typeof unread === "string" && unread !== said ? { ...mine.words, words: unread, byHand: true } : mine.words;
-    keepIn(here || message["gone"] === true ? conversation : about, words, error, gone);
+    if (here && own.some((o) => o.words === mine.words)) return false;
+    if (!mine.mark && isCommand(mine.words)) return false;
+    const words: Words = typeof unread === "string" && unread !== said ? { ...mine, words: unread, byHand: true } : mine;
+    if (gone && typeof about === "string" && !here) turn({ box: sight(), gone: boxOf(chosen.current, about) });
+    keepIn(gone || typeof about !== "string" ? null : about, words, n, String(error));
     return true;
   }
 
   /** Words that did not go, back where they were said: on their way no more. A New chat pressed is no words of theirs. */
-  function notTaken(chat: string | null, words: Words, why: string): void {
+  function notTaken({ chat, words, n }: Went, why: string): void {
     const { words: said, mark } = words;
     // Words back in the box are the owner's to send again, not the worker's when it is back.
     const at = outbox.current.findIndex((x) => x.message["type"] === "send" && x.message["text"] === said);
     outbox.current = outbox.current.filter((_, i) => i !== at);
-    const { conversation } = now.current;
-    if (chat === null || chat === conversation) setChat((c) => notSent(c, said));
+    if (chat === null || chat === now.current.conversation) setChat((c) => notSent(c, said));
     if (!mark && NEW.test(said)) setMaking(false);
     if (!mark && said === "/new") return setError(why);
-    keepIn(chat ?? conversation, words, why);
+    keepIn(chat, words, n, why);
   }
 
-  function keepIn(chat: string | null, words: Words, why: string, gone: Pick<Stray, "gone"> = {}): void {
-    setStrays((s) => [...s, { box: boxOf(chosen.current, chat), words, ...gone }]);
-    setError(chat === now.current.conversation ? why : `Not sent: kept in ${titles.current.get(chat ?? "") || "its chat"}.`);
+  function keepIn(chat: string | null, words: Words, n: number, why: string): void {
+    const box = boxFor(chat);
+    turn({ box, words, n });
+    setError(box === sight() ? why : `${KEPT_IN}${titles.current.get(chat ?? "") || "its chat"}.`);
   }
 
   /** To the worker, or kept for it while it is away: a port it dropped throws, and a message to none is lost. */
@@ -552,7 +580,7 @@ function Panel(): ReactElement {
   const reading = useReading();
   const [kosId, setKosId] = useState<string | null>(null);
   const [online, setOnline] = useState(false);
-  const { chat, kos, error, shownOnce, silent, chats, models, reads, selection, mentions, quotes, worker, ended, hears, talks, heldHeard, transcribe, warn, say, send, forChat, newChat, chatLeft, strays, strayed, answer, answerRead, boxed } = useChat(windowId, online);
+  const { chat, kos, error, shownOnce, silent, chats, models, reads, selection, mentions, quotes, worker, ended, hears, talks, heldHeard, transcribe, warn, say, send, forChat, newChat, chatLeft, turns, turned, answer, answerRead } = useChat(windowId, online);
   const state = useWorkerState(worker);
   const k = state?.kos.find((x) => x.id === kosId);
   useEffect(() => setOnline(!!k && k.link === "online" && !k.held), [k]);
@@ -694,10 +722,8 @@ function Panel(): ReactElement {
             onlyStop={state?.settings.onlyStopInSession === true}
             stop={stop}
             stopSaid={stopSaid}
-            unsent={chat.unsent}
-            unsentTaken={boxed}
-            strays={strays}
-            strayed={strayed}
+            turns={turns}
+            turned={turned}
             chatLeft={chatLeft}
             stopping={stopFlag.stopping}
             models={models}
@@ -1265,10 +1291,8 @@ function Composer({
   busy,
   stop,
   stopSaid,
-  unsent,
-  unsentTaken,
-  strays,
-  strayed,
+  turns,
+  turned,
   chatLeft,
   stopping,
   models,
@@ -1301,12 +1325,9 @@ function Composer({
   stop: () => void;
   /** Stop, heard by the microphone: this chat's turn, and a session at work in this Chrome whichever chat it is for. */
   stopSaid: () => void;
-  unsent: Words[] | undefined;
-  /** The box has what was given back. */
-  unsentTaken: () => void;
-  /** Words given back by chats no longer shown, each for its own box. */
-  strays: Stray[];
-  strayed: () => void;
+  /** What the boxes are to do, and that they did. */
+  turns: BoxTurn[];
+  turned: (done: BoxTurn[], inHand: number[]) => void;
   /** The chat of a box, where words can still go to it though another is shown. */
   chatLeft: (box: string) => string | undefined;
   /** Stop was pressed and what was going has not ended yet. */
@@ -1362,23 +1383,19 @@ function Composer({
     return () => clearTimeout(timer);
   }, [token?.kind, token?.q]);
   useEffect(() => setPicked(0), [token?.raw]);
+  const [given] = useState(() => new GivenBack());
   useEffect(() => {
-    if (!unsent) return;
-    words.put(backIn(words.now(), unsent));
-    setReturned(`Back in the box: ${unsent.map((u) => u.words).join(", ")}`);
-    unsentTaken();
-  }, [unsent]);
-  useEffect(() => {
-    if (!strays.length) return;
-    for (const { box, words: back, gone } of strays) {
-      const { text, mark, byHand } = gone === undefined ? EMPTY_DRAFT : words.now(gone);
-      const since: Words[] = text.trim() ? [{ words: text, ...(mark ? { mark } : {}), ...(byHand ? { byHand } : {}) }] : [];
-      words.put(backIn(words.now(box), [...(back ? [back] : []), ...since]), box);
-      if (since.length) words.put(EMPTY_DRAFT, gone);
-      if (back) setReturned(`Back in the box: ${back.words}`);
+    if (!turns.length) return;
+    const inHand: number[] = [];
+    for (const t of turns) {
+      if ("words" in t) given.put(words, t.box, t.n, t.words);
+      else if ("gone" in t) given.move(words, t.gone, t.box);
+      else if (given.take(words, t.box, t.had)) inHand.push(t.had);
     }
-    strayed();
-  }, [strays]);
+    const back = turns.flatMap((t) => ("words" in t ? [t.words.words] : []));
+    if (back.length) setReturned(`Back in the box: ${back.join(", ")}`);
+    turned(turns, inHand);
+  }, [turns]);
   const go = (byHand = true): void => {
     // The box as it stands: words kept in it since it was last drawn go too, with their mark.
     const { text, mark, byHand: edited } = words.now();
