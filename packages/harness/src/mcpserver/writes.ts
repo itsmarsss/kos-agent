@@ -109,7 +109,7 @@ export function requestDelete(kernel: Kernel, caller: Caller, input: { kind: "sc
     const seen = input.key === undefined ? undefined : callerClaim({ facts: kernel.facts, ownerId: kernel.profile.ownerId }, caller, input.key);
     const claim = seen ? claimTarget(kernel, seen.key, seen.scope) : undefined;
     if (claim?.kind !== "memory") throw new Refused("key names no claim you can see");
-    return waiting(kernel, caller, OUTSIDE.forgetMemory, { key: claim.key, scope: claim.scope === GLOBAL_SCOPE ? "global" : "yours", value: claim.value, mark: claim.mark }, why);
+    return waiting(kernel, caller, OUTSIDE.forgetMemory, { key: claim.key, scope: claim.scope === GLOBAL_SCOPE ? "global" : "yours", ...(seen?.by === undefined ? {} : { by: seen.by }), value: claim.value, mark: claim.mark }, why);
   }
   if (input.path === undefined) throw new Refused("path names the file to put in the trash");
   const file = fileTarget(kernel, input.path);

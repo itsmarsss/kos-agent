@@ -164,6 +164,8 @@ describe("KOS served over MCP", () => {
   /** The schedules made here, apart from the ones KOS keeps for itself. */
   const made = (): { name: string; enabled: boolean }[] => kernel.crons.list().filter((j) => !j.name.startsWith("kos.")).map((j) => ({ name: j.name, enabled: j.enabled }));
 
+  /** Where an app's own claims are kept. */
+  const scopeOf = (name: string): string => `caller:${name}#${kernel.callers.list().find((c) => c.name === name)!.id}`;
   const audited = (tool: string): { args: string; result: string; isError: boolean; userId: string | null }[] =>
     kernel.audit.recent(200).filter((r) => r.tool === auditName(tool)).map((r) => ({ args: typeof r.args === "string" ? r.args : JSON.stringify(r.args), result: r.result, isError: r.isError, userId: r.userId ?? null }));
 
@@ -416,7 +418,7 @@ describe("KOS served over MCP", () => {
       }
       expect(made()).toEqual([{ name: "Nightly", enabled: true }]);
       expect(kernel.approvals.pending()).toEqual([]);
-      expect(kernel.facts.all(kernel.profile.ownerId, ["caller:reader"])).toEqual([]);
+      expect(kernel.facts.all(kernel.profile.ownerId, [scopeOf("reader")])).toEqual([]);
       expect(model.turns).toEqual([]);
       expect(audited("job_start")).toEqual([expect.objectContaining({ isError: true })]);
     });
@@ -457,7 +459,7 @@ describe("KOS served over MCP", () => {
     it("keeps a claim as outside text in the caller's own scope, and global only when the key may add", async () => {
       const client = await connect(keyFor("helper", { mode: "act" }).token);
       expect(await call(client, "memory_remember", { request_id: "m1", key: "Favourite Tea", value: "oolong" })).toMatchObject({ key: "favourite_tea", scope: "yours", kept: true });
-      expect(kernel.facts.get(kernel.profile.ownerId, "favourite_tea", "caller:helper")).toMatchObject({ value: "oolong", trust: "external", source: "caller:helper" });
+      expect(kernel.facts.get(kernel.profile.ownerId, "favourite_tea", scopeOf("helper"))).toMatchObject({ value: "oolong", trust: "external", source: scopeOf("helper"), by: "helper" });
       expect((await call(client, "memory_remember", { request_id: "m2", key: "owner_fact", value: "x", scope: "global" })).error).toMatch(/may not write global/);
       const adder = await connect(keyFor("adder", { mode: "act" }, { writeGlobal: true }).token);
       expect(await call(adder, "memory_remember", { request_id: "m3", key: "owner_fact", value: "x", scope: "global" })).toMatchObject({ scope: "global" });
@@ -483,12 +485,12 @@ describe("KOS served over MCP", () => {
         await call(client, "delete_request", { request_id: "d3", kind: "file", path: "docs/draft.txt" }),
       ];
       expect(asks.map((a) => a.status)).toEqual(["waiting_for_owner", "waiting_for_owner", "waiting_for_owner"]);
-      expect(asks[0]!.preview).toBe("helper asks to delete the schedule Old report, with its thread and every answer in it, for good");
-      expect(asks[1]!.preview).toBe("helper asks KOS to forget old_note, and what was said that it was learned from");
+      expect(asks[0]!.preview).toBe("helper asks to delete the schedule “Old report”, with its thread and every answer in it, for good");
+      expect(asks[1]!.preview).toBe("helper asks KOS to forget its own claim “old_note”, and what was said that it was learned from");
       expect(asks[2]!.preview).toBe("helper asks to move docs/draft.txt to the trash");
       // Acting before the owner decided: everything is still there.
       expect(kernel.crons.get(schedule)).toBeDefined();
-      expect(kernel.facts.get(kernel.profile.ownerId, "old_note", "caller:helper")).toBeDefined();
+      expect(kernel.facts.get(kernel.profile.ownerId, "old_note", scopeOf("helper"))).toBeDefined();
       expect(existsSync(join(root, "docs", "draft.txt"))).toBe(true);
       for (const ask of asks) expect(await call(client, "approval_status", { id: ask.approval })).toMatchObject({ status: "pending" });
       // A repeat of the request is the same ask, not a second one.
@@ -497,10 +499,10 @@ describe("KOS served over MCP", () => {
 
       const inbox = (await owner("/api/inbox")).body.approvals as { id: number; asker: string; summary: string; waits: boolean; attended: boolean; owner: boolean; taint: unknown; barred: unknown }[];
       expect(inbox.map((a) => a.asker)).toEqual(["helper, an outside app", "helper, an outside app", "helper, an outside app"]);
-      expect(inbox[0]).toMatchObject({ summary: "helper asks to delete the schedule Old report, with its thread and every answer in it, for good", waits: false, attended: false, owner: false, taint: [{ kind: "agent", where: "helper" }] });
+      expect(inbox[0]).toMatchObject({ summary: "helper asks to delete the schedule “Old report”, with its thread and every answer in it, for good", waits: false, attended: false, owner: false, taint: [{ kind: "agent", where: "helper" }] });
       // Decided by its button alone, never a key.
       expect(inbox[0]!.barred).not.toBeNull();
-      expect((await call(client, "inbox_read")).approvals).toEqual(expect.arrayContaining([expect.objectContaining({ id: asks[0]!.approval, summary: "helper asks to delete the schedule Old report, with its thread and every answer in it, for good" })]));
+      expect((await call(client, "inbox_read")).approvals).toEqual(expect.arrayContaining([expect.objectContaining({ id: asks[0]!.approval, summary: "helper asks to delete the schedule “Old report”, with its thread and every answer in it, for good" })]));
     });
 
     it("does each delete once the owner approves it through the dashboard, and tells the caller what was done", async () => {
@@ -511,7 +513,7 @@ describe("KOS served over MCP", () => {
       const turnsBefore = model.turns.length;
       for (const ask of [s, m, f]) expect((await owner("/api/approve", { id: ask.approval })).body).toMatchObject({ ok: true });
       expect(kernel.crons.get(schedule)).toBeUndefined();
-      expect(kernel.facts.get(kernel.profile.ownerId, "old_note", "caller:helper")).toBeUndefined();
+      expect(kernel.facts.get(kernel.profile.ownerId, "old_note", scopeOf("helper"))).toBeUndefined();
       expect(existsSync(join(root, "docs", "draft.txt"))).toBe(false);
       expect(await call(client, "approval_status", { id: s.approval })).toMatchObject({ status: "approved", result: { deleted: "schedule", id: schedule } });
       expect(await call(client, "approval_status", { id: m.approval })).toMatchObject({ status: "approved", result: { deleted: "memory", key: "old_note" } });
@@ -684,7 +686,7 @@ describe("KOS served over MCP", () => {
       await jobDone(client, first.job as string);
       await jobDone(client, second.job as string);
       const third = await call(client, "job_start", { request_id: "b3", task: "three" });
-      expect(third).toMatchObject({ status: "waiting_for_owner", preview: "helper asks to start a job past its daily budget (2 of 2 jobs today): three" });
+      expect(third).toMatchObject({ status: "waiting_for_owner", preview: "helper asks to start a job past its daily budget (2 of 2 jobs today): “three”" });
       expect(third.job).toBeUndefined();
       expect(model.turns).toHaveLength(2);
       expect(await call(client, "kos_capabilities")).toMatchObject({ budget_today: { jobs: 2, dailyJobs: 2, over: "2 of 2 jobs today" } });
@@ -703,7 +705,7 @@ describe("KOS served over MCP", () => {
       kernel.spend.record({ conversationId: job, task: "reasoning", provider: "stub", model: "stub", inputTokens: 1000, outputTokens: 1000, costUSD: 5.25 });
       expect(await call(client, "job_status", { job })).toMatchObject({ cost_usd: 5.25 });
       const next = await call(client, "job_start", { request_id: "u2", task: "two" });
-      expect(next).toMatchObject({ status: "waiting_for_owner", preview: "helper asks to start a job past its daily budget ($5.25 of $5.00 today): two" });
+      expect(next).toMatchObject({ status: "waiting_for_owner", preview: "helper asks to start a job past its daily budget ($5.25 of $5.00 today): “two”" });
       const more = await call(client, "job_reply", { request_id: "u3", job, text: "and another thing" });
       expect(more).toMatchObject({ status: "waiting_for_owner" });
       expect(model.turns).toHaveLength(1);
@@ -1090,7 +1092,7 @@ describe("KOS served over MCP", () => {
       }
       expect(existsSync(join(root, "notes", "junk", "thesis.md"))).toBe(true);
       expect(existsSync(join(root, "notes", "note.txt"))).toBe(true);
-      expect(kernel.facts.get(kernel.profile.ownerId, "old_note", "caller:helper")?.value).toBe("something else now");
+      expect(kernel.facts.get(kernel.profile.ownerId, "old_note", scopeOf("helper"))?.value).toBe("something else now");
       expect(kernel.crons.get(schedule.id as number)).toBeDefined();
     });
   });
@@ -1169,7 +1171,7 @@ describe("KOS served over MCP", () => {
       const client = await connect(keyFor("helper", { mode: "act" }).token);
       expect((await call(client, "memory_remember", { request_id: "same", key: "tea", value: "oolong" })).isError).toBe(false);
       expect((await call(client, "memory_remember", { request_id: "same", key: "tea", value: "assam" })).error).toMatch(/other input/);
-      expect(kernel.facts.get(kernel.profile.ownerId, "tea", "caller:helper")?.value).toBe("oolong");
+      expect(kernel.facts.get(kernel.profile.ownerId, "tea", scopeOf("helper"))?.value).toBe("oolong");
     });
   });
 
@@ -1182,7 +1184,7 @@ describe("KOS served over MCP", () => {
       // One it added is its own to change.
       expect((await call(client, "memory_remember", { request_id: "g2", key: "gym_days", value: "Mon", scope: "global" })).isError).toBe(false);
       expect((await call(client, "memory_remember", { request_id: "g3", key: "gym_days", value: "Tue", scope: "global" })).isError).toBe(false);
-      expect(kernel.facts.get(kernel.profile.ownerId, "gym_days", "global")).toMatchObject({ value: "Tue", trust: "external", source: "caller:adder" });
+      expect(kernel.facts.get(kernel.profile.ownerId, "gym_days", "global")).toMatchObject({ value: "Tue", trust: "external", source: scopeOf("adder"), by: "adder" });
     });
   });
 

@@ -233,12 +233,37 @@ describe("what the fourth audit found open", () => {
       expect(await taintOf("sql", { sql: `SELECT * FROM ${slug}_list` }, slug)).toEqual(["stored"]);
     });
 
+    it("marks what a page of an app's saved, and none of the owner's rows beside it", async () => {
+      const slug = reading();
+      const html = "<!doctype html><html><head><title>List</title></head><body><p>x</p></body></html>";
+      await approved("artifacts.write", { id: "list-page", title: "List", kind: "page", project: slug, html, capabilities: { writes: [{ table: `${slug}_list`, columns: ["title"] }] } }, slug);
+      const db = w.kernel.workspace.db;
+      db.exec(`INSERT INTO ${slug}_list (title) VALUES ('the owner''s own')`);
+      const read = (): Promise<string[]> => taintOf("sql", { sql: `SELECT * FROM ${slug}_list` }, slug);
+      await w.kernel.artifactCall("list-page", "write", { writes: [{ table: `${slug}_list`, op: "insert", values: { title: "saved by the page" } }] });
+      expect(await read()).toEqual(["stored"]);
+      db.exec(`DELETE FROM ${slug}_list WHERE title = 'saved by the page'`);
+      expect(await read()).toEqual([]);
+    });
+
     it("is marked alike for the owner's own chat whose turn had read outside text and gone on", async () => {
       const slug = reading();
       const ask = w.kernel.raiseAsk({ tool: "sql", args: { sql: `INSERT INTO ${slug}_list (title) VALUES ('from a page')` }, riskTier: "risky", reason: "r", userId: w.kernel.profile.ownerId, owner: true, attended: true, conversationId: chatIn(slug), taint: [{ kind: "page", where: "site.example" }] });
       await w.kernel.approve(ask.id, "owner", { surface: "dashboard" });
       await w.idle();
       expect(await taintOf("sql", { sql: `SELECT * FROM ${slug}_list` }, slug)).toEqual(["stored"]);
+    });
+
+    it("says on a forget's card whose claim it is", async () => {
+      const claims = { value: "x", kind: "fact" as const, trust: "external" as const, tags: ["career"] };
+      const owner = w.kernel.profile.ownerId;
+      const all = w.kernel.callers.update(app.id, { readTags: ["*"] })!;
+      w.kernel.facts.upsert(owner, { ...claims, key: "mine" }, "chat");
+      w.kernel.facts.upsert(owner, { ...claims, key: "theirs" }, "caller:reader#99");
+      await w.call(all, "memory_remember", { key: "its", value: "x" });
+      const asked = [];
+      for (const key of ["mine", "theirs", "its"]) asked.push((await w.call(all, "delete_request", { kind: "memory", key })).preview);
+      expect(asked).toEqual([expect.stringContaining("forget your claim \u201cmine\u201d"), expect.stringContaining("forget reader's claim \u201ctheirs\u201d"), expect.stringContaining("forget its own claim \u201cits\u201d")]);
     });
 
     it("is never why a call that happened is told as failed", async () => {
@@ -300,6 +325,45 @@ describe("what the fourth audit found open", () => {
       expect(w.lastResult(await w.job(app, CALL("systems.project_list", {})))).toContain("connected account this app was not granted");
     });
 
+    it("holds back a chat a failed program printed an account's text to", async () => {
+      const mail = chatIn();
+      const other = w.app("reader", { mode: "read" });
+      await w.say(mail, CALL("connections.mail_search", { account: "Work", query: "invoice" }));
+      await w.decided(w.say(mail, CALL("files.write", { path: "workspace:notes/digest.md", content: MAIL })));
+      const chat = chatIn();
+      const execute = w.kernel.registry.execute.bind(w.kernel.registry);
+      const failing = vi.spyOn(w.kernel.registry, "execute").mockImplementation(async (...call) => ({ ...(await execute(...call)), ...(call[0] === "shell.run" ? { isError: true } : {}) }));
+      await w.decided(w.say(chat, CALL("shell.run", { command: "cat notes/digest.md; exit 1" })));
+      failing.mockRestore();
+      expect(w.words(chat)).toContain(MAIL);
+      expect((await w.call(other, "chats_read", { id: chat })).isError).toBe(true);
+    });
+
+    it("gives an app made again none of the old one's memory, files or projects, and tells the two apart", async () => {
+      const facts = w.kernel.facts;
+      const owner = w.kernel.profile.ownerId;
+      await w.call(app, "memory_remember", { key: "plan", value: "the old one's" });
+      await approved("files.write", { path: "workspace:notes/old.md", content: "OLD" });
+      await approved("systems.project_create", { name: "Theirs", type: "notes", description: "OLD" });
+      w.kernel.revokeCaller(app.id);
+      const again = w.app("helper");
+      expect(again.name).toBe("helper (2)");
+      expect(ownFolder(again)).toBe(`scratch/apps/helper-${again.id}`);
+      expect(JSON.stringify(await w.call(again, "memory_recall", {}))).not.toContain("the old one's");
+      expect((await w.call(again, "delete_request", { kind: "memory", key: "plan" })).isError).toBe(true);
+      await w.call(again, "memory_remember", { key: "plan", value: "the new one's" });
+      expect(facts.get(owner, "plan", `caller:helper#${app.id}`)).toMatchObject({ value: "the old one's", by: "helper" });
+      expect(facts.get(owner, "plan", `caller:helper (2)#${again.id}`)).toMatchObject({ value: "the new one's", by: "helper (2)" });
+      // The owner's to clear.
+      expect(facts.delete(owner, "plan", `caller:helper#${app.id}`).removed).toBe(true);
+      // Told whose words the old one's are, as anyone else is.
+      const job = await w.job(again, CALL("files.read", { path: "workspace:notes/old.md" }));
+      expect(w.lastResult(job)).toContain("helper, an outside app, wrote this");
+      await w.job(again, CALL("files.write", { path: "workspace:notes/new.md", content: "x" }));
+      const card = w.kernel.approvals.pending().at(-1)!;
+      expect(card.reason).toContain("helper (2), an outside app");
+    });
+
     it("holds back what a program wrote before it failed", async () => {
       const slug = reading();
       const mailed = chatIn(slug);
@@ -337,11 +401,25 @@ describe("what the fourth audit found open", () => {
       await w.decided(w.say(chatIn(), CALL("files.cp", { from: `workspace:projects/${slug}/digest.md`, to: "workspace:notes/copy.md" })));
       const read = async (path: string): Promise<boolean> => !(await w.call(other, "files_read", { path })).isError;
       expect(await read(`projects/${slug}/digest.md`)).toBe(false);
-      const say = async (chat: string, channel?: "sms"): Promise<string> => (await w.kernel.runCommandIn(chat, w.kernel.profile.ownerId, "/trust project", ...(channel ? [channel] as const : [])))!.reply;
+      const say = async (chat: string, channel?: string, words = "/trust project"): Promise<string> => (await w.kernel.runCommandIn(chat, w.kernel.profile.ownerId, words, ...(channel ? [channel] as const : [])))!.reply;
+      const yes = (channel?: string): Promise<string> => say(mailed, channel, "/trust project yes");
       expect(await say(chatIn())).toContain("Only a project's chat");
       await say(mailed, "sms");
+      await yes("sms");
       expect(await read(`projects/${slug}/digest.md`)).toBe(false);
-      expect(await say(mailed)).toContain(`2 things in ${slug}`);
+      // Said first, all of it: what opens, to whom, and that it is for good. A yes to nothing said is only told.
+      for (const words of [await yes(), await say(mailed)]) {
+        expect(words).toContain("1 file, 1 table");
+        expect(words).toContain("helper, reader, and any you add later");
+        expect(words).toContain("chats stay closed");
+        expect(words).toContain("cannot be undone");
+      }
+      expect(await read(`projects/${slug}/digest.md`)).toBe(false);
+      // Another app since, then another file: the yes was to neither.
+      const late = w.app("late_one", { mode: "read" });
+      expect(await yes()).toContain("has changed since");
+      expect(await yes("cli")).toBe(`Opened 1 file, 1 table in ${slug} to every app with read access.`);
+      expect(w.kernel.audit.recent(20).find((r) => r.tool === "caller.opened")!.args).toContain(late.name);
       expect(await read(`projects/${slug}/digest.md`)).toBe(true);
       expect(await read("notes/copy.md")).toBe(false);
       expect((await w.call(other, "chats_read", { id: mailed })).isError).toBe(true);
@@ -425,10 +503,10 @@ describe("what the fourth audit found open", () => {
       expect(card()).toBe("helper asks to move the folder notes/old (3 files) to the trash");
       const id = (await w.call(app, "schedule_create", { name: "Digest", schedule: "0 9 * * *", prompt: "x" })).id as number;
       await w.call(app, "delete_request", { kind: "schedule", id });
-      expect(card()).toMatch(/Digest, with its thread and every answer in it, for good/);
+      expect(card()).toMatch(/“Digest”, with its thread and every answer in it, for good/);
       await w.call(app, "memory_remember", { key: "a_claim", value: "v" });
       await w.call(app, "delete_request", { kind: "memory", key: "a_claim" });
-      expect(card()).toMatch(/a_claim, and what was said that it was learned from/);
+      expect(card()).toMatch(/“a_claim”, and what was said that it was learned from/);
     });
 
     it("deletes no schedule that was paused, moved or given another condition since", async () => {

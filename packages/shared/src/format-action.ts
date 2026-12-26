@@ -9,6 +9,7 @@ import { showInvisible } from "./invisible.js";
 import { keyCaps, keyPlatformOf, type KeyPlatform } from "./keys.js";
 import { quietReason } from "./quiet.js";
 import { CODE_HANDLE, ONE_TIME_CODE } from "./secrets.js";
+import { QUOTES } from "./taint.js";
 
 const MAX_VALUE = 120;
 const MAX_FIELDS = 6;
@@ -71,6 +72,9 @@ function fmtVal(v: unknown): string {
     return String(v);
   }
 }
+
+/** Words an outside app chose, in quotes they cannot close. */
+const quoted = (v: unknown): string => `\u201c${fmtVal(typeof v === "string" ? v.replace(QUOTES, " ") : v)}\u201d`;
 
 /** What to call an id, where the caller knows: a channel's name for its id, a chat's title, a job's name. */
 export type ActionNames = (kind: string, id: string) => string | undefined;
@@ -761,15 +765,15 @@ export function summarizeAction(
       return `Commit skill ${fmtVal(a.name ?? skillNameOf(a.entry))}`;
     // Asked by another program through the MCP endpoint: who asks leads, since the owner decides for it.
     case "outside.delete_schedule":
-      return `${fmtVal(a.caller)} asks to delete the schedule ${fmtVal(a.name ?? a.id)}, with its thread and every answer in it, for good`;
+      return `${fmtVal(a.caller)} asks to delete the schedule ${typeof a.name === "string" ? quoted(a.name) : fmtVal(a.id)}, with its thread and every answer in it, for good`;
     case "outside.forget_memory":
-      return `${fmtVal(a.caller)} asks KOS to forget ${fmtVal(a.key)}, and what was said that it was learned from`;
+      return `${fmtVal(a.caller)} asks KOS to forget ${a.by === undefined ? "your claim" : a.by === a.caller ? "its own claim" : `${fmtVal(a.by)}'s claim`} ${quoted(a.key)}, and what was said that it was learned from`;
     case "outside.trash_file":
       return `${fmtVal(a.caller)} asks to move ${a.what === "folder" ? `the folder ${fmtVal(a.path)}${typeof a.files === "number" ? ` (${a.files} ${a.files === 1 ? "file" : "files"})` : ""}` : fmtVal(a.path)} to the trash`;
     case "outside.start_job":
-      return `${fmtVal(a.caller)} asks to start a job past its daily budget (${fmtVal(a.over)}): ${fmtVal(a.task)}`;
+      return `${fmtVal(a.caller)} asks to start a job past its daily budget (${fmtVal(a.over)}): ${quoted(a.task)}`;
     case "outside.reply_job":
-      return `${fmtVal(a.caller)} asks to carry on its job past its daily budget (${fmtVal(a.over)}): ${fmtVal(a.text)}`;
+      return `${fmtVal(a.caller)} asks to carry on its job past its daily budget (${fmtVal(a.over)}): ${quoted(a.text)}`;
     default:
       break;
   }
