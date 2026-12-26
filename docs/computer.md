@@ -1933,6 +1933,19 @@ What is heard joins the words in the box, marked as heard, and waits
 there, on a pause too: only Send sends, all of it together. The cross
 drops only what was being heard (`VoiceModel.add`, `ChatModel.join`).
 
+**Typing always wins.** The box keeps the keys while words are heard over
+it. A key puts what was heard in it, marked, with what is typed after:
+nothing is sent, a press or a held key is over, and hands-free listens on
+(`VoiceModel.takeWords`; on the iPhone a touch on the box does it too).
+Return is Send's while a press is heard, and never opens the microphone.
+
+**A listening is its chat's.** Another chat or KOS opened, or New chat,
+ends it, hands-free and a mute with it. What was being heard waits, unsent,
+for that chat's box, with the words it was dictated on to ("Not sent: kept
+in the other chat."; `ChatModel.hears`). It is not kept across a relaunch.
+A Send still waiting for the last words is called off by a Stop, the cross,
+a mute, a key or another chat, and by the line to KOS dropping.
+
 **Words heard are never lost.** A recognizer revises what it heard and
 also loses it: a last result that is empty or holds only the tail, a
 partial that starts over after a breath. What is shown and sent is never
@@ -1981,7 +1994,7 @@ chat already shows the same words from before. KOS for Chrome does the same
 
 **Hands-free is the owner's switch.** Once on, it stays on until the owner
 turns it off (the cross, **Stop listening** in the menu
-bar's panel), or one of exactly these happens: the display or the Mac
+bar's panel), or one of exactly these happens: another chat is opened; the display or the Mac
 sleeps, the screen locks or its saver starts, another user is switched to
 (`ListeningGuard`, on the watch computer sessions end on, `OwnerAway`); **Pause KOS on this Mac** is turned on; or macOS
 refuses the microphone or speech recognition, at first or because the
