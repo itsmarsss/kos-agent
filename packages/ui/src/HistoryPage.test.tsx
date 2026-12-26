@@ -71,6 +71,11 @@ function setup(over: Partial<HistoryPageProps> = {}, timeline: (ask?: Ask) => Pr
 const rowOf = (name: string): HTMLElement => screen.getByRole("button", { name: new RegExp(`^${name}`) }).closest("li")!;
 
 beforeEach(() => void vi.useFakeTimers({ toFake: ["Date"], now }));
+/** The timers faked too, from the same midday: faking again over a faked clock changes nothing. */
+const allTimers = (): void => {
+  vi.useRealTimers();
+  vi.useFakeTimers({ shouldAdvanceTime: true, now });
+};
 
 describe("History", () => {
   it("lists one row a run, by day, its name in words with its project, kind, steps and time taken", async () => {
@@ -191,7 +196,7 @@ describe("History", () => {
   });
 
   it("keeps the folds, the open pane and the focus as it polls, and reads again a run still going on an older page", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true, now });
+    allTimers();
     try {
       const going = run({ id: -1, status: "running", startedAt: now - 9 * 86_400_000, steps: 1 });
       const older: TimelinePage = { runs: [going], before: null, loose: [], looseFrom: 0 };
@@ -229,7 +234,7 @@ describe("History", () => {
   });
 
   it("says how far a search read when it stopped short, offers older, and does not search again as it polls", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true, now });
+    allTimers();
     try {
       const { pages } = setup({}, async (ask) => (ask?.q ? { runs: [], before: 7, loose: [], looseFrom: 0, scanned: 2000, stopped: true } : page));
       await screen.findByRole("list", { name: "Today" });
@@ -364,7 +369,7 @@ describe("History", () => {
   });
 
   it("drops a poll answered after an older page was read, so the older page stays and its rows are counted once", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true, now });
+    allTimers();
     try {
       const dayAgo = new Date(now - 9 * 86_400_000).setHours(0, 0, 0, 0);
       const older: TimelinePage = { runs: [run({ id: 0, ref: "c1", startedAt: now - 9 * 86_400_000 })], before: null, loose: [{ at: dayAgo, origin: "you", n: 3, failed: 0, last: dayAgo + 1000 }], looseFrom: 0 };
