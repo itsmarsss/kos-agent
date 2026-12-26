@@ -1863,6 +1863,11 @@ which chat it is about (`chat`), what that chat waits on (`waiting`) and
 whether the owner holds its session (`held`), and a device draws none for a
 chat it does not show, but for words of its own given back: those wait in the
 box of the chat they were sent to, or, that chat gone, in the one in sight.
+They stand there in the order they were sent, ahead of what was typed since,
+whichever came back first. Given back as KOS did not answer in time or the
+line dropped, and taken after all, they leave the box again with their files;
+a box the owner has touched since keeps them, and says "KOS took that after
+all." (`GivenBack`, as the side panel's `givenback.ts`).
 Words and the mode name their chat (`chat`). Each device keeps the chat it
 shows, whatever another device of its surface opens: it is drawn that
 chat's answers, asks, story and mode, and decides only that chat's asks. A
@@ -1974,7 +1979,8 @@ what was heard waits in the chat's box; what the owner had finished saying,
 its last words still on their way, goes at once (`Phone.leaveChat`). So it
 does, to the chat it was said in, before the owner's ask for another chat
 is sent (`ChatModel.leaveForAnother`); where KOS shows another by itself it
-waits in the box of the one left.
+waits in the box of the one left, or, with a New chat still on its way, in
+the box in sight.
 A Send still waiting for the last words is called off by a Stop, the cross,
 a mute, a key or another KOS, and by the line to KOS dropping.
 

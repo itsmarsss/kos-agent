@@ -62,6 +62,8 @@ public final class AttachmentTray: ObservableObject {
   private(set) var sent: [Sent] = []
   /// How many messages' files are held for that.
   private static let sentMost = 8
+  /// What came back to a box, by the words it went with, the files under the ids they have there.
+  private var returned: [Sent] = []
 
   public init() {}
 
@@ -94,6 +96,7 @@ public final class AttachmentTray: ObservableObject {
   public func take(with words: String) -> [File] {
     let taken = files
     if !taken.isEmpty { sent = (sent + [Sent(words: words, files: taken)]).suffix(Self.sentMost) }
+    returned.removeAll { back in back.files.contains { taken.contains($0) } }
     files = []
     note = nil
     return taken
@@ -118,7 +121,16 @@ public final class AttachmentTray: ObservableObject {
     case .wentBack(let words, let place):
       guard let at = sent.lastIndex(where: { $0.words == words }) else { return }
       let back = sent.remove(at: at).files.map(\.renewed)
+      returned = (returned + [Sent(words: words, files: back)]).suffix(Self.sentMost)
       if let place { others[place] = join(back, others[place]) } else { files = join(back, files) }
+    case .tookAfterAll(let words):
+      guard let at = returned.lastIndex(where: { $0.words == words }) else { return }
+      let back = returned.remove(at: at)
+      let theirs = { (file: File) in back.files.contains { $0.id == file.id } }
+      files.removeAll(where: theirs)
+      for place in others.keys { others[place]?.removeAll(where: theirs) }
+      // KOS may yet fail them.
+      sent = (sent + [back]).suffix(Self.sentMost)
     }
   }
 
@@ -128,6 +140,7 @@ public final class AttachmentTray: ObservableObject {
     files = []
     others = [:]
     sent = []
+    returned = []
     note = nil
   }
 
