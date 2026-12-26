@@ -71,7 +71,7 @@ function guestTablesIn(sql: string, prefixes: readonly string[]): string | undef
 }
 
 /** The names a statement uses, lowercased, values and comments taken out. */
-function namesIn(sql: string): string[] {
+export function namesIn(sql: string): string[] {
   return (codeOf(sql).match(/[A-Za-z_][A-Za-z0-9_]*/g) ?? []).map((n) => n.toLowerCase().replace(/^["`\[]|["`\]]$/g, ""));
 }
 

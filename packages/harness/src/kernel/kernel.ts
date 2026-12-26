@@ -95,7 +95,8 @@ import { PageWatchStore, type WatchLook } from "../ops/watches.js";
 import type { BuiltinFeature } from "../modules/builtins.js";
 import { MODULES_KEY, parseModuleSettings, withBuiltinEnabled } from "../modules/workspace.js";
 import { bootKernel, callerBlobOf } from "./boot.js";
-import { AccountText, ANY_ACCOUNT, type Holder, readAccount } from "./accounttext.js";
+import { AccountText, ANY_ACCOUNT, type Holder, readAccount, holdersRead } from "./accounttext.js";
+import { keepSafely, placedIn, ranFrom, watchCall, type AfterCallDeps, type FollowedCall } from "./aftercall.js";
 import { appsText, outsideName } from "./appvoice.js";
 import { fileHomeOf, homeNote } from "./home.js";
 import { ownJail } from "../sandbox/jail.js";
@@ -114,7 +115,7 @@ import type { CallerStore, Grant } from "../memory/callers.js";
 import { askOrigin, asksFull, budgetOf, performOutsideAction, schedulesFull } from "../mcpserver/actions.js";
 import { scheduleOf, type CallerLedger } from "../mcpserver/ledger.js";
 import { type BudgetUse, turnShare, yesPast } from "../mcpserver/budget.js";
-import { outsideHold, ownFolder, UNFOLLOWED, unfollowed, withheldFrom, type OutsideTurn } from "../mcpserver/ceiling.js";
+import { outsideHold, ownFolder, withheldFrom, type OutsideTurn } from "../mcpserver/ceiling.js";
 import type { SecretUses } from "../ops/secretuses.js";
 import type { PageLog } from "../memory/pages.js";
 import { FORGET_HOLD_MS, GLOBAL_SCOPE, projectScope, RECALL_MIN_SCORE } from "../memory/facts.js";
@@ -209,7 +210,7 @@ import { ENGINE_MODEL_KEY, ModelPicks } from "./modelpicks.js";
 import { Caretaker, MAINTENANCE, MAINTENANCE_BRIEF, reachesAll, type FixRequest } from "./caretaker.js";
 import { askAgainRefusal, CONTROL_SURFACES, controlElsewhere, Decisions, orphanFate, type DecisionOptions, type DecisionPlace, type DecisionResult } from "./decisions.js";
 import { assembleSystemPrompt, withoutTurnContext, channelGuidance } from "./context.js";
-import { GuardedTools, KILL_SWITCH_STOP, finishedAfterStop, untilAborted, type GuardedToolsDeps, type OutsideRules } from "./guarded.js";
+import { GuardedTools, KILL_SWITCH_STOP, finishedAfterStop, untilAborted, type OutsideRules } from "./guarded.js";
 import { ProgressBus } from "./progress.js";
 import { BEHAVIOUR_KEY, parseBehaviour, type Behaviour } from "./behaviour.js";
 import { parseMentions, writeMention, type ParsedMention } from "./mentions.js";
@@ -1132,6 +1133,16 @@ export class Kernel {
     this.fileMakers = new FileMakers(args.workspace.db, args.workspace.root);
     this.accountText = new AccountText(args.workspace.db, (path) => foldName(foldedPath(args.workspace.root, path)), () => this.callers.list().length > 0);
     args.pages.watch((event) => this.keepAccountText({ kind: "artifact", ref: event.id }));
+    args.manifest.follow = {
+      described: (slug) => {
+        this.accountText.clear({ kind: "project", ref: slug });
+        this.keepAccountText({ kind: "project", ref: slug });
+      },
+      withheld: (slug) => {
+        const app = outsideCaller();
+        return app !== undefined && this.keptFrom(app.id, { kind: "project", ref: slug });
+      },
+    };
     // A caller's running turn is held to the day's dollars at each model call it pays for.
     args.spend.onRecorded = (conversationId) => this.holdToBudget(conversationId);
     this.secretUses = args.secretUses;
@@ -1146,7 +1157,8 @@ export class Kernel {
       approvals: args.approvals,
       permissions: args.permissions,
       jobMadeAt: (id) => this.crons.get(id)?.createdAt,
-      rowWrites: this.rowWrites,
+      watch: (action, input, taint) =>
+        watchCall(this.afterCalls, { tool: action.tool, input, taint, chat: action.conversationId ?? undefined, job: action.job ?? undefined, home: this.permissionContextFor(action.tool, action.conversationId ?? undefined).home }),
       undo: (action, input) => (action.conversationId ? this.undoRecorder.watch({ key: `approval-${action.id}`, conversationId: action.conversationId }, action.tool, input, { home: this.fileHome(action.conversationId), wide: this.projectOf(action.conversationId) === MAINTENANCE.slug }) : undefined),
       homeOf: (conversationId) => ({ home: this.fileHome(conversationId ?? undefined), root: args.workspace.root }),
       audit: args.audit,
@@ -1163,9 +1175,7 @@ export class Kernel {
         }
       },
       onToolRan: (tool) => this.afterToolRan(tool),
-      onRan: (action, input, result) => this.followApproved(action.conversationId, action.tool, input, result),
       handleMessage: (text, opts) => this.resumeDecided(text, opts),
-      guestTables: () => this.guestTablePrefixes(),
       handsOn: (device, conversationId) => this.handsOn?.(device, conversationId),
       halted: () => this.killSwitch.halted,
       lapsesAt: (action) => approvalExpiry(action, this.behaviour(), args.approvals.isAwaited(action.id)),
@@ -4662,6 +4672,11 @@ export class Kernel {
       room: (path, bytes) => hasRoom(join(this.workspace.root, ownFolder(origin)), join(this.workspace.root, path), bytes),
       size: (path) => sizeOf(join(this.workspace.root, path)) ?? 0,
       kept: (kind, ref) => this.keptFrom(origin.id, { kind, ref }),
+      mayRead: (tool, input) => {
+        const home = this.permissionContextFor(tool, conversationId).home;
+        const call = { tool, input, place: placedIn(home), folder: ranFrom(input, home) };
+        return holdersRead(this.accountText, call, true).some((held) => this.keptFrom(origin.id, held));
+      },
       ownsSchedule: (id) => this.schedulesOf(origin.id).some((job) => job.id === id),
       schedulesFull: () => schedulesFull(this, origin),
       servers: [origin.name, ...(self ? [self] : [])],
@@ -4680,7 +4695,7 @@ export class Kernel {
       if (why === undefined) return undefined;
       // Whether the day's dollars are gone is known only when the owner decides, so every card says what a yes does then.
       const past = yesPast(this.callers.get(turn.caller.id)?.grant?.dailyUsd ?? 0);
-      return [why, ...(unfollowed(tool) ? [UNFOLLOWED] : []), ...(past ? [past] : [])].join(". ");
+      return [why, ...(past ? [past] : [])].join(". ");
     };
     return { waitForApproval: false, outside: { caller: turn.caller, holds, full: () => asksFull(this, turn.caller) } };
   }
@@ -5323,8 +5338,8 @@ export class Kernel {
   /** What the work running now makes may hold the accounts' text its chat holds, or its turn read. */
   private keepAccountText(made: Holder, chat: string | undefined = caller.getStore()): void {
     const from: Holder | undefined = chat === undefined ? undefined : { kind: "chat", ref: chat };
-    if (from && this.accountText.holds(from)) this.accountText.carry(from, made);
-    else if (readAccount(turnTaint()?.sources ?? [])) this.accountText.mark(made, [ANY_ACCOUNT]);
+    if (readAccount(turnTaint()?.sources ?? []) && !(from && this.accountText.holds(from))) this.accountText.mark(made, [ANY_ACCOUNT]);
+    else if (from) this.accountText.carry(from, made);
   }
 
   /** Whether a chat, a file or an artifact is kept from an outside app, by its grant as it is now: read so by the app itself and by any work of its (mcpserver/reads.ts, ceiling.ts). */
@@ -5350,8 +5365,14 @@ export class Kernel {
     }
   }
 
-  /** Follow a connected account's text through a call that ran: into the chat that read it, and into the file it wrote or copied. */
-  private followAccountText({ chat: here, tool, input, read, place }: Parameters<NonNullable<GuardedToolsDeps["accountText"]>>[0]): void {
+  /** Follow a call that ran: a connected account's text into the chat that read it and what it wrote or copied, and an app's program's files as that app's. */
+  private follow(call: FollowedCall): void {
+    this.followAccountText(call);
+    if (outsideCaller()) for (const path of [...call.files, ...call.wrote]) this.fileMakers.wrote(path, true);
+  }
+
+  private followAccountText(call: FollowedCall): void {
+    const { chat: here, tool, input, read, place } = call;
     const text = this.accountText;
     const file = (key: string): Holder | undefined => (typeof input[key] === "string" ? { kind: "file", ref: place(input[key]) } : undefined);
     const id = typeof input["id"] === "string" ? input["id"] : undefined;
@@ -5369,21 +5390,29 @@ export class Kernel {
       else if (tool === "files.read" && from) carry(from, chat);
       else if (ARTIFACT_READS.has(tool) && id !== undefined) carry({ kind: "artifact", ref: id }, chat);
       else if (CHAT_READS.has(tool) && id !== undefined) carry({ kind: "chat", ref: id }, chat);
+      else for (const held of holdersRead(text, call, app !== undefined)) carry(held, chat);
     }
+    // What it changed may hold what its chat does.
+    for (const ref of call.tables) this.keepAccountText({ kind: "table", ref }, here);
+    for (const ref of [...call.files, ...call.wrote]) this.keepAccountText({ kind: "file", ref }, here);
     if (from === undefined) return;
-    if (tool === "files.write" || tool === "files.edit") this.keepAccountText(from, here);
     const to = tool === "files.cp" || tool === "files.mv" ? file("to") : undefined;
     if (!to) return;
     carry(from, to);
     text.carryFolder(from.ref, to.ref);
   }
 
-  /** The same for a call the owner approved after its turn had gone on, which no turn's tool box saw. */
-  private followApproved(conversationId: string | null, tool: string, input: Record<string, unknown>, result: ToolExecution): void {
-    const home = this.permissionContextFor(tool, conversationId ?? undefined).home;
-    const place = (path: string): string => (home ? placePath(home, path).path : path);
-    this.followAccountText({ chat: conversationId ?? undefined, tool, input, read: this.registry.untrusted(tool, input, result, { place }), place });
-  }
+  /** What keeps the marks of every call that runs, a turn's or one approved after its turn (aftercall.ts). */
+  private readonly afterCalls: AfterCallDeps = {
+    registry: { untrusted: (...call) => this.registry.untrusted(...call) },
+    guestTables: () => this.guestTablePrefixes(),
+    taintedTables: { list: () => this.taintedTables(), add: (tables) => this.keepTaintedTables(tables) },
+    taintedFiles: { list: () => this.taintedFiles(), add: (paths) => this.keepTaintedFiles(paths) },
+    rowWrites: { watch: (...call) => this.rowWrites.watch(...call) },
+    chatTainted: (id) => this.chatTaints.of(id).length > 0,
+    marks: { files: (folder) => fileMarks(this.workspace.root, folder), tables: () => tableMarks(this.workspace.db) },
+    followed: (call) => this.follow(call),
+  };
 
   private keepTaintedFiles(paths: readonly string[]): void {
     const kept = this.taintedFiles();
@@ -5639,7 +5668,7 @@ export class Kernel {
     );
     if (!skill) return undefined;
     try {
-      return readFileSync(this.workspace.resolve(skill.file), "utf8");
+      return readFileSync(this.workspace.own(skill.file), "utf8");
     } catch {
       return undefined;
     }
@@ -5749,7 +5778,6 @@ export class Kernel {
             },
           }
         : {}),
-      registry: this.registry,
       secrets: this.secrets,
       audit: this.audit,
       approvals: this.approvals,
@@ -5800,21 +5828,10 @@ export class Kernel {
       ...(opts.taint ? { taint: opts.taint } : {}),
       ...(opts.said ? { said: opts.said } : {}),
       ...(opts.upkeep ? { upkeep: true } : {}),
-      guestTables: () => this.guestTablePrefixes(),
-      taintedTables: { list: () => this.taintedTables(), add: (tables) => this.keepTaintedTables(tables) },
-      rowWrites: this.rowWrites,
+      ...this.afterCalls,
+      registry: this.registry,
       // Maintenance's programs may write the whole workspace, whatever its folder.
       undo: (tool, input, place) => (opts.conversationId && opts.turnId ? this.undoRecorder.watch({ key: opts.turnId, conversationId: opts.conversationId }, tool, input, { ...place, wide: this.projectOf(opts.conversationId) === MAINTENANCE.slug }) : undefined),
-      chatTainted: (id) => this.chatTaints.of(id).length > 0,
-      taintedFiles: {
-        list: () => this.taintedFiles(),
-        add: (paths) => {
-          this.keepTaintedFiles(paths);
-          for (const path of paths) this.keepAccountText({ kind: "file", ref: path }, opts.conversationId);
-        },
-      },
-      accountText: (call) => this.followAccountText(call),
-      marks: { files: (folder) => fileMarks(this.workspace.root, folder), tables: () => tableMarks(this.workspace.db) },
       onQueued: (action) => {
         this.callTimer.asked(toolUse.getStore(), action.id);
         opts.onQueued?.(action);
@@ -6546,7 +6563,13 @@ export class Kernel {
     }
     try {
       if (verb === "query") return await pageQuery(this.workspace.reader, this.pageQueries, bridge, body.sql, body.params, { key: id });
-      if (verb === "write") return Array.isArray(body.writes) ? pageWrites(this.workspace.db, bridge, body.writes) : pageWrite(this.workspace.db, bridge, body);
+      if (verb === "write") {
+        const done = Array.isArray(body.writes) ? pageWrites(this.workspace.db, bridge, body.writes) : pageWrite(this.workspace.db, bridge, body);
+        // What a page an outside app made saves is that app's doing, whoever had it open: its table reads back as outside text.
+        const asked = (Array.isArray(body.writes) ? body.writes : [body]) as { table: string }[];
+        if (this.callerLedger.artifactMaker(id)) keepSafely("a page's save", () => this.keepTaintedTables(asked.map(({ table }) => table)));
+        return done;
+      }
       if (verb === "file") return pageFile(this.workspace, bridge, body.path);
       return this.pages.applyEdit(id, body.edit as ArtifactEdit, body.base, body.keep === "mine" ? { keep: "mine" } : {});
     } catch (err) {
@@ -6824,8 +6847,16 @@ export class Kernel {
     // A schedule another program made spends from that program's daily budget: past it, the run is left out, and said so in Runs.
     const maker = outsideCaller();
     if (maker && !this.mayAct(maker.id)) return { ran: false, reason: "grant" };
-    if (maker && budgetOf(this, this.callers.get(maker.id) ?? { id: maker.id, grant: null }).over) return { ran: false, reason: "budget" };
-    return this.runJob(job, maker);
+    if (!maker) return this.runJob(job, undefined);
+    const budget = budgetOf(this, this.callers.get(maker.id) ?? { id: maker.id, grant: null });
+    if (budget.over) return { ran: false, reason: "budget" };
+    // Counted now, with its share of the day held, as a job asked for is: schedules due together are each held to what the ones before left.
+    const hold = job.type === "actions" ? undefined : this.callerLedger.reserve(maker.id, this.jobPlace(job), turnShare(budget));
+    try {
+      return await this.runJob(job, maker);
+    } finally {
+      hold?.end();
+    }
   }
 
   private async runJob(job: CronJob, maker: OutsideCaller | undefined): Promise<CronExecResult> {

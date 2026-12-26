@@ -7,9 +7,8 @@ import type { ToolRisk } from "../risk/tiers.js";
 import { placeSecrets, type SecretSlots } from "../secrets/inject.js";
 import type { SecretsRegistry } from "../secrets/secrets.js";
 import { deletesData } from "../risk/learned.js";
-import { readFrom } from "../risk/untrusted.js";
 import { Taint } from "../risk/taint.js";
-import type { RowWrites } from "./rowmarks.js";
+import { keepSafely } from "./aftercall.js";
 import type { ToolExecution } from "../agent/registry.js";
 import { approvedAs, askOrder, attendance, callKey, caller, guested, outsideJob, ownership, scheduled, tainting, type OutsideCaller } from "./caller.js";
 import { primarySessionId } from "./session.js";
@@ -149,8 +148,8 @@ export interface DecisionResult {
 }
 
 export interface DecisionsDeps {
-  /** What an approved call writes, kept as a guarded call's is (kernel/rowmarks.ts). */
-  rowWrites?: RowWrites;
+  /** Looks at what an approved call could change before it runs, and returns what keeps what it read and left: the one function a turn's own calls have (kernel/aftercall.ts). */
+  watch?: (action: PendingAction, input: Record<string, unknown>, taint: Taint) => (result: ToolExecution) => void;
   /** Journals a yes that runs after its turn ended, as a turn of its own in the asking chat (undo/). */
   undo?: (action: PendingAction, input: Record<string, unknown>) => (() => void) | undefined;
   ownerId: string;
@@ -200,11 +199,7 @@ export interface DecisionsDeps {
   inConversation: <T>(conversationId: string | null, work: () => Promise<T>) => Promise<T>;
   /** Something a tool did that the kernel must notice, e.g. a schedule changed. */
   onToolRan: (tool: string) => void;
-  /** A call run here on a yes, as it ends and still as the asker's: no tool box saw it, so what it read and wrote is followed from here. */
-  onRan?: (action: PendingAction, input: Record<string, unknown>, result: ToolExecution) => void;
   /** Carry a held turn on; `unattended` when nobody started the turn that asked (a schedule's run), so it is resumed as that run. */
-  /** Table prefixes of projects a guest may write in, for what an approved call read. */
-  guestTables?: () => readonly string[];
   /** `approved` is which way it went. `job` is the held action's own job, when a schedule's run asked: the only way a carried-on turn is that job's run. */
   handleMessage: (text: string, opts: { sessionId: string; userId: string; origin: "system"; approved: boolean; unattended?: boolean; tainted?: readonly TaintSource[]; job?: number }) => Promise<{ reply: string }>;
   /**
@@ -421,6 +416,8 @@ export class Decisions {
       return done({ ok: true, message: r.content, isError: r.isError });
     }
 
+    // What the asking turn had read, and then what the approved call does: the turn carried on is as tainted as both.
+    const taint = new Taint(action.taint ?? []);
     const result = await d.queue.enqueue(async () => {
       // Secrets only in the slots the tool declared, as GuardedTools places them.
       const placed = placeSecrets(action.tool, stored, d.registry.secretSlots(action.tool), d.secrets, { conversationId: action.conversationId, attended: action.attended, guest: action.guest !== null && action.guest !== undefined });
@@ -428,7 +425,7 @@ export class Decisions {
       // as its job's run when a schedule asked, with what that run had read.
       // And for the caller whose chat it is, when it is another program's: what it makes is that caller's, and the accounts stay shut.
       const asAsked = <T>(work: () => Promise<T>): Promise<T> =>
-        outsideJob.run(origin, () => scheduled.run(action.job ?? undefined, () => tainting.run(new Taint(action.taint ?? []), () => guested.run(action.guest ?? undefined, () =>
+        outsideJob.run(origin, () => scheduled.run(action.job ?? undefined, () => tainting.run(taint, () => guested.run(action.guest ?? undefined, () =>
           attendance.run(action.attended, () =>
             ownership.run(action.owner && action.attended, () =>
               d.inConversation(action.conversationId, () => (action.conversationId ? caller.run(action.conversationId, work) : work())),
@@ -441,19 +438,17 @@ export class Decisions {
             // Judged again now, as the guarded path judges a call: what the tool refuses is not run on an old yes.
             const refused = await d.registry.refusal?.(action.tool, stored);
             if (refused) return { content: refused, isError: true };
-            const rows = d.rowWrites?.watch(action.tool, placed.input, (action.taint ?? []).length > 0, action.job ?? undefined);
             const journaled = d.undo?.(action, stored);
             try {
               const ran = createOnly ? { ...placed.input, createOnly: true } : placed.input;
-              const done = await approvedAs.run({ id, by, call: callKey(action.tool, ran), askedOrder: askOrder(id, action.againOf ?? undefined) }, async () => {
+              const settle = d.watch?.(action, ran, taint);
+              return await approvedAs.run({ id, by, call: callKey(action.tool, ran), askedOrder: askOrder(id, action.againOf ?? undefined) }, async () => {
                 const out = await d.registry.execute(action.tool, ran);
-                if (!out.isError) d.onRan?.(action, ran, out);
+                settle?.({ ...out, content: d.secrets.scrub(out.content) });
                 return out;
               });
-              if (!done.isError) rows?.();
-              return done;
             } finally {
-              journaled?.();
+              keepSafely(`${action.tool} ran, and its undo was not kept`, () => journaled?.());
             }
           });
       // What it answered is scrubbed before the audit and the resumed turn read it.
@@ -461,7 +456,7 @@ export class Decisions {
       const kept = d.registry.audited?.(action.tool, stored, r) ?? { args: stored, result: r.content };
       // A step of the run that asked, however long after it the yes came.
       d.audit.record({ tool: action.tool, args: kept.args, result: kept.result, isError: r.isError, riskTier: "risky", userId: by, decidedVia: how.via, approvalId: id, ...(action.conversationId ? { conversationId: action.conversationId } : {}), ...(action.runId !== null ? { runId: action.runId } : {}) });
-      if (!r.isError) d.onToolRan(action.tool);
+      if (!r.isError) keepSafely(`${action.tool} ran, and KOS did not take it up`, () => d.onToolRan(action.tool));
       return r;
     }, action.conversationId ?? SHARED_LANE);
 
@@ -475,9 +470,7 @@ export class Decisions {
     let reply: string | undefined;
     let stuck: string | undefined;
     try {
-      // The turn carried on is as tainted as the one that asked, and by what the approved call itself read.
-      const read = readFrom(action.tool, stored, result.content, { guestTables: d.guestTables?.() ?? [] });
-      const tainted = [...(action.taint ?? []), ...(read ? [read] : [])];
+      const tainted = taint.sources;
       reply = (await outsideJob.run(origin, () => d.handleMessage(this.resumeText(sessionId, outcome), { sessionId, userId: by, origin: "system", approved: true, ...(action.attended ? {} : { unattended: true }), ...(tainted.length ? { tainted } : {}), ...(action.job != null ? { job: action.job } : {}) }))).reply;
     } catch (err) {
       stuck = err instanceof Error ? err.message : String(err);

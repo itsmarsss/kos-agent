@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { PendingAction } from "../ops/approvals.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
 import { approvedAs, caller, isAttended, isOwnerTurn } from "./caller.js";
+import { watchCall } from "./aftercall.js";
 import { askAgainRefusal, Decisions, decidedHow, decidedLine, detachedAs, jobConsent, orphanFate, type DecisionsDeps } from "./decisions.js";
 
 function pending(over: Partial<PendingAction> = {}): PendingAction {
@@ -102,8 +103,9 @@ describe("approving", () => {
   it("carries the asking turn's taint into the turn it resumes, with what the approved call itself read", async () => {
     const seen: unknown[] = [];
     const resume = { handleMessage: async (_text: string, opts: { tainted?: unknown }) => { seen.push(opts.tainted); return { reply: "ok" }; } };
+    const watch: DecisionsDeps["watch"] = (action, input, taint) => watchCall({ registry: { untrusted: () => undefined } }, { tool: action.tool, input, taint });
     const asked = pending({ tool: "http.fetch", args: JSON.stringify({ url: "https://news.example/a" }), taint: [{ kind: "mail", where: "x@evil.example" }] });
-    await new Decisions(deps(asked, false, resume).d).approve(5, undefined, { surface: "dashboard" });
+    await new Decisions(deps(asked, false, { ...resume, watch }).d).approve(5, undefined, { surface: "dashboard" });
     expect(seen.at(-1)).toEqual([{ kind: "mail", where: "x@evil.example" }, { kind: "page", where: "news.example" }]);
     await new Decisions(deps(pending(), false, resume).d).approve(5, undefined, { surface: "dashboard" });
     expect(seen.at(-1)).toBeUndefined();

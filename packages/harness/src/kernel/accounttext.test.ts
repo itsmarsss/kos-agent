@@ -71,4 +71,20 @@ describe("where an account's text has gone", () => {
     expect(old.prepare(`SELECT DISTINCT account FROM account_text`).pluck().all()).toEqual([ANY_ACCOUNT]);
     expect(old.prepare(`SELECT COUNT(*) FROM account_text WHERE kind = 'log'`).pluck().get()).toBe(0);
   });
+
+  it("keeps what was copied from such a chat before the first key, by way of another too, and nothing of a plain one", () => {
+    const old = new Database(":memory:") as Db;
+    ensureAuditSchema(old);
+    old.exec(`CREATE TABLE chat_taint (conversation_id TEXT PRIMARY KEY, sources TEXT)`);
+    const row = old.prepare(`INSERT INTO audit_log (tool, args, result, is_error, conversation_id, created_at) VALUES (?, '{}', '', 0, ?, 1)`);
+    row.run("connections.mail_read", "used");
+    row.run("files.read", "plain");
+    let apps = false;
+    const upgraded = new AccountText(old, (path) => path, () => apps);
+    upgraded.carry(chat("used"), chat("fork"));
+    upgraded.carry(chat("fork"), file("notes/said.md"));
+    upgraded.carry(chat("plain"), file("notes/plain.md"));
+    apps = true;
+    expect([chat("fork"), file("notes/said.md"), file("notes/plain.md")].map((at) => upgraded.keptFrom(at, app(1)))).toEqual([true, true, false]);
+  });
 });

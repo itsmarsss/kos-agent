@@ -97,6 +97,8 @@ function toProject(row: Row): Project {
  */
 export class ProjectManifest {
   private readonly origins: Origins;
+  /** What follows a connected account's text into a description, and keeps one that may hold it from an outside app's work: the kernel's (kernel/accounttext.ts). */
+  follow?: { described(slug: string): void; withheld(slug: string): boolean };
 
   constructor(
     private readonly db: Db,
@@ -141,7 +143,13 @@ export class ProjectManifest {
         ts,
       });
     this.origins.remake("project", slug);
+    this.follow?.described(slug);
     return this.get(slug)!;
+  }
+
+  private told(row: Row): Project {
+    const project = toProject(row);
+    return project.description !== null && this.follow?.withheld(row.slug) ? { ...project, description: null } : project;
   }
 
   /** Every project's name, for the name check. */
@@ -156,14 +164,14 @@ export class ProjectManifest {
         `${SELECT} WHERE module = ? ORDER BY last_touched_at DESC`,
       )
       .all(module) as Row[];
-    return rows.map(toProject);
+    return rows.map((row) => this.told(row));
   }
 
   get(slug: string): Project | undefined {
     const row = this.db
       .prepare(`${SELECT} WHERE slug = ?`)
       .get(slug) as Row | undefined;
-    return row ? toProject(row) : undefined;
+    return row ? this.told(row) : undefined;
   }
 
   list(status?: ProjectStatus): Project[] {
@@ -178,7 +186,7 @@ export class ProjectManifest {
             .prepare(`${SELECT} ORDER BY last_touched_at DESC`)
             .all()
     ) as Row[];
-    return rows.map(toProject);
+    return rows.map((row) => this.told(row));
   }
 
   /** Bump last-touched, the freshness signal retrieval weights active over cold. */
@@ -199,12 +207,13 @@ export class ProjectManifest {
     if (!current) throw new Error(`no project called ${slug}`);
     const name = patch.name === undefined ? current.name : assertName(patch.name, { noun: "project", taken: this.names().filter((n) => n !== current.name) });
     const type = patch.type === undefined ? current.type : patch.type.trim() || current.type;
-    const description = patch.description === undefined ? current.description : (patch.description?.trim() ?? null) || null;
-    this.db
-      .prepare(`UPDATE manifest SET name = ?, type = ?, description = ?, last_touched_at = ? WHERE slug = ?`)
-      .run(name, type, description, this.now(), slug);
-    // A description written anew is its writer's.
-    if (patch.description !== undefined) this.origins.remake("project", slug);
+    this.db.prepare(`UPDATE manifest SET name = ?, type = ?, last_touched_at = ? WHERE slug = ?`).run(name, type, this.now(), slug);
+    if (patch.description !== undefined) {
+      this.db.prepare(`UPDATE manifest SET description = ? WHERE slug = ?`).run(patch.description?.trim() || null, slug);
+      // A description written anew is its writer's.
+      this.origins.remake("project", slug);
+      this.follow?.described(slug);
+    }
     return this.get(slug)!;
   }
 

@@ -10,7 +10,7 @@ import { AFTER_PATCH } from "../systems/artifactcheck.js";
 import { ARTIFACT_KINDS, WORKSPACE_SCOPE, isArtifactKind } from "@kos/shared";
 import { maintains, reachable, type Reach } from "./fence.js";
 import { reachOf } from "./sql.js";
-import { caller, turn, turnTaint } from "../kernel/caller.js";
+import { outsideCaller, caller, turn, turnTaint } from "../kernel/caller.js";
 import { ownerKey, ownerOfRecord, type PageOwner, type PageStore } from "../systems/pages.js";
 import { INDEX } from "../systems/artifactfiles.js";
 import type { HtmlPage } from "@kos/shared";
@@ -313,7 +313,13 @@ function defineSystemsTools(ctx: ModuleContext): void {
       }
       return JSON.stringify(manifest.list());
     },
-    { floor: "safe" },
+    {
+      floor: "safe",
+      untrusted: () => {
+        const by = manifest.list().find((p) => p.by !== undefined && p.by !== outsideCaller()?.name)?.by;
+        return by === undefined ? undefined : { kind: "agent", where: by };
+      },
+    },
     { tags: ["systems"] },
   );
 

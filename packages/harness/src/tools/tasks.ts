@@ -6,6 +6,7 @@ import { maintains, reachable } from "./fence.js";
 import { reachOf } from "./sql.js";
 import { dueOf, type TaskMade, TaskMakers, writeDue } from "../calendar/tasks.js";
 import { outsideName } from "../kernel/appvoice.js";
+import { readFrom } from "../risk/untrusted.js";
 
 /**
  * First-party multi-instance tasks module. Blueprint = this module; each
@@ -232,7 +233,15 @@ function defineTasksTools(ctx: ModuleContext): void {
         }),
       );
     },
-    { floor: "safe" },
+    {
+      floor: "safe",
+      // Rows an outside app's work, a guest or a turn that had read outside text wrote are as untrusted read here as through sql.
+      untrusted: (input, result, context) => {
+        const slug = str(input, "instance");
+        const by = result.isError ? undefined : /"made_by":"([\w-]+)/.exec(result.content)?.[1];
+        return by === undefined ? readFrom("sql", { sql: `SELECT * FROM ${itemsTable(slug)}` }, "", context) : { kind: "agent", where: by };
+      },
+    },
     { tags: ["tasks"] },
   );
 
