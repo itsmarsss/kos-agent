@@ -72,6 +72,8 @@ private struct MenuCardHost: ViewModifier {
               .transition(still ? .opacity : .opacity.combined(with: .scale(scale: 0.98, anchor: Self.hinge(anchor, above: card.above, in: box.size))))
           }
         }
+        // Fading out, it is no longer in the way of a press.
+        .allowsHitTesting(!cards.isEmpty)
       }
       .animation(Theme.hover, value: cards.map(\.id))
       #if os(macOS)
