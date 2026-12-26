@@ -521,4 +521,29 @@ describe.skipIf(!CHROME)("the message box in the dashboard's page, in a real Chr
     await key("Home");
     expect(await on()).toBe("Ask");
   }, 30_000);
+
+  it("says a file's name whole where there is room, and cuts a long one in its middle with its ending kept", async () => {
+    const names = ["outline.pdf", "notes.md", "Early careers reading list for the spring term.pdf"];
+    for (const [width, zoom] of [[1280, 100], [380, 100], [320, 200]] as const) {
+      const what = `${width} at ${zoom}%`;
+      await open(width, { text: zoom });
+      await value(`(() => { const into = document.querySelector('.chats-composer input[type="file"]'), held = new DataTransfer(); for (const name of ${JSON.stringify(names)}) held.items.add(new File(["words"], name, { type: "text/plain" })); into.files = held.files; into.dispatchEvent(new Event("change", { bubbles: true })); return true; })()`);
+      await until("document.querySelectorAll('.composer-over .strip-item').length === 3");
+      await pause(300);
+      const files = await value<{ said: string; cut: boolean; inside: boolean; square: number; cross: number }[]>(`(() => {
+        const box = ${SHELL};
+        return [...document.querySelectorAll(".composer-over .strip-item")].map((el) => {
+          const name = el.querySelector(".strip-name"), r = el.getBoundingClientRect(), tile = el.querySelector(".strip-tile").getBoundingClientRect(), x = el.querySelector(".strip-x").getBoundingClientRect();
+          return { said: (name.querySelector("[aria-hidden]") ?? name).textContent, cut: name.scrollWidth > name.clientWidth, inside: r.left >= box.left && r.right <= box.right, square: Math.round(tile.width - tile.height), cross: Math.abs(x.left + x.width / 2 - tile.right) };
+        });
+      })()`);
+      expect(files.slice(0, 2).map((f) => [f.said, f.cut]), what).toEqual([["outline.pdf", false], ["notes.md", false]]);
+      expect(files[2]!.said, what).toMatch(/^Ear.*….*\.pdf$/);
+      for (const f of files) {
+        expect([f.cut, f.inside, f.square], `${what}: ${f.said}`).toEqual([false, true, 0]);
+        // The cross stays on the corner of its picture, however long the name under it.
+        expect(f.cross, `${what}: ${f.said}`).toBeLessThan(12 * (zoom / 100));
+      }
+    }
+  }, 60_000);
 });
