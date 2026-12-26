@@ -287,7 +287,7 @@ function activate(ctx: ModuleContext, deps: CronToolDeps): void {
   ctx.registerTool(
     {
       name: "cron.remove",
-      description: "Delete a scheduled job by id.",
+      description: "Delete a scheduled job by id. What the owner let it do without asking goes with it, and its chat is archived.",
       inputSchema: {
         type: "object",
         properties: { id: { type: "number" } },

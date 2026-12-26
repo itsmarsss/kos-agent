@@ -564,7 +564,7 @@ export function CronEditor({
 
       {job && onDelete && (
         <div className="cron-delete">
-          <ConfirmButton label="Delete schedule" className="btn btn--danger" text={`Delete “${jobTitle(job.name)}” and its runs?`} onConfirm={() => onDelete(job.id)} />
+          <ConfirmButton label="Delete schedule" className="btn btn--danger" text={`Delete “${jobTitle(job.name)}”, runs and permissions?`} onConfirm={() => onDelete(job.id)} />
         </div>
       )}
 
