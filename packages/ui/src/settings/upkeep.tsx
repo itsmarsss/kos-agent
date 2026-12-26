@@ -65,17 +65,16 @@ export function UpkeepCard(): ReactElement {
   return (
     <SettingsCard
       title="Upkeep"
-      sub="KOS keeps its memory itself, on these schedules. Switch them on or off, or run one now."
-      {...(unread ? { note: `Unread by memory: ${unread.count.toLocaleString("en")} messages, ${charsWords(unread.chars)}. Behaviour can also start Memory: Read whenever enough is unread.` } : {})}
+      {...(unread ? { note: `Unread by memory: ${unread.count.toLocaleString("en")} messages, ${charsWords(unread.chars)}.` } : {})}
     >
-      {crons !== null && jobs.length === 0 && <SettingRow label="Not set up" description="Memory's schedules are not on this host." />}
+      {crons !== null && jobs.length === 0 && <SettingRow label="Not set up" />}
       {jobs.map((job) => (
         <SettingRow
           key={job.name}
           label={jobTitle(job.name)}
           field={jobTitle(job.name)}
-          description={SYSTEM_SCHEDULE_ABOUT[job.name as (typeof JOBS)[number]]}
-          more={`${job.enabled ? scheduleWords(job.schedule) : "Off"} · ${job.task === "cheap" ? "the cheap model" : "the model for thinking"} · ${job.lastRunAt ? `last run ${lastRunWords(job.lastRunAt)}` : "never run"}`}
+          about={SYSTEM_SCHEDULE_ABOUT[job.name as (typeof JOBS)[number]]}
+          description={`${job.enabled ? scheduleWords(job.schedule) : "Off"} · ${job.task === "cheap" ? "the cheap model" : "the model for thinking"} · ${job.lastRunAt ? `last run ${lastRunWords(job.lastRunAt)}` : "never run"}`}
           {...(said[job.id] ? { below: <p className="setting-said">{capWords(said[job.id]!, SAID_MOST)}</p> } : {})}
         >
           <button type="button" className="btn btn--sm" disabled={busy === job.id} onClick={() => run(job)}>
@@ -91,7 +90,7 @@ export function UpkeepCard(): ReactElement {
 type Reach = "memory" | CallerGrant["mode"];
 const REACH = [["memory", "Memory only"], ["read", "Read chats and files"], ["act", "Read and run jobs"]] as const;
 /** What reading KOS shows an app of the owner's connected accounts: as mcpserver/reads.ts keeps it. */
-const READ_SAYS = "Reads every chat, file, artifact and run. Text from a connected account it was not given shows by name only, except in copies KOS cannot trace: what you pasted, a program wrote, or memory kept.";
+const READ_SAYS = "Reads every chat, file, artifact and run; may add memory and events. Accounts not granted are withheld, except copies KOS cannot trace.";
 const NEW_APP = { name: "", tags: "", writeGlobal: false, reach: "memory" as Reach, dailyJobs: "20", dailyUsd: "5", accounts: [] as string[] };
 
 /** A grant in a few words, for its app's row. */
@@ -150,9 +149,9 @@ export function OtherAppsCard(): ReactElement {
     );
   };
   return (
-    <SettingsCard title="Other apps" sub="Another program with its own key and a corner of memory of its own. It sees what KOS knows about you only under the tags you allow, adds to it only if you say so, and never sees a project or another app.">
+    <SettingsCard title="Other apps" sub="It sees what KOS knows about you only under the tags you allow, adds to it only if you say so, and never sees a project or another app.">
       {issued && (
-        <SettingRow label={`Key for ${issued.name}`} description="Copy it now; it is not stored and cannot be shown again." below={<code className="setting-key">{issued.token}</code>} />
+        <SettingRow label={`Key for ${issued.name}`} description="Copy it now: it is not stored and cannot be shown again." below={<code className="setting-key">{issued.token}</code>} />
       )}
       {callers.map((c) => (
         <SettingRow
@@ -167,11 +166,10 @@ export function OtherAppsCard(): ReactElement {
       <SettingRow
         label="Add an app"
         wide
-        description={`${callers.length === 0 ? "No other apps yet. " : ""}Its name, the tags it may see (* for all), and whether it may add to what KOS knows; then give its key to the other program.`}
         below={
           <div className="setting-new-app">
             <input className="kos-input" aria-label="Its name" placeholder="Its name, such as resume-ops" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
-            <input className="kos-input" aria-label="Tags it may see" placeholder="Tags it may see: career, resume" value={draft.tags} onChange={(e) => setDraft({ ...draft, tags: e.target.value })} />
+            <input className="kos-input" aria-label="Tags it may see" placeholder="Tags it may see: career, resume, or * for all" value={draft.tags} onChange={(e) => setDraft({ ...draft, tags: e.target.value })} />
             <label className="set-toggle">
               <Switch label="May add to what KOS knows" on={draft.writeGlobal} onChange={(on) => setDraft({ ...draft, writeGlobal: on })} />
               <span>May add to what KOS knows</span>

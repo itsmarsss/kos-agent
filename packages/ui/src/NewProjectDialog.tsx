@@ -65,7 +65,6 @@ export function NewProjectDialog({ open, onClose, onCreate, taken = [] }: NewPro
     <Drawer
       open={open}
       title="New project"
-      subtitle="A name and a kind; empty until you or KOS put something in it"
       onClose={onClose}
       footer={
         <SheetFoot
@@ -101,7 +100,7 @@ export function NewProjectDialog({ open, onClose, onCreate, taken = [] }: NewPro
             }}
           />
         </Field>
-        <Field label="Kind" hint="Empty to begin with: a chat of its own, and nothing else until you or KOS put something there.">
+        <Field label="Kind">
           <Select
             className="settings-select"
             label="Kind"

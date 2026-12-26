@@ -46,7 +46,7 @@ describe("Other apps", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "Its name" }), { target: { value: "notes-app" } });
     // Memory only until said otherwise: no budget to set.
     expect(screen.queryByRole("spinbutton", { name: "Jobs a day" })).toBeNull();
-    expect(screen.queryByText(/shows by name only/)).toBeNull();
+    expect(screen.queryByText(/are withheld/)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Read and run jobs" }));
     // What reading shows is said before the key is made.
     expect(screen.getByText(/Reads every chat, file, artifact and run/)).toBeTruthy();

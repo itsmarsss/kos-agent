@@ -403,7 +403,8 @@ public enum ChatEvent: Sendable {
   case open
   /// The owner's words, with the ids of the files sent ahead of them (`attach`). `said` marks words the microphone
   /// heard (`voice`): KOS reads no command in them, and keeps the mark with the message. Heard while KOS worked the
-  /// device (`duringSession`), the turn that takes them is tainted as by text off the screen.
+  /// device (`duringSession`), the turn that takes them is tainted as by text off the screen. Sent later from the
+  /// box, they say how long ago they were heard (`heardAgo`), for KOS to look back at its sessions then.
   case send(text: String, beside: Beside, quote: Quote? = nil, files: [String] = [], said: Said = .typed)
   /// One part of a file, ahead of the words it goes with.
   case attach(AttachmentPart)
@@ -432,13 +433,14 @@ public enum ChatEvent: Sendable {
   case push(PushToken)
 
   /// The event as a frame for the line.
-  public func frame() throws -> Data {
+  public func frame(now: Date = Date()) throws -> Data {
     switch self {
     case .open: return try Outbound.chatEvent("chat.open", data: Empty())
     case .send(let text, let beside, let quote, let files, let said):
       return try Outbound.chatEvent(
         "chat.send",
-        data: Send(text: text, beside: beside, quote: quote, files: files.isEmpty ? nil : files, voice: said.spoken ? true : nil, duringSession: said.duringSession ? true : nil))
+        data: Send(text: text, beside: beside, quote: quote, files: files.isEmpty ? nil : files, voice: said.spoken ? true : nil, duringSession: said.duringSession ? true : nil,
+          heardAgo: said.heardAgo(now)))
     case .attach(let part): return try Outbound.chatEvent("chat.attach", data: part)
     case .stop: return try Outbound.chatEvent("chat.stop", data: Empty())
     case .mentions(let q): return try Outbound.chatEvent("chat.mentions", data: Mentions(q: q))
@@ -467,6 +469,7 @@ public enum ChatEvent: Sendable {
     let files: [String]?
     let voice: Bool?
     let duringSession: Bool?
+    let heardAgo: [Int]?
   }
   private struct Open: Encodable {
     let id: String

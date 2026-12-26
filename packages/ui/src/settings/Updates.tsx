@@ -16,6 +16,31 @@ function when(ms: number | null): string {
   return `${commitDay(at.toISOString()) ?? ""}, ${at.toLocaleTimeString("en", { hour: "2-digit", minute: "2-digit", hour12: false })}`;
 }
 
+/**
+ * Whether the running commit is newer than what the updater saw at `at`. A
+ * branch only moves forward, so a commit made after the updater looked is
+ * past the head it saw: updated by hand since, and what it said of that head
+ * (held, or waiting) is over. False when the commit's date is not known, or
+ * is ahead of the clock and so says nothing.
+ */
+function newerThan(version: UpdateView["version"], at: number | null | undefined): boolean {
+  const made = version?.date ? Date.parse(version.date) : NaN;
+  return at != null && made > at && made <= Date.now();
+}
+
+/** The update the updater holds for the owner's hand, by its commit; null when there is none, or KOS already runs past it. */
+export function heldCommit({ version, status, available }: Pick<UpdateView, "version" | "status" | "available">): string | null {
+  if (available && available.held.length > 0 && !newerThan(version, status?.checkedAt)) return available.sha;
+  const last = status?.last;
+  if (last?.result !== "held" || !last.to || last.to === version?.sha) return null;
+  // KOS runs what it ran when this was held (gone back to it, perhaps, after a hand update): still ahead, whatever was seen in between.
+  if (last.from && last.from === version?.sha) return last.to;
+  if (newerThan(version, last.finished)) return null;
+  // Looked again since, and the head on origin is what KOS runs.
+  if (status!.available === null && (status!.checkedAt ?? 0) > (last.finished ?? 0)) return null;
+  return last.to;
+}
+
 /** What the updater is doing, in a pill, while it is doing something. */
 function progress(status: UpdateStatus | null, requested: number | null): { tone: Tone; words: string } | null {
   if (status?.state === "building") return { tone: "warn", words: "Building" };
@@ -108,19 +133,24 @@ export function UpdatesCard({ contained }: { contained: boolean }): ReactElement
   if (!view) {
     return (
       <SettingsCard title={contained ? "Version and updates" : "Version"}>
-        <SettingRowsLoading rows={contained ? 2 : 1} />
+        <SettingRowsLoading rows={contained ? 2 : 1} fact />
       </SettingsCard>
     );
   }
-  const { version, status, available } = view;
+  const { version, status } = view;
+  // Updated by hand since the updater looked: what it saw then says nothing of what waits now.
+  const outdated = newerThan(version, status?.checkedAt);
+  const available = outdated ? null : view.available;
   const busy = progress(status, view.requested);
   // An update the updater holds for the owner: one that changes Compose, an image, the updater or CI, or a Compose project it refused.
-  const heldSha = available && available.held.length > 0 ? available.sha : status?.last?.result === "held" && status.last.to && status.last.to !== version?.sha ? status.last.to : null;
+  const heldSha = heldCommit(view);
   const updateNow = (): void => {
     void api.updateNow().then(
       (v) => {
         setView(v);
-        toast.success(available ? "Update asked for" : "Check asked for", { description: "The VM takes it within a minute. It updates once main's checks passed and no chat is running." });
+        if (available && !heldSha) toast.success("Update asked for", { description: "Within a minute, once main's checks passed and no chat is running." });
+        // The updater knows one request: a check that finds nothing held goes on to update.
+        else toast.success("Check asked for", { description: "Updates and restarts KOS if nothing is held." });
       },
       (err: unknown) => toast.error(err),
     );
@@ -139,7 +169,7 @@ export function UpdatesCard({ contained }: { contained: boolean }): ReactElement
     <SettingsCard title={contained || view.installed ? "Version and updates" : "Version"} {...(note ? { note } : {})}>
       <Row
         label="Version"
-        description={version ? [day, version.branch ? `on ${version.branch}` : null].filter(Boolean).join(", ") || "The commit KOS was built from." : "Not known: this KOS was built without its commit (kosc build sets it)."}
+        description={version ? [day, version.branch ? `on ${version.branch}` : null].filter(Boolean).join(", ") || undefined : "Not known: built without its commit."}
       >
         {version &&
           (versionUrl ? (
@@ -161,6 +191,8 @@ export function UpdatesCard({ contained }: { contained: boolean }): ReactElement
                 <Pill tone="warn">Needs a hand update</Pill>
               ) : available ? (
                 <Pill tone="accent">{`Update available: ${commitCount(available.count)}`}</Pill>
+              ) : outdated ? (
+                <Pill>Updated since the check</Pill>
               ) : (
                 <Pill tone="ok">Up to date</Pill>
               )
@@ -170,7 +202,7 @@ export function UpdatesCard({ contained }: { contained: boolean }): ReactElement
                   below: (
                     <div className="update-hand">
                       <p>
-                        An update changes what builds or runs as root on the VM, or the VM's setup changed, so KOS does not take it by itself. These steps are the same for every update: read the change on the VM, from GitHub, not on this page, which KOS itself serves.
+                        Changes the VM's setup, or what builds or runs as root. Read it on the VM, from GitHub, not here.
                       </p>
                       <pre className="update-hand-steps">{handSteps(window.location.hostname)}</pre>
                     </div>
@@ -188,23 +220,24 @@ export function UpdatesCard({ contained }: { contained: boolean }): ReactElement
               </>
             }
           >
-            <button type="button" className={`btn btn--sm${available && !heldSha ? " btn--primary" : ""}`} disabled={busy !== null || heldSha !== null} onClick={updateNow}>
-              {available ? "Update now" : "Check now"}
+            <button type="button" className={`btn btn--sm${available && !heldSha ? " btn--primary" : ""}`} disabled={busy !== null} onClick={updateNow}>
+              {available && !heldSha ? "Update now" : "Check now"}
             </button>
           </Row>
           <Row
             label="Update every night"
-            more="Only to the head of the branch the VM's checkout is on, only once every GitHub check on it passed, and only while no chat is mid-turn. A build that fails leaves KOS as it is. Every update restarts KOS, which locks the vault: you are told on your phone to unlock it."
-            description={enabled.value ? `At ${hourWords(hour.value)}, ${tz}, when there is an update.` : "Off: KOS updates only when you press Update now."}>
+            description="Each update restarts KOS, which locks the vault."
+            about="Only to the head of the VM's branch, once every GitHub check on it passed and no chat is mid-turn. A build that fails leaves KOS as it is. You are told on your phone to unlock the vault."
+          >
             <Switch label="Update every night" on={enabled.value} onChange={enabled.set} />
           </Row>
-          <Row label="Nightly hour" description={`${tz}, KOS's time zone.`} more="It keeps trying for that hour while chats are mid-turn or main's checks are still running, then waits for the next night.">
+          <Row label="Nightly hour" description={tz} about="It keeps trying for that hour while chats are mid-turn or main's checks are still running, then waits for the next night.">
             <Select label="Nightly hour" value={String(hour.value)} options={HOURS} disabled={!enabled.value} onChange={(h) => hour.set(Number(h))} />
           </Row>
           {lastLine && <Row label="Last update" description={lastLine} />}
         </>
       ) : (
-        contained && <Row label="Updates" description="By hand: no updater on this VM. To have KOS update itself, run scripts/vm/setup.sh --auto-update on the VM (docs/vm.md, Updates)." />
+        contained && <Row label="Updates" description="By hand. For nightly updates, run scripts/vm/setup.sh --auto-update on the VM." />
       )}
     </SettingsCard>
   );

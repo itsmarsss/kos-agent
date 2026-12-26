@@ -91,6 +91,7 @@ public final class SystemSpeechRecognizer: SpeechRecognizer {
   /// Made at the first listen, in the owner's language.
   private lazy var recognizer: SFSpeechRecognizer? = Self.make(log)
   private var engine: AVAudioEngine?
+  private var intake: AudioIntake?
   private let words: SpeechWords
   /// Whether the owner allowed Apple's servers where the device cannot recognise speech itself.
   private let servers: () -> Bool
@@ -152,7 +153,9 @@ public final class SystemSpeechRecognizer: SpeechRecognizer {
       release()
       throw SpeechFailure(message: words.busy)
     }
-    Self.tap(input, format: format, into: request)
+    let intake = AudioIntake { request.append($0) }
+    self.intake = intake
+    Self.tap(input, format: format, into: intake)
     engine.prepare()
     do {
       try engine.start()
@@ -187,7 +190,9 @@ public final class SystemSpeechRecognizer: SpeechRecognizer {
   }
 
   public func finish() {
-    stopAudio()
+    // The engine first: what it hands over as it stops is the end of what was being said.
+    stopEngine()
+    closeIntake()
     request?.endAudio()
   }
 
@@ -199,7 +204,9 @@ public final class SystemSpeechRecognizer: SpeechRecognizer {
   /// This listening is over: its audio stopped, and its number spent, so nothing still to come from it is heard.
   private func release() {
     run += 1
-    stopAudio()
+    // The intake first: from here on nothing the audio thread still holds is taken.
+    closeIntake()
+    stopEngine()
     request?.endAudio()
     request = nil
     task = nil
@@ -209,7 +216,12 @@ public final class SystemSpeechRecognizer: SpeechRecognizer {
     #endif
   }
 
-  private func stopAudio() {
+  private func closeIntake() {
+    intake?.close()
+    intake = nil
+  }
+
+  private func stopEngine() {
     if let changeWatch { NotificationCenter.default.removeObserver(changeWatch) }
     changeWatch = nil
     guard let engine else { return }
@@ -235,9 +247,9 @@ public final class SystemSpeechRecognizer: SpeechRecognizer {
     }
   }
 
-  nonisolated private static func tap(_ input: AVAudioInputNode, format: AVAudioFormat, into request: SFSpeechAudioBufferRecognitionRequest) {
+  nonisolated private static func tap(_ input: AVAudioInputNode, format: AVAudioFormat, into intake: AudioIntake) {
     input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
-      request.append(buffer)
+      intake.take(buffer)
     }
   }
 

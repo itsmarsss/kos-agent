@@ -129,7 +129,7 @@ export function ClaimPane({ fact: f, names, titles, whole, busy, draft, onDraft,
             <Field label="What it says" required>
               <textarea className="kos-input" rows={6} value={draft.value} onChange={(e) => onDraft({ ...draft, value: e.target.value })} />
             </Field>
-            <Field label="Name" required hint="What KOS finds it by. A new name keeps it under that name and forgets the old one.">
+            <Field label="Name" required hint="A new name forgets the old one.">
               <input className="kos-input" value={draft.key} onChange={(e) => onDraft({ ...draft, key: e.target.value })} />
             </Field>
             <Field label="Kind">
@@ -144,8 +144,8 @@ export function ClaimPane({ fact: f, names, titles, whole, busy, draft, onDraft,
                 onChange={(v) => onDraft({ ...draft, kind: v === "preference" ? "preference" : "fact" })}
               />
             </Field>
-            <Field label="Tags" hint="Comma separated; the first is its subject. An app outside KOS reads the claims tagged as it was granted, so a tag can widen who reads this.">
-              <input className="kos-input" value={draft.tags} onChange={(e) => onDraft({ ...draft, tags: e.target.value })} />
+            <Field label="Tags" hint="An app outside KOS reads the claims tagged as it was granted, so a tag can widen who reads this.">
+              <input className="kos-input" placeholder="subject, tag, tag" value={draft.tags} onChange={(e) => onDraft({ ...draft, tags: e.target.value })} />
             </Field>
           </div>
         </PaneSection>

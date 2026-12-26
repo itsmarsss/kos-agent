@@ -27,6 +27,22 @@ struct ListeningGuardTests {
     check(ends, voices, centers: .init(workspace: workspace, distributed: distributed))
   }
 
+  /// Muted, the same: hands-free and its mute both end, and nothing after it opens the microphone.
+  @Test func sleepLockAndAnotherUserEachEndAMutedListeningToo() async {
+    let center = NotificationCenter()
+    for name in ListeningGuard.workspaceEnds + ListeningGuard.distributedEnds {
+      let voice = await handsFree()
+      let watch = ListeningGuard(voice: voice, centers: .init(workspace: center, distributed: center))
+      voice.mute()
+      center.post(name: name, object: nil)
+      #expect(voice.mic == .off && !voice.handsFree && !voice.muted, "\(name.rawValue)")
+      voice.toggleMute()
+      for _ in 0..<40 { await Task.yield() }
+      #expect(voice.mic == .off, "\(name.rawValue)")
+      withExtendedLifetime(watch) {}
+    }
+  }
+
   /// Each notice, posted where macOS posts it, ends its own voice's listening at once.
   private func check(_ ends: [(NotificationCenter, Notification.Name)], _ voices: [VoiceModel], centers: ListeningGuard.Centers) {
     for ((center, name), voice) in zip(ends, voices) {

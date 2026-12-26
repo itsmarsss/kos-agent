@@ -89,9 +89,9 @@ struct SettingsPage: View {
       KOSSection("Voice") {
         Card {
           HStack(alignment: .top, spacing: 12) {
-            RowText("Talk shortcut", model.talkKeyTaken ? "macOS or another app has it. Pick another." : "Hold to talk, release to send.", setting: true)
+            RowText("Talk shortcut", model.talkKeyProblem ?? "Hold to talk, release to send.", setting: true)
             Spacer(minLength: 8)
-            ShortcutField(label: model.talkKey, warn: model.talkKeyTaken, set: model.actions.setTalkKey)
+            ShortcutField(label: model.talkKey, warn: model.talkKeyProblem != nil, set: model.actions.setTalkKey)
           }
           Hairline()
           SwitchRow(

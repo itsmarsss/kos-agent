@@ -53,7 +53,7 @@ export function SpendPanel({ read, phone, onRates }: { read: SpendRead; phone: b
 
   if (read.models.length === 0) {
     return (
-      <EmptyState title="Nothing spent yet">No calls in the last {days} days.</EmptyState>
+      <EmptyState title={`No calls in the last ${days} days`} />
     );
   }
 
@@ -270,7 +270,7 @@ function DayTable({ chart, say, measure }: { chart: DayChart; say: (n: number) =
   });
   return (
     <table>
-      <caption>{measure === "cost" ? "Cost" : "Tokens"} per day, by model. Days with none are left out.</caption>
+      <caption>{measure === "cost" ? "Cost" : "Tokens"} per day, by model</caption>
       <thead>
         <tr>
           <th scope="col">Day</th>

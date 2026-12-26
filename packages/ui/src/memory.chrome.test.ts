@@ -13,7 +13,7 @@ import { stopChrome } from "./chrometest.js";
  * are one height whatever their meta holds, j walks them, e edits one in
  * its row with the list's keys left out of the field and Escape giving the
  * focus back to the row, Delete forgets one, KOS holding it for the toast's Undo, and
- * Enter opens the 380 px pane; at 390 the rows are 60 px inside the window,
+ * Enter opens the 380 px pane; at 390 the rows are 64 px inside the window,
  * no column of icons, the claim across the row and one meta line ending in
  * its key, and a claim's pane is the page, the claim whole, Pin and Forget at the
  * thumb. Skipped without Chrome.
@@ -117,7 +117,7 @@ describe.skipIf(!CHROME)("the Memory page, in a real Chrome", () => {
     const css = ["../../kit/src/kit.css", "../../kit/src/scrollbars.css", "./styles.css", "./touch.css"].map((p) => readFileSync(join(here, p), "utf8")).join("\n");
     host = createServer((req, res) => {
       if ((req.url ?? "").startsWith("/app.js")) return void res.writeHead(200, { "content-type": "text/javascript" }).end(app);
-      res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><html data-theme="light"><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style></head><body><main class="ops"><div class="ops-page ops-page--list" id="root"></div></main><script type="module" src="/app.js"></script></body></html>`);
+      res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><html data-phone="" data-theme="light"><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style></head><body><main class="ops"><div class="ops-page ops-page--list" id="root"></div></main><script type="module" src="/app.js"></script></body></html>`);
     });
     await new Promise<void>((r) => host.listen(0, "127.0.0.1", r));
     base = `http://127.0.0.1:${(host.address() as { port: number }).port}`;
@@ -247,11 +247,11 @@ describe.skipIf(!CHROME)("the Memory page, in a real Chrome", () => {
     await key("Escape");
   }, 60_000);
 
-  it("on a phone, keeps 60 px rows and the sub-pages inside the window, and opens a claim as the page, whole, Pin and Forget at the thumb", async () => {
+  it("on a phone, keeps 64 px rows and the sub-pages inside the window, and opens a claim as the page, whole, Pin and Forget at the thumb", async () => {
     await open(390, 844);
     const rows = await value<{ h: number; right: number }[]>(`[...document.querySelectorAll(".list-row")].map((r) => ({ h: Math.round(r.getBoundingClientRect().height), right: r.getBoundingClientRect().right }))`);
     for (const r of rows) {
-      expect(r.h).toBe(60);
+      expect(r.h).toBe(64);
       expect(r.right).toBeLessThanOrEqual(390);
     }
     expect(await value<number>("document.documentElement.scrollWidth")).toBeLessThanOrEqual(390);

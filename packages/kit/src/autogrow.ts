@@ -24,7 +24,7 @@ export function useAutoGrow(
    */
   drawnFor?: unknown,
 ): void {
-  useEffect(() => {
+  const size = (): void => {
     const el = ref.current;
     if (!el) return;
     // Reset first: without it the box can only ever get taller.
@@ -40,7 +40,13 @@ export function useAutoGrow(
     const clamped = Number.isFinite(ceiling) && grown.height > ceiling;
     el.style.height = `${clamped ? ceiling : grown.height}px`;
     el.style.overflowY = grown.scrolls || clamped ? "auto" : "hidden";
-  }, [ref, value, maxRows, drawnFor]);
+  };
+  useEffect(size, [ref, value, maxRows, drawnFor]);
+  // A window turned or resized wraps the words anew and may lower the ceiling: a box left as it was would clip its last lines unseen.
+  useEffect(() => {
+    window.addEventListener("resize", size);
+    return () => window.removeEventListener("resize", size);
+  }, [ref, maxRows]);
 }
 
 /**

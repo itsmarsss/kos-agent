@@ -203,7 +203,7 @@ describe.skipIf(!CHROME)("the Files page, in a real Chrome", () => {
     const css = ["../../kit/src/kit.css", "../../kit/src/scrollbars.css", "./styles.css", "./touch.css"].map((p) => readFileSync(join(here, p), "utf8")).join("\n");
     host = createServer((req, res) => {
       if ((req.url ?? "").startsWith("/app.js")) return void res.writeHead(200, { "content-type": "text/javascript" }).end(app);
-      res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><html data-theme="light"><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style></head><body><main class="ops"><div class="ops-page ops-page--full ops-page--files" id="root"></div></main><script type="module" src="/app.js"></script></body></html>`);
+      res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><html data-phone="" data-theme="light"><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style></head><body><main class="ops"><div class="ops-page ops-page--full ops-page--files" id="root"></div></main><script type="module" src="/app.js"></script></body></html>`);
     });
     await new Promise<void>((r) => host.listen(0, "127.0.0.1", r));
     base = `http://127.0.0.1:${(host.address() as { port: number }).port}`;
@@ -322,7 +322,7 @@ describe.skipIf(!CHROME)("the Files page, in a real Chrome", () => {
   }, 60_000);
 
   for (const width of [390, 320]) {
-    it(`at ${width}, lists the places, pushes a folder and a file's page under a finger, picks on a long press, and Back shuts one layer`, async () => {
+    it(`at ${width}, lists the places, pushes a folder and a file's page under a finger, picks from a long press's menu, and Back shuts one layer`, async () => {
       await open(width, 780, "/files", `document.querySelectorAll(".finder-places .list-row").length >= 4`);
       const inner = await value<number>("innerWidth");
       expect(await value<boolean>(`matchMedia("(pointer: coarse)").matches`)).toBe(true);
@@ -377,9 +377,25 @@ describe.skipIf(!CHROME)("the Files page, in a real Chrome", () => {
       await until(`!document.querySelector(".list-pane--page") && ${settled} && document.querySelectorAll(".finder-list--phone .list-row").length === 5`, "the folder again");
       expect(await value<string>("location.hash")).toBe("#/files/projects%2Fbakery");
 
-      // A long press picks; the bulk bar holds the verbs, inside the window; a tap then picks more.
+      // Rename from a long press's menu: the field takes the focus and keeps it, and its words, once the menu has gone. The
+      // lift of the tap that chose it used to pull the focus back into the closing menu, and the blur shut the field.
       await press(words("README.md"), 700);
-      await until(`!!document.querySelector(".list-bulk")`, "the bulk bar");
+      await until(`[...document.querySelectorAll(".kos-menu [role=menuitem]")].some((e) => e.textContent.trim().startsWith("Rename"))`, "the file's menu, Rename in it");
+      await pause(200);
+      await press(`[...document.querySelectorAll(".kos-menu [role=menuitem]")].find((e) => e.textContent.trim().startsWith("Rename"))`);
+      await until(`document.activeElement?.classList.contains("finder-rename")`, "the rename field");
+      await pause(400);
+      expect(await value<{ menu: boolean; focused: boolean; words: string }>(`({ menu: !!document.querySelector(".kos-menu"), focused: document.activeElement?.classList.contains("finder-rename") === true, words: document.querySelector(".finder-rename")?.value ?? "" })`)).toEqual({ menu: false, focused: true, words: "README.md" });
+      await value(`document.activeElement.blur(), true`);
+      await until(`!document.querySelector(".finder-rename")`, "the field shut");
+
+      // A long press opens the file's menu, Select in it; the bulk bar holds the verbs, inside the window; a tap then picks more.
+      await press(words("README.md"), 700);
+      await until(`[...document.querySelectorAll(".kos-menu [role=menuitem]")].some((e) => e.textContent.trim() === "Select")`, "the file's menu");
+      await pause(200);
+      await value(`([...document.querySelectorAll(".kos-menu [role=menuitem]")].find((e) => e.textContent.trim() === "Select").click(), true)`);
+      await until(`!!document.querySelector(".list-bulk") && !document.querySelector(".kos-menu")`, "the bulk bar");
+      await pause(200);
       await press(words("supplier-contacts.csv"));
       expect(await value<string>(`document.querySelector(".list-bulk-count").textContent`)).toBe("2 items chosen");
       expect(await value<boolean>(`!!document.querySelector(".list-pane--page")`)).toBe(false);

@@ -26,6 +26,7 @@ const h: RowHandlers = {
   dragged: new Set(),
   focus: () => undefined,
   press: () => undefined,
+  hold: () => undefined,
   choose: () => undefined,
   renamed: () => undefined,
 };

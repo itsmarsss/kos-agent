@@ -155,7 +155,7 @@ describe.skipIf(!CHROME)("asking KOS about a part, in a real Chrome", () => {
       const lib = libs[req.url ?? ""];
       if (lib) return void res.writeHead(200, { "content-type": "text/javascript" }).end(lib);
       if ((req.url ?? "").startsWith("/page-lib/")) return void res.writeHead(404).end();
-      res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><div id="root"></div><script type="module" src="/app.js"></script></body></html>`);
+      res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><div id="root" data-phone=""></div><script type="module" src="/app.js"></script></body></html>`);
     });
     await new Promise<void>((r) => host.listen(0, "127.0.0.1", r));
     base = `http://127.0.0.1:${(host.address() as { port: number }).port}`;
