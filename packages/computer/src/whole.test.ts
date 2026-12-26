@@ -149,6 +149,7 @@ for (const mode of [undefined, "ask", "auto"] as const) {
       expect(r.hub.sessionOf(CHAT)).toMatchObject({ whole: true, auto: { screen: true } });
       for (const held of HELD) {
         const before = r.acts().length;
+        const told = r.mac.statuses.length;
         const turn = await r.turn([{ ...held.input, then: "none" }]);
         expect(turn.suspended, held.name).toBeFalsy();
         expect(r.kernel.approvals.pending(), held.name).toHaveLength(0);
@@ -156,6 +157,8 @@ for (const mode of [undefined, "ask", "auto"] as const) {
         const logged = r.audits("computer.act").at(-1)!;
         expect(logged.isError, held.name).toBe(false);
         expect(logged, held.name).toMatchObject({ approvedBy: "whole screen", decidedVia: "whole-screen", approvalId: null, skipped: [{ step: 1, hold: expect.stringMatching(held.why) }] });
+        // The Mac counts it for the note at the end.
+        expect(r.mac.statuses.slice(told).flatMap((s) => s.skipped ?? []), held.name).toEqual([1]);
       }
       expect(r.mac.running.has("TextEdit")).toBe(true);
     });

@@ -1059,7 +1059,12 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
       const held = await judged?.before(i);
       return held ? `${held}${reads.said()}${await listedNow(chat).catch(() => "")}` : undefined;
     };
-    const done = actions.length ? await runActions(deviceActions(chat, session, stepRun, reads), actions, { sleep, waits, ...(judged ? { before } : {}), ...(signal ? { signal } : {}) }) : [];
+    const run = async () => (actions.length ? await runActions(deviceActions(chat, session, stepRun, reads), actions, { sleep, waits, ...(judged ? { before } : {}), ...(signal ? { signal } : {}) }) : []);
+    const done = await run().finally(() => {
+      // The computer counts them for the owner, however far the run went.
+      const skipped = new Set(stepRun.skipped.filter((s) => s.hold !== NOT_JUDGED).map((s) => s.step)).size;
+      if (skipped) hub.tellStatus(chat, { skipped });
+    });
     const said = `${doneText(done)}${reads.said()}`;
     // A run that ends on a read has had its look.
     const read = isRead(actions.at(-1)) && then !== "picture" && !looks;

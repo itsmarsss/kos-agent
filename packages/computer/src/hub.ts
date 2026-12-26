@@ -600,10 +600,11 @@ export class DeviceHub {
 
   /**
    * What a computer's session is at, told to its device as it changes: the
-   * step under way, and whether the turn waits on the owner. Never waited
+   * step under way, whether the turn waits on the owner, and how many steps
+   * just done in Whole screen would have asked outside it. Never waited
    * on, and a device that does not know the call is let be.
    */
-  tellStatus(conversation: string, status: { step?: string; waiting?: boolean }): void {
+  tellStatus(conversation: string, status: { step?: string; waiting?: boolean; skipped?: number }): void {
     const session = this.sessionOf(conversation);
     const link = session ? this.links.get(session.device) : undefined;
     if (!session || !link?.ready || kindOf(link.device!) !== "computer") return;
