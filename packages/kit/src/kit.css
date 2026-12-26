@@ -620,7 +620,8 @@ mark.marked { background: none; color: var(--accent); font-weight: 600; }
 @keyframes listening { from { transform: scaleY(0.55); } to { transform: scaleY(1.45); } }
 /* A row of them, as wide as it is given. */
 /* Bars with no room wrap under the row, out of sight: none is drawn in part. */
-.listening-bars--row { flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-start; gap: 22px 3px; width: auto; min-width: 0; height: 22px; overflow: hidden; pointer-events: none; }
+.listening-bars--row { flex: 0 1 auto; flex-wrap: wrap; align-content: flex-start; justify-content: flex-start; gap: 22px 3px; width: auto; min-width: 0; height: 22px; overflow: hidden; pointer-events: none; }
+.listening-bars--row::before { content: ""; height: 22px; margin-right: -3px; }
 .listening-bars--row i { flex: none; height: 5px; }
 .listening-bars--row i:nth-child(3n + 1) { height: 9px; }
 .listening-bars--row i:nth-child(4n + 2) { height: 14px; }

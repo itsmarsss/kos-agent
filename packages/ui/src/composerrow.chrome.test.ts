@@ -240,4 +240,13 @@ describe.skipIf(!CHROME)("the message box in a real Chrome", () => {
     await drawn({ dash: true, oneLine: true, ...STATES.typed });
     expect((await lines()).lines).toBe("2");
   });
+
+  it("is as tall while it listens as it was, on either surface", async () => {
+    for (const surface of ["dash", "chrome"] as const) {
+      await show(surface, 768, false);
+      const tall = async (state: Record<string, unknown>): Promise<number> => (await drawn({ dash: surface === "dash", ...state }), value(`Math.round(document.querySelector(".composer-shell").getBoundingClientRect().height)`));
+      const still = await tall({});
+      expect([await tall(STATES.typed), await tall(STATES.dictating), await tall(STATES.muted)], surface).toEqual([still, still, still]);
+    }
+  });
 });
