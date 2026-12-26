@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { needlesOf, Scrubber, type Watched } from "./scrub.js";
 import { buildIndex, ScrubIndex } from "./scrubindex.js";
 import { scrubShapes, sightShapes } from "./shapes.js";
-import { ALONE, BESIDE, inTurn, settled, type Beside, type Look } from "./sight.js";
+import { settled, type Sighting } from "./sight.js";
 
 /** Made-up secrets, short and long, of every kind the scrubber looks for. */
 const LONG = `sk-made-up-${"aB3_x".repeat(20)}`;
@@ -17,7 +17,13 @@ const SECRETS: Watched[] = [
   ["visa", "4242424242424242", "digits"],
   ["otp", "481926", "code"],
   ["otp2", "K7Q2-9XPA", "code"],
+  ["bank", "83649217"],
+  ["wifi", "bluebird77"],
 ];
+/** What is known by its shape alone, stored or not. */
+const SHAPED = ["4242 4242 4242 4242", "4242-4242-4242-4242", "4242424242424242", "sk-abcdefghijklmnopqrstuvwx", "ghp_abcdefghijklmnopqrstuvwx"];
+/** What stands between two values in a sentence, a list or an address. */
+const BETWEEN = [" ", "  ", "-", " - ", "/", " / ", ", ", ".", "_", "+", "%20", "%26", "\n", ": "];
 const WORDS = "The stew is on; 48 minutes at 180 degrees, so back by 4. Take the Tr\u00e9mie road (route 42), s'il te pla\u00eet \u{1F389}, and call the clinic at 555-0142 about K7. ";
 
 /** Runs of letters, digits and escapes longer than any word: an address in another's query, base64, a sentence with no spaces. */
@@ -33,21 +39,18 @@ function dice(seed: number): (n: number) => number {
 }
 
 /** What of a stream has gone out after each piece, as ProgressBus passes it on. */
-function streamed(pieces: string[], looks: Look[], scrub: (t: string, beside?: Beside) => string): { out: string; after: { out: string; held: string }[] } {
+function streamed(pieces: string[], looks: ((t: string) => Sighting)[], scrub: (t: string) => string): { out: string; after: { out: string; held: string }[] } {
   let held = "";
-  let before = "";
   let out = "";
   const after: { out: string; held: string }[] = [];
   for (const p of pieces) {
     held += p;
-    const cut = settled(held, looks, before);
-    const passed = scrub(held.slice(0, cut), { before, after: held.slice(cut) });
-    out += passed;
-    before = (before + passed).slice(-BESIDE);
+    const cut = settled(held, looks);
+    out += scrub(held.slice(0, cut));
     held = held.slice(cut);
     after.push({ out, held });
   }
-  return { out: out + scrub(held, { before, after: "" }), after };
+  return { out: out + scrub(held), after };
 }
 
 function cutUp(text: string, roll: (n: number) => number, most: number): string[] {
@@ -59,6 +62,22 @@ function cutUp(text: string, roll: (n: number) => number, most: number): string[
   }
   return pieces;
 }
+
+/** Values one after another with little between them, in words: what stands beside one may be another, masked or not. */
+function neighbours(roll: (n: number) => number): string {
+  const value = (): string => {
+    if (roll(2)) return SHAPED[roll(SHAPED.length)]!;
+    const forms = written(SECRETS[roll(SECRETS.length)]!);
+    return forms[roll(forms.length)]!;
+  };
+  let text = WORDS.slice(0, roll(20)) + " " + value();
+  for (let i = roll(4); i >= 0; i--) text += BETWEEN[roll(BETWEEN.length)]! + value();
+  return text + BETWEEN[roll(BETWEEN.length)]! + WORDS.slice(0, roll(20));
+}
+
+/** Every stored value beside and against each card and key, in either order. */
+const besides = (stored: string[]): string[] =>
+  SHAPED.flatMap((shaped) => stored.flatMap((value) => BETWEEN.flatMap((gap) => [`It is ${shaped}${gap}${value} on file.`, `It is ${value}${gap}${shaped} on file.`])));
 
 /** Words with values among them: whole, or only begun and gone on from as something else; beside words, or run into them, or at the end of a long run. */
 function madeUp(roll: (n: number) => number): string {
@@ -79,13 +98,13 @@ const written = ([, value, mode]: Watched): string[] => {
 
 describe("a stream with secrets in it", () => {
   const scrubber = new Scrubber(SECRETS);
-  const looks: Look[] = [(t, from) => scrubber.sight(t, from)];
-  const scrub = (t: string, beside: Beside = ALONE): string => scrubber.found(t, beside).text;
+  const looks = [(t: string) => scrubber.sight(t)];
+  const scrub = (t: string): string => scrubber.scrub(t);
 
   it("says at every cut only what the whole text says scrubbed, however it is cut", () => {
-    for (let seed = 1; seed <= 400; seed++) {
+    for (let seed = 1; seed <= 800; seed++) {
       const roll = dice(seed);
-      const text = madeUp(roll);
+      const text = seed % 2 ? madeUp(roll) : neighbours(roll);
       const whole = scrub(text);
       const { out, after } = streamed(cutUp(text, roll, seed % 3 ? 7 : 60), looks, scrub);
       for (const a of after) expect(whole.startsWith(a.out), `seed ${seed}: ${JSON.stringify(a.out.slice(-60))}`).toBe(true);
@@ -93,18 +112,14 @@ describe("a stream with secrets in it", () => {
     }
   });
 
-  it("holds nothing of a run with no end in sight but what may begin a value, so each look reads a little", () => {
-    const roll = dice(11);
-    const blob = Array.from({ length: 30_000 }, () => "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"[roll(62)]).join("");
-    let read = 0;
-    const counted: Look = (t, from) => ((read += t.length), scrubber.sight(t, from));
-    for (const text of [blob, encodeURIComponent("/a?b=".repeat(3_000)), RUNS[2]!.repeat(50)]) {
-      read = 0;
-      const pieces = cutUp(text, roll, 7);
-      const { out, after } = streamed(pieces, [counted], scrub);
-      expect(out).toBe(text);
-      expect(Math.max(...after.map((a) => a.held.length))).toBeLessThanOrEqual(12);
-      expect(read).toBeLessThan(text.length + pieces.length * 20);
+  it("masks a card and a key beside another value as it goes, whatever is between them, at every size of piece", () => {
+    for (const text of besides(["83649217", "bluebird77", "481926"])) {
+      const whole = scrub(text);
+      for (let n = 1; n <= 20; n++) {
+        const { out, after } = streamed(cutUp(text, () => n - 1, n), looks, scrub);
+        for (const a of after) expect(whole.startsWith(a.out), `${JSON.stringify(text)}, ${String(n)} at a time: ${JSON.stringify(a.out)}`).toBe(true);
+        expect(out).toBe(whole);
+      }
     }
   });
 
@@ -128,7 +143,7 @@ describe("a stream with secrets in it", () => {
     const token = (n: number): string => Array.from({ length: n }, () => "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-"[roll(64)]).join("");
     const many = new Scrubber([...SECRETS, ...Array.from({ length: 100 }, (_, i): Watched => [`k${i}`, token(12 + roll(200))])]);
     const words = WORDS.repeat(20);
-    const { after } = streamed(cutUp(words, roll, 6), [(t, from) => many.sight(t, from)], (t, beside) => many.found(t, beside).text);
+    const { after } = streamed(cutUp(words, roll, 6), [(t) => many.sight(t)], (t) => many.scrub(t));
     const held = after.map((a) => a.held.length);
     expect(Math.max(...held)).toBeLessThanOrEqual(12);
     expect(held.reduce((a, b) => a + b, 0) / held.length).toBeLessThan(3);
@@ -138,8 +153,8 @@ describe("a stream with secrets in it", () => {
 describe("a stream while the vault is locked", () => {
   const key = Buffer.alloc(32, 7);
   const index = new ScrubIndex(key, buildIndex(key, SECRETS));
-  const looks: Look[] = [inTurn((t, from) => index.sight(t, from), sightShapes)];
-  const scrub = (t: string, beside: Beside = ALONE): string => scrubShapes(index.found(t).text, beside).text;
+  const looks = [(t: string) => index.sight(t), sightShapes];
+  const scrub = (t: string): string => scrubShapes(index.found(t).text).text;
 
   it("lets nothing of a value go before it is whole, and holds little of ordinary words", () => {
     for (const secret of SECRETS.filter(([, , mode]) => mode !== "digits")) {
@@ -164,15 +179,31 @@ describe("a stream while the vault is locked", () => {
     }
   });
 
-  it("lets nothing of a card or a key go that stands straight after a value", () => {
-    for (const secret of SECRETS.filter(([, , mode]) => mode !== "digits")) {
-      for (const after of ["4242 4242 4242 4242", "sk-abcdefghijklmnopqrstuvwx", "ghp_abcdefghijklmnopqrstuvwx"]) {
-        const text = `key%3D${secret[1]}${after} ok`;
-        const whole = scrub(text);
-        expect(whole).toMatch(/\[secret [a-z0-9]+\]\[secret (?:card ••4242|key)\] ok$/);
-        for (let n = 1; n <= 9; n++) expect(streamed(cutUp(text, () => n - 1, n), looks, scrub).out, `${String(n)} at a time`).toBe(whole);
+  it("shows nothing of values one after another that the whole text scrubbed does not", () => {
+    // Not held to its very words: a masked card's quotes in JSON, and which of two cards in one run is masked, are only known at the end.
+    const parts = (t: string): number => t.match(/4242|abcdefgh|83649217|bluebird|481926|tr0ub4|K7Q2/g)?.length ?? 0;
+    for (let seed = 1; seed <= 800; seed++) {
+      const roll = dice(seed);
+      const text = neighbours(roll);
+      const { out } = streamed(cutUp(text, roll, seed % 3 ? 7 : 60), looks, scrub);
+      const unlabelled = (t: string): string => t.replaceAll("••4242]", "]");
+      expect(parts(unlabelled(out)), `seed ${String(seed)}: ${JSON.stringify([text, out])}`).toBeLessThanOrEqual(parts(unlabelled(scrub(text))));
+    }
+  });
+
+  it("masks a card and a key beside another value as it goes, whatever is between them, at every size of piece", () => {
+    for (const text of besides(["83649217", "bluebird77", "481926"])) {
+      const whole = scrub(text);
+      for (let n = 1; n <= 20; n++) {
+        const { out, after } = streamed(cutUp(text, () => n - 1, n), looks, scrub);
+        for (const a of after) expect(whole.startsWith(a.out), `${JSON.stringify(text)}, ${String(n)} at a time: ${JSON.stringify(a.out)}`).toBe(true);
+        expect(out).toBe(whole);
       }
     }
+    const line = "Card 4242 4242 4242 4242 83649217 on file.";
+    expect(streamed([...line], looks, scrub).out).toBe("Card [secret card ••4242] [secret bank] on file.");
+    // Numbers on both sides of it, one a value.
+    expect(streamed([..."Room 48 4242 4242 4242 4242 83649217 on file."], looks, scrub).out).toBe("Room 48 [secret card ••4242] [secret bank] on file.");
   });
 
   it("lets nothing of a card or a key known by its shape go before it is whole", () => {

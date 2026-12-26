@@ -15,7 +15,7 @@
  */
 
 import { CARD_SEP } from "./shapes.js";
-import { ALONE, matchesFrom, replaceIn, type Beside, type Sighting } from "./sight.js";
+import type { Sighting } from "./sight.js";
 
 /** Values shorter than this are not scanned for: they would match ordinary text. */
 export const MIN_SCANNED = 6;
@@ -273,17 +273,17 @@ export class Scrubber {
     this.automaton = needles.length > 0 ? new Automaton(needles) : undefined;
   }
 
-  /** Every value in text still arriving, from `from` on, in any form looked for, whole or begun at its end. */
-  sight(text: string, from = 0): Sighting {
-    const rest = text.slice(from);
-    const exact = this.automaton?.find(rest);
-    const whole: Sighting["whole"] = (exact?.whole ?? []).map((m) => ({ start: from + m.start, end: from + m.end }));
-    let open = from + (exact?.open ?? rest.length);
-    for (const { pattern, begun } of [...this.numbers, ...this.codes]) {
-      for (const m of matchesFrom(text, pattern, from)) whole.push({ start: m.index, end: m.index + m[0].length });
-      open = Math.min(open, from + (begun.exec(rest)?.index ?? rest.length));
+  /** Every value in text still arriving, in any form looked for, whole or begun at its end. */
+  sight(text: string): Sighting {
+    const exact = this.automaton?.find(text);
+    const whole: Sighting["whole"] = [...(exact?.whole ?? [])];
+    let open = exact?.open ?? text.length;
+    const written = [...this.numbers, ...this.codes];
+    for (const { pattern, begun } of written) {
+      for (const m of text.matchAll(pattern)) whole.push({ start: m.index, end: m.index + m[0].length });
+      open = Math.min(open, begun.exec(text)?.index ?? text.length);
     }
-    return { whole, open };
+    return { whole, open, beside: written.length > 0 };
   }
 
   /** `text` with every known value, in any form looked for, replaced by `[secret <name>]`. */
@@ -291,20 +291,20 @@ export class Scrubber {
     return this.found(text).text;
   }
 
-  /** `text` scrubbed, and which secrets were found in it how often. What stands beside it says whether a number or a code at its start or end is one. */
-  found(text: string, beside: Beside = ALONE): { text: string; hits: Map<string, number> } {
+  /** `text` scrubbed, and which secrets were found in it how often. */
+  found(text: string): { text: string; hits: Map<string, number> } {
     const hits = new Map<string, number>();
     // A code can be shorter than what is looked for exactly.
     if (text.length < MIN_SCANNED && !this.codes.length) return { text, hits };
     let out = text;
     for (const { name, pattern } of this.codes) {
-      out = replaceIn(out, pattern, beside, () => {
+      out = out.replace(pattern, () => {
         hits.set(name, (hits.get(name) ?? 0) + 1);
         return scrubbedLabel(name);
       });
     }
     for (const { name, pattern, last4 } of this.numbers) {
-      out = replaceIn(out, pattern, beside, () => {
+      out = out.replace(pattern, () => {
         hits.set(name, (hits.get(name) ?? 0) + 1);
         return scrubbedLabel(name, last4);
       });

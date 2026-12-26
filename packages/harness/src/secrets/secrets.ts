@@ -3,7 +3,7 @@ import { registrableDomain, SECRET_FIELDS, type SecretFieldName } from "@kos/sha
 import { OneTimeCodes } from "./codes.js";
 import { MIN_SCANNED, Scrubber, type Watched } from "./scrub.js";
 import { scrubShapes, sightShapes } from "./shapes.js";
-import { ALONE, inTurn, settled, type Beside, type Look } from "./sight.js";
+import { settled } from "./sight.js";
 import type { SecretCaller } from "./inject.js";
 import type { SecretMeta, Vault } from "./vault.js";
 
@@ -442,10 +442,9 @@ export class SecretsRegistry {
    * `text` with every secret value, as it is or encoded, replaced by
    * `[secret <name>]`; see scrub.ts. For what a tool answered or a turn
    * shows, where a `{{secret:name}}` reference would read as an invitation.
-   * `beside` is what stands around a piece of a stream (sight.ts).
    */
-  scrub(text: string, beside: Beside = ALONE): string {
-    return this.sweep(text, true, beside).text;
+  scrub(text: string): string {
+    return this.sweep(text).text;
   }
 
   /**
@@ -463,13 +462,13 @@ export class SecretsRegistry {
    * vault is shut, from its scrub index and by shape too, since its values
    * cannot be read to be looked for.
    */
-  private sweep(text: string, shapes = true, beside: Beside = ALONE): { text: string; hits: Map<string, number>; shut: boolean } {
-    const exact = this.scrubberNow().found(text, beside);
+  private sweep(text: string, shapes = true): { text: string; hits: Map<string, number>; shut: boolean } {
+    const exact = this.scrubberNow().found(text);
     const shut = this.vault?.shut();
     if (!shut) return { ...exact, shut: false };
     const hits = new Map(exact.hits);
     let out = exact.text;
-    for (const pass of [shut.index ? (t: string) => shut.index!.found(t) : undefined, shapes ? (t: string) => scrubShapes(t, beside) : undefined]) {
+    for (const pass of [shut.index ? (t: string) => shut.index!.found(t) : undefined, shapes ? scrubShapes : undefined]) {
       if (!pass || out.length < MIN_SCANNED) continue;
       const found = pass(out);
       out = found.text;
@@ -493,13 +492,10 @@ export class SecretsRegistry {
   }
 
   /** How much of `text`, the end of a stream so far, can be scrubbed and passed on with no value split; see sight.ts. */
-  settled(text: string, before = ""): number {
+  settled(text: string): number {
     const scrubber = this.scrubberNow();
     const shut = this.vault?.shut();
-    const looks: Look[] = [(t, from) => scrubber.sight(t, from)];
-    const { index } = shut ?? {};
-    if (shut) looks.push(index ? inTurn((t, from) => index.sight(t, from), sightShapes) : sightShapes);
-    return settled(text, looks, before);
+    return settled(text, [(t) => scrubber.sight(t), ...(shut?.index ? [(t: string) => shut.index!.sight(t)] : []), ...(shut ? [sightShapes] : [])]);
   }
 
   /** How many values the scrubber has taken out since the host started: the Secrets page's leak counter. */

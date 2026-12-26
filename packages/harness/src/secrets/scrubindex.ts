@@ -132,18 +132,18 @@ export class ScrubIndex {
   }
 
   /**
-   * Every indexed value whole in `text` from `from` on, and where the first that may still
+   * Every indexed value whole in `text`, and where the first that may still
    * be arriving begins. A value is not known by fewer than its first PREFIX
    * characters, so the last few always may begin one.
    */
-  sight(text: string, from = 0): Sighting & { whole: { start: number; end: number; name: string }[] } {
+  sight(text: string): Sighting & { whole: { start: number; end: number; name: string }[] } {
     const end = text.length;
     if (this.byPrefix.size === 0) return { whole: [], open: end };
-    let open = Math.max(from, end - (PREFIX - 1));
-    if (end - from < PREFIX) return { whole: [], open };
+    let open = Math.max(0, end - (PREFIX - 1));
+    if (end < PREFIX) return { whole: [], open };
     const matches: { start: number; end: number; name: string }[] = [];
-    let h = prefixHash(text, this.base, from);
-    for (let start = from; ; start++) {
+    let h = prefixHash(text, this.base);
+    for (let start = 0; ; start++) {
       const candidates = this.byPrefix.get(h);
       if (candidates) {
         for (const e of candidates) {

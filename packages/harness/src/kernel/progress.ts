@@ -1,6 +1,5 @@
 import type { MessageOrigin } from "../models/types.js";
 import { scrubDeep } from "../secrets/scrub.js";
-import { BESIDE, type Beside } from "../secrets/sight.js";
 
 /**
  * What a turn is doing, while it does it.
@@ -145,16 +144,16 @@ export type ProgressEvent =
 
 export type ProgressListener = (event: ProgressEvent) => void;
 
-/** What takes secrets out of a turn's words, and how much of a stream so far it can be shown with no value split. Both are told what stands beside the text (sight.ts). */
+/** What takes secrets out of a turn's words, and how much of a stream so far it can be shown with no value split. */
 export interface ProgressScrubber {
-  scrub(text: string, beside?: Beside): string;
-  settled(text: string, before: string): number;
+  scrub(text: string): string;
+  settled(text: string): number;
 }
 
 /** What ends the words being said: the turn goes on to something else. Anything told beside them (a chat named, a note, a picture) leaves the held ones held. */
 const ENDS_WORDS: ReadonlySet<ProgressEvent["kind"]> = new Set(["turn-start", "turn-end", "tool-start", "fresh", "heard"]);
 
-/** Held words this long are looked at again only once there is an eighth more of them, so a very long value on its way costs no more to read than its length. They wait that much longer at most, and nothing goes sooner. */
+/** Held words this long are looked at again only once there is an eighth more of them, so a long run on its way costs no more to read than its length. They wait that much longer at most, and nothing goes sooner. */
 const LONG_HOLD = 512;
 
 /**
@@ -215,8 +214,8 @@ export class ProgressBus {
   private readonly inFlight = new Map<string, ProgressEvent[]>();
   private readonly textSize = new Map<string, number>();
 
-  /** Streamed words not yet passed on, as they came, per conversation: a secret's start, perhaps, its rest still to come. The end of what was passed on before them, and how long they are to be before they are looked at again. */
-  private readonly held = new Map<string, { of: "reasoning" | "text"; text: string; before: string; lookAt: number }>();
+  /** Streamed words not yet passed on, as they came, per conversation: a secret's start, perhaps, its rest still to come. And how long they are to be before they are looked at again. */
+  private readonly held = new Map<string, { of: "reasoning" | "text"; text: string; lookAt: number }>();
 
   /** `scrubber` takes secret values out of an event's words before anyone sees or keeps them. */
   constructor(private readonly scrubber: ProgressScrubber = { scrub: (text) => text, settled: (text) => text.length }) {}
@@ -313,14 +312,14 @@ export class ProgressBus {
   private stream(event: Extract<ProgressEvent, { kind: "delta" }>): void {
     const id = event.conversationId;
     if (this.held.get(id)?.of !== event.of) this.release(id);
-    const { text: held, before, lookAt } = this.held.get(id) ?? { text: "", before: "", lookAt: 0 };
+    const { text: held, lookAt } = this.held.get(id) ?? { text: "", lookAt: 0 };
     const text = held + event.text;
-    if (text.length < lookAt) return void this.held.set(id, { of: event.of, text, before, lookAt });
-    const cut = this.scrubber.settled(text, before);
-    const passed = cut > 0 ? this.scrubber.scrub(text.slice(0, cut), { before, after: text.slice(cut) }) : "";
+    if (text.length < lookAt) return void this.held.set(id, { of: event.of, text, lookAt });
+    const cut = this.scrubber.settled(text);
     const rest = text.slice(cut);
-    this.held.set(id, { of: event.of, text: rest, before: (before + passed).slice(-BESIDE), lookAt: rest.length > LONG_HOLD ? rest.length * 1.125 : 0 });
-    if (passed) this.deliver({ ...event, text: passed });
+    if (rest) this.held.set(id, { of: event.of, text: rest, lookAt: rest.length > LONG_HOLD ? rest.length * 1.125 : 0 });
+    else this.held.delete(id);
+    if (cut > 0) this.deliver({ ...event, text: this.scrubber.scrub(text.slice(0, cut)) });
   }
 
   /** What is held for a conversation, passed on now. */
@@ -328,7 +327,7 @@ export class ProgressBus {
     const held = this.held.get(id);
     if (!held) return;
     this.held.delete(id);
-    if (held.text) this.deliver({ kind: "delta", conversationId: id, of: held.of, text: this.scrubber.scrub(held.text, { before: held.before, after: "" }) });
+    this.deliver({ kind: "delta", conversationId: id, of: held.of, text: this.scrubber.scrub(held.text) });
   }
 
   private deliver(event: ProgressEvent): void {
