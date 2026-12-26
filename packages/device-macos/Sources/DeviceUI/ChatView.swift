@@ -198,16 +198,19 @@ public struct ChatView: View {
 
   // MARK: Composer
 
+  /// How far the ring of the box with the keys goes past it.
+  static let glow: CGFloat = 3
+
   private var composer: some View {
-    VStack(alignment: .leading, spacing: 4) {
-      if let menu = commands { CommandMenu(options: menu.options, picked: picked, take: model.take) }
+    VStack(alignment: .leading, spacing: 0) {
+      if let menu = commands { CommandMenu(options: menu.options, picked: picked, take: model.take).padding(.top, 4) }
       if let quote = model.quote {
-        QuoteCard(text: quote.text, from: quote.from, label: "Selected text", lines: 2, remove: model.putQuoteAside).padding(.leading, -4).padding(.bottom, 2)
+        QuoteCard(text: quote.text, from: quote.from, label: "Selected text", lines: 2, remove: model.putQuoteAside).padding(.leading, -4).padding(.top, 4)
       }
       if let said = voiceNote {
-        VoiceNote(text: said, allow: voice.denied ? voice.allow : nil).padding(.bottom, 2)
+        VoiceNote(text: said, allow: voice.denied ? voice.allow : nil).padding(.top, 6)
       } else if let hint = model.hint, model.quote == nil {
-        Text(hint).font(.kos(.tiny)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true).padding(.bottom, 2)
+        Text(hint).font(.kos(.tiny)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true).padding(.top, 6)
       }
       // Listening, what is heard stands where what is typed does; the draft waits under it, as it was.
       ZStack(alignment: .topLeading) {
@@ -241,14 +244,18 @@ public struct ChatView: View {
           Heard(draft: voice.follows ? model.draft : "", words: voice.words, asking: voice.state == .asking)
         }
       }
-      .padding(.trailing, controls.row.mark ? HeardMarkButton.width(.desk) : 0)
+      .padding(.trailing, controls.row.mark ? HeardMarkButton.width(.box) : 0)
       .overlay(alignment: .topTrailing) {
         // On the first line, whose height is less than its own.
-        if controls.row.mark { HeardMarkButton(chat: model, voice: voice).padding(.vertical, -6).transition(.opacity) }
+        if controls.row.mark { HeardMarkButton(chat: model, voice: voice).padding(.vertical, -8).transition(.opacity) }
       }
-      HStack(spacing: 6) {
+      // The web box's field: 34 high with one line, and that much air round more.
+      .padding(.vertical, 6)
+      .frame(minHeight: 34)
+      .padding(.bottom, 8)
+      HStack(spacing: ChipSize.box.gap) {
         ComposerLead(controls.row, came: came, chat: model, voice: voice, open: opened == .menu, menu: { toggle(.menu) }, crossed: { typing = true }) {
-          RoundButton(symbol: "plus", label: "Add", kind: .bare, size: ChipSize.desk.round, reach: ChipSize.desk.reach) { toggle(.plus) }
+          RoundButton(symbol: "plus", label: "Add", kind: .bare, size: ChipSize.box.round, reach: ChipSize.box.reach) { toggle(.plus) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         // Dictating, Return is Send's wherever the keys are. What hands-free hears may be the room's: Return, meant for
@@ -259,11 +266,16 @@ public struct ChatView: View {
         }
       }
       // From the box's words out to the plus's own edge.
-      .padding(.leading, -6)
+      .padding(.leading, -8)
     }
-    .padding(EdgeInsets(top: 10, leading: 13, bottom: 7, trailing: 7))
+    .padding(EdgeInsets(top: 9, leading: 16, bottom: 9, trailing: 10))
     .background(Theme.panel, in: RoundedRectangle(cornerRadius: Theme.radiusLg, style: .continuous))
-    .overlay(RoundedRectangle(cornerRadius: Theme.radiusLg, style: .continuous).strokeBorder(typing ? Theme.accent.opacity(0.6) : Theme.line))
+    .overlay(RoundedRectangle(cornerRadius: Theme.radiusLg, style: .continuous).strokeBorder(typing ? Theme.accent : Theme.line))
+    .background {
+      // The web's focus: a soft ring outside the border.
+      RoundedRectangle(cornerRadius: Theme.radiusLg + Self.glow, style: .continuous).fill(Theme.accent.opacity(typing ? 0.2 : 0)).padding(-Self.glow)
+    }
+    .animation(Theme.hover, value: typing)
     .animation(still ? nil : Theme.spring, value: controls.row)
     .onChange(of: controls.row, initial: true) { _, row in came.stand(row) }
     // Both menus stand on the box's top edge.

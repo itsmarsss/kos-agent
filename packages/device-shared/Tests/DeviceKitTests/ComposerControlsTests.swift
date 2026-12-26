@@ -150,7 +150,7 @@ struct ComposerControlsTests {
           // The main actor is every test's: the measuring lets the others in.
           await Task.yield()
           let row = ComposerBox.row(.init(words: words, working: true, mic: mic, auto: mode.mode == .auto))
-          for (room, size, scale) in [(278.0, ChipSize.desk, 1.0), (338, .desk, 1), (284, .thumb, 1), (284, .thumb, 2.35), (354, .thumb, 1)] {
+          for (room, size, scale) in [(270.0, ChipSize.box, 1.0), (330, .box, 1), (284, .thumb, 1), (284, .thumb, 2.35), (354, .thumb, 1)] {
             KOSType.scale = scale == 1 ? nil : scale
             defer { KOSType.scale = nil }
             let lead = width(ComposerLead(row, came: Newcomers(), chat: chat, voice: voice, size: size, open: false, menu: {}) {

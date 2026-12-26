@@ -217,7 +217,7 @@ struct Composer: View {
       Button { picking = .files } label: { Label("Choose File", systemImage: "folder") }.disabled(tray.full)
       if controls.row.left == [.plus] {
         Divider()
-        Button { menu = true } label: { Label("Mode and Model", systemImage: "slider.horizontal.3") }.disabled(!chat.usable)
+        Button { menu = true } label: { Label("Mode and model", systemImage: "slider.horizontal.3") }.disabled(!chat.usable)
       }
     } label: {
       RoundFace(symbol: "plus", kind: .bare, size: ChipSize.thumb.round)
@@ -261,8 +261,10 @@ struct ComposerLayout: Layout {
 
   /// From the lead's last chip to the hint in the row.
   static let gap: CGFloat = 10
-  private static let top: CGFloat = 10
-  private var between: CGFloat { line * 0.2 }
+  private static let top: CGFloat = 16
+  /// Under the row, past its reach.
+  private static let foot: CGFloat = 1
+  private var between: CGFloat { 8 + line * 0.2 }
 
   private struct Parts {
     let lead: CGSize
@@ -284,12 +286,12 @@ struct ComposerLayout: Layout {
   func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
     let width = proposal.replacingUnspecifiedDimensions(by: CGSize(width: 320, height: 0)).width
     let parts = parts(width, subviews)
-    return CGSize(width: width, height: open ? Self.top + parts.words.height + between + parts.row : max(parts.row, parts.words.height))
+    return CGSize(width: width, height: open ? Self.top + parts.words.height + between + parts.row + Self.foot : max(parts.row, parts.words.height))
   }
 
   func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
     let parts = parts(bounds.width, subviews)
-    let middle = open ? bounds.maxY - parts.row / 2 : bounds.midY
+    let middle = open ? bounds.maxY - Self.foot - parts.row / 2 : bounds.midY
     let words = open
       ? CGPoint(x: bounds.minX + inset, y: bounds.minY + Self.top)
       : CGPoint(x: bounds.minX + parts.lead.width + Self.gap, y: middle - parts.words.height / 2)
@@ -317,7 +319,7 @@ struct MenuSheet: View {
         .padding(.top, 20)
         .padding(.bottom, 12)
         // Its lines' own insets stand on the head's edge.
-        ComposerMenu(chat: chat, scrolls: false) { dismiss() }
+        ComposerMenu(chat: chat, scrolls: false, size: .thumb) { dismiss() }
           .padding(.horizontal, -13)
           .padding(.bottom, 20)
       }

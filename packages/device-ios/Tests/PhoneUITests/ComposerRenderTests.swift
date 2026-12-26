@@ -27,7 +27,7 @@ extension RenderTests {
     NSHostingView(rootView: Composer(chat: phone.chat, voice: phone.voice, tray: phone.tray).frame(width: width)).fittingSize.height
   }
 
-  private static let timed = ChatMode(.auto, until: .at(Date().addingTimeInterval(7 * 3600 + 40 * 60)))
+  private static var timed: ChatMode { ChatMode(.auto, until: .at(Date().addingTimeInterval(7 * 3600 + 40 * 60))) }
 
   private func work(_ phone: Phone) {
     phone.chat.say("Book it for Sunday then")
@@ -57,7 +57,8 @@ extension RenderTests {
     #expect(height(phone) == 56)
     phone.chat.draft = Self.one
     let line = height(phone)
-    #expect(line > 56 && line < 100)
+    // The foot's room is 8 of it.
+    #expect(line == 94 + 8)
     phone.chat.draft = Self.many
     let most = height(phone)
     #expect(most > line)

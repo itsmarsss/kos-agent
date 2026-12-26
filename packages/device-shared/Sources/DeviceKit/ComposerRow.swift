@@ -3,11 +3,13 @@ import SwiftUI
 
 extension ChipSize {
   /// How large a box's round controls are drawn.
-  public var round: CGFloat { self == .desk ? 30 : height }
+  public var round: CGFloat { self == .thumb ? height : 32 }
   /// How large they are pressed.
-  public var reach: CGFloat { self == .desk ? 30 : RoundFace.reach }
+  public var reach: CGFloat { self == .thumb ? RoundFace.reach : round }
   /// Between two of them; a thumb's have it in their reach.
-  var gap: CGFloat { self == .desk ? 6 : 0 }
+  public var gap: CGFloat { self == .thumb ? 0 : 6 }
+  /// From one of them to a sign beside it, as far as the kit's stand apart.
+  var beside: CGFloat { self == .thumb ? 3 : 0 }
 }
 
 /// The start of a box's row: `plus`, which is the surface's own, and the one chip; or, while the microphone is open, the
@@ -26,7 +28,7 @@ public struct ComposerLead<Plus: View>: View {
   /// `open`: the one menu is up; `menu` is told a press for it, `crossed` one on the cross, once it has closed the
   /// microphone.
   public init(
-    _ row: ComposerBox.Row, came: Newcomers, chat: ChatModel, voice: VoiceModel, size: ChipSize = .desk, open: Bool, menu: @escaping () -> Void,
+    _ row: ComposerBox.Row, came: Newcomers, chat: ChatModel, voice: VoiceModel, size: ChipSize = .box, open: Bool, menu: @escaping () -> Void,
     crossed: @escaping () -> Void = {}, @ViewBuilder plus: () -> Plus
   ) {
     self.row = row
@@ -56,7 +58,7 @@ public struct ComposerLead<Plus: View>: View {
     case .plus: plus
     case .chip, .mode, .time:
       ComposerChip(model: control == .chip ? chat.models.flatMap { $0.offered ? $0.name : nil } : nil, mode: chat.mode, open: open, brief: control == .time, size: size, press: menu)
-        .padding(.leading, size == .desk ? 0 : 2)
+        .padding(.leading, size == .thumb ? 2 : 0)
     case .cross:
       RoundButton(symbol: "xmark", label: "Stop listening", kind: .bare, size: size.round, reach: size.reach) {
         voice.cancel()
@@ -64,11 +66,11 @@ public struct ComposerLead<Plus: View>: View {
       }
     case .bolt:
       TimelineView(.periodic(from: .now, by: 30)) { context in
-        RoundButton(symbol: "bolt.fill", label: "Mode: \(chat.mode.sign(now: context.date))", kind: .lit(Theme.accent), size: size.height, reach: size.reach, action: menu)
+        RoundButton(symbol: "bolt.fill", label: "Mode: \(chat.mode.sign(now: context.date))", kind: .lit(Theme.accent), size: size.height, reach: size == .thumb ? size.reach : size.height, action: menu)
           .accessibilityHint(ComposerChip.opens)
       }
-    case .bars: ListeningBars(on: voice.state == .listening).padding(.leading, 6)
-    case .muted: Text("Muted").font(size.words).foregroundStyle(Theme.muted).lineLimit(1).fixedSize().padding(.leading, 6)
+    case .bars: ListeningBars(on: voice.state == .listening).padding(.leading, size.beside)
+    case .muted: Text("Muted").font(size.words).foregroundStyle(Theme.muted).lineLimit(1).fixedSize().padding(.leading, size.beside)
     // The end's.
     case .repeat, .stop, .send, .mic, .mute, .unmute: EmptyView()
     }
@@ -90,7 +92,7 @@ public struct ComposerEnd: View {
 
   /// `listen` is the microphone's press and `send` Send's over what is in the box; what is being heard, Send sends here.
   public init(
-    _ row: ComposerBox.Row, came: Newcomers, chat: ChatModel, voice: VoiceModel, files: Bool = false, size: ChipSize = .desk, returns: Bool = false,
+    _ row: ComposerBox.Row, came: Newcomers, chat: ChatModel, voice: VoiceModel, files: Bool = false, size: ChipSize = .box, returns: Bool = false,
     listen: @escaping () -> Void, send: @escaping () -> Void
   ) {
     self.row = row
@@ -126,14 +128,14 @@ public struct ComposerEnd: View {
     switch control {
     case .repeat: round("repeat", "Hands-free", .bare) { voice.startHandsFree() }
     case .stop:
-      round("stop.fill", chat.stopDown ? "Stopping KOS" : "Stop KOS", help: "Stop KOS (⌘Return)", .danger) {
+      round(RoundFace.stop, chat.stopDown ? "Stopping KOS" : "Stop KOS", help: "Stop KOS (⌘Return)", .danger) {
         // Going, it can still be under the second press of two, with nothing left to stop.
         if chat.stoppable { chat.stop() }
       }
         .keyboardShortcut(.return, modifiers: .command)
     case .mic: round("mic", "Talk to KOS", .bare, action: listen)
     case .mute, .unmute:
-      round(voice.mic.symbol, voice.mic.press, help: [voice.mic.press, voice.muteKey].compactMap { $0 }.joined(separator: " "), .lit(voice.mic.tone), action: voice.toggleMute)
+      round(voice.mic.symbol, voice.mic.press, help: [voice.mic.press, voice.muteKey].compactMap { $0 }.joined(separator: " "), voice.mic == .muted ? .closed : .lit(voice.mic.tone), action: voice.toggleMute)
         .accessibilityValue(voice.mic.says)
     case .send:
       round("arrow.up", controls.speaks ? "Send what I said" : "Send", help: "Send (Return)", .primary, hold: controls.adds ? { voice.add() } : nil) {
@@ -172,14 +174,14 @@ public struct HeardMarkButton: View {
   @ObservedObject private var voice: VoiceModel
   private let size: ChipSize
 
-  public init(chat: ChatModel, voice: VoiceModel, size: ChipSize = .desk) {
+  public init(chat: ChatModel, voice: VoiceModel, size: ChipSize = .box) {
     self.chat = chat
     self.voice = voice
     self.size = size
   }
 
   /// How much of the line it takes.
-  public static func width(_ size: ChipSize) -> CGFloat { size == .desk ? 26 : 32 }
+  public static func width(_ size: ChipSize) -> CGFloat { 32 }
 
   public var body: some View {
     RoundButton(symbol: "waveform", label: "Heard, not typed", kind: .sign(Theme.accent), size: size.height, reach: size.reach) { voice.add() }
@@ -208,7 +210,7 @@ public struct ComposerChip: View {
   @Environment(\.isEnabled) private var enabled
 
   /// `brief`: Auto's bolt and time alone, for a phone's one line.
-  public init(model: String?, mode: ChatMode, open: Bool, brief: Bool = false, size: ChipSize = .desk, press: @escaping () -> Void) {
+  public init(model: String?, mode: ChatMode, open: Bool, brief: Bool = false, size: ChipSize = .box, press: @escaping () -> Void) {
     self.model = model
     self.mode = mode
     self.open = open

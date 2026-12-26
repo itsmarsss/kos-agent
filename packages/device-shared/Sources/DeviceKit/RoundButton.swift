@@ -8,6 +8,8 @@ public struct RoundButton: View {
     case primary, secondary, bare, danger
     /// On, in this colour's tint.
     case lit(Color)
+    /// Shut, on a quiet ground: the muted microphone.
+    case closed
     /// Bare in this colour.
     case sign(Color)
   }
@@ -132,9 +134,7 @@ public struct RoundFace: View {
   }
 
   public var body: some View {
-    Image(systemName: symbol)
-      .font(.system(size: size * (kind == .secondary ? 0.4 : 0.47), weight: .semibold))
-      .contentTransition(.symbolEffect(.replace))
+    mark
       .foregroundStyle(ink)
       .frame(width: size, height: size)
       .background(fill, in: Circle())
@@ -146,6 +146,22 @@ public struct RoundFace: View {
       .pointingHand(enabled)
       .animation(Theme.hover, value: lifted)
   }
+
+  /// Stop's square is its own: the system's fills more of the button on one size than on another.
+  @ViewBuilder
+  private var mark: some View {
+    if symbol == Self.stop {
+      RoundedRectangle(cornerRadius: size * 0.07, style: .continuous).frame(width: size * Self.square, height: size * Self.square)
+    } else {
+      Image(systemName: symbol)
+        .font(.system(size: size * (kind == .secondary ? 0.4 : 0.47), weight: .semibold))
+        .contentTransition(.symbolEffect(.replace))
+    }
+  }
+
+  static let stop = "stop.fill"
+  /// Its side, of the button's.
+  static let square: CGFloat = 0.4
 
   /// Off, it shows no less: the main button greys, and a sign says what it says.
   private var shows: Bool {
@@ -162,6 +178,7 @@ public struct RoundFace: View {
     case .primary: enabled ? Theme.onAccent : Theme.faint
     case .secondary, .bare: lifted ? Theme.text : Theme.muted
     case .danger: Theme.danger
+    case .closed: Theme.text
     case .lit(let tone), .sign(let tone): tone
     }
   }
@@ -171,6 +188,7 @@ public struct RoundFace: View {
     case .primary: enabled ? (lifted ? Theme.accentLit : Theme.accent) : Theme.line
     case .secondary: Theme.panel
     case .bare, .sign: lifted ? Theme.panel2 : .clear
+    case .closed: lifted ? Theme.line : Theme.panel2
     case .danger: Theme.danger.opacity(lifted ? Theme.edge : Theme.tint)
     case .lit(let tone): tone.opacity(lifted ? Theme.tint * 1.6 : Theme.tint)
     }

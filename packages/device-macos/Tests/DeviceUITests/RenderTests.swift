@@ -438,10 +438,10 @@ struct RenderTests {
   /// The box in every state of the shared table's that a chat can be in, by the approved picture's rows, at the
   /// narrowest, the default and a wide window.
   @Test func theBoxInEveryState() async throws {
-    let timed = ChatMode(.auto, until: .at(Date().addingTimeInterval(7 * 3600 + 40 * 60)))
     for (at, size) in [("320", ChatView.smallest), ("380", CGSize(width: 380, height: 380)), ("wide", CGSize(width: 640, height: 380))] {
       for (name, set, opened) in BoxCases.all {
-        let (chat, voice) = try await BoxCases.chat(set, auto: timed)
+        // Each from now: one time on every picture, however long the others took.
+        let (chat, voice) = try await BoxCases.chat(set, auto: ChatMode(.auto, until: .at(Date().addingTimeInterval(7 * 3600 + 40 * 60))))
         #expect(try render("one-\(name)-\(at)", ChatView(model: chat, voice: voice, opened: opened), height: size.height, width: size.width, settle: true) == size)
       }
     }

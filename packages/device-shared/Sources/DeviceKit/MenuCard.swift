@@ -179,7 +179,7 @@ public struct MenuOption<Value: Hashable>: Equatable {
 }
 
 /// How tall a line of a menu is.
-private enum MenuLine {
+enum MenuLine {
   #if os(macOS)
     static let height: CGFloat = 30
   #else
@@ -198,17 +198,19 @@ struct MenuList<Value: Hashable, Head: View>: View {
   private let head: Head
   /// What the lines choose, to VoiceOver, where the head has choices of its own.
   private let named: String?
+  private let height: CGFloat
   @State private var walk: MenuWalk
   /// When a key last moved the light: the lines scroll under a still pointer then, which is no pointing.
   @State private var keyed = Date.distantPast
   @FocusState private var focused: Bool
   @AccessibilityFocusState private var spoken: Int?
 
-  init(options: [MenuOption<Value>], selected: Value?, named: String? = nil, scrolls: Bool = true, done: @escaping (Value?) -> Void, @ViewBuilder head: () -> Head) {
+  init(options: [MenuOption<Value>], selected: Value?, named: String? = nil, height: CGFloat = MenuLine.height, scrolls: Bool = true, done: @escaping (Value?) -> Void, @ViewBuilder head: () -> Head) {
     self.options = options
     self.selected = selected
     self.done = done
     self.named = named
+    self.height = height
     self.scrolls = scrolls
     self.head = head()
     _walk = State(initialValue: MenuWalk(labels: options.map(\.label), lit: options.firstIndex { $0.value == selected }))
@@ -265,7 +267,7 @@ struct MenuList<Value: Hashable, Head: View>: View {
   private static func id(_ line: Int) -> String { "line \(line)" }
 
   private func line(_ i: Int, _ option: MenuOption<Value>) -> some View {
-    MenuRow(lit: .clear, height: MenuLine.height, action: { done(option.value) }) { _ in
+    MenuRow(lit: .clear, height: height, action: { done(option.value) }) { _ in
       HStack(spacing: 12) {
         HStack(spacing: 6) {
           Text(option.label).lineLimit(1).truncationMode(.middle).layoutPriority(1)
