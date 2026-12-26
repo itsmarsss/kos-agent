@@ -388,9 +388,17 @@ the scrubber runs on:
   prefix, a check digit, a hint's last four), so the search would be cheap.
 - **Shapes** (`shapes.ts`): a Luhn-valid run of 13 to 19 digits, with up to
   three separators between digits (space, tab, dash, dot, `+`, `_`, `/`,
-  no-break space, `%20`, `%C2%A0`), becomes `[secret card ••4242]`; a key starting `sk-`, `sk_live_`, `sk_test_`,
-  `ghp_`, `gho_`, `github_pat_`, `xox?-`, `AKIA`, `AIza` or `glpat-` becomes
-  `[secret key]`. These can mask a number or a word that is no secret.
+  no-break space, `%20`, `%C2%A0`), becomes `[secret card ••4242]`. In a run
+  of numbers every card written as one is masked wherever it stands (4-4-4-4,
+  4-6-5, 4-6-4 or 14 to 16 digits together, begun as an issuer's); one
+  grouped any other way is found only at the run's start or end. A key
+  starting `sk-`, `sk_live_`, `sk_test_`, `ghp_`, `gho_`, `github_pat_`,
+  `xox?-`, `AKIA`, `AIza` or `glpat-` becomes `[secret key]`. These can mask
+  a number or a word that is no secret, a row of four-digit numbers now and
+  then, so with the vault open only what is stored is masked: a card typed
+  there and not stored is left as it is. Shapes are looked for whether or not
+  the vault is locked in what `clipboard.read` brings in, the log lines
+  `host.status` shows, the calendar's cards and the memory backfill.
 
 Shapes never run on what is written to the database: a timestamp or an id
 there must come back as it was, so only the exact scrubber and the index

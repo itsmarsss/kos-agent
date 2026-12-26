@@ -180,7 +180,7 @@ describe("a stream while the vault is locked", () => {
   });
 
   it("shows nothing of values one after another that the whole text scrubbed does not", () => {
-    // Not held to its very words: a masked card's quotes in JSON, and which of two cards in one run is masked, are only known at the end.
+    // Not held to its very words: a masked card's quotes in JSON are only known at the end.
     const parts = (t: string): number => t.match(/4242|abcdefgh|83649217|bluebird|481926|tr0ub4|K7Q2/g)?.length ?? 0;
     for (let seed = 1; seed <= 800; seed++) {
       const roll = dice(seed);
@@ -188,6 +188,34 @@ describe("a stream while the vault is locked", () => {
       const { out } = streamed(cutUp(text, roll, seed % 3 ? 7 : 60), looks, scrub);
       const unlabelled = (t: string): string => t.replaceAll("••4242]", "]");
       expect(parts(unlabelled(out)), `seed ${String(seed)}: ${JSON.stringify([text, out])}`).toBeLessThanOrEqual(parts(unlabelled(scrub(text))));
+    }
+  });
+
+  it("masks every card in a run as it goes, at every size of piece", () => {
+    for (const [text, masked] of [
+      ["Cards 4242 4242 4242 4242 5555 5555 5555 4444 on file.", "Cards [secret card ••4242] [secret card ••4444] on file."],
+      ["3. 4242 4242 4242 4242 12/27 123\n4. 3782 822463 10005 / 5555-5555-5555-4444 01/28", "3. [secret card ••4242] 12/27 123\n4. [secret card ••0005] / [secret card ••4444] 01/28"],
+      ["1 4242424242424242 5555%205555%205555%204444 3782-822463-10005 9", "1 [secret card ••4242] [secret card ••4444] [secret card ••0005] 9"],
+    ] as const) {
+      for (let n = 1; n <= 60; n++) {
+        const { out, after } = streamed(cutUp(text, () => n - 1, n), looks, scrub);
+        for (const a of after) expect(masked.startsWith(a.out), `${String(n)} at a time: ${a.out}`).toBe(true);
+        expect(out).toBe(masked);
+      }
+    }
+  });
+
+  it("never cuts inside an escape a number begins in: a live code before the number stays masked", () => {
+    const live = new Scrubber([["code", "770133", "code"], ["pct", "winter-100%"]]);
+    const both = [(t: string) => live.sight(t), ...looks];
+    const all = (t: string): string => scrub(live.scrub(t));
+    for (const [text, masked] of [
+      ["go?a=1%26770133/4242 4242 4242 4242 ok", "go?a=1%26[secret code]/[secret card ••4242] ok"],
+      // A value that ends in a percent sign is not cut for looking like an escape.
+      ["it is winter-100%71 4242 4242 4242 4242 ok", "it is [secret pct]71 [secret card ••4242] ok"],
+    ] as const) {
+      expect(all(text)).toBe(masked);
+      for (let n = 1; n <= 40; n++) expect(streamed(cutUp(text, () => n - 1, n), both, all).out, `${String(n)} at a time`).toBe(masked);
     }
   });
 

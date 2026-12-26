@@ -19,7 +19,7 @@ export const CARD_SEP = "(?:[ \\t.\\-+_/\\u00a0]|%20|%[cC]2%[aA]0)";
  * A run of digit groups with up to three separators between groups, not
  * begun after a letter, a digit or an underscore. The whole run is taken
  * (a card and the expiry or CVC pasted after it, a list marker before it),
- * then the card is looked for at its start or its end.
+ * then the cards in it are looked for.
  */
 const RUN = new RegExp(`(?<![A-Za-z0-9_])\\d+(?:${CARD_SEP}{1,3}\\d+)*`, "g");
 
@@ -47,26 +47,65 @@ export function* cardSpans(groups: number): Generator<[number, number]> {
   for (let from = groups - 1; from > Math.max(0, groups - CARD_GROUPS - 1); from--) yield [from, groups];
 }
 
+/** How a card is written: how many digits stand in each group. */
+const LAYOUTS = [[4, 4, 4, 4], [4, 6, 5], [4, 6, 4], [16], [15], [14]];
+/** How a card's number begins, by its issuer. */
+const ISSUED = /^(?:4|5[1-5]|2[2-7]|3[04-9]|6)/;
+
+interface Card {
+  /** Its groups in the run, by the first and the one after the last. */
+  from: number;
+  to: number;
+  digits: string;
+}
+
+/** Every card in a run that is written as one, begins as an issuer's does and passes Luhn, wherever it is. */
+function writtenIn(groups: string[]): Card[] {
+  const cards: Card[] = [];
+  for (let from = 0; from < groups.length; ) {
+    const layout = LAYOUTS.find((sizes) => {
+      if (!sizes.every((size, i) => groups[from + i]?.length === size)) return false;
+      const digits = groups.slice(from, from + sizes.length).join("");
+      return ISSUED.test(digits) && luhn(digits);
+    });
+    if (layout) cards.push({ from, to: from + layout.length, digits: groups.slice(from, from + layout.length).join("") });
+    from += layout?.length ?? 1;
+  }
+  return cards;
+}
+
 /**
- * Where in a run the card is, if one is: the longest leading or trailing
- * span of whole groups whose digits pass as a card. A run of one group is a
- * number on its own and is held to more: 14 to 16 digits (13 is a
- * millisecond timestamp, 17 and more a snowflake or an id) and nothing
- * after it that makes it part of an id.
+ * The cards in a run, in order: every one written as a card is, and the
+ * longest leading or trailing span of whole groups whose digits pass as one
+ * however they are grouped. Where that span meets a written card the two are
+ * one, so none of it shows. No other span is tried: in a long row of numbers
+ * some would pass by chance. A run of one group is a number on its own and
+ * is held to more: 14 to 16 digits (13 is a millisecond timestamp, 17 and
+ * more a snowflake or an id) and nothing after it that makes it part of an id.
  */
-function cardIn(run: string, after: string): { start: number; end: number; digits: string } | undefined {
+function cardsIn(run: string, after: string): { start: number; end: number; digits: string }[] {
   const groups = groupsOf(run);
+  const digits = groups.map((g) => g.digits);
   if (groups.length === 1) {
-    const only = groups[0]!;
-    if (only.digits.length < 14 || only.digits.length > 16 || !luhn(only.digits) || /^[A-Za-z_]/.test(after)) return undefined;
-    return only;
+    const only = digits[0]!;
+    return only.length < 14 || only.length > 16 || !luhn(only) || /^[A-Za-z_]/.test(after) ? [] : groups;
   }
-  let best: { start: number; end: number; digits: string } | undefined;
+  let end: Card | undefined;
   for (const [from, to] of cardSpans(groups.length)) {
-    const digits = groups.slice(from, to).map((g) => g.digits).join("");
-    if (isCard(digits) && (!best || digits.length > best.digits.length)) best = { start: groups[from]!.start, end: groups[to - 1]!.end, digits };
+    const span = digits.slice(from, to).join("");
+    if (isCard(span) && (!end || span.length > end.digits.length)) end = { from, to, digits: span };
   }
-  return best;
+  const cards = writtenIn(digits);
+  if (end) {
+    const { from, to } = end;
+    const met = cards.filter((c) => c.from < to && from < c.to);
+    met.forEach((c, i) => {
+      if (i === 0) c.from = Math.min(c.from, from);
+      c.to = met[i + 1]?.from ?? Math.max(c.to, to);
+    });
+    if (!met.length) cards.push(end);
+  }
+  return cards.sort((a, b) => a.from - b.from).map((c) => ({ start: groups[c.from]!.start, end: groups[c.to - 1]!.end, digits: c.digits }));
 }
 
 /** Whether any groups of a run, wherever in it, pass as a card: the numbers on both sides of one may be values that are masked first, which leaves it at an end. */
@@ -108,7 +147,7 @@ const KEY_BEGUN = /^(?:s(?:k(?:[-_].*)?)?|g(?:h(?:[po](?:_.*)?)?|i(?:t(?:h(?:u(?
 /** Every card and key by its shape in text still arriving. A run of digits longer than any card is held only as far back as a card could begin. */
 export function sightShapes(text: string): Sighting {
   const whole: Sighting["whole"] = [];
-  for (const m of text.matchAll(RUN)) if (cardIn(m[0], text.slice(m.index + m[0].length, m.index + m[0].length + 8)) || cardAmong(m[0])) whole.push({ start: m.index, end: m.index + m[0].length });
+  for (const m of text.matchAll(RUN)) if (cardsIn(m[0], text.slice(m.index + m[0].length, m.index + m[0].length + 8)).length || cardAmong(m[0])) whole.push({ start: m.index, end: m.index + m[0].length });
   for (const m of text.matchAll(KEY)) whole.push({ start: m.index, end: m.index + m[0].length });
   const from = Math.max(0, text.length - CARD_REACH);
   const run = RUN_BEGUN.exec(text.slice(from));
@@ -135,13 +174,17 @@ export function scrubShapes(text: string): { text: string; hits: Map<string, num
   const out = text
     .replace(RUN, (run: string, at: number, whole: string) => {
       const after = whole.slice(at + run.length, at + run.length + 8);
-      const card = cardIn(run, after);
-      if (!card) return run;
-      count("card");
-      const label = `[secret card ••${card.digits.slice(-4)}]`;
-      // A card written as a bare JSON number becomes a JSON string, so what holds it still parses.
-      const bare = card.start === 0 && card.end === run.length && JSON_BEFORE.test(whole.slice(Math.max(0, at - 8), at)) && JSON_AFTER.test(after);
-      return `${run.slice(0, card.start)}${bare ? JSON.stringify(label) : label}${run.slice(card.end)}`;
+      let out = "";
+      let from = 0;
+      for (const card of cardsIn(run, after)) {
+        count("card");
+        const label = `[secret card ••${card.digits.slice(-4)}]`;
+        // A card written as a bare JSON number becomes a JSON string, so what holds it still parses.
+        const bare = card.start === 0 && card.end === run.length && JSON_BEFORE.test(whole.slice(Math.max(0, at - 8), at)) && JSON_AFTER.test(after);
+        out += run.slice(from, card.start) + (bare ? JSON.stringify(label) : label);
+        from = card.end;
+      }
+      return out + run.slice(from);
     })
     .replace(KEY, () => {
       count("key");
