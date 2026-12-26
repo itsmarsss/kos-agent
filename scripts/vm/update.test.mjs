@@ -5,7 +5,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, sy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { GOOD_COMPOSE, NEW, OLD, REPO, STORES, STUBS, TOKEN, busy, calls, checks, config, fakeMachine, head, hostState, idle, modeOf, passed, put, request, requestFile, root, runnable, status, store, stub, stubDir, tagged, thisHour, tick, updateDir } from "./updatetest.mjs";
+import { GOOD_COMPOSE, NEW, OLD, REPO, STORES, STUBS, TOKEN, busy, calls, checks, config, fakeMachine, fullRun, head, hostState, idle, modeOf, passed, put, request, requestFile, root, runnable, status, store, stub, stubDir, tagged, thisHour, tick, updateDir } from "./updatetest.mjs";
 
 describe.skipIf(!runnable)("scripts/vm/update.sh", { timeout: 60_000 }, () => {
   fakeMachine();
@@ -229,6 +229,7 @@ describe.skipIf(!runnable)("scripts/vm/update.sh", { timeout: 60_000 }, () => {
     ["the build context's ignore list", ".dockerignore"],
     ["the updater", "scripts/vm/update.sh"],
     ["a workflow", ".github/workflows/ci.yml"],
+    ["what CI leaves out", "scripts/ci/plan.mjs"],
   ])("never takes a change to %s unattended, and says so", (_what, file) => {
     put("changed", `packages/ui/src/App.tsx\n${file}\n`);
     passed(NEW);
@@ -338,6 +339,83 @@ describe.skipIf(!runnable)("scripts/vm/update.sh", { timeout: 60_000 }, () => {
       expect(status().requested).not.toBeNull();
       expect(status().detail).toContain("still running");
     });
+  });
+
+  describe("the newest full run of CI", () => {
+    const skipping = [["completed", "skipped", "device-ios"], ["completed", "success", "check"]];
+    const ask = (runs) => {
+      checks(NEW, runs);
+      idle();
+      request();
+      tick();
+    };
+
+    it.each(["failure", "cancelled", "timed_out"])("refuses a commit that left a job out when it ended in %s", (conclusion) => {
+      fullRun(conclusion);
+      ask(skipping);
+      expect(head()).toBe(OLD);
+      expect(status().last.error).toContain("the last full run they rest on, did not all pass");
+    });
+
+    it("does not matter to a commit that ran every job", () => {
+      fullRun("failure");
+      ask([["completed", "success", "check"]]);
+      expect(head()).toBe(NEW);
+    });
+
+    it("is the later of the night's and the one by hand", () => {
+      fullRun("failure", "schedule", "2026-12-20T06:17:00Z");
+      fullRun("success", "workflow_dispatch", "2026-12-20T09:00:00Z");
+      ask(skipping);
+      expect(head()).toBe(NEW);
+    });
+
+    it("is waited for when GitHub does not say", () => {
+      mkdirSync(stub("ci"), { recursive: true });
+      put("ci/full.code", "403");
+      ask(skipping);
+      expect(head()).toBe(OLD);
+      expect(status().detail).toContain("GitHub did not say");
+    });
+  });
+
+  /** As if the updater's last question to GitHub was a minute ago. */
+  const aMinuteOn = () => {
+    const path = join(root, "var/lib/kos-update/state");
+    writeFileSync(path, readFileSync(path, "utf8").replace(/^ci_at=.*$/m, `ci_at=${Math.floor(Date.now() / 1000) - 60}`));
+  };
+
+  it("asks GitHub again before it takes a commit that had passed, and sees a run that failed since", () => {
+    passed(NEW);
+    idle();
+    tick();
+    expect(status().available).toMatchObject({ sha: NEW, ci: "success" });
+    checks(NEW, [["completed", "success"], ["completed", "failure"]]);
+    aMinuteOn();
+    request();
+    tick();
+    expect(head()).toBe(OLD);
+    expect(status().last.error).toContain("did not all pass");
+  });
+
+  it("does not build a commit it moved to before, once a run on it failed", () => {
+    put("head", NEW);
+    checks(NEW, [["completed", "success"], ["completed", "failure"]]);
+    idle();
+    request();
+    tick();
+    expect(calls()).not.toContain("kosc build");
+    expect(status().last.error).toContain("did not all pass");
+  });
+
+  it("reads the suites before the check runs, so runs of a suite that ended are all there", () => {
+    passed(NEW);
+    idle();
+    request();
+    tick();
+    const asked = readFileSync(stub("github"), "utf8");
+    expect(asked.indexOf("/check-suites?")).toBeGreaterThan(-1);
+    expect(asked.indexOf("/check-suites?")).toBeLessThan(asked.indexOf("/check-runs?"));
   });
 
   it("leaves out a check suite of an App that ran nothing", () => {

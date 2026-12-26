@@ -88,6 +88,9 @@ esac`,
 while [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift ;; -w|-H|-m) shift ;; -K) config=1; shift ;; http*) url="$1" ;; esac; shift; done
 [ -n "$config" ] && cat >>"$state/curl-config"
 case "$url" in
+  https://api.github.com/*/actions/workflows/ci.yml/runs*) echo "$url" >>"$state/github"; event=\${url##*event=}; event=\${event%%&*}
+    cat "$state/ci/full.$event" >"$out" 2>/dev/null || echo '{"workflow_runs":[]}' >"$out"
+    cat "$state/ci/full.code" 2>/dev/null || printf 200 ;;
   https://api.github.com/*) kind=\${url##*/}; kind=\${kind%%[?]*}; sha=\${url%/check-*}; sha=\${sha##*/}; page=\${url##*page=}
     echo "$url" >>"$state/github"
     code=$(cat "$state/ci/$sha.code" 2>/dev/null || echo 200)
@@ -200,6 +203,12 @@ export function checks(sha, runs, code = 200, suites = [["completed", "success"]
   put(`ci/${sha}.check-runs`, JSON.stringify({ total_count: runs.length, check_runs: runs.map(([status, conclusion, name, app = 15368], i) => ({ name: name ?? `job${i}`, app: { id: app }, status, conclusion })) }));
   put(`ci/${sha}.check-suites`, JSON.stringify({ total_count: suites.length, check_suites: suites.map(([status, conclusion]) => ({ app: { slug: "github-actions" }, status, conclusion })) }));
   put(`ci/${sha}.code`, String(code));
+}
+
+/** The newest finished full run of CI on main, of the night or by hand. */
+export function fullRun(conclusion, event = "schedule", at = "2026-12-20T06:17:00Z") {
+  mkdirSync(stub("ci"), { recursive: true });
+  put(`ci/full.${event}`, JSON.stringify({ workflow_runs: [{ created_at: at, status: "completed", conclusion }] }));
 }
 
 export const passed = (sha) => checks(sha, [["completed", "success"], ["completed", "success"]]);
