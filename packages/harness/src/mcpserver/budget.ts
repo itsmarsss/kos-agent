@@ -65,6 +65,11 @@ export function budgetUse(caller: Pick<Caller, "id" | "grant">, deps: BudgetDeps
   return { jobs, usd, heldUsd, dailyJobs, dailyUsd, resetsAt: until, ...(over ? { over } : {}) };
 }
 
+/** What the owner's yes to an ask of a caller's opens beside the call itself, for its card (Kernel.letPast); undefined for a caller given no dollars. */
+export function yesPast(dailyUsd: number): string | undefined {
+  return dailyUsd > 0 ? `If its $${dailyUsd} a day is spent, a yes lets this chat go on for up to $${dailyUsd} more today` : undefined;
+}
+
 /** Below this, what is left goes to one turn whole: half of a few cents is a turn that cannot finish. */
 const SMALL_USD = 0.25;
 
