@@ -99,20 +99,23 @@ export interface HeardBox {
   setText: (next: string | ((was: string) => string)) => void;
 }
 
+/** The boxes of a surface that is drawn anew without its page going (another page of the dashboard's opened): in memory, and no longer. */
+export type Drafts = Map<string, Draft>;
+
 /**
  * A draft for each chat, so what was typed or heard in one never stands in
  * another's box. With no chat shown yet ("") it is the next one's.
  */
-export function useHeardBox(chat = "", seat = chat): HeardBox {
-  const drafts = useRef(new Map<string, Draft>());
+export function useHeardBox(chat = "", seat = chat, kept?: Drafts): HeardBox {
+  const drafts = useRef(kept ?? new Map<string, Draft>());
   const at = useRef({ chat, seat });
   const [, draw] = useState(0);
   const was = at.current;
   if (was.chat !== chat) {
-    const kept = drafts.current.get(was.chat);
-    if (kept && (was.chat === "" || was.seat === seat)) {
+    const left = drafts.current.get(was.chat);
+    if (left && (was.chat === "" || was.seat === seat)) {
       drafts.current.delete(was.chat);
-      drafts.current.set(chat, kept.text ? backIn(drafts.current.get(chat) ?? EMPTY_DRAFT, [{ words: kept.text, ...(kept.mark ? { mark: kept.mark } : {}) }]) : kept);
+      drafts.current.set(chat, left.text ? backIn(drafts.current.get(chat) ?? EMPTY_DRAFT, [{ words: left.text, ...(left.mark ? { mark: left.mark } : {}) }]) : left);
     }
   }
   at.current = { chat, seat };
