@@ -1,4 +1,4 @@
-import { PRIVATE_TOOLS, summarizeAction, toolWords, typedVia, usesSecret, type ActionHome, type AskDetached, type DecidedVia, type LapseVia } from "@kos/shared";
+import { FULL_ACCESS, PRIVATE_TOOLS, summarizeAction, toolWords, typedVia, usesSecret, type ActionHome, type AskDetached, type DecidedVia, type LapseVia } from "@kos/shared";
 
 import type { DecidedHow, PendingAction } from "../ops/approvals.js";
 import type { PermissionContext } from "../ops/permissions.js";
@@ -359,6 +359,10 @@ export class Decisions {
     // Typed words are not a press: on a device's own chat they could be KOS's own keys.
     if (options.typed && placing) {
       return { ok: false, message: `#${id} ${PRIVATE_TOOLS.includes(action.tool) ? "shows something private of yours" : "uses a secret"}, which is decided with its card's buttons on the dashboard or a paired device, never a typed /approve.` };
+    }
+    // Such a yes is given on the card, its reason read: a typed one names the ask, and says it only after.
+    if (options.typed && action.fullAccess) {
+      return { ok: false, message: `#${id} is ${FULL_ACCESS}, so it is approved with its card's button, once opened, never a typed /approve. Open its chat or the Inbox on the dashboard or a paired device.` };
     }
     // Nor from where KOS's own pointer may be: the ask stays, for the owner to decide where KOS is not.
     const handsOn = placing ? d.handsOn?.(options.device, action.conversationId) : undefined;

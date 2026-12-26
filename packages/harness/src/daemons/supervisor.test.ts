@@ -1,7 +1,7 @@
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { JailError } from "../jail/resolvePath.js";
 import { CODE_CHANGED, DaemonSupervisor, daemonCodeHash } from "./supervisor.js";
@@ -117,6 +117,20 @@ describe("DaemonSupervisor", () => {
       } finally {
         await made.stopAll();
       }
+    }
+  });
+
+  it("starts a Node daemon in the container on a Node too old to know that flag", async () => {
+    writeFileSync(join(root, "projects", "app", "server.js"), "console.log(`options:${process.env.NODE_OPTIONS ?? 'none'}`); setInterval(() => {}, 1000);");
+    const known = vi.spyOn(process, "allowedNodeEnvironmentFlags", "get").mockReturnValue(new Set(["--max-old-space-size"]));
+    const made = new DaemonSupervisor({ workspaceRoot: root, contained: true });
+    try {
+      made.start(daemonFor());
+      await until(() => made.logs(1).some((l) => l.startsWith("options:")));
+      expect(made.logs(1)).toContain("options:none");
+    } finally {
+      known.mockRestore();
+      await made.stopAll();
     }
   });
 

@@ -81,9 +81,9 @@ export interface AskView {
    */
   tooLong?: boolean;
   /**
-   * A yes is as good as full access (FULL_ACCESS in the reason): it is given
-   * only on the opened card, under its reason, never from a notification, a
-   * row's swipe or menu, or a menu bar.
+   * A yes is as good as full access (AskInput.fullAccess): it is given only
+   * where its reason stands beside the button, never from a notification, a
+   * row's swipe or menu, a menu bar, or a typed /approve.
    */
   openFirst?: boolean;
   /** A job's fixed post, exactly as a yes sends it: drawn whole in a block under the title. */
@@ -103,6 +103,8 @@ export interface AskInput {
   secret?: AskSecret | null;
   /** Asked though the chat is in Auto, for what Auto never covers: no remembered yes, and the card says why. */
   beyondAuto?: boolean;
+  /** A yes is as good as full access to the machine: the card warns, and is opened before a yes. */
+  fullAccess?: boolean;
   /** No turn waits on the answer: the chat that asked has stopped, or nothing ever waited (a schedule's ask). */
   detached?: AskDetached;
   /** Asked again from Runs after its run failed: when it was first asked. */
@@ -249,13 +251,8 @@ function destination(what: string, names?: ActionNames): string {
   return kind === "channel" ? `#${id}` : id;
 }
 
-/** The words a rule's reason uses when a yes to the call is worth the whole machine: such an ask is opened before it can be approved. */
+/** The words a rule's reason uses when a yes to the call is worth the whole machine; the rule's fullAccess is what marks the ask. */
 export const FULL_ACCESS = "as good as full access";
-
-/** Whether an ask's reason says a yes to it is as good as full access. */
-function fullAccess(reason: string | null | undefined): boolean {
-  return reason?.includes(FULL_ACCESS) === true;
-}
 
 /** What a remembered yes covers, as its button says it: the site, the folder, the host, the program, where it sends. */
 export function alwaysWords(scope: string | null, names?: ActionNames): string {
@@ -437,7 +434,7 @@ function softName(targets: AskTargets | null | undefined): string | undefined {
  * rule's phrase, as a sentence, quietly unless it is as good as full access. A control a page named to sound
  * harmless ("Cancel") on such an ask is said to be the page's own name.
  */
-export function askNotice(input: Pick<AskInput, "tool" | "args" | "reason" | "rule" | "yours" | "taint" | "heldByTaint" | "targets">): { words: string; warns: boolean } | undefined {
+export function askNotice(input: Pick<AskInput, "tool" | "args" | "reason" | "rule" | "yours" | "taint" | "heldByTaint" | "targets" | "fullAccess">): { words: string; warns: boolean } | undefined {
   const a = argsOf(input.args);
   const soft = softName(input.targets);
   const caution = soft ? ` The page calls it “${soft}”; that name is the page's own, so check what it does.` : "";
@@ -447,7 +444,7 @@ export function askNotice(input: Pick<AskInput, "tool" | "args" | "reason" | "ru
   }
   const risk = askRisk(input.reason);
   if (!risk) return caution ? { words: caution.trim(), warns: true } : undefined;
-  return { words: `${/[.!?]$/.test(risk) ? risk : `${risk}.`}${caution}`, warns: caution !== "" || fullAccess(input.reason) };
+  return { words: `${/[.!?]$/.test(risk) ? risk : `${risk}.`}${caution}`, warns: caution !== "" || input.fullAccess === true };
 }
 
 /** The longest single action a card is titled by; a longer one (a paragraph typed) is listed whole under its title. */
@@ -533,7 +530,7 @@ export function askView(input: AskInput): AskView {
     ...(risk ? { risk } : {}),
     ...(notice ? { notice: notice.words, ...(notice.warns ? { warns: true } : {}) } : {}),
     ...(detail ? { detail } : {}),
-    ...(fullAccess(reason) ? { openFirst: true } : {}),
+    ...(input.fullAccess ? { openFirst: true } : {}),
     ...(detachedWords(input) ? { detached: detachedWords(input)! } : {}),
     ...(after ? { after } : {}),
     // A call that places a secret is asked about every time: nothing is remembered for it, so nothing is offered.

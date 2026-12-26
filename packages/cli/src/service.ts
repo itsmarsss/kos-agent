@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, userInfo } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
@@ -159,6 +159,21 @@ export function enableCommand(label: string): string {
   return `launchctl enable ${domain()}/${label}`;
 }
 
+/** Where a path really is, or as typed where nothing is there. */
+function realOf(path: string): string {
+  try {
+    return realpathSync(path);
+  } catch {
+    return path;
+  }
+}
+
+/** Whether an agent's file serves this workspace, by whichever link either is named through: the host knows its real path, the file what was typed. */
+export function servesWorkspace(plist: string, workspace: string): boolean {
+  const served = workspaceOfPlist(plist);
+  return served !== undefined && realOf(served) === realOf(workspace);
+}
+
 /**
  * The command to run when the agent that serves this workspace is turned
  * off in launchd, by whoever did it: the host runs on, and does not come
@@ -167,7 +182,7 @@ export function enableCommand(label: string): string {
 export async function serviceTurnedOff(workspace: string, label = SERVICE_LABEL): Promise<string | undefined> {
   if (process.platform !== "darwin") return undefined;
   const file = plistPath(label);
-  if (!existsSync(file) || workspaceOfPlist(readFileSync(file, "utf8")) !== workspace) return undefined;
+  if (!existsSync(file) || !servesWorkspace(readFileSync(file, "utf8"), workspace)) return undefined;
   const { ok, out } = await launchctl("print-disabled", domain());
   return ok && parseDisabled(out, label) ? enableCommand(label) : undefined;
 }

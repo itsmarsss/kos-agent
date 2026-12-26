@@ -298,14 +298,16 @@ describe("why an ask asks, as the card says it", () => {
     expect(view.after).toBe("After reading: a page on platform.claude.com");
   });
 
-  it("warns, and is opened before a yes, where the reason is as good as full access, whatever the tool", () => {
+  it("warns, and is opened before a yes, where its rule says it is as good as full access, whatever the reason's words", () => {
     const reason = `a command that may write, can reach Docker, ${FULL_ACCESS} to this Mac`;
     for (const tool of ["shell.run", "mcp.any.thing"]) {
-      const view = askView({ tool, args: { command: "docker ps" }, reason: `asked though the chat is in Auto: ${reason}` });
+      const view = askView({ tool, args: { command: "docker ps" }, reason: `asked though the chat is in Auto: ${reason}`, fullAccess: true });
       expect(view).toMatchObject({ openFirst: true, warns: true });
       expect(view.notice).toContain(FULL_ACCESS);
     }
-    const plain = askView({ tool: "shell.run", args: { command: "make" }, reason: "a command that may write" });
+    expect(askView({ tool: "shell.run", args: { command: "docker ps" }, reason: "worded anew", fullAccess: true })).toMatchObject({ openFirst: true, warns: true });
+    // The words alone, from a folder's name, mark nothing.
+    const plain = askView({ tool: "shell.run", args: { command: "make" }, reason: `writes in projects/${FULL_ACCESS}` });
     expect(plain.openFirst).toBeUndefined();
     expect(plain.warns).toBeUndefined();
   });

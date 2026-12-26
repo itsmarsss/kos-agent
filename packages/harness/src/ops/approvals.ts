@@ -1,4 +1,4 @@
-import { readSources, type AskSecret, type AskTargets, type DecidedVia, type LapseVia, type RefTarget, type TaintSource } from "@kos/shared";
+import { FULL_ACCESS, readSources, type AskSecret, type AskTargets, type DecidedVia, type LapseVia, type RefTarget, type TaintSource } from "@kos/shared";
 
 import type { ToolRegistry } from "../agent/registry.js";
 import type { GuestOrigin } from "../kernel/caller.js";
@@ -39,6 +39,8 @@ export interface EnqueueInput {
   reached?: boolean;
   /** Asked though the chat is in Auto, for what Auto never covers: no remembered yes is offered for it. */
   beyondAuto?: boolean;
+  /** A yes is as good as full access: it is given only on the opened card. */
+  fullAccess?: boolean;
   /** The secret the call would place, and where, for its card; never a value. */
   secret?: AskSecret;
   /** The scheduled job whose run asked: a yes to it becomes that job's consent. */
@@ -103,6 +105,8 @@ export interface PendingAction {
   reached: boolean;
   /** Asked though the chat was in Auto, for what Auto never covers. False for a row from before. */
   beyondAuto: boolean;
+  /** A yes is as good as full access: given only on the opened card, never typed. */
+  fullAccess: boolean;
   /** The secret a secrets tool's ask places, for its card; null for every other ask. */
   secret: AskSecret | null;
   /** Where the decision came from (see DecidedVia); null while pending, and for a row from before this was kept. */
@@ -181,6 +185,7 @@ interface Row {
   yours: number;
   reached: number;
   beyond_auto: number;
+  full_access: number;
   secret: string | null;
   decided_via: string | null;
   decided_device: string | null;
@@ -195,10 +200,10 @@ interface Row {
 }
 
 /** The columns added since the table was first made, in the order they came. */
-const APPROVAL_COLUMNS = ["conversation_id", "rule", "picture", "why", "owner", "attended", "guest", "waits", "yours", "reached", "beyond_auto", "secret", "decided_via", "decided_device", "detached_at", "job", "taint", "held_by_taint", "targets", "run_id", "again_of", "assessed"] as const;
+const APPROVAL_COLUMNS = ["conversation_id", "rule", "picture", "why", "owner", "attended", "guest", "waits", "yours", "reached", "beyond_auto", "secret", "decided_via", "decided_device", "detached_at", "job", "taint", "held_by_taint", "targets", "run_id", "again_of", "assessed", "full_access"] as const;
 
 /** Every column a listed action needs: the picture is only whether there is one, read on its own when shown. */
-const LIST_COLUMNS = `id, tool, args, risk_tier, reason, status, user_id, conversation_id, requested_at, decided_at, decided_by, rule, (picture IS NOT NULL) AS has_picture, why, owner, attended, guest, waits, yours, reached, beyond_auto, secret, decided_via, decided_device, detached_at, job, taint, held_by_taint, targets, run_id, again_of, assessed`;
+const LIST_COLUMNS = `id, tool, args, risk_tier, reason, status, user_id, conversation_id, requested_at, decided_at, decided_by, rule, (picture IS NOT NULL) AS has_picture, why, owner, attended, guest, waits, yours, reached, beyond_auto, secret, decided_via, decided_device, detached_at, job, taint, held_by_taint, targets, run_id, again_of, assessed, full_access`;
 
 /** The most decided asks one page may hold. */
 export const DECIDED_MAX = 500;
@@ -237,6 +242,7 @@ function toAction(row: Row): PendingAction {
     yours: row.yours === 1,
     reached: row.reached === 1,
     beyondAuto: row.beyond_auto === 1,
+    fullAccess: row.full_access === 1,
     secret: row.secret ? (JSON.parse(row.secret) as AskSecret) : null,
     decidedAt: row.decided_at,
     decidedBy: row.decided_by,
@@ -407,6 +413,11 @@ export class ApprovalQueue {
       if (!columns.has("assessed")) {
         this.db.exec(`ALTER TABLE pending_actions ADD COLUMN assessed TEXT`);
       }
+      // An ask waiting through the upgrade says it in its reason alone.
+      if (!columns.has("full_access")) {
+        this.db.exec(`ALTER TABLE pending_actions ADD COLUMN full_access INTEGER NOT NULL DEFAULT 0`);
+        this.db.prepare(`UPDATE pending_actions SET full_access = 1 WHERE status = 'pending' AND instr(reason, ?) > 0`).run(FULL_ACCESS);
+      }
     }).immediate();
     // The decided history is read by outcome and time, a page at a time: one outcome by the first,
     // every outcome (the Inbox's default page, and its mark) by the second, which holds only what was decided.
@@ -425,8 +436,8 @@ export class ApprovalQueue {
     const args = this.secrets ? this.secrets.redact(argsJson) : argsJson;
     const info = this.db
       .prepare(
-        `INSERT INTO pending_actions (tool, args, risk_tier, reason, user_id, conversation_id, requested_at, rule, picture, why, owner, attended, guest, waits, yours, reached, beyond_auto, secret, job, taint, held_by_taint, targets, run_id, assessed)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO pending_actions (tool, args, risk_tier, reason, user_id, conversation_id, requested_at, rule, picture, why, owner, attended, guest, waits, yours, reached, beyond_auto, secret, job, taint, held_by_taint, targets, run_id, assessed, full_access)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         input.tool,
@@ -453,6 +464,7 @@ export class ApprovalQueue {
         input.targets ? (this.secrets ? this.secrets.redact(JSON.stringify(input.targets)) : JSON.stringify(input.targets)) : null,
         input.runId ?? null,
         input.assessed ? JSON.stringify(input.assessed) : null,
+        input.fullAccess === true ? 1 : 0,
       );
     return this.get(Number(info.lastInsertRowid))!;
   }
@@ -485,7 +497,7 @@ export class ApprovalQueue {
   again(id: number): PendingAction | undefined {
     const was = this.get(id);
     if (!was) return undefined;
-    const kept = `tool, args, risk_tier, reason, user_id, conversation_id, rule, picture, why, owner, attended, guest, waits, yours, reached, beyond_auto, secret, job, taint, held_by_taint, targets, run_id, assessed`;
+    const kept = `tool, args, risk_tier, reason, user_id, conversation_id, rule, picture, why, owner, attended, guest, waits, yours, reached, beyond_auto, secret, job, taint, held_by_taint, targets, run_id, assessed, full_access`;
     const info = this.db
       .prepare(`INSERT INTO pending_actions (${kept}, requested_at, detached_at, again_of) SELECT ${kept}, ?, CASE WHEN waits = 1 THEN ? END, id FROM pending_actions WHERE id = ?`)
       .run(this.now(), this.now(), id);

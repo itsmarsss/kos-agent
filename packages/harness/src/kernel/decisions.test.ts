@@ -8,7 +8,7 @@ import { approvedAs, caller, isAttended, isOwnerTurn } from "./caller.js";
 import { askAgainRefusal, Decisions, decidedHow, decidedLine, detachedAs, jobConsent, orphanFate, type DecisionsDeps } from "./decisions.js";
 
 function pending(over: Partial<PendingAction> = {}): PendingAction {
-  return { id: 5, tool: "files.rm", args: JSON.stringify({ path: "projects/books/x.md" }), riskTier: "risky", reason: "r", status: "pending", userId: "owner", conversationId: "c1", requestedAt: 0, decidedAt: null, decidedBy: null, rule: null, picture: false, why: null, owner: false, attended: false, guest: null, waits: false, yours: false, reached: false, beyondAuto: false, secret: null, decidedVia: null, decidedDevice: null, detachedAt: null, job: null, taint: null, heldByTaint: false, targets: null, runId: null, againOf: null, assessed: null, ...over };
+  return { id: 5, tool: "files.rm", args: JSON.stringify({ path: "projects/books/x.md" }), riskTier: "risky", reason: "r", status: "pending", userId: "owner", conversationId: "c1", requestedAt: 0, decidedAt: null, decidedBy: null, rule: null, picture: false, why: null, owner: false, attended: false, guest: null, waits: false, yours: false, reached: false, beyondAuto: false, fullAccess: false, secret: null, decidedVia: null, decidedDevice: null, detachedAt: null, job: null, taint: null, heldByTaint: false, targets: null, runId: null, againOf: null, assessed: null, ...over };
 }
 
 function deps(action: PendingAction | undefined, awaited: boolean, over: Partial<DecisionsDeps> = {}) {
@@ -407,6 +407,24 @@ describe("the consent a yes gives a job", () => {
     firstAfterJob.d.approvals.firstAskedAt = () => 150;
     await new Decisions(firstAfterJob.d).approve(5, "owner", { remember: true, surface: "dashboard" });
     expect(kept).toEqual([rule]);
+  });
+});
+
+describe("an ask as good as full access", () => {
+  it("is never approved by a typed yes, on any surface, and says where to open it; its card's button, or a denial, decides it", async () => {
+    const ask = pending({ tool: "shell.run", args: JSON.stringify({ command: "docker ps", sockets: "outside" }), fullAccess: true });
+    for (const surface of ["discord", "sms", "dashboard", "phone"]) {
+      const { d, log } = deps(ask, true);
+      const typed = await new Decisions(d).approve(5, "owner", { surface, typed: true });
+      expect(typed.ok).toBe(false);
+      expect(typed.message).toMatch(/^#5 is as good as full access.*Open its chat or the Inbox on the dashboard or a paired device\.$/);
+      expect(log).toEqual([]);
+    }
+    const pressed = deps(ask, true);
+    expect((await new Decisions(pressed.d).approve(5, "owner", { surface: "discord" })).ok).toBe(true);
+    const denied = deps(ask, true);
+    await new Decisions(denied.d).deny(5, "owner", { surface: "sms", typed: true });
+    expect(denied.log).toContain("deny:5:owner");
   });
 });
 

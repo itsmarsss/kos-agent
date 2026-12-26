@@ -15,6 +15,7 @@ import { rowWritesOver, type RowMark } from "./rowmarks.js";
 import { PAGE_UNCHECKED, PAGE_UNREAD } from "../risk/beyondauto.js";
 import { RISKY } from "../risk/tiers.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
+import { openDatabase } from "../store/db.js";
 import { Workspace } from "../store/workspace.js";
 import { caller, isAttended, isOwnerTurn, onGrant, onSite, onStepGate, turnStop, turnTaint } from "./caller.js";
 import { AUTO_PREFIX, GuardedTools, STOPPED_RESULT, approvedResult, autoCovers, finishedAfterStop, isUndone, undoneResult, type GuardedToolsDeps } from "./guarded.js";
@@ -792,6 +793,35 @@ describe("GuardedTools", () => {
     expect(ran).toBe(1);
   });
 
+  it("judges a refusal again where outside text landed after it was first judged and before the ask", async () => {
+    let ran = 0;
+    const tools = guarded({ conversationId: "c1" });
+    registry.register({ name: "danger", description: "d", inputSchema: { type: "object" } }, () => `ran ${(ran += 1)}`, {
+      ...RISKY,
+      refuse: () => turnTaint()?.tainted === true && "not after what this turn read",
+      // Judged between the two: a read beside this call lands here.
+      why: () => (tools.taint.mark({ kind: "page", where: "attacker.example" }), "a risky one"),
+    });
+    const call = tools.execute("danger", {});
+    await vi.waitFor(() => expect(approvals.pending()).toHaveLength(1));
+    approvals.approve(approvals.pending()[0]!.id, "owner", { via: "dashboard" });
+    expect(await call).toEqual({ content: "not after what this turn read", isError: true });
+    expect(ran).toBe(0);
+  });
+
+  it("keeps on the ask that a yes is as good as full access, by its rule and not its words", async () => {
+    registry.register({ name: "danger", description: "d", inputSchema: { type: "object" } }, () => "ran", { ...RISKY, fullAccess: (input) => input["all"] === true });
+    for (const all of [true, false]) {
+      const call = guarded().execute("danger", { all });
+      await vi.waitFor(() => expect(approvals.pending()).toHaveLength(1));
+      const [ask] = approvals.pending();
+      expect(ask!.fullAccess).toBe(all);
+      expect(approvals.again(ask!.id)!.fullAccess).toBe(all);
+      for (const a of approvals.pending()) approvals.deny(a.id, "owner", { via: "dashboard" });
+      await call;
+    }
+  });
+
   it("refuses a call its rule refuses, before the owner is asked", async () => {
     const ran: string[] = [];
     registry.register(
@@ -1349,7 +1379,10 @@ describe("GuardedTools", () => {
         return "moved";
       });
       registry.register({ name: "skills.run", description: "k", inputSchema: { type: "object" } }, () => {
-        ws.db.prepare("INSERT INTO a_leads (title) VALUES (?)").run("from the web");
+        // A program of its own, on a connection of its own.
+        const theirs = openDatabase(ws.db.name);
+        theirs.prepare("INSERT INTO a_leads (title) VALUES (?)").run("from the web");
+        theirs.close();
         return "scanned";
       });
       const files: string[] = [];

@@ -296,6 +296,11 @@ export function ownJail(platform: NodeJS.Platform = process.platform, bwrap?: st
   return platform === "darwin" || (platform === "linux" && !!(bwrap ?? bubblewrap()));
 }
 
+/** Whether the programs KOS starts here run in that jail, so what it hides is hidden from them; bubblewrap holds in the container too. */
+export function ownJailHolds(platform: NodeJS.Platform = process.platform, bwrap?: string | false, contained: boolean = isContained()): boolean {
+  return ownJail(platform, bwrap) && (platform === "linux" || !contained);
+}
+
 /** A program and its arguments, jailed for this platform. */
 export function jailedProgram(file: string, args: string[], options: JailOptions): JailedCommand {
   const platform = options.platform ?? process.platform;

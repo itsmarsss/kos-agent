@@ -704,6 +704,7 @@ export class GuardedTools implements ToolBox {
     // Refused before it is judged: a rule that refuses is the fence, and an
     // ask would only invite the owner to open a gate the harness keeps shut.
     // Judged inside the turn's stores, so a rule that asks who is calling hears this turn.
+    const taintedBefore = taint.tainted;
     const refused = await within(async () => registry.refusal(name, called));
     if (refused) return refuse(refused);
 
@@ -942,7 +943,6 @@ export class GuardedTools implements ToolBox {
         const waiting = approvals.pending().find((a) => a.conversationId === conversationId && a.tool === name && a.args === same && (a.runId ?? null) === audit.callingRun());
         if (waiting) return { content: `Already queued for approval (#${waiting.id}). Nothing was done. It runs if the owner approves it.`, isError: false };
       }
-      const taintedBefore = taint.tainted;
       const action = approvals.enqueue({
         assessed,
         tool: name,
@@ -957,6 +957,7 @@ export class GuardedTools implements ToolBox {
         ...(rule ? { rule } : {}),
         ...(assessment.reached ? { reached: true } : {}),
         ...(beyond ? { beyondAuto: true } : {}),
+        ...(assessment.fullAccess ? { fullAccess: true } : {}),
         ...(picture ? { picture } : {}),
         ...(why ? { why } : {}),
         ...(placing ? { secret: placing } : {}),
