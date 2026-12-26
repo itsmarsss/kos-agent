@@ -11,7 +11,7 @@ import type { EventLog } from "../memory/events.js";
 import type { KosModule, ModuleContext } from "../modules/loader.js";
 import { requireServices } from "../modules/loader.js";
 import { childEnv, findProgram } from "../sandbox/env.js";
-import { jailedProgram, type JailedCommand } from "../sandbox/jail.js";
+import { isContained, jailedProgram, type JailedCommand } from "../sandbox/jail.js";
 import type { Workspace } from "../store/workspace.js";
 import { isKosState, reservedReadRefusal } from "./files.js";
 import { maintains } from "./fence.js";
@@ -83,7 +83,9 @@ function str(input: Record<string, unknown>, key: string): string {
 function grepProgram(ws: Workspace, rgPath: string, args: string[], hidden: string[]): JailedCommand {
   try {
     return jailedProgram(rgPath, args, { workspaceRoot: ws.root, writes: [], hidden, network: false, sealed: true, landlock: true });
-  } catch {
+  } catch (err) {
+    // In the container only a wall that could not be set up throws, and a run is refused for it.
+    if (isContained()) throw err;
     return { file: rgPath, args };
   }
 }

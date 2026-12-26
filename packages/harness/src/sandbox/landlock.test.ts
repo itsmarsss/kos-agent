@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { runCaptured } from "./capture.js";
 import { GIT_CONTROL_WRITES } from "./githold.js";
 import type { JailOptions } from "./jail.js";
-import { commandWall, landlock, landlockCommand, landlockPlan, LAUNCHER, readProbe } from "./landlock.js";
+import { commandWall, landlock, landlockCommand, landlockLook, landlockPlan, LAUNCHER, readProbe, type Landlock, type NoLandlock } from "./landlock.js";
 
 const wall = landlock();
 const held = "abi" in wall ? wall : undefined;
@@ -62,15 +62,37 @@ describe("what the owner is told of the wall", () => {
     expect(probed(`{"abi": 0, "errno": ${constants.errno.ENOSYS}}`)).toEqual({ why: expect.stringContaining("no Landlock") });
     expect(probed(`{"abi": 0, "errno": ${constants.errno.EPERM}}`)).toEqual({ why: expect.stringContaining("update Docker") });
     expect(probed(`{"abi": 0, "errno": ${constants.errno.EOPNOTSUPP}}`)).toEqual({ why: expect.stringContaining("turned off") });
-    expect(probed("", 126, "KOS: not run, as its sandbox could not be set up: [Errno 1]\n")).toEqual({ why: expect.stringContaining("[Errno 1]") });
-    expect(probed("", 1)).toEqual({ why: expect.stringContaining("no answer") });
+    // Not the kernel's own word: the look failed.
+    expect(probed("", 126, "KOS: not run, as its sandbox could not be set up: [Errno 1]\n")).toEqual({ why: expect.stringContaining("[Errno 1]"), unsure: true });
+    expect(probed("", 1)).toEqual({ why: expect.stringContaining("no answer"), unsure: true });
+    expect(probed(`{"abi": 0, "errno": ${constants.errno.ENOMEM}}`)).toMatchObject({ unsure: true });
+  });
+
+  it("keeps the kernel's own answer, and looks again at the next run where the look failed", () => {
+    const answers: (Landlock | NoLandlock)[] = [{ why: "it took too long", unsure: true }, { why: "it took too long", unsure: true }, { python: "p", abi: 7 }];
+    const look = landlockLook(() => answers.shift()!);
+    expect(look.last()).toMatchObject({ unsure: true });
+    // What doctor and Settings read tries nothing itself.
+    expect(look.last()).toMatchObject({ unsure: true });
+    expect(look.forRun()).toMatchObject({ unsure: true });
+    expect(look.forRun()).toEqual({ python: "p", abi: 7 });
+    expect(look.last()).toEqual({ python: "p", abi: 7 });
+    expect(look.forRun()).toEqual({ python: "p", abi: 7 });
+    const none = landlockLook(() => ({ why: `asked ${answers.push({ why: "" })}` }));
+    expect(none.forRun()).toEqual(none.forRun());
+    expect(answers).toHaveLength(1);
   });
 
   it("says nothing where all is held, what is not on an older one, and that nothing is without one", () => {
     expect(commandWall({ python: "p", abi: 6 })).toEqual({ holds: "all" });
     expect(commandWall({ python: "p", abi: 4 })).toEqual({ holds: "part", detail: "Commands can still stop KOS: this kernel's Landlock is 4, and 6 is needed" });
     expect(commandWall({ python: "p", abi: 2 }).detail).toContain("empty its files");
+    expect(commandWall({ why: "it took too long", unsure: true })).toEqual({ holds: "refused", detail: "Commands do not run: it took too long. The next one tries again" });
     expect(commandWall({ why: "this kernel has no Landlock" })).toEqual({ holds: "none", detail: "Commands can read KOS's keys: this kernel has no Landlock" });
+  });
+
+  it("gives no run a terminal", () => {
+    expect(landlockPlan({ ...bare, workspaceRoot: tmpdir() }).devices.filter((path) => /pts|ptmx/.test(path))).toEqual([]);
   });
 
   it("is there on a runner that is known to have it", () => {
@@ -89,6 +111,14 @@ describe.runIf(held)("a command under Landlock", () => {
     const ran = await runCaptured(command, { cwd: root, env: { PATH: "/usr/local/bin:/usr/bin:/bin", HOME: root, TMPDIR: join(root, ".kos/tmp") }, timeoutMs: 20_000, maxOutput: 10_000 });
     return { code: ran.exitCode, out: `${ran.stdout}${ran.stderr}`.trim() };
   };
+  it("cannot open a terminal of the owner's, nor make one", async () => {
+    const line = `python3 -c "import os; os.openpty(); print('reached')"`;
+    expect((await run(line, "bare")).out).toContain("reached");
+    const kept = await run(line);
+    expect(kept.code).not.toBe(0);
+    expect(kept.out).not.toContain("reached");
+    expect((await run("ls /dev/pts")).code).not.toBe(0);
+  });
   const project = (): Partial<JailOptions> => ({ writes: [join(root, "projects/a"), join(root, ".kos/tmp")], hidden: [join(root, "kos.sqlite"), join(root, ".kos/backup.git")] });
 
   beforeEach(() => {

@@ -1649,7 +1649,7 @@ export async function handleApiRequest(
     const enabled = body.enabled === true;
     if (!name) return { status: 400, body: { error: "name required" } };
     if (!setMcpServerEnabled(kernel.workspace.root, name, enabled)) return { status: 404, body: { error: `no server named ${name} in mcp.json` } };
-    if (enabled) kernel.mcp.gate?.reconsider(name);
+    if (enabled) kernel.mcp.gate?.askAgain(name);
     const status = await kernel.mcp.reload();
     return ok({ name, enabled, ...(status[name] ?? {}) });
   }

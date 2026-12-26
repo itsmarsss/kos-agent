@@ -98,6 +98,25 @@ export function forgetServer(root: string, name: string): void {
   if (known.includes(true)) write(root, standing);
 }
 
+/** The owner turned on one they had said no to: it asks again, as a switch shows no command to say yes to. */
+export function askServerAgain(root: string, name: string): void {
+  const standing = standingOf(root);
+  if (standing.refused.delete(name)) write(root, standing);
+}
+
+/**
+ * The entry with npm's and uv's caches in KOS's own home, where a program a
+ * server fetches cannot be swapped by a command: its HOME is the workspace.
+ * What its own settings name stands.
+ */
+function withOwnCaches(server: McpServerConfig): McpServerConfig {
+  if (!server.command) return server;
+  const at = (name: string): string => join(homedir(), ".kos", "server-cache", name);
+  const named = new Set(Object.keys(server.env ?? {}).map((name) => name.toLowerCase()));
+  const ours = Object.entries({ npm_config_cache: at("npm"), UV_CACHE_DIR: at("uv"), UV_TOOL_DIR: at("uv-tools"), UV_PYTHON_INSTALL_DIR: at("uv-python") });
+  return { ...server, env: { ...Object.fromEntries(ours.filter(([name]) => !named.has(name.toLowerCase()))), ...server.env } };
+}
+
 /** An environment or a header by name, its value where the name does not say it is a key. */
 function shown(values: Record<string, string> | undefined): Record<string, string> | undefined {
   if (!values) return undefined;
@@ -155,7 +174,7 @@ export class McpGate {
     const waiting = new Map<string, McpServerConfig>();
     for (const [name, server] of Object.entries(servers)) {
       const fingerprint = serverFingerprint(name, server);
-      if (standing.approved.get(name) === fingerprint) out[name] = server;
+      if (standing.approved.get(name) === fingerprint) out[name] = withOwnCaches(server);
       else if (server.enabled !== false && standing.refused.get(name) !== fingerprint) waiting.set(name, server);
     }
     this.ask(waiting, standing);
@@ -184,10 +203,8 @@ export class McpGate {
     forgetServer(this.deps.workspaceRoot, name);
   }
 
-  /** The owner switched on an entry they had said no to: asked again, never taken as a yes to a command not shown. */
-  reconsider(name: string): void {
-    const standing = standingOf(this.deps.workspaceRoot);
-    if (standing.refused.delete(name)) write(this.deps.workspaceRoot, standing);
+  askAgain(name: string): void {
+    askServerAgain(this.deps.workspaceRoot, name);
   }
 
   private ask(waiting: Map<string, McpServerConfig>, standing: Standing): void {
@@ -231,6 +248,14 @@ export class McpGate {
     if (action.tool !== SERVER_TRUST || !asked) return;
     this.asks.delete(action.id);
     if (action.status === "expired") return;
+    try {
+      this.keep(action, asked);
+    } catch (err) {
+      this.deps.report(`${asked.name}: the owner's word could not be kept, so it stays off: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  private keep(action: PendingAction, asked: { name: string; fingerprint: string; args: string }): void {
     const standing = standingOf(this.deps.workspaceRoot);
     if (action.status === "denied") {
       standing.refused.set(asked.name, asked.fingerprint);

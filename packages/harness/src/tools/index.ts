@@ -41,5 +41,5 @@ export { createChatsModule, CHAT_TOOLS, type ChatToolDeps } from "./chats.js";
 export { createAgentsModule, BLOB_TOOLS, type AgentToolDeps } from "./agents.js";
 export { createMemoryModule, MEMORY_TOOLS, type MemoryToolDeps } from "./memory.js";
 export { createMcpModule, readMcpConfig, parseMcpConfig, mcpToolName, MCP_CONFIG_FILE } from "./mcp.js";
-export { approveServers, forgetServer } from "./mcpgate.js";
+export { approveServers, askServerAgain, forgetServer } from "./mcpgate.js";
 export type { McpConfig, McpServerConfig, McpModuleOptions } from "./mcp.js";

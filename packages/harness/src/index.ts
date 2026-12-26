@@ -56,7 +56,7 @@ export {
   upsertMcpServers,
   type McpServerConfig,
 } from "./tools/mcp.js";
-export { approveServers, forgetServer } from "./tools/mcpgate.js";
+export { approveServers, askServerAgain, forgetServer } from "./tools/mcpgate.js";
 export { CONNECTIONS_PREFIX, type ConnectionsView } from "./connections/routes.js";
 export type { AccountView, AccountStatus, Provider, Capability } from "./connections/types.js";
 export { SettingsStore } from "./store/settings.js";

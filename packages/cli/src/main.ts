@@ -13,6 +13,7 @@ import {
   Kernel,
   MCP_CONFIG_FILE,
   approveServers,
+  askServerAgain,
   forgetServer,
   MODULES_DIR,
   SKILLS_DIR,
@@ -618,6 +619,7 @@ async function cmdMcp(rootDir: string, rest: string[], flags: Record<string, str
     }
     if ((sub === "enable" || sub === "disable") && arg) {
       if (!setMcpServerEnabled(rootDir, arg, sub === "enable")) throw new Error(`no server named ${arg} in ${MCP_CONFIG_FILE}`);
+      if (sub === "enable") askServerAgain(rootDir, arg);
       console.log(`${arg} ${sub}d`);
       await apply();
       return;

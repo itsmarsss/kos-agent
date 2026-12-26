@@ -130,7 +130,7 @@ const waits = (s: McpServerInfo): boolean => s.enabled && s.approval?.state === 
 export function serverState(s: McpServerInfo): string {
   if (!s.enabled) return "Off";
   if (s.approval?.state === "refused") return "Off: you said no";
-  if (waits(s)) return "New or changed in mcp.json. It starts once you approve it.";
+  if (waits(s)) return s.approval?.ask === undefined ? "New or changed in mcp.json. Turn it off and on to be asked." : "New or changed in mcp.json. It starts once you approve it.";
   if (s.error) return `Not connected: ${s.error}`;
   if (!s.connected) return "Starting";
   return `Serving ${s.tools?.length ?? 0} tool${s.tools?.length === 1 ? "" : "s"}${s.projects.length ? ` · ${s.projects.join(", ")}` : ""}`;

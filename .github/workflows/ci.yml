@@ -353,7 +353,10 @@ jobs:
         run: |
           docker run -d --name kos-ci --cap-drop ALL --security-opt no-new-privileges:true --tmpfs /tmp:size=1g,mode=1777,exec -e KOS_DASHBOARD_TOKEN=madeup-token kos:ci
           docker exec kos-ci sh -c 'mkdir -p ~/.claude && for f in ~/.kos/vault.json ~/.claude.json ~/.claude/.credentials.json /tmp/kos.env; do echo madeup-secret >"$f"; done'
-          docker exec -e WALL_ONLINE=1 -i kos-ci node --input-type=module - 6 <scripts/ci/containerwall.mjs
+          health='fetch("http://127.0.0.1:4317/api/health",{headers:{authorization:"Bearer madeup-token"}}).then((r)=>process.exit(r.ok?0:1),()=>process.exit(1))'
+          up=; for i in $(seq 1 45); do docker exec kos-ci node -e "$health" && up=1 && break; sleep 2; done
+          if [ -z "$up" ]; then docker logs kos-ci; echo "KOS did not come up" >&2; exit 1; fi
+          docker exec -i kos-ci node --input-type=module - 6 <scripts/ci/containerwall.mjs
           docker rm -f kos-ci
 
       - name: Check the compose file

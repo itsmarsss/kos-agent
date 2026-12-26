@@ -13,6 +13,7 @@ const { Workspace } = await import(`${dist}/store/workspace.js`);
 const { runCaptured } = await import(`${dist}/sandbox/capture.js`);
 const { containerWall } = await import(`${dist}/sandbox/jail.js`);
 const { landlock } = await import(`${dist}/sandbox/landlock.js`);
+const { createSearchModule } = await import(`${dist}/tools/search.js`);
 const { createPythonModule } = await import(`${dist}/tools/python.js`);
 const { runShell } = await import(`${dist}/tools/shell.js`);
 
@@ -81,6 +82,7 @@ const reaches = [
   ["a write outside its folder", `echo x >${root}/out && echo reached`, 2, ["project", ...offline]],
   ["KOS's port", connect(4317), 2, offline],
   ["a UDP socket", "python3 -c \"import socket; socket.socket(2, 2).sendto(b'x', ('127.0.0.1', 9)); print('reached')\"", 2, offline],
+  ["a terminal", "python3 -c \"import os; os.openpty(); print('reached')\"", 2, every],
   ["a signal to KOS", `kill -0 ${kos} && echo reached`, 6, every],
 ];
 for (const [name, line, from, kept] of reaches) {
@@ -115,6 +117,11 @@ for (const [name, line] of works) {
 }
 const sum = await registry.execute("python.run", { code: "import os, math\nopen(os.path.join(os.environ['OUT'], 'a.txt'), 'w').write('x')\nprint(math.comb(10, 3))" });
 say(JSON.parse(sum.content).stdout.trim() === "120" && JSON.parse(sum.content).files?.length === 1, "works: python.run and its files");
+
+writeFileSync(join(root, "projects/a/found.txt"), "a needle here");
+await createSearchModule().activate(toolRegistryContext(registry, { workspace: ws, db: ws.db, secrets: new SecretsRegistry() }));
+const grep = await registry.execute("search.grep", { pattern: "needle|madeup" });
+say(grep.content.includes("found.txt") && !grep.content.includes("madeup"), "works: search.grep, without the .env", grep.content);
 
 /** Milliseconds a run takes, the middle of many. */
 const median = async (run) => {
