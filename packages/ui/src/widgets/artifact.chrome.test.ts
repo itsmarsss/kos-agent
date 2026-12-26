@@ -863,6 +863,16 @@ describe.skipIf(!CHROME)("a page's frame in a real Chrome", () => {
     return last;
   }
 
+  /** Do something on a sheet page that has answered: told once, however long its answer takes, as a second press would press again. */
+  async function tell(name: string): Promise<unknown> {
+    await value(`delete answers[${JSON.stringify(name)}]; document.getElementById("f").contentWindow.frames[0].postMessage({ ask: ${JSON.stringify(name)} }, "*")`);
+    for (const end = Date.now() + BOUND_MS; Date.now() < end; await pause(50)) {
+      const told = await value(`answers[${JSON.stringify(name)}]`);
+      if (typeof told === "string") return JSON.parse(told);
+    }
+    throw new Error(`The sheet page never answered ${name} in ${BOUND_MS} ms`);
+  }
+
   const sheetData = (sheet: Record<string, unknown>): string => `<script type="application/json" data-sheet>${JSON.stringify({ sheets: [sheet] })}</script>`;
   const months = (rows: number, freeze: number): Record<string, unknown> => ({
     name: "Year",
@@ -1263,17 +1273,17 @@ describe.skipIf(!CHROME)("a page's frame in a real Chrome", () => {
       await sendTo(id, "Page.setInterceptFileChooserDialog", { enabled: true }).catch(() => undefined);
     }
 
-    await ask("paste");
+    await tell("paste");
     type Grid = { rows: string[][]; panel: string; total: string; errors: string[] };
     const asked = await ask<Grid>("grid", (g) => g.panel !== "");
     expect(asked.panel).toContain("This paste would replace 3 filled cells.");
-    expect(await ask<string>("press")).toBe("Add as 2 new rows");
+    expect(await tell("press")).toBe("Add as 2 new rows");
     const added = await ask<Grid>("grid", (g) => g.rows.length === 3);
     // A pasted formula is kept as the text it was.
     expect(added.rows).toEqual([["Oct 1, 2026", "Rent", "$1,650.00"], ["Oct 2, 2026", "Groceries", "$84.12"], ["Oct 3, 2026", "=1+1", "$12.50"]]);
-    await ask("pasteHtml");
+    await tell("pasteHtml");
     await ask<Grid>("grid", (g) => g.panel.includes("would replace"));
-    expect(await ask<string>("press")).toBe("Add as a new row");
+    expect(await tell("press")).toBe("Add as a new row");
     const html = await ask<Grid>("grid", (g) => g.rows.length === 4);
     expect(html.rows[3]![1]).toBe("<b>Books</b>");
     expect(html.errors).toEqual([]);
@@ -1291,7 +1301,7 @@ describe.skipIf(!CHROME)("a page's frame in a real Chrome", () => {
     expect(preview.separator).toBe(";");
     expect(preview.shown).toContain("Import november.csv");
     expect(preview.shown).toContain("Bus pass");
-    expect(await ask<string>("add")).toBe("Add 2 rows");
+    expect(await tell("add")).toBe("Add 2 rows");
     const imported = await ask<Grid>("grid", (g) => g.rows.length === 6);
     expect(imported.rows[4]![0]).toBe("Nov 3, 2026");
     expect(imported.rows[5]![1]).toBe("Coffee");
