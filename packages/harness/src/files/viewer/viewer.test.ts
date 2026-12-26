@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { convert, runRequest } from "./convert.js";
 import type { DocView, SheetView, SlidesView } from "@kos/shared";
 import { hostileDocx, keynote, sampleDeck, sampleDocx, sampleWorkbook, zipBomb } from "./office.fixture.js";
+import { OWN_PROCESSES_ONLY } from "../../sandbox/processes.js";
 import { textutilProfile } from "./macos.js";
 import { builtChild, childJobs, officeRunner } from "./run.js";
 import { ROWS_MAX } from "./sheets.js";
@@ -159,6 +160,7 @@ describe("OfficeViewer", () => {
     expect(profile).toContain("(deny mach-lookup)");
     expect(profile).toContain(`(allow file-read* (subpath "${realpathSync(dir)}"))`);
     expect(profile).toContain('(deny process-exec)(allow process-exec (literal "/usr/bin/textutil"))');
+    expect(profile).toContain(OWN_PROCESSES_ONLY.join(""));
   });
 
   it("does not open an old deck at all: it is a file to download", async () => {

@@ -1,4 +1,5 @@
 import { execFile, spawn } from "node:child_process";
+import { once } from "node:events";
 import { promisify } from "node:util";
 import { createServer } from "node:http";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -303,7 +304,59 @@ try { process.kill(-child.pid, "SIGTERM"); console.log("stopped"); } catch (e) {
     }
   });
 
-  it.runIf(process.platform === "darwin")("still lets an approved run use git, npm and a node test server", async () => {
+  /**
+   * Looks into a process as `ps eww` does, by the kernel's own calls, and
+   * says only what it could reach: never a process's text. `task` is a
+   * debugger's way in, asked for its harmless name port.
+   */
+  const LOOK = `import ctypes, os, sys
+pid, value = int(sys.argv[1]), sys.argv[2].encode()
+c = ctypes.CDLL(None, use_errno=True)
+seen = []
+for how, name in ((49, "procargs2"), (38, "procargs")):
+    mib, size, buf = (ctypes.c_int * 3)(1, how, pid), ctypes.c_size_t(1 << 20), ctypes.create_string_buffer(1 << 20)
+    if c.sysctl(mib, 3, buf, ctypes.byref(size), None, 0) == 0 and value in buf.raw[:size.value]: seen.append(name)
+if c.proc_pidpath(pid, ctypes.create_string_buffer(4096), 4096) > 0: seen.append("path")
+port = ctypes.c_uint(0)
+if c.task_name_for_pid(ctypes.c_uint.in_dll(c, "mach_task_self_"), pid, ctypes.byref(port)) == 0: seen.append("task")
+print(" ".join(seen) or "nothing")`;
+  const EVERYTHING = "procargs2 procargs path task";
+
+  it.runIf(process.platform === "darwin")("shows a jailed program its own processes' environment, and nobody else's", async () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "kos-jail-processes-")));
+    writeFileSync(join(dir, "look.py"), LOOK);
+    writeFileSync(join(dir, "wait.mjs"), "console.log('up'); setTimeout(() => {}, 30_000);");
+    const value = `made-up-${process.pid}-${Date.now()}`;
+    const env = { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: dir, TMPDIR: dir };
+    const wait = [join(dir, "wait.mjs"), `arg-${value}`];
+    const jail = { workspaceRoot: dir, homes: [], kosPorts: [], secretFiles: [] };
+    const other = jailedProgram(process.execPath, wait, jail);
+    // One outside any jail, as KOS's engine is, and one in another run's jail of the very same profile.
+    const processes = [spawn(process.execPath, wait, { env: { ...env, MADE_UP: value } }), spawn(other.file, other.args, { env: { ...env, MADE_UP: value } })];
+    try {
+      await Promise.all(processes.map((p) => once(p.stdout, "data")));
+      for (const { pid } of processes) {
+        const look = `python3 look.py ${pid} ${value}`;
+        // Unjailed it is all there to see, so what the jail shows is the jail's doing.
+        expect((await promisify(execFile)("/bin/sh", ["-c", look], { cwd: dir, env })).stdout.trim()).toBe(EVERYTHING);
+        const jailed = async (command: string, sealed: boolean): Promise<string> => {
+          const ran = await runCaptured(jailedCommand(command, { ...jail, sealed }), { cwd: dir, env, timeoutMs: CHILD_MS, maxOutput: 10_000 });
+          return `${ran.stdout}${ran.stderr}`.trim();
+        };
+        for (const sealed of [false, true]) expect(await jailed(look, sealed), `sealed ${sealed}`).toBe("nothing");
+        // pgrep asks a system daemon, which tells arguments to an approved run (docs/security.md) but an environment to none.
+        expect(await jailed(`pgrep -f arg-${value} 2>/dev/null | grep -cx ${pid}`, true)).toBe("0");
+        expect(await jailed(`pgrep -f MADE_UP=${value} | grep -cx ${pid}`, false)).toBe("0");
+      }
+      const own = await approved(dir, `MADE_UP=${value} "${process.execPath}" wait.mjs own-${value} >/dev/null & sleep 1; python3 look.py $! ${value}; pgrep -f own-${value} | grep -cx $!; pkill -f own-${value} && echo stopped`);
+      expect(own.out.split("\n").slice(0, 3)).toEqual([EVERYTHING, "1", "stopped"]);
+    } finally {
+      for (const p of processes) p.kill("SIGKILL");
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it.runIf(process.platform === "darwin")("still lets an approved run use git, npm, a node test server, python and Xcode's tools", async () => {
     const dir = mkdtempSync(join(tmpdir(), "kos-jail-tools-"));
     writeFileSync(join(dir, "server.mjs"), `import { createServer } from "node:http";
 const s = createServer((_q, r) => r.end("up"));
@@ -315,6 +368,10 @@ s.listen(0, "127.0.0.1", async () => { console.log(await (await fetch("http://12
       expect(npm).toEqual({ code: 0, out: "ok" });
       const node = await approved(dir, `"${process.execPath}" server.mjs`);
       expect(node).toEqual({ code: 0, out: "up" });
+      writeFileSync(join(dir, "hi.c"), '#include <stdio.h>\nint main(void) { puts("built"); return 0; }\n');
+      expect(await approved(dir, "xcrun --find clang >/dev/null && clang -o hi hi.c && ./hi")).toEqual({ code: 0, out: "built" });
+      expect(await approved(dir, `python3 -c 'import subprocess; print(subprocess.check_output(["echo", "up"], text=True).strip())'`)).toEqual({ code: 0, out: "up" });
+      expect(await approved(dir, "killall -0 no-such-program 2>/dev/null; echo $?")).toEqual({ code: 0, out: "1" });
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

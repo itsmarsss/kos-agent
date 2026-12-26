@@ -1,7 +1,10 @@
+import { execFile, spawn } from "node:child_process";
+import { once } from "node:events";
 import { createServer } from "node:http";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
+import { promisify } from "node:util";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { bubblewrap, bwrapCommand, natTool, type BwrapOptions } from "./bwrap.js";
@@ -394,6 +397,20 @@ own.close();`;
     const probe = `import ctypes; l = ctypes.CDLL(None, use_errno=True)\nfor n in (${keyctl}, ${bpf}):\n    r = l.syscall(n, 0, 0, 0, 0, 0); print(r, ctypes.get_errno())`;
     expect(await run(`python3 -c '${probe}'`)).toBe("-1 1\n-1 1");
     expect(await run("unshare --user true 2>/dev/null && echo nested || echo refused")).toBe("refused");
+  });
+
+  it("shows a run its own processes' environment, and nobody else's", async () => {
+    const value = `made-up-${process.pid}-${Date.now()}`;
+    const other = spawn("/bin/sleep", ["30"], { env: { MADE_UP: value }, stdio: "ignore" });
+    const look = `cat /proc/[0-9]*/environ 2>/dev/null | tr '\\0' '\\n' | grep -c '^MADE_UP=${value}$'`;
+    try {
+      await once(other, "spawn");
+      expect((await promisify(execFile)("/bin/sh", ["-c", look])).stdout.trim()).toBe("1");
+      expect(await run(look)).toBe("0");
+      expect(await run(`MADE_UP=${value} sleep 5 & sleep 0.5; ${look}`)).toBe("1");
+    } finally {
+      other.kill("SIGKILL");
+    }
   });
 
   it("gives every run a fresh /tmp, gone when it ends", async () => {

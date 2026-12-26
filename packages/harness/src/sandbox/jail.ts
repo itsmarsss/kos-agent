@@ -6,6 +6,7 @@ import { envFilePath } from "../secrets/envpath.js";
 import { realOf, vaultDir } from "../secrets/vault.js";
 import { bubblewrap, bwrapCommand } from "./bwrap.js";
 import type { JailNat } from "./jailrun.js";
+import { OWN_PROCESSES_ONLY } from "./processes.js";
 import { backupFile, connectionsDir, registryFile } from "../connections/registry.js";
 import { googleDir, googlePort } from "../google/account.js";
 
@@ -184,17 +185,19 @@ export const HANDOFF_PROGRAMS = ["/usr/bin/open", "/usr/bin/osascript", "/usr/bi
 
 /**
  * Held for every jailed program, an approved or remembered run included: no
- * Apple Event to an app, no preference written, and none of the hand-off
- * programs run. Mach lookups stay open, which builds and test servers need;
- * LaunchServices is still reachable through them by a program that calls it
- * itself rather than through /usr/bin/open: the README's Constraints name
- * that residual. Signals stay too, as an approved run's test runner stops
- * the server it started in a group of its own.
+ * Apple Event to an app, no preference written, none of the hand-off
+ * programs run, and no look into a process outside the run. Mach lookups
+ * stay open, which builds and test servers need; LaunchServices is still
+ * reachable through them by a program that calls it itself rather than
+ * through /usr/bin/open: the README's Constraints name that residual.
+ * Signals stay too, as an approved run's test runner stops the server it
+ * started in a group of its own.
  */
 const HELD = [
   "(deny appleevent-send)",
   "(deny user-preference-write)",
   `(deny process-exec ${HANDOFF_PROGRAMS.map((p) => `(literal ${sb(p)})`).join(" ")})`,
+  ...OWN_PROCESSES_ONLY,
 ];
 
 /** Sealed besides: no signal past its own process group, and only the mach services a plain program needs and those named, so no daemon does its bidding. */
