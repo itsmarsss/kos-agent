@@ -170,8 +170,8 @@ describe.runIf(held)("a command under Landlock", () => {
       const port = await new Promise<string>((done) => server.stdout.once("data", (d: Buffer) => done(d.toString().trim())));
       for (const [name, code] of sockets) {
         const line = `python3 -c "import socket; port=${port}; ${code}; print('reached')"`;
-        expect((await run(line, { network: false })).out, name).not.toContain("reached");
-        if (name !== "MPTCP") expect((await run(line)).out, name).toContain("reached");
+        expect((await run(line, { network: false })).out.split("\n"), name).not.toContain("reached");
+        if (name !== "MPTCP") expect((await run(line)).out, name).toBe("reached");
       }
       expect((await run(`python3 -c "import socket; a, b = socket.socketpair(); a.send(b'x'); print(b.recv(1))"`, { network: false })).out).toBe("b'x'");
     } finally {
@@ -179,9 +179,22 @@ describe.runIf(held)("a command under Landlock", () => {
     }
   });
 
-  it.runIf((held?.abi ?? 0) >= 6)("signals none but its own, and reaches no abstract socket", async () => {
+  it.runIf((held?.abi ?? 0) >= 6)("signals none but its own", async () => {
     expect((await run(`kill -0 ${kos.pid}`, "bare")).code).toBe(0);
     expect((await run(`kill -0 ${kos.pid}`)).out).toMatch(/not permitted/);
+  });
+
+  it.runIf((held?.abi ?? 0) >= 6)("reaches no abstract socket outside it", async () => {
+    const name = `kos-landlock-${process.pid}`;
+    const server = spawn("python3", ["-c", `import socket\ns=socket.socket(socket.AF_UNIX); s.bind("\\0${name}"); s.listen(); print("up", flush=True)\nwhile 1: s.accept()`]);
+    try {
+      await new Promise((done) => server.stdout.once("data", done));
+      const line = `python3 -c "import socket; socket.socket(socket.AF_UNIX).connect('\\0${name}'); print('reached')"`;
+      expect((await run(line, "bare")).out).toBe("reached");
+      expect((await run(line)).out).toMatch(/not permitted/);
+    } finally {
+      server.kill("SIGKILL");
+    }
   });
 
   it.runIf((held?.abi ?? 0) >= 3)("empties no file it may not write", async () => {
