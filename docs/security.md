@@ -582,6 +582,10 @@ could have triggered.
 | Dec 25 | phone redesign, re-audit R11, accepted | L | On a phone an account's row shows its name and standing; whether it is the primary, its Work or Personal tag and what KOS reads of it (mail, calendar, files) are ticks in the row's menu, one tap away, not on the row. | Accepted: the row's one line cannot hold them, nothing is granted from the row, and the menu that changes what is read is where it is shown. Accounts stay read-only (Connected accounts). |
 | Dec 25 | calendar window, audit B3 | M, never merged | In KOS for Mac's session prompt a button kept its whole width whatever its row had, so an app with a long name (its maker's to choose) drew "Always allow <app>" over "No": a press on No could have left a standing grant. | The name is cut in its middle and the words before it never are (`NamedLabel`), all of it in the tooltip and to VoiceOver; a row says how wide it came out, so nothing in it lies over what is beside it (`ChipFlow`), and No and the yeses stack where they do not fit (`AnswerRow`). Tested by pressing across the whole of No at 20, 35 and 80 characters, in other scripts and at twice the text size (`AnswerTests`). The chat's name and the task, cut before at one line and five, can be read whole: see the next line. |
 | Dec 25 | calendar window, delta D1 | M, never merged | The session prompt's task is the model's words, of any length. Longer than its box it scrolled with only a cut sixth line to say so, and blank lines at the cut made it look finished: a steered model could put what it wanted allowed under them, and Return allowed it. | "More below", a button that scrolls, stands under the task from its first drawing until its end has been in sight, at every text size, and VoiceOver reads it (`MoreBelow`). The words are folded first (`AskText`): every kind of line break is one, no line is blank, runs of spaces are one, zero-width, filler and direction marks are gone; a task of only those is refused as empty. The chat's name is folded onto one line and cut at four, the whole in its tooltip. Tested with blanks at the cut, one endless word and twice the text size (`AnswerTests`, `AskTextTests`). Residual: a yes is not held back until the end is read. |
+| Dec 25 | approved calls | M, injection | A call approved after its turn had gone on left fewer marks than one its turn ran: the files and rows it wrote after outside text read back clean, the resumed turn did not know it had read the owner's data, and what one approved call read was lost when another ask of the chat was decided last. | One function keeps what every call that ran leaves (`kernel/aftercall.ts`), and the resumed turn is handed the taint itself, with that of every outcome held for its chat. |
+| Dec 25 | approved calls | M | A step after a call that ran (its marks, its undo, the audit row, a schedule's reload) could throw, so the call was told as failed and its marks were lost in silence. | Never told as the call's failure. Where the marking fails the turn counts as tainted and so does all the call could have written; marks the disk will not take are held in memory and tried again; health shows it until then. |
+| Dec 25 | approved calls, D1 | M, injection | The list of files from outside dropped its oldest past 5,000, so one build in a tainted turn wiped the marks of earlier ones. | Nothing is dropped: past the cap the fullest folder is marked whole. An inbound folder is one entry. |
+| Dec 25 | approved calls, D2 | M, injection | `tasks.list` never tainted, so a task written after reading outside text read back clean; `sql` tainted by the whole table, for good, after one such row. | By row: a task counts while it still says what the tainted turn left (`outside_cells`), and `sql` while its table holds such a row. Worded anew by the owner, it is clean. |
 
 ## Connected accounts
 
@@ -1237,7 +1241,8 @@ tool's name; `ToolRisk.untrusted` for what only the tool knows):
 - A file under an `uploads/` or `downloads/` folder however it is spelled
   (`workspace:`, any case), or one kept as from outside (`taint.files`: sent
   with the owner's message, moved or copied from such a file, or written by
-  a tainted turn), read, found by a search, or named by a shell or Python
+  a tainted turn; past 5,000 entries a folder is marked whole, so no mark is
+  dropped), read, found by a search, or named by a shell or Python
   run; any shell or Python run in a folder holding one; an artifact
   (`artifacts.get`, `artifacts.files`).
 - Memory: a claim kept from outside text recalled into the turn, and a
@@ -1247,8 +1252,12 @@ tool's name; `ToolRisk.untrusted` for what only the tool knows):
   (`skills.commit`, pinned by hash as a script skill is).
 - Discord reads, a guest's own turn, room talk, a reply quoting someone
   else's message, the Chrome panel's tab and the Mac window's title.
-- `sql` reading a table of a project with a place opened to guests, or a
-  table a tainted turn wrote (kept in `taint.tables`).
+- `sql` reading a table of a project with a place opened to guests, or one
+  that holds a row a tainted turn wrote, for as long as the row still says
+  what that turn left in it (`outside_cells`, by a digest of each cell;
+  numbers and dates are not kept). `tasks.list` when a task it shows is
+  such a row. A table a skill wrote, or one whose cells could not be
+  compared, is kept whole (`taint.tables`).
 - `chats.read`, `chats.search`, `kos.log`, `daemons.logs`, `skills.run` and
   `skills.test` output, a quoted page, and a kept result brought back with
   `context.recall` (as tainted as the read that kept it).
@@ -1261,7 +1270,11 @@ The taint is one object for the turn, handed to whatever it dispatches or
 hands off (carried as reach is, `caller.ts`, `tainting`), so a read there
 taints the turn waiting on the reply. An ask keeps its sources
 (`pending_actions.taint`), and the turn a decision resumes starts tainted
-with them and with what the approved call itself read. A suggestion keeps
+with them and with what the approved call itself read, the owner's own data
+included. A call approved after its turn had gone on is marked by the same
+function as one a turn ran (`kernel/aftercall.ts`). Where that marking fails,
+the turn and all the call could have written count as tainted, the call is
+not told as failed, and health says so. A suggestion keeps
 them too, and the turn its "Do it" opens starts with them.
 
 While tainted, Auto, a burst, a saved Always, a job's consent, a session's
@@ -1407,8 +1420,9 @@ through the write cursor alone), or a program while anything is kept, and
 approved calls resumed later too. A promoted skill whose files are as
 approved, in a clean turn, is the owner's code: its writes are not kept,
 except a changed cell in a table a fixed post reads whose new value holds
-a kept cell's text (eight characters or more) whole, which is. The tables whose cells changed are what `taint.tables`
-keeps, as SQLite reports them. A clean write never clears a mark.
+a kept cell's text (eight characters or more) whole, which is. A write whose
+values are all given in it (literals and parameters) copies nothing, so it
+keeps nothing. A clean write never clears a mark.
 
 A template's query must be one SELECT of one table read row by row (no
 subquery, join, WITH, GROUP BY, DISTINCT, aggregate call or compound), so
@@ -1772,6 +1786,10 @@ outside text. Now:
   file from outside, has the files it changed in its folder kept as
   tainted (looked at before and after, up to 20,000 files, skipping
   dependencies and history).
+- Marks that could not be written down are held in memory: a restart before
+  the disk takes them loses them, though health and the log said so.
+- A folder of files moved by a tool is marked only where its own path was:
+  the marked files in it are not followed to the new name.
 - `memory.thread` of a job's thread reads only its latest run: an earlier
   run's history, set aside, is not read and so not judged.
 - Shell and Python output is a source only when the command names
