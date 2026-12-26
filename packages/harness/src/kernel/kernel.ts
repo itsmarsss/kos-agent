@@ -130,7 +130,7 @@ import { HttpClassifier, LlmClassifier, type Classifier } from "../models/classi
 import type { CreateCronInput, CronJob } from "../cron/types.js";
 import { carried, checkJobPost, columnsRead, fillJobPost, judgeRow, marksRead, type JobPostDeps } from "./jobposts.js";
 import { addMarks, clearMarks, isRowMark, migrateMarks, rowWritesOver, type RowMark, type RowWrites } from "./rowmarks.js";
-import { projectTable } from "../systems/identifiers.js";
+import { ownerOf, projectTable } from "../systems/identifiers.js";
 import { openUndoStore, TurnUndo, UndoRecorder, type UndoStore } from "../undo/index.js";
 import type { JobPosts, PostRow } from "../tools/notify.js";
 import {
@@ -4400,6 +4400,12 @@ export class Kernel {
         // Loosens what runs unasked here, so the owner's alone, and never from a text message.
         if (!owner) return { reply: "Only the owner trusts a chat again." };
         if (!CONTROL_SURFACES.has(channel)) return { reply: controlElsewhere("Trusting a chat again") };
+        if (command.project) {
+          const slug = this.conversations.get(conversationId)?.projectSlug;
+          if (!slug) return { reply: "Only a project's chat does that: what it opens to apps is that project's." };
+          const opened = this.openToApps(slug);
+          return { reply: opened ? `Apps you gave a key may now read ${opened} ${opened === 1 ? "thing" : "things"} in ${slug} that KOS kept from them for holding a connected account's text. Its chats stay kept from them, and so does what is written from one later.` : `Nothing in ${slug} is kept from apps.` };
+        }
         const read = taintLine(this.chatTaints.of(conversationId));
         if (!this.chatTaints.clear(conversationId)) return { reply: "This chat has read nothing you did not write; there is nothing to trust again." };
         return { reply: `Trusted again: ${read ? read.replace(/^After reading: /, "what it read (") + ") " : ""}no longer holds back what your saved yeses and Auto cover here. Anything it reads from now on does again.` };
@@ -5433,6 +5439,20 @@ export class Kernel {
     return this.accountText.keptFrom(at, { id: callerId, covers: (account) => this.grantCovers(callerId, account) });
   }
 
+  /** The owner lets every app read what a project holds of their accounts' text: its files, tables, artifacts and description, as they are now. Its chats keep their marks, and what is written from one later is marked anew. */
+  private openToApps(slug: string): number {
+    const text = this.accountText;
+    const slugs = this.manifest.list().map((p) => p.slug);
+    const held = [
+      ...text.filesIn(`projects/${slug}`).map((ref): Holder => ({ kind: "file", ref })),
+      ...text.markedTables().filter((table) => ownerOf(table, slugs) === slug).map((ref): Holder => ({ kind: "table", ref })),
+      ...this.pages.list(slug).map(({ id }): Holder => ({ kind: "artifact", ref: id })),
+      { kind: "project", ref: slug } as const,
+    ].filter((at) => text.holds(at));
+    this.workspace.db.transaction(() => held.forEach((at) => text.clear(at)))();
+    return held.length;
+  }
+
   /** Whether an app's live grant covers an account; one not named takes a grant of them all. */
   private grantCovers(callerId: number, account: string): boolean {
     const granted = this.callers.get(callerId)?.grant?.accounts ?? [];
@@ -5453,7 +5473,14 @@ export class Kernel {
 
   /** Follow a call that ran: a connected account's text into the chat that read it and what it wrote or copied, and an app's program's files as that app's. */
   private follow(call: FollowedCall): void {
-    this.followAccountText(call);
+    try {
+      this.followAccountText(call);
+    } catch (err) {
+      const to = typeof call.input["to"] === "string" ? [call.place(call.input["to"])] : [];
+      const files = [...call.files, ...call.wrote, ...to].map((ref): Holder => ({ kind: "file", ref }));
+      this.accountText.doubt([...files, ...call.tables.map((ref): Holder => ({ kind: "table", ref })), ...(call.chat === undefined ? [] : [{ kind: "chat", ref: call.chat } as const])]);
+      throw err;
+    }
     if (outsideCaller()) for (const path of [...call.files, ...call.wrote]) this.fileMakers.wrote(path, true);
   }
 

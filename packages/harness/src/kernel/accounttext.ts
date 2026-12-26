@@ -56,6 +56,8 @@ CREATE TABLE account_text (kind TEXT NOT NULL, ref TEXT NOT NULL, account TEXT N
 CREATE TABLE account_text_lent (kind TEXT NOT NULL, ref TEXT NOT NULL, account TEXT NOT NULL, caller_id INTEGER NOT NULL, PRIMARY KEY (kind, ref, account, caller_id)) WITHOUT ROWID;
 `;
 
+const keyOf = ({ kind, ref }: Holder): string => `${kind}:${ref}`;
+
 interface Mark extends Holder {
   account: string;
 }
@@ -66,6 +68,9 @@ export class AccountText {
    * path, or link to it, is another file. `apps` says whether there is an app
    * to keep anything from: with none, the old log is not read.
    */
+  /** What may hold an account's text and could not be marked: held here, as any account's, until a mark can be written again. */
+  private readonly unkept = new Map<string, Holder>();
+
   constructor(
     private readonly db: Db,
     private readonly asOnDisk: (path: string) => string = (path) => path,
@@ -84,12 +89,22 @@ export class AccountText {
   mark(to: Holder, accounts: readonly string[], lentTo: readonly number[] = []): void {
     const { kind, ref } = this.named(to);
     this.db.transaction(() => {
+      for (const held of this.unkept.values()) this.db.prepare(`INSERT OR IGNORE INTO account_text (kind, ref, account) VALUES (?, ?, ?)`).run(held.kind, held.ref, ANY_ACCOUNT);
       for (const account of accounts) {
         const fresh = this.db.prepare(`INSERT OR IGNORE INTO account_text (kind, ref, account) VALUES (?, ?, ?)`).run(kind, ref, account).changes > 0;
         if (fresh) for (const app of lentTo) this.db.prepare(`INSERT INTO account_text_lent (kind, ref, account, caller_id) VALUES (?, ?, ?, ?)`).run(kind, ref, account, app);
         else for (const app of this.lent({ kind, ref, account })) if (!lentTo.includes(app)) this.db.prepare(`DELETE FROM account_text_lent WHERE kind = ? AND ref = ? AND account = ? AND caller_id = ?`).run(kind, ref, account, app);
       }
     })();
+    this.unkept.clear();
+  }
+
+  /** Following a call failed, so what these hold now is unknown: kept from every app without a grant of every account, rather than from none. */
+  doubt(holders: readonly Holder[]): void {
+    for (const holder of holders) {
+      const at = this.named(holder);
+      this.unkept.set(keyOf(at), at);
+    }
   }
 
   /** What one holds, the other does now: a copy, a file a chat wrote, a chat that read a file. `lentTo` are the apps the owner let have it just now. */
@@ -110,6 +125,7 @@ export class AccountText {
 
   clear(at: Holder): void {
     const { kind, ref } = this.named(at);
+    this.unkept.delete(keyOf({ kind, ref }));
     for (const table of ["account_text", "account_text_lent"]) this.db.prepare(`DELETE FROM ${table} WHERE kind = ? AND ref = ?`).run(kind, ref);
   }
 
@@ -126,7 +142,16 @@ export class AccountText {
   /** Marked files in a folder, or all of them, named as the disk names them. */
   filesIn(folder: string): string[] {
     const base = folder === "" ? "" : `${this.asOnDisk(folder)}/`;
-    return this.db.prepare(`SELECT DISTINCT ref FROM account_text WHERE kind = 'file' AND substr(ref, 1, ?) = ?`).pluck().all(base.length, base) as string[];
+    return this.refs("file", base);
+  }
+
+  markedTables(): string[] {
+    return this.refs("table", "");
+  }
+
+  private refs(kind: HolderKind, prefix: string): string[] {
+    const kept = this.db.prepare(`SELECT DISTINCT ref FROM account_text WHERE kind = ? AND substr(ref, 1, ?) = ?`).pluck().all(kind, prefix.length, prefix) as string[];
+    return [...new Set([...kept, ...[...this.unkept.values()].filter((at) => at.kind === kind && at.ref.startsWith(prefix)).map((at) => at.ref)])];
   }
 
   private named(at: Holder): Holder {
@@ -138,6 +163,7 @@ export class AccountText {
   private marks(at: Holder): Mark[] {
     const { kind, ref } = this.named(at);
     const own = this.db.prepare(`SELECT kind, ref, account FROM account_text WHERE kind = ? AND ref = ?`).all(kind, ref) as Mark[];
+    if (this.unkept.has(keyOf({ kind, ref }))) own.push({ kind, ref, account: ANY_ACCOUNT });
     if (kind !== "file") return own;
     const names = [...new Set(partsOf(ref))];
     return [...own, ...(this.db.prepare(`SELECT kind, ref, account FROM account_text WHERE kind = 'artifact' AND lower(ref) IN (${names.map(() => "?").join(", ")})`).all(...names.map((name) => name.toLowerCase())) as Mark[])];

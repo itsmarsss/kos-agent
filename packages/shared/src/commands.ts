@@ -71,7 +71,7 @@ export const CHAT_COMMANDS: CommandSpec[] = [
     description: "replace this chat's history with a summary of it",
   },
   { name: "clear", description: "forget this chat's history, keep the chat" },
-  { name: "trust", description: "trust this chat again after it read text you did not write" },
+  { name: "trust", args: "[project]", description: "trust this chat again after it read text you did not write; with project, let apps read what this project holds of your accounts", option: { name: "what", description: "project, to let apps read what it holds of your accounts", choices: ["project"] } },
   { name: "browsing", args: "[end]", description: "say what this chat's browsing grant covers, or end it" },
   { name: "tools", description: "choose which tools this chat may use" },
   { name: "btw", args: "<question>", description: "a side question about this chat, without adding to it", where: "dashboard" },
