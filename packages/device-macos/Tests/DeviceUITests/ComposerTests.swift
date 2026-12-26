@@ -252,15 +252,17 @@ struct ComposerTests {
   }
 
   /// Two quick clicks on Stop: the second, where it stood, presses nothing that comes there.
-  @Test func aDoubleClickOnStopOnlyStops() throws {
+  @Test func aDoubleClickOnStopOnlyStops() async throws {
     let box = Box(draft: "Tidy the slide")
     var stops = 0
     box.chat.stop = { stops += 1 }
     box.chat.say("Restyle the chart")
     box.chat.status(taken: false, story: .some("Working"), error: nil, said: "Restyle the chart", conversation: "mac:owner")
-    box.wait()
+    // Stop has faded in where it stays.
+    await box.until(turns: 40) { false }
     let stop = try box.middle("Stop KOS")
     box.click(stop)
+    #expect(stops == 1)
     box.chat.show(conversation: "mac:owner", title: "Q3 review", lines: [.kos("Done."), .you("Restyle the chart", files: []), .kos("Stopped.")])
     box.click(stop)
     #expect(stops == 1 && !box.chat.stoppable)
