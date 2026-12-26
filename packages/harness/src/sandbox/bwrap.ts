@@ -346,7 +346,8 @@ export function bwrapCommand(bwrap: string, file: string, args: string[], option
     const unwritable = (options.unwritable ?? []).map((r) => new RegExp(r));
     const unreadable = (options.unreadable ?? []).map((r) => new RegExp(r));
     if (unwritable.length || unreadable.length) {
-      walk(outermost(bound), (path, dir) => {
+      // Not the system, there for every run as it is: a program's libraries in /usr are a walk of seconds that would hold the host.
+      walk(outermost(bound.filter((root) => !reads.includes(root) || !SYSTEM.some((at) => under(root, at)))), (path, dir) => {
         if (!visible(path) || secret(path)) return false;
         if (unreadable.some((r) => r.test(path))) {
           hide(path, dir ? "dir" : "file");

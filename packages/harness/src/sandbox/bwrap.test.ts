@@ -67,6 +67,12 @@ describe("the bubblewrap jail's command line", () => {
     expect(args.slice(-3)).toEqual(["/bin/sh", "-c", "true"]);
   });
 
+  it("does not walk the system for a pattern, though a program's libraries are in it", () => {
+    writeFileSync(join(ws, ".env"), "KEY=1");
+    const { args } = build({ reads: ["/usr"], unreadable: ["/\\.env$"], network: false, walkLimit: 20 });
+    expect(args.join(" ")).toContain(join(ws, ".env"));
+  });
+
   it("binds the whole workspace writable by default, never on the host's network, with a NAT of its own when networked", () => {
     const nat = { tool: "pasta" as const, path: "/usr/bin/pasta" };
     const { args, plan } = build({ nat });
