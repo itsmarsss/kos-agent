@@ -191,7 +191,7 @@ export function OtherAppsCard(): ReactElement {
                   </label>
                   <label>
                     <input className="kos-input" type="number" min={0} step="0.5" aria-label="Dollars a day" value={draft.dailyUsd} onChange={(e) => setDraft({ ...draft, dailyUsd: e.target.value })} />
-                    <span>dollars a day</span>
+                    <span>dollars a day, at API prices</span>
                   </label>
                   {accounts.map((a) => (
                     <label key={a.id} className="set-toggle">

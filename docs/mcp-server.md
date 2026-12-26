@@ -428,7 +428,9 @@ Per app, per day in the owner's time zone:
   price. A schedule's run counts as it fires, so those due together are
   each held to what the ones before left.
 - **Dollars** (`dailyUsd`): what its work cost today, by when each call
-  was paid for, in whatever chat and whenever the turn began.
+  was paid for, in whatever chat and whenever the turn began. On the
+  owner's Claude account nothing is billed: there it is the engine's own
+  figure, what the same tokens cost at API prices.
 
 Before a turn starts, a share of the dollars is held for it: half of what
 is left and not already held, and all of it once that is 25 cents or
@@ -450,8 +452,9 @@ on a yes either.
 
 What can still overshoot: the one model call under way when a limit is
 reached, on either engine, for each turn running; a turn the owner had go
-on; and a model KOS has no price for, which adds no dollars at all, so
-there only the turn count is a bound.
+on; and a model KOS has no price for, or a turn cut off before the SDK
+engine said what it cost, which add no dollars at all, so there only the
+turn count is a bound.
 
 Also per app: `maxSchedules` live schedules (5), `maxAsks` asks waiting
 on the owner at once (5; past it a request is refused, not queued), and
