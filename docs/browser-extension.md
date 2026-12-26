@@ -273,10 +273,12 @@ waits twenty seconds for a first word before it stops with "Heard
 nothing". The hands-free button is there while you dictate.
 
 Hands-free is your switch: on, it stays on until you turn it off (the
-cross), Chrome refuses the microphone, or you close the side panel, which
-is the page that holds the microphone. The lit microphone mutes it: the
+cross, or Escape, which keeps the words), show another chat, Chrome
+refuses the microphone, or you close the side panel, which is the page
+that holds the microphone. Each chat keeps its own draft, and what was
+being heard stays in the chat it was said in. The lit microphone mutes it: the
 microphone closes, what it was hearing waits in the box ("Not sent:
-muted."), and a press opens it again. A Stop while muted ends it. Silence never turns it off, nor Chrome's recognizer
+muted."), and a press opens it again. A Stop leaves it muted. Silence never turns it off, nor Chrome's recognizer
 ending by itself, nor a session ending, nor Stop, which only drops what
 was being heard, nor KOS's line going down ("KOS is not connected, so
 that was not sent."). A recognizer that fails is tried again after 1 s,

@@ -1025,7 +1025,7 @@ p.list-loading { padding: 4px 0; }
 .composer-chip { appearance: none; position: relative; flex: none; display: inline-flex; align-items: center; gap: 6px; box-sizing: border-box; height: min(1.75rem, 44px); margin: 0; padding: 0 10px; border: 0; border-radius: 999px; background: var(--panel-2); color: var(--muted); font: inherit; font-size: var(--text-sm); line-height: 1; white-space: nowrap; cursor: pointer; transition: color var(--hover), background var(--hover); }
 .composer-chip:hover:not(:disabled) { color: var(--text); background: var(--line); }
 .composer-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.composer-chip:disabled { cursor: default; opacity: 0.6; }
+.composer-chip:disabled { cursor: default; opacity: 0.7; }
 .composer-chip > svg { flex: none; }
 .composer-chip[data-mode="auto"], .composer-chip[data-mode="auto"]:hover:not(:disabled) { color: var(--accent); background: var(--accent-dim); }
 .composer-chip[data-mode="auto"] > svg:first-child { fill: currentColor; }
