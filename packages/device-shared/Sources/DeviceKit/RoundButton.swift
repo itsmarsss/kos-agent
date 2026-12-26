@@ -59,7 +59,7 @@ public struct RoundButton: View {
       RoundFace(symbol: symbol, kind: kind, size: size, reach: reach)
     }
     .buttonStyle(Pressed(down: down))
-    .simultaneousGesture(DragGesture(minimumDistance: 0).updating($touching) { _, on, _ in on = true }, including: hold == nil ? .subviews : .all)
+    .simultaneousGesture(DragGesture(minimumDistance: 0).updating($touching) { _, on, _ in on = true }, including: hold == nil && !touched ? .subviews : .all)
     .onChange(of: touching) { _, on in
       touched = on
       if !on { up() }
