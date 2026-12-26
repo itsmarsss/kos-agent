@@ -379,11 +379,15 @@ describe.skipIf(!runnable)("scripts/vm/update.sh", { timeout: 60_000 }, () => {
     });
   });
 
-  /** As if the updater's last question to GitHub was a minute ago. */
-  const aMinuteOn = () => {
+  /** Puts times the updater keeps this many seconds back. */
+  const ago = (times) => {
     const path = join(root, "var/lib/kos-update/state");
-    writeFileSync(path, readFileSync(path, "utf8").replace(/^ci_at=.*$/m, `ci_at=${Math.floor(Date.now() / 1000) - 60}`));
+    let kept = readFileSync(path, "utf8");
+    for (const [name, seconds] of Object.entries(times)) kept = kept.replace(new RegExp(`^${name}=.*$`, "m"), `${name}=${Math.floor(Date.now() / 1000) - seconds}`);
+    writeFileSync(path, kept);
   };
+  /** As if the updater's last question to GitHub was a minute ago. */
+  const aMinuteOn = () => ago({ ci_at: 60 });
 
   it("asks GitHub again before it takes a commit that had passed, and sees a run that failed since", () => {
     passed(NEW);
@@ -396,6 +400,27 @@ describe.skipIf(!runnable)("scripts/vm/update.sh", { timeout: 60_000 }, () => {
     tick();
     expect(head()).toBe(OLD);
     expect(status().last.error).toContain("did not all pass");
+  });
+
+  it("sees at the hourly look that a commit which had passed has failed since", () => {
+    passed(NEW);
+    idle();
+    tick();
+    checks(NEW, [["completed", "success"], ["completed", "failure"]]);
+    ago({ ci_at: 3700, checked_at: 3700 });
+    tick();
+    expect(status().available).toMatchObject({ sha: NEW, ci: "failure" });
+  });
+
+  it("asks GitHub once a tick, and for the finished full runs of its own branch", () => {
+    checks(NEW, [["completed", "skipped", "device-ios"], ["completed", "success", "check"]]);
+    idle();
+    request();
+    tick();
+    expect(head()).toBe(NEW);
+    const asked = readFileSync(stub("github"), "utf8").trim().split("\n").map((url) => url.replace(/^.*\/kos-agent\//, ""));
+    const full = (event) => `actions/workflows/ci.yml/runs?branch=main&event=${event}&status=completed&per_page=1`;
+    expect(asked).toEqual([`commits/${NEW}/check-suites?per_page=100&page=1`, `commits/${NEW}/check-runs?per_page=100&page=1`, full("schedule"), full("workflow_dispatch")]);
   });
 
   it("does not build a commit it moved to before, once a run on it failed", () => {
