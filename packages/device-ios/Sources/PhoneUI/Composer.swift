@@ -35,7 +35,7 @@ struct Composer: View {
   static let inset: CGFloat = 14
   /// The room over the thread's foot where its lines fade out under the box.
   static let fade: CGFloat = 12
-  /// Round ends on one line, and the same corners open.
+  /// Round ends on one line, and the same corners open. Circular: continuous ones overshoot at half the height.
   static let radius: CGFloat = RoundFace.reach / 2 + 2
 
   var body: some View {
@@ -77,7 +77,7 @@ struct Composer: View {
   // MARK: The box
 
   private var box: some View {
-    let shape = RoundedRectangle(cornerRadius: Self.radius, style: .continuous)
+    let shape = RoundedRectangle(cornerRadius: Self.radius, style: .circular)
     return VStack(alignment: .leading, spacing: 0) {
       if !tray.files.isEmpty {
         AttachmentStrip(files: tray.files, remove: tray.remove)
@@ -170,7 +170,7 @@ struct Composer: View {
 
   /// What the empty box says while the microphone is open for hands-free.
   private var waiting: String? {
-    voice.muted ? "Muted" : voice.waitingOpen ? (voice.reconnecting ? "Reconnecting…" : "Listening, or type") : nil
+    voice.waitingOpen ? (voice.reconnecting ? "Reconnecting…" : "Listening, or type") : nil
   }
 
   /// One takes the other's place: what leaves goes at once, never over what comes.
@@ -243,7 +243,7 @@ struct ComposerLayout: Layout {
     let end = views[2].sizeThatFits(.unspecified)
     let lead = views[1].sizeThatFits(ProposedViewSize(width: max(0, width - end.width), height: nil))
     let whole = views[1].sizeThatFits(.unspecified).width
-    let inRow = !open && width - whole - RoundFace.reach - Self.gap >= line * 6.5
+    let inRow = !open && width - whole - RoundFace.reach - Self.gap >= line * 4.5
     let left = max(0, width - lead.width - end.width - Self.gap)
     let words = views[0].sizeThatFits(ProposedViewSize(width: inRow ? left : max(0, width - inset * 2), height: nil))
     return Parts(lead: lead, end: end, words: words, inRow: inRow)
@@ -285,7 +285,7 @@ struct MenuSheet: View {
         .padding(.bottom, 12)
         // Its lines' own insets stand on the head's edge.
         ComposerMenu(chat: chat, scrolls: false) { dismiss() }
-          .padding(.horizontal, -14)
+          .padding(.horizontal, -13)
           .padding(.bottom, 20)
       }
       .padding(.horizontal, Theme.gutter)

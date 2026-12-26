@@ -226,7 +226,7 @@ public struct ChatView: View {
             // The hint drawn here, not as the field's own: in the faint grey, on one line, cut at its end, as the dashboard's.
             .overlay(alignment: .topLeading) {
               if model.draft.isEmpty && !voice.hearing {
-                Text(voice.muted ? "Muted" : voice.waitingOpen ? openHint : model.quote == nil ? "Message KOS" : "Ask about the selection")
+                Text(voice.waitingOpen ? openHint : model.quote == nil ? "Message KOS" : "Ask about the selection")
                   .foregroundStyle(Theme.faint)
                   .lineLimit(1)
                   .truncationMode(.tail)

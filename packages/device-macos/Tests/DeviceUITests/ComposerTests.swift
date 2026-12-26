@@ -10,6 +10,7 @@ import Testing
 @MainActor
 @Suite("Composer")
 struct ComposerTests {
+  @MainActor
   private final class Box {
     let chat = ChatModel()
     let speech = RenderSpeech()
@@ -17,7 +18,7 @@ struct ComposerTests {
     let drawn: Drawn
     var sent: [String] = [], modes: [ChatMode] = []
 
-    @MainActor init(mode: ChatMode = .ask, draft: String = "", opened: ChatView.Opened? = nil) {
+    init(mode: ChatMode = .ask, draft: String = "", opened: ChatView.Opened? = nil) {
       voice = VoiceModel(recognizer: speech, sleep: { _ in try? await Task.sleep(nanoseconds: 3_600_000_000_000) })
       chat.paired = true
       chat.link = .connected
@@ -35,13 +36,13 @@ struct ComposerTests {
       wait()
     }
 
-    @MainActor func wait(_ time: TimeInterval = 0.1) {
+    func wait(_ time: TimeInterval = 0.1) {
       RunLoop.main.run(until: Date().addingTimeInterval(time))
       drawn.window.contentView?.layoutSubtreeIfNeeded()
     }
 
     /// A click at the middle of what `words` names.
-    @MainActor func click(_ point: CGPoint) {
+    func click(_ point: CGPoint) {
       let at = NSPoint(x: point.x, y: drawn.size.height - point.y)
       for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
         let event = NSEvent.mouseEvent(
@@ -53,12 +54,12 @@ struct ComposerTests {
       wait(0.05)
     }
 
-    @MainActor func middle(_ words: String) throws -> CGPoint {
+    func middle(_ words: String) throws -> CGPoint {
       let frame = try #require(drawn.element(words)?.frame, "no \(words)")
       return CGPoint(x: frame.midX, y: frame.midY)
     }
 
-    @MainActor func heard(_ words: String) async throws {
+    func heard(_ words: String) async throws {
       let deadline = Date().addingTimeInterval(20)
       while voice.state != .listening {
         try #require(Date() < deadline, "timed out")
@@ -68,7 +69,7 @@ struct ComposerTests {
       wait()
     }
 
-    @MainActor func type(_ code: UInt16, _ characters: String, _ flags: NSEvent.ModifierFlags = []) {
+    func type(_ code: UInt16, _ characters: String, _ flags: NSEvent.ModifierFlags = []) {
       let event = NSEvent.keyEvent(
         with: .keyDown, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: drawn.window.windowNumber, context: nil,
         characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code)

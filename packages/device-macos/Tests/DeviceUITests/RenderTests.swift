@@ -1,6 +1,6 @@
 import AppKit
 import DeviceCore
-import DeviceKit
+@testable import DeviceKit
 import SwiftUI
 import Testing
 

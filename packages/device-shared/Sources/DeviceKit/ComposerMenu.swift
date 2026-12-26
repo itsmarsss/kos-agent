@@ -33,7 +33,7 @@ public struct ComposerMenu: View {
         chat.choose(mode)
         if !stays { done() }
       }
-      .padding(EdgeInsets(top: 9, leading: 9, bottom: models == nil ? 9 : 12, trailing: 9))
+      .padding(EdgeInsets(top: 9, leading: 8, bottom: models == nil ? 9 : 12, trailing: 8))
       if models != nil { Hairline().padding(.bottom, 4) }
     }
   }

@@ -112,12 +112,20 @@ public struct RoundFace: View {
       .frame(width: size, height: size)
       .background(fill, in: Circle())
       .overlay(Circle().strokeBorder(kind == .secondary ? Theme.line : .clear))
-      .opacity(enabled || kind == .primary ? 1 : 0.45)
+      .opacity(enabled || shows ? 1 : 0.45)
       .frame(width: max(size, reach), height: max(size, reach))
       .contentShape(Rectangle())
       .onHover { hovering = $0 }
       .pointingHand(enabled)
       .animation(Theme.hover, value: lifted)
+  }
+
+  /// Off, it shows no less: the main button greys, and a sign says what it says.
+  private var shows: Bool {
+    switch kind {
+    case .primary, .sign: true
+    default: false
+    }
   }
 
   private var lifted: Bool { hovering && enabled }
