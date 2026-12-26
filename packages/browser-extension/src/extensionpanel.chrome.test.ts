@@ -868,8 +868,9 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
     const status = (data: Record<string, unknown>): Promise<Record<string, unknown>> => call("chat.status", { conversation: data["chat"] ?? null, ...data });
     const typed = async (text: string): Promise<void> => {
       await read("document.querySelector('textarea').focus()");
+      const was = String(await read(BOX));
       await devtools.send("Input.insertText", { text }, panel);
-      await settles(BOX, text, text);
+      await settles(BOX, was + text, text);
     };
     const count = (): number => events.filter((e) => e.name === "chat.send").length;
     const enter = async (): Promise<void> => {
@@ -889,15 +890,24 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
     };
     const unread = { error: "Not sent: Stop was pressed before KOS read this." };
     const gone = { error: "Not sent: that chat is gone.", gone: true };
+    /** As KOS says it: one thing, the panel's answer to it, then the next; the chat shown long enough to be slow to draw. */
+    const LONG = Array.from({ length: 300 }, (_, i) => [{ role: "you", text: `question ${i}` }, { role: "kos", text: `**Answer** ${i}:\n\n- one\n- two\n\n\`\`\`js\nlet x = ${i};\n\`\`\`` }]).flat();
+    const moved = async (...then: Record<string, unknown>[]): Promise<void> => {
+      await devtools.send("Emulation.setCPUThrottlingRate", { rate: 6 }, panel);
+      expect(await call("chat.show", { conversation: "kitchen", title: "kitchen", messages: LONG, takesChat: true, gone: "garden" })).toMatchObject({ ok: true });
+      for (const data of then) await status(data);
+      await devtools.send("Emulation.setCPUThrottlingRate", { rate: 1 }, panel);
+      await settles(`${TITLE}.includes("kitchen")`, true, "moved to kitchen");
+    };
+    const pause = (ms = 60): Promise<void> => until(() => false, ms);
     // Each way out: what KOS does once the words went from Garden, what is said of it, and where they are then.
     const ways: { name: string; walk: (words: string) => Promise<unknown>; says?: string; garden?: string; kitchen?: string }[] = [
       { name: "sent, the chat left", walk: async (said) => (await status({ chat: "garden", said, taken: true }), await show("kitchen")) },
       { name: "refused in sight", walk: async (said) => status({ chat: "garden", said, unread: said, ...unread }), says: unread.error, garden: "all" },
       { name: "refused, the chat left", walk: async (said) => (await show("kitchen"), await status({ chat: "garden", said, unread: said, ...unread })), says: "Not sent: kept in garden.", garden: "all" },
       { name: "failed, the chat left and come back to", walk: async (said) => (await status({ chat: "garden", said, taken: true }), await show("kitchen"), await show("garden"), await status({ chat: "garden", said, error: "The model failed." })), says: "The model failed.", garden: "all" },
-      // Shown and refused in one breath, as KOS says it.
-      { name: "the chat gone", walk: async (said) => Promise.all([call("chat.show", { conversation: "kitchen", title: "kitchen", messages: [], takesChat: true }), status({ chat: "garden", said, ...gone })]), says: gone.error, kitchen: "all" },
-      { name: "the chat gone after KOS took them", walk: async (said) => (await status({ chat: "garden", said, taken: true }), await Promise.all([call("chat.show", { conversation: "kitchen", title: "kitchen", messages: [], takesChat: true }), status({ chat: "garden", said, ...gone })])), says: gone.error, kitchen: "all" },
+      { name: "the chat gone", walk: async (said) => moved({ chat: "garden", said, ...gone }), says: gone.error, kitchen: "all" },
+      { name: "the chat gone after KOS took them", walk: async (said) => (await status({ chat: "garden", said, taken: true }), await moved({ chat: "garden", said, ...gone })), says: gone.error, kitchen: "all" },
       { name: "never taken, the chat left", walk: async () => show("kitchen"), says: "Not sent: kept in garden.", garden: "all" },
       { name: "never taken, though KOS says something else meanwhile", walk: async () => status({ chat: "garden", story: "› Looking", said: "Summarize this page" }), says: "KOS did not take that", garden: "all" },
     ];
@@ -922,7 +932,7 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
     await typed("water the plants");
     await enter();
     await typed("and the lawn");
-    await Promise.all([call("chat.show", { conversation: "kitchen", title: "kitchen", messages: [], takesChat: true }), status({ chat: "garden", said: "water the plants", ...gone })]);
+    await moved({ chat: "garden", said: "water the plants", ...gone });
     await settles(BOX, "water the plants\nand the lawn", "the draft of a chat that is gone");
     expect([await inBox("kitchen"), await inBox("garden")]).toEqual(["water the plants\nand the lawn", ""]);
 
@@ -936,6 +946,81 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
     await show("kitchen", "kitchen", { gone: "garden" });
     await settles(BOX, "mow the lawn", "a chat deleted in sight");
     expect([await inBox("kitchen"), await inBox("garden")]).toEqual(["mow the lawn", ""]);
+
+    // Several given back stand in the order they were said, ahead of what was typed since: refused one by one, at once
+    // or a moment apart; never taken, each in its own time; and the chat gone under them.
+    const three = async (between = 0): Promise<void> => {
+      await show("garden");
+      for (const words of ["one", "two", "three"]) {
+        await typed(words);
+        await enter();
+        await pause(between);
+      }
+      await typed("since");
+    };
+    const inOrder = "one\ntwo\nthree\nsince";
+    for (const apart of [0, 60, 400]) {
+      await three();
+      for (const said of ["one", "two", "three"]) {
+        await status({ chat: "garden", said, unread: said, ...unread });
+        await pause(apart);
+      }
+      await settles(BOX, inOrder, `refused ${apart} ms apart`);
+      expect(await inBox("garden")).toBe(inOrder);
+    }
+    // And in a box out of sight, with what draws the panel held up as a busy queue does.
+    await read(`void ((post) => { window.__free = () => void (MessagePort.prototype.postMessage = post); MessagePort.prototype.postMessage = function (...a) { setTimeout(() => post.apply(this, a), 40); }; })(MessagePort.prototype.postMessage)`);
+    for (const apart of [0, 16, 60]) {
+      await three();
+      await show("kitchen");
+      for (const said of ["one", "two", "three"]) {
+        await status({ chat: "garden", said, unread: said, ...unread });
+        await pause(apart);
+      }
+      expect(await inBox("garden"), `refused ${apart} ms apart, out of sight`).toBe(inOrder);
+    }
+    await read("window.__free()");
+    await three();
+    for (const said of ["three", "one", "two"]) {
+      await status({ chat: "garden", said, unread: said, ...unread });
+      await pause();
+    }
+    await settles(BOX, inOrder, "refused in another order");
+    expect(await inBox("garden")).toBe(inOrder);
+    await three();
+    await moved(...["one", "two", "three"].map((said) => ({ chat: "garden", said, ...gone })));
+    await settles(BOX, inOrder, "the chat gone under three");
+    expect([await inBox("kitchen"), await inBox("garden")]).toEqual([inOrder, ""]);
+    await three(700);
+    await settles(BOX, inOrder, "never taken, each late in its own time");
+
+    // KOS had them after all: out of a box nobody touched since, whatever else it holds; a touched one keeps them.
+    await status({ chat: "garden", said: "two", taken: true });
+    await settles(BOX, "one\nthree\nsince", "two was taken, late");
+    await status({ chat: "garden", said: "three", taken: true });
+    await settles(BOX, "one\nsince", "three was taken, late");
+    await typed(" and more");
+    await settles(BOX, "one\nsince and more", "typed on");
+    await status({ chat: "garden", said: "one", taken: true });
+    await settles("document.body.innerText.includes('KOS took that after all.')", true, "a touched box");
+    expect(await inBox("garden")).toBe("one\nsince and more");
+    // Taken late and then failed, it comes back, once.
+    await status({ chat: "garden", said: "two", error: "The model failed." });
+    await settles(BOX, "two", "failed after a late taken");
+    expect(await inBox("garden")).toBe("two");
+
+    // Refused between the press on New chat and the chat it makes: in the box of the chat it was said in, not the new one's.
+    await show("garden");
+    await typed("rake the leaves");
+    await enter();
+    await read(`document.querySelector('.chat-head button[aria-label="New chat"]').click()`);
+    await pause();
+    await typed("for the new one");
+    await status({ chat: "garden", said: "rake the leaves", unread: "rake the leaves", ...unread });
+    await pause();
+    await settles(BOX, "for the new one", "a refusal while a new chat is made");
+    await show("c4");
+    expect([await inBox("c4"), await inBox("garden")]).toEqual(["for the new one", "rake the leaves"]);
 
     // A New chat KOS never made: what is said next is for the chat in sight, once that is known.
     const last = (): unknown[] => [events.filter((e) => e.name === "chat.send").at(-1)?.data["text"], events.filter((e) => e.name === "chat.send").at(-1)?.data["chat"]];
@@ -989,7 +1074,7 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
       }
       expect([await inBox("kitchen"), await inBox("garden")]).toEqual(["", ""]);
     }
-  }, 180_000);
+  }, 300_000);
 
   it("goes on only once KOS has the owner's words, however slow Chrome is to say which tab they were said beside", async () => {
     const panel = await chatting();
