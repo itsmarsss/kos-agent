@@ -241,7 +241,7 @@ public final class VoiceModel: ObservableObject {
     }
   }
 
-  /// Hands-free on: it listens now and after each thing said. Off: it stops once what is being said has gone.
+  /// Hands-free on: it listens now and after each thing said. What a press has already heard stays the press's. Off: it stops once what is being said has gone.
   public func setHandsFree(_ on: Bool) {
     guard on != handsFree else { return }
     if muted, !on { return cancel() }
@@ -250,7 +250,19 @@ public final class VoiceModel: ObservableObject {
     if on {
       failures = 0
       listened = false
-      if muted { resume = .open } else if !active { begin(.open) }
+      if muted {
+        resume = .open
+      } else if !active {
+        begin(.open)
+      } else if way == .pressed, words.isEmpty, state != .finishing {
+        // Turned on under a press before a word: the same listening is hands-free's from here, so the box is the
+        // owner's to type in, no first word is waited for, and what the press paused goes on.
+        way = .open
+        adds = false
+        listened = state == .listening
+        timer?.cancel()
+        rest()
+      }
     } else if way == .open, state == .asking || (state == .listening && words.isEmpty) {
       cancel()
     }

@@ -483,6 +483,29 @@ struct VoiceModelTests {
     try await until("listening again") { model.state == .listening && speech.starts == 2 }
   }
 
+  /// The one way it is turned on in the box: under a press. Before a word, that listening is hands-free's from then on.
+  @Test func handsFreeTurnedOnUnderAPressTakesTheListeningOver() async throws {
+    let (model, speech, sleeps, heard) = voice()
+    model.press()
+    try await until("listening") { model.state == .listening }
+    try await until("the first word's wait") { sleeps.pending == [VoiceModel.firstWord] }
+    model.setHandsFree(true)
+    #expect(model.waitingOpen && !model.hearing && speech.starts == 1 && heard.order == ["speaking", "done"])
+    try await until("no wait") { sleeps.pending.isEmpty }
+    speech.say("open the report", final: true)
+    #expect(heard.sent == ["open the report"] && heard.byHand == [false])
+    model.cancel()
+    // After a word, those words are the press's, and hands-free what comes next.
+    model.press()
+    try await until("listening") { model.state == .listening }
+    speech.say("scroll down")
+    model.setHandsFree(true)
+    #expect(model.hearing)
+    speech.say("scroll down", final: true)
+    #expect(heard.sent.last == "scroll down" && heard.byHand.last == true)
+    try await until("listening again") { model.waitingOpen && model.state == .listening }
+  }
+
   /// Dictated on to the box, a pause joins the words to it and sends nothing; Send sends, once the last words are in.
   @Test func wordsForTheBoxJoinItAndOnlySendSends() async throws {
     let (model, speech, sleeps, heard) = voice()
