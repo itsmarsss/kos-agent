@@ -167,8 +167,11 @@ public struct MenuOption<Value: Hashable>: Equatable {
   public let label: String
   /// Beside the label, quieter.
   public let note: String?
+  /// What types it, at the line's end.
+  public let keys: String?
 
-  public init(_ value: Value, _ label: String, note: String? = nil) {
+  public init(_ value: Value, _ label: String, note: String? = nil, keys: String? = nil) {
+    self.keys = keys
     self.value = value
     self.label = label
     self.note = note
@@ -261,8 +264,12 @@ struct MenuList<Value: Hashable, Head: View>: View {
         }
         .font(.kos(.control))
         Spacer(minLength: 0)
-        Image(systemName: "checkmark").font(.kos(.tiny, .semibold)).foregroundStyle(Theme.accent).opacity(option.value == selected ? 1 : 0)
-          .accessibilityHidden(true)
+        if let keys = option.keys {
+          Text(keys).font(.kos(.control)).foregroundStyle(Theme.muted).accessibilityHidden(true)
+        } else {
+          Image(systemName: "checkmark").font(.kos(.tiny, .semibold)).foregroundStyle(Theme.accent).opacity(option.value == selected ? 1 : 0)
+            .accessibilityHidden(true)
+        }
       }
     }
     .background(walk.lit == i ? Theme.panel2 : .clear, in: RoundedRectangle(cornerRadius: Theme.radiusSm, style: .continuous))

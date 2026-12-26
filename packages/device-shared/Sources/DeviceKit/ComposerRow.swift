@@ -64,7 +64,8 @@ public struct ComposerLead<Plus: View>: View {
       }
     case .bolt:
       TimelineView(.periodic(from: .now, by: 30)) { context in
-        RoundButton(symbol: "bolt.fill", label: "Mode: \(chat.mode.sign(now: context.date))", kind: .sign(Theme.accent), size: size.height, reach: size.reach, action: menu)
+        RoundButton(symbol: "bolt.fill", label: "Mode: \(chat.mode.sign(now: context.date))", kind: .lit(Theme.accent), size: size.height, reach: size.reach, action: menu)
+          .accessibilityHint(ComposerChip.opens)
       }
     case .bars: ListeningBars(on: voice.state == .listening).padding(.leading, 6)
     case .muted: Text("Muted").font(size.words).foregroundStyle(Theme.muted).lineLimit(1).fixedSize().padding(.leading, 6)
@@ -123,7 +124,7 @@ public struct ComposerEnd: View {
   @ViewBuilder
   private func draw(_ control: ComposerBox.Control) -> some View {
     switch control {
-    case .repeat: round("repeat", "Hands-free", .bare) { voice.setHandsFree(true) }
+    case .repeat: round("repeat", "Hands-free", .bare) { voice.startHandsFree() }
     case .stop:
       round("stop.fill", chat.stopDown ? "Stopping KOS" : "Stop KOS", help: "Stop KOS (⌘Return)", .danger, action: chat.stop)
         .keyboardShortcut(.return, modifiers: .command)
@@ -203,7 +204,7 @@ public struct ComposerChip: View {
   private let press: () -> Void
   @Environment(\.isEnabled) private var enabled
 
-  /// `brief`: Auto's bolt and time alone, for a phone's one line; off, the bolt alone, whose line says why.
+  /// `brief`: Auto's bolt and time alone, for a phone's one line.
   public init(model: String?, mode: ChatMode, open: Bool, brief: Bool = false, size: ChipSize = .desk, press: @escaping () -> Void) {
     self.model = model
     self.mode = mode
@@ -212,6 +213,8 @@ public struct ComposerChip: View {
     self.size = size
     self.press = press
   }
+
+  static let opens = "Opens the modes and models"
 
   /// What it may say, the most first: the row takes the first with room.
   static func forms(model: String?, mode: ChatMode, brief: Bool, now: Date) -> [String] {
@@ -225,7 +228,7 @@ public struct ComposerChip: View {
   /// On a phone's one line the row's own width chose the form (`tight`), so there is one.
   private func shown(now: Date) -> [String] {
     let forms = Self.forms(model: model, mode: mode, brief: brief, now: now)
-    return brief ? Array(enabled ? forms.prefix(1) : forms.suffix(1)) : forms
+    return brief ? Array(forms.prefix(1)) : forms
   }
 
   public var body: some View {
@@ -242,7 +245,7 @@ public struct ComposerChip: View {
       }
       .buttonStyle(RoundButton.Pressed())
       .accessibilityLabel([model.map { "Model: \($0)" }, "Mode: \(mode.label(now: now))"].compactMap { $0 }.joined(separator: ", "))
-      .accessibilityHint("Opens the modes and models")
+      .accessibilityHint(Self.opens)
       #if os(macOS)
       .help([model, mode.tip(now: now)].compactMap { $0 }.joined(separator: "\n"))
       #endif

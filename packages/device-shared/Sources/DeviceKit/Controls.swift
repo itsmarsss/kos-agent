@@ -843,11 +843,13 @@ public struct KOSLink: View {
   private let url: URL
   private let size: CGFloat
   private let help: String
+  private let quiet: Bool
   @Environment(\.openURL) private var open
   @State private var hovering = false
 
-  /// `help`: its tooltip, the address unless the title may be cut.
-  public init(_ title: String, to url: URL, size: CGFloat = 12, help: String? = nil) {
+  /// `help`: its tooltip, the address unless the title may be cut. `quiet`: muted until pointed at, with no arrow, as in a menu.
+  public init(_ title: String, to url: URL, size: CGFloat = 12, help: String? = nil, quiet: Bool = false) {
+    self.quiet = quiet
     self.help = help ?? url.absoluteString
     self.title = title
     self.url = url
@@ -860,12 +862,14 @@ public struct KOSLink: View {
     } label: {
       HStack(spacing: 3) {
         Text(title).underline(hovering)
-        Image(systemName: "arrow.up.right")
-          .font(.system(size: size * 0.72, weight: .bold))
-          .offset(x: hovering ? 1.5 : 0, y: hovering ? -1.5 : 0)
+        if !quiet {
+          Image(systemName: "arrow.up.right")
+            .font(.system(size: size * 0.72, weight: .bold))
+            .offset(x: hovering ? 1.5 : 0, y: hovering ? -1.5 : 0)
+        }
       }
-      .font(.system(size: size, weight: .medium))
-      .foregroundStyle(hovering ? Theme.accentLit : Theme.accent)
+      .font(.system(size: size, weight: quiet ? .regular : .medium))
+      .foregroundStyle(quiet ? (hovering ? Theme.accent : Theme.muted) : hovering ? Theme.accentLit : Theme.accent)
     }
     .buttonStyle(.plain)
     .onHover { hovering = $0 }
@@ -916,21 +920,41 @@ public struct KOSChoices<Value: Hashable>: View {
   private let options: [(value: Value, label: String)]
   private let selected: Value
   private let choose: (Value) -> Void
+  private let paired: Bool
 
-  public init(_ options: [(value: Value, label: String)], selected: Value, choose: @escaping (Value) -> Void) {
+  /// `paired`: short of one row, two and two rather than one left over.
+  public init(_ options: [(value: Value, label: String)], selected: Value, paired: Bool = false, choose: @escaping (Value) -> Void) {
+    self.paired = paired
     self.options = options
     self.selected = selected
     self.choose = choose
   }
 
   public var body: some View {
-    // The kit's .chips wrap: a row too long for the card goes on under itself.
-    ChipFlow(spacing: 6) {
-      ForEach(options, id: \.value) { option in
-        Button(option.label) { choose(option.value) }
-          .buttonStyle(ChipStyle(selected: option.value == selected))
+    if paired {
+      ViewThatFits(in: .horizontal) {
+        flow
+        VStack(spacing: 6) {
+          ForEach(Array(stride(from: 0, to: options.count, by: 2)), id: \.self) { i in
+            HStack(spacing: 6) {
+              ForEach(options[i..<min(i + 2, options.count)], id: \.value) { chip($0, wide: true) }
+            }
+          }
+        }
       }
+    } else {
+      flow
     }
+  }
+
+  /// The kit's .chips wrap: a row too long for the card goes on under itself.
+  private var flow: some View {
+    ChipFlow(spacing: 6) { ForEach(options, id: \.value) { chip($0, wide: false) } }
+  }
+
+  private func chip(_ option: (value: Value, label: String), wide: Bool) -> some View {
+    Button { choose(option.value) } label: { Text(option.label).frame(maxWidth: wide ? .infinity : nil) }
+      .buttonStyle(ChipStyle(selected: option.value == selected))
   }
 }
 

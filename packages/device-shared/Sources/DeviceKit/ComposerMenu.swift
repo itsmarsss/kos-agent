@@ -40,7 +40,13 @@ public struct ComposerMenu: View {
         if !stays { done() }
       }
       .padding(EdgeInsets(top: 9, leading: 8, bottom: models == nil ? 9 : 12, trailing: 8))
-      if models != nil { Hairline().padding(.bottom, 4) }
+      if let models {
+        Hairline().padding(.bottom, 4)
+        // Beside a mode that is this chat's alone, a pick that is not.
+        if models.everyChat {
+          Text("The model for every chat").font(.kos(.detail)).foregroundStyle(Theme.muted).padding(.horizontal, 8).padding(.vertical, 5)
+        }
+      }
     }
   }
 }
@@ -65,7 +71,7 @@ struct ModeMenu: View {
       KOSChoices(ChatMode.Name.allCases.map { ($0, $0 == .auto ? "Auto" : "Ask") }, selected: mode.mode) { choose(mode.picking($0)) }
       VStack(alignment: .leading, spacing: 10) {
         if mode.mode == .auto {
-          KOSChoices(ChatMode.Span.allCases.map { (Optional($0), $0.short) }, selected: mode.span(now: now)) { span in
+          KOSChoices(ChatMode.Span.allCases.map { (Optional($0), $0.short) }, selected: mode.span(now: now), paired: true) { span in
             if let span { choose(mode.lasting(span, now: now)) }
           }
           HStack(spacing: 8) {
@@ -75,7 +81,7 @@ struct ModeMenu: View {
               .accessibilityLabel(ChatMode.sessionsLabel)
           }
         }
-        KOSLink("What Auto never covers", to: ChatMode.neverDoc)
+        KOSLink("What Auto never covers", to: ChatMode.neverDoc, quiet: true)
       }
       .settles(since: came)
     }
