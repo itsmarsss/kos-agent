@@ -294,12 +294,12 @@ export function shutToApps(root: string, rel: string): boolean {
 
 /**
  * Every folder KOS itself makes at the workspace's root, and whether an
- * outside app's work may open it as files. One is shut unless it is said
- * here to be open: what KOS writes for itself holds what it concluded from
- * everything, mail included (memory/), or its own instructions, and what an
- * app may have of it is given by its own door (memory_recall,
- * artifacts_read), which knows whose it is. files.test.ts holds the source
- * to this list.
+ * outside app's work may open it as files. What KOS writes for itself holds
+ * what it concluded from everything, mail included (memory/), or its own
+ * instructions, and what an app may have of it is given by its own door
+ * (memory_recall, artifacts_read), which knows whose it is. A folder not
+ * here is shut too, one KOS came to make or one of the owner's alike, until
+ * the owner names it in the app's grant (Grant.folders).
  */
 export const KOS_FOLDERS: ReadonlyMap<string, "open" | "shut"> = new Map([
   // The owner's work, and what they sent KOS.
@@ -318,28 +318,47 @@ export const KOS_FOLDERS: ReadonlyMap<string, "open" | "shut"> = new Map([
   ["scratch", "shut"],
 ]);
 
-/** The same inside a project's folder: its artifacts and their versions, its daemons' logs, its chats' downloads. */
-const SHUT_IN_PROJECTS: readonly string[] = ["pages", "daemons", "downloads"];
+/** What KOS keeps for itself inside a project's folder, which is the owner's work otherwise: its artifacts and their versions, its daemons' logs, its chats' downloads. */
+export const SHUT_IN_PROJECTS: readonly string[] = ["pages", "daemons", "downloads"];
 
-/** Whether a path is one an outside app's work opens on no yes: KOS's own, or in a folder KOS keeps for itself. */
-export function closedToApp(root: string, rel: string, app: OutsideCaller): boolean {
-  if (shutToApps(root, rel)) return true;
-  const own = ownFolder(app).split("/").map(foldName);
-  return namesOf(root, rel).some((names) => {
-    if (own.every((name, i) => names[i] === name)) return false;
-    const [top = "", , inside = ""] = names;
-    return top.startsWith(".") || KOS_FOLDERS.get(top) === "shut" || (top === "projects" && SHUT_IN_PROJECTS.includes(inside));
-  });
+const KOS_OWN = "that is one of KOS's own files, which an outside app's work never opens";
+
+/** The workspace as an app's work is held to it: where it is, and which folders of the owner's an app's grant opens. */
+export interface AppGround {
+  root: string;
+  foldersFor: (app: OutsideCaller) => readonly string[];
 }
+
+/** Why an outside app's work opens a path on no yes: it is KOS's own, or in a folder at the root the app's grant does not name. */
+export function appRefusal(ws: AppGround, rel: string, app: OutsideCaller): string | undefined {
+  if (shutToApps(ws.root, rel)) return KOS_OWN;
+  const own = ownFolder(app).split("/").map(foldName);
+  for (const names of namesOf(ws.root, rel)) {
+    if (own.every((name, i) => names[i] === name)) continue;
+    const [top = "", , inside = ""] = names;
+    const how = KOS_FOLDERS.get(top);
+    if (top.startsWith(".") || how === "shut" || (top === "projects" && SHUT_IN_PROJECTS.includes(inside))) return KOS_OWN;
+    if (how === undefined && top !== "" && (names.length > 1 || isFolder(join(ws.root, rel))) && !ws.foldersFor(app).some((name) => foldName(name) === top)) return `${top}/ is not a folder this app was given: the owner opens it by naming it in the app's grant`;
+  }
+  return undefined;
+}
+
+export const closedToApp = (ws: AppGround, rel: string, app: OutsideCaller): boolean => appRefusal(ws, rel, app) !== undefined;
+
+const isFolder = (abs: string): boolean => statSync(abs, { throwIfNoEntry: false })?.isDirectory() ?? false;
+
+/** What stands in for the names a listing or a search left out for an app, so it is not told less in silence. */
+export const leftOutNote = (count: number, what: string): string => `(${count} ${what} left out: KOS's own, or in a folder this app was not given)`;
 
 /** A name in either case, as a regex both sandboxes read. */
 const anyCase = (name: string): string => name.replace(/[a-z]/g, (c) => `[${c}${c.toUpperCase()}]`);
 
 /** The same for a program an app's work runs on the owner's yes: what its sandbox covers over, save the folders it may write. */
-export function appJail(root: string): { hidden: string[]; unreadable: string[] } {
+export function appJail(ws: AppGround, app: OutsideCaller): { hidden: string[]; unreadable: string[] } {
   const shut = [...KOS_FOLDERS].flatMap(([name, how]) => (how === "shut" ? [name] : []));
+  const there = readdirSync(ws.root).filter((name) => isFolder(join(ws.root, name)) && closedToApp(ws, name, app));
   return {
-    hidden: [...SHUT_TO_APPS, ...shut].map((name) => join(root, name)),
+    hidden: [...new Set([...SHUT_TO_APPS, ...shut, ...there])].map((name) => join(ws.root, name)),
     unreadable: [ENV_FILES, `/${anyCase("projects")}/[^/]+/(${SHUT_IN_PROJECTS.map(anyCase).join("|")})(/|$)`],
   };
 }

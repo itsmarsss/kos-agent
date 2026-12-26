@@ -126,7 +126,7 @@ export function createTexModule(options: TexModuleOptions = {}): KosModule {
             const command = jailedProgram(file, ["-X", "compile", "--untrusted", "--keep-logs", "--outdir", tmp, basename(source)], {
               workspaceRoot: ws.root,
               writes: [tmp, cache, ...(app ? [join(ws.root, ownFolder(app))] : [])],
-              ...(app ? appJail(ws.root) : { hidden: SHUT_TO_APPS.map((name) => join(ws.root, name)) }),
+              ...(app ? appJail(ws, app) : { hidden: SHUT_TO_APPS.map((name) => join(ws.root, name)) }),
               // It runs unasked, so nothing it starts may act for it outside the sandbox; the network stays, for the bundle.
               sealed: true,
               services: BUNDLE_SERVICES,

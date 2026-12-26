@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 
+import { foldName, isReservedName, KOS_FOLDERS } from "../kernel/files.js";
 import type { Db } from "../store/db.js";
 import { TAG_LONGEST, tagOk } from "./facts.js";
 
@@ -24,6 +25,8 @@ export interface Grant {
   mode: "read" | "act";
   /** Connected accounts, by id, a job of this caller may read without the owner being asked. */
   accounts: string[];
+  /** Folders of the owner's own at the workspace's root it may open as files, by name; projects/ and uploads/ are open to every grant, KOS's own to none. */
+  folders: string[];
   /** Jobs a day that start without the owner being asked. */
   dailyJobs: number;
   /** Dollars a day its jobs may spend without the owner being asked. */
@@ -39,7 +42,10 @@ export interface Grant {
 }
 
 export const GRANT_DEFAULTS = { dailyJobs: 20, dailyUsd: 5, maxSchedules: 5, maxAsks: 5, perMinute: 120 } as const;
+/** One name at the root: no path, and none of the hidden ones. */
+const FOLDER_NAME = /^[^./\\][^/\\]{0,127}$/;
 const GRANT_ACCOUNTS_MAX = 32;
+const GRANT_FOLDERS_MAX = 32;
 const GRANT_DAILY_MAX = 1000;
 
 /**
@@ -53,6 +59,10 @@ export function grantOf(raw: unknown): Grant {
   if (g.mode !== "read" && g.mode !== "act") throw new Error('a grant\'s mode is "read" or "act"');
   const accounts = g.accounts === undefined ? [] : g.accounts;
   if (!Array.isArray(accounts) || accounts.length > GRANT_ACCOUNTS_MAX || accounts.some((a) => typeof a !== "string" || !a.trim() || a.length > 128)) throw new Error("a grant's accounts are a list of account ids");
+  const folders = g.folders === undefined ? [] : g.folders;
+  if (!Array.isArray(folders) || folders.length > GRANT_FOLDERS_MAX || folders.some((f) => typeof f !== "string" || !FOLDER_NAME.test(f.trim()))) throw new Error("a grant's folders are names of folders at the workspace's root, such as notes");
+  const kept = (folders as string[]).find((f) => KOS_FOLDERS.get(foldName(f.trim())) === "shut" || isReservedName(f.trim()));
+  if (kept !== undefined) throw new Error(`${kept.trim()} is KOS's own folder, which no grant opens`);
   const daily = (value: unknown, fallback: number, whole: boolean, what: string): number => {
     if (value === undefined) return fallback;
     if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > GRANT_DAILY_MAX || (whole && !Number.isInteger(value))) throw new Error(`a grant's ${what} is ${whole ? "a whole number" : "a number"} from 0 to ${GRANT_DAILY_MAX}`);
@@ -62,6 +72,7 @@ export function grantOf(raw: unknown): Grant {
   return {
     mode: g.mode,
     accounts: [...new Set((accounts as string[]).map((a) => a.trim()))],
+    folders: [...new Set((folders as string[]).map((f) => f.trim()))],
     dailyJobs: daily(g.dailyJobs, GRANT_DEFAULTS.dailyJobs, true, "daily jobs"),
     dailyUsd: daily(g.dailyUsd, GRANT_DEFAULTS.dailyUsd, false, "daily dollars"),
     maxSchedules: daily(g.maxSchedules, GRANT_DEFAULTS.maxSchedules, true, "schedules at once"),

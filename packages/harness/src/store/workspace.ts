@@ -3,7 +3,7 @@ import { isAbsolute, join, relative, resolve, sep } from "node:path";
 
 import { resolvePath } from "../jail/resolvePath.js";
 import { outsideCaller, outsideReach, type OutsideCaller } from "../kernel/caller.js";
-import { closedToApp, shutToApps } from "../kernel/files.js";
+import { appRefusal, shutToApps } from "../kernel/files.js";
 import { openDatabase, openReadOnlyDatabase, type Db, type Scrub } from "./db.js";
 
 /** The single SQLite file at the workspace root. */
@@ -18,6 +18,8 @@ export class Workspace {
   /** Absolute, real (symlink-free) workspace root. */
   readonly root: string;
   readonly db: Db;
+  /** The owner's folders at the root an outside app's grant opens to it, as the grant is now; the kernel's to say. */
+  foldersFor: (app: OutsideCaller) => readonly string[] = () => [];
 
   /** Opened on first use; display queries never need it until a page renders. */
   private readerDb?: Db;
@@ -65,7 +67,7 @@ export class Workspace {
    * on whatever yes.
    */
   resolve(requestPath: string): string {
-    return this.gate(requestPath, closedToApp);
+    return this.gate(requestPath, (rel, app) => appRefusal(this, rel, app));
   }
 
   /**
@@ -74,13 +76,14 @@ export class Workspace {
    * than by the file. Never for a path a call named.
    */
   own(path: string): string {
-    return this.gate(path, shutToApps);
+    return this.gate(path, (rel) => (shutToApps(this.root, rel) ? "that is one of KOS's own files, which an outside app's work never opens" : undefined));
   }
 
-  private gate(path: string, shut: (root: string, rel: string, app: OutsideCaller) => boolean): string {
+  private gate(path: string, refusal: (rel: string, app: OutsideCaller) => string | undefined): string {
     const abs = resolvePath(this.root, path);
     const app = outsideReach.getStore() ? outsideCaller() : undefined;
-    if (app && shut(this.root, relative(this.root, abs), app)) throw new Error("that is one of KOS's own files, which an outside app's work never opens");
+    const why = app && refusal(relative(this.root, abs), app);
+    if (why) throw new Error(why);
     return abs;
   }
 

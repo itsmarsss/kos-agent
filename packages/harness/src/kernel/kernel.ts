@@ -1142,6 +1142,7 @@ export class Kernel {
     this.suggestions = args.suggestions;
     this.callers = args.callers;
     this.callerLedger = args.callerLedger;
+    args.workspace.foldersFor = ({ id }) => this.callers.get(id)?.grant?.folders ?? [];
     // An artifact written by a turn that read a connected account may hold what it read.
     this.fileMakers = new FileMakers(args.workspace.db, args.workspace.root);
     this.accountText = new AccountText(args.workspace.db, (path) => foldName(foldedPath(args.workspace.root, path)), () => this.callers.list().length > 0);

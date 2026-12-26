@@ -222,6 +222,7 @@ function capabilities(kernel: Kernel, caller: Caller): Record<string, unknown> {
     budget_today: budgetOf(kernel, caller),
     limits: { schedules: grant.maxSchedules, asks_waiting: grant.maxAsks, calls_a_minute: grant.perMinute },
     your_folder: ownFolder(caller),
+    folders_open: ["projects", "uploads", ...grant.folders],
     memory: { read_tags: caller.readTags, may_add_global: caller.writeGlobal },
     tools: TOOLS.map((t) => ({ name: t.name, kind: t.kind, open: t.kind === "read" || grant.mode === "act" })),
     rules: [

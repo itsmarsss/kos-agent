@@ -90,14 +90,15 @@ export function UpkeepCard(): ReactElement {
 type Reach = "memory" | CallerGrant["mode"];
 const REACH = [["memory", "Memory only"], ["read", "Read chats and files"], ["act", "Read and run jobs"]] as const;
 /** What reading KOS shows an app of the owner's connected accounts: as mcpserver/reads.ts keeps it. */
-const READ_SAYS = "Reads every chat, file, artifact and run; may add memory and events. Accounts not granted are withheld, except copies KOS cannot trace.";
-const NEW_APP = { name: "", tags: "", writeGlobal: false, reach: "memory" as Reach, dailyJobs: "20", dailyUsd: "5", accounts: [] as string[] };
+const READ_SAYS = "Reads every chat, project file, artifact and run; may add memory and events. Accounts not granted are withheld, except copies KOS cannot trace.";
+const NEW_APP = { name: "", tags: "", writeGlobal: false, reach: "memory" as Reach, dailyJobs: "20", dailyUsd: "5", accounts: [] as string[], folders: "" };
 
 /** A grant in a few words, for its app's row. */
 function grantWords(grant: CallerGrant, accounts: AccountView[]): string {
-  if (grant.mode === "read") return "reads chats and files";
+  const reads = `reads chats and files${grant.folders?.length ? `, ${grant.folders.join(", ")} too` : ""}`;
+  if (grant.mode === "read") return reads;
   const named = grant.accounts.map((id) => accounts.find((a) => a.id === id)?.label ?? id);
-  return `reads chats and files, runs jobs · ${grant.dailyJobs} jobs or $${grant.dailyUsd} a day${named.length ? ` · ${named.join(", ")}` : ""}`;
+  return `${reads}, runs jobs · ${grant.dailyJobs} jobs or $${grant.dailyUsd} a day${named.length ? ` · ${named.join(", ")}` : ""}`;
 }
 
 /**
@@ -126,8 +127,9 @@ export function OtherAppsCard(): ReactElement {
     );
   }, []);
   const create = (): void => {
-    const tags = draft.tags.split(",").map((t) => t.trim()).filter(Boolean);
-    const grant: CallerGrant | null = draft.reach === "memory" ? null : { mode: draft.reach, accounts: draft.reach === "act" ? draft.accounts : [], dailyJobs: Number(draft.dailyJobs), dailyUsd: Number(draft.dailyUsd) };
+    const named = (list: string): string[] => list.split(",").map((t) => t.trim()).filter(Boolean);
+    const tags = named(draft.tags);
+    const grant: CallerGrant | null = draft.reach === "memory" ? null : { mode: draft.reach, accounts: draft.reach === "act" ? draft.accounts : [], folders: named(draft.folders), dailyJobs: Number(draft.dailyJobs), dailyUsd: Number(draft.dailyUsd) };
     void api.createCaller(draft.name.trim(), tags, draft.writeGlobal, grant).then(
       (r) => {
         setIssued({ name: r.caller.name, token: r.token });
@@ -180,6 +182,7 @@ export function OtherAppsCard(): ReactElement {
             <div className="setting-new-app-grant">
               <Chips label="What it may use" small options={REACH} selected={draft.reach} onChoose={(reach) => setDraft({ ...draft, reach })} />
               {draft.reach !== "memory" && <p className="hint">{READ_SAYS}</p>}
+              {draft.reach !== "memory" && <input className="kos-input" aria-label="Your folders it may open" placeholder="Folders of yours it may open: notes, papers" value={draft.folders} onChange={(e) => setDraft({ ...draft, folders: e.target.value })} />}
               {draft.reach === "act" && (
                 <>
                   <label>

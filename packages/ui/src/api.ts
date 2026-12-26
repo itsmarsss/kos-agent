@@ -662,6 +662,8 @@ export interface CallerGrant {
   mode: "read" | "act";
   /** Connected accounts its jobs may read unasked, by id. */
   accounts: string[];
+  /** Folders of the owner's own at the workspace's root it may open: none when left out. */
+  folders?: string[];
   dailyJobs: number;
   dailyUsd: number;
   /** Its own schedules at once, its asks waiting at once, its calls a minute: the host's defaults when left out. */

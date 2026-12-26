@@ -86,8 +86,8 @@ describe("callers", () => {
     expect(store.create("memory-only").caller.grant).toBeNull();
     const { caller } = store.create("helper", { grant: grantOf({ mode: "read" }) });
     const caps = { maxSchedules: 5, maxAsks: 5, perMinute: 120 };
-    expect(caller.grant).toEqual({ mode: "read", accounts: [], dailyJobs: 20, dailyUsd: 5, ...caps });
-    expect(store.update(caller.id, { grant: grantOf({ mode: "act", accounts: ["g1"], dailyJobs: 3, dailyUsd: 0.5, self: "helper-mcp" }) })?.grant).toEqual({ mode: "act", accounts: ["g1"], dailyJobs: 3, dailyUsd: 0.5, ...caps, self: "helper-mcp" });
+    expect(caller.grant).toEqual({ mode: "read", accounts: [], folders: [], dailyJobs: 20, dailyUsd: 5, ...caps });
+    expect(store.update(caller.id, { grant: grantOf({ mode: "act", accounts: ["g1"], dailyJobs: 3, dailyUsd: 0.5, self: "helper-mcp" }) })?.grant).toEqual({ mode: "act", accounts: ["g1"], folders: [], dailyJobs: 3, dailyUsd: 0.5, ...caps, self: "helper-mcp" });
     expect(grantOf({ mode: "act", maxSchedules: 1, maxAsks: 2, perMinute: 30 })).toMatchObject({ maxSchedules: 1, maxAsks: 2, perMinute: 30 });
     expect(() => grantOf({ mode: "act", perMinute: 1.5 })).toThrow(/whole number/);
     // A change to its tags leaves the grant alone.
@@ -102,6 +102,9 @@ describe("callers", () => {
     expect(() => grantOf({ mode: "act", dailyJobs: 1.5 })).toThrow(/whole number/);
     expect(() => grantOf({ mode: "act", dailyUsd: -1 })).toThrow(/daily dollars/);
     expect(() => grantOf({ mode: "act", self: "no spaces" })).toThrow(/self/);
+    expect(grantOf({ mode: "read", folders: ["Notes ", "Notes"] }).folders).toEqual(["Notes"]);
+    for (const folder of ["", "a/b", "..", ".ssh", "a\\b", 3]) expect(() => grantOf({ mode: "read", folders: [folder] })).toThrow(/folders are names/);
+    for (const folder of ["Memory", "scratch", "kos.sqlite"]) expect(() => grantOf({ mode: "read", folders: [folder] })).toThrow(/no grant opens/);
     const store = new CallerStore(ws.db);
     const { caller } = store.create("odd", { grant: grantOf({ mode: "act" }) });
     ws.db.prepare(`UPDATE memory_callers SET grants = '{"mode":"everything"}' WHERE id = ?`).run(caller.id);

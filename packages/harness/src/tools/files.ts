@@ -22,7 +22,7 @@ import { PDF_TEXT_MAX, isPdf, pdfText } from "../files/pdftext.js";
 import type { KosModule, ModuleContext } from "../modules/loader.js";
 import { requireServices } from "../modules/loader.js";
 import { outsideCaller } from "../kernel/caller.js";
-import { appWriteRefusal, closedToApp, firstSegment, foldName, isReserved } from "../kernel/files.js";
+import { appWriteRefusal, closedToApp, firstSegment, foldName, isReserved, leftOutNote } from "../kernel/files.js";
 import { SAFE, type Escalation, type ToolRisk } from "../risk/tiers.js";
 import { gitControlRefusal } from "../sandbox/githold.js";
 import { foldedPath, type Workspace } from "../store/workspace.js";
@@ -387,14 +387,14 @@ function defineFileTools(ws: Workspace, ctx: ModuleContext): void {
       const reserved = reservedReadRefusal(ws, rel, reachOf(ctx));
       if (reserved) throw new Error(reserved);
       const app = outsideCaller();
-      return readdirSync(abs)
-        // What an outside app's work may not open is not named to it either.
-        .filter((name) => !app || !closedToApp(ws.root, rel ? `${rel}/${name}` : name, app))
-        .map((name) => {
-          const s = statSync(ws.resolve(rel ? `${rel}/${name}` : name));
-          return s.isDirectory() ? `${name}/` : name;
-        })
-        .join("\n");
+      const all = readdirSync(abs);
+      // What an outside app's work may not open is not named to it either, only counted.
+      const open = all.filter((name) => !app || !closedToApp(ws, rel ? `${rel}/${name}` : name, app));
+      const named = open.map((name) => {
+        const s = statSync(ws.resolve(rel ? `${rel}/${name}` : name));
+        return s.isDirectory() ? `${name}/` : name;
+      });
+      return [...named, ...(open.length < all.length ? [leftOutNote(all.length - open.length, "here")] : [])].join("\n");
     },
     SAFE,
   );

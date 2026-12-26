@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 
 import { outsideCaller, turnStop, type OutsideCaller } from "../kernel/caller.js";
-import { closedToApp, firstSegment, foldName, RESERVED } from "../kernel/files.js";
+import { closedToApp, firstSegment, foldName, leftOutNote, RESERVED } from "../kernel/files.js";
 import type { EmbeddingProvider } from "../memory/embeddings.js";
 import type { EventLog } from "../memory/events.js";
 import type { KosModule, ModuleContext } from "../modules/loader.js";
@@ -40,14 +40,17 @@ const INBOUND_PATH = /(^|\/)(uploads|downloads)\//i;
 /** The files a hit's line may be from: a path may hold ":3:" itself, and so may the line's text, so every place it could split is one. */
 const pathsOf = (line: string): string[] => [...line.matchAll(/:\d+:/g)].map((m) => line.slice(0, m.index).replace(/^(\.\/)+/, ""));
 
-/** Hits in what an outside app's work may not open, taken out, and not said to be there. */
+/** Hits in what an outside app's work may not open, taken out: how many, and never where. */
 function withoutClosed(ws: Workspace, app: OutsideCaller, output: string): string {
   const closed = new Map<string, boolean>();
   const shut = (path: string): boolean => {
-    if (!closed.has(path)) closed.set(path, closedToApp(ws.root, path, app));
+    if (!closed.has(path)) closed.set(path, closedToApp(ws, path, app));
     return closed.get(path)!;
   };
-  return output.split("\n").filter((line) => !pathsOf(line).some(shut)).join("\n") || "(no matches)";
+  const lines = output.split("\n");
+  const open = lines.filter((line) => !pathsOf(line).some(shut));
+  if (open.length === lines.length) return output;
+  return [...(open.length ? open : ["(no other matches)"]), leftOutNote(lines.length - open.length, "matching")].join("\n");
 }
 
 /**

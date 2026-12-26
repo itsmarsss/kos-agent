@@ -3,7 +3,7 @@ import { relative, sep } from "node:path";
 import { taintLine } from "@kos/shared";
 
 import type { Conversation } from "../kernel/conversations.js";
-import { closedToApp, listDirectory, readForText } from "../kernel/files.js";
+import { appRefusal, leftOutNote, listDirectory, readForText } from "../kernel/files.js";
 import type { Kernel } from "../kernel/kernel.js";
 import { callerRecall } from "../memory/callermemory.js";
 import type { Caller } from "../memory/callers.js";
@@ -11,6 +11,7 @@ import { textOf, type ModelMessage } from "../models/types.js";
 import { parseRates, RATES_KEY } from "../ops/spend.js";
 import { spendWindow } from "../ops/spendwindow.js";
 import { runSteps } from "../ops/timeline.js";
+import type { Project } from "../systems/manifest.js";
 import { asksOf, askWords, budgetOf, Refused } from "./actions.js";
 
 /**
@@ -157,9 +158,12 @@ export function inbox(kernel: Kernel, caller: Caller): Record<string, unknown> {
   };
 }
 
+/** Why a project's description is not there, when it is kept from this caller. */
+const withheldOf = (project: Project): Record<string, unknown> => (project.withheld ? { description_withheld: project.withheld } : {});
+
 export function projects(kernel: Kernel, caller: Caller, input: { project?: string; more?: string }): Record<string, unknown> {
   if (input.project === undefined) {
-    return page(kernel.manifest.list().map((p) => ({ slug: p.slug, name: p.name, status: p.status, ...(p.description ? { description: line(p.description) } : {}) })), input.more);
+    return page(kernel.manifest.list().map((p) => ({ slug: p.slug, name: p.name, status: p.status, ...(p.description ? { description: line(p.description) } : {}), ...withheldOf(p) })), input.more);
   }
   const project = kernel.manifest.get(input.project);
   if (!project) throw new Refused(`no project ${input.project}`);
@@ -169,6 +173,7 @@ export function projects(kernel: Kernel, caller: Caller, input: { project?: stri
     status: project.status,
     type: project.type,
     description: project.description,
+    ...withheldOf(project),
     artifacts: kernel.pages.list().filter((p) => p.projectSlug === project.slug).map((p) => ({ id: p.id, title: p.title, kind: p.artifactKind })),
     schedules: kernel.crons.list().filter((j) => j.projectSlug === project.slug).map((j) => ({ id: j.id, name: j.name, enabled: j.enabled })),
     chats: kernel.conversations.list(kernel.profile.ownerId).filter((c) => c.projectSlug === project.slug).map((c) => ({ id: c.id, title: titleFor(c, keptFrom(kernel, caller, c.id)) })),
@@ -225,11 +230,14 @@ export function artifacts(kernel: Kernel, caller: Caller, input: { id?: string; 
 export async function files(kernel: Kernel, caller: Caller, input: { path?: string; more?: string }): Promise<Record<string, unknown>> {
   // Named as the jail resolves it, so "a/../mcp.json" is tested as what it is.
   const path = relative(kernel.workspace.root, kernel.workspace.resolve(input.path?.trim() || ".")).split(sep).join("/") || ".";
-  const own = (p: string): boolean => closedToApp(kernel.workspace.root, p, caller);
-  if (path !== "." && own(path)) throw new Refused("that is KOS's own file, not read from outside");
+  const refusal = (p: string): string | undefined => appRefusal(kernel.workspace, p, caller);
+  const why = path === "." ? undefined : refusal(path);
+  if (why) throw new Refused(why);
   let entries;
+  let all;
   try {
-    entries = listDirectory(kernel.workspace, path).filter((e) => !own(e.path));
+    all = listDirectory(kernel.workspace, path);
+    entries = all.filter((e) => refusal(e.path) === undefined);
   } catch (err) {
     // Not a folder: read as a file, whose own error is the one worth telling.
     if (path === ".") throw err;
@@ -238,7 +246,7 @@ export async function files(kernel: Kernel, caller: Caller, input: { path?: stri
     return { path: file.path, ...(file.extracted ? { read_as: file.extracted } : {}), ...part(file.text, input.more) };
   }
   const shown = page(entries, input.more, 50);
-  return { path, ...shown, items: shown.items.map((e) => ({ name: e.name, path: e.path, kind: e.kind, size: e.size, modified_at: e.modifiedAt })) };
+  return { path, ...shown, items: shown.items.map((e) => ({ name: e.name, path: e.path, kind: e.kind, size: e.size, modified_at: e.modifiedAt })), ...(entries.length < all.length ? { left_out: leftOutNote(all.length - entries.length, "here") } : {}) };
 }
 
 /** The claims this caller may see: its own, and the owner's under the tags it was granted. */

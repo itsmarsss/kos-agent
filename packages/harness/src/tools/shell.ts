@@ -189,11 +189,11 @@ export async function runShell(
      */
     auto?: boolean;
     /**
-     * True for an outside app's work, on the owner's yes: it reads no env
-     * file or folder of KOS's wherever one is (appJail), and plants nothing in the folders it may write
-     * that KOS, git or a coding agent there would later run or be told by.
+     * For an outside app's work, on the owner's yes: the env files and KOS's
+     * own folders in a project it neither reads nor writes over (appJail).
+     * It also plants nothing in the folders it may write that KOS, git or a coding agent there would later run or be told by.
      */
-    app?: boolean;
+    app?: { unreadable: string[] };
   },
 ): Promise<ShellResult> {
   // A home's own temp and caches, or the workspace's shared temp at the root; a read-only run's fresh temp inside it.
@@ -216,7 +216,7 @@ export async function runShell(
           readOnly: UNWRITTEN.map((name) => ownEntry(opts.workspaceRoot, name)),
           ...(opts.writes ? { writes: opts.writes } : {}),
           ...(opts.hidden ? { hidden: opts.hidden } : {}),
-          ...(opts.app ? { unreadable: appJail(opts.workspaceRoot).unreadable, unwritable: [...GIT_CONTROL_WRITES, AGENT_FILE_WRITES] } : {}),
+          ...(opts.app ? { unreadable: opts.app.unreadable, unwritable: [...GIT_CONTROL_WRITES, AGENT_FILE_WRITES, ...opts.app.unreadable] } : {}),
         };
   // A read-only run writes no cache; an approved one keeps its home's own.
   const extra: Record<string, string> = opts.readOnlyRun ? { NPM_CONFIG_UPDATE_NOTIFIER: "false" } : opts.dirs ? cacheEnv(opts.dirs.cache) : {};
@@ -293,11 +293,12 @@ export function createShellModule(options: ShellModuleOptions = {}): KosModule {
           // The database is unreadable to every command but Maintenance's own, whatever spelling or glob names it.
           const repairs = inMaintenance(ctx.services?.callerProject?.());
           // An outside app's command opens none of KOS's own files and folders, its settings and state included.
-          const app = outsideCaller() !== undefined;
-          const hidden = repairs ? undefined : app ? appJail(ws.root).hidden : DATABASE_FILES.map((name) => join(ws.root, name));
+          const by = outsideCaller();
+          const app = by && appJail(ws, by);
+          const hidden = repairs ? undefined : app ? app.hidden : DATABASE_FILES.map((name) => join(ws.root, name));
           // A line judged read-only ran unasked, so it runs where the judgement cannot matter, as the line that judgement gives. An app's never does.
           const line = app ? undefined : readOnly(command);
-          const result = await runShell(line ?? command, { workspaceRoot: ws.root, cwd, timeoutMs: seconds * 1000, maxOutput, readOnlyRun: line !== undefined, ...stopOf(turnStop.getStore()), ...(line === undefined && underAuto.getStore() ? { auto: true } : {}), ...(writes ? { writes } : {}), ...(hidden ? { hidden } : {}), ...(app ? { app: true } : {}), ...(dirs ? { dirs } : {}) });
+          const result = await runShell(line ?? command, { workspaceRoot: ws.root, cwd, timeoutMs: seconds * 1000, maxOutput, readOnlyRun: line !== undefined, ...stopOf(turnStop.getStore()), ...(line === undefined && underAuto.getStore() ? { auto: true } : {}), ...(writes ? { writes } : {}), ...(hidden ? { hidden } : {}), ...(app ? { app } : {}), ...(dirs ? { dirs } : {}) });
           return JSON.stringify(result);
         },
         // Risky by floor, as the spec says; a line that provably only reads

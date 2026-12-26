@@ -124,7 +124,7 @@ describe("KOS served over MCP", () => {
 
   const keyFor = (name: string, grant: Partial<Grant> & { mode: Grant["mode"] } | null, memory: { readTags?: string[]; writeGlobal?: boolean } = {}): { id: number; token: string } => {
     // Polling a job is many calls: the rate is its own test's to set.
-    const made = kernel.callers.create(name, { ...memory, ...(grant ? { grant: grantOf({ perMinute: 1000, ...grant }) } : {}) });
+    const made = kernel.callers.create(name, { ...memory, ...(grant ? { grant: grantOf({ perMinute: 1000, folders: ["notes", "docs"], ...grant }) } : {}) });
     return { id: made.caller.id, token: made.token };
   };
 

@@ -49,12 +49,13 @@ describe("Other apps", () => {
     expect(screen.queryByText(/are withheld/)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Read and run jobs" }));
     // What reading shows is said before the key is made.
-    expect(screen.getByText(/Reads every chat, file, artifact and run/)).toBeTruthy();
+    expect(screen.getByText(/Reads every chat, project file, artifact and run/)).toBeTruthy();
     fireEvent.change(screen.getByRole("spinbutton", { name: "Jobs a day" }), { target: { value: "8" } });
     fireEvent.change(screen.getByRole("spinbutton", { name: "Dollars a day" }), { target: { value: "2.5" } });
     fireEvent.click(screen.getByRole("switch", { name: "Its jobs may read Work" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Your folders it may open" }), { target: { value: "notes, papers" } });
     fireEvent.click(screen.getByRole("button", { name: "Create" }));
-    await waitFor(() => expect(create).toHaveBeenCalledWith("notes-app", [], false, { mode: "act", accounts: ["acc_1"], dailyJobs: 8, dailyUsd: 2.5 }));
+    await waitFor(() => expect(create).toHaveBeenCalledWith("notes-app", [], false, { mode: "act", accounts: ["acc_1"], folders: ["notes", "papers"], dailyJobs: 8, dailyUsd: 2.5 }));
     // Revoking an app with a grant says what ends with its key.
     fireEvent.click(screen.getAllByRole("button", { name: "Revoke" })[0]!);
     expect(within(screen.getByRole("alertdialog")).getByText("Revoke helper's key? Its jobs stop, its schedules pause and its asks lapse.")).toBeTruthy();

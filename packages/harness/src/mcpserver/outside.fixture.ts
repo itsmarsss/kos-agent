@@ -127,7 +127,7 @@ export async function outsideWorld(): Promise<OutsideWorld> {
   };
   const world: OutsideWorld = {
     root, kernel, turns, next, gate, notices, idle,
-    app: (name, grant = {}) => kernel.callers.create(name, { grant: grantOf({ mode: "act", perMinute: 1000, dailyJobs: 100, maxAsks: 100, maxSchedules: 100, dailyUsd: 5, ...grant }) }).caller,
+    app: (name, grant = {}) => kernel.callers.create(name, { grant: grantOf({ mode: "act", folders: ["notes", "docs"], perMinute: 1000, dailyJobs: 100, maxAsks: 100, maxSchedules: 100, dailyUsd: 5, ...grant }) }).caller,
     async call(app, tool, input = {}) {
       const spec = TOOLS.find((t) => t.name === tool)!;
       const answer = await callTool(kernel, kernel.callers.get(app.id) ?? app, spec, { ...(spec.kind === "action" ? { request_id: `r${(request += 1)}` } : {}), ...input });
