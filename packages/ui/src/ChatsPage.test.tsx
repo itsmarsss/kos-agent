@@ -812,8 +812,12 @@ describe("the dashboard's microphone", () => {
     expect([field().value, screen.queryByRole("button", { name: "Remove notes.md" })]).toEqual(["", null]);
     vi.mocked(api.message).mockClear();
     // A secret dictated after what the box held: all of it, once, back in that box.
+    let last = Heard.last;
+    /** What listens now is the one just begun: words played before it is would go to the last. */
+    const begun = (): Promise<void> => waitFor(() => expect(Heard.last).not.toBe(last)).then(() => void (last = Heard.last));
     fireEvent.change(field(), { target: { value: "pay with" } });
     await act(async () => void fireEvent.keyDown(field(), { key: "d", ctrlKey: true }));
+    await begun();
     Heard.last.stop = () => undefined;
     await partly("4242 4242 4242 4242");
     await press("Send what was heard");
@@ -824,6 +828,7 @@ describe("the dashboard's microphone", () => {
     fireEvent.change(field(), { target: { value: "" } });
     for (const words of ["water the plants", "4242 4242 4242 4242"]) {
       await press("Talk to KOS");
+      await begun();
       // Its last words are late.
       Heard.last.stop = () => undefined;
       await partly(words);
