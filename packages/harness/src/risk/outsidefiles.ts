@@ -46,6 +46,9 @@ function uncovered(entries: Iterable<string>): string[] {
   return [...all].filter((entry) => ![...foldersOf(entry)].some((folder) => all.has(folder)));
 }
 
+/** Folders that hold every project's or blob's work: too wide to mark whole, as the workspace's root is. */
+const TOO_WIDE: ReadonlySet<string> = new Set(["", "projects/", "blobs/"]);
+
 /** The deepest folder all these files are in, "" for the workspace's root. */
 function sharedFolder(files: readonly string[]): string {
   let shared = parentOf(files[0] ?? "");
@@ -70,7 +73,7 @@ export function withListed(kept: readonly string[], added: readonly string[], ma
   const held = new Map<string, number>();
   for (const entry of files) {
     const parent = entry.endsWith("/") ? "" : parentOf(entry);
-    if (parent) held.set(parent, (held.get(parent) ?? 0) + 1);
+    if (!TOO_WIDE.has(parent)) held.set(parent, (held.get(parent) ?? 0) + 1);
   }
   const folders: string[] = [];
   let left = files.length;
@@ -84,5 +87,5 @@ export function withListed(kept: readonly string[], added: readonly string[], ma
   const known = new Set(kept);
   const fresh = folded.filter((entry) => !known.has(entry) && !entry.endsWith("/"));
   const shared = fresh.length > 1 ? sharedFolder(fresh) : "";
-  return shared ? uncovered([...folded, shared]) : folded;
+  return TOO_WIDE.has(shared) ? folded : uncovered([...folded, shared]);
 }
