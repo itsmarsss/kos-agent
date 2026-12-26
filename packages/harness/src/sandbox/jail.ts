@@ -69,7 +69,8 @@ export interface JailOptions {
   unreadable?: string[];
   /**
    * True to keep the program from reaching past the sandbox through the
-   * system's daemons too: no signal past its own process group, and only the
+   * system's daemons too: no signal past its own process group, no unix socket
+   * outside the workspace, and only the
    * mach services a plain program needs, so no LaunchServices, pasteboard or
    * other daemon does its bidding. Apple Events, preference writes and the
    * hand-off programs are denied to every jailed program, sealed or not.
@@ -95,6 +96,9 @@ export interface JailOptions {
   secretFiles?: string[];
 }
 
+/** Where a Node program sent SIGUSR1 opens its debugger. */
+const NODE_DEBUGGER_PORT = 9229;
+
 /** A port named in the environment, or the default. */
 function portIn(value: string | undefined, fallback: number): number {
   const n = Number(value);
@@ -107,11 +111,13 @@ function portIn(value: string | undefined, fallback: number): number {
  * unless KOS_DEVICE_LAN_PORT says), and KOS's own Chrome's debugging port
  * (9225 unless KOS_BROWSER_PORT says), which drives a browser signed in to
  * whatever KOS browses, and the Google sign-in's callback (4327 unless
- * KOS_GOOGLE_PORT says), where a code handed in would sign KOS in.
+ * KOS_GOOGLE_PORT says), where a code handed in would sign KOS in. And the
+ * port a Node program opens its debugger on: KOS listens there never, and is
+ * kept from it (cli's debugger.ts); refused in case.
  */
 export function kosPorts(env: NodeJS.ProcessEnv = process.env): number[] {
   const api = portIn(env.KOS_PORT, 4317);
-  return [...new Set([api, api + 1, portIn(env.KOS_DEVICE_LAN_PORT, api + 2), portIn(env.KOS_BROWSER_PORT, 9225), googlePort(env)])];
+  return [...new Set([api, api + 1, portIn(env.KOS_DEVICE_LAN_PORT, api + 2), portIn(env.KOS_BROWSER_PORT, 9225), googlePort(env), NODE_DEBUGGER_PORT])];
 }
 
 /**
@@ -179,28 +185,39 @@ const SEALED_SERVICES = [
  * The system's own ways out of the sandbox, programs that hand their work
  * to something outside it: an app launched through LaunchServices, a
  * script or workflow run by another process, a preference written for an
- * app to act on.
+ * app to act on, a launchd job started.
  */
-export const HANDOFF_PROGRAMS = ["/usr/bin/open", "/usr/bin/osascript", "/usr/bin/automator", "/usr/bin/shortcuts", "/usr/bin/defaults"];
+export const HANDOFF_PROGRAMS = ["/usr/bin/open", "/usr/bin/osascript", "/usr/bin/automator", "/usr/bin/shortcuts", "/usr/bin/defaults", "/bin/launchctl"];
 
 /**
  * Held for every jailed program, an approved or remembered run included: no
  * Apple Event to an app, no preference written, none of the hand-off
- * programs run, and no look into a process outside the run. Mach lookups
+ * programs run, no launchd job made, and no look into a process outside the
+ * run nor signal to one. Mach lookups
  * stay open, which builds and test servers need; LaunchServices is still
  * reachable through them by a program that calls it itself rather than
  * through /usr/bin/open: the README's Constraints name that residual.
- * Signals stay too, as an approved run's test runner stops the server it
- * started in a group of its own.
+ * A run signals its own processes in whatever group, as a test runner stops
+ * its server; one an earlier run left is the owner's to stop (docs/security.md).
  */
 const HELD = [
   "(deny appleevent-send)",
   "(deny user-preference-write)",
+  "(deny job-creation)",
   `(deny process-exec ${HANDOFF_PROGRAMS.map((p) => `(literal ${sb(p)})`).join(" ")})`,
   ...OWN_PROCESSES_ONLY,
 ];
 
-/** Sealed besides: no signal past its own process group, and only the mach services a plain program needs and those named, so no daemon does its bidding. */
+/**
+ * A sealed program with the network open reaches unix sockets in the
+ * workspace alone, and the resolver's: a terminal multiplexer's or Docker's
+ * runs what it is sent outside the sandbox. Without the network it reaches none.
+ */
+function ownSocketsOnly(workspace: string): string[] {
+  return ["(deny network-outbound (remote unix-socket))", `(allow network-outbound (literal "/private/var/run/mDNSResponder") ${workspace})`];
+}
+
+/** Sealed besides: no signal to a process group of its own making either, and only the mach services a plain program needs and those named, so no daemon does its bidding. */
 function sealedRules(extra: readonly string[]): string[] {
   const services = [...new Set([...SEALED_SERVICES, ...extra])];
   return ["(deny signal (target others))", "(deny mach-lookup)", `(allow mach-lookup ${services.map((name) => `(global-name ${sb(name)})`).join(" ")})`];
@@ -242,6 +259,7 @@ export function sandboxProfile(options: JailOptions): string {
     "(version 1)",
     "(allow default)",
     ...networkRules(options.network, options.kosPorts ?? kosPorts()),
+    ...(options.sealed && (options.network ?? true) === true ? ownSocketsOnly(ws) : []),
     "(deny file-write*)",
     `(allow file-write* ${writes} (literal "/dev/null") (literal "/dev/tty"))`,
     // Each home as named and where it really is: a home reached through a link is denied at its real place too.
