@@ -529,6 +529,8 @@ public final class VoiceModel: ObservableObject {
       await sleep(Self.again)
       guard !Task.isCancelled, let self, mine == self.round, self.state == .listening else { return }
       if self.unseen() { return self.leave("out of the owner's eyes") }
+      // A call or an alarm took the sound in that moment: it is not taken back.
+      guard self.recognizer.hold == .none else { return self.cutShort(by: "held", self.wording.missed) }
       do {
         try self.open(round: mine)
       } catch {
@@ -554,14 +556,16 @@ public final class VoiceModel: ObservableObject {
     listenAgain(after: delay, round: mine)
   }
 
-  /// Listens again, hands-free, once `delay` has passed, unless something else began or ended meanwhile.
-  private func listenAgain(after delay: Duration, round mine: Int) {
+  /// Listens again, hands-free, once `delay` has passed, unless something else began or ended meanwhile. `atOnce`: the
+  /// moment between two recognizers, in which something that took the sound is waited for.
+  private func listenAgain(after delay: Duration, round mine: Int, atOnce: Bool = false) {
     timer?.cancel()
     pending = true
     let sleep = self.sleep
     timer = Task { [weak self] in
       await sleep(delay)
       guard !Task.isCancelled, let self, mine == self.round, self.handsFree else { return }
+      if atOnce, self.recognizer.hold != .none { return self.retry(round: mine) }
       // Another app still plays over the sound it took: it is not cut off for a listening nobody just asked for.
       if self.recognizer.hold == .playing { return self.listenAgain(after: delay, round: mine) }
       self.begin(.open, quietly: true)
@@ -656,7 +660,7 @@ public final class VoiceModel: ObservableObject {
       state = .asking
       way = .open
       log("restart afterMs=\(Self.ms(Self.again))")
-      return listenAgain(after: Self.again, round: round)
+      return listenAgain(after: Self.again, round: round, atOnce: true)
     }
     begin(.open, quietly: true)
   }

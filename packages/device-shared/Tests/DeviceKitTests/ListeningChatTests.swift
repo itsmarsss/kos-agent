@@ -19,7 +19,7 @@ struct ListeningChatTests {
     show("a")
   }
 
-  private func show(_ id: String) { chat.show(conversation: id, title: id, lines: []) }
+  private func show(_ id: String, takesChat: Bool = true) { chat.show(conversation: id, title: id, lines: [], takesChat: takesChat) }
 
   private func hear(_ words: String, by begin: (VoiceModel) -> Void) async throws {
     begin(voice)
@@ -54,6 +54,18 @@ struct ListeningChatTests {
     #expect(sent.count == 2 && chat.draft.isEmpty)
     show("a")
     #expect(chat.draft == "in blue" && chat.draftHeard)
+  }
+
+  /// A KOS from before words named their chat would run them in the one opened next: they stay in the box.
+  @Test func whatWasFinishedStaysForAnOlderKOS() async throws {
+    var sent: [String] = []
+    chat.send = { words, _, _ in sent.append(words) }
+    voice.send = { [chat] words, during, byHand in chat.sayHeard(words, duringSession: during, byHand: byHand) }
+    show("a", takesChat: false)
+    try await hear("make the chart") { $0.press() }
+    voice.press()
+    chat.say("/new")
+    #expect(sent == ["/new"] && voice.mic == .off && chat.draft == "make the chart" && chat.draftHeard)
   }
 
   /// Why, then that the box did not take them: two sentences.
@@ -206,7 +218,7 @@ struct ListeningChatTests {
     }
   }
 
-  /// A Stop said after a mute goes alone, for KOS to know it for one; what the mute held waits, and goes on no more.
+  /// A stop said after a mute goes alone, not at the end of what the mute held, which waits and goes on no more.
   @Test func aStopHeardGoesAlone() {
     var sent: [String] = []
     chat.send = { words, _, _ in sent.append(words) }

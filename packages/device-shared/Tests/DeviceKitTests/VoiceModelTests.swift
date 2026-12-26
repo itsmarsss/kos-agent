@@ -866,6 +866,26 @@ struct VoiceModelTests {
     #expect(model.mic == .off && speech.starts == 3)
   }
 
+  /// A call or an alarm that takes the sound between two recognizers is not cut off for the next: half a sentence is
+  /// kept, and hands-free waits.
+  @Test(arguments: [SoundHold.taken, .playing]) func whatTookTheSoundBetweenTwoRecognizersKeepsIt(_ hold: SoundHold) async throws {
+    for words in ["", "email Sam that I will"] {
+      let (model, speech, sleeps, heard) = voice()
+      model.startHandsFree()
+      try await until("listening") { model.state == .listening }
+      speech.say(words, final: true)
+      try await until("the moment between") { sleeps.pending.contains(VoiceModel.again) }
+      speech.hold = hold
+      sleeps.fire(VoiceModel.again)
+      try await until("the long wait") { sleeps.pending.contains(.seconds(10)) }
+      #expect(speech.starts == 1 && model.handsFree && model.reconnecting && heard.sent.isEmpty)
+      #expect(heard.reasons == (words.isEmpty ? [] : [.interrupted]))
+      speech.hold = .none
+      speech.freed?()
+      try await until("listening at once") { model.state == .listening && speech.starts == 2 }
+    }
+  }
+
   /// The chat goes out of sight in the moment the last words are waited for: what the owner finished goes at once.
   @Test func whatWasFinishedGoesAsTheChatIsLeft() async throws {
     let (model, speech, sleeps, heard) = voice()

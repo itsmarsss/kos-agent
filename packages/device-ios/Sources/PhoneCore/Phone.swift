@@ -229,7 +229,7 @@ public final class Phone: ObservableObject {
     if online && !wasOnline { opened() }
     // Words on their way when the line dropped were never taken: they go back to the owner.
     if !online && wasOnline { board.dashboard.reset() }
-    if !online && wasOnline && !chat.sending.isEmpty {
+    if !online && wasOnline && !chat.unsettled.isEmpty {
       chat.giveBack(chat.sentFromHere ? "The line to KOS dropped. Your words are back in the box." : "The line to KOS dropped.")
       tray.giveBack()
     }
@@ -276,9 +276,9 @@ public final class Phone: ObservableObject {
         showing?.cancel()
         showing = nil
         // Words the chat does not have yet are still KOS's to take: the wait on them goes on.
-        if chat.sending.isEmpty { heardBack() }
+        if chat.unsettled.isEmpty { heardBack() }
         tray.turn(from: shown, to: chat.conversation)
-        tray.shown(sending: chat.sending)
+        tray.shown(sending: chat.unsettled)
         let landed = reader.shown(conversation: chat.conversation, lines: chat.lines, quiet: stopped || voice.active)
         if stopped && landed { hushed = pressed }
         if listenWhenShown && chat.usable { beginListening() }
@@ -289,8 +289,8 @@ public final class Phone: ObservableObject {
         let status = try? call.params(ChatStatus.self)
         if let status, status.unread != nil {
           tray.giveBack(unread: status.said ?? "")
-        } else if chat.error != nil {
-          tray.giveBack()
+        } else if status?.error != nil {
+          tray.giveBack(gone: status?.gone == true)
         } else if status?.taken == true {
           tray.kept()
         }
@@ -416,7 +416,7 @@ public final class Phone: ObservableObject {
       self?.tell(.switchTo(conversation: id))
     }
     chat.askMentions = { [weak self] q in self?.tell(.mentions(q)) }
-    chat.setMode = { [weak self] mode in self?.tell(.mode(mode)) }
+    chat.setMode = { [weak self] mode in self?.tell(.mode(mode, for: self?.chat.target)) }
     chat.chooseModel = { [weak self] choice in self?.tell(.model(choice)) }
     chat.stop = { [weak self] in
       self?.reader.stop()
@@ -424,7 +424,7 @@ public final class Phone: ObservableObject {
       self?.voice.drop()
       // Said in the thread's foot now, before KOS answers.
       self?.chat.stopTold()
-      self?.tell(.stop)
+      self?.tell(.stop(chat: self?.chat.conversation))
     }
     glance.askKOS = { [weak self] in self?.tell(.glance) }
     artifacts.tell = { [weak self] event in self?.tell(event) }
@@ -546,14 +546,14 @@ public final class Phone: ObservableObject {
   /// The owner's words, with the files the box showed going with them sent ahead in parts. Words that named none
   /// (spoken ones, a command) go alone, and the files wait in the box.
   private func say(_ text: String, said: Said) {
-    let files = (chat.sendingFiles[text] ?? []).isEmpty ? [] : tray.take(with: text)
+    let files = (chat.sendingFiles[text] ?? []).isEmpty ? [] : tray.take(with: text, for: chat.target == .new ? nil : chat.conversation)
     for file in files {
       for part in AttachmentPart.parts(id: file.id, name: file.name, mediaType: file.mediaType, bytes: file.bytes) { tell(.attach(part)) }
     }
     taking?.cancel()
     // KOS says it has the words at once, once they are all sent: the wait starts when the last of them has gone, so
     // a slow upload is not taken for a KOS that cannot talk here.
-    tell(.send(text: text, beside: .none, files: files.map(\.id), said: said)) { [weak self] in self?.waitToBeTaken() }
+    tell(.send(text: text, to: chat.target, beside: .none, files: files.map(\.id), said: said)) { [weak self] in self?.waitToBeTaken() }
   }
 
   private func waitToBeTaken() {

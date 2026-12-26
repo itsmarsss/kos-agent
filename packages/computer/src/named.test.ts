@@ -1,0 +1,218 @@
+import { generateKeyPairSync } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { activeOwnChat, connectChannel, conversationEvents, Kernel, openDatabase, SecretsRegistry, surfaceSessionId, type Inference } from "@kos/harness";
+
+import { FakeDevice } from "./device.fixture.js";
+import { DeviceHub } from "./hub.js";
+import { rawPublicKey } from "./keys.js";
+import { CHROME_PANEL, DevicePanel, MAC_PANEL, PHONE_PANEL } from "./panel.js";
+import { DeviceStore } from "./store.js";
+
+/**
+ * Words go to the chat they were said in, end to end: a real kernel behind a
+ * device whose line is slow, so it answers "taken" only once the owner has
+ * gone on to another chat. For KOS for Mac, for iPhone and for Chrome.
+ */
+
+const PLACES = [
+  { on: "mac", place: MAC_PANEL, platform: "macos" },
+  { on: "phone", place: PHONE_PANEL, platform: "ios" },
+  { on: "chrome", place: CHROME_PANEL, platform: "chrome" },
+];
+const GONE = "That chat is not here any more. Your words were not sent.";
+
+const open: (() => void)[] = [];
+afterEach(() => {
+  for (const close of open.splice(0)) close();
+});
+
+/** A surface with two chats, `a` active, or with none yet. */
+async function rig({ on, place, platform }: (typeof PLACES)[number], chats = true) {
+  const root = mkdtempSync(join(tmpdir(), "kos-named-"));
+  const secrets = new SecretsRegistry();
+  const inference: Inference = { generate: async () => ({ content: [{ type: "text", text: "Done." }], stopReason: "end_turn", usage: { inputTokens: 0, outputTokens: 0 }, model: "stub" }) };
+  const kernel = await Kernel.boot({ rootDir: join(root, "ws"), secrets, inference, profileOverrides: { name: "Kenny", timezone: "UTC" } });
+  const owner = kernel.profile.ownerId;
+  const hostKey = generateKeyPairSync("ed25519").privateKey;
+  const hub = new DeviceHub({ store: new DeviceStore(openDatabase(":memory:")), hostKey: { privateKey: hostKey, publicKey: rawPublicKey(hostKey) }, halted: () => false, callTimeoutMs: 5_000, log: () => undefined });
+  const [a, b, elsewhere] = ["a", "b", "elsewhere"].map((title) => (chats || title === "elsewhere" ? kernel.conversations.create({ userId: owner, title, channel: title === "elsewhere" ? "dashboard" : on }).id : ""));
+  if (chats) kernel.conversations.setActive(on, owner, a!);
+  const current = () => {
+    const id = activeOwnChat(kernel.conversations, on, owner) ?? surfaceSessionId(on, owner);
+    return kernel.conversations.get(id) ? { id, title: kernel.titleOf(id) } : undefined;
+  };
+  const panel = new DevicePanel(place, {
+    current,
+    ensure: () => ({ id: kernel.conversationFor(on, owner).id, title: "" }),
+    events: (id) => conversationEvents(kernel.sessions.get(id)),
+    owns: (id) => kernel.conversations.get(id)?.channel === on,
+    switchTo: (id) => {
+      kernel.conversations.setActive(on, owner, id);
+      return true;
+    },
+    mode: (id) => kernel.chatMode(id),
+    setMode: (id, mode) => kernel.setChatMode(id, mode),
+    log: () => undefined,
+  });
+  panel.attach(hub);
+  await connectChannel(panel, kernel, { ownerRecipientId: "owner", identity: panel.identity(owner) }).start();
+  kernel.progress.subscribe((event) => panel.watch(event));
+  const pair = (): FakeDevice => {
+    const fake = new FakeDevice();
+    fake.id = hub.pair({ code: hub.issueCode().code, name: "Studio", platform, publicKey: fake.publicKey }).device;
+    for (const m of ["chat.show", "chat.ask", "chat.chats", "chat.models"]) fake.answers.set(m, () => ({ ok: true, result: {} }));
+    hub.accept(fake.socket);
+    fake.hello(platform === "chrome" ? { app: { version: "0.1.0", platform, os: "macOS" }, permissions: { tabs: true }, displays: [] } : undefined);
+    return fake;
+  };
+  open.push(() => {
+    panel.attach(undefined);
+    kernel.close();
+    rmSync(root, { recursive: true, force: true });
+  });
+  const device = pair();
+  return {
+    kernel,
+    device,
+    pair,
+    a: a!,
+    b: b!,
+    elsewhere: elsewhere!,
+    current: () => current()?.id,
+    /** The line catches up: every status is answered, those waiting and those to come. */
+    caughtUp: (d = device) => {
+      const waiting = d.calls.filter((c) => c.method === "chat.status").length;
+      d.answers.set("chat.status", () => ({ ok: true, result: {} }));
+      for (let i = 0; i < waiting; i++) d.answer("chat.status", {});
+    },
+    said: (chat: string) => conversationEvents(kernel.sessions.get(chat)).flatMap((e) => (e.kind === "message" && e.role === "you" ? [e.text] : [])),
+    refused: (d = device) => d.calls.filter((c) => c.method === "chat.status" && c.params["error"] !== undefined).map((c) => [c.params["chat"], c.params["said"], c.params["error"]]),
+  };
+}
+
+for (const surface of PLACES) {
+  for (const how of ["typed", "heard"]) {
+    const voice = how === "heard" ? { voice: true } : {};
+    describe(`words ${how} on the ${surface.on} panel`, () => {
+      it("run in the chat they name, though another is opened before they are taken", async () => {
+        const { device, caughtUp, said, a, b, current } = await rig(surface);
+        device.event("chat.send", { chat: a, text: "water the basil", ...voice });
+        device.event("chat.switch", { conversation: b });
+        caughtUp();
+        await vi.waitFor(() => expect(said(a)).toEqual(["water the basil"]), { timeout: 5_000 });
+        expect(said(b)).toEqual([]);
+        // The answer moves nothing: the owner stays in the chat they opened.
+        expect(current()).toBe(b);
+        // Nor does one said late, for the chat already left.
+        device.event("chat.send", { chat: a, text: "and the mint", ...voice });
+        await vi.waitFor(() => expect(said(a)).toEqual(["water the basil", "and the mint"]), { timeout: 5_000 });
+        expect(current()).toBe(b);
+      });
+
+      it("run, from an app that names none, in the chat active as they arrived", async () => {
+        const { device, caughtUp, said, a, b } = await rig(surface);
+        device.event("chat.send", { text: "water the basil", ...voice });
+        device.event("chat.switch", { conversation: b });
+        caughtUp();
+        await vi.waitFor(() => expect(said(a)).toEqual(["water the basil"]), { timeout: 5_000 });
+        expect(said(b)).toEqual([]);
+      });
+
+      it("run in the chat the device's own /new makes, before it has an id", async () => {
+        const { device, caughtUp, said, a, b, current } = await rig(surface);
+        device.event("chat.send", { chat: a, text: "/new" });
+        device.event("chat.send", { chat: null, text: "plan the trip", ...voice });
+        caughtUp();
+        await vi.waitFor(() => expect(current()).not.toBe(a), { timeout: 5_000 });
+        const made = current()!;
+        // Another opened right behind them.
+        device.event("chat.switch", { conversation: b });
+        await vi.waitFor(() => expect(said(made)).toEqual(["plan the trip"]), { timeout: 5_000 });
+        expect([said(a), said(b)]).toEqual([[], []]);
+        // Words on the line as the new chat was shown are still for it.
+        device.event("chat.send", { chat: null, text: "by train", ...voice });
+        await vi.waitFor(() => expect(said(made)).toEqual(["plan the trip", "by train"]), { timeout: 5_000 });
+      });
+
+      it("make the first chat when there is none, and run in it", async () => {
+        const { device, caughtUp, said, current } = await rig(surface, false);
+        device.event("chat.send", { chat: null, text: "hello", ...voice });
+        const first = current()!;
+        device.event("chat.send", { chat: null, text: "and again", ...voice });
+        caughtUp();
+        await vi.waitFor(() => expect(said(first)).toEqual(["hello", "and again"]), { timeout: 5_000 });
+      });
+
+      it("are given back with why for a chat that is not the surface's, or is gone, and run nowhere", async () => {
+        const { device, caughtUp, said, refused, kernel, a, b, elsewhere } = await rig(surface);
+        caughtUp();
+        kernel.conversations.remove(b);
+        for (const chat of [elsewhere, b, null, 7]) device.event("chat.send", { chat, text: "water the basil", ...voice });
+        await vi.waitFor(() => expect(refused()).toHaveLength(4));
+        expect(refused()).toEqual([elsewhere, b, null, null].map((chat) => [chat, "water the basil", GONE]));
+        expect([said(a), said(elsewhere)]).toEqual([[], []]);
+        // Said so, for the device to give them back where the owner is.
+        expect(device.calls.filter((c) => c.params["gone"] === true)).toHaveLength(4);
+      });
+    });
+  }
+
+  describe(`what goes with words on the ${surface.on} panel`, () => {
+    it("a chat gone before its words are run is said so, and never made again", async () => {
+      const { device, caughtUp, refused, kernel, a, b } = await rig(surface);
+      device.event("chat.send", { chat: b, text: "water the basil" });
+      kernel.conversations.remove(b);
+      caughtUp();
+      await vi.waitFor(() => expect(refused()).toEqual([[b, "water the basil", GONE]]), { timeout: 5_000 });
+      expect(kernel.conversations.get(b)).toBeUndefined();
+      expect(conversationEvents(kernel.sessions.get(a))).toEqual([]);
+    });
+
+    it("a command acts on the chat it names", async () => {
+      const { device, caughtUp, kernel, a, b } = await rig(surface);
+      caughtUp();
+      device.event("chat.switch", { conversation: b });
+      device.event("chat.send", { chat: a, text: "/rename Herbs" });
+      await vi.waitFor(() => expect(kernel.titleOf(a)).toBe("Herbs"), { timeout: 5_000 });
+      expect(kernel.titleOf(b)).toBe("b");
+    });
+
+    it("a mode is set in the chat it names, never in one opened since, and not at all in one that is not here", async () => {
+      const { device, caughtUp, kernel, a, b, elsewhere } = await rig(surface);
+      caughtUp();
+      device.event("chat.switch", { conversation: b });
+      device.event("chat.mode", { chat: a, mode: "auto" });
+      device.event("chat.mode", { chat: elsewhere, mode: "auto" });
+      expect([a, b, elsewhere].map((c) => kernel.chatMode(c).mode)).toEqual(["auto", "ask", "ask"]);
+      // Set for the chat a /new is making, it is that chat's.
+      device.event("chat.send", { chat: b, text: "/new" });
+      device.event("chat.mode", { chat: null, mode: "auto" });
+      const made = () => kernel.conversations.list(kernel.profile.ownerId).find((c) => c.channel === surface.on && ![a, b].includes(c.id))?.id;
+      await vi.waitFor(() => expect(kernel.chatMode(made() ?? b).mode).toBe("auto"), { timeout: 5_000 });
+      expect(kernel.chatMode(b).mode).toBe("ask");
+    });
+
+    it("a chat drawn says that words may name theirs", async () => {
+      const { device, caughtUp } = await rig(surface);
+      caughtUp();
+      device.event("chat.open", {});
+      await vi.waitFor(() => expect(device.calls.find((c) => c.method === "chat.show")?.params["takesChat"]).toBe(true));
+    });
+
+    it("one device's /new is never what another means by a chat it has no id of", async () => {
+      const { device, pair, caughtUp, refused, said, a, current } = await rig(surface);
+      const other = pair();
+      caughtUp();
+      caughtUp(other);
+      device.event("chat.send", { chat: a, text: "/new" });
+      await vi.waitFor(() => expect(current()).not.toBe(a), { timeout: 5_000 });
+      other.event("chat.send", { chat: null, text: "water the basil" });
+      await vi.waitFor(() => expect(refused(other)).toEqual([[null, "water the basil", GONE]]));
+      expect(said(current()!)).toEqual([]);
+    });
+  });
+}

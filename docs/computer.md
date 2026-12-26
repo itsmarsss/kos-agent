@@ -1852,7 +1852,9 @@ events (`chat.open`, `chat.send`, `chat.stop`, `chat.decide`, `chat.list`,
 as [browser-extension.md](browser-extension.md) lists them: every status says
 which chat it is about (`chat`), what that chat waits on (`waiting`) and
 whether the owner holds its session (`held`), and a device draws none for a
-chat it does not show. Hiding the window leaves a
+chat it does not show, but for words of its own given back: those wait in the
+box of the chat they were sent to, or, that chat gone, in the one in sight.
+Words and the mode name their chat (`chat`). Hiding the window leaves a
 session its chat holds running, so KOS can work the screen. Its chats are the `mac`
 surface's, as the panel's are `chrome`'s, and a Chrome's words never reach
 it nor the other way round.

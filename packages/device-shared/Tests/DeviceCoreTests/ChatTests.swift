@@ -67,13 +67,13 @@ struct ChatTests {
   }
 
   @Test func writesTheOwnersWordsWithTheAppInFront() throws {
-    let send = try object(ChatEvent.send(text: "summarize this", beside: .app(name: "Keynote", bundle: "com.apple.iWork.Keynote", title: "Q3")).frame())
+    let send = try object(ChatEvent.send(text: "summarize this", to: nil, beside: .app(name: "Keynote", bundle: "com.apple.iWork.Keynote", title: "Q3")).frame())
     #expect(send["t"] as? String == "event")
     #expect(send["name"] as? String == "chat.send")
     let data = try #require(send["data"] as? [String: Any])
     #expect(data["text"] as? String == "summarize this")
     #expect(data["beside"] as? [String: String] == ["kind": "app", "name": "Keynote", "bundle": "com.apple.iWork.Keynote", "title": "Q3"])
-    let hidden = try #require(object(ChatEvent.send(text: "x", beside: .hidden).frame())["data"] as? [String: Any])
+    let hidden = try #require(object(ChatEvent.send(text: "x", to: nil, beside: .hidden).frame())["data"] as? [String: Any])
     #expect(hidden["beside"] as? [String: String] == ["kind": "hidden"])
   }
 
@@ -127,28 +127,41 @@ struct ChatTests {
     #expect(ask.expiresAt == 1_700_000_000_000)
   }
 
+  /// Words name the chat they are for: by its id, null for one with no id yet, and not at all to a KOS that takes no name.
+  @Test func namesTheChatTheWordsAreFor() throws {
+    func data(_ chat: ChatTarget?) throws -> [String: Any] {
+      try #require(object(ChatEvent.send(text: "hi", to: chat, beside: .none).frame())["data"] as? [String: Any])
+    }
+    #expect(try data(.chat("mac:owner"))["chat"] as? String == "mac:owner")
+    #expect(try data(.new)["chat"] is NSNull)
+    #expect(try data(nil)["chat"] == nil)
+    let show = try call(#"{"t":"call","id":3,"method":"chat.show","params":{"chat":null,"title":"Mac","messages":[],"takesChat":true}}"#).params(ChatShow.self)
+    #expect(show.takesChat == true && show.chat == nil)
+  }
+
   @Test func writesAQuoteOnceAndAStop() throws {
-    let quoted = try #require(object(ChatEvent.send(text: "fix this", beside: .none, quote: Quote(text: "teh cat", from: "Notes: Draft")).frame())["data"] as? [String: Any])
+    let quoted = try #require(object(ChatEvent.send(text: "fix this", to: nil, beside: .none, quote: Quote(text: "teh cat", from: "Notes: Draft")).frame())["data"] as? [String: Any])
     #expect(quoted["quote"] as? [String: String] == ["text": "teh cat", "from": "Notes: Draft"])
-    let plain = try #require(object(ChatEvent.send(text: "hi", beside: .none).frame())["data"] as? [String: Any])
+    let plain = try #require(object(ChatEvent.send(text: "hi", to: nil, beside: .none).frame())["data"] as? [String: Any])
     // Words the microphone heard say so, and typed ones say nothing of it.
     #expect(plain["voice"] == nil)
-    let spoken = try #require(object(ChatEvent.send(text: "hi", beside: .none, said: .heard(duringSession: false, byHand: true)).frame())["data"] as? [String: Any])
+    let spoken = try #require(object(ChatEvent.send(text: "hi", to: nil, beside: .none, said: .heard(duringSession: false, byHand: true)).frame())["data"] as? [String: Any])
     #expect(spoken["voice"] as? Bool == true)
     #expect(spoken["duringSession"] == nil)
     // Heard while KOS worked the device: both marks.
-    let over = try #require(object(ChatEvent.send(text: "hi", beside: .none, said: .heard(duringSession: true, byHand: false)).frame())["data"] as? [String: Any])
+    let over = try #require(object(ChatEvent.send(text: "hi", to: nil, beside: .none, said: .heard(duringSession: true, byHand: false)).frame())["data"] as? [String: Any])
     #expect(over["voice"] as? Bool == true && over["duringSession"] as? Bool == true)
     // Sent since from the box: how long ago each thing in it was heard, never less than none.
     #expect(plain["heardAgo"] == nil && over["heardAgo"] == nil)
     let now = Date(timeIntervalSince1970: 1_000)
     let kept = Said.kept(HeardMark(duringSession: false, at: [now.addingTimeInterval(-120), now.addingTimeInterval(5)]))
-    let later = try #require(object(ChatEvent.send(text: "hi", beside: .none, said: kept).frame(now: now))["data"] as? [String: Any])
+    let later = try #require(object(ChatEvent.send(text: "hi", to: nil, beside: .none, said: kept).frame(now: now))["data"] as? [String: Any])
     #expect(later["voice"] as? Bool == true && later["duringSession"] == nil && later["heardAgo"] as? [Int] == [120_000, 0])
     #expect(plain["quote"] == nil)
-    let stop = try object(ChatEvent.stop.frame())
+    let stop = try object(ChatEvent.stop(chat: nil).frame())
     #expect(stop["name"] as? String == "chat.stop")
     #expect(stop["data"] as? [String: String] == [:])
+    #expect(try object(ChatEvent.stop(chat: "mac:owner").frame())["data"] as? [String: String] == ["chat": "mac:owner"])
     let mentions = try object(ChatEvent.mentions("ali").frame())
     #expect(mentions["name"] as? String == "chat.mentions")
     #expect(mentions["data"] as? [String: String] == ["q": "ali"])
@@ -198,9 +211,9 @@ struct ArtifactWireTests {
     #expect(AttachmentPart.parts(id: "f2", name: "e.txt", mediaType: "text/plain", bytes: Data()).count == 1)
     let attach = try data(.attach(parts[0]))
     #expect(attach["id"] as? String == "f1" && attach["parts"] as? Int == 3)
-    let send = try data(.send(text: "", beside: .none, files: ["f1"]))
+    let send = try data(.send(text: "", to: nil, beside: .none, files: ["f1"]))
     #expect(send["files"] as? [String] == ["f1"])
-    #expect(try data(.send(text: "hi", beside: .none))["files"] == nil)
+    #expect(try data(.send(text: "hi", to: nil, beside: .none))["files"] == nil)
   }
 }
 
