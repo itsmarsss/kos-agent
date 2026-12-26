@@ -54,9 +54,12 @@ export function cleanWhere(where: string | undefined): string | undefined {
 /** The longest a title reads in quotes, so a place that holds one is never cut inside them. */
 const QUOTED_MAX = 27;
 
+/** Every mark that reads as a quote: what Unicode calls one, the ornaments, primes and letters drawn like one. An apostrophe within a word is told apart. */
+const QUOTES = /(?<=\p{L})(['\u2019])(?=\p{L})|[\p{Quotation_Mark}\u02b9-\u02bd\u02dd\u02ee\u05f3\u05f4\u2032-\u2037\u2057\u275b-\u2760\u{1f676}-\u{1f678}]+/gu;
+
 /** Outside words as a part of KOS's own sentence: in quotes they cannot close, since none of their own is left in. */
 export function inQuotes(words: string): string {
-  const line = (cleanWhere(words.replace(/[\u201c-\u201f\u2033\u2036\u00ab\u00bb\u300c-\u300f\u301d-\u301f\uff02]+/g, " ")) ?? "").trim();
+  const line = (cleanWhere(words.replace(QUOTES, (_, apostrophe) => (apostrophe ? "'" : " "))) ?? "").trim();
   return `\u201c${line.length > QUOTED_MAX ? `${line.slice(0, QUOTED_MAX - 1).trimEnd()}\u2026` : line}\u201d`;
 }
 

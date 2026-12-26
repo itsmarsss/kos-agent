@@ -59,6 +59,8 @@ export interface WatchedCall {
   taint: Taint;
   /** The scheduled job whose run makes it. */
   job?: number | undefined;
+  /** The chat that makes it: the look runs outside the caller's store, where whoever asks would hear of the turn that started last. */
+  conversationId: string | undefined;
   /** Where its paths start from. */
   home?: FileHome | undefined;
   /** The site its browser tab is on, read once it has run: a step may have moved it. */
@@ -158,7 +160,7 @@ export function watchCall(deps: AfterCallDeps, call: WatchedCall): (result: Tool
   function watchRows(): () => void {
     const whole = (): void => void step(() => deps.taintedTables?.add(couldWrite()));
     // Whether this turn had read outside text before the call, not after what the call itself returns.
-    const watched = step(() => ({ after: deps.rowWrites?.watch(tool, input, taint.tainted, call.job) }));
+    const watched = step(() => ({ after: deps.rowWrites?.watch(tool, input, taint.tainted, call.job, call.conversationId) }));
     if (!watched) return whole;
     const { after } = watched;
     return () => {

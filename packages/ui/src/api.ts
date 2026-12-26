@@ -163,6 +163,8 @@ export interface PendingAction {
   asksAlways?: boolean;
   /** It asks even in a chat set to act on its own. */
   beyondAuto?: boolean;
+  /** A yes is as good as full access: its card warns. */
+  fullAccess?: boolean;
   /** The remembered yes in the host's words, its destination named, and exactly what it keeps. */
   always?: string;
   alwaysTip?: string;

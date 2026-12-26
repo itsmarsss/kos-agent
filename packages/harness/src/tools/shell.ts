@@ -15,7 +15,7 @@ import { shellBeyondAuto } from "../risk/shellauto.js";
 import { runCaptured, stopOf, type CapturedRun } from "../sandbox/capture.js";
 import { childEnv } from "../sandbox/env.js";
 import { GIT_CONTROL_WRITES, GIT_INFO_ATTRIBUTES, gitGlobalConfig, gitHeldOn, gitHoldEnv } from "../sandbox/githold.js";
-import { isContained, jailedCommand, kosSecretFiles, shutHomes, type JailOptions } from "../sandbox/jail.js";
+import { isContained, jailedCommand, kosSecretFiles, ownJailHolds, shutHomes, type JailOptions } from "../sandbox/jail.js";
 import { outsideScratch } from "./files.js";
 import { homeDirs, INTO_ANOTHER, placeFor, reachOutside, writeScope } from "./home.js";
 
@@ -55,6 +55,17 @@ export function namesDatabase(command: string): boolean {
  * but Maintenance cannot read at all.
  */
 const DATABASE_FILES = ["kos.sqlite", "kos.sqlite-wal", "kos.sqlite-shm", DB_SNAPSHOT, `${DB_SNAPSHOT}.part`, BACKUP_GIT_DIR];
+
+/**
+ * Whether the jail keeps the database from what this call runs, so no row
+ * can change by it: any Python run, and any command but Maintenance's own
+ * and one let reach sockets outside, which may start a program (Docker's)
+ * that no jail of KOS's holds.
+ */
+export function databaseKeptFrom(tool: string, input: Record<string, unknown>, maintenance: boolean, holds: () => boolean = ownJailHolds): boolean {
+  if (tool === "python.run") return holds();
+  return tool === "shell.run" && !maintenance && !outside(input) && holds();
+}
 
 /** Said to a chat that reached for the database with the shell, instead of asking the owner. */
 export const DATABASE_REFUSED =
@@ -343,6 +354,7 @@ export function createShellModule(options: ShellModuleOptions = {}): KosModule {
           },
           // Full access in all but name is the owner's to give each time: no saved, learned or Auto yes covers it.
           held: (input) => outside(input) && SOCKETS_REACH,
+          fullAccess: outside,
           // What a chat's Auto runs unasked: only a line of reading and building programs (risk/shellauto.ts).
           // A line that destroys work says so first, as the reason the owner reads.
           beyondAuto: (input) => {

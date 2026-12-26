@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
-import { askView, blocksToText, BROWSE_GRANT_TOOL, showInvisible, stepText, timesInWords } from "@kos/shared";
+import { askView, blocksToText, BROWSE_GRANT_TOOL, fullAccessElsewhere, showInvisible, stepText, timesInWords } from "@kos/shared";
 
 import { HOST_KEYS } from "./hostkeys.js";
 import { offersAlways } from "./offers.js";
@@ -206,22 +206,30 @@ export function approvalLines(req: ApprovalRequest): string[] {
 /** What a text may do with an ask it was sent: approve it only when it was shown whole, keep it only when that was offered. */
 export interface TextAsk {
   approvable: boolean;
+  /** No yes is taken by text, as it is as good as full access; a no is. */
+  elsewhere: boolean;
   remembers: boolean;
 }
 
 /** An ask as a text carries it. */
 export function textAsk(req: ApprovalRequest): TextAsk {
-  return { approvable: approvalLines(req).join("\n").length <= APPROVAL_TEXT_MAX, remembers: offersAlways(req) };
+  return { approvable: approvalLines(req).join("\n").length <= APPROVAL_TEXT_MAX, elsewhere: req.fullAccess === true, remembers: offersAlways(req) };
 }
 
 /** What a reply to an ask comes to: the decision to pass on, or why there is none. */
-export function textDecision(reply: { id: string; approved: boolean; remember?: boolean }, ask: TextAsk): { id: string; approved: boolean; remember?: true } | "too long" {
+export function textDecision(reply: { id: string; approved: boolean; remember?: boolean }, ask: TextAsk): { id: string; approved: boolean; remember?: true } | "too long" | "elsewhere" {
+  if (reply.approved && ask.elsewhere) return "elsewhere";
   if (reply.approved && !ask.approvable) return "too long";
   return { id: reply.id, approved: reply.approved, ...(reply.approved && reply.remember && ask.remembers ? { remember: true as const } : {}) };
 }
 
 /** Said back to an approve for an ask too long to have been shown whole. */
-export const TOO_LONG_REPLY = "That one is too long to approve here. Open the dashboard Inbox to see it whole.";
+const TOO_LONG_REPLY = "That one is too long to approve here. Open the dashboard Inbox to see it whole.";
+
+/** What is said back to a yes that was not taken. */
+export function notTaken(why: "too long" | "elsewhere", id: string): string {
+  return why === "elsewhere" ? fullAccessElsewhere(id) : TOO_LONG_REPLY;
+}
 
 /**
  * The whole approval text, with how to answer it; or, past what a text
@@ -229,6 +237,7 @@ export const TOO_LONG_REPLY = "That one is too long to approve here. Open the da
  */
 export function approvalText(req: ApprovalRequest): string {
   const text = approvalLines(req).join("\n");
+  if (req.fullAccess) return `${text.length > APPROVAL_TEXT_MAX ? `${text.slice(0, APPROVAL_TEXT_MAX)}\u2026` : text}\n${fullAccessElsewhere(req.id)}`;
   if (text.length > APPROVAL_TEXT_MAX) {
     return `${text.slice(0, APPROVAL_TEXT_MAX)}…\nToo long to approve here: open the dashboard Inbox to see it whole. Reply "deny ${req.id}" to refuse it.`;
   }
@@ -383,8 +392,10 @@ export class IMessageAdapter implements ChannelAdapter {
     const ask = decision ? this.pending.get(decision.id) : undefined;
     if (decision && ask) {
       const settled = textDecision(decision, ask);
-      if (settled === "too long") {
-        await this.sender(this.handle, TOO_LONG_REPLY);
+      if (typeof settled === "string") {
+        const said = notTaken(settled, decision.id);
+        this.remember(said);
+        await this.sender(this.handle, said);
         return;
       }
       this.pending.delete(decision.id);

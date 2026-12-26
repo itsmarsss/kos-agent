@@ -442,6 +442,8 @@ export interface ApprovalRequest {
   asksAlways?: boolean;
   /** It asks even in a chat set to act on its own; a surface may say so. */
   beyondAuto?: boolean;
+  /** A yes is as good as full access: a surface that shows less than the whole card offers no Approve for it. */
+  fullAccess?: boolean;
   /** The secret a secrets tool's ask places, and where, for a card's secret block; never a value. */
   secret?: AskSecret;
   /** No turn waits on the answer: a yes runs it and its result goes to its chat, which the card warns of. */

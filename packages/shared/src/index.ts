@@ -123,6 +123,7 @@ export {
   folded,
   askView,
   FULL_ACCESS,
+  fullAccessElsewhere,
   CLIPBOARD_PREVIEW_MAX,
   CLIPBOARD_READ,
   DETACHED_WORDS,

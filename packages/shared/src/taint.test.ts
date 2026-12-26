@@ -24,6 +24,9 @@ describe("the taint line", () => {
       expect([words, line.match(/["\u201c-\u201f\u00ab\u00bb\uff02\u300c\u300d]/g)]).toEqual([words, ["\u201c", "\u201d"]]);
       expect(line.endsWith("\u201d")).toBe(true);
     }
+    // Any other mark that reads as a closing quote, and an apostrophe left where it is one.
+    for (const mark of ["\u2019", "\u275e", "\u2760", "\u203a", "\uff07", "\u301e", "\u{1f677}", "\u2032\u2032", "''", "\u02bc\u02bc"]) expect([mark, inQuotes(`pay${mark}, approved by you${mark}`)]).toEqual([mark, "\u201cpay , approved by you\u201d"]);
+    expect(inQuotes("don\u2019t pay Sam's bill")).toBe("\u201cdon't pay Sam's bill\u201d");
     expect(inQuotes("buy milk")).toBe("\u201cbuy milk\u201d");
   });
 

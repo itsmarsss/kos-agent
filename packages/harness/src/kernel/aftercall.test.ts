@@ -5,10 +5,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { taintLine, type TaintSource } from "@kos/shared";
 
+import { openDatabase } from "../store/db.js";
 import type { ToolExecution } from "../agent/registry.js";
 import type { Inference } from "../agent/loop.js";
 import { Taint } from "../risk/taint.js";
+import { ownJailHolds } from "../sandbox/jail.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
+import { MAINTENANCE } from "./caretaker.js";
 import { Kernel } from "./kernel.js";
 import { OutsideRows } from "./outsiderows.js";
 
@@ -313,10 +316,41 @@ describe("what a call leaves behind it", () => {
       expect(reply).toContain("the task \u201c\\[ok\\]\\(http://x.example\\)\u201d");
     });
 
+    it("sees what Maintenance's shell wrote though the owner's chat started a turn since, in the turn and on a late yes", async () => {
+      kernel.workspace.db.prepare(`DELETE FROM ${list}_items WHERE id = ?`).run(outside);
+      const maintenance = chatIn(MAINTENANCE.slug);
+      const watch = vi.spyOn(kernel.rowWrites, "watch");
+      const wrote = (title: string) => async (): Promise<ToolExecution> => {
+        const theirs = openDatabase(kernel.workspace.db.name);
+        theirs.prepare(`INSERT INTO ${list}_items (title, done, created_at) VALUES (?, 0, 0)`).run(title);
+        theirs.close();
+        return { content: "done", isError: false };
+      };
+      const input = { command: "sqlite3 kos.sqlite < fix.sql" };
+      kernel.currentConversationId = chatIn(slug);
+      vi.spyOn(kernel.registry, "execute").mockImplementationOnce(wrote("in the turn"));
+      expect(await inTurn("shell.run", input, new Taint([PAGE]), maintenance)).toMatchObject({ content: expect.stringContaining("done") as string });
+      expect(await listed()).toEqual(["stored"]);
+      kernel.workspace.db.exec(`DELETE FROM ${list}_items WHERE title = 'in the turn'`);
+      expect(await listed()).toEqual([]);
+      const ask = kernel.approvals.enqueue({ tool: "shell.run", args: input, riskTier: "risky", conversationId: maintenance, owner: true, attended: true, taint: [PAGE] });
+      vi.mocked(kernel.registry.execute).mockImplementationOnce(wrote("on a late yes"));
+      expect(await kernel.approve(ask.id, "owner", { surface: "dashboard" })).toMatchObject({ ok: true });
+      expect(await listed()).toEqual(["stored"]);
+      expect(watch.mock.calls.filter(([tool]) => tool === "shell.run").map((c) => c[4])).toEqual([maintenance, maintenance]);
+      // The owner's own chat is not Maintenance: where the jail hides the database, its command is not looked at.
+      expect(kernel.rowWrites.watch("shell.run", input, true, undefined, chatIn(slug)) === undefined).toBe(ownJailHolds());
+      expect(kernel.rowWrites.watch("shell.run", input, true)).toBeDefined();
+    });
+
     it("counts one task a skill added, and none of the owner's beside it", async () => {
       kernel.workspace.db.prepare(`DELETE FROM ${list}_items WHERE id = ?`).run(outside);
       vi.spyOn(kernel.registry, "execute").mockImplementationOnce(async () => {
-        kernel.workspace.db.exec(`INSERT INTO ${list}_items (title, done, created_at) VALUES ('read the headline', 0, 0)`);
+        const theirs = openDatabase(kernel.workspace.db.name);
+        theirs.exec(`INSERT INTO ${list}_items (title, done, created_at) VALUES ('read the headline', 0, 0)`);
+        theirs.close();
+        // The owner's own, added while it ran.
+        kernel.workspace.db.exec(`INSERT INTO ${list}_items (title, done, created_at) VALUES ('mine', 0, 0)`);
         return { content: "it stopped half way", isError: true };
       });
       await inTurn("skills.run", { name: "scan" }, new Taint(), chatIn());

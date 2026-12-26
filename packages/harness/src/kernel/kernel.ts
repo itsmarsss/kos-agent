@@ -183,6 +183,7 @@ import { offeredSkills, readSkills, skillHashNow } from "../skills/manifest.js";
 import { SKILLS_KEY, parseSkillSettings } from "../skills/settings.js";
 import { CHAT_TOOLS, dispatchAsker, followEnd, handOver, readsAnswerIn, type Dispatch, type DispatchAsker, type HandedTo, type HandOverOutcome } from "../tools/chats.js";
 import { answerNote, ANSWER_VIA, quoteAnswers, restartLine } from "./answers.js";
+import { databaseKeptFrom } from "../tools/shell.js";
 import { STATUS_TOOL } from "../tools/status.js";
 import { ARTIFACT_TOOLS } from "../tools/systems.js";
 import { BLOB_TOOLS, type BlobJob } from "../tools/agents.js";
@@ -1089,6 +1090,7 @@ export class Kernel {
           input,
           taint,
           job: action.job ?? undefined,
+          conversationId: conversationId ?? undefined,
           home: this.permissionContextFor(tool, conversationId).home,
           site: () => this.permissionContextFor(tool, conversationId).browser?.site,
         });
@@ -5022,6 +5024,8 @@ export class Kernel {
   /** What a call could write, read before and compared after (kernel/rowmarks.ts). */
   readonly rowWrites: RowWrites = rowWritesOver(() => this.workspace.db, {
     marks: { get: () => this.rowMarks(), set: (marks) => this.setRowMarks(marks) },
+    // A call no chat is known for is taken for Maintenance's: looked at.
+    keptFrom: (tool, input, conversationId) => databaseKeptFrom(tool, input, conversationId === undefined || this.projectOf(conversationId) === MAINTENANCE.slug),
     taintedTable: (table) => this.tableFromOutside(table),
     ownerCode: (tool, input) => tool === "skills.run" && typeof input["name"] === "string" && this.promotedNow(input["name"]),
     postTables: () =>

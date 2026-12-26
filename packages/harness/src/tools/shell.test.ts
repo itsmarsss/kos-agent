@@ -15,7 +15,8 @@ import { tainting, underAuto } from "../kernel/caller.js";
 import { Taint } from "../risk/taint.js";
 import { programOf } from "../risk/rules.js";
 import { CONTAINED_BEYOND_AUTO } from "../risk/beyondauto.js";
-import { CONFIG_REFUSED, CONTAINER_SECRET_REFUSED, createShellModule, DATABASE_REFUSED, namesDatabase, refusedSocket, runShell, SOCKETS_HINT, SOCKETS_SHUT, SOCKETS_NOWHERE, SOCKETS_REACH, SOCKETS_TAINTED, type ShellResult } from "./shell.js";
+import { ownJailHolds } from "../sandbox/jail.js";
+import { CONFIG_REFUSED, CONTAINER_SECRET_REFUSED, createShellModule, databaseKeptFrom, DATABASE_REFUSED, namesDatabase, refusedSocket, runShell, SOCKETS_HINT, SOCKETS_SHUT, SOCKETS_NOWHERE, SOCKETS_REACH, SOCKETS_TAINTED, type ShellResult } from "./shell.js";
 
 const onMac = process.platform === "darwin";
 /** KOS's own jail holds it here: macOS's sandbox, or bubblewrap on Linux with a NAT for the runs that use the network. */
@@ -61,6 +62,7 @@ describe("shell.run and sockets outside the workspace", () => {
       reason: `a command that may write, ${SOCKETS_REACH}`,
       reached: true,
       held: SOCKETS_REACH,
+      fullAccess: true,
       neverLearned: true,
       beyondAuto: SOCKETS_REACH,
     });
@@ -69,6 +71,7 @@ describe("shell.run and sockets outside the workspace", () => {
     expect(both.beyondAuto).toBe(`${registry.classify("shell.run", { command: "rm -rf projects/books && docker ps" }).beyondAuto}, ${SOCKETS_REACH}`);
     expect(registry.classify("shell.run", { command: "ls" }).tier).toBe("safe");
     expect(registry.classify("shell.run", { command: "docker ps" }).held).toBeUndefined();
+    expect(registry.classify("shell.run", { command: "docker ps" }).fullAccess).toBeUndefined();
   });
 
   it("refuses them to a turn that read outside text, and off a Mac, where there are none", async () => {
@@ -606,5 +609,16 @@ describe.runIf(jailed)("shell.run in its own jail", () => {
     expect(registry.classify("shell.run", { command: "ls" }).tier).toBe("safe");
     expect(registry.classify("shell.run", { command: "git status && git log -3 | head" }).tier).toBe("safe");
     expect(registry.classify("shell.run", {}).tier).toBe("risky");
+  });
+});
+
+describe("whether a call's program can reach the database", () => {
+  it("cannot from the jail, but for Maintenance's command, one let reach outside sockets, and a skill", () => {
+    const kept = (tool: string, input: Record<string, unknown> = {}, maintenance = false, holds = true): boolean => databaseKeptFrom(tool, input, maintenance, () => holds);
+    expect([kept("shell.run"), kept("python.run"), kept("python.run", {}, true)]).toEqual([true, true, true]);
+    expect([kept("shell.run", {}, true), kept("shell.run", { sockets: "outside" }), kept("skills.run"), kept("sql")]).toEqual([false, false, false, false]);
+    // The container with no bubblewrap.
+    expect([kept("shell.run", {}, false, false), kept("python.run", {}, false, false)]).toEqual([false, false]);
+    expect([ownJailHolds("darwin", false, false), ownJailHolds("darwin", false, true), ownJailHolds("linux", "/usr/bin/bwrap", true), ownJailHolds("linux", false, true)]).toEqual([true, false, true, false]);
   });
 });

@@ -608,6 +608,7 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
       ...(usesSecret(action.tool, JSON.parse(action.args)) ? { asksAlways: true } : {}),
       ...(action.secret ? { secret: action.secret } : {}),
       ...(action.beyondAuto ? { beyondAuto: true } : {}),
+      ...(action.fullAccess ? { fullAccess: true } : {}),
       ...(detached ? { detached } : {}),
       ...(action.taint ? { taint: action.taint } : {}),
       ...(action.heldByTaint ? { heldByTaint: true } : {}),

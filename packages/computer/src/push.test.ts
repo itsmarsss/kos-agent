@@ -122,7 +122,7 @@ describe("an ask's notification", () => {
   });
 
   it("offers Deny alone for an ask as good as full access, and leads with where it runs", () => {
-    const aps = askPush(ask({ tool: "shell.run", args: { command: "x".repeat(400), writes: "workspace", sockets: "outside" }, reason: `a command that may write, can reach Docker, ${FULL_ACCESS} to this Mac` }), (t) => t).payload.aps as { alert: { body: string }; category: string };
+    const aps = askPush(ask({ tool: "shell.run", args: { command: "x".repeat(400), writes: "workspace", sockets: "outside" }, reason: `a command that may write, can reach Docker, ${FULL_ACCESS} to this Mac`, fullAccess: true }), (t) => t).payload.aps as { alert: { body: string }; category: string };
     expect(aps.category).toBe(ASK_OPEN_CATEGORY);
     expect(aps.alert.body).toMatch(/^Run outside the sandbox: x/);
   });
