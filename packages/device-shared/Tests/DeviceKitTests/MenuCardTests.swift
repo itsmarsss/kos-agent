@@ -54,4 +54,18 @@ struct MenuCardTests {
     // Wider than the window: as wide as it is, less its margins.
     #expect(MenuCardPlace.frame(CGSize(width: 336, height: 100), against: box, above: true, in: CGSize(width: 320, height: 560)).width == 320 - 2 * MenuCardPlace.margin)
   }
+
+  /// With little room over a tall box, a card goes over the box rather than hide what it must show.
+  @Test func whatACardMustShowGoesOverWhatOpenedIt() {
+    let window = CGSize(width: 320, height: 380)
+    let box = CGRect(x: 12, y: 78, width: 296, height: 290)
+    let mode = MenuCardPlace.frame(CGSize(width: 296, height: 182), against: box, above: true, least: .infinity, in: window)
+    #expect(mode.height == 182 && mode.minY == MenuCardPlace.margin)
+    let list = MenuCardPlace.frame(CGSize(width: 200, height: 760), against: box, above: true, least: MenuCardPlace.lines, in: window)
+    #expect(list.height == MenuCardPlace.lines && list.minY == MenuCardPlace.margin)
+    // Never past the window, nor taller than what it holds.
+    #expect(MenuCardPlace.frame(CGSize(width: 200, height: 760), against: box, above: true, least: .infinity, in: window).height == 380 - 2 * MenuCardPlace.margin)
+    let under = MenuCardPlace.frame(CGSize(width: 200, height: 150), against: CGRect(x: 12, y: 20, width: 296, height: 290), above: false, least: .infinity, in: window)
+    #expect(under.height == 150 && under.maxY == 380 - MenuCardPlace.margin)
+  }
 }

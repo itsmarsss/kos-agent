@@ -5,6 +5,7 @@ import SwiftUI
 /// can be missed. Pressed, it goes on by what shows. For words read before a yes, a menu's lines, any scrolled box.
 public struct MoreBelow<Content: View>: View {
   private let most: CGFloat
+  private let focusable: Bool
   private let content: Content
   @State private var space = UUID()
   /// Where the content is in the box, and the box.
@@ -13,9 +14,11 @@ public struct MoreBelow<Content: View>: View {
   /// The end has been in sight.
   @State private var read = false
 
-  /// At most `most` tall, a height its row never squeezes; left out, as tall as it is given.
-  public init(most: CGFloat = .infinity, @ViewBuilder content: () -> Content) {
+  /// At most `most` tall, a height its row never squeezes; left out, as tall as it is given. In a menu run by the
+  /// keyboard "More below" is not `focusable`: a press on it leaves the keys the menu's.
+  public init(most: CGFloat = .infinity, focusable: Bool = true, @ViewBuilder content: () -> Content) {
     self.most = most
+    self.focusable = focusable
     self.content = content()
   }
 
@@ -63,6 +66,7 @@ public struct MoreBelow<Content: View>: View {
       Label("More below", systemImage: "chevron.down")
     }
     .buttonStyle(KOSButtonStyle(.secondary, small: true))
+    .focusable(focusable)
     #if os(iOS)
     .frame(minHeight: 44)
     .contentShape(Rectangle())

@@ -403,6 +403,12 @@ struct RenderTests {
         try draw("kos-menu", model, opened: .kos)
         model.models(.init(current: long[20], choices: long))
         try draw("model-menu-long", model, opened: .model)
+        // A draft that fills the box, with Auto starting sessions too: what the menus must show goes over it.
+        let full = chat(mode.mode == .auto ? mode.starting(sessions: true) : mode)
+        full.models(.init(current: long[20], choices: long))
+        full.draft = (1...14).map { "Line \($0) of what to do" }.joined(separator: "\n")
+        try draw("full-mode-menu", full, opened: .mode)
+        try draw("full-model-menu", full, opened: .model)
         let working = chat(mode)
         work(working)
         try draw("working", working)

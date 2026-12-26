@@ -253,7 +253,7 @@ public struct ChatView: View {
     .animation(still ? nil : Theme.hover, value: model.stoppable)
     .animation(still ? nil : Theme.hover, value: voice.mic)
     // Both menus stand on the box's top edge.
-    .menuCard("Mode", isOpen: isOpen(.mode), above: true, width: Self.modeMenuWidth) { MenuScroll { modeMenu.padding(14) } }
+    .menuCard("Mode", isOpen: isOpen(.mode), above: true, width: Self.modeMenuWidth) { MoreBelow { modeMenu }.padding(14) }
     .menu(
       "Model", isOpen: isOpen(.model), above: true, options: (model.models?.choices ?? []).map { MenuOption($0, model.models?.label($0) ?? $0) },
       selected: model.models?.current, choose: model.chooseModel)
@@ -346,15 +346,10 @@ public struct ChatView: View {
   }
 
   /// Command-Return is Stop's alone: with nothing to stop it does nothing, so pressed as a turn ends it never sends.
-  /// Escape closes the mode's menu, the keyboard still the box's; no key changes the mode, so Shift+Tab moves the focus
-  /// back as anywhere. With the / or @ menu open, the arrows move through it, Tab takes the line picked and Escape
+  /// No key changes the mode, so Shift+Tab moves the focus back as anywhere. With the / or @ menu open, the arrows move through it, Tab takes the line picked and Escape
   /// closes it; with neither, the keys are the box's.
   private func key(_ press: KeyPress) -> KeyPress.Result {
     if press.key == .return { return press.modifiers.contains(.command) ? .handled : .ignored }
-    if opened != nil && press.key == .escape {
-      opened = nil
-      return .handled
-    }
     guard let options = model.menu?.options else { return .ignored }
     switch press.key {
     case .upArrow: picked = (picked + options.count - 1) % options.count

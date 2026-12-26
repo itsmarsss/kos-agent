@@ -6,13 +6,15 @@ import AppKit
 
 /// The menus these apps draw themselves: a card over the window, against what opened it. A window that has any wears
 /// `menuCardHost()` once, at its root, and each menu is said where it is opened (`menuCard`, or `menu` for a list to
-/// choose from). The host stands the card on the side with room, inside the window and no taller than it; a press
+/// choose from). The host stands the card on the side with room, inside the window and no taller than it, over what opened it
+/// where there is no room beside it for what the card must show; a press
 /// anywhere else, or a window giving up the keyboard, closes it.
 struct MenuCard: Identifiable {
   let id: String
   let anchor: Anchor<CGRect>
   let above: Bool
   let width: CGFloat?
+  let least: CGFloat
   let close: () -> Void
   let content: AnyView
 }
@@ -24,14 +26,15 @@ private struct MenuCards: PreferenceKey {
 
 extension View {
   /// A menu opened from this view, `above` it where there is room or else under it; as wide as what it holds unless
-  /// told. `label` is what VoiceOver calls it.
+  /// told. `least` is how much of its height always shows, over this view if it must: all of it, unless told.
+  /// `label` is what VoiceOver calls it.
   public func menuCard<Content: View>(
-    _ label: String, isOpen: Binding<Bool>, above: Bool = false, width: CGFloat? = nil, @ViewBuilder content: () -> Content
+    _ label: String, isOpen: Binding<Bool>, above: Bool = false, width: CGFloat? = nil, least: CGFloat = .infinity, @ViewBuilder content: () -> Content
   ) -> some View {
     let content = AnyView(content())
     return transformAnchorPreference(key: MenuCards.self, value: .bounds) { cards, anchor in
       if isOpen.wrappedValue {
-        cards.append(MenuCard(id: label, anchor: anchor, above: above, width: width, close: { isOpen.wrappedValue = false }, content: content))
+        cards.append(MenuCard(id: label, anchor: anchor, above: above, width: width, least: least, close: { isOpen.wrappedValue = false }, content: content))
       }
     }
   }
@@ -40,7 +43,7 @@ extension View {
   public func menu<Value: Hashable>(
     _ label: String, isOpen: Binding<Bool>, above: Bool = false, options: [MenuOption<Value>], selected: Value?, choose: @escaping (Value) -> Void
   ) -> some View {
-    menuCard(label, isOpen: isOpen, above: above) {
+    menuCard(label, isOpen: isOpen, above: above, least: MenuCardPlace.lines) {
       MenuList(options: options, selected: selected) { value in
         isOpen.wrappedValue = false
         if let value { choose(value) }
@@ -53,8 +56,6 @@ extension View {
 }
 
 private struct MenuCardHost: ViewModifier {
-  @Environment(\.accessibilityReduceMotion) private var still
-
   func body(content: Content) -> some View {
     content.overlayPreferenceValue(MenuCards.self) { cards in
       GeometryReader { box in
@@ -62,17 +63,16 @@ private struct MenuCardHost: ViewModifier {
           if !cards.isEmpty {
             Button { cards.forEach { $0.close() } } label: { Color.clear.contentShape(Rectangle()) }
               .buttonStyle(.plain)
+              // Wherever the keyboard is, in a field that is off or nowhere.
+              .keyboardShortcut(.cancelAction)
               .focusable(false)
               .accessibilityHidden(true)
               .transition(.identity)
           }
           ForEach(cards) { card in
-            let anchor = box[card.anchor]
-            MenuCardPlace(anchor: anchor, above: card.above, width: card.width) { Self.chrome(card) }
-              .transition(.asymmetric(
-                insertion: still ? .opacity : .opacity.combined(with: .scale(scale: 0.98, anchor: Self.hinge(anchor, above: card.above, in: box.size))),
-                // Gone at once: still on its way out, it would be the one a quick press brings back, without the keyboard.
-                removal: .identity))
+            MenuCardPlace(anchor: box[card.anchor], above: card.above, width: card.width, least: card.least) { Self.chrome(card) }
+              // Gone at once: still on its way out, it would be the one a quick press brings back, without the keyboard.
+              .transition(.asymmetric(insertion: .opacity, removal: .identity))
           }
         }
       }
@@ -95,35 +95,35 @@ private struct MenuCardHost: ViewModifier {
       .accessibilityAddTraits(.isModal)
       .accessibilityAction(.escape, card.close)
   }
-
-  /// The corner of what opened it, which the card grows from.
-  private static func hinge(_ anchor: CGRect, above: Bool, in size: CGSize) -> UnitPoint {
-    UnitPoint(x: anchor.minX / max(1, size.width), y: (above ? anchor.minY : anchor.maxY) / max(1, size.height))
-  }
 }
 
-/// Stands one card against `anchor`, on the side asked for unless only the other has the room, cut to the room there is.
+/// Stands one card against `anchor`, on the side asked for unless only the other has the room, cut to the room there is
+/// but never under `least`, for which it goes over the anchor.
 struct MenuCardPlace: Layout {
   let anchor: CGRect
   let above: Bool
   let width: CGFloat?
+  let least: CGFloat
 
   /// Between the card and what opened it, and between it and the window's edges.
   static let gap: CGFloat = 6
   static let margin: CGFloat = 12
   /// The narrowest a card is under something wide; under something narrower it is as wide as that.
-  static let least: CGFloat = 200
+  static let narrowest: CGFloat = 200
+  /// How much of a list always shows: some five lines and the sign that there is more.
+  static let lines: CGFloat = 200
 
   /// The card's frame in a window of `size`, for content that would like to be `wanted`.
-  static func frame(_ wanted: CGSize, against anchor: CGRect, above: Bool, in size: CGSize) -> CGRect {
+  static func frame(_ wanted: CGSize, against anchor: CGRect, above: Bool, least: CGFloat = 0, in size: CGSize) -> CGRect {
     let over = anchor.minY - gap - margin
     let under = size.height - anchor.maxY - gap - margin
     let first = above ? over : under
     let up = wanted.height <= first || first >= (above ? under : over) ? above : !above
-    let height = max(0, min(wanted.height, up ? over : under))
+    let height = max(0, min(wanted.height, max(up ? over : under, min(least, size.height - margin * 2))))
     let width = min(wanted.width, size.width - margin * 2)
     let x = max(margin, min(anchor.minX, size.width - margin - width))
-    return CGRect(x: x, y: up ? anchor.minY - gap - height : anchor.maxY + gap, width: width, height: height)
+    let y = up ? max(margin, anchor.minY - gap - height) : min(anchor.maxY + gap, size.height - margin - height)
+    return CGRect(x: x, y: y, width: width, height: height)
   }
 
   func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
@@ -132,9 +132,9 @@ struct MenuCardPlace: Layout {
 
   func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
     guard let card = subviews.first else { return }
-    let wide = min(width ?? max(min(anchor.width, Self.least), card.sizeThatFits(.unspecified).width), bounds.width - Self.margin * 2)
+    let wide = min(width ?? max(min(anchor.width, Self.narrowest), card.sizeThatFits(.unspecified).width), bounds.width - Self.margin * 2)
     let wanted = CGSize(width: wide, height: card.sizeThatFits(ProposedViewSize(width: wide, height: nil)).height)
-    let frame = Self.frame(wanted, against: anchor, above: above, in: bounds.size)
+    let frame = Self.frame(wanted, against: anchor, above: above, least: least, in: bounds.size)
     card.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY), proposal: ProposedViewSize(frame.size))
   }
 }
@@ -150,21 +150,13 @@ public struct MenuOption<Value: Hashable>: Equatable {
   }
 }
 
-/// What a card's content scrolls in when the window is short.
-public struct MenuScroll<Content: View>: View {
-  private let content: Content
-
-  public init(@ViewBuilder content: () -> Content) {
-    self.content = content()
-  }
-
-  public var body: some View {
-    #if os(macOS)
-      OverlayScroll { content }
-    #else
-      ScrollView { content }.scrollBounceBehavior(.basedOnSize)
-    #endif
-  }
+/// How tall a line of a menu is.
+private enum MenuLine {
+  #if os(macOS)
+    static let height: CGFloat = 30
+  #else
+    static let height: CGFloat = 44
+  #endif
 }
 
 /// The lines of a menu, a check on the chosen one. It has the keyboard while it is up: `MenuWalk`.
@@ -179,12 +171,6 @@ struct MenuList<Value: Hashable>: View {
   @FocusState private var focused: Bool
   @AccessibilityFocusState private var spoken: Int?
 
-  #if os(macOS)
-    static var height: CGFloat { 30 }
-  #else
-    static var height: CGFloat { 44 }
-  #endif
-
   init(options: [MenuOption<Value>], selected: Value?, done: @escaping (Value?) -> Void) {
     self.options = options
     self.selected = selected
@@ -194,15 +180,15 @@ struct MenuList<Value: Hashable>: View {
 
   var body: some View {
     ScrollViewReader { reader in
-      MenuScroll {
+      MoreBelow(focusable: false) {
         VStack(alignment: .leading, spacing: 1) {
           ForEach(Array(options.enumerated()), id: \.offset) { i, option in line(i, option) }
         }
-        .padding(5)
       }
-      .onAppear { if let lit = walk.lit { reader.scrollTo(lit, anchor: .center) } }
+      .padding(5)
+      .onAppear { if let lit = walk.lit { reader.scrollTo(Self.id(lit), anchor: .center) } }
       .onChange(of: walk.lit) { _, lit in
-        if let lit { reader.scrollTo(lit) }
+        if let lit { reader.scrollTo(Self.id(lit)) }
       }
     }
     .focusable()
@@ -225,8 +211,11 @@ struct MenuList<Value: Hashable>: View {
     }
   }
 
+  /// A line's place to scroll to; bare numbers are `MoreBelow`'s own.
+  private static func id(_ line: Int) -> String { "line \(line)" }
+
   private func line(_ i: Int, _ option: MenuOption<Value>) -> some View {
-    MenuRow(lit: .clear, height: Self.height, action: { done(option.value) }) { _ in
+    MenuRow(lit: .clear, height: MenuLine.height, action: { done(option.value) }) { _ in
       HStack(spacing: 12) {
         Text(option.label).font(.kos(.control)).lineLimit(1).truncationMode(.middle)
         Spacer(minLength: 0)
@@ -236,9 +225,13 @@ struct MenuList<Value: Hashable>: View {
     }
     .background(walk.lit == i ? Theme.panel2 : .clear, in: RoundedRectangle(cornerRadius: Theme.radiusSm, style: .continuous))
     .onHover { over in if over, Date().timeIntervalSince(keyed) > 0.25 { walk.lit = i } }
+    #if os(macOS)
+      // Two long names cut in the middle can look the same.
+      .help(option.label)
+    #endif
     .accessibilityAddTraits(option.value == selected ? .isSelected : [])
     .accessibilityFocused($spoken, equals: i)
-    .id(i)
+    .id(Self.id(i))
   }
 }
 

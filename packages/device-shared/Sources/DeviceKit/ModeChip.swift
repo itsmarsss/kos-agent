@@ -93,7 +93,7 @@ public struct ModeChip: View {
 }
 
 /// What the mode chip opens, as labels and controls alone: Ask or Auto; in Auto, how long it lasts and whether it
-/// starts sessions too; and one link to what Auto never covers. Nothing to read, nothing that scrolls. Drawn by the
+/// starts sessions too; and one link to what Auto never covers. Nothing to read. Drawn by the
 /// window itself, as the / menu is, so it looks the same on the Mac and the phone. `choose` is told each change.
 public struct ModeMenu: View {
   private let mode: ChatMode
