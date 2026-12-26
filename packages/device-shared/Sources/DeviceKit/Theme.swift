@@ -44,7 +44,7 @@ public enum Theme {
     public static let panel2 = Color(hex: 0xECEEF3)
     public static let line = Color(hex: 0xDDE1E8)
     public static let lineStrong = Color(hex: 0xBFC6D3)
-    public static let track = Color(hex: 0x868EA2)
+    public static let track = Color(hex: 0x7F879C)
     public static let text = Color(hex: 0x161A22)
     public static let muted = Color(hex: 0x58607A)
     public static let faint = Color(hex: 0x666F88)
