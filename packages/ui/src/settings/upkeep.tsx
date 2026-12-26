@@ -151,7 +151,7 @@ export function OtherAppsCard(): ReactElement {
     );
   };
   return (
-    <SettingsCard title="Other apps" sub="Each sees what KOS knows only under the tags you allow, and chats and files only if you let it read them.">
+    <SettingsCard title="Other apps" sub="Each sees what KOS knows only under the tags you allow, and chats and files only if you say so.">
       {issued && (
         <SettingRow label={`Key for ${issued.name}`} description="Copy it now: it is not stored and cannot be shown again." below={<code className="setting-key">{issued.token}</code>} />
       )}

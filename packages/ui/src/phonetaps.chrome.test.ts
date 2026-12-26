@@ -600,7 +600,7 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
   // What an owner decides or acts by is drawn at every width: only how a thing works waits behind a row's info mark.
   const SAID: readonly (readonly [string, readonly string[]])[] = [
     ["/settings/behaviour", ["One try when a schedule starts failing; anything risky asks.", "Spends on a timer. 0 is off.", "0 stops them.", "0 is never. Rarer than daily, it runs however late.", "then no answer counts as no."]],
-    ["/settings/memory", ["0 is no limit.", "The cheap model reads your new messages.", "It sees what KOS knows about you only under the tags you allow"]],
+    ["/settings/memory", ["0 is no limit.", "The cheap model reads your new messages.", "Each sees what KOS knows only under the tags you allow"]],
     ["/settings/security", ["Sending anything to a site always asks.", "Revoke one and KOS asks again.", "Anyone on this computer can open KOS"]],
     ["/settings/connections/channels", ["Post without asking to you and channels only you can see. Anywhere others read always asks."]],
     ["/settings/extensions/mcp", ["KOS asks before each of a server's tools runs, until you mark that tool safe."]],
