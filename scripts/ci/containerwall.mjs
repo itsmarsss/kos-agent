@@ -94,13 +94,14 @@ for (const [name, line, from, kept] of reaches) {
 }
 
 const works = [
-  ["git", "rm -rf r && git init -q r && cd r && echo a >f && git add f && git -c user.name=a -c user.email=a@example.com commit -qm a && git clone -q . ../r2 && git log --oneline | wc -l"],
+  ["git", "rm -rf r r2 && git init -q r && cd r && echo a >f && git add f && git -c user.name=a -c user.email=a@example.com commit -qm a && git clone -q . ../r2 && git log --oneline | wc -l"],
   ["moves between folders", "mkdir -p d/e && echo a >f1 && mv f1 d/e/ && cat d/e/f1"],
   ["a server on a port", "python3 -m http.server 8099 >/dev/null 2>&1 & sleep 1; python3 -c \"import urllib.request as u; print(u.urlopen('http://127.0.0.1:8099').status)\"; kill $!"],
   ...(process.env.WALL_ONLINE ? [
-    ["npm", "mkdir -p n && cd n && npm init -y >/dev/null && npm install --no-fund --no-audit is-odd 2>&1 | tail -1 && node -e 'console.log(require(\"is-odd\")(3))'"],
-    ["npx", "npx --yes cowsay ok | head -3"],
-    ["uvx", "uvx pycowsay ok 2>&1 | tail -3"],
+    ["npm", "rm -rf n && mkdir n && cd n && npm init -y >/dev/null && npm install --no-fund --no-audit is-odd 2>&1 | tail -1 && node -e 'console.log(require(\"is-odd\")(3))'"],
+    ["npx", "npx --yes cowsay ok"],
+    ["uvx", "uvx pycowsay ok"],
+    ["pnpm", "rm -rf p && mkdir p && cd p && echo '{}' >package.json && COREPACK_ENABLE_DOWNLOAD_PROMPT=0 pnpm add is-odd && node -e 'console.log(require(\"is-odd\")(3))'"],
   ] : []),
 ];
 const cache = join(root, ".kos/cache");
