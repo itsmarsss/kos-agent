@@ -84,6 +84,10 @@ struct ComposerControlsTests {
     #expect(!now.enabled(.stop) && now.enabled(.send))
     chat.link = .offline("KOS is not answering.")
     for control in [ComposerBox.Control.chip, .mode, .time, .mic, .send, .stop] { #expect(!now.enabled(control), "\(control)") }
+    let here = ChatModel()
+    here.link = chat.link
+    here.session = .working
+    #expect(ComposerControls(chat: here, voice: voice).enabled(.stop), "it ends the session here at once")
     for control in [ComposerBox.Control.plus, .cross, .repeat, .mute, .unmute] { #expect(now.enabled(control), "\(control)") }
   }
 

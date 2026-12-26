@@ -43,7 +43,11 @@ public final class AttachmentTray: ObservableObject {
   /// The long side of a picture's thumbnail in the box, in pixels: 56 points at three to a point.
   static let thumbnailEdge = 168
 
-  @Published public private(set) var files: [File] = []
+  @Published public private(set) var files: [File] = [] {
+    didSet { if files.count > oldValue.count { added() } }
+  }
+  /// Told as a file is put beside the box's words.
+  public var added: () -> Void = {}
   /// Those of the chats not shown, by chat.
   private var others: [String: [File]] = [:]
   /// Said once over the box: why a file was not taken.

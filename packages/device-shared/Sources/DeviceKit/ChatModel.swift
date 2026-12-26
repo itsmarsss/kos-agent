@@ -286,6 +286,8 @@ public final class ChatModel: ObservableObject {
     var mine = false
     /// Heard: given back, they are heard words still.
     var mark: HeardMark?
+    /// The owner had typed on what was heard.
+    var edited = false
   }
   @Published private var onWay: [OnWay] = [] {
     didSet { sendingFiles = sendingFiles.filter { sending.contains($0.key) } }
@@ -306,12 +308,12 @@ public final class ChatModel: ObservableObject {
   /// Whether files wait beside the box's words, which are the owner's own hand in it.
   public var withFiles: () -> Bool = { false }
   /// The boxes of the chats not shown, by chat.
-  private var boxes: [String: (draft: String, mark: HeardMark?, typed: Bool, muted: Bool)] = [:]
+  private var boxes: [String: (draft: String, mark: HeardMark?, typed: Bool)] = [:]
   /// Why the words heard and kept in the box were not sent, while it is said.
   private var kept: String?
   /// The owner's own hand has been in the box since it was empty.
   public private(set) var draftTyped = false
-  /// All that is in the box is what a mute cut off.
+  /// All that is in the box is what a mute cut off, hands-free on since.
   private var heldByMute = false
   /// Heard words are being put in the box: no hand of the owner's.
   private var putting = false
@@ -386,7 +388,9 @@ public final class ChatModel: ObservableObject {
   @Published public private(set) var menuClosedAt: String?
   private var mentionAsk: Task<Void, Never>?
   /// What the owner has selected in the app in front, to go once with their next words unless they put it aside.
-  @Published public private(set) var quote: Quote?
+  @Published public private(set) var quote: Quote? {
+    didSet { if quote != nil, quote != oldValue { letGo() } }
+  }
   /// The selection put aside or sent: not offered again until the owner selects something else.
   private var quoteSetAside: String?
   /// Said once over the box when a selection cannot be read, as when Accessibility is not allowed.
@@ -512,14 +516,14 @@ public final class ChatModel: ObservableObject {
   public func sendDraft(files: [String] = []) {
     let words = draft
     guard !files.isEmpty || !words.allSatisfy(\.isWhitespace) else { return }
-    let mark = heardInBox.mark
+    let mark = heardInBox.mark, edited = draftTyped
     draft = ""
-    say(words, files: files, said: mark.map(Said.kept) ?? .typed)
+    say(words, files: files, said: mark.map(Said.kept) ?? .typed, edited: edited)
   }
 
   /// The owner's words and the names of the files that go with them, which may be all there is. `quoting` false
   /// sends them without the selection, which waits for the next words: what the owner sent from their clipboard.
-  public func say(_ text: String, files: [String], quoting: Bool = true, said how: Said = .typed) {
+  public func say(_ text: String, files: [String], quoting: Bool = true, said how: Said = .typed, edited: Bool = false) {
     let said = text.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !said.isEmpty || !files.isEmpty else { return }
     error = nil
@@ -531,7 +535,7 @@ public final class ChatModel: ObservableObject {
     if !command {
       if !files.isEmpty { sendingFiles[said] = files }
       let mark = how.mark ?? (how.spoken ? HeardMark(duringSession: how.duringSession) : nil)
-      onWay.append(OnWay(words: said, mine: true, mark: mark))
+      onWay.append(OnWay(words: said, mine: true, mark: mark, edited: edited))
       unshown = true
     }
     if let quoted {
@@ -644,10 +648,15 @@ public final class ChatModel: ObservableObject {
   /// later sound sends it.
   public var carries: Bool { heldByMute && onlyHeard }
 
+  /// Something was put beside the words, or hands-free ended, or was stopped: they wait for a press of Send from here on,
+  /// what was beside them taken away again or not.
+  public func letGo() { heldByMute = false }
+
   /// Ties the microphone to the chat: `voice` listens for the one shown, and what it was hearing as that is left stays
   /// in its box.
   public func hears(by voice: VoiceModel) {
     voice.carries = { [weak self] in self?.carries ?? false }
+    voice.letGo = { [weak self] in self?.letGo() }
     leaving = { [weak self, weak voice] in
       guard let self, let heard = voice?.leaveChat() else { return }
       if !put(heard) { error = VoiceWords.notKept }
@@ -659,7 +668,7 @@ public final class ChatModel: ObservableObject {
 
   /// The chat shown is left: its box waits for it.
   private func putAway() {
-    if !draft.isEmpty { boxes[place] = (draft, heardInBox.mark, draftTyped, heldByMute) }
+    if !draft.isEmpty { boxes[place] = (draft, heardInBox.mark, draftTyped) }
     draft = ""
   }
 
@@ -668,13 +677,11 @@ public final class ChatModel: ObservableObject {
     for key in ["\(source) ", place] { if let box = boxes.removeValue(forKey: key) { takeOut(box) } }
   }
 
-  private func takeOut(_ box: (draft: String, mark: HeardMark?, typed: Bool, muted: Bool)) {
-    let alone = draft.isEmpty
+  private func takeOut(_ box: (draft: String, mark: HeardMark?, typed: Bool)) {
     putting = !box.typed
     draft = draft.isEmpty ? box.draft : "\(box.draft)\n\(draft)"
     putting = false
     if let mark = box.mark { heardInBox.add(box.draft, mark) }
-    heldByMute = box.muted && alone
   }
 
   private func put(_ heard: Unsent) -> Bool { put(heard.words, HeardMark(duringSession: heard.duringSession), as: heard.box, byMute: heard.why == .muted) }
@@ -745,7 +752,7 @@ public final class ChatModel: ObservableObject {
       // KOS gives back only to the device they came from. Not known here any more, as after a relaunch, how they
       // were said is not known either: they are taken for heard.
       let sent = noLongerSending(said)
-      backInBox([OnWay(words: unread, mark: sent?.mine == true ? sent?.mark : HeardMark(duringSession: true))])
+      backInBox([OnWay(words: unread, mark: sent?.mine == true ? sent?.mark : HeardMark(duringSession: true), edited: sent?.edited == true)])
       return
     }
     self.waiting = error == nil && story != .some(nil) ? waiting : nil
@@ -998,7 +1005,7 @@ public final class ChatModel: ObservableObject {
     let back = sent.filter { !$0.words.isEmpty }
     guard !back.isEmpty else { return }
     let typed = draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? [] : [draft]
-    putting = back.allSatisfy { $0.mark != nil }
+    putting = back.allSatisfy { $0.mark != nil && !$0.edited }
     draft = (back.map(\.words) + typed).joined(separator: "\n")
     putting = false
     heldByMute = false

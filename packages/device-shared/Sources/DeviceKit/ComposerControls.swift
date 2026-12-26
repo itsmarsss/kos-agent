@@ -44,7 +44,8 @@ public struct ComposerControls {
     switch control {
     // The microphone is always the owner's to shut, whatever the line does, and what the plus adds waits with the words.
     case .plus, .cross, .repeat, .mute, .unmute, .bars, .bolt, .muted: true
-    case .stop: chat.usable && !chat.stopDown
+    // A session of the chat's here ends at the press, whatever the line does.
+    case .stop: (chat.usable || chat.session != nil) && !chat.stopDown
     case .send: sends
     case .chip, .mode, .time, .mic: chat.usable
     }

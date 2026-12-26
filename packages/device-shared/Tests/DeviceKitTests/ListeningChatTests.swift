@@ -92,7 +92,7 @@ struct ListeningChatTests {
   @Test func whatAMuteCutOffGoesOnAfterIt() async throws {
     var sent: [(String, Said)] = []
     chat.send = { words, _, said in sent.append((words, said)) }
-    voice.dropped = { [chat] in chat.keep($0.words, duringSession: $0.duringSession, box: $0.box, why: "Not sent: muted.", byMute: $0.why == .muted) }
+    voice.dropped = { [chat] in chat.keep($0.words, duringSession: $0.duringSession, box: $0.box, why: "Not sent: muted.", byMute: $0.why == .muted && voice.mutesToGoOn) }
     voice.send = { [chat] words, during, byHand in chat.sayHeard(words, duringSession: during, byHand: byHand) }
     let controls = { ComposerControls(chat: self.chat, voice: self.voice) }
     voice.setSession(true)
@@ -139,6 +139,16 @@ struct ListeningChatTests {
         chat.keep("old words", duringSession: true, box: .ifEmpty, why: "why")
         chat.keep("and more", duringSession: true, box: .afterHeard, why: "why", byMute: true)
       }),
+      ("a file beside and taken away", { chat, voice in mute(chat, voice); chat.letGo() }),
+      ("a quote put aside", { chat, voice in mute(chat, voice); chat.selected(.init(text: "a", from: "b")); chat.putQuoteAside() }),
+      ("a Stop on what went on", { chat, voice in mute(chat, voice); voice.drop() }),
+      ("hands-free ended and on again", { chat, voice in mute(chat, voice); voice.cancel(); voice.startHandsFree() }),
+      ("another chat and back", { chat, voice in
+        mute(chat, voice)
+        chat.show(conversation: "b", title: "b", lines: [])
+        chat.show(conversation: "a", title: "a", lines: [])
+        voice.startHandsFree()
+      }),
       ("a send that failed", { chat, voice in chat.sayHeard("old words"); chat.giveBack("why") }),
     ]
     for (name, set) in ways {
@@ -147,7 +157,7 @@ struct ListeningChatTests {
       chat.link = .connected
       chat.hears(by: voice)
       chat.show(conversation: "a", title: "a", lines: [])
-      voice.dropped = { [chat] in chat.keep($0.words, duringSession: $0.duringSession, box: $0.box, why: "why", byMute: $0.why == .muted) }
+      voice.dropped = { [chat] in chat.keep($0.words, duringSession: $0.duringSession, box: $0.box, why: "why", byMute: $0.why == .muted && voice.mutesToGoOn) }
       voice.send = { [chat] words, during, byHand in chat.sayHeard(words, duringSession: during, byHand: byHand) }
       voice.startHandsFree()
       try await until("listening") { voice.state == .listening }
@@ -162,14 +172,41 @@ struct ListeningChatTests {
     }
   }
 
-  /// What a mute cut off goes on in its own chat alone, there again after another.
+  /// Heard while only Stop is, what a mute cut off may be the room's: it waits.
+  @Test func aMuteWhileOnlyStopIsHeardHoldsNothing() async throws {
+    var goesOn: [Bool] = []
+    voice.dropped = { [voice] _ in goesOn.append(voice.mutesToGoOn) }
+    try await hear("move the service") { $0.startHandsFree() }
+    voice.mute()
+    voice.unmute()
+    voice.onlyStopInSession = true
+    voice.setSession(true)
+    try await until("listening") { voice.state == .listening }
+    speech.say("something else")
+    voice.mute()
+    #expect(goesOn == [true, false])
+  }
+
+  /// What a mute cut off goes on in its own chat, and not once that was left.
   @Test func aMutesWordsAreHeldForTheirChat() {
     chat.keep("move the service", duringSession: false, box: .append, why: "why", byMute: true)
     #expect(chat.carries)
     show("b")
     #expect(!chat.carries && chat.draft.isEmpty)
     show("a")
-    #expect(chat.carries && chat.draft == "move the service")
+    #expect(!chat.carries && chat.draft == "move the service")
+  }
+
+  /// Heard words the owner had typed on are theirs still when a send of them comes back.
+  @Test func whatComesBackKeepsTheOwnersHand() {
+    for edited in [true, false] {
+      let chat = ChatModel()
+      chat.join("make the chart", duringSession: false)
+      if edited { chat.draft += " blue" }
+      chat.sendDraft()
+      chat.giveBack("why")
+      #expect(chat.draftHeard && chat.draftTyped == edited)
+    }
   }
 
   /// Why nothing listened, or what became of the words, goes as the owner types; not as the box changes by itself.

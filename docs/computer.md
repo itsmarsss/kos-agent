@@ -1976,7 +1976,9 @@ what a mute cut off in this chat, with nothing added since: what is heard
 next is shown after it, and all of it goes as one message (`Said.carried`).
 Words kept for any other reason (KOS was working, a Stop, a send that
 failed, a file beside them) wait for a press of Send, and what is heard next
-is a message of its own (`ChatModel.carries`). The talk key held, or the microphone pressed, over words already being
+is a message of its own (`ChatModel.carries`). So do a mute's once hands-free
+ends, another chat is shown, a Stop comes, or a file or a selection was put
+beside them, taken away again or not. The talk key held, or the microphone pressed, over words already being
 heard makes them the owner's by hand, so a Stop then does add them. Stop
 said as Stop is pressed is not kept. Only a press or the key taking a
 listening over drops what came before it, and says "Earlier words dropped."

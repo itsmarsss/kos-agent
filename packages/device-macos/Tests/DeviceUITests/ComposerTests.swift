@@ -272,7 +272,7 @@ struct ComposerTests {
     for muted in [true, false] {
       let box = Box()
       box.chat.hears(by: box.voice)
-      box.voice.dropped = { box.chat.keep($0.words, duringSession: $0.duringSession, box: $0.box, why: "Not sent.", byMute: $0.why == .muted) }
+      box.voice.dropped = { box.chat.keep($0.words, duringSession: $0.duringSession, box: $0.box, why: "Not sent.", byMute: $0.why == .muted && box.voice.mutesToGoOn) }
       box.voice.send = { words, during, byHand in box.chat.sayHeard(words, duringSession: during, byHand: byHand) }
       box.voice.startHandsFree()
       try await box.heard("make the chart")

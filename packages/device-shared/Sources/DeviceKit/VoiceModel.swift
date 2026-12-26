@@ -72,7 +72,9 @@ public final class VoiceModel: ObservableObject {
   /// Said once under the button: nothing was heard, or listening failed.
   @Published public var note: String?
   /// Listening again after each thing said, until turned off.
-  @Published public private(set) var handsFree = false
+  @Published public private(set) var handsFree = false {
+    didSet { if !handsFree { letGo() } }
+  }
   /// The owner refused the microphone or speech recognition: theirs to allow, in the system's settings.
   @Published public private(set) var denied = false
   /// KOS is working this device, for whichever chat.
@@ -110,6 +112,8 @@ public final class VoiceModel: ObservableObject {
 
   /// Whether the box holds what a mute cut off, which what hands-free hears next goes on from.
   public var carries: () -> Bool = { false }
+  /// Told as hands-free ends, or a Stop comes: what a mute cut off is not gone on from.
+  public var letGo: () -> Void = {}
 
   private let recognizer: SpeechRecognizer
   private let wording: VoiceWords
@@ -292,6 +296,9 @@ public final class VoiceModel: ObservableObject {
     }
   }
 
+  /// Whether what is cut off now is a mute's to go on from: hands-free's, and not the room's while only Stop is heard.
+  public var mutesToGoOn: Bool { muted && handsFree && !stopOnly }
+
   /// The owner's mute: the microphone closes now, whatever it was in the middle of, and stays closed. What was heard
   /// and not yet sent is not sent.
   public func mute() {
@@ -404,6 +411,7 @@ public final class VoiceModel: ObservableObject {
 
   /// A Stop: what was being heard is dropped, and nothing more. Hands-free stays as it was, listening afresh, or muted.
   public func drop() {
+    letGo()
     if muted {
       // A press or a key that was muted is over.
       if !handsFree { cancel("stop") }

@@ -107,7 +107,8 @@ final class ChatController {
     voice.join = { [weak self] words, duringSession, thenSend in self?.joined(words, duringSession: duringSession, thenSend: thenSend) }
     voice.speaking = { [weak self] on in self?.speaking(on) }
     voice.dropped = { [weak self] unsent in
-      self?.keep(unsent.words, duringSession: unsent.duringSession, why: VoiceWords.desk.reason(unsent.why), box: unsent.box, byMute: unsent.why == .muted)
+      guard let self else { return }
+      self.keep(unsent.words, duringSession: unsent.duringSession, why: VoiceWords.desk.reason(unsent.why), box: unsent.box, byMute: unsent.why == .muted && self.voice.mutesToGoOn)
     }
     // Counts and reasons only: the model never hands a heard word to its log.
     voice.log = { Log.voice.notice("\($0, privacy: .public)") }

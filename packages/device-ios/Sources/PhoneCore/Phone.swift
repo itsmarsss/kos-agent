@@ -408,6 +408,7 @@ public final class Phone: ObservableObject {
     chat.list = { [weak self] in self?.tell(.list) }
     chat.hears(by: voice)
     chat.withFiles = { [weak self] in self?.tray.files.isEmpty == false }
+    tray.added = { [weak self] in self?.chat.letGo() }
     chat.switchTo = { [weak self] id in
       if id != self?.chat.conversation { self?.chat.leaving() }
       self?.tell(.switchTo(conversation: id))
@@ -439,7 +440,7 @@ public final class Phone: ObservableObject {
     // Not sent, as by a Stop in the middle of them: they wait in the box, marked, and why is said once, over it.
     voice.dropped = { [weak self] unsent in
       guard let self else { return }
-      self.chat.keep(unsent.words, duringSession: unsent.duringSession, box: unsent.box, why: VoiceWords.phone.reason(unsent.why), byMute: unsent.why == .muted)
+      self.chat.keep(unsent.words, duringSession: unsent.duringSession, box: unsent.box, why: VoiceWords.phone.reason(unsent.why), byMute: unsent.why == .muted && self.voice.mutesToGoOn)
       self.voice.note = nil
     }
     // The owner's voice wins: a reply being read stops for it.
