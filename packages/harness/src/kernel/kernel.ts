@@ -198,6 +198,9 @@ import { modelUnavailable, SDK_PROVIDER, SdkOneShot, sdkFallback, sdkModelFor, s
 import { SDK_ENGINE_NAME, SdkModels } from "../chat/sdkmodels.js";
 import { ENGINE_MODEL_KEY, ModelPicks } from "./modelpicks.js";
 import { Caretaker, MAINTENANCE, MAINTENANCE_BRIEF, reachesAll, type FixRequest } from "./caretaker.js";
+import { listed, withListed } from "../risk/outsidefiles.js";
+import { keepSafely, watchCall, type AfterCallDeps } from "./aftercall.js";
+import { OutsideRows } from "./outsiderows.js";
 import { askAgainRefusal, CONTROL_SURFACES, controlElsewhere, Decisions, orphanFate, type DecisionOptions, type DecisionPlace, type DecisionResult } from "./decisions.js";
 import { assembleSystemPrompt, withoutTurnContext, channelGuidance } from "./context.js";
 import { GuardedTools, KILL_SWITCH_STOP, finishedAfterStop, untilAborted } from "./guarded.js";
@@ -318,9 +321,8 @@ const JOB_POST_QUERY_MS = 2000;
 const MARKED_VALUES_MAX = 2000;
 /** Where the files that came from outside, or that tainted turns wrote, are kept. */
 export const TAINTED_FILES_KEY = "taint.files";
+/** The most entries of it: past this a folder is marked whole in place of its files (risk/outsidefiles.ts). */
 const TAINTED_FILES_MAX = 5000;
-/** A file that came from outside: what the owner was sent, what a browser downloaded. */
-const INBOUND_FILE = /(^|\/)(uploads|downloads)\//i;
 /** When each server channel's members reach its chat, by what it is bound to; absent means always. */
 export const CHANNEL_LISTEN_KEY = "discord.listen";
 /** Which Discord thread stands for which chat. */
@@ -695,6 +697,8 @@ export class Kernel {
   readonly modes: ChatModes;
   /** What each chat's history holds that the owner did not write (chattaint.ts). */
   private readonly chatTaints: ChatTaints;
+  /** The rows whose words came from outside. */
+  private readonly outsideRows: OutsideRows;
   /** The browsing grants the owner gave, one live a chat (risk/browsegrant.ts). */
   private readonly browseGrants: BrowseGrants;
   /** Whether each chat's latest turn began under Auto, for a surface to say so with its answer. */
@@ -961,6 +965,7 @@ export class Kernel {
         : spec.op === "rename_column" ? { table: projectTable(slug, spec.table), column: spec.from, columnTo: spec.to }
         : spec.op === "drop_column" ? { table: projectTable(slug, spec.table), column: spec.column }
         : undefined;
+      if (change) this.outsideRows.renamed(change);
       if (change && this.rowMarks().some((m) => m.table === change.table.toLowerCase())) this.setRowMarks(migrateMarks(this.rowMarks(), change));
     });
     this.config = args.config;
@@ -1063,7 +1068,17 @@ export class Kernel {
       approvals: args.approvals,
       permissions: args.permissions,
       jobMadeAt: (id) => this.crons.get(id)?.createdAt,
-      rowWrites: this.rowWrites,
+      watch: (action, input, taint) => {
+        const { conversationId, tool } = action;
+        return watchCall(this.afterCalls, {
+          tool,
+          input,
+          taint,
+          job: action.job ?? undefined,
+          home: this.permissionContextFor(tool, conversationId).home,
+          site: () => this.permissionContextFor(tool, conversationId).browser?.site,
+        });
+      },
       undo: (action, input) => (action.conversationId ? this.undoRecorder.watch({ key: `approval-${action.id}`, conversationId: action.conversationId }, action.tool, input, { home: this.fileHome(action.conversationId), wide: this.projectOf(action.conversationId) === MAINTENANCE.slug }) : undefined),
       homeOf: (conversationId) => ({ home: this.fileHome(conversationId ?? undefined), root: args.workspace.root }),
       audit: args.audit,
@@ -1081,7 +1096,6 @@ export class Kernel {
       },
       onToolRan: (tool) => this.afterToolRan(tool),
       handleMessage: (text, opts) => this.resumeDecided(text, opts),
-      guestTables: () => this.guestTablePrefixes(),
       handsOn: (device, conversationId) => this.handsOn?.(device, conversationId),
       halted: () => this.killSwitch.halted,
       lapsesAt: (action) => approvalExpiry(action, this.behaviour(), args.approvals.isAwaited(action.id)),
@@ -1174,6 +1188,7 @@ export class Kernel {
       if (this.modelPicks.of(id)) this.modelPicks.set(id, undefined);
     });
     this.chatTaints = new ChatTaints(args.workspace.db);
+    this.outsideRows = new OutsideRows(args.workspace.db, (err) => this.marksUnsaved(err));
     this.browseGrants = new BrowseGrants(args.workspace.db);
     // Told once, in the Inbox: the chats whose Chrome steps ran unasked are back in Ask, and Auto is turned on per chat.
     if (this.modes.migrated.length) {
@@ -2316,8 +2331,10 @@ export class Kernel {
    * held action's own, never read from the thread: a guest's turn or a
    * handoff held in a job's thread is no run of that job.
    */
-  private async resumeDecided(text: string, opts: { sessionId: string; userId: string; origin: "system"; unattended?: boolean; tainted?: readonly TaintSource[]; job?: number }): Promise<HandleResult> {
-    const { unattended, job: jobId, ...resume } = opts;
+  private async resumeDecided(text: string, opts: { sessionId: string; userId: string; origin: "system"; unattended?: boolean; taint: Taint; job?: number }): Promise<HandleResult> {
+    const { unattended, job: jobId, ...rest } = opts;
+    // The taint itself, and its sources by name for a resume that waits and outlives this process.
+    const resume = { ...rest, ...(rest.taint.tainted ? { tainted: rest.taint.sources } : {}) };
     const job = unattended && jobId !== undefined ? this.crons.get(jobId) : undefined;
     if (!job) return this.handleMessage(text, resume);
     const mark = this.audit.lastId();
@@ -4912,18 +4929,73 @@ export class Kernel {
 
   /** Tables a tainted turn wrote, kept so a turn reading them back is tainted too: out of sql's reach, in KOS's settings. */
   private taintedTables(): string[] {
-    const kept = this.settings.get(TAINTED_TABLES_KEY);
+    return [...new Set([...this.wholeTables(), ...this.outsideRows.tables()])];
+  }
+
+  /** Tables kept whole: written by a skill, whose cells are not compared, or before rows were kept. */
+  private wholeTables(): string[] {
+    const kept = this.readMarks(TAINTED_TABLES_KEY);
     return Array.isArray(kept) ? kept.filter((t): t is string => typeof t === "string") : [];
+  }
+
+  /** Marks the settings could not be written with, by key: read in their place, and tried again after each call. */
+  private readonly unsavedMarks = new Map<string, readonly unknown[]>();
+  /** Whether health was last told that marks fail to be kept: assumed at the start, so a failure from before a restart ends with the first call that keeps its own. */
+  private marksFailing = true;
+
+  private readMarks(key: string): unknown {
+    return this.unsavedMarks.get(key) ?? this.settings.get(key);
+  }
+
+  /** Keep a list of marks. The call it follows has run, so a list that cannot be written is held in memory and counts all the same. */
+  private keepMarks(key: string, marks: readonly unknown[]): void {
+    this.unsavedMarks.set(key, marks);
+    this.saveMarks();
+  }
+
+  /** Write down the marks held; whether nothing is left to. */
+  private saveMarks(): boolean {
+    for (const [key, marks] of this.unsavedMarks) {
+      try {
+        this.settings.set(key, [...marks]);
+        this.unsavedMarks.delete(key);
+      } catch (err) {
+        this.marksUnsaved(err);
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /** The marks of what came from outside could not be written: said in health and the log, and not taken for a clean call. */
+  private marksUnsaved(err: unknown): void {
+    const why = err instanceof Error ? err.message : String(err);
+    console.error(`what came from outside was marked in memory alone: ${why}`);
+    this.tellMarks(why);
+  }
+
+  /** A call's marks are kept, or some could not be: health shows the failure until a call keeps its own and nothing is held. */
+  private marksSettled(failure?: string): void {
+    if (failure !== undefined) this.tellMarks(failure);
+    else if (this.marksFailing && this.saveMarks() && this.outsideRows.save()) this.tellMarks();
+  }
+
+  private tellMarks(failure?: string): void {
+    this.marksFailing = failure !== undefined;
+    keepSafely("health was not told that marks fail", () => {
+      const notice = this.health.observe("marks", "Marking what came from outside", failure === undefined, failure ?? null);
+      if (notice) this.caretaker.tell(notice.text, notice.ping ? { ping: true } : { silent: true });
+    });
   }
 
   /** The cells a tainted turn's writes changed (kernel/rowmarks.ts): out of sql's reach, in KOS's settings. */
   rowMarks(): RowMark[] {
-    const kept = this.settings.get(TAINTED_ROWS_KEY);
+    const kept = this.readMarks(TAINTED_ROWS_KEY);
     return Array.isArray(kept) ? kept.filter(isRowMark) : [];
   }
 
   private setRowMarks(marks: readonly RowMark[]): void {
-    this.settings.set(TAINTED_ROWS_KEY, [...marks]);
+    this.keepMarks(TAINTED_ROWS_KEY, marks);
   }
 
   /** What a call could write, read before and compared after (kernel/rowmarks.ts). */
@@ -4941,6 +5013,7 @@ export class Kernel {
         }
       }),
     markedValues: () => this.markedValues(),
+    keepOutside: (cells) => this.outsideRows.keep(cells),
   });
 
   /** The text of every kept cell as it is now, for spotting where it was copied: a whole-table mark has none to give. */
@@ -4974,7 +5047,7 @@ export class Kernel {
 
   /** Files that came from outside or a tainted turn wrote, from the workspace's root: kept as tables are, and not cleared by trusting a chat. */
   private taintedFiles(): string[] {
-    const kept = this.settings.get(TAINTED_FILES_KEY);
+    const kept = this.readMarks(TAINTED_FILES_KEY);
     return Array.isArray(kept) ? kept.filter((p): p is string => typeof p === "string") : [];
   }
 
@@ -4985,31 +5058,40 @@ export class Kernel {
    */
   carryOutside(from: string, to: string): void {
     const kept = this.taintedFiles();
-    const carried = [...(fileTainted(from, { taintedFiles: kept }) ? [to] : []), ...kept.filter((p) => p.startsWith(`${from}/`)).map((p) => `${to}${p.slice(from.length)}`)];
+    // In a folder marked whole it may be a file or a folder: marked as both.
+    const inMarked = listed(kept.filter((entry) => entry.endsWith("/")), from);
+    const carried = [...(fileTainted(from, { taintedFiles: kept }) ? [to] : []), ...(inMarked ? [`${to}/`] : []), ...kept.filter((p) => p.startsWith(`${from}/`)).map((p) => `${to}${p.slice(from.length)}`)];
     if (carried.length) this.keepTaintedFiles(carried);
   }
 
+  /** What keeps the marks of every call that runs, a turn's or one approved after its turn (aftercall.ts). */
+  private readonly afterCalls: AfterCallDeps = {
+    registry: { untrusted: (...call) => this.registry.untrusted(...call) },
+    guestTables: () => this.guestTablePrefixes(),
+    taintedTables: { list: () => this.taintedTables(), add: (tables) => this.keepTaintedTables(tables) },
+    taintedFiles: { list: () => this.taintedFiles(), add: (paths) => this.keepTaintedFiles(paths) },
+    outsideRows: (table) => this.outsideRows.of(table),
+    rowWrites: { watch: (...call) => this.rowWrites.watch(...call) },
+    chatTainted: (id) => this.chatTaints.of(id).length > 0,
+    marks: { files: (folder) => fileMarks(this.workspace.root, folder), tables: () => tableMarks(this.workspace.db) },
+    settled: (failure) => this.marksSettled(failure),
+  };
+
   private keepTaintedFiles(paths: readonly string[]): void {
     const kept = this.taintedFiles();
-    const fresh = [...new Set(paths)].filter((p) => p && !kept.includes(p));
-    if (!fresh.length) return;
-    // Past the cap, the oldest of what tainted turns wrote goes first; a file that came from outside is never let go.
-    const all = [...kept, ...fresh];
-    const inbound = all.filter((p) => INBOUND_FILE.test(p));
-    const written = all.filter((p) => !INBOUND_FILE.test(p));
-    this.settings.set(TAINTED_FILES_KEY, [...inbound, ...written.slice(Math.max(0, written.length - Math.max(0, TAINTED_FILES_MAX - inbound.length)))]);
+    if (paths.some((path) => path && !listed(kept, path))) this.keepMarks(TAINTED_FILES_KEY, withListed(kept, paths, TAINTED_FILES_MAX));
   }
 
   private keepTaintedTables(tables: readonly string[]): void {
-    const kept = this.taintedTables();
+    const kept = this.wholeTables();
     const fresh = [...new Set(tables)].filter((t) => !isKernelTable(t) && !kept.includes(t));
-    if (fresh.length) this.settings.set(TAINTED_TABLES_KEY, [...kept, ...fresh]);
+    if (fresh.length) this.keepMarks(TAINTED_TABLES_KEY, [...kept, ...fresh]);
   }
 
-  /** Whether a table's rows are outside text's: a tainted turn wrote it, or guests may. */
+  /** Whether a table holds outside text's rows: a tainted turn wrote one, or guests may. */
   tableFromOutside(table: string): boolean {
     const lower = table.toLowerCase();
-    return this.taintedTables().includes(lower) || this.guestTablePrefixes().some((p) => lower.startsWith(p));
+    return this.wholeTables().includes(lower) || this.outsideRows.has(lower) || this.guestTablePrefixes().some((p) => lower.startsWith(p));
   }
 
   /** Table prefixes of the projects a guest may write in: every project with a place opened to guests. */
@@ -5351,7 +5433,6 @@ export class Kernel {
             },
           }
         : {}),
-      registry: this.registry,
       secrets: this.secrets,
       audit: this.audit,
       approvals: this.approvals,
@@ -5401,14 +5482,10 @@ export class Kernel {
       ...(opts.taint ? { taint: opts.taint } : {}),
       ...(opts.said ? { said: opts.said } : {}),
       ...(opts.upkeep ? { upkeep: true } : {}),
-      guestTables: () => this.guestTablePrefixes(),
-      taintedTables: { list: () => this.taintedTables(), add: (tables) => this.keepTaintedTables(tables) },
-      rowWrites: this.rowWrites,
+      ...this.afterCalls,
+      registry: this.registry,
       // Maintenance's programs may write the whole workspace, whatever its folder.
       undo: (tool, input, place) => (opts.conversationId && opts.turnId ? this.undoRecorder.watch({ key: opts.turnId, conversationId: opts.conversationId }, tool, input, { ...place, wide: this.projectOf(opts.conversationId) === MAINTENANCE.slug }) : undefined),
-      chatTainted: (id) => this.chatTaints.of(id).length > 0,
-      taintedFiles: { list: () => this.taintedFiles(), add: (paths) => this.keepTaintedFiles(paths) },
-      marks: { files: (folder) => fileMarks(this.workspace.root, folder), tables: () => tableMarks(this.workspace.db) },
       onQueued: (action) => {
         this.callTimer.asked(toolUse.getStore(), action.id);
         opts.onQueued?.(action);

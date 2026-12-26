@@ -122,6 +122,16 @@ export class Taint {
     return [...this.privateWords];
   }
 
+  /** Take on all another turn's taint holds: its sources, the owner's words it read, the links it saw and followed. */
+  join(other: Taint): void {
+    for (const source of other.read) this.mark(source);
+    for (const link of other.links) this.links.add(link);
+    for (const link of other.followed) this.followed.add(link);
+    for (const word of other.privateWords) this.privateWords.add(word);
+    this.privateRead ||= other.privateRead;
+    this.privateFull ||= other.privateFull;
+  }
+
   /** Whether a word is in the owner's own data the turn has in front of it. */
   privateWord(token: string): boolean {
     return this.privateFull || this.privateWords.has(token);
