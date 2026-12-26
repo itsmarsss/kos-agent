@@ -1,0 +1,313 @@
+import { spawn, type ChildProcess } from "node:child_process";
+import { createPublicKey, generateKeyPairSync, randomBytes, sign, verify, type KeyObject } from "node:crypto";
+import { existsSync, mkdtempSync } from "node:fs";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { removeTree, stopChromeGroup } from "@kos/browser/testing";
+import { expect } from "vitest";
+import { WebSocketServer, type WebSocket } from "ws";
+
+import { deviceProof, hostProof } from "../src/protocol.js";
+
+/**
+ * What the extension's Chrome suites share: a Chrome with the built
+ * extension in it, paired to a KOS played here, and what each tells the
+ * other. Every test starts one of its own (startExtension) and stops it
+ * (stopExtension), so nothing one leaves, passing or failing (a draft, a
+ * session, a hidden site, a stored key), is there for the next to see.
+ */
+
+const CHROME = ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/usr/bin/google-chrome", "/usr/bin/google-chrome-stable", "/usr/bin/chromium"].find((p) => existsSync(p));
+const DIST = join(dirname(fileURLToPath(import.meta.url)), "..", "dist");
+/** Whether there is a Chrome and a build to run. */
+export const READY = CHROME !== undefined && existsSync(join(DIST, "worker.js"));
+
+/**
+ * The same answers as `kos`, on a port of their own that is not KOS's sites
+ * port beside it: the pages a tab opens. KOS for Chrome never works on a
+ * paired KOS's own pages, its dashboard's port or its sites'.
+ */
+async function pagesBeside(kos: Server): Promise<Server> {
+  const kosPort = (kos.address() as AddressInfo).port;
+  for (;;) {
+    const pages = createServer((req, res) => kos.emit("request", req, res));
+    await new Promise<void>((r) => pages.listen(0, "127.0.0.1", r));
+    if ((pages.address() as AddressInfo).port !== kosPort + 1) return pages;
+    await new Promise((r) => pages.close(r));
+  }
+}
+
+/** Ed25519 public keys as the protocol sends them, 32 raw bytes, made into Node's kind. */
+export function rawKey(raw: Buffer): KeyObject {
+  return createPublicKey({ key: Buffer.concat([Buffer.from("302a300506032b6570032100", "hex"), raw]), format: "der", type: "spki" });
+}
+
+/** A page's own report of each press it hears. */
+export const PRESSES = "addEventListener('pointerdown', () => navigator.sendBeacon('/pressed'), true)";
+
+/** A JPEG's size, from its frame header. */
+export function jpegSize(base64: string): { width: number; height: number } {
+  const b = Buffer.from(base64, "base64");
+  for (let i = 2; i < b.length - 9; ) {
+    if (b[i] !== 0xff) return { width: 0, height: 0 };
+    const marker = b[i + 1]!;
+    if (marker >= 0xc0 && marker <= 0xc3) return { height: b.readUInt16BE(i + 5), width: b.readUInt16BE(i + 7) };
+    i += 2 + b.readUInt16BE(i + 2);
+  }
+  return { width: 0, height: 0 };
+}
+
+/** A DevTools connection to the test's Chrome, for playing the owner and finding the extension's windows. */
+class Devtools {
+  private id = 0;
+  private readonly waiting = new Map<number, (m: Record<string, unknown>) => void>();
+  /** Events heard, in order, each with the session it came on. */
+  readonly heard: { method: string; params: Record<string, unknown>; sessionId?: string }[] = [];
+  private constructor(private readonly ws: globalThis.WebSocket) {
+    ws.onmessage = (e) => {
+      const m = JSON.parse(String(e.data)) as Record<string, unknown>;
+      if (typeof m["id"] === "number") this.waiting.get(m["id"])?.(m);
+      else if (typeof m["method"] === "string") this.heard.push(m as { method: string; params: Record<string, unknown>; sessionId?: string });
+    };
+  }
+  static async open(url: string): Promise<Devtools> {
+    const ws = new globalThis.WebSocket(url);
+    await new Promise((r) => (ws.onopen = r));
+    return new Devtools(ws);
+  }
+  send(method: string, params: Record<string, unknown> = {}, sessionId?: string): Promise<Record<string, unknown>> {
+    const id = ++this.id;
+    return new Promise((resolve, reject) => {
+      this.waiting.set(id, (m) => (m["error"] ? reject(new Error(JSON.stringify(m["error"]))) : resolve((m["result"] as Record<string, unknown>) ?? {})));
+      this.ws.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
+    });
+  }
+  async evaluate(sessionId: string, expression: string): Promise<unknown> {
+    const r = await this.send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true }, sessionId);
+    if (r["exceptionDetails"]) throw new Error(JSON.stringify(r["exceptionDetails"]));
+    return (r["result"] as { value?: unknown }).value;
+  }
+  /** Until the page has loaded, so its scripts and the extension's APIs are there. */
+  async loaded(sessionId: string): Promise<void> {
+    for (let i = 0; i < 100; i++) {
+      if ((await this.evaluate(sessionId, "document.readyState").catch(() => "")) === "complete") return;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+  }
+  async attach(match: (url: string) => boolean): Promise<string> {
+    for (let i = 0; i < 100; i++) {
+      const { targetInfos } = (await this.send("Target.getTargets")) as { targetInfos: { targetId: string; url: string; type: string }[] };
+      const found = targetInfos.find((t) => t.type === "page" && match(t.url));
+      if (found) return String((await this.send("Target.attachToTarget", { targetId: found.targetId, flatten: true }))["sessionId"]);
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    throw new Error("no such page");
+  }
+  close(): void {
+    this.ws.close();
+  }
+}
+
+const host = generateKeyPairSync("ed25519");
+export const hostRaw = host.publicKey.export({ format: "der", type: "spki" }).subarray(12);
+let server: Server;
+let sockets: WebSocketServer;
+/** The KOS this Chrome pairs to. */
+export let base = "";
+/** Where the test's pages are: the same answers on a port of their own, since KOS for Chrome never works on a paired KOS's own pages. */
+export let site = "";
+let pages: Server | undefined;
+let chrome: ChildProcess;
+let profile = "";
+export let devtools: Devtools;
+/** Each paired device's key and line, by the device id this KOS gave it. */
+export const keys = new Map<string, KeyObject>();
+export const lines = new Map<string, WebSocket>();
+export let deviceKey: KeyObject | undefined;
+export let device: WebSocket | undefined;
+export let popup = "";
+export const unpaired = new Set<string>();
+export const forgotten = new Set<string>();
+export const events: { name: string; data: Record<string, unknown> }[] = [];
+/** Each hello the extension sent, in order. */
+export const hellos: Record<string, unknown>[] = [];
+const replies = new Map<number, (r: Record<string, unknown>) => void>();
+let nextCall = 1;
+export let pressed = 0;
+
+/** A call to the extension, as KOS would make it; one with no answer fails, rather than hanging the test. */
+export const call = (method: string, params: Record<string, unknown>, on: WebSocket = device!): Promise<Record<string, unknown>> => {
+  const id = nextCall++;
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`no answer to ${method}`)), 15_000);
+    replies.set(id, (r) => {
+      clearTimeout(timer);
+      resolve(r);
+    });
+    on.send(JSON.stringify({ t: "call", id, method, params }));
+  });
+};
+export const until = async (check: () => boolean, ms = 10_000): Promise<void> => {
+  const end = Date.now() + ms;
+  while (!check() && Date.now() < end) await new Promise((r) => setTimeout(r, 50));
+};
+
+export async function startExtension(): Promise<void> {
+  for (const kept of [keys, lines, unpaired, forgotten, replies]) kept.clear();
+  events.length = hellos.length = pressed = 0;
+  device = deviceKey = undefined;
+  server = createServer((req, res) => {
+    // KOS's pairing, as the real one answers it (readable from any origin, no preflight); the page KOS's tab opens.
+    if (req.url === "/api/devices/pair" && req.method === "POST") {
+      res.setHeader("access-control-allow-origin", "*");
+      let body = "";
+      req.on("data", (c) => (body += c));
+      req.on("end", () => {
+        const pair = JSON.parse(body) as { code: string; publicKey: string; platform: string };
+        // One code per pairing this server plays: the first KOS, the second it is by another name, and two for pairing again.
+        const codes: Record<string, string> = { "TEST-CODE": "dev_test", "TEST-TWO": "dev_two", "TEST-THREE": "dev_three", "TEST-AGAIN": "dev_again" };
+        const id = codes[pair.code];
+        // A KOS that already holds this key, as the real one answers it.
+        if (pair.code === "TEST-TAKEN") return void res.writeHead(409, { "content-type": "application/json" }).end(JSON.stringify({ error: "this device is already paired" }));
+        if (!id || pair.platform !== "chrome") return void res.writeHead(403).end("{}");
+        keys.set(id, rawKey(Buffer.from(pair.publicKey, "base64")));
+        if (id === "dev_test") deviceKey = keys.get(id);
+        res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ device: id, hostKey: hostRaw.toString("base64"), protocol: 1 }));
+      });
+      return;
+    }
+    // A page made of frames, as SmartBook is: the overlay must leave every one of them when the session ends.
+    // A link that goes on to another site, one the owner may hide.
+    // Every press a page here heard, told by the page itself: one on a hidden site counts too.
+    if (req.url === "/pressed") return void (pressed++, res.writeHead(204).end());
+    if (req.url === "/elsewhere") return void res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><title>Elsewhere</title><script>${PRESSES}</script><p>Elsewhere`);
+    if (req.url === "/away") return void res.writeHead(302, { location: `${site.replace("127.0.0.1", "localhost")}/secret` }).end();
+    if (req.url === "/link") return void res.writeHead(200, { "content-type": "text/html" }).end("<!doctype html><title>Link</title><a href='/away' style='display:block;margin:80px;padding:20px'>Away</a>");
+    // A frame of this site and one of another, which runs in a process of its own.
+    if (req.url === "/mixed") {
+      const other = site.replace("127.0.0.1", "localhost");
+      const frame = "position:absolute;width:400px;height:200px;border:3px solid;padding:5px";
+      return void res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><title>Mixed</title><iframe id='same' src='/inner' style='${frame};left:40px;top:40px'></iframe><iframe id='cross' src='${other}/inner' style='${frame};left:40px;top:320px'></iframe>`);
+    }
+    // A page that hooks what scripts see and sets a getter where KOS keeps its probe's nonce, to catch what the model looks for.
+    if (req.url === "/hooked") {
+      return void res.writeHead(200, { "content-type": "text/html" }).end(
+        "<!doctype html><title>Hooked</title><p id='words'>Some words</p><script>window.seen=[];const keep=(v)=>{try{window.seen.push(String(v))}catch{}};" +
+          "for(const p of [Document.prototype,Element.prototype]){const one=p.querySelector,all=p.querySelectorAll;p.querySelector=function(s){keep(s);return one.call(this,s)};p.querySelectorAll=function(s){keep(s);return all.call(this,s)}}" +
+          "const inc=String.prototype.includes;String.prototype.includes=function(s,i){keep(s);return inc.call(this,s,i)};" +
+          "Object.defineProperty(window,'__kosProbe',{configurable:true,get(){try{keep(arguments.callee.caller)}catch{}return 'guess'}});</script>",
+      );
+    }
+    if (req.url === "/framed") return void res.writeHead(200, { "content-type": "text/html" }).end("<!doctype html><title>Framed</title><iframe src='/inner' style='width:400px;height:200px'></iframe>");
+    res.writeHead(200, { "content-type": "text/html" }).end("<!doctype html><title>Shop</title><button id='buy' style='margin:80px;padding:20px'>Buy</button>");
+  });
+  sockets = new WebSocketServer({ server, path: "/api/devices/socket" });
+  sockets.on("connection", (ws) => {
+    const challenge = randomBytes(32).toString("base64");
+    ws.send(JSON.stringify({ t: "challenge", protocol: 1, nonce: challenge }));
+    ws.on("message", (raw) => {
+      const m = JSON.parse(raw.toString()) as Record<string, unknown>;
+      if (m["t"] === "hello") {
+        hellos.push(m);
+        const id = String(m["device"]);
+        // A device this KOS has forgotten, turned away as the real one does, its reason in the close.
+        if (forgotten.has(id)) return ws.close(4003, "unknown device: KOS has no device by this id; pair again");
+        const key = keys.get(id);
+        const ok = key && verify(null, Buffer.from(deviceProof(challenge, id)), key, Buffer.from(String(m["signature"]), "base64"));
+        if (!ok) return ws.close(4003, "not a paired device");
+        ws.send(JSON.stringify({ t: "welcome", name: "Test Chrome", signature: sign(null, Buffer.from(hostProof(String(m["nonce"]), id)), host.privateKey).toString("base64") }));
+        lines.set(id, ws);
+        if (id === "dev_test") device = ws;
+      } else if (m["t"] === "ping") ws.send(JSON.stringify({ t: "pong" }));
+      else if (m["t"] === "reply") replies.get(Number(m["id"]))?.(m);
+      else if (m["t"] === "event") events.push({ name: String(m["name"]), data: m["data"] as Record<string, unknown> });
+      else if (m["t"] === "unpair") for (const [id, line] of lines) if (line === ws) unpaired.add(id);
+    });
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  pages = await pagesBeside(server);
+  site = `http://127.0.0.1:${(pages.address() as AddressInfo).port}`;
+
+  profile = mkdtempSync(join(tmpdir(), "kos-extension-"));
+  const port = 9800 + Math.floor(Math.random() * 100);
+  chrome = spawn(CHROME!, ["--headless=new", `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, "--enable-unsafe-extension-debugging", "--no-first-run", "--use-mock-keychain", "about:blank"], { stdio: "ignore", detached: true });
+  let version: { webSocketDebuggerUrl: string } | undefined;
+  // A CI machine can take a while to bring Chrome up; ten seconds once was not enough.
+  for (let i = 0; i < 300 && !version; i++) {
+    version = await fetch(`http://127.0.0.1:${port}/json/version`).then((r) => r.json() as Promise<{ webSocketDebuggerUrl: string }>).catch(() => undefined);
+    if (!version) await new Promise((r) => setTimeout(r, 100));
+  }
+  devtools = await Devtools.open(version!.webSocketDebuggerUrl);
+  const { id } = (await devtools.send("Extensions.loadUnpacked", { path: DIST })) as { id: string };
+  // Paired from the popup's own message, as its Pair button sends it.
+  await devtools.send("Target.createTarget", { url: `chrome-extension://${id}/popup.html` });
+  popup = await devtools.attach((u) => u.endsWith("/popup.html"));
+  await devtools.loaded(popup);
+  // A page opened the moment Chrome says the extension is in can come up before the extension is ready, without its APIs: reloaded until it has them.
+  for (let i = 0; i < 50 && !(await devtools.evaluate(popup, "!!globalThis.chrome?.runtime?.id")); i++) {
+    await devtools.send("Page.reload", {}, popup).catch(() => undefined);
+    await until(() => false, 200);
+    await devtools.loaded(popup);
+  }
+  const link = `kos-device://pair?url=${encodeURIComponent(base)}&code=test-code`;
+  const paired = (await devtools.evaluate(popup, `chrome.runtime.sendMessage({ type: "pair", link: ${JSON.stringify(link)}, name: "Test Chrome" })`)) as { ok: boolean; error?: string };
+  expect(paired).toMatchObject({ ok: true });
+  await until(() => device !== undefined);
+}
+
+/** Another page of the extension's or the site's, in a tab of its own: its DevTools session, once it has loaded. */
+export async function openPage(url: string): Promise<string> {
+  await devtools.send("Target.createTarget", { url });
+  const page = await devtools.attach((u) => u === url);
+  await devtools.loaded(page);
+  return page;
+}
+
+/** The DevTools session of the extension's own worker: Chrome runs workers of its own beside it, with no extension's APIs of ours. */
+export async function workerSession(): Promise<string> {
+  return String((await devtools.send("Target.attachToTarget", { targetId: await workerTarget(), flatten: true }))["sessionId"]);
+}
+export async function workerTarget(): Promise<string> {
+  const { targetInfos } = (await devtools.send("Target.getTargets")) as { targetInfos: { targetId: string; type: string; url: string }[] };
+  const ours = targetInfos.find((t) => t.type === "service_worker" && t.url.endsWith("/worker.js"));
+  if (!ours) throw new Error("the extension's worker is not running");
+  return ours.targetId;
+}
+
+export async function stopExtension(): Promise<void> {
+  devtools?.close();
+  // Its whole group, helpers and all, and none left when this resolves: nothing is still writing the profile when it is deleted.
+  if (chrome) await stopChromeGroup(chrome);
+  sockets?.close();
+  server?.closeAllConnections();
+  server?.close();
+  pages?.closeAllConnections();
+  pages?.close();
+  if (profile) await removeTree(profile);
+}
+
+/** Whether the overlay's button for an act is drawn on the page: found through its closed shadow root, and given a box. */
+export const boxOf = async (page: string, attr: string, value: string): Promise<{ left: number; right: number; top: number; bottom: number } | undefined> => {
+  type Node = { nodeId: number; attributes?: string[]; children?: Node[]; shadowRoots?: Node[] };
+  const { root } = (await devtools.send("DOM.getDocument", { depth: -1, pierce: true }, page)) as { root: Node };
+  const find = (n: Node): Node | undefined => {
+    const a = n.attributes ?? [];
+    if (a.includes(attr) && a[a.indexOf(attr) + 1] === value) return n;
+    for (const c of [...(n.shadowRoots ?? []), ...(n.children ?? [])]) {
+      const hit = find(c);
+      if (hit) return hit;
+    }
+    return undefined;
+  };
+  const node = find(root);
+  if (!node) return undefined;
+  const model = (await devtools.send("DOM.getBoxModel", { nodeId: node.nodeId }, page).catch(() => undefined)) as { model?: { border: number[] } } | undefined;
+  const q = model?.model?.border;
+  return q ? { left: q[0]!, top: q[1]!, right: q[2]!, bottom: q[5]! } : undefined;
+};
+/** Whether the overlay's button for an act is drawn on the page. */
+export const drawn = async (page: string, act: string): Promise<boolean> => (await boxOf(page, "data-act", act)) !== undefined;
