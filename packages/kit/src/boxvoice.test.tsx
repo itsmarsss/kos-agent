@@ -376,6 +376,8 @@ describe("the message box's microphone", () => {
   const WAITS: [string, (s: Surface) => Promise<void>, string?][] = [
     ["held by a Stop", async (s) => (await s.then(() => s.ear.heard("compare the two", false)), s.then(() => s.now().drop()))],
     ["held by a mute, then a Stop on what was carried on", async (s) => (await held(s, "compare"), await unmuted(s), await s.then(() => s.ear.heard("the two", false)), s.then(() => s.now().drop()))],
+    ["held by a mute, then a Stop while still muted", async (s) => (await held(s), await s.then(() => s.now().drop()), unmuted(s))],
+    ["held by a mute, then a Stop said aloud", async (s) => (s.rerender({ stoppable: true }), await held(s), await unmuted(s), await s.then(() => s.ear.heard("stop", true)), s.rerender({}), s.then(() => void vi.advanceTimersByTime(2_000)))],
     ["typed on", async (s) => (await held(s, "compare the tw"), act(() => s.now().box.setText("compare the two")), unmuted(s))],
     ["pasted into", async (s) => (await held(s, "compare"), act(() => s.now().box.setText("compare the two")), unmuted(s))],
     ["with a file or a quote beside them, gone since", async (s) => (await held(s), s.rerender({ added: true }), await unmuted(s), s.rerender({}))],

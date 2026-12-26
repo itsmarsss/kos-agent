@@ -133,6 +133,8 @@ export function useBoxVoice({ recognizer, go, ...use }: BoxVoiceUse): BoxVoiceSt
   };
   const machineNow = useRef<VoiceMachine>(undefined);
   const putAway = useRef(false);
+  /** What the box holds waits for a press of Send from here on. */
+  const wait = (): void => void (box.now().muted && box.put(waiting(box.now())));
   /** Hands-free, words a mute held are what the next ones follow, and all of it goes together. */
   const carries = (): boolean => machineNow.current?.view().handsFree === true && !added && box.now().muted === true;
   const mic = useMachine(recognizer, {
@@ -142,7 +144,7 @@ export function useBoxVoice({ recognizer, go, ...use }: BoxVoiceUse): BoxVoiceSt
       const more = adding.current ?? (carries() ? { send: true, after: undefined } : undefined);
       const pressed = adding.current !== undefined || how.byHand;
       adding.current = undefined;
-      if (use.stoppable && isStop(words)) return use.stopSaid();
+      if (use.stoppable && isStop(words)) return (wait(), use.stopSaid());
       if (more) {
         box.put(dictated(box.now(), words, how.duringSession, Date.now(), more.after));
         if (more.send && online) go(pressed);
@@ -160,7 +162,7 @@ export function useBoxVoice({ recognizer, go, ...use }: BoxVoiceUse): BoxVoiceSt
   // Something put beside them, or the hands-free that was muted ended: they wait for Send from then on.
   const over = added || !mic?.view.handsFree;
   useEffect(() => {
-    if (over && box.draft.muted) box.put(waiting(box.now()));
+    if (over) wait();
   }, [over, box.draft.muted]);
   // The box was emptied: what was said of the words that were in it goes with them.
   const filled = box.draft.text.trim() !== "";
@@ -271,6 +273,7 @@ export function useBoxVoice({ recognizer, go, ...use }: BoxVoiceUse): BoxVoiceSt
     press: finish,
     drop: () => {
       ends();
+      wait();
       machine.drop();
     },
   };
