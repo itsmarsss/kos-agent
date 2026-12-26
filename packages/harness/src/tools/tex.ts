@@ -10,7 +10,7 @@ import { requireServices } from "../modules/loader.js";
 import { runCaptured, stopOf } from "../sandbox/capture.js";
 import { childEnv, findProgram } from "../sandbox/env.js";
 import { isContained, jailedProgram, ownJail } from "../sandbox/jail.js";
-import { placeFor, reachOutside } from "./home.js";
+import { placeFor, reachOutside, shutToApp } from "./home.js";
 
 
 /**
@@ -161,6 +161,7 @@ export function createTexModule(options: TexModuleOptions = {}): KosModule {
         {
           ...(confined ? { floor: "safe" as const } : { floor: "risky" as const, why: "TeX with nothing narrower than the host to hold it" }),
           reach: reachOutside(ws, ctx, (input) => [input["path"]]),
+          refuse: shutToApp(ws, ctx, { writes: ["path"] }),
         },
       );
     },

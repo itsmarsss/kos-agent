@@ -15,7 +15,7 @@ import { childEnv } from "../sandbox/env.js";
 import { GIT_CONTROL_WRITES, GIT_INFO_ATTRIBUTES, gitGlobalConfig, gitHeldOn, gitHoldEnv } from "../sandbox/githold.js";
 import { isContained, jailedCommand, kosSecretFiles, shutHomes, type JailOptions } from "../sandbox/jail.js";
 import { outsideScratch } from "./files.js";
-import { homeDirs, INTO_ANOTHER, placeFor, reachOutside, writeScope } from "./home.js";
+import { homeDirs, INTO_ANOTHER, placeFor, reachOutside, shutToApp, writeScope } from "./home.js";
 
 /**
  * shell.run: a command, in the workspace, jailed.
@@ -345,6 +345,8 @@ export function createShellModule(options: ShellModuleOptions = {}): KosModule {
             return destructiveCommand(command, (path) => exists(fromRoot(path)), (path) => !outsideScratch(fromRoot(path))) || shellBeyondAuto(command, exists, cwd);
           },
           refuse: (input) => {
+            const shut = shutToApp(ws, ctx, { reads: ["cwd"] })(input);
+            if (shut) return shut;
             if (typeof input["command"] !== "string") return false;
             if (namesHarnessConfig(input["command"])) return CONFIG_REFUSED;
             if (outsideCaller() && wide(input)) return "the whole workspace is not an outside app's work to write: its own folder and its project's are.";

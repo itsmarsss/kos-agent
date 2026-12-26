@@ -5,9 +5,10 @@ import { foldName, outsideHome, placePath, reachWords, ROOT_HOME, type FileHome,
 
 import { outsideCaller } from "../kernel/caller.js";
 import { inMaintenance } from "../kernel/caretaker.js";
+import { appRefusal, appWriteRefusal } from "../kernel/files.js";
 import { writeFolders } from "../kernel/home.js";
 import type { ModuleContext } from "../modules/loader.js";
-import type { Reach } from "../risk/tiers.js";
+import type { Reach, ToolRisk } from "../risk/tiers.js";
 import { foldedPath, type Workspace } from "../store/workspace.js";
 
 /**
@@ -35,6 +36,21 @@ export function placeFor(ws: Workspace, ctx: ModuleContext, path: string): HomeP
   const placed = placePath(callerHome(ctx), path, ws.root);
   const abs = ws.resolve(placed.path);
   return { abs, rel: relative(ws.root, abs).split(sep).join("/"), outside: placed.outside };
+}
+
+/** Refuses an outside app's call for a path it opens on no yes, by the arguments that name what it writes and what it reads, before the owner is asked for a yes that would change nothing. */
+export function shutToApp(ws: Workspace, ctx: ModuleContext, { writes = [], reads = [] }: { writes?: readonly string[]; reads?: readonly string[] }): NonNullable<ToolRisk["refuse"]> {
+  return (input) => {
+    const app = outsideCaller();
+    if (!app) return false;
+    const landing = (key: string): string[] => (typeof input[key] === "string" ? [placePath(callerHome(ctx), input[key], ws.root).path] : []);
+    const written = writes.flatMap(landing);
+    for (const path of [...written, ...reads.flatMap(landing)]) {
+      const why = appRefusal(ws, path, app) ?? (written.includes(path) ? appWriteRefusal(ws.root, path) : undefined);
+      if (why) return why;
+    }
+    return false;
+  };
 }
 
 /**

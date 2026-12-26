@@ -136,6 +136,11 @@ describe("what the fourth audit found open", () => {
       // What was left out is said to be, though not where.
       expect(said).toMatch(/\d+ here left out/);
       expect(said).toContain("1 matching left out");
+      // Refused with why, and the owner not asked for a yes that would change nothing.
+      for (const [tool, input] of [["files.write", { path: "workspace:strange/b.md", content: "x" }], ["files.cp", { from: "workspace:notes/a.md", to: "workspace:strange/b.md" }], ["files.rm", { path: "workspace:strange/a.md" }], ["shell.run", { command: "cat a.md", cwd: "workspace:strange" }], ["export.query", { query: "SELECT 1", format: "csv", path: "workspace:strange/o.csv" }]] as const) {
+        const refused = await w.job(app, CALL(tool, input));
+        expect([tool, asks(), w.lastResult(refused)]).toEqual([tool, [], expect.stringContaining("strange/ is not a folder this app was given")]);
+      }
       // Taken from the grant, it is shut at once.
       w.kernel.callers.update(given.id, { grant: { ...given.grant!, folders: [] } });
       expect((await w.call(given, "files_read", { path: "strange/a.md" })).isError).toBe(true);

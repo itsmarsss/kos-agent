@@ -27,7 +27,7 @@ import { SAFE, type Escalation, type ToolRisk } from "../risk/tiers.js";
 import { gitControlRefusal } from "../sandbox/githold.js";
 import { foldedPath, type Workspace } from "../store/workspace.js";
 import type { PageStore } from "../systems/pages.js";
-import { callerHome, placeFor, reachOutside, type HomePath } from "./home.js";
+import { callerHome, placeFor, reachOutside, shutToApp, type HomePath } from "./home.js";
 import { maintains, type Reach } from "./fence.js";
 import { reachOf } from "./sql.js";
 import { artifactFileRefusal, artifactFolderRefusal } from "./systems.js";
@@ -313,6 +313,7 @@ function defineFileTools(ws: Workspace, ctx: ModuleContext): void {
     },
     {
       ...SAFE,
+      refuse: shutToApp(ws, ctx, { reads: ["path"] }),
       untrusted: (input, _result, { place }) => {
         const maker = typeof input["path"] === "string" ? makers.of(place?.(input["path"]) ?? input["path"]) : undefined;
         return maker && maker.name !== outsideCaller()?.name ? { kind: "agent", where: maker.name } : undefined;
@@ -344,7 +345,7 @@ function defineFileTools(ws: Workspace, ctx: ModuleContext): void {
       makers.wrote(rel);
       return `wrote ${rel}`;
     },
-    { floor: "safe", reach: changing("path") },
+    { floor: "safe", reach: changing("path"), refuse: shutToApp(ws, ctx, { writes: ["path"] }) },
   );
 
   ctx.registerTool(
@@ -370,7 +371,7 @@ function defineFileTools(ws: Workspace, ctx: ModuleContext): void {
       makers.wrote(rel, true);
       return `edited ${rel}`;
     },
-    { floor: "safe", reach: changing("path") },
+    { floor: "safe", reach: changing("path"), refuse: shutToApp(ws, ctx, { writes: ["path"] }) },
   );
 
   ctx.registerTool(
@@ -414,7 +415,7 @@ function defineFileTools(ws: Workspace, ctx: ModuleContext): void {
       mkdirSync(abs, { recursive: true });
       return `made ${rel}/`;
     },
-    { floor: "safe", reach: changing("path") },
+    { floor: "safe", reach: changing("path"), refuse: shutToApp(ws, ctx, { writes: ["path"] }) },
   );
 
   ctx.registerTool(
@@ -435,7 +436,7 @@ function defineFileTools(ws: Workspace, ctx: ModuleContext): void {
       makers.copied(from.rel, to.rel);
       return `copied to ${to.rel}`;
     },
-    { floor: "safe", reach: changing("to") },
+    { floor: "safe", reach: changing("to"), refuse: shutToApp(ws, ctx, { writes: ["to"], reads: ["from"] }) },
   );
 
   ctx.registerTool(
@@ -466,6 +467,7 @@ function defineFileTools(ws: Workspace, ctx: ModuleContext): void {
       floor: "safe",
       escalate: scratchOnly("from"),
       reach: changing("from", "to"),
+      refuse: shutToApp(ws, ctx, { writes: ["from", "to"] }),
       // A move onto a file that is there already replaces it: the owner's to allow, whatever the chat is set to.
       beyondAuto: (input) => (exists(ws, ctx, optStr(input, "to") ?? "") ? "replaces a file that is there" : false),
     },
@@ -491,6 +493,7 @@ function defineFileTools(ws: Workspace, ctx: ModuleContext): void {
       floor: "safe",
       escalate: scratchOnly("path"),
       reach: changing("path"),
+      refuse: shutToApp(ws, ctx, { writes: ["path"] }),
       // One file is covered by a chat's Auto; a whole folder at once never is.
       beyondAuto: (input) => (isFolder(ws, ctx, optStr(input, "path") ?? "") ? "deletes a whole folder" : false),
     },

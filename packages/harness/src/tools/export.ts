@@ -8,7 +8,7 @@ import { foldedPath, type Workspace } from "../store/workspace.js";
 import { runDisplayQuery } from "../systems/display.js";
 import { fence } from "./fence.js";
 import { reservedRefusal } from "./files.js";
-import { placeFor, reachOutside } from "./home.js";
+import { placeFor, reachOutside, shutToApp } from "./home.js";
 import { reachOf } from "./sql.js";
 import { toPdf } from "./pdf.js";
 import { appWriteRefusal } from "../kernel/files.js";
@@ -135,7 +135,7 @@ function defineExportTool(ws: Workspace, ctx: ModuleContext): void {
         truncated: result.truncated,
       });
     },
-    { floor: "safe", reach: reachOutside(ws, ctx, (input) => [input.path]) },
+    { floor: "safe", reach: reachOutside(ws, ctx, (input) => [input.path]), refuse: shutToApp(ws, ctx, { writes: ["path"] }) },
     { tags: ["export", "systems"] },
   );
 }
