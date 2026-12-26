@@ -55,7 +55,7 @@ final class DeviceController {
   private(set) var whole = WholeScreen()
   /// Counts its time and watches what it needs, with a session or none.
   private var wholeTicker: Timer?
-  private let hand: OwnerHandProving
+  private let hand: OwnerHandProving = TouchID()
   /// What was done in it since it came on.
   private var done = WholeTally()
   /// Whether the line to a KOS is up and proven.
@@ -109,9 +109,8 @@ final class DeviceController {
   /// Pointer calls passing through KOS for Mac's own windows now.
   private var passingThrough = 0
 
-  init(settings: Settings, overlay: OverlayController, hand: OwnerHandProving = TouchID()) {
+  init(settings: Settings, overlay: OverlayController) {
     self.settings = settings
-    self.hand = hand
     self.overlay = overlay
     injector.onPointer = { [weak overlay] point in overlay?.pointer(at: point) }
     injector.onKeys = { [weak overlay] in overlay?.typing() }
