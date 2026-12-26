@@ -367,7 +367,7 @@ Commands and Python runs are kept from KOS's keys by the host kernel's
 Landlock, with nothing to install: all of it from Linux 6.12, part of it
 from 5.19. `uname -r; cat /sys/kernel/security/lsm` on the host
 shows both, `landlock` among the names. Settings, System says how far they
-are held, under Commands, and `kos doctor` why when they are not
+are held, under Sandbox, and `kos doctor` why when they are not
 ([security.md](security.md), The container on a VM).
 
 In the container, keys go in the env file on the host followed by

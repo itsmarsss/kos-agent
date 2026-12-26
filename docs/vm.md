@@ -111,6 +111,18 @@ The script ends with this list, minus what is done:
 9. **Devices.** Settings, Devices, Add a device: pair KOS for Chrome and
    KOS for Mac again.
 
+## A server left running
+
+A command cannot stop a server an earlier command left running (Linux 6.12
+and later). Find its number and stop it from the VM:
+
+```bash
+kosc exec kos sh -c 'for p in /proc/[0-9]*; do echo "${p#/proc/} $(tr "\0" " " <$p/cmdline)"; done'
+kosc exec kos sh -c 'kill <number>'
+```
+
+Leave 1 and KOS itself (`main.js serve`) alone. `kosc restart` stops them all.
+
 ## Claude Code
 
 The image holds no Claude Code, and KOS does not install one: **the host

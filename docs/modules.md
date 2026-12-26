@@ -154,7 +154,19 @@ kos mcp list | enable <name> | disable <name> | remove <name>
 The same from Settings, Extensions, MCP servers: a name and a command line or URL, or
 a block pasted from a README in Claude Code's `mcpServers` shape. A server
 added while the host runs is brought up at once and the page says whether
-it answered. Tools are risky until floored safe by name or glob in the
+it answered.
+
+A server starts only as the owner approved it. Adding one in any of these
+ways approves it; one that comes into the file or changes there by other
+means (an editor, a command, a copied workspace) does not start. It waits
+in the Inbox as "New server in mcp.json" with all it would run, open to
+approve as it is as good as full access, and Settings says so on its row.
+A no leaves it off; turn it off and on there to be asked again. KOS keeps
+what was approved in `~/.kos/servers.json`; those in the file when this
+came were taken as approved. npm's and uv's caches for these servers are
+in `~/.kos/server-cache`, unless the entry's `env` names its own.
+
+Tools are risky until floored safe by name or glob in the
 file's `tools` map; the Settings page shows the floors it has.
 
 ### The browser
