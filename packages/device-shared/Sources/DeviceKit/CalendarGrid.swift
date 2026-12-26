@@ -17,8 +17,8 @@ public struct CalendarTimeGrid: View {
   private let sweep: ((Date, Date) -> Void)?
   private let move: ((CalendarMove) -> Void)?
 
-  /// The hours' labels' width.
-  public static let gutter: CGFloat = 52
+  /// The hours' labels' width, grown with the text size so "12 PM" is never cut.
+  public static var gutter: CGFloat { 52 * KOSType.tiny.scaled / KOSType.tiny.rawValue }
   /// How many all-day items a day shows before saying how many more.
   static let allDayMost = 3
 
@@ -101,7 +101,7 @@ public struct CalendarTimeGrid: View {
 
   private var allDayRow: some View {
     HStack(alignment: .top, spacing: 0) {
-      Text("All day").font(.kos(.tiny)).foregroundStyle(Theme.faint).frame(width: Self.gutter - 8, alignment: .trailing).padding(.trailing, 8).padding(.top, 4)
+      Text("All day").font(.kos(.tiny)).foregroundStyle(Theme.faint).lineLimit(1).frame(width: Self.gutter - 8, alignment: .trailing).padding(.trailing, 8).padding(.top, 4)
       ForEach(days) { day in
         let items = day.items.filter(\.allDay)
         VStack(alignment: .leading, spacing: 2) {

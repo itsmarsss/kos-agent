@@ -554,3 +554,10 @@ with exactly the fields above (`text?` fields at most 2,000 characters or null,
 `reminders` at most five whole numbers). Settings are changed on the
 dashboard. A Mac's line reaches the calendar's routes and nothing else of
 the dashboard.
+
+KOS for Mac's window goes down to 440 by 480, and opens within its screen.
+Its bar is one row where the views and New fit beside the title, else two
+(the title and New over the rest), else three. Under 640 a week is three
+days from the one it is on, as on the dashboard, and a month's days hold
+dots. Under 900 an item or the editor opens over the days, not beside them,
+and under 640 it fills the window.
