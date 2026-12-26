@@ -55,6 +55,8 @@ export interface BoxVoiceState {
   hint?: string;
   /** Open for as long as it may hear: listening, about to, or hands-free between two things said. */
   open: boolean;
+  /** Nothing has listened, as the owner has not said yes to where the audio goes: their yes, which listens. */
+  allow?: () => void;
   /** For a Stop: what was being heard is not sent, and waits in the box. Hands-free, the owner's to turn off, stays on. */
   drop: () => void;
 }
@@ -158,18 +160,28 @@ export function useBoxVoice({ recognizer, go, ...use }: BoxVoiceUse): BoxVoiceSt
     covers: view.active && !view.waitingOpen,
     ...(view.waitingOpen ? { hint: view.reconnecting ? "Reconnecting…" : view.stopOnly ? "Say Stop, or hold to talk" : "Listening, or type" } : {}),
     open: view.active || (view.handsFree && !view.muted),
+    ...(view.leaves
+      ? {
+          allow: () => {
+            recognizer?.agree?.();
+            // Words in the box are added to, as the press that asked would have.
+            adding.current = box.now().text.trim() ? { send: false } : undefined;
+            machine.press();
+          },
+        }
+      : {}),
     drop: () => machine.drop(),
   };
 }
 
-/** Over the field: nothing was heard, listening failed, or the microphone is not allowed, with the way to allow it where the surface has one. */
+/** Over the field: nothing was heard, listening failed, the voice would leave the computer, or the microphone is not allowed, with the way to allow it where there is one. */
 export function VoiceNote({ view, onAllow }: { view: VoiceView | undefined; onAllow?: () => void }): ReactElement | null {
   const words = view?.state.kind === "unavailable" ? view.state.why : view?.note;
   if (!words) return null;
   return (
     <p className="voice-note" role="status">
       <span>{words}</span>
-      {view?.denied && onAllow && (
+      {(view?.denied || view?.leaves) && onAllow && (
         <button type="button" className="btn btn--sm" onClick={onAllow}>
           Allow
         </button>

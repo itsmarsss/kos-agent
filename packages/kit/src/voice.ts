@@ -46,7 +46,8 @@
 
 export type VoiceState = { kind: "idle" } | { kind: "asking" } | { kind: "listening" } | { kind: "finishing" } | { kind: "unavailable"; why: string };
 
-export type SpeechAccess = "allowed" | "denied" | { unavailable: string };
+/** `leaves`: the audio would go to that company, and the owner has not said yes to it. */
+export type SpeechAccess = "allowed" | "denied" | { unavailable: string } | { leaves: string };
 
 export interface Recognizer {
   /** Whether words come as they are said. */
@@ -55,6 +56,8 @@ export interface Recognizer {
   readonly settleMs: number;
   /** Whether it may listen, without asking: a side panel cannot show Chrome's prompt, so a page of the extension's asks. */
   access(): Promise<SpeechAccess>;
+  /** The owner said yes to where the audio goes: kept, and not asked again. */
+  agree?(): void;
   /**
    * Start listening. `heard` has everything said so far, and `final` once no more is coming. `failed` says why it
    * stopped, and `refused` when the owner or Chrome will not let it listen at all. Throws with why when it cannot start.
@@ -173,6 +176,8 @@ export interface VoiceView {
   handsFree: boolean;
   /** The microphone is not allowed yet: the owner's to allow, on a page of the extension's. */
   denied: boolean;
+  /** Nothing listened: the audio leaves the computer, and the owner has yet to say yes to that. */
+  leaves: boolean;
   /** Listening, or about to: the button and the box show it. */
   active: boolean;
   /** Words come as they are said, so hands-free can be offered. */
@@ -228,6 +233,7 @@ export class VoiceMachine {
   private handsFree = false;
   private muted = false;
   private denied = false;
+  private leaves = false;
   /** Bumped at every start and stop, so a late word from a listening that ended is not taken. */
   private round = 0;
   private timer: unknown;
@@ -265,9 +271,9 @@ export class VoiceMachine {
   }
 
   view(): VoiceView {
-    const { state, words, note, handsFree, denied, muted } = this;
+    const { state, words, note, handsFree, denied, leaves, muted } = this;
     const waitingOpen = this.way === "open" && this.active && !words;
-    return { state, words, note, handsFree, denied, active: this.active, live: this.recognizer.live, stopOnly: this.session && handsFree && this.onlyStopInSession, reconnecting: this.reconnecting, waitingOpen, muted };
+    return { state, words, note, handsFree, denied, leaves, active: this.active, live: this.recognizer.live, stopOnly: this.session && handsFree && this.onlyStopInSession, reconnecting: this.reconnecting, waitingOpen, muted };
   }
 
   private get listening(): boolean {
@@ -459,6 +465,7 @@ export class VoiceMachine {
     if (!quietly) this.note = undefined;
     this.pending = false;
     this.denied = false;
+    this.leaves = false;
     this.state = { kind: "asking" };
     this.way = way;
     this.during = false;
@@ -473,11 +480,13 @@ export class VoiceMachine {
     if (mine !== this.round || this.state.kind !== "asking") return;
     if (access !== "allowed") {
       // Not the owner's refusal, and hands-free has listened before: something to try again, not an end.
-      if (access !== "denied" && this.triesAgain()) return this.retry(mine);
+      const leaves = typeof access === "object" && "leaves" in access;
+      if (access !== "denied" && !leaves && this.triesAgain()) return this.retry(mine);
       this.handsFree = false;
       this.reconnecting = false;
       this.denied = access === "denied";
-      this.state = { kind: "unavailable", why: access === "denied" ? VOICE_WORDS.denied : access.unavailable };
+      this.leaves = leaves;
+      this.state = { kind: "unavailable", why: access === "denied" ? VOICE_WORDS.denied : "leaves" in access ? `Sends your voice to ${access.leaves}.` : access.unavailable };
       return this.hooks.changed();
     }
     this.words = "";

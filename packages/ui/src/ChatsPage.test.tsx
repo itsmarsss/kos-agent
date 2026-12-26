@@ -550,9 +550,10 @@ describe("the dashboard's microphone", () => {
   }
   beforeEach(() => {
     vi.stubGlobal("webkitSpeechRecognition", Heard);
+    localStorage.setItem("kos.voice.leaves", "yes");
     serve(() => ({ events: [you("Plan the weekend", 1), kos("Here is a plan.", 2)] }));
   });
-  afterEach(() => void vi.stubGlobal("webkitSpeechRecognition", undefined));
+  afterEach(() => (localStorage.removeItem("kos.voice.leaves"), void vi.stubGlobal("webkitSpeechRecognition", undefined)));
   const press = async (name: string): Promise<void> => {
     const button = await screen.findByRole("button", { name });
     await act(async () => void fireEvent.click(button));
@@ -582,6 +583,38 @@ describe("the dashboard's microphone", () => {
     expect(screen.getByText("Muted")).toBeTruthy();
     await press("Stop listening");
     expect(aside).not.toHaveBeenCalled();
+  });
+
+  it("asks once before the voice leaves the computer, and not at all where it stays", async () => {
+    sends();
+    localStorage.setItem("kos.voice.leaves", "true");
+    const { unmount } = page();
+    await press("Talk to KOS");
+    expect(screen.getByText(/^Sends your voice to .+\.$/)).toBeTruthy();
+    expect(screen.queryByText("Listening…")).toBeNull();
+    await press("Allow");
+    expect(screen.getByText("Listening…")).toBeTruthy();
+    unmount();
+    page();
+    await press("Talk to KOS");
+    expect(screen.queryByRole("button", { name: "Allow" })).toBeNull();
+    expect(screen.getByText("Listening…")).toBeTruthy();
+    cleanup();
+
+    localStorage.removeItem("kos.voice.leaves");
+    class Local extends Heard {
+      static available = async (): Promise<string> => "available";
+      get processLocally(): boolean {
+        return true;
+      }
+      set processLocally(_: boolean) {}
+    }
+    vi.stubGlobal("webkitSpeechRecognition", Local);
+    page();
+    await press("Talk to KOS");
+    expect(screen.queryByRole("button", { name: "Allow" })).toBeNull();
+    expect(screen.getByText("Listening…")).toBeTruthy();
+    expect(localStorage.getItem("kos.voice.leaves")).toBeNull();
   });
 
   it("types what is typed: no mark, and a page command is the page's", async () => {

@@ -182,12 +182,36 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
       }
       expect(looks, `${selector} ${there ? "drawn" : "gone"}`).toBe(2);
     };
-    // Nothing to listen with: Chrome's recognizer is off until the owner turns it on, and this KOS has no speech to text.
+    // This KOS has no speech to text, so it is Chrome's recognizer, off until the owner allows it.
     await until(() => events.some((e) => e.name === "voice.ask"));
     expect(await call("chat.voice", { transcribe: false })).toMatchObject({ ok: true });
-    expect(await devtools.evaluate(panel, `${mic}.dataset.main`)).toBe("send");
     const say = await hearing(panel);
-    expect(await devtools.evaluate(popup, `chrome.runtime.sendMessage({ type: "settings", patch: { chromeSpeech: true } })`)).toMatchObject({ ok: true });
+    const allowed = (): Promise<unknown> => devtools.evaluate(popup, "chrome.storage.local.get('settings').then((kept) => kept.settings?.chromeSpeech === true)");
+    const crossed = async (): Promise<void> => {
+      await shown(".composer-heard");
+      await devtools.evaluate(panel, "document.querySelector('.composer-left button[aria-label=\"Stop listening\"]').click()");
+      await shown(".composer-heard", false);
+    };
+    // The panel drawn again, with the recognizer the test plays.
+    expect(await call("chat.voice", { transcribe: true })).toMatchObject({ ok: true });
+    expect(await call("chat.voice", { transcribe: false })).toMatchObject({ ok: true });
+    await shown(".send[data-main=mic]");
+    // Where Chrome hears on the computer alone it is not asked, and is held to that.
+    await devtools.evaluate(panel, "void ((webkitSpeechRecognition.prototype.processLocally = false), (webkitSpeechRecognition.available = async () => 'available'))");
+    await devtools.evaluate(panel, `${mic}.click()`);
+    await crossed();
+    expect([await devtools.evaluate(panel, "window.__speech.at(-1).processLocally"), await allowed()]).toEqual([true, false]);
+    // Elsewhere, once, before anything listens: the yes is the setting.
+    await devtools.evaluate(panel, "void delete webkitSpeechRecognition.available");
+    const heardBy = await devtools.evaluate(panel, "window.__speech.length");
+    await devtools.evaluate(panel, `${mic}.click()`);
+    await shown(".voice-note button");
+    expect(await devtools.evaluate(panel, "document.querySelector('.voice-note').innerText")).toMatch(/^Sends your voice to .+\.\s*Allow$/);
+    expect([await devtools.evaluate(panel, "window.__speech.length"), await allowed()]).toEqual([heardBy, false]);
+    await shoot("leaves");
+    await devtools.evaluate(panel, "document.querySelector('.voice-note button').click()");
+    await crossed();
+    expect(await allowed()).toBe(true);
     await shown(".send[data-main=mic]");
     // Hands-free stands there while the owner dictates, and at no other time.
     await shown(".composer-right button[aria-label=Hands-free]", false);
@@ -456,13 +480,17 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
     expect(await devtools.evaluate(panel, "window.__speech.length")).toBe(made);
     await shoot("denied");
 
-    // A KOS with speech to text: with Chrome's recognizer off again, the button stays, and records for that KOS instead.
+    // Turned off again, Chrome's asks as at first; a KOS with speech to text records instead, and nothing is asked.
     expect(await devtools.evaluate(popup, `chrome.runtime.sendMessage({ type: "settings", patch: { chromeSpeech: false } })`)).toMatchObject({ ok: true });
-    await shown(".send[data-main=mic]", false);
+    await devtools.evaluate(panel, `void (window.__mic = "granted")`);
+    await shown(".voice-note", false);
+    await devtools.evaluate(panel, `${mic}.click()`);
+    await shown(".voice-note button");
+    expect(await devtools.evaluate(panel, "document.querySelector('.voice-note').innerText")).toMatch(/^Sends your voice to /);
     expect(await call("chat.voice", { transcribe: true })).toMatchObject({ ok: true });
+    await shown(".voice-note", false);
     await shown(".send[data-main=mic]");
     expect(await call("chat.voice", { transcribe: false })).toMatchObject({ ok: true });
-    await shown(".send[data-main=mic]", false);
   }, 60_000);
 
   it("gives words a Stop took to one panel, the one they went from or one still open, and keeps the quote's x clear of the heard mark", async () => {

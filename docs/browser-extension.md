@@ -317,8 +317,7 @@ session goes on, or a pause your voice held stays the voice's), and
 speaking pauses it as it does from the button. Any other key or a click
 among them, and the pause stays yours (`talkchord.ts`).
 
-**What listens.** Chrome has no speech recognition that stays on your
-computer, so there are two, and with neither there is no microphone at all:
+**What listens.** One of two, and with neither no microphone at all:
 
 - **Your KOS**, the default when it has a speech to text route (Settings,
   Models, Advanced, as `provider:model`, or `KOS_TRANSCRIBE_MODEL`; none is
@@ -338,9 +337,12 @@ computer, so there are two, and with neither there is no microphone at all:
   recording has no words until it is sent, so the box says "Listening…"
   then "Transcribing…", a pause cannot send, and hands-free is not
   offered.
-- **Chrome's speech recognition**, only if you turn it on in Settings,
-  Voice, where the row says, off and on, that it sends your voice to
-  Google. It shows the words as you say them and offers hands-free (the
+- **Chrome's speech recognition**, where your KOS has no such route or you
+  turned it on in Settings, Voice. Where Chrome can hear your language on
+  the computer alone it is held to that and nothing is asked. Elsewhere it
+  sends your voice to Google, so the first press hears nothing and says so
+  over the box, with **Allow**: that turns the setting on, listens, and is
+  not asked again until you turn it off. It shows the words as you say them and offers hands-free (the
   repeat button: it listens again after each thing said, until you turn
   it off or close the panel).
 

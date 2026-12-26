@@ -56,7 +56,7 @@ export { HoldMore, heldItems, useHeldMenu, type HeldMenu, type HeldMenuOf } from
 export { Menu, menuPlace, type MenuItem, type MenuProps, type MenuSide } from "./Menu.js";
 export { useBoxVoice, VoiceNote, type HeardHow } from "./boxvoice.js";
 export { backIn, useHeardBox, type HeardBox, type HeardMark, type Words } from "./heardbox.js";
-export { BrowserRecognizer, browserSpeech, micAccess } from "./speech.js";
+export { BrowserRecognizer, browserSpeech, micAccess, type VoiceConsent } from "./speech.js";
 export { VOICE_WORDS, type Recognizer, type SpeechAccess } from "./voice.js";
 export { HEARD_MARK_ID, MessageBox, type BoxVoice, type MessageBoxProps } from "./MessageBox.js";
 export { type BoxChoices, type BoxModel } from "./BoxMenu.js";

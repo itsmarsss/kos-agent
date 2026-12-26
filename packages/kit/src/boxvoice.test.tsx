@@ -57,6 +57,23 @@ describe("the message box's microphone", () => {
     expect(now().hint).toBeUndefined();
   });
 
+  it("hears nothing before the owner's yes to where the audio goes, then listens, into the box where it has words", async () => {
+    const { ear, now, sent, then } = surface();
+    let yes = 0;
+    ear.access = async () => (yes ? "allowed" : { leaves: "Google" });
+    Object.assign(ear, { agree: () => void (yes += 1) });
+    const start = vi.spyOn(ear, "start");
+    await then(() => now().voice!.start());
+    expect(now().view!.state).toEqual({ kind: "unavailable", why: "Sends your voice to Google." });
+    expect([start.mock.calls.length, now().open]).toEqual([0, false]);
+    await then(() => now().box.setText("tell"));
+    await then(() => now().allow!());
+    expect([start.mock.calls.length, yes, now().open, now().allow]).toEqual([1, 1, true, undefined]);
+    await then(() => (ear.heard("the group", true), undefined));
+    expect(sent).toEqual([]);
+    expect(now().box.draft.text).toBe("tell the group");
+  });
+
   it("sends what a press heard, and listens on by itself hands-free", async () => {
     const { ear, sent, now, then } = surface();
     await then(() => now().voice!.start());

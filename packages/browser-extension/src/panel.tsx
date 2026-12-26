@@ -464,13 +464,28 @@ function Panel(): ReactElement {
   const [switching, setSwitching] = useState(false);
   const titleRef = useRef<HTMLButtonElement>(null);
   const usable = online && !silent;
-  // What listens, if anything: Chrome's recognizer only by the owner's setting, else their KOS's route.
+  // What listens, if anything. The yes to Chrome's sending the voice to Google is the setting, given here or there.
+  const chromeSpeech = state?.settings.chromeSpeech === true;
+  const agreed = useRef(chromeSpeech);
+  // Turned off in Settings: what listens now ends with the recognizer it had.
+  const [withdrawn, setWithdrawn] = useState(0);
+  useEffect(() => {
+    if (agreed.current && !chromeSpeech) setWithdrawn((n) => n + 1);
+    agreed.current = chromeSpeech;
+  }, [chromeSpeech]);
+  const engine = browserSpeech();
+  const source = voiceSource({ chromeSpeech, chromeHas: engine !== undefined, kosRoute: hears, recorder: canRecord() });
   const recognizer = useMemo((): Recognizer | undefined => {
-    const engine = browserSpeech();
-    const source = voiceSource({ chromeSpeech: state?.settings.chromeSpeech === true, chromeHas: engine !== undefined, kosRoute: hears, recorder: canRecord() });
     if (source === "kos") return new KosRecognizer(micRecording, transcribe);
-    return source && engine && new BrowserRecognizer(engine, navigator.language);
-  }, [state?.settings.chromeSpeech, hears, transcribe]);
+    if (!source || !engine) return undefined;
+    return new BrowserRecognizer(engine, navigator.language, {
+      given: () => agreed.current,
+      give: () => {
+        agreed.current = true;
+        void chrome.runtime.sendMessage({ type: "settings", patch: { chromeSpeech: true } });
+      },
+    });
+  }, [source, engine, transcribe, withdrawn]);
   const mood: BlobMood = !online ? "asleep" : chat.asks.length || chat.consent || reads.length || chat.waiting || held ? "needs-you" : chat.working ? "working" : "idle";
   return (
     <div className="panel">
@@ -1316,7 +1331,7 @@ function Composer({
                 <QuoteLine text={quoting.text} from={quoting.from} label="Selected text" lines={2} onRemove={() => setSetAside(quoting.text)} />
               </div>
             )}
-            <VoiceNote view={mic.view} onAllow={allowMicrophone} />
+            <VoiceNote view={mic.view} onAllow={mic.allow ?? allowMicrophone} />
           </>
         }
         words={!text.trim() ? "none" : draft.mark ? "heard" : "typed"}

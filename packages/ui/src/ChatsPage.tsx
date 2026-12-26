@@ -17,6 +17,7 @@ import { AnimatePresence, LayoutGroup, m } from "motion/react";
 import { fileRef, runningTail, timeWords, stepMechanics, summarizeAction, timeMarks, type UndoTurn } from "@kos/shared";
 import { announce, backIn, BrowserRecognizer, browserSpeech, ChatFlags, COMPOSER_ROWS, type Crumb, GrowMore, heldItems, HEARD_MARK_ID, type HeardMark, HoldMore, Menu, type MenuItem, MessageBox, micAccess, NavIcon, NotFound, PageBar, rise, showAt, stoppingWords, toast, TranscriptLoading, Unconfirmed, type Recognizer, useAutoGrow, useBoxVoice, useGrowing, useHeardBox, useHeldMenu, VoiceNote, useSheetMode, useStopping, Waiting } from "@kos/kit";
 import { keep, peek } from "./resource.js";
+import { voiceConsent } from "./voiceconsent.js";
 import { ArchiveIcon, type BlockActions, Chips, Field, MessageTime, SearchField, SheetFoot, When, Timed, TimeLine, card, ChevronLeft, CloseIcon, ComposeIcon, CopyIcon, Count, ease, EditIcon, EmptyState, Face, faceLookOf, ForkIcon, HashIcon, IconButton, KOS_SEED, listItem, Markdown, MentionNames, moodOf, MoreIcon, PanelIcon, RefChip, spring, stagger, StatusDot, useFocusTrap, useKosLook, useOverlayScroll, WorkingDots, WrenchIcon } from "@kos/kit";
 
 import { PictureGallery } from "./Lightbox.js";
@@ -216,7 +217,7 @@ interface Given {
 /** What listens on this page: the browser's own recognizer, where it has one. */
 function pageRecognizer(): Recognizer | undefined {
   const engine = browserSpeech();
-  return engine && new BrowserRecognizer(engine, navigator.language || "en-US", () => micAccess(true));
+  return engine && new BrowserRecognizer(engine, navigator.language || "en-US", voiceConsent, () => micAccess(true));
 }
 
 /** What a running conversation is doing, for the list. */
@@ -2906,7 +2907,7 @@ export function ChatsPage({
                         </a>
                       )}
                       <SecretOffer draft={draft} onDraft={setDraft} />
-                      <VoiceNote view={mic.view} />
+                      <VoiceNote view={mic.view} onAllow={mic.allow} />
                     </>
                   }
                   words={draft.trim() === "" && attachments.files.length === 0 ? "none" : box.draft.mark ? "heard" : "typed"}

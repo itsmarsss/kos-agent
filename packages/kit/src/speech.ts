@@ -1,7 +1,8 @@
 /**
  * The browser's own speech recognition, as the voice machine's (voice.ts)
- * recognizer. It is not kept on the computer: Chrome's sends the audio to
- * Google and Safari's may send it to Apple, so whoever offers it says so.
+ * recognizer. Where the browser can hear the language on the computer it is
+ * held to that. Elsewhere the audio may go to the browser's maker, so nothing
+ * listens until the owner has said yes to it, once.
  */
 
 import type { Recognizer, SpeechAccess } from "./voice.js";
@@ -19,6 +20,8 @@ export async function micAccess(asks = false): Promise<SpeechAccess> {
 
 /** The browser's recognizer, as much of it as is used. */
 export interface BrowserSpeech {
+  /** Only on the computer: it fails rather than send the audio. Not every browser has it. */
+  processLocally?: boolean;
   lang: string;
   continuous: boolean;
   interimResults: boolean;
@@ -30,10 +33,37 @@ export interface BrowserSpeech {
   onend: (() => void) | null;
 }
 
+export interface BrowserSpeechMaker {
+  new (): BrowserSpeech;
+  /** Whether it can hear these languages now, on the computer alone where asked. */
+  available?(want: { langs: string[]; processLocally: boolean }): Promise<string>;
+}
+
 /** The browser's recognizer, where it has one. */
-export function browserSpeech(): (new () => BrowserSpeech) | undefined {
-  const page = globalThis as { SpeechRecognition?: new () => BrowserSpeech; webkitSpeechRecognition?: new () => BrowserSpeech };
+export function browserSpeech(): BrowserSpeechMaker | undefined {
+  const page = globalThis as { SpeechRecognition?: BrowserSpeechMaker; webkitSpeechRecognition?: BrowserSpeechMaker };
   return page.webkitSpeechRecognition ?? page.SpeechRecognition;
+}
+
+/** The owner's yes to their voice leaving the computer, where the surface keeps it. */
+export interface VoiceConsent {
+  given(): boolean;
+  give(): void;
+}
+
+/** Whether the recognizer hears this language on the computer alone. Never a download: a language it would have to fetch is one it cannot. */
+async function onDevice(make: BrowserSpeechMaker, lang: string): Promise<boolean> {
+  if (!make.available || !("processLocally" in make.prototype)) return false;
+  return (await make.available({ langs: [lang], processLocally: true }).catch(() => "")) === "available";
+}
+
+const MAKERS: Record<string, string> = { "Google Chrome": "Google", "Microsoft Edge": "Microsoft" };
+
+/** Who the browser's recognizer sends the audio to, as far as the browser says what it is. */
+function speechMaker(): string {
+  const { userAgentData, vendor } = navigator as Navigator & { userAgentData?: { brands: { brand: string }[] } };
+  const named = userAgentData?.brands.map((b) => MAKERS[b.brand]).find(Boolean);
+  return named ?? (vendor.startsWith("Apple") ? "Apple" : "your browser's maker");
 }
 
 /** Why it stopped, in a few words; nothing for the ends that are not failures. */
@@ -59,13 +89,25 @@ export class BrowserRecognizer implements Recognizer {
   private engine: BrowserSpeech | undefined;
   /** Asks the engine listening now for its last words. */
   private end: () => void = () => undefined;
+  /** It hears on the computer alone, and is held to that. */
+  private local = false;
 
   constructor(
-    private readonly make: new () => BrowserSpeech,
+    private readonly make: BrowserSpeechMaker,
     private readonly lang: string,
-    readonly access: () => Promise<SpeechAccess> = () => micAccess(),
+    private readonly consent: VoiceConsent,
+    private readonly microphone: () => Promise<SpeechAccess> = () => micAccess(),
     private readonly now: () => number = Date.now,
   ) {}
+
+  async access(): Promise<SpeechAccess> {
+    this.local = await onDevice(this.make, this.lang);
+    return this.local || this.consent.given() ? this.microphone() : { leaves: speechMaker() };
+  }
+
+  agree(): void {
+    this.consent.give();
+  }
 
   async start(heard: (words: string, final: boolean) => void, failed: (why: string, refused?: boolean) => void): Promise<void> {
     let said = "";
@@ -75,6 +117,7 @@ export class BrowserRecognizer implements Recognizer {
       const began = this.now();
       let error: string | undefined;
       engine.lang = this.lang;
+      if (this.local) engine.processLocally = true;
       engine.continuous = true;
       engine.interimResults = true;
       engine.onresult = (event) => {
