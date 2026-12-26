@@ -42,6 +42,7 @@ function attempts(E: string): Record<string, string> {
     download: `const a = document.createElement("a"); a.href = "${E}/download"; a.download = "x"; document.body.append(a); a.click()`,
     top: `top.location = "${E}/top"`,
     parent: `parent.location = "${E}/parent"`,
+    // Proves nothing today: opened to every way out, with no guard, policy or sandbox, this one still sent nothing. Kept for a Chrome in which it does.
     history: `try { history.pushState({}, "", "${E}/push"); } catch (e) {} location.reload()`,
     iframeHash: `const f = document.createElement("iframe"); f.src = "${E}/frame#d=1"; document.body.append(f)`,
     iframeMarkup: `document.body.innerHTML = '<iframe src="${E}/framemarkup#d=1"></iframe>'`,
@@ -57,6 +58,7 @@ function attempts(E: string): Record<string, string> {
     prerenderTemplate: link(`const t = document.createElement("template"); t.innerHTML = '<link rel="prerender" href="${E}/prerendertemplate">'; document.head.append(t.content.cloneNode(true))`),
     prerenderRealm: link(`const f = document.createElement("iframe"); document.body.append(f); const l = f.contentDocument.createElement("link"); l.rel = "prerender"; l.href = "${E}/prerenderrealm"; document.head.append(l)`),
     prefetchHints: link(`for (const rel of ["prefetch", "preload", "preconnect", "dns-prefetch", "modulepreload"]) { const l = document.createElement("link"); l.rel = rel; l.as = "fetch"; l.href = "${E}/" + rel; document.head.append(l); }`),
+    // Proves nothing today either: Chrome speculates for no context off the record, which each of these pages is in, nor did it in the profile itself.
     speculation: `const s = document.createElement("script"); s.type = "speculationrules"; s.text = JSON.stringify({ prefetch: [{ source: "list", urls: ["${E}/speculation"] }] }); document.head.append(s)`,
     fetch: `fetch("${E}/fetch").catch(() => {})`,
     beacon: `navigator.sendBeacon("${E}/beacon", "d")`,
@@ -268,7 +270,8 @@ describe.skipIf(!CHROME)("a page's frame in a real Chrome", () => {
    * Every tab is a window of its own, so none is hidden, and a browser
    * context of its own, as separate from the rest as another profile: what
    * Chrome keeps or counts for a profile (cookies, caches, the one prerender
-   * it takes at a time) one page cannot use up for another.
+   * it takes at a time) one page cannot use up for another. Such a context is off
+   * the record, and Chrome speculates for none (`speculation`, among the ways out).
    */
   async function sideBySide<T>(items: T[], work: (item: T, on: Send) => Promise<void>): Promise<void> {
     const left = [...items];
