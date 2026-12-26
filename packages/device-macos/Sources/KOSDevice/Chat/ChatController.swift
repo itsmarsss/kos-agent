@@ -108,6 +108,10 @@ final class ChatController {
     voice.speaking = { [weak self] on in self?.speaking(on) }
     voice.dropped = { [weak self] unsent in
       guard let self else { return }
+      if unsent.stops(going: self.going()) {
+        self.voice.note = nil
+        return self.stopSaid()
+      }
       self.keep(unsent.words, duringSession: unsent.duringSession, why: VoiceWords.desk.reason(unsent.why), box: unsent.box, byMute: unsent.why == .muted && self.voice.mutesToGoOn)
     }
     // Counts and reasons only: the model never hands a heard word to its log.

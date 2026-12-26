@@ -286,6 +286,16 @@ struct VoiceRulesTests {
     #expect(!Said.typed.aloud && Said.heard(duringSession: false, byHand: true).aloud)
   }
 
+  /// A bare "stop" an error or an interruption cut off is obeyed while anything goes; else it waits as any words do.
+  @Test func aStopCutOffIsStillAStop() {
+    func cut(_ words: String, _ why: VoiceDrop, going: Bool = true) -> Bool {
+      Unsent(words: words, why: why, duringSession: false, byHand: false).stops(going: going)
+    }
+    #expect(cut("KOS, stop.", .interrupted) && cut("stop", .working))
+    #expect(!cut("stop", .interrupted, going: false) && !cut("stop the music and", .interrupted))
+    for why in [VoiceDrop.muted, .away, .tookOver] { #expect(!cut("stop", why)) }
+  }
+
   @Test func heardWordsStopFirstThenMeetThePauseAndTheLine() {
     // Stop, said whole, is Stop whenever something is going: paused or offline, it still only stops.
     #expect(VoiceCommand.take("KOS, stop.", going: true, pausedHere: false, connected: true) == .stop)

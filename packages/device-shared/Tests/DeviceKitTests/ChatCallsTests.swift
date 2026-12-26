@@ -271,7 +271,7 @@ struct ChatCallsTests {
     #expect(model.target == nil)
   }
 
-  /// Words KOS gives back once their chat was left wait in its box, marked as they were; the chat gone, in the one in sight.
+  /// Words KOS gives back once their chat was left wait in its box, marked as they were.
   @Test func wordsForAChatSinceLeftComeBackToIt() throws {
     let model = ChatModel()
     try show(model, "c")
@@ -282,10 +282,35 @@ struct ChatCallsTests {
     #expect(model.unsettled == ["typed", "heard"] && model.sending.isEmpty)
     try draw(model, "chat.status", #"{"chat":"c","said":"heard","error":"That file did not arrive whole."}"#)
     #expect(model.error == VoiceWords.moved && model.draft == "Mine" && !model.draftHeard)
-    try draw(model, "chat.status", #"{"chat":"c","said":"typed","error":"Not here.","gone":true}"#)
-    #expect(model.error == "Not here." && model.draft == "typed\nMine" && model.unsettled.isEmpty)
+    #expect(model.unsettled == ["typed"])
     try show(model, "c")
     #expect(model.draft == "heard" && model.draftHeard && !model.draftTyped)
+  }
+
+  /// Their chat deleted, KOS shows another and then gives them back: in sight, taken or not, with what waited in the
+  /// box of the one gone.
+  @Test func wordsForAChatThatIsGoneComeBackInSight() throws {
+    for taken in [false, true] {
+      let model = ChatModel()
+      try show(model, "c")
+      model.say("typed")
+      model.draft = "half a thought"
+      if taken { try draw(model, "chat.status", #"{"chat":"c","said":"typed","taken":true}"#) }
+      try show(model, taken ? "d" : nil)
+      try draw(model, "chat.status", #"{"chat":"c","said":"typed","error":"Not here.","gone":true}"#)
+      #expect(model.error == "Not here." && model.draft == "typed\nhalf a thought" && model.unsettled.isEmpty && !model.working && !model.draftHeard)
+      try show(model, "c")
+      #expect(model.draft == (taken ? "" : "typed\nhalf a thought"))
+    }
+    // One never made: a New chat that failed. A command is not given back, and Stop's words are their chat's.
+    let model = ChatModel()
+    try show(model, "c")
+    model.say("/new")
+    model.sayHeard("plan the trip")
+    try draw(model, "chat.status", #"{"chat":null,"said":"plan the trip","error":"Not here.","gone":true}"#)
+    #expect(model.draft == "plan the trip" && model.draftHeard && model.target == .chat("c"))
+    try draw(model, "chat.status", #"{"chat":"x","said":"/rename Herbs","error":"Not here.","gone":true}"#)
+    #expect(model.draft == "plan the trip")
   }
 
   /// Taken, they are the chat's: a failure there gives nothing back twice, and a Stop before they were read does.

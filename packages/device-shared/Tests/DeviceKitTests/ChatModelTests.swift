@@ -165,7 +165,7 @@ struct ChatModelTests {
     }
   }
 
-  /// Words that start with a slash but name no command are a message: on their way, told as they go, and given back if never taken.
+  /// Words that start with a slash but name no command are a message: on their way, told as they go, KOS's once it has them, and given back by a turn that failed.
   @Test func wordsThatNameNoCommandAreAMessage() {
     let said = "/etc/hosts is broken"
     let model = ChatModel()
@@ -177,6 +177,8 @@ struct ChatModelTests {
     model.status(taken: false, story: .some("› Read the file"), error: nil, said: said, conversation: "mac:owner")
     #expect(model.story == "› Read the file")
     model.giveBack("KOS did not take that.")
+    #expect(model.sending == [said] && model.working && model.draft.isEmpty)
+    model.status(taken: false, story: .some(nil), error: "It failed.", said: said, conversation: "mac:owner")
     #expect(model.sending.isEmpty)
     #expect(model.draft == said)
     // A command KOS knows by another name goes once KOS says it is one.

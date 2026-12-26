@@ -194,10 +194,10 @@ struct AttachmentTests {
     #expect(send["files"] as? [String] == ids && send["text"] as? String == "what are these?")
     #expect(rig.phone.tray.files.isEmpty)
     #expect(rig.phone.chat.sendingFiles["what are these?"] == ["notes.txt", "Photo 2.jpg"])
-    // KOS took them: they are done with, and do not come back.
-    _ = try await rig.line.call("chat.status", #"{"chat":"phone:owner","said":"what are these?","taken":true}"#)
+    // Shown in the chat, they are done with, and do not come back.
+    _ = try await rig.line.call("chat.show", #"{"chat":"phone:owner","title":"T","messages":[{"role":"you","text":"what are these?"}]}"#)
     _ = try await rig.line.call("chat.status", #"{"chat":"phone:owner","said":"what are these?","error":"too late"}"#)
-    #expect(rig.phone.tray.files.isEmpty)
+    #expect(rig.phone.tray.files.isEmpty && rig.phone.chat.draft.isEmpty)
   }
 
   @Test func filesMayGoAloneAndACommandLeavesThemWaiting() async throws {
@@ -239,6 +239,81 @@ struct AttachmentTests {
       try await show("phone:owner")
       #expect(rig.phone.tray.files.map(\.name) == (gone ? [] : ["list.txt"]) && rig.phone.chat.draft == (gone ? "" : "and this"))
     }
+  }
+
+  /// Every way out of the box: the words and their file are in one place, together. On their way, in the box of their
+  /// chat, or, that chat gone, in the one in sight.
+  @Test func wordsAndFilesAreInOnePlace() async throws {
+    let mine = #""chat":"phone:owner","said":"and this""#
+    let left = "show phone:2"
+    let ways: [(name: String, steps: [String], at: String)] = [
+      ("sent", [], "way"),
+      ("taken", [#"{\#(mine),"taken":true}"#], "way"),
+      ("refused", [#"{\#(mine),"error":"why"}"#], "phone:owner"),
+      ("refused, unnamed", [#"{"chat":"phone:owner","error":"why"}"#], "phone:owner"),
+      ("failed once taken", [#"{\#(mine),"taken":true}"#, #"{\#(mine),"story":null,"error":"why"}"#], "phone:owner"),
+      ("stopped unread", [#"{\#(mine),"taken":true}"#, #"{\#(mine),"error":"why","unread":"and this"}"#], "phone:owner"),
+      ("line dropped", ["drop"], "phone:owner"),
+      ("line dropped once taken", [#"{\#(mine),"taken":true}"#, "drop"], "way"),
+      ("chat left", [left], "way"),
+      ("chat left, refused", [left, #"{\#(mine),"error":"why"}"#], "phone:owner"),
+      ("chat left, line dropped", [left, "drop"], "phone:owner"),
+      ("chat left, stopped unread", [#"{\#(mine),"taken":true}"#, left, #"{\#(mine),"error":"why","unread":"and this"}"#], "phone:owner"),
+      ("chat gone", [left, #"{\#(mine),"error":"why","gone":true}"#], "phone:2"),
+      ("chat gone once taken", [#"{\#(mine),"taken":true}"#, left, #"{\#(mine),"error":"why","gone":true}"#], "phone:2"),
+    ]
+    for way in ways {
+      let rig = try await Rig.online()
+      let chat = rig.phone.chat, tray = rig.phone.tray
+      let show = { (id: String) in _ = try await rig.line.call("chat.show", #"{"chat":"\#(id)","title":"T","messages":[],"takesChat":true}"#) }
+      try await show("phone:owner")
+      tray.addFile(Data("milk".utf8), name: "list.txt")
+      chat.draft = "and this"
+      chat.sendDraft(files: ["list.txt"])
+      // Begun since, with a file of its own: that chat's, and in sight too once it is gone.
+      chat.draft = "Mine"
+      tray.addFile(Data("eggs".utf8), name: "mine.txt")
+      for step in way.steps {
+        if step == "drop" {
+          rig.line.onStatus?(.offline("KOS is not answering."))
+        } else if step.hasPrefix("show ") {
+          try await show(String(step.dropFirst(5)))
+        } else {
+          _ = try await rig.line.call("chat.status", step)
+        }
+      }
+      var words = (chat.sending + chat.sentElsewhere).map { _ in "way" }, files = tray.sent.map { _ in "way" }
+      var own: [String] = []
+      let seen = try #require(chat.conversation)
+      for id in [seen] + ["phone:owner", "phone:2"].filter({ $0 != seen }) {
+        try await show(id)
+        words += Array(repeating: id, count: chat.draft.components(separatedBy: "and this").count - 1)
+        files += tray.files.filter { $0.name == "list.txt" }.map { _ in id }
+        own += chat.draft.contains("Mine") ? [id] : []
+        own += tray.files.filter { $0.name == "mine.txt" }.map { _ in id }
+      }
+      #expect(words == [way.at] && files == [way.at], "\(way.name)")
+      let home = way.at == "phone:2" ? way.at : "phone:owner"
+      #expect(own == [home, home], "\(way.name)")
+    }
+  }
+
+  /// Two messages on their way at once, each with a file: an error gives back the files of the words it is about.
+  @Test func filesComeBackByTheWordsTheyWentWith() async throws {
+    let rig = try await Rig.online()
+    for (words, file) in [("one", "a.txt"), ("two", "b.txt")] {
+      rig.phone.tray.addFile(Data(words.utf8), name: file)
+      rig.phone.chat.say(words, files: [file])
+    }
+    rig.phone.chat.say("three")
+    _ = try await rig.line.call("chat.status", #"{"chat":"phone:owner","said":"three","error":"why"}"#)
+    #expect(rig.phone.tray.files.isEmpty)
+    _ = try await rig.line.call("chat.status", #"{"chat":"phone:owner","said":"two","taken":true}"#)
+    _ = try await rig.line.call("chat.status", #"{"chat":"phone:owner","said":"one","error":"why"}"#)
+    #expect(rig.phone.tray.files.map(\.name) == ["a.txt"])
+    // The other was taken, and comes back as a Stop takes its words before they are read.
+    _ = try await rig.line.call("chat.status", #"{"chat":"phone:owner","said":"two","error":"why","unread":"two"}"#)
+    #expect(rig.phone.tray.files.map(\.name) == ["b.txt", "a.txt"])
   }
 
   @Test func filesComeBackWithWordsAStopTookBeforeKOSReadThem() async throws {

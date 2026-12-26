@@ -7,7 +7,7 @@ import UniformTypeIdentifiers
 /// downscaled as they are picked, and files as they are. Each is held to
 /// what KOS takes (docs/computer.md, Files with the words): four with one
 /// message, a hundred megabytes each, and only what it can read. Sent, they wait
-/// aside until KOS has the words, and come back to the box if it never does.
+/// aside until the chat has the words, and come back to the box as the words do.
 @MainActor
 public final class AttachmentTray: ObservableObject {
   public struct File: Equatable, Identifiable, Sendable {
@@ -54,13 +54,16 @@ public final class AttachmentTray: ObservableObject {
   private var shown: String?
   /// Said once over the box: why a file was not taken.
   @Published public var note: String?
-  /// Sent with words KOS has not taken yet.
-  private var away: [File] = []
-  /// Sent with words KOS has, by the words, until the chat shows them: a Stop that takes the words before they are
-  /// read gives them back, and these with them.
-  private var held: [(words: String, chat: String?, files: [File])] = []
-  /// The words `away` went with, and the chat they went to; nil, one with no id yet.
-  private var awayWith: (words: String, chat: String?) = ("", nil)
+  /// What went with one message: its words, the chat it went to (nil, one with no id yet) and the files.
+  struct Sent {
+    let words: String
+    let chat: String?
+    let files: [File]
+  }
+  /// Sent, oldest first, until the chat shows the words: they may still come back, and these with them.
+  private(set) var sent: [Sent] = []
+  /// How many messages' files are held for that.
+  private static let sentMost = 8
 
   public init() {}
 
@@ -89,44 +92,33 @@ public final class AttachmentTray: ObservableObject {
     note = nil
   }
 
-  /// What goes with `words` now: taken out of the box, and held aside until KOS has them.
+  /// What goes with `words` now: taken out of the box, and held aside until the chat has them.
   public func take(with words: String, for chat: String? = nil) -> [File] {
-    away = files
-    awayWith = (words, chat)
+    let taken = files
+    if !taken.isEmpty { sent = (sent + [Sent(words: words, chat: chat, files: taken)]).suffix(Self.sentMost) }
     files = []
     note = nil
-    return away
+    return taken
   }
 
-  /// KOS has the words: what went with them waits only for the chat to show them, or a Stop to hand them back.
-  public func kept() {
-    if !away.isEmpty { held.append((awayWith.words, awayWith.chat, away)) }
-    away = []
+  /// The chat as KOS shows it: what went with words no longer on their way, `onWay`, is done with.
+  public func shown(onWay: [String]) {
+    sent.removeAll { !onWay.contains($0.words) }
   }
 
-  /// The chat as KOS shows it: what went with words no longer on their way is done with.
-  public func shown(sending: [String]) {
-    held.removeAll { !sending.contains($0.words) }
-    if sending.isEmpty { away = [] }
+  /// `words` are back in a box, and so is what went with them, ahead of anything picked since, each under a new id, so
+  /// sending them again is a new file to KOS rather than the end of one it half has. `inSight`: in the box shown, else
+  /// in that of the chat they went to.
+  public func giveBack(_ words: String, inSight: Bool) {
+    guard let at = sent.lastIndex(where: { $0.words == words }) else { return }
+    let back = sent.remove(at: at)
+    self.back(back.files, to: inSight ? nil : back.chat)
   }
 
-  /// A Stop took `words` before KOS read them: what went with them is back in the box with them.
-  public func giveBack(unread words: String) {
-    if let at = held.lastIndex(where: { $0.words == words }) {
-      let sent = held.remove(at: at)
-      back(sent.files, to: sent.chat)
-    } else if awayWith.words == words {
-      giveBack()
-    }
-  }
-
-  /// KOS never took the words: what went with them is back in the box, ahead of anything picked since, each under a
-  /// new id, so sending them again is a new file to KOS rather than the end of one it half has. They wait
-  /// with the words: in the box of the chat they went to, or, it `gone`, in the one shown.
-  public func giveBack(gone: Bool = false) {
-    guard !away.isEmpty else { return }
-    back(away, to: gone ? nil : awayWith.chat)
-    away = []
+  /// That chat is gone: what waited there is in the box shown.
+  public func bringBack(from chat: String) {
+    guard chat != shown, let waiting = others.removeValue(forKey: chat) else { return }
+    back(waiting, to: nil)
   }
 
   private func back(_ given: [File], to chat: String?) {
@@ -153,8 +145,7 @@ public final class AttachmentTray: ObservableObject {
     files = []
     others = [:]
     shown = nil
-    away = []
-    held = []
+    sent = []
     note = nil
   }
 

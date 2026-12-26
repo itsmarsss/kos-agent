@@ -107,6 +107,10 @@ public struct Unsent: Equatable, Sendable {
     self.byHand = byHand
   }
 
+  /// Stop, said whole and cut off by an error or an interruption: with something `going` it is obeyed, as stopping is
+  /// always safe.
+  public func stops(going: Bool) -> Bool { going && (why == .interrupted || why == .working) && VoiceCommand.isStop(words) }
+
   /// Under their press or their key the owner was speaking on purpose, so what cuts them off leaves the words after
   /// what is in the box. Hands-free, what is heard while KOS works may be the room's or the computer's own sound.
   public var box: HeardBox {

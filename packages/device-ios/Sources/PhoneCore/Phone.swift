@@ -231,7 +231,6 @@ public final class Phone: ObservableObject {
     if !online && wasOnline { board.dashboard.reset() }
     if !online && wasOnline && !chat.unsettled.isEmpty {
       chat.giveBack(chat.sentFromHere ? "The line to KOS dropped. Your words are back in the box." : "The line to KOS dropped.")
-      tray.giveBack()
     }
   }
 
@@ -278,22 +277,13 @@ public final class Phone: ObservableObject {
         // Words the chat does not have yet are still KOS's to take: the wait on them goes on.
         if chat.unsettled.isEmpty { heardBack() }
         tray.turn(from: shown, to: chat.conversation)
-        tray.shown(sending: chat.unsettled)
+        tray.shown(onWay: chat.sending + chat.sentElsewhere)
         let landed = reader.shown(conversation: chat.conversation, lines: chat.lines, quiet: stopped || voice.active)
         if stopped && landed { hushed = pressed }
         if listenWhenShown && chat.usable { beginListening() }
       case .status:
         heardBack()
-        // Refused with the words (a file that did not arrive whole), they are back in the box, and so are the files.
-        // Taken by a Stop before KOS read them, the words are back in the box too, with what went with them.
-        let status = try? call.params(ChatStatus.self)
-        if let status, status.unread != nil {
-          tray.giveBack(unread: status.said ?? "")
-        } else if status?.error != nil {
-          tray.giveBack(gone: status?.gone == true)
-        } else if status?.taken == true {
-          tray.kept()
-        }
+        if let status = try? call.params(ChatStatus.self), status.gone == true, let gone = status.turnChat { tray.bringBack(from: gone) }
       case .other:
         if chat.asks.count > asks { haptics.attention() }
         // Decided elsewhere: the glance's row and the Inbox's go as the chat's card does.
@@ -410,6 +400,7 @@ public final class Phone: ObservableObject {
     chat.list = { [weak self] in self?.tell(.list) }
     chat.hears(by: voice)
     chat.withFiles = { [weak self] in self?.tray.files.isEmpty == false }
+    chat.wentBack = { [weak self] words, inSight in self?.tray.giveBack(words, inSight: inSight) }
     tray.added = { [weak self] in self?.chat.letGo() }
     chat.switchTo = { [weak self] id in
       if id != self?.chat.conversation { self?.chat.leaveForAnother() }
@@ -563,7 +554,6 @@ public final class Phone: ObservableObject {
       await sleep(within)
       guard !Task.isCancelled else { return }
       self?.chat.giveBack("KOS did not take that. It may not be reachable now; your words are back in the box.")
-      self?.tray.giveBack()
     }
   }
 
