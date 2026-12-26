@@ -136,7 +136,12 @@ hoc.
   KOS on this Mac. What it hears while KOS works the Mac steers the work,
   and KOS asks before anything those words lead to that it would hold;
   Settings, Voice, During a session, hear only Stop narrows it to "stop".
-  The menu bar icon is a microphone for as long as it is open.
+  The menu bar icon is a microphone for as long as it is on.
+- Mute with the microphone button on the bar or in the chat window, Mute in
+  the menu, or ⌃⌥⌘M in any app; the same unmutes. Muted, the microphone is
+  off and KOS works on. What was half said is not sent: it waits in the box.
+  It stays muted when a session ends by itself; your Stop, or the Mac
+  locking or sleeping, ends the listening and the mute.
 - A message sent while KOS works, typed or spoken, steers it at its next
   step. Typed while you have control, or said under the button or the talk
   key, it also hands the Mac back; what hands-free hears then is sent, and
@@ -198,7 +203,7 @@ which of them happened and why:
 
 | Line | It means |
 | --- | --- |
-| `handsFree on reason=owner`, `handsFree off reason=…` | Hands-free turned on, or off and why: `owner`, `locked or asleep: …`, `paused on this Mac`, `owner, the menu bar panel`, `denied`, `unavailable`, `noStart`. |
+| `handsFree on reason=owner`, `handsFree off reason=…` | Hands-free turned on, or off and why: `owner`, `locked or asleep: …`, `paused on this Mac`, `owner, the menu bar panel`, `stop` (while muted), `denied`, `unavailable`, `noStart`. |
 | `began way=pressed|held|open` | A listening began: a press, the key held, or hands-free. |
 | `recognizer locale=… onDevice=… available=…` | The recognizer made at the first listen, and whether it can work on this Mac. |
 | `audio rate=… channels=… onDevice=…` | The microphone as it was tapped. A rate or channel count of 0 is no input (another app has it). |
@@ -207,7 +212,8 @@ which of them happened and why:
 | `recognizer error domain=… code=… quiet=… hadResult=…` | Apple's error as it came. `quiet=true` is its own ordinary end (silence, its time limit). |
 | `ended route=…  chars=N [segments=N]` | How the thing said ended: `final`, `error`, `timeout` (no last result came), `noStart` (a held key's recognizer would not start again), `cancel reason=…`, `silence` (a press nobody spoke into for twenty seconds). `segments` above 1 is the recognizer starting over mid-sentence, or being started again under a held key: joined, not lost. |
 | `sent chars=N duringSession=… byHand=…` | The words went to KOS. `byHand=false` is hands-free, which hands no paused session back. |
-| `dropped reason=working|stopped|tookOver chars=N`, `kept chars=N inBox=…` | Not sent on purpose, and whether the words were put in the box. |
+| `dropped reason=working|stopped|muted|tookOver chars=N`, `kept chars=N inBox=…` | Not sent on purpose, and whether the words were put in the box. |
 | `restart afterMs=N [failures=N] [way=…]` | It listens again after that wait: the recognizer ended by itself, or failed and is being tried again. |
+| `muted chars=N`, `unmuted` | The owner muted the microphone, with how much was half heard, or unmuted it. |
 | `session live`, `session over` | KOS began or stopped working this Mac. |
 

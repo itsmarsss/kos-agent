@@ -103,6 +103,9 @@ window.fetch = async (input, init) => {
   const url = new URL(String(input instanceof Request ? input.url : input), location.href);
   while (window.HOLD && new RegExp(window.HOLD).test(url.pathname)) await new Promise((r) => setTimeout(r, 30));
   const key = url.pathname + url.search;
+  // A read of a path the fixture does not hold is answered as the host answers one it does not serve: 404, which each reader handles; never an empty 200 a page would take for its data.
+  const known = key in answers || url.pathname in byPath;
+  if (!known && (init?.method ?? "GET") === "GET" && !(input instanceof Request && input.method !== "GET")) return new Response(JSON.stringify({ error: "not found" }), { status: 404, headers: { "content-type": "application/json" } });
   let body = key in answers ? answers[key] : url.pathname in byPath ? byPath[url.pathname] : {};
   if (window.PATCH[url.pathname]) body = window.PATCH[url.pathname](body);
   if (url.pathname === "/api/status") body = { ...body, drawn: theme };
@@ -144,6 +147,9 @@ if (new URLSearchParams(location.search).has("installed")) Object.defineProperty
 window.TOUCHES = [];
 window.starts = () => window.TOUCHES.map((t) => ({ x: t.x, prevented: t.e.defaultPrevented }));
 addEventListener("touchstart", (e) => window.TOUCHES.push({ x: e.touches[0].clientX, e }), { capture: true, passive: true });
+// How the last touch ended, in this document: a swipe the browser kept for itself ends in a cancel, or in another page.
+window.ended = null;
+for (const type of ["touchend", "touchcancel"]) addEventListener(type, () => (window.ended = type), { capture: true, passive: true });
 `;
 
 const DESK = { width: 1280, height: 800 };
@@ -199,15 +205,15 @@ describe.skipIf(!CHROME)("the dashboard's frame, in a real Chrome", () => {
   };
   const box = (sel: string): Promise<Box | null> => value<Box | null>(`boxOf(${JSON.stringify(sel)})`);
   const touch = (type: string, x: number, y: number): Promise<Record<string, unknown>> => raw("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" || type === "touchCancel" ? [] : [{ x, y }] });
-  /** A finger from `x0` across to `x1`, the menu read at the end of the move, still held, and again once it has let go and settled. */
-  const drag = async (x0: number, x1: number, end: "touchEnd" | "touchCancel" = "touchEnd"): Promise<{ held: MenuAt; after: MenuAt }> => {
-    await touch("touchStart", x0, 420);
+  /** A finger from `x0` across to `x1` at `y`, `fall` px down as it goes, the menu read at the end of the move, still held, and again once it has let go and settled. */
+  const drag = async (x0: number, x1: number, end: "touchEnd" | "touchCancel" = "touchEnd", y = 420, fall = 0): Promise<{ held: MenuAt; after: MenuAt }> => {
+    await touch("touchStart", x0, y);
     for (let i = 1; i <= 12; i++) {
-      await touch("touchMove", x0 + ((x1 - x0) * i) / 12, 420);
+      await touch("touchMove", x0 + ((x1 - x0) * i) / 12, y + (fall * i) / 12);
       await pause(16);
     }
     const held = await value<MenuAt>(MENU);
-    await touch(end, x1, 420);
+    await touch(end, x1, y + fall);
     await pause(500);
     return { held, after: await value<MenuAt>(MENU) };
   };
@@ -219,7 +225,7 @@ describe.skipIf(!CHROME)("the dashboard's frame, in a real Chrome", () => {
     const answers = readFileSync(join(here, "phonetaps.fixture.json"), "utf8");
     host = createServer((req, res) => {
       if ((req.url ?? "").startsWith("/app.js")) return void res.writeHead(200, { "content-type": "text/javascript" }).end(app);
-      res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><script>${CLOCK}window.ANSWERS = ${answers};${PATCHES}${PAGE}</script></head><body><div id="root"></div><script type="module" src="/app.js"></script></body></html>`);
+      res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><script>${CLOCK}window.ANSWERS = ${answers};${PATCHES}${PAGE}</script></head><body><div id="root" data-phone=""></div><script type="module" src="/app.js"></script></body></html>`);
     });
     await new Promise<void>((r) => host.listen(0, "127.0.0.1", r));
     base = `http://127.0.0.1:${(host.address() as { port: number }).port}`;
@@ -291,17 +297,51 @@ describe.skipIf(!CHROME)("the dashboard's frame, in a real Chrome", () => {
       const waiting = { bar: await box(".page-bar"), side: await box(".set-side"), strip: await box(".set-pane > .status-strip"), card: await value<Box>(FIRST_CARD), title: await value<string>(`document.querySelector(".page-bar").textContent`) };
       // Nothing that waits is in the rail's column or over the whole window: it is the pane's.
       expect(await value<boolean>(`[...document.querySelectorAll(".skeleton")].every((s) => !!s.closest(".set-pane"))`)).toBe(true);
+      // Where the first card is on each frame from the one the read page is first drawn in.
+      await value(`(window.__way = [], (function frame() { const card = document.querySelector(".set-pane .settings-card:not([aria-hidden], [role])"); if (card && !document.querySelector('.set-pane [role="status"][aria-label="Loading"]')) window.__way.push(card.getBoundingClientRect().top); if (window.__way.length < 90) requestAnimationFrame(frame); })(), true)`);
       await value(`(window.HOLD = null, true)`);
-      await until(`!document.querySelector('.set-pane [role="status"][aria-label="Loading"]') && !!document.querySelector(".set-pane > .status-strip")`, "the settings read");
-      await pause(400);
+      await until(`!document.querySelector('.set-pane [role="status"][aria-label="Loading"]') && !!document.querySelector(".set-pane .status-strip")`, "the settings read");
+      await pause(900);
       const read = { bar: await box(".page-bar"), side: await box(".set-side"), strip: await box(".set-pane > .status-strip"), card: await value<Box>(FIRST_CARD), title: await value<string>(`document.querySelector(".page-bar").textContent`) };
       expect(waiting.title).toBe(read.title);
       for (const part of ["bar", "side", "strip"] as const) {
-        if (size === PHONE && part === "side") continue;
+        // A phone draws neither the rail beside the pane nor the strip of facts over it.
+        if (size === PHONE && (part === "side" || part === "strip")) continue;
         for (const k of ["x", "y", "w", "h"] as const) expect(waiting[part]![k], `${part} ${k}`).toBeCloseTo(read[part]![k], 0);
       }
       // The first card starts where the read one does, as wide; how tall is its rows'.
-      for (const k of ["x", "y", "w"] as const) expect(waiting.card![k], `card ${k}`).toBeCloseTo(read.card![k], 0);
+      for (const k of ["x", "w"] as const) expect(waiting.card![k], `card ${k}`).toBeCloseTo(read.card![k], 0);
+      if (size !== PHONE) {
+        expect(waiting.card!.y, "card y").toBeCloseTo(read.card!.y, 0);
+        return;
+      }
+      // A phone keeps of the strip only a fact that waits on the owner, known once read (here, no provider key). It never
+      // moves the cards at once. Read for the first time, it opens to its height from where the first card waited: the card
+      // is first drawn where it waited, and is seen on its way down before it rests under the strip.
+      const kept = (await box(".set-pane .status-kept"))!;
+      expect(kept.h).toBeGreaterThan(20);
+      expect(kept.y).toBeCloseTo(waiting.card!.y, 0);
+      expect(read.card!.y).toBeCloseTo(kept.y + kept.h, 0);
+      const way = await value<number[]>("window.__way");
+      expect(way[0], "the card's first frame").toBeLessThan(waiting.card!.y + 8);
+      expect(way.filter((y) => y > waiting.card!.y + 2 && y < read.card!.y - 2).length, "frames on the way").toBeGreaterThanOrEqual(2);
+      // Opened again, the page is drawn from what it kept: the strip is there with the first frame, before KOS answers, and nothing moves when it does.
+      await value(`(location.hash = "#/chats", true)`);
+      await until(`!document.querySelector(".set-pane")`, "Settings left");
+      await value(`(window.HOLD = "^/api/(settings|secrets|connections|devices)", location.hash = "#/settings/models", true)`);
+      await until(`!!document.querySelector(".set-pane .settings-card")`, "the kept page");
+      // The strip is in the page as it is first drawn; where things rest is read once the page's own arrival is over, the reads still held.
+      // Its whole height in that same first look: a strip opening from nothing on a second visit would be caught here.
+      const drawn = await value<{ kept: number; loading: boolean }>(`({ kept: document.querySelector(".set-pane .status-kept")?.offsetHeight ?? 0, loading: !!document.querySelector('.set-pane [role="status"][aria-label="Loading"]') })`);
+      expect(drawn.loading).toBe(false);
+      expect(drawn.kept, "the kept strip, in the first frame").toBeCloseTo(kept.h, 0);
+      await pause(600);
+      const first = await value<{ kept: number; card: number }>(`({ kept: document.querySelector(".set-pane .status-kept")?.getBoundingClientRect().height ?? 0, card: ${FIRST_CARD}.y })`);
+      expect(first.kept, "the kept strip, before the read").toBeCloseTo(kept.h, 0);
+      expect(first.card).toBeCloseTo(read.card!.y, 0);
+      await value(`(window.HOLD = null, true)`);
+      await pause(600);
+      expect((await value<Box>(FIRST_CARD)).y, "card y, once read again").toBeCloseTo(read.card!.y, 0);
     }, 60_000);
 
     it(`Settings on ${name}: a tab's own late reads hold their place too (Devices, Connections' accounts, System's version)`, async () => {
@@ -309,7 +349,10 @@ describe.skipIf(!CHROME)("the dashboard's frame, in a real Chrome", () => {
       // From another page, so Settings reads its devices as the tab opens: once the page has them the tab draws them at once, with nothing to wait for.
       await open("/chats", ".chats-foot-btn");
       for (const [tab, hold, waitingSel, readSel] of [
-        ["devices", "^/api/devices", '.set-pane > .status-strip[role="status"]', ".set-pane > .status-strip:not([role])"],
+        // A phone draws no strip where nothing waits on the owner (no device is behind): its first card is what holds its place.
+        size === PHONE
+          ? ["devices", "^/api/devices", ".set-pane .settings-card[aria-hidden]", ".set-pane .settings-card:not([role]):not([aria-hidden])"]
+          : ["devices", "^/api/devices", '.set-pane > .status-strip[role="status"]', ".set-pane > .status-strip:not([role])"],
         ["connections", "^/api/connections", '.set-pane .settings-card[role="status"]', ".set-pane .settings-card:not([role]):not([aria-hidden])"],
       ] as const) {
         await value(`(window.HOLD = ${JSON.stringify(hold)}, location.hash = "#/settings/${tab}", true)`);
@@ -322,7 +365,7 @@ describe.skipIf(!CHROME)("the dashboard's frame, in a real Chrome", () => {
         const read = await value<Box>(`(() => { const r = document.querySelector(${JSON.stringify(readSel)}).getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; })()`);
         for (const k of ["x", "y", "w"] as const) expect(waiting[k], `${tab} ${k}`).toBeCloseTo(read[k], 0);
         // A strip is the same tiles: as tall too.
-        if (tab === "devices") expect(waiting.h).toBeCloseTo(read.h, 0);
+        if (tab === "devices" && size !== PHONE) expect(waiting.h).toBeCloseTo(read.h, 0);
       }
       // System: the Version card keeps its frame, so the Restart card under it does not move as it is read.
       const restartTop = `(() => { const c = [...document.querySelectorAll(".set-pane .settings-card")].find((x) => x.querySelector(".settings-card-title")?.textContent === "Restart"); return c ? c.getBoundingClientRect().top + document.querySelector(".set-pane-scroll").scrollTop + scrollY : null; })()`;
@@ -360,10 +403,14 @@ describe.skipIf(!CHROME)("the dashboard's frame, in a real Chrome", () => {
       expect(m.rows).toHaveLength(3);
       for (const row of m.rows) {
         expect(row.words, "a row's words").toBeCloseTo(left, 0);
-        expect(row.action, "a row's action").toBeCloseTo(right, 0);
-        // How long, then the kit's gap, then what to do: never butted together.
-        expect(row.trail).toBeGreaterThan(0);
-        expect(row.gap).toBeCloseTo(row.trail, 0);
+        // A phone's row draws no button: what to do is in its long press menu (kit.css, a phone's rows).
+        if (size === PHONE) expect(row.action, "a row's action, not drawn").toBe(0);
+        else {
+          expect(row.action, "a row's action").toBeCloseTo(right, 0);
+          // How long, then the kit's gap, then what to do: never butted together.
+          expect(row.trail).toBeGreaterThan(0);
+          expect(row.gap).toBeCloseTo(row.trail, 0);
+        }
         if (row.line) {
           expect(row.line[0]).toBeCloseTo(left, 0);
           expect(row.line[1]).toBeCloseTo(right, 0);
@@ -401,7 +448,7 @@ describe.skipIf(!CHROME)("the dashboard's frame, in a real Chrome", () => {
     await pause(200);
     // Still open once the finger lifts, the page where it was, and its rows a finger's height.
     const menu = await value<{ rows: string[]; least: number; hash: string }>(`({ rows: [...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map((e) => e.textContent), least: Math.min(...[...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map((e) => e.getBoundingClientRect().height)), hash: location.hash })`);
-    expect(menu.rows).toEqual(["Open", "Dismiss"]);
+    expect(menu.rows).toEqual(["Open", "Put KOS on it", "Dismiss"]);
     expect(menu.least).toBeGreaterThanOrEqual(44);
     expect(menu.hash).toBe("#/home");
     const dismiss = await value<{ x: number; y: number }>(`(() => { const r = [...document.querySelectorAll('[role="menu"] [role="menuitem"]')].find((e) => e.textContent === "Dismiss").getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
@@ -555,10 +602,42 @@ describe.skipIf(!CHROME)("the dashboard's frame, in a real Chrome", () => {
     expect(await value<{ x: number; prevented: boolean }>(`starts().at(-1)`)).toEqual({ x: at.x, prevented: true });
     await touch("touchEnd", at.x, at.y);
     await pause(300);
-    expect(await value<string[]>(`[...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map((e) => e.textContent)`)).toEqual(["Open", "Dismiss"]);
+    expect(await value<string[]>(`[...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map((e) => e.textContent)`)).toEqual(["Open", "Put KOS on it", "Dismiss"]);
     expect(await value<string>(`location.hash`)).toBe("#/home");
     expect(await value<number>(`POSTED.length`)).toBe(posted);
   }, 60_000);
+
+  it("a phone in a tab: a swipe across a list, a chat, the calendar's grid or a strip of chips is never the browser's Back; from the edge it opens the menu", async () => {
+    await frame({ width: 375, height: 812 }, 0);
+    // Each route, what says it is drawn, what is swiped where that is not the middle of the window, and whether it is pushed over its list.
+    const PAGES: Array<{ route: string; ready: string; on?: string; pushed?: true }> = [
+      { route: "/home", ready: ".panel" },
+      { route: "/chats", ready: ".chats-foot-btn" },
+      { route: "/chats/primary%3Aowner", ready: ".composer-box", pushed: true },
+      { route: "/project/bakery", ready: ".project-ov-ask" },
+      { route: "/inbox", ready: ".list-row" },
+      { route: "/settings/general", ready: ".settings-card", pushed: true },
+      { route: "/files", ready: ".finder .list-row" },
+      { route: "/calendar?view=week", ready: ".cal-grid-scroll", on: ".cal-grid-scroll" },
+      { route: "/inbox", ready: ".list-filter-bar .chips", on: ".list-filter-bar .chips" },
+    ];
+    for (const { route, ready, on, pushed } of PAGES) {
+      // A page before it to go Back to.
+      await open("/usage", ".page-bar");
+      await open(route, ready);
+      const page = await value<string>(`location.href`);
+      const at = !on ? 420 : await value<number>(`(() => { const r = document.querySelector(${JSON.stringify(on)}).getBoundingClientRect(); return Math.round(r.top + Math.min(r.height, innerHeight - r.top) / 2); })()`);
+      if (on) expect(await value<boolean>(`!!document.elementFromPoint(150, ${at})?.closest(${JSON.stringify(on)})`), `${on} under the finger`).toBe(true);
+      // Across the middle both ways and on a slant, then in from the edge, where a page pushed over its list is pulled back instead (PagePush).
+      for (const [x0, x1, fall] of [[150, 370, 0], [300, 10, 0], [150, 370, 60], ...(pushed ? [] : [[5, 370, 0]])] as Array<[number, number, number]>) {
+        const swiped = await drag(x0, x1, "touchEnd", at, fall);
+        const which = `${route}, ${x0} to ${x1}, ${fall} down`;
+        expect(swiped.after.page, which).toBe(page);
+        expect(swiped.after.ended, which).toBe("touchend");
+        expect(swiped.after.open, which).toBe(x0 === 5);
+      }
+    }
+  }, 120_000);
 
   for (const [name, safe] of [["in a tab", 0], ["with a home indicator", SAFE]] as const) {
     it(`a phone ${name}: the app, the menu and its dim reach the window's foot; the menu stops at open and at shut; nothing pans sideways`, async () => {
@@ -574,6 +653,8 @@ describe.skipIf(!CHROME)("the dashboard's frame, in a real Chrome", () => {
       // In from the edge, far past open: it follows the finger to open and stops dead there.
       const out = await drag(5, 370);
       expect(out.held.left).toBe(0);
+      // The swipe was the page's to the end: the browser neither took the touch nor went Back with it.
+      expect({ page: out.after.page, ended: out.after.ended }).toEqual({ page: out.held.page, ended: "touchend" });
       expect(out.after).toMatchObject({ open: true, left: 0, held: "" });
       for (const m of [out.held, out.after]) expect(m.pan).toBe(0);
       expect(out.after.sideFoot).toBeCloseTo(size.height, 0);
@@ -626,8 +707,11 @@ interface MenuAt {
   width: number;
   open: boolean;
   held: string;
+  /** The address of the document it was read in, and how the last touch in it ended. */
+  page: string;
+  ended: string | null;
   sideFoot: number;
   dimFoot: number | null;
   pan: number;
 }
-const MENU = `(() => { const s = document.querySelector(".side"), r = s.getBoundingClientRect(), dim = document.querySelector(".side-backdrop"); return { left: Math.round(r.left), width: Math.round(r.width), open: s.classList.contains("is-open"), held: s.style.transform, sideFoot: r.bottom, dimFoot: dim ? dim.getBoundingClientRect().bottom : null, pan: document.scrollingElement.scrollLeft + visualViewport.pageLeft }; })()`;
+const MENU = `(() => { const s = document.querySelector(".side"), r = s.getBoundingClientRect(), dim = document.querySelector(".side-backdrop"); return { left: Math.round(r.left), width: Math.round(r.width), open: s.classList.contains("is-open"), held: s.style.transform, page: location.href, ended: window.ended, sideFoot: r.bottom, dimFoot: dim ? dim.getBoundingClientRect().bottom : null, pan: document.scrollingElement.scrollLeft + visualViewport.pageLeft }; })()`;

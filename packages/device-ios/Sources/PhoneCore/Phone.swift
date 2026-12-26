@@ -213,7 +213,7 @@ public final class Phone: ObservableObject {
     // Words on their way when the line dropped were never taken: they go back to the owner.
     if !online && wasOnline { board.dashboard.reset() }
     if !online && wasOnline && !chat.sending.isEmpty {
-      chat.giveBack("The line to KOS dropped. Your words are back in the box.")
+      chat.giveBack(chat.sentFromHere ? "The line to KOS dropped. Your words are back in the box." : "The line to KOS dropped.")
       tray.giveBack()
     }
   }

@@ -99,7 +99,7 @@ describe.skipIf(!CHROME)("the presenter view and its audience window in a real C
       if (url.startsWith("/app.js")) return void res.writeHead(200, { "content-type": "text/javascript" }).end(app);
       if (url.startsWith("/page-lib/kos-deck.js")) return void res.writeHead(200, { "content-type": "text/javascript" }).end(deckRuntime);
       if (url.startsWith("/api/pages/pitch")) return void res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(DECK));
-      res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><body style="margin:0"><div id="root"></div><script type="module" src="/app.js"></script></body>`);
+      res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><body style="margin:0"><div id="root" data-phone=""></div><script type="module" src="/app.js"></script></body>`);
     });
     await new Promise<void>((r) => host.listen(0, "127.0.0.1", r));
     base = `http://127.0.0.1:${(host.address() as { port: number }).port}`;

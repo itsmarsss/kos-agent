@@ -167,7 +167,7 @@ describe("the composer's model chip on the chat engine", () => {
     expect(chip.textContent).toContain("Small");
     fireEvent.click(chip);
     expect(options()[0]).toContain("Default: Small");
-    expect(options()[0]).toContain("as Settings, Models sets it");
+    expect(options()[0]).toContain("from Settings, Models");
   });
 
   it("says on the chip itself when the engine is signed out", async () => {

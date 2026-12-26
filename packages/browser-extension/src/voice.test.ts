@@ -767,6 +767,7 @@ describe("what the owner said", () => {
     const desk = /static let desk = VoiceWords\(([\s\S]*?)\)\n/.exec(swift)?.[1] ?? "";
     // Said in `desk` itself, or as the default every device's wording takes.
     for (const [key, words] of Object.entries(VOICE_WORDS)) expect(desk.includes(`${key}: "${words}"`) || swift.includes(`${key}: String = "${words}"`), key).toBe(true);
+    expect(swift).toContain(`static let notKept = "${NOT_KEPT}"`);
     const quoted = (list: string | undefined): string[] => [...(list ?? "").matchAll(/"([^"]+)"/g)].map((m) => m[1]!);
     const stops = quoted(/static let stops: Set<String> = \[([\s\S]*?)\]/.exec(swift)?.[1]);
     const fillers = quoted(/static let fillers: Set<String> = \[([\s\S]*?)\]/.exec(swift)?.[1]);

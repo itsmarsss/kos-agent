@@ -98,7 +98,7 @@ describe.skipIf(!CHROME)("the Secrets page, in a real Chrome", () => {
     const css = ["../../kit/src/kit.css", "../../kit/src/scrollbars.css", "./styles.css", "./touch.css"].map((p) => readFileSync(join(here, p), "utf8")).join("\n");
     host = createServer((req, res) => {
       if ((req.url ?? "").startsWith("/app.js")) return void res.writeHead(200, { "content-type": "text/javascript" }).end(app);
-      res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><html data-theme="light"><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style></head><body><main class="ops"><div class="ops-page ops-page--list" id="root"></div></main><script type="module" src="/app.js"></script></body></html>`);
+      res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><html data-phone="" data-theme="light"><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style></head><body><main class="ops"><div class="ops-page ops-page--list" id="root"></div></main><script type="module" src="/app.js"></script></body></html>`);
     });
     await new Promise<void>((r) => host.listen(0, "127.0.0.1", r));
     base = `http://127.0.0.1:${(host.address() as { port: number }).port}`;
@@ -169,11 +169,11 @@ describe.skipIf(!CHROME)("the Secrets page, in a real Chrome", () => {
     expect(await value<boolean>(`[...document.querySelectorAll(".page-bar .btn--primary")].find((b) => b.textContent === "New secret").disabled`)).toBe(true);
   }, 60_000);
 
-  it("on a phone, keeps 60 px rows inside the window with no column of verbs, and opens a secret as the page", async () => {
+  it("on a phone, keeps 64 px rows inside the window with no column of verbs, and opens a secret as the page", async () => {
     await open(390, 844);
     const rows = await value<{ h: number; right: number; acts: number }[]>(`[...document.querySelectorAll(".list-row")].map((r) => ({ h: Math.round(r.getBoundingClientRect().height), right: r.getBoundingClientRect().right, acts: r.querySelectorAll(".list-row-acts").length }))`);
     for (const r of rows) {
-      expect(r.h).toBe(60);
+      expect(r.h).toBe(64);
       expect(r.right).toBeLessThanOrEqual(390);
       expect(r.acts).toBe(0);
     }

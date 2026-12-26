@@ -1,6 +1,6 @@
 import { timeWords } from "@kos/shared";
 import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
-import { Pill, SettingRow, SettingsCard, SettingsLoading, StatusStrip, Switch, toast, type ToastHandle, type Tone } from "@kos/kit";
+import { HowTo, Pill, SettingRow, SettingsCard, SettingsLoading, StatusStrip, Switch, toast, type ToastHandle, type Tone } from "@kos/kit";
 
 import type { SecretSummary } from "@kos/shared";
 
@@ -55,17 +55,18 @@ function PhoneRow({ settings, lan, onChange }: { settings: ComputerSettings; lan
       label="Phones on this Wi-Fi"
       scope="mac-host"
       onVm="explain"
-      explain="Phones reach this KOS over Tailscale, at the address you open the dashboard at. A VM has no home Wi-Fi."
+      explain="On a VM, phones reach KOS over Tailscale, at the dashboard's address."
       description={
         lan?.error ??
         `${
           lan?.forced
-            ? `On, set by KOS_DEVICE_LAN on the host. ${where ?? ""}`
-            : on
-              ? `KOS for iPhone reaches KOS at ${where ?? "its own address."} Only pairing and the device line answer there; the dashboard stays on this computer.`
-              : "Off by default. On, KOS for iPhone on your home Wi-Fi can pair and chat with KOS over a line of its own, encrypted and pinned at pairing; the dashboard stays on this computer."
-        } ${SHARED_WIFI}`
+            ? `Set by KOS_DEVICE_LAN on the host. ${where ?? ""} `
+            : on && where
+              ? `At ${where} `
+              : ""
+        }${SHARED_WIFI}`
       }
+      about="KOS for iPhone on your home Wi-Fi pairs and chats with KOS over a line of its own, encrypted and pinned at pairing. Only pairing and that line answer there; the dashboard stays on this computer."
     >
       <Switch label="Phones on this Wi-Fi" on={on} disabled={lan?.forced === true} onChange={(next) => onChange({ lan: next }, `Phones on this Wi-Fi: ${next ? "on" : "off"}`)} />
     </Row>
@@ -79,7 +80,7 @@ function PhoneRow({ settings, lan, onChange }: { settings: ComputerSettings; lan
  * their own in it, and during render rather than in an effect: an effect
  * that copied the value in could run after the first keystroke and erase it.
  */
-function PushText({ label, hint, field, value, placeholder, disabled, onSave }: { label: string; hint: string; field: keyof PushSettings; value: string; placeholder: string; disabled: boolean; onSave: (patch: Partial<PushSettings>, words: string) => void }): ReactElement {
+function PushText({ label, field, value, placeholder, disabled, onSave }: { label: string; field: keyof PushSettings; value: string; placeholder: string; disabled: boolean; onSave: (patch: Partial<PushSettings>, words: string) => void }): ReactElement {
   const [draft, setDraft] = useState(value);
   const [synced, setSynced] = useState(value);
   if (value !== synced) {
@@ -92,7 +93,7 @@ function PushText({ label, hint, field, value, placeholder, disabled, onSave }: 
     if (next !== value) onSave({ [field]: next }, next ? `${label} set to ${next}` : `${label} cleared`);
   };
   return (
-    <SettingRow label={label} description={hint} wide>
+    <SettingRow label={label} wide>
       <input
         className="kos-input"
         aria-label={label}
@@ -114,8 +115,8 @@ function PushText({ label, hint, field, value, placeholder, disabled, onSave }: 
 /** Where push stands, in the owner's words: what is wrong, where it is set, or that it is on. */
 export function pushStanding(push: PushStatus): string {
   if (push.problem) return push.problem;
-  if (push.configured) return push.source === "env" ? "On, set when KOS was started. Each iPhone with notifications on gets KOS's asks, to approve or deny from the lock screen." : "On. Each iPhone with notifications on gets KOS's asks, to approve or deny from the lock screen.";
-  return "Off. To get KOS's asks on an iPhone's lock screen, you need an Apple developer account and a push key from Apple; the fields below say where each part comes from.";
+  if (push.configured) return push.source === "env" ? "On, set when KOS was started." : "KOS's asks reach each iPhone's lock screen.";
+  return "Needs an Apple developer account and a push key.";
 }
 
 /** A phone's notifications, in a few words: on, off on the phone, or waiting on KOS's APNs key. */
@@ -185,6 +186,19 @@ export function updateWords(d: PairedDevice): { pill: string; tone: Tone; why?: 
   return { pill: "Behind", tone: "warn", ...(why ? { why } : {}) };
 }
 
+/**
+ * Copies a command to run by hand and says so. Where the page has no
+ * clipboard (a plain-HTTP origin that is not this computer, as over a
+ * tailnet) or the browser refuses, the command itself is said and stays
+ * until put away, to be read and typed.
+ */
+export function copyCommand(command: string): void {
+  const byHand = (): void => void toast.info("Run this on the device", { description: command, duration: null });
+  const wrote = navigator.clipboard?.writeText(command);
+  if (!wrote) return byHand();
+  void wrote.then(() => toast.success("Copied the update command"), byHand);
+}
+
 /** Whether Update now can do anything for it: a Chrome or a Mac on this computer that KOS has a newer build for. */
 export function canUpdate(d: PairedDevice): boolean {
   const u = d.update;
@@ -201,9 +215,9 @@ export function describeDevice(d: PairedDevice, now = Date.now()): string {
   if (!d.online) return d.lastSeen ? `Offline, last seen ${timeWords(d.lastSeen, now)}` : browser ? "Never connected. Pair it from KOS for Chrome." : "Never connected. Open KOS for Mac on it.";
   const parts = [
     browser && d.cloud
-      ? "KOS's cloud browser, a Chromium beside KOS on its server, through KOS for Chrome; you watch and take over in its viewer"
+      ? "A Chromium on KOS's server; watch and take over in its viewer"
       : browser
-      ? `Your own Chrome${d.os ? ` on ${d.os}` : ""}, through KOS for Chrome; not KOS's browser`
+      ? `Your own Chrome${d.os ? ` on ${d.os}` : ""}`
       : `Your computer${[platformName(d.platform), d.os].filter(Boolean).length ? `, ${[platformName(d.platform), d.os].filter(Boolean).join(" ")}` : ""}, through KOS for Mac`,
     browser && d.consent !== "kos" ? "asks in Chrome" : d.consent === "kos" ? "starts through your approvals" : "asks on the computer",
     missing(d),
@@ -216,6 +230,14 @@ export function describeDevice(d: PairedDevice, now = Date.now()): string {
   return parts.join(" · ");
 }
 
+
+/** A device in one line, for a phone's row: what it runs and the app it comes through, and when it was last seen if it is away. */
+export function deviceMeta(d: PairedDevice, now = Date.now()): string {
+  const what = d.kind === "browser" ? (d.cloud ? "Cloud browser" : ["Chrome", d.os].filter(Boolean).join(" on ")) : [platformName(d.platform), d.os].filter(Boolean).join(" ");
+  const app = d.kind === "phone" ? "KOS for iPhone" : d.kind === "browser" ? "KOS for Chrome" : "KOS for Mac";
+  const seen = d.online ? undefined : d.lastSeen ? `seen ${timeWords(d.lastSeen, now)}` : "never connected";
+  return [what, app, seen].filter(Boolean).join(" · ");
+}
 
 /**
  * Asks pushed to phones: the APNs key's id, the team, the app's bundle id,
@@ -233,13 +255,24 @@ function PushRules({ push, onSave }: { push: PushStatus; onSave: (patch: Partial
   if (p.secret && !secrets.some((s) => s.handle === p.secret)) options.push({ value: p.secret, label: p.secret, hint: "not in the vault" });
   return (
     <>
-      <SettingRow label="Phone notifications" pills={<Pill tone={push.problem ? "warn" : push.configured ? "ok" : "muted"}>{push.problem ? "Not working" : push.configured ? "On" : "Off"}</Pill>} description={pushStanding(push)} />
-      <SettingRow label="APNs key" description="The .p8 file's text, added on the Secrets page as a note. KOS reads it from the vault and never shows it." wide>
+      <SettingRow label="Phone notifications" pills={<Pill tone={push.problem ? "warn" : push.configured ? "ok" : "muted"}>{push.problem ? "Not working" : push.configured ? "On" : "Off"}</Pill>} description={pushStanding(push)}
+        below={
+          <HowTo label="How to fill these in">
+            <ol>
+              <li>APNs key: the .p8 file's text, added on the Secrets page as a note.</li>
+              <li>Key ID: the 10 letters and digits Apple shows beside the key.</li>
+              <li>Team ID: your Apple developer team's, under Membership.</li>
+              <li>Bundle ID: KOS for iPhone's, as its Xcode target signs it.</li>
+            </ol>
+          </HowTo>
+        }
+      />
+      <SettingRow label="APNs key" wide>
         <Select label="APNs key" value={p.secret} options={options} disabled={fromEnv} onChange={(secret) => onSave({ secret }, secret ? "APNs key chosen" : "APNs key cleared")} />
       </SettingRow>
-      <PushText label="Key ID" field="keyId" value={p.keyId} placeholder="ABC123DEFG" disabled={fromEnv} onSave={onSave} hint="The 10 letters and digits Apple shows beside the key." />
-      <PushText label="Team ID" field="teamId" value={p.teamId} placeholder="DEF123GHIJ" disabled={fromEnv} onSave={onSave} hint="Your Apple developer team's, under Membership." />
-      <PushText label="Bundle ID" field="topic" value={p.topic} placeholder="com.you.kos-phone" disabled={fromEnv} onSave={onSave} hint="KOS for iPhone's, as its Xcode target signs it." />
+      <PushText label="Key ID" field="keyId" value={p.keyId} placeholder="ABC123DEFG" disabled={fromEnv} onSave={onSave} />
+      <PushText label="Team ID" field="teamId" value={p.teamId} placeholder="DEF123GHIJ" disabled={fromEnv} onSave={onSave} />
+      <PushText label="Bundle ID" field="topic" value={p.topic} placeholder="com.you.kos-phone" disabled={fromEnv} onSave={onSave} />
     </>
   );
 }
@@ -269,6 +302,20 @@ function DeviceRow({ device, push, onChanged }: { device: PairedDevice; push: Pu
     <MenuRow
       label={device.name}
       field="Devices"
+      {...(name === null
+        ? {
+            phone: {
+              meta: deviceMeta(device),
+              note: missing(device) ?? (current ? undefined : update?.why),
+              actions: [
+                ...(device.session ? [{ label: "Stop", act: () => void api.stopDevice(device.id).then(onChanged, onChanged) }] : []),
+                ...(canUpdate(device) ? [{ label: device.update?.reason === "signing" ? "Update anyway" : "Update now", act: () => void api.updateDevice(device.id).then(onChanged, onChanged) }] : []),
+                // One that only updates by hand: the note says why, this is how.
+                ...(command ? [{ label: "Copy the update command", act: () => copyCommand(command) }] : []),
+              ],
+            },
+          }
+        : {})}
       actions={[
         { label: "Rename", act: () => setName(device.name) },
         { label: "Remove", danger: true, act: () => void api.removeDevice(device.id).then(onChanged, onChanged), confirm: { text: `Unpair ${device.name}? KOS forgets its key and cannot use it until you pair it again.`, yes: `Remove ${device.name}` } },
@@ -320,18 +367,20 @@ function DeviceRow({ device, push, onChanged }: { device: PairedDevice; push: Pu
  * On a VM that folder is not on the owner's computer: they build from a clone.
  */
 function GetTheApps({ mac }: { mac: boolean }): ReactElement {
-  const where = mac ? "KOS's folder" : "a clone of KOS on your Mac";
   return (
     <SettingRow
       label="Get the apps"
-      description={`Neither app is in a store yet: each is made from ${where}, once. Do this first, then Add a device.`}
       below={
         <div className="device-get">
-          <p className="hint">KOS for Mac lets KOS work a Mac. {mac ? "Open Terminal in KOS's folder" : "Clone KOS on your Mac, open Terminal in it"} and paste this; it builds the app and puts it in Applications:</p>
-          <CommandLine command="packages/device-macos/scripts/bundle.sh --install" />
-          <p className="hint">
-            KOS for Chrome lets KOS work in tabs of your own Chrome. {mac ? "" : "Build it in that clone with pnpm build, then: "}In Chrome, open chrome://extensions, turn on Developer mode, press Load unpacked, and pick packages/browser-extension/dist in {mac ? "KOS's folder" : "the clone"}.
-          </p>
+          <HowTo label="How to install KOS for Mac">
+            <p>{mac ? "Open Terminal in KOS's folder" : "Clone KOS on your Mac, open Terminal in it"} and paste this.</p>
+            <CommandLine command="packages/device-macos/scripts/bundle.sh --install" />
+          </HowTo>
+          <HowTo label="How to install KOS for Chrome">
+            <p>
+              {mac ? "In" : "Build it in that clone with pnpm build, then in"} chrome://extensions turn on Developer mode, press Load unpacked, and pick packages/browser-extension/dist in {mac ? "KOS's folder" : "the clone"}.
+            </p>
+          </HowTo>
         </div>
       }
     />
@@ -357,21 +406,25 @@ function PairingCode({ code, now, mac, onDone }: { code: DeviceCode; now: number
           : "This code has expired. Make another."}
       </p>
       {left > 0 && code.cloud && (
-        <p className="hint">
-          In the cloud browser's viewer: open KOS for Chrome from the puzzle piece, paste the link from Copy link, name it Cloud browser, and Pair. It pairs as KOS's cloud browser: KOS works in it, and nothing typed or decided there speaks for you.
-        </p>
+        <>
+          <p className="hint">Nothing typed or decided in the cloud browser speaks for you.</p>
+          <HowTo label="How to pair it">
+            <p>In the cloud browser's viewer: open KOS for Chrome from the puzzle piece, paste the link from Copy link, name it Cloud browser, and Pair.</p>
+          </HowTo>
+        </>
       )}
       {left > 0 && !code.cloud && (
-        <ol className="device-steps hint">
-          {mac && <li>On this Mac: press Open KOS for Mac below, and it pairs on its own.</li>}
-          <li>{mac ? "On another Mac" : "On a Mac"}: open KOS for Mac, choose Add a KOS, and paste the link from Copy link. Or type this KOS's address, {origin}, and the code.</li>
-          <li>In Chrome: open KOS for Chrome from the toolbar, choose Add a KOS, and paste the same link.</li>
-        </ol>
+        <HowTo label="How to pair">
+          <ol>
+            {mac && <li>On this Mac: press Open KOS for Mac, and it pairs on its own.</li>}
+            <li>{mac ? "On another Mac" : "On a Mac"}: open KOS for Mac, choose Add a KOS, and paste the link from Copy link. Or type this KOS's address, {origin}, and the code.</li>
+            <li>In Chrome: open KOS for Chrome from the toolbar, choose Add a KOS, and paste the same link.</li>
+          </ol>
+        </HowTo>
       )}
-      {code.lan && left > 0 && (
+      {code.lan && !code.cloud && left > 0 && (
         <p className="hint">
-          On an iPhone on this Wi-Fi, paste the phone link into KOS for iPhone, or enter {code.lan.url} and this code. Check your iPhone shows{" "}
-          <strong>{code.lan.words}</strong> before you pair.
+          iPhone on this Wi-Fi: {code.lan.url}. Check it shows <strong>{code.lan.words}</strong> before you pair.
         </p>
       )}
       <div className="set-inline">
@@ -383,7 +436,7 @@ function PairingCode({ code, now, mac, onDone }: { code: DeviceCode; now: number
         <button type="button" className="btn btn--sm" onClick={() => copy("link", link)}>
           {copied === "link" ? "Link copied" : "Copy link"}
         </button>
-        {code.lan && (
+        {code.lan && !code.cloud && (
           <button type="button" className="btn btn--sm" onClick={() => copy("phone", phoneLink(code.lan!.url, code.code, code.lan!.pin))}>
             {copied === "phone" ? "Phone link copied" : "Copy phone link"}
           </button>
@@ -504,7 +557,7 @@ export function DevicesPanel({ browser, phone, seed }: { browser?: ReactElement;
   };
 
   if (error) return <p className="hint">{error}</p>;
-  if (!devices) return <SettingsLoading cards={[3, 4]} />;
+  if (!devices) return <SettingsLoading cards={[3, 4]} detail={false} />;
   const online = devices.filter((d) => d.online).length;
   const inUse = devices.filter((d) => d.session).length;
   const behind = devices.filter((d) => d.update?.state === "behind").length;
@@ -514,14 +567,14 @@ export function DevicesPanel({ browser, phone, seed }: { browser?: ReactElement;
     <>
       <StatusStrip
         facts={[
-          { label: "Devices", value: devices.length ? `${online} of ${devices.length} online` : "None paired", detail: devices.length ? devices.map((d) => d.name).join(", ") : "Add a device below", ...(devices.length ? { tone: "ok" as const } : {}) },
-          { label: "Sessions", value: inUse ? `${inUse} in use` : "None now", detail: settings ? `KOS asks for ${minutesLabel(settings.askMinutes)}` : "" },
-          { label: "Updates", value: behind ? `${behind} behind` : "Up to date", detail: settings?.autoUpdate ? "Devices update on their own" : "Updated by hand", ...(behind ? { tone: "warn" as const } : {}) },
+          { label: "Devices", value: devices.length ? `${online} of ${devices.length} online` : "None paired", ...(devices.length ? { detail: devices.map((d) => d.name).join(", "), tone: "ok" as const } : {}) },
+          { label: "Sessions", value: inUse ? `${inUse} in use` : "None now" },
+          { label: "Updates", value: behind ? `${behind} behind` : "Up to date", ...(behind ? { tone: "warn" as const } : {}) },
         ]}
       />
       <SettingsCard
         title="Devices"
-        sub="Each asks you before every session, shows you whenever KOS is in control, and pauses the moment you touch the mouse or keyboard."
+        sub="Asks before a session, unless you chose Always allow or Auto's Start sessions too. Click or type on it to pause."
         action={
           code ? undefined : (
             <>
@@ -536,7 +589,7 @@ export function DevicesPanel({ browser, phone, seed }: { browser?: ReactElement;
         }
         {...(joined ? { note: <span>Paired {joined}.</span> } : {})}
       >
-        {devices.length === 0 && !code && <SettingRow label="Nothing paired yet" description="Get KOS for Mac or KOS for Chrome below, then press Add a device." />}
+        {devices.length === 0 && !code && <SettingRow label="Nothing paired yet" />}
         {devices.length === 0 && !code && <GetTheApps mac={mac} />}
         {devices.map((d) => (
           <DeviceRow key={d.id} device={d} push={push} onChanged={load} />
@@ -549,10 +602,10 @@ export function DevicesPanel({ browser, phone, seed }: { browser?: ReactElement;
       </SettingsCard>
       {settings && (
         <SettingsCard title="Sessions">
-          <SettingRow label="KOS asks for" description="When the chat does not say. Each computer can allow less: its own longest session wins." wide>
+          <SettingRow label="KOS asks for" description="Each computer can allow less: its own longest session wins." wide>
             <Select label="KOS asks for" value={String(settings.askMinutes)} options={options.map((m) => ({ value: String(m), label: minutesLabel(m) }))} onChange={(v) => change({ askMinutes: Number(v) }, `KOS asks for ${minutesLabel(Number(v))}`)} />
           </SettingRow>
-          <SettingRow label="Work you did not start may use a computer" description="A schedule, a blob's own timer or a guest in a channel may ask for a session; the computer still asks you first." more="Off by default. On, the Inbox asks instead if you set the computer to.">
+          <SettingRow label="Work you did not start may use a computer" description="A schedule, a blob's own timer or a guest in a channel may ask for a session; the computer asks you first, unless you chose Always allow." about="Off by default. On, the Inbox asks instead if you set the computer to.">
             <Switch label="Work you did not start may use a computer" on={settings.unattended} onChange={(on) => change({ unattended: on }, `Work you did not start may use a computer: ${on ? "on" : "off"}`)} />
           </SettingRow>
         </SettingsCard>
@@ -560,7 +613,7 @@ export function DevicesPanel({ browser, phone, seed }: { browser?: ReactElement;
       {(settings && chrome) || browser ? (
         <SettingsCard title="Browser">
           {settings && chrome && (
-            <SettingRow label="KOS works in" description="When a chat names no Chrome. Naming one in a chat always wins; the side panel works in its own Chrome." more="The cloud browser while it is online, else your Chrome; your Chrome while it is online, else the cloud browser; or KOS asks you which." wide>
+            <SettingRow label="KOS works in" about="When a chat names no Chrome; naming one in a chat always wins, and the side panel works in its own Chrome. Each choice falls back to the other browser while its own is offline." wide>
               <Select label="KOS works in" value={settings.browser} options={BROWSER_CHOICES} onChange={(v) => change({ browser: v as ComputerSettings["browser"] }, `KOS works in ${BROWSER_CHOICES.find((c) => c.value === v)?.label.toLowerCase() ?? v}`)} />
             </SettingRow>
           )}
@@ -583,8 +636,7 @@ export function DevicesPanel({ browser, phone, seed }: { browser?: ReactElement;
         <SettingsCard title="Updates">
           <SettingRow
             label="Update devices on their own"
-            description={mac ? "KOS for Chrome reloads itself once idle; KOS for Mac on this computer is rebuilt and reopened once idle." : "KOS for Chrome reloads itself into KOS's new build once its side panel is idle."}
-            more={mac ? "KOS for Mac rebuilds only when your signing key is set up, so it keeps its permissions. KOS for iPhone updates from Xcode; it says when one is ready." : "A KOS for Mac on another computer updates there. KOS for iPhone updates from Xcode; it says when one is ready."}
+            about={mac ? "KOS for Chrome reloads itself once idle. KOS for Mac on this computer is rebuilt and reopened once idle, only when your signing key is set up, so it keeps its permissions. KOS for iPhone updates from Xcode." : "KOS for Chrome reloads itself once its side panel is idle. A KOS for Mac on another computer updates there; KOS for iPhone updates from Xcode."}
           >
             <Switch label="Update devices on their own" on={settings.autoUpdate} onChange={(on) => change({ autoUpdate: on }, `Update devices on their own: ${on ? "on" : "off"}`)} />
           </SettingRow>

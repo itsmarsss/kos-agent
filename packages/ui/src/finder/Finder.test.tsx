@@ -717,7 +717,7 @@ describe("the finder", () => {
     expect(picked()).toEqual([`${G}/beds`, `${G}/c.txt`]);
     expect(row(`${G}/c.txt`).querySelector(".finder-card-box")).toBeTruthy();
     key("Escape");
-    // A long press picks a card, as it does a row, at any width.
+    // A long press opens a card's menu, as it does a row's, at any width: Select picks it.
     vi.useFakeTimers();
     try {
       fireEvent.pointerDown(row(`${G}/a.md`), { pointerType: "touch", clientX: 5, clientY: 5 });
@@ -727,6 +727,8 @@ describe("the finder", () => {
     } finally {
       vi.useRealTimers();
     }
+    // The long press opened its menu, which holds Select.
+    fireEvent.click(screen.getByRole("menuitem", { name: "Select" }));
     expect(picked()).toEqual([`${G}/a.md`]);
     tap(words(`${G}/b.txt`));
     expect(picked()).toEqual([`${G}/a.md`, `${G}/b.txt`]);
@@ -765,6 +767,8 @@ describe("the finder", () => {
     } finally {
       vi.useRealTimers();
     }
+    // The long press opened its menu, which holds Select.
+    fireEvent.click(screen.getByRole("menuitem", { name: "Select" }));
     expect(picked()).toEqual([`${G}/c.txt`]);
     // While choosing, a tap picks; the bulk bar's ⋯ is the row's menu.
     tap(words(`${G}/a.md`));

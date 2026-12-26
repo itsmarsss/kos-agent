@@ -406,6 +406,17 @@ describe("one save model", () => {
     expect(row.previousElementSibling?.getAttribute("data-field")).toBe("Engine");
   });
 
+  it("says before the choice what each engine bills: the subscription, or the API key once one is in the host's environment", async () => {
+    page("models");
+    expect(await screen.findByRole("button", { name: "Engine One, your subscription" })).toBeTruthy();
+    cleanup();
+    const kept = payload(host, stored);
+    vi.spyOn(api, "settings").mockResolvedValue({ ...kept, secrets: { ...kept.secrets, ANTHROPIC_API_KEY: { label: "Anthropic", hint: "", masked: "••••1234", source: "env" } } });
+    page("models");
+    expect(await screen.findByRole("button", { name: "Engine One, billed to your API key" })).toBeTruthy();
+    expect(screen.queryByText(/your subscription/)).toBeNull();
+  });
+
   it("takes the build model from the engine's own list, naming no model of its own", async () => {
     page("models");
     fireEvent.click(await screen.findByRole("button", { name: "Build model" }));
@@ -430,7 +441,7 @@ describe("on a VM", () => {
   it("leaves Mac-host rows out, says how many, and shows them on request", async () => {
     host = VM;
     page("general");
-    expect(await screen.findByText(/Running on a VM: 6 settings that only work on a Mac host are left out/)).toBeTruthy();
+    expect(await screen.findByText(/6 Mac-only settings hidden on this VM/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Show them" }));
     cleanup();
     page("system");
@@ -455,7 +466,6 @@ describe("on a VM", () => {
     const bind = await found("Bind address");
     expect(within(bind).getByText("Set by the VM")).toBeTruthy();
     expect(within(bind).queryByRole("textbox")).toBeNull();
-    expect(screen.getByText(/The VM's compose file decides these/)).toBeTruthy();
     const unlock = field("Unlock at login")!;
     expect(unlock.className).toContain("setting-row--off");
     expect(unlock.textContent).toContain("On this VM it opens with its passphrase");

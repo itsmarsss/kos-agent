@@ -13,7 +13,7 @@ import DeviceUI
 /// (`onOwnerScroll`) and KOS looks again before it acts. For a few seconds after the owner hands control over
 /// (Allow, Hand back) the pointer is not watched at all. What takes over is
 /// the owner's choice (`Takeover`). Escape twice within a second is their
-/// Stop, and the key they hold to talk is KOS for Mac's own, not their hand.
+/// Stop, and the keys they talk and mute with are KOS for Mac's own, not their hand.
 @MainActor
 final class OwnerInputMonitor {
   private static let travelWindow: TimeInterval = 0.5
@@ -34,8 +34,8 @@ final class OwnerInputMonitor {
   var onDoubleEscape: (() -> Void)?
   /// Whether an event is KOS's own, posted by the injector.
   var isFromKOS: (CGEvent) -> Bool = { _ in false }
-  /// The key held to talk, which speaks to KOS and takes nothing over.
-  var talkKey: () -> KeyCombo? = { nil }
+  /// The key held to talk and the one that mutes, which are for KOS and take nothing over.
+  var voiceKeys: () -> [KeyCombo] = { [] }
   /// Whether the pointer is over one of KOS for Mac's own windows that takes it, and whether one has the keyboard:
   /// input there is the owner talking to KOS, never a takeover (`OwnerHand`).
   var overOwnWindow: () -> Bool = { false }
@@ -91,8 +91,8 @@ final class OwnerInputMonitor {
       travelled += hypot(event.deltaX, event.deltaY)
       if travelled >= travel { onOwnerInput?(kind) }
     case .keyDown:
-      // The talk key is the owner speaking, not taking over, only while it is KOS's own: one another app has is a key like any other.
-      if let talk = talkKey(), event.keyCode == talk.code, Self.held(event) == talk.modifiers { return }
+      // The voice's keys are the owner speaking, or muting, not taking over, only while they are KOS's own: one another app has is a key like any other.
+      if voiceKeys().contains(where: { event.keyCode == $0.code && Self.held(event) == $0.modifiers }) { return }
       if escapes.pressed(escape: event.keyCode == Self.escape, at: Date()) { onDoubleEscape?() } else { onOwnerInput?(kind) }
     default:
       onOwnerInput?(kind)

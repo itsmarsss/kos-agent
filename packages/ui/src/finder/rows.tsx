@@ -35,6 +35,8 @@ export interface RowHandlers {
   /** What this page is dragging, drawn faded where it was. */
   dragged: ReadonlySet<string>;
   focus: (path: string) => void;
+  /** A finger's long press on the row: its menu, where the finger is. */
+  hold: (path: string, at: { x: number; y: number }) => void;
   /** A plain press on the row. */
   press: (path: string) => void;
   /** A press on the row's lead, Cmd or Shift with a press, a long press. */
@@ -126,6 +128,7 @@ export function EntryRow({ entry, h, size, cells = [], meta, note, fold, wrap = 
       onOpen={h.press}
       // KOS's own files are pointed at and looked at, never ticked: their mark is no box.
       {...(entry.reserved ? {} : { onChoose: h.choose })}
+      onHold={h.hold}
       draggable={!entry.reserved && !editing}
       {...(editing ? { edit: <RenameField entry={entry} onDone={(name, byKey) => h.renamed(entry, name, byKey)} /> } : {})}
       {...(fold ? { fold } : {})}

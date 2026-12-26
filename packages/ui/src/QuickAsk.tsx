@@ -238,14 +238,14 @@ export function QuickAsk({
           <span className="quickask-context">
             {attachedTo ? (
               <>
-                about <b>{contextTitle ?? contextId}</b>, without adding to it
+                About <b>{contextTitle ?? contextId}</b>
               </>
             ) : contextId ? (
               <>
-                a question on its own, not about <b>{contextTitle ?? contextId}</b>
+                Not about <b>{contextTitle ?? contextId}</b>
               </>
             ) : (
-              "a question on its own, not about any chat"
+              "On its own"
             )}
           </span>
         </div>
@@ -301,10 +301,10 @@ export function QuickAsk({
         {thread.length === 0 && (
           <EmptyState variant="inline" className="quickask-empty">
             {attachedTo
-              ? "Ask a side question about this chat. KOS answers from its context, with no tools, and the chat itself is left as it is."
+              ? "No tools; nothing is added to the chat."
               : contextId
-                ? "Detached: KOS answers without this chat in mind. Attach to ask about the chat."
-                : "Ask KOS anything quick. To ask about a chat, open it first."}
+                ? "Answered without this chat in mind."
+                : "To ask about a chat, open it first."}
           </EmptyState>
         )}
         {thread.map((t, i) => {

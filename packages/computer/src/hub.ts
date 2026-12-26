@@ -115,6 +115,9 @@ export class PairError extends Error {
 const BEGIN_TIMEOUT_MS = 315_000;
 const CALL_TIMEOUT_MS = 20_000;
 const PANEL_TIMEOUT_MS = 10_000;
+const HOUR_MS = 60 * 60_000;
+/** How far back the hub can say whether KOS was working a device, for words heard then and sent since. */
+const WORKED_KEPT_MS = 24 * HOUR_MS;
 /** How long KOS waits for the owner to hand back a session they took over, on any device. */
 export const HAND_BACK_WAIT_MS = 5 * 60_000;
 /**
@@ -140,8 +143,10 @@ export class DeviceHub {
   readonly codes: PairingCodes;
   private readonly links = new Map<string, DeviceLink>();
   private readonly sessions = new Map<string, Session>();
-  /** When a session on one of the owner's own devices last ended. */
-  private lastOver: number | undefined;
+  /** The sessions on the owner's own devices that are over, for WORKED_KEPT_MS after they ended. */
+  private worked: { from: number; to: number }[] = [];
+  /** Since when this host knows of every one. */
+  private readonly since: number;
   /** Why a conversation's last session ended, so its next call can say so. */
   private readonly endings = new Map<string, EndReason | "offline" | "removed">();
   private readonly listeners = new Set<() => void>();
@@ -161,6 +166,7 @@ export class DeviceHub {
 
   constructor(private readonly deps: HubDeps) {
     this.codes = new PairingCodes(this.now);
+    this.since = this.now();
   }
 
   private readonly now = (): number => this.deps.now?.() ?? Date.now();
@@ -326,10 +332,15 @@ export class DeviceHub {
    * Whether KOS is working one of the owner's own devices, or stopped within
    * `withinMs`: what any of their microphones hears then may be the room, or
    * what a screen plays. Never the cloud browser's session, which no room hears.
+   * `agoMs` asks it of a moment gone by; of one from before this host started
+   * or within `withinMs` after, when a session may just have ended with the last
+   * one, or longer ago than it keeps, the answer is yes, since it cannot say no.
    */
-  workedLately(withinMs: number): boolean {
-    if (this.lastOver !== undefined && this.now() - this.lastOver < withinMs) return true;
-    return [...this.sessions.values()].some((s) => !this.cloudId(s.device));
+  workedLately(withinMs: number, agoMs = 0): boolean {
+    const at = this.now() - agoMs;
+    if (agoMs > 0 && (at < this.since + withinMs || agoMs > WORKED_KEPT_MS)) return true;
+    if (this.worked.some((w) => w.from <= at && at - w.to < withinMs)) return true;
+    return [...this.sessions.values()].some((s) => s.startedAt <= at && !this.cloudId(s.device));
   }
 
   private cloudId(id: string): boolean {
@@ -452,7 +463,10 @@ export class DeviceHub {
   /** A session over on this side, why, and who ended it, said in the host's log. */
   private drop(session: Session, why: EndReason | "offline" | "removed", by: string): void {
     if (!this.sessions.delete(session.id)) return;
-    if (!this.cloudId(session.device)) this.lastOver = this.now();
+    if (!this.cloudId(session.device)) {
+      const now = this.now();
+      this.worked = [...this.worked.filter((w) => now - w.to <= WORKED_KEPT_MS + HOUR_MS), { from: session.startedAt, to: now }];
+    }
     this.log(`devices: session ${session.id} on ${this.named(session.device)} for chat ${session.conversation} ended: ${why}, by ${by}`);
     this.endings.set(session.conversation, why);
     for (const l of [...this.endListeners]) l(session, why);
