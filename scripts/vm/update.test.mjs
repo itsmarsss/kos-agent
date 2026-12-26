@@ -296,6 +296,50 @@ describe.skipIf(!runnable)("scripts/vm/update.sh", { timeout: 60_000 }, () => {
     expect(status().last.error).toContain("did not all pass");
   });
 
+  describe("a job the run left out", () => {
+    const skipped = ["completed", "skipped", "device-ios"];
+    const passedCheck = ["completed", "success", "check"];
+    const ask = (runs, suites) => {
+      checks(NEW, runs, 200, suites);
+      idle();
+      request();
+      tick();
+    };
+
+    it("is taken when Actions' own `check` passed on the commit", () => {
+      ask([["completed", "success", "unit (1)"], skipped, passedCheck]);
+      expect(head()).toBe(NEW);
+    });
+
+    it.each([
+      ["there is no `check`", [["completed", "success", "plan"], skipped]],
+      ["every job was skipped and there is no `check`", [skipped, ["completed", "skipped", "unit"]]],
+      ["`check` itself was skipped", [skipped, ["completed", "skipped", "check"]]],
+      ["`check` failed", [skipped, ["completed", "failure", "check"]]],
+      ["`check` ran twice and failed once", [skipped, passedCheck, ["completed", "failure", "check"]]],
+      ["`check` is another App's", [skipped, ["completed", "success", "check", 7]]],
+      ["another App's run was skipped", [["completed", "skipped", "scan", 7], passedCheck]],
+      ["another job failed", [skipped, passedCheck, ["completed", "failure"]]],
+      ["another job was cancelled", [skipped, passedCheck, ["completed", "cancelled"]]],
+      ["another job timed out", [skipped, passedCheck, ["completed", "timed_out"]]],
+    ])("is refused when %s", (_, runs) => {
+      ask(runs);
+      expect(head()).toBe(OLD);
+      expect(status().last.error).toContain("did not all pass");
+    });
+
+    it.each([
+      ["has not begun", [["completed", "success", "plan"], skipped]],
+      ["is running", [skipped, ["in_progress", null, "check"]]],
+      ["runs again", [skipped, passedCheck, ["queued", null, "check"]]],
+    ])("waits while `check` %s", (_, runs) => {
+      ask(runs, [["in_progress", null]]);
+      expect(head()).toBe(OLD);
+      expect(status().requested).not.toBeNull();
+      expect(status().detail).toContain("still running");
+    });
+  });
+
   it("leaves out a check suite of an App that ran nothing", () => {
     checks(NEW, [["completed", "success"]]);
     put(`ci/${NEW}.check-suites`, JSON.stringify({ total_count: 2, check_suites: [{ status: "completed", conclusion: "success", latest_check_runs_count: 1 }, { status: "queued", conclusion: null, latest_check_runs_count: 0 }] }));

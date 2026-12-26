@@ -365,8 +365,10 @@ github_all() {
 
 # ci_state sha: success, pending, failure, none (no checks), or unreachable
 # (GitHub not answering, or its rate limit). Every check run and every check
-# suite on the commit must have finished in success. A passed or failed
-# answer is kept, the rest asked again later.
+# suite on the commit must have finished in success. A skipped job of GitHub
+# Actions counts as passed only when Actions' own `check` succeeded on this
+# commit, every time it ran: it answers for what the run left out. A passed or
+# failed answer is kept, the rest asked again later.
 ci_state() {
   local sha="$1" kept at runs suites state
   if [[ "$(state_get ci_sha)" == "$sha" ]]; then
@@ -389,7 +391,18 @@ ci_state() {
         elif any(.items[]; .status != "completed") then "pending"
         elif all(.items[]; .conclusion == "success") then "success"
         else "failure" end;
-      [($r[0] | judge), ($s[0] | .items |= map(select((.latest_check_runs_count // 1) > 0)) | .total = (.items | length) | judge)] as $both
+      # By the id of the App (15368, GitHub Actions): any App can name a check run "check".
+      def actions: .app.id == 15368;
+      def ran: .items |= map(select((.latest_check_runs_count // 1) > 0)) | .total = (.items | length);
+      # Jobs are skipped before `check` begins: until the suites end, one skipped without it is unfinished.
+      def skips($open):
+        [.items[] | select(actions and .name == "check")] as $check
+        | .items |= map(if (actions and .conclusion == "skipped") | not then .
+            elif ($check | length) == 0 then (if $open then .status = "queued" else . end)
+            elif all($check[]; .conclusion == "success") then .conclusion = "success"
+            else . end);
+      ($s[0] | ran) as $suites
+      | [($r[0] | skips(any($suites.items[]; .status != "completed")) | judge), ($suites | judge)] as $both
       | if ($both | index("failure")) then "failure"
         elif ($both | index("unreachable")) then "unreachable"
         elif ($both | index("pending")) then "pending"

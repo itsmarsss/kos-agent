@@ -251,6 +251,11 @@ What it does, each time it runs:
   out). It moves on only when there is at least one of each and every one
   finished `success`: a failed, cancelled, pending or missing check, an
   unreachable GitHub or its rate limit, and it does not touch the checkout.
+  A job that was skipped is taken only when GitHub Actions' own `check` (by
+  the App's id, not the name alone) passed on that exact commit, each time
+  it ran. So for a skipped job the box trusts `check`, which is KOS's own
+  workflow saying the job had nothing to test; it trusted that workflow for
+  the jobs that ran already.
   No code of the new commit runs before that. It only fast-forwards: never
   on local changes, a detached checkout (a tag or commit), or a branch
   rewritten on origin.

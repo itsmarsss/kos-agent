@@ -197,7 +197,7 @@ export const store = (kind) => kind === "containerd" && put("containerd", "");
 
 export function checks(sha, runs, code = 200, suites = [["completed", "success"]]) {
   mkdirSync(stub("ci"), { recursive: true });
-  put(`ci/${sha}.check-runs`, JSON.stringify({ total_count: runs.length, check_runs: runs.map(([status, conclusion], i) => ({ name: `job${i}`, status, conclusion })) }));
+  put(`ci/${sha}.check-runs`, JSON.stringify({ total_count: runs.length, check_runs: runs.map(([status, conclusion, name, app = 15368], i) => ({ name: name ?? `job${i}`, app: { id: app }, status, conclusion })) }));
   put(`ci/${sha}.check-suites`, JSON.stringify({ total_count: suites.length, check_suites: suites.map(([status, conclusion]) => ({ app: { slug: "github-actions" }, status, conclusion })) }));
   put(`ci/${sha}.code`, String(code));
 }
