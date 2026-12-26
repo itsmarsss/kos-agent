@@ -333,6 +333,8 @@ struct PhoneFrame<Content: View>: View {
       .background(Theme.bg)
       .foregroundStyle(Theme.text)
       .tint(Theme.accent)
+      // As on the phone itself, though these are drawn on a Mac.
+      .environment(\.kosLabelsGiveWay, true)
   }
 
   private struct StatusBar: View {
