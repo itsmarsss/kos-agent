@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement } from "react";
 
-import { dictated, keptIn, waiting, type HeardBox } from "./heardbox.js";
+import { changed, dictated, keptIn, waiting, type HeardBox } from "./heardbox.js";
 import type { BoxVoice } from "./MessageBox.js";
 import { isStop, NOT_KEPT, OFFLINE_NOTE, VoiceMachine, type Recognizer, type VoiceView } from "./voice.js";
 
@@ -44,6 +44,12 @@ export interface BoxVoiceUse {
   send: (words: string, how: HeardHow) => void;
   /** The box's own Send: `byHand`, pressed; else hands-free's, at the end of what was said after the words in it. */
   go: (byHand: boolean) => void;
+  /**
+   * The chat was left with the owner's words said and only the last of them awaited: they go to it now, whatever is
+   * shown. False, or none, where the surface can no longer send to that chat, and they wait in its box. `whole`, Send was
+   * pressed for all that is in it: what stands beside the words goes with them.
+   */
+  away?: (words: string, how: HeardHow, whole: boolean) => boolean;
   /** The owner began to speak to KOS, or their words went; `byHand`, under their press or hold. */
   speaking?: (on: boolean, byHand: boolean) => void;
 }
@@ -69,17 +75,18 @@ export interface BoxVoiceState {
 
 /**
  * The machine for a recognizer and a chat, or none without a recognizer. A listening is the chat's it began in: another
- * chat shown, or the box gone, ends it, and what it had heard so far waits in that chat's box. `ends` comes before
- * anything but the owner's own Send ends one.
+ * chat shown, or the box gone, ends it, and what it had heard so far waits in that chat's box, or goes to that chat
+ * where the owner had finished (`left`). `ends` comes before anything but the owner's own Send ends one.
  */
-function useMachine(recognizer: Recognizer | undefined, use: Omit<BoxVoiceUse, "recognizer" | "go"> & { heard: (words: string, how: HeardHow) => void; ends: () => void }): Voice | undefined {
+function useMachine(recognizer: Recognizer | undefined, use: Omit<BoxVoiceUse, "recognizer" | "go" | "away"> & { heard: (words: string, how: HeardHow) => void; left?: (words: string, how: HeardHow) => void; ends: () => void }): Voice | undefined {
   const latest = useRef(use);
   latest.current = use;
   const [view, setView] = useState<VoiceView>();
   const { chat, seat } = use.box;
   /** The chat this listening is for, by the name it has now. */
-  const home = useMemo(() => ({ chat }), [recognizer, seat]);
+  const home = useMemo(() => ({ chat, use }), [recognizer, seat]);
   home.chat = chat;
+  home.use = use;
   /** What the listening that ended with the last chat has to say. */
   const left = useRef<string | undefined>(undefined);
   const machine = useMemo(() => {
@@ -105,8 +112,9 @@ function useMachine(recognizer: Recognizer | undefined, use: Omit<BoxVoiceUse, "
     left.current = undefined;
     setView(machine?.view());
     return () => {
-      latest.current.ends();
-      left.current = machine?.leave();
+      const { left: goes, ends } = home.use;
+      if (!goes || !machine?.settling) ends();
+      left.current = machine?.leave(goes && ((words, duringSession, byHand) => goes(words, { duringSession, byHand })));
     };
   }, [machine]);
   const { session, online, onlyStop = false } = use;
@@ -121,7 +129,7 @@ function useMachine(recognizer: Recognizer | undefined, use: Omit<BoxVoiceUse, "
   return machine && view ? { machine, view } : undefined;
 }
 
-export function useBoxVoice({ recognizer, go, ...use }: BoxVoiceUse): BoxVoiceState {
+export function useBoxVoice({ recognizer, go, away, ...use }: BoxVoiceUse): BoxVoiceState {
   const { box, online, added = false } = use;
   /** What is heard now joins the box's words, and whether Send was pressed meanwhile, to send the whole of it; `beside`, the owner types on as it comes, and it goes in `after` what they had there. */
   const adding = useRef<{ send: boolean; beside?: true; after?: string } | undefined>(undefined);
@@ -140,6 +148,25 @@ export function useBoxVoice({ recognizer, go, ...use }: BoxVoiceUse): BoxVoiceSt
   const mic = useMachine(recognizer, {
     ...use,
     ends,
+    ...(away
+      ? {
+          left: (words, how) => {
+            const { chat } = box;
+            const now = box.now(chat);
+            const more = adding.current;
+            adding.current = undefined;
+            if (use.stoppable && isStop(words)) return (box.put(waiting(now), chat), use.stopSaid());
+            const joins = more !== undefined || (!added && !how.byHand && now.muted === true);
+            const all = joins && words ? dictated(now, words, how.duringSession, Date.now(), more?.after) : now;
+            const goes = joins ? (!more || more.send) && all.text.trim() !== "" : words !== "";
+            const { mark, byHand: edited } = all;
+            const heard = !joins ? how : { duringSession: mark?.duringSession === true, byHand: how.byHand, ...(mark ? { at: mark.at } : {}), ...(edited ? { edited } : {}) };
+            if (goes && (!joins || mark) && away(joins ? all.text.trim() : words, heard, more !== undefined)) return joins ? box.put(changed(all, ""), chat) : undefined;
+            const kept = joins ? waiting(all) : words ? keptIn(now, { words, ...how }) : undefined;
+            if (kept) box.put(kept, chat);
+          },
+        }
+      : {}),
     heard: (words, how) => {
       const more = adding.current ?? (carries() ? { send: true, after: undefined } : undefined);
       const pressed = adding.current !== undefined || how.byHand;

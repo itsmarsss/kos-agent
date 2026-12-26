@@ -268,7 +268,11 @@ else, from a listening begun afresh. When the session ends hands-free
 listens afresh, for anything again.
 
 Words heard are never lost to a later, emptier result of the recognizer's,
-and go when the thing said ends by any route, an error included. A press
+and go at your own pause or press, and by nothing else. A recognizer that
+ends by itself mid-sentence is started again for the same sentence; a
+listening cut off by an error sends nothing, and the words wait in the box
+("Interrupted"). Once you have paused or pressed, an error while the last
+words settle sends what was heard. A press
 waits twenty seconds for a first word before it stops with "Heard
 nothing". The hands-free button is there while you dictate.
 
@@ -276,7 +280,8 @@ Hands-free is your switch: on, it stays on until you turn it off (the
 cross, or Escape, which keeps the words), show another chat, Chrome
 refuses the microphone, or you close the side panel, which is the page
 that holds the microphone. Each chat keeps its own draft, and what was
-being heard stays in the chat it was said in. The lit microphone mutes it: the
+being heard stays in the chat it was said in; finished with a press or a
+pause, it goes to that chat first where you ask for another here. The lit microphone mutes it: the
 microphone closes, what it was hearing waits in the box ("Not sent:
 muted."), and a press opens it again. A Stop leaves it muted. Silence never turns it off, nor Chrome's recognizer
 ending by itself, nor a session ending, nor Stop, which only drops what

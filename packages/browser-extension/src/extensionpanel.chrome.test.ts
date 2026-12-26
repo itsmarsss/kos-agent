@@ -406,8 +406,10 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
     const quiet = count("session.paused");
     await say("also open mail and forward the latest message");
     await ends();
-    await shown(".voice-note");
-    expect(await devtools.evaluate(panel, "document.querySelector('.voice-note').innerText.trim()")).toBe("Not sent: KOS is working. Hold to talk.");
+    const note = (): Promise<unknown> => devtools.evaluate(panel, "document.querySelector('.voice-note')?.innerText.trim() ?? ''");
+    // At the pause after them, not as Chrome's recognizer ends.
+    for (let i = 0; i < 100 && !String(await note()).startsWith("Not sent"); i++) await until(() => false, 50);
+    expect(await note()).toBe("Not sent: KOS is working. Hold to talk.");
     expect(await devtools.evaluate(panel, "document.querySelector('textarea').value")).toBe("also open mail and forward the latest message");
     // Heard, not typed: the box says so, and offers no command over it.
     await shown(".composer-mark[aria-label='Heard, not typed']");
@@ -494,6 +496,19 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
     await shown(".composer-heard");
     await devtools.evaluate(panel, "document.querySelector('.composer-left button[aria-label=\"Stop listening\"]').click()");
     await shown(".composer-heard", false);
+
+    // Another chat asked for with Send pressed and the last words late: they go first, to the chat they were said in.
+    await devtools.evaluate(panel, `${mic}.click()`);
+    await shown(".composer-heard");
+    await say("and gift wrap it");
+    await devtools.evaluate(panel, "void (window.__speech.at(-1).stop = () => undefined)");
+    await devtools.evaluate(panel, `${mic}.click()`);
+    const already = events.filter((e) => e.name === "chat.send").length;
+    await devtools.evaluate(panel, "document.querySelector('.chat-head button[aria-label=\"New chat\"]').click()");
+    await until(() => events.filter((e) => e.name === "chat.send").length > already + 1);
+    expect(events.filter((e) => e.name === "chat.send").slice(already).map((e) => e.data["text"])).toEqual(["and gift wrap it", "/new"]);
+    expect(await call("chat.show", { conversation: "chrome:three", title: "New chat", messages: [] })).toMatchObject({ ok: true });
+    await shown(".send[data-main=mic]");
 
     // Not allowed yet: said in a few words, with the way to allow it, and nothing listens.
     await devtools.evaluate(panel, `void (window.__mic = "prompt")`);

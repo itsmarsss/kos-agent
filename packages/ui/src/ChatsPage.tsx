@@ -1229,12 +1229,12 @@ export function ChatsPage({
    */
   async function send(given?: Given): Promise<void> {
     const composed = given === undefined;
-    const now = box.now();
+    const target = activeId;
+    const now = box.now(target);
     const text = given ? given.text : now.text.trim();
     const files = given ? (given.files ?? []) : attachments.files;
     const heard = given ? given.heard : now.mark;
     const typedOn = (given ?? now).byHand;
-    const target = activeId;
     if ((!text && files.length === 0) || !target) return;
     // Nothing goes while KOS is not answering: the words stay in the box until it is back.
     if (reach.down) return;
@@ -1246,9 +1246,9 @@ export function ChatsPage({
     if (composed ? secrets.holds(now.text) : !given.again && secretsIn(text).length > 0) {
       if (composed) return;
       const next = heard ? dictated(now, text, heard.duringSession, heard.at[0]) : backIn(now, [{ words: text }]);
-      box.put(next);
-      attachments.restore(files);
-      secrets.holds(next.text);
+      box.put(next, target);
+      attachments.restore(files, target);
+      if (target === activeIdRef.current) secrets.holds(next.text);
       return;
     }
     // The message is sent the moment Send is pressed, so it should read that
@@ -1510,6 +1510,13 @@ export function ChatsPage({
     stopSaid: stop,
     send: (text, { duringSession }) => void send({ text, heard: { duringSession, at: [Date.now()] } }),
     go: () => void send(),
+    away: (text, { duringSession, at = [Date.now()], edited }, whole) => {
+      if (reach.down) return false;
+      const files = whole ? attachments.files : [];
+      if (files.length) attachments.clear();
+      void send({ text, files, heard: { duringSession, at }, ...(edited ? { byHand: edited } : {}) });
+      return true;
+    },
     added: attachments.files.length > 0 || secrets.asks(box.draft.text),
   });
   // The tab says so for as long as the microphone is open: out of sight too, where hands-free stays the owner's to end.
