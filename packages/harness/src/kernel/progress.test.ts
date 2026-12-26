@@ -209,6 +209,21 @@ describe("what a reader who arrives mid-turn is told", () => {
     expect(said()).toBe("the key is [secret k], and that is alldone");
   });
 
+  it("looks at a long hold again only as it grows by an eighth, and lets it all go at the turn's end", () => {
+    let looks = 0;
+    let read = 0;
+    const bus = new ProgressBus({ scrub: (text) => text, settled: (text) => ((looks += 1), (read += text.length), 0) });
+    const heard: ProgressEvent[] = [];
+    bus.subscribe((e) => heard.push(e));
+    bus.emit({ kind: "turn-start", conversationId: "c", at: 1 });
+    const value = "abcd".repeat(7_500);
+    for (let i = 0; i < value.length; i += 4) bus.emit({ kind: "delta", conversationId: "c", of: "text", text: value.slice(i, i + 4) });
+    expect(looks).toBeLessThan(200);
+    expect(read).toBeLessThan(value.length * 12);
+    bus.emit({ kind: "turn-end", conversationId: "c" });
+    expect(heard.flatMap((e) => (e.kind === "delta" ? [e.text] : [])).join("")).toBe(value);
+  });
+
   it("keeps the start of a secret held through what is told beside the words, and never lets its two halves go apart", () => {
     const bus = new ProgressBus({ scrub: (text) => text.replaceAll("sk-live", "[secret k]"), settled });
     const heard: ProgressEvent[] = [];

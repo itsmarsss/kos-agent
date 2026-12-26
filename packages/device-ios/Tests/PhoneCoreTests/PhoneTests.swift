@@ -151,6 +151,20 @@ struct PhoneTests {
     #expect(rig.speaker.said == ["Brief."])
   }
 
+  @Test func theReplyToWordsWaitingBehindAStoppedTurnIsReadAloud() async throws {
+    let rig = try await Rig.online()
+    rig.phone.reader.on = true
+    _ = try await rig.line.call("chat.show", #"{"chat":"phone:owner","title":"KOS","messages":[{"role":"kos","text":"Hello."}]}"#)
+    rig.phone.chat.say("a story")
+    rig.phone.chat.say("and the weather")
+    rig.phone.chat.stop()
+    _ = try await rig.line.call("chat.show", #"{"chat":"phone:owner","title":"KOS","messages":[{"role":"kos","text":"Hello."},{"role":"you","text":"a story"},{"role":"kos","text":"Once upon"}]}"#)
+    #expect(rig.speaker.said.isEmpty)
+    #expect(rig.phone.chat.stopPressed != nil)
+    _ = try await rig.line.call("chat.show", #"{"chat":"phone:owner","title":"KOS","messages":[{"role":"kos","text":"Hello."},{"role":"you","text":"a story"},{"role":"kos","text":"Once upon"},{"role":"you","text":"and the weather"},{"role":"kos","text":"Sunny."}]}"#)
+    #expect(rig.speaker.said == ["Sunny."])
+  }
+
   @Test func anAskIsFeltAndDecidedInOneTap() async throws {
     let rig = try await Rig.online()
     _ = try await rig.line.call("chat.ask", #"{"chat":"phone:owner","approval":{"id":"41","tool":"shell.run","mechanics":"run: touch notes.txt","why":"to make the file you asked for"}}"#)
