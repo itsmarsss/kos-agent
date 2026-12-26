@@ -100,6 +100,13 @@ A message the owner dropped from the queue is not given back. Work that is
 not the owner's words (a schedule, a guest, a handoff) is left to run. The
 kill switch does the same, and says KOS was shut off.
 
+A chat that is deleted runs nothing more. Its running turn stops, and what
+waits behind it, whoever sent it and heard words too, goes back to its
+sender: a device is shown another chat, then told each with `error`, `gone`
+and, where the dashboard changed it as it waited, `unread`; a schedule,
+another chat, Discord or the dashboard is told "That chat is not here any
+more. Your words were not sent." as it is told of any failure.
+
 **Ask and Auto.** The chat's mode ([browser-extension.md](browser-extension.md),
 The chat's mode) is honoured on the Mac too: in Ask (the default) each
 `computer.act` call of a turn begun in the KOS for Mac window that does more
