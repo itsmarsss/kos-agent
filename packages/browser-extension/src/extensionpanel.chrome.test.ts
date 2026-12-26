@@ -193,8 +193,11 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
       await shown(".composer-heard", false);
     };
     // The panel drawn again, with the recognizer the test plays.
+    // One at a time: both before it is drawn, and it is not.
     expect(await call("chat.voice", { transcribe: true })).toMatchObject({ ok: true });
+    await until(() => false, 250);
     expect(await call("chat.voice", { transcribe: false })).toMatchObject({ ok: true });
+    await until(() => false, 250);
     await shown(".send[data-main=mic]");
     // Where Chrome hears on the computer alone it is not asked, and is held to that.
     await devtools.evaluate(panel, "void ((webkitSpeechRecognition.prototype.processLocally = false), (webkitSpeechRecognition.available = async () => 'available'))");
