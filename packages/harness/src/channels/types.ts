@@ -493,9 +493,18 @@ export interface StoryExtra {
   auto?: boolean;
   /** The newest picture a step took, base64 JPEG, for a surface that shows it beside the story. */
   picture?: { id: number; image: string };
+  /** A step began or changed: to a live surface, sent before anything that follows it (an approval's card), not when next due. */
+  now?: true;
 }
 
 export interface TurnPresence {
+  /**
+   * The surface draws the running turn in place, words as they arrive: a
+   * reply with no step in it is told too, whole, and the story stands until
+   * the finished chat takes its place. Without it a story is a message of its
+   * own, worth sending once the turn has taken a step.
+   */
+  readonly live?: true;
   update(status: string, extra?: StoryExtra): Promise<void>;
   /**
    * The finished answer. A message rather than a string, so a turn can answer

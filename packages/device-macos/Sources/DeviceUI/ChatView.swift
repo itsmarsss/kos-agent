@@ -17,6 +17,8 @@ public struct ChatView: View {
   @State private var picked = 0
   /// How tall the thread shows, so the empty chat can take that height and sit in its middle.
   @State private var threadHeight: CGFloat = 0
+  /// Whether the thread follows its end as words arrive.
+  @State private var end = ThreadEnd()
   @FocusState private var typing: Bool
   /// The mode chip's menu, open over the box as the / menu is.
   @State private var modeMenu: Bool
@@ -155,6 +157,7 @@ public struct ChatView: View {
         .padding(.top, hasCard ? Self.threadTop - Self.threadGap : Self.threadTop)
         .padding(.bottom, 8)
         .textSelection(.enabled)
+        .tellsPlace(to: end)
       }
       // A line scrolled up under the card fades out rather than ending in a cut; within the thread's top padding,
       // so the first line at rest is never faded.
@@ -167,10 +170,12 @@ public struct ChatView: View {
       // Measured here, not by containerRelativeFrame, which macOS 15 resolves against the window, not the scroll view.
       .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { threadHeight = $0 }
       .defaultScrollAnchor(.bottom)
+      .onChange(of: [AnyHashable(model.conversation), model.consent?.task, model.heldByOwner]) { end.follow() }
+      .onChange(of: model.sending.count + model.asks.count) { was, now in if now > was { end.follow() } }
       // Once what came in has settled, not on each piece of it: a turn telling its steps a few at a time scrolls once.
       .task(id: scrollKey) {
         try? await Task.sleep(for: Self.scrollPause)
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled, end.following else { return }
         reader.scrollTo("end", anchor: .bottom)
       }
     }
@@ -554,7 +559,7 @@ private struct ItemView: View, Equatable {
       // A turn on the go: its steps so far, live, and what KOS is saying after them.
       let told = ChatModel.read(story.text)
       if !told.steps.isEmpty { Steps(steps: told.steps, live: true, pictures: pictures) }
-      if !told.words.isEmpty { ChatMarkdown(told.words).foregroundStyle(Theme.muted) }
+      if !told.words.isEmpty { ChatMarkdown(told.words) }
     }
   }
 }

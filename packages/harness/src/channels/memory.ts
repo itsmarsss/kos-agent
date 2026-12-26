@@ -71,6 +71,8 @@ export class InMemoryAdapter implements ChannelAdapter {
    * most tests exercise.
    */
   withPresence = false;
+  /** Its presence draws the turn in place, as a device's panel does. */
+  livePresence = false;
   readonly shown: string[] = [];
   /** What rode beside each story shown. */
   readonly extras: StoryExtra[] = [];
@@ -79,6 +81,7 @@ export class InMemoryAdapter implements ChannelAdapter {
   async acknowledge(): Promise<TurnPresence | undefined> {
     if (!this.withPresence) return undefined;
     return {
+      ...(this.livePresence ? { live: true as const } : {}),
       update: async (status, extra) => {
         this.shown.push(status);
         this.extras.push(extra ?? {});

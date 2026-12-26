@@ -101,6 +101,27 @@ export const STEP = "› ";
 export const DONE = " (done)";
 export const FAILED = " (failed)";
 
+/**
+ * A story as the panel draws it: its steps, and what KOS says, its paragraphs
+ * as they were said. A KOS that sends only the end of a long story starts it
+ * with "…": its first line is then a fragment, left out where more follows.
+ */
+export function storyParts(story: string): { steps: Step[]; words: string } {
+  const all = story.split("\n");
+  const steps: Step[] = [];
+  const words: string[] = [];
+  for (const line of story.startsWith("…") && all.length > 1 ? all.slice(1) : all) {
+    if (!line.startsWith(STEP)) {
+      words.push(line);
+      continue;
+    }
+    steps.push(storyStep(line));
+    // What is said after a step is another paragraph than what was said before it.
+    words.push("");
+  }
+  return { steps, words: words.join("\n").trim() };
+}
+
 /** A story's step line as a step: its words, and whether it failed. */
 export function storyStep(line: string): Step {
   const summary = line.slice(STEP.length);
@@ -129,7 +150,7 @@ export function sent(c: Chat, said: string): Chat {
 }
 
 /** What a status may say beyond the chat's state: one with none of these says the state alone. */
-const STATUS_WORDS = ["said", "taken", "story", "error", "frame"];
+const STATUS_WORDS = ["said", "taken", "story", "more", "error", "frame"];
 
 /**
  * A status from KOS folded into the chat: the state it says, then a step's
@@ -181,10 +202,10 @@ export function shown(c: Chat, message: Record<string, unknown>): Chat {
   const conversation = (message["conversation"] as string | null) ?? null;
   const lines = (message["messages"] as Line[]) ?? [];
   const fresh = conversation !== c.conversation;
+  const elsewhere = fresh && !(c.conversation === null && (c.upcoming !== undefined ? c.upcoming === conversation : c.unshown === true));
   const said = lines.filter((l): l is Extract<Line, { role: "you" }> => l.role === "you").map((l) => l.text);
   // Words sent while no chat was shown are on their way to the chat they went in: still waiting until it has them.
-  const theirs = c.conversation === null && (c.upcoming !== undefined ? c.upcoming === conversation : c.unshown === true);
-  const sending = fresh && !theirs ? [] : c.sending.filter((t) => !said.includes(t));
+  const sending = elsewhere ? [] : c.sending.filter((t) => !said.includes(t));
   const notice = message["notice"] as { text: string; from?: string; waiting?: true; said?: string } | undefined;
   // A wait said before is over once the chat is shown again: decided, or still asked in its own card.
   const kept = fresh ? [] : c.extras.filter((x) => !x.waiting);
@@ -205,9 +226,11 @@ export function shown(c: Chat, message: Record<string, unknown>): Chat {
     lines,
     sending,
     extras,
-    working: sending.length > 0 || (c.working && !answered),
+    working: sending.length > 0 || (c.working && !answered && !elsewhere),
+    // A turn of the chat left is not this one's; one this chat shows answered has its words there, never twice.
+    stories: c.stories.filter((x) => !elsewhere && !(x.said !== undefined && answerIn(lines, x.said))),
     pictures: keep(fresh ? new Map() : c.pictures, picturesOf(message)),
-    ...(answered ? { stories: [], live: [] } : {}),
+    ...(answered || elsewhere ? { stories: [], live: [] } : {}),
     ...(fresh ? { asks: c.asks.filter((a) => a.chat !== undefined && a.chat === conversation) } : {}),
   };
 }
@@ -249,9 +272,17 @@ function awaiting(lines: Line[], said: string): boolean {
   return words.at(-1) === said && answeredWith(lines, words.length) < 0;
 }
 
+/** A story told in pieces, whole again: what stands of the one the panel has, and what follows it. None when the panel does not have it: the next comes whole. */
+function pieced(c: Chat, message: Record<string, unknown>, said: string | undefined): string | undefined {
+  const has = [...(c.stories.find((x) => x.said === said)?.text ?? "")];
+  const keep = typeof message["keep"] === "number" ? message["keep"] : 0;
+  return has.length < keep ? undefined : has.slice(0, keep).join("") + String(message["more"]);
+}
+
 function storied(c: Chat, message: Record<string, unknown>): Chat {
-  const story = message["story"];
   const said = typeof message["said"] === "string" ? message["said"] : undefined;
+  const story = typeof message["more"] === "string" ? pieced(c, message, said) : message["story"];
+  if (typeof message["more"] === "string" && story === undefined) return c;
   if (typeof message["error"] === "string") {
     // One message a Stop took before KOS read it, as it stood: it alone goes back. The turn that was stopped is not
     // this status's to end, and its own words are not given back: sent again, they would run the stopped task again.
@@ -260,6 +291,7 @@ function storied(c: Chat, message: Record<string, unknown>): Chat {
     if (said !== undefined && c.sending.includes(said)) return { ...without(c, said), working: false, stories: [], live: [], unsent: joined(c.unsent, said) };
     return givenBack(c);
   }
+  if (story === null) return { ...c, working: false, stories: said !== undefined ? c.stories.filter((x) => x.said !== said) : [] };
   if (typeof story !== "string") return { ...c, working: false };
   const after = anchorOf(c, said);
   // The steps a finished turn already shows, told once more as it closed: nothing new. A turn on no words of the owner's
@@ -314,6 +346,12 @@ function anchorOf(c: Pick<Chat, "lines" | "sending">, said: string | undefined):
   const words = yourWords(c);
   const at = said !== undefined ? words.lastIndexOf(said) : -1;
   return at >= 0 ? at + 1 : words.length;
+}
+
+/** The owner's latest such words have KOS's answer somewhere under them. */
+function answerIn(lines: Line[], said: string): boolean {
+  const at = lines.map((l) => l.role === "you" && l.text === said).lastIndexOf(true);
+  return at >= 0 && lines.slice(at + 1).some((l) => l.role === "kos");
 }
 
 const stepsIn = (story: string): number => story.split("\n").filter((l) => l.startsWith(STEP)).length;

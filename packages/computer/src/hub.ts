@@ -323,6 +323,12 @@ export class DeviceHub {
     return link?.ready === true ? Math.max(0, Math.min(WATCH_VERSION, link.watch)) : 0;
   }
 
+  /** Whether a device takes a running turn's story in pieces, as its hello said. */
+  takesStoryPieces(deviceId: string): boolean {
+    const link = this.links.get(deviceId);
+    return link?.ready === true && link.story >= 1;
+  }
+
   /** Tell one device something that needs no answer; nothing when it is offline. */
   tellDevice(deviceId: string, frame: { t: string } & Record<string, unknown>): void {
     this.links.get(deviceId)?.tell(frame);

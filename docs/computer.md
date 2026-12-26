@@ -941,6 +941,11 @@ and each step asks as the chat's mode says. A KOS that does not know the
 field ignores both, and the device's grants then only spare the owner the
 ask.
 
+`story` is the version of a running turn's story in pieces the device's chat
+takes (1): `keep` and `more` of `chat.status`
+([browser-extension.md](browser-extension.md)). A device that sends none is
+told the whole story each time.
+
 `session`, when the device sends it, is `{ "id", "ended"?, "paused"? }`: the
 session it held for this KOS when its line last dropped. Without `ended` it
 still holds it, and KOS goes on with it on the new line, taken over by the
@@ -1814,6 +1819,10 @@ chat it does not show. Hiding the window leaves a
 session its chat holds running, so KOS can work the screen. Its chats are the `mac`
 surface's, as the panel's are `chrome`'s, and a Chrome's words never reach
 it nor the other way round.
+
+A reply is drawn as it is said, and the thread follows it down unless the
+owner has scrolled up to read; their own words, an ask or another chat bring
+its end back.
 
 **When each line was said.** Each `you`, `kos` and `note` line of
 `chat.show` carries `at`, when it was written to the chat, in epoch

@@ -33,8 +33,14 @@ public enum ChatCalls {
         model.frame(frame.id, image: frame.image, said: p.said, conversation: p.turnChat)
         return .status
       }
+      var story = p.story
+      if let more = p.more {
+        // A piece of a story this window does not have says nothing here: the next comes whole.
+        guard let whole = model.pieced(p.said, keep: p.keep ?? 0, more: more) else { return .status }
+        story = .some(whole)
+      }
       model.status(
-        taken: p.taken ?? false, story: p.story, error: p.error, said: p.said, conversation: p.turnChat,
+        taken: p.taken ?? false, story: story, error: p.error, said: p.said, conversation: p.turnChat,
         waiting: p.waiting.flatMap { ChatModel.Wait(rawValue: $0.rawValue) }, held: p.held ?? false, command: p.command, unread: p.unread)
       return .status
     case .ask:

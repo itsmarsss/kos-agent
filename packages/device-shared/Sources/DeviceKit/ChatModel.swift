@@ -523,6 +523,13 @@ public final class ChatModel: ObservableObject {
     var kept = fresh ? [] : notices.filter { !$0.waiting }
     if let notice { kept.append(Notice(after: said.count, text: notice.text, from: notice.from, waiting: notice.waiting)) }
     notices = kept
+    // A turn of the chat left is not this one's; one this chat shows answered has its words there, never twice.
+    let elsewhere = fresh && !theirs
+    stories.removeAll { story in elsewhere || (story.said.map { Self.answer(to: $0, in: lines) } ?? false) }
+    if elsewhere {
+      live = []
+      working = false
+    }
     let lastIsKOS: Bool = {
       if case .kos = lines.last { return true }
       return false
@@ -680,6 +687,20 @@ public final class ChatModel: ObservableObject {
       case .you(let text, _, _) = lines[at], text == said
     else { return nil }
     return lines[(at + 1)...]
+  }
+
+  /// The latest such words of the owner's have KOS's answer somewhere under them.
+  private static func answer(to said: String, in lines: [Line]) -> Bool {
+    guard let at = lines.lastIndex(where: { if case .you(let text, _, _) = $0 { return text == said } else { return false } }) else { return false }
+    return lines[(at + 1)...].contains { if case .kos = $0 { return true } else { return false } }
+  }
+
+  /// A story told in pieces, whole again: the first `keep` characters of the one on the turn for `said`, and what
+  /// follows them. Nil when this window does not have that much of it.
+  public func pieced(_ said: String?, keep: Int, more: String) -> String? {
+    let has = (stories.first { $0.said == said }?.text ?? "").unicodeScalars
+    guard keep >= 0, let end = has.index(has.startIndex, offsetBy: keep, limitedBy: has.endIndex) else { return nil }
+    return String(String.UnicodeScalarView(has[..<end])) + more
   }
 
   /// The owner's words are the chat's latest and not yet answered: the turn on them is in the chat already.
@@ -843,17 +864,28 @@ public final class ChatModel: ObservableObject {
     story.map(Self.read) ?? ([], "")
   }
 
-  /// A story as the thread draws it: the steps so far, and what KOS is saying after them.
+  /// A story as the thread draws it: the steps so far, and what KOS is saying, its paragraphs as they were said.
   public static func read(_ story: String) -> (steps: [Step], words: String) {
-    // A long story comes as its tail, cut mid-line after a "…": that first line is a fragment.
+    // A KOS that sends only the end of a long story starts it with "…": its first line is then a fragment, left out
+    // where more follows.
     let all = story.components(separatedBy: "\n")
-    let lines = (story.hasPrefix("…") ? Array(all.dropFirst()) : all).filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
-    let steps = lines.filter { $0.hasPrefix(stepMark) }.map { line -> Step in
+    var steps: [Step] = []
+    var words: [String] = []
+    for line in story.hasPrefix("…") && all.count > 1 ? all.dropFirst() : all[...] {
+      guard line.hasPrefix(stepMark) else {
+        words.append(line)
+        continue
+      }
       let summary = String(line.dropFirst(stepMark.count))
-      if summary.hasSuffix(failedMark) { return Step(summary: String(summary.dropLast(failedMark.count)), failed: true) }
-      return Step(summary: summary.hasSuffix(doneMark) ? String(summary.dropLast(doneMark.count)) : summary)
+      if summary.hasSuffix(failedMark) {
+        steps.append(Step(summary: String(summary.dropLast(failedMark.count)), failed: true))
+      } else {
+        steps.append(Step(summary: summary.hasSuffix(doneMark) ? String(summary.dropLast(doneMark.count)) : summary))
+      }
+      // What is said after a step is another paragraph than what was said before it.
+      words.append("")
     }
-    return (steps, lines.filter { !$0.hasPrefix(stepMark) }.joined(separator: "\n"))
+    return (steps, words.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines))
   }
 
   /// An approval or a session ask is up: the running turn is held on the owner, and its foot says so with no dots and no clock.

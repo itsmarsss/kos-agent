@@ -181,6 +181,8 @@ export interface TurnWatch {
 }
 
 const NARRATE_EVERY_MS = 1_500;
+/** To a surface that draws the turn as it arrives: often enough to read as it is said. The surface sends on what each of its devices can take. */
+const LIVE_EVERY_MS = 200;
 /** A running step's time so far is redrawn this often: often enough to read as live, rarely enough for Discord's edit limits. */
 const TICK_EVERY_MS = 10_000;
 /** The most of a story handed to the surface: a surface that rolls a long story onto a second message gets all of it. */
@@ -268,15 +270,23 @@ export class ChannelRuntime {
   /**
    * Tell the turn's story on the surface as it goes.
    *
-   * Nothing is shown until the turn takes a step: a plain answer gets no
-   * extra message. A step is shown at once, so the words that led to an
-   * approval are on the surface before its card; text in between is
-   * redrawn at most every so often. When the turn ends the story is
-   * trimmed to its steps, since the answer is a message of its own.
+   * Where a story is a message of its own, nothing is shown until the turn
+   * takes a step: a plain answer gets no extra message. A step is shown at
+   * once, so the words that led to an approval are on the surface before
+   * its card; text in between is redrawn at most every so often. When the
+   * turn ends the story is trimmed to its steps, since the answer is a
+   * message of its own.
+   *
+   * A surface that draws the turn in place (`live`) is told its words from
+   * the first, all of them, and nothing as it ends: the finished chat takes
+   * the story's place, and trimmed first the words would vanish and come back.
    */
   private narrate(presence: TurnPresence, ctx: TurnWatch, queued = false): { end: () => Promise<void>; wait: () => void } | undefined {
     if (!this.watchTurn) return undefined;
     const narrator = new TurnNarrator();
+    const live = presence.live === true;
+    const everyMs = live ? Math.min(LIVE_EVERY_MS, this.narrateEveryMs) : this.narrateEveryMs;
+    const story = (): string => narrator.render(live ? Infinity : STORY_MAX);
     /*
      * A message that waited behind a running turn hears that turn's events
      * too, since the watch is by conversation: its line was redrawn with the
@@ -301,25 +311,26 @@ export class ChannelRuntime {
       const image = frame !== undefined ? picture?.image : undefined;
       return { ...(this.isAuto?.(ctx) ? { auto: true } : {}), ...(frame !== undefined && image ? { picture: { id: frame, image } } : {}) };
     };
-    const show = (text: string): void => {
+    const show = (text: string, now = false): void => {
       shownAt = Date.now();
-      const more = extra();
-      last = last.then(() => presence.update(this.scrub(text), more)).catch(() => undefined);
+      const more = { ...extra(), ...(live && now ? { now: true as const } : {}) };
+      // A live story ends where the finished chat takes its place: nothing of it is said after.
+      last = last.then(() => (live && ended ? undefined : presence.update(this.scrub(text), more))).catch(() => undefined);
       // A step at work has its time so far redrawn, now and then.
       if (tick) clearTimeout(tick);
       tick = narrator.ticking() && !ended ? setTimeout(() => redraw(true), this.tickEveryMs) : undefined;
     };
     const redraw = (now: boolean): void => {
-      if (!narrator.worthShowing()) return;
-      const due = this.narrateEveryMs - (Date.now() - shownAt);
+      if (!live && !narrator.worthShowing()) return;
+      const due = everyMs - (Date.now() - shownAt);
       if (now || due <= 0) {
         if (timer) clearTimeout(timer);
         timer = undefined;
-        show(narrator.render(STORY_MAX));
+        show(story(), now);
       } else if (!timer) {
         timer = setTimeout(() => {
           timer = undefined;
-          show(narrator.render(STORY_MAX));
+          show(story());
         }, due);
       }
     };
@@ -332,7 +343,7 @@ export class ChannelRuntime {
       if (tick) clearTimeout(tick);
       timer = undefined;
       tick = undefined;
-      if (narrator.worthShowing()) show(narrator.renderSteps(STORY_MAX));
+      if (!live && narrator.worthShowing()) show(narrator.renderSteps(STORY_MAX));
       await last;
       presence.close?.();
     };

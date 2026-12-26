@@ -5,7 +5,7 @@ import { AnimatePresence, LazyMotion, MotionConfig, domMax, m } from "motion/rea
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode, type RefObject } from "react";
 import { createRoot } from "react-dom/client";
 
-import { asked, backInBox, DONE, EMPTY, FAILED, givenBack, givenBackAsk, isCommand, isShown, PANEL_COMMANDS, sent, shown, statused, STEP, storyStep, unsentTaken, yourWords, type Approval, type Chat, type Extra, type Line, type Quote, type Step } from "./chat.js";
+import { asked, backInBox, DONE, EMPTY, FAILED, givenBack, givenBackAsk, isCommand, isShown, PANEL_COMMANDS, sent, shown, statused, STEP, storyParts, unsentTaken, yourWords, type Approval, type Chat, type Extra, type Line, type Quote, type Step } from "./chat.js";
 import { pictureSrc, showable, type Pictured } from "./frames.js";
 import { linkWords } from "./linkwords.js";
 import { lapsed } from "./waiting.js";
@@ -979,15 +979,12 @@ function Held({ say }: { say: (m: Record<string, unknown>) => void }): ReactElem
 
 /** The running turn: its steps so far, and what KOS is saying between them. */
 function Story({ text, frames }: { text: string; frames: number[] }): ReactElement {
-  // A long story comes as its tail, cut mid-line after a "…": that first line is a fragment.
-  const lines = (text.startsWith("…") ? text.split("\n").slice(1) : text.split("\n")).filter((l) => l.trim());
-  const steps = lines.filter((l) => l.startsWith(STEP)).map(storyStep);
-  const words = lines.filter((l) => !l.startsWith(STEP)).join("\n");
+  const { steps, words } = storyParts(text);
   return (
     <>
       {steps.length > 0 && <Steps steps={steps} live frames={frames} />}
       {words && (
-        <m.div className="msg msg--kos msg--live" layout="position" {...enter}>
+        <m.div className="msg msg--kos" layout="position" {...enter}>
           <Markdown text={words} />
         </m.div>
       )}

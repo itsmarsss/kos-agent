@@ -156,4 +156,43 @@ struct ChatCallsTests {
     let model = ChatModel()
     #expect(throws: DeviceError.self) { try draw(model, "chat.show", #"{"title":4}"#) }
   }
+
+  /// A reply as it arrives, in the pieces KOS sends: what the window keeps of it, counted in code points, and what follows.
+  @Test func aReplyGrowsByThePiecesKOSSends() throws {
+    let model = ChatModel()
+    try draw(model, "chat.show", #"{"chat":"c","title":"T","messages":[]}"#)
+    model.say("a story")
+    try draw(model, "chat.status", #"{"chat":"c","held":false,"said":"a story","taken":true,"command":false}"#)
+    #expect(model.foot == "Thinking")
+    try draw(model, "chat.status", #"{"chat":"c","held":false,"said":"a story","story":"Once \ud83d\udc68\u200d\ud83d\udc67"}"#)
+    #expect(model.foot == "Working")
+    try draw(model, "chat.status", #"{"chat":"c","held":false,"said":"a story","keep":8,"more":" upon"}"#)
+    #expect(model.stories.map(\.text) == ["Once \u{1F468}\u{200D}\u{1F467} upon"])
+    try draw(model, "chat.status", #"{"chat":"c","held":false,"said":"a story","keep":4,"more":" a time"}"#)
+    #expect(model.stories.map(\.text) == ["Once a time"])
+    // A piece of a story this window does not have, or of another chat's, draws nothing.
+    try draw(model, "chat.status", #"{"chat":"c","held":false,"said":"a story","keep":90,"more":"?"}"#)
+    try draw(model, "chat.status", #"{"chat":"other","held":false,"said":"a story","keep":4,"more":"?"}"#)
+    #expect(model.stories.map(\.text) == ["Once a time"])
+    // The finished chat takes its place: the words are there once.
+    try draw(model, "chat.show", #"{"chat":"c","title":"T","messages":[{"role":"you","text":"a story"},{"role":"kos","text":"Once a time."}]}"#)
+    #expect(model.stories.isEmpty && !model.working && model.foot == nil)
+    #expect(model.items.map(\.id) == ["l0", "l1"])
+  }
+
+  /// Answered with more words waiting behind: the live reply still goes as the finished one comes, and what waits stays.
+  @Test func aFinishedReplyIsDrawnOnceWithWordsWaitingBehindIt() throws {
+    let model = ChatModel()
+    try draw(model, "chat.show", #"{"chat":"c","title":"T","messages":[]}"#)
+    model.say("a story")
+    try draw(model, "chat.status", #"{"chat":"c","held":false,"said":"a story","story":"Once"}"#)
+    model.say("and another")
+    try draw(model, "chat.status", #"{"chat":"c","held":false,"said":"and another","story":"Waiting."}"#)
+    try draw(model, "chat.show", #"{"chat":"c","title":"T","messages":[{"role":"you","text":"a story"},{"role":"kos","text":"Once."}]}"#)
+    #expect(model.stories.map(\.said) == ["and another"])
+    #expect(model.working)
+    // Another chat: nothing of this one's turn goes with it.
+    try draw(model, "chat.show", #"{"chat":"d","title":"D","messages":[{"role":"you","text":"hm"}]}"#)
+    #expect(model.stories.isEmpty && !model.working)
+  }
 }

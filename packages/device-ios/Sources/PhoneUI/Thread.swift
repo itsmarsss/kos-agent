@@ -12,6 +12,8 @@ struct Thread: View {
   @Environment(\.accessibilityReduceMotion) private var still
   /// The owner is swiping the thread to the left: every line shows its time, as iMessage reveals its times.
   @State private var swiped = false
+  /// Whether the thread follows its end as words arrive.
+  @State private var ending = ThreadEnd()
   /// Every line's time shown from outside the thread too, as a render asks.
   @Environment(\.chatTimesShown) private var shownAbove
 
@@ -38,7 +40,10 @@ struct Thread: View {
         .textSelection(.enabled)
         .environment(\.chatTimesShown, swiped || shownAbove)
         .animation(still ? nil : Theme.hover, value: swiped)
+        .tellsPlace(to: ending)
       }
+      .onChange(of: chat.conversation) { ending.follow() }
+      .onChange(of: chat.sending.count + chat.asks.count) { was, now in if now > was { ending.follow() } }
       // Sideways only: a drag that is mostly up or down is the thread's scroll.
       .simultaneousGesture(
         DragGesture(minimumDistance: 16)
@@ -53,7 +58,7 @@ struct Thread: View {
       // Once what came in has settled, not on each piece of it: a turn telling its steps a few at a time scrolls once.
       .task(id: [AnyHashable(chat.items.count), AnyHashable(chat.stories.map(\.text)), AnyHashable(chat.asks.count)]) {
         try? await Task.sleep(for: .milliseconds(80))
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled, ending.following else { return }
         end(reader)
       }
     }
@@ -96,7 +101,7 @@ private struct ItemView: View, Equatable {
       // A turn on the go: its steps so far, live, and what KOS is saying after them, streamed.
       let told = ChatModel.read(story.text)
       if !told.steps.isEmpty { Steps(steps: told.steps, live: true, pictures: pictures) }
-      if !told.words.isEmpty { ChatMarkdown(told.words).foregroundStyle(Theme.muted) }
+      if !told.words.isEmpty { ChatMarkdown(told.words) }
     }
   }
 }

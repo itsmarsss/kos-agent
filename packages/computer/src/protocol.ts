@@ -116,6 +116,8 @@ export interface Hello extends DeviceState {
   grants?: number;
   /** The version of `screen.watch` the device streams its screen by; absent from one that is only looked at. */
   watch?: number;
+  /** The version of `chat.status`'s story in pieces (`keep`, `more`) the device takes; absent for one told the whole each time. */
+  story?: number;
 }
 
 /** A session a device says in its hello it held: `ended` when it lost it while away (its worker restarted, its wait for the line ran out). */
@@ -569,6 +571,7 @@ export function readFrame(text: string): FromDevice | undefined {
         ...(typeof raw.index === "number" && Number.isInteger(raw.index) && raw.index > 0 ? { index: raw.index } : {}),
         ...(typeof raw.grants === "number" && Number.isInteger(raw.grants) && raw.grants > 0 ? { grants: raw.grants } : {}),
         ...(typeof raw.watch === "number" && Number.isInteger(raw.watch) && raw.watch > 0 ? { watch: raw.watch } : {}),
+        ...(typeof raw.story === "number" && Number.isInteger(raw.story) && raw.story > 0 ? { story: raw.story } : {}),
         consent,
         permissions,
         displays,
