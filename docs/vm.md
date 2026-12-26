@@ -274,9 +274,10 @@ What it does, each time it runs:
 - **Never what builds or runs as root.** A commit that changes any
   Dockerfile, any Compose file anywhere (`*compose*.yml` or `.yaml`, so a
   new one is held too, for you to deploy), `docker/`, `.dockerignore`,
-  `scripts/vm/`, `scripts/ci/` or `.github/workflows/`, or that adds, changes or removes a
-  symlink anywhere (so a refresh of CI's recorded times too), is not taken, at night or on Update now (which the
-  container asks for, so it is no proof of you): it waits for your hand.
+  `scripts/vm/`, `scripts/ci/` (a refresh of CI's recorded times too) or
+  `.github/workflows/`, or that adds, changes or removes a symlink anywhere,
+  is not taken, at night or on Update now (which the container asks for, so
+  it is no proof of you): it waits for your hand.
   The paths come from `git diff --no-renames --raw -z`, so a rename or an
   odd file name cannot hide one, and a diff git cannot make holds the
   update too. Control characters in a name never reach the journal or the

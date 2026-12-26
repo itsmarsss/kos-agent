@@ -26,6 +26,8 @@ The first job, `plan` (`scripts/ci/plan.mjs`), decides what runs:
   nor one that left a job out while it stands ([vm.md](vm.md), Updates).
   A push that ran every job clears it for CI alone: the VM takes that commit,
   but one after it that leaves a job out waits for the next full run.
+  While a failed run is run again, the full run before it speaks for `main`:
+  until it ends, a push can leave jobs out.
 
 `check` takes a skipped job only when the plan left it out. A job skipped
 because one before it failed fails it, as does a cancelled one, a plan that
