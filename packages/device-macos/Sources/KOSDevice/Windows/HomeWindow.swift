@@ -31,6 +31,7 @@ final class HomeWindow: NSObject, NSWindowDelegate {
   init(settings: Settings) {
     self.settings = settings
     super.init()
+    sayProblems()
     model.name = Host.current().localizedName ?? "Mac"
     model.longestChoices = Durations.longestChoices
     model.promptWaitChoices = Settings.promptWaitChoices
@@ -38,8 +39,14 @@ final class HomeWindow: NSObject, NSWindowDelegate {
     model.actions.pair = { [weak self] in self?.pair() }
     model.actions.grant = { [weak self] grant in self?.grant(grant) }
     model.actions.restart = { SystemPermissions.relaunch() }
-    model.actions.hide = { [weak self] id in self?.settings.hiddenApps.append(id) }
-    model.actions.unhide = { [weak self] id in self?.settings.hiddenApps.removeAll { $0.caseInsensitiveCompare(id) == .orderedSame } }
+    model.actions.hide = { [weak self] id in
+      self?.settings.hide(id)
+      self?.refreshSystem()
+    }
+    model.actions.unhide = { [weak self] id in
+      self?.settings.unhide(id)
+      self?.refreshSystem()
+    }
     model.actions.close = { [weak self] in self?.window.performClose(nil) }
     model.actions.minimize = { [weak self] in self?.window.miniaturize(nil) }
     model.actions.copyLog = { [weak self] in self?.copyLog() }
@@ -78,6 +85,15 @@ final class HomeWindow: NSObject, NSWindowDelegate {
   func windowWillClose(_ notification: Notification) {
     refresher?.invalidate()
     refresher = nil
+    settings.readProblem()
+  }
+
+  /// Why the owner's rules take no change. Beside the Pause switch, and so in the menu, only that it is on by itself:
+  /// what a press of that switch said stands otherwise.
+  private func sayProblems() {
+    let problem = settings.rulesProblem
+    if model.rulesProblem != problem { model.rulesProblem = problem }
+    if settings.rulesRefused { model.pauseProblem = RulesKeeper.refusal } else if model.pauseProblem == RulesKeeper.refusal { model.pauseProblem = nil }
   }
 
   /// What macOS has granted and which apps are hidden or could be: read again while the window is open.
@@ -96,6 +112,7 @@ final class HomeWindow: NSObject, NSWindowDelegate {
     model.onlyStopInSession = settings.onlyStopInSession
     model.timeInMenuBar = settings.timeInMenuBar
     model.pausedHere = settings.pausedHere
+    sayProblems()
     model.stopKey = settings.stopKey
     let several = model.kos.count > 1
     let grants = settings.grants.grants.map { grant -> GrantEntry in

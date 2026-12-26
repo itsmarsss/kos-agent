@@ -3,15 +3,18 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import Database from "better-sqlite3";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ApiExtension, ApiResponse } from "../kernel/server.js";
 import { SecretUses } from "../ops/secretuses.js";
 import { REVEAL_WINDOW_MS, secretsRoutes } from "./routes.js";
+import { kdf } from "./scrypttest.js";
 import { SecretsRegistry } from "./secrets.js";
 import { Vault } from "./vault.js";
 import { deviceInfo, keyFrom, p256Pair } from "./vaultkeys.js";
 import type { VaultDevices } from "./routes.js";
+
+vi.mock("node:crypto", async (real) => (await import("./scrypttest.js")).cheapScrypt(real));
 
 let root: string;
 let vault: Vault;
@@ -34,7 +37,10 @@ beforeEach(() => {
   routes = secretsRoutes({ vault, secrets, uses, audit: (e) => audited.push(e) });
 });
 
-afterEach(() => rmSync(root, { recursive: true, force: true }));
+afterEach(() => {
+  kdf.real = false;
+  rmSync(root, { recursive: true, force: true });
+});
 
 const login = { label: "GitHub", kind: "login", values: { username: "owner", password: "pw-route-canary-123" }, use: { web: { origins: ["https://github.com"] } }, policy: { ask: "site" } };
 
@@ -112,6 +118,8 @@ describe("secrets routes", () => {
   });
 
   it("asks the passphrase when the vault has one, and unlocks with it", async () => {
+    // At the format's own cost.
+    kdf.real = true;
     await call("POST", "/api/secrets/init", { passphrase: "the vault passphrase" });
     const { handle } = (await call("POST", "/api/secrets", login)).body as { handle: string };
     expect((await call("POST", `/api/secrets/${handle}/reveal`, { field: "password", label: "GitHub" })).status).toBe(400);

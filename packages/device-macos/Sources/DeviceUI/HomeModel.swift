@@ -274,6 +274,8 @@ public final class HomeModel: ObservableObject {
   @Published public var pausedHere = false
   /// Why the pause could not be changed, when the Keychain refused to keep it.
   @Published public var pauseProblem: String?
+  /// Why the owner's rules (the hidden apps, the grants, the stop key) take no change now, when they do not.
+  @Published public var rulesProblem: String?
   @Published public var stopKey: StopKey = .none
   @Published public var hidden: [AppEntry] = []
   /// Apps that could be hidden: those installed and those open, not hidden yet.

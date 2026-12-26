@@ -545,6 +545,9 @@ public struct HomeView: View {
         icon: "eye.slash", tint: Theme.accent, title: "Hidden from KOS",
         detail: hiddenOpen ? "Blanked from every picture KOS gets, and closed to its clicks and keys." : hiddenSummary,
         open: hiddenOpen, toggle: { hiddenOpen.toggle() })
+      if let problem = model.rulesProblem {
+        Text(problem).font(.kos(.small)).foregroundStyle(Theme.warn).fixedSize(horizontal: false, vertical: true)
+      }
       if hiddenOpen {
         VStack(alignment: .leading, spacing: 8) {
           FlowRow(spacing: 6) {

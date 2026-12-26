@@ -212,6 +212,8 @@ function useChat(windowId: number | undefined, online: boolean): {
         case "chat.held":
           // Hands-free words went to a session the owner's hand holds: sent and shown, and it stays theirs.
           return setHeldHeard((n) => n + 1);
+        case "still.held":
+          return setError("Your words have not gone yet, so KOS is still paused. Hand back to go on without them.");
         case "talk":
           return setTalks((n) => n + 1);
         case "state":

@@ -153,6 +153,8 @@ function setup(args, env = {}) {
       KOS_SETUP_ROOT: root,
       KOS_STUB_STATE: join(root, ".stub"),
       KOS_UPDATER_SRC: UPDATER,
+      // The updater's wait before it asks a new image a second time (update.test.mjs sets it so too); the test of that check keeps the real one.
+      KOS_UPDATE_BOOT_SETTLE: "0",
       ...env,
     },
   });
@@ -337,8 +339,11 @@ describe.skipIf(!runnable)("scripts/vm/setup.sh", { timeout: 120_000 }, () => {
   });
 
   it("starts the image it built in a throwaway container, and says last that it starts", () => {
-    const { code, out } = setup(["--yes", "--host", "kos.example.net"]);
+    const started = Date.now();
+    const { code, out } = setup(["--yes", "--host", "kos.example.net"], { KOS_UPDATE_BOOT_SETTLE: "" });
     expect(code, out).toBe(0);
+    // Asked again after the updater's own five seconds, which nothing said otherwise here.
+    expect(Date.now() - started).toBeGreaterThanOrEqual(5_000);
     expect(planned(out).join("\n")).toMatch(/build kos:local[\s\S]*check that kos:local starts[\s\S]*record the built commit/);
     // The updater's own check: no network, no port, no volume, removed by name before and after.
     expect(calls()).toMatch(/docker run -d --pull never --name kos-boot-check --label kos\.boot-check=1 --network none [^\n]* kos:local\n[\s\S]*docker rm -f -v kos-boot-check\n/);
