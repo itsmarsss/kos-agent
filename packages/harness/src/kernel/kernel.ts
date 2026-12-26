@@ -792,7 +792,7 @@ export class Kernel {
   private readonly unread = new Map<string, Set<{ how?: Unread }>>();
 
   /** Turn progress, for readers watching a conversation as it runs. */
-  readonly progress = new ProgressBus({ scrub: (text) => this.secrets.scrub(text), settled: (text) => this.secrets.settled(text) });
+  readonly progress = new ProgressBus({ scrub: (text, beside) => this.secrets.scrub(text, beside), settled: (text, before) => this.secrets.settled(text, before) });
   /** How long each call of a turn takes, kept onto its result as the turn is kept. */
   private readonly callTimer = new CallTimer();
   /**

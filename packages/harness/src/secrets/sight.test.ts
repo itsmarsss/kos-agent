@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { needlesOf, Scrubber, type Watched } from "./scrub.js";
 import { buildIndex, ScrubIndex } from "./scrubindex.js";
 import { scrubShapes, sightShapes } from "./shapes.js";
-import { settled, type Sighting } from "./sight.js";
+import { ALONE, BESIDE, inTurn, settled, type Beside, type Look } from "./sight.js";
 
 /** Made-up secrets, short and long, of every kind the scrubber looks for. */
 const LONG = `sk-made-up-${"aB3_x".repeat(20)}`;
@@ -33,18 +33,21 @@ function dice(seed: number): (n: number) => number {
 }
 
 /** What of a stream has gone out after each piece, as ProgressBus passes it on. */
-function streamed(pieces: string[], looks: ((t: string) => Sighting)[], scrub: (t: string) => string): { out: string; after: { out: string; held: string }[] } {
+function streamed(pieces: string[], looks: Look[], scrub: (t: string, beside?: Beside) => string): { out: string; after: { out: string; held: string }[] } {
   let held = "";
+  let before = "";
   let out = "";
   const after: { out: string; held: string }[] = [];
   for (const p of pieces) {
     held += p;
-    const cut = settled(held, looks);
-    out += scrub(held.slice(0, cut));
+    const cut = settled(held, looks, before);
+    const passed = scrub(held.slice(0, cut), { before, after: held.slice(cut) });
+    out += passed;
+    before = (before + passed).slice(-BESIDE);
     held = held.slice(cut);
     after.push({ out, held });
   }
-  return { out: out + scrub(held), after };
+  return { out: out + scrub(held, { before, after: "" }), after };
 }
 
 function cutUp(text: string, roll: (n: number) => number, most: number): string[] {
@@ -76,8 +79,8 @@ const written = ([, value, mode]: Watched): string[] => {
 
 describe("a stream with secrets in it", () => {
   const scrubber = new Scrubber(SECRETS);
-  const looks = [(t: string) => scrubber.sight(t)];
-  const scrub = (t: string): string => scrubber.scrub(t);
+  const looks: Look[] = [(t, from) => scrubber.sight(t, from)];
+  const scrub = (t: string, beside: Beside = ALONE): string => scrubber.found(t, beside).text;
 
   it("says at every cut only what the whole text says scrubbed, however it is cut", () => {
     for (let seed = 1; seed <= 400; seed++) {
@@ -87,6 +90,21 @@ describe("a stream with secrets in it", () => {
       const { out, after } = streamed(cutUp(text, roll, seed % 3 ? 7 : 60), looks, scrub);
       for (const a of after) expect(whole.startsWith(a.out), `seed ${seed}: ${JSON.stringify(a.out.slice(-60))}`).toBe(true);
       expect(out, `seed ${seed}`).toBe(whole);
+    }
+  });
+
+  it("holds nothing of a run with no end in sight but what may begin a value, so each look reads a little", () => {
+    const roll = dice(11);
+    const blob = Array.from({ length: 30_000 }, () => "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"[roll(62)]).join("");
+    let read = 0;
+    const counted: Look = (t, from) => ((read += t.length), scrubber.sight(t, from));
+    for (const text of [blob, encodeURIComponent("/a?b=".repeat(3_000)), RUNS[2]!.repeat(50)]) {
+      read = 0;
+      const pieces = cutUp(text, roll, 7);
+      const { out, after } = streamed(pieces, [counted], scrub);
+      expect(out).toBe(text);
+      expect(Math.max(...after.map((a) => a.held.length))).toBeLessThanOrEqual(12);
+      expect(read).toBeLessThan(text.length + pieces.length * 20);
     }
   });
 
@@ -110,7 +128,7 @@ describe("a stream with secrets in it", () => {
     const token = (n: number): string => Array.from({ length: n }, () => "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-"[roll(64)]).join("");
     const many = new Scrubber([...SECRETS, ...Array.from({ length: 100 }, (_, i): Watched => [`k${i}`, token(12 + roll(200))])]);
     const words = WORDS.repeat(20);
-    const { after } = streamed(cutUp(words, roll, 6), [(t) => many.sight(t)], (t) => many.scrub(t));
+    const { after } = streamed(cutUp(words, roll, 6), [(t, from) => many.sight(t, from)], (t, beside) => many.found(t, beside).text);
     const held = after.map((a) => a.held.length);
     expect(Math.max(...held)).toBeLessThanOrEqual(12);
     expect(held.reduce((a, b) => a + b, 0) / held.length).toBeLessThan(3);
@@ -120,8 +138,8 @@ describe("a stream with secrets in it", () => {
 describe("a stream while the vault is locked", () => {
   const key = Buffer.alloc(32, 7);
   const index = new ScrubIndex(key, buildIndex(key, SECRETS));
-  const looks = [(t: string) => index.sight(t), sightShapes];
-  const scrub = (t: string): string => scrubShapes(index.found(t).text).text;
+  const looks: Look[] = [inTurn((t, from) => index.sight(t, from), sightShapes)];
+  const scrub = (t: string, beside: Beside = ALONE): string => scrubShapes(index.found(t).text, beside).text;
 
   it("lets nothing of a value go before it is whole, and holds little of ordinary words", () => {
     for (const secret of SECRETS.filter(([, , mode]) => mode !== "digits")) {
@@ -143,6 +161,17 @@ describe("a stream while the vault is locked", () => {
       const { out, after } = streamed(cutUp(text, roll, seed % 3 ? 7 : 60), looks, scrub);
       for (const a of after) expect(whole.startsWith(a.out), `seed ${String(seed)}: ${JSON.stringify(a.out.slice(-60))}`).toBe(true);
       expect(out, `seed ${String(seed)}`).toBe(whole);
+    }
+  });
+
+  it("lets nothing of a card or a key go that stands straight after a value", () => {
+    for (const secret of SECRETS.filter(([, , mode]) => mode !== "digits")) {
+      for (const after of ["4242 4242 4242 4242", "sk-abcdefghijklmnopqrstuvwx", "ghp_abcdefghijklmnopqrstuvwx"]) {
+        const text = `key%3D${secret[1]}${after} ok`;
+        const whole = scrub(text);
+        expect(whole).toMatch(/\[secret [a-z0-9]+\]\[secret (?:card ••4242|key)\] ok$/);
+        for (let n = 1; n <= 9; n++) expect(streamed(cutUp(text, () => n - 1, n), looks, scrub).out, `${String(n)} at a time`).toBe(whole);
+      }
     }
   });
 

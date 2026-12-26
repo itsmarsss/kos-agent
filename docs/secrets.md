@@ -401,13 +401,15 @@ stored. Elsewhere a shape leaves a bare JSON number, an unseparated run of
 **A reply as it streams** goes out as it comes, scrubbed, all but an end that
 may be the start of a value (`sight.ts`): the longest end that begins any
 stored value in any form it is looked for, a card's or a code's digits
-however they are spaced, and the word they may be in; while the vault is
+however they are spaced; while the vault is
 locked, the last five characters, any run whose first six match the index,
 and digits or a word that may be a card or a key by its shape. That is a few
-characters of ordinary words, whatever is stored. Where what stands beside a
-value says whether it is one (a card, a code, a shape) the word at the cut is
-kept whole, so a long encoded address waits for its end. Only one form keeps
-a fixed hold, a run of digits while the vault is locked: the last 343
+characters of ordinary words, whatever is stored. What stands beside a
+value says whether it is one (a card, a code, a shape), so the last three
+characters that went out, and what is still held, are read with each piece,
+and nothing waits for their sake: a long unbroken run flows like any words.
+A hold past 512 characters, a very long value on its way, is looked at again
+only once it has grown by an eighth. Only one form keeps a fixed hold, a run of digits while the vault is locked: the last 343
 characters, the longest a card can be written, or, once the run holds a card,
 all of it until it ends. What is held goes out with the turn's next
 step or its end, and not for what is told beside the words (a chat named, a

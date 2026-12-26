@@ -6,7 +6,7 @@
  * masking anything at all with the vault shut.
  */
 
-import type { Sighting } from "./sight.js";
+import { ALONE, matchesFrom, replaceIn, type Beside, type Sighting } from "./sight.js";
 
 /**
  * A separator between a card's digits: a space, a tab, a dash, a dot, a
@@ -38,6 +38,15 @@ const JSON_AFTER = /^\s*[,}\]]/;
 
 const isCard = (digits: string): boolean => digits.length >= 13 && digits.length <= 19 && luhn(digits);
 
+/** The most groups a card's digits can be written in: one digit each. */
+const CARD_GROUPS = 19;
+
+/** The spans of a run's groups that a card may be, leading then trailing, by first group and the one after the last: no more than a card has digits, however long the run. */
+export function* cardSpans(groups: number): Generator<[number, number]> {
+  for (let to = 1; to <= Math.min(CARD_GROUPS, groups); to++) yield [0, to];
+  for (let from = groups - 1; from > Math.max(0, groups - CARD_GROUPS - 1); from--) yield [from, groups];
+}
+
 /**
  * Where in a run the card is, if one is: the longest leading or trailing
  * span of whole groups whose digits pass as a card. A run of one group is a
@@ -53,12 +62,10 @@ function cardIn(run: string, after: string): { start: number; end: number; digit
     return only;
   }
   let best: { start: number; end: number; digits: string } | undefined;
-  const consider = (from: number, to: number): void => {
+  for (const [from, to] of cardSpans(groups.length)) {
     const digits = groups.slice(from, to).map((g) => g.digits).join("");
     if (isCard(digits) && (!best || digits.length > best.digits.length)) best = { start: groups[from]!.start, end: groups[to - 1]!.end, digits };
-  };
-  for (let to = 1; to <= groups.length; to++) consider(0, to);
-  for (let from = groups.length - 1; from > 0; from--) consider(from, groups.length);
+  }
   return best;
 }
 
@@ -83,22 +90,23 @@ const KEY = new RegExp(
 
 /** The longest a card's span runs: 19 digits, three separators of up to six characters between each two. */
 const CARD_REACH = 19 + 18 * 18;
-/** A run at the end of a text, which more digits may carry on. */
-const RUN_BEGUN = new RegExp(`(?<![A-Za-z0-9_])\\d+(?:${CARD_SEP}{1,3}\\d+)*${CARD_SEP}{0,3}(?:%(?:2|[cC](?:2(?:%[aA]?)?)?)?)?$`);
+/** A run at the end of a text, which more digits may carry on, whatever stands before it. */
+const RUN_BEGUN = new RegExp(`\\d+(?:${CARD_SEP}{1,3}\\d+)*${CARD_SEP}{0,3}(?:%(?:2|[cC](?:2(?:%[aA]?)?)?)?)?$`);
 /** A word that is a key's prefix, or the start of one; what follows the whole prefix is the key. */
 const KEY_BEGUN = /^(?:s(?:k(?:[-_].*)?)?|g(?:h(?:[po](?:_.*)?)?|i(?:t(?:h(?:u(?:b(?:_(?:p(?:a(?:t(?:_.*)?)?)?)?)?)?)?)?)?|l(?:p(?:a(?:t(?:-.*)?)?)?)?)?|x(?:o(?:x(?:[a-z](?:-.*)?)?)?)?|A(?:K(?:I(?:A.*)?)?|I(?:z(?:a.*)?)?)?)$/;
 
-/** Every card and key by its shape in text still arriving. A run of digits longer than any card is held only as far back as a card could begin. */
-export function sightShapes(text: string): Sighting {
+/** Every card and key by its shape in text still arriving, from `start` on. A run of digits longer than any card is held only as far back as a card could begin. */
+export function sightShapes(text: string, start = 0): Sighting {
   const whole: Sighting["whole"] = [];
-  for (const m of text.matchAll(RUN)) if (cardIn(m[0], text.slice(m.index + m[0].length, m.index + m[0].length + 8))) whole.push({ start: m.index, end: m.index + m[0].length });
-  for (const m of text.matchAll(KEY)) whole.push({ start: m.index, end: m.index + m[0].length });
-  const from = Math.max(0, text.length - CARD_REACH);
+  for (const m of matchesFrom(text, RUN, start)) if (cardIn(m[0], text.slice(m.index + m[0].length, m.index + m[0].length + 8))) whole.push({ start: m.index, end: m.index + m[0].length });
+  for (const m of matchesFrom(text, KEY, start)) whole.push({ start: m.index, end: m.index + m[0].length });
+  const from = Math.max(start, text.length - CARD_REACH);
   const run = RUN_BEGUN.exec(text.slice(from));
+  // A word that began in what has gone out was no key's start then, and is none now.
   let word = text.length;
   while (word > 0 && /[A-Za-z0-9_-]/.test(text[word - 1]!)) word -= 1;
-  const key = KEY_BEGUN.test(text.slice(word)) ? word : text.length;
-  return { whole, open: Math.min(run ? from + run.index : text.length, key), beside: true };
+  const key = word >= start && KEY_BEGUN.test(text.slice(word)) ? word : text.length;
+  return { whole, open: Math.min(run ? from + run.index : text.length, key) };
 }
 
 export function luhn(digits: string): boolean {
@@ -112,23 +120,22 @@ export function luhn(digits: string): boolean {
 }
 
 /** `text` with every card-shaped and key-shaped run masked, and how many of each. */
-export function scrubShapes(text: string): { text: string; hits: Map<string, number> } {
+export function scrubShapes(text: string, beside: Beside = ALONE): { text: string; hits: Map<string, number> } {
   const hits = new Map<string, number>();
   const count = (name: string): void => void hits.set(name, (hits.get(name) ?? 0) + 1);
-  const out = text
-    .replace(RUN, (run: string, at: number, whole: string) => {
-      const after = whole.slice(at + run.length, at + run.length + 8);
-      const card = cardIn(run, after);
-      if (!card) return run;
-      count("card");
-      const label = `[secret card ••${card.digits.slice(-4)}]`;
-      // A card written as a bare JSON number becomes a JSON string, so what holds it still parses.
-      const bare = card.start === 0 && card.end === run.length && JSON_BEFORE.test(whole.slice(Math.max(0, at - 8), at)) && JSON_AFTER.test(after);
-      return `${run.slice(0, card.start)}${bare ? JSON.stringify(label) : label}${run.slice(card.end)}`;
-    })
-    .replace(KEY, () => {
-      count("key");
-      return "[secret key]";
-    });
+  const cards = replaceIn(text, RUN, beside, (run, at, whole) => {
+    const after = whole.slice(at + run.length, at + run.length + 8);
+    const card = cardIn(run, after);
+    if (!card) return run;
+    count("card");
+    const label = `[secret card ••${card.digits.slice(-4)}]`;
+    // A card written as a bare JSON number becomes a JSON string, so what holds it still parses.
+    const bare = card.start === 0 && card.end === run.length && JSON_BEFORE.test(whole.slice(Math.max(0, at - 8), at)) && JSON_AFTER.test(after);
+    return `${run.slice(0, card.start)}${bare ? JSON.stringify(label) : label}${run.slice(card.end)}`;
+  });
+  const out = replaceIn(cards, KEY, beside, () => {
+    count("key");
+    return "[secret key]";
+  });
   return { text: out, hits };
 }
