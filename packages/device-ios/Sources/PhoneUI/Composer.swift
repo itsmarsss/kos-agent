@@ -94,7 +94,7 @@ struct Composer: View {
     .clipShape(shape)
     .background {
       // Anywhere in the box that is no control is the field.
-      shape.fill(Theme.panel).onTapGesture { typing = true }.accessibilityHidden(true)
+      shape.fill(Theme.panel).onTapGesture(perform: type).accessibilityHidden(true)
     }
     .overlay(shape.strokeBorder(typing ? Theme.accent.opacity(0.6) : Theme.line).allowsHitTesting(false))
     .animation(still ? nil : Theme.spring, value: controls.row)
@@ -121,17 +121,22 @@ struct Composer: View {
           .truncationMode(.head)
           .frame(maxWidth: .infinity, alignment: .leading)
           .accessibilityLabel(voice.words.isEmpty ? "Listening" : "Heard: \(voice.words)")
-          .transition(Self.swap)
-      } else {
-        TextField("", text: $chat.draft, axis: .vertical)
-          .textFieldStyle(.plain)
-          .lineLimit(1...limit)
-          .focused($typing)
-          .submitLabel(.send)
-          .onSubmit(sendDraft)
-          .accessibilityLabel("Message KOS")
+          .contentShape(Rectangle())
+          .onTapGesture(perform: type)
           .transition(Self.swap)
       }
+      // Under what is heard it is there still, of no height, and keeps the keyboard: typing brings it back.
+      TextField("", text: chat.box(with: voice), axis: .vertical)
+        .textFieldStyle(.plain)
+        .lineLimit(1...limit)
+        .focused($typing)
+        .submitLabel(.send)
+        .onSubmit(sendDraft)
+        .accessibilityLabel("Message KOS")
+        .frame(height: hearing ? 0 : nil, alignment: .top)
+        .opacity(hearing ? 0 : 1)
+        .allowsHitTesting(!hearing)
+        .accessibilityHidden(hearing)
     }
     .font(.kos(.body))
     .padding(.trailing, controls.row.mark ? HeardMarkButton.width(.thumb) : 0)
@@ -200,12 +205,19 @@ struct Composer: View {
     .accessibilityLabel("Add")
   }
 
+  /// The box touched, to type in it: what is being heard is taken for it first.
+  private func type() {
+    if hearing { chat.takeHeard(from: voice) }
+    typing = true
+  }
+
   private func listen() {
     typing = false
     voice.press()
   }
 
   private func sendDraft() {
+    if controls.speaks { return voice.press() }
     if chat.usable { chat.sendDraft(files: tray.files.map(\.name)) }
   }
 }

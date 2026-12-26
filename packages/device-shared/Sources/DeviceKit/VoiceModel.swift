@@ -31,6 +31,9 @@ import Foundation
 /// listening, hands-free too, and the mute goes with it: the microphone never
 /// opens by itself.
 ///
+/// Typing always wins: a key while words are heard takes them for the box (`takeWords`). A listening is the chat's it
+/// began in, and ends with it (`leaveChat`), hands-free too.
+///
 /// Words already in the box may be dictated on to (`add`): what is heard then
 /// joins them there and waits, on a pause too. Only Send sends them, all
 /// together (`join`).
@@ -345,6 +348,39 @@ public final class VoiceModel: ObservableObject {
     rest()
   }
 
+  /// The owner typed over what is being heard: it is theirs, for the box, and nothing of it is sent. A press or a key
+  /// is over; hands-free listens on, afresh.
+  public func takeWords() -> Unsent? {
+    guard hearing else { return nil }
+    let taken = unsent
+    guard handsFree else {
+      cancel("typed")
+      return taken
+    }
+    log("ended route=cancel reason=typed chars=\(words.count)")
+    cut()
+    begin(.open, quietly: true)
+    return taken
+  }
+
+  /// Another chat is opened: the listening was the one left's, and ends, hands-free and a mute with it. What was being
+  /// heard is that chat's.
+  public func leaveChat() -> Unsent? {
+    let left = active ? unsent : nil
+    cancel("another chat")
+    if left != nil { note = VoiceWords.moved }
+    return left
+  }
+
+  /// The line to KOS is gone: a Send still waiting for the last words is off, and all of it stays in the box.
+  public func lostKOS() { thenSend = false }
+
+  /// What has been heard and has not gone, to keep.
+  private var unsent: Unsent? {
+    let said = VoiceCommand.plain(words)
+    return said.isEmpty ? nil : Unsent(words: said, why: .away, duringSession: during, byHand: byHand)
+  }
+
   /// A Stop: what was being heard is dropped, and nothing more. Hands-free stays on and listens afresh, but muted,
   /// where it would open the microphone or leave a mute behind: then the listening ends.
   public func drop() {
@@ -595,13 +631,18 @@ public final class VoiceModel: ObservableObject {
   private func takeOver(_ way: Way, dropping why: VoiceDrop) {
     let said = VoiceCommand.plain(words)
     log("ended route=cancel reason=\(why.rawValue) chars=\(words.count)")
+    cut()
+    if !said.isEmpty { keep(said, why) }
+    begin(way, quietly: !said.isEmpty)
+  }
+
+  /// The listening going stops here, its words with it.
+  private func cut() {
     round += 1
     timer?.cancel()
     recognizer.cancel()
     words = ""
     rest()
-    if !said.isEmpty { keep(said, why) }
-    begin(way, quietly: !said.isEmpty)
   }
 
   /// A press nobody spoke into: it stops, and says so. Hands-free on under it listens on.

@@ -75,10 +75,10 @@ struct ComposerTests {
       wait()
     }
 
-    func type(_ code: UInt16, _ characters: String, _ flags: NSEvent.ModifierFlags = []) {
+    func type(_ code: UInt16, _ characters: String, _ flags: NSEvent.ModifierFlags = [], held: Bool = false) {
       let event = NSEvent.keyEvent(
         with: .keyDown, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: drawn.window.windowNumber, context: nil,
-        characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code)
+        characters: characters, charactersIgnoringModifiers: characters, isARepeat: held, keyCode: code)
       if let event, !drawn.window.performKeyEquivalent(with: event) { drawn.window.sendEvent(event) }
       wait()
     }
@@ -159,6 +159,68 @@ struct ComposerTests {
     #expect(box.drawn.element("Send what I said")?.press() == true)
     box.speech.heard?("in blue", true)
     #expect(box.sent == ["Make the chart a bar chart in blue"])
+  }
+
+  /// Keys while words are heard: they are in the box, with what is typed after them, and the box is the owner's.
+  @Test func typingTakesWhatIsHeard() async throws {
+    let box = Box()
+    let field = try #require(box.drawn.fields.first)
+    box.drawn.window.makeFirstResponder(field)
+    box.voice.press()
+    try await box.heard("make the chart")
+    #expect(box.drawn.element("Heard: make the chart") != nil)
+    box.type(1, "s")
+    box.type(49, " ")
+    box.type(34, "i")
+    #expect(box.chat.draft == "make the charts i" && box.chat.draftHeard && box.voice.mic == .off && box.sent.isEmpty)
+    #expect(box.drawn.element("Heard: make the chart") == nil)
+  }
+
+  /// Return held down: the words go once, and the microphone that comes to Send's place is not opened. Dictating, it
+  /// is Send's.
+  @Test func returnHeldSendsOnceAndOpensNoMicrophone() async throws {
+    let box = Box(draft: "Tidy the slide")
+    let field = try #require(box.drawn.fields.first)
+    box.drawn.window.makeFirstResponder(field)
+    box.type(36, "\r")
+    for _ in 0..<5 { box.type(36, "\r", held: true) }
+    #expect(box.sent == ["Tidy the slide"] && box.voice.mic == .off && box.chat.draft.isEmpty)
+    box.voice.press()
+    try await box.heard("and the notes")
+    box.type(36, "\r")
+    #expect(box.voice.state == .finishing)
+  }
+
+  /// Two quick clicks on Auto: the menu grows by Auto's own part, and the second is none of it. Later it is.
+  @Test func aDoubleClickOnAutoChoosesNothingElse() async throws {
+    // A machine at other work may take longer than a double click does: that try says nothing.
+    for _ in 0..<8 {
+      let box = Box(opened: .menu)
+      let auto = try box.middle("Auto"), first = Date()
+      box.click(auto)
+      box.click(auto)
+      guard Date().timeIntervalSince(first) < 0.4 else { continue }
+      #expect(box.chat.mode == ChatMode(.auto))
+      await box.until(turns: 40) { false }
+      box.click(try box.middle("This task"))
+      #expect(box.chat.mode.until == .task)
+      return
+    }
+  }
+
+  /// The cross gives the keys back to the box; what stands over the field is there, and can be taken off.
+  @Test func theCrossGivesTheKeysBackAndTheQuoteComesOff() async throws {
+    let box = Box()
+    box.voice.press()
+    try await box.heard("make the chart")
+    box.drawn.window.makeFirstResponder(nil)
+    #expect(box.drawn.element("Stop listening")?.press() == true)
+    await box.until { box.drawn.window.firstResponder is NSText }
+    #expect(box.drawn.window.firstResponder is NSText)
+    box.chat.selected(.init(text: "Revenue by quarter", from: "Keynote"))
+    box.wait()
+    #expect(box.drawn.element("Leave the selection out")?.press() == true)
+    #expect(box.chat.quote == nil)
   }
 
   @Test func theKeyDictatesOnAndNeverIntoAnEmptyBox() {

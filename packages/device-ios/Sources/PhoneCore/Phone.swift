@@ -210,7 +210,10 @@ public final class Phone: ObservableObject {
       wasOnline = online
       waits.check()
     }
-    if !online { settledByKOS = [] }
+    if !online {
+      settledByKOS = []
+      voice.lostKOS()
+    }
     if online && !wasOnline { opened() }
     // Words on their way when the line dropped were never taken: they go back to the owner.
     if !online && wasOnline { board.dashboard.reset() }
@@ -348,6 +351,7 @@ public final class Phone: ObservableObject {
     reader.stop()
     voice.cancel()
     chat.reset()
+    chat.forgetSetAside()
     chat.link = nil
     chat.face = .kos
     glance.reset()
@@ -391,7 +395,11 @@ public final class Phone: ObservableObject {
       return true
     }
     chat.list = { [weak self] in self?.tell(.list) }
-    chat.switchTo = { [weak self] id in self?.tell(.switchTo(conversation: id)) }
+    chat.hears(by: voice)
+    chat.switchTo = { [weak self] id in
+      if id != self?.chat.conversation { self?.chat.leaving() }
+      self?.tell(.switchTo(conversation: id))
+    }
     chat.askMentions = { [weak self] q in self?.tell(.mentions(q)) }
     chat.setMode = { [weak self] mode in self?.tell(.mode(mode)) }
     chat.chooseModel = { [weak self] choice in self?.tell(.model(choice)) }
@@ -406,7 +414,10 @@ public final class Phone: ObservableObject {
     glance.askKOS = { [weak self] in self?.tell(.glance) }
     artifacts.tell = { [weak self] event in self?.tell(event) }
     // Spoken words go alone: a question asked hands-free (Ask KOS) takes no file the owner did not see go with it.
-    voice.send = { [weak self] words, _, _ in self?.chat.sayHeard(words) }
+    voice.send = { [weak self] words, duringSession, byHand in
+      guard let chat = self?.chat else { return }
+      if chat.usable { chat.sayHeard(words) } else { chat.keep(words, duringSession: duringSession, box: byHand ? .append : .ifEmpty, why: VoiceCommand.offlineWords) }
+    }
     // Dictated on to the box: they wait there, or go with it when Send ended them.
     voice.join = { [weak self] words, duringSession, thenSend in
       guard let self else { return }

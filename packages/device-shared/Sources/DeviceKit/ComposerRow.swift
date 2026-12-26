@@ -20,12 +20,14 @@ public struct ComposerLead<Plus: View>: View {
   private let size: ChipSize
   private let open: Bool
   private let menu: () -> Void
+  private let crossed: () -> Void
   private let plus: Plus
 
-  /// `open`: the one menu is up; `menu` is told a press for it.
+  /// `open`: the one menu is up; `menu` is told a press for it, `crossed` one on the cross, once it has closed the
+  /// microphone.
   public init(
     _ row: ComposerBox.Row, came: Newcomers, chat: ChatModel, voice: VoiceModel, size: ChipSize = .desk, open: Bool, menu: @escaping () -> Void,
-    @ViewBuilder plus: () -> Plus
+    crossed: @escaping () -> Void = {}, @ViewBuilder plus: () -> Plus
   ) {
     self.row = row
     self.came = came
@@ -34,6 +36,7 @@ public struct ComposerLead<Plus: View>: View {
     self.size = size
     self.open = open
     self.menu = menu
+    self.crossed = crossed
     self.plus = plus()
   }
 
@@ -55,7 +58,10 @@ public struct ComposerLead<Plus: View>: View {
       ComposerChip(model: control == .chip ? chat.models.flatMap { $0.offered ? $0.name : nil } : nil, mode: chat.mode, open: open, brief: control == .time, size: size, press: menu)
         .padding(.leading, size == .desk ? 0 : 2)
     case .cross:
-      RoundButton(symbol: "xmark", label: "Stop listening", kind: .bare, size: size.round, reach: size.reach) { voice.cancel() }
+      RoundButton(symbol: "xmark", label: "Stop listening", kind: .bare, size: size.round, reach: size.reach) {
+        voice.cancel()
+        crossed()
+      }
     case .bolt:
       TimelineView(.periodic(from: .now, by: 30)) { context in
         RoundButton(symbol: "bolt.fill", label: "Mode: \(chat.mode.sign(now: context.date))", kind: .sign(Theme.accent), size: size.height, reach: size.reach, action: menu)

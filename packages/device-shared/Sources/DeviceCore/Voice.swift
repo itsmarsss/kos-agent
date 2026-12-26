@@ -123,7 +123,7 @@ public struct HeardMark: Equatable, Sendable {
     self.at = at
   }
 
-  func joined(_ other: HeardMark?) -> HeardMark {
+  public func joined(_ other: HeardMark?) -> HeardMark {
     guard let other else { return self }
     return HeardMark(duringSession: duringSession || other.duringSession, at: at + other.at.filter { !at.contains($0) })
   }
@@ -162,6 +162,8 @@ public struct HeardInBox: Equatable, Sendable {
 extension VoiceWords {
   /// After why words were not sent, where the box had words of the owner's own and did not take them.
   public static let notKept = "Not kept: the box has text."
+  /// Under the button, once another chat was opened in the middle of them.
+  public static let moved = "Not sent: kept in the other chat."
 
   public func reason(_ drop: VoiceDrop) -> String {
     switch drop {

@@ -124,7 +124,11 @@ final class ChatController {
     model.sendClipboard = { [weak self] in self?.sendClipboard() }
     model.decide = { [weak self] id, approved, remember, code in self?.tell(.decide(approval: id, approved: approved, remember: remember, code: code)) }
     model.list = { [weak self] in self?.tell(.list) }
-    model.switchTo = { [weak self] id in self?.tell(.switchTo(conversation: id)) }
+    model.hears(by: voice)
+    model.switchTo = { [weak self] id in
+      if id != self?.model.conversation { self?.model.leaving() }
+      self?.tell(.switchTo(conversation: id))
+    }
     model.chooseModel = { [weak self] choice in self?.tell(.model(choice)) }
     model.setMode = { [weak self] mode in self?.tell(.mode(mode)) }
     model.askMentions = { [weak self] q in self?.tell(.mentions(q)) }
@@ -173,6 +177,7 @@ final class ChatController {
     model.link = now?.link
     if let id = now?.id { model.face = faceOf(id) }
     let cameOn = model.online && (!wasOnline || other)
+    if !model.online { voice.lostKOS() }
     wasOnline = model.online
     if isOpen, model.online, asking || cameOn {
       tell(.open)

@@ -539,6 +539,53 @@ struct VoiceModelTests {
     #expect(joined.count == 4 && joined.last?.1 == true && heard.sent.isEmpty)
   }
 
+  /// Send pressed and the last words still on their way: the cross, a Stop, a mute, another chat or the owner typing
+  /// calls it off, and a line to KOS that drops sends nothing when it comes back.
+  @Test func aSendWaitingForTheLastWordsIsCalledOff() async throws {
+    let (model, speech, sleeps, _) = voice()
+    var joined: [Bool] = []
+    model.join = { _, _, thenSend in joined.append(thenSend) }
+    let ends: [@MainActor (VoiceModel) -> Void] = [
+      { $0.cancel() }, { $0.drop() }, { $0.mute(); $0.cancel() }, { _ = $0.leaveChat() }, { _ = $0.takeWords() },
+    ]
+    for end in ends {
+      model.add()
+      try await until("listening") { model.state == .listening }
+      speech.say("in blue")
+      model.press()
+      #expect(model.state == .finishing)
+      end(model)
+      speech.say("in blue", final: true)
+      sleeps.fire()
+      await settle()
+      #expect(joined.isEmpty && model.state == .idle)
+    }
+    model.add()
+    try await until("listening") { model.state == .listening }
+    speech.say("in blue")
+    model.press()
+    model.lostKOS()
+    speech.say("in blue", final: true)
+    #expect(joined == [false])
+  }
+
+  /// Hands-free goes on when the owner types over it, and ends with the chat it was listening for.
+  @Test func handsFreeListensOnUnderTypingAndNotInAnotherChat() async throws {
+    let (model, speech, _, heard) = voice()
+    model.setHandsFree(true)
+    try await until("listening") { model.state == .listening }
+    #expect(model.takeWords() == nil && speech.starts == 1)
+    speech.say("the room said")
+    #expect(model.takeWords()?.words == "the room said")
+    try await until("listening again") { model.waitingOpen && model.state == .listening }
+    #expect(model.handsFree && speech.starts == 2 && heard.sent.isEmpty && heard.dropped.isEmpty)
+    speech.say("half a sentence")
+    #expect(model.leaveChat()?.words == "half a sentence" && model.mic == .off && model.note == VoiceWords.moved)
+    model.setHandsFree(true)
+    model.mute()
+    #expect(model.leaveChat() == nil && model.mic == .off)
+  }
+
   /// The cross drops only what was heard; a Stop keeps it for the box; and nothing said later is taken for the box's.
   @Test func wordsForTheBoxCutOffAreDroppedOrKept() async throws {
     let (model, speech, _, heard) = voice()
@@ -1212,13 +1259,13 @@ final class FakeSleeps: @unchecked Sendable {
 
 /// Lets tasks the test started run to their next wait: for checking that something did not happen.
 @MainActor
-private func settle() async {
+func settle() async {
   for _ in 0..<40 { await Task.yield() }
 }
 
 /// Waits for `done`, up to `seconds`; what it was waiting for is named when it does not come.
 @MainActor
-private func until(_ what: String, _ seconds: Double = 20, _ done: () -> Bool) async throws {
+func until(_ what: String, _ seconds: Double = 20, _ done: () -> Bool) async throws {
   let deadline = Date().addingTimeInterval(seconds)
   while !done() {
     guard Date() < deadline else {

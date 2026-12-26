@@ -1,5 +1,6 @@
 import DeviceCore
 import Foundation
+import SwiftUI
 import DeviceCore
 
 /// The chat in KOS for Mac's window, as it stands and as it goes: what KOS
@@ -288,6 +289,15 @@ public final class ChatModel: ObservableObject {
   }
   /// Any of the words on their way were sent from here.
   public var sentFromHere: Bool { onWay.contains(where: \.mine) }
+  /// Told as this chat is about to be left for another, by the owner here or by KOS: what is being heard is its own.
+  public var leaving: () -> Void = {}
+  /// Heard words of chats left in the middle of them, by the chat, until it is shown again.
+  private var setAside: [String: [SetAside]] = [:]
+  private struct SetAside {
+    let words: String
+    let mark: HeardMark
+    let box: HeardBox
+  }
   /// Whether heard words are in the box, for how what is sent from it is marked.
   @Published private var heardInBox = HeardInBox()
   /// The box holds heard words: sent, they go as heard, and are no command.
@@ -459,12 +469,7 @@ public final class ChatModel: ObservableObject {
   /// Words heard and not sent: why is said, and they wait in the box as it takes them (HeardBox), for the owner to
   /// send by hand. What the box does not take is said too, never lost without a word.
   public func keep(_ words: String, duringSession: Bool, box: HeardBox, why: String, at: Date = Date()) {
-    let next = box.draft(draft, adding: words)
-    let taken = next != draft
-    if taken {
-      draft = next
-      heardInBox.add(words, HeardMark(duringSession: duringSession, at: [at]))
-    }
+    let taken = put(words, HeardMark(duringSession: duringSession, at: [at]), as: box)
     error = taken || box == .leave ? why : "\(why) \(VoiceWords.notKept)"
   }
 
@@ -487,6 +492,7 @@ public final class ChatModel: ObservableObject {
     hint = nil
     // A command is about the chat, not the app: it goes without the selection, which waits for the next words.
     let command = !how.spoken && ChatMenus.isCommand(said)
+    if command, said.split(separator: " ").first == "/new" { leaving() }
     let quoted = command || !quoting ? nil : quote
     if !command {
       if !files.isEmpty { sendingFiles[said] = files }
@@ -541,6 +547,7 @@ public final class ChatModel: ObservableObject {
   /// before it was: the first chat's first turn can ask while the window still shows none.
   public func show(conversation: String?, title: String, lines: [Line], times: [Date?] = [], notice: (text: String, from: String?, waiting: Bool)? = nil, answering: String? = nil, mode: ChatMode = .ask, pictures: [Int: String] = [:]) {
     let fresh = conversation != self.conversation
+    if fresh, self.conversation != nil { leaving() }
     // Words sent while no chat was shown are on their way to the chat they went in, what their turn saw with them.
     let theirs = self.conversation == nil && (upcoming.map { $0 == conversation } ?? unshown)
     if fresh && !theirs {
@@ -589,7 +596,63 @@ public final class ChatModel: ObservableObject {
     self.lines = lines
     self.times = lines.indices.map { times.indices.contains($0) ? times[$0] : nil }
     self.mode = mode
+    takeUp()
   }
+
+  /// Ties the microphone to the chat: `voice` listens for the one shown, and what it was hearing as that is left waits
+  /// for it (`setAside`). Dictated on to the box, the box's words wait with it: they are one message.
+  public func hears(by voice: VoiceModel) {
+    leaving = { [weak self, weak voice] in
+      guard let self, let voice else { return }
+      let adding = voice.adding
+      guard let heard = voice.leaveChat(), let chat = place else { return }
+      let mark = HeardMark(duringSession: heard.duringSession)
+      guard adding else { return setAside[chat, default: []].append(SetAside(words: heard.words, mark: mark, box: heard.box)) }
+      setAside[chat, default: []].append(
+        SetAside(words: HeardBox.append.draft(draft, adding: heard.words), mark: mark.joined(heardInBox.mark), box: .append))
+      draft = ""
+    }
+  }
+
+  /// The chat shown, on its KOS.
+  private var place: String? { conversation.map { "\(source) \($0)" } }
+
+  /// What this chat was left in the middle of, back in its box as far as the box takes it.
+  private func takeUp() {
+    guard let place, let waiting = setAside.removeValue(forKey: place) else { return }
+    let rest = waiting.filter { !put($0.words, $0.mark, as: $0.box) }
+    if !rest.isEmpty { setAside[place] = rest }
+  }
+
+  /// Heard words into the box, marked, where it takes them.
+  private func put(_ words: String, _ mark: HeardMark, as box: HeardBox) -> Bool {
+    let next = box.draft(draft, adding: words)
+    guard next != draft else { return false }
+    draft = next
+    heardInBox.add(words, mark)
+    return true
+  }
+
+  /// The box for the owner to type in, whatever the microphone is doing: typed over what is being heard, that joins the
+  /// box first and what they typed comes after it.
+  public func box(with voice: VoiceModel) -> Binding<String> {
+    Binding(get: { self.draft }, set: { if $0 != self.draft { self.typed($0, over: voice.takeWords()) } })
+  }
+
+  /// What is being heard, into the box now, for the owner to go on from by hand.
+  public func takeHeard(from voice: VoiceModel) { typed(draft, over: voice.takeWords()) }
+
+  /// Never lost: what the box does not take is said.
+  func typed(_ text: String, over heard: Unsent?) {
+    guard let heard else { return draft = text }
+    let after = text.hasPrefix(draft) ? String(text.dropFirst(draft.count)) : nil
+    if after == nil { draft = text }
+    if !put(heard.words, HeardMark(duringSession: heard.duringSession), as: heard.box) { error = VoiceWords.notKept }
+    if let after { draft += after }
+  }
+
+  /// Nothing waits for any chat: its KOS is forgotten.
+  public func forgetSetAside() { setAside = [:] }
 
   /// A turn as it goes, for the owner's words `said` in `conversation`. `story` is `.some(nil)` when KOS said the turn is done.
   /// Another chat's turn is not this one's: nothing of it is drawn. `command` says KOS took the words as a command; a KOS
@@ -818,6 +881,7 @@ public final class ChatModel: ObservableObject {
 
   /// Another KOS: nothing of the last one's chat stays, its pictures included.
   public func reset() {
+    if conversation != nil { leaving() }
     Thumbnails.shared.clear()
     silent = false
     conversation = nil

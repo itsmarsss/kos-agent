@@ -212,12 +212,12 @@ public struct ChatView: View {
       // Listening, what is heard stands where what is typed does; the draft waits under it, as it was.
       ZStack(alignment: .topLeading) {
         FieldLines {
-          TextField("", text: $model.draft, axis: .vertical)
+          TextField("", text: model.box(with: voice), axis: .vertical)
             .textFieldStyle(.plain)
             .lineLimit(1...12)
             .focused($typing)
-            // Hands-free with nothing heard yet leaves the box the owner's: they may type while it listens.
-            .disabled(voice.hearing)
+            // Under what is heard it is there still, and has the keys: typing brings it back, with the words in it.
+            .accessibilityHidden(voice.hearing)
             .onSubmit(sendDraft)
             .onChange(of: model.menu?.token.raw) { picked = 0 }
             .onChange(of: typing) { if typing { model.readSelection() } }
@@ -245,12 +245,12 @@ public struct ChatView: View {
         if controls.row.mark { HeardMarkButton(chat: model, voice: voice).padding(.vertical, -6).transition(.opacity) }
       }
       HStack(spacing: 6) {
-        ComposerLead(controls.row, came: came, chat: model, voice: voice, open: opened == .menu, menu: { toggle(.menu) }) {
+        ComposerLead(controls.row, came: came, chat: model, voice: voice, open: opened == .menu, menu: { toggle(.menu) }, crossed: { typing = true }) {
           RoundButton(symbol: "plus", label: "Add", kind: .bare, size: ChipSize.desk.round, reach: ChipSize.desk.reach) { toggle(.plus) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        // What hands-free hears may be the room's: Return, meant for the box, never sends it. Dictating, the field is off
-        // and Return is Send's.
+        // Dictating, Return is Send's wherever the keys are. What hands-free hears may be the room's: Return, meant for
+        // the box, never sends it.
         ComposerEnd(controls.row, came: came, chat: model, voice: voice, returns: controls.speaks && opened == nil, listen: voice.press, send: sendDraft)
       }
       // From the box's words out to the plus's own edge.
@@ -326,6 +326,7 @@ public struct ChatView: View {
   private func sendDraft() {
     // Another menu is open: Return is that one's.
     guard opened == nil else { return }
+    if controls.speaks { return voice.press() }
     // Return with the menu showing takes the line picked, as Tab does.
     if let options = commands?.options {
       model.take(options[min(picked, options.count - 1)])

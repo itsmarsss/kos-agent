@@ -45,6 +45,8 @@ struct ModeMenu: View {
   private let mode: ChatMode
   private let now: Date
   private let choose: (ChatMode) -> Void
+  /// When Auto's own part came, moving what was there: the second press of two on Auto is none of its.
+  @State private var came: Date?
 
   init(mode: ChatMode, now: Date = Date(), choose: @escaping (ChatMode) -> Void) {
     self.mode = mode.live(now: now)
@@ -55,18 +57,22 @@ struct ModeMenu: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 10) {
       KOSChoices(ChatMode.Name.allCases.map { ($0, $0 == .auto ? "Auto" : "Ask") }, selected: mode.mode) { choose(mode.picking($0)) }
-      if mode.mode == .auto {
-        KOSChoices(ChatMode.Span.allCases.map { (Optional($0), $0.short) }, selected: mode.span(now: now)) { span in
-          if let span { choose(mode.lasting(span, now: now)) }
+      VStack(alignment: .leading, spacing: 10) {
+        if mode.mode == .auto {
+          KOSChoices(ChatMode.Span.allCases.map { (Optional($0), $0.short) }, selected: mode.span(now: now)) { span in
+            if let span { choose(mode.lasting(span, now: now)) }
+          }
+          HStack(spacing: 8) {
+            Text(ChatMode.sessionsLabel).font(.kos(.control)).foregroundStyle(Theme.text)
+            Spacer(minLength: 8)
+            KOSSwitch(isOn: mode.sessions) { on in choose(mode.starting(sessions: on)) }
+              .accessibilityLabel(ChatMode.sessionsLabel)
+          }
         }
-        HStack(spacing: 8) {
-          Text(ChatMode.sessionsLabel).font(.kos(.control)).foregroundStyle(Theme.text)
-          Spacer(minLength: 8)
-          KOSSwitch(isOn: mode.sessions) { on in choose(mode.starting(sessions: on)) }
-            .accessibilityLabel(ChatMode.sessionsLabel)
-        }
+        KOSLink("What Auto never covers", to: ChatMode.neverDoc)
       }
-      KOSLink("What Auto never covers", to: ChatMode.neverDoc)
+      .settles(since: came)
     }
+    .onChange(of: mode.mode) { came = Date() }
   }
 }
