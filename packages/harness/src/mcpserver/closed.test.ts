@@ -24,6 +24,8 @@ import { TOOLS } from "./tools.js";
  */
 
 const HELD = "HELD-WORDS-7731";
+/** What a program answers on a machine with no sandbox to run it in, or one that cannot give it a network. */
+const NO_PROGRAMS = /sandbox|kos jail:/;
 
 describe("what the fourth audit found open", () => {
   let w: OutsideWorld;
@@ -46,6 +48,11 @@ describe("what the fourth audit found open", () => {
     const chat = chatIn(project);
     await w.say(chat, CALL(tool, input));
     return w.kernel.chatTaint(chat).map((s) => s.kind);
+  };
+  /** A shell that does this and fails, whatever sandbox this machine has. */
+  const failingShell = (does: () => string): { mockRestore(): void } => {
+    const execute = w.kernel.registry.execute.bind(w.kernel.registry);
+    return vi.spyOn(w.kernel.registry, "execute").mockImplementation(async (...call) => (call[0] === "shell.run" ? { content: does(), isError: true } : execute(...call)));
   };
   /** A project of the owner's with one table of notes in it. */
   const reading = (): string => {
@@ -92,7 +99,7 @@ describe("what the fourth audit found open", () => {
       const results = w.kernel.audit.recent(200).filter((r) => r.conversationId === job);
       // The program ran, where this machine has a sandbox to run it in, and what is open it saw.
       const ran = results.find((r) => r.tool === "shell.run")!.result;
-      if (!ran.includes("sandbox")) expect((JSON.parse(ran) as { stdout: string }).stdout.split("\n")).toContain("notes");
+      if (!NO_PROGRAMS.test(ran)) expect((JSON.parse(ran) as { stdout: string }).stdout.split("\n")).toContain("notes");
       expect(results.filter((r) => r.result.includes(HELD)).map((r) => r.tool)).toEqual([]);
       expect(existsSync(join(w.root, ownFolder(app), "copy.md"))).toBe(false);
     });
@@ -151,7 +158,7 @@ describe("what the fourth audit found open", () => {
       put(`projects/${slug}/pages/a/index.html`);
       const job = await w.job(app, CALL("shell.run", { command: "echo over > pages/a/index.html; echo new > pages/b.html; echo mine > open.md" }), slug);
       await w.approveAll();
-      if (!existsSync(join(w.root, "projects", slug, "open.md"))) return expect(w.words(job)).toContain("sandbox");
+      if (!existsSync(join(w.root, "projects", slug, "open.md"))) return expect(w.words(job)).toMatch(NO_PROGRAMS);
       expect(readFileSync(join(w.root, "projects", slug, "pages", "a", "index.html"), "utf8")).toBe(HELD);
       expect(existsSync(join(w.root, "projects", slug, "pages", "b.html"))).toBe(false);
     });
@@ -331,8 +338,7 @@ describe("what the fourth audit found open", () => {
       await w.say(mail, CALL("connections.mail_search", { account: "Work", query: "invoice" }));
       await w.decided(w.say(mail, CALL("files.write", { path: "workspace:notes/digest.md", content: MAIL })));
       const chat = chatIn();
-      const execute = w.kernel.registry.execute.bind(w.kernel.registry);
-      const failing = vi.spyOn(w.kernel.registry, "execute").mockImplementation(async (...call) => ({ ...(await execute(...call)), ...(call[0] === "shell.run" ? { isError: true } : {}) }));
+      const failing = failingShell(() => `{"exitCode":1,"stdout":"${MAIL}"}`);
       await w.decided(w.say(chat, CALL("shell.run", { command: "cat notes/digest.md; exit 1" })));
       failing.mockRestore();
       expect(w.words(chat)).toContain(MAIL);
@@ -369,8 +375,7 @@ describe("what the fourth audit found open", () => {
       const mailed = chatIn(slug);
       const other = w.app("reader", { mode: "read" });
       await w.say(mailed, CALL("connections.mail_search", { account: "Work", query: "invoice" }));
-      const execute = w.kernel.registry.execute.bind(w.kernel.registry);
-      const failing = vi.spyOn(w.kernel.registry, "execute").mockImplementation(async (...call) => ({ ...(await execute(...call)), ...(call[0] === "shell.run" ? { isError: true } : {}) }));
+      const failing = failingShell(() => (put(`projects/${slug}/digest.md`, MAIL), '{"exitCode":1,"stdout":""}'));
       await w.decided(w.say(mailed, CALL("shell.run", { command: `echo '${MAIL}' > digest.md; exit 1`, writes: ["."] })));
       failing.mockRestore();
       expect(existsSync(join(w.kernel.workspace.root, "projects", slug, "digest.md"))).toBe(true);
