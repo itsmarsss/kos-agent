@@ -40,10 +40,13 @@ public enum ErrorCode: String, Codable, Sendable {
 public struct DeviceError: Error, Equatable, Sendable {
   public let code: ErrorCode
   public let message: String
+  /// The app it is about, as the owner calls it: for this Mac's own bar, and never sent.
+  public let app: String?
 
-  public init(_ code: ErrorCode, _ message: String) {
+  public init(_ code: ErrorCode, _ message: String, app: String? = nil) {
     self.code = code
     self.message = message
+    self.app = app
   }
 
   public static func badRequest(_ message: String) -> DeviceError {

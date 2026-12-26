@@ -160,6 +160,11 @@ public enum StopKey: String, CaseIterable, Codable, Sendable {
     }
   }
 
+  /// The key to hold now: the owner's own, and Period while Whole screen is on when they set none.
+  public func held(wholeOn: Bool) -> StopKey {
+    self == .none && wholeOn ? .period : self
+  }
+
   public var label: String {
     switch self {
     case .none: return "None"

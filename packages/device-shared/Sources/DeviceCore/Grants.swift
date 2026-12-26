@@ -248,6 +248,10 @@ public struct OwnerRules: Codable, Equatable, Sendable {
   /// The apps KOS never sees or acts on, by bundle id. None where none were kept: rules from before the list was
   /// kept here, or ones that could not be read (RulesKeeper says what holds then).
   public var hiddenApps: [String]?
+  /// How long Whole screen lasts, and the apps the owner added to those it refuses, by bundle id. That it is on is
+  /// never kept.
+  public var wholeMinutes: Int?
+  public var neverTouch: [String]?
 
   public init() {}
 
@@ -274,6 +278,15 @@ public struct OwnerRules: Codable, Equatable, Sendable {
 
   public mutating func unhide(_ bundle: String) {
     hiddenApps = (hiddenApps ?? HiddenApps.standard).filter { $0.caseInsensitiveCompare(bundle) != .orderedSame }
+  }
+
+  /// An app KOS uses nothing of in Whole screen, added by the owner. The built-in ones are not theirs to take off.
+  public mutating func refuse(_ bundle: String) {
+    neverTouch = HiddenApps.once((neverTouch ?? []) + [bundle])
+  }
+
+  public mutating func unrefuse(_ bundle: String) {
+    neverTouch = neverTouch?.filter { $0.caseInsensitiveCompare(bundle) != .orderedSame }
   }
 
   /// The owner chose Always, judged by the hidden list these rules hold (GrantTable.allow).

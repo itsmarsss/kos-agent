@@ -57,6 +57,9 @@ public struct KOSAddress: Equatable, Sendable {
     page("chats/\(conversation.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: "-_."))) ?? conversation)")
   }
 
+  /// What KOS did, run by run: the log.
+  public var log: URL { page("history") }
+
   /// A page of the dashboard: its routes live after the hash.
   private func page(_ route: String) -> URL {
     var parts = URLComponents(url: base, resolvingAgainstBaseURL: false)!

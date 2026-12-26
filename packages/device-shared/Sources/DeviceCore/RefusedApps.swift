@@ -18,6 +18,16 @@ public enum RefusedApps {
     /// Changes what the Mac permits, or signs the owner out.
     case system
 
+    /// The kind as the owner reads it.
+    public var label: String {
+      switch self {
+      case .password: return "Password apps"
+      case .kos: return "KOS for Mac"
+      case .shell: return "Terminals and scripts"
+      case .system: return "System Settings"
+      }
+    }
+
     /// Each by its bundle id; an id that carries on after a dot is the same app's (a helper, a preview build).
     public var apps: [String] {
       switch self {
@@ -73,10 +83,12 @@ public enum RefusedApps {
   private static let shellSchemes: Set = ["ssh", "telnet", "vnc", "x-man-page"]
 
   public static func kind(of bundle: String?) -> Kind? {
-    guard let bundle = bundle?.lowercased(), !bundle.isEmpty else { return nil }
-    return Kind.allCases.first { kind in
-      kind.apps.contains { bundle == $0.lowercased() || bundle.hasPrefix($0.lowercased() + ".") }
-    }
+    Kind.allCases.first { matches(bundle, any: $0.apps) }
+  }
+
+  static func matches(_ bundle: String?, any apps: [String]) -> Bool {
+    guard let bundle = bundle?.lowercased(), !bundle.isEmpty else { return false }
+    return apps.contains { bundle == $0.lowercased() || bundle.hasPrefix($0.lowercased() + ".") }
   }
 }
 
@@ -86,10 +98,13 @@ public struct AppReach: Equatable, Sendable {
   private let hidden: [String]
   /// The session is in Whole screen.
   public let whole: Bool
+  /// The owner's own additions to the refused apps.
+  private let never: [String]
 
-  public init(hidden: [String], whole: Bool) {
+  public init(hidden: [String], whole: Bool, never: [String] = []) {
     self.hidden = hidden
     self.whole = whole
+    self.never = never
   }
 
   /// Nothing of the app is pictured, listed or named: the owner hid it, or it holds passwords and nothing asks.
@@ -99,18 +114,19 @@ public struct AppReach: Equatable, Sendable {
 
   /// Why KOS does nothing in an app, if it may not. None: this Mac cannot say which app it is.
   public func refusal(_ app: ReachedApp?) -> DeviceError? {
-    if HiddenApps.contains(app?.bundle, in: hidden) { return DeviceError(.hiddenApp, "\(app?.said ?? "That app") is hidden from KOS on this Mac.") }
+    if HiddenApps.contains(app?.bundle, in: hidden) { return DeviceError(.hiddenApp, "\(app?.said ?? "That app") is hidden from KOS on this Mac.", app: app?.name) }
     guard whole else { return nil }
     guard let app else { return DeviceError(.refused, "This Mac does not say which app that is, so KOS does nothing in it while Whole screen is on.") }
-    guard app.shell || app.unnamed || RefusedApps.kind(of: app.bundle) != nil else { return nil }
-    return DeviceError(.refused, "\(app.said) is refused while Whole screen is on. Nothing asks the owner for it; tell them if the work needs it.")
+    guard app.shell || app.unnamed || RefusedApps.kind(of: app.bundle) != nil || RefusedApps.matches(app.bundle, any: never) else { return nil }
+    return DeviceError(
+      .refused, "\(app.said) is refused while Whole screen is on. Nothing asks the owner for it; tell them if the work needs it.", app: app.name)
   }
 
-  /// Whether a window of the app's over the others is reason enough not to type: a shell's or a password app's. The
+  /// Whether a window of the app's over the others is reason enough not to type: a shell's, a password app's or one the owner added. The
   /// Mac's own notices and KOS's bar are over everything all the time, and take no keys.
   func mayTakeKeys(_ app: ReachedApp) -> Bool {
     guard whole else { return false }
-    if app.shell || app.unnamed { return true }
+    if app.shell || app.unnamed || RefusedApps.matches(app.bundle, any: never) { return true }
     switch RefusedApps.kind(of: app.bundle) {
     case .password, .shell: return true
     case .kos, .system, nil: return false

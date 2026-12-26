@@ -76,6 +76,8 @@ public struct SessionStatusParams: Decodable, Sendable {
   public let session: String
   public let step: String?
   public let waiting: Bool?
+  /// Steps just done in Whole screen that would have asked outside it.
+  public let skipped: Int?
 }
 
 public struct CaptureParams: Decodable, Sendable {

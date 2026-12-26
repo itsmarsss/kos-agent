@@ -1088,10 +1088,13 @@ public struct KOSField: View {
 /// An on/off switch in KOS's colours.
 public struct KOSSwitch: View {
   private let isOn: Bool
+  private let tint: Color?
   private let set: (Bool) -> Void
 
-  public init(isOn: Bool, set: @escaping (Bool) -> Void) {
+  /// `tint`: its colour when on, where that is not the accent.
+  public init(isOn: Bool, tint: Color? = nil, set: @escaping (Bool) -> Void) {
     self.isOn = isOn
+    self.tint = tint
     self.set = set
   }
 
@@ -1104,7 +1107,7 @@ public struct KOSSwitch: View {
       set(!isOn)
     } label: {
       Capsule()
-        .fill(isOn ? (hovering ? Theme.accentLit : Theme.accent) : (hovering ? Theme.faint : Theme.lineStrong))
+        .fill(isOn ? (tint ?? (hovering ? Theme.accentLit : Theme.accent)) : (hovering ? Theme.faint : Theme.lineStrong))
         .frame(width: 34, height: 20)
         .overlay(alignment: isOn ? .trailing : .leading) {
           Circle().fill(isOn ? Theme.onAccent : Self.offKnob).frame(width: 14, height: 14).padding(3)

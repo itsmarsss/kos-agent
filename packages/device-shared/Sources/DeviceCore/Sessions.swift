@@ -299,6 +299,8 @@ public enum Durations {
   /// What the owner may set as the longest session.
   public static let longestChoices = [15, 30, 60, 120, 240, 480]
   public static let defaultLongest = 60
+  /// What the owner may set as Whole screen's limit.
+  public static let wholeChoices = [15, 30, 60, 120]
 
   /// The choices up to what KOS asked for, with what it asked for itself as the longest, never past `longest`.
   public static func offered(requested: Double, longest: Int = defaultLongest) -> [Int] {

@@ -48,6 +48,10 @@ public struct HandProof: Sendable {
 public struct WholeScreen: Equatable, Sendable {
   public static let defaultMinutes = 30
 
+  /// Whether the owner is offered it: not until KOS refuses a yes of its own to what waits on them while it is on
+  /// (docs/security.md, Whole screen). Until then no window shows its switch, and the door it opens stays shut.
+  public static let offered = false
+
   public enum Phase: Equatable, Sendable {
     case off, on
     /// The owner has the Mac, until they press Hand back.
@@ -98,7 +102,7 @@ public struct WholeScreen: Equatable, Sendable {
     }
 
     /// The first thing that does not hold, as what would end it.
-    var lacks: End? {
+    public var lacks: End? {
       if !unlocked { return .away }
       if pausedHere { return .shutOff }
       if !permitted { return .permission }
