@@ -9,7 +9,8 @@ Code: `packages/harness/src/mcpserver/` (`endpoint.ts` the gate,
 `tools.ts` the tools, `call.ts` the rules every call meets, `reads.ts`,
 `writes.ts`, `actions.ts`, `ceiling.ts` what an app's work may do,
 `ledger.ts`, `budget.ts`, `folder.ts`, `fingerprint.ts`),
-`store/origins.ts` and `store/filemakers.ts` (whose each thing is) and
+`store/origins.ts` and `store/filemakers.ts` (whose each thing is),
+`kernel/aftercall.ts` (what a call that ran leaves behind it) and
 `kernel/accounttext.ts` (where a connected account's text has gone).
 
 ## Before anything: a dashboard token
@@ -102,8 +103,13 @@ one:
 The endpoint is stateless: every request is a POST answered with JSON, no
 session is kept and no stream is held open (GET and DELETE answer 405). A
 request with an `Origin` header is refused, so a page in a browser cannot
-use a key. A body is at most 1 MB. Past the key's calls a minute the
-answer is 429.
+use a key. A body is at most 1 MB and holds one message: a JSON-RPC batch
+is refused with 400, whatever is in it. Every message counts, `tools/list`
+and the handshake too, and past the key's rate a minute the answer is 429.
+
+What the tools return is data. The server says so when a client connects,
+and every answer that may carry words from a page, a mail or another
+person has `holds_outside_text`.
 
 If the app also runs an MCP server that KOS is a client of, name that
 server in the grant (`"self": "<server name in mcp.json>"`, API only) or
@@ -133,7 +139,15 @@ A read grant is broad. It reads chats in full, one at a time, any
 workspace file the file tools may read, every artifact and every run,
 from every project. KOS's own files (its database, `mcp.json`, `.kos`,
 `profile.json`) and any env file (`.env`, `.env.local`), in whatever
-folder, are never among them.
+folder, are never among them. Neither are the folders KOS keeps for
+itself: `memory/` (what it concluded, mail included), `blobs/`,
+`agents/`, `skills/`, `modules/`, `library/`, `artifacts/`, `downloads/`,
+`scratch/` but the app's own folder in it, any folder whose name begins
+with a dot, and in a project `pages/`, `daemons/` and `downloads/`. They
+are not read, listed, searched, copied, deleted or opened by a program,
+on a yes either. `KOS_FOLDERS` in `kernel/files.ts` is the list, and a
+folder KOS makes is shut unless it says open. What an app may have of
+them comes by their own tools: `memory_recall`, `artifacts_read`.
 
 Text from a connected account (mail, an account's files or calendar) is
 held back unless the grant covers it:
@@ -143,8 +157,13 @@ held back unless the grant covers it:
   names of their steps, with no error text;
 - a chat such text was told to is held back the same way: the main chat
   that keeps a notice, the chat an answer came back to, a fork;
-- a file or an artifact KOS wrote, edited or copied with its own tools
-  with such text in front of the turn is given by name only.
+- a file or an artifact KOS wrote, edited or copied with such text in
+  front of the turn is given by name only, and so is a file a program of
+  that turn changed;
+- a project's description written then is left out, and a calendar or task
+  title written after reading any outside text is given as only that;
+- a chat that read a table such a turn wrote, searched up such a file, or
+  ran a program where one is, is held back as the chat that wrote it is.
 
 A mark says which account the text is from, where KOS knows; where it
 does not (words that reached a chat some other way), only a grant of
@@ -161,18 +180,19 @@ the chat any other way.
 
 Chats from before this version are marked from the audit log, once, the
 first time an app asks for a chat (or, with an app there, one chat's
-words are passed to another). It is one pass over
+words are passed to another), and what was written or copied from one
+before that is marked then too. It is one pass over
 the log, which can hold the host for some seconds when the log has
 hundreds of thousands of calls. No part of the start waits for it, and a
 KOS with no app never does it.
 
 What this does not catch, so what a read key may still see of an account:
-a file a shell or Python program wrote or copied in a chat that was not
-itself marked, words the owner typed or pasted, what KOS put in memory
-under a tag the key may read, a table's rows shown in an artifact, a
-calendar title KOS mentions from the day's note in its prompt, and
-a file or an artifact written before this version, which left no mark. Give a read
-grant only to a program that may see those.
+a marked file a program in the owner's chat at the root opened by a name
+its command does not say, words the owner typed or pasted, a claim under a tag the key may
+read, a table's rows shown in an artifact, a calendar title KOS mentions
+from the day's note in its prompt, and a file, a table or an artifact
+written before this version, which left no mark. Give a read grant only
+to a program that may see those.
 
 An act grant is broader still: a job can ask the owner for more.
 
@@ -254,7 +274,9 @@ the tools where a file is opened (`Workspace.resolve`), a table is read
 **Asks**: everything else that is not in the table below. The owner's yes
 lets that one call by, and no saved yes covers it. An approved shell or
 Python run writes only the app's own folder and its job's project, and
-reads no env file in either.
+reads no env file and none of the folders KOS keeps for itself. Its card
+says when it may read what holds an account's text the grant does not
+cover.
 
 Whatever the tool and whoever says yes, a write is refused where it would
 land in what KOS runs or takes its instructions from: `blobs/`, `agents/`,
@@ -311,11 +333,17 @@ its reminder, and a file, whose reader is told whose words it holds and
 is marked as having read outside text. A file the owner's own work writes
 over whole is the owner's again.
 
-Two things are not marked. A chat of the owner's that an app's work was
-sent to stays the owner's; only the turn that work started is the app's.
-And what a program, an sql statement, an export or another MCP server
-wrote on the owner's yes names no maker, so later chats read it as the
-owner's. The card of such a call says so.
+A call the owner approved after its turn went on is followed by the same
+code as any other (`kernel/aftercall.ts`). The tables it changed are
+outside text to whoever reads them after, by sql or as tasks; a file a
+program, an export or TeX wrote is the app's by name; and what a page the
+app made saves into a table marks that table. A table is marked whole and
+names no app: once an app has written to one, a chat of the owner's that
+reads it has read outside text, and Auto asks more there.
+
+Not marked: a chat of the owner's that an app's work was sent to stays the
+owner's, and only the turn that work started is the app's; and what
+another MCP server keeps is that server's.
 
 A schedule the app made that fails is reported, and KOS does not start a
 repair of its own for it. A repair the owner starts runs as the app's, in
@@ -349,6 +377,12 @@ and content, a folder's whole listing, a schedule's fields, a claim's
 value. If the thing under that name is another by the time the owner
 says yes, nothing is deleted and the app is told to ask again.
 
+It takes no more than `files.rm` would let an app: not KOS's own folders,
+a project's or a blob's folder, an artifact, or a coding agent's file. And
+the ask says all that goes: a schedule with its thread and every answer in
+it, for good; a claim with what was said that it was learned from; a
+folder, and how many files it holds.
+
 No tool decides an ask, and the decide routes refuse a caller's key.
 
 ## Budget
@@ -358,7 +392,8 @@ Per app, per day in the owner's time zone:
 - **Turns** (`dailyJobs`): a job started, more said in a job, a run of a
   schedule it made, a repair of one, a turn resumed after an approval,
   the owner typing in its chat. This is the bound when the model has no
-  price.
+  price. A schedule's run counts as it fires, so those due together are
+  each held to what the ones before left.
 - **Dollars** (`dailyUsd`): what its work cost today, by when each call
   was paid for, in whatever chat and whenever the turn began.
 
@@ -387,7 +422,7 @@ there only the turn count is a bound.
 
 Also per app: `maxSchedules` live schedules (5), `maxAsks` asks waiting
 on the owner at once (5; past it a request is refused, not queued), and
-`perMinute` calls a minute (120; a batch counts each call).
+`perMinute` requests a minute (120), each one message.
 
 ## Repeats
 

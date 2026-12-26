@@ -604,6 +604,18 @@ could have triggered.
 | Dec 25 | MCP server, third audit | L | F10. A cap of 0 dollars became 5 on a yes. | 0 is none: no turn runs, on a yes either. Tested. |
 | Dec 25 | MCP server, third audit | L | An index on the audit log, for finding the chats that used an account, was built at first boot while the host waited: 5.4 s on 300,000 rows. | The index is gone. Older chats are marked in one pass the first time an app asks for a chat, never at start. Tested. |
 | Dec 25 | MCP server, fixing | M | Found while fixing: a connected account's read and a file written after it were followed only by the chat's taint, since the hook that names the account was handed no chat. The marks said "some account" where they should have named it, and a file could be written unmarked. | The hook is given its chat. Tested through a narrowed grant. |
+| Dec 25 | MCP server, fourth audit | H | A1. `files_read` gave a key with no memory tags `memory/profile.md` and the projects' pages: what KOS concluded about the owner, mail included. The same door stood open to blobs, skills, artifacts' files, downloads, daemons' logs and other chats' scratch. | Every folder KOS makes is on one list, shut to apps unless said open, by where the path lands: reads, listings, searches, copies, deletes and a program's sandbox. `memory.page`, `memory.pages` and `memory.import_page` are never an app's. Tested; the list is held to the source. |
+| Dec 25 | MCP server, fourth audit | H, injection | A2. An approved call's writes left no taint: rows an app wrote with one yes to a harmless card came back in the owner's Auto chat as clean text. Also so on main, for any approval decided after its turn went on. | One function after every call (`aftercall.ts`), for a turn's own and an approved one: tables, files a program or an export changed, maker, account text. `tasks.list`, and a table a page of an app's saves into, taint too. Tested, for the owner's own approval as well. |
+| Dec 25 | MCP server, fourth audit | M | A3. A JSON-RPC batch of any length was answered, only `tools/call` counted to the rate, and each `tools/list` built twenty schemas: one 1 MB body could hold or exhaust the host. | Batches are refused, every message counts, before its body is read, and the list is built once. Tested. |
+| Dec 25 | MCP server, fourth audit | M | B1. `delete_request` could take what `files.rm` refuses even on a yes: a skill, a blob, a project's CLAUDE.md. | One list for both (`removalRefusal`). Tested. |
+| Dec 25 | MCP server, fourth audit | M | B2. Delete cards left out that a schedule's thread goes for good, that a claim's source words are redacted, and that a path is a folder. | Each is on the card's line, a folder with its number of files. The owner's own Delete on a schedule says its runs and permissions go. Tested. |
+| Dec 25 | MCP server, fourth audit | L | B3. A schedule paused, moved or given another condition after the ask was still deleted. | Its mark is every field but when it ran. Tested. |
+| Dec 25 | MCP server, fourth audit | L | B4. Schedules due together could each pass the day's count before any was counted. By reading; five fired at once on the old code did not. | Counted as each fires. Tested with five on two. |
+| Dec 25 | MCP server, fourth audit | L, injection | B5. Only chats said they held outside text; files, artifacts, claims, runs and job replies went to the caller unlabelled. | The server's instructions say results are data, and every tool that may carry others' words says so in its answer. Tested. |
+| Dec 25 | MCP server, fourth audit | L | B6 to B8. Not kept from a read key: calendar, task and project words written after reading mail; copies of an old mail chat made before the first key; the chat that read a marked table or file by sql, a search or a program. | Followed and withheld as files are; a copy made before the log was read is settled when it is. Tested, except that a program at the root is followed only by the names in its command (Residual 2). |
+| Dec 25 | MCP server, fourth audit | L | B9. A file restored from the trash under another name lost its maker and its marks. | They go into the trash and out with it. Tested. |
+| Dec 25 | MCP server, fourth audit | L | An approved call that ran was told as failed when what KOS does after it threw. | Each step after a call is guarded and logged by itself. Tested with a full disk stood in. |
+| Dec 25 | MCP server, fourth audit | L | An app's claim reached the owner's prompt with its web addresses broken: punctuation out, cut anywhere at 500 characters. | Only what could end the quote is taken out, and the cut is between words. Tested. |
 | Dec 25 | session ends on lock | M | A computer session outlived the owner's eyes: locking the Mac, its sleep, its screen saver and a switch of user ended the microphone and not the session, which held the screen until its time or its idle limit and acted again on a Mac nobody was watching, or behind the lock. | One watch for both (`OwnerAway`): the session or the ask for one ends in the notice itself, before the Mac sleeps; the button a drag holds is let go then, not at the drag's next step; KOS is told `away`. A start is refused while the Mac is locked or another user is in front, since a standing grant would otherwise begin the session again a moment later. Not a Stop: grants and the after-Stop memory are untouched. The lock's and the saver's notices are asked for at once, not held until KOS for Mac is in front. Tested with a test's own notification centers (`OwnerAwayTests`, `ListeningGuardTests`) and on KOS's side (`tools.test.ts`); the real lock, sleep and switch are the owner's to try. |
 | Dec 25 | hidden list in the Keychain | M | The apps hidden from KOS were a preference, which any program running as the owner could write: one command unhid the password apps. | Kept with the grants in KOS for Mac's own Keychain item (`RulesKeeper`), no item of its own, so no Keychain prompt of its own. Moved once: what the owner added is kept, the standard password apps are put back (a preference cannot say who took one off), and the preference is removed. Once moved, a write there changes nothing. Missing or unreadable, the standard apps are hidden and KOS is paused; what stands in for them is never written back by itself, and a change asks the Keychain again first, so it writes over nothing that was only refused. Residual: an item that does not read at all loses what the owner added once they turn the pause off; and which KOS asks first (`askFirst`) is still a preference. Tested (`HiddenAppsTests`). |
 | Dec 25 | session ends on lock, with the mute | M | With "hear only Stop" on, a session ending has hands-free listen afresh: a lock no notice told of ended the session and opened the microphone behind it. The words a lock cut off were dropped without a word. | Nothing opens the microphone while `OwnerAway` finds the Mac out of the owner's eyes (`VoiceModel.unseen`), and the session's own look ends the listening with the session. Hands-free is off after it, muted or not, and only the owner turns it on; the words wait in the box, unsent. Residual: with no session live and no notice, a listening already open goes on until it next starts again. Tested (`ListeningGuardTests`, `VoiceModelTests`). |
@@ -1252,10 +1264,21 @@ The rules, each one place in the code:
   schedule is matched by id and the moment it was made. Revoking stops
   its turns, drops its waiting messages, pauses its schedules and lapses
   its asks. A narrowed grant holds at once, for a running turn too.
+- **What KOS keeps for itself is shut unless said open.** `KOS_FOLDERS`
+  (`kernel/files.ts`) lists every folder KOS makes; memory's pages, blobs,
+  skills, artifacts, downloads and other chats' scratch are shut to an
+  app's reads, listings, searches, deletes and sandboxed programs
+  (`Workspace.resolve`). A test holds the source to the list.
+- **What a call leaves is kept in one place** (`kernel/aftercall.ts`), for
+  a call a turn made and for one approved after its turn: what it read
+  taints, the tables and files it changed read back as outside text, and
+  an account's text is followed. A step of it that fails is logged and
+  never told as the call's failure.
 - **The budget is a bound.** Turns a day, dollars a day, schedules, asks
-  waiting, calls a minute. A turn holds its dollars before it starts.
-- **A delete is what was shown.** The ask carries a mark of the thing;
-  approval deletes that or nothing.
+  waiting, requests a minute, one message each. A turn holds its dollars before it starts.
+- **A delete is what was shown.** The ask says all that goes and carries a
+  mark of the thing; approval deletes that or nothing. It refuses what
+  `files.rm` refuses, from one list (`removalRefusal`).
 - **A read grant is not shown** another ask's words, or a chat that read
   a connected account its grant does not cover.
 - **Everything is logged,** refusals at the door included, rate-limited.
@@ -1270,11 +1293,11 @@ Residual, accepted:
    always had.
 2. **A read grant reads the owner's chats, files, artifacts and runs.**
    That is the grant. An account's text is held back where KOS's own
-   tools put it. Not caught: a file a program wrote or copied in a chat
-   that was not itself marked, words the owner typed, a claim in memory
-   under a tag the key reads, a table's rows in an artifact, a calendar
-   title from the day's note, and files and artifacts written before the
-   marks.
+   tools put it, and memory's own pages are shut. Not caught: a marked
+   file a program at the root opened by a name its command does not say,
+   words the owner typed, a claim under a tag the key reads, a table's rows
+   in an artifact, a calendar title from the day's note, and files, tables
+   and artifacts written before the marks.
 3. **What a job does unasked** is the list in `ceiling.ts`: it reads
    what its key reads, held to the same marks, and writes in its own
    folder, up to 100 MB. It also sees the
@@ -1304,9 +1327,9 @@ Residual, accepted:
     172,800 rows a day: revoke it. A schedule past its app's budget leaves
     one skipped run per firing, at most 7,200 a day at five schedules a
     minute apart.
-11. **What a program wrote names no maker.** A file or a row an app's
-    approved shell or Python run, sql statement, export or other server
-    wrote is read later as the owner's. The card says so.
+11. **A table is marked whole, and by no name.** A row an app's work
+    wrote on a yes taints whoever reads its table, and does not say which
+    app wrote it. What another MCP server keeps is not followed at all.
 12. **The caller routes** (`/api/caller/*`) have no rate limit and no
     audit row, and a `read` key may keep claims and add events there,
     which the screen that makes the key says.
@@ -1315,7 +1338,7 @@ Residual, accepted:
     to life. Revoke first (mcp-server.md).
 
 Defenses not taken, best first: (1) a per-project read scope on the
-grant; (2) an expiry on keys; (3) the maker of a table's rows; (4) an
+grant; (2) an expiry on keys; (3) the maker of each row; (4) an
 owner action that adopts a job's chat as their own.
 
 ## Prompt injection
