@@ -5,11 +5,11 @@ import SwiftUI
 
 /// The box: one, the screen's gutters wide, as KOS for Mac's and the dashboard's are. The words at its full width,
 /// growing to a limit and then scrolling, over one row of controls: attach, the chat's mode, whether the words were
-/// heard, and at the end the microphone and the one thing to do. That is talk while the box is empty, send with
-/// something to send, and stop while KOS works.
+/// heard, and at the end the controls `ComposerControls` gives it: the microphone alone while the box is empty, Send
+/// beside it with something to send, and Stop before both, in a place no other control has, while KOS works.
 ///
-/// At rest it is that row alone, the hint standing in it (`ComposerLayout`): the box opens upward for the words and no
-/// control moves. What went wrong stands just over the box, on its words' edge.
+/// At rest it is that row alone, the hint standing in it (`ComposerLayout`), and the box opens upward for the words.
+/// What went wrong stands just over the box, on its words' edge.
 struct Composer: View {
   @ObservedObject var chat: ChatModel
   @ObservedObject var voice: VoiceModel
@@ -17,6 +17,9 @@ struct Composer: View {
   @FocusState private var typing: Bool
   @State private var picking: Picking.Source?
   @State private var modeSheet: Bool
+  /// The field has the box's width. It counts its lines by the width it stands at, so on its way from the row it is
+  /// one line, and takes the rest once it is there: words put in an empty box would be given a line too many.
+  @State private var wide: Bool
   @Environment(\.accessibilityReduceMotion) private var still
   @Environment(\.verticalSizeClass) private var height
 
@@ -25,6 +28,7 @@ struct Composer: View {
     self.voice = voice
     self.tray = tray
     _modeSheet = State(initialValue: modeSheet)
+    _wide = State(initialValue: !chat.draft.isEmpty || !tray.files.isEmpty)
   }
 
   /// The thread's own gutter, so the box ends where the bubbles do.
@@ -79,7 +83,6 @@ struct Composer: View {
     return VStack(alignment: .leading, spacing: 0) {
       if !tray.files.isEmpty {
         AttachmentStrip(files: tray.files, remove: tray.remove)
-          .padding(.top, 4)
           .padding(.horizontal, Self.inset)
           .transition(.opacity)
       }
@@ -87,17 +90,14 @@ struct Composer: View {
         words
         HStack(spacing: 0) {
           attach
-          ModeChip(mode: chat.mode, open: modeSheet, size: .thumb, caret: false, cycle: { chat.cycleMode() }, menu: { modeSheet = true })
-          // Where the words come from: heard now, or in the box since.
-          if hearing {
-            ListeningBars(on: voice.state == .listening, compact: true).padding(.leading, 10).transition(.opacity)
-          } else if chat.draftHeard {
-            HeardChip(size: .thumb).padding(.leading, 8).transition(.opacity)
-          }
+          ComposerChips(
+            mode: chat.mode, modeOpen: modeSheet, mark: hearing ? .listening(on: voice.state == .listening) : chat.draftHeard ? .heard : .typed,
+            size: .thumb, caret: false, cycle: { chat.cycleMode() }, menu: { modeSheet = true })
         }
         HStack(spacing: 0) {
-          beside
-          main
+          ForEach(controls.thumb) { place in
+            control(place).disabled(!place.enabled).transition(Self.swap)
+          }
         }
       }
       .padding(EdgeInsets(top: 2, leading: 0, bottom: 2, trailing: 2))
@@ -111,15 +111,20 @@ struct Composer: View {
     .overlay(shape.strokeBorder(typing ? Theme.accent.opacity(0.6) : Theme.line).allowsHitTesting(false))
     .disabled(!chat.usable)
     .animation(still ? nil : Theme.spring, value: open)
+    .animation(still ? nil : Theme.spring, value: wide)
+    .task(id: open) {
+      await Task.yield()
+      wide = open
+    }
     .animation(still ? nil : Theme.spring, value: voice.state)
-    .animation(still ? nil : Theme.spring, value: chat.busy)
+    .animation(still ? nil : Theme.spring, value: chat.stoppable)
     .animation(still ? nil : Theme.spring, value: tray.files)
     // It rides the keyboard as one, while what is in it moves on its own spring.
     .geometryGroup()
   }
 
-  private var hearing: Bool { voice.active }
-  private var hasDraft: Bool { !chat.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !tray.files.isEmpty }
+  private var controls: ComposerControls { ComposerControls(chat: chat, voice: voice, files: !tray.files.isEmpty) }
+  private var hearing: Bool { voice.hearing }
   /// The words have a line of their own: while there are any, or the owner is about to type or speak them.
   private var open: Bool { typing || hearing || !chat.draft.isEmpty || !tray.files.isEmpty }
 
@@ -137,19 +142,24 @@ struct Composer: View {
       } else {
         TextField("", text: $chat.draft, axis: .vertical)
           .textFieldStyle(.plain)
-          .lineLimit(1...limit)
+          .lineLimit(1...(wide ? limit : 1))
           .focused($typing)
           .submitLabel(.send)
           .onSubmit(sendDraft)
           .overlay(alignment: .leading) {
             if chat.draft.isEmpty {
-              Text(voice.muted ? "Muted" : "Message KOS")
-                .foregroundStyle(Theme.faint)
-                .lineLimit(1)
-                .allowsHitTesting(false)
-                // Shown where the box comes to rest, not on its way there past the chip.
-                .id(open)
-                .transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.14).delay(0.1)), removal: .identity))
+              // At rest over a turn there is less of the row: a word of it, or none.
+              ViewThatFits(in: .horizontal) {
+                Text("Message KOS")
+                Text("Message")
+                Color.clear.frame(width: 0, height: 0)
+              }
+              .foregroundStyle(Theme.faint)
+              .lineLimit(1)
+              .allowsHitTesting(false)
+              // Shown where the box comes to rest, not on its way there past the chip.
+              .id(open)
+              .transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.14).delay(0.1)), removal: .identity))
             }
           }
           .accessibilityLabel("Message KOS")
@@ -188,47 +198,29 @@ struct Composer: View {
     .accessibilityHint("A photo or a file to send with your words")
   }
 
-  /// Beside the one thing to do: the cross that drops what was heard; Stop, where the end is Send's; the microphone.
   @ViewBuilder
-  private var beside: some View {
-    if hearing {
+  private func control(_ place: ComposerControls.Place) -> some View {
+    switch place.control {
+    case .cancel:
       RoundButton(symbol: "xmark", label: "Cancel", kind: .bare, size: Self.drawn) { voice.cancel() }
+    case .stop:
+      SettledButton(action: chat.stop) { RoundFace(symbol: "stop.fill", kind: .danger, size: Self.drawn) }
+        .buttonStyle(RoundButton.Pressed())
+        .accessibilityLabel(chat.stopDown ? "Stopping KOS" : "Stop KOS")
+        .accessibilityHint("Ends what KOS is doing for this chat")
+    case .send:
+      RoundButton(symbol: "arrow.up", label: hearing ? "Send what I said" : "Send", kind: .primary, size: Self.drawn) {
+        if hearing { voice.press() } else { sendDraft() }
+      }
+    // The Mac's alone.
+    case .handsFree, .mute: EmptyView()
+    case .talk:
+      RoundButton(symbol: "mic.fill", label: "Talk to KOS", kind: place.leads ? .primary : .bare, size: Self.drawn) {
+        typing = false
+        voice.press()
+      }
+      .accessibilityHint("Listens, and sends when you pause")
     }
-    if chat.busy && (hearing || hasDraft) {
-      stop
-    } else if !hearing && (chat.busy || hasDraft) {
-      microphone(.bare)
-    }
-  }
-
-  @ViewBuilder
-  private var main: some View {
-    if hearing {
-      RoundButton(symbol: "arrow.up", label: "Send what I said", kind: .primary, size: Self.drawn) { voice.press() }
-        .accessibilityHint("Sends what was heard")
-        .disabled(!voice.listening)
-    } else if hasDraft {
-      RoundButton(symbol: "arrow.up", label: "Send", kind: .primary, size: Self.drawn, action: sendDraft)
-    } else if chat.busy {
-      stop
-    } else {
-      microphone(.primary)
-    }
-  }
-
-  private var stop: some View {
-    RoundButton(symbol: "stop.fill", label: chat.stopDown ? "Stopping KOS" : "Stop KOS", kind: .danger, size: Self.drawn, action: chat.stop)
-      .accessibilityHint("Ends the turn KOS is running")
-      .disabled(chat.stopDown)
-  }
-
-  /// Talk, or, muted, open it again.
-  private func microphone(_ kind: RoundButton.Kind) -> some View {
-    RoundButton(symbol: voice.muted ? voice.mic.symbol : "mic.fill", label: voice.muted ? "Unmute" : "Talk to KOS", kind: voice.muted ? .danger : kind, size: Self.drawn) {
-      typing = false
-      if voice.muted { voice.unmute() } else { voice.press() }
-    }
-    .accessibilityHint(voice.muted ? "" : "Listens, and sends when you pause")
   }
 
   private func sendDraft() {
@@ -237,8 +229,10 @@ struct Composer: View {
 }
 
 /// The box's three parts, in the order they are read: the words, the controls that lead the row, and those that end
-/// it. Open, the words have the box's width over the row. At rest they stand in the row, between the controls, which
-/// are in the same place either way; where that leaves no room for the hint, they keep a line of their own.
+/// it. Open, the words have the box's width over the row. At rest they stand in the row, between the controls. Where
+/// the text is so large that the hint has no room beside the microphone alone, they keep a line of their own; that is
+/// settled by the microphone, not by what stands there now, so KOS starting to work never changes the box's height.
+/// The end has its room first and the lead fits what is left.
 struct ComposerLayout: Layout {
   let open: Bool
   let inset: CGFloat
@@ -261,8 +255,9 @@ struct ComposerLayout: Layout {
   private func parts(_ width: CGFloat, _ views: Subviews) -> Parts {
     let end = views[2].sizeThatFits(.unspecified)
     let lead = views[1].sizeThatFits(ProposedViewSize(width: max(0, width - end.width), height: nil))
-    let left = width - lead.width - end.width - Self.gap
-    let inRow = !open && left >= line * 6.5
+    let whole = views[1].sizeThatFits(.unspecified).width
+    let inRow = !open && width - whole - RoundFace.reach - Self.gap >= line * 6.5
+    let left = max(0, width - lead.width - end.width - Self.gap)
     let words = views[0].sizeThatFits(ProposedViewSize(width: inRow ? left : max(0, width - inset * 2), height: nil))
     return Parts(lead: lead, end: end, words: words, inRow: inRow)
   }

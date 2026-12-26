@@ -17,8 +17,8 @@ struct AttachmentStrip: View {
         AttachmentChip(file: file) { remove(file.id) }
       }
     }
-    // Room over the row for the crosses, which stand out past each chip's corner.
-    .padding(.top, AttachmentChip.cross / 2)
+    // Room over the row for the crosses' presses, which reach past each chip's corner and which the box would cut.
+    .padding(.top, RoundFace.reach / 2 - AttachmentChip.inset)
     .frame(maxWidth: .infinity, alignment: .leading)
     .accessibilityElement(children: .contain)
     .accessibilityLabel("Going with your words")
@@ -50,12 +50,12 @@ struct AttachmentChip: View {
             .frame(width: Self.cross, height: Self.cross)
             .background(Theme.panel2, in: Circle())
             .overlay(Circle().strokeBorder(Theme.lineStrong))
-            .frame(width: 44, height: 44)
+            .frame(width: RoundFace.reach, height: RoundFace.reach)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         // On the corner, standing out past it as iOS sets one, clear of what the chip shows.
-        .offset(x: 22 - Self.inset, y: Self.inset - 22)
+        .offset(x: RoundFace.reach / 2 - Self.inset, y: Self.inset - RoundFace.reach / 2)
         .accessibilityLabel("Leave out \(file.name)")
       }
       .accessibilityElement(children: .contain)
