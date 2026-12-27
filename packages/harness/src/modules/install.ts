@@ -1,38 +1,22 @@
-import { execFile } from "node:child_process";
-import { cpSync, existsSync, readFileSync, rmSync, statSync } from "node:fs";
-import { basename, join, resolve } from "node:path";
-import { promisify } from "node:util";
+import { existsSync } from "node:fs";
+import { basename } from "node:path";
 
 import type { Workspace } from "../store/workspace.js";
-import { MODULE_FILE, MODULE_NAME, MODULES_DIR, parseModuleManifest, type WorkspaceModuleManifest } from "./workspace.js";
+import { codeThere, fetchedText, installCode, removeCode, updateCode, type Landed, type Runner } from "./source.js";
+import { MODULE_FILE, MODULE_NAME, MODULES_DIR, parseModuleManifest, type ModulePin, type WorkspaceModuleManifest } from "./workspace.js";
 
 /**
  * Getting a module from somewhere else.
  *
  * The spec's distribution path, simplest first: a folder you copy, then a
  * git repository per module, cloneable and versioned. This is the second
- * rung. A module installed from a repository keeps its .git, so updating it
- * is a pull, and the Settings page can say where it came from.
+ * rung. KOS remembers where a module came from (source.ts), so an update
+ * fetches it again from there, and the Settings page can say.
  *
  * Installed is not running. A module arrives switched off like one KOS
  * wrote, and its manifest is checked before it is kept: a folder that is
- * not a module is removed again rather than left to confuse the loader.
+ * not a module never reaches the workspace.
  */
-
-const exec = promisify(execFile);
-
-export type Runner = (file: string, args: string[], cwd?: string) => Promise<{ stdout: string }>;
-
-/** The real thing: a program run to completion. Skills install through it too. */
-export const run: Runner = async (file, args, cwd) => {
-  const { stdout } = await exec(file, args, { ...(cwd ? { cwd } : {}), timeout: 120_000 });
-  return { stdout };
-};
-
-/** A git URL, and only a git URL: never something git would read as an option. */
-export function isGitSource(source: string): boolean {
-  return /^(https?:\/\/|ssh:\/\/|git@)[^\s]+$/.test(source) && !source.startsWith("-");
-}
 
 /** The name a source suggests: the repository's, as a module name. */
 export function nameFromSource(source: string): string {
@@ -46,65 +30,41 @@ export interface InstalledModule {
   dir: string;
   manifest: WorkspaceModuleManifest;
   origin: string | null;
+  /** What came, to switch on: never the folder as it stands. */
+  pin: ModulePin;
 }
 
-export async function installModule(
-  ws: Workspace,
-  source: string,
-  options: { name?: string; run?: Runner } = {},
-): Promise<InstalledModule> {
-  const runner = options.run ?? run;
+function reader(name: string): (folder: string) => { name: string; manifest: WorkspaceModuleManifest } {
+  return (folder) => {
+    try {
+      return { name, manifest: parseModuleManifest(JSON.parse(fetchedText(folder, MODULE_FILE)), name) };
+    } catch (err) {
+      throw new Error(`not a module: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+}
+
+const installed = ({ name, manifest, origin, hash }: Landed<WorkspaceModuleManifest>): InstalledModule => ({ name, dir: `${MODULES_DIR}/${name}`, manifest, origin, pin: { hash, manifest } });
+
+function known(ws: Workspace, name: string): void {
+  if (!MODULE_NAME.test(name)) throw new Error(`not a module name: ${name}`);
+  if (!existsSync(ws.resolve(`${MODULES_DIR}/${name}`))) throw new Error(`no module named ${name}`);
+}
+
+export async function installModule(ws: Workspace, source: string, options: { name?: string; run?: Runner } = {}): Promise<InstalledModule> {
   const name = options.name?.trim() || nameFromSource(source);
   if (!MODULE_NAME.test(name)) throw new Error(`not a module name: ${name}`);
-  const dirRel = `${MODULES_DIR}/${name}`;
-  const dirAbs = ws.resolve(dirRel);
-  if (existsSync(dirAbs)) throw new Error(`a module named ${name} already exists; kos module update ${name} brings it up to date`);
-
-  if (isGitSource(source)) {
-    await runner("git", ["clone", "--depth", "1", "--quiet", "--", source, dirAbs]);
-  } else {
-    const from = resolve(source);
-    if (!existsSync(from) || !statSync(from).isDirectory()) throw new Error(`${source} is neither a git URL nor a folder`);
-    cpSync(from, dirAbs, { recursive: true });
-  }
-
-  try {
-    const manifest = parseModuleManifest(JSON.parse(readFileSync(join(dirAbs, MODULE_FILE), "utf8")), name);
-    return { name, dir: dirRel, manifest, origin: await originOf(dirAbs, runner) };
-  } catch (err) {
-    // Not a module: the folder goes, and the reason comes back.
-    rmSync(dirAbs, { recursive: true, force: true });
-    throw new Error(`${source} is not a module: ${err instanceof Error ? err.message : String(err)}`);
-  }
+  if (codeThere(ws, MODULES_DIR, name)) throw new Error(`a module named ${name} already exists; kos module update ${name} brings it up to date`);
+  return installed(await installCode(ws, MODULES_DIR, source, options.run, reader(name)));
 }
 
-/** Pull a module installed from a repository. */
-export async function updateModule(ws: Workspace, name: string, options: { run?: Runner } = {}): Promise<InstalledModule> {
-  const runner = options.run ?? run;
-  if (!MODULE_NAME.test(name)) throw new Error(`not a module name: ${name}`);
-  const dirRel = `${MODULES_DIR}/${name}`;
-  const dirAbs = ws.resolve(dirRel);
-  if (!existsSync(dirAbs)) throw new Error(`no module named ${name}`);
-  if (!existsSync(join(dirAbs, ".git"))) throw new Error(`${name} was not installed from a repository; there is nothing to pull`);
-  await runner("git", ["pull", "--ff-only", "--quiet"], dirAbs);
-  const manifest = parseModuleManifest(JSON.parse(readFileSync(join(dirAbs, MODULE_FILE), "utf8")), name);
-  return { name, dir: dirRel, manifest, origin: await originOf(dirAbs, runner) };
+/** Fetch a module again from where it was installed; throws an UpdateAsk when that needs the owner's word. */
+export async function updateModule(ws: Workspace, name: string, options: { run?: Runner; yes?: string } = {}): Promise<InstalledModule> {
+  known(ws, name);
+  return installed(await updateCode(ws, MODULES_DIR, name, options, reader(name)));
 }
 
 export function removeModule(ws: Workspace, name: string): void {
-  if (!MODULE_NAME.test(name)) throw new Error(`not a module name: ${name}`);
-  const dirAbs = ws.resolve(`${MODULES_DIR}/${name}`);
-  if (!existsSync(dirAbs)) throw new Error(`no module named ${name}`);
-  rmSync(dirAbs, { recursive: true, force: true });
-}
-
-/** Where a module came from, when it came from a repository. */
-export async function originOf(dirAbs: string, runner: Runner = run): Promise<string | null> {
-  if (!existsSync(join(dirAbs, ".git"))) return null;
-  try {
-    const { stdout } = await runner("git", ["remote", "get-url", "origin"], dirAbs);
-    return stdout.trim() || null;
-  } catch {
-    return null;
-  }
+  known(ws, name);
+  removeCode(ws, MODULES_DIR, name);
 }

@@ -12,15 +12,15 @@ import { join } from "node:path";
  * itself writes, or KOS writes beside it.
  */
 
-/** Each file's content hash, kept while its size and modification time stand, so a large node_modules is read once. */
-const fileHashes = new Map<string, { size: number; mtimeMs: number; hash: string }>();
+/** Each file's content hash, kept while its size and times stand, so a large node_modules is read once. The change time is the one a program cannot set back. */
+const fileHashes = new Map<string, { size: number; mtimeMs: number; ctimeMs: number; hash: string }>();
 
 function fileHash(abs: string): string {
   const st = lstatSync(abs);
   const known = fileHashes.get(abs);
-  if (known && known.size === st.size && known.mtimeMs === st.mtimeMs) return known.hash;
+  if (known && known.size === st.size && known.mtimeMs === st.mtimeMs && known.ctimeMs === st.ctimeMs) return known.hash;
   const hash = createHash("sha256").update(readFileSync(abs)).digest("hex");
-  fileHashes.set(abs, { size: st.size, mtimeMs: st.mtimeMs, hash });
+  fileHashes.set(abs, { size: st.size, mtimeMs: st.mtimeMs, ctimeMs: st.ctimeMs, hash });
   return hash;
 }
 

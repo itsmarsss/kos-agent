@@ -74,6 +74,8 @@ export function gitHeldOn(path: string): boolean {
 export interface GitHoldOptions {
   /** A run nobody approved: no hooks, no transport, no lazy fetch. */
   readOnly?: boolean;
+  /** Set to false to run none of the repository's hooks; a run nobody approved never does. */
+  hooks?: boolean;
   /** Whether the git on the PATH honours GIT_ATTR_SOURCE; probed when not given. */
   attrSource?: boolean;
 }
@@ -84,7 +86,7 @@ export interface GitHoldOptions {
  */
 export function gitHoldEnv(env: Record<string, string>, options: GitHoldOptions = {}): Record<string, string> {
   const out = { ...env };
-  const pins = options.readOnly ? [...PINNED, ...HELD] : PINNED;
+  const pins = options.readOnly || options.hooks === false ? [...PINNED, ...HELD] : PINNED;
   const own = Number.parseInt(env.GIT_CONFIG_COUNT ?? "0", 10);
   const start = Number.isInteger(own) && own > 0 ? own : 0;
   pins.forEach(([key, value], i) => {

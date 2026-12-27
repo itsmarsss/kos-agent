@@ -124,7 +124,16 @@ kos module list
 ```
 
 The same from Settings, Extensions, Modules. Installed is off; the manifest is checked
-and a folder that is not a module is removed again.
+and a folder that is not a module is not kept.
+
+KOS keeps in its own home where each came from. Update fetches it anew from
+there and replaces the folder; the module's `data/` stays. It asks first when
+the folder was changed since, names another address, or KOS has no record of
+it (installed before Dec 27, or a workspace copied here); from the command
+line, `--yes <word>` with the word it gives. Git's own settings are not used,
+so a private repository is reached by ssh or `~/.netrc`, and files kept in
+git LFS do not come. No redirect is followed: one that moved needs its address
+now, and GitLab's want the `.git` at the end. A `node_modules` made in the folder counts as a change.
 
 ## Events
 
@@ -172,6 +181,23 @@ that brought this, in a workspace moved or copied here, or once the file
 is lost, each server that is on asks once ("Server in mcp.json"). npm's
 and uv's caches for these servers are in `~/.kos/server-cache`, unless
 the entry's `env` names its own.
+
+A server starts in a folder of KOS's own, not in the workspace, where
+a planted `package.json` could stand in for the program `npx` is asked for.
+What it writes there stays, but for the names a start reads (`package.json`,
+`node_modules`, `.npmrc`, `.env`, `*.py` and the like, `READ_AT_START` in
+`tools/mcpfolder.ts`), which go at each start. Give it whole paths, or name
+the folder it starts in with `cwd`, from the workspace's top:
+
+```bash
+kos mcp add --json '{"mcpServers":{"mine":{"command":"node","args":["tools/s.mjs"],"cwd":"."}}}'
+```
+
+An entry that names such a path with no `cwd` does not start, and its row in
+Settings says what to write. Add it again under the same name to change it.
+
+`mcp-server-git` runs git with no hook, signing program or filter of the
+repository it is given, whoever wrote its entry.
 
 Tools are risky until floored safe by name or glob in the
 file's `tools` map; the Settings page shows the floors it has.
@@ -244,7 +270,8 @@ kos skill list
 
 The same from Settings, Extensions, Skills. Installed is off: a script from outside and
 instructions from outside both wait for you to switch them on. A folder that
-is not a skill is removed again, and the reason is said.
+is not a skill is not kept, and the reason is said. Update works as a
+module's does (Distribution, above).
 
 A script skill, once promoted, runs without asking: `skills.promote`
 asks you every time (no Auto and no remembered yes covers it), and on your
