@@ -119,7 +119,7 @@ describe.runIf(held)("a program KOS starts in the container", { timeout: 60_000 
     const make = (name: string, code: string): void => {
       scaffoldModule(ws, name, "Made up");
       const server = join(root, "modules", name, "server.mjs");
-      writeFileSync(server, `import { createRequire } from "node:module";\nconst require = createRequire(import.meta.url);\n{${code}}\n${readFileSync(server, "utf8")}`);
+      writeFileSync(server, `${readFileSync(server, "utf8")}\nimport { createRequire } from "node:module";\nconst require = createRequire(import.meta.url);\n{${code}}\n`);
     };
     const out = join(root, "modules", "works", "data", "out.json");
     make("works", `${probe(out)}\nfs.writeFileSync(${JSON.stringify(join(root, "projects", "bot", "made.txt"))}, "made"); fs.writeFileSync(process.env.TMPDIR + "/t", "");`);

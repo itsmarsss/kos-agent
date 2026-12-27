@@ -67,13 +67,13 @@ if (mode === "before") {
     new DaemonStore(ws.db).create({ project, name: "run", runtime: "node", entry: `projects/${project}/run.js`, port: null, enabled: true, network: "local", codeHash: daemonCodeHash(root, `projects/${project}/run.js`) });
   };
   daemon("wall", `${probe(daemonOut)}\nrequire("node:fs").writeFileSync("data/up", String(process.pid)); setInterval(() => {}, 1000);`);
-  daemon("wallbreaks", `require("node:fs").writeFileSync("state.json", "{}"); setInterval(() => {}, 1000);`);
+  daemon("wallbreaks", `require("node:fs").writeFileSync("../state.json", "{}"); setInterval(() => {}, 1000);`);
   let settings = { enabled: [], disabledBuiltins: [] };
   for (const [name, code] of [["wall", probe(moduleOut)], ["wallbreaks", `require("node:fs").readFileSync(${JSON.stringify(secrets["the vault"])});`]]) {
     modules.scaffoldModule(ws, name, "Made up");
     const server = join(root, "modules", name, "server.mjs");
     mkdirSync(join(root, "modules", name, "data"), { recursive: true });
-    writeFileSync(server, `import { createRequire } from "node:module";\nconst require = createRequire(import.meta.url);\n{${code}}\n${readFileSync(server, "utf8")}`);
+    writeFileSync(server, `${readFileSync(server, "utf8")}\nimport { createRequire } from "node:module";\nconst require = createRequire(import.meta.url);\n{${code}}\n`);
     const module = modules.readWorkspaceModules(ws).modules.find((m) => m.manifest.name === name);
     settings = modules.withModuleEnabled(settings, name, true, modules.pinModule(ws, module));
   }
@@ -97,7 +97,7 @@ if (mode === "after") {
   say(existsSync(`/proc/${pid}`), "the daemon stays up");
   const get = async (path) => (await fetch(`http://127.0.0.1:4317${path}`, { headers: { authorization: `Bearer ${process.env.KOS_DASHBOARD_TOKEN}` } })).json();
   const refused = await until(async () => (await get("/api/status")).host.commands?.refused);
-  say(refused?.length === 1 && refused[0].name === "wallbreaks/run" && refused[0].why.includes("/workspace/projects/wallbreaks/state.json"), "Settings names the daemon that broke and what it was refused", JSON.stringify(refused));
+  say(refused?.length === 1 && refused[0].name === "wallbreaks/run" && refused[0].why.includes("/workspace/projects/state.json"), "Settings names the daemon that broke and what it was refused", JSON.stringify(refused));
   const listed = await until(async () => {
     const { modules } = await get("/api/modules");
     return modules.every((m) => m.connected || m.error) && modules;

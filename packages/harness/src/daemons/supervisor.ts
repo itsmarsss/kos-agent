@@ -221,7 +221,7 @@ export class DaemonSupervisor {
       lastError: null,
       exitCode: null,
     });
-    const refusals = program.bare === undefined ? new Refusals() : undefined;
+    const refusals = program.bare === undefined ? new Refusals(cwd) : undefined;
     this.running.set(daemon.id, { child, since: Date.now(), stopping: false });
 
     const record = (chunk: Buffer, stream: "out" | "err"): void => {

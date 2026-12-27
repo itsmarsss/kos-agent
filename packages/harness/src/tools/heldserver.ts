@@ -9,11 +9,12 @@ import { Refusals } from "../sandbox/refused.js";
  * closed": its first request is answered with that, in its place.
  */
 export class HeldServer extends StdioClientTransport {
-  private readonly refusals = new Refusals();
+  private readonly refusals: Refusals;
   private waiting: string | number | undefined;
 
   constructor(parameters: StdioServerParameters) {
     super({ ...parameters, stderr: "pipe" });
+    this.refusals = new Refusals(parameters.cwd ?? process.cwd());
     this.stderr!.on("data", (chunk: Buffer) => this.refusals.hear(chunk));
   }
 

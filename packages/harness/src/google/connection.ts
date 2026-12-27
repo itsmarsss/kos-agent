@@ -155,7 +155,7 @@ export function spawnInstall(run: InstallRun, timeoutMs: number, signal: AbortSi
   return new Promise((done) => {
     if (signal.aborted) return done(undefined);
     const child: ChildProcess = spawn(run.command, run.args, { cwd: run.cwd, env: childEnv({ home: run.env["HOME"] ?? run.cwd }, run.env), stdio: ["ignore", "ignore", "pipe"] });
-    const refusals = new Refusals();
+    const refusals = new Refusals(run.cwd);
     child.stderr!.on("data", (chunk: Buffer) => refusals.hear(chunk));
     const stop = (): void => void child.kill("SIGKILL");
     const timer = setTimeout(stop, timeoutMs);
