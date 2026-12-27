@@ -185,11 +185,11 @@ final class HomeWindow: NSObject, NSWindowDelegate {
     }
   }
 
-  /// Why no pairing was made, in the window and in the log. The reasons never hold the code.
+  /// Why no pairing was made, in the window, and in the log without what KOS itself said.
   private func failed(_ error: Error) {
-    let reason = (error as? DeviceError)?.message ?? error.localizedDescription
-    Log.pairing.error("did not pair: \(reason, privacy: .public)")
-    model.say(reason, failed: true)
+    let refused = error as? DeviceError
+    Log.pairing.error("did not pair: \(refused?.logged ?? error.localizedDescription, privacy: .public)")
+    model.say(refused?.message ?? error.localizedDescription, failed: true)
   }
 
   // MARK: Permissions

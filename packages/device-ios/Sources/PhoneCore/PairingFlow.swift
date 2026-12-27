@@ -176,10 +176,9 @@ public final class PairingFlow: ObservableObject {
 
   private func fail(_ error: Error) {
     step = .enter
-    let reason = (error as? DeviceError)?.message ?? error.localizedDescription
-    // The reasons never hold the code.
-    Self.log.error("did not pair: \(reason, privacy: .public)")
-    self.error = reason
+    let refused = error as? DeviceError
+    Self.log.error("did not pair: \(refused?.logged ?? error.localizedDescription, privacy: .public)")
+    self.error = refused?.message ?? error.localizedDescription
   }
 
   /// The pairing link pasted, or the address and code. KOS on the Wi-Fi speaks only https, so an http

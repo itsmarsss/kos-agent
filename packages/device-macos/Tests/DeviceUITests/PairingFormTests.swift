@@ -52,12 +52,35 @@ struct PairingFormTests {
     #expect(model.code == "K7QX-M2PA")
   }
 
-  @Test func theLinksPinGoesWithItsAddressAlone() throws {
+  /// A pin would have the Mac take a certificate nobody vouches for: such a link is a phone's.
+  @Test func aLinkWithAPinIsRefusedAndTheFormStays() throws {
+    let phones = "kos-device://pair?url=https://192.168.1.20:4319&code=AAAA-BBBB&pin=\(Self.pin)"
+    for before in ["", Self.pasted] {
+      let model = HomeModel()
+      model.address = before
+      let form = (model.address, model.code, model.devicesPage)
+      let ways: [(HomeModel) throws -> Void] = [
+        { $0.address = phones },
+        { $0.open(try #require(try PairingLink.parse(phones))) },
+      ]
+      for refuse in ways {
+        model.say("")
+        try refuse(model)
+        #expect((model.address, model.code, model.devicesPage) == form)
+        #expect(model.noteFailed)
+        #expect(model.note == "That link is for a phone. For a Mac, press Copy link in KOS.")
+      }
+      #expect(try before.isEmpty || model.entered().pin == nil)
+    }
+  }
+
+  @Test func anOpenedLinkWithAPinSaysWhyInTheForm() throws {
     let model = HomeModel()
-    model.address = "kos-device://pair?url=https://192.168.1.20:4319&code=K7QX-M2PA&pin=\(Self.pin)"
-    #expect(try model.entered().pin == Self.pin)
-    model.address = "https://192.168.1.21:4319"
-    #expect(try model.entered().pin == nil)
+    model.page = .settings
+    model.open(try #require(try PairingLink.parse("kos-device://pair?url=https://192.168.1.20:4319&code=AAAA-BBBB&pin=\(Self.pin)")))
+    #expect(model.page == .home)
+    #expect(model.pairing)
+    #expect(model.linksOpened == 1)
   }
 
   @Test func aLinkThatDoesNotReadSaysWhy() {
