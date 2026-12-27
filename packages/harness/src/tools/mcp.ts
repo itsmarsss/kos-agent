@@ -883,7 +883,7 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
         const at = mcpToolName(name, "");
         if (!tool.startsWith(at)) return false;
         // By the server's own names for it, as it lists them or as the entry has them; else, for a glob, by the name asked for.
-        const names = [...(status[name]?.offers ?? []).map((t) => t.name), ...Object.keys(server.tools ?? {})].filter((own) => mcpToolName(name, own) === tool);
+        const names = [...(status[name]?.offers ?? []).map((t) => t.name), ...Object.keys(server.tools ?? {}).filter((own) => !own.includes("*"))].filter((own) => mcpToolName(name, own) === tool);
         return (names.length ? names : [tool.slice(at.length)]).some((own) => floorFor(server, own) === "off");
       }),
     mark: (server, tools, saw) => {

@@ -135,11 +135,19 @@ describe("a server that does not stay as it was", () => {
     expect(serversAbsentNote([])).toBeUndefined();
   });
 
+  it("knows which tools are off before it was ever up, and takes a glob for no tool of its own", async () => {
+    await mail.close();
+    await start({ tools: { "send_*": "off", wipe: "off" } });
+    expect(["send_mail", "wipe", "send", "search_mail"].map((tool) => module.off(`mcp.mail.${tool}`))).toEqual([true, true, false, false]);
+    await mail.open();
+  });
+
   it("is not said to be missing when every tool it has is off", async () => {
     mail.sessions = new Set();
     await start({ tools: { "*": "off" } });
     await up();
     expect(registry.defs()).toEqual([]);
+    expect(module.off("mcp.mail.search_mail")).toBe(true);
     await vi.waitFor(() => expect(mail.changed()).toBe(1));
     mail.sessions.clear();
     mail.echoes = true;
