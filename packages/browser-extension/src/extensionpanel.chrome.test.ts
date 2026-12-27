@@ -818,7 +818,7 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
     await clear();
     // Given back by a chat that is there still, while another is shown: back in its own box, not in this one's.
     expect(await call("chat.status", { chat: "chrome:owner", conversation: "chrome:owner", said: "water the plants", error: "Not sent: Stop was pressed before KOS read this.", unread: "water the plants" })).toMatchObject({ ok: true });
-    await reads("document.body.innerText.includes('Not sent: kept in chrome:owner.')", true);
+    await reads("document.body.innerText.includes('Not sent: Stop was pressed before KOS read this. Kept in chrome:owner.')", true);
     await reads(BOX, "");
     await show("chrome:owner");
     await reads(BOX, "water the plants");
