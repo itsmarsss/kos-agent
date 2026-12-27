@@ -138,7 +138,7 @@ public struct ChatHeadBar<Who: View, Acts: View>: View {
         }
         if row.globe { Image(systemName: "globe") }
       }
-      .font(.kos(.detail, .semibold))
+      .font(.kos(.dense, .semibold))
       .foregroundStyle(Theme.warn)
       .fixedSize()
       // Drawn at the line's height, pressed over a finger's box that goes up from the name and leaves the name its own.

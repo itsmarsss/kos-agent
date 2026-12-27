@@ -60,7 +60,7 @@ export const CHAT_HEAD_LOOK = {
   line: { size: 15, height: 20 },
   name: { size: 13, height: 18 },
   mark: 14,
-  count: 12,
+  count: 13,
   chevron: 13,
   tap: 44,
 } as const;

@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { readFileSync } from "node:fs";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -54,16 +55,16 @@ describe("a chat's header", () => {
   it("is drawn at the contract's sizes", () => {
     const css = readFileSync(new URL("./kit.css", import.meta.url), "utf8");
     const rule = (selector: string): string => new RegExp(`^${selector.replace(/[.:]/g, "\\$&")} \\{([^}]*)\\}`, "m").exec(css)![1]!;
-    const px = (selector: string, property: string): number => {
-      const [, n, unit] = new RegExp(`(?:^|[; ])${property}: ([\\d.]+)(px|rem)`).exec(rule(selector))!;
-      return Number(n) * (unit === "rem" ? 16 : 1);
-    };
+    const px = (selector: string, property: string): number => Number(new RegExp(`(?:^|[; ])${property}: ([\\d.]+)px`).exec(rule(selector))![1]);
+    // A step of the scale, at its size at a desk (ui/src/styles.css, browser-extension/static/kos.css).
+    const STEPS = { "--text-base": 13, "--text-lg": 15 } as const;
+    const size = (selector: string): number => STEPS[/font-size: var\((--text-\w+)\)/.exec(rule(selector))![1] as keyof typeof STEPS];
     expect(px(".chat-head", "height")).toBe(LOOK.height);
     expect(px(".chat-head-who", "gap")).toBe(LOOK.gap);
     expect(px(".chat-head-who", "height")).toBe(LOOK.tap);
-    expect([px(".chat-head-line", "font-size"), px(".chat-head-line", "line-height")]).toEqual([LOOK.line.size, LOOK.line.height]);
-    expect([px(".chat-head-name", "font-size"), px(".chat-head-name", "line-height")]).toEqual([LOOK.name.size, LOOK.name.height]);
-    expect(px(".chat-head-marks", "font-size")).toBe(LOOK.count);
+    expect([size(".chat-head-line"), px(".chat-head-line", "line-height")]).toEqual([LOOK.line.size, LOOK.line.height]);
+    expect([size(".chat-head-name"), px(".chat-head-name", "line-height")]).toEqual([LOOK.name.size, LOOK.name.height]);
+    expect(size(".chat-head-marks")).toBe(LOOK.count);
     expect(px(".chat-head-marks::after", "height")).toBe(LOOK.tap);
     expect(px(".chat-head .chat-head-btn", "width")).toBe(LOOK.tap);
   });

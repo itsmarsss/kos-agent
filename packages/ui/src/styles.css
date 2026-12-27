@@ -3039,6 +3039,8 @@ li:hover .chats-more,
   .chats.is-narrow:not(.has-view) .chats-view:not(.is-leaving) { display: none; }
   /* The chat's header runs edge to edge, its line and its buttons with it. */
   .chats.is-narrow .chat-head { margin-inline: calc(-1 * var(--page-gutter)); }
+  /* A phone's step for 15 px (kit ChatHead's --text-lg is 16 here). */
+  .chats.is-narrow .chat-head-line { font-size: var(--text-md); }
   .chats.is-narrow .chats-view.is-leaving { z-index: 3; pointer-events: none; }
   /* Under the layer once it is in: out of a reader's and the Tab key's way, still scrolled where it was. */
   .chats.is-narrow.has-view > .chats-list { visibility: hidden; transition: visibility 0s linear 300ms; }

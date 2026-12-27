@@ -61,7 +61,7 @@ public enum ChatHead {
     public static let loadingChats = "Loading your chats"
   }
 
-  /// Points at the standard text size; the two lines are `KOSType.body` and `.dense`, the count `.detail`.
+  /// Points at the standard text size; the two lines are `KOSType.body` and `.dense`, the count `.dense`.
   public enum Look {
     public static let height = 56.0
     public static let face = 32.0
