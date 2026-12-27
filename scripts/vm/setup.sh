@@ -35,7 +35,8 @@ usage: sudo bash setup.sh [options]
   --no-auto-update   turn the updater off (its files stay)
   --print-deploy     print what this script would deploy for Compose (the
                      checkout's docker-compose.yml against the deployed one,
-                     and the project as Compose resolves it), change nothing
+                     your own docker-compose.local.yml beside it, and the
+                     project as Compose resolves them), change nothing
   --dry-run          print what would be done, change nothing
   --yes              do not ask before changing anything
   -h, --help         this help
@@ -117,6 +118,37 @@ done
 [[ "$HTTPS_PORT" =~ ^[1-9][0-9]{0,4}$ && "$HTTPS_PORT" -le 65535 && "$HTTPS_PORT" -ne "$SITES_HTTPS_PORT" ]] ||
   die "--https-port must be a port other than $SITES_HTTPS_PORT"
 
+# The owner's own Compose file, optional and loaded after the deployed one
+# (docs/vm.md, Your own Compose file). It configures what runs as root, so it
+# is read only while nobody but root can have written it. This script never
+# writes it, and no file of the checkout stands in for it.
+LOCAL_COMPOSE="$ROOT$KOS_DIR/deploy/docker-compose.local.yml"
+LOCAL_ARGS=()
+
+# local_problem file: why it must not be read, or nothing. In plain sh: kosc carries this function too.
+local_problem() {
+  local at path
+  for path in "${1%/*}" "$1"; do
+    [ ! -L "$path" ] || { echo "$path is a symlink"; return; }
+    at="$(stat -c '%u:%g %a' "$path")"
+    case "$at" in
+      0:*[2367] | 0:*[2367]?) echo "$path can be written by others than root"; return ;;
+      0:*) ;;
+      *) echo "$path is not root's"; return ;;
+    esac
+  done
+  [ -f "$1" ] || echo "$1 is not a plain file"
+}
+
+# load_local: LOCAL_ARGS loads the owner's file when there is one; one that must not be read stops the script.
+load_local() {
+  local why
+  [[ -e "$LOCAL_COMPOSE" || -L "$LOCAL_COMPOSE" ]] || return 0
+  why="$(local_problem "$LOCAL_COMPOSE")"
+  [[ -z "$why" ]] || die "refusing the owner's Compose file: $why"
+  LOCAL_ARGS=(-f "$LOCAL_COMPOSE")
+}
+
 # --print-deploy: what a hand update would deploy, read before it is: the
 # Compose file against the one deployed, and the project it resolves to
 # (without the environment, which holds keys). Writes and seals nothing.
@@ -126,8 +158,13 @@ if [[ "$PRINT_DEPLOY" -eq 1 ]]; then
   [[ -f "$src_compose" && ! -L "$src_compose" ]] || die "/srv/kos/src/docker-compose.yml is missing or a symlink"
   echo "== /srv/kos/src/docker-compose.yml against /srv/kos/deploy/docker-compose.yml (what would change)"
   diff -u "$ROOT/srv/kos/deploy/docker-compose.yml" "$src_compose" || true
+  load_local
+  if [[ ${#LOCAL_ARGS[@]} -gt 0 ]]; then
+    echo "== /srv/kos/deploy/docker-compose.local.yml (your own, loaded after it; never changed by an update)"
+    cat "$LOCAL_COMPOSE"
+  fi
   echo "== The project it resolves to, without the environment"
-  KOS_BUILD_CONTEXT="$ROOT/srv/kos/src" docker compose -f "$src_compose" --project-directory "$ROOT/srv/kos/deploy" \
+  KOS_BUILD_CONTEXT="$ROOT/srv/kos/src" docker compose -f "$src_compose" "${LOCAL_ARGS[@]}" --project-directory "$ROOT/srv/kos/deploy" \
     --env-file "$ROOT/srv/kos/compose.env" config --format json | jq 'del(.services[]?.environment)'
   exit 0
 fi
@@ -322,9 +359,10 @@ ts_dns_name() {
 }
 
 # Compose runs the root-owned copy in /srv/kos/deploy, never a file of the
-# checkout (an override there is never loaded); only the build reads the checkout.
+# checkout (an override there is never loaded), and the owner's own file beside
+# it when there is one; only the build reads the checkout.
 compose() {
-  KOS_BUILD_CONTEXT="$ROOT$KOS_DIR/src" docker compose -f "$ROOT$KOS_DIR/deploy/docker-compose.yml" --project-directory "$ROOT$KOS_DIR/deploy" \
+  KOS_BUILD_CONTEXT="$ROOT$KOS_DIR/src" docker compose -f "$ROOT$KOS_DIR/deploy/docker-compose.yml" "${LOCAL_ARGS[@]}" --project-directory "$ROOT$KOS_DIR/deploy" \
     --env-file "$ROOT$KOS_DIR/compose.env" "$@"
 }
 
@@ -692,6 +730,14 @@ KOS_VERSION_REPO=\$(g remote get-url origin | sed -E 's#^([a-z]+://)[^/@]*@#\\1#
 [ -n \"\$KOS_VERSION_SHA\" ] || echo \"kosc: could not read the checkout's commit; run as root via sudo, check $KOS_DIR/src is root's\" >&2
 KOS_BUILD_CONTEXT=\$src
 export KOS_VERSION_SHA KOS_VERSION_DATE KOS_VERSION_BRANCH KOS_VERSION_REPO KOS_BUILD_CONTEXT
+# The owner's own file beside it, when there is one, loaded after it: only while root alone can have written it.
+$(declare -f local_problem)
+own=\$deploy/docker-compose.local.yml
+if [ -e \$own ] || [ -L \$own ]; then
+  why=\$(local_problem \$own)
+  [ -z \"\$why\" ] || { echo \"kosc: refusing the owner's Compose file: \$why\" >&2; exit 1; }
+  set -- -f \$own \"\$@\"
+fi
 exec docker compose -f \$deploy/docker-compose.yml --project-directory \$deploy --env-file $KOS_DIR/compose.env \"\$@\""
 if [[ -f "$ROOT$KOSC" && "$(cat "$ROOT$KOSC")" == "$kosc_script" ]]; then
   ok "$KOSC"
@@ -721,6 +767,8 @@ elif [[ -f "$ROOT$KOS_DIR/src/docker-compose.yml" ]]; then
 else
   act "copy $KOS_DIR/src/docker-compose.yml to $DEPLOY_COMPOSE" true
 fi
+load_local
+[[ ${#LOCAL_ARGS[@]} -eq 0 ]] || ok "$KOS_DIR/deploy/docker-compose.local.yml is your own (left as it is; loaded after it)"
 
 # ---------------------------------------------------------------------------
 header "Build"

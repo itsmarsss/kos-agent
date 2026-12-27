@@ -133,6 +133,8 @@ case "$1 $2" in
     case "$*" in *RepoTags*) cat "$state"/tags/* | grep -cx "$id"; exit 0 ;; esac
     echo "$id" ;;
   # By id: an untagged image, or one a single tag names, unless a container uses it. By name: the tag, and the image with its last one.
+  # The networks of the machine: <state>/networks, one a line.
+  "network inspect") for a; do n="$a"; done; grep -qx "$n" "$state/networks" 2>/dev/null || { echo "Error response from daemon: network $n not found" >&2; exit 1; } ;;
   "image rm") case "$3" in
       sha256:*) exists "$3" || no_image "$3"
         ! in_use "$3" || exit 1
@@ -154,6 +156,8 @@ esac`,
 export const KOSC = `#!/bin/sh
 state="$KOS_STUB_STATE"
 echo "kosc $*" >>"$state/calls"
+# <state>/refused: why kosc will not read the owner's own Compose file.
+[ ! -e "$state/refused" ] || { cat "$state/refused" >&2; exit 1; }
 case "$1" in
   config) cat "$state/compose.json" ;;
   build) . "$KOS_STUB_STORE"

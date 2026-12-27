@@ -22,7 +22,8 @@
 # to journald.
 #
 #   kos-update seal    what setup.sh runs: records the deployed Compose
-#                      project and the checkout's git config and hooks
+#                      project (the owner's docker-compose.local.yml with
+#                      it) and the checkout's git config and hooks
 #   kos-update boot-check [image]
 #                      starts an image (kos:local) in the throwaway
 #                      container: exit 0 when it answers, 3 when it does
@@ -53,6 +54,9 @@ BUILT_MARK="$ROOT$KOS_DIR/.built-commit"
 DEPLOY="$ROOT$KOS_DIR/deploy"
 CONFIG_SEAL="$DEPLOY/config.json"
 GIT_SEAL="$DEPLOY/git.seal"
+# The owner's own Compose file, optional; kosc loads it after the deployed one, or refuses to (docs/vm.md, Your own Compose file).
+LOCAL_COMPOSE="$DEPLOY/docker-compose.local.yml"
+LOCAL_SEAL="$DEPLOY/local.seal"
 # Who must own the checkout's .git; a test's own uid in tests.
 OWNER_UID="${KOS_UPDATE_OWNER_UID:-0}"
 KOSC="$ROOT/usr/local/bin/kosc"
@@ -500,31 +504,71 @@ resolved_config() {
         else . end)'
 }
 
-# config_problem: why the Compose project is not the one setup.sh deployed, or nothing.
+# local_seal: a hash of the owner's own Compose file, or nothing without one.
+# Of its bytes: the resolved project leaves the environment out, and this
+# file's is no key that rotates.
+local_seal() {
+  [[ -f "$LOCAL_COMPOSE" ]] || return 0
+  openssl dgst -sha256 -r "$LOCAL_COMPOSE" | cut -d' ' -f1
+}
+
+# config_failed: why kosc said no project: its own refusal of the owner's
+# file, in its words. Compose's are left out: they can quote a file's values.
+config_failed() {
+  local why
+  why="$("$KOSC" config --quiet 2>&1 >/dev/null | sed -n 's/^kosc: \(refusing .*\)/\1/p' | head -n 1 || true)"
+  echo "${why:-kosc config failed; run it to see why}"
+}
+
+# network_problem config: an external network of the project that does not
+# exist, or nothing. Compose does not make those, so no start would work.
+network_problem() {
+  local name
+  while IFS= read -r name; do
+    docker network inspect -- "$name" >/dev/null 2>&1 || {
+      echo "the Docker network $name, which KOS joins, does not exist (docker network ls); start what makes it, then ask for the update again"
+      return
+    }
+  done < <(kos_jq -r '.networks[]? | select(.external == true) | .name' <<<"$1")
+}
+
+# config_problem: why the Compose project is not the one setup.sh deployed, or cannot start, or nothing.
 config_problem() {
   local now
   [[ -f "$CONFIG_SEAL" ]] || { echo "the deployed Compose project is not recorded; run setup.sh --auto-update"; return; }
-  now="$(resolved_config)" || { echo "kosc config failed"; return; }
-  [[ -n "$now" && "$now" == "$(cat "$CONFIG_SEAL")" ]] ||
+  now="$(resolved_config)" || { config_failed; return; }
+  if [[ "$(local_seal)" != "$(cat "$LOCAL_SEAL" 2>/dev/null || true)" ]]; then
+    echo "$KOS_DIR/deploy/docker-compose.local.yml was added, changed or removed since it was sealed; read it, then run kos-update seal"
+  elif [[ -z "$now" || "$now" != "$(cat "$CONFIG_SEAL")" ]]; then
     echo "the Compose project is not the one setup.sh deployed; read it (kosc config), then run setup.sh --auto-update"
+  else
+    network_problem "$now"
+  fi
 }
 
 # seal [--check]: records what setup.sh deployed; with --check, says whether it is recorded as it is now.
 seal() {
-  local config git
+  local config git own
   inspect_seal_inputs
   ! grep -Eiq '^[[:space:]]*\[[[:space:]]*include' "$SRC/.git/config" 2>/dev/null ||
     die "$KOS_DIR/src/.git/config includes another file (include or includeIf); remove it first"
-  config="$(resolved_config)" || die "kosc config failed"
+  config="$(resolved_config)" || die "$(config_failed)"
   [[ -n "$config" ]] || die "kosc config said nothing"
   git="$(git_seal)"
+  own="$(local_seal)"
   if [[ "${1:-}" == --check ]]; then
-    [[ -f "$CONFIG_SEAL" && -f "$GIT_SEAL" && "$(cat "$CONFIG_SEAL")" == "$config" && "$(cat "$GIT_SEAL")" == "$git" ]]
+    [[ -f "$CONFIG_SEAL" && -f "$GIT_SEAL" && "$(cat "$CONFIG_SEAL")" == "$config" && "$(cat "$GIT_SEAL")" == "$git" &&
+      "$(cat "$LOCAL_SEAL" 2>/dev/null || true)" == "$own" ]]
     return
   fi
   mkdir -p "$DEPLOY"
   printf '%s\n' "$config" >"$CONFIG_SEAL"
   printf '%s\n' "$git" >"$GIT_SEAL"
+  if [[ -n "$own" ]]; then
+    printf '%s\n' "$own" >"$LOCAL_SEAL"
+  else
+    rm -f "$LOCAL_SEAL"
+  fi
   # The owner's hand on this machine: a night tries again what it had stopped trying.
   forget_failures
   log "sealed the deployed Compose project and $KOS_DIR/src/.git"
@@ -1142,9 +1186,9 @@ update() {
     return
   fi
   STEP="restarting KOS"
-  # The check took a while: a chat may have begun.
+  # The check took a while: a chat may have begun, or a network KOS joins gone.
   if [[ "$CHECKED" -eq 1 ]]; then
-    kos_ready "$head" || return 0
+    kos_ready "$head" && compose_ok "$head" || return 0
   fi
   # Said before the restart, so the KOS that starts reads that it was updated and tells the owner.
   state_set last_result updated
