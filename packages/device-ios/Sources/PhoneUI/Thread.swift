@@ -20,7 +20,7 @@ struct Thread: View {
   var body: some View {
     ScrollViewReader { reader in
       ScrollView {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: Self.gap) {
           if chat.lines.isEmpty && chat.sending.isEmpty && chat.notices.isEmpty {
             EmptyThread(online: chat.usable) { chat.say($0) }
           }
@@ -74,6 +74,8 @@ struct Thread: View {
     return []
   }
 
+  /// Between two things in the thread.
+  static let gap: CGFloat = 12
   /// How far to the left a swipe goes before the times show.
   static let revealDistance: CGFloat = 32
 
@@ -104,9 +106,12 @@ private struct ItemView: View, Equatable {
     case .story(_, let story):
       // A turn on the go: its steps so far, live, and what KOS is saying after them, streamed.
       let told = ChatModel.read(story.text)
-      if let from = story.from { Text(from).font(.kos(.tiny, .semibold)).foregroundStyle(Theme.violet) }
-      if !told.steps.isEmpty { Steps(steps: told.steps, live: true, pictures: pictures) }
-      if !told.words.isEmpty { ChatMarkdown(told.words) }
+      // Placed as the thread places the lines they become, so nothing moves as the turn ends.
+      VStack(alignment: .leading, spacing: Thread.gap) {
+        if let from = story.from { Text(from).font(.kos(.tiny, .semibold)).foregroundStyle(Theme.violet) }
+        if !told.steps.isEmpty { Steps(steps: told.steps, live: true, pictures: pictures) }
+        if !told.words.isEmpty { ChatMarkdown(told.words) }
+      }
     }
   }
 }

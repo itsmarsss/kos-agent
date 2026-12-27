@@ -836,7 +836,8 @@ public final class ChatModel: ObservableObject {
 
   /// Heard words into the box, marked, where it takes them.
   private func put(_ words: String, _ mark: HeardMark, as box: HeardBox, byMute: Bool) -> Bool {
-    let next = (box == .afterHeard ? onlyHeard ? .append : .ifEmpty : box).draft(draft, adding: words)
+    let follows = (box == .afterHeard && onlyHeard) || (box == .afterMuted && carries)
+    let next = (follows ? .append : box).draft(draft, adding: words)
     guard next != draft else { return false }
     let alone = heldByMute || draft.allSatisfy(\.isWhitespace)
     putting = true
@@ -939,6 +940,13 @@ public final class ChatModel: ObservableObject {
     self.held = error == nil && story != .some(nil) && held
     if let error {
       self.error = error
+      // A turn on words the chat has already: what else is on its way is not in it.
+      if let said, !sending.contains(said), had[place(of: self.conversation)]?.said.contains(where: { $0.words == said }) == true {
+        stories.removeAll { $0.said == said }
+        live.removeAll { $0.said == said }
+        working = !stories.isEmpty || !owed.isEmpty
+        return
+      }
       working = false
       stories = []
       live = []
@@ -1013,13 +1021,13 @@ public final class ChatModel: ObservableObject {
   /// the chat already.
   private func ofLeft(_ chat: String, taken: Bool, error: String?, said: String?, unread: String?) {
     if taken, let at = left.firstIndex(where: { $0.place == place(of: chat) && $0.sent.words == said && !$0.sent.taken }) { left[at].sent.taken = true }
-    guard error != nil else { return }
+    guard let error else { return }
     let at = left.lastIndex { $0.place == place(of: chat) && $0.sent.words == said }
     let sent = at.map { left.remove(at: $0).sent }
     guard unread != nil || sent?.taken == false else { return }
     // How words not known here any more were said is not known either: they are taken for heard.
     let back = OnWay(words: unread ?? sent?.words ?? "", mark: sent == nil ? HeardMark(duringSession: true) : sent?.mark, edited: sent?.edited == true, n: sent?.n ?? nextPlace())
-    self.error = VoiceWords.moved(title(of: chat))
+    self.error = VoiceWords.moved(title(of: chat), why: error)
     keep(back, in: place(of: chat), sentAs: said)
   }
 
@@ -1327,7 +1335,7 @@ public final class ChatModel: ObservableObject {
   private func comeBack(_ sent: [OnWay], sentAs: String? = nil) {
     let own = begun.isEmpty ? [] : sent.filter { $0.ahead == 0 }
     for sent in own { keep(sent, in: place(of: conversation), sentAs: sentAs) }
-    if !own.isEmpty { error = VoiceWords.moved(conversation.flatMap { title(of: $0) }) }
+    if !own.isEmpty { error = VoiceWords.moved(conversation.flatMap { title(of: $0) }, why: error) }
     backInBox(begun.isEmpty ? sent : sent.filter { $0.ahead > 0 }, sentAs: sentAs)
   }
 
@@ -1426,6 +1434,7 @@ public final class ChatModel: ObservableObject {
   /// Stop was pressed for this chat, in its box or on the bar, the menu or the key: said now, as KOS is told and
   /// whatever it takes to answer. Whoever tells KOS calls this (the Mac's `ChatController.tellStop`).
   public func stopTold() {
+    letGo()
     guard stoppable else { return }
     let pressed = Date()
     stopPressed = pressed

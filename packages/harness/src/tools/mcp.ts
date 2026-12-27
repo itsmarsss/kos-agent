@@ -364,7 +364,7 @@ interface Connected {
   results?: (text: string) => string;
 }
 
-export type McpStatus = Record<string, { connected: boolean; tools: string[]; error?: string }>;
+export type McpStatus = Record<string, { connected: boolean; tools: string[]; error?: string; note?: string }>;
 
 /** The MCP module, which can also be told that the set of servers changed. */
 export interface McpModule extends KosModule {
@@ -409,8 +409,8 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
         // The same hygiene as any child KOS spawns: an allow-list of host
         // variables, HOME inside the workspace, and only this server's own
         // settings on top, secrets already substituted.
-        env: serverEnv(server, childEnv({ home: options.workspaceRoot }, env)),
-        cwd: startFolder(name, server, options.workspaceRoot),
+        env: serverEnv(name, server, options.workspaceRoot, childEnv({ home: options.workspaceRoot }, env)),
+        cwd: startFolder(name, server, options.workspaceRoot, (note) => notes.set(name, note)),
         stderr: "ignore",
       });
     }
@@ -428,6 +428,9 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
   }
 
   const status: McpStatus = {};
+  /** What its last start set aside, of each server. */
+  const notes = new Map<string, string | undefined>();
+  const standing = (): McpStatus => Object.fromEntries(Object.entries(status).map(([name, s]) => [name, { ...s, ...(notes.get(name) ? { note: notes.get(name)! } : {}) }]));
   /** Servers up for KOS's own calls alone: their tools were never registered. */
   const hidden = new Set<string>();
   let context: ModuleContext | undefined;
@@ -517,7 +520,7 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
   }
 
   async function reloadNow(vaultMoved: boolean): Promise<McpStatus> {
-    if (stopping) return { ...status };
+    if (stopping) return standing();
     if (!context) throw new Error("mcp module is not active");
     const config = (options.config ?? (() => readMcpConfig(options.workspaceRoot)))();
     const wanted = new Set(Object.entries(config.servers).filter(([, s]) => s.enabled !== false).map(([n]) => n));
@@ -537,7 +540,7 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
     }
     // A config computed but not brought up holds nothing: its jail is undone now.
     for (const [name, server] of Object.entries(config.servers)) if (!brought.has(name)) server.release?.();
-    return { ...status };
+    return standing();
   }
 
   const module: McpModule = {
@@ -572,7 +575,7 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
     },
     ...(options.gate ? { gate: options.gate } : {}),
     reload: () => reload(),
-    status: () => ({ ...status }),
+    status: standing,
     call: async (server, tool, args) => {
       const link = connected.get(server);
       if (!link) throw new Error(`${server} is not connected`);

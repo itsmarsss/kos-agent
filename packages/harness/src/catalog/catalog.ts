@@ -404,8 +404,8 @@ export const MCP_PICKS: McpPick[] = [
     name: "git",
     blurb: "Read and search git repositories: log, diff, blame, status.",
     needs: "uv",
-    // It is given paths from the workspace's top, and uvx takes nothing from there.
-    server: { command: "uvx", args: ["mcp-server-git"], cwd: "." },
+    // It is given paths from the workspace's top, and uvx takes nothing from there. Older ones run a repository's commit hooks themselves.
+    server: { command: "uvx", args: ["mcp-server-git>=2026.11.11"], cwd: "." },
   },
   {
     name: "time",

@@ -36,7 +36,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const surface = (given: { online?: boolean; session?: boolean; stoppable?: boolean; recognizer?: undefined; onlyStop?: boolean; added?: boolean; away?: boolean; chat?: string; seat?: string } = {}) => {
+const surface = (given: { online?: boolean; session?: boolean; stoppable?: boolean; recognizer?: undefined; onlyStop?: boolean; added?: boolean; stopping?: boolean; away?: boolean; chat?: string; seat?: string } = {}) => {
   const ear = new Heard();
   const sent: [string, HeardHow][] = [];
   const boxed: string[] = [];
@@ -53,7 +53,7 @@ const surface = (given: { online?: boolean; session?: boolean; stoppable?: boole
         boxed.push(`${box.now().mark ? "heard" : "typed"}: ${box.now().text}`);
         box.setText("");
       };
-      return { box, ...useBoxVoice({ recognizer: "recognizer" in props ? undefined : ear, box, online: props.online ?? true, session: props.session ?? false, stoppable: props.stoppable ?? false, onlyStop: props.onlyStop ?? false, added: props.added ?? false, stopSaid: () => void (stops += 1), send: (words, how) => void sent.push([`${props.chat ? `${props.chat}: ` : ""}${words}`, how]), go, ...(props.away === undefined ? {} : { away: (words: string, how: HeardHow) => (putsBack.current && box.put(backIn(box.now(props.chat), [{ words }]), props.chat), props.away === true && went.push([props.chat, words, how]) > 0) }) }) };
+      return { box, ...useBoxVoice({ recognizer: "recognizer" in props ? undefined : ear, box, online: props.online ?? true, session: props.session ?? false, stoppable: props.stoppable ?? false, onlyStop: props.onlyStop ?? false, added: props.added ?? false, stopping: props.stopping ?? false, stopSaid: () => void (stops += 1), send: (words, how) => void sent.push([`${props.chat ? `${props.chat}: ` : ""}${words}`, how]), go, ...(props.away === undefined ? {} : { away: (words: string, how: HeardHow) => (putsBack.current && box.put(backIn(box.now(props.chat), [{ words }]), props.chat), props.away === true && went.push([props.chat, words, how]) > 0) }) }) };
     },
     { initialProps: given },
   );
@@ -505,6 +505,7 @@ describe("the message box's microphone", () => {
     ["held by a Stop", async (s) => (await s.then(() => s.ear.heard("compare the two", false)), s.then(() => s.now().drop()))],
     ["held by a mute, then a Stop on what was carried on", async (s) => (await held(s, "compare"), await unmuted(s), await s.then(() => s.ear.heard("the two", false)), s.then(() => s.now().drop()))],
     ["held by a mute, then a Stop while still muted", async (s) => (await held(s), await s.then(() => s.now().drop()), unmuted(s))],
+    ["held by a mute, then a Stop from another button of the surface", async (s) => (await held(s), await unmuted(s), s.rerender({ stopping: true }), s.rerender({}))],
     ["held by a mute, then a Stop said aloud", async (s) => (s.rerender({ stoppable: true }), await held(s), await unmuted(s), await s.then(() => s.ear.said("stop")), s.rerender({}), s.then(() => void vi.advanceTimersByTime(2_000)))],
     ["typed on", async (s) => (await held(s, "compare the tw"), act(() => s.now().box.setText("compare the two")), unmuted(s))],
     ["pasted into", async (s) => (await held(s, "compare"), act(() => s.now().box.setText("compare the two")), unmuted(s))],
