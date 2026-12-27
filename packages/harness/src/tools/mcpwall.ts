@@ -94,7 +94,8 @@ export function walledServer(server: McpServerConfig, places: ServerPlaces, opti
   return jailedProgram(program, server.args ?? [], {
     workspaceRoot: root,
     hidden: kept,
-    readOnly: [...kept, ...[SKILLS_DIR, MODULES_DIR, "node_modules"].map((name) => `${join(root, name)}/`)],
+    // KOS's own folder is stood in for as one, where it is not there yet.
+    readOnly: [...kept.map((path) => (path === join(root, ".kos") ? `${path}/` : path)), ...[SKILLS_DIR, MODULES_DIR, "node_modules"].map((name) => `${join(root, name)}/`)],
     writableWithin: [...own, ...named.writes],
     // Its own folders' entries are not its to swap for a link; elsewhere the jail holds that without a word.
     ...((options.jail?.platform ?? process.platform) !== "darwin" ? {} : { unwritable: own.map((path) => `^${regexOf(path)}$`) }),
