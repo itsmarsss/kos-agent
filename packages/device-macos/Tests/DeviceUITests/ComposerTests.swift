@@ -335,10 +335,10 @@ struct ComposerTests {
     #expect(box.chat.quote == nil)
   }
 
-  /// The box comes in after the window does, this Mac paired only then: it has the keys all the same.
-  @Test func theBoxHasTheKeysOnceThisMacIsPaired() async {
-    let box = Box(paired: false)
-    #expect(!box.drawn.fields.contains { $0.isEditable })
+  /// The box comes in after the window does, this Mac paired only then, or paired again: it has the keys all the same.
+  @Test(arguments: [false, true]) func theBoxHasTheKeysOnceThisMacIsPaired(before: Bool) async {
+    let box = Box(paired: before)
+    #expect(box.drawn.fields.contains { $0.isEditable } == before)
     #expect(await box.hasKeys {
       box.chat.paired = false
       box.wait()
