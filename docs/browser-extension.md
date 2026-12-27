@@ -310,7 +310,7 @@ words come back whole in one step (an undo, a paste); one letter typed over all 
 them empties it too. Unmuted, hands-free carries on from the words
 the mute held: what is heard next follows them, and all of it goes at the
 pause. Whatever else is in the box (a Stop's words, words given back, words
-you typed on or selected something beside) waits for Send, and what is heard
+you typed on or selected something beside, a mute's after a Stop pressed here) waits for Send, and what is heard
 next is a message of its own. Words KOS did not take
 come back to one panel, the last they were sent from; that one closed or on
 another chat, an open one showing theirs takes them, marked. A failed turn's

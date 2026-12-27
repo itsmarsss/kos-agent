@@ -851,6 +851,7 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
   }, 60_000);
 
   it("keeps the owner's words in one place, whichever way they go", async () => {
+    await devtools.evaluate(await workerSession(), "void ((globalThis.__ports = []), chrome.runtime.onConnect.addListener((p) => globalThis.__ports.push(p)))");
     const panel = await chatting();
     const { say } = await slowed(panel);
     await toFront(panel);
@@ -927,6 +928,44 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
       wanted.push({ name, told: true, garden: garden ? words : "", kitchen: kitchen ? words : "" });
     }
     expect(found).toEqual(wanted);
+
+    // Why, then where, whole at the narrowest the panel goes, however long the chat's name.
+    await show("garden", "The garden's watering and planting plan for spring");
+    await typed("water the plants");
+    await enter();
+    await status({ chat: "garden", said: "water the plants", taken: true });
+    await show("kitchen");
+    await status({ chat: "garden", said: "water the plants", error: "The model failed." });
+    const NOTE = "document.querySelector('.panel-error')";
+    await settles(`${NOTE}?.innerText`, "The model failed. Kept in The garden's watering and planting plan for spring.", "why and where");
+    await shooting(panel)("kept-in-320", 320);
+    await devtools.send("Emulation.setDeviceMetricsOverride", { width: 320, height: 520, deviceScaleFactor: 1, mobile: false }, panel);
+    await pause(300);
+    expect(await read(`(() => { const n = ${NOTE}, r = n.getBoundingClientRect(), box = document.querySelector('.composer').getBoundingClientRect(); return [n.scrollWidth <= n.clientWidth, n.scrollHeight <= n.clientHeight, r.left >= 0 && r.right <= innerWidth, r.bottom <= box.top || r.top >= box.bottom, document.documentElement.scrollWidth <= innerWidth]; })()`)).toEqual([true, true, true, true, true]);
+    await devtools.send("Emulation.clearDeviceMetricsOverride", {}, panel);
+    expect(await inBox("garden")).toBe("water the plants");
+
+    // Changed on the dashboard as they waited, their chat gone: they come back as changed.
+    await show("garden");
+    await typed("water the mint");
+    await enter();
+    await status({ chat: "garden", said: "water the mint", taken: true });
+    await moved({ chat: "garden", said: "water the mint", unread: "water the mint, twice", ...gone });
+    await settles(BOX, "water the mint, twice", "changed, and the chat gone");
+    expect([await inBox("kitchen"), await inBox("garden")]).toEqual(["water the mint, twice", ""]);
+
+    // Another KOS talked to meanwhile: back at theirs, words it never took come back to their chat.
+    await show("garden");
+    await typed("water the fern");
+    await enter();
+    const talkTo = async (id: string): Promise<unknown> => devtools.evaluate(await workerSession(), `void globalThis.__ports.forEach((p) => { try { p.postMessage({ type: "kos", id: ${JSON.stringify(id)} }); } catch {} })`);
+    await talkTo("dev_other");
+    await show("elsewhere");
+    expect(await read(BOX)).toBe("");
+    await talkTo("dev_test");
+    await show("kitchen");
+    await settles("document.body.innerText.includes('Not sent: kept in garden.')", true, "never taken, another KOS between");
+    expect([await inBox("kitchen"), await inBox("garden")]).toEqual(["", "water the fern"]);
 
     // Typed on in the chat that is gone: that draft comes along with the words that went.
     await show("garden");

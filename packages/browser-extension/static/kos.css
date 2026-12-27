@@ -333,7 +333,7 @@ body.side { width: auto; height: 100vh; padding: 0; overflow: hidden; }
 
 .composer textarea { display: block; width: 100%; box-sizing: border-box; max-height: 40vh; padding: calc(0.3rem + 1px) calc(0.1rem + 1px); resize: none; border: 0; outline: none; background: none; color: var(--text); font: inherit; font-size: var(--text-lg); line-height: 1.5; }
 .composer textarea::placeholder { color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.panel-error { margin: 0 14px; }
+.panel-error { margin: 0 14px; overflow-wrap: anywhere; }
 
 .chat-head .sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
