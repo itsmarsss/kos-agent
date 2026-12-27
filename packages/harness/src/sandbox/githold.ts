@@ -40,8 +40,9 @@ const PINNED: ReadonlyArray<readonly [string, string]> = [
   ["safe.bareRepository", "explicit"],
 ];
 
-/** Pinned too for a run nobody approved: the repository's hooks. */
-const HELD: ReadonlyArray<readonly [string, string]> = [["core.hooksPath", "/dev/null"]];
+/** Pinned too for a run nobody approved: the repository's hooks, and those its config names (git 2.54 on), which have a name of its own but a known event. */
+const EVENTS = "applypatch-msg pre-applypatch post-applypatch pre-commit pre-merge-commit prepare-commit-msg commit-msg post-commit pre-rebase post-checkout post-merge pre-push pre-receive update proc-receive post-receive post-update reference-transaction push-to-checkout pre-auto-gc post-rewrite sendemail-validate fsmonitor-watchman p4-changelist p4-prepare-changelist p4-post-changelist p4-pre-submit post-index-change".split(" ");
+const HELD: ReadonlyArray<readonly [string, string]> = [["core.hooksPath", "/dev/null"], ...EVENTS.map((event) => [`hook.${event}.enabled`, "false"] as const)];
 
 /** The empty tree's id: attributes read from it are none. */
 export const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
@@ -51,10 +52,18 @@ export const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
  * 2.31 and GIT_ATTR_SOURCE in 2.40, and without both git is not held.
  */
 export function gitHoldable(version: string): boolean {
+  return gitSince(version, 40);
+}
+
+/** True for a git that takes hooks from a config, as `hook.<name>.command`. */
+export function configHooks(version: string): boolean {
+  return gitSince(version, 54);
+}
+
+/** Whether a `git --version` is of 2.<minor> or later. */
+export function gitSince(version: string, minor: number): boolean {
   const m = /(\d+)\.(\d+)/.exec(version);
-  if (!m) return false;
-  const [major, minor] = [Number(m[1]), Number(m[2])];
-  return major > 2 || (major === 2 && minor >= 40);
+  return m !== null && (Number(m[1]) > 2 || (Number(m[1]) === 2 && Number(m[2]) >= minor));
 }
 
 const probed = new Map<string, boolean>();
@@ -74,8 +83,6 @@ export function gitHeldOn(path: string): boolean {
 export interface GitHoldOptions {
   /** A run nobody approved: no hooks, no transport, no lazy fetch. */
   readOnly?: boolean;
-  /** Set to false to run none of the repository's hooks; a run nobody approved never does. */
-  hooks?: boolean;
   /** Whether the git on the PATH honours GIT_ATTR_SOURCE; probed when not given. */
   attrSource?: boolean;
 }
@@ -86,7 +93,7 @@ export interface GitHoldOptions {
  */
 export function gitHoldEnv(env: Record<string, string>, options: GitHoldOptions = {}): Record<string, string> {
   const out = { ...env };
-  const pins = options.readOnly || options.hooks === false ? [...PINNED, ...HELD] : PINNED;
+  const pins = options.readOnly ? [...PINNED, ...HELD] : PINNED;
   const own = Number.parseInt(env.GIT_CONFIG_COUNT ?? "0", 10);
   const start = Number.isInteger(own) && own > 0 ? own : 0;
   pins.forEach(([key, value], i) => {

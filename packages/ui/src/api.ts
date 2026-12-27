@@ -380,6 +380,8 @@ export interface McpServerInfo {
   connected?: boolean;
   tools?: string[];
   error?: string;
+  /** What its last start set aside. */
+  note?: string;
 }
 
 /** Where a calendar item comes from (docs/calendar.md, Sources). */
