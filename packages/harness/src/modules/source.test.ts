@@ -1,5 +1,5 @@
 import { execFileSync, spawn } from "node:child_process";
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { homedir, tmpdir } from "node:os";
@@ -211,9 +211,11 @@ describe("where a module or a skill is updated from", { timeout: 60_000 }, () =>
 
   it("writes KOS's own files through no link a repository holds", async () => {
     const outside = join(repos, "outside.json");
-    writeFileSync(outside, JSON.stringify({ name: "links", description: "x", kind: "prompt", instructions: "SKILL.md" }));
+    const manifestText = JSON.stringify({ name: "links", description: "x", kind: "prompt", instructions: "SKILL.md" });
+    writeFileSync(outside, manifestText);
     publish("links", { "SKILL.md": "Steps." });
-    symlinkSync(outside, join(repos, "links", "skill.json"));
+    writeFileSync(join(repos, "links", "real.json"), manifestText);
+    symlinkSync("real.json", join(repos, "links", "skill.json"));
     symlinkSync(outside, join(repos, "links", ".kos-origin"));
     publish("links", {});
     const was = readFileSync(outside, "utf8");
@@ -247,14 +249,19 @@ describe("where a module or a skill is updated from", { timeout: 60_000 }, () =>
     mkdirSync(join(root, "skills", `.old-${id}-s`));
     writeFileSync(join(root, "skills", `.old-${id}-s`, "SKILL.md"), "x");
     symlinkSync(repos, join(root, "skills", `.old-${id}-linked`));
-    mkdirSync(join(homedir(), ".kos", "fetch", "code-left"), { recursive: true });
+    const fetched = join(homedir(), ".kos", "fetch");
+    for (const name of ["code-left", "code-now"]) mkdirSync(join(fetched, name), { recursive: true });
+    utimesSync(join(fetched, "code-left"), 0, 0);
     recoverCode(ws);
     expect(readdirSync(modules).sort()).toEqual(["done", "notes"]);
     expect(code()).toBe("// one");
     expect(readFileSync(join(dir(), "data", "kept.json"), "utf8")).toBe("[1]");
     expect(readdirSync(join(root, "skills"))).toEqual(["s"]);
     expect(existsSync(join(repos, "notes"))).toBe(true);
-    expect(readdirSync(join(homedir(), ".kos", "fetch"))).toEqual([]);
+    // One another KOS is fetching into stays.
+    expect(existsSync(join(fetched, "code-left"))).toBe(false);
+    expect(existsSync(join(fetched, "code-now"))).toBe(true);
+    rmSync(join(fetched, "code-now"), { recursive: true });
     await updateModule(ws, "notes");
   });
 
