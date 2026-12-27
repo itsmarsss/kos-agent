@@ -151,6 +151,7 @@ describe.skipIf(!CHROME)("MCP servers in Settings, in a real Chrome", () => {
     await raw("Emulation.setDeviceMetricsOverride", { width: 380, height: 860, deviceScaleFactor: SHOTS ? 2 : 1, mobile: true });
     await raw("Page.navigate", { url: `${base}/?where` });
     await until(`document.body.textContent.includes("MCP notes at notes.example.com/mcp")`, "the binding as it was made");
+    await until(`document.querySelectorAll(".origin-tick input").length === 2`, "the servers there are");
     expect(await value(`[...document.querySelectorAll(".origin-tick input")].map((i) => i.checked)`)).toEqual([false, false]);
     expect(await value(`document.body.textContent.includes("can't be sent")`)).toBe(false);
     await shot("where");
