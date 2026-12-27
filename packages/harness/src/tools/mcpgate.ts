@@ -278,7 +278,7 @@ export class McpGate {
     try {
       const known = named(standingOf(this.deps.workspaceRoot).approved[name]?.safe);
       const fresh = safe.filter((tool) => known[tool.name] === undefined);
-      if (fresh.length) this.markTools(name, fresh);
+      this.markTools(name, Object.fromEntries(fresh.map((tool) => [tool.name, toolHash(tool)])));
       return safe.filter((tool) => known[tool.name] !== undefined && known[tool.name] !== toolHash(tool)).map((tool) => tool.name);
     } catch (err) {
       this.deps.report(`${name}: what its safe tools were could not be read, so they ask: ${err instanceof Error ? err.message : String(err)}`);
@@ -286,12 +286,12 @@ export class McpGate {
     }
   }
 
-  /** The owner's word that these tools are safe, as they are now. */
-  markTools(name: string, tools: readonly Tool[]): void {
-    if (tools.length === 0) return;
+  /** The owner's word that these tools are safe, each as its hash has it. */
+  markTools(name: string, tools: Readonly<Record<string, string>>): void {
+    if (Object.keys(tools).length === 0) return;
     change(this.deps.workspaceRoot, (standing) => {
       const approved = standing.approved[name];
-      if (approved) approved.safe = Object.assign(named(approved.safe), Object.fromEntries(tools.map((tool) => [tool.name, toolHash(tool)])));
+      if (approved) approved.safe = Object.assign(named(approved.safe), tools);
     });
   }
 

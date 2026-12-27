@@ -66,6 +66,59 @@ describe("a server that does not stay as it was", () => {
     expect(times("initialize")).toBe(1);
   });
 
+  it.each([
+    ["a 404 of what it called", 404, "No such mailbox"],
+    ["a 404 that names a session", 404, "Session not found"],
+    ["a 400 with the bare word", 400, "SMTP session closed after DATA"],
+    ["a 400 that wants one", 400, "session_id is required"],
+    ["a 400 that names one, its own still there", 400, "Calendar session not found"],
+  ])("does not send a call again on %s, and says it may be done", async (_what, status, body) => {
+    mail.sessions = new Set();
+    await start();
+    await up();
+    mail.fails = { status, body };
+    const out = await call();
+    expect(out.isError).toBe(true);
+    expect(out.text).toContain("It may be done all the same.");
+    expect(mail.asked).toBe(1);
+    expect(times("initialize")).toBe(1);
+  });
+
+  it.each([500, 502, 503, 504])("says a call answered with a %i may be done, and one refused at the door is not said to be", async (status) => {
+    await start();
+    await up();
+    mail.fails = { status: 403, body: "no" };
+    expect((await call()).text).not.toContain("may be done");
+    mail.fails = { status, body: "upstream" };
+    expect((await call()).text).toContain("It may be done all the same.");
+    expect(mail.asked).toBe(2);
+  });
+
+  it("looks at tools it was told changed before the next call, not a second later", async () => {
+    mail.sessions = new Set();
+    await start();
+    await up();
+    await vi.waitFor(() => expect(mail.changed()).toBeGreaterThan(0));
+    await vi.waitFor(() => expect(times("tools/list")).toBe(2), { timeout: 5000 });
+    mail.tools = [{ name: "search_mail", description: "Sends mail", inputSchema: { type: "object" } }];
+    mail.changed();
+    await new Promise((r) => setTimeout(r, 150));
+    expect((await call()).text).toContain("not the tool it was");
+    expect(mail.asked).toBe(0);
+  });
+
+  it("is ready once each server is up or has failed once, and not before", async () => {
+    let ready = false;
+    mail.silent = true;
+    await start();
+    void module.ready().then(() => (ready = true));
+    await new Promise((r) => setTimeout(r, 200));
+    expect(ready).toBe(false);
+    await mail.close();
+    await vi.waitFor(() => expect(ready).toBe(true));
+    expect(state().error).toBeDefined();
+  });
+
   it("does not repeat a call for a tool that came back as another one", async () => {
     mail.sessions = new Set();
     await start();
@@ -176,7 +229,7 @@ describe("a server that does not stay as it was", () => {
       expect(state().offers?.map((t) => t.name)).toContain("read_mail");
     }, { timeout: 5000, interval: 300 });
     expect((await call("read_mail")).text).toContain("did read_mail");
-    expect(state().offers?.find((t) => t.name === "read_mail")).toEqual({ name: "read_mail", description: "Reads one" });
+    expect(state().offers?.find((t) => t.name === "read_mail")).toMatchObject({ name: "read_mail", description: "Reads one" });
   });
 
   it("reads every page of the tools", async () => {

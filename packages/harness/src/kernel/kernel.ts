@@ -7506,7 +7506,9 @@ export class Kernel {
     return { ...res, conversationId: target };
   }
 
-  catchUpCron(): number {
+  /** What fell due while KOS was down, run once each server's tools are there, or it failed once. */
+  async catchUpCron(): Promise<number> {
+    await this.mcp.ready();
     return this.cron.catchUp();
   }
 

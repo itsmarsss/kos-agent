@@ -43,10 +43,22 @@ export function McpServerSheet({ server, state, onClose, onSaved }: { server: Mc
   );
 }
 
+/** What the server says a tool does: two lines, all of it on a press. */
+function About({ text }: { text: string }): ReactElement {
+  const [open, setOpen] = useState(false);
+  return (
+    <button type="button" className={`mcp-tool-about${open ? " is-open" : ""}`} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+      <span>{text}</span>
+    </button>
+  );
+}
+
 function ServerForm({ server, onBusy, onDone }: { server: McpServerInfo; onBusy: (busy: boolean) => void; onDone: () => void }): ReactElement {
   const [untrusted, setUntrusted] = useState(server.untrusted === true);
   /** The tools moved here; the rest are as the server has them. */
   const [floors, setFloors] = useState<Record<string, Floor>>({});
+  /** The tools moved to Safe, each as it was drawn then. */
+  const [saw, setSaw] = useState<Record<string, string>>({});
   /** All ask, pressed: nothing the entry says lets a tool run unasked any more, one added later among them. */
   const [allAsk, setAllAsk] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -54,8 +66,13 @@ function ServerForm({ server, onBusy, onDone }: { server: McpServerInfo; onBusy:
   const { gate, run, edited } = useVaultGate(failed, "Save");
   const header = useHeader(server.token?.header);
   const form = useRef<HTMLFormElement>(null);
-  const tools = (server.offers ?? []).map((t) => ({ name: t.name, about: t.about, floor: floors[t.name] ?? (allAsk ? "risky" : t.floor), changed: t.changed && floors[t.name] === undefined }));
+  const tools = (server.offers ?? []).map((t) => ({ name: t.name, is: t.is, about: t.about, floor: floors[t.name] ?? (allAsk ? "risky" : t.floor), changed: t.changed && floors[t.name] === undefined }));
   const someSafe = tools.some((t) => t.floor === "safe") || (server.safeAhead === true && !allAsk);
+
+  const choose = (moved: Record<string, Floor>): void => {
+    setFloors(moved);
+    setSaw((was) => Object.fromEntries(tools.flatMap((t) => (moved[t.name] !== "safe" ? [] : floors[t.name] === "safe" && was[t.name] ? [[t.name, was[t.name]!]] : t.is ? [[t.name, t.is]] : []))));
+  };
 
   // The token is in no state: the form says when it is typed over.
   useEffect(edited, [edited, untrusted, floors, allAsk, header.header]);
@@ -66,7 +83,7 @@ function ServerForm({ server, onBusy, onDone }: { server: McpServerInfo; onBusy:
     void run(async () => {
       onBusy(true);
       try {
-        const saved = await api.changeMcpServer({ name: server.name, untrusted, tools: floors, ...(allAsk ? { allAsk } : {}), ...(token ? { token } : {}), ...(token || server.token ? { header: header.header } : {}) });
+        const saved = await api.changeMcpServer({ name: server.name, untrusted, tools: floors, ...(Object.keys(saw).length ? { saw } : {}), ...(allAsk ? { allAsk } : {}), ...(token ? { token } : {}), ...(token || server.token ? { header: header.header } : {}) });
         if (form.current) clearSecretValues(form.current);
         if (saved.error) toast.error(`${server.name} saved, not connected: ${saved.error}`);
         else toast.success(`${server.name} saved`);
@@ -106,7 +123,7 @@ function ServerForm({ server, onBusy, onDone }: { server: McpServerInfo; onBusy:
               action={
                 <button type="button" className="link" onClick={() => {
                     if (someSafe) setAllAsk(true);
-                    setFloors(someSafe ? {} : Object.fromEntries(tools.map((t) => [t.name, "safe"])));
+                    choose(someSafe ? {} : Object.fromEntries(tools.map((t) => [t.name, "safe"])));
                   }}>
                   {someSafe ? "All ask" : "All safe"}
                 </button>
@@ -118,9 +135,9 @@ function ServerForm({ server, onBusy, onDone }: { server: McpServerInfo; onBusy:
                   <span className="mcp-tool-name">
                     <span className="kos-mono">{t.name}</span>
                     {t.changed && <Tag>Changed</Tag>}
-                    {t.about && <span className="mcp-tool-about">{t.about}</span>}
+                    {t.about && <About text={t.about} />}
                   </span>
-                  <Chips small label={t.name} options={[["risky", "Asks"], ["safe", "Safe"]] as const} selected={t.floor} onChoose={(floor: Floor) => setFloors((f) => ({ ...f, [t.name]: floor }))} />
+                  <Chips small label={t.name} options={[["risky", "Asks"], ["safe", "Safe"]] as const} selected={t.floor} onChoose={(floor: Floor) => choose({ ...floors, [t.name]: floor })} />
                 </li>
               ))}
             </ul>

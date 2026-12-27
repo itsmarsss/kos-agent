@@ -55,6 +55,8 @@ export interface EnqueueInput {
   runId?: number;
   /** How the asking turn judged the call, whatever the chat's mode: kept so a surface reads it as the turn did. */
   assessed?: AskAssessed;
+  /** What the tool was as it was asked about (ToolMeta.is), for one that can change while the ask waits. */
+  toolIs?: string;
 }
 
 /**
@@ -129,6 +131,8 @@ export interface PendingAction {
   againOf: number | null;
   /** The asking turn's judgment, as raised; null for an ask raised before it was kept, or outside a turn. */
   assessed: AskAssessed | null;
+  /** What the tool was as it was asked about; absent for KOS's own tools, and for a row from before. */
+  toolIs?: string;
 }
 
 /** Where a decision was taken: the surface or rule (see DecidedVia), and the paired device, when one pressed it. */
@@ -197,13 +201,14 @@ interface Row {
   run_id?: number | null;
   again_of?: number | null;
   assessed: string | null;
+  tool_is?: string | null;
 }
 
 /** The columns added since the table was first made, in the order they came. */
-const APPROVAL_COLUMNS = ["conversation_id", "rule", "picture", "why", "owner", "attended", "guest", "waits", "yours", "reached", "beyond_auto", "secret", "decided_via", "decided_device", "detached_at", "job", "taint", "held_by_taint", "targets", "run_id", "again_of", "assessed", "full_access"] as const;
+const APPROVAL_COLUMNS = ["conversation_id", "rule", "picture", "why", "owner", "attended", "guest", "waits", "yours", "reached", "beyond_auto", "secret", "decided_via", "decided_device", "detached_at", "job", "taint", "held_by_taint", "targets", "run_id", "again_of", "assessed", "full_access", "tool_is"] as const;
 
 /** Every column a listed action needs: the picture is only whether there is one, read on its own when shown. */
-const LIST_COLUMNS = `id, tool, args, risk_tier, reason, status, user_id, conversation_id, requested_at, decided_at, decided_by, rule, (picture IS NOT NULL) AS has_picture, why, owner, attended, guest, waits, yours, reached, beyond_auto, secret, decided_via, decided_device, detached_at, job, taint, held_by_taint, targets, run_id, again_of, assessed, full_access`;
+const LIST_COLUMNS = `id, tool, args, risk_tier, reason, status, user_id, conversation_id, requested_at, decided_at, decided_by, rule, (picture IS NOT NULL) AS has_picture, why, owner, attended, guest, waits, yours, reached, beyond_auto, secret, decided_via, decided_device, detached_at, job, taint, held_by_taint, targets, run_id, again_of, assessed, full_access, tool_is`;
 
 /** The most decided asks one page may hold. */
 export const DECIDED_MAX = 500;
@@ -256,6 +261,7 @@ function toAction(row: Row): PendingAction {
     runId: row.run_id ?? null,
     againOf: row.again_of ?? null,
     assessed: assessedOf(row.assessed),
+    ...(row.tool_is ? { toolIs: row.tool_is } : {}),
   };
 }
 
@@ -418,6 +424,9 @@ export class ApprovalQueue {
         this.db.exec(`ALTER TABLE pending_actions ADD COLUMN full_access INTEGER NOT NULL DEFAULT 0`);
         this.db.prepare(`UPDATE pending_actions SET full_access = 1 WHERE status = 'pending' AND instr(reason, ?) > 0`).run(FULL_ACCESS);
       }
+      if (!columns.has("tool_is")) {
+        this.db.exec(`ALTER TABLE pending_actions ADD COLUMN tool_is TEXT`);
+      }
     }).immediate();
     // The decided history is read by outcome and time, a page at a time: one outcome by the first,
     // every outcome (the Inbox's default page, and its mark) by the second, which holds only what was decided.
@@ -436,8 +445,8 @@ export class ApprovalQueue {
     const args = this.secrets ? this.secrets.redact(argsJson) : argsJson;
     const info = this.db
       .prepare(
-        `INSERT INTO pending_actions (tool, args, risk_tier, reason, user_id, conversation_id, requested_at, rule, picture, why, owner, attended, guest, waits, yours, reached, beyond_auto, secret, job, taint, held_by_taint, targets, run_id, assessed, full_access)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO pending_actions (tool, args, risk_tier, reason, user_id, conversation_id, requested_at, rule, picture, why, owner, attended, guest, waits, yours, reached, beyond_auto, secret, job, taint, held_by_taint, targets, run_id, assessed, full_access, tool_is)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         input.tool,
@@ -465,6 +474,7 @@ export class ApprovalQueue {
         input.runId ?? null,
         input.assessed ? JSON.stringify(input.assessed) : null,
         input.fullAccess === true ? 1 : 0,
+        input.toolIs ?? null,
       );
     return this.get(Number(info.lastInsertRowid))!;
   }
@@ -497,7 +507,7 @@ export class ApprovalQueue {
   again(id: number): PendingAction | undefined {
     const was = this.get(id);
     if (!was) return undefined;
-    const kept = `tool, args, risk_tier, reason, user_id, conversation_id, rule, picture, why, owner, attended, guest, waits, yours, reached, beyond_auto, secret, job, taint, held_by_taint, targets, run_id, assessed, full_access`;
+    const kept = `tool, args, risk_tier, reason, user_id, conversation_id, rule, picture, why, owner, attended, guest, waits, yours, reached, beyond_auto, secret, job, taint, held_by_taint, targets, run_id, assessed, full_access, tool_is`;
     const info = this.db
       .prepare(`INSERT INTO pending_actions (${kept}, requested_at, detached_at, again_of) SELECT ${kept}, ?, CASE WHEN waits = 1 THEN ? END, id FROM pending_actions WHERE id = ?`)
       .run(this.now(), this.now(), id);

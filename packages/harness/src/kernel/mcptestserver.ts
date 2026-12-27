@@ -16,6 +16,8 @@ export interface MailServer {
   seen: (string | undefined)[];
   /** Each method taken, in order; `tools/call` only when it was let through and done. */
   did: string[];
+  /** How many tool calls it was sent, done or not. */
+  asked: number;
   wants: { header?: string; value: string };
   /** What it lists, read at each `tools/list`. */
   tools: TestTool[];
@@ -30,8 +32,8 @@ export interface MailServer {
   silent: boolean;
   /** Awaited before a tool call is answered. */
   before?: () => Promise<void>;
-  /** Tells every client listening that its tools changed. */
-  changed: () => void;
+  /** Tells every client listening that its tools changed; how many there were. */
+  changed: () => number;
   close: () => Promise<void>;
   /** Up again at the port it had, its sessions forgotten. */
   open: () => Promise<void>;
@@ -69,6 +71,7 @@ export async function mailServer(wants: { header?: string; value: string }): Pro
       mail.sessions?.add(session);
       return answer({ result: { protocolVersion: "2025-03-26", capabilities: { tools: { listChanged: true } }, serverInfo: { name: "mail", version: "1" } } }, mail.sessions ? { "mcp-session-id": session } : {});
     }
+    if (message.method === "tools/call") mail.asked += 1;
     if (mail.sessions && !mail.sessions.has(String(req.headers["mcp-session-id"]))) return void res.writeHead(404).end("Session not found");
     if (message.method === "tools/call") {
       await mail.before?.();
@@ -77,6 +80,7 @@ export async function mailServer(wants: { header?: string; value: string }): Pro
       mail.did.push("tools/call");
       return answer(fails ? { error: { code: -32000, message: fails.message } } : { result: { content: [{ type: "text", text: `did ${message.params?.name}` }] } });
     }
+    if (message.method === "ping") return answer({ result: {} });
     if (message.method === "tools/list") {
       mail.did.push("tools/list");
       const from = Number(message.params?.cursor ?? 0);
@@ -96,12 +100,14 @@ export async function mailServer(wants: { header?: string; value: string }): Pro
     port: 0,
     seen: [],
     did: [],
+    asked: 0,
     wants,
     tools: ["search_mail", "send_mail"].map((name) => ({ name, inputSchema: { type: "object" } })),
     echoes: false,
     silent: false,
     changed: () => {
       for (const res of listening) res.write(`data: ${JSON.stringify({ jsonrpc: "2.0", method: "notifications/tools/list_changed" })}\n\n`);
+      return listening.size;
     },
     close: () => new Promise((resolve) => (server.closeAllConnections(), server.close(() => resolve()))),
     open: async () => {

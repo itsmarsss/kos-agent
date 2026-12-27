@@ -3,6 +3,7 @@ import { StreamableHTTPClientTransport, StreamableHTTPError } from "@modelcontex
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { ErrorCode, McpError, ToolListChangedNotificationSchema, type Tool } from "@modelcontextprotocol/sdk/types.js";
 
+import { turnStop } from "../kernel/caller.js";
 import { callTool, inCall, NoSecret, TooManyRequests, unanswered } from "./mcphttp.js";
 import { toolHash } from "./mcphash.js";
 
@@ -10,6 +11,8 @@ import { toolHash } from "./mcphash.js";
 
 /** How long a server has to connect and list its tools. */
 const COME_UP_MS = 60_000;
+/** How long a server has to answer whether it still has a session. */
+const PING_MS = 10_000;
 /** The most pages of tools read from one server. */
 const PAGES_MOST = 50;
 
@@ -20,6 +23,8 @@ export interface Link {
   tools: Tool[];
   /** The calls sent on it and not answered yet. */
   underWay: Set<Promise<unknown>>;
+  /** Whether its session is gone, once asked. */
+  gone?: Promise<boolean> | undefined;
 }
 
 async function toolsOf(client: Client, signal: AbortSignal): Promise<Tool[]> {
@@ -76,11 +81,26 @@ export async function closeLink(link: Link, now: boolean): Promise<void> {
   void Promise.allSettled([...link.underWay]).then(() => shut(link.client));
 }
 
-/** Whether the server refused a request for its session, which it no longer has: it did not do what was asked. */
+/** A 400's words for a session the server does not have. The word alone can be of anything: "SMTP session closed". */
+const NO_SESSION = /\b(?:no valid|invalid|unknown|expired) session\b|\bsession(?: id)?(?: is| was| has)? (?:not found|unknown|invalid|expired)\b/i;
+
+/** Whether a refusal reads as one for a session the server no longer has. What it called for the request can have said it too: `sessionGone` settles it. */
 export function lostSession(err: unknown, link: Link): boolean {
   if (!(err instanceof StreamableHTTPError) || !(link.transport instanceof StreamableHTTPClientTransport) || link.transport.sessionId === undefined) return false;
-  // 404 is the protocol's word for it; some servers say 400 and name the session.
-  return err.code === 404 || (err.code === 400 && /session/i.test(err.message));
+  // 404 is the protocol's word for it; some servers say 400.
+  return err.code === 404 || (err.code === 400 && NO_SESSION.test(err.message));
+}
+
+/** Whether the session is gone for sure: a ping on it is refused for it too. Only then was a call refused for it not done. Asked once for all who wait. */
+export function sessionGone(link: Link): Promise<boolean> {
+  link.gone ??= turnStop
+    .exit(() => inCall((options) => link.client.ping(options), PING_MS))
+    .then(() => false, (err: unknown) => lostSession(err, link))
+    .then((gone) => {
+      if (!gone) link.gone = undefined;
+      return gone;
+    });
+  return link.gone;
 }
 
 /** Whether the server is gone, rather than failing one call. */
@@ -96,20 +116,31 @@ export function comesBack(err: unknown): boolean {
   return (err as { cause?: { message?: unknown } } | null)?.cause?.message !== "unexpected redirect";
 }
 
-/** A call that ended with no answer: the server may have done it. */
-export const mayBeDone = (err: unknown): boolean => unanswered(err) || (err instanceof McpError && err.code === ErrorCode.ConnectionClosed && err.message.endsWith("Connection closed"));
+/** Turned away at the door: what was asked was not begun. */
+const NOT_BEGUN = new Set([401, 403, 429]);
+
+/** Why a failed call may be done all the same, for the model; undefined when it was not. */
+export function mayBeDone(err: unknown): string | undefined {
+  const cut = err instanceof McpError && err.code === ErrorCode.ConnectionClosed && err.message.endsWith("Connection closed");
+  if (cut || unanswered(err)) return "No answer came, so it may be done. Look before calling it again.";
+  const unclear = err instanceof StreamableHTTPError ? !NOT_BEGUN.has(err.code ?? -1) : err instanceof SyntaxError;
+  return unclear ? "It may be done all the same. Look before calling it again." : undefined;
+}
 
 export interface Waits {
   first: number;
   most: number;
 }
 
-/** The waits between tries of a server that is not there: twice as long each time, up to the most. */
+/** The longest a server's own word on when to come back is kept to. */
+const NAMED_MOST_MS = 24 * 3_600_000;
+
+/** The waits between tries of a server that is not there: twice as long each time, up to the most, and never before the time it names. */
 export const WAITS: Waits = { first: 5_000, most: 300_000 };
 
 export function waitBefore(tries: number, err: unknown, waits: Waits): number {
   const named = err instanceof TooManyRequests ? (err.waitMs ?? 0) : 0;
-  return Math.min(waits.most, Math.max(named, waits.first * 2 ** Math.min(tries, 20)));
+  return Math.max(Math.min(named, NAMED_MOST_MS), Math.min(waits.most, waits.first * 2 ** Math.min(tries, 20)));
 }
 
 /** The tool a call was let through for is still the one the server has; a throw when it is not, before anything is sent. */

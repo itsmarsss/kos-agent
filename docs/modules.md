@@ -208,8 +208,8 @@ and list its tools. One that is not there is tried again by itself: after
 tried while only you can help: its token is refused, the vault is locked, its
 program is not installed, or it is off.
 
-A server that restarted and lost KOS's session refuses the next call. KOS
-connects again, checks the tools as at any start, and sends that call once
+A server that restarted and lost KOS's session refuses the next call. If it
+refuses a ping too, KOS connects again, checks the tools as at any start, and sends that call once
 more. No other failed call is sent again, as it may have been done; its error
 says so.
 
