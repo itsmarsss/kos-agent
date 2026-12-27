@@ -64,7 +64,7 @@ import { EventBus } from "../modules/events.js";
 import { recoverCode } from "../modules/source.js";
 import { MODULES_KEY, adoptUnpinned, enabledServers, parseModuleSettings, runnableModules } from "../modules/workspace.js";
 import { BUILTIN_FEATURES } from "../modules/builtins.js";
-import { isContained, readyJail } from "../sandbox/jail.js";
+import { lookAgain, readyJail } from "../sandbox/jail.js";
 import { PermissionStore } from "../ops/permissions.js";
 import { createDaemonsModule } from "../tools/daemons.js";
 import { createSearchModule } from "../tools/search.js";
@@ -256,7 +256,7 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
   presses.prune(PRESS_ROUTE_TTL_MS);
 
   const daemons = new DaemonStore(workspace.db);
-  const permissions = new PermissionStore(workspace.db);
+  const permissions = new PermissionStore(workspace.db, Date.now, (tool) => registry.whatIs(tool));
   // Rules an older build kept that no call can match: cleared or respelled, on the record.
   permissions.migrateScopes(audit);
   const settings = new SettingsStore(workspace.db);
@@ -285,6 +285,7 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
     reload: () => void mcp.reload().catch((err: unknown) => console.error(`[mcp] ${err instanceof Error ? err.message : String(err)}`)),
     report: (message) => console.warn(`[mcp] ${message}`),
   });
+  const modulesAgain = lookAgain(() => void mcp.reload().catch((err: unknown) => console.error(`[mcp] ${err instanceof Error ? err.message : String(err)}`)));
   const mcp = createMcpModule({
     workspaceRoot: workspace.root,
     secrets,
@@ -296,7 +297,7 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
       const instancesOf = (module: string): string[] => manifest.listByModule(module).map((p) => p.slug);
       // A module changed since the owner switched it on waits for them to switch it on again.
       const changed = (name: string): void => console.warn(`modules: ${name} changed since it was switched on; it stays off until the owner switches it on again`);
-      for (const [name, server] of Object.entries(enabledServers(workspace, parseModuleSettings(settings.get(MODULES_KEY)), !isContained(), instancesOf, changed))) {
+      for (const [name, server] of Object.entries(enabledServers(workspace, parseModuleSettings(settings.get(MODULES_KEY)), { instancesOf, onChanged: changed, onUnsure: modulesAgain }))) {
         if (!(name in servers)) servers[name] = { ...server, module: true };
       }
       return { servers };

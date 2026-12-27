@@ -331,6 +331,11 @@ export class DeviceHub {
     return link?.ready === true && link.story >= 1;
   }
 
+  /** The words each device is still to be given back, in the store. */
+  get debts(): Pick<DeviceStore, "owe" | "owed" | "settle"> {
+    return this.deps.store;
+  }
+
   /** `text` with every secret value taken out, as every line does with what it sends. */
   scrubbed(text: string): string {
     return this.deps.scrub?.(text) ?? text;
@@ -896,6 +901,21 @@ export class DeviceHub {
     if (!link?.ready) throw new DeviceError("offline", "that Mac is not connected to KOS");
     if (!this.macsHere().some((d) => d.id === deviceId)) throw new DeviceError("not_here", "only the KOS for Mac on the computer KOS runs on holds a key to the vault");
     return link.call(method, params, timeoutMs);
+  }
+
+  /** A Mac here answered with this vault key: known while it is paired. */
+  heldVaultKey(deviceId: string, key: string): void {
+    this.deps.store.setVaultKey(deviceId, key);
+  }
+
+  /** The paired Mac that holds this vault key, or what is known without one. */
+  vaultKeyHolder(key: string): string | "unpaired" | "unseen" {
+    return this.deps.store.vaultKeyHolder(key);
+  }
+
+  /** The Macs here that have not told which vault key they hold. */
+  vaultKeysUnseen(): Device[] {
+    return this.macsHere().filter((d) => !this.deps.store.hasVaultKey(d.id));
   }
 
   /** End a session here and tell the device, without waiting on it: the overlay goes as soon as it hears. */

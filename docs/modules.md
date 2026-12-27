@@ -35,7 +35,18 @@ KOS keeps its hash and its manifest, runs it with the floors you saw, and
 shows it off again if anything in the folder changes, until you switch it
 on again. Its server cannot read or write KOS's database, state or
 settings, or write its own folder except `data/`, which is its own to keep
-things in and is left out of the hash, as `.git` is. A link in the folder
+things in and is left out of the hash, as `.git` is. In the container `data/`
+is also its home and its temp folder, and a module that ends for want of
+something shows what it says it was refused on its row. It writes neither
+`skills/`, another module nor the top's `node_modules`. What it keeps in
+`data/`, a sign-in among it, is in the workspace's snapshots, but for
+`data/.cache` and `data/.npm`, and other modules, daemons and commands can
+read it: name a secret in `env`, not a file, where you can. A name in
+`env` is letters, digits and `_`, and does not start with a digit: with any
+other (`foo.bar`, npm's `//registry.example/:_authToken`) the module does not
+start, and its row says so. Such a setting goes in the program's own
+settings file instead. On a Mac, a name its shell keeps for itself
+(`OPTIND`) stops it too, if the value is not one the shell takes. A link in the folder
 (pnpm's `node_modules` are links) is pinned by the target it names.
 
 **A blueprint.** A project template: the schema (as the migrator's own list
@@ -193,11 +204,25 @@ Once added, a server's sheet opens on its tools. From the row's menu, Token
 and tools changes the token, whether what the server says is outside text
 (`untrusted`), and each tool: Asks or Safe (`tools`). All ask until you say
 so. Safe holds for a tool as it was then: described otherwise, or taking
-other inputs, when the server next starts, it asks again and reads Changed.
-All ask covers tools the server adds later. A token changed or deleted on
-the Secrets page restarts or stops the server at once. Remove offers to
-delete the token too, when no other server or place has it. Plain http is
-allowed, and the form says "Sent unencrypted" for any host but this one.
+other inputs, when KOS next lists the tools, it asks again and reads
+Changed. All ask covers tools the server adds later. A token changed or
+deleted on the Secrets page restarts or stops the server at once. Remove
+offers to delete the token too, when no other server or place has it. Plain
+http is allowed, and the form says "Sent unencrypted" for any host but this
+one.
+
+### A server that goes and comes back
+
+Servers come up side by side, behind KOS's start, each with 60 s to connect
+and list its tools. One that is not there is tried again by itself: after
+5 s, then twice as long each time, up to 5 min. Its row says when. It is not
+tried while only you can help: its token is refused, the vault is locked, its
+program is not installed, or it is off.
+
+A server that restarted and lost KOS's session refuses the next call. If it
+refuses a ping too, KOS connects again, checks the tools as at any start, and
+sends that call once more. No other failed call is sent again, as it may have
+been done; its error says so.
 
 ### A server that says to wait
 
@@ -333,7 +358,11 @@ A script skill, once promoted, runs without asking: `skills.promote`
 asks you every time (no Auto and no remembered yes covers it), and on your
 yes tests it in the sandbox and commits it; from then on `skills.run` of it
 is free while every file in its folder is as you approved it. A change to
-any of them, or a link among them, and it asks again. Tested or for real,
+any of them, or a link among them, and it asks again. It loads Node's own
+modules and files in its folder, nothing else: a package or a file from
+elsewhere in the workspace is refused, as it runs and before it is
+promoted, by name, and its row says so. Put packages in the skill's own
+folder, without links: `npm install --no-bin-links`. Tested or for real,
 a script only runs in the jail (the container, or the macOS sandbox: no
 owner's home, no KOS settings or keys; under test no network and writes
 only to a scratch copy), and where there is none it is refused.

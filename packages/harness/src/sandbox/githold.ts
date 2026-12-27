@@ -40,8 +40,8 @@ const PINNED: ReadonlyArray<readonly [string, string]> = [
   ["safe.bareRepository", "explicit"],
 ];
 
-/** Pinned too for a run nobody approved: the repository's hooks, and those its config names (git 2.54 on), which have a name of its own but a known event. */
-const EVENTS = "applypatch-msg pre-applypatch post-applypatch pre-commit pre-merge-commit prepare-commit-msg commit-msg post-commit pre-rebase post-checkout post-merge pre-push pre-receive update proc-receive post-receive post-update reference-transaction push-to-checkout pre-auto-gc post-rewrite sendemail-validate fsmonitor-watchman p4-changelist p4-prepare-changelist p4-post-changelist p4-pre-submit post-index-change".split(" ");
+/** Pinned too for a run nobody approved: the repository's hooks, and those its config names, each by its event, as their own names are not known. Git reads such hooks from 2.54 and this switch from 2.55. */
+const EVENTS = "applypatch-msg pre-applypatch post-applypatch pre-commit pre-merge-commit prepare-commit-msg commit-msg post-commit pre-rebase post-checkout post-merge pre-push pre-receive receive-report update proc-receive post-receive post-update reference-transaction push-to-checkout pre-auto-gc post-rewrite sendemail-validate fsmonitor-watchman p4-changelist p4-prepare-changelist p4-post-changelist p4-pre-submit post-index-change".split(" ");
 const HELD: ReadonlyArray<readonly [string, string]> = [["core.hooksPath", "/dev/null"], ...EVENTS.map((event) => [`hook.${event}.enabled`, "false"] as const)];
 
 /** The empty tree's id: attributes read from it are none. */
@@ -53,11 +53,6 @@ export const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
  */
 export function gitHoldable(version: string): boolean {
   return gitSince(version, 40);
-}
-
-/** True for a git that takes hooks from a config, as `hook.<name>.command`. */
-export function configHooks(version: string): boolean {
-  return gitSince(version, 54);
 }
 
 /** Whether a `git --version` is of 2.<minor> or later. */

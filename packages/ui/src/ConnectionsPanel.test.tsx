@@ -113,6 +113,13 @@ describe("an account's state", () => {
     }
   });
 
+  it("says on the card when only the container holds an account's server", async () => {
+    vi.spyOn(api, "connections").mockResolvedValue(view([{ ...PERSONAL, jail: "container", jailProblem: "only the container holds it: this kernel has no Landlock" }]));
+    render(<ConnectionsPanel />);
+    const personal = await waitFor(() => card(/^Personal/));
+    expect(within(personal).getByText("Only the container holds it: this kernel has no Landlock.")).toBeTruthy();
+  });
+
   it("says why an account needs reconnecting, and makes Reconnect the press", async () => {
     vi.spyOn(api, "connections").mockResolvedValue(view([{ ...PERSONAL, status: "needs_reconnect", error: "Google signed it out after 7 days in Testing" }]));
     const signIn = vi.spyOn(api, "accountSignIn").mockResolvedValue(view([{ ...PERSONAL, status: "signing_in" }]));

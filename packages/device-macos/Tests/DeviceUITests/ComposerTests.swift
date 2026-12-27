@@ -18,13 +18,14 @@ struct ComposerTests {
     let drawn: Drawn
     var sent: [String] = [], modes: [ChatMode] = []
 
-    init(mode: ChatMode = .ask, draft: String = "", opened: ChatView.Opened? = nil) {
+    init(mode: ChatMode = .ask, draft: String = "", opened: ChatView.Opened? = nil, paired: Bool = true, first: (ChatModel) -> Void = { _ in }) {
       voice = VoiceModel(recognizer: speech, sleep: { _ in try? await Task.sleep(nanoseconds: 3_600_000_000_000) })
-      chat.paired = true
+      chat.paired = paired
       chat.link = .connected
       chat.models(.init(current: "opus", choices: ["opus", "sonnet"], labels: ["opus": "Opus 5.5", "sonnet": "Sonnet 5"]))
       chat.show(conversation: "mac:owner", title: "Q3 review", lines: [.kos("Done.")], mode: mode)
       chat.draft = draft
+      first(chat)
       drawn = Drawn(ChatView(model: chat, voice: voice, opened: opened), size: ChatView.size)
       drawn.window.orderFront(nil)
       chat.send = { [unowned self] words, _, _ in sent.append(words) }
@@ -80,6 +81,35 @@ struct ComposerTests {
       if let editor = drawn.window.firstResponder as? NSTextView { return editor }
       drawn.window.makeFirstResponder(try #require(drawn.fields.first { $0.isEditable }, "no field"))
       return try #require(drawn.window.firstResponder as? NSTextView)
+    }
+
+    /// Whether the keys are in the box; in a code's masked field.
+    var writes: Bool { drawn.fields.contains { $0.isEditable && !($0 is NSSecureTextField) && holds($0) } }
+    var typesCode: Bool { drawn.fields.contains { $0 is NSSecureTextField && holds($0) } }
+    private func holds(_ field: NSTextField) -> Bool { field.currentEditor().map { $0 === drawn.window.firstResponder } ?? false }
+
+    /// Words selected in the window, with the keys, as the thread's are: SwiftUI has a text view hold a selection. One
+    /// put there, as a drag over the thread needs the app's own event loop, which a test does not have.
+    func select() -> NSTextView {
+      let text = NSTextView(frame: CGRect(x: 0, y: 300, width: 100, height: 40))
+      text.string = "Done."
+      drawn.window.contentView?.addSubview(text)
+      drawn.window.makeFirstResponder(text)
+      text.selectAll(nil)
+      return text
+    }
+
+    /// Whether the box has the keys, by `bring`: done again on each try, as the boxes of tests at the same main actor
+    /// share one editor, and another's can take it before this one is looked at.
+    func hasKeys(after bring: () -> Void) async -> Bool {
+      for _ in 0..<20 {
+        drawn.window.makeFirstResponder(nil)
+        bring()
+        wait()
+        if writes { return true }
+        try? await Task.sleep(for: .milliseconds(20))
+      }
+      return false
     }
 
     func write(_ text: String) throws {
@@ -321,6 +351,175 @@ struct ComposerTests {
     #expect(box.drawn.element("Leave the selection out")?.press() == true)
     #expect(box.chat.quote == nil)
   }
+
+  /// The box comes in after the window does, this Mac paired only then, or paired again: it has the keys all the same.
+  @Test(arguments: [false, true]) func theBoxHasTheKeysOnceThisMacIsPaired(before: Bool) async {
+    let box = Box(paired: before)
+    #expect(box.drawn.fields.contains { $0.isEditable } == before)
+    #expect(await box.hasKeys {
+      box.chat.paired = false
+      box.wait()
+      box.chat.paired = true
+    }, "the keys are with \(box.drawn.keysWith)")
+  }
+
+  /// KOS slow to show the chat takes the box away, and its answer brings the box back with the keys.
+  @Test func theBoxHasTheKeysOnceKOSAnswers() async {
+    let box = Box()
+    #expect(await box.hasKeys {
+      box.chat.silent = true
+      box.wait()
+      box.chat.silent = false
+    }, "the keys are with \(box.drawn.keysWith)")
+  }
+
+  /// Closed with the keys in the thread, the window has them in the box when the owner opens it again. Only then: made
+  /// key by a press on it, it leaves them where they are, and what is selected stays selected.
+  @Test func theBoxHasTheKeysWhenTheWindowIsOpenedAgain() async {
+    let box = Box(), window = box.drawn.window
+    let text = box.select()
+    window.orderOut(nil)
+    window.orderFront(nil)
+    window.becomeKey()
+    box.wait()
+    #expect(window.firstResponder === text && text.selectedRange().length > 0, "the keys are with \(box.drawn.keysWith)")
+    #expect(await box.hasKeys { box.chat.summon() }, "the keys are with \(box.drawn.keysWith)")
+  }
+
+  /// The window opened for a one-time code: the code's own field has the keys, never the box, where the code would be
+  /// sent in the clear. As the window is first made, and in one already open with the keys in the box.
+  @Test(arguments: [false, true]) func theCodesFieldHasTheKeys(open: Bool) async {
+    let box = Box { chat in
+      guard !open else { return }
+      chat.ask(Self.code)
+      chat.summon(to: Self.code.id)
+    }
+    if open {
+      #expect(await box.hasKeys { box.chat.summon() })
+      box.chat.ask(Self.code)
+      box.wait()
+      #expect(!box.typesCode, "it takes the keys from the owner's words")
+      box.chat.summon(to: Self.code.id)
+    }
+    await box.until(turns: 20) { box.typesCode }
+    #expect(box.typesCode, "the keys are with \(box.drawn.keysWith)")
+    // Half typed, the box coming back or the window opened again takes nothing from it.
+    (box.drawn.window.firstResponder as? NSTextView)?.insertText("12", replacementRange: NSRange(location: 0, length: 0))
+    box.wait()
+    box.chat.silent = true
+    box.wait()
+    box.chat.silent = false
+    box.wait()
+    box.chat.summon()
+    box.wait()
+    #expect(box.typesCode && box.drawn.window.firstResponder.flatMap { ($0 as? NSTextView)?.string.count } == 2, "the keys are with \(box.drawn.keysWith)")
+  }
+
+  /// Opened to read an ask before its yes, the card has the keys, and what is typed goes nowhere.
+  @Test func anAskToReadHasTheKeys() async {
+    let box = Box()
+    box.chat.ask(.init(id: "8", tool: "shell.run", openFirst: true))
+    #expect(await box.hasKeys { box.chat.summon() })
+    box.chat.summon(to: "8")
+    box.wait()
+    #expect(!(box.drawn.window.firstResponder is NSText), "the keys are with \(box.drawn.keysWith)")
+  }
+
+  /// The window opened as to write, a code asked for: Return approves with nothing typed there, words that read as a
+  /// code among it, until the owner presses into the field. The button approves at any time.
+  @Test(arguments: ["button", "press", "menu bar"]) func wordsForTheChatAreNoCode(by way: String) async throws {
+    let box = Box { $0.ask(Self.code) }
+    var codes: [String?] = []
+    box.chat.decide = { _, _, _, code in codes.append(code) }
+    box.chat.summon()
+    await box.until(turns: 20) { box.typesCode }
+    try #require(box.typesCode, "the keys are with \(box.drawn.keysWith)")
+    try box.write("yes please do")
+    try box.pressReturn()
+    #expect(codes.isEmpty && box.chat.asks.count == 1)
+    switch way {
+    case "button": #expect(box.drawn.element("Approve")?.press() == true)
+    case "press":
+      let field = try #require(box.drawn.fields.first { $0 is NSSecureTextField })
+      let press = try #require(NSEvent.mouseEvent(
+        with: .leftMouseDown, location: field.convert(NSPoint(x: field.bounds.midX, y: field.bounds.midY), to: nil), modifierFlags: [],
+        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: box.drawn.window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+      try #require(box.drawn.views(PressWatch.self).first).see(press)
+      try box.pressReturn()
+    default:
+      box.chat.summon(to: Self.code.id)
+      box.wait()
+      try box.pressReturn()
+    }
+    box.wait()
+    #expect(codes == ["yespleasedo"])
+  }
+
+  /// The owner's own answer gives the box the keys. A code's ask that goes by itself gives them to nothing: the rest of
+  /// the code would be typed there.
+  @Test(arguments: [true, false]) func theKeysAfterAnAsk(answered: Bool) async throws {
+    let box = Box { chat in
+      chat.ask(Self.code)
+      chat.summon(to: Self.code.id)
+    }
+    await box.until(turns: 20) { box.typesCode }
+    try #require(box.typesCode, "the keys are with \(box.drawn.keysWith)")
+    try box.write(answered ? "123456" : "123")
+    if answered { try box.pressReturn() } else { box.chat.settled(Self.code.id) }
+    await box.until(turns: 20) { answered && box.writes }
+    #expect(box.chat.asks.isEmpty && box.writes == answered && (answered || !(box.drawn.window.firstResponder is NSText)), "the keys are with \(box.drawn.keysWith)")
+  }
+
+  /// The owner in the box, what the window was opened for is over: the box comes back with the keys.
+  @Test func theOwnerInTheBoxEndsTheOpening() async throws {
+    let box = Box { $0.ask(.init(id: "8", tool: "shell.run", openFirst: true)) }
+    box.chat.summon(to: "8")
+    box.wait()
+    try #require(!box.writes)
+    #expect(await box.hasKeys { box.drawn.window.makeFirstResponder(box.drawn.fields.first { $0.isEditable }) })
+    #expect(box.chat.keys == .box)
+  }
+
+  /// A menu open and the box never have the keys at once: the box come in waits for the menu, and dictating more, which
+  /// is the box's, closes it.
+  @Test func theBoxAndAMenuNeverBothHaveTheKeys() async {
+    let coming = Box(opened: .kos) { chat in
+      chat.kosChoices = [.init(id: "a", name: "Home"), .init(id: "b", name: "Work")]
+      chat.kosName = "Home"
+      chat.silent = true
+    }
+    #expect(coming.drawn.element("Work") != nil)
+    coming.chat.silent = false
+    coming.wait()
+    #expect(coming.drawn.element("Work") != nil && !coming.writes, "the keys are with \(coming.drawn.keysWith)")
+    let dictating = Box(draft: "Make the chart", opened: .plus)
+    #expect(dictating.drawn.element("Mention") != nil)
+    dictating.voice.add()
+    await dictating.until(turns: 40) { dictating.drawn.element("Mention") == nil }
+    #expect(dictating.voice.adding && dictating.drawn.element("Mention") == nil)
+  }
+
+  /// Opened again over a menu, the menu goes and the box has the keys.
+  @Test func openingTheWindowShutsAMenu() async {
+    let box = Box(opened: .plus)
+    #expect(box.drawn.element("Send clipboard") != nil)
+    box.chat.summon()
+    await box.until(turns: 40) { box.drawn.element("Send clipboard") == nil }
+    #expect(box.drawn.element("Send clipboard") == nil)
+  }
+
+  /// KOS answering brings the box back, and words selected in the thread stay selected.
+  @Test func theBoxComesBackWithoutTheKeysOfASelection() {
+    let box = Box()
+    let text = box.select()
+    box.chat.silent = true
+    box.wait()
+    box.chat.silent = false
+    box.wait()
+    #expect(box.drawn.window.firstResponder === text && text.selectedRange().length > 0, "the keys are with \(box.drawn.keysWith)")
+  }
+
+  private static let code = ChatModel.Ask(id: "9", tool: "secrets.fill", secret: .init(handle: "code", label: "One-time code", fields: [], code: true))
 
   @Test func theKeyDictatesOnAndNeverIntoAnEmptyBox() {
     let box = Box(draft: "Make the chart a bar chart")

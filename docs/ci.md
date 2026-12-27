@@ -33,6 +33,10 @@ The first job, `plan` (`scripts/ci/plan.mjs`), decides what runs:
 because one before it failed fails it, as does a cancelled one, a plan that
 failed, or a test file that ran in no shard or in two.
 
+A Swift suite passes by its last line, not by its exit code alone
+(`scripts/ci/swiftsuite.mjs`): a test that ends the program early ends it with
+0, so a log without `Test run with N tests passed`, or with no tests, fails.
+
 ## What an earlier run must prove
 
 A push to `main` takes a run's word only when GitHub's API says all of:

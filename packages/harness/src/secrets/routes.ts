@@ -33,6 +33,8 @@ export interface VaultDevices {
   key(device: string): Promise<Buffer>;
   /** Asks that Mac to open a device slot (vault.unwrap). */
   unwrapper(device: string): DeviceUnwrapper;
+  /** The paired Mac known to hold this point's private half; `unpaired` when none does, `unseen` while one has not told its key. */
+  holder(key: string): string | "unpaired" | "unseen";
 }
 
 export interface SecretsRoutesDeps {
@@ -93,7 +95,19 @@ export function secretsRoutes(deps: SecretsRoutesDeps): ApiExtension {
 
   const status = (): VaultStatus => {
     const here = deps.devices?.here();
-    return { ...vault.status(), scrubbed: secrets.scrubbed(), ...(here ? { mac: "reason" in here ? { reason: here.reason } : { name: here.name } } : {}) };
+    const { devices, atLogin, ...rest } = vault.status();
+    const macs: VaultStatus["devices"] = devices?.map((d) => {
+      const holder = deps.devices?.holder(vault.deviceKey(d.id) ?? "") ?? "unseen";
+      return holder === "unpaired" || holder === "unseen" ? { ...d, standing: holder } : { ...d, device: holder };
+    });
+    return {
+      ...rest,
+      ...(macs ? { devices: macs } : {}),
+      // Why a Mac did not open it is told unless every slot's Mac is unpaired: no login is waited for then.
+      ...(atLogin && macs?.some((d) => d.standing !== "unpaired") ? { atLogin } : {}),
+      scrubbed: secrets.scrubbed(),
+      ...(here ? { mac: "reason" in here ? { reason: here.reason } : { name: here.name } } : {}),
+    };
   };
 
   /**
@@ -158,7 +172,9 @@ export function secretsRoutes(deps: SecretsRoutesDeps): ApiExtension {
   /** A try counted against its window, in the database so a restart does not reset it; false when the window is full. */
   const admitReveal = (): boolean => uses.tryOnce("reveal", REVEALS_PER_WINDOW, REVEAL_WINDOW_MS);
   const admitUnlock = (): boolean => uses.tryOnce("unlock", UNLOCKS_PER_WINDOW, REVEAL_WINDOW_MS);
-  const tooManyTries = (): ApiResponse => fail(429, `at most ${UNLOCKS_PER_WINDOW} passphrase tries in ${REVEAL_WINDOW_MS / 60_000} minutes; try again later`);
+  /** Refused with how long until a try is free, so the owner is told when and not only that. */
+  const tooMany = (error: string, retryMs: number): ApiResponse => ({ ...fail(429, error), body: { error, retryMs } });
+  const tooManyTries = (): ApiResponse => tooMany(`at most ${UNLOCKS_PER_WINDOW} passphrase tries in ${REVEAL_WINDOW_MS / 60_000} minutes; try again later`, uses.nextTry("unlock", UNLOCKS_PER_WINDOW, REVEAL_WINDOW_MS));
 
   /**
    * The passphrase added, changed or taken off. Adding one leaves it the
@@ -187,7 +203,7 @@ export function secretsRoutes(deps: SecretsRoutesDeps): ApiExtension {
     const meta = vault.get(handle);
     if (!meta) return isEnv(handle) ? fail(423, "a secret from the env file is not revealed here; it is in the env file") : fail(404, `there is no secret ${handle}`);
     if (!field || !meta.fields.includes(field)) return fail(400, `field is one of ${meta.fields.join(", ")}`);
-    if (!admitReveal()) return fail(429, `at most ${REVEALS_PER_WINDOW} reveals in ${REVEAL_WINDOW_MS / 60_000} minutes; try again later`);
+    if (!admitReveal()) return tooMany(`at most ${REVEALS_PER_WINDOW} reveals in ${REVEAL_WINDOW_MS / 60_000} minutes; try again later`, uses.nextTry("reveal", REVEALS_PER_WINDOW, REVEAL_WINDOW_MS));
     const passphrase = vault.hasPassphrase();
     // A passphrase asked here is a passphrase guess like an unlock's: one budget for both.
     if (passphrase && !admitUnlock()) return tooManyTries();

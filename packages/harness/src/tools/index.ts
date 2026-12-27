@@ -1,4 +1,5 @@
 export { filesModule, outsideScratch } from "./files.js";
+export { isKernelTable, TRUST_TABLES } from "./fence.js";
 export { sqlModule, defineSqlTool } from "./sql.js";
 export { createCronModule, cronModule, type CronToolDeps } from "./cron.js";
 export {

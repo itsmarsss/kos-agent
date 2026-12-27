@@ -114,16 +114,8 @@ export interface PageBarProps {
   /** The page's own control before the crumbs (the chats' list toggle). */
   lead?: ReactNode;
   /** `opensDetails`: the chip is a button that opens the details card, where the state's actions are (a chat's outside-text warning). */
-  status?: { tone: StatusTone; word?: string; opensDetails?: boolean };
+  status?: { tone: StatusTone; word?: string; opensDetails?: boolean; /** The chip is a button that goes to what the state asks for on the page itself. */ onPress?: () => void };
   details?: PageDetails;
-  /**
-   * The details card held open or shut by the page (one that opens it from
-   * its own button, or on load to say why nothing works); left out, the
-   * title and the chip open and shut it on their own.
-   */
-  detailsOpen?: boolean;
-  /** Told each time the card opens or shuts, by the title, the chip, a press away or Escape. */
-  onDetailsOpen?: (open: boolean) => void;
   /** Where the page allows it: a double click on the title, or Rename in ⋯, edits it in place. */
   onRename?: (title: string) => void | Promise<void>;
   search?: PageSearch;
@@ -147,13 +139,7 @@ export function PageBar(props: PageBarProps): ReactElement {
   const narrow = useNarrow(bar);
   const stuck = useStuck(bar);
   const [renaming, setRenaming] = useState(false);
-  const [ownCard, setOwnCard] = useState(false);
-  const cardOpen = props.detailsOpen ?? ownCard;
-  const setCardOpen = (next: boolean | ((was: boolean) => boolean)): void => {
-    const open = typeof next === "function" ? next(cardOpen) : next;
-    if (props.detailsOpen === undefined) setOwnCard(open);
-    props.onDetailsOpen?.(open);
-  };
+  const [cardOpen, setCardOpen] = useState(false);
   /** Narrow, the search is a button until pressed, then the field in the title's place. */
   const [searchOpen, setSearchOpen] = useState(false);
   const searching = narrow && props.search !== undefined && (searchOpen || props.search.value !== "");
@@ -189,7 +175,7 @@ export function PageBar(props: PageBarProps): ReactElement {
           <Title title={title} mark={props.mark} count={props.count} hint={props.hint} details={details} open={cardOpen} setOpen={setCardOpen} onRename={onRename ? () => setRenaming(true) : undefined} />
         )}
         {/* The one state that asks for attention, right after what it is about; one that says more in the details opens them. */}
-        {props.status && <StatusChip tone={props.status.tone} word={props.status.word} {...(props.status.opensDetails && details ? { onOpen: () => setCardOpen(true) } : {})} />}
+        {props.status && <StatusChip tone={props.status.tone} word={props.status.word} {...(props.status.onPress ? { onOpen: props.status.onPress, inPage: true } : props.status.opensDetails && details ? { onOpen: () => setCardOpen(true) } : {})} />}
         {props.beside && <span className="page-bar-beside">{props.beside}</span>}
       </div>
       <div className="page-bar-acts">
@@ -253,7 +239,7 @@ export function Crumbs({ crumbs, label = "Breadcrumb" }: { crumbs: Crumb[]; labe
  * same chip, read with its row rather than announced, so a list that polls
  * does not talk over the page.
  */
-export function StatusChip({ tone, word, onOpen, quiet = false, ref }: { tone: StatusTone; word?: string | undefined; onOpen?: () => void; quiet?: boolean; ref?: Ref<HTMLButtonElement> }): ReactElement {
+export function StatusChip({ tone, word, onOpen, inPage = false, quiet = false, ref }: { tone: StatusTone; word?: string | undefined; onOpen?: () => void; /** `onOpen` goes somewhere on the page, and opens nothing over it. */ inPage?: boolean; quiet?: boolean; ref?: Ref<HTMLButtonElement> }): ReactElement {
   const inner = (
     <>
       <span className={`status-dot status-dot--${TONE_DOTS[tone]}`} aria-hidden="true" />
@@ -262,7 +248,7 @@ export function StatusChip({ tone, word, onOpen, quiet = false, ref }: { tone: S
   );
   return onOpen ? (
     <span role="status" className="status-chip-wrap">
-      <button ref={ref} type="button" className={`status-chip status-chip--${tone} status-chip--opens`} aria-haspopup="dialog" onClick={onOpen}>
+      <button ref={ref} type="button" className={`status-chip status-chip--${tone} status-chip--opens`} {...(inPage ? {} : { "aria-haspopup": "dialog" as const })} onClick={onOpen}>
         {inner}
       </button>
     </span>

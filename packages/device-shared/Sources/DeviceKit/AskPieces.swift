@@ -91,20 +91,25 @@ public struct AskSecretBlock: View {
 public struct AskCodeField: View {
   private let secret: ChatSecret
   @Binding private var code: String
+  private let summons: Int?
   private let submit: () -> Void
+  @FocusState private var typing: Bool
 
-  public init(secret: ChatSecret, code: Binding<String>, submit: @escaping () -> Void) {
+  /// It takes the keys as it comes in with `summons`, and as that changes to another.
+  public init(secret: ChatSecret, code: Binding<String>, summons: Int? = nil, submit: @escaping () -> Void) {
     self.secret = secret
     _code = code
+    self.summons = summons
     self.submit = submit
   }
 
   public var body: some View {
     VStack(alignment: .leading, spacing: 4) {
-      KOSField("The code", placeholder: "Type or paste it", text: $code, mono: true, secure: true)
+      KOSField("The code", placeholder: "Type or paste it", text: $code, mono: true, secure: true, keys: $typing)
         // Told it is a one-time code, so the system offers the one a text just brought, and keeps it from the keychain.
         .textContentType(.oneTimeCode)
         .onSubmit { if OneTimeCode.typed(code) != nil { submit() } }
+        .onChange(of: summons, initial: true) { if summons != nil { typing = true } }
       Text(AskWords.codeHelp(secret)).font(.kos(.detail)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
     }
   }

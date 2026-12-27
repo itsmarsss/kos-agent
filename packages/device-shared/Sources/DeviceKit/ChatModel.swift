@@ -648,6 +648,11 @@ public final class ChatModel: ObservableObject {
     asks.removeAll { $0.id == id }
     if approved { working = true }
     decide(id, approved, remember, approved ? typed : nil)
+    // Their own answer brings them back to the box, but not from another code begun.
+    if !asks.contains(where: { $0.id == codeBegun }) {
+      summoned = .box
+      summons += 1
+    }
     onAnswered?(id)
   }
 
@@ -887,6 +892,16 @@ public final class ChatModel: ObservableObject {
     lapsed = []
     had = [:]
     draft = ""
+  }
+
+  /// The words KOS gave back here, by its ids for them, the latest last.
+  private var backs: [String] = []
+
+  /// Whether KOS says this give-back for the first time.
+  func firstBack(_ id: String) -> Bool {
+    if backs.contains(id) { return false }
+    backs = (backs + [id]).suffix(50)
+    return true
   }
 
   /// A turn as it goes, for the owner's words `said` in `conversation`. `story` is `.some(nil)` when KOS said the turn is done.
@@ -1275,6 +1290,54 @@ public final class ChatModel: ObservableObject {
   public func models(_ models: Models?, error: String? = nil) {
     if let error { self.error = error }
     self.models = error == nil ? models : self.models
+  }
+
+  /// Who has the keys in the chat's window: its box, or the ask the owner came to, in its code's field if it has one.
+  public enum Keys: Equatable, Sendable { case box, ask(String) }
+
+  /// How many times the owner has opened the chat's window, or answered in it: on each, `keys` says where theirs go.
+  @Published public private(set) var summons = 0
+  private var summoned = Keys.box
+  /// The ask whose code the owner has begun to type: that there is one, never what it is.
+  private var codeBegun: String?
+  /// The code's ask whose field has the keys by an opening that was not for it: words meant for the chat may be typed there.
+  private var unasked: String?
+
+  public var keys: Keys {
+    if case .ask(let id) = summoned, !asks.contains(where: { $0.id == id }) { return .box }
+    return summoned
+  }
+
+  /// The owner opened the window, to answer `ask` or as they do to write. A code typed in the message box would be
+  /// sent in the clear: one that is asked for, begun before any other, has the keys however the window was opened.
+  public func summon(to ask: String? = nil) {
+    let codes = asks.filter { $0.secret?.asksCode == true }.map(\.id)
+    let id = codes.first { $0 == ask } ?? codes.first { $0 == codeBegun } ?? ask ?? codes.last
+    summoned = id.map(Keys.ask) ?? .box
+    unasked = id == ask ? nil : id
+    summons += 1
+  }
+
+  /// The owner pressed into the code's field.
+  public func wentTo(_ ask: String) {
+    if unasked == ask { unasked = nil }
+  }
+
+  /// Whether Return in the code's field is a yes.
+  public func returnApproves(_ ask: String) -> Bool { unasked != ask }
+
+  /// The owner turned to the box, or to a menu of its own.
+  public func turnToBox() {
+    summoned = .box
+  }
+
+  public func codeBegun(_ begun: Bool, on ask: String) {
+    if begun { codeBegun = ask } else if codeBegun == ask { codeBegun = nil }
+  }
+
+  /// Whether the box, come into the window, takes the keys: not from words `held` elsewhere in it, nor from a code.
+  public func boxTakesKeys(held: Bool) -> Bool {
+    !held && keys == .box && !asks.contains { $0.id == codeBegun }
   }
 
   /// Another KOS: nothing of the last one's chat stays, its pictures included.

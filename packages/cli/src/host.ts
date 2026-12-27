@@ -477,7 +477,8 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
   delete process.env.KOS_VAULT_KEY;
   if (vaultKey) secrets.watch("kos_vault_key", vaultKey.trim());
   const vaultState = vault.status();
-  if (vaultState.problem) console.error(`secrets: ${vaultState.problem}`);
+  const vaultSays = vaultState.problem ?? vaultState.masking;
+  if (vaultSays) console.error(`secrets: ${vaultSays}`);
   // Whatever the host prints, to a terminal or daemon.log, carries no value either.
   scrubOutput((text) => secrets.scrub(text));
   /*
@@ -1695,10 +1696,10 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
   kernel.startCron();
   // A job whose moment passed while nothing was running did not happen and
   // said nothing. At most one run each, however many were missed.
-  const caught = kernel.catchUpCron();
-  if (caught > 0) {
-    console.log(`cron: ran ${caught} job${caught === 1 ? "" : "s"} that fell due while KOS was down`);
-  }
+  void kernel.catchUpCron().then(
+    (caught) => caught > 0 && console.log(`cron: ran ${caught} job${caught === 1 ? "" : "s"} that fell due while KOS was down`),
+    (err: unknown) => console.error(`cron: what fell due while KOS was down did not run: ${err instanceof Error ? err.message : String(err)}`),
+  );
 
   console.log("Attach with: kos   |  stop with: kos stop");
 

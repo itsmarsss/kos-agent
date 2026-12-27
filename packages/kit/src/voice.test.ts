@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 
 import { BrowserRecognizer, micAccess, type BrowserSpeech, type BrowserSpeechMaker } from "./speech.js";
-import { AGAIN_MS, FIRST_WORD_MS, isStop, LIMIT_NOTE, NOT_KEPT, OFFLINE_NOTE, plain, RECORDING_DROPPED, RETRY_MS, Utterance, VOICE_WORDS, VoiceMachine, type Recognizer, type SpeechAccess, type Unsent, type VoiceDrop } from "./voice.js";
+import { AGAIN_MS, FIRST_WORD_MS, isStop, keptInChat, LIMIT_NOTE, NOT_KEPT, OFFLINE_NOTE, plain, RECORDING_DROPPED, RETRY_MS, Utterance, VOICE_WORDS, VoiceMachine, type Recognizer, type SpeechAccess, type Unsent, type VoiceDrop } from "./voice.js";
 
 /** A recognizer played by the test: it says what the test says, when the test says it. */
 class FakeSpeech implements Recognizer {
@@ -881,6 +881,12 @@ describe("the microphone button's machine", () => {
     machine.press();
     speech.say("book the earlier train", true);
     expect(sent).toEqual(["book the earlier train"]);
+  });
+});
+
+describe("words kept in a chat out of sight", () => {
+  it("are said with why, then where, as two sentences", () => {
+    expect(["Stopped", "Stopped.", "Is that KOS?", undefined].map((why) => keptInChat("Herbs", why))).toEqual(["Stopped. Kept in Herbs.", "Stopped. Kept in Herbs.", "Is that KOS? Kept in Herbs.", "Not sent: kept in Herbs."]);
   });
 });
 

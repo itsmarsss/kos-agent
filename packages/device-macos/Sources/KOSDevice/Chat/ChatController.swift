@@ -155,14 +155,20 @@ final class ChatController {
   }
 
   /// `key` false brings it up without the keyboard: the owner is talking, and the app they are in keeps their keys.
-  func open(key: Bool = true) {
+  /// `ask`: the one they open it to answer.
+  func open(key: Bool = true, to ask: String? = nil) {
     made = true
     // Opened by the owner while it stood aside, it is theirs again.
     _ = aside.take(.opened)
     noteFront()
     // One read for the opening: becoming key, this, and the box taking focus all ask, and only the first reads.
     openRead = true
-    if key { window.present() } else { window.orderFrontRegardless() }
+    if key {
+      window.present()
+      model.summon(to: ask)
+    } else {
+      window.orderFrontRegardless()
+    }
     readSelection()
     refresh(asking: true)
   }
@@ -204,8 +210,11 @@ final class ChatController {
 
   /// A chat call from a KOS. Only the one the window talks to is drawn; every one is answered.
   func handle(_ call: Call, _ method: ChatMethod, from origin: String) -> Data? {
-    guard origin == talkingTo else { return try? Outbound.reply(id: call.id, result: EmptyResult()) }
     do {
+      guard origin == talkingTo else {
+        try ChatCalls.unshown(call, as: method)
+        return try? Outbound.reply(id: call.id, result: EmptyResult())
+      }
       switch try ChatCalls.draw(call, as: method, into: model) {
       case .shown:
         showing?.invalidate()

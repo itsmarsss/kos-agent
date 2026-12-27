@@ -85,13 +85,16 @@ function named(dir: string): string | undefined {
 
 /** Where a module or a skill says it is from, for a list: KOS's record, else its folder's word. */
 export function originOf(ws: Workspace, kind: CodeKind, name: string): string | null {
-  let known: Source | undefined;
-  try {
-    known = recorded(ws, kind, name);
-  } catch {
-    // An unreadable record stops an update, which says so; a list still lists.
-  }
-  return known ? shown(known.source) : (named(join(ws.resolve(kind), name)) ?? null);
+  // An unreadable record or folder stops an update, which says so; a list still lists.
+  const readable = <T>(read: () => T | undefined): T | undefined => {
+    try {
+      return read();
+    } catch {
+      return undefined;
+    }
+  };
+  const known = readable(() => recorded(ws, kind, name));
+  return known ? shown(known.source) : (readable(() => named(join(ws.resolve(kind), name))) ?? null);
 }
 
 /** What the owner is asked before an update, and the word that says yes to exactly this. */

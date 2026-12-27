@@ -143,8 +143,12 @@ try:
     attributes = struct.pack("<QQQ", handled, 3 if "offline" in plan else 0, 3)[: 24 if abi >= 6 else 16 if abi >= 4 else 8]
     rules = call(libc.syscall, CREATE, attributes, len(attributes), 0)
     hidden, kept = plan["hidden"], plan["kept"]
+    # The program's own names, which nothing here has acted on (walledenv.ts).
     with open("/proc/self/environ", "rb") as file:
-        given = [entry.split(b"=", 1) for entry in file.read().split(b"\\0") if b"=" in entry]
+        carried = dict(entry.split(b"=", 1) for entry in file.read().split(b"\\0") if b"=" in entry)
+    if not probe and b"KOS_ENV" not in carried:
+        raise OSError("it was given no environment")
+    given = dict(carried[b"KOS_ENV_%d" % i].split(b"=", 1) for i in range(int(carried.get(b"KOS_ENV", 0))))
     for path in plan["read"]:
         readable(path)
     for path in plan["write"]:
@@ -167,8 +171,7 @@ try:
     # Python ignores these, and what it becomes would too.
     signal.signal(signal.SIGPIPE, signal.SIG_DFL)
     signal.signal(signal.SIGXFSZ, signal.SIG_DFL)
-    # The environment KOS gave, without the locale Python puts in its own.
-    os.execve(sys.argv[2], sys.argv[2:], dict(given))
+    os.execve(sys.argv[2], sys.argv[2:], given)
 except Exception as err:
     print("KOS: not run, as its sandbox could not be set up: %s" % err, file=sys.stderr)
     sys.exit(126)
@@ -265,7 +268,7 @@ export function landlockPlan(options: JailOptions & { homes: string[]; secretFil
   return {
     // An interpreter's own libraries may be in a home, but a whole home is not a library.
     read: [...new Set([...SYSTEM.map(real), ws, ...(options.reads ?? []).map(real).filter((path) => !homes.some((home) => under(home, path)))])],
-    write: options.writes?.map(rebase) ?? [join(ws, ".kos", "tmp"), join(ws, ".kos", "cache")],
+    write: options.writes?.map(rebase) ?? [...new Set([join(ws, ".kos", "tmp"), join(ws, ".kos", "cache"), ...(options.writableWithin ?? []).map(rebase)])],
     devices: [...new Set(DEVICES.map(real))],
     hidden: [...new Set([...both(options.hidden ?? []), ...(wide ? [join(ws, ".env")] : []), ...both(options.secretFiles), ...homes.filter((home) => home !== ws && under(home, ws))])],
     kept: (options.readOnly ?? []).map(rebase),
@@ -279,13 +282,15 @@ export function landlockCommand(wall: Landlock, file: string, args: string[], op
   const plan = landlockPlan(options);
   // A run nobody approved has git's control watched: Landlock cannot hold a config or a hook by its name.
   const release = options.unwritable?.length ? watchGit(real(options.workspaceRoot), [...plan.write, ...(plan.top ? [plan.top] : []), ...(options.writableWithin ?? []).map(real)]) : undefined;
-  return { ...launch(wall.python, plan, [file, ...args]), ...(release ? { release } : {}) };
+  return { ...launch(wall.python, plan, [file, ...args]), walled: true, ...(release ? { release } : {}) };
 }
 
 /** How far a command run in the container is held, and what the owner should know of it. */
 export interface CommandWall {
   holds: "all" | "part" | "none" | "refused";
   detail?: string;
+  /** Daemons it stopped, by name, and what each was refused (kernel/hostfacts.ts). */
+  refused?: { name: string; why: string }[];
 }
 
 /** The wall this Landlock makes, for doctor and Settings. */
@@ -293,5 +298,5 @@ export function commandWall(wall: Landlock | NoLandlock): CommandWall {
   if ("why" in wall && wall.unsure) return { holds: "refused", detail: `Commands do not run: ${wall.why}. The next one tries again` };
   if ("why" in wall) return { holds: "none", detail: `Commands can read KOS's keys: ${wall.why}` };
   if (wall.abi >= 6) return { holds: "all" };
-  return { holds: "part", detail: `Commands can still stop KOS${wall.abi < 3 ? " and empty its files" : ""}: this kernel's Landlock is ${wall.abi}, and 6 is needed` };
+  return { holds: "part", detail: `Commands, daemons, modules and accounts can still stop KOS${wall.abi < 3 ? " and empty its files" : ""}: this kernel's Landlock is ${wall.abi}, and 6 is needed` };
 }

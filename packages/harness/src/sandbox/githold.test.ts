@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { configHooks, EMPTY_TREE, GIT_CONTROL_WRITES, GIT_INFO_ATTRIBUTES, gitControlRefusal, gitHoldable, gitHoldEnv } from "./githold.js";
+import { EMPTY_TREE, GIT_CONTROL_WRITES, GIT_INFO_ATTRIBUTES, gitControlRefusal, gitHoldable, gitHoldEnv, gitSince } from "./githold.js";
 import { sandboxProfile } from "./jail.js";
 
 describe("gitHoldEnv", () => {
@@ -36,8 +36,8 @@ describe("gitHoldEnv", () => {
     expect(held.GIT_NO_LAZY_FETCH).toBe("1");
   });
 
-  // An older git reads no hook from a config, so there this would prove nothing.
-  it.skipIf(!configHooks(execFileSync("git", ["--version"], { encoding: "utf8" })))("takes the hooks a config names from a read-only run too", () => {
+  // Before 2.54 git reads no hook from a config, so this would prove nothing; 2.54 itself has no switch for an event, and runs them.
+  it.skipIf(!gitSince(execFileSync("git", ["--version"], { encoding: "utf8" }), 55))("takes the hooks a config names from a read-only run too", () => {
     const root = mkdtempSync(join(tmpdir(), "kos-hooks-"));
     const env = { PATH: process.env.PATH!, HOME: root, GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_NAME: "T", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "T", GIT_COMMITTER_EMAIL: "t@t" };
     const git = (given: Record<string, string>, ...args: string[]): string => execFileSync("git", args, { cwd: root, env: given, encoding: "utf8" });

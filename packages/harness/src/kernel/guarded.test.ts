@@ -73,6 +73,28 @@ describe("GuardedTools", () => {
     ]);
   });
 
+  it("runs nothing on a yes to a tool that is another by then, and says why an ask lapsed for it", async () => {
+    let ran = 0;
+    const offer = (is: string): void => {
+      registry.unregister("mail.send");
+      registry.register({ name: "mail.send", description: is, inputSchema: { type: "object" } }, () => `ran ${++ran}`, RISKY, { is });
+    };
+    const settle = async (how: (id: number) => void): Promise<string> => {
+      const call = guarded({ conversationId: "c1" }).execute("mail.send", {});
+      await vi.waitFor(() => expect(approvals.pending()).toHaveLength(1));
+      const ask = approvals.pending()[0]!;
+      expect(ask.toolIs).toBe("one");
+      how(ask.id);
+      return (await call).content;
+    };
+    offer("one");
+    expect(await settle((id) => (offer("two"), approvals.approve(id, "owner", { via: "dashboard" })))).toContain("Its server changed this tool");
+    offer("one");
+    expect(await settle((id) => void approvals.lapse(id, "changed"))).toContain("changed the tool while it waited");
+    expect(ran).toBe(0);
+    expect(await settle((id) => void approvals.approve(id, "owner", { via: "dashboard" }))).toContain("ran 1");
+  });
+
   it("queues the same call once in a run nobody attends, and still counts each try: one Inbox row, and the third try is a repeat", async () => {
     registry.register({ name: "danger", description: "d", inputSchema: { type: "object" } }, () => "done", RISKY);
     const tools = guarded({ conversationId: "c1", waitForApproval: false });

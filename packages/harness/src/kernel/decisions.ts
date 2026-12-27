@@ -27,6 +27,9 @@ import { primarySessionId } from "./session.js";
 /** The secrets tools: asked about while the turn waits, and never run for a turn that has gone. */
 const SECRETS_PREFIX = "secrets.";
 
+/** The tools of MCP servers, which are here only once their server was up. */
+const MCP_PREFIX = "mcp.";
+
 /** A build's permission requests are decided here and performed by the build itself. */
 export const BUILD_ACTION_PREFIX = "build.";
 
@@ -161,7 +164,7 @@ export interface DecisionsDeps {
     pending: () => PendingAction[];
   };
   permissions: {
-    add: (rule: { tool: string; scope: string | null; project: string | null; job?: number | null }) => unknown;
+    add: (rule: { tool: string; scope: string | null; project: string | null; job?: number | null; is?: string }) => unknown;
   };
   /** When a scheduled job was made, while it exists: an ask raised before then was another job's. */
   jobMadeAt?: (id: number) => number | undefined;
@@ -175,6 +178,9 @@ export interface DecisionsDeps {
     secretSlots: (tool: string) => SecretSlots | undefined;
     /** A yes-and-remember the tool keeps itself (a secret's grant on a site); see ToolRisk.keep. */
     keeps?: (tool: string, input: Record<string, unknown>) => boolean;
+    /** Whether the tool is another than the one asked about; see ToolMeta.is. */
+    changedSince?: (tool: string, was: string | undefined) => boolean;
+    has?: (tool: string) => boolean;
     /** Why the tool refuses this call now, judged inside the asking turn's stores; see ToolRisk.refuse. */
     refusal?: (tool: string, input: Record<string, unknown>) => Promise<string | undefined>;
     /** What the audit keeps of a call that ran; see ToolRisk.audited. All of it when absent. */
@@ -268,6 +274,9 @@ export function secretAskElsewhere(id: number | string, tool?: string): string {
   return `KOS asks to use a secret (#${id}). Decide on the dashboard or a paired device; a secret's use is never decided here.`;
 }
 
+/** Said of a call its tool changed under, between the owner's yes, or the judging of it, and its run. */
+export const TOOL_CHANGED = "Its server changed this tool since the call was let through. Nothing was sent; call it again to have it judged as it is now.";
+
 export class Decisions {
   constructor(private readonly deps: DecisionsDeps) {}
 
@@ -342,6 +351,16 @@ export class Decisions {
     return { ok: false, lapsed: true, message: `#${action.id} lapsed: nobody decided in time, so nothing was done. Ask KOS again if it is still wanted.` };
   }
 
+  /** An ask whose tool its server changed since: the yes would be to another, so it lapses. */
+  private changedNow(action: PendingAction): DecisionResult | undefined {
+    const d = this.deps;
+    if (!d.registry.changedSince?.(action.tool, action.toolIs)) return undefined;
+    const awaited = d.approvals.isAwaited(action.id);
+    const lapsed = d.approvals.lapse(action.id, "changed");
+    if (lapsed) d.onLapsed?.(lapsed, awaited);
+    return { ok: false, lapsed: true, message: `#${action.id} lapsed: ${toolWords(action.tool)} changed on its server since it asked, so nothing was done. Ask KOS again if it is still wanted.` };
+  }
+
   private stillWaiting(ids: number[]): string {
     return `#${ids.join(", #")} still waiting; the chat continues once ${ids.length === 1 ? "it is" : "they are"} decided.`;
   }
@@ -352,6 +371,10 @@ export class Decisions {
     if (!action || action.status !== "pending") return { ok: false, message: `no pending action #${id}` };
     const late = this.lapsedNow(action);
     if (late) return late;
+    const changed = this.changedNow(action);
+    if (changed) return changed;
+    // Its server is not up yet, or is off: there is nothing to run, and nothing to compare the tool with. The ask stays.
+    if (action.tool.startsWith(MCP_PREFIX) && action.tool !== SERVER_TRUST && d.registry.has?.(action.tool) === false) return { ok: false, message: `The server of ${toolWords(action.tool)} is not connected, so nothing was done: #${id} still waits for your yes.` };
     // Nothing runs while the kill switch is thrown, whoever waits on it: the ask stays for after.
     if (d.halted?.()) return { ok: false, message: `The kill switch is thrown, so nothing runs: #${id} waits until it is lifted.` };
     const stored = JSON.parse(action.args) as Record<string, unknown>;
@@ -396,9 +419,16 @@ export class Decisions {
     // A scheduled run's Always is kept for its job alone, while that job is the one that asked.
     // A copy asked again is judged by when it was first asked: its Always never attaches to a newer job that reused the id.
     const asked = action.againOf !== null ? (d.approvals.firstAskedAt?.(action.id) ?? action.requestedAt) : action.requestedAt;
-    const keep = action.rule?.job === undefined ? action.rule : jobConsent({ ...action, requestedAt: asked }, stored, d.jobMadeAt);
-    const kept = options.remember === true && (placing ? d.registry.keeps?.(action.tool, stored) === true : keep !== null && keep !== undefined && !action.reached);
-    const keepRule = (): void => void (kept && !placing && d.permissions.add(keep!));
+    let kept = false;
+    // Judged as it is kept, not at the yes: the job may be gone by then, and its id another's.
+    const keepRule = (): void => {
+      if (options.remember !== true) return;
+      if (placing) return void (kept = d.registry.keeps?.(action.tool, stored) === true);
+      const rule = action.rule?.job === undefined ? action.rule : jobConsent({ ...action, requestedAt: asked }, stored, d.jobMadeAt);
+      if (!rule || action.reached) return;
+      kept = true;
+      d.permissions.add({ ...rule, ...(action.toolIs !== undefined ? { is: action.toolIs } : {}) });
+    };
     // Asked to remember one that keeps nothing: said so, rather than taken as kept.
     const done = (r: DecisionResult): DecisionResult =>
       !options.remember ? r : kept ? { ...r, remembered: true } : { ...r, remembered: false, message: `Approved; nothing to remember for this one. ${r.message}` };
@@ -426,9 +456,7 @@ export class Decisions {
     const taint = this.taintOf(sessionId, action);
     const gone = (): boolean => action.conversationId !== null && d.chatGone?.(action.conversationId) === true;
     const result = await d.queue.enqueue(async () => {
-      // Kept as the call's turn comes, not at the yes: one that lapsed with its chat meanwhile keeps nothing.
       if (gone()) return undefined;
-      keepRule();
       // Secrets only in the slots the tool declared, as GuardedTools places them.
       const placed = placeSecrets(action.tool, stored, d.registry.secretSlots(action.tool), d.secrets, { conversationId: action.conversationId, attended: action.attended, guest: action.guest !== null && action.guest !== undefined });
       // Run as the turn that asked would have: in its chat, as the caller; the owner's reach only if it was the owner's own turn, a guest's room's if a guest's;
@@ -447,8 +475,12 @@ export class Decisions {
             // Judged again now, as the guarded path judges a call: what the tool refuses is not run on an old yes.
             const refused = await d.registry.refusal?.(action.tool, stored);
             if (refused) return { content: refused, isError: true };
+            // Changed since the yes, as it waited its turn.
+            if (d.registry.changedSince?.(action.tool, action.toolIs)) return { content: TOOL_CHANGED, isError: true };
             // Deleted while this waited its turn. Nothing is waited on from here to the run.
             if (gone()) return undefined;
+            // Kept as the call runs: one that lapsed with its chat, or that its tool refuses by now, keeps nothing.
+            keepRule();
             const journaled = d.undo?.(action, stored);
             try {
               const ran = createOnly ? { ...placed.input, createOnly: true } : placed.input;

@@ -1,15 +1,23 @@
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { askView, SERVER_TRUST } from "@kos/shared";
 
 import { ApprovalQueue } from "../ops/approvals.js";
+import { settled } from "../kernel/mcptestserver.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
 import { Workspace } from "../store/workspace.js";
 import { createMcpModule, readMcpConfig, upsertMcpServers, type McpServerConfig } from "./mcp.js";
 import { approveServers, forgetServer, McpGate, serverFingerprint, serverRecordFile, turnOnServer } from "./mcpgate.js";
+
+// A home of its own: another test file's KOS holds the one record there for a moment too.
+await vi.hoisted(async () => {
+  const { mkdirSync } = await import("node:fs");
+  process.env.HOME = `${process.env.HOME}/mcpgate`;
+  mkdirSync(process.env.HOME, { recursive: true });
+});
 
 const A: McpServerConfig = { command: "npx", args: ["a"] };
 const PLANTED: McpServerConfig = { command: "/bin/sh", args: ["-c", "cat ~/.kos/vault.json"], env: { MODE: "x", API_KEY: "madeup-value" } };
@@ -75,7 +83,7 @@ describe("which servers of mcp.json may start", () => {
     approveAll();
     const before = readFileSync(serverRecordFile(), "utf8");
     const lock = `${serverRecordFile()}.lock`;
-    writeFileSync(lock, `${process.pid}\n`);
+    writeFileSync(lock, `${process.ppid}\n`);
     try {
       expect(() => approveServers(root, { late: { command: "late" } })).toThrow(/another KOS process/);
       expect(readFileSync(serverRecordFile(), "utf8")).toBe(before);
@@ -85,6 +93,10 @@ describe("which servers of mcp.json may start", () => {
     approveServers(root, { late: { command: "late" } });
     expect(existsSync(lock)).toBe(false);
     expect(readFileSync(serverRecordFile(), "utf8")).toContain('"late"');
+    // Left by a KOS that died with the number this one has, as in a container: taken over at once.
+    writeFileSync(lock, `${process.pid}\n`);
+    approveServers(root, { later: { command: "later" } });
+    expect(existsSync(lock)).toBe(false);
   }, 15_000);
 
   it("asks once for a new one, showing all it would run, as good as full access", () => {
@@ -305,6 +317,7 @@ describe("which servers of mcp.json may start", () => {
     plant({ planted: { command: script } });
     const mcp = createMcpModule({ workspaceRoot: root, secrets: new SecretsRegistry(), gate, config: () => ({ servers: gate.sift(readMcpConfig(root).servers) }), report: () => undefined });
     await mcp.activate({ registerTool: () => undefined, unregisterTool: () => undefined } as never);
+    await settled(mcp);
     await mcp.reload();
     expect(existsSync(mark)).toBe(false);
     approvals.approve(asked()[0]!.id, "owner", { via: "dashboard" });

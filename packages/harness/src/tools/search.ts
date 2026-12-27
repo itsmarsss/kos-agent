@@ -12,6 +12,7 @@ import type { KosModule, ModuleContext } from "../modules/loader.js";
 import { requireServices } from "../modules/loader.js";
 import { childEnv, findProgram } from "../sandbox/env.js";
 import { isContained, jailedProgram, readyJail, type JailedCommand } from "../sandbox/jail.js";
+import { walledEnv } from "../sandbox/walledenv.js";
 import type { Workspace } from "../store/workspace.js";
 import { isKosState, reservedReadRefusal } from "./files.js";
 import { maintains } from "./fence.js";
@@ -157,7 +158,7 @@ async function grepAll(
   try {
     const { stdout } = await exec(program.file, program.args, {
       cwd: ws.root,
-      env,
+      env: program.walled ? walledEnv(env) : env,
       maxBuffer: 4_000_000,
       timeout: GREP_TIMEOUT_MS,
       ...(signal ? { signal } : {}),

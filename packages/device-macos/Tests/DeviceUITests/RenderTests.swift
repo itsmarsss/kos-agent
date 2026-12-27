@@ -440,7 +440,7 @@ struct RenderTests {
   }
 
   /// The box is as tall as the web's, and has its ring with the keys (packages/shared/fixtures/composer.json, look).
-  @Test func theBoxIsDrawnToTheSharedSizes() throws {
+  @Test func theBoxIsDrawnToTheSharedSizes() async throws {
     struct Shared: Decodable {
       struct Look: Decodable {
         struct Desk: Decodable { let height: CGFloat }
@@ -463,11 +463,16 @@ struct RenderTests {
     window.appearance = NSAppearance(named: .darkAqua)
     window.contentView = host
     let rep = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-    // Down the middle, clear of the row's controls: the border is the only accent there, once the box has the keys,
-    // which a busy machine is slow to give it.
+    // Down the middle, clear of the row's controls: the border is the only accent there, once the box has the keys.
+    // By turns, as every other test's window is at the same main actor, and one of them can take the keys: they are
+    // put in the field again on each try.
     var edges: [Int] = []
-    let end = Date().addingTimeInterval(20)
-    repeat {
+    for turn in 0..<100 where edges.isEmpty {
+      if turn > 0 {
+        window.makeFirstResponder(nil)
+        window.makeFirstResponder(Drawn(window).fields.first { $0.isEditable })
+        try await Task.sleep(for: .milliseconds(20))
+      }
       RunLoop.main.run(until: Date().addingTimeInterval(0.4))
       host.layoutSubtreeIfNeeded()
       host.cacheDisplay(in: host.bounds, to: rep)
@@ -475,7 +480,8 @@ struct RenderTests {
         guard let at = rep.colorAt(x: rep.pixelsWide / 2, y: y)?.usingColorSpace(.sRGB) else { return false }
         return at.blueComponent > 0.8 && at.redComponent < 0.7
       }
-    } while edges.isEmpty && Date() < end
+    }
+    try #require(!edges.isEmpty, "no ring: the keys are with \(Drawn(window).keysWith)")
     let first = try #require(edges.first), last = try #require(edges.last)
     #expect(CGFloat(last - first + 1) * host.bounds.height / CGFloat(rep.pixelsHigh) == look.desk.height)
   }

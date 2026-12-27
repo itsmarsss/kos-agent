@@ -58,6 +58,17 @@ describe("WorkspaceBackup", GIT_HEAVY, () => {
     expect(readFileSync(file, "utf8")).toBe("v1");
   });
 
+  it("leaves out what a module or a daemon downloaded into its home, and keeps the rest of it", async () => {
+    const put = (path: string): void => {
+      mkdirSync(dirname(join(root, path)), { recursive: true });
+      writeFileSync(join(root, path), "{}");
+    };
+    for (const path of ["modules/m/data/.cache/uv/x", "modules/m/data/.npm/_logs/x", "projects/p/data/.npm/x", "modules/m/data/notes.json", "modules/m/data/.config/x"]) put(path);
+    await backup.ensureRepo();
+    await backup.snapshot("one");
+    expect(await backup.tracked()).toEqual(["modules/m/data/.config/x", "modules/m/data/notes.json"]);
+  });
+
   it("never snapshots Claude Code's own records, wherever a build left them, and keeps a project's .claude settings", async () => {
     await backup.ensureRepo();
     const put = (path: string, body = "{}"): void => {

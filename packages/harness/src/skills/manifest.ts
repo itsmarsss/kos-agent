@@ -99,13 +99,16 @@ export function readSkills(ws: Workspace): { skills: SkillRecord[]; invalid: Inv
 
   for (const dirName of readdirSync(root).sort()) {
     const abs = join(root, dirName);
-    if (!statSync(abs).isDirectory()) continue;
-    const manifestPath = join(abs, MANIFEST_FILE);
-    if (!existsSync(manifestPath)) {
-      invalid.push({ name: dirName, reason: `no ${MANIFEST_FILE}` });
-      continue;
-    }
+    // One that cannot be read is only itself unread, never the list.
     try {
+      const at = statSync(abs, { throwIfNoEntry: false });
+      if (!at) invalid.push({ name: dirName, reason: "a link to nothing" });
+      if (!at?.isDirectory()) continue;
+      const manifestPath = join(abs, MANIFEST_FILE);
+      if (!statSync(manifestPath, { throwIfNoEntry: false })?.isFile()) {
+        invalid.push({ name: dirName, reason: `no ${MANIFEST_FILE}` });
+        continue;
+      }
       const manifest = parseManifest(JSON.parse(readFileSync(manifestPath, "utf8")), dirName);
       const file = `${SKILLS_DIR}/${dirName}/${manifest.kind === "script" ? manifest.entry! : manifest.instructions!}`;
       // The file the manifest names has to be inside the jail; resolve checks.
@@ -168,7 +171,7 @@ function skillFiles(ws: Workspace, dir: string): string[] {
       const child = `${rel}/${entry.name}`;
       if (entry.isDirectory()) walk(child);
       else if (entry.isFile()) out.push(child);
-      else throw new Error(`${child} is not a plain file: a skill is its own files, with no links`);
+      else throw new Error(`${child} is not a plain file: a skill is its own files, with no links (npm install --no-bin-links makes none)`);
       if (out.length > SKILL_MAX_FILES) throw new Error(`${dir} holds more than ${SKILL_MAX_FILES} files`);
     }
   };

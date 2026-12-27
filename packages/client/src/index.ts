@@ -126,7 +126,7 @@ export class KosClient {
     pid?: number;
     workspace?: string;
     /** How the host holds commands in the container (harness, sandbox/landlock.ts). */
-    host?: { commands?: { holds: "all" | "part" | "none" | "refused"; detail?: string } };
+    host?: { commands?: { holds: "all" | "part" | "none" | "refused"; detail?: string; refused?: { name: string; why: string }[] } };
   }> {
     return this.get("/api/status");
   }

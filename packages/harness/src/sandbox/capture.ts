@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 
 import type { JailedCommand } from "./jail.js";
+import { walledEnv } from "./walledenv.js";
 
 /** What a jailed program said, and how it ended. */
 export interface CapturedRun {
@@ -46,7 +47,7 @@ export function runCaptured(command: JailedCommand, opts: CaptureOptions): Promi
   return new Promise((resolve, reject) => {
     let child;
     try {
-      child = spawn(command.file, command.args, { cwd: opts.cwd, env: opts.env, stdio: ["ignore", "pipe", "pipe"], detached: true });
+      child = spawn(command.file, command.args, { cwd: opts.cwd, env: command.walled ? walledEnv(opts.env) : opts.env, stdio: ["ignore", "pipe", "pipe"], detached: true });
     } catch (err) {
       try {
         command.release?.();

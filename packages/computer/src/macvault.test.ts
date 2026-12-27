@@ -37,14 +37,13 @@ function answersVault(fake: FakeDevice, pair: P256Pair): void {
   });
 }
 
-function setup() {
+function setup(pair = p256Pair()) {
   const store = new DeviceStore(openDatabase(":memory:"));
   const hub = new DeviceHub({ store, hostKey, halted: () => false, log: () => undefined, localKey });
   const macs = new MacVault(() => hub);
   const { code } = hub.issueCode();
   const paired = new FakeDevice();
   paired.id = hub.pair({ code, name: "Studio Mac", platform: "macos", publicKey: paired.publicKey }).device;
-  const pair = p256Pair();
   /** The Mac's line: from loopback and proved here unless said otherwise. */
   const connect = async (line: { local?: boolean; proved?: boolean } = {}): Promise<FakeDevice> => {
     const fake = new FakeDevice(paired.id, paired.key);
@@ -54,7 +53,7 @@ function setup() {
     await settle();
     return fake;
   };
-  return { hub, macs, connect, id: paired.id };
+  return { hub, macs, connect, pair, id: paired.id };
 }
 
 async function vaultWithMac(macs: MacVault, id: string): Promise<{ handle: string }> {
@@ -96,6 +95,49 @@ describe("the vault opened by KOS for Mac", () => {
     await until(() => vault.status().state === "ready");
     expect(vault.status().state).toBe("ready");
     expect(lines).toContain("secrets: KOS for Mac opened the vault");
+    stop();
+  }, 30_000);
+
+  const slotKey = (): string => new Vault({ dir: join(root, "secrets") }).deviceKey("s2")!;
+
+  it("knows whose key a slot is from the Mac's own answer, and that no Mac holds it once that one is unpaired", async () => {
+    const { hub, macs, connect, id } = setup();
+    await connect();
+    await vaultWithMac(macs, id);
+    expect(macs.holder(slotKey())).toBe(id);
+    expect(macs.holder("another point")).toBe("unpaired");
+    hub.closeAll();
+    // Offline it still opens the vault at the next login.
+    expect(macs.holder(slotKey())).toBe(id);
+    hub.remove(id);
+    expect(macs.holder(slotKey())).toBe("unpaired");
+  }, 30_000);
+
+  it("cannot say a slot's Mac is unpaired while a paired Mac has not told its key", async () => {
+    const { hub, macs, connect, id } = setup();
+    await connect();
+    await vaultWithMac(macs, id);
+    const { code } = hub.issueCode();
+    const other = hub.pair({ code, name: "Laptop", platform: "macos", publicKey: new FakeDevice().publicKey }).device;
+    hub.remove(id);
+    expect(macs.holder(slotKey())).toBe("unseen");
+    hub.remove(other);
+    expect(macs.holder(slotKey())).toBe("unpaired");
+    expect(new MacVault(() => undefined).holder(slotKey())).toBe("unseen");
+  }, 30_000);
+
+  it("learns the key of a Mac paired anew while the vault is open, as it connects", async () => {
+    const first = setup();
+    await first.connect();
+    await vaultWithMac(first.macs, first.id);
+    const vault = new Vault({ dir: join(root, "secrets") });
+    await vault.unlock(PASS);
+    const again = setup(first.pair);
+    const stop = unlockAtLogin({ vault, hub: again.hub, macs: again.macs, log: () => undefined, halted: () => false });
+    expect(again.macs.holder(slotKey())).toBe("unseen");
+    await again.connect();
+    await settle();
+    expect(again.macs.holder(slotKey())).toBe(again.id);
     stop();
   }, 30_000);
 
