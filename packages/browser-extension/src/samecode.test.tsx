@@ -57,6 +57,33 @@ describe("a page of the extension", () => {
     expect(runtime.reload).toHaveBeenCalledOnce();
   });
 
+  it("keeps Stop at hand while KOS works here, and an ask's own page always, until one cannot be drawn", async () => {
+    const older = (session: unknown) => runtime.sendMessage.mockImplementation(async ({ type }: { type: string }) => ({ ok: true, value: type === "code" ? "old" : { session } }));
+    older({ task: "shop" });
+    render(<SameCode>the popup</SameCode>);
+    await settle();
+    expect(text()).toBe("the popup");
+    gone();
+    older(null);
+    render(<SameCode>the popup</SameCode>);
+    await settle();
+    expect(button()?.textContent).toBe("Reload KOS");
+    gone();
+    render(<SameCode ask>Allow, Deny</SameCode>);
+    await settle();
+    expect(text()).toBe("Allow, Deny");
+    gone();
+    const said = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    render(
+      <SameCode ask>
+        <Page />
+      </SameCode>,
+    );
+    await settle();
+    said.mockRestore();
+    expect(button()?.textContent).toBe("Reload KOS");
+  });
+
   it("waits for a worker still coming up, then says so of one that never does", async () => {
     runtime.sendMessage.mockRejectedValueOnce(new Error("Receiving end does not exist")).mockResolvedValue({ ok: true, value: "new" });
     render(<SameCode>the popup</SameCode>);

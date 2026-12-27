@@ -43,7 +43,7 @@ describe.skipIf(!READY)("the extension after a rebuild", () => {
     }
   };
 
-  it("says Reload KOS on every page, and the button puts it right", async () => {
+  it("says Reload KOS, but not over an ask, and the button puts it right", async () => {
     const { value: old } = (await devtools.evaluate(popup, `chrome.runtime.sendMessage({ type: "code" })`)) as { value: string };
     expect(old).toMatch(/^[0-9a-f]{12}$/);
     expect(await shows(popup, "!!document.querySelector('.popup-frame')")).toBe(true);
@@ -56,8 +56,9 @@ describe.skipIf(!READY)("the extension after a rebuild", () => {
     const side = await openPage(url.replace("popup.html", "panel.html"));
     expect(await shows(side, RELOAD)).toBe(true);
     await shoot(side, "panel", 320, 520);
+    // An ask's own page keeps its answer at hand.
     const consent = await openPage(url.replace("popup.html", "consent.html?id=none"));
-    expect(await shows(consent, RELOAD)).toBe(true);
+    expect(await shows(consent, "!!document.querySelector('#deny')")).toBe(true);
     await devtools.send("Page.reload", {}, popup);
     expect(await shows(popup, RELOAD)).toBe(true);
     await shoot(popup, "popup", 392, 580);

@@ -188,7 +188,7 @@ extension VoiceWords {
   /// Words kept in the box of a chat not in sight, by its title, after what KOS says became of them.
   public static func moved(_ title: String?, why: String? = nil) -> String {
     let chat = title.flatMap { $0.isEmpty ? nil : $0 } ?? "its chat"
-    return why.map { "\($0)\($0.hasSuffix(".") ? "" : ".") Kept in \(chat)." } ?? "Not sent: kept in \(chat)."
+    return why.map { "\($0)\($0.last.map(".?!".contains) == true ? "" : ".") Kept in \(chat)." } ?? "Not sent: kept in \(chat)."
   }
 
   public func reason(_ drop: VoiceDrop) -> String {
