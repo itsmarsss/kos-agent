@@ -851,7 +851,6 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
   }, 60_000);
 
   it("keeps the owner's words in one place, whichever way they go", async () => {
-    await devtools.evaluate(await workerSession(), "void ((globalThis.__ports = []), chrome.runtime.onConnect.addListener((p) => globalThis.__ports.push(p)))");
     const panel = await chatting();
     const { say } = await slowed(panel);
     await toFront(panel);
@@ -958,9 +957,19 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
     await show("garden");
     await typed("water the fern");
     await enter();
-    const talkTo = async (id: string): Promise<unknown> => devtools.evaluate(await workerSession(), `void globalThis.__ports.forEach((p) => { try { p.postMessage({ type: "kos", id: ${JSON.stringify(id)} }); } catch {} })`);
-    await talkTo("dev_other");
-    await show("elsewhere");
+    const second = `kos-device://pair?url=${encodeURIComponent(base.replace("127.0.0.1", "localhost"))}&code=TEST-TWO`;
+    await devtools.evaluate(popup, `chrome.runtime.sendMessage({ type: "pair", link: ${JSON.stringify(second)}, name: "Test Chrome" })`);
+    await until(() => lines.has("dev_two"));
+    const PICKER = "document.querySelector('.kos-picker')";
+    const talkTo = async (id: string): Promise<void> => {
+      await settles(`!!${PICKER}?.querySelector('option[value="${id}"]')`, true, `${id} to pick`);
+      const opened = events.filter((e) => e.name === "chat.open").length;
+      await read(`(() => { const s = ${PICKER}; s.value = ${JSON.stringify(id)}; s.dispatchEvent(new Event("change", { bubbles: true })); })()`);
+      await until(() => events.filter((e) => e.name === "chat.open").length > opened);
+    };
+    await talkTo("dev_two");
+    expect(await call("chat.show", { conversation: "elsewhere", title: "elsewhere", messages: [], takesChat: true }, lines.get("dev_two")!)).toMatchObject({ ok: true });
+    await settles(`${TITLE}.includes("elsewhere")`, true, "another KOS's chat");
     expect(await read(BOX)).toBe("");
     await talkTo("dev_test");
     await show("kitchen");
