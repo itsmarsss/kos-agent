@@ -127,10 +127,9 @@ struct RowFadeTests {
 
   @Test func onlyAPointerThatIsMovedPoints() {
     var pointer = PointerMoves()
-    // Where the menu found it, and there still as a line scrolls under it.
-    #expect(!pointer.moved(to: CGPoint(x: 40, y: 60)) && !pointer.moved(to: CGPoint(x: 40, y: 60)))
-    #expect(pointer.moved(to: CGPoint(x: 40, y: 61)))
-    #expect(!pointer.moved(to: CGPoint(x: 40, y: 61)))
+    // Where the menu found it, still there as a line scrolls under it, moved, and still again.
+    let moved = [60, 60, 61, 61].map { pointer.moved(to: CGPoint(x: 40, y: $0)) }
+    #expect(moved == [false, false, true, false])
   }
 
   @Test func aBoxOfTextIsWholeLines() {
