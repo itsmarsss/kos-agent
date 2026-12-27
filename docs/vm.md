@@ -261,7 +261,7 @@ sudo tee /srv/kos/deploy/docker-compose.local.yml >/dev/null <<'YAML'
 services:
   kos:
     networks:
-      default: {}        # keep it: KOS's own network, which naming another would drop
+      default: {}        # keep it: KOS's own network, which the cloud browser finds it on
       other-app: {}
 networks:
   other-app:
@@ -275,18 +275,26 @@ kosc up -d               # restarts KOS once, when no chat is mid-turn
 ```
 
 - **Refused** when it, or the folder, is a symlink, not root's or writable
-  by others, or when it is not a plain file: `kosc` runs nothing and says
-  why, and so do `setup.sh` and the updater.
-- **Sealed.** Adding, changing or removing it holds every update until
-  `sudo kos-update seal` (or `setup.sh`, which seals too). To undo it:
-  remove the file, seal, `kosc up -d`.
+  by others, when it is not a plain file, or when it uses `include`,
+  `extends` or `env_file` (they read other files, which nothing seals):
+  `kosc` runs nothing and says why, and so do `setup.sh` and the updater.
+- **Sealed, and started.** Adding, changing or removing it holds every
+  update until `sudo kos-update seal` (or `setup.sh`, which seals too) and
+  then `kosc up -d`: an update never starts your change with its own. To
+  undo it: remove the file, seal, `kosc up -d`. A rollback puts back the
+  image, not this file, and names it.
+- **Absolute paths only,** outside `/home` and `/root`, no `~` or
+  `${HOME}`: the updater's home is another, and it cannot read those.
 - **The network must exist.** Without it `kosc up -d` fails and leaves the
   running KOS as it is. The updater looks before it builds and before it
   restarts, and holds the update, naming the network.
 - **It is trusted as root is.** What it sets runs as given: `privileged`
   or a host mount there undoes the container. On a joined network the
   other containers reach KOS's ports 4317 and 4318 directly, past Tailscale
-  (the dashboard still asks for its token), and KOS reaches theirs. Put no
+  (the dashboard still asks for its token), and every command KOS runs
+  reaches everything on that network: a database there without a password
+  is open to it. Join `kos` alone, never `browser`: its firewall finds KOS
+  and its gateway by KOS's own network, and shuts them out on two. Put no
   secret in it: `--print-deploy` shows it whole. Keys go in `/srv/kos/env`.
 
 **A VM set up before this file existed.** The installed `kosc` and
@@ -359,7 +367,8 @@ What it does, each time it runs:
   (`kosc config`, parsed as KOS's uid) must be the one `setup.sh` sealed,
   but for the version build arguments and the environment (keys rotate),
   and your own `docker-compose.local.yml` byte for byte the one sealed.
-  Every external network it joins must exist.
+  Every external network it joins must exist, and the running KOS must have
+  been started with that file.
   Anything else waits for your hand.
 - **Git as root, guarded.** Before any git command it checks that the
   checkout's `.git`, `.git/config` and `.git/hooks` are root's and that the
