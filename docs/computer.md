@@ -927,7 +927,8 @@ already paired, with a right code, is a 409, its code left unspent.
 
 The pairing link is `kos-device://pair?url=<KOS address>&code=<code>`, and a
 link for a phone over Wi-Fi adds `&pin=<pin>`, the certificate the phone pins
-(see [The Wi-Fi listener](#the-wi-fi-listener)).
+(see [The Wi-Fi listener](#the-wi-fi-listener)). KOS for Mac refuses a link
+with a pin.
 
 ### Handshake
 
