@@ -171,7 +171,7 @@ struct ThemeFollowsTests {
       let (freshHost, freshWindow) = open(make(), size)
       var fresh = settled(freshHost, freshWindow)
       // By turns: what either still waits for from the main queue comes only once this test lets go of it.
-      for _ in 0..<20 where apart(after, fresh) >= 0.01 {
+      for _ in 0..<5 where apart(after, fresh) >= 0.01 {
         try await Task.sleep(for: .milliseconds(20))
         after = settled(host, window)
         fresh = settled(freshHost, freshWindow)
