@@ -4,7 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { configHooks } from "./githold.js";
 import { gitRunEnv } from "./gitrun.js";
+
+/** Older gits read no hook from a config: with one, `config-hook` below proves nothing. */
+const CONFIG_HOOKS = configHooks(execFileSync("git", ["--version"], { encoding: "utf8" }));
 
 const FILES = ["a.txt", "Ae.txt", "t.txt"];
 
@@ -40,6 +44,8 @@ describe("the git a server is given", { timeout: 60_000 }, () => {
     set("commit.gpgSign", "true");
     set("core.editor", program("editor", "exit 0"));
     appendFileSync(join(at, ".git", "info", "attributes"), `a.txt filter="a b.x=y"\n*.long filter=long\nt.txt diff=d'$(x)\nAe.txt diff=e\n*.txt merge=m\n`.replace('"a b.x=y"', "s"));
+    for (const event of ["post-index-change", "pre-commit"]) git(plain, at, "config", "--add", "hook.my 'one'.event", event);
+    set("hook.my 'one'.command", program("config-hook", "exit 0"));
     set("filter.s.clean", program("clean"));
     set("filter.s.smudge", program("smudge"));
     for (const hook of ["pre-commit", "commit-msg", "post-commit", "post-checkout", "post-index-change", "reference-transaction"]) copyFileSync(program(`hook-${hook}`, "exit 0"), join(at, ".git", "hooks", hook));
@@ -100,13 +106,17 @@ describe("the git a server is given", { timeout: 60_000 }, () => {
     start(other);
     ran();
     work(plain, other, true);
-    expect(ran()).toEqual(["clean", "command", "driver", "external", "fsmonitor", "gpg", "hook-commit-msg", "hook-post-checkout", "hook-post-commit", "hook-post-index-change", "hook-pre-commit", "hook-reference-transaction", "process", "smudge", "textconv"]);
+    expect(ran()).toEqual(["clean", "command", ...(CONFIG_HOOKS ? ["config-hook"] : []), "driver", "external", "fsmonitor", "gpg", "hook-commit-msg", "hook-post-checkout", "hook-post-commit", "hook-post-index-change", "hook-pre-commit", "hook-reference-transaction", "process", "smudge", "textconv"]);
     start(repo);
     ran();
     const env = gitRunEnv({ ...plain, GIT_CONFIG_PARAMETERS: `'core.fsmonitor'='${program("own", "exit 1")}'` }, join(root, "git"));
     work(env, repo);
     expect(ran()).toEqual([]);
-    expect(git(env, repo, "log", "--format=%s").trim().split("\n")).toEqual(["main", "one"]);
+    // Another file named for the look alone would hide what the repository's config says.
+    writeFileSync(join(root, "empty"), "");
+    work({ ...env, GIT_CONFIG: join(root, "empty") }, repo);
+    expect(ran()).toEqual([]);
+    expect(git(env, repo, "log", "--format=%s").trim().split("\n")).toEqual(["main", "main", "one"]);
     expect(git(env, repo, "diff", "HEAD~1", "--", "t.txt")).toContain("+main");
     expect(readFileSync(join(repo, "a.txt"), "utf8")).toBe("main\nsame\n");
   });
@@ -128,8 +138,15 @@ describe("the git a server is given", { timeout: 60_000 }, () => {
     expect(ran()).toEqual([]);
   });
 
-  it("leaves the environment as it is where there is no git", () => {
-    const env = { PATH: join(root, "marks") };
-    expect(gitRunEnv(env, join(root, "git"))).toBe(env);
+  it("is never git as it is: with none, one that cannot be asked or one too old to be held, it says why", () => {
+    const with_ = (body?: string): (() => unknown) => {
+      const bin = mkdtempSync(join(root, "bin-"));
+      if (body !== undefined) writeFileSync(join(bin, "git"), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+      return () => gitRunEnv({ PATH: bin }, join(root, "git"));
+    };
+    expect(with_()).toThrow("git is not installed here");
+    expect(with_("exit 1")).toThrow("git cannot be held: it does not say where its programs are");
+    expect(with_(`[ "$1" = --version ] && echo "git version 2.30.9" || echo ${root}`)).toThrow("git 2.30.9 cannot be held: it takes 2.31 or later");
+    expect(with_(`[ "$1" = --version ] && echo "git version 2.31.0" || echo ${root}`)).not.toThrow();
   });
 });
