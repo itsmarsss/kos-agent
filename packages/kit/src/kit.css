@@ -1115,6 +1115,11 @@ p.list-loading { padding: 4px 0; }
 /* —— a secret's field: masked as typed, never drawn back; and where it may be used —— */
 .secret-input { font-family: var(--mono); font-size: var(--text-base); }
 .secret-input--masked { -webkit-text-security: disc; }
+/* The eye, in the field's own end. */
+.secret-masked { position: relative; display: flex; min-width: 0; }
+.secret-masked > .kos-input { flex: 1; min-width: 0; width: 100%; padding-right: 2.75rem; }
+.secret-masked > .icon-btn--bare { position: absolute; inset-block: 0; right: 0; width: 2.75rem; height: auto; }
+.secret-masked > .icon-btn--bare:active:not(:disabled) { transform: none; }
 .origin-ticks { display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: 0.15rem 0.75rem; margin: 0.15rem 0 0.3rem; }
 .origin-tick { display: flex; align-items: center; gap: 0.45rem; min-width: 0; padding: 0.2rem 0; font-size: var(--text-base); cursor: pointer; }
 .origin-tick-origin { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--faint); font-family: var(--mono); font-size: var(--text-xs); }

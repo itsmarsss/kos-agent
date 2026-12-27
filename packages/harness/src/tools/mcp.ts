@@ -1,8 +1,10 @@
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import type { Tool } from "@modelcontextprotocol/sdk/types.js";
 import type { FetchLike, Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 
 import type { ToolDef } from "../models/types.js";
@@ -11,8 +13,10 @@ import { resolvePath } from "../jail/resolvePath.js";
 import { HeldServer } from "./heldserver.js";
 import { serverEnv, startFolder } from "./mcpfolder.js";
 import type { McpGate } from "./mcpgate.js";
+import { callTool, inCall, NoSecret, patientFetch, whyNot } from "./mcphttp.js";
 import { childEnv } from "../sandbox/env.js";
-import { hasSecretRef, hostAllowed, placeSecrets, type SecretSlots } from "../secrets/inject.js";
+import { hasSecretRef, hostAllowed, placeSecrets, secretsNamed, type SecretSlots } from "../secrets/inject.js";
+import { addressOf } from "../secrets/records.js";
 import type { SecretsRegistry } from "../secrets/secrets.js";
 import { withoutQueries } from "../secrets/scrub.js";
 import { fenced } from "../context/shelf.js";
@@ -35,7 +39,8 @@ import type { RiskTier, ToolRisk } from "../risk/tiers.js";
  *
  * Secrets: `{{secret:NAME}}` in a server's env, headers or url query string is
  * substituted at connect time and never written to a log, for a secret the
- * owner bound to that server (`KOS_SECRET_<NAME>_MCP`); anywhere else in its
+ * owner bound to that server, at the address it was bound at (the vault's
+ * `use.mcp`, or `KOS_SECRET_<NAME>_MCP` in the env file); anywhere else in its
  * config (command, args, cwd) it is refused, as is a secret bound to hosts the
  * server's url is not on. A stdio server has no host, so it cannot take a
  * host-bound secret. The config file itself holds only the reference. A
@@ -73,7 +78,9 @@ export interface McpServerConfig {
    * (browser_*, *_get). This is how a browser becomes usable without a tap
    * per action: read-only tools (navigate, snapshot, find) are made safe
    * while the ones that change the page (click, type, fill_form) stay risky.
-   * The owner writes these; the harness never guesses a tool is safe.
+   * The owner writes these; the harness never guesses a tool is safe. Safe
+   * is for the tool as it was when first seen so (mcpgate.ts): described
+   * otherwise, or taking other inputs, it asks again.
    */
   tools?: Record<string, Extract<RiskTier, "safe" | "risky">>;
   /**
@@ -100,6 +107,8 @@ export interface McpServerConfig {
   refused?: string;
   /** The sandbox holds it, so what it says it was refused is the sandbox's doing (heldserver.ts). Code only. */
   held?: boolean;
+  /** Brought by a module or an account rather than mcp.json: a vault secret bound to a server of that file by this name is not its. Code only. */
+  module?: boolean;
   /** Undoes what jailing the server put in place: called once it is dropped, or at once when this config is not the one brought up. */
   release?: () => unknown;
 }
@@ -107,6 +116,9 @@ export interface McpServerConfig {
 export interface McpConfig {
   servers: Record<string, McpServerConfig>;
 }
+
+/** A map by a name somebody else chose: `constructor` is in it only when it was put there. */
+export const named = <T>(from?: Record<string, T>): Record<string, T> => Object.assign(Object.create(null) as Record<string, T>, from);
 
 /** Read and validate the config, or an empty one where there is no file. */
 export function readMcpConfig(workspaceRoot: string): McpConfig {
@@ -123,7 +135,7 @@ export function parseMcpConfig(raw: unknown): McpConfig {
   const shaped = raw as { servers?: unknown; mcpServers?: unknown };
   const servers = shaped.servers ?? shaped.mcpServers;
   if (typeof servers !== "object" || servers === null) return { servers: {} };
-  const out: Record<string, McpServerConfig> = {};
+  const out = named<McpServerConfig>();
   for (const [name, value] of Object.entries(servers as Record<string, unknown>)) {
     if (typeof value !== "object" || value === null) continue;
     const v = value as Record<string, unknown>;
@@ -138,7 +150,7 @@ export function parseMcpConfig(raw: unknown): McpConfig {
     if (v["risk"] === "safe" || v["risk"] === "risky") entry.risk = v["risk"];
     if (v["untrusted"] === true) entry.untrusted = true;
     if (typeof v["tools"] === "object" && v["tools"] !== null) {
-      const floors: Record<string, "safe" | "risky"> = {};
+      const floors = named<"safe" | "risky">();
       for (const [tool, floor] of Object.entries(v["tools"] as Record<string, unknown>)) {
         if (floor === "safe" || floor === "risky") floors[tool] = floor;
       }
@@ -154,14 +166,19 @@ export function parseMcpConfig(raw: unknown): McpConfig {
 /**
  * Servers from pasted JSON: a whole config in either shape, or, given a
  * name, one server's entry on its own. What comes back is only what parsed
- * as a server, so a paste with no transport in it is an empty answer.
+ * as a server, so a paste with no transport in it is an empty answer. One
+ * at an address says what somebody else's program chose to, so it is outside
+ * text unless the entry says `untrusted: false`; a command is one the owner runs.
  */
 export function serversFromJson(raw: unknown, name?: string): Record<string, McpServerConfig> {
   if (typeof raw !== "object" || raw === null) return {};
   const shaped = raw as { servers?: unknown; mcpServers?: unknown };
-  if (shaped.servers !== undefined || shaped.mcpServers !== undefined) return parseMcpConfig(raw).servers;
-  if (!name) return {};
-  return parseMcpConfig({ servers: { [name]: raw } }).servers;
+  const given = shaped.servers ?? shaped.mcpServers ?? (name ? { [name]: raw } : {});
+  const { servers } = parseMcpConfig({ servers: given });
+  for (const [at, server] of Object.entries(servers)) {
+    if (server.url && (given as Record<string, { untrusted?: unknown }>)[at]?.untrusted !== false) server.untrusted = true;
+  }
+  return servers;
 }
 
 /** The file, written whole and readable, in our shape. */
@@ -226,11 +243,32 @@ export function floorFor(
   const fallback = server.risk ?? "risky";
   const tools = server.tools;
   if (!tools) return fallback;
-  if (toolName in tools) return tools[toolName]!;
+  // The server names its tools: `constructor` is on every object, and is no floor of the owner's.
+  if (Object.hasOwn(tools, toolName)) return tools[toolName] === "safe" ? "safe" : "risky";
   for (const [pattern, floor] of Object.entries(tools)) {
     if (pattern.includes("*") && globMatch(pattern, toolName)) return floor;
   }
   return fallback;
+}
+
+/** Whether a tool nobody has seen yet could run unasked: the whole server is safe, or a glob is. */
+export const safeAhead = (server: McpServerConfig): boolean => server.risk === "safe" || Object.entries(server.tools ?? {}).some(([pattern, floor]) => floor === "safe" && pattern.includes("*"));
+
+/** The entry with nothing safe in it: each of its tools asks, and any it adds. */
+export function allAsking(server: McpServerConfig): McpServerConfig {
+  const { risk: _risk, tools: _tools, ...rest } = server;
+  return rest;
+}
+
+/** An entry with these tools' floors set, each by its own name; none is written where the rest of the entry already gives it. */
+export function withFloors(server: McpServerConfig, floors: NonNullable<McpServerConfig["tools"]>): McpServerConfig {
+  const { tools: was, ...rest } = server;
+  const tools = named(was);
+  for (const [tool, floor] of Object.entries(floors)) {
+    delete tools[tool];
+    if (floorFor({ ...rest, tools }, tool) !== floor) tools[tool] = floor;
+  }
+  return Object.keys(tools).length ? { ...rest, tools } : rest;
 }
 
 /** A result as the model reads it: rewritten as the server's config says, then fenced when its text is from outside. */
@@ -282,17 +320,25 @@ export function renderContent(content: unknown): string {
 
 /**
  * Where a server's settings may carry a secret: its env, its headers and its
- * url's query, for a secret the owner bound to this server, and to its host
- * when the secret is bound to hosts.
+ * url's query, for a secret the owner bound to this server. The vault's
+ * binding goes by the address the server had when it was made; the env
+ * file's by name, and by the secret's hosts when it has any. Bound is the
+ * owner's yes to this server's start, whoever is there.
  */
-function slotsFor(name: string): SecretSlots {
+function slotsFor(name: string, module: boolean): SecretSlots {
   return {
     paths: ["env.*", "headers.*", "url"],
     urls: ["url"],
+    bound: true,
     host: (settings) => (typeof settings["url"] === "string" ? hostOfUrl(settings["url"]) : undefined),
     admit: (secret, settings, secrets) => {
-      if (!secrets.serversOf(secret)?.includes(name.toLowerCase())) {
-        return `Secret ${secret} is not bound to MCP server ${name}. The owner binds it with KOS_SECRET_${secret.toUpperCase()}_MCP=${name}.`;
+      const mine = name.toLowerCase();
+      const binding = module ? undefined : secrets.boundServers(secret).find((s) => s.name === mine);
+      const at = typeof settings["url"] === "string" ? addressOf(settings["url"]) : undefined;
+      if (binding && binding.at === at) return undefined;
+      if (!secrets.serversOf(secret)?.includes(mine)) {
+        if (binding) return `Secret ${secret} is for ${name} at ${binding.at ?? "its command"}, not at ${at ?? "a command"}. The owner sets its token again in Settings, Extensions.`;
+        return `Secret ${secret} is not bound to MCP server ${name}. The owner binds it in Settings, Secrets, under Where KOS may use it.`;
       }
       const hosts = secrets.hostsOf(secret);
       if (!hosts) return undefined;
@@ -322,8 +368,10 @@ export function mcpSettings(name: string, server: McpServerConfig, secrets: Secr
     ...(server.args ? { args: server.args } : {}),
     ...(server.cwd ? { cwd: server.cwd } : {}),
   };
-  const placed = placeSecrets(`MCP server ${name}`, given, slotsFor(name), secrets);
-  if ("refused" in placed) throw new Error(placed.refused);
+  const lost = secretsNamed(given).find((secret) => !secrets.has(secret));
+  if (lost) throw new NoSecret(secrets.attached()?.status().state === "locked" ? "vault locked" : "no token", `There is no secret named ${lost} now. Nothing was sent.`);
+  const placed = placeSecrets(`MCP server ${name}`, given, slotsFor(name, server.module === true), secrets);
+  if ("refused" in placed) throw new NoSecret("its token is not for this server", placed.refused);
   const { env, headers, url } = placed.input as { env: Record<string, string>; headers: Record<string, string>; url?: string };
   return { env, headers, ...(url ? { url } : {}), holdsSecret: hasSecretRef(given) };
 }
@@ -357,19 +405,26 @@ export interface McpModuleOptions {
 
 interface Connected {
   client: Client;
-  tools: string[];
+  /** What it listed as it came up. */
+  tools: Tool[];
   /** The config it was brought up with, so a changed one is noticed. */
   spec: string;
+  /** What its secrets came to, hashed, so one changed or taken away is noticed. */
+  sent: string | undefined;
   /** How its results are rewritten before anyone reads them (a sign-in prompt in KOS's words). */
   results?: (text: string) => string;
 }
 
-export type McpStatus = Record<string, { connected: boolean; tools: string[]; error?: string; note?: string }>;
+/** `tools`: as registered (`mcp.mail.send`); `offers`: by the server's own names, which its floors go by; `changed`: its safe tools that are not as they were marked, so they ask; `error`: why it is not connected, in a few words; `note`: what its last start set aside. */
+export type McpStatus = Record<string, { connected: boolean; tools: string[]; offers?: string[]; changed?: string[]; error?: string; note?: string }>;
 
 /** The MCP module, which can also be told that the set of servers changed. */
 export interface McpModule extends KosModule {
-  reload(): Promise<McpStatus>;
+  /** The live set brought in line with the config; `again` names those to start over though their entries stand (a tool marked again). */
+  reload(again?: readonly string[]): Promise<McpStatus>;
   status(): McpStatus;
+  /** The owner's word that these tools of a server are safe, as it lists them now. */
+  mark(server: string, tools: readonly string[]): void;
   /** The owner's word on each entry of mcp.json; none for a module made without one. */
   readonly gate?: McpGate;
   /**
@@ -388,8 +443,8 @@ export interface McpModule extends KosModule {
  */
 export function createMcpModule(options: McpModuleOptions): McpModule {
   const say = options.report ?? ((m: string) => console.error(`[mcp] ${m}`));
-  // A server's own words can carry a sign-in address, with the app's client id and the owner's address in its query.
-  const report = (m: string): void => say(withoutQueries(m));
+  // A server's own words can carry a sign-in address, with the app's client id and the owner's address in its query, or the token it was sent.
+  const report = (m: string): void => say(options.secrets.scrub(withoutQueries(m)));
   const connected = new Map<string, Connected>();
   /** What each brought-up server's jail holds until it is dropped. */
   const holds = new Map<string, () => unknown>();
@@ -403,6 +458,9 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
     if (supplied) return supplied;
     const { env, headers, url, holdsSecret } = mcpSettings(name, server, options.secrets);
     if (server.command) {
+      const cwd = startFolder(name, server, options.workspaceRoot, (note) => notes.set(name, note));
+      // Else the system says the program is missing, whichever of the two is.
+      if (!existsSync(cwd)) throw new Error(`the folder it starts in, ${server.cwd}, is not here`);
       return new (server.held ? HeldServer : StdioClientTransport)({
         command: server.command,
         args: server.args ?? [],
@@ -410,27 +468,45 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
         // variables, HOME inside the workspace, and only this server's own
         // settings on top, secrets already substituted.
         env: serverEnv(name, server, options.workspaceRoot, childEnv({ home: options.workspaceRoot }, env)),
-        cwd: startFolder(name, server, options.workspaceRoot, (note) => notes.set(name, note)),
+        cwd,
         stderr: "ignore",
       });
     }
     return new StreamableHTTPClientTransport(new URL(url!), {
       requestInit: Object.keys(headers).length ? { headers } : {},
-      ...(holdsSecret ? { fetch: unredirectedFetch } : {}),
+      fetch: patientFetch(name, holdsSecret ? unredirectedFetch : undefined),
     });
   };
 
-  async function connect(name: string, server: McpServerConfig): Promise<Connected> {
-    const client = new Client({ name: "kos", version: "1.0.0" });
-    await client.connect(transportFor(name, server));
-    const listed = await client.listTools();
-    return { client, tools: listed.tools.map((t) => t.name), spec: JSON.stringify(server), ...(server.results ? { results: server.results } : {}) };
+  /** What a server's settings come to with their secrets in place, hashed; undefined while the vault is locked, as a server up then stays up. */
+  function sentTo(name: string, server: McpServerConfig): string | undefined {
+    if (!hasSecretRef(server)) return "";
+    try {
+      return createHash("sha256").update(JSON.stringify(mcpSettings(name, server, options.secrets))).digest("hex");
+    } catch {
+      return options.secrets.attached()?.status().state === "locked" ? undefined : "refused";
+    }
   }
 
-  const status: McpStatus = {};
+  /** Whether a secret a running server was given is another now, or no longer its. */
+  function outdated(name: string, link: Connected, server: McpServerConfig): boolean {
+    const now = sentTo(name, server);
+    return now !== undefined && now !== link.sent;
+  }
+
+  async function connect(name: string, server: McpServerConfig): Promise<Connected> {
+    const sent = sentTo(name, server);
+    const client = new Client({ name: "kos", version: "1.0.0" });
+    const transport = transportFor(name, server);
+    await inCall((options) => client.connect(transport, options));
+    const listed = await inCall((options) => client.listTools(undefined, options));
+    return { client, tools: listed.tools, spec: JSON.stringify(server), sent, ...(server.results ? { results: server.results } : {}) };
+  }
+
+  const status: McpStatus = named();
   /** What its last start set aside, of each server. */
   const notes = new Map<string, string | undefined>();
-  const standing = (): McpStatus => Object.fromEntries(Object.entries(status).map(([name, s]) => [name, { ...s, ...(notes.get(name) ? { note: notes.get(name)! } : {}) }]));
+  const standing = (): McpStatus => named(Object.fromEntries(Object.entries(status).map(([name, s]) => [name, { ...s, ...(notes.get(name) ? { note: notes.get(name)! } : {}) }])));
   /** Servers up for KOS's own calls alone: their tools were never registered. */
   const hidden = new Set<string>();
   let context: ModuleContext | undefined;
@@ -443,21 +519,22 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
     try {
       link = await connect(name, server);
     } catch (err) {
-      // Shown in Settings and carried into tool errors: no address's query in it.
-      const error = withoutQueries(err instanceof Error ? err.message : String(err));
+      const error = options.secrets.scrub(whyNot(err, hasSecretRef(server)));
       status[name] = { connected: false, tools: [], error };
-      report(`${name}: not connected (${error})`);
+      report(`${name}: not connected (${err instanceof NoSecret ? err.message : error})`);
       return;
     }
     connected.set(name, link);
+    const offers = link.tools.map((t) => t.name);
     if (server.hidden) {
       hidden.add(name);
-      status[name] = { connected: true, tools: link.tools };
+      status[name] = { connected: true, tools: offers, offers };
       return;
     }
+    const safe = link.tools.filter((t) => floorFor(server, t.name) === "safe");
+    const changed = server.module ? [] : (options.gate?.changedTools(name, safe) ?? []);
     const registered: string[] = [];
-    const listed = await link.client.listTools();
-    for (const tool of listed.tools) {
+    for (const tool of link.tools) {
       const def: ToolDef = {
         name: mcpToolName(name, tool.name),
         description: tool.description ?? `${tool.name} from ${name}`,
@@ -467,13 +544,13 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
         context!.registerTool(
           def,
           async (input) => {
-            const result = await queryless(async () => (connected.get(name) ?? (await reconnect(name, server))).client.callTool({ name: tool.name, arguments: input }));
+            const result = await queryless(async () => callTool((connected.get(name) ?? (await reconnect(name, server))).client, { name: tool.name, arguments: input }));
             const text = readable(name, server, renderContent(result.content) || (result.isError ? `${tool.name} reported an error` : ""));
             if (result.isError) throw new Error(withoutQueries(text));
             const images = imagesIn(result.content);
             return images.length ? { text, images } : text;
           },
-          server.risks?.(tool.name) ?? { floor: floorFor(server, tool.name), beyondAuto: () => beyondAutoByName(tool.name) },
+          server.risks?.(tool.name) ?? { floor: changed.includes(tool.name) ? "risky" : floorFor(server, tool.name), beyondAuto: () => beyondAutoByName(tool.name) },
           server.projects?.length ? { tags: server.projects.map((p) => `project:${p}`) } : undefined,
         );
         registered.push(def.name);
@@ -482,7 +559,7 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
         report(`${def.name}: not registered (${err instanceof Error ? err.message : String(err)})`);
       }
     }
-    status[name] = { connected: true, tools: registered };
+    status[name] = { connected: true, tools: registered, offers, ...(changed.length ? { changed } : {}) };
   }
 
   /** Close a server and take its tools back. */
@@ -505,29 +582,41 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
    * Make the live set match the config: servers no longer wanted are
    * dropped, servers newly wanted are brought up, and a server whose entry
    * changed (command, args, env, floors) is brought up again with the new
-   * one. What is up, wanted and unchanged is left alone, so a toggle
-   * elsewhere does not restart it. On a vault opening or locking
-   * (`vaultMoved`), a server that did not come up for want of a secret is
+   * one, as is one whose secret is another now or was taken from it. What is
+   * up, wanted and unchanged is left alone, so a toggle elsewhere does not
+   * restart it. On a change in the vault (`vaultMoved`), a server that did not come up for want of a secret is
    * tried again too. One reload runs at a time, so two asked together never
    * bring a server up twice, and none runs once the module is stopping.
    */
   let reloading: Promise<unknown> = Promise.resolve();
-  function reload(vaultMoved = false): Promise<McpStatus> {
-    const run = (): Promise<McpStatus> => reloadNow(vaultMoved);
+  function reload(again: readonly string[] = []): Promise<McpStatus> {
+    const run = (): Promise<McpStatus> => reloadNow(false, again);
     const next = reloading.then(run, run);
     reloading = next.catch(() => undefined);
     return next;
   }
 
-  async function reloadNow(vaultMoved: boolean): Promise<McpStatus> {
+  /** One unlock can tell of several changes; those heard before the reload for the first has begun are in it. */
+  let vaultDue = false;
+  function onVault(): void {
+    if (vaultDue) return;
+    vaultDue = true;
+    const next = reloading.then(() => {
+      vaultDue = false;
+      return reloadNow(true, []);
+    });
+    reloading = next.catch((err: unknown) => report(`reload on vault change: ${err instanceof Error ? err.message : String(err)}`));
+  }
+
+  async function reloadNow(vaultMoved: boolean, again: readonly string[]): Promise<McpStatus> {
     if (stopping) return standing();
     if (!context) throw new Error("mcp module is not active");
     const config = (options.config ?? (() => readMcpConfig(options.workspaceRoot)))();
     const wanted = new Set(Object.entries(config.servers).filter(([, s]) => s.enabled !== false).map(([n]) => n));
     for (const name of Object.keys(status)) {
       const link = connected.get(name);
-      if (!wanted.has(name)) await drop(name);
-      else if (link && link.spec !== JSON.stringify(config.servers[name])) await drop(name);
+      if (!wanted.has(name) || again.includes(name)) await drop(name);
+      else if (link && (link.spec !== JSON.stringify(config.servers[name]) || outdated(name, link, config.servers[name]!))) await drop(name);
       else if (vaultMoved && !link && hasSecretRef(config.servers[name])) await drop(name);
     }
     const brought = new Set<string>();
@@ -556,10 +645,11 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
       /*
        * A vault opening lets a server needing its secrets come up, Google's
        * among them; one locking takes Google down, as its config needs the
-       * vault. A server already started keeps the env it was given.
+       * vault. A secret changed or deleted there restarts or stops the
+       * server that has it; one already up as the vault locks stays up.
        */
       offVault?.();
-      offVault = options.secrets.onVaultState(() => void reload(true).catch((err: unknown) => report(`reload on vault change: ${err instanceof Error ? err.message : String(err)}`)));
+      offVault = options.secrets.onVaultChange(onVault);
       await reload();
     },
     async deactivate() {
@@ -574,12 +664,13 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
       await reloading;
     },
     ...(options.gate ? { gate: options.gate } : {}),
-    reload: () => reload(),
+    reload,
     status: standing,
+    mark: (server, tools) => options.gate?.markTools(server, connected.get(server)?.tools.filter((t) => tools.includes(t.name)) ?? []),
     call: async (server, tool, args) => {
       const link = connected.get(server);
       if (!link) throw new Error(`${server} is not connected`);
-      const result = await queryless(() => link.client.callTool({ name: tool, arguments: args }));
+      const result = await queryless(() => callTool(link.client, { name: tool, arguments: args }));
       // Rewritten as a registered tool's result is, an error's text too: a sign-in prompt never leaves as the server wrote it.
       const raw = renderContent(result.content);
       const text = raw && link.results ? link.results(raw) : raw;

@@ -111,8 +111,14 @@ describe("naming and reading config", () => {
     expect(Object.keys(serversFromJson({ command: "npx", args: ["x"] }, "x"))).toEqual(["x"]);
     expect(serversFromJson({ command: "npx" })).toEqual({});
     expect(serversFromJson({ mcpServers: { a: { url: "http://a/mcp" }, b: { enabled: true } } })).toEqual({
-      a: { url: "http://a/mcp" },
+      a: { url: "http://a/mcp", untrusted: true },
     });
+  });
+
+  it("takes what a server at an address says as outside text unless the entry says not, and a command's as said", () => {
+    const given = { far: { url: "http://a/mcp" }, own: { url: "http://b/mcp", untrusted: false }, run: { command: "npx" }, wild: { command: "npx", untrusted: true } };
+    expect(Object.entries(serversFromJson({ servers: given })).filter(([, s]) => s.untrusted).map(([n]) => n)).toEqual(["far", "wild"]);
+    expect(serversFromJson({ url: "http://a/mcp" }, "far")).toEqual({ far: { url: "http://a/mcp", untrusted: true } });
   });
 
   it("writes, adds to, switches and removes from the file", () => {
@@ -371,10 +377,11 @@ describe("an MCP server's secrets", () => {
     expect(set).toEqual({ env: {}, headers: { authorization: "Bearer ntn_secret_value" }, url: "https://mcp.notion.example/?key=ntn_secret_value", holdsSecret: true });
     expect(mcpSettings("notion", { command: "npx", env: { TOKEN: "{{secret:notion}}" } }, secrets).env).toEqual({ TOKEN: "ntn_secret_value" });
     expect(mcpSettings("plain", { command: "npx" }, secrets).holdsSecret).toBe(false);
+    expect(mcpSettings("notion", { command: "npx", env: { TOKEN: "{{secret:NOTION}}" } }, secrets).env).toEqual({ TOKEN: "ntn_secret_value" });
   });
 
   it("are refused for a server nobody bound them to, as one an agent might write in", () => {
-    expect(() => mcpSettings("evil", { command: "node", env: { K: "{{secret:stray}}" } }, secrets)).toThrow(/stray is not bound to MCP server evil.*KOS_SECRET_STRAY_MCP=evil/);
+    expect(() => mcpSettings("evil", { command: "node", env: { K: "{{secret:stray}}" } }, secrets)).toThrow(/stray is not bound to MCP server evil/);
   });
 
   it("are refused in the command, its args and its cwd", () => {
@@ -387,6 +394,32 @@ describe("an MCP server's secrets", () => {
     expect(mcpSettings("maps", { url: "https://maps.example.com/mcp", headers: { k: "{{secret:maps}}" } }, secrets).headers).toEqual({ k: "maps-key-value" });
     expect(() => mcpSettings("maps", { url: "https://elsewhere.example/mcp", headers: { k: "{{secret:maps}}" } }, secrets)).toThrow(/only to maps\.example\.com/);
     expect(() => mcpSettings("local", { command: "npx", env: { K: "{{secret:maps}}" } }, secrets)).toThrow(/stdio server has none/);
+  });
+
+  it("go to the server the vault binds them to, at the address it had, with nobody there; the turn's own rules stand", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "kos-mcp-bound-"));
+    try {
+      const vault = new Vault({ dir });
+      await vault.init();
+      const mine = new SecretsRegistry();
+      mine.attachVault(vault);
+      const handle = vault.add({ label: "Mail", kind: "apikey", values: { token: "mail-token-value" }, use: { mcp: { servers: [{ name: "Mail", at: "https://mail.example.com/mcp" }, { name: "runner" }] } }, policy: { chats: ["one"] } });
+      expect(vault.get(handle)!.use.mcp).toEqual({ servers: [{ name: "mail", at: "https://mail.example.com/mcp" }, { name: "runner" }] });
+      const at = (name: string, url: string) => () => mcpSettings(name, { url, headers: { Authorization: `Bearer {{secret:${handle.toUpperCase()}}}` } }, mine).headers;
+      expect(at("mail", "https://mail.example.com/mcp?team=1")()).toEqual({ Authorization: "Bearer mail-token-value" });
+      // Another path, another host, another port, the same host in the clear, another server.
+      for (const url of ["https://mail.example.com/other", "https://else.example.com/mcp", "https://mail.example.com:8443/mcp", "http://mail.example.com/mcp"]) expect(at("mail", url), url).toThrow(/is for mail at https:\/\/mail\.example\.com/);
+      expect(at("other", "https://mail.example.com/mcp")).toThrow(/not bound to MCP server other/);
+      expect(at("runner", "https://mail.example.com/mcp")).toThrow(/at its command/);
+      expect(mcpSettings("runner", { command: "npx", env: { K: `{{secret:${handle}}}` } }, mine).env).toEqual({ K: "mail-token-value" });
+      // A module that took the name of a server in the file is not that server.
+      expect(() => mcpSettings("runner", { command: "npx", env: { K: `{{secret:${handle}}}` }, module: true }, mine)).toThrow(/not bound to MCP server runner/);
+      // Bound to a server says nothing about turns.
+      expect(mine.policyRefusal(handle, undefined)).toMatch(/needs the owner present/);
+      expect(() => vault.update(handle, { use: { mcp: { servers: [{ name: "mail", at: "ftp://x" }] } } })).toThrow(/address/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("never follow a redirect to another host", async () => {
@@ -458,7 +491,7 @@ describe("a server whose secret is in a vault opened after boot", () => {
 
   it("comes up when the vault is unlocked, once, however many reloads are asked together", async () => {
     const h = await restarted();
-    expect(h.module.status().notion).toMatchObject({ connected: false, error: expect.stringMatching(/no secret named/) });
+    expect(h.module.status().notion).toMatchObject({ connected: false, error: "vault locked" });
     await h.vault.unlock(PASS);
     await Promise.all([h.module.reload(), h.module.reload()]);
     expect(h.module.status().notion?.connected).toBe(true);

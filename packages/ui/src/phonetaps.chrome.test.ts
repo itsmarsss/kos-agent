@@ -606,7 +606,6 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
     ["/settings/memory", ["0 is no limit.", "The cheap model reads your new messages.", "It sees what KOS knows about you only under the tags you allow"]],
     ["/settings/security", ["Sending anything to a site always asks.", "Revoke one and KOS asks again.", "Anyone on this computer can open KOS"]],
     ["/settings/connections/channels", ["Post without asking to you and channels only you can see. Anywhere others read always asks."]],
-    ["/settings/extensions/mcp", ["KOS asks before each of a server's tools runs, until you mark that tool safe."]],
     ["/settings/system", ["Stops every turn and scheduled job until you resume.", "Waits until no chat is mid-turn and no build is running."]],
     ["/settings/models", ["API key, billed by use", ", your subscription"]],
     ["/settings/devices", ["Asks before a session, unless you chose Always allow or Auto's Start sessions too. Click or type on it to pause."]],

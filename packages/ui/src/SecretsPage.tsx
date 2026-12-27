@@ -1,7 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactElement } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import {
   Card,
-  clearSecretValues,
   Count,
   EmptyState,
   FilterBar,
@@ -11,12 +10,9 @@ import {
   listState,
   PageBar,
   PlusIcon,
-  readSecretValues,
   Row,
   RowGroup,
   RowsLoading,
-  SecretField,
-  takeSecretValues,
   toast,
   useListKeys,
   usePaneMode,
@@ -30,9 +26,10 @@ import { useBackCloses } from "./backcloses.js";
 import { useHashParam } from "./hashparams.js";
 import { hrefFor } from "./routes.js";
 import { SecretPane } from "./secretpane.js";
-import { KIND_LOOK, MISMATCH, typedTwice } from "./secretparts.js";
+import { KIND_LOOK } from "./secretparts.js";
 import { refusal, secretsApi, SecretsError } from "./secrets.js";
 import { SecretSheet } from "./SecretSheet.js";
+import { SetupForm, UnlockForm } from "./VaultGate.js";
 import { inUse, KIND_FILTERS, kindCounts, opensByPassphrase, scrubbedWords, secretShown, unlocksWords, whereWords, withSecret, type KindFilter } from "./secretstate.js";
 
 /**
@@ -290,12 +287,14 @@ export function SecretsPage({ conversations = [] }: { conversations?: readonly {
             </p>
           )}
           {status?.state === "absent" && (
-            <SetupCard
-              onDone={(made) => {
-                setStatus(made);
-                void refresh();
-              }}
-            />
+            <Card title="Set up the vault">
+              <SetupForm
+                onDone={(made) => {
+                  setStatus(made);
+                  void refresh();
+                }}
+              />
+            </Card>
           )}
           {status?.state === "locked" && (
             <EmptyState
@@ -384,95 +383,4 @@ function barState(status: VaultStatus | null, onUnlocked: (s: VaultStatus) => vo
       children: <UnlockForm status={status} onDone={onUnlocked} />,
     },
   };
-}
-
-/** The passphrase, in the details card: read, and cleared only once it has worked, so a failed try keeps what was typed. */
-function UnlockForm({ status, onDone }: { status: VaultStatus; onDone: (s: VaultStatus) => void }): ReactElement {
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const submit = async (e: FormEvent<HTMLFormElement>): Promise<void> => {
-    e.preventDefault();
-    const form = e.currentTarget;
-    const { passphrase } = readSecretValues(form);
-    if (!passphrase) return setError("Type the passphrase.");
-    setBusy(true);
-    try {
-      const opened = await secretsApi.unlock(passphrase);
-      clearSecretValues(form);
-      setError(null);
-      onDone(opened);
-    } catch (err) {
-      setError(refusal(err));
-      // Kept for a retry (KOS restarting, say), and selected, so a mistyped one is typed over rather than added to.
-      form.querySelector<HTMLInputElement>("input[data-secret]")?.select();
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <div className="secret-unlock">
-      {status.problem && (
-        <p className="secret-warn" role="alert">
-          {status.problem}
-        </p>
-      )}
-      {status.atLogin && <p className="secret-warn">{status.atLogin}</p>}
-      {opensByPassphrase(status) && (
-        <form aria-label="Unlock the vault" data-autofocus="" onSubmit={(e) => void submit(e)} autoComplete="off">
-          <div className="secret-reveal-row">
-            <SecretField label="Passphrase" name="passphrase" />
-            <button type="submit" className="btn btn--primary" disabled={busy}>
-              Unlock
-            </button>
-          </div>
-          {error && (
-            <p className="field-error" role="alert">
-              {error}
-            </p>
-          )}
-        </form>
-      )}
-    </div>
-  );
-}
-
-/** No vault yet: made here, with a passphrase or a key file. */
-function SetupCard({ onDone }: { onDone: (s: VaultStatus) => void }): ReactElement {
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const submit = async (e: FormEvent<HTMLFormElement>): Promise<void> => {
-    e.preventDefault();
-    if (!typedTwice(e.currentTarget, "passphrase", "again")) return setError(MISMATCH);
-    const { passphrase } = takeSecretValues(e.currentTarget);
-    setError(null);
-    setBusy(true);
-    try {
-      const made = await secretsApi.init(passphrase);
-      toast.success("Vault made");
-      onDone(made);
-    } catch (err) {
-      setError(refusal(err));
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <Card title="Set up the vault">
-      <form className="secret-gate-form" onSubmit={(e) => void submit(e)} autoComplete="off">
-        <p className="hint">With a passphrase it locks after each start; forget it and the secrets are gone.</p>
-        <div className="secret-gate-row">
-          <SecretField label="Passphrase (optional)" name="passphrase" newPassword />
-          <SecretField label="Type it again" name="again" newPassword />
-          <button type="submit" className="btn btn--primary" disabled={busy}>
-            Create vault
-          </button>
-        </div>
-        {error && (
-          <p className="field-error" role="alert">
-            {error}
-          </p>
-        )}
-      </form>
-    </Card>
-  );
 }

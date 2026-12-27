@@ -359,11 +359,21 @@ export interface McpServerInfo {
   transport: "stdio" | "http";
   /** The command line, or the URL. */
   command: string;
+  /** A URL without its query, which a secret is bound to it by. */
+  at?: string;
   enabled: boolean;
   risk: "safe" | "risky";
+  /** A tool it adds later could run unasked: the whole server is safe, or a glob is. */
+  safeAhead?: boolean;
   /** Floors the owner set per tool, by name or glob. */
   floors: Record<string, "safe" | "risky">;
   projects: string[];
+  /** What its tools return is outside text. */
+  untrusted?: boolean;
+  /** The header its token goes in and the secret it is, by handle; `own` when no other server or place has that secret. */
+  token?: { header: string; secret: string; own: boolean };
+  /** Its tools by its own names, each asking first (risky) or run unasked (safe); `changed`, a safe one that asks as it is not what was marked. */
+  offers?: { name: string; floor: "safe" | "risky"; changed?: boolean }[];
   /** The owner's word on the entry: one KOS did not write waits on an ask before it starts. Absent from an older host. */
   approval?: { state: "approved" | "waiting" | "refused" | "unreadable"; ask?: number };
   /** Set once the server was asked to come up. */
@@ -1745,6 +1755,9 @@ export class FieldError extends Error {
   }
 }
 
+/** A change that had a secret to keep, refused as the vault is not open: nothing was written. */
+export class VaultShutError extends Error {}
+
 /** The field a refusal is about, when it is about one; a form puts the words there. */
 export function fieldErrorOf(err: unknown, field: string): string | null {
   return err instanceof FieldError && err.field === field ? err.message : null;
@@ -1761,14 +1774,15 @@ export class UnreadError extends Error {
   }
 }
 
-export async function readRefusal(res: Response, path: string): Promise<{ message: string; field?: string; problem?: NameProblem; unread?: string }> {
+export async function readRefusal(res: Response, path: string): Promise<{ message: string; field?: string; problem?: NameProblem; unread?: string; vault?: string }> {
   const text = await res.text();
   try {
-    const body = JSON.parse(text) as { error?: unknown; field?: unknown; problem?: unknown; unread?: unknown };
+    const body = JSON.parse(text) as { error?: unknown; field?: unknown; problem?: unknown; unread?: unknown; vault?: unknown };
     if (typeof body.error === "string" && body.error.trim()) {
       return {
         message: body.error,
         ...(typeof body.unread === "string" ? { unread: body.unread } : {}),
+        ...(typeof body.vault === "string" ? { vault: body.vault } : {}),
         ...(typeof body.field === "string" ? { field: body.field } : {}),
         ...(typeof body.problem === "string" ? { problem: body.problem as NameProblem } : {}),
       };
@@ -2087,6 +2101,7 @@ async function post<T>(path: string, body: unknown = {}): Promise<T> {
     const refused = await readRefusal(res, path);
     if (refused.field && refused.problem) throw new FieldError(refused.message, refused.field, refused.problem);
     if (refused.unread !== undefined) throw new UnreadError(refused.message, refused.unread);
+    if (refused.vault !== undefined) throw new VaultShutError(refused.message);
     throw new Error(refused.message);
   }
   return (await res.json()) as T;
@@ -2259,9 +2274,12 @@ export const api = {
   addMcpFromCatalog: (input: { listing: CatalogMcpListing; name?: string; choice: { package?: number; remote?: number }; values: Record<string, string>; risk?: "safe" | "risky" }) =>
     post<{ added: string[] }>("/api/mcp/catalog", input),
   /** One server by name, or a pasted config in KOS's or Claude Code's shape. */
-  addMcpServer: (input: { name?: string; server?: Record<string, unknown>; json?: string }) =>
+  /** `token` goes to the vault, in Authorization as a bearer's or alone in `header`; a VaultShutError when it cannot. */
+  addMcpServer: (input: { name?: string; server?: Record<string, unknown>; json?: string; token?: string; header?: string }) =>
     post<{ added: string[]; status: Record<string, { connected: boolean; tools: string[]; error?: string }> }>("/api/mcp/add", input),
-  removeMcpServer: (name: string) => post<{ removed: string }>("/api/mcp/remove", { name }),
+  changeMcpServer: (input: { name: string; token?: string; header?: string; untrusted?: boolean; allAsk?: boolean; tools?: Record<string, "safe" | "risky"> }) =>
+    post<{ name: string; connected?: boolean; error?: string }>("/api/mcp/change", input),
+  removeMcpServer: (name: string, secret = false) => post<{ removed: string }>("/api/mcp/remove", { name, ...(secret ? { secret } : {}) }),
   setMcpServerEnabled: (name: string, enabled: boolean) =>
     post<{ name: string; enabled: boolean; connected?: boolean; tools?: string[]; error?: string }>("/api/mcp/enable", { name, enabled }),
   setSkillEnabled: (name: string, enabled: boolean) =>

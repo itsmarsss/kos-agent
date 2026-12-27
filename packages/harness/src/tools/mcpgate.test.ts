@@ -71,6 +71,22 @@ describe("which servers of mcp.json may start", () => {
     expect(asked()).toHaveLength(2);
   });
 
+  it("changes the record only while it holds it, so the host and the kos command lose nothing of each other's", () => {
+    approveAll();
+    const before = readFileSync(serverRecordFile(), "utf8");
+    const lock = `${serverRecordFile()}.lock`;
+    writeFileSync(lock, `${process.pid}\n`);
+    try {
+      expect(() => approveServers(root, { late: { command: "late" } })).toThrow(/another KOS process/);
+      expect(readFileSync(serverRecordFile(), "utf8")).toBe(before);
+    } finally {
+      rmSync(lock);
+    }
+    approveServers(root, { late: { command: "late" } });
+    expect(existsSync(lock)).toBe(false);
+    expect(readFileSync(serverRecordFile(), "utf8")).toContain('"late"');
+  }, 15_000);
+
   it("asks once for a new one, showing all it would run, as good as full access", () => {
     approveAll();
     plant({ a: A, planted: PLANTED });
