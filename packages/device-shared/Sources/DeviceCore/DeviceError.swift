@@ -38,10 +38,13 @@ public enum ErrorCode: String, Codable, Sendable {
 public struct DeviceError: Error, Equatable, Sendable {
   public let code: ErrorCode
   public let message: String
+  /// What the log says of it, for anyone to read: the message, unless that holds words from the other end.
+  public let logged: String
 
-  public init(_ code: ErrorCode, _ message: String) {
+  public init(_ code: ErrorCode, _ message: String, logged: String? = nil) {
     self.code = code
     self.message = message
+    self.logged = logged ?? message
   }
 
   public static func badRequest(_ message: String) -> DeviceError {

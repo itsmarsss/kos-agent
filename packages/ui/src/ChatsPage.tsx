@@ -15,7 +15,7 @@ import { createPortal } from "react-dom";
 
 import { AnimatePresence, LayoutGroup, m } from "motion/react";
 import { fileRef, runningTail, timeWords, stepMechanics, summarizeAction, timeMarks, type UndoTurn } from "@kos/shared";
-import { announce, backIn, BrowserRecognizer, dictated, browserSpeech, ChatFlags, COMPOSER_ROWS, type Crumb, GrowMore, heldItems, HEARD_MARK_ID, type HeardMark, HoldMore, Menu, type MenuItem, MessageBox, micAccess, NavIcon, NotFound, PageBar, rise, showAt, stoppingWords, toast, TranscriptLoading, Unconfirmed, type Recognizer, useAutoGrow, useBoxVoice, useGrowing, useHeardBox, wordsIn, newDrafts, useHeldMenu, VoiceNote, useSheetMode, useStopping, Waiting } from "@kos/kit";
+import { announce, backIn, BrowserRecognizer, dictated, browserSpeech, ChatFlags, COMPOSER_ROWS, type Crumb, GrowMore, heldItems, HEARD_MARK_ID, type HeardMark, HoldMore, keptInChat, Menu, type MenuItem, MessageBox, micAccess, NavIcon, NotFound, PageBar, rise, showAt, stoppingWords, toast, TranscriptLoading, Unconfirmed, type Recognizer, useAutoGrow, useBoxVoice, useGrowing, useHeardBox, wordsIn, newDrafts, useHeldMenu, VoiceNote, useSheetMode, useStopping, Waiting } from "@kos/kit";
 import { keep, peek } from "./resource.js";
 import { voiceConsent } from "./voiceconsent.js";
 import { ArchiveIcon, type BlockActions, Chips, Field, MessageTime, SearchField, SheetFoot, When, Timed, TimeLine, card, ChevronLeft, CloseIcon, ComposeIcon, CopyIcon, Count, ease, EditIcon, EmptyState, Face, faceLookOf, ForkIcon, HashIcon, IconButton, KOS_SEED, listItem, Markdown, MentionNames, moodOf, MoreIcon, PanelIcon, RefChip, spring, stagger, StatusDot, useFocusTrap, useKosLook, useOverlayScroll, WorkingDots, WrenchIcon } from "@kos/kit";
@@ -210,8 +210,21 @@ export const chatSecrets: Offers = new Map();
 /** Each message that did not reach KOS, by the bubble that says so in its chat, for its Retry and Edit. */
 export const chatUnsent = new Map<string, Map<ChatEvent, Given>>();
 
-/** A chat's events as KOS has them, with the owner's messages that did not reach it after them. */
-const withUnsent = (id: string, events: ChatEvent[]): ChatEvent[] => [...events, ...(chatUnsent.get(id)?.keys() ?? [])];
+/** A chat's events as KOS has them, with the owner's messages that did not reach it among them, each where it was sent. */
+function withUnsent(id: string, events: ChatEvent[]): ChatEvent[] {
+  const all = [...events];
+  for (const e of chatUnsent.get(id)?.keys() ?? []) {
+    const sent = timeOf(e);
+    const next = all.findIndex((x) => timeOf(x) > sent);
+    all.splice(next < 0 ? all.length : next, 0, e);
+  }
+  return all;
+}
+const timeOf = (e: ChatEvent): number => (e.kind === "message" ? (e.at ?? 0) : 0);
+/** Whether KOS has it: its place in the chat, and the owner's turns, are counted by those alone. */
+const reached = (e: ChatEvent): boolean => e.kind !== "message" || e.unsent === undefined;
+/** Whether it is one of the owner's turns, as rewind counts them. */
+const isTurn = (e: ChatEvent): boolean => e.kind === "message" && e.role === "you" && reached(e);
 
 /** How long a heard message waits to hear whether KOS works a device of the owner's: past it, it is taken as heard over that work. */
 const WORK_ASKED_MS = 2_000;
@@ -583,12 +596,16 @@ export function ChatsPage({
     });
   };
   const showChat = (id: string, got: Awaited<ReturnType<typeof api.conversation>>): void => {
-    setEvents(withUnsent(id, got.events));
+    setEvents(got.events);
     const next = { earlier: got.earlier ?? 0, ownerAbove: got.ownerAbove ?? 0 };
     setCut((now) => (now.earlier === next.earlier && now.ownerAbove === next.ownerAbove ? now : next));
   };
   /** When the chat on screen was opened, on the page's clock: what its placeholder's wait is counted from. */
   const openedAt = useRef(performance.now());
+  // What is on screen belongs to a conversation. Keyed only on id and stamp,
+  // returning to a chat mid-turn matched the key it was last loaded under and
+  // skipped the fetch, leaving another conversation's transcript on screen.
+  const [loadedFor, setLoadedFor] = useState<{ id: string; stamp: number } | null>(null);
   /** The chat whose first read failed, and a count that reads it again on Retry. */
   const [unread, setUnread] = useState<string | null>(null);
   const [retries, setRetries] = useState(0);
@@ -709,7 +726,9 @@ export function ChatsPage({
    * transcript's copy waits until the turn hands over.
    */
   const liveHasSteps = live?.steps.some((s) => s.kind === "tool") === true;
-  const visible = [...seeded, ...(liveHasSteps ? events.slice(0, runningTail(events)) : events)];
+  const inChat = liveHasSteps ? events.slice(0, runningTail(events)) : events;
+  // Until the chat is read, its placeholder stands alone.
+  const visible = [...seeded, ...(activeId && (loadedFor?.id === activeId || unread === activeId) ? withUnsent(activeId, inChat) : inChat)];
   /**
    * Where each turn's Undo shows: KOS's last reply to the owner's message it
    * answered, with that message's place for taking the chat back to before
@@ -724,7 +743,7 @@ export function ChatsPage({
     });
     let owner = lastLine >= 0 ? -1 : cut.ownerAbove - 1;
     visible.forEach((e, i) => {
-      if (e.kind === "message" && e.role === "you" && i > lastLine) owner++;
+      if (isTurn(e) && i > lastLine) owner++;
       const at = anchors.get(i);
       // A yes that ran after its turn ended answered no message of the owner's: nothing to go back to.
       if (at) undoAt.set(i, { turn: at.turn, ...(owner >= 0 && i > lastLine && !at.turn.startsWith("approval-") ? { rewind: owner } : {}) });
@@ -787,12 +806,6 @@ export function ChatsPage({
    * means one poll upstream keeps every open thread current.
    */
   const stamp = active?.updatedAt ?? 0;
-  // What is on screen belongs to a conversation. Keyed only on id and stamp,
-  // returning to a chat mid-turn matched the key it was last loaded under and
-  // skipped the fetch, leaving another conversation's transcript on screen.
-  const [loadedFor, setLoadedFor] = useState<{ id: string; stamp: number } | null>(
-    null,
-  );
   // A turn ending is worth a reload straight away rather than at the next
   // poll, which is up to five seconds later. The store says so directly: a
   // ref written during render gave the wrong answer under StrictMode, which
@@ -831,7 +844,7 @@ export function ChatsPage({
     if (!kept) return;
     const id = activeId;
     startTransition(() => {
-      setEvents(withUnsent(id, kept.events));
+      setEvents(kept.events);
       setCut({ earlier: kept.earlier, ownerAbove: kept.ownerAbove });
       setLoadedFor({ id, stamp: Number.NaN });
     });
@@ -1379,8 +1392,8 @@ export function ChatsPage({
       if (home === "bubble") {
         const kept: ChatEvent = { ...bubble, unsent: msg };
         chatUnsent.set(target, new Map([...(chatUnsent.get(target) ?? []), [kept, { text, files, ...(heard ? { heard } : {}), ...(typedOn ? { byHand: true } : {}) }]]));
-        setEvents((e) => [...e.filter((x) => x !== bubble), kept]);
-      } else setEvents((e) => e.filter((x) => x !== bubble));
+      }
+      setEvents((e) => e.filter((x) => x !== bubble));
       // A command or an aside has no bubble to hold why it did not go: a note in the thread, kept until put away.
       if (seen && (looksLikeCommand || aside)) setNotes((n) => [...n, { id: Date.now(), text: msg }]);
       if (home === "composer") {
@@ -1390,7 +1403,7 @@ export function ChatsPage({
         const to = theirs || seen ? target : (activeIdRef.current ?? target);
         box.put(backIn(box.now(to), [{ words, ...(heard ? { mark: heard } : {}), ...(typedOn || words !== text ? { byHand: true } : {}) }]), to);
         attachments.restore(files, to);
-        if (!seen) onNotice(theirs ? `Not sent: kept in ${theirs.title || "its chat"}.` : msg);
+        if (!seen) onNotice(theirs ? keptInChat(theirs.title, msg) : msg);
       }
     } finally {
       if (aside) setAsides((a) => a.filter((x) => x !== aside));
@@ -1521,6 +1534,7 @@ export function ChatsPage({
     session: overWork,
     stoppable: running,
     stopSaid: stop,
+    stopping: stopping !== undefined,
     send: (text, { duringSession }) => void send({ text, heard: { duringSession, at: [Date.now()] } }),
     go: () => void send(),
     away: (text, { duringSession, at = [Date.now()], edited }, whole) => {
@@ -1686,11 +1700,12 @@ export function ChatsPage({
     const here = chatUnsent.get(activeId ?? "");
     const was = here?.get(e) ?? { text: e.text };
     here?.delete(e);
-    setEvents((all) => all.filter((x) => x !== e));
+    // Not among what KOS has: only drawn anew.
+    setEvents((all) => [...all]);
     return was;
   };
 
-  const renderEvent = (e: ChatEvent, i: number, turn: number, lastAt?: number): ReactElement => {
+  const renderEvent = (e: ChatEvent, i: number, turn: number, lastAt?: number, found = false): ReactElement => {
     if (e.kind === "tool") {
       return (
         <ToolCall
@@ -1726,7 +1741,7 @@ export function ChatsPage({
     }
 
     const undoable = undoAt.get(i);
-    const said = <MessageTurn key={i} event={e} turn={turn} actions={blockActions} linkFor={linkFor} busy={rewinding} onTurn={onTurn} found={i === foundAt} {...(lastAt !== undefined ? { lateAfter: lastAt } : {})} {...(undoable ? { undoTurn: undoable.turn, onUndo: openUndo } : {})} />;
+    const said = <MessageTurn key={i} event={e} turn={turn} actions={blockActions} linkFor={linkFor} busy={rewinding} onTurn={onTurn} found={found} {...(lastAt !== undefined ? { lateAfter: lastAt } : {})} {...(undoable ? { undoTurn: undoable.turn, onUndo: openUndo } : {})} />;
     if (e.kind !== "message" || e.unsent === undefined) return said;
     return (
       <Fragment key={i}>
@@ -2692,17 +2707,20 @@ export function ChatsPage({
                   let owner = lastLine >= 0 ? -1 : cut.ownerAbove - 1;
                   // The latest time said so far, to tell a message sent before the ones above it.
                   let lastAt: number | undefined;
+                  let place = cut.earlier - seeded.length;
                   return visible.map((e, i) => {
-                    const turn = e.kind === "message" && e.role === "you" && i > lastLine ? ++owner : -1;
+                    const at = place;
+                    if (reached(e)) place += 1;
+                    const turn = isTurn(e) && i > lastLine ? ++owner : -1;
                     const mark = marks[i];
                     const before = lastAt;
                     if (e.kind === "message" && e.at) lastAt = Math.max(lastAt ?? 0, e.at);
                     return (
                       <Fragment key={i}>
                         {/* Where this message starts, by its place in the transcript: what Back to the thread finds it again by (scrollmemory.ts). */}
-                        <span className="thread-anchor" data-anchor={i < seeded.length ? `seed:${i}` : String(cut.earlier + i - seeded.length)} aria-hidden="true" />
+                        <span className="thread-anchor" data-anchor={i < seeded.length ? `seed:${i}` : `${at}${reached(e) ? "" : "+"}`} aria-hidden="true" />
                         {mark && <TimeLine mark={mark} />}
-                        {renderEvent(e, i, turn, before)}
+                        {renderEvent(e, i, turn, before, reached(e) && at - cut.earlier === foundAt)}
                       </Fragment>
                     );
                   });

@@ -5,6 +5,7 @@ import { useEffect, useState, type ReactElement } from "react";
 import { createRoot } from "react-dom/client";
 
 import { ask, minutesWords } from "./pages.js";
+import { SameCode } from "./samecode.js";
 import type { ConsentRequest } from "./worker.js";
 
 /**
@@ -129,7 +130,9 @@ function Countdown({ waitMs, expiresAt }: { waitMs: number; expiresAt: number })
 createRoot(document.getElementById("root")!).render(
   <LazyMotion features={domMax} strict>
     <MotionConfig reducedMotion="user">
-      <Consent />
+      <SameCode>
+        <Consent />
+      </SameCode>
     </MotionConfig>
   </LazyMotion>,
 );

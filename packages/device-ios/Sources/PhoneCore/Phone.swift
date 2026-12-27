@@ -420,7 +420,7 @@ public final class Phone: ObservableObject {
     // Spoken words go alone: a question asked hands-free (Ask KOS) takes no file the owner did not see go with it.
     voice.send = { [weak self] words, duringSession, byHand in
       guard let chat = self?.chat else { return }
-      if chat.usable { chat.sayHeard(words) } else { chat.keep(words, duringSession: duringSession, box: byHand ? .append : .afterHeard, why: VoiceCommand.offlineWords) }
+      if chat.usable { chat.sayHeard(words) } else { chat.keep(words, duringSession: duringSession, box: .unsent(duringSession: duringSession, byHand: byHand), why: VoiceCommand.offlineWords) }
     }
     // Dictated on to the box: they wait there, or go with it when Send ended them.
     voice.join = { [weak self] words, duringSession, thenSend in

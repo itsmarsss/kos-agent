@@ -1,5 +1,4 @@
 import AppKit
-import Combine
 import DeviceCore
 import DeviceLink
 import DeviceUI
@@ -22,7 +21,6 @@ final class HomeWindow: NSObject, NSWindowDelegate {
   /// The window has a place on screen: one it was given before, or one it was centred in.
   private var placed = false
   private var refresher: Timer?
-  private var watches: [AnyCancellable] = []
   /// Apps installed on this Mac, by bundle id, found when the window opens.
   private var installed: Set<String> = []
   /// Each app's entry, made once, so the lists keep the same icons and compare equal.
@@ -50,23 +48,12 @@ final class HomeWindow: NSObject, NSWindowDelegate {
     model.actions.close = { [weak self] in self?.window.performClose(nil) }
     model.actions.minimize = { [weak self] in self?.window.miniaturize(nil) }
     model.actions.copyLog = { [weak self] in self?.copyLog() }
-    watches = [
-      // A pasted pairing link fills the address and the code.
-      model.$address.sink { [weak self] text in self?.readLink(text) },
-    ]
   }
 
   var isVisible: Bool { window.isVisible }
 
   func show(prefill link: PairingLink? = nil) {
-    if let link {
-      model.showPairing = true
-      model.address = link.address.base.absoluteString
-      model.code = link.code
-      say("Check this is your KOS, then press Pair.")
-    } else if model.note.isEmpty {
-      say("")
-    }
+    if let link { model.open(link) }
     findInstalledApps()
     refreshSystem()
     refresher?.invalidate()
@@ -174,46 +161,35 @@ final class HomeWindow: NSObject, NSWindowDelegate {
 
   // MARK: Pairing
 
-  private func readLink(_ text: String) {
-    let typed = text.trimmingCharacters(in: .whitespaces)
-    model.devicesPage = typed.isEmpty ? nil : (try? KOSAddress(typed))?.devicesPage
-    guard let link = try? PairingLink.parse(text) else { return }
-    model.address = link.address.base.absoluteString
-    model.code = link.code
-    say("Check this is your KOS, then press Pair.")
-  }
-
   private func pair() {
     let link: PairingLink
     do {
-      link = try PairingLink(address: KOSAddress(model.address), code: model.code)
-    } catch let error as DeviceError {
-      return say(error.message, failed: true)
+      link = try model.entered()
     } catch {
-      return say(error.localizedDescription, failed: true)
+      return failed(error)
     }
     let label = model.name.trimmingCharacters(in: .whitespaces)
     model.busy = true
-    say("Pairing with \(link.address.display)…")
+    model.say("Pairing with \(link.address.display)…")
     Task {
       defer { model.busy = false }
       do {
         let pairing = try await PairingClient.pair(link, name: label.isEmpty ? "Mac" : label, platform: "macos")
         model.showPairing = false
         model.code = ""
-        say("")
+        model.say("")
         onPaired?(pairing)
-      } catch let error as DeviceError {
-        say(error.message, failed: true)
       } catch {
-        say(error.localizedDescription, failed: true)
+        failed(error)
       }
     }
   }
 
-  private func say(_ text: String, failed: Bool = false) {
-    model.note = text
-    model.noteFailed = failed
+  /// Why no pairing was made, in the window, and in the log without what KOS itself said.
+  private func failed(_ error: Error) {
+    let refused = error as? DeviceError
+    Log.pairing.error("did not pair: \(refused?.logged ?? error.localizedDescription, privacy: .public)")
+    model.say(refused?.message ?? error.localizedDescription, failed: true)
   }
 
   // MARK: Permissions

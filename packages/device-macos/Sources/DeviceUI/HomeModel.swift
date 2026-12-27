@@ -283,12 +283,16 @@ public final class HomeModel: ObservableObject {
 
   // The pairing form.
   @Published public var showPairing = false
-  @Published public var address = ""
+  /// The address typed. A pairing link pasted here fills the form and leaves its own plain address: read once the
+  /// link has landed, since what a subscriber sets while it is on its way is written over.
+  @Published public var address = "" { didSet { if address != oldValue { readAddress(before: oldValue) } } }
   @Published public var code = ""
   @Published public var name = ""
   @Published public var note = ""
   @Published public var noteFailed = false
   @Published public var busy = false
+  /// Counts the links opened, so the window goes to the form for each, also when it is up already.
+  @Published public private(set) var linksOpened = 0
 
   @Published public var page: HomePage = .home
 
@@ -325,6 +329,48 @@ public final class HomeModel: ObservableObject {
   public static let safety = URL(string: "https://github.com/itsmarsss/kos-agent/blob/main/docs/computer.md#security-model")!
 
   public init() {}
+
+  /// A pairing link opened from elsewhere, in the form for the owner to check. One opened while another pairs is let
+  /// go, as on iPhone: that pairing's end closes the form.
+  public func open(_ link: PairingLink) {
+    guard !busy else { return }
+    page = .home
+    showPairing = true
+    fill(link)
+    linksOpened += 1
+  }
+
+  /// What Pair pairs with: the form as it stands. No Mac pairing has a pin (`fill`).
+  public func entered() throws -> PairingLink {
+    try PairingLink(address: KOSAddress(address), code: code)
+  }
+
+  public func say(_ text: String, failed: Bool = false) {
+    note = text
+    noteFailed = failed
+  }
+
+  private func readAddress(before: String) {
+    devicesPage = address.trimmingCharacters(in: .whitespaces).isEmpty ? nil : (try? KOSAddress(address))?.devicesPage
+    do {
+      guard let link = try PairingLink.parse(address) else { return }
+      if link.pin != nil { address = before }
+      fill(link)
+    } catch {
+      say((error as? DeviceError)?.message ?? error.localizedDescription, failed: true)
+    }
+  }
+
+  /// The link into the form; one with a pin leaves the form as it was. A pin has a certificate taken that no authority
+  /// vouches for, which only a phone does, over Wi-Fi, once the owner has compared its words.
+  private func fill(_ link: PairingLink) {
+    guard link.pin == nil else {
+      return say("That link is for a phone. For a Mac, press Copy link in KOS.", failed: true)
+    }
+    address = link.address.base.absoluteString
+    code = link.code
+    say("Check this is your KOS, then press Pair.")
+  }
 
   public func granted(_ grant: Grant) -> Bool {
     grant == .screen ? screenGranted : inputGranted
