@@ -48,6 +48,10 @@ describe.skipIf(!READY)("the side panel's header", () => {
       }
       await read(`void (document.documentElement.dataset.theme = ${JSON.stringify(was)})`);
     };
+    const pressMarks = async (): Promise<void> => {
+      const marks = await read<{ x: number; y: number }>(`(() => { const r = document.querySelector(".chat-head-marks").getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+      for (const type of ["mousePressed", "mouseReleased"]) await devtools.send("Input.dispatchMouseEvent", { type, ...marks, button: "left", clickCount: 1 }, panel);
+    };
     const messages = [
       { role: "you", text: "What is still open for Friday?" },
       { role: "kos", text: "Two things are open:\n\n1. **Release notes**: Ana has the draft\n2. **Rollback test**: not run since `v2.3`\n\nWant me to run the rollback test?" },
@@ -85,6 +89,11 @@ describe.skipIf(!READY)("the side panel's header", () => {
     await status({ outside: true, waiting: "approval" });
     await settles(HEAD, ["KOS 2", NAME, "2 waiting on you, Read outside text"], "two asks and outside text");
     await shoot("both");
+    await pressMarks();
+    await settles(`[...document.querySelectorAll(".kos-menu-head, .kos-menu-row")].map((e) => e.textContent)`, ["Read outside text", "Trust this chat again", "2 waiting on you"], "the marks' menu");
+    await shoot("card");
+    await read(`document.querySelectorAll(".kos-menu-row")[1].click()`);
+    await settles(`document.activeElement.className.includes("kos-ask")`, true, "at the first ask");
     await call("chat.settled", { approval: "a1" });
     await call("chat.settled", { approval: "a2" });
     await status({ outside: true });
@@ -92,10 +101,8 @@ describe.skipIf(!READY)("the side panel's header", () => {
     await shoot("outside");
 
     // The globe's menu: the chat trusted again, by a call of its own.
-    const marks = await read<{ x: number; y: number }>(`(() => { const r = document.querySelector(".chat-head-marks").getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
-    for (const type of ["mousePressed", "mouseReleased"]) await devtools.send("Input.dispatchMouseEvent", { type, ...marks, button: "left", clickCount: 1 }, panel);
+    await pressMarks();
     await settles(`document.querySelector(".kos-menu")?.innerText.replace(/\\s+/g, " ").trim() ?? ""`, "Read outside text Trust this chat again", "the menu");
-    await shoot("card");
     await read(`document.querySelector(".kos-menu-row").click()`);
     await until(() => events.some((e) => e.name === "chat.trust" && e.data["chat"] === "c1"));
     // No Stop is lifted by it: only the owner's own words to KOS are kept as said.

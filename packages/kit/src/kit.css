@@ -1414,7 +1414,6 @@ p.list-loading { padding: 4px 0; }
 button.status-chip { font: inherit; font-size: var(--text-sm); font-weight: 500; cursor: pointer; }
 button.status-chip:hover { border-color: var(--line-strong); }
 button.status-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.status-chip--warn { color: var(--warn); }
 .page-bar[data-narrow] .page-bar-hint { display: none; }
 .page-bar-caret { display: inline-flex; flex: none; color: var(--faint); transition: transform var(--hover); }
 .page-bar-title-btn[aria-expanded="true"] .page-bar-caret { transform: rotate(180deg); }
@@ -1439,7 +1438,7 @@ button.status-chip:focus-visible { outline: 2px solid var(--accent); outline-off
 .status-chip--editing, .status-chip--saving { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 30%, transparent); background: var(--accent-dim); }
 .status-chip--live { color: var(--ok); }
 .status-chip--working { color: var(--accent); }
-.status-chip--needs { color: var(--warn); }
+.status-chip--needs, .status-chip--warn { color: var(--warn); }
 .status-chip--failed { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 30%, transparent); }
 
 /* —— a chat's header (ChatHead): sizes held to CHAT_HEAD_LOOK (shared chatpieces.ts) by ChatHead.test.tsx —— */
