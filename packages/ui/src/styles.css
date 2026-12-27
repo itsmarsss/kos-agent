@@ -702,8 +702,8 @@ body:has(.modal-wrap, .pal-wrap, .preview-wrap) .kos-toasts {
   }
   :root:has(.host-banner) .phonebar .brand { visibility: hidden; }
 }
-/* The chats say it themselves, in the phone's header or at the foot of the sidebar: heard here still, not drawn over the chat's name. */
-:root:has(.chat-head, .chats:not(.is-narrow)) .host-banner--away {
+/* The chats say it themselves, in the phone's header or at the foot of the sidebar, unless it is folded to its rail: heard here still, not drawn over the chat's name. */
+:is(:root:has(.chat-head), :root:not([data-sidebar="rail"]):has(.chats:not(.is-narrow))) .host-banner--away {
   inset: 0 auto auto 0;
   width: 1px;
   min-height: 0;

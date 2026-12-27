@@ -250,6 +250,23 @@ describe.skipIf(!CHROME)("a chat's header on the dashboard, in a real Chrome", (
     }
   }, 120_000);
 
+  it("says KOS cannot be reached wherever it is so: the sidebar folded to its rail, and typing on a phone on its side", async () => {
+    const pill = `(() => { const r = document.querySelector(".host-banner--away").getBoundingClientRect(); return r.width > 40 && r.height > 20; })()`;
+    await show("away", 1280);
+    expect(await value(pill)).toBe(false);
+    await value(`(document.documentElement.dataset.sidebar = "rail", true)`);
+    expect(await value(pill)).toBe(true);
+    await shoot("dash-1280-rail-dark");
+    await value(`(delete document.documentElement.dataset.sidebar, true)`);
+    for (const [name, drawn] of [["away", true], ["rest", false]] as const) {
+      await show(name, 380);
+      await raw("Emulation.setDeviceMetricsOverride", { width: 720, height: 360, deviceScaleFactor: 2, mobile: true, screenOrientation: { type: "landscapePrimary", angle: 90 } });
+      await value(`(document.querySelector(".chats-composer textarea").focus(), true)`);
+      await pause(300);
+      expect(await value(`document.querySelector(".chat-head").getBoundingClientRect().height > 0`), name).toBe(drawn);
+    }
+  }, 60_000);
+
   it("keeps a desk's bar, with a chip only for what wants the owner, one never hiding the other, and the facts under the ⋯", async () => {
     const chips: Partial<Record<keyof typeof SCENES, string>> = { needs: "Needs you", both: "Needs you, Read outside text", outside: "Read outside text", long: "Needs you, Read outside text" };
     for (const name of Object.keys(SCENES) as (keyof typeof SCENES)[]) {

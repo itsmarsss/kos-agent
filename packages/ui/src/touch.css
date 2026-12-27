@@ -547,8 +547,8 @@
 }
 
 @media (pointer: coarse) and (max-height: 500px) and (orientation: landscape) {
-  /* Typing, the head goes too: the list and the bar are back when the keyboard is. */
-  .chats:has(.chats-composer textarea:focus) :is(.chats-view-head, .chat-head) {
+  /* Typing, the head goes too, unless it says KOS cannot be reached: the list and the bar are back when the keyboard is. */
+  .chats:has(.chats-composer textarea:focus) :is(.chats-view-head, .chat-head:not(:has([data-tone="warn"]))) {
     display: none;
   }
 }
