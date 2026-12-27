@@ -1,7 +1,7 @@
 import { boxChipWords, boxRow, EASE, liveMode, modeLabel, modeTip, type BoxControl, type BoxMic, type BoxWords, type ChatMode } from "@kos/shared";
 import { m } from "motion/react";
 import { flushSync } from "react-dom";
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactElement, type ReactNode, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactElement, type ReactNode, type RefObject, type SyntheticEvent } from "react";
 
 import { BoxMenu, type BoxModel } from "./BoxMenu.js";
 import { useSmoothHeight } from "./boxheight.js";
@@ -101,6 +101,9 @@ function useNow(ticking: boolean): number {
   }, [ticking]);
   return Date.now();
 }
+
+/** Whether an event came from inside the element that hears it: React also brings those of a sheet opened from the box and drawn at the body. */
+const inside = (e: SyntheticEvent): boolean => e.currentTarget.contains(e.target as Node);
 
 /**
  * The one message box: the field over a row of controls, and which stand
@@ -390,15 +393,16 @@ export function MessageBox({ children, hints, over, list, words, sendable, usabl
         // Nor does one beside them, where a control was a moment ago.
         onMouseDown={(e) => {
           const at = e.target as Element;
+          if (!inside(e)) return;
           if (at.closest("button") || !at.closest(".composer-field, .composer-over")) e.preventDefault();
         }}
-        onClick={(e) => (e.target as Element).closest("button") && home()}
+        onClick={(e) => inside(e) && (e.target as Element).closest("button") && home()}
       >
         <div
           className="composer-in"
           ref={inner}
           data-lines={row.lines}
-          onFocusCapture={(e) => (within.current = e.target)}
+          onFocusCapture={(e) => inside(e) && (within.current = e.target)}
           onBlurCapture={(e) => e.relatedTarget && (within.current = null)}
           onPasteCapture={() => covered && typed(document.activeElement)}
         >
