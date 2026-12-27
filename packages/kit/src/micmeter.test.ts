@@ -211,6 +211,54 @@ describe("the level beside the browser's recognizer", () => {
     expect(r.beside.costly).toBeUndefined();
   });
 
+  it("is kept through a loud fan though each time it says nothing for its first half second", async () => {
+    vi.useFakeTimers();
+    const r = rig(async () => {
+      const opened = Date.now();
+      return { ...meter(), level: () => (Date.now() - opened <= 10 * VOICE_BARS.stepMs ? undefined : at(-30 + 1.5 * Math.sin(Date.now() / 90))) };
+    });
+    for (let i = 0; i < 6; i++) {
+      await r.listen();
+      r.engine().onaudiostart?.();
+      await lasts(9_000);
+      r.engine().onend?.();
+      r.recognizer.cancel();
+    }
+    expect(r.beside.costly).toBeUndefined();
+  });
+
+  describe("short words, each too few to tell a voice by", () => {
+    /** Which listening lets the stream go, each with a second's speech, `heardIn` saying in which a word comes. */
+    const letGoIn = async (heardIn: (nth: number) => boolean): Promise<number> => {
+      vi.useFakeTimers();
+      const mic = heard();
+      const r = rig(async () => meter(() => mic.level()));
+      for (let nth = 1; nth <= 20; nth++) {
+        await r.listen();
+        r.engine().onaudiostart?.();
+        mic.level = () => 0.002;
+        await lasts(6_000);
+        mic.level = voice;
+        await lasts(1_000);
+        if (heardIn(nth)) r.engine().onresult?.({ results: [[{ transcript: "stop" }]] });
+        r.engine().onend?.();
+        r.recognizer.cancel();
+        if (r.beside.costly) return nth;
+      }
+      return Infinity;
+    };
+
+    it("add up from one listening to the next, until it is known for costly", async () => {
+      const nth = await letGoIn(() => false);
+      expect(nth).toBeGreaterThan(2);
+      expect(nth).toBeLessThan(12);
+    });
+
+    it("count for nothing once a word comes", async () => {
+      expect(await letGoIn((nth) => nth % 3 === 0)).toBe(Infinity);
+    });
+  });
+
   it.each<[string, (r: Rig) => void]>([
     ["words came", (r) => r.engine().onresult?.({ results: [[{ transcript: "water the plants" }]] })],
     ["the line failed", (r) => r.engine().onerror?.({ error: "network" })],

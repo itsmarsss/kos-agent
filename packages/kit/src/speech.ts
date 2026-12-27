@@ -86,7 +86,9 @@ const TOO_SHORT_MS = 1_000;
 /** The level had beside the recognizer, for as long as the page lives. */
 export interface Beside {
   open(): Promise<MicMeter | undefined>;
-  /** Listenings in a row that ended with a voice plain in it and no word. */
+  /** Steps a voice was plain in it since the last word, over the listenings that ended with none. */
+  unheard?: number;
+  /** How many times since that word those came to `VOICE_STEPS`. */
   wordless?: number;
   /** It may be what silences the recognizer, so it is not opened again. */
   costly?: boolean;
@@ -98,7 +100,7 @@ const BESIDE: Beside = { open: meterBeside };
 const VOICE_STEPS = 1_000 / VOICE_BARS.stepMs;
 /** Steps in which the room is learned, and noise may look like a voice. */
 const ROOM_STEPS = 5_000 / VOICE_BARS.stepMs;
-/** One such listening may have been noise. */
+/** Once may have been noise. */
 const WORDLESS = 2;
 
 /**
@@ -176,6 +178,7 @@ export class BrowserRecognizer implements Recognizer {
         said = Array.from(event.results, (r) => r[0]?.transcript ?? "").join("").replace(/\s+/g, " ").trim();
         if (said) {
           this.unwatch();
+          this.beside.unheard = 0;
           this.beside.wordless = 0;
         }
         heard(said, false);
@@ -227,7 +230,9 @@ export class BrowserRecognizer implements Recognizer {
 
   private watchFor(meter: MicMeter): void {
     this.watch = setInterval(() => {
-      const newest = this.room.heights(this.now(), meter.level() ?? 0)[0]!;
+      const level = meter.level();
+      const newest = this.room.heights(this.now(), level)[0]!;
+      if (level === undefined) return;
       if (++this.learned > ROOM_STEPS && newest > (VOICE_BARS.flat + VOICE_BARS.tall) / 2) this.voiced += 1;
     }, VOICE_BARS.stepMs);
   }
@@ -240,9 +245,11 @@ export class BrowserRecognizer implements Recognizer {
 
   /** It ended with no word: with a voice plain in the level, time and again, the stream is not worth its cost. */
   private wordless(): void {
-    const plain = this.voiced >= VOICE_STEPS;
+    // Added up: a word or two at a time is as lost as a sentence.
+    this.beside.unheard = (this.beside.unheard ?? 0) + this.voiced;
     this.voiced = 0;
-    if (!plain) return;
+    if (this.beside.unheard < VOICE_STEPS) return;
+    this.beside.unheard = 0;
     this.beside.wordless = (this.beside.wordless ?? 0) + 1;
     if (this.beside.wordless < WORDLESS) return;
     this.beside.costly = true;
