@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -15,8 +16,6 @@ import { openTables, sweepTables, turnAt, type TablesLimits } from "./tables.js"
 import { LANDINGS } from "./tableswork.js";
 
 const jail = { contained: process.platform !== "darwin", ...(process.env.KOS_EXPECT_BWRAP ? {} : { bubblewrap: false as const }) };
-const copies = join(realpathSync(homedir()), ".kos-skills");
-const leftBehind = (): string[] => (existsSync(copies) ? readdirSync(copies).flatMap((w) => readdirSync(join(copies, w))) : []);
 const pause = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
 
 describe("a skill's tables", { timeout: 60_000 }, () => {
@@ -31,6 +30,12 @@ describe("a skill's tables", { timeout: 60_000 }, () => {
   };
   const live = (entry: string, limits?: TablesLimits, timeoutMs?: number): Promise<SandboxResult> => runSkillLive({ workspaceRoot: ws.root, entry, jail, ...(limits ? { limits } : {}), ...(timeoutMs ? { timeoutMs } : {}) });
   const all = (sql: string): unknown[] => ws.db.prepare(sql).all();
+
+  /** Copies of this workspace's still there; other tests' are in folders of their own. */
+  const leftBehind = (): string[] => {
+    const copies = join(realpathSync(homedir()), ".kos-skills", createHash("sha256").update(root).digest("hex").slice(0, 16));
+    return existsSync(copies) ? readdirSync(copies) : [];
+  };
 
   beforeEach(() => {
     root = realpathSync(mkdtempSync(join(tmpdir(), "kos-tables-")));
