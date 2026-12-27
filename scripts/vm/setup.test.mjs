@@ -3,6 +3,7 @@
 // The stubs keep their state under <root>/.stub, so a second run sees what
 // the first one did. Checks the plan, the files, the refusals and idempotence.
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -75,7 +76,8 @@ mkdir -p "$state/owner"; echo "$1" >"$state/owner/$(echo "$2" | tr / _)"`,
 owner=$(cat "$state/owner/$(echo "$p" | tr / _)" 2>/dev/null || echo 0:0)
 mode=$(/usr/bin/stat -c %a "$p" 2>/dev/null || /usr/bin/stat -f %Lp "$p")
 echo "$owner $mode"`,
-  docker: `[ -e "$state/pkg/docker-ce-cli" ] || { echo "docker: not found" >&2; exit 127; }
+  docker: `[ "$1" != compose ] || echo "$KOS_OWN_COMPOSE" >"$state/own"
+[ -e "$state/pkg/docker-ce-cli" ] || { echo "docker: not found" >&2; exit 127; }
 sub=""; for a; do case "$a" in --version|version|image|inspect|tag|build|ps|up|config|rm|run|exec|logs) sub="$sub $a" ;; esac; done
 case "$sub" in
   " --version") echo "Docker version 99.0.0" ;;
@@ -85,7 +87,7 @@ case "$sub" in
   " image inspect") [ -e "$state/image" ] || exit 1; case "$*" in *.Id*) echo sha256:built ;; *Labels*) cat "$state/image-rev" 2>/dev/null ;; esac ;;
   # The updater's throwaway container: up and answering unless <state>/boot-crashes.
   # It carries the updater's label once made; <state>/boot-foreign is somebody else's of that name.
-  " inspect") case "$*" in *State.Running*) [ -e "$state/boot-crashes" ] && echo false || echo true ;;
+  " inspect") case "$*" in *kos.own-compose*) echo "true " ;; *State.Running*) [ -e "$state/boot-crashes" ] && echo false || echo true ;;
       *kos.boot-check*) if [ -e "$state/boot-foreign" ]; then true; elif [ -e "$state/boot-made" ]; then echo 1; else exit 1; fi ;;
       *.Image*) cat "$state/container-image" 2>/dev/null || exit 1 ;; esac ;;
   " rm") rm -f "$state/boot-made" ;;
@@ -96,7 +98,10 @@ case "$sub" in
   " build") touch "$state/image"; [ ! -e "$state/labelled" ] || echo "$KOS_VERSION_SHA" >"$state/image-rev" ;;
   " ps") [ -e "$state/running" ] && echo c0ffee || true ;;
   " up") touch "$state/running" ;;
-  " config") echo '{"services":{"kos":{"build":{"context":"/srv/kos/src"}}}}' ;;
+  # The installed kosc reads the real /srv/kos, not this root: the owner's own file is looked for here.
+  " config") own="$state/../srv/kos/deploy/docker-compose.local.yml"; labels=""
+    [ ! -f "$own" ] || labels=',"labels":{"kos.own-compose":"'$(openssl dgst -sha256 -r "$own" | cut -d' ' -f1)'"}'
+    echo '{"services":{"kos":{"build":{"context":"/srv/kos/src"}'"$labels"'}}}' ;;
   *) exit 1 ;;
 esac`,
   tailscale: `[ -e "$state/pkg/tailscale" ] || { echo "tailscale: not found" >&2; exit 127; }
@@ -699,6 +704,38 @@ describe.skipIf(!runnable)("scripts/vm/setup.sh", { timeout: 120_000 }, () => {
       expect(composeCalls()).toEqual([expect.stringMatching(/^docker compose -f \S+\/src\/docker-compose\.yml -f \S+\/deploy\/docker-compose\.local\.yml .* config /)]);
     });
 
+    it("may name those words elsewhere", () => {
+      writeFileSync(join(root, LOCAL), "# extends: nothing, include: nothing\nservices:\n  kos:\n    environment:\n      MY_env_file: include\n      no-extends: x\n");
+      const { code, out } = kosc("ps");
+      expect(code, out).toBe(0);
+    });
+
+    it("gives Compose its hash, for KOS's container to be labelled with", () => {
+      const own = () => readFileSync(join(root, ".stub/own"), "utf8").trim();
+      kosc("ps");
+      expect(own()).toBe("");
+      writeFileSync(join(root, LOCAL), BODY);
+      const hash = createHash("sha256").update(BODY).digest("hex");
+      kosc("ps");
+      expect(own()).toBe(hash);
+      rmSync(join(root, ".stub/own"));
+      setup(["--print-deploy"]);
+      expect(own()).toBe(hash);
+      expect(readFileSync(join(dirname(SCRIPT), "../../docker-compose.yml"), "utf8")).toContain("kos.own-compose: ${KOS_OWN_COMPOSE:-}\n");
+    });
+
+    it("has setup.sh say the installed updater is older, and what brings the newer, only where there is one", () => {
+      const OLDER = "/usr/local/sbin/kos-update is not this checkout's";
+      expect(setup(["--yes", ...HOST]).out).not.toContain(OLDER);
+      expect(setup(["--yes", "--auto-update", ...HOST]).code).toBe(0);
+      expect(setup(["--yes", ...HOST]).out).not.toContain(OLDER);
+      writeFileSync(join(root, "usr/local/sbin/kos-update"), "#!/bin/sh\n# an older updater\n");
+      const { code, out } = setup(["--yes", ...HOST]);
+      expect(code, out).toBe(0);
+      expect(out).toContain(`${OLDER}: sudo bash /srv/kos/src/scripts/vm/setup.sh --auto-update`);
+      expect(setup(["--yes", "--auto-update", ...HOST]).out).not.toContain(OLDER);
+    });
+
     it("changes nothing when it is not there", () => {
       expect(kosc("ps").code).toBe(0);
       expect(setup(["--print-deploy"]).out).not.toContain("local");
@@ -716,6 +753,9 @@ describe.skipIf(!runnable)("scripts/vm/setup.sh", { timeout: 120_000 }, () => {
       ["writable by everyone", () => (writeFileSync(join(root, LOCAL), BODY), chmodSync(join(root, LOCAL), 0o646)), "docker-compose.local.yml can be written by others than root"],
       ["in another user's folder", () => (writeFileSync(join(root, LOCAL), BODY), owned("srv/kos/deploy", "10001:10001")), "srv/kos/deploy is not root's"],
       ["in a folder others can write", () => (writeFileSync(join(root, LOCAL), BODY), chmodSync(join(root, "srv/kos/deploy"), 0o777)), "srv/kos/deploy can be written by others than root"],
+      ["one that extends another file", () => writeFileSync(join(root, LOCAL), "services:\n  kos:\n    extends:\n      file: /srv/kos/src/x.yml\n"), "uses include, extends or env_file"],
+      ["one that includes another", () => writeFileSync(join(root, LOCAL), '"include" : [/srv/kos/src/x.yml]\n'), "uses include, extends or env_file"],
+      ["one with an env_file, in braces", () => writeFileSync(join(root, LOCAL), "services: {kos: {env_file: /srv/kos/src/x}}\n"), "uses include, extends or env_file"],
     ])("is refused when it is %s, before Compose runs", (what, make, why) => {
       make();
       // setup.sh gives the folder back to root itself; kosc and --print-deploy change nothing.
@@ -741,6 +781,8 @@ describe.skipIf(!runnable)("scripts/vm/setup.sh", { timeout: 120_000 }, () => {
         const { code, out } = setup(["--yes", flag, ...HOST]);
         expect(code, out).toBe(0);
         expect(readFileSync(join(root, LOCAL), "utf8")).toBe(BODY);
+        // What the seal says is shown: KOS runs, and was started without the file.
+        if (flag === "--auto-update") expect(out).toContain("run kosc up -d");
       }
       expect(readFileSync(join(root, "srv/kos/deploy/docker-compose.yml"), "utf8")).toContain("init: true");
     });

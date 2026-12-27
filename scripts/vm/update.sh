@@ -55,7 +55,8 @@ DEPLOY="$ROOT$KOS_DIR/deploy"
 CONFIG_SEAL="$DEPLOY/config.json"
 GIT_SEAL="$DEPLOY/git.seal"
 # The owner's own Compose file, optional; kosc loads it after the deployed one, or refuses to (docs/vm.md, Your own Compose file).
-LOCAL_COMPOSE="$DEPLOY/docker-compose.local.yml"
+LOCAL_NAME="$KOS_DIR/deploy/docker-compose.local.yml"
+LOCAL_COMPOSE="$ROOT$LOCAL_NAME"
 LOCAL_SEAL="$DEPLOY/local.seal"
 # Who must own the checkout's .git; a test's own uid in tests.
 OWNER_UID="${KOS_UPDATE_OWNER_UID:-0}"
@@ -523,26 +524,45 @@ config_failed() {
 # network_problem config: an external network of the project that does not
 # exist, or nothing. Compose does not make those, so no start would work.
 network_problem() {
-  local name
+  local name names
+  names="$(kos_jq -r '.networks[]? | select(.external == true) | .name' <<<"$1")" || {
+    echo "the networks of the Compose project could not be read"
+    return
+  }
   while IFS= read -r name; do
-    docker network inspect -- "$name" >/dev/null 2>&1 || {
+    if [[ -z "$name" ]] || docker network inspect -- "$name" >/dev/null 2>&1; then
+      continue
+    elif docker network ls -q >/dev/null 2>&1; then
       echo "the Docker network $name, which KOS joins, does not exist (docker network ls); start what makes it, then ask for the update again"
-      return
-    }
-  done < <(kos_jq -r '.networks[]? | select(.external == true) | .name' <<<"$1")
+    else
+      echo "Docker did not say whether the network $name exists (systemctl status docker)"
+    fi
+    return
+  done <<<"$names"
+}
+
+# start_problem: the running KOS was not started with the owner's file as it
+# is, by its container's label; or nothing. Else an update would start that
+# change with its own, and a rollback of the image would not undo it.
+start_problem() {
+  local running
+  running="$(docker inspect -f '{{.State.Running}} {{ index .Config.Labels "kos.own-compose" }}' kos 2>/dev/null || true)"
+  [[ "$running" != "true"* || "${running#true}" == " $(local_seal)" ]] ||
+    echo "the running KOS was not started with $LOCAL_NAME as it is now (added, changed or removed); run kosc up -d"
 }
 
 # config_problem: why the Compose project is not the one setup.sh deployed, or cannot start, or nothing.
 config_problem() {
-  local now
+  local now network
   [[ -f "$CONFIG_SEAL" ]] || { echo "the deployed Compose project is not recorded; run setup.sh --auto-update"; return; }
   now="$(resolved_config)" || { config_failed; return; }
   if [[ "$(local_seal)" != "$(cat "$LOCAL_SEAL" 2>/dev/null || true)" ]]; then
-    echo "$KOS_DIR/deploy/docker-compose.local.yml was added, changed or removed since it was sealed; read it, then run kos-update seal"
+    echo "$LOCAL_NAME was added, changed or removed since it was sealed; read it, then run kos-update seal"
   elif [[ -z "$now" || "$now" != "$(cat "$CONFIG_SEAL")" ]]; then
     echo "the Compose project is not the one setup.sh deployed; read it (kosc config), then run setup.sh --auto-update"
   else
-    network_problem "$now"
+    network="$(network_problem "$now")"
+    if [[ -n "$network" ]]; then echo "$network"; else start_problem; fi
   fi
 }
 
@@ -556,6 +576,10 @@ seal() {
   [[ -n "$config" ]] || die "kosc config said nothing"
   git="$(git_seal)"
   own="$(local_seal)"
+  # A kosc from before the file ignores it without a word: sealed, it would seem to run.
+  # shellcheck disable=SC2016 # jq's own variable
+  [[ -z "$own" ]] || kos_jq -e --arg own "$own" '.services.kos.labels["kos.own-compose"] == $own' <<<"$config" >/dev/null ||
+    die "the installed kosc does not load $LOCAL_NAME; run setup.sh --auto-update"
   if [[ "${1:-}" == --check ]]; then
     [[ -f "$CONFIG_SEAL" && -f "$GIT_SEAL" && "$(cat "$CONFIG_SEAL")" == "$config" && "$(cat "$GIT_SEAL")" == "$git" &&
       "$(cat "$LOCAL_SEAL" 2>/dev/null || true)" == "$own" ]]
@@ -572,6 +596,8 @@ seal() {
   # The owner's hand on this machine: a night tries again what it had stopped trying.
   forget_failures
   log "sealed the deployed Compose project and $KOS_DIR/src/.git"
+  own="$(start_problem)"
+  [[ -z "$own" ]] || log "$own"
 }
 
 inspect_seal_inputs() {
@@ -961,6 +987,8 @@ previous_is() {
 # which the KOS that starts reads and tells the owner.
 roll_back() {
   local why="$1" back said
+  # The image goes back, the owner's own file does not: it may be what KOS does not start with.
+  [[ ! -f "$LOCAL_COMPOSE" ]] || why="$why, with $LOCAL_NAME in place"
   if ! previous_is "$2" "$3"; then
     fail "$why; not rolled back: kos:previous is not the image KOS ran before. KOS may be down; to go back, see docs/vm.md, Updates, Going back"
     return
