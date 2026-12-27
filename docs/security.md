@@ -1124,6 +1124,7 @@ are first, or are sent nothing worth having:
   port, kept in `~/.kos/run` (`hostproof.ts`). The token follows only then.
 - KOS itself, from a paired device: KOS signs each connection
   ([computer.md](computer.md)).
+- KOS itself, from its container's health check: asked without the token.
 - The Google sign-in's callback: the code is of no use without the verifier
   the sign-in's own server holds.
 - An app KOS runs, through `/apps/`: asked without the owner's token, cookie
