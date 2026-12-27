@@ -4,8 +4,8 @@ import AppKit
 
 /// KOS for Mac's chat window: the side panel's chat, floating over the
 /// owner's apps (docs/design.md, Chat), drawn from the kit (Controls.swift)
-/// as the panel is drawn from the extension's. KOS's face and the chat's
-/// name lead it, the name opening the window's own chats; the app in front
+/// as the panel is drawn from the extension's. The header every surface has
+/// leads it (`ChatHeadBar`), its name opening the window's own chats; the app in front
 /// on its card, as the panel's tab; the thread, ending in what waits on the
 /// owner; then the box, its words over one row of controls (`ComposerControls`):
 /// listening, it shows what is heard in place of what is typed.
@@ -13,6 +13,8 @@ public struct ChatView: View {
   @ObservedObject private var model: ChatModel
   @ObservedObject private var voice: VoiceModel
   @State private var switching = false
+  /// Presses of the header's hand: each takes the thread to what waits, at its end.
+  @State private var toWaiting = 0
   /// Which line of the / or @ menu Return takes.
   @State private var picked = 0
   /// How tall the thread shows, so the empty chat can take that height and sit in its middle.
@@ -26,7 +28,8 @@ public struct ChatView: View {
   /// The menu that is open, one at a time: which KOS, the box's plus, its mode and model.
   @State private var opened: Opened?
 
-  public enum Opened: Sendable { case kos, plus, menu }
+  /// `marks`: the header's own card, up from the first, for a picture.
+  public enum Opened: Sendable { case kos, plus, menu, marks }
 
   public static let size = CGSize(width: 380, height: 560)
   /// The room over the thread's first line, and the gap between its items.
@@ -75,60 +78,40 @@ public struct ChatView: View {
 
   // MARK: Header
 
-  private var mood: BlobMood {
-    guard model.online else { return BlobMood(link: model.link) }
-    return model.asks.isEmpty ? (model.working ? .working : .idle) : .needsYou
+  private var header: some View {
+    ChatHeadBar(model, open: switching, chats: {
+      if !switching { model.list() }
+      switching.toggle()
+    }, waiting: { toWaiting += 1 }, who: model.kosChoices.count > 1 ? { AnyView(which($0)) } : nil, card: opened == .marks) {
+      ChatHeadButton(symbol: "square.and.pencil", label: ChatHead.Words.newChat) { model.say("/new") }.disabled(!model.usable)
+      ChatHeadButton(symbol: "xmark", label: "Close", final: true) { model.close() }
+    }
+    // From the name, at the bar's foot.
+    .popover(isPresented: $switching, attachmentAnchor: .rect(.rect(CGRect(x: 16, y: 0, width: 160, height: ChatHead.Look.height - 6))), arrowEdge: .bottom) {
+      Switcher(chats: model.chats, listed: model.listed, current: model.conversation) { id in
+        switching = false
+        if let id { model.switchTo(id) } else { model.say("/new") }
+      }
+      .onExitCommand { switching = false }
+    }
+    .onChange(of: model.usable) { _, usable in if !usable { switching = false } }
   }
 
-  private var header: some View {
-    HStack(spacing: 10) {
-      KOSFace(size: 30, mood: mood, look: model.face)
-      VStack(alignment: .leading, spacing: 1) {
-        if model.kosChoices.count > 1 {
-          Button { toggle(.kos) } label: {
-            HStack(spacing: 4) {
-              Text(model.kosName.map { "KOS · \($0)" } ?? "KOS")
-              Image(systemName: "chevron.up.chevron.down").font(.system(size: 8, weight: .bold)).foregroundStyle(Theme.muted)
-            }
-            .font(.kos(.body, .semibold))
-            .foregroundStyle(Theme.text)
-          }
-          .buttonStyle(.plain)
-          .pointingHand()
-          .fixedSize()
-          .help("Which KOS this window talks to")
-          .menu(
-            "KOS", isOpen: isOpen(.kos), options: model.kosChoices.map { MenuOption($0.id, $0.name) },
-            selected: model.kosChoices.first { $0.name == model.kosName }?.id, choose: model.chooseKOS)
-        } else {
-          Text("KOS").font(.kos(.body, .semibold))
-        }
-        if model.usable {
-          ChatTitle(text: model.subtitle, open: switching) {
-            if !switching { model.list() }
-            switching.toggle()
-          }
-          .popover(isPresented: $switching, arrowEdge: .bottom) {
-            Switcher(chats: model.chats, current: model.conversation) { id in
-              switching = false
-              if let id { model.switchTo(id) } else { model.say("/new") }
-            }
-            .onExitCommand { switching = false }
-          }
-        } else {
-          Text(model.subtitle).font(.kos(.detail)).foregroundStyle(Theme.muted).lineLimit(1).truncationMode(.tail)
-        }
+  /// Which KOS, on the header's first line, where this Mac is paired with several.
+  private func which(_ row: ChatHead.Row) -> some View {
+    Button { toggle(.kos) } label: {
+      HStack(spacing: 4) {
+        ChatHeadLine(row, words: row.line == ChatHead.Words.kos ? model.kosName.map { "\(row.line) · \($0)" } : nil)
+        Image(systemName: "chevron.up.chevron.down").font(.system(size: 8, weight: .bold)).foregroundStyle(Theme.muted)
       }
-      // The room is the names' first, however narrow the KOS's own is.
-      .layoutPriority(1)
-      Spacer(minLength: 8)
-      if model.usable {
-        IconButton(symbol: "square.and.pencil", label: "New chat") { model.say("/new") }
-      }
-      IconButton(symbol: "xmark", label: "Close", tint: Theme.danger) { model.close() }
+      .contentShape(Rectangle())
     }
-    .padding(.horizontal, 14)
-    .padding(.vertical, 10)
+    .buttonStyle(.plain)
+    .pointingHand()
+    .help("Which KOS this window talks to")
+    .menu(
+      "KOS", isOpen: isOpen(.kos), options: model.kosChoices.map { MenuOption($0.id, $0.name) },
+      selected: model.kosChoices.first { $0.name == model.kosName }?.id, choose: model.chooseKOS)
   }
 
   // MARK: Thread
@@ -179,6 +162,10 @@ public struct ChatView: View {
       .defaultScrollAnchor(.bottom)
       .onChange(of: [AnyHashable(model.conversation), model.consent?.task, model.heldByOwner]) { end.follow() }
       .onChange(of: model.sending.count + model.asks.count) { was, now in if now > was { end.follow() } }
+      .onChange(of: toWaiting) {
+        end.follow()
+        withAnimation(still ? nil : Theme.spring) { reader.scrollTo("end", anchor: .bottom) }
+      }
       // Once what came in has settled, not on each piece of it: a turn telling its steps a few at a time scrolls once.
       .task(id: scrollKey) {
         try? await Task.sleep(for: Self.scrollPause)
@@ -457,35 +444,6 @@ private struct CommandMenu: View {
   }
 }
 
-/// The chat's name under KOS, opening its chats: lighter under the pointer, its chevron turned while they are open, as the panel's is.
-private struct ChatTitle: View {
-  let text: String
-  let open: Bool
-  let action: () -> Void
-  @State private var hovering = false
-
-  var body: some View {
-    Button(action: action) {
-      HStack(spacing: 4) {
-        Text(text).lineLimit(1).truncationMode(.tail)
-        Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold)).rotationEffect(.degrees(open ? 180 : 0))
-      }
-      .font(.kos(.detail))
-      .foregroundStyle(hovering || open ? Theme.text : Theme.muted)
-      .padding(.horizontal, 4)
-      .padding(.vertical, 1)
-      .background(hovering || open ? Theme.panel2 : .clear, in: RoundedRectangle(cornerRadius: Theme.radiusXs, style: .continuous))
-      .padding(.horizontal, -4)
-    }
-    .buttonStyle(.plain)
-    .onHover { hovering = $0 }
-    .pointingHand()
-    .animation(Theme.hover, value: hovering)
-    .animation(Theme.spring, value: open)
-    .help("Switch chat")
-  }
-}
-
 /// The app in front, which "this" means: what it is, its window, and what KOS may do in it, as the panel's tab card says of the tab.
 private struct AppCard: View {
   let name: String
@@ -735,8 +693,10 @@ struct AskCard: View {
 }
 
 /// The window's own chats, newest first, with a new one on top; past eight, a field narrows them.
-private struct Switcher: View {
+struct Switcher: View {
   let chats: [ChatModel.Pick]
+  /// KOS has answered with them.
+  let listed: Bool
   let current: String?
   let pick: (String?) -> Void
   @State private var query = ""
@@ -754,7 +714,7 @@ private struct Switcher: View {
       Hairline()
       if chats.count > 8 { KOSField(nil, placeholder: "Find a chat", text: $query) }
       if chats.isEmpty {
-        Text("Loading your chats").font(.kos(.detail)).foregroundStyle(Theme.faint).padding(8)
+        Text(listed ? ChatHead.Words.noChats : ChatHead.Words.loadingChats).font(.kos(.detail)).foregroundStyle(Theme.faint).padding(8)
       }
       OverlayScroll {
         VStack(alignment: .leading, spacing: 1) {

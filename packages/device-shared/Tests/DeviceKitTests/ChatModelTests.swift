@@ -342,24 +342,37 @@ struct ChatModelTests {
     #expect(model.online)
   }
 
-  @Test func theHeaderSaysWhyThereIsNoChatAsThePanelDoes() {
+  @Test func theHeaderTellsTheLineTheChatAndWhatWaits() {
     let model = ChatModel()
-    #expect(model.subtitle == "Not paired yet")
+    #expect(model.headState.link == .unpaired)
     model.paired = true
-    #expect(model.subtitle == "Not connected")
-    #expect(!model.usable)
-    model.link = .connected
+    #expect(model.headState.link == .connecting)
+    for (link, said) in [(LinkState.connecting, ChatHead.Link.connecting), (.offline("gone"), .away), (.disconnected, .off), (.untrusted, .refused), (.replaced, .refused), (.outdated, .refused), (.connected, .on)] {
+      model.link = link
+      #expect(model.headState.link == said)
+      #expect(model.usable == (said == .on))
+    }
     model.silent = true
-    #expect(model.subtitle == "This KOS cannot talk here yet")
+    #expect(model.headState.link == .silent)
     #expect(!model.usable)
     model.silent = false
-    #expect(model.usable)
-    #expect(model.subtitle == "A chat beside your apps")
+    #expect(model.headName == "New chat")
     model.show(conversation: "mac:owner", title: "Q3 deck review", lines: [])
-    #expect(model.subtitle == "Q3 deck review")
+    #expect(model.headName == "Q3 deck review")
+    // An ask of this Mac's and an approval are two; one KOS alone says waits is one.
+    model.status(taken: false, story: nil, error: nil, conversation: "mac:owner", waiting: .approval)
+    #expect(model.headState.waiting == 1)
+    model.ask(.init(id: "1", tool: "exec"))
+    model.consent = .init(task: "Look", until: Date())
+    #expect(model.headState.waiting == 2)
+    model.session = .paused
+    #expect(model.headState.held)
+    model.readOutside(true)
     model.silent = true
+    model.chats([])
+    #expect(model.listed)
     model.reset()
-    #expect(!model.silent)
+    #expect(!model.silent && !model.outside && !model.listed)
   }
 
   @Test func readsARunningTurnsStoryIntoItsStepsAndWords() {

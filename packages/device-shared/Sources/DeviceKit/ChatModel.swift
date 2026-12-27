@@ -424,6 +424,10 @@ public final class ChatModel: ObservableObject {
   /// An ask this model was showing was answered: by the owner here, or, as KOS says, somewhere else.
   public var onAnswered: ((String) -> Void)?
   @Published public private(set) var chats: [Pick] = []
+  /// KOS has said which chats there are: with none, there are none.
+  @Published public private(set) var listed = false
+  /// The chat shown read text the owner did not write.
+  @Published public private(set) var outside = false
   @Published public private(set) var models: Models?
   /// The chat's mode as KOS last showed it; `live(now:)` reads an Auto whose time ran out as Ask.
   @Published public private(set) var mode = ChatMode.ask {
@@ -1270,6 +1274,12 @@ public final class ChatModel: ObservableObject {
 
   public func chats(_ list: [Pick]) {
     chats = list
+    listed = true
+  }
+
+  /// Every status says it; only a change is told on.
+  public func readOutside(_ read: Bool) {
+    if read != outside { outside = read }
   }
 
   public func models(_ models: Models?, error: String? = nil) {
@@ -1304,6 +1314,8 @@ public final class ChatModel: ObservableObject {
     pictureOrder = []
     asks = []
     chats = []
+    listed = false
+    outside = false
     models = nil
     mode = .ask
     error = nil
@@ -1375,14 +1387,6 @@ public final class ChatModel: ObservableObject {
 
   /// The chat can be talked to: a KOS on the line that answers this window.
   public var usable: Bool { online && !silent }
-
-  /// What the header says under KOS: the chat's name, or why there is none, as the side panel says it.
-  public var subtitle: String {
-    if !paired { return "Not paired yet" }
-    if !online { return "Not connected" }
-    if silent { return "This KOS cannot talk here yet" }
-    return conversation == nil ? "A chat beside your apps" : title
-  }
 
   /// The latest turn's story, as the thread draws it: the steps so far, and what KOS is saying after them.
   public var running: (steps: [Step], words: String) {

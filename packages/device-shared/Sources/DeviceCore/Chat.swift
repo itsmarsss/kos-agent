@@ -82,6 +82,8 @@ public struct ChatShow: Decodable, Equatable, Sendable {
   public let auto: Bool?
   /// Words and a mode may name the chat they are for (`ChatTarget`); nil from a KOS that runs them in the one open then.
   public let takesChat: Bool?
+  /// The chat read text the owner did not write.
+  public let outside: Bool?
   /// The chat this device showed until now, which is not there any more: what waits in its box comes to this one's.
   public let gone: String?
   /// The newest steps' pictures, base64 JPEG by frame id.
@@ -129,8 +131,10 @@ public struct ChatStatus: Decodable, Equatable, Sendable {
   public let waiting: ChatWaiting?
   /// The owner took the Mac over, and the turn waits for it back.
   public let held: Bool?
+  /// The chat read text the owner did not write.
+  public let outside: Bool?
 
-  enum CodingKeys: String, CodingKey { case conversation, chat, said, taken, since, command, error, unread, gone, story, keep, more, from, frame, waiting, held }
+  enum CodingKeys: String, CodingKey { case conversation, chat, said, taken, since, command, error, unread, gone, story, keep, more, from, frame, waiting, held, outside }
 
   public init(from decoder: Decoder) throws {
     let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -151,6 +155,7 @@ public struct ChatStatus: Decodable, Equatable, Sendable {
     // A wait this window does not know of is still a wait.
     waiting = try c.decodeIfPresent(String.self, forKey: .waiting).map { ChatWaiting(rawValue: $0) ?? .approval }
     held = try c.decodeIfPresent(Bool.self, forKey: .held)
+    outside = try c.decodeIfPresent(Bool.self, forKey: .outside)
   }
 
   /// The chat the turn is in, by either name.

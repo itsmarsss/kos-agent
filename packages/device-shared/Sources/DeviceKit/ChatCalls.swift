@@ -25,10 +25,12 @@ public enum ChatCalls {
         notice: p.notice.map { ($0.text, $0.from, $0.waiting ?? false) }, answering: p.notice?.said, mode: p.chatMode, takesChat: p.takesChat ?? false,
         // Keys that read as the same number ("7" and "07") keep the last: never a trap on a duplicate.
         pictures: Dictionary((p.pictures ?? [:]).compactMap { k, v in Int(k).map { ($0, v) } }, uniquingKeysWith: { _, last in last }))
+      model.readOutside(p.outside ?? false)
       if let gone = p.gone { model.bringBack(from: gone) }
       return .shown
     case .status:
       let p = try call.params(ChatStatus.self)
+      if p.turnChat == model.conversation { model.readOutside(p.outside ?? false) }
       // A step's picture comes on its own: the turn's story is told apart, and is not ended by it.
       if let frame = p.frame {
         model.frame(frame.id, image: frame.image, said: p.said, conversation: p.turnChat)

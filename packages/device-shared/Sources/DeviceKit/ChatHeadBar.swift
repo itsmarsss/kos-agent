@@ -1,0 +1,243 @@
+import DeviceCore
+import SwiftUI
+
+extension ChatModel {
+  /// The chat as its header tells it.
+  public var headState: ChatHead.State {
+    .init(
+      link: headLink, working: working, waiting: max(asks.count + (consent == nil ? 0 : 1), waiting == nil ? 0 : 1),
+      held: heldByOwner, outside: outside)
+  }
+
+  private var headLink: ChatHead.Link {
+    guard paired else { return .unpaired }
+    switch link {
+    case .connected: return silent ? .silent : .on
+    case .connecting, nil: return .connecting
+    case .offline: return .away
+    case .disconnected: return .off
+    case .untrusted, .replaced, .outdated: return .refused
+    }
+  }
+
+  /// The chat's name, or that this is a new one.
+  public var headName: String { conversation == nil ? ChatHead.Words.newChat : title }
+}
+
+extension BlobMood {
+  init(_ face: ChatHead.Face) {
+    switch face {
+    case .idle: self = .idle
+    case .working: self = .working
+    case .needsYou: self = .needsYou
+    case .asleep: self = .asleep
+    }
+  }
+}
+
+/// A chat's header in KOS for Mac and KOS for iPhone, as `ChatHead` draws it on the dashboard's phone and in KOS for
+/// Chrome: KOS's face; who is on the other end, or why they are not, with what waits on the owner and whether the chat
+/// read outside text as amber marks beside it; and the chat's name under that, which opens the chats. What it says in
+/// each state is `ChatHead.row`. Its view wears `menuCardHost()`, where the marks' card is drawn.
+public struct ChatHeadBar<Who: View, Acts: View>: View {
+  @ObservedObject private var chat: ChatModel
+  private let open: Bool
+  private let chats: () -> Void
+  private let waiting: () -> Void
+  private let who: ((ChatHead.Row) -> Who)?
+  private let acts: Acts
+  @State private var card: Bool
+  @State private var hovering = false
+
+  /// `open`: the chats are up. `waiting` brings what waits on the owner into sight. `who` is drawn for line one's words,
+  /// where there are several KOS to choose from. `card`: the marks' card is up from the first, for a picture. `acts` are the
+  /// buttons at its end.
+  public init(
+    _ chat: ChatModel, open: Bool, chats: @escaping () -> Void, waiting: @escaping () -> Void, who: ((ChatHead.Row) -> Who)?, card: Bool = false, @ViewBuilder acts: () -> Acts
+  ) {
+    self.chat = chat
+    self.open = open
+    self.chats = chats
+    self.waiting = waiting
+    self.who = who
+    _card = State(initialValue: card)
+    self.acts = acts()
+  }
+
+  private typealias Look = ChatHead.Look
+
+  public var body: some View {
+    let row = ChatHead.row(chat.headState)
+    HStack(spacing: 0) {
+      HStack(spacing: Look.gap) {
+        KOSFace(size: Look.face, mood: BlobMood(row.face), look: chat.face).allowsHitTesting(false)
+        VStack(alignment: .leading, spacing: 0) {
+          HStack(spacing: 7) {
+            if let who { who(row) } else { ChatHeadLine(row) }
+            if row.hand > 0 || row.globe { marks(row).transition(.scale(scale: 0.6).combined(with: .opacity)) }
+          }
+          name(row).allowsHitTesting(false)
+        }
+        // The room is the names' first.
+        .layoutPriority(1)
+        Spacer(minLength: 0)
+      }
+      .frame(minHeight: Look.tap)
+      // The whole of face and words is one press, under what is drawn on it.
+      .background { if chat.usable { opener(row) } }
+      acts
+    }
+    .padding(.leading, 16)
+    .padding(.trailing, 4)
+    .frame(minHeight: Look.height)
+    .animation(Theme.spring, value: row)
+    .animation(Theme.spring, value: open)
+    .onChange(of: row.globe) { _, globe in if !globe { card = false } }
+  }
+
+  private func opener(_ row: ChatHead.Row) -> some View {
+    Button(action: chats) { Color.clear.contentShape(Rectangle()) }
+      .buttonStyle(.plain)
+      .onHover { hovering = $0 }
+      .pointingHand()
+      .accessibilityLabel("Chats, \(chat.headName)")
+      #if os(macOS)
+        .help("Switch chat")
+      #endif
+  }
+
+  private func name(_ row: ChatHead.Row) -> some View {
+    HStack(spacing: 3) {
+      Text(row.under ?? chat.headName).lineLimit(1).truncationMode(.tail).contentTransition(.opacity)
+      if chat.usable {
+        Image(systemName: "chevron.down").font(.system(size: 9 * KOSType.dense.scaled / KOSType.dense.rawValue, weight: .semibold)).rotationEffect(.degrees(open ? 180 : 0))
+      }
+    }
+    .font(.kos(.dense))
+    .foregroundStyle(hovering || open ? Theme.text : Theme.muted)
+    .accessibilityElement(children: .combine)
+    // The press under it says the name.
+    .accessibilityHidden(chat.usable)
+  }
+
+  private func marks(_ row: ChatHead.Row) -> some View {
+    let count = "\(row.hand) \(ChatHead.Words.waiting)"
+    return Button {
+      // What waits alone is gone to at once; what was read has a choice to make.
+      if row.globe { card.toggle() } else { waiting() }
+    } label: {
+      HStack(spacing: 7) {
+        if row.hand > 0 {
+          HStack(spacing: 3) {
+            Image(systemName: "hand.raised")
+            Text("\(row.hand)").monospacedDigit().contentTransition(.numericText())
+          }
+        }
+        if row.globe { Image(systemName: "globe") }
+      }
+      .font(.kos(.detail, .semibold))
+      .foregroundStyle(Theme.warn)
+      .fixedSize()
+      // Drawn at the line's height, pressed over a finger's box that goes up from the name and leaves the name its own.
+      .padding(EdgeInsets(top: 24, leading: 12, bottom: 4, trailing: 12))
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .pointingHand()
+    .menuCard(ChatHead.Words.outside, isOpen: $card) { offered(row, count: count) }
+    .padding(EdgeInsets(top: -24, leading: -12, bottom: -4, trailing: -12))
+    .accessibilityLabel([row.hand > 0 ? count : nil, row.globe ? ChatHead.Words.outside : nil].compactMap { $0 }.joined(separator: ", "))
+  }
+
+  /// The marks' card: the chat trusted again, and to what waits.
+  private func offered(_ row: ChatHead.Row, count: String) -> some View {
+    VStack(alignment: .leading, spacing: 1) {
+      Text(ChatHead.Words.outside).font(.kos(.detail)).foregroundStyle(Theme.muted).padding(.horizontal, 8).padding(.vertical, 6)
+      MenuRow(height: Self.rowHeight) { card = false; chat.say("/trust") } content: { _ in Text("Trust this chat again").font(.kos(Self.rowType)) }
+      if row.hand > 0 { MenuRow(height: Self.rowHeight) { card = false; waiting() } content: { _ in Text(count).font(.kos(Self.rowType)) } }
+    }
+    .padding(4)
+    .fixedSize()
+  }
+
+  #if os(iOS)
+  private static var rowHeight: CGFloat { 44 }
+  private static var rowType: KOSType { .body }
+  #else
+  private static var rowHeight: CGFloat { 30 }
+  private static var rowType: KOSType { .control }
+  #endif
+}
+
+extension ChatHeadBar where Who == EmptyView {
+  public init(_ chat: ChatModel, open: Bool, chats: @escaping () -> Void, waiting: @escaping () -> Void, card: Bool = false, @ViewBuilder acts: () -> Acts) {
+    self.init(chat, open: open, chats: chats, waiting: waiting, who: nil, card: card, acts: acts)
+  }
+}
+
+/// Line one's words in their tone, fading to the next.
+public struct ChatHeadLine: View {
+  private let row: ChatHead.Row
+  private let words: String
+
+  /// `words` in place of the row's, where which KOS it is belongs on the line.
+  public init(_ row: ChatHead.Row, words: String? = nil) {
+    self.row = row
+    self.words = words ?? row.line
+  }
+
+  private var tint: Color {
+    switch row.tone {
+    case .text: Theme.text
+    case .warn: Theme.warn
+    case .muted: Theme.muted
+    }
+  }
+
+  public var body: some View {
+    Text(words).font(.kos(.body, .semibold)).foregroundStyle(tint).lineLimit(1).truncationMode(.tail).contentTransition(.opacity).allowsHitTesting(false)
+  }
+}
+
+/// A button at the header's end: a finger's box round a small mark.
+public struct ChatHeadButton: View {
+  private let symbol: String
+  private let label: String
+  private let final: Bool
+  private let action: () -> Void
+  @Environment(\.isEnabled) private var enabled
+  @State private var hovering = false
+
+  /// `final` lights as danger under the pointer: Close.
+  public init(symbol: String, label: String, final: Bool = false, action: @escaping () -> Void) {
+    self.symbol = symbol
+    self.label = label
+    self.final = final
+    self.action = action
+  }
+
+  public var body: some View {
+    Button(action: action) {
+      Image(systemName: symbol)
+        .font(.kos(.title))
+        .foregroundStyle(!enabled ? Theme.faint : hovering ? (final ? Theme.danger : Theme.text) : Theme.muted)
+        .frame(width: Self.width, height: ChatHead.Look.tap)
+        .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .onHover { hovering = $0 }
+    .pointingHand(enabled)
+    .animation(Theme.hover, value: hovering)
+    .accessibilityLabel(label)
+    #if os(macOS)
+      .help(label)
+    #endif
+  }
+
+  #if os(iOS)
+  private static let width = ChatHead.Look.tap
+  #else
+  // Two of them end the Mac's: a pointer's, nearer to each other.
+  private static let width: CGFloat = 36
+  #endif
+}

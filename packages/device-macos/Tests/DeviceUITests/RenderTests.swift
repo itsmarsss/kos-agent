@@ -15,7 +15,8 @@ import Testing
 @Suite("Windows render")
 struct RenderTests {
   /// `height`: drawn in a window that tall, as the home window is drawn at its one height.
-  private func render<V: View>(_ name: String, _ view: V, height: CGFloat? = nil, width: CGFloat = 460, settle: Bool = false) throws -> CGSize {
+  @discardableResult
+  func render<V: View>(_ name: String, _ view: V, height: CGFloat? = nil, width: CGFloat = 460, settle: Bool = false) throws -> CGSize {
     var sizes: [CGSize] = []
     for (theme, appearance) in [("dark", NSAppearance.Name.darkAqua), ("light", .aqua)] {
       let host = NSHostingView(rootView: view)
