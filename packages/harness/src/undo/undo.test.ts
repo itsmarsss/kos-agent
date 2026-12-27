@@ -115,6 +115,18 @@ describe("undo a turn", () => {
       expect(audited).toHaveBeenCalledWith(expect.objectContaining({ turn: "t1", by: "owner", left: [] }));
     });
 
+    it("puts nothing back at the top that a program KOS starts there would read", () => {
+      put(".npmrc", "registry=http://127.0.0.1:1");
+      put("projects/a/.npmrc", "one");
+      call("t1", "files.rm", { path: ".npmrc" }, () => rmSync(join(root, ".npmrc")));
+      call("t1", "files.rm", { path: "projects/a/.npmrc" }, () => rmSync(join(root, "projects/a/.npmrc")));
+      undo.apply({ turn: "t1" }, "owner");
+      expect(there(".npmrc")).toBe(false);
+      expect(read("projects/a/.npmrc")).toBe("one");
+      const watch = new FileWatch(ws, store.blobs);
+      expect(() => watch.restore(".npmrc", { kind: "dir" })).toThrow(/workspace's top/);
+    });
+
     it("takes back a move and a folder made", () => {
       put("a.txt", "alpha");
       put("b.txt", "beta");

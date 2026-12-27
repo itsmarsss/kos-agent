@@ -1,13 +1,21 @@
-import { DangerZone, SettingsCard, StatusStrip, toast, useUnconfirmed } from "@kos/kit";
+import { DangerZone, SettingsCard, StatusStrip, toast, useUnconfirmed, type StatusFact } from "@kos/kit";
 import { useEffect, useState, type ReactElement } from "react";
 
-import { api, type RestartState } from "../api.js";
+import { api, type HostFacts, type RestartState } from "../api.js";
 import { ConfirmButton } from "../kit.js";
 import { useSettings } from "./data.js";
 import { Note, Row } from "./rows.js";
 import { onMacHost } from "./scope.js";
 import { ScreenCard } from "./ScreenCard.js";
 import { UpdatesCard } from "./Updates.js";
+
+const WALLS = { all: "Commands walled off", part: "Commands partly walled off", none: "Commands not walled off", refused: "Commands refused" };
+
+/** How far the container's commands are kept from KOS's keys, and why not whole; nothing to say off a VM. */
+export function commandsFact({ commands }: Pick<HostFacts, "commands">): StatusFact[] {
+  if (!commands) return [];
+  return [{ label: "Sandbox", value: WALLS[commands.holds], ...(commands.detail ? { detail: commands.detail, tone: "warn" } : {}) }];
+}
 
 /** Where KOS runs, its version and updates, what this device measures of its screen, restarting it, and halting it. */
 export function SystemTab(): ReactElement {
@@ -46,6 +54,7 @@ export function SystemTab(): ReactElement {
             ? { label: "KOS", value: "Checking" }
             : { label: "KOS", value: payload.halted ? "Halted" : "Running", ...(payload.halted ? { detail: "Nothing runs until you resume it" } : {}), tone: payload.halted ? "warn" : "ok" },
           { label: "Runs on", value: where },
+          ...commandsFact(host),
           ...(turnedOff ? [{ label: "Start at login", value: "Turned off", detail: turnedOff, tone: "warn" as const }] : []),
           { label: "Restart", value: restart?.pending ? "Waiting" : "None asked for", ...(restart?.pending ? { detail: restart.busy.length ? `On ${restart.busy.join(", ")}` : "Restarting now" } : {}) },
         ]}

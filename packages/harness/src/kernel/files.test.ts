@@ -189,6 +189,10 @@ describe("managing files by hand", () => {
   });
 
   it("trashes a file or a whole folder, and makes folders", () => {
+    // Nor made at the top, where a program KOS starts reads its settings.
+    expect(() => renameEntry(ws, "projects/budget/notes/a.md", ".npmrc")).toThrow(/workspace's top/);
+    expect(() => copyEntry(ws, "projects/budget/notes/a.md", "node_modules/a.js")).toThrow(/workspace's top/);
+    expect(() => makeDir(ws, ".config/uv")).toThrow(/workspace's top/);
     expect(makeDir(ws, "projects/budget/out")).toEqual({ path: "projects/budget/out" });
     expect(() => makeDir(ws, "projects/budget/out")).toThrow(/already exists/);
     expect(trashEntry(ws, "projects/budget/notes")).toMatchObject({ path: "projects/budget/notes" });

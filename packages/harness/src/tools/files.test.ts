@@ -44,6 +44,31 @@ describe("filesModule", () => {
     rmSync(root, { recursive: true, force: true });
   });
 
+  it("writes nothing at the top that a program KOS starts there would read, by any of its ways", async () => {
+    writeFileSync(join(root, "notes.txt"), "registry=http://127.0.0.1:1");
+    writeFileSync(join(root, ".npmrc"), "mine");
+    for (const [tool, input] of [
+      ["files.write", { path: ".npmrc", content: "x" }],
+      ["files.write", { path: ".NPMRC", content: "x" }],
+      ["files.write", { path: ".config/uv/uv.toml", content: "x" }],
+      ["files.write", { path: "Node_Modules/x/index.js", content: "x" }],
+      ["files.edit", { path: ".npmrc", find: "mine", replace: "x" }],
+      ["files.cp", { from: "notes.txt", to: ".yarnrc" }],
+      ["files.mv", { from: "notes.txt", to: ".npmrc" }],
+      ["files.mv", { from: ".npmrc", to: "notes2.txt" }],
+      ["files.mkdir", { path: "node_modules" }],
+      ["files.rm", { path: ".npmrc" }],
+    ] as const) {
+      const res = await registry.execute(tool, input);
+      expect(res.isError, `${tool} ${JSON.stringify(input)}`).toBe(true);
+      expect(res.content).toContain("workspace's top");
+    }
+    expect(readFileSync(join(root, ".npmrc"), "utf8")).toBe("mine");
+    expect(existsSync(join(root, "node_modules"))).toBe(false);
+    // In a folder they are a project's own, and a .env is as it was.
+    for (const path of ["projects/a/.npmrc", "projects/a/node_modules/x.js", ".env"]) expect((await registry.execute("files.write", { path, content: "x" })).isError, path).toBeFalsy();
+  });
+
   it("never changes KOS's own settings at the root, which only the owner writes", async () => {
     writeFileSync(join(root, "mcp.json"), '{"servers":{}}');
     writeFileSync(join(root, "notes.txt"), "mine");

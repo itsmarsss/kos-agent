@@ -1,7 +1,8 @@
-import { useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentPropsWithRef, type ReactElement, type ReactNode } from "react";
 
 import { Field } from "./Field.js";
-import { Tag } from "./kit.js";
+import { EyeIcon, EyeOffIcon } from "./icons.js";
+import { IconButton, Tag } from "./kit.js";
 
 /**
  * The two pieces a secret is edited with. A secret's value goes one way:
@@ -55,7 +56,8 @@ const SECRET_ATTR = "data-secret";
 
 /**
  * A secret's value, masked as it is typed. Blank means unchanged when one
- * is kept; paste works; the browser is told not to remember, fill or check it.
+ * is kept; paste works; the browser is told not to remember, fill or check
+ * it. The eye in its end shows what was typed here, until its form is sent.
  */
 export function SecretField({ label, name, hint, set = false, plain = false, multiline = false, required = false, disabled = false, placeholder, inputMode, seed, autoFocus, help, newPassword = false, error }: SecretFieldProps): ReactElement {
   const ref = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
@@ -66,8 +68,7 @@ export function SecretField({ label, name, hint, set = false, plain = false, mul
   // The dots alone say nothing a blank field does not: "Unchanged", or "Unchanged · •••• 4242".
   const told = hint && /[^•\s]/.test(hint) ? hintWords(hint) : "";
   const shown = placeholder ?? (set ? (told ? `Unchanged · ${told}` : "Unchanged") : "");
-  const css = masksText();
-  const type = plain || multiline || css ? "text" : "password";
+  const type = plain || multiline || masksText() ? "text" : "password";
   const common = {
     ref,
     name,
@@ -86,8 +87,29 @@ export function SecretField({ label, name, hint, set = false, plain = false, mul
   } as const;
   return (
     <Field label={label} required={required && !set} hint={help} error={error}>
-      {multiline ? <textarea rows={3} {...common} /> : <input type={type} inputMode={inputMode} {...common} />}
+      {multiline ? <textarea rows={3} {...common} /> : plain ? <input type={type} inputMode={inputMode} {...common} /> : <MaskedInput label={label} type={type} inputMode={inputMode} {...common} />}
     </Field>
+  );
+}
+
+/** A masked field and its eye. Masked again as its form is sent, so what was shown does not stay shown. */
+function MaskedInput({ label, className = "", type, ref, ...input }: ComponentPropsWithRef<"input"> & { label: string }): ReactElement {
+  const box = useRef<HTMLDivElement>(null);
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    const form = box.current?.closest("form");
+    const mask = (): void => setShown(false);
+    form?.addEventListener("submit", mask);
+    return () => form?.removeEventListener("submit", mask);
+  }, []);
+  return (
+    <div className="secret-masked" ref={box}>
+      <input ref={ref} {...input} type={shown ? "text" : type} className={shown ? className.replace(" secret-input--masked", "") : className} />
+      {/* The press leaves the caret, and a phone's keyboard, where they are. */}
+      <IconButton tone="bare" label={`${shown ? "Hide" : "Show"} ${label}`} disabled={input.disabled} onPointerDown={(e) => e.preventDefault()} onMouseDown={(e) => e.preventDefault()} onClick={() => setShown((s) => !s)}>
+        {shown ? <EyeOffIcon size={17} title="" /> : <EyeIcon size={17} title="" />}
+      </IconButton>
+    </div>
   );
 }
 

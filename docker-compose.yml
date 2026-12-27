@@ -23,6 +23,10 @@ services:
     image: kos:local
     container_name: kos
     restart: unless-stopped
+    # The hash of the owner's own Compose file KOS was started with, or nothing: kosc
+    # sets it, and the updater holds while it is not the one sealed (docs/vm.md).
+    labels:
+      kos.own-compose: ${KOS_OWN_COMPOSE:-}
     # The image's command: `serve --discord` when the env file holds the Discord
     # token (then KOS_OWNER_DISCORD is required too), plain `serve` otherwise.
     # Loopback only: the dashboard and the sites, reached through `tailscale serve`

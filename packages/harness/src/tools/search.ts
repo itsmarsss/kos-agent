@@ -11,7 +11,7 @@ import type { EventLog } from "../memory/events.js";
 import type { KosModule, ModuleContext } from "../modules/loader.js";
 import { requireServices } from "../modules/loader.js";
 import { childEnv, findProgram } from "../sandbox/env.js";
-import { jailedProgram, type JailedCommand } from "../sandbox/jail.js";
+import { isContained, jailedProgram, readyJail, type JailedCommand } from "../sandbox/jail.js";
 import type { Workspace } from "../store/workspace.js";
 import { isKosState, reservedReadRefusal } from "./files.js";
 import { maintains } from "./fence.js";
@@ -82,8 +82,10 @@ function str(input: Record<string, unknown>, key: string): string {
  */
 function grepProgram(ws: Workspace, rgPath: string, args: string[], hidden: string[]): JailedCommand {
   try {
-    return jailedProgram(rgPath, args, { workspaceRoot: ws.root, writes: [], hidden, network: false, sealed: true });
-  } catch {
+    return jailedProgram(rgPath, args, { workspaceRoot: ws.root, writes: [], hidden, network: false, sealed: true, landlock: true });
+  } catch (err) {
+    // In the container only a wall that could not be set up throws, and a run is refused for it.
+    if (isContained()) throw err;
     return { file: rgPath, args };
   }
 }
@@ -149,6 +151,7 @@ async function grepAll(
     if (result.lines.length === 0) return "(no matches)";
     return [...result.lines, result.truncated ? "(stopped early: too many matches or files)" : ""].filter(Boolean).join("\n");
   }
+  await readyJail();
   const program = grepProgram(ws, binary, args, [...left, ".env"].map((name) => join(ws.root, name)));
   const signal = turnStop.getStore();
   try {

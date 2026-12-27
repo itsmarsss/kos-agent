@@ -181,22 +181,22 @@ export const RISKY: ToolRisk = { floor: "risky" };
 /**
  * Compute the risk tier for a tool call. A risky floor is risky regardless of
  * arguments, unless a relaxation rule proves the call harmless; a safe floor
- * can be escalated to risky by an argument rule.
+ * can be escalated to risky by an argument rule. A floor that is neither
+ * word is a mistake somewhere, and asks.
  */
 export function classifyRisk(
   risk: ToolRisk | undefined,
   input: Record<string, unknown>,
 ): RiskAssessment {
-  const floor = risk?.floor ?? "safe";
   const reach = risk?.reach?.(input) || undefined;
   // The call's own reason first, where it reaches beside it.
   const told = (own: string | undefined): Pick<RiskAssessment, "reason" | "reached"> => {
     const reason = [own, reach?.why].filter(Boolean).join(", ");
     return { ...(reason ? { reason } : {}), ...(reach ? { reached: true as const } : {}) };
   };
-  if (floor === "risky") {
-    if (risk?.relax?.(input)) return { tier: "safe", escalated: false };
-    const why = typeof risk?.why === "function" ? risk.why(input) : risk?.why;
+  if (risk && risk.floor !== "safe") {
+    if (risk.relax?.(input)) return { tier: "safe", escalated: false };
+    const why = typeof risk.why === "function" ? risk.why(input) : risk.why;
     return { tier: "risky", escalated: false, ...told(why), ...autoFacts(risk, input, reach) };
   }
   const fired = risk?.escalate?.(input);

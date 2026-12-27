@@ -124,7 +124,16 @@ kos module list
 ```
 
 The same from Settings, Extensions, Modules. Installed is off; the manifest is checked
-and a folder that is not a module is removed again.
+and a folder that is not a module is not kept.
+
+KOS keeps in its own home where each came from. Update fetches it anew from
+there and replaces the folder; the module's `data/` stays. It asks first when
+the folder was changed since, names another address, or KOS has no record of
+it (installed before Dec 27, or a workspace copied here); from the command
+line, `--yes <word>` with the word it gives. Git's own settings are not used,
+so a private repository is reached by ssh or `~/.netrc`, and files kept in
+git LFS do not come. No redirect is followed: one that moved needs its address
+now, and GitLab's want the `.git` at the end. A `node_modules` made in the folder counts as a change.
 
 ## Events
 
@@ -137,8 +146,8 @@ when it is switched off. The heartbeat is a module built this way.
 
 `mcp.json` at the workspace root declares servers the way Claude Code does.
 A browser, mail, anything with an MCP server. Same floors, same jail, same
-`{{secret:NAME}}` injection, for secrets bound to the server with
-`KOS_SECRET_NAME_MCP`. The agent cannot write `mcp.json`. A browser runs its own profile inside the
+`{{secret:NAME}}` injection, for secrets bound to the server (A server's
+token). The agent cannot write `mcp.json`. A browser runs its own profile inside the
 workspace, never your logged-in one, and KOS never enters a password or a
 payment detail.
 
@@ -146,7 +155,7 @@ Three ways to add one, all of which write that file:
 
 ```bash
 kos mcp add browser --command "npx @playwright/mcp@latest"
-kos mcp add mail --url https://mail.example/mcp --risk safe
+kos mcp add mail --url https://mail.example/mcp --token
 kos mcp add --json '{"mcpServers":{"browser":{"command":"npx","args":["@playwright/mcp@latest"]}}}'
 kos mcp list | enable <name> | disable <name> | remove <name>
 ```
@@ -154,8 +163,100 @@ kos mcp list | enable <name> | disable <name> | remove <name>
 The same from Settings, Extensions, MCP servers: a name and a command line or URL, or
 a block pasted from a README in Claude Code's `mcpServers` shape. A server
 added while the host runs is brought up at once and the page says whether
-it answered. Tools are risky until floored safe by name or glob in the
-file's `tools` map; the Settings page shows the floors it has.
+it answered, and in a few words why not: `vault locked`, `no token`, `401,
+token refused`, `not reachable`.
+
+### A server's token
+
+The form takes a token for a server at a URL: sent as `Authorization:
+Bearer`, or alone in a header you name. It goes into the vault as an API key
+bound to that server (`use.mcp.servers`), and `mcp.json` holds only
+`Bearer {{secret:<handle>}}`. A key-like header written out in a pasted
+block or a registry listing (`Authorization`, `X-API-Key`) goes the same way, and so do both
+from `kos mcp add`, whose `--token` asks for one. With the vault locked or
+not made yet nothing is written: the page asks for the passphrase there and
+then sends the same again. An `env` value of a command's is written as given;
+put a reference there for a secret kept in the vault.
+
+The token goes to the scheme, host, port and path the server had when it was
+bound. A URL changed in the file does not get it, even once the entry is
+approved: set the token again from the server's row. Being bound is your yes
+to that server's start with nobody there; "Use it when you're not there"
+stays about turns. `KOS_SECRET_NAME_MCP` in the env file still binds by name.
+
+What a server at a URL says is outside text (`untrusted`) from the start: it
+is somebody else's program, so each result is fenced as words from outside.
+A command's is not, as you run it. Any server's result taints the turn alike. Set either in the form or
+the sheet; a pasted entry's own `"untrusted": false` stands.
+
+Once added, a server's sheet opens on its tools. From the row's menu, Token
+and tools changes the token, whether what the server says is outside text
+(`untrusted`), and each tool: Asks or Safe (`tools`). All ask until you say
+so. Safe holds for a tool as it was then: described otherwise, or taking
+other inputs, when the server next starts, it asks again and reads Changed.
+All ask covers tools the server adds later. A token changed or deleted on
+the Secrets page restarts or stops the server at once. Remove offers to
+delete the token too, when no other server or place has it. Plain http is
+allowed, and the form says "Sent unencrypted" for any host but this one.
+
+### A server that says to wait
+
+A request to any HTTP server answered with 429 is sent once more after its
+`Retry-After` (seconds or a date), when that is 30 s or less and inside the
+call's own time; Stop ends the wait. Otherwise the error tells the model how
+long to wait.
+
+A server starts only as the owner approved it. Adding one in any of these
+ways approves it; one that comes into the file or changes there by other
+means (an editor, a command, a copied workspace) does not start. It waits
+in the Inbox with all it would run, open to approve as it is as good as
+full access, and Settings says so on its row. What looks like a key is
+hidden there and named as hidden; the value is in the file. For a changed
+entry the ask says what changed. A no leaves it off; turn it off and on
+there to be asked again. Only the switch and `kos mcp enable` turn a
+server on: `enabled` changed in the file asks too.
+
+KOS keeps a record of what was approved in `~/.kos/servers.json`, as
+hashes. Without one nothing starts: at the first start after the upgrade
+that brought this, in a workspace moved or copied here, or once the file
+is lost, each server that is on asks once ("Server in mcp.json"). npm's
+and uv's caches for these servers are in `~/.kos/server-cache`, unless
+the entry's `env` names its own.
+
+A server starts in a folder of KOS's own, not in the workspace, where
+a planted `package.json` could stand in for the program `npx` is asked for.
+What it writes there stays, a login in a folder such as `.auth` too, but for
+what a start could read: code, `*.config.*`, names such as `package.json`, and
+the dot-names a runner takes (`.npmrc`, `.env`, `.venv`, `.git`; the list is in
+`tools/mcpfolder.ts`). Those are moved at each start to
+`~/.kos/server-folders/<server>-aside`, which replaces none and which KOS never
+empties, and the server's row says so. A `cwd` of its own keeps them in place.
+Give it whole paths, or name
+the folder it starts in with `cwd`, from the workspace's top:
+
+```bash
+kos mcp add --json '{"mcpServers":{"mine":{"command":"node","args":["tools/s.mjs"],"cwd":"."}}}'
+```
+
+An entry that names such a path with no `cwd` does not start, and its row in
+Settings says what to write. Add it again under the same name to change it.
+
+`mcp-server-git` gets a git of KOS's own (`sandbox/gitrun.ts`), whoever wrote
+its entry. It runs no program a repository names, so a commit is not signed, no
+hook checks it, and attributes are not read: in a repository with git LFS,
+`git_add` stores the whole file in place of its pointer, and line endings are
+kept as they are. Commit there through `shell.run`, which has the hooks but the
+same limit on LFS, or in a terminal. Versions before 2026.11.11 run the commit
+hooks themselves. Where that git cannot be made, with git older than 2.31 say,
+the server does not start and its row says why. A server `uvx` fetches from a
+git address (`--from git+https://...`) cannot be fetched with it. To have an older entry take a newer one:
+
+```bash
+kos mcp add --json '{"mcpServers":{"git":{"command":"uvx","args":["mcp-server-git>=2026.11.11"],"cwd":"."}}}'
+```
+
+Tools are risky until floored safe by name or glob in the
+file's `tools` map, or tool by tool in Settings.
 
 ### The browser
 
@@ -225,7 +326,8 @@ kos skill list
 
 The same from Settings, Extensions, Skills. Installed is off: a script from outside and
 instructions from outside both wait for you to switch them on. A folder that
-is not a skill is removed again, and the reason is said.
+is not a skill is not kept, and the reason is said. Update works as a
+module's does (Distribution, above).
 
 A script skill, once promoted, runs without asking: `skills.promote`
 asks you every time (no Auto and no remembered yes covers it), and on your

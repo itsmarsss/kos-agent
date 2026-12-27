@@ -86,7 +86,7 @@ describe("installing a skill", () => {
     expect(readSkills(ws).invalid).toEqual([]);
   });
 
-  it("will not install over a skill that exists, will not pull one that has no repository, and removes", async () => {
+  it("will not install over a skill that exists, will not update one that has no repository, and removes", async () => {
     const dir = folder("tidy", { "skill.json": JSON.stringify({ name: "tidy", description: "Tidies.", kind: "script", entry: "run.mjs" }), "run.mjs": "" });
     await installSkill(ws, dir);
     await expect(installSkill(ws, dir)).rejects.toThrow(/already exists/);
@@ -101,7 +101,7 @@ describe("installing a skill", () => {
     /*
      * A collection like anthropics/skills is one repository with a folder
      * per skill. The folder has no .git of its own, so where it came from
-     * is written beside it, and an update is a fresh copy.
+     * is kept by KOS, and an update is a fresh copy.
      */
     const clones: string[][] = [];
     const run = async (file: string, args: string[]): Promise<{ stdout: string }> => {
@@ -117,7 +117,7 @@ describe("installing a skill", () => {
     const source = "https://github.com/anthropics/skills/tree/main/skills/pdf";
     const made = await installSkill(ws, source, { run });
     expect(made).toMatchObject({ name: "pdf", dir: "skills/pdf", origin: source });
-    expect(clones[0]).toEqual(["git", "clone", "--depth", "1", "--quiet", "--branch", "main", "--", "https://github.com/anthropics/skills.git", expect.any(String)]);
+    expect(clones[0]!.slice(-5)).toEqual(["--branch", "main", "--", "https://github.com/anthropics/skills.git", expect.any(String)]);
     expect(existsSync(join(root, "skills", "pdf", ".git"))).toBe(false);
     expect(readFileSync(join(root, "skills", "pdf", ".kos-origin"), "utf8").trim()).toBe(source);
     // Nothing of the checkout is left behind.
@@ -127,27 +127,5 @@ describe("installing a skill", () => {
     expect(again.origin).toBe(source);
     expect(clones).toHaveLength(2);
     await expect(installSkill(ws, "https://github.com/anthropics/skills/tree/main/skills/nope", { run })).rejects.toThrow(/not a folder/);
-  });
-
-  it("clones a repository through git, then updates it with a pull", async () => {
-    const calls: string[][] = [];
-    const run = async (file: string, args: string[], cwd?: string): Promise<{ stdout: string }> => {
-      calls.push([file, ...args]);
-      if (args[0] === "clone") {
-        const dest = args[args.length - 1]!;
-        mkdirSync(dest, { recursive: true });
-        writeFileSync(join(dest, "SKILL.md"), "---\nname: notes\ndescription: Notes.\n---\n", "utf8");
-        mkdirSync(join(dest, ".git"));
-      }
-      if (args[0] === "remote") return { stdout: "https://github.com/x/kos-notes.git\n" };
-      void cwd;
-      return { stdout: "" };
-    };
-    const made = await installSkill(ws, "https://github.com/x/kos-notes.git", { run });
-    expect(made).toMatchObject({ name: "notes", origin: "https://github.com/x/kos-notes.git" });
-    expect(calls[0]?.slice(0, 3)).toEqual(["git", "clone", "--depth"]);
-    const pulled = await updateSkill(ws, "notes", { run });
-    expect(pulled.manifest.kind).toBe("prompt");
-    expect(calls.some((c) => c[1] === "pull")).toBe(true);
   });
 });

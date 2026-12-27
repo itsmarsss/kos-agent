@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { gitControls, plantedControls, quarantine, stuckUnder } from "./gitwatch.js";
+import { WALK_LIMIT, watchGit } from "./gitwatch.js";
 import type { JailedCommand, JailOptions, Released } from "./jail.js";
 import type { JailNat, JailPlan } from "./jailrun.js";
 import { holdPlaces, type Place } from "./placeholder.js";
@@ -61,9 +61,6 @@ const ETC = [
 
 /** Folders a pattern's walk does not enter: a dependency tree is no repository the owner runs git in. */
 const NOT_WALKED = new Set(["node_modules"]);
-
-/** Entries a pattern's walk looks at before refusing the run rather than leave one unheld. */
-export const WALK_LIMIT = 200_000;
 
 /** A run's /tmp, in memory: capped. A cover holds nothing. */
 const TMP_BYTES = 1024 ** 3;
@@ -411,20 +408,14 @@ export function bwrapCommand(bwrap: string, file: string, args: string[], option
     };
 
     // A run nobody approved has git's control watched: what it plants is moved out before anyone's git runs it.
-    const watched = unwritable.length ? rwRoots : [];
-    const stuck = stuckUnder(watched);
-    if (stuck) throw new Error(`${stuck} holds git control a command nobody approved planted, which could not be removed: the owner must delete it before such a command runs there again`);
-    const before = watched.length ? gitControls(watched, options.walkLimit ?? WALK_LIMIT) : undefined;
+    const taken = unwritable.length ? watchGit(ws, rwRoots, options.walkLimit) : undefined;
     let ended = false;
     const done = (): Released => {
-      if (ended) return { quarantined: [], quarantineFailed: [] };
-      ended = true;
       try {
-        // Not capped after the run: one that made the tree too big to walk must not get past its quarantine that way.
-        const taken = before ? quarantine(ws, plantedControls(before, gitControls(watched, Infinity))) : { moved: [], failed: [] };
-        return { quarantined: taken.moved, quarantineFailed: taken.failed };
+        return taken?.() ?? { quarantined: [], quarantineFailed: [] };
       } finally {
-        release();
+        if (!ended) release();
+        ended = true;
       }
     };
     return { file: process.execPath, args: [...helper(), JSON.stringify(plan)], release: done };

@@ -147,8 +147,11 @@ function keptWords(secret: SecretSummary, field: SecretFieldName): string {
 
 /** An env secret's places, as the env file sets them: read here. */
 function EnvWhere({ use }: { use: SecretUse }): ReactElement {
-  const hosts = use.http.hosts;
-  return hosts.length ? <Facts facts={[{ label: "API hosts", value: hosts.join(", ") }]} /> : <EmptyState variant="inline">None.</EmptyState>;
+  const facts = [
+    { label: "API hosts", value: use.http.hosts.join(", ") },
+    { label: "MCP servers", value: (use.mcp?.servers ?? []).map((s) => s.name).join(", ") },
+  ].filter((f) => f.value);
+  return facts.length ? <Facts facts={facts} /> : <EmptyState variant="inline">None.</EmptyState>;
 }
 
 const ruleOf = (s: SecretSummary): AskPolicy => ({ ask: s.policy.ask, unattended: s.policy.unattended, chats: s.policy.chats });

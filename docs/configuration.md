@@ -245,7 +245,8 @@ Where a secret may go is the owner's to say, in the same file:
   `ANTHROPIC_API_KEY` and `OPENAI_API_KEY` are bound to their own APIs.
 - `KOS_SECRET_NAME_MCP` (comma separated): the servers in `mcp.json` that may
   be given it. A stdio server has no host, so it cannot take a host-bound
-  secret.
+  secret. A token added in Settings, Extensions needs none of this: the vault
+  keeps its binding (docs/modules.md).
 
 Every call that sends a secret asks the owner, naming the secret and the
 host; no remembered yes and no Auto covers it. A redirect to another site is

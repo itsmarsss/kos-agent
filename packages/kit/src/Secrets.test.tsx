@@ -8,6 +8,25 @@ import { checkOrigin, hintWords, OriginList, PAYMENT_FRAMES, SecretField, takeSe
 afterEach(cleanup);
 
 describe("a secret's field", () => {
+  it("shows what was typed on its eye, and masks it again once sent; a plain one has no eye", () => {
+    vi.stubGlobal("CSS", { supports: () => false });
+    render(
+      <form aria-label="Key" onSubmit={(e) => e.preventDefault()}>
+        <SecretField label="Token" name="token" />
+        <SecretField label="Username" name="username" plain />
+      </form>,
+    );
+    const input = screen.getByLabelText<HTMLInputElement>("Token");
+    fireEvent.change(input, { target: { value: "made-up-value" } });
+    expect(input.type).toBe("password");
+    fireEvent.click(screen.getByRole("button", { name: "Show Token" }));
+    expect([input.type, input.value, input.className]).toEqual(["text", "made-up-value", "kos-input secret-input"]);
+    fireEvent.submit(input.form!);
+    expect([input.type, input.value]).toEqual(["password", "made-up-value"]);
+    expect(screen.getAllByRole("button")).toHaveLength(1);
+    vi.unstubAllGlobals();
+  });
+
   it("is a text field masked by CSS where the browser can, so no password manager offers to save it", () => {
     vi.stubGlobal("CSS", { supports: (p: string, v: string) => p === "-webkit-text-security" && v === "disc" });
     render(<SecretField label="Card number" name="number" set hint="•••• 4242" />);
@@ -52,7 +71,7 @@ describe("a secret's field", () => {
         <SecretField label="Username" name="username" plain />
       </>,
     );
-    expect((screen.getByLabelText(/Password/) as HTMLInputElement).required).toBe(true);
+    expect((screen.getByLabelText(/^Password/) as HTMLInputElement).required).toBe(true);
     expect((screen.getByLabelText("Username") as HTMLInputElement).type).toBe("text");
   });
 

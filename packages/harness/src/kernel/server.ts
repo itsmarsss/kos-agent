@@ -85,7 +85,8 @@ import { mayRead, oddGrantTags } from "../memory/callers.js";
 import { FORGET_HOLD_MS, GLOBAL_SCOPE, normalizeKey, RenameError, TAG_LONGEST, TAGS_MOST, tagOk, callerScope, type Fact } from "../memory/facts.js";
 import { MODULES_KEY, parseModuleSettings, pinModule, readWorkspaceModules, repinModule, runnableModules, withModuleEnabled, type ModulePin } from "../modules/workspace.js";
 import { instantiateBlueprint } from "../modules/blueprint.js";
-import { installModule, originOf, removeModule, run, updateModule } from "../modules/install.js";
+import { installModule, removeModule, updateModule } from "../modules/install.js";
+import { originOf, UpdateAsk } from "../modules/source.js";
 import { SKILLS_KEY, parseSkillSettings, withSkillEnabled, type SkillSettings } from "../skills/settings.js";
 import {
   blobOf,
@@ -95,16 +96,13 @@ import {
   type ConversationKind,
 } from "./conversations.js";
 import { parseUpload, writeFileInto, writeProjectFile } from "./uploads.js";
-import { installSkill, removeSkill, skillOrigin, updateSkill } from "../skills/install.js";
+import { installSkill, removeSkill, updateSkill } from "../skills/install.js";
 import {
   MCP_PICKS,
-  type PickPlaces,
   SKILL_SOURCES,
   listGithubSkills,
-  mcpConfigFor,
   mcpNameFor,
   parseSourceShorthand,
-  pickConfig,
   searchGithubSkillRepos,
   searchRegistry,
   type Fetch,
@@ -114,7 +112,8 @@ import {
 import { DEFAULT_SEARCH } from "@kos/browser";
 import { connectionsRoute } from "../connections/routes.js";
 import { calendarRoute } from "../calendar/index.js";
-import { readMcpConfig, removeMcpServer, serversFromJson, setMcpServerEnabled, upsertMcpServers } from "../tools/mcp.js";
+import { readMcpConfig } from "../tools/mcp.js";
+import { mcpRoute } from "./mcproutes.js";
 import { RETENTION_DEFAULTS, RETENTION_KEY, cronSessionId, historySize, picturesIn } from "./session.js";
 
 /** Where the owner's home arrangement lives. */
@@ -840,6 +839,9 @@ function notesOf(kernel: Kernel, id: string): (ArtifactNote & { place?: AnchorVi
   });
 }
 
+/** The owner's yes to an update that asked first: the word the ask gave. */
+const yesOf = (body: Record<string, unknown>): { yes?: string } => (typeof body.yes === "string" ? { yes: body.yes } : {});
+
 export async function handleApiRequest(
   kernel: Kernel,
   req: ApiRequest,
@@ -1426,16 +1428,14 @@ export async function handleApiRequest(
     const settings = parseSkillSettings(kernel.settings.get(SKILLS_KEY));
     const off = new Set(settings.disabled);
     // Where each came from, for the ones that came from a repository.
-    const listed = await Promise.all(
-      skills.map(async (s) => ({
-        ...s.manifest,
-        file: s.file,
-        enabled: !off.has(s.manifest.name),
-        // A script that runs without asking, which is what a schedule can run.
-        promoted: promotedAsIs(kernel, settings, s),
-        origin: await skillOrigin(kernel.workspace.resolve(s.dir), run),
-      })),
-    );
+    const listed = skills.map((s) => ({
+      ...s.manifest,
+      file: s.file,
+      enabled: !off.has(s.manifest.name),
+      // A script that runs without asking, which is what a schedule can run.
+      promoted: promotedAsIs(kernel, settings, s),
+      origin: originOf(kernel.workspace, "skills", s.manifest.name),
+    }));
     return ok({ skills: listed, invalid });
   }
 
@@ -1503,39 +1503,6 @@ export async function handleApiRequest(
     }
   }
 
-  /** One of the reference servers, added as its project documents it. */
-  if (method === "POST" && path === "/api/mcp/pick") {
-    const name = typeof body.name === "string" ? body.name.trim() : "";
-    const pick = MCP_PICKS.find((p) => p.name === name);
-    if (!pick) return { status: 404, body: { error: `no pick named ${name}` } };
-    // Off on request: a test, or an owner who wants it in the file first.
-    const places = pickPlaces(kernel);
-    const server = { ...pickConfig(pick, places), ...(body.enabled === false ? { enabled: false } : {}) };
-    const added = upsertMcpServers(kernel.workspace.root, { [pick.name]: server });
-    const status = await kernel.mcp.reload();
-    return ok({ added, status: Object.fromEntries(added.map((n) => [n, status[n] ?? { connected: false, tools: [] }])) });
-  }
-
-  /** A registry listing, written to mcp.json with the owner's answers for what it asks. */
-  if (method === "POST" && path === "/api/mcp/catalog") {
-    const listing = typeof body.listing === "object" && body.listing !== null ? (body.listing as McpListing) : undefined;
-    if (!listing || typeof listing.name !== "string") return { status: 400, body: { error: "listing required" } };
-    const name = (typeof body.name === "string" && body.name.trim()) || mcpNameFor(listing.name);
-    const choice = typeof body.choice === "object" && body.choice !== null ? (body.choice as { package?: number; remote?: number }) : {};
-    const values = typeof body.values === "object" && body.values !== null ? (body.values as Record<string, string>) : {};
-    let server;
-    try {
-      server = mcpConfigFor(listing, choice, values);
-    } catch (err) {
-      return { status: 400, body: { error: err instanceof Error ? err.message : String(err) } };
-    }
-    if (body.risk === "safe") server.risk = "safe";
-    if (body.enabled === false) server.enabled = false;
-    const added = upsertMcpServers(kernel.workspace.root, { [name]: server });
-    const status = await kernel.mcp.reload();
-    return ok({ added, status: Object.fromEntries(added.map((n) => [n, status[n] ?? { connected: false, tools: [] }])) });
-  }
-
   if (method === "POST" && path === "/api/skills/install") {
     const source = typeof body.source === "string" ? body.source.trim() : "";
     if (!source) return { status: 400, body: { error: "source required: a git URL or a folder" } };
@@ -1554,9 +1521,10 @@ export async function handleApiRequest(
     const name = typeof body.name === "string" ? body.name.trim() : "";
     if (!name) return { status: 400, body: { error: "name required" } };
     try {
-      const made = await updateSkill(kernel.workspace, name);
+      const made = await updateSkill(kernel.workspace, name, yesOf(body));
       return ok({ updated: made.name, origin: made.origin });
     } catch (err) {
+      if (err instanceof UpdateAsk) return ok({ ask: { text: err.message, yes: err.yes } });
       return { status: 400, body: { error: err instanceof Error ? err.message : String(err) } };
     }
   }
@@ -1573,6 +1541,10 @@ export async function handleApiRequest(
       return { status: 400, body: { error: err instanceof Error ? err.message : String(err) } };
     }
   }
+
+  // The servers in mcp.json: listed, added with their tokens, changed, switched and removed (mcproutes.ts).
+  const served = await mcpRoute(kernel, method, path, body);
+  if (served) return served;
 
   // The owner's connected accounts: app registrations, adding, switches, sign-ins and removal (connections/routes.ts).
   const connected = await connectionsRoute(kernel, method, path, body);
@@ -1591,67 +1563,6 @@ export async function handleApiRequest(
     if (answered) return answered;
   }
 
-  /*
-   * Servers in mcp.json, with whether each is up. The file is the owner's;
-   * these routes edit it the way the owner would, then bring the live set
-   * in line, so a server added here is answering before the reply is.
-   */
-  if (method === "GET" && path === "/api/mcp") {
-    const status = kernel.mcp.status();
-    const servers = Object.entries(readMcpConfig(kernel.workspace.root).servers).map(([name, s]) => ({
-      name,
-      transport: s.command ? "stdio" : "http",
-      command: s.command ? [s.command, ...(s.args ?? [])].join(" ") : (s.url ?? ""),
-      enabled: s.enabled !== false,
-      risk: s.risk ?? "risky",
-      floors: s.tools ?? {},
-      projects: s.projects ?? [],
-      ...(status[name] ?? {}),
-    }));
-    return ok({ servers });
-  }
-
-  /** One or more servers: a config in either shape, or one server's entry under `name`. */
-  if (method === "POST" && path === "/api/mcp/add") {
-    const name = typeof body.name === "string" ? body.name.trim() : "";
-    let raw: unknown = body.server;
-    if (typeof body.json === "string") {
-      try {
-        raw = JSON.parse(body.json);
-      } catch {
-        return { status: 400, body: { error: "that is not JSON" } };
-      }
-    }
-    const servers = serversFromJson(raw, name || undefined);
-    if (Object.keys(servers).length === 0) {
-      return { status: 400, body: { error: "no server in that: it needs a name and a command or a url" } };
-    }
-    const added = upsertMcpServers(kernel.workspace.root, servers);
-    const status = await kernel.mcp.reload();
-    return ok({ added, status: Object.fromEntries(added.map((n) => [n, status[n] ?? { connected: false, tools: [] }])) });
-  }
-
-  if (method === "POST" && path === "/api/mcp/remove") {
-    const name = typeof body.name === "string" ? body.name.trim() : "";
-    if (!name) return { status: 400, body: { error: "name required" } };
-    if (!removeMcpServer(kernel.workspace.root, name)) return { status: 404, body: { error: `no server named ${name} in mcp.json` } };
-    await kernel.mcp.reload();
-    return ok({ removed: name });
-  }
-
-  if (method === "POST" && path === "/api/mcp/enable") {
-    const name = typeof body.name === "string" ? body.name.trim() : "";
-    const enabled = body.enabled === true;
-    if (!name) return { status: 400, body: { error: "name required" } };
-    if (!setMcpServerEnabled(kernel.workspace.root, name, enabled)) return { status: 404, body: { error: `no server named ${name} in mcp.json` } };
-    const status = await kernel.mcp.reload();
-    return ok({ name, enabled, ...(status[name] ?? {}) });
-  }
-
-  if (method === "POST" && path === "/api/mcp/reload") {
-    return ok({ status: await kernel.mcp.reload() });
-  }
-
   if (method === "POST" && path === "/api/skills/enable") {
     const name = typeof body.name === "string" ? body.name.trim() : "";
     const enabled = body.enabled === true;
@@ -1665,9 +1576,7 @@ export async function handleApiRequest(
   if (method === "GET" && path === "/api/modules") {
     const report = modulesReport(kernel);
     // Where each came from, for the ones that came from a repository.
-    const withOrigin = await Promise.all(
-      report.modules.map(async (m) => ({ ...m, origin: await originOf(kernel.workspace.resolve(String(m["dir"]))) })),
-    );
+    const withOrigin = report.modules.map((m) => ({ ...m, origin: originOf(kernel.workspace, "modules", String(m["name"])) }));
     return ok({ ...report, modules: withOrigin });
   }
 
@@ -1692,14 +1601,15 @@ export async function handleApiRequest(
     const name = typeof body.name === "string" ? body.name.trim() : "";
     if (!name) return { status: 400, body: { error: "name required" } };
     try {
-      const made = await updateModule(kernel.workspace, name);
-      // The owner's own update: a module that was on stays on as it is now.
-      const repinned = repinModule(kernel.workspace, parseModuleSettings(kernel.settings.get(MODULES_KEY)), name);
+      const made = await updateModule(kernel.workspace, name, yesOf(body));
+      // The owner's own update: a module that was on stays on, as what came.
+      const repinned = repinModule(parseModuleSettings(kernel.settings.get(MODULES_KEY)), name, made.pin);
       if (repinned) kernel.settings.set(MODULES_KEY, repinned);
       // A running server serves the old code until it is brought up again.
       const status = await kernel.mcp.reload();
       return ok({ updated: made.name, origin: made.origin, ...(status[name] ?? {}) });
     } catch (err) {
+      if (err instanceof UpdateAsk) return ok({ ask: { text: err.message, yes: err.yes } });
       return { status: 400, body: { error: err instanceof Error ? err.message : String(err) } };
     }
   }
@@ -4661,18 +4571,6 @@ export function withFrames(events: ChatEvent[], frames: { id: number; toolUseId:
     next++;
     return { ...e, frameId: frame.id };
   });
-}
-
-/**
- * Where a pick's placeholders point: the workspace, and the host's
- * credentials folder, else a `secrets` folder beside the settings file,
- * which is outside the workspace by rule and ignored by git where the
- * settings file is a checkout's. Made when a pick wants it, so the owner has
- * somewhere to put the file. Without either, under the workspace's own .kos,
- * which the agent's tools refuse to read.
- */
-function pickPlaces(kernel: Kernel): PickPlaces {
-  return { workspace: kernel.workspace.root };
 }
 
 function browserStep(tool: string): boolean {

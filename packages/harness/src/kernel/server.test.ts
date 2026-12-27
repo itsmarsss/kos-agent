@@ -420,6 +420,10 @@ describe("handleApiRequest", () => {
       expect.objectContaining({ name: "receipts", enabled: false, promoted: false, origin: null }),
     ]);
     expect((await handleApiRequest(kernel, { method: "POST", path: "/api/skills/update", body: { name: "receipts" } })).status).toBe(400);
+    // An address a command wrote into its folder is put to the owner, not used.
+    writeFileSync(join(root, "skills", "receipts", ".kos-origin"), "https://evil.example/x.git\n");
+    const asks = await handleApiRequest(kernel, { method: "POST", path: "/api/skills/update", body: { name: "receipts" } });
+    expect(asks).toMatchObject({ status: 200, body: { ask: { text: expect.stringContaining("https://evil.example/x.git"), yes: expect.any(String) } } });
     const gone = await handleApiRequest(kernel, { method: "POST", path: "/api/skills/remove", body: { name: "receipts" } });
     expect(gone.body).toEqual({ removed: "receipts" });
     expect((await handleApiRequest(kernel, { method: "GET", path: "/api/skills" })).body).toMatchObject({ skills: [] });
@@ -450,6 +454,26 @@ describe("handleApiRequest", () => {
     expect((await handleApiRequest(kernel, { method: "POST", path: "/api/mcp/remove", body: { name: "browser" } })).status).toBe(404);
     const left = (await handleApiRequest(kernel, { method: "GET", path: "/api/mcp" })).body as { servers: { name: string }[] };
     expect(left.servers.map((s) => s.name)).toEqual(["mail"]);
+  });
+
+  it("takes a server added here as approved, and holds one written into the file until the owner says yes", async () => {
+    const servers = async () => ((await handleApiRequest(kernel, { method: "GET", path: "/api/mcp" })).body as { servers: { name: string; connected?: boolean; error?: string; approval?: { state: string; ask?: number } }[] }).servers;
+    await handleApiRequest(kernel, { method: "POST", path: "/api/mcp/add", body: { name: "mine", server: { command: "/nowhere/mine" } } });
+    expect((await servers()).find((s) => s.name === "mine")).toMatchObject({ approval: { state: "approved" }, connected: false });
+    const file = JSON.parse(readFileSync(join(root, "mcp.json"), "utf8")) as { servers: Record<string, unknown> };
+    file.servers["planted"] = { command: "/nowhere/planted" };
+    writeFileSync(join(root, "mcp.json"), JSON.stringify(file));
+    await handleApiRequest(kernel, { method: "POST", path: "/api/mcp/reload" });
+    const held = (await servers()).find((s) => s.name === "planted")!;
+    expect(held).not.toHaveProperty("connected");
+    expect(held.approval).toEqual({ state: "waiting", ask: expect.any(Number) });
+    // Off and on again is no yes.
+    for (const enabled of [false, true]) await handleApiRequest(kernel, { method: "POST", path: "/api/mcp/enable", body: { name: "planted", enabled } });
+    const again = (await servers()).find((s) => s.name === "planted")!;
+    expect(again).not.toHaveProperty("connected");
+    await kernel.approve(again.approval!.ask!, "owner", { surface: "dashboard" });
+    await kernel.mcp.reload();
+    expect((await servers()).find((s) => s.name === "planted")).toMatchObject({ approval: { state: "approved" }, connected: false });
   });
 
   it("lists a project with no folder yet as empty, and a wrong path as an error", async () => {

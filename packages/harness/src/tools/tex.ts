@@ -8,7 +8,7 @@ import type { KosModule, ModuleContext } from "../modules/loader.js";
 import { requireServices } from "../modules/loader.js";
 import { runCaptured, stopOf } from "../sandbox/capture.js";
 import { childEnv, findProgram } from "../sandbox/env.js";
-import { isContained, jailedProgram, ownJail } from "../sandbox/jail.js";
+import { isContained, jailedProgram, ownJail, readyJail } from "../sandbox/jail.js";
 import { placeFor, reachOutside } from "./home.js";
 
 
@@ -118,6 +118,7 @@ export function createTexModule(options: TexModuleOptions = {}): KosModule {
           if (!file) throw new Error("tectonic is not installed on this machine; `brew install tectonic` puts it there");
           for (const dir of [tmp, cache]) mkdirSync(dir, { recursive: true });
           try {
+            await readyJail({ contained, ...(options.platform ? { platform: options.platform } : {}), ...(options.bubblewrap !== undefined ? { bubblewrap: options.bubblewrap } : {}) });
             const command = jailedProgram(file, ["-X", "compile", "--untrusted", "--keep-logs", "--outdir", tmp, basename(source)], {
               workspaceRoot: ws.root,
               writes: [tmp, cache],
@@ -126,6 +127,7 @@ export function createTexModule(options: TexModuleOptions = {}): KosModule {
               sealed: true,
               services: BUNDLE_SERVICES,
               contained,
+              landlock: true,
               ...(options.platform ? { platform: options.platform } : {}),
               ...(options.bubblewrap !== undefined ? { bubblewrap: options.bubblewrap } : {}),
             });
