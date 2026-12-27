@@ -37,7 +37,11 @@ on again. Its server cannot read or write KOS's database, state or
 settings, or write its own folder except `data/`, which is its own to keep
 things in and is left out of the hash, as `.git` is. In the container `data/`
 is also its home and its temp folder, and a module that ends for want of
-something shows what the sandbox refused it on its row. A link in the folder
+something shows what it says it was refused on its row. It writes neither
+`skills/`, another module nor the top's `node_modules`. What it keeps in
+`data/`, a sign-in among it, is in the workspace's snapshots, but for
+`data/.cache` and `data/.npm`, and other modules, daemons and commands can
+read it: name a secret in `env`, not a file, where you can. A link in the folder
 (pnpm's `node_modules` are links) is pinned by the target it names.
 
 **A blueprint.** A project template: the schema (as the migrator's own list

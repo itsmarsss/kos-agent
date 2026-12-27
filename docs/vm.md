@@ -203,7 +203,10 @@ moved into KOS's browser settings: remove it.
 starts again by itself, now kept from KOS's keys. A daemon writes only
 `data/` beside its entry: one that kept its files elsewhere stops, and
 Settings, System says which path it was refused. Have it write to `data/` (its
-`$HOME`), then approve it again.
+`$HOME`), then approve it again. A module's home is now `modules/<name>/data`:
+one that kept a sign-in in the workspace's top asks again, or move its folder
+there. Its row in Settings says so. KOS moves none: every module and command
+shared that home.
 
 By hand: run the script again with the new `--ref` (it moves the checkout
 and rebuilds, keeping the image KOS runs as `kos:previous`), then

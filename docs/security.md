@@ -657,6 +657,10 @@ could have triggered.
 | Dec 26 | mcp.json, commands | M, open in part | An approved server runs files a command may change: npm's and uv's caches were in the workspace, its HOME. | The caches are in `~/.kos/server-cache` now, unless the entry names its own, and no command in the container writes a dot-file or `node_modules` at the workspace's top. KOS's own file tools refuse the same names (below). Still open: a script an entry names in a folder of the workspace; and on a Mac an approved command may still write `.npmrc` at the top. And a program that reads its settings from another name in its HOME, the workspace's top (pip's `Library/Application Support` on a Mac), takes what is there. Name a server by a path outside the workspace. |
 | Dec 26 | container, commands | H | A command that may write the whole workspace in the container could write `kos.sqlite`: the hashes that hold daemons and modules, permission rules, settings (the browser's program among them), and a paired device, which could then say yes to asks. Found by reading. | Such a command is given each thing in the workspace, never its top, and none of KOS's own files there: `kos.sqlite` and its side files, `mcp.json`, `profile.json`, `daemon.json`, `locks`, every dot-name but `.git` (`.kos` but its temp and caches, `.env`, `.npmrc`), and `node_modules`. It reads neither the database nor `.env`. Tested on Linux and in the image. |
 | Dec 26 | container, other programs | H, open in part | A skill, a daemon, a module, a connected account's server or a server of `mcp.json` in the container read KOS's keys and wrote `kos.sqlite`, as nothing but the container held it. | Landlock holds a daemon, a module and a connected account since Dec 27, each to what it is declared to need (The container on a VM). One that ends for it is named in Settings and by `kos doctor` with what it was refused; one KOS cannot be sure of does not start; where the kernel has no Landlock, Settings names what runs with none. Tested in the image beside a running KOS, across a restart and from an older image to this one. Open: skills, which are given the database, and the servers of `mcp.json`. |
+| Dec 27 | sandbox, #743 audit P1 | H | A module's manifest could name `LD_PRELOAD` (or `LD_AUDIT`, `LD_LIBRARY_PATH`) in its `env`. The launcher that puts the wall up was started with it, so the library ran there first, with no wall, and the row still said the module was held. bubblewrap's helper took `NODE_OPTIONS` and the loader's names the same way, and `sandbox-exec` the allocator's `Malloc` names. Found before its merge. | Closed. What puts a wall up gets a clean environment, not a list of refusals; the program's names cross under KOS's own, and are set behind the wall. One given none does not run. Tested with a real library, in the image too, on amd64 and arm64. |
+| Dec 27 | modules, #743 audit P2 | M | A module could write `skills/node_modules`, which a promoted skill loads and its hash leaves out: code run later, unasked, with no wall in the container. | Closed for modules: `skills`, `modules` and `node_modules` are read-only to them, but for their own `data/`. Open: an approved command may write there, and a script in the workspace that an entry of `mcp.json` names can still be changed by a module or a command. |
+| Dec 27 | sandbox, #743 audit P6 | L | A module or a daemon could print a line that Settings showed as KOS's own words on why it did not run. | The launcher's line counts only with its exit code, 126, and the rest is told as what the program says. Tested. |
+| Dec 27 | modules, #743 audit P7 | L, accepted | What a module keeps in its home, `data/`, goes into the workspace's snapshots, and other modules, daemons and commands can read it, a sign-in too. | Its caches are left out. docs/modules.md says the rest. |
 | Dec 26 | modules, skills | M | Update on a module or a skill from a repository ran `git pull` in its folder in the workspace, in no jail, with the config and hooks there: a program a command planted in them ran as the owner, on a Mac too (tried on the old code with made-up data). It took the address from the folder as well, and pinned a module that was on as the folder then stood. | Closed. KOS keeps the address and a hash of what came in `~/.kos/sources.json`, and an update clones that address anew in `~/.kos/fetch`: no git settings, credential helpers, hooks, templates, attributes or submodules, and http, https and ssh alone. The clone replaces the folder (a module's `data/` stays) and has no `.git`. The pin is of the clone, taken before the workspace had it, so what a command puts there as it lands does not run. No record, another address in the folder, or changes in it ask the owner first, and the yes is for exactly that. An unreadable record stops the update. Tested with real git over http, planted config, hooks, filter, template, submodule and links among it. |
 | Dec 26 | backup, .git at the root | L; M on a Mac | With no backup repo yet, KOS took a `.git` at the workspace's top as an older KOS's, with whatever its config named, and ran git in it. | Closed. The backup repo is made at boot, before any program runs, and a `.git` at the top is never taken for it. Every start since Nov 19 has moved an older one; one from before that stays where it is, with its history. Tested with a planted program. |
 | Dec 26 | mcp.json, browser | M | A planted entry with `AGENT_BROWSER_CDP` in its environment had its program and extensions taken as KOS's Chrome at the next start, with no ask, and rules for that server became the browser's. | The move from the old browser engine is gone: such an entry is a server like any other, and asks. Tested. |
@@ -917,8 +921,14 @@ in the review before the move:
   | | Reads | Writes |
   |---|---|---|
   | A daemon | the workspace but KOS's own files and `.env` | `data/` beside its entry, its home there |
-  | A module | the same | what is in the workspace but KOS's own files and its own folder; `data/` in that, its home there |
+  | A module | the same | what is in the workspace but KOS's own files, `skills`, `modules` and `node_modules`; `data/` in that, its home there |
   | A connected account's server, its install and its sign-in | its own folder in `~/.kos/connections` | the five folders in it |
+
+  What puts a wall up, here, under bubblewrap and on a Mac, is started with an
+  environment of KOS's own (`sandbox/walledenv.ts`), and the program's names
+  are set behind the wall: the system's loader acts on some of them
+  (`LD_PRELOAD`) in whatever is started with them. A module's manifest is the
+  one place where anyone but KOS writes a held program's environment.
 
   Landlock knows a port, not an address, so a daemon approved for this
   machine alone reaches the internet too, and each reaches KOS's own ports,
@@ -927,12 +937,12 @@ in the review before the move:
   started is refused it until it starts again; what is in a folder that was
   there is not.
 
-  One that ends because of the wall says so: Settings, System names a daemon
+  One that ends because of the wall says so, in its own words: Settings, System names a daemon
   with the path it was refused, a module's row and an account's card do the
   same, and `kos doctor` prints the daemons. A program names the path itself;
   one that says nothing shows only its exit code. Where the kernel has no
   Landlock they run as before and Settings names them; when KOS cannot find
-  out, a daemon waits and tries again, and the others do not start.
+  out, none starts, and each is tried again 15 seconds later.
 - **No inner jail for the other tools (H).** On a Mac each program KOS runs is
   sandboxed apart from `~/.kos`; the image has no bubblewrap (which would
   need user namespaces Docker's default profile refuses), so a skill, a
