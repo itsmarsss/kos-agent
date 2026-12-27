@@ -230,10 +230,10 @@ describe.skipIf(!CHROME)("MCP servers in Settings, in a real Chrome", () => {
     await shot(`${width}-form`);
     expect(await wide()).toBeLessThanOrEqual(width);
     await press("Add");
-    await until(`!!document.querySelector(".vault-gate input")`, "the vault's own form");
+    await until(`!!document.querySelector(".vault-gate [data-secret]")`, "the vault's own form");
     await shot(`${width}-locked`);
-    expect(await value(`document.activeElement === document.querySelector(".vault-gate input")`)).toBe(true);
-    const at = await value<Record<"gate" | "field" | "unlock" | "add", { top: number; bottom: number }>>(`(() => { const box = (e) => { const r = e.getBoundingClientRect(); return { top: Math.round(r.top), bottom: Math.round(r.bottom) }; }; const gate = document.querySelector(".vault-gate"); return { gate: box(gate), field: box(gate.querySelector("input")), unlock: box(gate.querySelector("[type=submit]")), add: box(document.querySelector(".mcp-form-acts .btn--primary")) }; })()`);
+    expect(await value(`document.activeElement === document.querySelector(".vault-gate [data-secret]")`)).toBe(true);
+    const at = await value<Record<"gate" | "field" | "unlock" | "add", { top: number; bottom: number }>>(`(() => { const box = (e) => { const r = e.getBoundingClientRect(); return { top: Math.round(r.top), bottom: Math.round(r.bottom) }; }; const gate = document.querySelector(".vault-gate"); return { gate: box(gate), field: box(gate.querySelector("[data-secret]")), unlock: box(gate.querySelector("[type=submit]")), add: box(document.querySelector(".mcp-form-acts .btn--primary")) }; })()`);
     expect(at.unlock, "Unlock is as tall as its field").toEqual(at.field);
     expect(at.gate.bottom, "over the button pressed").toBeLessThanOrEqual(at.add.top);
     expect(at.gate.top >= 48 && at.add.bottom <= 860, "all of it in view").toBe(true);

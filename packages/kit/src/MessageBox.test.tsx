@@ -5,6 +5,7 @@ import type { BoxControl, BoxRow, BoxState, ChatMode } from "@kos/shared";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { domMax, LazyMotion } from "motion/react";
 import { useState, type ReactElement } from "react";
+import { createPortal } from "react-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { MessageBox, type BoxVoice, type MessageBoxProps } from "./MessageBox.js";
@@ -116,6 +117,24 @@ describe("the message box, in every state of the shared table", () => {
     const { handsFree: _none, ...voice } = voiceOf(does(), { mic: "dictating" });
     render(<Box voice={voice} />);
     expect(drawn().right).toEqual(["send"]);
+  });
+});
+
+describe("a sheet opened from the box", () => {
+  it("keeps its own presses and focus, though React brings them to the box", () => {
+    const sheet = createPortal(
+      <div>
+        <input aria-label="Passphrase" />
+        <button type="button">Show</button>
+      </div>,
+      document.body,
+    );
+    render(<Box over={sheet} />);
+    const field = screen.getByLabelText("Passphrase");
+    expect(fireEvent.mouseDown(field), "the press was taken from the sheet's field").toBe(true);
+    field.focus();
+    fireEvent.click(screen.getByText("Show"));
+    expect(document.activeElement).toBe(field);
   });
 });
 

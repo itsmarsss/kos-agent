@@ -1,11 +1,69 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { checkOrigin, hintWords, OriginList, PAYMENT_FRAMES, SecretField, takeSecretValues } from "./Secrets.js";
+import { checkOrigin, hintWords, OriginList, PassphraseField, PAYMENT_FRAMES, SecretField, takeSecretValues } from "./Secrets.js";
 
 afterEach(cleanup);
+
+describe("the owner's passphrase", () => {
+  it("is a password a manager may fill, filed under its account, read and cleared as a secret is", () => {
+    render(
+      <form aria-label="Open">
+        <PassphraseField account="KOS vault" />
+      </form>,
+    );
+    const pass = screen.getByLabelText("Passphrase") as HTMLInputElement;
+    expect([pass.type, pass.autocomplete, pass.name]).toEqual(["password", "current-password", "passphrase"]);
+    expect(pass.hasAttribute("data-1p-ignore")).toBe(false);
+    const account = pass.form!.querySelector<HTMLInputElement>('[autocomplete="username"]')!;
+    expect([account.value, account.hidden]).toEqual(["KOS vault", true]);
+    fireEvent.change(pass, { target: { value: "a long passphrase" } });
+    expect(takeSecretValues(pass.form!)).toEqual({ passphrase: "a long passphrase" });
+    expect(pass.value).toBe("");
+  });
+
+  it("shows what was typed on the eye, and masks it again once sent", () => {
+    render(
+      <form aria-label="Open" onSubmit={(e) => e.preventDefault()}>
+        <PassphraseField account="KOS vault" />
+      </form>,
+    );
+    const pass = screen.getByLabelText("Passphrase") as HTMLInputElement;
+    fireEvent.change(pass, { target: { value: "a long passphrase" } });
+    fireEvent.click(screen.getByRole("button", { name: "Show Passphrase" }));
+    expect([pass.type, pass.value]).toEqual(["text", "a long passphrase"]);
+    fireEvent.submit(pass.form!);
+    expect(pass.type).toBe("password");
+    expect(screen.getByRole("button", { name: "Show Passphrase" })).toBeTruthy();
+  });
+
+  it("masks it again as the focus leaves it, not for its eye, and after ten seconds", () => {
+    vi.useFakeTimers();
+    render(
+      <>
+        <PassphraseField account="KOS vault" />
+        <button type="button">Elsewhere</button>
+      </>,
+    );
+    const pass = screen.getByLabelText("Passphrase") as HTMLInputElement;
+    const eye = (): HTMLElement => screen.getByRole("button", { name: /(Show|Hide) Passphrase/ });
+    act(() => pass.focus());
+    fireEvent.click(eye());
+    act(() => eye().focus());
+    expect(pass.type).toBe("text");
+    act(() => screen.getByRole("button", { name: "Elsewhere" }).focus());
+    expect(pass.type).toBe("password");
+    act(() => pass.focus());
+    fireEvent.click(eye());
+    act(() => void vi.advanceTimersByTime(9_900));
+    expect(pass.type).toBe("text");
+    act(() => void vi.advanceTimersByTime(200));
+    expect(pass.type).toBe("password");
+    vi.useRealTimers();
+  });
+});
 
 describe("a secret's field", () => {
   it("shows what was typed on its eye, and masks it again once sent; a plain one has no eye", () => {

@@ -154,11 +154,26 @@ describe("a request for a secret", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add it" }));
     // Nothing is approved by the press itself: only a saved secret answers the ask.
     expect(onDecide).not.toHaveBeenCalled();
-    expect((screen.getByLabelText("Label", { exact: false }) as HTMLInputElement).value).toBe("Stripe");
+    expect(((await vi.waitFor(() => screen.getByLabelText("Label", { exact: false }))) as HTMLInputElement).value).toBe("Stripe");
     fireEvent.change(screen.getByLabelText(/^Token/), { target: { value: "sk_test_from_the_sheet_000" } });
     fireEvent.click(screen.getByRole("button", { name: "Create" }));
     await vi.waitFor(() => expect(onDecide).toHaveBeenCalledWith(9, true));
     expect(add.mock.calls[0]![0]).toMatchObject({ kind: "apikey", label: "Stripe" });
+  });
+
+  it("asks a locked vault's passphrase first, in the sheet's place, and answers nothing by it", async () => {
+    vi.spyOn(secretsApi, "status").mockResolvedValue({ state: "locked", slots: ["passphrase"], scrubbed: 0 });
+    const unlock = vi.spyOn(secretsApi, "unlock").mockResolvedValue({ state: "ready", slots: ["passphrase"], scrubbed: 0 });
+    const onDecide = vi.fn();
+    render(<PendingAsk ask={request} deciding={new Set()} onDecide={onDecide} />);
+    settle();
+    fireEvent.click(screen.getByRole("button", { name: "Add it" }));
+    const pass = (await vi.waitFor(() => screen.getByLabelText("Passphrase"))) as HTMLInputElement;
+    fireEvent.change(pass, { target: { value: "a long passphrase" } });
+    fireEvent.submit(pass.form!);
+    await vi.waitFor(() => expect((screen.getByLabelText("Label", { exact: false }) as HTMLInputElement).value).toBe("Stripe"));
+    expect(unlock).toHaveBeenCalledWith("a long passphrase");
+    expect(onDecide).not.toHaveBeenCalled();
   });
 });
 

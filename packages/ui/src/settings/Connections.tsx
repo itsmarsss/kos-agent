@@ -12,6 +12,7 @@ import { INNER, type InnerTab } from "../settingsindex.js";
 import { switchWords, useBehaviour, useSettings } from "./data.js";
 import { needsSignIn } from "./needs.js";
 import { Row, SecretRow, SwitchRow, TextRow } from "./rows.js";
+import { VaultNeeded } from "./vault.js";
 
 /** Everything outside KOS that it reads or talks through: accounts, channels, calendars. */
 export function ConnectionsTab({ sub }: { sub: InnerTab | undefined }): ReactElement {
@@ -31,6 +32,11 @@ export function ConnectionsTab({ sub }: { sub: InnerTab | undefined }): ReactEle
         ]}
       />
       <PageTabs label="Connections" current={on} tabs={INNER.connections.map((t) => ({ id: t.id, label: t.label, href: hrefFor({ name: "settings", section: "connections", sub: t.id }) }))} />
+      {on === "accounts" && s.vault?.state === "locked" && (
+        <SettingsCard title="Vault">
+          <VaultNeeded />
+        </SettingsCard>
+      )}
       {on === "accounts" && <ConnectionsPanel />}
       {on === "channels" && <Channels />}
       {on === "calendars" && <CalendarRows />}
@@ -67,6 +73,7 @@ function Channels(): ReactElement {
   return (
     <>
       <SettingsCard title="Discord" action={<Pill tone={discord ? "ok" : "muted"}>{discord ? "Online" : "Off"}</Pill>}>
+        <VaultNeeded />
         {token && <SecretRow label="Bot token" masked={token.masked} save={(v) => saveEnv("KOS_SECRET_DISCORD", v)} clear={clear("KOS_SECRET_DISCORD", "Discord bot token", "KOS leaves Discord when it next starts.")} />}
         {owner && <SecretRow label="Your Discord id" masked={owner.masked} about="Your numeric user id, so KOS knows your DMs from anyone else's." save={(v) => saveEnv("KOS_OWNER_DISCORD", v)} clear={clear("KOS_OWNER_DISCORD", "Discord id", "KOS no longer knows your DMs from anyone else's.")} placeholder="123456789012345678" />}
         {guild && <TextRow label="Server" mono pills={<Pill tone="warn">Applies after restart</Pill>} description="KOS lays out a channel per project and per blob in it." placeholder="Its numeric id" control={server} />}

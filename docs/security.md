@@ -1177,6 +1177,11 @@ The dashboard installed on a phone (docs/pwa.md), and what it adds:
 | What a push carries | A title (60), one line (180) and a dashboard hash route: scrubbed of every secret value, chat markup and bidi controls taken out, encrypted end to end (RFC 8291); titled by who wrote it, and never KOS for words a turn wrote after reading outside text; never an ask's arguments, steps or page content. Outside text (an invite's title in a reminder, a blob's report) can be in that line, as plain text the OS draws as text: no markup, no link, nothing fetched. A route that is not a dashboard hash route opens the dashboard. |
 | The service worker's scope and cache | Scope `/`, registered only from the built dashboard over a secure origin, never in a frame. It caches the build's fingerprinted files, icons and offline page, one version at a time; never `/api`, the live socket, files, artifacts, another origin, or the page itself, which carries the write key and is `no-store`; a missing built file is a 404, and nothing served as HTML or `no-store` is kept. Held to it by a unit test of its routing and handlers and by a Chrome test reading every cache. |
 | Sign-in in the app | The token is held per tab; a Home Screen app keeps signing in only with the remembered browser's cookie, its own jar apart from Safari's. A subscription made from a remembered session goes when the session is revoked. |
+| Dec 27 | vault, masking | H | A masking index that was there but did not read (damaged, readable by others, from an older KOS) stayed so: opening the vault wrote one only where none was, so every later locked start masked by shape alone, and nothing said so to the owner. | Opening the vault compares the index with what its values make and writes it again unless it is exactly that, making a new key when the old one is gone or was readable by others. Until then the status says it, and so does the place the owner unlocks. Tested for each kind of damage. |
+| Dec 27 | vault, unlock at login | L | A slot was called "not paired" whenever no paired Mac was known to hold its key, a Mac that had not told its key included, and the reason that Mac did not open the vault was dropped. | "Not paired" only when every paired Mac's key is known; else "not seen yet", its reason kept. A Mac that connects is asked its key while it is not known, the vault open or not. Tested. |
+| Dec 27 | vault, unlock at login | M | Unpairing a Mac was said to leave its slot opening nothing. It keeps the vault's data key sealed to that Mac's own key: with a copy of `vault.kosv` it still opens the vault, and paired again it opens it with no passphrase. | The words are corrected. Unpairing a Mac in Settings, Devices that opens the vault offers to end that next, with the passphrase: the slot goes, the data key is changed and `.prev` erased. Open: the offer can be passed over and a Mac unpaired by another way is not offered it (Settings, Security still turns it off), and a copy taken before the change still opens for that Mac. Tested. |
+| Dec 27 | dashboard, secret fields | M | A passphrase or a secret's value shown by its eye is a plain text field, and KOS for Mac blacks out only a focused `AXSecureTextField` and the fields KOS typed into, so a live session's picture could carry it. | It is masked again as its form is sent, as the focus leaves the field, and after ten seconds. Tested. Open: within those seconds a session's picture, or a look in words, can carry it; and `SecretField`, a text field masked by CSS, is not an `AXSecureTextField` either, so whether macOS tells its value to a look in words is not known. The fix is KOS for Mac blacking out the dashboard's own secret fields. |
+| Dec 27 | dashboard, passphrase | L | The unlock field is offered to password managers (`current-password`, a hidden username), so a browser that saved the passphrase fills it: whoever is at that unlocked browser has only to press Unlock, or the eye to read it. | Accepted: saving it is the owner's choice in their browser, and the passphrase of a vault is one worth keeping in a manager. KOS's own hands are refused on its dashboard, and a passphrase being set is never offered. |
 
 ## The Secrets page
 
@@ -1231,11 +1236,11 @@ card) and the vault's management moved to Settings, Security. What holds:
   (KOS restarting, say) and is selected, so typing again replaces it rather
   than adding to it; it is cleared once the vault opens. The card puts the
   focus in it on a locked first load.
-- **Password managers are kept off on purpose.** Every secret field says
-  `autocomplete="new-password"` or off and carries the managers' ignore
-  marks: the vault's passphrase and a secret's values are not the owner's
-  login to this site, and a manager offering to save or fill them would
-  copy them out of the vault.
+- **Password managers are kept off a secret's values on purpose.** Every
+  `SecretField` says `autocomplete="new-password"` or off and carries the
+  managers' ignore marks: a manager offering to save or fill a value would
+  copy it out of the vault. The one field a manager may fill is the
+  passphrase given to unlock (`PassphraseField`; Log, Dec 27).
 - **Keys never fire while typing.** The list's keys skip fields, editable
   text, IME composition and dialogs (the details card is one), so a
   passphrase typed in the card or a site typed in the pane never moves or
