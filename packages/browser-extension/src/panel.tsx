@@ -780,11 +780,21 @@ function KosPicker({ line, tone, all, chosen, choose }: { line: string; tone: st
 
 /** Why a KOS that answers cannot be talked to, under the header, and what mends it: the pairing is made in the toolbar's popup. */
 function Trouble({ k }: { k: KosState }): ReactElement {
+  /** Chrome refused to open the popup: where to press is said in the reason's place. */
+  const [shut, setShut] = useState(false);
+  const pair = async (): Promise<void> => {
+    try {
+      await chrome.action.openPopup();
+      setShut(false);
+    } catch {
+      setShut(true);
+    }
+  };
   return (
     <m.div className="panel-trouble" role="status" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={ease}>
-      <p>{linkWords(k).detail}</p>
+      <p>{shut ? "Press KOS in Chrome's toolbar to pair again." : linkWords(k).detail}</p>
       {needsPairing(k) && (
-        <button type="button" className="btn btn--sm" onClick={() => void chrome.action.openPopup()}>
+        <button type="button" className="btn btn--sm" onClick={() => void pair()}>
           Pair again
         </button>
       )}

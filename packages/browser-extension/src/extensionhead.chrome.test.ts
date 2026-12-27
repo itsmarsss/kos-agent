@@ -153,6 +153,9 @@ describe.skipIf(!READY)("the side panel's header", () => {
     await settles(`document.querySelector(".kos-picker > span").textContent`, "Not connected", "its pairing gone");
     await settles(`document.querySelector(".panel-trouble")?.innerText.replace(/\\s+/g, " ").trim() ?? ""`, "Unknown device: KOS has no device by this id; pair again. Pair again", "why");
     await shoot("refused");
+    // Chrome may refuse to open it: then where to press is said in its place.
+    await read(`void (chrome.action.openPopup = () => Promise.reject(new Error("no")), document.querySelector(".panel-trouble button").click())`);
+    await settles(`document.querySelector(".panel-trouble p").innerText`, "Press KOS in Chrome's toolbar to pair again.", "where to press");
     await read(`void (chrome.action.openPopup = () => ((window.OPENED = true), Promise.resolve()), document.querySelector(".panel-trouble button").click())`);
     expect(await read("window.OPENED")).toBe(true);
   }, 90_000);
