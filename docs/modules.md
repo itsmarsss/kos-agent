@@ -202,14 +202,40 @@ the sheet; a pasted entry's own `"untrusted": false` stands.
 
 Once added, a server's sheet opens on its tools. From the row's menu, Token
 and tools changes the token, whether what the server says is outside text
-(`untrusted`), and each tool: Asks or Safe (`tools`). All ask until you say
-so. Safe holds for a tool as it was then: described otherwise, or taking
+(`untrusted`), and each tool: Off, Asks or Safe (`tools`). All ask until you
+say so. Safe holds for a tool as it was then: described otherwise, or taking
 other inputs, when KOS next lists the tools, it asks again and reads
-Changed. All ask covers tools the server adds later. A token changed or
+Changed. The chips beside Tools set every tool at once and leave those that
+are off as they are, unless all are; Asks there covers tools the server adds
+later. A token changed or
 deleted on the Secrets page restarts or stops the server at once. Remove
 offers to delete the token too, when no other server or place has it. Plain
 http is allowed, and the form says "Sent unencrypted" for any host but this
 one.
+
+### A tool that is off
+
+KOS is not told of a tool that is off, in any chat, schedule or sub-agent on
+either engine, and a call by its name is refused from the next one on, a
+running turn's too. No Always, Auto or Safe runs it. An ask that waits for it
+lapses when you say yes. The server's row says how many are off.
+
+Off goes by the tool's own name and stays when the server describes it
+otherwise, drops it or lists it again. A server cannot say that it renamed
+one: the new name is a new tool. While an off tool is not listed, one that is
+new asks, on a server that is safe whole too, and reads Changed. All ask, a
+safe server and a safe glob leave an off tool off; only its own Asks or Safe
+turns it on.
+
+In mcp.json the off tools are listed in `off`, by name or glob, and stand in
+`tools` as `risky`, since a KOS from before Off reads `tools` alone. Such a
+KOS finds the entry changed and waits for your yes, and then asks for those
+tools. It drops `off` when it writes the file, so set them again after. An
+edit to `off` by hand waits for your yes like any other.
+
+Off is for the servers in mcp.json. A connected account's tools, a workspace
+module's and KOS's own have none: switch the account, the module or the
+built-in part off.
 
 ### A server that goes and comes back
 

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { api, type McpServerInfo } from "./api.js";
@@ -16,7 +16,7 @@ const sheet = (is: string) => <McpServerSheet server={server(is)} state="" onClo
 it("marks a tool Safe as it was drawn when pressed, not as it is by Save", async () => {
   const change = vi.spyOn(api, "changeMcpServer").mockResolvedValue({ name: "mail" });
   const { rerender } = render(sheet("one"));
-  fireEvent.click(screen.getByRole("button", { name: "Safe" }));
+  fireEvent.click(within(screen.getByRole("group", { name: "read_mail" })).getByRole("button", { name: "Safe" }));
   rerender(sheet("two"));
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
   await waitFor(() => expect(change).toHaveBeenCalledWith({ name: "mail", untrusted: false, tools: { read_mail: "safe" }, saw: { read_mail: "one" } }));
@@ -28,4 +28,25 @@ it("opens the whole of what a server says a tool does", () => {
   expect(about.getAttribute("aria-expanded")).toBe("false");
   fireEvent.click(about);
   expect(about.getAttribute("aria-expanded")).toBe("true");
+});
+
+/** A server of several tools in the sheet; `floors` as each stands. */
+const many = (floors: Record<string, "off" | "safe" | "risky">) => <McpServerSheet server={{ ...server("one"), offers: Object.entries(floors).map(([name, floor]) => ({ name, is: name, floor })) }} state="" onClose={() => undefined} onSaved={() => undefined} />;
+const press = (group: string, word: string): boolean => fireEvent.click(within(screen.getByRole("group", { name: group })).getByRole("button", { name: word }));
+const stands = (group: string): string | undefined => within(screen.getByRole("group", { name: group })).queryByRole("button", { pressed: true })?.textContent ?? undefined;
+
+it("sets every tool at once, and leaves the off ones off unless all are", async () => {
+  const change = vi.spyOn(api, "changeMcpServer").mockResolvedValue({ name: "mail" });
+  render(many({ read: "risky", send: "safe", wipe: "off" }));
+  expect(stands("All")).toBeUndefined();
+  press("All", "Safe");
+  expect(["read", "send", "wipe"].map(stands)).toEqual(["Safe", "Safe", "Off"]);
+  press("All", "Off");
+  expect(["read", "send", "wipe", "All"].map(stands)).toEqual(["Off", "Off", "Off", "Off"]);
+  press("All", "Asks");
+  expect(["read", "send", "wipe", "All"].map(stands)).toEqual(["Asks", "Asks", "Asks", "Asks"]);
+  press("wipe", "Off");
+  press("All", "Asks");
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(change).toHaveBeenCalledWith({ name: "mail", untrusted: false, tools: { read: "risky", send: "risky", wipe: "off" }, allAsk: true }));
 });

@@ -3,7 +3,7 @@ import { withoutUnseen } from "@kos/shared";
 import { MCP_PICKS, mcpConfigFor, mcpNameFor, pickConfig, type McpListing } from "../catalog/catalog.js";
 import { addressOf, RecordError } from "../secrets/records.js";
 import { VaultError } from "../secrets/vault.js";
-import { allAsking, floorFor, readMcpConfig, removeMcpServer, safeAhead, serversFromJson, setMcpServerEnabled, upsertMcpServers, withFloors, type McpServerConfig } from "../tools/mcp.js";
+import { allAsking, floorFor, readMcpConfig, removeMcpServer, safeAhead, serversFromJson, setMcpServerEnabled, upsertMcpServers, withFloors, type McpServerConfig, type ToolFloor } from "../tools/mcp.js";
 import { BadToken, keepTokens, ownSecrets, tokenOf, VaultShut, withToken } from "../tools/mcptoken.js";
 import type { Kernel } from "./kernel.js";
 import type { ApiResponse } from "./server.js";
@@ -91,7 +91,7 @@ function list(kernel: Kernel): unknown[] {
   });
 }
 
-/** What the owner changed on one server: its token, whether what it says is outside text, and which of its tools run unasked. */
+/** What the owner changed on one server: its token, whether what it says is outside text, and which of its tools are off or run unasked. */
 async function change(kernel: Kernel, body: Record<string, unknown>): Promise<ApiResponse> {
   const name = text(body.name);
   const server = readMcpConfig(kernel.workspace.root).servers[name];
@@ -100,7 +100,7 @@ async function change(kernel: Kernel, body: Record<string, unknown>): Promise<Ap
   if (kernel.mcp.gate && kernel.mcp.gate.standing(name, server).state !== "approved") return fail(409, `${name} changed outside KOS. Answer its ask in the Inbox first.`);
   const { untrusted: was, ...rest } = server;
   const untrusted = typeof body.untrusted === "boolean" ? body.untrusted : was === true;
-  const floors = Object.fromEntries(Object.entries(mapOf<unknown>(body.tools)).filter((e): e is [string, "safe" | "risky"] => e[1] === "safe" || e[1] === "risky"));
+  const floors = Object.fromEntries(Object.entries(mapOf<unknown>(body.tools)).filter((e): e is [string, ToolFloor] => e[1] === "off" || e[1] === "safe" || e[1] === "risky"));
   // The tools as the owner saw them, by the hash each was listed with: one that is another by now asks.
   const saw = Object.fromEntries(Object.entries(mapOf<unknown>(body.saw)).filter((e): e is [string, string] => typeof e[1] === "string"));
   // All ask is of the tools it adds later too, so whatever let one of those run goes with it.

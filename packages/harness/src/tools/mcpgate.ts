@@ -270,16 +270,16 @@ export class McpGate {
 
   /**
    * Which of these safe tools are not as they were marked. One seen safe for
-   * the first time is kept as it is now; with the record unreadable none is
-   * known, and all ask.
+   * the first time is kept as it is now, unless `newAsks`; with the record
+   * unreadable none is known, and all ask.
    */
-  changedTools(name: string, safe: readonly Tool[]): string[] {
+  changedTools(name: string, safe: readonly Tool[], newAsks = false): string[] {
     if (safe.length === 0) return [];
     try {
       const known = named(standingOf(this.deps.workspaceRoot).approved[name]?.safe);
       const fresh = safe.filter((tool) => known[tool.name] === undefined);
-      this.markTools(name, Object.fromEntries(fresh.map((tool) => [tool.name, toolHash(tool)])));
-      return safe.filter((tool) => known[tool.name] !== undefined && known[tool.name] !== toolHash(tool)).map((tool) => tool.name);
+      if (!newAsks) this.markTools(name, Object.fromEntries(fresh.map((tool) => [tool.name, toolHash(tool)])));
+      return safe.filter((tool) => (known[tool.name] === undefined ? newAsks : known[tool.name] !== toolHash(tool))).map((tool) => tool.name);
     } catch (err) {
       this.deps.report(`${name}: what its safe tools were could not be read, so they ask: ${err instanceof Error ? err.message : String(err)}`);
       return safe.map((tool) => tool.name);

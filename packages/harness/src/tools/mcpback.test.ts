@@ -135,6 +135,18 @@ describe("a server that does not stay as it was", () => {
     expect(serversAbsentNote([])).toBeUndefined();
   });
 
+  it("is not said to be missing when every tool it has is off", async () => {
+    mail.sessions = new Set();
+    await start({ tools: { "*": "off" } });
+    await up();
+    expect(registry.defs()).toEqual([]);
+    await vi.waitFor(() => expect(mail.changed()).toBe(1));
+    mail.sessions.clear();
+    mail.echoes = true;
+    await vi.waitFor(() => expect(state().connected).toBe(false), 5_000);
+    expect(module.absent()).toEqual([]);
+  });
+
   it("is ready only once a server that came with the vault's opening is up", async () => {
     const secrets = new SecretsRegistry();
     let state = "locked";

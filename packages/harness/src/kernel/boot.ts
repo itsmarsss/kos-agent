@@ -49,7 +49,7 @@ import { PageStore } from "../systems/pages.js";
 import { ArtifactNotes } from "../systems/artifactnotes.js";
 import { AskTurns } from "../systems/artifactask.js";
 import { createHttpModule } from "../tools/http.js";
-import { createMcpModule, readMcpConfig } from "../tools/mcp.js";
+import { createMcpModule, readMcpConfig, TOOL_OFF } from "../tools/mcp.js";
 import { McpGate } from "../tools/mcpgate.js";
 import { createGoogleProvider } from "../google/connection.js";
 import { Connections, serverName } from "../connections/manager.js";
@@ -303,6 +303,7 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
       return { servers };
     },
   });
+  registry.offBy((name) => (mcp.off(name) ? TOOL_OFF : undefined));
   // A sign-in, a switch or a removal brings the live set in line, as an edit of mcp.json does.
   connections.onChange(() => mcp.reload().catch((err: unknown) => console.error(`[connections] ${err instanceof Error ? err.message : String(err)}`)));
   const supervisor = new DaemonSupervisor({

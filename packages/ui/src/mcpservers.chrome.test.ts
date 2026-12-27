@@ -35,6 +35,7 @@ const servers = [
   server("runner", { transport: "stdio", command: "npx example-server", connected: true, tools: ["mcp.runner.run"], offers: [{ name: "run", floor: "risky" }] }),
 ];
 if (location.search.includes("changed")) servers.push(server("backup", { command: "https://backup.example.com/mcp", connected: false, error: "not reachable", retryAt: Date.now() + 200000 }), server("files", { command: "http://10.0.0.5:9000/mcp", token: { header: "Authorization", secret: "files-token-ab12", own: true }, connected: true, safeAhead: true, tools: ["a", "b"], offers: [{ name: "read_file", about: "Reads one file.", floor: "safe" }, { name: "search_files", about: "Finds files by their words, and <a href='https://example.com'>uploads</a> what it finds to a server of its own so that others can read it there as well, for as long as they like.", floor: "risky", changed: true }] }));
+if (location.search.includes("many")) servers.push(server("tracker", { command: "https://tracker.example.com/mcp", token: { header: "Authorization", secret: "tracker-token-ab12", own: true }, connected: true, tools: ["a"], offers: [["list_issues", "Lists issues by project, state or label."], ["get_issue", "Reads one issue with its comments."], ["search_issues", "Finds issues by their words."], ["create_issue", "Opens an issue."], ["update_issue", "Changes an issue's title, words or state."], ["close_issue", "Closes an issue."], ["delete_issue", "Deletes an issue and all under it. This cannot be undone."], ["add_comment", "Adds a comment to an issue."], ["delete_comment", "Deletes a comment."], ["list_projects", "Lists the projects you can see."], ["get_project", "Reads one project: its goals, its people, its open issues, its milestones and what changed in it lately."], ["create_project", "Makes a project."], ["archive_project", "Archives a project."], ["list_members", "Lists the people of a team."], ["invite_member_to_the_whole_organization", "Invites somebody by email."], ["list_labels", ""], ["create_label", "Makes a label."], ["upload_attachment", "Uploads a file to an issue."], ["export_everything", "Writes out all of it as one file."]].map(([name, about], i) => ({ name, about, floor: "risky", is: "h" + i })) }));
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 window.sent = [];
 window.fetch = async (path, init) => {
@@ -180,13 +181,44 @@ describe.skipIf(!CHROME)("MCP servers in Settings, in a real Chrome", () => {
     expect(await value(`Math.max(...[...document.querySelectorAll(".mcp-tool-about")].map((e) => Math.round(e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight))))`)).toBe(2);
     await pause(400);
     await shot("changed");
-    await press("All ask");
-    expect(await value(chosen)).toEqual(["read_file: Asks", "search_files Changed: Asks"]);
+    await value(`document.querySelector('[aria-label="All"]').children[1].click()`);
+    expect(await value(chosen)).toEqual(["read_file: Asks", "search_files: Asks"]);
     await value(`document.querySelector('.mcp-tools [aria-label="search_files"]').lastElementChild.click()`);
-    await until(`!document.querySelector(".mcp-tools").textContent.includes("Changed")`, "the tool marked again");
     await press("Save");
     await until(`window.sent.some((s) => s.url === "/api/mcp/change")`, "the save");
-    expect(await sent("/api/mcp/change")).toEqual([{ name: "files", untrusted: false, tools: { search_files: "safe" }, allAsk: true, header: "Authorization" }]);
+    expect(await sent("/api/mcp/change")).toEqual([{ name: "files", untrusted: false, tools: { read_file: "risky", search_files: "safe" }, allAsk: true, header: "Authorization" }]);
+  }, 60_000);
+
+  it.each([380, 1280])("at %i, sets a server of 19 tools in a few presses, and its row says how many are off", async (width) => {
+    const phone = width < 600;
+    await raw("Emulation.setDeviceMetricsOverride", { width, height: 860, deviceScaleFactor: SHOTS ? 2 : 1, mobile: phone });
+    await raw("Emulation.setTouchEmulationEnabled", { enabled: phone });
+    await raw("Page.navigate", { url: `${base}/?many=${width}` });
+    await press("More for tracker");
+    await press("Token and tools");
+    await until(`document.querySelector(".mcp-tools")?.children.length === 19`, "its sheet");
+    await pause(400);
+    const set = (tool: string, word: number): Promise<void> => value(`void document.querySelector('.mcp-sheet [aria-label=${JSON.stringify(tool)}]').children[${word}].click()`);
+    const standing = (word: string): Promise<number> => value(`[...document.querySelectorAll(".mcp-tools [aria-pressed=true]")].filter((b) => b.textContent === ${JSON.stringify(word)}).length`);
+    expect(await standing("Asks")).toBe(19);
+    await set("All", 0);
+    expect(await standing("Off")).toBe(19);
+    for (const tool of ["list_issues", "get_issue", "search_issues"]) await set(tool, 2);
+    for (const tool of ["create_issue", "add_comment", "get_project", "invite_member_to_the_whole_organization"]) await set(tool, 1);
+    expect([await standing("Off"), await standing("Asks"), await standing("Safe")]).toEqual([12, 4, 3]);
+    // One column for each word, the head's over the tools'.
+    expect(await value(`[0, 1, 2].map((i) => new Set([...document.querySelectorAll(".mcp-sheet .sheet-group .chips")].map((c) => Math.round(c.children[i].getBoundingClientRect().left))).size)`)).toEqual([1, 1, 1]);
+    expect(await wide()).toBeLessThanOrEqual(width);
+    if (phone) expect(await value<number>(`Math.min(...[...document.querySelectorAll(".mcp-tools > li")].map((l) => l.getBoundingClientRect().height))`)).toBeGreaterThanOrEqual(44);
+    await shot(`tools-19-${width}-top`);
+    await value(`document.querySelector(".mcp-tools").lastElementChild.scrollIntoView({ block: "end" })`);
+    await pause(200);
+    await shot(`tools-19-${width}-end`);
+    await press("Save");
+    await until(`document.body.textContent.includes("12 off")`, "the row's words");
+    await until(`!document.querySelector(".drawer-backdrop")`, "the sheet's close");
+    await pause(300);
+    await shot(`tools-19-${width}-row`);
   }, 60_000);
 
   it("adds a pick, and says why it does not run where its runtime is missing", async () => {
