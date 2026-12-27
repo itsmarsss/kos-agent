@@ -154,6 +154,15 @@ export function refusedAtTop(said: string): boolean {
   return /permission denied|\bEACCES\b/i.test(said);
 }
 
+/** What Maintenance is told when SQLite, which writes beside a database even to read it, could not. */
+export const DATABASE_READ_ONLY = 'No command writes kos.sqlite in the container, and SQLite writes beside a database even to read it: open a copy (cp kos.sqlite kos.sqlite-wal "$TMPDIR"/), and remove it after.';
+
+/** What a command at the root is told of what the sandbox refused it, by its own words. */
+export function topHint(said: string): string | undefined {
+  if (/readonly database|unable to open database/i.test(said)) return DATABASE_READ_ONLY;
+  return refusedAtTop(said) ? TOP_REFUSED : undefined;
+}
+
 /**
  * Where a project's or a blob's command keeps its tools' caches: its home's
  * own cache folder. HOME is the workspace root, which such a command may not
@@ -358,9 +367,11 @@ export function createShellModule(options: ShellModuleOptions = {}): KosModule {
           // A line judged read-only ran unasked, so it runs where the judgement cannot matter, as the line that judgement gives.
           const line = outside(input) ? undefined : readOnly(command);
           const result = await runShell(line ?? command, { workspaceRoot: ws.root, cwd, timeoutMs: seconds * 1000, maxOutput, readOnlyRun: line !== undefined, ...stopOf(turnStop.getStore()), ...(line === undefined && underAuto.getStore() ? { auto: true } : {}), ...(writes ? { writes } : {}), ...(outside(input) ? { outsideSockets: true } : {}), ...(hidden ? { hidden } : {}), ...(dirs ? { dirs } : {}) });
-          const hint = onMac && !outside(input) && result.exitCode !== 0 && refusedSocket(`${result.stderr}\n${result.stdout}`) ? { hint: turnTaint()?.tainted ? SOCKETS_SHUT : SOCKETS_HINT }
-            : landlocked && landlocked !== "none" && !writes && line === undefined && result.exitCode !== 0 && refusedAtTop(`${result.stderr}\n${result.stdout}`) ? { hint: TOP_REFUSED } : {};
-          return JSON.stringify({ ...result, ...hint });
+          const said = `${result.stderr}\n${result.stdout}`;
+          const failed = result.exitCode !== 0;
+          const socket = onMac && !outside(input) && failed && refusedSocket(said) ? (turnTaint()?.tainted ? SOCKETS_SHUT : SOCKETS_HINT) : undefined;
+          const hint = socket ?? (landlocked && landlocked !== "none" && !writes && line === undefined && failed ? topHint(said) : undefined);
+          return JSON.stringify({ ...result, ...(hint ? { hint } : {}) });
         },
         // Risky by floor, as the spec says; a line that provably only reads
         // runs as safe, since asking for every ls teaches the owner to say yes.

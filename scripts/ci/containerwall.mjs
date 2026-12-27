@@ -164,8 +164,8 @@ for (const [name, line, want] of top) {
   say(want === undefined || (ok === want && (ok || told)), `at the top: ${name}`, `${ok ? "works" : `refused${told ? ", and told why" : ""}`}: ${(ok ? ran.stdout : ran.stderr).trim().split("\n").at(-1)?.slice(0, 160)}`);
 }
 
-const repair = await runShell(`python3 -c "import sqlite3; print(sqlite3.connect('file:${root}/kos.sqlite?mode=ro', uri=True).execute('select count(*) from pending_actions').fetchone()[0])"`, { ...options, dirs: rootDirs });
-say(repair.stdout.trim() === "0", "works: Maintenance reads the database", (repair.stdout || repair.stderr).trim().split("\n").at(-1));
+const repair = await runShell(`cp ${root}/kos.sqlite ${root}/kos.sqlite-wal "$TMPDIR"/ && cd "$TMPDIR" && python3 -c "import sqlite3; print(sqlite3.connect('kos.sqlite').execute('select count(*) from pending_actions').fetchone()[0])"`, { ...options, dirs: rootDirs });
+say(repair.stdout.trim() === "0", "works: Maintenance reads a copy of the database", (repair.stdout || repair.stderr).trim().split("\n").at(-1));
 
 /** Milliseconds a run takes, the middle of many. */
 const median = async (run) => {

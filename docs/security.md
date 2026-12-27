@@ -844,7 +844,7 @@ in the review before the move:
   |---|---|---|
   | KOS's home (`~/.kos`, `~/.claude`), `/tmp` with the keys saved in Settings, KOS's and any other run's environment and memory | yes | Landlock 2 (Linux 5.19) |
   | Writes outside the folders a run is given | yes | 2 |
-  | `kos.sqlite` and its backup | yes, reading and writing; Maintenance's own command reads it | 2 |
+  | `kos.sqlite` and its backup | yes, reading and writing; Maintenance's own command reads it, through a copy, and repairs nothing in it | 2 |
   | Emptying a file it may not write | yes | 3 |
   | Signals to KOS or another run, abstract sockets | yes | 6 (Linux 6.12) |
   | The network of a read-only line and of Python | yes: no socket but a unix one, by a seccomp filter with Landlock's refusal of TCP beside it | 2 |
