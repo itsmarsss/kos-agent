@@ -512,7 +512,7 @@ struct RenderTests {
     voice.press()
     try await until { voice.state == .listening }
     _ = try draw("chat-voice-listening-empty")
-    for (name, loud) in [("soft", 0.015), ("loud", 0.15)] {
+    for (name, loud) in [("soft", 0.015), ("normal", 0.05), ("loud", 0.2)] {
       speech.speak(loud, to: voice)
       // The Mac it is drawn on may have Reduce Motion on, as GitHub's do.
       let view = ChatView(model: model, voice: voice).environment(\._accessibilityReduceMotion, false)
@@ -964,12 +964,15 @@ final class RenderSpeech: SpeechRecognizer {
   var heard: ((String, Bool) -> Void)?
   var level = 0.0
   private var later = 0.0
-  /// How a voice `loud` at its loudest has been, a second of it, heard by the box's bars; later than any render draws them.
+  /// Steady speech `loud` at its loudest, four and a half syllables a second, heard by the box's bars for as long as they
+  /// take to know the speaker; later than any render draws them.
   func speak(_ loud: Double, to voice: VoiceModel) {
     later += 60
     let from = Date().timeIntervalSinceReferenceDate + later
-    for (i, share) in [0.5, 0.9, 1, 0.6, 0.2, 0.05, 0.4, 0.8, 0.7, 0.9, 0.3, 0.1, 0.02, 0.5, 1, 0.8, 0.4, 0.7, 0.9, 0.6].enumerated() {
-      level = loud * share
+    let sizes = [1, 0.55, 0.8, 0.35, 0.9, 0.6, 1, 0.45, 0.7]
+    for i in 0..<80 {
+      let at = Double(i) * VoiceBars.step * 4.5
+      level = loud * sizes[Int(at) % sizes.count] * pow(sin(.pi * at.truncatingRemainder(dividingBy: 1)), 1.5)
       _ = voice.bars(at: from + Double(i) * VoiceBars.step)
     }
   }
