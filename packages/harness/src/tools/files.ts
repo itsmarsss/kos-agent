@@ -21,7 +21,7 @@ import { PDF_TEXT_MAX, isPdf, pdfText } from "../files/pdftext.js";
 
 import type { KosModule, ModuleContext } from "../modules/loader.js";
 import { requireServices } from "../modules/loader.js";
-import { firstSegment, foldName, isReserved } from "../kernel/files.js";
+import { firstSegment, foldName, isReserved, topRefusal } from "../kernel/files.js";
 import { SAFE, type Escalation, type ToolRisk } from "../risk/tiers.js";
 import { gitControlRefusal } from "../sandbox/githold.js";
 import { foldedPath, type Workspace } from "../store/workspace.js";
@@ -154,11 +154,12 @@ export function isKosState(ws: Workspace, path: string): boolean {
  * Why a tool may not write `path`, when it is one of the workspace's own
  * top-level entries (kernel/files.ts RESERVED): KOS's database, its state and
  * its settings, which only the owner changes. A server written into mcp.json
- * would be started with the owner's secrets.
+ * would be started with the owner's secrets. The names a program KOS starts
+ * at the top takes its settings from are refused as well (topRefusal).
  */
 export function reservedRefusal(ws: Workspace, path: string): string | undefined {
   const top = foldName(foldedPath(ws.root, path).split("/")[0] ?? "");
-  return isReserved(ws.root, path) ? `${top} is KOS's own, changed only by the owner from the dashboard or the kos command` : undefined;
+  return isReserved(ws.root, path) ? `${top} is KOS's own, changed only by the owner from the dashboard or the kos command` : topRefusal(ws.root, path);
 }
 
 /**
