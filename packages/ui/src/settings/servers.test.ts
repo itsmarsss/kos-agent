@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { McpServerInfo } from "../api.js";
-import { serverState } from "./Extensions.js";
+import { nextLook, serverState } from "./Extensions.js";
 
 const server = (over: Partial<McpServerInfo>): McpServerInfo => ({ name: "a", transport: "stdio", command: "a", enabled: true, risk: "risky", floors: {}, projects: [], ...over });
 
@@ -15,5 +15,16 @@ describe("a server's row", () => {
     expect(serverState(server({ approval: { state: "approved" }, connected: true, tools: ["x"] }))).toBe("Serving 1 tool");
     // An older host says nothing of approvals.
     expect(serverState(server({}))).toBe("Starting");
+  });
+
+  it("says when one that is not there is tried again, and is looked at then", () => {
+    const soon = server({ connected: false, error: "not reachable", retryAt: Date.now() + 5_000 });
+    const later = server({ connected: false, error: "not reachable", retryAt: Date.now() + 200_000 });
+    expect(serverState(soon)).toBe("Not connected: not reachable · Trying again");
+    expect(serverState(later)).toMatch(/^Not connected: not reachable · Next try .*\d:\d\d/);
+    expect(nextLook([later, soon])).toBeGreaterThan(5_000);
+    expect(nextLook([later, soon])).toBeLessThanOrEqual(6_000);
+    expect(nextLook([server({ connected: false })])).toBe(2_000);
+    expect(nextLook([server({ connected: true }), server({ connected: false, error: "401, needs a token" }), { ...soon, enabled: false }])).toBeUndefined();
   });
 });

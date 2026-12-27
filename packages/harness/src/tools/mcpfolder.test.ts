@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { SecretsRegistry } from "../secrets/secrets.js";
+import { settled } from "../kernel/mcptestserver.js";
 import { createMcpModule, parseMcpConfig, type McpServerConfig } from "./mcp.js";
 import { pathHint, serverEnv, startFolder } from "./mcpfolder.js";
 
@@ -115,6 +116,7 @@ describe("the folder a server of mcp.json starts in", () => {
     const servers: Record<string, McpServerConfig> = Object.fromEntries(["made-up-srv", "made-up-srv@1.2.3"].map((name, i) => [`s${i}`, { command: "npx", args: ["-y", name], env }]));
     const mcp = createMcpModule({ workspaceRoot: root, secrets: new SecretsRegistry(), config: () => ({ servers }), report: () => undefined });
     await mcp.activate({ registerTool: () => undefined, unregisterTool: () => undefined } as never);
+    await settled(mcp);
     expect(Object.values(mcp.status()).map((s) => s.connected)).toEqual([false, false]);
     expect(existsSync(mark)).toBe(false);
     await mcp.deactivate?.();

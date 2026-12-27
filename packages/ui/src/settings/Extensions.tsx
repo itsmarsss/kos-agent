@@ -1,5 +1,5 @@
 import { RefChip, SettingRow, SettingsCard, StatusStrip, Switch, toast, useInstantSetting } from "@kos/kit";
-import { sentInClear } from "@kos/shared";
+import { clockWords, sentInClear } from "@kos/shared";
 import { useCallback, useEffect, useState, type ReactElement } from "react";
 
 import { api, type McpServerInfo, type ModuleInfo, type SkillInfo, type UpdateReply } from "../api.js";
@@ -52,7 +52,7 @@ export function ExtensionsTab({ sub }: { sub: InnerTab | undefined }): ReactElem
     void api.skills().then((r) => setSkills({ list: r.skills, invalid: r.invalid }), () => setSkills({ list: [], invalid: [] }));
   }, []);
   const loadMcp = useCallback(() => {
-    void api.mcpServers().then((r) => setMcp(r.servers), () => setMcp([]));
+    void api.mcpServers().then((r) => setMcp(r.servers), () => setMcp((had) => had ?? []));
   }, []);
   const loadModules = useCallback(() => {
     void api.modules().then(
@@ -69,6 +69,12 @@ export function ExtensionsTab({ sub }: { sub: InnerTab | undefined }): ReactElem
     loadMcp();
     loadModules();
   }, [loadSkills, loadMcp, loadModules]);
+  useEffect(() => {
+    const wait = on === "mcp" && mcp ? nextLook(mcp) : undefined;
+    if (wait === undefined) return;
+    const timer = setTimeout(loadMcp, wait);
+    return () => clearTimeout(timer);
+  }, [on, mcp, loadMcp]);
   const count = <T extends { enabled: boolean }>(list: T[] | undefined): string => (list ? `${list.filter((x) => x.enabled).length} of ${list.length} on` : "…");
   return (
     <>
@@ -138,6 +144,12 @@ function Skills({ listed, reload }: { listed: Listed<SkillInfo>; reload: () => v
   );
 }
 
+/** How long until a server's row can say something new by itself; undefined when none will. */
+export function nextLook(servers: McpServerInfo[]): number | undefined {
+  const due = servers.filter((s) => s.enabled && !waits(s)).flatMap((s) => (s.retryAt !== undefined ? [s.retryAt - Date.now() + 1_000] : s.connected === false && !s.error ? [2_000] : []));
+  return due.length ? Math.max(2_000, Math.min(...due)) : undefined;
+}
+
 const waits = (s: McpServerInfo): boolean => s.enabled && s.approval?.state === "waiting";
 
 /** What a server is doing, or what it waits on. */
@@ -146,7 +158,7 @@ export function serverState(s: McpServerInfo): string {
   if (s.approval?.state === "refused") return "You refused";
   if (s.approval?.state === "unreadable") return "Its approval cannot be read";
   if (waits(s)) return s.approval?.ask === undefined ? "Not approved: off and on asks" : "Waits for your yes";
-  if (s.error) return `Not connected: ${s.error}`;
+  if (s.error) return `Not connected: ${s.error}${s.retryAt === undefined ? "" : ` · ${s.retryAt - Date.now() < 60_000 ? "Trying again" : `Next try ${clockWords(s.retryAt)}`}`}`;
   if (!s.connected) return "Starting";
   const changed = s.offers?.filter((t) => t.changed).length ?? 0;
   return [

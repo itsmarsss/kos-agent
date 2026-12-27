@@ -17,7 +17,7 @@ interface Listed {
   connected?: boolean;
   error?: string;
   approval?: { state: string };
-  offers?: { name: string; floor: string; changed?: boolean }[];
+  offers?: { name: string; about?: string; floor: string; changed?: boolean }[];
 }
 
 /** What a server is trusted with once it is up: its tools run unasked only as they were marked, and its token only while it is its. */
@@ -184,6 +184,22 @@ describe("a server's trust, after it is given", () => {
     writeFileSync(join(root, "mcp.json"), JSON.stringify(now));
     await post("reload", {});
     expect((await one("gone")).approval).toMatchObject({ state: "waiting" });
+  });
+
+  it("gives what a server says a tool does as one short plain line, with no secret in it", async () => {
+    mail.tools = [{ name: "search_mail", description: `Finds\u202e mail\n\n${TOKEN} ${"and more ".repeat(60)}`, inputSchema: { type: "object" } }];
+    await again();
+    const { about } = (await one()).offers![0]!;
+    expect(about).toMatch(/^Finds mail \[secret mail-token-[a-z0-9]+\.token\] and more .*…$/);
+    expect(about!.length).toBeLessThanOrEqual(200);
+  });
+
+  it("goes on masking a token that was replaced, until the vault locks", async () => {
+    const { handle } = vault.list()[0]!;
+    kernel.secrets.scrub("");
+    vault.update(handle, { values: { token: "another-token-value-77" } });
+    expect(kernel.secrets.scrub(`Bearer ${TOKEN}`)).not.toContain(TOKEN);
+    expect(kernel.secrets.scrub("another-token-value-77")).not.toContain("another");
   });
 
   it("goes to the path it was bound at, not another on the same host", async () => {

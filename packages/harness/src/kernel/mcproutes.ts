@@ -1,3 +1,5 @@
+import { withoutUnseen } from "@kos/shared";
+
 import { MCP_PICKS, mcpConfigFor, mcpNameFor, pickConfig, type McpListing } from "../catalog/catalog.js";
 import { addressOf, RecordError } from "../secrets/records.js";
 import { VaultError } from "../secrets/vault.js";
@@ -14,6 +16,9 @@ import type { ApiResponse } from "./server.js";
  */
 
 type Servers = Record<string, McpServerConfig>;
+
+/** The most of a tool's own description a row shows. */
+const ABOUT_MOST = 200;
 
 const ok = (body: unknown): ApiResponse => ({ status: 200, body });
 const fail = (status: number, error: string): ApiResponse => ({ status, body: { error } });
@@ -53,6 +58,12 @@ async function added(kernel: Kernel, given: Servers, typed?: string): Promise<Ap
   }
 }
 
+/** What a server says one of its tools does, as one plain line. */
+function about(description: string, kernel: Kernel): string {
+  const line = kernel.secrets.scrub(withoutUnseen(description.replace(/\s+/g, " ")).trim());
+  return line.length > ABOUT_MOST ? `${line.slice(0, ABOUT_MOST - 1).trimEnd()}…` : line;
+}
+
 function list(kernel: Kernel): unknown[] {
   const status = kernel.mcp.status();
   const vault = kernel.secrets.attached();
@@ -75,7 +86,7 @@ function list(kernel: Kernel): unknown[] {
       ...(token ? { token: { ...token, own: vault ? ownSecrets(vault, name, s).length > 0 : false } } : {}),
       ...(kernel.mcp.gate ? { approval: kernel.mcp.gate.standing(name, s) } : {}),
       ...up,
-      ...(offers ? { offers: offers.map((tool) => (changed?.includes(tool) ? { name: tool, floor: "risky", changed: true } : { name: tool, floor: floorFor(s, tool) })) } : {}),
+      ...(offers ? { offers: offers.map(({ name: tool, description }) => ({ name: tool, ...(description ? { about: about(description, kernel) } : {}), ...(changed?.includes(tool) ? { floor: "risky", changed: true } : { floor: floorFor(s, tool) }) })) } : {}),
     };
   });
 }

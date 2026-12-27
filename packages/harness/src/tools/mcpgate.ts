@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -12,6 +11,7 @@ import { withFileLock } from "../secrets/vaultfs.js";
 import { HomeRecord } from "../store/homerecord.js";
 import { named, parseMcpConfig, readMcpConfig, type McpServerConfig } from "./mcp.js";
 import { pathHint } from "./mcpfolder.js";
+import { hash, toolHash } from "./mcphash.js";
 import { shownEntry } from "./mcpmask.js";
 
 /**
@@ -51,15 +51,6 @@ interface Standing {
 export function serverRecordFile(): string {
   return record.file;
 }
-
-/** An object's text with its keys in order, so two spellings of one entry are one. */
-function canonical(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
-  if (typeof value !== "object" || value === null) return JSON.stringify(value) ?? "null";
-  return `{${Object.entries(value).filter(([, v]) => v !== undefined).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, v]) => `${JSON.stringify(k)}:${canonical(v)}`).join(",")}}`;
-}
-
-const hash = (value: unknown): string => createHash("sha256").update(canonical(value)).digest("hex");
 
 /** An entry as it reads back from the file, so one approved before it is written matches after. */
 function asRead(name: string, server: McpServerConfig): McpServerConfig {
@@ -135,9 +126,6 @@ function change(root: string, make: (standing: Standing) => void): void {
 function approvedAs(name: string, server: McpServerConfig, was: Approved | undefined): Approved {
   return { fingerprint: serverFingerprint(name, server), parts: partsOf(name, server), on: server.enabled !== false, ...(was?.safe ? { safe: was.safe } : {}) };
 }
-
-/** A tool as the owner marks it: what it says it does, and what it takes. */
-const toolHash = (tool: Tool): string => hash([tool.description ?? "", tool.inputSchema]);
 
 /** The owner's own word for these entries, from the dashboard or the `kos` command: given before they are written. */
 export function approveServers(root: string, servers: Servers): void {
