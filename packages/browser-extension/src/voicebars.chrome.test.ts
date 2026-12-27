@@ -49,10 +49,10 @@ describe.skipIf(!READY)("the side panel's listening bars", () => {
         writeFileSync(join(shots, `chrome-bars-${name}-${theme}.png`), Buffer.from(data, "base64"));
       }
     };
-    /** Every height drawn over a second and a half of a voice this loud. */
-    const heights = async (loud: number): Promise<number[]> => {
+    /** The heights drawn once a voice has been this loud for as long as the bars look back. */
+    const heights = async (loud: number, ms = 1_500): Promise<number[]> => {
       await read(`void (window.__loud = ${loud})`);
-      await until(() => false, 1_500);
+      await until(() => false, ms);
       return (await read("[...document.querySelectorAll('.listening-bars i')].map((b) => b.getBoundingClientRect().height)")) as number[];
     };
     const silence = await heights(0);
@@ -67,7 +67,7 @@ describe.skipIf(!READY)("the side panel's listening bars", () => {
     expect(soft).toBeGreaterThan(VOICE_BARS.flat + 3);
     expect(loud).toBeGreaterThan(soft + 3);
     expect(new Set(all.map(Math.round)).size).toBeGreaterThan(3);
-    // Quiet again, flat again.
-    expect(Math.max(...(await heights(0)))).toBeLessThan(VOICE_BARS.flat + 0.5);
+    // Quiet again, flat again, once the last of it has sunk and gone by.
+    expect(Math.max(...(await heights(0, 3_000)))).toBeLessThan(VOICE_BARS.flat + 0.5);
   }, 40_000);
 });
