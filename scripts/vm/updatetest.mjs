@@ -61,7 +61,9 @@ no_image() { echo "Error response from daemon: No such image: $1" >&2; exit 1; }
 export const STUBS = {
   id: `[ "$1" = -u ] && echo 0 || /usr/bin/id "$@"`,
   // Runs what follows "--", as setpriv does once it has dropped to the uid.
-  setpriv: `while [ $# -gt 0 ] && [ "$1" != -- ]; do shift; done; shift; exec "$@"`,
+  // <state>/networks-unread: the look at the project's networks fails.
+  setpriv: `[ ! -e "$state/networks-unread" ] || case "$*" in *.networks*) exit 5 ;; esac
+while [ $# -gt 0 ] && [ "$1" != -- ]; do shift; done; shift; exec "$@"`,
   // Held while <state>/locked exists, as flock -n is while another updater holds the file.
   flock: `[ ! -e "$state/locked" ]`,
   // Options before the command (-c, -C) are taken as given; the test checks them in the calls.
@@ -122,7 +124,10 @@ case "$1 $2" in
     echo c0ffee ;;
   "exec kos-boot-check") [ -e "$state/boot-up" ] && [ ! -e "$state/boot-silent" ] ;;
   "logs --tail") if [ "$4" = kos ]; then echo "KOS: the vault could not be read"; else echo "Error [ERR_MODULE_NOT_FOUND]: Cannot find package '/app/packages/harness/node_modules/@kos/browser/index.js'"; fi ;;
-  "inspect -f") case "$3" in *State.Running*) [ -e "$state/boot-up" ] && echo true || echo false ;;
+  "inspect -f") case "$3" in
+      # <state>/running-own: the owner's own Compose file KOS's container was started with, by its label.
+      *kos.own-compose*) [ ! -e "$state/running-image" ] || echo "true $(cat "$state/running-own" 2>/dev/null)" ;;
+      *State.Running*) [ -e "$state/boot-up" ] && echo true || echo false ;;
       *Labels*) cat "$state/running-rev" 2>/dev/null ;;
       *) [ -e "$state/running-image" ] || exit 1
         if [ -e "$state/other-ids" ]; then sed 's/image-of/manifest-of/' "$state/running-image"; else cat "$state/running-image"; fi ;;
@@ -133,6 +138,9 @@ case "$1 $2" in
     case "$*" in *RepoTags*) cat "$state"/tags/* | grep -cx "$id"; exit 0 ;; esac
     echo "$id" ;;
   # By id: an untagged image, or one a single tag names, unless a container uses it. By name: the tag, and the image with its last one.
+  # The networks of the machine: <state>/networks, one a line; no answer at all while <state>/docker-down exists.
+  "network ls") [ ! -e "$state/docker-down" ] ;;
+  "network inspect") for a; do n="$a"; done; grep -qx "$n" "$state/networks" 2>/dev/null || { echo "Error response from daemon: network $n not found" >&2; exit 1; } ;;
   "image rm") case "$3" in
       sha256:*) exists "$3" || no_image "$3"
         ! in_use "$3" || exit 1
@@ -154,15 +162,20 @@ esac`,
 export const KOSC = `#!/bin/sh
 state="$KOS_STUB_STATE"
 echo "kosc $*" >>"$state/calls"
+# <state>/refused: why kosc will not read the owner's own Compose file.
+[ ! -e "$state/refused" ] || { cat "$state/refused" >&2; exit 1; }
+# The hash of that file, which KOS's container is labelled with; a kosc from before it (<state>/old-kosc) has none.
+file="$KOS_UPDATE_ROOT/srv/kos/deploy/docker-compose.local.yml"; own=""
+[ -e "$state/old-kosc" ] || [ ! -f "$file" ] || own=$(openssl dgst -sha256 -r "$file" | cut -d' ' -f1)
 case "$1" in
-  config) cat "$state/compose.json" ;;
+  config) jq -c --arg own "$own" '.services.kos.labels = {"kos.own-compose": $own}' "$state/compose.json" ;;
   build) . "$KOS_STUB_STORE"
     [ -e "$state/build-killed" ] && { set_tag local "sha256:image-of-$(cat "$state/head")"; kill -TERM "$PPID"; exit 143; }
     [ -e "$state/build-fails" ] && { echo "ERR_PNPM_LOCKFILE: the lockfile is out of date"; exit 1; }
     set_tag local "sha256:image-of-$(cat "$state/head")"
     # A build that names its image and then fails, as one of two services' can.
     [ -e "$state/build-fails-late" ] && { echo "ERR: the second image did not build"; exit 1; }; true ;;
-  up) id=$(cat "$state/tags/local"); echo "$id" >"$state/running-image"; rev=\${id#sha256:image-of-}; [ "$rev" != old ] || rev=${OLD}; echo "$rev" >"$state/running-rev"
+  up) id=$(cat "$state/tags/local"); echo "$id" >"$state/running-image"; rev=\${id#sha256:image-of-}; [ "$rev" != old ] || rev=${OLD}; echo "$rev" >"$state/running-rev"; echo "$own" >"$state/running-own"
     # What KOS's home said as the container was made: the KOS that starts reads it.
     cp "$KOS_UPDATE_ROOT/srv/kos/home/.kos/update/status.json" "$state/status-at-up" 2>/dev/null
     [ -e "$state/up-fails-once" ] && { rm "$state/up-fails-once"; echo "ERR: the container was made and did not start"; exit 1; }
