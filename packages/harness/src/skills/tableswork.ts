@@ -115,7 +115,11 @@ export class TablesWork {
   private readonly copied = new Map<string, string>();
   private readonly shutNames = new Set<string>();
 
-  constructor(private readonly plan: CopyPlan) {}
+  private readonly plan: CopyPlan;
+
+  constructor(plan: CopyPlan) {
+    this.plan = plan;
+  }
 
   /** Whether a name is KOS's own. */
   private kos(name: string): boolean {
