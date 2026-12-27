@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import * as nodeModule from "node:module";
 import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -85,29 +85,53 @@ export function importsOnly(folder: string): string[] {
 /** Why this script cannot be kept as it is, for the owner and the model: an old Node, links in its folder, or what it loads from outside it. */
 export function importProblem(ws: Workspace, skill: SkillRecord): string | undefined {
   if (skill.manifest.kind !== "script") return undefined;
+  // Whatever its files are, it has a row that says so.
   try {
-    skillHash(ws, skill);
+    const dir = ws.resolve(skill.dir);
+    const key = `${dir}\0${skillHash(ws, skill)}`;
+    if (!looked.has(key)) {
+      const name = outsideImport(dir, ws.resolve(skill.file));
+      if (looked.size >= KEPT) looked.clear();
+      looked.set(key, name === undefined ? undefined : `it loads ${JSON.stringify(name)}, which is not in its folder. ${IMPORT_FIX}`);
+    }
+    return nodeTooOld() ?? looked.get(key);
   } catch (err) {
     return err instanceof Error ? err.message : String(err);
   }
-  const name = outsideImport(ws.resolve(skill.dir), ws.resolve(skill.file));
-  return nodeTooOld() ?? (name === undefined ? undefined : `it loads ${JSON.stringify(name)}, which is not in its folder. ${IMPORT_FIX}`);
+}
+
+/** What was found of a skill, by its folder and hash: its files are parsed once, not at each look at Settings. */
+const looked = new Map<string, string | undefined>();
+const KEPT = 500;
+/** Most of a skill's own code that is parsed: this takes the host most of a second. */
+export const MOST_PARSED = 4_000_000;
+
+/** Where a path or a file: address leads from a folder; nothing for an address that names no file here. */
+function pathOf(name: string, from: string): string | undefined {
+  try {
+    return name.startsWith("file:") ? fileURLToPath(name) : resolve(from, name.replace(/[?#].*$/, ""));
+  } catch {
+    return undefined;
+  }
 }
 
 /** The first thing outside the folder that the skill's own code names, from its entry on; its packages' code is not read. */
 function outsideImport(dir: string, entry: string): string | undefined {
   const seen = new Set<string>();
   const next = [entry];
+  let bytes = 0;
   for (let file = next.pop(); file !== undefined; file = next.pop()) {
     if (seen.has(file) || !/\.(c|m)?js$/.test(file)) continue;
     seen.add(file);
+    bytes += statSync(file).size;
+    if (bytes > MOST_PARSED) throw new Error(`its own code is over ${MOST_PARSED / 1_000_000} MB, too much to look through before it is kept: make it smaller, or have its packages in its node_modules, which are not looked through`);
     for (const name of namedIn(readFileSync(file, "utf8"))) {
       if (nodeModule.isBuiltin(name)) continue;
       if (/^(\.{0,2}\/|\.{1,2}$|file:)/.test(name)) {
-        const path = name.startsWith("file:") ? fileURLToPath(name) : resolve(dirname(file), name.replace(/[?#].*$/, ""));
-        if (!path.startsWith(dir + sep)) return name;
+        const path = pathOf(name, dirname(file));
+        if (path !== dir && !path?.startsWith(dir + sep)) return name;
         // As require finds it too, which leaves the ending off; one that is nowhere fails when it runs.
-        const at = [path, `${path}.js`, `${path}.cjs`, join(path, "index.js")].find((p) => /\.(c|m)?js$/.test(p) && existsSync(p));
+        const at = [path, `${path}.js`, `${path}.cjs`, join(path, "index.js")].find((p) => /\.(c|m)?js$/.test(p) && statSync(p, { throwIfNoEntry: false })?.isFile());
         if (at) next.push(at);
       } else if (!inFolder(dir, dirname(file), name)) return name;
     }

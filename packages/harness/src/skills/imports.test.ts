@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { runSandbox, type SandboxResult } from "../sandbox/runner.js";
 import { Workspace } from "../store/workspace.js";
-import { importProblem, nodeTooOld } from "./imports.js";
+import { importProblem, MOST_PARSED, nodeTooOld } from "./imports.js";
 import { readSkills } from "./manifest.js";
 import { runSkillLive } from "./run.js";
 
@@ -104,6 +104,31 @@ console.log([typeof fs.readFileSync, existsSync(process.env.KOS_DB), typeof Data
     expect(problem()).toBeUndefined();
     skill('import "./lib/a.js";');
     expect(problem()).toContain('it loads "../../../evil.mjs"');
+  });
+
+  it("may be the skill's own index by its folder", async () => {
+    put("skills/s/index.js", "module.exports = 'index';");
+    put("skills/s/lib/a.js", 'console.log(require(".."), require("../"));');
+    skill('require("./lib/a.js");', "run.js");
+    expect(problem()).toBeUndefined();
+    expect(await live()).toMatchObject({ ok: true, stdout: "index index\n" });
+  });
+
+  it("is looked through once for the same files, and not at all past a size", () => {
+    skill('import "./big.mjs";');
+    put("skills/s/big.mjs", `${"f();".repeat(MOST_PARSED / 4)}\nimport "dep";`);
+    expect(problem()).toContain("its own code is over 4 MB");
+    put("skills/s/big.mjs", `${"f();".repeat(MOST_PARSED / 8)}\nimport "dep";`);
+    const took = (): number => {
+      const from = performance.now();
+      expect(problem()).toContain('it loads "dep"');
+      return performance.now() - from;
+    };
+    const first = took();
+    expect(Math.min(took(), took(), took())).toBeLessThan(first / 3);
+    // Changed, it is looked through anew.
+    put("skills/s/big.mjs", "");
+    expect(problem()).toBeUndefined();
   });
 
   it("says how to have packages with no links, and what Node it needs", () => {
