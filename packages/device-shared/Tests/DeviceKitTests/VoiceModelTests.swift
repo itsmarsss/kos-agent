@@ -121,6 +121,8 @@ struct VoiceModelTests {
     sleeps.fire(.seconds(1.5))
     try await until("listening again") { speech.starts == 2 && model.state == .listening }
     #expect(heard.sent == ["water the plants"] && speech.cancelled == before + 1 && model.handsFree)
+    speech.say("and the ferns")
+    model.finish()
     speech.say("and the ferns", final: true)
     #expect(heard.sent == ["water the plants", "and the ferns"])
     model.cancel()
