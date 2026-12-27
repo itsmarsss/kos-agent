@@ -1031,6 +1031,11 @@ function attach(tab: number): Promise<void> {
 
 async function attachNow(tab: number): Promise<void> {
   await chrome.debugger.attach({ tabId: tab }, "1.3");
+  // The session gone, or the tab taken back, while the debugger went on: nothing else would take it off.
+  if (!session?.tabs.has(tab)) {
+    await chrome.debugger.detach({ tabId: tab }).catch(() => undefined);
+    throw new CallError("no_session", "no session is live in this Chrome");
+  }
   attached.add(tab);
   if (lastSession && !lastSession.ended) await keepSession({ ...lastSession, tabs: [...attached] });
   const t = await chrome.tabs.get(tab).catch(() => undefined);
@@ -1185,8 +1190,9 @@ async function secretPicture(params: Record<string, unknown>, origin: string): P
   await attach(tab);
   stillIn(s, tab);
   const shot = await picture(tab, params, masks);
-  // As a lone picture is: a page that went to a hidden site meanwhile gives KOS nothing of it.
+  // As a lone picture is: a page that went to a hidden site meanwhile gives KOS nothing of it, nor a session that has gone.
   await refuseHidden(tab);
+  stillIn(s, tab);
   return shot;
 }
 
@@ -1220,6 +1226,7 @@ async function tabOrigins(params: Record<string, unknown>, origin: string): Prom
   await attach(tab);
   stillIn(s, tab);
   const map = await tabMap(reachOf(tab)).catch(() => undefined);
+  stillIn(s, tab);
   if (!map) throw new CallError("cdp", "the tab's frames could not be read");
   return { origins: [...new Set([...map.frames.values()].map((f) => f.origin).filter((o) => /^https?:\/\//.test(o) && !offLimits(o)))] };
 }
@@ -1281,6 +1288,8 @@ async function relayOne(s: Session, tab: number, method: string, args: Record<st
   if (frame !== undefined && handFrames.sessionOf(tab, frame) !== sessionId) throw new CallError("cdp", "that frame is not one KOS reaches: it is gone, on a site you hid, or a challenge's");
   // An element focused to type in, or scrolled to: the cursor to its middle, now that it is in view, before KOS's next command.
   if (aim && "node" in aim) await pointAtNode(tab, aim.node, aim.how);
+  // Nor anything once the session has ended or the tab was taken back: Stop and the pause hold for what was already on its way.
+  stillIn(s, tab);
   if (method === "Page.getNavigationHistory") return withoutHidden(answer);
   // What the browser says a field holds stays here: its own shadow roots, and the tree's value of a field a secret is in.
   return hiddenValues(method, withoutFieldText(method, answer), heldOn(tab), frame ?? "");
