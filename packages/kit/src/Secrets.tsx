@@ -92,6 +92,9 @@ export function SecretField({ label, name, hint, set = false, plain = false, mul
   );
 }
 
+/** How long the eye shows a passphrase. */
+const SHOWN_MS = 10_000;
+
 export interface PassphraseFieldProps {
   label?: string;
   name?: string;
@@ -106,8 +109,10 @@ export interface PassphraseFieldProps {
 /**
  * The owner's own passphrase, typed to open something: unlike a value to
  * keep (SecretField), a password manager may fill it and offer to keep it,
- * and an eye shows what was typed. Read and cleared as a SecretField is, and
- * masked again as its form is sent.
+ * and an eye shows what was typed. Read and cleared as a SecretField is.
+ * Shown, it is no password field to macOS, so KOS for Mac's pictures do not
+ * black it out: it is masked again as its form is sent, as the focus leaves
+ * it, and after ten seconds.
  */
 export function PassphraseField({ label = "Passphrase", name = "passphrase", account, autoFocus, invalid = false, describedBy }: PassphraseFieldProps): ReactElement {
   const ref = useRef<HTMLInputElement>(null);
@@ -118,8 +123,13 @@ export function PassphraseField({ label = "Passphrase", name = "passphrase", acc
     form?.addEventListener("submit", mask);
     return () => form?.removeEventListener("submit", mask);
   }, []);
+  useEffect(() => {
+    if (!shown) return;
+    const timer = setTimeout(() => setShown(false), SHOWN_MS);
+    return () => clearTimeout(timer);
+  }, [shown]);
   return (
-    <div className="passphrase">
+    <div className="passphrase" onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setShown(false)}>
       <input type="text" name="username" autoComplete="username" value={account} readOnly hidden />
       <input
         ref={ref}

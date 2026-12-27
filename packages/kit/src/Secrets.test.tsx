@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -37,6 +37,31 @@ describe("the owner's passphrase", () => {
     fireEvent.submit(pass.form!);
     expect(pass.type).toBe("password");
     expect(screen.getByRole("button", { name: "Show passphrase" })).toBeTruthy();
+  });
+
+  it("masks it again as the focus leaves it, not for its eye, and after ten seconds", () => {
+    vi.useFakeTimers();
+    render(
+      <>
+        <PassphraseField account="KOS vault" />
+        <button type="button">Elsewhere</button>
+      </>,
+    );
+    const pass = screen.getByLabelText("Passphrase") as HTMLInputElement;
+    const eye = (): HTMLElement => screen.getByRole("button", { name: /(Show|Hide) passphrase/ });
+    act(() => pass.focus());
+    fireEvent.click(eye());
+    act(() => eye().focus());
+    expect(pass.type).toBe("text");
+    act(() => screen.getByRole("button", { name: "Elsewhere" }).focus());
+    expect(pass.type).toBe("password");
+    act(() => pass.focus());
+    fireEvent.click(eye());
+    act(() => void vi.advanceTimersByTime(9_900));
+    expect(pass.type).toBe("text");
+    act(() => void vi.advanceTimersByTime(200));
+    expect(pass.type).toBe("password");
+    vi.useRealTimers();
   });
 });
 

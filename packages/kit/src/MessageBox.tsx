@@ -403,7 +403,7 @@ export function MessageBox({ children, hints, over, list, words, sendable, usabl
           ref={inner}
           data-lines={row.lines}
           onFocusCapture={(e) => inside(e) && (within.current = e.target)}
-          onBlurCapture={(e) => e.relatedTarget && (within.current = null)}
+          onBlurCapture={(e) => inside(e) && e.relatedTarget && (within.current = null)}
           onPasteCapture={() => covered && typed(document.activeElement)}
         >
           {(over || aside) && (
