@@ -110,6 +110,8 @@ export interface PanelDeps {
   events(conversation: string): ChatEvent[];
   /** Approvals that chat is waiting on, for a panel opened after they were asked. */
   waiting?(conversation: string): ApprovalRequest[];
+  /** Whether that chat read text the owner did not write, which its header marks. */
+  outside?(conversation: string): boolean;
   /** The chats the owner may continue from the panel. */
   chats?(): PanelChatItem[];
   /** Any chat's title, for what is said of one the device does not show. */
@@ -187,10 +189,11 @@ interface Running {
   frames: number[];
 }
 
-/** What a chat is waiting on and who holds its session, as every status says it. */
+/** What a chat is waiting on, who holds its session and whether it read outside text, as every status says it. */
 interface ChatState {
   waiting?: "consent" | "approval";
   held: boolean;
+  outside?: true;
 }
 
 /** A chat waiting on nothing, its session (if any) KOS's. */
@@ -591,6 +594,11 @@ export class DevicePanel implements ChannelAdapter {
     void this.showAll(id);
   }
 
+  /** A chat trusted again: its header's mark goes from every device that shows it. */
+  trusted(id: string): void {
+    void this.everyOf(this.showing(id), "chat.status", this.statusOf(id, {}));
+  }
+
   /** Turns kept as running past any wait they could be in: their end was never heard, so they end here. */
   private forgetLost(): void {
     const now = Date.now();
@@ -637,13 +645,13 @@ export class DevicePanel implements ChannelAdapter {
   }
 
   /**
-   * What a chat is waiting on (a device asking for a session, an approval)
-   * and whether the owner holds its session: on every status, so a device
-   * never draws a state that went.
+   * What a chat is waiting on (a device asking for a session, an approval),
+   * whether the owner holds its session and whether it read outside text: on
+   * every status, so a device never draws a state that went.
    */
   private stateOf(chat: string): ChatState {
     const waiting = this.hub?.asking(chat) ? "consent" : (this.deps.waiting?.(chat).length ?? 0) > 0 ? "approval" : undefined;
-    return { ...(waiting ? { waiting } : {}), held: this.hub?.sessionOf(chat)?.paused === true };
+    return { ...(waiting ? { waiting } : {}), held: this.hub?.sessionOf(chat)?.paused === true, ...(this.deps.outside?.(chat) ? { outside: true as const } : {}) };
   }
 
   /** A status about a chat: which one, its state, and what it says. */
@@ -744,6 +752,7 @@ export class DevicePanel implements ChannelAdapter {
       mode: chat ? this.modeOf(chat.id) : ASK,
       // What a device from before modes reads.
       auto: chat ? this.modeOf(chat.id).mode === "auto" : false,
+      ...(chat && this.deps.outside?.(chat.id) ? { outside: true } : {}),
       ...(notice ? { notice } : {}),
       ...shown,
     };

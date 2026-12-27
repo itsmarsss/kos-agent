@@ -4234,7 +4234,7 @@ export class Kernel {
         if (history.length === 0) return { reply: "Nothing to forget; this chat is empty." };
         this.sessions.clear(conversationId);
         // Out of the model's context, what it held is no longer in the chat's turns.
-        this.chatTaints.clear(conversationId);
+        this.trustChat(conversationId);
         // Careful about what this actually promises. Clearing takes the
         // transcript out of the model's context, not anything saved to
         // memory, and saved facts are recalled into later turns: the first
@@ -4270,7 +4270,7 @@ export class Kernel {
         if (!owner) return { reply: "Only the owner trusts a chat again." };
         if (!CONTROL_SURFACES.has(channel)) return { reply: controlElsewhere("Trusting a chat again") };
         const read = taintLine(this.chatTaints.of(conversationId));
-        if (!this.chatTaints.clear(conversationId)) return { reply: "This chat has read nothing you did not write; there is nothing to trust again." };
+        if (!this.trustChat(conversationId)) return { reply: "This chat has read nothing you did not write; there is nothing to trust again." };
         // What it read may be named in outside words, and every surface but the terminal draws markdown.
         const plain = read?.replace(/^After reading: /, "what it read (") ?? "";
         return { reply: `Trusted again: ${plain ? `${channel === "cli" ? plain : literal(plain)}) ` : ""}no longer holds back what your saved yeses and Auto cover here. Anything it reads from now on does again.` };
@@ -4587,7 +4587,9 @@ export class Kernel {
 
   /** The owner trusts the chat again: its history is theirs, and its turns start clean. True when it was tainted. */
   trustChat(conversationId: string): boolean {
-    return this.chatTaints.clear(conversationId);
+    const was = this.chatTaints.clear(conversationId);
+    if (was) this.bus.emit({ kind: "chat:trusted", conversationId });
+    return was;
   }
 
   /**

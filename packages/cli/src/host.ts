@@ -702,6 +702,7 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
     events: (id) => withFrames(conversationEvents(kernel.sessions.get(id)), kernel.frames.listFor(id)),
     picture: (frameId) => kernel.frames.shown(frameId),
     waiting: (id) => kernel.approvals.pending().filter((a) => a.conversationId === id).map((a) => approvalRequest(a)),
+    outside: (id) => kernel.chatTaint(id).length > 0,
     // The panel's own chats, as /chats there lists them: the surface's stream and the chats made from it, nothing else of the owner's.
     chats: () =>
       kernel.conversations
@@ -1665,6 +1666,7 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
       await runtime.start();
       panelRuntimes.push([panel.name, runtime]);
       kernel.progress.subscribe((event) => panel.watch(event));
+      kernel.bus.on("chat:trusted", ({ conversationId }) => panel.trusted(conversationId));
     }, surfaceDeps);
   }
 
