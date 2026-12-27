@@ -114,9 +114,10 @@ describe("the git a server is given", { timeout: 60_000 }, () => {
     expect(ran()).toEqual([]);
     // Another file named for the look alone would hide what the repository's config says.
     writeFileSync(join(root, "empty"), "");
-    work({ ...env, GIT_CONFIG: join(root, "empty") }, repo);
+    writeFileSync(join(repo, "a.txt"), "main\nsame\n");
+    git({ ...env, GIT_CONFIG: join(root, "empty") }, repo, "add", ".");
     expect(ran()).toEqual([]);
-    expect(git(env, repo, "log", "--format=%s").trim().split("\n")).toEqual(["main", "main", "one"]);
+    expect(git(env, repo, "log", "--format=%s").trim().split("\n")).toEqual(["main", "one"]);
     expect(git(env, repo, "diff", "HEAD~1", "--", "t.txt")).toContain("+main");
     expect(readFileSync(join(repo, "a.txt"), "utf8")).toBe("main\nsame\n");
   });

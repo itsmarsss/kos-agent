@@ -225,10 +225,13 @@ the entry's `env` names its own.
 
 A server starts in a folder of KOS's own, not in the workspace, where
 a planted `package.json` could stand in for the program `npx` is asked for.
-What it writes there stays, but for what a start could read: dot-names, code,
-`*.config.*` and names such as `package.json` (`tools/mcpfolder.ts`). Those are
-moved at each start to a folder beside it, which keeps the last of each name,
-and the server's row says so. Give it whole paths, or name
+What it writes there stays, a login in a folder such as `.auth` too, but for
+what a start could read: code, `*.config.*`, names such as `package.json`, and
+the dot-names a runner takes (`.npmrc`, `.env`, `.venv`, `.git`; the list is in
+`tools/mcpfolder.ts`). Those are moved at each start to
+`~/.kos/server-folders/<server>-aside`, which replaces none and which KOS never
+empties, and the server's row says so. A `cwd` of its own keeps them in place.
+Give it whole paths, or name
 the folder it starts in with `cwd`, from the workspace's top:
 
 ```bash
@@ -244,7 +247,9 @@ hook checks it, and attributes are not read: in a repository with git LFS,
 `git_add` stores the whole file in place of its pointer, and line endings are
 kept as they are. Commit there through `shell.run`, which has the hooks but the
 same limit on LFS, or in a terminal. Versions before 2026.11.11 run the commit
-hooks themselves. To have an older entry take a newer one:
+hooks themselves. Where that git cannot be made, with git older than 2.31 say,
+the server does not start and its row says why. A server `uvx` fetches from a
+git address (`--from git+https://...`) cannot be fetched with it. To have an older entry take a newer one:
 
 ```bash
 kos mcp add --json '{"mcpServers":{"git":{"command":"uvx","args":["mcp-server-git>=2026.11.11"],"cwd":"."}}}'

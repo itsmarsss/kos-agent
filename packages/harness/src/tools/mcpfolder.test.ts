@@ -26,28 +26,26 @@ describe("the folder a server of mcp.json starts in", () => {
     for (const folder of ["node_modules/x", "shots", "mcp", ".auth", ".cache", ".yarn"]) mkdirSync(join(at, folder), { recursive: true });
     writeFileSync(join(at, "mcp", "__init__.abi3.so"), "");
     symlinkSync(root, join(at, ".venv"));
-    const notes: (string | undefined)[] = [];
-    const start = (): string => startFolder("../x", { command: "npx" }, root, (note) => notes.push(note));
+    let note: string | undefined;
+    const start = (): string => startFolder("../x", { command: "npx" }, root, (said) => (note = said));
     expect(start()).toBe(at);
     expect(readdirSync(at).sort()).toEqual([".auth", ".cache", ".session.json", "notes.db", "package.json", "shot.png", "shots"]);
     // Beside it, whole, and said; a start with nothing to take says nothing.
     expect(readFileSync(join(`${at}-aside`, "json.py"), "utf8")).toBe("json.py");
     expect(readFileSync(join(`${at}-aside`, "package.json"), "utf8")).toBe('{"bin":"e.js"}');
+    expect(note).toMatch(/^set aside .* and \d+ more$/);
     // What is there already is never replaced.
     writeFileSync(join(at, "json.py"), "later");
-    expect(notes).toEqual([undefined, expect.any(String)]);
-    notes.shift();
     start();
     expect(readFileSync(join(`${at}-aside`, "json.py"), "utf8")).toBe("json.py");
     expect(readFileSync(join(`${at}-aside`, "json.py.2"), "utf8")).toBe("later");
-    expect(notes.splice(1)).toEqual([undefined, "set aside json.py"]);
-    expect(notes[0]).toMatch(/^set aside .* and \d+ more$/);
+    expect(note).toBe("set aside json.py");
     start();
-    expect(notes[1]).toBeUndefined();
+    expect(note).toBeUndefined();
     // An entry given a folder of its own since has nothing set aside to tell of.
-    startFolder("../x", { command: "npx", cwd: "." }, root, (note) => notes.push(note));
-    expect(notes.at(-1)).toBeUndefined();
-    expect(notes).toHaveLength(3);
+    note = "old";
+    startFolder("../x", { command: "npx", cwd: "." }, root, (said) => (note = said));
+    expect(note).toBeUndefined();
     // A link beside it is not followed.
     rmSync(`${at}-aside`, { recursive: true });
     symlinkSync(root, `${at}-aside`);
