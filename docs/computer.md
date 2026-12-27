@@ -101,7 +101,9 @@ latest fifty for a day) until the device answers that it has them, so a line
 that is down, or a KOS started anew, loses none: they are said again as the
 device next sends `chat.open`. Each carries an id, `back`, the same each
 time, so a device whose answer was lost puts them in the box once. Whether
-their chat is `gone` is read as they are said, not as they were refused.
+their chat is `gone` is read as they are said, not as they were refused. A
+device that shows no chat of that KOS (no side panel open on it, the Mac's
+window on another) refuses them with `no_panel`, and they are kept.
 Unpairing the device forgets them.
 A message the owner dropped from the queue is not given back. Work that is
 not the owner's words (a schedule, a guest, a handoff) is left to run. The
