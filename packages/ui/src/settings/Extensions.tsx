@@ -93,13 +93,11 @@ export function ExtensionsTab({ sub }: { sub: InnerTab | undefined }): ReactElem
   );
 }
 
-function Invalid({ list }: { list: { name: string; reason: string }[] }): ReactElement | null {
+function Invalid({ list, actions }: { list: { name: string; reason: string }[]; actions?: (name: string) => RowAction[] }): ReactElement | null {
   if (!list.length) return null;
   return (
     <SettingsCard title="Could not be read">
-      {list.map((bad) => (
-        <SettingRow key={bad.name} label={bad.name} description={bad.reason} />
-      ))}
+      {list.map((bad) => (actions ? <MenuRow key={bad.name} label={bad.name} description={bad.reason} actions={actions(bad.name)} /> : <SettingRow key={bad.name} label={bad.name} description={bad.reason} />))}
     </SettingsCard>
   );
 }
@@ -107,6 +105,7 @@ function Invalid({ list }: { list: { name: string; reason: string }[] }): ReactE
 function Skills({ listed, reload }: { listed: Listed<SkillInfo>; reload: () => void }): ReactElement {
   const [view, setView] = useState("all");
   const list = listed?.list ?? [];
+  const remove = (name: string): RowAction => ({ label: "Remove", danger: true, act: () => act(api.removeSkill(name), `Removed ${name}`, reload), confirm: { text: `Remove the skill ${name}? Its folder is deleted; ask KOS or install it again to have it back.`, yes: `Remove ${name}` } });
   return (
     <>
       <SettingsCard
@@ -119,7 +118,7 @@ function Skills({ listed, reload }: { listed: Listed<SkillInfo>; reload: () => v
           const actions: RowAction[] = [
             { label: "Open", act: () => void (window.location.hash = hrefFor({ name: "files", path: sk.file })) },
             ...(sk.origin ? [{ label: "Update", act: () => update(sk.name, api.updateSkill, reload) }] : []),
-            { label: "Remove", danger: true, act: () => act(api.removeSkill(sk.name), `Removed ${sk.name}`, reload), confirm: { text: `Remove the skill ${sk.name}? Its folder is deleted; ask KOS or install it again to have it back.`, yes: `Remove ${sk.name}` } },
+            remove(sk.name),
           ];
           return (
             <MenuRow
@@ -136,7 +135,7 @@ function Skills({ listed, reload }: { listed: Listed<SkillInfo>; reload: () => v
           );
         })}
       </SettingsCard>
-      <Invalid list={listed?.invalid ?? []} />
+      <Invalid list={listed?.invalid ?? []} actions={(name) => [remove(name)]} />
       <section className="settings-card" data-field="Add a skill">
         <div className="settings-card-body"><SkillsAdd onInstalled={reload} /></div>
       </section>

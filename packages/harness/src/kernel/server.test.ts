@@ -1,7 +1,7 @@
 import { undoneResult } from "./guarded.js";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fileRef } from "@kos/shared";
 
@@ -428,6 +428,50 @@ describe("handleApiRequest", () => {
     expect(gone.body).toEqual({ removed: "receipts" });
     expect((await handleApiRequest(kernel, { method: "GET", path: "/api/skills" })).body).toMatchObject({ skills: [] });
     rmSync(src, { recursive: true, force: true });
+  });
+
+  it("lists every skill whatever is in another, says what is wrong with it, and removes it", async () => {
+    const put = (path: string, text: string): void => {
+      mkdirSync(dirname(join(root, "skills", path)), { recursive: true });
+      writeFileSync(join(root, "skills", path), text);
+    };
+    const script = (name: string, code: string): void => {
+      put(`${name}/skill.json`, JSON.stringify({ name, description: "d", kind: "script", entry: "run.mjs" }));
+      if (code) put(`${name}/run.mjs`, code);
+    };
+    script("good", 'import "node:fs";');
+    script("folder", 'import "./x.js";');
+    mkdirSync(join(root, "skills", "folder", "x.js"));
+    script("host", 'import "file://host/x";');
+    script("slash", 'import "file:///a%2Fb";');
+    script("noentry", "");
+    mkdirSync(join(root, "skills", "noentry", "run.mjs"));
+    script("deep", `x = ${"[".repeat(50_000)}`);
+    script("shut", 'import "node:fs";');
+    put("shut/.kos-origin", "x");
+    chmodSync(join(root, "skills", "shut", ".kos-origin"), 0);
+    mkdirSync(join(root, "skills", "nomanifest", "skill.json"), { recursive: true });
+    symlinkSync(join(root, "nowhere"), join(root, "skills", "dangling"));
+    symlinkSync("loop", join(root, "skills", "loop"));
+    mkdirSync(join(root, "keep"));
+    symlinkSync(join(root, "keep"), join(root, "skills", "Linked Out"));
+    const read = async () => (await handleApiRequest(kernel, { method: "GET", path: "/api/skills" })) as { status: number; body: { skills: { name: string; problem?: string }[]; invalid: { name: string; reason: string }[] } };
+    const { status, body } = await read();
+    expect(status).toBe(200);
+    expect(Object.fromEntries(body.skills.map((s) => [s.name, s.problem]))).toEqual({
+      deep: undefined,
+      folder: undefined,
+      good: undefined,
+      host: expect.stringContaining('it loads "file://host/x"'),
+      noentry: expect.any(String),
+      shut: expect.any(String),
+      slash: expect.stringContaining('it loads "file:///a%2Fb"'),
+    });
+    expect(body.invalid.map((s) => s.name).sort()).toEqual(["Linked Out", "dangling", "loop", "nomanifest"]);
+    for (const name of [...body.skills, ...body.invalid].map((s) => s.name)) expect((await handleApiRequest(kernel, { method: "POST", path: "/api/skills/remove", body: { name } })).body).toEqual({ removed: name });
+    expect((await read()).body).toEqual({ skills: [], invalid: [] });
+    expect(existsSync(join(root, "keep"))).toBe(true);
+    for (const name of ["..", ".", "../keep"]) expect((await handleApiRequest(kernel, { method: "POST", path: "/api/skills/remove", body: { name } })).status).toBe(400);
   });
 
   it("adds MCP servers to mcp.json from a pasted block, switches and removes them", async () => {

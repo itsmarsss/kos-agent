@@ -99,13 +99,16 @@ export function readSkills(ws: Workspace): { skills: SkillRecord[]; invalid: Inv
 
   for (const dirName of readdirSync(root).sort()) {
     const abs = join(root, dirName);
-    if (!statSync(abs).isDirectory()) continue;
-    const manifestPath = join(abs, MANIFEST_FILE);
-    if (!existsSync(manifestPath)) {
-      invalid.push({ name: dirName, reason: `no ${MANIFEST_FILE}` });
-      continue;
-    }
+    // One that cannot be read is only itself unread, never the list.
     try {
+      const at = statSync(abs, { throwIfNoEntry: false });
+      if (!at) invalid.push({ name: dirName, reason: "a link to nothing" });
+      if (!at?.isDirectory()) continue;
+      const manifestPath = join(abs, MANIFEST_FILE);
+      if (!statSync(manifestPath, { throwIfNoEntry: false })?.isFile()) {
+        invalid.push({ name: dirName, reason: `no ${MANIFEST_FILE}` });
+        continue;
+      }
       const manifest = parseManifest(JSON.parse(readFileSync(manifestPath, "utf8")), dirName);
       const file = `${SKILLS_DIR}/${dirName}/${manifest.kind === "script" ? manifest.entry! : manifest.instructions!}`;
       // The file the manifest names has to be inside the jail; resolve checks.
