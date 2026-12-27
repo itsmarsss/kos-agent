@@ -44,7 +44,7 @@ describe("a server's tool that is off", () => {
     vi.stubEnv("HOME", dirs[1]!);
     for (const level of ["log", "warn", "error"] as const) vi.spyOn(console, level).mockImplementation(() => undefined);
     generate = async () => says;
-    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference: { generate: (req) => generate(req) }, chrome: { port: 1, exists: () => false } });
+    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference: { generate: async (_task, req) => (req.system?.includes("## Voice") ? generate(req) : says) }, chrome: { port: 1, exists: () => false } });
     mail = await mailServer({ header: "x-client", value: "kos" });
     await post("add", { name: "mail", server: { url: mail.url, headers: { "x-client": "kos" } } });
     expect(await floors()).toEqual({ search_mail: "risky", send_mail: "risky" });
@@ -58,11 +58,11 @@ describe("a server's tool that is off", () => {
     for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
   });
 
-  it.each([["the owner's chat", {}], ["a run nobody attends", { unattended: true }]])("is not in what the model is told, in %s", async (_, opts) => {
+  it.each([["the owner's chat", true], ["a run nobody attends", false]])("is not in what the model is told, in %s", async (_, attended) => {
     await set({ send_mail: "off", search_mail: "safe" });
     let seen: string[] = [];
     generate = async (req) => ((seen = told(req)), says);
-    await kernel.handleMessage("hello", opts);
+    await kernel.handleMessage("hello", { attended });
     expect(seen).toEqual([SEARCH]);
     expect(await floors()).toEqual({ search_mail: "safe", send_mail: "off" });
   });
@@ -99,7 +99,7 @@ describe("a server's tool that is off", () => {
     generate = async (req) => (step++ > 0 ? ((last = JSON.stringify(req.messages)), says) : calls(SEND));
     const turn = kernel.handleMessage("send it");
     await vi.waitFor(() => expect(kernel.approvals.pending()).toHaveLength(1), 10_000);
-    const [{ id }] = kernel.approvals.pending() as [{ id: number }];
+    const { id } = kernel.approvals.pending()[0]!;
     await set({ send_mail: "off" });
     expect(await kernel.approve(id, "owner", { surface: "dashboard" })).toMatchObject({ ok: false, lapsed: true });
     await turn;
