@@ -184,9 +184,10 @@ the entry's `env` names its own.
 
 A server starts in a folder of KOS's own, not in the workspace, where
 a planted `package.json` could stand in for the program `npx` is asked for.
-What it writes there stays, but for the names a start reads (`package.json`,
-`node_modules`, `.npmrc`, `.env`, `*.py` and the like, `READ_AT_START` in
-`tools/mcpfolder.ts`), which go at each start. Give it whole paths, or name
+What it writes there stays, but for what a start could read: dot-names, code,
+`*.config.*` and names such as `package.json` (`tools/mcpfolder.ts`). Those are
+moved at each start to a folder beside it, which keeps the last of each name,
+and the server's row says so. Give it whole paths, or name
 the folder it starts in with `cwd`, from the workspace's top:
 
 ```bash
@@ -196,8 +197,17 @@ kos mcp add --json '{"mcpServers":{"mine":{"command":"node","args":["tools/s.mjs
 An entry that names such a path with no `cwd` does not start, and its row in
 Settings says what to write. Add it again under the same name to change it.
 
-`mcp-server-git` runs git with no hook, signing program or filter of the
-repository it is given, whoever wrote its entry.
+`mcp-server-git` gets a git of KOS's own (`sandbox/gitrun.ts`), whoever wrote
+its entry. It runs no program a repository names, so a commit is not signed, no
+hook checks it, and attributes are not read: in a repository with git LFS,
+`git_add` stores the whole file in place of its pointer, and line endings are
+kept as they are. Commit there through `shell.run`, which has the hooks but the
+same limit on LFS, or in a terminal. Versions before 2026.11.11 run the commit
+hooks themselves. To have an older entry take a newer one:
+
+```bash
+kos mcp add --json '{"mcpServers":{"git":{"command":"uvx","args":["mcp-server-git>=2026.11.11"],"cwd":"."}}}'
+```
 
 Tools are risky until floored safe by name or glob in the
 file's `tools` map; the Settings page shows the floors it has.
