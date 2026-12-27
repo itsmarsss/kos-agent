@@ -365,15 +365,29 @@ promoted, by name, and its row says so. Put packages in the skill's own
 folder, without links: `npm install --no-bin-links`. Tested or for real,
 a script only runs in the jail (the container, or the macOS sandbox: no
 owner's home, no KOS settings or keys; under test no network and writes
-only to a scratch copy), and where there is none it is refused.
+only to a scratch copy), and where there is none it is refused. In the
+container a script cannot make a new file or folder at the workspace's top,
+as a command cannot: only inside the folders there.
 Settings, Extensions, Skills shows every skill, or one project's own, by kind or by
 state, says which scripts are promoted, and opens each one's file; a
 project's drawer lists its own. The Schedule page's Run a script template
 schedules a promoted one as a fixed-calls job, no model turn.
 That is how a job that needs no judgment is kept off the model: KOS writes
 the script, you let it through once, and a schedule runs it as an actions
-job calling `skills.run`, with no turn and no ask. A script reaches the
-workspace database through `KOS_DB` and leaves what it found in a table;
+job calling `skills.run`, with no turn and no ask. `KOS_DB` is a script's
+own copy of the project tables, made for the run and removed after it, and
+a script leaves what it found in a table there. When it exits 0, the rows
+it changed go into KOS's database, all of them or none, before the run is
+over; ended any other way, none do. If something else changed one of those
+rows meanwhile, the run fails and names it. Two scripts that name the same
+table take turns. A script gets every project table its code names, its own
+projects' (`projects` in `skill.json`) and those of no project, or every
+project's if it names no project. A table over 32 MB is copied only if the
+code names it. It may make, change and drop plain tables and indexes, but
+not triggers, views or virtual tables. KOS's own tables (`crons`,
+`chat_sessions`, `runs_log` and the like) are not there: a script that names
+one does not run, and its row says which. Its 30 seconds do not count the
+copy, or the wait for another script. Scheduled,
 the job's query reads that row, fresh before each action, and `{column}`
 in a later action's arguments carries it, so one job can run the script
 and then post what it produced. Switching the skill off in Settings stops

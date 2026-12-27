@@ -318,11 +318,12 @@ export class TablesWork {
       // Neither cascades nor triggers run again here: what they did in the copy is among the rows.
       live.pragma("foreign_keys = OFF");
       live.prepare("ATTACH ? AS s").run(kept);
-      live.exec("BEGIN IMMEDIATE");
+      live.exec(`CREATE TABLE IF NOT EXISTS main.${LANDINGS} (id TEXT PRIMARY KEY, at INTEGER NOT NULL)`);
+      // Its first write takes the database's write lock; BEGIN IMMEDIATE would lock the copy too, which is being read.
+      live.exec("BEGIN");
       try {
+        live.prepare(`INSERT INTO main.${LANDINGS} (id, at) VALUES (?, ?)`).run(id, Date.now());
         this.putIn(live, verdict);
-        live.exec(`CREATE TABLE IF NOT EXISTS ${LANDINGS} (id TEXT PRIMARY KEY, at INTEGER NOT NULL)`);
-        live.prepare(`INSERT INTO ${LANDINGS} (id, at) VALUES (?, ?)`).run(id, Date.now());
         if (!existsSync(note)) throw new Error("KOS stopped meanwhile");
         live.exec("COMMIT");
       } catch (err) {

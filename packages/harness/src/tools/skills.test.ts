@@ -330,14 +330,14 @@ console.log(JSON.stringify(out));`;
       expect(existsSync(join(root, "notes.txt"))).toBe(false);
     });
 
-    it("runs a promoted skill unasked, yet still in the jail: the workspace and its database, not the owner's home, KOS's settings or past the workspace", async () => {
+    it("runs a promoted skill unasked, yet still in the jail: the workspace and its own tables, not KOS's database, the owner's home, KOS's settings or past the workspace", async () => {
       skill("probe", "script", probe());
       promoted["probe"] = hashOf("probe");
       expect(registry.classify("skills.run", { name: "probe" }).tier).toBe("safe");
       const ran = await call("skills.run", { name: "probe" });
       expect(ran.json).toMatchObject({ ok: true });
       const out = reached(ran.json!["stdout"]);
-      expect(out).toMatchObject({ home: "no", elsewhere: "no", settings: "no", workspace: "yes", liveDb: "yes", db: "yes" });
+      expect(out).toMatchObject({ home: "no", elsewhere: "no", settings: "no", workspace: "yes", liveDb: "no", db: "yes" });
       expect(readFileSync(join(root, "notes.txt"), "utf8")).toBe("x");
       expect(existsSync(join(elsewhere, "x"))).toBe(false);
     });
