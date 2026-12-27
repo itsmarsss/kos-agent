@@ -62,14 +62,20 @@ describe.skipIf(!READY)("the extension after a rebuild", () => {
     expect(await shows(popup, RELOAD)).toBe(true);
     await shoot(popup, "popup", 392, 580);
 
-    await devtools.evaluate(popup, "document.querySelector('.reload button').click()").catch(() => undefined);
-    // Its pages go with the old extension; a popup opened once the new one is up is whole, settings and all.
-    let drawn = false;
-    for (let i = 0; i < 20 && !drawn; i++) {
-      await until(() => false, 500);
-      const again = await openPage(url).catch(() => undefined);
-      drawn = again !== undefined && (await shows(again, "!!document.querySelector('.drawer-row')"));
+    // Its pages go with the old extension, the one pressed before it can answer.
+    void devtools.evaluate(popup, "document.querySelector('.reload button').click()").catch(() => undefined);
+    /** What a popup opened now says; nothing from one Chrome would not open, or took away. */
+    const opened = async (): Promise<string> => {
+      const { targetId } = (await devtools.send("Target.createTarget", { url })) as { targetId: string };
+      const { sessionId } = (await devtools.send("Target.attachToTarget", { targetId, flatten: true })) as { sessionId: string };
+      await until(() => false, 1_500);
+      return String(await devtools.evaluate(sessionId, "document.body.innerText"));
+    };
+    let says = "";
+    for (let i = 0; i < 12 && !says.includes("KOS for Chrome"); i++) {
+      says = (await Promise.race([opened().catch(String), until(() => false, 4_000)])) ?? says;
     }
-    expect(drawn).toBe(true);
+    expect(says).toContain("KOS for Chrome");
+    expect(says).not.toContain("Reload KOS");
   }, 90_000);
 });
