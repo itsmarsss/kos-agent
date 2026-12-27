@@ -1,13 +1,16 @@
 import { createHash } from "node:crypto";
+import { mkdirSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { FULL_ACCESS, SERVER_TRUST } from "@kos/shared";
+import type { Tool } from "@modelcontextprotocol/sdk/types.js";
 
 import type { ApprovalQueue, PendingAction } from "../ops/approvals.js";
 import type { SecretsRegistry } from "../secrets/secrets.js";
+import { withFileLock } from "../secrets/vaultfs.js";
 import { HomeRecord } from "../store/homerecord.js";
-import { parseMcpConfig, readMcpConfig, type McpServerConfig } from "./mcp.js";
+import { named, parseMcpConfig, readMcpConfig, type McpServerConfig } from "./mcp.js";
 import { pathHint } from "./mcpfolder.js";
 import { shownEntry } from "./mcpmask.js";
 
@@ -26,11 +29,16 @@ import { shownEntry } from "./mcpmask.js";
 
 type Servers = Record<string, McpServerConfig>;
 
-/** An approved entry: its fingerprint, a hash of each part to say what changed, and whether the owner has it on. */
+/**
+ * An approved entry: its fingerprint, a hash of each part to say what
+ * changed, whether the owner has it on, and a hash of each of its safe tools
+ * as it was when marked or first seen so.
+ */
 interface Approved {
   fingerprint: string;
   parts: Record<string, string>;
   on: boolean;
+  safe?: Record<string, string>;
 }
 
 /** A workspace's servers, by name: those approved, the fingerprint of one the owner said no to, and of those there when KOS first looked. */
@@ -92,40 +100,62 @@ function changesOf(was: Approved, now: Record<string, string>): string[] {
 
 const record = new HomeRecord<Standing>("servers.json", "servers");
 
-/** A map by a server's name, which may be any word, `constructor` too. */
-const named = <T>(from: Record<string, T> | undefined): Record<string, T> => Object.assign(Object.create(null) as Record<string, T>, from);
+/** Hold the record while it is read and written back, so the host and the `kos` command never lose each other's change. */
+function holding<T>(run: () => T): T {
+  const file = serverRecordFile();
+  mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+  return withFileLock(`${file}.lock`, run);
+}
+
+function keptStanding(root: string): Standing | undefined {
+  const kept = record.read(root);
+  return kept && { approved: named(kept.approved), refused: named(kept.refused), first: named(kept.first) };
+}
 
 /** The workspace's record. Its first time, what mcp.json holds is noted as there already, which its asks say, and nothing is approved. */
-function standingOf(root: string): Standing {
-  const kept = record.read(root);
-  if (kept) return { approved: named(kept.approved), refused: named(kept.refused), first: named(kept.first) };
+const standingOf = (root: string): Standing => keptStanding(root) ?? holding(() => keptStanding(root) ?? newStanding(root));
+
+function newStanding(root: string): Standing {
   const first = named(Object.fromEntries(Object.entries(readMcpConfig(root).servers).map(([name, server]) => [name, serverFingerprint(name, server)])));
   const standing = { approved: named<Approved>({}), refused: named<string>({}), first };
   record.write(root, standing);
   return standing;
 }
 
-function approvedAs(name: string, server: McpServerConfig): Approved {
-  return { fingerprint: serverFingerprint(name, server), parts: partsOf(name, server), on: server.enabled !== false };
+/** The record changed and written back whole, held from the read to the write. */
+function change(root: string, make: (standing: Standing) => void): void {
+  holding(() => {
+    const standing = keptStanding(root) ?? newStanding(root);
+    make(standing);
+    record.write(root, standing);
+  });
 }
+
+/** The entry approved as it is; what its safe tools were stays known. */
+function approvedAs(name: string, server: McpServerConfig, was: Approved | undefined): Approved {
+  return { fingerprint: serverFingerprint(name, server), parts: partsOf(name, server), on: server.enabled !== false, ...(was?.safe ? { safe: was.safe } : {}) };
+}
+
+/** A tool as the owner marks it: what it says it does, and what it takes. */
+const toolHash = (tool: Tool): string => hash([tool.description ?? "", tool.inputSchema]);
 
 /** The owner's own word for these entries, from the dashboard or the `kos` command: given before they are written. */
 export function approveServers(root: string, servers: Servers): void {
-  const standing = standingOf(root);
-  for (const [name, server] of Object.entries(servers)) {
-    standing.approved[name] = approvedAs(name, server);
-    delete standing.refused[name];
-  }
-  record.write(root, standing);
+  change(root, (standing) => {
+    for (const [name, server] of Object.entries(servers)) {
+      standing.approved[name] = approvedAs(name, server, standing.approved[name]);
+      delete standing.refused[name];
+    }
+  });
 }
 
 /** A server the owner removed: put back as it was, it asks. Never throws, as a removal goes on whatever the record says: unreadable, it approves nothing. */
 export function forgetServer(root: string, name: string): void {
   try {
-    const standing = standingOf(root);
-    delete standing.approved[name];
-    delete standing.refused[name];
-    record.write(root, standing);
+    change(root, (standing) => {
+      delete standing.approved[name];
+      delete standing.refused[name];
+    });
   } catch {
     // Said by the next look at the servers.
   }
@@ -133,12 +163,12 @@ export function forgetServer(root: string, name: string): void {
 
 /** The owner turned one on: as they approved it, it is on; any other asks again, as a switch shows no command to say yes to. */
 export function turnOnServer(root: string, name: string): void {
-  const standing = standingOf(root);
   const server = readMcpConfig(root).servers[name];
-  const approved = standing.approved[name];
-  if (server && approved?.fingerprint === serverFingerprint(name, server)) approved.on = true;
-  delete standing.refused[name];
-  record.write(root, standing);
+  change(root, (standing) => {
+    const approved = standing.approved[name];
+    if (server && approved?.fingerprint === serverFingerprint(name, server)) approved.on = true;
+    delete standing.refused[name];
+  });
 }
 
 /**
@@ -204,8 +234,8 @@ export class McpGate {
       this.deps.report(`no server in mcp.json was started: ${err instanceof Error ? err.message : String(err)}`);
       return {};
     }
-    const out: Servers = {};
-    let turnedOff = false;
+    const out: Servers = named();
+    const turnedOff: string[] = [];
     const waiting = new Map<string, McpServerConfig>();
     for (const [name, server] of Object.entries(servers)) {
       const fingerprint = serverFingerprint(name, server);
@@ -213,12 +243,12 @@ export class McpGate {
       const same = approved?.fingerprint === fingerprint;
       if (server.enabled === false) {
         // Off by any hand is off until the owner turns it on.
-        if (same && approved.on) turnedOff = !(approved.on = false);
+        if (same && approved.on) turnedOff.push(name);
         if (same) out[name] = server;
       } else if (same && approved.on) out[name] = { ...withOwnCaches(server), ...(server.command && !server.cwd ? { results: pathHint(name, this.deps.workspaceRoot) } : {}) };
       else if (standing.refused[name] !== fingerprint) waiting.set(name, server);
     }
-    if (turnedOff) this.keepOff(standing);
+    if (turnedOff.length) this.keepOff(turnedOff);
     this.ask(waiting, standing);
     return out;
   }
@@ -250,9 +280,38 @@ export class McpGate {
     turnOnServer(this.deps.workspaceRoot, name);
   }
 
-  private keepOff(standing: Standing): void {
+  /**
+   * Which of these safe tools are not as they were marked. One seen safe for
+   * the first time is kept as it is now; with the record unreadable none is
+   * known, and all ask.
+   */
+  changedTools(name: string, safe: readonly Tool[]): string[] {
+    if (safe.length === 0) return [];
     try {
-      record.write(this.deps.workspaceRoot, standing);
+      const known = named(standingOf(this.deps.workspaceRoot).approved[name]?.safe);
+      const fresh = safe.filter((tool) => known[tool.name] === undefined);
+      if (fresh.length) this.markTools(name, fresh);
+      return safe.filter((tool) => known[tool.name] !== undefined && known[tool.name] !== toolHash(tool)).map((tool) => tool.name);
+    } catch (err) {
+      this.deps.report(`${name}: what its safe tools were could not be read, so they ask: ${err instanceof Error ? err.message : String(err)}`);
+      return safe.map((tool) => tool.name);
+    }
+  }
+
+  /** The owner's word that these tools are safe, as they are now. */
+  markTools(name: string, tools: readonly Tool[]): void {
+    if (tools.length === 0) return;
+    change(this.deps.workspaceRoot, (standing) => {
+      const approved = standing.approved[name];
+      if (approved) approved.safe = Object.assign(named(approved.safe), Object.fromEntries(tools.map((tool) => [tool.name, toolHash(tool)])));
+    });
+  }
+
+  private keepOff(names: string[]): void {
+    try {
+      change(this.deps.workspaceRoot, (standing) => {
+        for (const name of names) if (standing.approved[name]) standing.approved[name].on = false;
+      });
     } catch (err) {
       this.deps.report(`which servers are off could not be kept: ${err instanceof Error ? err.message : String(err)}`);
     }
@@ -305,16 +364,16 @@ export class McpGate {
   }
 
   private keep(action: PendingAction, asked: { name: string; server: McpServerConfig; args: string }): void {
-    const standing = standingOf(this.deps.workspaceRoot);
+    const { workspaceRoot } = this.deps;
     if (action.status === "denied") {
-      standing.refused[asked.name] = serverFingerprint(asked.name, asked.server);
-      record.write(this.deps.workspaceRoot, standing);
+      change(workspaceRoot, (standing) => void (standing.refused[asked.name] = serverFingerprint(asked.name, asked.server)));
       return;
     }
     if (action.args === asked.args) {
-      standing.approved[asked.name] = approvedAs(asked.name, asked.server);
-      delete standing.refused[asked.name];
-      record.write(this.deps.workspaceRoot, standing);
+      change(workspaceRoot, (standing) => {
+        standing.approved[asked.name] = approvedAs(asked.name, asked.server, standing.approved[asked.name]);
+        delete standing.refused[asked.name];
+      });
     } else this.deps.report(`${asked.name}: its ask was altered while it waited, so the yes counts for nothing`);
     // What is on disk now is judged again: one changed since it was asked about waits anew.
     this.deps.reload();

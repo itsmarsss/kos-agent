@@ -144,7 +144,7 @@ export function secretsRoutes(deps: SecretsRoutesDeps): ApiExtension {
       kind: "apikey",
       fields: ["token"],
       hint: maskSecret(secrets.get(name)) ?? "••••",
-      use: { web: { origins: [], frames: [] }, apps: [], http: { hosts: secrets.hostsOf(name) ?? [] } },
+      use: { web: { origins: [], frames: [] }, apps: [], http: { hosts: secrets.hostsOf(name) ?? [] }, mcp: { servers: (secrets.serversOf(name) ?? []).map((server) => ({ name: server })) } },
       policy: { ask: "always", unattended: false, chats: null, grants: [] },
       createdAt: 0,
       updatedAt: 0,
