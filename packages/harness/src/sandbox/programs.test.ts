@@ -128,6 +128,7 @@ describe.runIf(held)("a program KOS starts in the container", { timeout: 60_000 
     for (const module of readWorkspaceModules(ws).modules) settings = withModuleEnabled(settings, module.manifest.name, true, pinModule(ws, module));
     const mcp = createMcpModule({ workspaceRoot: root, secrets: new SecretsRegistry(), config: () => ({ servers: enabledServers(ws, settings, { contained: true }) }), report: () => undefined });
     await mcp.activate({ registerTool: () => undefined, unregisterTool: () => undefined } as never);
+    await mcp.ready();
     try {
       expect(mcp.status()["works"]).toMatchObject({ connected: true });
       expect(mcp.status()["breaks"]).toMatchObject({ connected: false, error: expect.stringContaining(`it says it was refused ${secret}`) });

@@ -188,6 +188,7 @@ if (mode === "google") {
   const { config } = provider.server({ ...context, account: { ...context.account, address: "me@example.com" } });
   const mcp = createMcpModule({ workspaceRoot: root, secrets: registry, config: () => ({ servers: { wall: config } }), report: console.log });
   await mcp.activate({ registerTool() {}, unregisterTool() {} });
+  await mcp.ready();
   say(mcp.status().wall?.connected === true, "its server comes up", mcp.status().wall?.error);
   // Google itself refuses the made-up token; it was refreshed and kept first, and what the library then tries again it never keeps.
   await mcp.call("wall", "list_calendars", { user_google_email: "me@example.com" }).catch(() => undefined);
