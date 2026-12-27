@@ -5,7 +5,7 @@ import type { VaultStatus } from "@kos/shared";
 import { hrefFor } from "../routes.js";
 import { MISMATCH, typedTwice } from "../secretparts.js";
 import { refusal, secretsApi } from "../secrets.js";
-import { scrubbedWords, unlocksWords } from "../secretstate.js";
+import { maskingWords, scrubbedWords, unlocksWords } from "../secretstate.js";
 import { UnlockForm, VaultRow } from "../VaultUnlock.js";
 import { useSettings } from "./data.js";
 import { Row } from "./rows.js";
@@ -125,10 +125,9 @@ function OpenVault({ vault, onChanged }: { vault: VaultStatus; onChanged: () => 
   return (
     <>
       <SettingRow label="Opens" description={unlocksWords(vault)} />
-      <SettingRow label="Hidden from what KOS writes" description={scrubbedWords(vault.scrubbed)} />
+      <SettingRow label="Hidden from what KOS writes" description={maskingWords(vault) ?? scrubbedWords(vault.scrubbed)} />
       <SettingRow
         label="Vault key"
-        description="Re-seals every secret."
         {...(open === "key"
           ? {
               below: (
@@ -203,6 +202,31 @@ function OpenVault({ vault, onChanged }: { vault: VaultStatus; onChanged: () => 
   );
 }
 
+/** A Mac's key to the vault taken away: its slot goes and the vault's own key is changed, so a copy it kept opens nothing new. */
+export function LoginOff({ slot, hint, onChanged, onClose }: { slot: string; hint: string; onChanged: () => void; onClose: () => void }): ReactElement {
+  const step = useVaultStep(onChanged);
+  return (
+    <VaultForm
+      label="Turn off unlock at login"
+      hint={hint}
+      error={step.error}
+      onSubmit={(f) => {
+        const { passphrase } = takeSecretValues(f);
+        if (!passphrase) return step.setError("Type the passphrase.");
+        void step.run(() => secretsApi.removeDevice(slot, passphrase), "KOS for Mac no longer opens the vault").then((ok) => ok && onClose());
+      }}
+      onCancel={onClose}
+      acts={
+        <button type="submit" className="btn btn--primary" disabled={step.busy}>
+          Turn off
+        </button>
+      }
+    >
+      <SecretField label="Passphrase" name="passphrase" autoFocus />
+    </VaultForm>
+  );
+}
+
 /**
  * Unlock at login with KOS for Mac: on, the Mac on this computer opens the
  * vault whenever it connects, from a key in its Secure Enclave; off, the
@@ -216,44 +240,39 @@ function LoginUnlock({ vault, onChanged }: { vault: VaultStatus; onChanged: () =
     setOpen((o) => !o);
     step.setError(null);
   };
-  const onDone = (ok: boolean): void => {
-    if (ok) setOpen(false);
-  };
   const locked = vault.state !== "ready";
-  const device = vault.devices?.find((d) => !d.unpaired) ?? vault.devices?.[0];
+  const device = vault.devices?.find((d) => !d.standing) ?? vault.devices?.[0];
   const why = device ? undefined : !vault.mac ? "No computer use here." : !vault.slots.includes("passphrase") ? "Set a passphrase first." : "reason" in vault.mac ? vault.mac.reason : undefined;
-  const form = (which: "login-on" | "login-off"): ReactNode => (
-      <VaultForm
-        label={which === "login-on" ? "Unlock at login" : "Turn off unlock at login"}
-        hint={which === "login-on" ? "Opens at login on this Mac." : "Passphrase after each start."}
-        error={step.error}
-        onSubmit={(f) => {
-          const { passphrase } = takeSecretValues(f);
-          if (!passphrase) return step.setError("Type the passphrase.");
-          void (
-            which === "login-on"
-              ? step.run(() => secretsApi.addDevice(passphrase), "KOS for Mac now opens the vault at login")
-              : step.run(() => secretsApi.removeDevice(device!.id, passphrase), "KOS for Mac no longer opens the vault")
-          ).then(onDone);
-        }}
-        onCancel={() => setOpen(false)}
-        acts={
-          <button type="submit" className="btn btn--primary" disabled={step.busy}>
-            {which === "login-on" ? "Turn on" : "Turn off"}
-          </button>
-        }
-      >
-        <SecretField label="Passphrase" name="passphrase" autoFocus />
-      </VaultForm>
-    );
+  const form = device ? (
+    <LoginOff slot={device.id} hint="Passphrase after each start." onChanged={onChanged} onClose={() => setOpen(false)} />
+  ) : (
+    <VaultForm
+      label="Unlock at login"
+      hint="Opens at login on this Mac."
+      error={step.error}
+      onSubmit={(f) => {
+        const { passphrase } = takeSecretValues(f);
+        if (!passphrase) return step.setError("Type the passphrase.");
+        void step.run(() => secretsApi.addDevice(passphrase), "KOS for Mac now opens the vault at login").then((ok) => ok && setOpen(false));
+      }}
+      onCancel={() => setOpen(false)}
+      acts={
+        <button type="submit" className="btn btn--primary" disabled={step.busy}>
+          Turn on
+        </button>
+      }
+    >
+      <SecretField label="Passphrase" name="passphrase" autoFocus />
+    </VaultForm>
+  );
   return (
     <Row
       label="Unlock at login"
       scope="mac-host"
       onVm="explain"
-      description={device ? (device.unpaired ? `${device.name}, not paired` : `On, ${device.name}`) : (why ?? `Off; KOS for Mac on ${vault.mac && "name" in vault.mac ? vault.mac.name : "this Mac"} can open it`)}
+      description={device ? (device.standing ? `${device.name}, ${device.standing === "unpaired" ? "not paired" : "not seen yet"}` : `On, ${device.name}`) : (why ?? `Off; KOS for Mac on ${vault.mac && "name" in vault.mac ? vault.mac.name : "this Mac"} can open it`)}
       explain="On this VM it opens with its passphrase."
-      {...(open && !locked ? { below: form(device ? "login-off" : "login-on") } : {})}
+      {...(open && !locked ? { below: form } : {})}
     >
       <button type="button" className="btn btn--sm" disabled={locked || step.busy || (!device && why !== undefined)} {...(locked ? { title: "Unlock the vault first" } : {})} aria-expanded={open} onClick={toggle}>
         {device ? "Turn off" : "Turn on"}

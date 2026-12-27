@@ -109,9 +109,9 @@ export function GeneralTab(): ReactElement {
       {needs.length > 0 && (
         <SettingsCard title="Needs you">
           {needs.map((n) => "run" in n.action && n.action.run === "unlock" ? (
-            <VaultNeeded key={n.id} label={n.title} description={n.detail} />
+            <VaultNeeded key={n.id} label={n.title} />
           ) : (
-            <SettingRow key={n.id} label={n.title} description={n.detail}>
+            <SettingRow key={n.id} label={n.title} {...(n.detail ? { description: n.detail } : {})}>
               {"href" in n.action ? (
                 <a className={`btn btn--sm${n.id.startsWith("account:") ? " btn--primary" : ""}`} href={n.action.href}>
                   {n.action.label}

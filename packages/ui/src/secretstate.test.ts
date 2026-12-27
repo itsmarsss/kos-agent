@@ -63,11 +63,13 @@ describe("a locked vault", () => {
   it("names a Mac as a way in only while it is paired", () => {
     const both = { state: "locked", slots: ["passphrase", "device"], scrubbed: 0 } as const;
     expect(unlocksWords({ ...both, slots: [...both.slots], devices: [{ id: "s2", name: "Studio Mac" }] })).toBe("At login on Studio Mac, or by passphrase");
-    expect(unlocksWords({ ...both, slots: [...both.slots], devices: [{ id: "s2", name: "Studio Mac", unpaired: true }] })).toBe("By passphrase");
+    expect(unlocksWords({ ...both, slots: [...both.slots], devices: [{ id: "s2", name: "Studio Mac", standing: "unpaired" }] })).toBe("By passphrase");
+    expect(unlocksWords({ ...both, slots: [...both.slots], devices: [{ id: "s2", name: "Studio Mac", standing: "unseen" }] })).toBe("By passphrase");
   });
 
   it("says nothing while it only waits, and else the one thing there is to know", () => {
-    expect(lockedWords({ state: "locked", slots: ["passphrase"], scrubbed: 0, masking: "there is no scrub index" })).toBeNull();
+    expect(lockedWords({ state: "locked", slots: ["passphrase"], scrubbed: 0 })).toBeNull();
+    expect(lockedWords({ state: "locked", slots: ["passphrase"], scrubbed: 0, masking: "the scrub index does not read" })).toBe("Unlock to repair masking.");
     expect(lockedWords({ state: "locked", slots: ["passphrase", "device"], scrubbed: 0, atLogin: "KOS for Mac did not open the vault (Studio Mac: it is asleep)" })).toBe("KOS for Mac did not open the vault (Studio Mac: it is asleep).");
     expect(lockedWords({ state: "locked", slots: ["keyfile"], scrubbed: 0, problem: "the key file does not open this vault" })).toBe("No passphrase is set. The key file does not open this vault.");
     expect(lockedWords({ state: "locked", slots: ["keyfile"], scrubbed: 0 })).toBe("No passphrase is set. Its key file opens it.");

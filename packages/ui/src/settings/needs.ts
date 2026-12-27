@@ -9,7 +9,7 @@ import type { SettingsData } from "./data.js";
 export interface NeedItem {
   id: string;
   title: string;
-  detail: string;
+  detail?: string;
   /** Where to go to act, or what to do here. */
   action: { label: string; href: string } | { label: string; run: "resume" | "unlock" };
 }
@@ -37,7 +37,6 @@ export function needsYou(d: Pick<SettingsData, "accounts" | "vault" | "status" |
     out.push({
       id: "vault",
       title: "The vault is locked",
-      detail: "Keys and saved logins wait until it opens.",
       action: { label: "Unlock", run: "unlock" },
     });
   }

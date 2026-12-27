@@ -183,11 +183,22 @@ describe("unlock at login with KOS for Mac", () => {
   });
 
   it("names no Mac that is no longer paired as a way in, and lets its slot be turned off", () => {
-    card(ready({ slots: ["passphrase", "device"], devices: [{ id: "s2", name: "Studio Mac", unpaired: true }], mac: { reason: "KOS for Mac is not running on this computer" } }));
+    card(ready({ slots: ["passphrase", "device"], devices: [{ id: "s2", name: "Studio Mac", standing: "unpaired" }], mac: { reason: "KOS for Mac is not running on this computer" } }));
     expect(screen.queryByText(/At login on/)).toBeNull();
     expect(screen.getByText("By passphrase")).toBeTruthy();
     expect(screen.getByText("Studio Mac, not paired")).toBeTruthy();
     expect((screen.getByRole("button", { name: "Turn off" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("says a Mac it has not heard the key from is not seen yet, never that it is not paired", () => {
+    card(ready({ slots: ["passphrase", "device"], devices: [{ id: "s2", name: "Studio Mac", standing: "unseen" }], mac: { reason: "KOS for Mac is not running on this computer" } }));
+    expect(screen.getByText("Studio Mac, not seen yet")).toBeTruthy();
+    expect(screen.queryByText(/not paired/)).toBeNull();
+  });
+
+  it("says masking could not be put right", () => {
+    card(ready({ slots: ["passphrase"], masking: "the scrub index was not written (EACCES), so a locked vault masks only by shape" }));
+    expect(screen.getByText("Masking not repaired.")).toBeTruthy();
   });
 
   it("shows the Mac that opens it, offers no removing the passphrase, and turns it off with the passphrase", async () => {

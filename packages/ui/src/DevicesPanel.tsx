@@ -5,6 +5,7 @@ import { HowTo, Pill, SettingRow, SettingsCard, SettingsLoading, StatusStrip, Sw
 import type { SecretSummary, VaultStatus } from "@kos/shared";
 
 import { api, type ComputerSettings, type DeviceBuild, type DeviceCode, type LanStatus, type PairedDevice, type PushSettings, type PushStatus } from "./api.js";
+import { Drawer } from "./Drawer.js";
 import { CommandLine } from "./kit.js";
 
 import { secretsApi } from "./secrets.js";
@@ -12,7 +13,8 @@ import { Select } from "./Select.js";
 import { useScope } from "./settings/data.js";
 import { MenuRow, Row } from "./settings/rows.js";
 import { onMacHost } from "./settings/scope.js";
-import { VaultRow } from "./VaultUnlock.js";
+import { LoginOff } from "./settings/vault.js";
+import { UnlockForm, VaultRow } from "./VaultUnlock.js";
 
 /**
  * The computers KOS may use, and pairing one: Settings' Devices tab.
@@ -285,7 +287,7 @@ function PushRules({ push, onSave }: { push: PushStatus; onSave: (patch: Partial
 /** A device's mark: its kind in a letter. */
 const MARKS: Record<PairedDevice["kind"], string> = { computer: "M", browser: "C", phone: "P" };
 
-function DeviceRow({ device, push, onChanged }: { device: PairedDevice; push: PushStatus | undefined; onChanged: () => void }): ReactElement {
+function DeviceRow({ device, push, onChanged, onRemove }: { device: PairedDevice; push: PushStatus | undefined; onChanged: () => void; onRemove: () => void }): ReactElement {
   const [name, setName] = useState<string | null>(null);
   const save = (): void => {
     const next = name?.trim();
@@ -323,7 +325,7 @@ function DeviceRow({ device, push, onChanged }: { device: PairedDevice; push: Pu
         : {})}
       actions={[
         { label: "Rename", act: () => setName(device.name) },
-        { label: "Remove", danger: true, act: () => void api.removeDevice(device.id).then(onChanged, onChanged), confirm: { text: `Unpair ${device.name}? KOS forgets its key and cannot use it until you pair it again.`, yes: `Remove ${device.name}` } },
+        { label: "Remove", danger: true, act: onRemove, confirm: { text: `Unpair ${device.name}? KOS cannot use it until you pair it again.`, yes: `Remove ${device.name}` } },
       ]}
       mark={MARKS[device.kind]}
       pills={
@@ -458,6 +460,30 @@ function PairingCode({ code, now, mac, onDone }: { code: DeviceCode; now: number
 }
 
 
+/** A Mac just unpaired whose key still opens the vault. */
+interface VaultKeyLeft {
+  vault: VaultStatus;
+  slot: string;
+  name: string;
+}
+
+/** After unpairing a Mac that opens the vault at login: its key taken away too, with the passphrase, or left as it is. */
+function EndVaultKey({ left, onVault, onClose }: { left: VaultKeyLeft | null; onVault: (vault: VaultStatus) => void; onClose: () => void }): ReactElement {
+  const words = left && `${left.name} keeps a key to the vault.`;
+  return (
+    <Drawer open={left !== null} title="Unlock at login" onClose={onClose}>
+      {left && words && (left.vault.state === "locked" ? (
+        <>
+          <p className="hint">{words}</p>
+          <UnlockForm status={left.vault} onDone={onVault} />
+        </>
+      ) : (
+        <LoginOff slot={left.slot} hint={words} onChanged={onClose} onClose={onClose} />
+      ))}
+    </Drawer>
+  );
+}
+
 /** The devices tab's own cards: paired devices and pairing, sessions, the browser KOS works in, phones and updates. */
 export function DevicesPanel({ browser, phone, seed }: { browser?: ReactElement; phone?: ReactElement; /** The devices as the page already read them: drawn at once, and read again here with the rest. */ seed?: PairedDevice[] | null } = {}): ReactElement {
   const { host } = useScope();
@@ -470,6 +496,7 @@ export function DevicesPanel({ browser, phone, seed }: { browser?: ReactElement;
   const [code, setCode] = useState<DeviceCode | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [joined, setJoined] = useState<string | null>(null);
+  const [left, setLeft] = useState<VaultKeyLeft | null>(null);
   const known = useRef<Set<string> | null>(null);
   const kept = useRef<ComputerSettings | null>(null);
   /** Each setting's one live Undo: a newer change to it puts the older toast away. */
@@ -561,6 +588,16 @@ export function DevicesPanel({ browser, phone, seed }: { browser?: ReactElement;
     void api.deviceCode(cloud).then((made) => setCode(cloud ? { ...made, cloud } : made), (err: unknown) => setError(err instanceof Error ? err.message : String(err)));
   };
 
+  /** Unpaired; one that opened the vault keeps a key to it, so ending that is offered next. */
+  const unpair = async (device: PairedDevice): Promise<void> => {
+    const before = await secretsApi.status().catch(() => null);
+    await api.removeDevice(device.id).catch(toast.error);
+    load();
+    const after = await secretsApi.status().catch(() => null);
+    const slot = after?.devices?.find((d) => !d.device && before?.devices?.some((was) => was.id === d.id && was.device === device.id));
+    if (after && slot) setLeft({ vault: after, slot: slot.id, name: slot.name });
+  };
+
   if (error) return <p className="hint">{error}</p>;
   if (!devices) return <SettingsLoading cards={[3, 4]} detail={false} />;
   const online = devices.filter((d) => d.online).length;
@@ -570,6 +607,7 @@ export function DevicesPanel({ browser, phone, seed }: { browser?: ReactElement;
   const chrome = devices.some((d) => d.kind === "browser");
   return (
     <>
+      <EndVaultKey left={left} onVault={(vault) => setLeft((l) => l && { ...l, vault })} onClose={() => setLeft(null)} />
       <StatusStrip
         facts={[
           { label: "Devices", value: devices.length ? `${online} of ${devices.length} online` : "None paired", ...(devices.length ? { detail: devices.map((d) => d.name).join(", "), tone: "ok" as const } : {}) },
@@ -597,7 +635,7 @@ export function DevicesPanel({ browser, phone, seed }: { browser?: ReactElement;
         {devices.length === 0 && !code && <SettingRow label="Nothing paired yet" />}
         {devices.length === 0 && !code && <GetTheApps mac={mac} />}
         {devices.map((d) => (
-          <DeviceRow key={d.id} device={d} push={push} onChanged={load} />
+          <DeviceRow key={d.id} device={d} push={push} onChanged={load} onRemove={() => void unpair(d)} />
         ))}
         {code && (
           <div className="settings-card-body">

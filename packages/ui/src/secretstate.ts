@@ -62,9 +62,9 @@ export function withSecret(secrets: readonly SecretSummary[], next: SecretSummar
   return end >= 0 ? [...kept.slice(0, end), next, ...kept.slice(end)] : [...kept, next];
 }
 
-/** How the vault opens, in words: each way in that is there now (a Mac no longer paired is none), the passphrase named as the way back. */
+/** How the vault opens, in words: each way in known to be there now (a Mac not paired, or not seen yet, is none), the passphrase named as the way back. */
 export function unlocksWords(status: VaultStatus): string {
-  const macs = (status.devices ?? []).filter((d) => !d.unpaired).map((d) => d.name);
+  const macs = (status.devices ?? []).filter((d) => !d.standing).map((d) => d.name);
   if (macs.length) return `At login on ${macs.join(" or ")}, or by passphrase`;
   return status.slots.includes("passphrase") ? "By passphrase" : "On its own at start";
 }
@@ -79,15 +79,21 @@ export function opensByPassphrase(status: VaultStatus): boolean {
   return status.state === "locked" && status.slots.includes("passphrase") && !status.problem;
 }
 
+/** What a locked vault cannot mask, in the owner's words: the host's say why. */
+export function maskingWords(status: VaultStatus): string | null {
+  if (!status.masking) return null;
+  return status.state === "locked" ? "Unlock to repair masking." : "Masking not repaired.";
+}
+
 /** The host's words, which start low and end open, as the sentence they are on their own. */
 export function sentence(words: string): string {
   return `${words.charAt(0).toUpperCase()}${words.slice(1).replace(/\.$/, "")}.`;
 }
 
-/** What a locked vault says under its passphrase, before anything is typed: why it is shut or why no Mac opened it, and nothing when it only waits. */
+/** What a locked vault says under its passphrase, before anything is typed: why it is shut, why no Mac opened it or what it cannot mask, and nothing when it only waits. */
 export function lockedWords(status: VaultStatus): string | null {
   const why = status.problem ?? (status.slots.includes("passphrase") ? status.atLogin : undefined);
-  const said = why ? sentence(why) : null;
+  const said = [why && sentence(why), maskingWords(status)].filter(Boolean).join(" ") || null;
   // A vault with a slot and no passphrase one opens by its key file alone.
   return status.slots.length > 0 && !status.slots.includes("passphrase") ? ["No passphrase is set.", said ?? "Its key file opens it."].join(" ") : said;
 }
