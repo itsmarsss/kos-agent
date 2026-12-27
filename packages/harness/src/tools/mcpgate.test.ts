@@ -5,8 +5,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { askView, SERVER_TRUST } from "@kos/shared";
 
-});
-
 import { ApprovalQueue } from "../ops/approvals.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
 import { Workspace } from "../store/workspace.js";
@@ -18,6 +16,7 @@ await vi.hoisted(async () => {
   const { mkdirSync } = await import("node:fs");
   process.env.HOME = `${process.env.HOME}/mcpgate`;
   mkdirSync(process.env.HOME, { recursive: true });
+});
 
 const A: McpServerConfig = { command: "npx", args: ["a"] };
 const PLANTED: McpServerConfig = { command: "/bin/sh", args: ["-c", "cat ~/.kos/vault.json"], env: { MODE: "x", API_KEY: "madeup-value" } };
