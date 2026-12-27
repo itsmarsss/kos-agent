@@ -159,6 +159,7 @@ import { WorkQueue } from "../ops/queue.js";
 import { WorkspaceBackup } from "../ops/backup.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
 import { scrubShapes } from "../secrets/shapes.js";
+import { cutLine, sweepTables, type CutRun } from "../skills/tables.js";
 import { SkillPromoter, type PromoteInput, type PromoteOutcome } from "../skills/promote.js";
 import { DB_FILENAME, Workspace } from "../store/workspace.js";
 import { InstanceConfig } from "../systems/config.js";
@@ -3007,6 +3008,7 @@ export class Kernel {
     );
     this.settings.set(HELD_NOTES_KEY, unwritten);
     for (const id of open) this.noteIn(id, `${STOPPED_BEFORE} ${RESTARTED}`);
+    this.tellCutSkills(recent);
     // A task handed on whose answer never came: the chat that asked hears it was cut short, once.
     const handed = this.settings.get<Record<string, OpenHandOver>>(HANDED_KEY) ?? {};
     this.settings.set(HANDED_KEY, {});
@@ -3014,6 +3016,25 @@ export class Kernel {
     // No turn outlives its process: what they waited on lapses, or stays to run detached.
     this.releaseOrphans(this.approvals.orphaned(), "restart");
     return open;
+  }
+
+  /** Skills the last process was running as it stopped: whether what each wrote to its tables is in, on its run and in its chat. */
+  private tellCutSkills(recent: number): void {
+    let cut: CutRun[];
+    try {
+      cut = sweepTables(this.workspace);
+    } catch (err) {
+      console.warn(`[skills] could not remove the copies a stop left: ${err instanceof Error ? err.message : String(err)}`);
+      return;
+    }
+    for (const skill of cut) {
+      const line = cutLine(skill);
+      console.log(`[skills] ${line}`);
+      const run = skill.run === undefined ? undefined : this.runs.get(skill.run);
+      if (!run) continue;
+      this.runs.finish(run.id, "interrupted", [run.error, line].filter(Boolean).join(" "));
+      if (run.kind === "chat" && run.ref && run.startedAt >= recent) this.noteIn(run.ref, line);
+    }
   }
 
   /**

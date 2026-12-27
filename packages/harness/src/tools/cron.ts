@@ -164,7 +164,7 @@ function activate(ctx: ModuleContext, deps: CronToolDeps): void {
         'actions is a list of literal calls: [{"tool":"notify","args":{"text":"..."}}], run in order. An action cannot see what an earlier one returned. What it can see is the job\'s query: SQL whose first row is the scope, and {column} in any string argument (or in a self_prompt) is replaced by that column, read again before each action; the condition\'s test runs over the same row. ' +
         "So an action can say what an earlier action left in a table.\n" +
         "Anything that has to read data and reason about it is a self_prompt job. " +
-        "A job that needs no judgment should not spend a model turn: write a script skill (skills.create) that leaves what it found in a table (process.env.KOS_DB is the workspace database; node:sqlite reads and writes it), promote it once (skills.promote), and schedule one actions job: skills.run with its name, then the action that uses the row through the query, such as notify with {text}. A promoted skill runs without asking, so the run costs nothing but the script.",
+        "A job that needs no judgment should not spend a model turn: write a script skill (skills.create) that leaves what it found in a table (process.env.KOS_DB holds the project tables, never KOS's own; node:sqlite reads and writes it, and what it wrote is kept when it exits 0), promote it once (skills.promote), and schedule one actions job: skills.run with its name, then the action that uses the row through the query, such as notify with {text}. A promoted skill runs without asking, so the run costs nothing but the script.",
       inputSchema: {
         type: "object",
         properties: {

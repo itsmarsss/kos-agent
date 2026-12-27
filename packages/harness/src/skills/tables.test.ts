@@ -1,0 +1,286 @@
+import { spawn } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { runSandbox, type SandboxResult } from "../sandbox/runner.js";
+import { Workspace } from "../store/workspace.js";
+import { kosTablesIn, tablesIn } from "./code.js";
+import { runSkillLive } from "./run.js";
+import { openTables, sweepTables, turnAt, type TablesLimits } from "./tables.js";
+import { LANDINGS } from "./tableswork.js";
+
+const jail = { contained: process.platform !== "darwin", ...(process.env.KOS_EXPECT_BWRAP ? {} : { bubblewrap: false as const }) };
+const copies = join(realpathSync(homedir()), ".kos-skills");
+const leftBehind = (): string[] => (existsSync(copies) ? readdirSync(copies).flatMap((w) => readdirSync(join(copies, w))) : []);
+const pause = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
+
+describe("a skill's tables", { timeout: 60_000 }, () => {
+  let root: string;
+  let ws: Workspace;
+  const OPEN = `import { DatabaseSync } from "node:sqlite"; const db = new DatabaseSync(process.env.KOS_DB);\n`;
+  const skill = (code: string, name = "s", manifest: object = {}): string => {
+    mkdirSync(join(root, "skills", name), { recursive: true });
+    writeFileSync(join(root, "skills", name, "skill.json"), JSON.stringify({ name, description: "d", kind: "script", entry: "run.mjs", ...manifest }));
+    writeFileSync(join(root, "skills", name, "run.mjs"), OPEN + code);
+    return `skills/${name}/run.mjs`;
+  };
+  const live = (entry: string, limits?: TablesLimits, timeoutMs?: number): Promise<SandboxResult> => runSkillLive({ workspaceRoot: ws.root, entry, jail, ...(limits ? { limits } : {}), ...(timeoutMs ? { timeoutMs } : {}) });
+  const all = (sql: string): unknown[] => ws.db.prepare(sql).all();
+
+  beforeEach(() => {
+    root = realpathSync(mkdtempSync(join(tmpdir(), "kos-tables-")));
+    ws = Workspace.open(root);
+    ws.db.exec(`CREATE TABLE manifest (slug TEXT, name TEXT); INSERT INTO manifest VALUES ('leet', 'Leet'), ('other', 'Other');
+      CREATE TABLE crons (id INTEGER PRIMARY KEY, name TEXT); INSERT INTO crons VALUES (1, 'secret job');
+      CREATE TABLE leet_board (id INTEGER PRIMARY KEY AUTOINCREMENT, day TEXT UNIQUE, n INTEGER); INSERT INTO leet_board (day, n) VALUES ('mon', 1), ('tue', 2);
+      CREATE TABLE other_items (id INTEGER PRIMARY KEY, title TEXT); INSERT INTO other_items VALUES (1, 'theirs');`);
+  });
+  afterEach(() => {
+    ws.close();
+    rmSync(root, { recursive: true, force: true });
+    expect(leftBehind()).toEqual([]);
+  });
+
+  it("keeps what an ordinary skill does: a table made, rows put in, changed on conflict, updated and read back", async () => {
+    const entry = skill(`db.exec("CREATE TABLE IF NOT EXISTS leet_sync (id INTEGER PRIMARY KEY, at TEXT, note TEXT DEFAULT 'x'); CREATE INDEX IF NOT EXISTS leet_sync_at ON leet_sync (at)");
+db.prepare("INSERT INTO leet_board (day, n) VALUES (?, ?) ON CONFLICT(day) DO UPDATE SET n = excluded.n").run("mon", 10);
+db.prepare("INSERT INTO leet_board (day, n) VALUES (?, ?) ON CONFLICT(day) DO UPDATE SET n = excluded.n").run("wed", 3);
+db.prepare("UPDATE leet_board SET n = n + 1 WHERE day = 'tue'").run();
+db.prepare("INSERT INTO leet_sync (at) VALUES ('now')").run();
+console.log(db.prepare("SELECT sum(n) AS n FROM leet_board").get().n);`);
+    expect(await live(entry)).toEqual({ ok: true, exitCode: 0, signal: null, stdout: "16\n", stderr: expect.any(String), timedOut: false });
+    expect(await live(entry)).toMatchObject({ ok: true, stdout: "17\n" });
+    expect(all("SELECT * FROM leet_board")).toEqual([{ id: 1, day: "mon", n: 10 }, { id: 2, day: "tue", n: 4 }, { id: 3, day: "wed", n: 3 }]);
+    expect(all("SELECT * FROM leet_sync")).toEqual([{ id: 1, at: "now", note: "x" }, { id: 2, at: "now", note: "x" }]);
+    expect(all("SELECT name FROM sqlite_master WHERE tbl_name = 'leet_sync' ORDER BY name")).toEqual([{ name: "leet_sync" }, { name: "leet_sync_at" }]);
+  });
+
+  it("answers for KOS's own tables with why, never with nothing, however the name is made and whatever is asked", async () => {
+    const result = await live(skill(`// crons
+const said = (sql) => { try { return JSON.stringify(db.prepare(sql).all()); } catch (err) { return err.message; } };
+const t = ["cr", "ons"].join("");
+for (const sql of ["SELECT * FROM " + t, "SELECT count(*) FROM " + t, "SELECT 1 FROM leet_board WHERE EXISTS (SELECT 1 FROM " + t + ")", "INSERT INTO " + t + " VALUES (2, 'x')", "PRAGMA table_info(" + t + ")"]) console.log(said(sql));
+console.log(said("SELECT name FROM " + "man" + "ifest"));`));
+    const lines = result.stdout.trim().split("\n");
+    expect(lines).toHaveLength(6);
+    for (const line of lines.slice(0, 5)) expect(line).toContain("crons: KOS's own table, which no skill reads or writes");
+    expect(lines[5]).toBe("no such table: manifest");
+    expect(all("SELECT * FROM crons")).toEqual([{ id: 1, name: "secret job" }]);
+  });
+
+  it("gives every project's tables to one that says no project, and to one that does its own, those of none, and what it names", async () => {
+    ws.db.exec("CREATE TABLE loose (a); CREATE TABLE other_big (a)");
+    const listed = `console.log(db.prepare("SELECT group_concat(name) AS n FROM (SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite%' ORDER BY name)").get().n);`;
+    expect((await live(skill(listed))).stdout.trim()).toBe("leet_board,loose,other_big,other_items");
+    expect((await live(skill(listed, "s", { projects: ["leet"] }))).stdout.trim()).toBe("leet_board,loose");
+    expect((await live(skill(`db.prepare("SELECT * FROM other_items").all(); ${listed}`, "s", { projects: ["leet"] }))).stdout.trim()).toBe("leet_board,loose,other_items");
+  });
+
+  it("leaves out a large table the code does not name, saying so, and copies one it does", async () => {
+    ws.db.exec("CREATE TABLE heavy (a); INSERT INTO heavy WITH RECURSIVE c(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM c WHERE i < 200) SELECT hex(zeroblob(4000)) FROM c");
+    const limits = { mostUnnamed: 100_000 };
+    expect((await live(skill(`console.log(db.prepare("SELECT count(*) AS n FROM heavy").get().n)`), limits)).stdout).toBe("200\n");
+    const refused = await live(skill(`db.prepare("SELECT count(*) AS n FROM " + ["hea", "vy"].join("")).get()`), limits);
+    expect(refused).toMatchObject({ ok: false, stderr: expect.stringContaining("heavy is over 0 MB, and a table that large is copied for a skill only when its code names it") });
+  });
+
+  it("does not run where the disk has no room for the copy", async () => {
+    await expect(live(skill("console.log(1)"), { spare: Number.MAX_SAFE_INTEGER })).rejects.toThrow(/the disk has no room for a copy of its tables/);
+  });
+
+  it("keeps nothing of a run that failed or ran out of time, and says so", async () => {
+    const writes = `db.exec("UPDATE leet_board SET n = 99");`;
+    expect(await live(skill(`${writes} process.exit(1);`))).toMatchObject({ ok: false, exitCode: 1, tables: "Nothing it wrote to its tables was kept, as it did not end well." });
+    expect(await live(skill(`${writes} setTimeout(() => {}, 60_000);`), {}, 1500)).toMatchObject({ ok: false, timedOut: true, tables: expect.stringContaining("Nothing") });
+    // One write left open is no write, as ever.
+    expect(await live(skill(`db.exec("BEGIN"); ${writes}`))).toMatchObject({ ok: true });
+    expect(await live(skill("process.exit(1);"))).not.toHaveProperty("tables");
+    expect(all("SELECT n FROM leet_board")).toEqual([{ n: 1 }, { n: 2 }]);
+  });
+
+  /** A run whose skill has ended, before its changes go back. */
+  const changed = async (write: string): Promise<Awaited<ReturnType<typeof openTables>>> => {
+    const opened = await openTables(root, join(root, "skills", "s"), join(root, skill(`"leet_board"`)), "run");
+    const { default: Database } = await import("better-sqlite3");
+    const db = new Database(opened.db);
+    db.exec(write);
+    db.close();
+    return opened;
+  };
+
+  it("keeps nothing where a row it changed was changed meanwhile, and names it; other rows' changes stand beside its own", async () => {
+    const lost = await changed("UPDATE leet_board SET n = 50 WHERE id < 3; INSERT INTO leet_board (day, n) VALUES ('thu', 4)");
+    ws.db.exec("UPDATE leet_board SET n = 7 WHERE id = 2");
+    await expect(lost.land()).rejects.toThrow("leet_board, row 2: something else changed it while the skill ran");
+    lost.close();
+    expect(all("SELECT n FROM leet_board")).toEqual([{ n: 1 }, { n: 7 }]);
+
+    const both = await changed("UPDATE leet_board SET n = 50 WHERE id = 1");
+    ws.db.exec("UPDATE leet_board SET n = 8 WHERE id = 2; INSERT INTO leet_board (day, n) VALUES ('fri', 5)");
+    await both.land();
+    both.close();
+    expect(all("SELECT n FROM leet_board")).toEqual([{ n: 50 }, { n: 8 }, { n: 5 }]);
+
+    const id = await changed("INSERT INTO leet_board (day, n) VALUES ('sat', 6)");
+    ws.db.exec("INSERT INTO leet_board (day, n) VALUES ('sun', 7)");
+    await expect(id.land()).rejects.toThrow("leet_board, row 4: something else changed it");
+    id.close();
+  });
+
+  it("carries over triggers, cascades, generated columns, keys with no rowid, large numbers, and rows that swap a value", async () => {
+    ws.db.exec(`CREATE TABLE p (id INTEGER PRIMARY KEY, u TEXT UNIQUE, up TEXT GENERATED ALWAYS AS (upper(u)) STORED);
+      CREATE TABLE k (id INTEGER PRIMARY KEY, p INTEGER REFERENCES p(id) ON DELETE CASCADE);
+      CREATE TABLE log (what TEXT); CREATE TABLE w (a TEXT, b INTEGER, v, PRIMARY KEY (a, b)) WITHOUT ROWID;
+      CREATE TRIGGER p_log AFTER UPDATE ON p BEGIN INSERT INTO log VALUES (old.u || '>' || new.u); END;
+      INSERT INTO p (id, u) VALUES (1, 'a'), (2, 'b'), (3, 'c'); INSERT INTO k VALUES (1, 3), (2, 1); INSERT INTO w VALUES ('x', 1, 'one'), ('x', 2, 'two');
+      CREATE TABLE cased (t TEXT COLLATE NOCASE); INSERT INTO cased VALUES ('Abc');`);
+    const result = await live(skill(`db.exec("UPDATE p SET u = 'tmp' WHERE id = 1; UPDATE p SET u = 'a' WHERE id = 2; UPDATE p SET u = 'b' WHERE id = 1; DELETE FROM p WHERE id = 3");
+db.exec("UPDATE w SET v = 9007199254740993 WHERE b = 2; DELETE FROM w WHERE b = 1; INSERT INTO w VALUES ('y', 1, x'00ff'); UPDATE cased SET t = 'aBC'");`));
+    expect(result).toMatchObject({ ok: true });
+    expect(all("SELECT * FROM p")).toEqual([{ id: 1, u: "b", up: "B" }, { id: 2, u: "a", up: "A" }]);
+    expect(all("SELECT * FROM k")).toEqual([{ id: 2, p: 1 }]);
+    // Once each, as the skill's own copy had them.
+    expect(all("SELECT what FROM log")).toEqual([{ what: "a>tmp" }, { what: "b>a" }, { what: "tmp>b" }]);
+    expect(all("SELECT a, b, CAST(v AS TEXT) AS v, typeof(v) AS t FROM w WHERE a = 'x'")).toEqual([{ a: "x", b: 2, v: "9007199254740993", t: "integer" }]);
+    expect(all("SELECT hex(v) AS v FROM w WHERE a = 'y'")).toEqual([{ v: "00FF" }]);
+    expect(all("SELECT t FROM cased")).toEqual([{ t: "aBC" }]);
+    ws.db.exec("UPDATE p SET u = 'z' WHERE id = 1");
+    expect(all("SELECT count(*) AS n FROM log")).toEqual([{ n: 4 }]);
+  });
+
+  it("gives a new row with no id of its own the next one when another took it meanwhile, and never counts back", async () => {
+    ws.db.exec("CREATE TABLE notes (t TEXT); INSERT INTO notes VALUES ('one')");
+    const opened = await changed("INSERT INTO notes VALUES ('mine'); INSERT INTO leet_board (day, n) VALUES ('x', 1); DELETE FROM leet_board WHERE day = 'x'");
+    ws.db.exec("INSERT INTO notes VALUES ('theirs')");
+    await opened.land();
+    opened.close();
+    expect(all("SELECT t FROM notes")).toEqual([{ t: "one" }, { t: "theirs" }, { t: "mine" }]);
+    ws.db.exec("INSERT INTO leet_board (day, n) VALUES ('y', 1)");
+    expect(all("SELECT id FROM leet_board WHERE day = 'y'")).toEqual([{ id: 4 }]);
+  });
+
+  it("carries over a column added, a table renamed and one dropped, but not over rows changed meanwhile", async () => {
+    ws.db.exec("CREATE TABLE old (a); INSERT INTO old VALUES (1); CREATE TABLE gone (a)");
+    expect(await live(skill(`db.exec("ALTER TABLE leet_board ADD COLUMN extra TEXT; UPDATE leet_board SET extra = day; ALTER TABLE old RENAME TO newer; DROP TABLE gone")`))).toMatchObject({ ok: true });
+    expect(all("SELECT extra FROM leet_board")).toEqual([{ extra: "mon" }, { extra: "tue" }]);
+    expect(all("SELECT * FROM newer")).toEqual([{ a: 1 }]);
+    expect(all("SELECT count(*) AS n FROM sqlite_master WHERE name IN ('old', 'gone')")).toEqual([{ n: 0 }]);
+    const lost = await changed("ALTER TABLE leet_board ADD COLUMN again");
+    ws.db.exec("UPDATE leet_board SET n = 5");
+    await expect(lost.land()).rejects.toThrow("rows of leet_board were changed while the skill ran");
+    lost.close();
+  });
+
+  it("keeps nothing of one that makes what would run or read as KOS, on a test too", async () => {
+    const no: [string, RegExp][] = [
+      ["CREATE TRIGGER t AFTER INSERT ON leet_board BEGIN DELETE FROM leet_board; END", /made or changed the trigger t/],
+      ["CREATE VIEW v AS SELECT * FROM crons", /made or changed the view v/],
+      ["CREATE VIRTUAL TABLE f USING fts5(a)", /made the virtual table f/],
+      ["CREATE TABLE memory_mine (a)", /memory_mine, which is KOS's own name/],
+      ["CREATE TABLE bad (a REFERENCES crons(id))", /points at crons, KOS's own table/],
+      // SQLite's list written by hand: what is made of it is only what SQLite says.
+      ["PRAGMA writable_schema = ON; INSERT INTO sqlite_master VALUES ('table', 'copied', 'copied', 0, 'CREATE TABLE copied AS SELECT * FROM crons')", /cannot be kept|malformed/],
+    ];
+    for (const [sql, why] of no) {
+      const entry = skill(`db.enableDefensive?.(false); db.exec(${JSON.stringify(sql)});`);
+      await expect(live(entry), sql).rejects.toThrow(why);
+      expect(await runSandbox({ workspaceRoot: ws.root, entry, jail }), sql).toMatchObject({ ok: false, tables: expect.stringMatching(why) });
+    }
+    expect(all("SELECT count(*) AS n FROM sqlite_master WHERE name IN ('t', 'v', 'f', 'memory_mine', 'bad', 'copied')")).toEqual([{ n: 0 }]);
+  });
+
+  it("takes no link, nor another file's journal, for what the skill wrote", async () => {
+    const elsewhere = join(root, "elsewhere.sqlite");
+    writeFileSync(elsewhere, "");
+    const swap = (how: string): string => skill(`import fs from "node:fs"; db.close(); ${how}`);
+    await expect(live(swap(`fs.rmSync(process.env.KOS_DB); fs.symlinkSync(${JSON.stringify(elsewhere)}, process.env.KOS_DB);`))).rejects.toThrow(/not where it was given them/);
+    await expect(live(swap(`fs.linkSync(process.env.KOS_DB, process.env.KOS_DB + "2"); fs.appendFileSync(process.env.KOS_DB, "x");`))).rejects.toThrow(/not where it was given them/);
+    await expect(live(swap(`fs.appendFileSync(process.env.KOS_DB, "x"); fs.writeFileSync(process.env.KOS_DB + "-journal", "planted");`))).rejects.toThrow(/in the middle of a write/);
+  });
+
+  it("is the owner's alone, in a folder of its own that goes with the run", async () => {
+    const opened = await changed("SELECT 1");
+    for (const [path, mode] of [[opened.db, 0o600], [opened.folder, 0o700], [dirname(opened.folder), 0o700]] as const) expect(statSync(path).mode & 0o777).toBe(mode);
+    expect(opened.db.startsWith(copies)).toBe(true);
+    opened.close();
+  });
+
+  it("lets two that name the same table take turns in the order they came, and others go at once", async () => {
+    const order: string[] = [];
+    const run = async (name: string, tables: string[], ms: number): Promise<void> => {
+      const next = await turnAt(tables);
+      order.push(`${name}+`);
+      await pause(ms);
+      order.push(`${name}-`);
+      next();
+    };
+    // b waits for a, c for b (which holds x while it waits), and the daily one for none after it.
+    await Promise.all([run("a", ["y"], 60), run("b", ["x", "y"], 10), run("c", ["x"], 10), run("free", ["z"], 5), run("daily", ["y", "x"], 5), run("late", ["y"], 5)]);
+    expect(order).toEqual(["a+", "free+", "free-", "a-", "b+", "b-", "c+", "c-", "daily+", "daily-", "late+", "late-"]);
+
+    const adds = (name: string): string => skill(`const { n } = db.prepare("SELECT max(n) AS n FROM leet_board").get(); await new Promise((r) => setTimeout(r, 300)); db.prepare("INSERT INTO leet_board (day, n) VALUES (?, ?)").run("${name}", n + 1);`, name);
+    const both = await Promise.all([live(adds("one")), live(adds("two")), live(adds("three"))]);
+    expect(both.map((r) => r.ok)).toEqual([true, true, true]);
+    expect(all("SELECT max(n) AS n FROM leet_board")).toEqual([{ n: 5 }]);
+  });
+
+  it("is whole or not there when KOS stops between a run's end and its changes, removed at the next start, which says which", async () => {
+    // A process that is KOS as far as this goes: it makes a run's changes and is killed at one of its steps.
+    const driver = join(root, "driver.mjs");
+    const here = dirname(fileURLToPath(import.meta.url));
+    const dist = here.replace(/src(?=[\\/]skills$)/, "dist");
+    writeFileSync(driver, `import { openTables } from ${JSON.stringify(join(dist, "tables.js"))};
+import { DatabaseSync } from "node:sqlite";
+const opened = await openTables(${JSON.stringify(root)}, ${JSON.stringify(join(root, "skills", "s"))}, ${JSON.stringify(join(root, "skills", "s", "run.mjs"))}, "run");
+const db = new DatabaseSync(opened.db);
+db.exec("UPDATE leet_board SET n = n + 100");
+db.close();
+if (process.argv[2] === "landed") await opened.land(); else if (process.argv[2] === "landing") void opened.land();
+if (process.argv[2] === "landing") setTimeout(() => process.kill(process.pid, "SIGKILL"), Number(process.argv[3])); else process.kill(process.pid, "SIGKILL");
+setTimeout(() => {}, 60_000);`);
+    skill(`"leet_board"`);
+    const cut = async (...args: string[]): Promise<void> => new Promise((done) => spawn(process.execPath, ["--no-warnings", driver, ...args], { stdio: "inherit" }).on("exit", () => done()));
+    const sum = (): number => (all("SELECT sum(n) AS n FROM leet_board")[0] as { n: number }).n;
+
+    await cut("ended");
+    expect(leftBehind()).toHaveLength(1);
+    expect(sweepTables(ws)).toEqual([{ skill: "s", landed: false }]);
+    expect([sum(), leftBehind()]).toEqual([3, []]);
+
+    await cut("landed");
+    expect(sweepTables(ws)).toEqual([{ skill: "s", landed: true }]);
+    expect([sum(), leftBehind(), all(`SELECT * FROM ${LANDINGS}`)]).toEqual([203, [], []]);
+
+    let now = 203;
+    for (const ms of ["0", "2", "5", "10", "20", "40"]) {
+      await cut("landing", ms);
+      const [said] = sweepTables(ws);
+      // What outlived KOS is given time to do harm.
+      await pause(200);
+      if (said!.landed) now += 200;
+      expect(sum(), `${ms} ms`).toBe(now);
+    }
+    expect(sweepTables(ws)).toEqual([]);
+  });
+
+  it("counts neither the wait nor the copy as the run's time, and says when the copy was long", async () => {
+    const release = await turnAt([`${join(root, "kos.sqlite")}\0leet_board`]);
+    const waiting = live(skill(`db.prepare("SELECT 1 FROM leet_board").all(); console.log("ran")`), {}, 2500);
+    await pause(3000);
+    release();
+    expect(await waiting).toMatchObject({ ok: true, stdout: "ran\n" });
+  });
+});
+
+describe("the tables a skill's code names", () => {
+  it("are those SQL names, not words that look like them", () => {
+    expect(tablesIn(["SELECT a FROM one JOIN \"two\" t", "insert or replace into main.three values (1)", "UPDATE OR IGNORE four SET a = 1", "create table if not exists five (a)", " -- x\n delete from [six]", "WITH seven AS (SELECT 1) SELECT * FROM seven"]).sort()).toEqual(["five", "four", "one", "six", "three", "two"]);
+    expect(kosTablesIn(["SELECT * FROM crons, x", "SELECT 1 FROM sqlite_master WHERE name = 'chat_sessions'", "UPDATE runs_log SET a = 1", "SELECT name FROM sqlite_master WHERE name = 'my_table'"])).toEqual(["chat_sessions", "crons", "runs_log"]);
+    expect(kosTablesIn(["Settings from devices", "update settings", "Failed to update settings from devices", "delete the pages", "from crons"])).toEqual([]);
+    // A project's column by one of KOS's names, or a table of its own named in its own subquery, is its own.
+    expect(kosTablesIn(["SELECT pages, settings FROM books", "WITH pages(n) AS (SELECT 1) SELECT * FROM pages"])).toEqual([]);
+  });
+});

@@ -15,7 +15,7 @@ import {
   type SkillKind,
   type SkillRecord,
 } from "../skills/manifest.js";
-import { importProblem, nodeTooOld } from "../skills/imports.js";
+import { nodeTooOld, skillProblem, tableProblem } from "../skills/imports.js";
 import type { SkillPromoter } from "../skills/promote.js";
 import { runSkillLive } from "../skills/run.js";
 import type { Workspace } from "../store/workspace.js";
@@ -78,13 +78,14 @@ function script(skill: SkillRecord): SkillRecord {
   return skill;
 }
 
-function sandboxReport(result: { ok: boolean; exitCode: number | null; timedOut: boolean; stdout: string; stderr: string }) {
+function sandboxReport(result: { ok: boolean; exitCode: number | null; timedOut: boolean; stdout: string; stderr: string; tables?: string }) {
   return {
     ok: result.ok,
     exitCode: result.exitCode,
     timedOut: result.timedOut,
     stdout: result.stdout.slice(0, 4000),
     stderr: result.stderr.slice(0, 4000),
+    ...(result.tables ? { tables: result.tables } : {}),
   };
 }
 
@@ -138,6 +139,12 @@ export function createSkillsModule(deps: SkillsModuleDeps): KosModule {
         } catch (err) {
           return `a script skill runs only in a jail, and ${err instanceof Error ? err.message : String(err)}`;
         }
+      };
+      /** Why this one is not run: the machine's reasons, or KOS's tables in its code. */
+      const noRunOf = (input: Record<string, unknown>): string | false => {
+        const skill = scriptNamed(input);
+        const problem = skill && tableProblem(ws, skill);
+        return noRun() || (problem ? `${skill.manifest.name} does not run: ${problem}` : false);
       };
       const assertOn = (skill: SkillRecord): void => {
         if (off().has(skill.manifest.name)) {
@@ -245,7 +252,7 @@ export function createSkillsModule(deps: SkillsModuleDeps): KosModule {
         {
           name: "skills.test",
           description:
-            "Run a script skill in the sandbox: jailed, no network, a throwaway copy of the database and of the skill's folder, dry-run effects; nothing touches the live workspace. Reports the result.",
+            "Run a script skill in the sandbox: jailed, no network, a throwaway copy of the project tables and of the skill's folder, dry-run effects; nothing touches the live workspace. Reports the result.",
           inputSchema: {
             type: "object",
             properties: { name: { type: "string" }, args: { type: "array", items: { type: "string" } } },
@@ -258,7 +265,7 @@ export function createSkillsModule(deps: SkillsModuleDeps): KosModule {
           const result = await runSandbox({ workspaceRoot: ws.root, entry: skill.file, ...(args ? { args } : {}), ...(deps.jail ? { jail: deps.jail } : {}) });
           return JSON.stringify(sandboxReport(result));
         },
-        { floor: "safe", refuse: () => noRun() },
+        { floor: "safe", refuse: noRunOf },
       );
 
       /** The owner's yes holds for the files they were shown; changed since, it is not a yes to these. */
@@ -267,7 +274,7 @@ export function createSkillsModule(deps: SkillsModuleDeps): KosModule {
         if (input["hash"] !== hash) {
           throw new Error(`${skill.manifest.name} changed after the owner was asked, so that yes is not to this code. Run skills.promote again to test it and ask anew.`);
         }
-        const problem = importProblem(ws, skill);
+        const problem = skillProblem(ws, skill);
         if (problem) throw new Error(`${skill.manifest.name} cannot be kept: ${problem}`);
         return hash;
       };
@@ -279,7 +286,7 @@ export function createSkillsModule(deps: SkillsModuleDeps): KosModule {
         refuse: (input: Record<string, unknown>) => {
           const skill = named(input);
           if (skill?.manifest.kind === "prompt") return false;
-          const problem = skill && importProblem(ws, skill);
+          const problem = skill && skillProblem(ws, skill);
           return noRun() || (problem ? `${skill.manifest.name} cannot be kept: ${problem}` : false);
         },
         why: (input: Record<string, unknown>) => {
@@ -338,7 +345,7 @@ export function createSkillsModule(deps: SkillsModuleDeps): KosModule {
         {
           name: "skills.run",
           description:
-            "Run a script skill for real, jailed, against the live workspace. A promoted skill runs without asking, so a schedule can run it unattended (an actions job calling skills.run); one not yet promoted, or changed since, asks the owner each time. Test first with skills.test, promote with skills.promote.",
+            "Run a script skill for real, jailed, against the live workspace. process.env.KOS_DB is a copy of the project tables: what it changes there is kept when it exits 0, whole, and nothing is otherwise. A promoted skill runs without asking, so a schedule can run it unattended (an actions job calling skills.run); one not yet promoted, or changed since, asks the owner each time. Test first with skills.test, promote with skills.promote.",
           inputSchema: {
             type: "object",
             properties: { name: { type: "string" }, args: { type: "array", items: { type: "string" } } },
@@ -365,7 +372,7 @@ export function createSkillsModule(deps: SkillsModuleDeps): KosModule {
         {
           floor: "risky",
           why: "runs a skill that was not promoted",
-          refuse: () => noRun(),
+          refuse: noRunOf,
           // The hash of the files it would run, set by the harness before it is judged: the run checks they are still those.
           stamp: (input: Record<string, unknown>) => {
             const { hash: _said, ...rest } = input;
