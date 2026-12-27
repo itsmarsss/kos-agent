@@ -23,7 +23,7 @@ import { FILLED_PAGE, TAINTS_KEY, editsField, fillField, focusedOn, heldNow, hel
 import { SentFrom } from "./sentfrom.js";
 import { Session, type EndReason, type PageInput } from "./session.js";
 import { liftsStop } from "./chat.js";
-import { DEFAULTS, SENT_THEME_KEY, asksFirst, afterAllowed, afterEndSaid, asksAfterStop, grantCovers, isHidden, originOf, readChosen, readStops, readSettings, siteOf, storedOf, themeOf, withGrant, withoutGrant, type Chosen, type Stops, type ExtensionSettings } from "./settings.js";
+import { DEFAULTS, PAUSED_KEY, PAUSED_NOT_SENT, SENT_THEME_KEY, asksFirst, afterAllowed, afterEndSaid, asksAfterStop, grantCovers, isHidden, originOf, readChosen, readPaused, readStops, readSettings, siteOf, storedOf, themeOf, withGrant, withoutGrant, type Chosen, type Stops, type ExtensionSettings } from "./settings.js";
 import { VoiceHold } from "./voicehold.js";
 import { ChordHand, LATE_MS, chordHas } from "./talkchord.js";
 import { FolderWait, ReloadGate, folderHolds, readBuild, runningBuild, type Build, type Kept, type Reloaded, type UpdateNotice } from "./update.js";
@@ -78,6 +78,8 @@ export interface PopupState {
   session: { task: string; requester: string; until: number; paused: boolean; kos?: string; beside?: number; conversation?: string; face: FaceDrawing } | null;
   handed: number[];
   settings: Omit<ExtensionSettings, "askFirst">;
+  /** The owner paused KOS in this Chrome: nothing starts here until they end it. */
+  pausedHere: boolean;
   /** The dashboard's theme and its palette as the KOS the toolbar speaks of last sent them; none before it has. */
   dashboardTheme?: DashboardTheme;
 }
@@ -169,6 +171,10 @@ let pairings: Paired[] = [];
 let settings: ExtensionSettings = DEFAULTS;
 /** What of the settings the owner chose, all that is stored: the rest follow the defaults. */
 let chosen: Chosen = {};
+/** The owner paused KOS in this Chrome (setPausedHere). */
+let pausedHere = false;
+/** How many times the pause was pressed on or off: a slow save of an older press changes nothing. */
+let pausePresses = 0;
 /** The standing grant (an origin) the live session started on, when it did: removing it ends the session. */
 let grantInUse: string | undefined;
 /**
@@ -263,7 +269,7 @@ const kosName = (id: string | undefined): string | undefined => (pairings.length
 
 // Kept across the worker's sleeps: pairings, settings and who is held in local storage, the handed tabs and KOS's window in session storage.
 async function load(): Promise<void> {
-  const local = await chrome.storage.local.get(["pairings", "paired", "settings", "held", SENT_THEME_KEY, RELOADED_KEY]);
+  const local = await chrome.storage.local.get(["pairings", "paired", "settings", PAUSED_KEY, "held", SENT_THEME_KEY, RELOADED_KEY]);
   build = await runningBuild(area(chrome.storage.session), area(chrome.storage.local), ownBuild);
   installType = (await chrome.management.getSelf().catch(() => undefined))?.installType;
   cloud = await ownCloud();
@@ -277,6 +283,7 @@ async function load(): Promise<void> {
   }
   chosen = readChosen(local["settings"]);
   settings = readSettings(chosen);
+  pausedHere = readPaused(local[PAUSED_KEY]);
   sentTheme = readDashboardTheme(local[SENT_THEME_KEY]);
   held = new Set(Array.isArray(local["held"]) ? (local["held"] as unknown[]).filter((v): v is string => typeof v === "string") : []);
   const kept = await chrome.storage.session.get(["handed", "bar", HELD_KEY, ENDED_KEY, WAITING_KEY, TAINTS_KEY, STOPS_KEY]);
@@ -541,7 +548,7 @@ const links = lines.links;
 function badgeText(): string {
   // A microphone open in a side panel is said on the icon whatever else is: the panel may be out of sight, the icon is not.
   if (listeningIn.size) return "MIC";
-  if (!session) return "";
+  if (!session) return pausedHere ? "II" : "";
   if (session.paused) return "YOU";
   if (!settings.timeOnIcon) return "ON";
   const m = Math.max(1, Math.ceil((session.info.until - Date.now()) / 60_000));
@@ -561,11 +568,11 @@ let iconFace = "";
 /** The toolbar in the face of the KOS it speaks of: the packaged icon for KOS's own, else that face drawn. */
 async function paintIcon(): Promise<void> {
   const face = faceOf(shownKos());
-  const key = JSON.stringify(face);
+  const key = JSON.stringify(pausedHere ? { face, asleep: true } : face);
   if (key === iconFace) return;
   iconFace = key;
   if (key === OWN_FACE) return chrome.action.setIcon({ path: { 16: "icon16.png", 32: "icon32.png" } });
-  const drawn = { fill: face.fill, ink: face.ink, body: smoothPath(outline(face.shape)), eyes: (["l", "r"] as const).map((side) => eyeAt(side, face.shape)) };
+  const drawn = { fill: face.fill, ink: face.ink, body: smoothPath(outline(face.shape)), eyes: (["l", "r"] as const).map((side) => eyeAt(side, face.shape)), asleep: pausedHere };
   await chrome.action.setIcon({ imageData: { 16: iconPixels(drawn, 16), 32: iconPixels(drawn, 32) } });
 }
 
@@ -575,7 +582,7 @@ async function badge(): Promise<void> {
   const text = badgeText();
   badgeShown = text;
   await chrome.action.setBadgeText({ text });
-  await chrome.action.setBadgeBackgroundColor({ color: session?.paused ? "#e6b84d" : "#7c9cff" });
+  await chrome.action.setBadgeBackgroundColor({ color: session?.paused || pausedHere ? "#e6b84d" : "#7c9cff" });
   await chrome.action.setBadgeTextColor({ color: "#0b0e14" });
   // The panels hear a session start, pause, resume or end as it happens.
   for (const panel of panels) panel.port.postMessage({ type: "state", state: popupState() });
@@ -681,9 +688,40 @@ function hiddenError(url: string): CallError {
   return new CallError("hidden_site", `${new URL(url).host} is hidden from KOS in this Chrome`);
 }
 
+/** Refused while the owner has KOS paused in this Chrome. */
+function refusePaused(): void {
+  if (pausedHere) throw new CallError("denied", "KOS is paused in this Chrome. The owner turns it back on in KOS for Chrome.");
+}
+
+/**
+ * The owner paused KOS in this Chrome, or ended the pause: pressed in the
+ * popup or the side panel, and changed by nothing else. Paused at once, the
+ * session at work ends as with Stop and each open ask is taken down. Ended
+ * only once that is kept, and nothing starts by it: KOS asks again.
+ */
+async function setPausedHere(on: boolean): Promise<void> {
+  const press = ++pausePresses;
+  if (!on) {
+    await chrome.storage.local.set({ [PAUSED_KEY]: false });
+    if (press !== pausePresses) return;
+    pausedHere = false;
+    note("the owner ended the pause in this Chrome");
+    return badge();
+  }
+  pausedHere = true;
+  note("the owner paused KOS in this Chrome");
+  const kept = chrome.storage.local.set({ [PAUSED_KEY]: true }).then(() => true, () => false);
+  for (const asked of [...consents.values()]) asked.answer({ allowed: false, minutes: 0, why: "withdrawn" });
+  for (const asked of [...reads.values()]) asked.answer(false);
+  if (owner !== undefined) await stopByOwner();
+  await badge();
+  if (!(await kept)) throw new Error("Paused, but Chrome could not save it. It may not last.");
+}
+
 async function begin(params: Record<string, unknown>, origin: string): Promise<Record<string, unknown>> {
   const id = str(params["session"]);
   if (!id) throw new CallError("bad_request", "session required");
+  refusePaused();
   if (session || owner) throw new CallError("busy", owner === origin ? "KOS is already working in this Chrome" : "another KOS is using this Chrome");
   owner = origin;
   const conversation = str(params["conversation"]);
@@ -722,6 +760,8 @@ async function begin(params: Record<string, unknown>, origin: string): Promise<R
         note("starts on a standing grant");
       } else {
         const decided = await askOwner(request, origin, panel);
+        // Paused while they were asked: the pause wins over a yes, and nothing the yes gave is kept.
+        refusePaused();
         if (!decided.allowed) {
           note(decided.why === "withdrawn" ? "the ask was withdrawn" : decided.why === "unanswered" ? "not answered" : "not allowed");
           return { granted: false, ...(decided.why ? { reason: decided.why } : {}) };
@@ -747,8 +787,10 @@ async function begin(params: Record<string, unknown>, origin: string): Promise<R
     }
     // The line may have gone while the owner decided.
     if (!links.get(origin)?.online) throw new CallError("no_session", "KOS went away before the session started");
-    const now = Date.now();
     const there = panel ? await besideTab(panel) : undefined;
+    // The last look before the session is there: nothing waits between the two.
+    refusePaused();
+    const now = Date.now();
     session = new Session({ id, task: request.task, requester: request.requester, ...(conversation ? { conversation } : {}), until: now + minutes * 60_000 }, now);
     grantInUse = standing;
     for (const tab of handed) session.tabs.add(tab);
@@ -1609,11 +1651,11 @@ async function stopByOwner(): Promise<void> {
   // Remembered for the KOS that was at work or asking: its next start asks, grant or not.
   if (owner !== undefined) {
     stops = { ...stops, stoppedAt: { ...stops.stoppedAt, [owner]: Date.now() } };
-    await saveStops();
   }
   const chat = session?.info.conversation;
   if (chat) tell("chat.stop", { chat });
-  await end("owner");
+  // Ended without waiting on storage, which may be slow or full.
+  await Promise.all([end("owner"), saveStops()]);
 }
 
 chrome.debugger.onEvent.addListener((source, method, params) => {
@@ -1756,6 +1798,7 @@ function popupState(): PopupState {
       : null,
     handed: [...handed],
     settings: shown,
+    pausedHere,
     ...(sentTheme ? { dashboardTheme: sentTheme } : {}),
   };
 }
@@ -1894,6 +1937,7 @@ async function unhide(site: string): Promise<void> {
 async function hand(tab: number, give: boolean): Promise<void> {
   if (give) {
     const t = await chrome.tabs.get(tab);
+    if (pausedHere) throw new Error("KOS is paused in this Chrome.");
     if (!isWebUrl(t.url ?? "")) throw new Error("Only a web page can be given to KOS.");
     if (offLimits(t.url ?? "")) throw new Error("That page is hidden from KOS in this Chrome, or is KOS's own.");
     handed.add(tab);
@@ -1999,6 +2043,8 @@ async function fromPanel(panel: Panel, message: Record<string, unknown>): Promis
       const to = str(message["kos"]) || panel.kos;
       const link = to ? links.get(to) : undefined;
       if (!text) return;
+      // Heard while paused: not sent, unless it waited in the box and the owner pressed Send on it. Typed words go, and a spoken Stop is no send.
+      if (pausedHere && message["voice"] === true && !(message["hand"] === true && Array.isArray(message["heardAt"]))) throw new Error(PAUSED_NOT_SENT);
       if (!link?.online) throw new Error("KOS is not connected. Connect it from the KOS icon.");
       // The chat the panel showed when Send was pressed, null for none: another may be shown by now, here or at KOS.
       const named = message["chat"] === null || typeof message["chat"] === "string" ? { chat: message["chat"] } : {};
@@ -2114,6 +2160,7 @@ async function fromPanel(panel: Panel, message: Record<string, unknown>): Promis
       // A recording for KOS to turn to words: down this panel's own line, or answered here when there is none.
       const link = panel.kos ? links.get(panel.kos) : undefined;
       const call = Number(message["call"]);
+      if (pausedHere) return panel.port.postMessage({ type: "chat.heard", call, error: PAUSED_NOT_SENT });
       if (!link?.online) return panel.port.postMessage({ type: "chat.heard", call, error: "KOS is not connected." });
       link.event("voice.transcribe", { call, audio: str(message["audio"]), type: str(message["media"]) });
       return;
@@ -2230,6 +2277,7 @@ function pressedAt(v: unknown): number {
 
 /** The page beside the panel a chat is in, for that chat's KOS and no other, never a hidden site. */
 async function pageRead(params: Record<string, unknown>, origin: string): Promise<Record<string, unknown>> {
+  refusePaused();
   const conversation = str(params["conversation"]);
   const panel = [...panels].find((p) => p.kos === origin && p.conversation !== undefined && p.conversation === conversation);
   if (!panel) throw new CallError("no_panel", "the side panel is not open on this chat");
@@ -2240,11 +2288,13 @@ async function pageRead(params: Record<string, unknown>, origin: string): Promis
   const readable = (): Promise<boolean> => chrome.permissions.contains({ origins: [`${new URL(url).origin}/*`] });
   // Not allowed yet: asked in the panel, where a press can grant it, and read once it is.
   if (!(await readable()) && !((await askToRead(panel, new URL(url).host)) && (await readable()))) {
+    refusePaused();
     throw new CallError("permission", "the owner did not let KOS read pages in this Chrome");
   }
   // The tab may have gone elsewhere while the owner was asked, or while it was read: read only the page asked about, and nothing of a hidden one.
   const stillThere = async (): Promise<void> => {
     const now = (await chrome.tabs.get(tab.id!).catch(() => undefined))?.url ?? "";
+    refusePaused();
     if (offLimits(now)) throw hiddenError(now);
     if (!isWebUrl(now) || new URL(now).origin !== new URL(url).origin) throw new CallError("changed", "the tab beside the side panel went to another page while it was read; ask again");
   };
@@ -2418,6 +2468,9 @@ chrome.runtime.onMessage.addListener((message: Record<string, unknown>, sender, 
         return popupState();
       case "settings":
         await changeSettings(typeof message["patch"] === "object" && message["patch"] !== null ? (message["patch"] as Record<string, unknown>) : {});
+        return popupState();
+      case "pauseHere":
+        await setPausedHere(message["on"] !== false);
         return popupState();
       case "hide":
         await hide(str(message["site"]));

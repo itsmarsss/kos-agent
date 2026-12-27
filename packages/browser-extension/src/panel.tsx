@@ -11,7 +11,7 @@ import { GivenBack } from "./givenback.js";
 import { chatLink, linkWords, needsPairing } from "./linkwords.js";
 import { lapsed } from "./waiting.js";
 import { canRecord, KosRecognizer, micRecording, voiceSource, type Recorded } from "./recognizers.js";
-import { isHidden } from "./settings.js";
+import { isHidden, PAUSED_NOT_SENT } from "./settings.js";
 import { ask, minutesLeft, minutesWords } from "./pages.js";
 import { SameCode } from "./samecode.js";
 import { type Went, Wents } from "./went.js";
@@ -78,6 +78,8 @@ const NOT_TAKEN = "KOS did not take that. It may be an older KOS without the sid
 const NEW = /^\/new\b/;
 /** The chat's commands that show another chat. */
 const MOVES = /^\/(new|switch|fork|agent|archive|here|project)\b/;
+/** The header's first line while the owner has KOS paused in this Chrome. */
+const PAUSED_HERE = "Paused in this Chrome";
 
 /** Where a quote is kept while its words are on their way: its chat and its words. */
 const NO_QUOTE: Quote = { text: "", from: "" };
@@ -659,6 +661,11 @@ function Panel(): ReactElement {
     if (agreed.current && !chromeSpeech) setWithdrawn((n) => n + 1);
     agreed.current = chromeSpeech;
   }, [chromeSpeech]);
+  // Paused in this Chrome, nothing goes on listening: what was being heard is dropped with the recognizer it had.
+  const pausedHere = state?.pausedHere === true;
+  useEffect(() => {
+    if (pausedHere) setWithdrawn((n) => n + 1);
+  }, [pausedHere]);
   const engine = browserSpeech();
   const source = voiceSource({ chromeSpeech, chromeHas: engine !== undefined, kosRoute: hears, recorder: canRecord() });
   const recognizer = useMemo((): Recognizer | undefined => {
@@ -674,13 +681,18 @@ function Panel(): ReactElement {
   }, [source, engine, transcribe, withdrawn]);
   /** What the owner is waited on for: the asks in the thread, or one shown somewhere else. */
   const waiting = Math.max(chat.asks.length + (chat.consent ? 1 : 0) + reads.length, chat.waiting ? 1 : 0);
+  const pausedLine = pausedHere && online && !silent;
+  const several = state !== undefined && state.kos.length > 1;
   return (
     <div className="panel">
       <ChatHead
         state={{ link: !state ? "connecting" : !state.kos.length ? "unpaired" : silent && online ? "silent" : chatLink(k), working: chat.working, waiting, held, outside: chat.outside }}
         name={chat.conversation ? chat.title : CHAT_HEAD_WORDS.newChat}
         face={{ drawing: k?.face }}
-        {...(state && state.kos.length > 1 ? { who: (line: string, tone: string) => <KosPicker line={line} tone={tone} all={state.kos} chosen={kos} choose={(id) => (moving(), say({ type: "kos", id }))} /> } : {})}
+        who={(line, tone) => {
+          const said = pausedLine ? { line: PAUSED_HERE, tone: "warn" } : { line, tone };
+          return several ? <KosPicker {...said} all={state.kos} chosen={kos} choose={(id) => (moving(), say({ type: "kos", id }))} /> : <HeadLine {...said} />;
+        }}
         {...(usable ? { chats: { open: switching, toggle: () => (switching || say({ type: "list" }), setSwitching(!switching)), ref: titleRef } } : {})}
         onWaiting={() => showWaiting(document.querySelector(".thread"))}
         onTrust={() => say({ type: "trust", ...forChat() })}
@@ -719,8 +731,9 @@ function Panel(): ReactElement {
           </Pictures.Provider>
           </Stopped.Provider>
           <AnimatePresence>
-            {error && (
-              <m.p className="error panel-error" initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={ease}>
+            {pausedHere && <PausedHere key="paused" notSent={error === PAUSED_NOT_SENT} />}
+            {error && !(pausedHere && error === PAUSED_NOT_SENT) && (
+              <m.p key="error" className="error panel-error" initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={ease}>
                 {error}
               </m.p>
             )}
@@ -757,6 +770,31 @@ function Panel(): ReactElement {
         </>
       )}
     </div>
+  );
+}
+
+/** The header's first line where Chrome is paired with one KOS: who is there, or why not, one fading to the next. */
+function HeadLine({ line, tone }: { line: string; tone: string }): ReactElement {
+  return (
+    <AnimatePresence initial={false} mode="popLayout">
+      <m.span key={line} className="chat-head-kos" data-tone={tone} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={ease}>
+        {line}
+      </m.span>
+    </AnimatePresence>
+  );
+}
+
+/** Over the box while KOS is paused in this Chrome: that it is, or that what was heard did not go for it, and the way out. */
+function PausedHere({ notSent }: { notSent: boolean }): ReactElement {
+  const [failed, setFailed] = useState("");
+  const end = (): void => void ask({ type: "pauseHere", on: false }).catch((err: unknown) => setFailed(err instanceof Error ? err.message : String(err)));
+  return (
+    <m.div className="panel-paused" initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={ease}>
+      <p role="status">{failed || (notSent ? PAUSED_NOT_SENT : "KOS is paused in this Chrome.")}</p>
+      <button type="button" className="btn btn--sm" onClick={end}>
+        End pause
+      </button>
+    </m.div>
   );
 }
 

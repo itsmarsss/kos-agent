@@ -35,6 +35,13 @@ loopback and leaves sessions to KOS's approvals. Every other build carries
 an empty one. KOS knows it for the cloud browser by the code it paired
 with (Add the cloud browser), and takes nothing from its side panel.
 
+**Pause KOS in this Chrome**, in the popup under On this Chrome, for every
+KOS paired: a session at work ends as with Stop, an open ask comes down, and
+each start, page read and tab given is refused until you end it, with ask
+first off or a site always allowed too. What the microphone hears is not
+sent; chat you type and Stop still work. The badge says **II**. End pause is
+in the popup and over the side panel's box, and nothing starts by it.
+
 To give KOS a tab you are on, click the KOS icon there and press Give this
 tab to KOS. The extension needs no access to your sites to work in a tab: it
 asks Chrome for the debugger, tabs, tab groups, the side panel and its own
@@ -410,6 +417,13 @@ session, unattended work off unless allowed. In addition:
   KOS, the extension tells it (consent `kos`, at hello and at once in a
   `state` frame), and KOS's `chrome.start` goes to the approval queue there
   instead, so a session is always allowed by someone.
+- **The owner's pause wins.** It is looked at as a session is asked for,
+  after the owner's answer and once more as the session is made, and round
+  each read of a page. Only a press in the extension's own pages changes
+  it: no call of KOS's, no page, no words heard and no settings change does.
+  It is kept on its own in the extension's storage (`pausedHere`): never
+  stored or `false` is off, anything else is on. Ending it that cannot be
+  stored leaves it on.
 - **Hidden sites stay hidden**: refused for opening and for every command
   while a tab is on one, and left out of the tab list and of the events. A
   host is matched as Chrome resolves it (lower case, punycode, one

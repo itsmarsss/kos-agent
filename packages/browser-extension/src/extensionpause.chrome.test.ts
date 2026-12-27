@@ -1,0 +1,257 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { READY, call, device, devtools, events, hellos, openPage, popup, site, startExtension, stopExtension, until, workerSession, workerTarget } from "../test/extensionrig.js";
+
+/**
+ * KOS paused in this Chrome by its owner, in a real Chrome against a KOS
+ * played here: what ends, what is refused, what still works, and who can end
+ * it. Run on the built extension, as extension.chrome.test.ts is; skipped
+ * without a Chrome or a build.
+ */
+describe.skipIf(!READY)("KOS paused in this Chrome", () => {
+  beforeEach(startExtension, 60_000);
+  afterEach(stopExtension);
+
+  const REFUSED = { code: "denied", message: "KOS is paused in this Chrome. The owner turns it back on in KOS for Chrome." };
+  const says = (message: Record<string, unknown>): Promise<{ ok: boolean; value?: { pausedHere: boolean; session: unknown; handed: number[] }; error?: string }> =>
+    devtools.evaluate(popup, `chrome.runtime.sendMessage(${JSON.stringify(message)})`) as Promise<{ ok: boolean; value?: { pausedHere: boolean; session: unknown; handed: number[] }; error?: string }>;
+  const paused = async (on: boolean): Promise<void> => expect(await says({ type: "pauseHere", on })).toMatchObject({ ok: true, value: { pausedHere: on } });
+  const begin = (session: string, more: Record<string, unknown> = {}): Promise<Record<string, unknown>> => call("session.begin", { session, task: "check the trail", requester: "Trips", minutes: 5, ...more });
+  const kept = (): Promise<unknown> => devtools.evaluate(popup, "chrome.storage.local.get('pausedHere').then((s) => s.pausedHere ?? 'none')");
+  const badge = (): Promise<unknown> => devtools.evaluate(popup, "chrome.action.getBadgeText({})");
+  const tabId = async (path: string): Promise<number> => Number(await devtools.evaluate(popup, `chrome.tabs.query({}).then((ts) => ts.find((t) => t.url.endsWith(${JSON.stringify(path)})).id)`));
+  const sees = async (page: string, js: string): Promise<void> => {
+    let seen: unknown = false;
+    for (let i = 0; i < 100 && !seen; i++) {
+      seen = await devtools.evaluate(page, js).catch(() => false);
+      if (!seen) await until(() => false, 50);
+    }
+    expect(seen, js).toBeTruthy();
+  };
+  const front = async (page: string): Promise<unknown> =>
+    devtools.send("Target.activateTarget", { targetId: ((await devtools.send("Target.getTargetInfo", {}, page)) as { targetInfo: { targetId: string } }).targetInfo.targetId });
+  const panelPage = async (): Promise<string> => openPage(String(await devtools.evaluate(popup, "location.href")).replace("popup.html", "panel.html"));
+  const chatting = async (): Promise<string> => {
+    const panel = await panelPage();
+    await until(() => events.some((e) => e.name === "chat.open"));
+    expect(await call("chat.show", { conversation: "chrome:owner", title: "Trip plans", messages: [{ role: "you", text: "When is the trail open?" }, { role: "kos", text: "Monday to Friday, 8:00 to 16:00." }] })).toMatchObject({ ok: true });
+    await sees(panel, "document.body.innerText.includes('Monday to Friday')");
+    return panel;
+  };
+  /** The worker's answer from one of Chrome's own calls, held until the test lets it go, and whether anything waits on it. */
+  const holding = async (what: string): Promise<{ waited: () => Promise<void>; letGo: () => Promise<unknown> }> => {
+    const worker = await workerSession();
+    const at = what.lastIndexOf(".");
+    await devtools.evaluate(worker, `void (() => { const on = ${what.slice(0, at)}, name = ${JSON.stringify(what.slice(at + 1))}, real = on[name].bind(on); globalThis.__held = { waiting: 0 }; const gate = new Promise((r) => (globalThis.__held.letGo = r)); on[name] = (...a) => (globalThis.__held.waiting++, gate.then(() => real(...a))); })()`);
+    return { waited: () => sees(worker, "globalThis.__held.waiting > 0"), letGo: () => devtools.evaluate(worker, "void globalThis.__held.letGo()") };
+  };
+  /** The page as it is, in both themes, when pictures are asked for (KOS_SNAPSHOT_DIR). */
+  const shoot = async (page: string, name: string, width: number, height: number): Promise<void> => {
+    const shots = process.env["KOS_SNAPSHOT_DIR"];
+    if (!shots) return;
+    mkdirSync(shots, { recursive: true });
+    await front(page);
+    await devtools.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 2, mobile: false }, page);
+    for (const theme of ["dark", "light"]) {
+      await devtools.evaluate(page, `void (document.documentElement.dataset.theme = ${JSON.stringify(theme)})`);
+      await until(() => false, 900);
+      const { data } = (await devtools.send("Page.captureScreenshot", { format: "png" }, page)) as { data: string };
+      writeFileSync(join(shots, `${name}-${theme}.png`), Buffer.from(data, "base64"));
+    }
+    await devtools.send("Emulation.clearDeviceMetricsOverride", {}, page);
+  };
+
+  it("is off where it was never set, ends a live session as Stop does, and refuses every start until it is ended", async () => {
+    expect(await kept()).toBe("none");
+    expect(await says({ type: "state" })).toMatchObject({ value: { pausedHere: false } });
+    await says({ type: "askFirst", id: "dev_test", on: false });
+    expect(await begin("s1", { conversation: "trips" })).toMatchObject({ result: { granted: true } });
+    await paused(true);
+    expect(await kept()).toBe(true);
+    expect(await says({ type: "state" })).toMatchObject({ value: { session: null } });
+    await until(() => events.some((e) => e.name === "session.ended"));
+    expect(events.filter((e) => ["chat.stop", "session.ended"].includes(e.name)).map((e) => [e.name, e.data["reason"] ?? e.data["chat"]])).toEqual([["chat.stop", "trips"], ["session.ended", "owner"]]);
+    expect(await badge()).toBe("II");
+    // With this KOS's own approvals deciding, and with an ask here first.
+    expect((await begin("s2"))["error"]).toEqual(REFUSED);
+    await says({ type: "askFirst", id: "dev_test", on: true });
+    expect((await begin("s3"))["error"]).toEqual(REFUSED);
+    expect((await call("tabs.list", { session: "s1" }))["error"]).toMatchObject({ code: "no_session" });
+    // Ended: nothing starts by it, and the next ask is an ask.
+    await paused(false);
+    await until(() => false, 500);
+    expect(await says({ type: "state" })).toMatchObject({ value: { session: null } });
+    expect(await badge()).toBe("");
+    const next = begin("s4");
+    const consent = await devtools.attach((u) => u.includes("/consent.html?id=s4"));
+    await sees(consent, "document.querySelectorAll('#minutes button').length > 0");
+    await devtools.evaluate(consent, "document.getElementById('allow').click()");
+    expect(await next).toMatchObject({ result: { granted: true } });
+  }, 40_000);
+
+  it("takes an open ask down, and a yes given as it is pressed starts nothing", async () => {
+    const asked = begin("a1");
+    const consent = await devtools.attach((u) => u.includes("/consent.html?id=a1"));
+    await sees(consent, "document.querySelectorAll('#minutes button').length > 0");
+    await paused(true);
+    expect((await asked)["error"]).toEqual(REFUSED);
+    await says({ type: "consent.answer", id: "a1", allowed: true, minutes: 5 });
+    expect(await says({ type: "state" })).toMatchObject({ value: { session: null } });
+    await paused(false);
+
+    // The owner says yes, and pauses while the session is being made.
+    await chatting();
+    await openPage(`${site}/beside`);
+    const begun = begin("a2", { conversation: "chrome:owner" });
+    await sees(await devtools.attach((u) => u.endsWith("/panel.html")), "!!document.querySelector('.ask-card--consent')");
+    const tabs = await holding("chrome.tabs.query");
+    void devtools.evaluate(await devtools.attach((u) => u.endsWith("/panel.html")), "document.querySelector('.ask-card--consent .btn--primary').click()");
+    await tabs.waited();
+    await paused(true);
+    await tabs.letGo();
+    expect((await begun)["error"]).toEqual(REFUSED);
+    expect(await says({ type: "state" })).toMatchObject({ value: { session: null } });
+  }, 40_000);
+
+  it("wins over a site always allowed, before the start and during it", async () => {
+    await chatting();
+    await openPage(`${site}/beside`);
+    // Stored as Always allow stores it, and read by the next worker.
+    const first = begin("g0", { conversation: "chrome:owner" });
+    const panel = await devtools.attach((u) => u.endsWith("/panel.html"));
+    await sees(panel, "!!document.querySelector('.ask-card--consent')");
+    await devtools.evaluate(panel, "[...document.querySelectorAll('.ask-card--consent .btn')].find((b) => b.textContent.trim() === 'Always allow').click()");
+    expect(await first).toMatchObject({ result: { granted: true } });
+    await call("session.end", { session: "g0" });
+    const again = await begin("g1", { conversation: "chrome:owner" });
+    expect(again).toMatchObject({ result: { granted: true, auto: { site: new URL(site).origin } } });
+    await call("session.end", { session: "g1" });
+    const tabs = await holding("chrome.tabs.query");
+    const during = begin("g2", { conversation: "chrome:owner" });
+    await tabs.waited();
+    await paused(true);
+    await tabs.letGo();
+    expect((await during)["error"]).toEqual(REFUSED);
+    expect((await begin("g3", { conversation: "chrome:owner" }))["error"]).toEqual(REFUSED);
+  }, 40_000);
+
+  it("reads no page for KOS and takes no tab, a read already asked for or under way with them", async () => {
+    const panel = await chatting();
+    const page = await openPage(`${site}/beside`);
+    const tab = await tabId("/beside");
+    const read = (): Promise<Record<string, unknown>> => call("page.read", { conversation: "chrome:owner" });
+    const asked = read();
+    await sees(panel, "!!document.querySelector('.ask-card--read')");
+    await paused(true);
+    expect((await asked)["error"]).toEqual(REFUSED);
+    expect((await read())["error"]).toEqual(REFUSED);
+    expect(await says({ type: "hand", tab, give: true })).toEqual({ ok: false, error: "KOS is paused in this Chrome." });
+    expect(events.some((e) => e.name === "tab.handed")).toBe(false);
+    await paused(false);
+    // Allowed to read, and paused while the page is being read: what was read stays here.
+    const worker = await workerSession();
+    await devtools.evaluate(worker, "void ((chrome.permissions.contains = async () => true), (chrome.scripting.executeScript = async () => [{ result: { text: 'the page' } }]))");
+    await front(page);
+    expect(await read()).toMatchObject({ ok: true, result: { text: "the page" } });
+    const reading = await holding("chrome.scripting.executeScript");
+    const late = read();
+    await reading.waited();
+    await paused(true);
+    await reading.letGo();
+    expect((await late)["error"]).toEqual(REFUSED);
+    // A tab given before can still be taken back.
+    await paused(false);
+    expect(await says({ type: "hand", tab, give: true })).toMatchObject({ value: { handed: [tab] } });
+    await paused(true);
+    expect(await says({ type: "hand", tab, give: false })).toMatchObject({ value: { handed: [] } });
+  }, 40_000);
+
+  it("sends what the owner types and a Stop, and nothing the microphone hears", async () => {
+    await chatting();
+    await paused(true);
+    // A panel of the test's own, saying what the real one says.
+    await devtools.evaluate(popup, "void ((window.said = []), (window.port = chrome.runtime.connect({ name: 'panel' })), port.onMessage.addListener((m) => said.push(m)), chrome.windows.getCurrent().then((w) => port.postMessage({ type: 'hello', window: w.id, kos: 'dev_test', conversation: 'chrome:owner' })))");
+    await sees(popup, "said.some((m) => m.type === 'kos')");
+    const post = (message: Record<string, unknown>): Promise<unknown> => devtools.evaluate(popup, `void port.postMessage(${JSON.stringify(message)})`);
+    await post({ type: "send", text: "hands-free words", chat: "chrome:owner", voice: true });
+    await post({ type: "send", text: "words under a press", chat: "chrome:owner", voice: true, hand: true });
+    await post({ type: "transcribe", call: 1, audio: "AAAA", media: "audio/webm" });
+    await post({ type: "send", text: "waited in the box", chat: "chrome:owner", voice: true, hand: true, heardAt: [1] });
+    await post({ type: "send", text: "typed words", chat: "chrome:owner", typed: true });
+    await post({ type: "stop", at: Date.now() });
+    await until(() => events.some((e) => e.name === "chat.stop"));
+    expect(events.filter((e) => e.name.startsWith("chat.send") || e.name === "voice.transcribe").map((e) => e.data["text"])).toEqual(["waited in the box", "typed words"]);
+    expect(events.find((e) => e.name === "chat.stop")?.data).toMatchObject({ chat: "chrome:owner" });
+    const why = "KOS is paused in this Chrome, so that was not sent.";
+    expect(await devtools.evaluate(popup, "said.filter((m) => m.type === 'error' || m.type === 'chat.heard').map((m) => [m.type, m.message ?? m.error, m.said ?? m.call])")).toEqual([
+      ["error", why, "hands-free words"],
+      ["error", why, "words under a press"],
+      ["chat.heard", why, 1],
+    ]);
+    // None of it ended the pause, nor can KOS or a changed setting.
+    expect((await call("pauseHere", { on: false }))["error"]).toMatchObject({ code: "bad_request" });
+    await says({ type: "settings", patch: { pausedHere: false } });
+    await post({ type: "pauseHere", on: false });
+    expect(await says({ type: "state" })).toMatchObject({ value: { pausedHere: true } });
+  }, 40_000);
+
+  it("outlasts the worker, reads what it cannot read as on, and stays on when ending it cannot be kept", async () => {
+    await says({ type: "askFirst", id: "dev_test", on: false });
+    await paused(true);
+    const anew = async (): Promise<void> => {
+      const before = hellos.length;
+      await devtools.send("Target.closeTarget", { targetId: await workerTarget() });
+      for (let i = 0; i < 100 && hellos.length === before; i++) {
+        await says({ type: "state" }).catch(() => undefined);
+        await until(() => false, 100);
+      }
+      await until(() => hellos.length > before && device?.readyState === 1);
+    };
+    await anew();
+    expect((await begin("w1"))["error"]).toEqual(REFUSED);
+    await devtools.evaluate(popup, "chrome.storage.local.set({ pausedHere: 'maybe' })");
+    await anew();
+    expect((await begin("w2"))["error"]).toEqual(REFUSED);
+
+    const worker = await workerSession();
+    await devtools.evaluate(worker, "void ((globalThis.__set = chrome.storage.local.set.bind(chrome.storage.local)), (chrome.storage.local.set = async () => { throw new Error('the disk is full'); }))");
+    expect(await says({ type: "pauseHere", on: false })).toMatchObject({ ok: false, error: "the disk is full" });
+    expect((await begin("w3"))["error"]).toEqual(REFUSED);
+    await devtools.evaluate(worker, "void (chrome.storage.local.set = globalThis.__set)");
+    await paused(false);
+    // Pausing holds at once even where it cannot be kept, and says so.
+    await devtools.evaluate(worker, "void (chrome.storage.local.set = async () => { throw new Error('the disk is full'); })");
+    expect(await says({ type: "pauseHere", on: true })).toEqual({ ok: false, error: "Paused, but Chrome could not save it. It may not last." });
+    expect((await begin("w4"))["error"]).toEqual(REFUSED);
+  }, 60_000);
+
+  it("is a switch in the popup, said in its head and in the side panel, each with End pause", async () => {
+    const panel = await chatting();
+    await openPage(`${site}/beside`);
+    const SWITCH = `document.querySelector('[role=switch][aria-label="Pause KOS in this Chrome"]')`;
+    const END = "[...document.querySelectorAll('button')].find((b) => b.textContent === 'End pause')";
+    const HEAD = "document.querySelector('.head-status').innerText";
+    await front(popup);
+    await shoot(popup, "popup-on", 392, 580);
+    await devtools.evaluate(popup, `${SWITCH}.click()`);
+    await sees(popup, `${SWITCH}.getAttribute('aria-checked') === 'true' && ${HEAD}.includes('Paused') && !!${END}`);
+    await shoot(popup, "popup-paused", 392, 580);
+    await front(panel);
+    await sees(panel, `document.querySelector('.chat-head-kos')?.textContent === 'Paused in this Chrome' && document.querySelector('.panel-paused p').textContent === 'KOS is paused in this Chrome.'`);
+    await shoot(panel, "panel-paused", 400, 640);
+    await shoot(panel, "panel-paused-narrow", 320, 640);
+    await devtools.evaluate(panel, `${END}.click()`);
+    await sees(panel, `!document.querySelector('.panel-paused') && document.querySelector('.chat-head-kos')?.textContent === 'KOS'`);
+    expect(await kept()).toBe(false);
+    await front(popup);
+    await sees(popup, `${SWITCH}.getAttribute('aria-checked') === 'false' && !${END}`);
+    await devtools.evaluate(popup, `${SWITCH}.click()`);
+    await sees(popup, `!!${END}`);
+    await devtools.evaluate(popup, `${END}.click()`);
+    await sees(popup, `!${END} && ${SWITCH}.getAttribute('aria-checked') === 'false'`);
+    // The icon as it is drawn in each state, for the pictures: a toolbar cannot be photographed here.
+    expect(await badge()).toBe("");
+  }, 60_000);
+});
