@@ -310,10 +310,20 @@ the host's log says it as `secrets: ...`. A change another process made
 asks the Mac again.
 
 The host keeps the vault key each paired Mac holds (`devices.vault_key`,
-learnt when the slot is made and whenever the Mac opens the vault; unpairing
-drops it). A slot whose key no paired Mac holds is `unpaired` in the status:
-no surface names it as a way in, `atLogin` is not said for it, and Settings
-says the Mac is not paired. The slot stays until **Turn off**.
+learnt when the slot is made, whenever the Mac opens the vault, and as a Mac
+that has not told it connects, the vault open or not; unpairing drops it). In
+the status a slot names the paired Mac that holds its key as `device`.
+Without one its `standing` is `unpaired` when every paired Mac's key is known
+and none is the slot's ("not paired"), else `unseen` ("not seen yet"). Neither
+is named as a way in; `atLogin` is left out only when every slot is
+`unpaired`.
+
+**Unpairing a Mac does not take its key to the vault away.** The slot stays,
+the vault's data key sealed to that Mac's own key: a copy of `vault.kosv`
+still opens for it, and pairing it again brings unlock at login back with no
+passphrase. So unpairing one in Settings, Devices then offers to end that too,
+which is **Turn off**; a Mac unpaired elsewhere is turned off in Settings,
+Security.
 
 **Turn off** takes the passphrase (a try against the unlock budget): the
 slot goes, the data key is rotated and `.prev` erased, so that Mac opens no
@@ -386,7 +396,12 @@ the scrubber runs on:
   in a 61-bit field planted text cannot hit a prefix by chance, and it costs
   a few integer steps a character where an HMAC at every position would
   cost a hash each.
-  It is made again on every change while the vault is open.
+  It is made again on every change while the vault is open, and whenever the
+  vault opens and the index there is not exactly what its values make
+  (missing, damaged, readable by others, under another key, from an older
+  KOS). Until then the status's `masking` says why, and where the owner
+  unlocks it says "Unlock to repair masking."; on an open vault `masking`
+  means the index could not be written.
   The tradeoff: anyone holding both files can test a guess at a value
   offline as fast as HMAC runs, where the vault itself costs a scrypt per
   guess. A long random token gives that search nothing; a short password
@@ -708,7 +723,7 @@ in `packages/shared/src/secrets.ts`.
 
 | Route | Body | Answer |
 | --- | --- | --- |
-| `GET /api/secrets/status` | | `VaultStatus`: `state`, `slots` (their kinds), `devices?` (`{id, name, unpaired?}` of each device slot), `mac?` (`{name}` of the KOS for Mac here, or `{reason}` there is none), `problem?` (what keeps it shut), `masking?` (what is wrong with the scrub index while it is locked; the vault still opens), `atLogin?` (why the Mac did not open it) |
+| `GET /api/secrets/status` | | `VaultStatus`: `state`, `slots` (their kinds), `devices?` (`{id, name, device?, standing?}` of each device slot: the paired Mac that holds its key, or `unpaired` or `unseen`), `mac?` (`{name}` of the KOS for Mac here, or `{reason}` there is none), `problem?` (what keeps it shut), `masking?` (what is wrong with the scrub index; a locked vault still opens, and opening it repairs it), `atLogin?` (why the Mac did not open it) |
 | `POST /api/secrets/init` | `{passphrase?}` | `VaultStatus`: a key-file slot when no passphrase, the passphrase slot alone when one is given |
 | `POST /api/secrets/unlock` | `{passphrase}` | `VaultStatus` |
 | `POST /api/secrets/passphrase` | `{current?, passphrase?}` | `VaultStatus`: added or changed when given, taken off when not (refused while a device slot is there); `current` when there is one |
