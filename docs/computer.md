@@ -96,6 +96,13 @@ which no model reads, with the words that were not run, so they are not
 lost where the sender is gone (a page reloaded, a phone locked, a restart).
 Words that wait on a New chat still being made are given back so too, by a
 Stop from the device that said them.
+Words to give back are kept (`device_owed`, with secrets taken out, the
+latest fifty for a day) until the device answers that it has them, so a line
+that is down, or a KOS started anew, loses none: they are said again as the
+device next sends `chat.open`. Each carries an id, `back`, the same each
+time, so a device whose answer was lost puts them in the box once. Whether
+their chat is `gone` is read as they are said, not as they were refused.
+Unpairing the device forgets them.
 A message the owner dropped from the queue is not given back. Work that is
 not the owner's words (a schedule, a guest, a handoff) is left to run. The
 kill switch does the same, and says KOS was shut off.

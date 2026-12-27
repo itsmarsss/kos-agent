@@ -41,6 +41,16 @@ CREATE TABLE IF NOT EXISTS device_push (
   env TEXT NOT NULL,
   at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS device_owed (
+  id TEXT PRIMARY KEY,
+  device TEXT NOT NULL,
+  chat TEXT,
+  said TEXT NOT NULL,
+  unread TEXT,
+  error TEXT NOT NULL,
+  gone INTEGER NOT NULL,
+  at INTEGER NOT NULL
+);
 `;
 
 /**
@@ -102,6 +112,23 @@ export interface UpdateAttempt {
   detail?: string;
   at: number;
 }
+
+/** One of the owner's messages KOS will not run, for the device it came from to put back in its box. */
+export interface OwedWords {
+  /** The chat it was for; none for one that never had an id. */
+  chat: string | null;
+  said: string;
+  /** The words as they stood, where a Stop took them before KOS read them. */
+  unread?: string;
+  /** Why they did not run. */
+  error: string;
+  /** Its chat was not there already as they were refused. */
+  gone?: boolean;
+}
+
+/** The most messages owed to one device, the oldest going first, and how long each waits for it. */
+const OWED_KEPT = 50;
+const OWED_MS = 24 * 60 * 60_000;
 
 /** Which of APNs' two gateways a phone's token is good on: the sandbox for a build run from Xcode, production for TestFlight and the App Store. */
 export type PushEnv = "sandbox" | "production";
@@ -196,6 +223,7 @@ export class DeviceStore {
   remove(id: string): boolean {
     this.db.prepare(`DELETE FROM device_updates WHERE device = ?`).run(id);
     this.db.prepare(`DELETE FROM device_push WHERE device = ?`).run(id);
+    this.db.prepare(`DELETE FROM device_owed WHERE device = ?`).run(id);
     return this.db.prepare(`DELETE FROM devices WHERE id = ?`).run(id).changes > 0;
   }
 
@@ -250,6 +278,33 @@ export class DeviceStore {
   /** Every paired phone with a token, by when it was given. */
   pushes(): PushTarget[] {
     return this.db.prepare(`SELECT device, token, env, at FROM device_push ORDER BY at`).all() as unknown as PushTarget[];
+  }
+
+  /** Words to give back, kept until the device has them (`settle`), so neither its line nor KOS going down loses them. */
+  owe(device: string, words: OwedWords): void {
+    if (!this.get(device)) return;
+    this.db
+      .prepare(`INSERT INTO device_owed (id, device, chat, said, unread, error, gone, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+      .run(randomBytes(9).toString("base64url"), device, words.chat, words.said, words.unread ?? null, words.error, words.gone ? 1 : 0, this.now());
+    this.db.prepare(`DELETE FROM device_owed WHERE device = ? AND rowid NOT IN (SELECT rowid FROM device_owed WHERE device = ? ORDER BY rowid DESC LIMIT ?)`).run(device, device, OWED_KEPT);
+  }
+
+  /** What a device is owed, in the order it was refused; what waited longer than a day is let go. */
+  owed(device: string): (OwedWords & { id: string })[] {
+    this.db.prepare(`DELETE FROM device_owed WHERE at < ?`).run(this.now() - OWED_MS);
+    const rows = this.db.prepare(`SELECT id, chat, said, unread, error, gone FROM device_owed WHERE device = ? ORDER BY rowid`).all(device) as {
+      id: string;
+      chat: string | null;
+      said: string;
+      unread: string | null;
+      error: string;
+      gone: number;
+    }[];
+    return rows.map(({ unread, gone, ...r }) => ({ ...r, ...(unread === null ? {} : { unread }), gone: gone === 1 }));
+  }
+
+  settle(id: string): void {
+    this.db.prepare(`DELETE FROM device_owed WHERE id = ?`).run(id);
   }
 
   pushSettings(): PushSettings {

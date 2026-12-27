@@ -9,7 +9,7 @@ import { activeOwnChat, connectChannel, conversationEvents, Kernel, openDatabase
 import { FakeDevice } from "./device.fixture.js";
 import { DeviceHub } from "./hub.js";
 import { rawPublicKey } from "./keys.js";
-import { CHROME_PANEL, DevicePanel, MAC_PANEL, PHONE_PANEL } from "./panel.js";
+import { CHROME_PANEL, DevicePanel, MAC_PANEL, PHONE_PANEL, type PanelDeps } from "./panel.js";
 import { DeviceStore } from "./store.js";
 
 /**
@@ -40,7 +40,9 @@ async function rig({ on, place, platform }: (typeof PLACES)[number], chats = tru
   const kernel = await Kernel.boot({ rootDir: join(root, "ws"), secrets, inference, profileOverrides: { name: "Kenny", timezone: "UTC" } });
   const owner = kernel.profile.ownerId;
   const hostKey = generateKeyPairSync("ed25519").privateKey;
-  const hub = new DeviceHub({ store: new DeviceStore(openDatabase(":memory:")), hostKey: { privateKey: hostKey, publicKey: rawPublicKey(hostKey) }, halted: () => false, callTimeoutMs: 5_000, log: () => undefined });
+  const store = new DeviceStore(openDatabase(":memory:"));
+  const hubOf = () => new DeviceHub({ store, hostKey: { privateKey: hostKey, publicKey: rawPublicKey(hostKey) }, halted: () => false, callTimeoutMs: 5_000, log: () => undefined });
+  const hub = hubOf();
   const [a, b, elsewhere] = ["a", "b", "elsewhere"].map((title) => (chats || title === "elsewhere" ? kernel.conversations.create({ userId: owner, title, channel: title === "elsewhere" ? "dashboard" : on }).id : ""));
   if (chats) kernel.conversations.setActive(on, owner, a!);
   const current = () => {
@@ -48,7 +50,7 @@ async function rig({ on, place, platform }: (typeof PLACES)[number], chats = tru
     return kernel.conversations.get(id) ? { id, title: kernel.titleOf(id) } : undefined;
   };
   const waits: ApprovalRequest[] = [];
-  const panel = new DevicePanel(place, {
+  const deps: PanelDeps = {
     current,
     ensure: () => ({ id: kernel.conversationFor(on, owner).id, title: "" }),
     events: (id) => conversationEvents(kernel.sessions.get(id)),
@@ -62,16 +64,18 @@ async function rig({ on, place, platform }: (typeof PLACES)[number], chats = tru
     mode: (id) => kernel.chatMode(id),
     setMode: (id, mode) => kernel.setChatMode(id, mode),
     log: () => undefined,
-  });
+  };
+  const panel = new DevicePanel(place, deps);
   panel.attach(hub);
   await connectChannel(panel, kernel, { ownerRecipientId: "owner", identity: panel.identity(owner) }).start();
   kernel.progress.subscribe((event) => panel.watch(event));
+  const hello = (d: FakeDevice): void => d.hello(platform === "chrome" ? { app: { version: "0.1.0", platform, os: "macOS" }, permissions: { tabs: true }, displays: [] } : undefined);
   const pair = (): FakeDevice => {
     const fake = new FakeDevice();
     fake.id = hub.pair({ code: hub.issueCode().code, name: "Studio", platform, publicKey: fake.publicKey }).device;
     for (const m of ["chat.show", "chat.ask", "chat.chats", "chat.models"]) fake.answers.set(m, () => ({ ok: true, result: {} }));
     hub.accept(fake.socket);
-    fake.hello(platform === "chrome" ? { app: { version: "0.1.0", platform, os: "macOS" }, permissions: { tabs: true }, displays: [] } : undefined);
+    hello(fake);
     return fake;
   };
   open.push(async () => {
@@ -99,6 +103,18 @@ async function rig({ on, place, platform }: (typeof PLACES)[number], chats = tru
     waits,
     device,
     pair,
+    /** The device on a new line, to this KOS or to one started anew over the same store. */
+    back: (to: DeviceHub = hub) => {
+      to.accept(device.socket);
+      hello(device);
+    },
+    restarted: () => {
+      const next = hubOf();
+      const drawn = new DevicePanel(place, deps);
+      drawn.attach(next);
+      open.push(async () => (drawn.attach(undefined), next.closeAll()));
+      return next;
+    },
     a: a!,
     b: b!,
     elsewhere: elsewhere!,
@@ -116,6 +132,9 @@ async function rig({ on, place, platform }: (typeof PLACES)[number], chats = tru
     refused: (d = device) => d.calls.filter((c) => c.method === "chat.status" && c.params["error"] !== undefined).map((c) => [c.params["chat"], c.params["said"], c.params["error"]]),
   };
 }
+
+/** Answers what comes from here on, and nothing it was sent before. */
+const caughtUpQuietly = (device: FakeDevice): void => void device.answers.set("chat.status", () => ({ ok: true, result: {} }));
 
 for (const surface of PLACES) {
   for (const how of ["typed", "heard"]) {
@@ -479,10 +498,10 @@ for (const surface of PLACES) {
       expect([said(first), said(made)]).toEqual([["hello"], ["plan the trip"]]);
     });
 
-    it("words given back while the device was off its line come back once it is on again", async () => {
-      for (const how of ["deleted", "stopped"]) {
+    it("words given back while the device was off its line, or slow to notice it was, come back once it is on again", async () => {
+      for (const how of ["deleted", "stopped", "stopped, then deleted", "stopped, then KOS started anew", "stopped on a dead line", "deleted on a dead line", "stopped, and the device showed nobody"]) {
         let asked = 0;
-        const { device, caughtUp, refused, kernel, a, hub } = await rig(surface, true, (_task, request) => {
+        const { device, caughtUp, refused, kernel, a, back, restarted } = await rig(surface, true, (_task, request) => {
           asked += 1;
           return new Promise((_, stopped) => request.signal?.addEventListener("abort", () => stopped(new Error("stopped"))));
         });
@@ -491,23 +510,52 @@ for (const surface of PLACES) {
         await vi.waitFor(() => expect(asked).toBe(1), { timeout: 5_000 });
         for (const text of ["and the mint", "and the thyme"]) device.event("chat.send", { chat: a, text });
         await vi.waitFor(() => expect(kernel.pending.forConversation(a)).toHaveLength(2));
-        device.drop();
-        if (how === "deleted") kernel.conversations.remove(a);
+        const dead = how.endsWith("dead line");
+        // A lid closed: KOS hears nothing back, and does not know yet.
+        if (dead) for (const m of ["chat.show", "chat.status"]) device.answers.delete(m);
+        else if (how.endsWith("nobody")) device.answers.set("chat.status", (p) => (p["error"] === undefined ? { ok: true, result: {} } : { ok: false, code: "busy", message: "no panel shows this KOS" }));
+        else device.drop();
+        if (how.startsWith("deleted")) kernel.conversations.remove(a);
         else kernel.stop(a);
         await vi.waitFor(() => expect(kernel.laneDepth(a)).toBe(0), { timeout: 5_000 });
-        expect(refused()).toEqual([]);
-        hub.accept(device.socket);
-        device.hello(surface.on === "chrome" ? { app: { version: "0.1.0", platform: "chrome", os: "macOS" }, permissions: { tabs: true }, displays: [] } : undefined);
+        if (how.endsWith("then deleted")) kernel.conversations.remove(a);
+        await new Promise((done) => setTimeout(done, 20));
         const from = device.calls.length;
+        for (const m of ["chat.show", "chat.status"]) device.answers.set(m, () => ({ ok: true, result: {} }));
+        if (!how.endsWith("nobody")) back(how.endsWith("anew") ? restarted() : undefined);
         device.event("chat.open", {});
-        await vi.waitFor(() => expect(refused().map(([, words]) => words)).toEqual(["and the mint", "and the thyme"]), { timeout: 5_000 });
+        const told = () => device.calls.slice(from).filter((c) => c.method === "chat.status" && c.params["error"] !== undefined).map((c) => c.params);
+        await vi.waitFor(() => expect(told().map((p) => p["said"]), how).toEqual(["and the mint", "and the thyme"]), { timeout: 5_000 });
+        // Of a chat deleted by now, wherever it was when they were refused: they go where the owner is.
+        expect(told().map((p) => [p["chat"], p["gone"] === true]), how).toEqual(Array(2).fill([a, how.includes("deleted")]));
+        expect(new Set(told().map((p) => p["back"])).size).toBe(2);
+        if (how.includes("deleted")) expect(device.calls.slice(from).find((c) => c.method === "chat.show")?.params, how).toMatchObject({ gone: a });
         // After the chat they come back to is shown, and once.
         expect(device.calls.slice(from).find((c) => c.method === "chat.show" || c.method === "chat.status")?.method).toBe("chat.show");
         device.event("chat.open", {});
         await vi.waitFor(() => expect(device.calls.slice(from).filter((c) => c.method === "chat.show").length).toBeGreaterThan(1));
         await new Promise((done) => setTimeout(done, 20));
-        expect(refused(), how).toHaveLength(2);
+        expect(told(), how).toHaveLength(2);
+        expect(refused().length, how).toBeGreaterThanOrEqual(2);
       }
+    }, 60_000);
+
+    it("words given back twice, as the first answer was lost, are one message's", async () => {
+      const { device, caughtUp, kernel, a, back } = await rig(surface);
+      caughtUp();
+      device.event("chat.open", {});
+      await vi.waitFor(() => expect(device.calls.some((c) => c.method === "chat.status")).toBe(true));
+      device.answers.delete("chat.status");
+      kernel.conversations.remove(a);
+      device.event("chat.send", { chat: a, text: "water the basil" });
+      const told = () => device.calls.filter((c) => c.params["said"] === "water the basil" && c.params["error"] !== undefined).map((c) => c.params["back"]);
+      await vi.waitFor(() => expect(told()).toHaveLength(1));
+      caughtUpQuietly(device);
+      back();
+      device.event("chat.open", {});
+      await vi.waitFor(() => expect(told()).toHaveLength(2));
+      expect(told()[0]).toEqual(expect.any(String));
+      expect(told()[1]).toBe(told()[0]);
     });
 
     it("a chat shown for one that is gone, or by /switch, comes with what waits in it; gone is said until it is heard", async () => {

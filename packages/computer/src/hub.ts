@@ -331,6 +331,11 @@ export class DeviceHub {
     return link?.ready === true && link.story >= 1;
   }
 
+  /** The words each device is still to be given back, in the store. */
+  get debts(): Pick<DeviceStore, "owe" | "owed" | "settle"> {
+    return this.deps.store;
+  }
+
   /** `text` with every secret value taken out, as every line does with what it sends. */
   scrubbed(text: string): string {
     return this.deps.scrub?.(text) ?? text;
