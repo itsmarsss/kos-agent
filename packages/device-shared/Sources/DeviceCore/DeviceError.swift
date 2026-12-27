@@ -4,6 +4,8 @@ public enum ErrorCode: String, Codable, Sendable {
   case paused
   case busy
   case denied
+  /// The owner has KOS paused on this Mac: not a no to what was asked.
+  case pausedHere = "paused_here"
   case permission
   case secureInput = "secure_input"
   case hiddenApp = "hidden_app"

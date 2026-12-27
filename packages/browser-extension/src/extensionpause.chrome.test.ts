@@ -14,7 +14,7 @@ describe.skipIf(!READY)("KOS paused in this Chrome", () => {
   beforeEach(startExtension, 60_000);
   afterEach(stopExtension);
 
-  const REFUSED = { code: "denied", message: "KOS is paused in this Chrome. The owner turns it back on in KOS for Chrome." };
+  const REFUSED = { code: "paused_here", message: "KOS is paused in this Chrome. The owner turns it back on in KOS for Chrome." };
   const says = (message: Record<string, unknown>): Promise<{ ok: boolean; value?: { pausedHere: boolean; session: unknown; handed: number[] }; error?: string }> =>
     devtools.evaluate(popup, `chrome.runtime.sendMessage(${JSON.stringify(message)})`) as Promise<{ ok: boolean; value?: { pausedHere: boolean; session: unknown; handed: number[] }; error?: string }>;
   const paused = async (on: boolean): Promise<void> => expect(await says({ type: "pauseHere", on })).toMatchObject({ ok: true, value: { pausedHere: on } });

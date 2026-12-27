@@ -1335,7 +1335,7 @@ model on both devices; one table on each, keyed by the KOS and the target.
   asked for; a stop key the owner may set (Control-Option-Command with
   Period or Escape, which KOS itself never presses); Pause KOS on this
   Mac, which ends every session and refuses everything KOS asks of the
-  Mac (`denied`: a start, a clipboard read, the vault calls) until turned
+  Mac (`paused_here`: a start, a clipboard read, the vault calls) until turned
   off, and wins over a start already on its way. Settings lists the
   grants, each with Remove, and Remove all; removing one ends a live
   session that started on it.
@@ -2328,7 +2328,8 @@ device). Never the words, a task or a page's address.
 
 ### Errors
 
-`no_session`, `paused`, `busy` (another session is live, or this chat is already asking), `denied`,
+`no_session`, `paused`, `busy` (another session is live, or this chat is already asking), `denied` (the owner's no),
+`paused_here` (the owner has KOS paused on the device: no answer to the task, so KOS may ask again, where after `denied` it does not until they speak),
 `permission` (Screen Recording or Accessibility not granted), `secure_input`
 (a password field has focus), `hidden_app` (the target is on the hidden list),
 `bad_request`, `internal`; `stale` (a ref the latest look did not list,
