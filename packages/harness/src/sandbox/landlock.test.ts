@@ -8,6 +8,7 @@ import { runCaptured } from "./capture.js";
 import { GIT_CONTROL_WRITES } from "./githold.js";
 import type { JailOptions } from "./jail.js";
 import { commandWall, landlockCommand, landlockForRun, landlockLook, landlockPlan, LAUNCHER, readProbe, type Landlock, type NoLandlock } from "./landlock.js";
+import { walledEnv } from "./walledenv.js";
 
 const wall = await landlockForRun();
 const held = "abi" in wall ? wall : undefined;
@@ -92,7 +93,7 @@ describe("what the owner is told of the wall", () => {
 
   it("says nothing where all is held, what is not on an older one, and that nothing is without one", () => {
     expect(commandWall({ python: "p", abi: 6 })).toEqual({ holds: "all" });
-    expect(commandWall({ python: "p", abi: 4 })).toEqual({ holds: "part", detail: "Commands can still stop KOS: this kernel's Landlock is 4, and 6 is needed" });
+    expect(commandWall({ python: "p", abi: 4 })).toEqual({ holds: "part", detail: "Commands, daemons, modules and accounts can still stop KOS: this kernel's Landlock is 4, and 6 is needed" });
     expect(commandWall({ python: "p", abi: 2 }).detail).toContain("empty its files");
     expect(commandWall({ why: "it took too long", unsure: true })).toEqual({ holds: "refused", detail: "Commands do not run: it took too long. The next one tries again" });
     expect(commandWall({ why: "this kernel has no Landlock" })).toEqual({ holds: "none", detail: "Commands can read KOS's keys: this kernel has no Landlock" });
@@ -205,7 +206,7 @@ describe.runIf(held)("a command under Landlock", () => {
 
   it("hands on no open file but the three a program starts with", () => {
     const { file, args } = landlockCommand(held!, "/bin/sh", ["-c", "cat <&9; ls /proc/self/fd"], { workspaceRoot: root, ...bare });
-    const ran = spawnSync("/bin/bash", ["-c", 'exec 9<"$SECRET"; exec "$@"', "sh", file, ...args], { encoding: "utf8", env: { PATH: "/usr/bin:/bin", SECRET: join(home, ".kos/vault") } });
+    const ran = spawnSync("/bin/bash", ["-c", 'exec 9<"$SECRET"; exec "$@"', "sh", file, ...args], { encoding: "utf8", env: { ...walledEnv({ PATH: "/usr/bin:/bin" }), SECRET: join(home, ".kos/vault") } });
     expect(ran.stdout + ran.stderr).not.toContain("madeup-");
     expect(ran.stdout.trim().split(/\s+/)).toEqual(["0", "1", "2", "3"]);
   });

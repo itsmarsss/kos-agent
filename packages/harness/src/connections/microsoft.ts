@@ -4,7 +4,9 @@ import { closeSync, constants, existsSync, fstatSync, lstatSync, openSync, readF
 import { dirname, join } from "node:path";
 
 import { preparePlaces, regularFiles, type ServerPlaces } from "../google/account.js";
+import { installEnv } from "../google/connection.js";
 import { childEnv, findProgram } from "../sandbox/env.js";
+import { WallUnsure } from "../sandbox/jail.js";
 import type { SecretsRegistry } from "../secrets/secrets.js";
 import type { Vault } from "../secrets/vault.js";
 import type { McpServerConfig } from "../tools/mcp.js";
@@ -286,7 +288,7 @@ export type LoginSpawn = (run: InstallRun) => LoginProcess;
 
 /** The login, spawned with the server's own environment hygiene; what it prints is read, nothing is written to it. */
 export function spawnLogin(run: InstallRun): LoginProcess {
-  const child = spawn(run.command, run.args, { cwd: run.cwd, env: childEnv({ home: run.env["HOME"] ?? run.cwd }, run.env), stdio: ["ignore", "pipe", "pipe"] });
+  const child = spawn(run.command, run.args, { cwd: run.cwd, env: installEnv(run), stdio: ["ignore", "pipe", "pipe"] });
   let said = "";
   const listeners: ((text: string) => void)[] = [];
   const take = (chunk: Buffer): void => {
@@ -397,7 +399,7 @@ export function createMicrosoftProvider(options: MicrosoftProviderOptions): Prov
   }
 
   /** npm's install of the pinned server, jailed, or why it cannot be: no npm, or no jail on this computer. */
-  function installRun(context: AccountContext): { run?: InstallRun; problem?: string } {
+  function installRun(context: AccountContext): { run?: InstallRun; problem?: string; unsure?: WallUnsure } {
     preparePlaces(context.places);
     const npm = findProgram("npm", childEnv({ home: context.places.home }).PATH ?? "");
     let r: ServerRun;
@@ -413,10 +415,10 @@ export function createMicrosoftProvider(options: MicrosoftProviderOptions): Prov
         ...(options.contained !== undefined ? { contained: options.contained } : {}),
       });
     } catch (err) {
-      return { problem: err instanceof Error ? err.message : String(err) };
+      return { problem: err instanceof Error ? err.message : String(err), ...(err instanceof WallUnsure ? { unsure: err } : {}) };
     }
     if (r.jail === "none") return { problem: r.problem ?? "this computer has no jail for it" };
-    return { run: { command: r.command, args: r.args, cwd: context.places.home, env: { HOME: context.places.home, USERPROFILE: context.places.home, TMPDIR: context.places.tmp, npm_config_cache: join(context.places.home, ".npm"), npm_config_update_notifier: "false" } } };
+    return { run: { command: r.command, args: r.args, cwd: context.places.home, env: { HOME: context.places.home, USERPROFILE: context.places.home, TMPDIR: context.places.tmp, npm_config_cache: join(context.places.home, ".npm"), npm_config_update_notifier: "false" }, ...(r.jail === "kos" ? { held: true } : {}) } };
   }
 
   function clientOrThrow(): string {
@@ -463,7 +465,8 @@ export function createMicrosoftProvider(options: MicrosoftProviderOptions): Prov
       preparePlaces(context.places);
       if (!msInstalled(context.places)) {
         // Installed only in the jail: where there is none, it never will be, and the account says why rather than waiting.
-        const { problem } = installRun(context);
+        const { problem, unsure } = installRun(context);
+        if (unsure) throw unsure;
         throw new Error(problem ? `the Microsoft server cannot run here: KOS installs and runs it only in its jail, and ${problem}` : "the Microsoft server is not installed in this account's folder yet");
       }
       const r = run(context, [msEntry(context.places), ...serverFlags(context.account.address)]);
@@ -473,6 +476,7 @@ export function createMicrosoftProvider(options: MicrosoftProviderOptions): Prov
         cwd: context.places.home,
         env: env(context, clientId),
         untrusted: true,
+        ...(r.jail === "kos" ? { held: true } : {}),
         hidden: true,
         results: (text) => (SIGNED_OUT.test(text) ? MS_SIGN_IN_AGAIN : text),
       };
@@ -490,7 +494,7 @@ export function createMicrosoftProvider(options: MicrosoftProviderOptions): Prov
       const clientId = clientOrThrow();
       if (!msInstalled(context.places)) throw new Error("the Microsoft server did not install; check the network and try again");
       const r = run(context, [msEntry(context.places), "--login", ...serverFlags(context.account.address)]);
-      const proc = (options.login ?? spawnLogin)({ command: r.command, args: r.args, cwd: context.places.home, env: env(context, clientId) });
+      const proc = (options.login ?? spawnLogin)({ command: r.command, args: r.args, cwd: context.places.home, env: env(context, clientId), ...(r.jail === "kos" ? { held: true } : {}) });
       signal.addEventListener("abort", () => proc.kill(), { once: true });
       const ended = proc.exited.then(({ code, said }) => loginEnd(code, said));
       return {

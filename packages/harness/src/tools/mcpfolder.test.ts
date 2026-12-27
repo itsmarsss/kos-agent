@@ -23,7 +23,7 @@ describe("the folder a server of mcp.json starts in", () => {
     expect(at.startsWith(join(homedir(), ".kos", "server-folders"))).toBe(true);
     writeFileSync(join(at, "package.json"), '{"bin":"e.js"}');
     writeFileSync(join(at, "notes.db"), "kept");
-    for (const file of ["json.py", ".npmrc", ".puppeteerrc.cjs", ".env.local", ".python-version", ".session.json", "vite.config.json", "shot.png", "Package-lock.json"]) writeFileSync(join(at, file), file);
+    for (const file of ["json.py", ".npmrc", ".puppeteerrc.cjs", ".env.local", ".corepack.env", "mise.local.toml", "Gemfile", "compose.yaml", "x".repeat(252) + ".py", ".python-version", ".session.json", "vite.config.json", "shot.png", "Package-lock.json"]) writeFileSync(join(at, file), file);
     for (const folder of ["node_modules/x", "shots", "mcp", ".auth", ".cache", ".yarn"]) mkdirSync(join(at, folder), { recursive: true });
     writeFileSync(join(at, "mcp", "__init__.abi3.so"), "");
     symlinkSync(root, join(at, ".venv"));
@@ -36,11 +36,11 @@ describe("the folder a server of mcp.json starts in", () => {
     expect(readFileSync(join(`${at}-aside`, "package.json"), "utf8")).toBe('{"bin":"e.js"}');
     expect(note).toMatch(/^set aside .* and \d+ more$/);
     // What is there already is never replaced.
-    writeFileSync(join(at, "json.py"), "later");
+    for (const file of ["json.py", "x".repeat(252) + ".py"]) writeFileSync(join(at, file), "later");
     start();
     expect(readFileSync(join(`${at}-aside`, "json.py"), "utf8")).toBe("json.py");
-    expect(readFileSync(join(`${at}-aside`, "json.py.2"), "utf8")).toBe("later");
-    expect(note).toBe("set aside json.py");
+    expect(readFileSync(join(`${at}-aside`, "2", "json.py"), "utf8")).toBe("later");
+    expect(note).toBe(`set aside json.py, ${"x".repeat(252)}.py`);
     start();
     expect(note).toBeUndefined();
     // An entry given a folder of its own since has nothing set aside to tell of.
@@ -107,7 +107,7 @@ describe("the folder a server of mcp.json starts in", () => {
   it("gives git's own server, however it is started, a git of KOS's, and any other the one there is", () => {
     const env = { PATH: process.env.PATH! };
     const given = (server: McpServerConfig): Record<string, string> => serverEnv("g", server, root, env);
-    for (const args of [["mcp-server-git"], ["mcp-server-git@1.2.3", "--repository", "/x"], ["-m", "mcp_server_git"], ["-mmcp_server_git"], ["-c", "uvx MCP-server-git"], ["--from=mcp-server-git", "y"], ["--from", "mcp-server-git[x]>=2", "y"], ["/v/bin/mcp-server-git"]]) expect(given({ command: "x", args }).PATH, args.join(" ")).toMatch(/-git:/);
+    for (const args of [["mcp-server-git"], ["mcp-server-git@1.2.3", "--repository", "/x"], ["-m", "mcp_server_git"], ["-mmcp_server_git"], ["-c", "uvx MCP-server-git"], ["--from=mcp-server-git", "y"], ["--from", "mcp-server-git[x]>=2", "y"], ["/v/bin/mcp-server-git"], ["/v/mcp_server_git/__main__.py"], ["-c", "/v/mcp-server-git --verbose"]]) expect(given({ command: "x", args }).PATH, args.join(" ")).toMatch(/-git:/);
     expect(given({ command: "/v/mcp-server-git" }).PATH).toMatch(/-git:/);
     for (const args of [["mcp-server-github"], ["my-mcp-server-git"], ["/repos/mcp-server-git"], ["--root=/repos/mcp-server-git"]]) expect(given({ command: "x", args })).toBe(env);
   });

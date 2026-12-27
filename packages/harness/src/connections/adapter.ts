@@ -62,6 +62,8 @@ export interface InstallRun {
   args: string[];
   cwd: string;
   env: Record<string, string>;
+  /** The sandbox holds it, so what it says it was refused is the sandbox's doing. */
+  held?: boolean;
 }
 
 /** The reads KOS's own tools make, each one call or a few to the account's server; what they answer is the provider's text, fenced by the caller. */

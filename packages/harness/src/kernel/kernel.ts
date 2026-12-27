@@ -9,6 +9,7 @@ import { literal } from "../channels/mentions.js";
 import { PressRoutes } from "../channels/presses.js";
 import { BindingGoneError, StoppedUnreadError, LATE_RUN_MS, OWNER_THREAD_PREFIX, channelName, roomConversationId, roomPlaceOf, type Asker, type ConversationSeed, type Guest, type OutboundMessage, type RoomSeed, type Sender } from "../channels/types.js";
 import { DaemonStore } from "../daemons/store.js";
+import type { HeldPrograms } from "./hostfacts.js";
 import { DaemonSupervisor } from "../daemons/supervisor.js";
 import { ToolRegistry, type ToolExecution } from "../agent/registry.js";
 import { type CronActionResult, cronOutcome, runCronJob, selfPromptResult, thrownTurn, writtenAs, type CronExecResult, type JobTurn } from "../cron/executor.js";
@@ -7541,6 +7542,15 @@ export class Kernel {
 
   stopCron(): void {
     this.cron.stop();
+  }
+
+  /** The daemons and modules that are on, and the daemons the sandbox stopped, by name (hostfacts.ts). */
+  programs(): HeldPrograms {
+    const names = new Map(this.daemons.list().filter((d) => d.enabled).map((d) => [d.id, `${d.project}/${d.name}`]));
+    return {
+      on: [...names.values(), ...parseModuleSettings(this.settings.get(MODULES_KEY)).enabled],
+      refused: [...this.supervisor.heldBack()].flatMap(([id, why]) => (names.has(id) ? [{ name: names.get(id)!, why }] : [])),
+    };
   }
 
   /**

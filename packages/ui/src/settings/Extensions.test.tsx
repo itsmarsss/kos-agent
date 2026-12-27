@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, expect, it, vi } from "vitest";
 
 import { api, type SkillInfo } from "../api.js";
-import { ExtensionsTab } from "./Extensions.js";
+import { ExtensionsTab, moduleWords } from "./Extensions.js";
 
 afterEach(() => {
   cleanup();
@@ -26,4 +26,11 @@ it("asks in the row what an update asks, and goes on only with that yes", async 
   fireEvent.click(screen.getByRole("button", { name: "Update" }));
   await waitFor(() => expect(update.mock.calls.at(-1)).toEqual(["receipts", "w1"]));
   await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+});
+
+it("says of a module how it does, and what the owner may have to do for it", () => {
+  const m = { name: "notes", description: "Notes", dir: "modules/notes", enabled: true, connected: true, tools: ["list"] };
+  expect(moduleWords(m)).toBe("Notes · serving 1 tool");
+  expect(moduleWords({ ...m, note: "its home is now modules/notes/data" })).toBe("Notes · serving 1 tool · its home is now modules/notes/data");
+  expect(moduleWords({ ...m, connected: false, error: "it stopped" })).toBe("Notes · not connected: it stopped");
 });

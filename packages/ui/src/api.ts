@@ -66,7 +66,7 @@ export interface HostFacts {
   finder: boolean;
   imessage: boolean;
   /** How far a command is held in the container; absent outside it and from an older host. */
-  commands?: { holds: "all" | "part" | "none" | "refused"; detail?: string };
+  commands?: { holds: "all" | "part" | "none" | "refused"; detail?: string; refused?: { name: string; why: string }[] };
 }
 
 export interface Status {
@@ -563,6 +563,8 @@ export interface ModuleInfo {
   connected?: boolean;
   tools?: string[];
   error?: string;
+  /** What the owner may have to do for it since KOS changed. */
+  note?: string;
   /** The repository it was installed from, when it was. */
   origin?: string | null;
   /** Absent for a server; present for a project template. */

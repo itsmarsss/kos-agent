@@ -221,6 +221,13 @@ function McpServers({ servers, reload }: { servers: McpServerInfo[] | null; relo
   );
 }
 
+/** What a module's row says of it: what it is, how it does, and what the owner may have to do for it. */
+export function moduleWords(m: ModuleInfo): string {
+  const plural = (n: number, what: string): string => `${n} ${what}${n === 1 ? "" : "s"}`;
+  const how = m.blueprint ? `${plural(m.blueprint.schema, "schema change")}, ${plural(m.blueprint.pages, "page")}, ${plural(m.blueprint.jobs, "job")}` : m.error ? `not connected: ${m.error}` : m.connected && m.tools ? `serving ${plural(m.tools.length, "tool")}` : undefined;
+  return [m.description, how, m.note].filter(Boolean).join(" · ");
+}
+
 function Modules({ listed, reload }: { listed: (Listed<ModuleInfo> & { builtins: { name: string; description: string; enabled: boolean }[] }) | null; reload: () => void }): ReactElement {
   const [source, setSource] = useState("");
   const [busy, setBusy] = useState(false);
@@ -260,7 +267,7 @@ function Modules({ listed, reload }: { listed: (Listed<ModuleInfo> & { builtins:
             label={m.name}
             field="Your modules"
             {...(m.blueprint ? { pills: <span className="tag">blueprint</span> } : {})}
-            description={m.blueprint ? `${m.description} · ${m.blueprint.schema} schema change${m.blueprint.schema === 1 ? "" : "s"}, ${m.blueprint.pages} page${m.blueprint.pages === 1 ? "" : "s"}, ${m.blueprint.jobs} job${m.blueprint.jobs === 1 ? "" : "s"}` : m.error ? `${m.description} · not connected: ${m.error}` : m.connected && m.tools ? `${m.description} · serving ${m.tools.length} tool${m.tools.length === 1 ? "" : "s"}` : m.description}
+            description={moduleWords(m)}
             {...(m.origin ? { about: <span className="setting-value--mono">{m.origin}</span> } : {})}
             below={
               m.blueprint ? (

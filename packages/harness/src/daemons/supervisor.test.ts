@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { JailError } from "../jail/resolvePath.js";
+import { readyJail, WallUnsure } from "../sandbox/jail.js";
 import { CODE_CHANGED, DaemonSupervisor, daemonCodeHash } from "./supervisor.js";
 import type { Daemon } from "./types.js";
 
@@ -15,6 +16,7 @@ import type { Daemon } from "./types.js";
 
 /** Where these tests run in the jail: on macOS its own, elsewhere as the container would, until Linux has one. */
 const contained = process.platform !== "darwin";
+await readyJail({ contained });
 
 let root: string;
 
@@ -130,6 +132,28 @@ describe("DaemonSupervisor", () => {
       expect(made.logs(1)).toContain("options:none");
     } finally {
       known.mockRestore();
+      await made.stopAll();
+    }
+  });
+
+  it("waits, and says so, while KOS cannot tell what holds it, then starts", async () => {
+    writeFileSync(join(root, "projects", "app", "server.js"), "console.log('up'); setInterval(() => {}, 1000);");
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    let tries = 0;
+    const made = new DaemonSupervisor({
+      workspaceRoot: root,
+      jail: (file, args) => {
+        if (tries++ === 0) throw new WallUnsure("not run, as its sandbox could not be set up: made up. Try again");
+        return { file, args };
+      },
+    });
+    try {
+      made.start(daemonFor());
+      expect(made.statusOf(1)).toMatchObject({ state: "starting", pid: null, lastError: expect.stringContaining("made up") });
+      vi.advanceTimersByTime(20_000);
+      expect(made.statusOf(1)).toMatchObject({ state: "running", lastError: null });
+    } finally {
+      vi.useRealTimers();
       await made.stopAll();
     }
   });
