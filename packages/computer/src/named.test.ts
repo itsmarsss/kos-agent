@@ -92,6 +92,7 @@ async function rig({ on, place, platform }: (typeof PLACES)[number], chats = tru
   const device = pair();
   return {
     kernel,
+    hub,
     panel,
     left,
     stopped,
@@ -363,7 +364,8 @@ for (const surface of PLACES) {
       expect(told[0]).toMatchObject({ method: "chat.show", params: { chat: null, gone: b } });
       expect(told.findIndex((c) => c.method === "chat.status")).toBe(told.length - 2);
       await vi.waitFor(() => expect(kernel.laneDepth(b)).toBe(0));
-      expect([asked, kernel.isWorking(b), said(b)]).toEqual([1, false, ["water the basil"]]);
+      // Nor is anything left under its id.
+      expect([asked, kernel.isWorking(b), said(b)]).toEqual([1, false, []]);
     });
 
     it("names no chat but the surface's own for a mode, a blob's thread that a turn from here runs in neither", async () => {
@@ -475,6 +477,37 @@ for (const surface of PLACES) {
       const made = drawn().at(-1)![0] as string;
       expect(made).not.toBe(first);
       expect([said(first), said(made)]).toEqual([["hello"], ["plan the trip"]]);
+    });
+
+    it("words given back while the device was off its line come back once it is on again", async () => {
+      for (const how of ["deleted", "stopped"]) {
+        let asked = 0;
+        const { device, caughtUp, refused, kernel, a, hub } = await rig(surface, true, (_task, request) => {
+          asked += 1;
+          return new Promise((_, stopped) => request.signal?.addEventListener("abort", () => stopped(new Error("stopped"))));
+        });
+        caughtUp();
+        device.event("chat.send", { chat: a, text: "water the basil" });
+        await vi.waitFor(() => expect(asked).toBe(1), { timeout: 5_000 });
+        for (const text of ["and the mint", "and the thyme"]) device.event("chat.send", { chat: a, text });
+        await vi.waitFor(() => expect(kernel.pending.forConversation(a)).toHaveLength(2));
+        device.drop();
+        if (how === "deleted") kernel.conversations.remove(a);
+        else kernel.stop(a);
+        await vi.waitFor(() => expect(kernel.laneDepth(a)).toBe(0), { timeout: 5_000 });
+        expect(refused()).toEqual([]);
+        hub.accept(device.socket);
+        device.hello(surface.on === "chrome" ? { app: { version: "0.1.0", platform: "chrome", os: "macOS" }, permissions: { tabs: true }, displays: [] } : undefined);
+        const from = device.calls.length;
+        device.event("chat.open", {});
+        await vi.waitFor(() => expect(refused().map(([, words]) => words)).toEqual(["and the mint", "and the thyme"]), { timeout: 5_000 });
+        // After the chat they come back to is shown, and once.
+        expect(device.calls.slice(from).find((c) => c.method === "chat.show" || c.method === "chat.status")?.method).toBe("chat.show");
+        device.event("chat.open", {});
+        await vi.waitFor(() => expect(device.calls.slice(from).filter((c) => c.method === "chat.show").length).toBeGreaterThan(1));
+        await new Promise((done) => setTimeout(done, 20));
+        expect(refused(), how).toHaveLength(2);
+      }
     });
 
     it("a chat shown for one that is gone, or by /switch, comes with what waits in it; gone is said until it is heard", async () => {

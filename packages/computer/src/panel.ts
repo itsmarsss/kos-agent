@@ -154,6 +154,8 @@ const QUOTE_MAX = 4_000;
 const QUOTE_FROM_MAX = 300;
 /** The longest message the panel sends, and how much of the chat it is shown. */
 const MAX_TEXT = 20_000;
+/** The most messages given back that wait for a device off its line; the oldest go first. */
+const OWED_KEPT = 50;
 const SHOWN = 200;
 /** Asks remembered as shown on a panel, for deciding; an ask settles long before this many more are asked. */
 const SHOWN_ASKS_KEPT = 500;
@@ -236,6 +238,8 @@ export class DevicePanel implements ChannelAdapter {
   private readonly unseen = new Map<string, string>();
   /** The latest words given back on each device for a chat that is gone: the next wait for them (ofGone). */
   private readonly givingBack = new Map<string, Promise<unknown>>();
+  /** Words given back while a device was off its line, each said once it opens its panel again. In memory: a restart of KOS forgets them. */
+  private readonly owed = new Map<string, (() => Promise<boolean>)[]>();
   /** How often the owner pressed Stop on each device: words that wait on a /new meanwhile do not run. */
   private readonly stops = new Map<string, number>();
   /** The approvals this panel showed its devices, by id, with the chat each is for: the only ones a device here may decide. */
@@ -473,7 +477,7 @@ export class DevicePanel implements ChannelAdapter {
     let chat = msg.conversationId;
     const chatOf = (): string | undefined => (chat ??= this.on(device)?.id);
     // Each says which of the owner's messages it is about: two can be on the go at once, one running and one said meanwhile.
-    const status = async (params: Record<string, unknown>): Promise<void> => void (await this.tell(device, "chat.status", this.statusOf(chatOf(), { said: msg.text, ...params })));
+    const status = (params: Record<string, unknown>): Promise<boolean> => this.tell(device, "chat.status", this.statusOf(chatOf(), { said: msg.text, ...params }));
     // Taken: the panel stops waiting to hear that anyone has its words. A command is never in the chat's words, and says so.
     // Words a device heard are never a command, whatever they begin with.
     const command = !msg.spoken && Boolean(parseChatCommand(msg.text));
@@ -525,7 +529,7 @@ export class DevicePanel implements ChannelAdapter {
         if (gone) {
           return this.ofGone(device, () => status({ error: message, gone: true, ...(unread === undefined || unread === msg.text ? {} : { unread }) }));
         }
-        if (unread !== undefined) return status({ error: message, unread });
+        if (unread !== undefined) return this.giveBack(device, () => status({ error: message, unread }));
         await status({ story: null, error: message });
         await this.showFor(ended(), device);
       },
@@ -683,13 +687,19 @@ export class DevicePanel implements ChannelAdapter {
   }
 
   /** Words of a chat that is gone, given back on a device in the order they were refused, each once the chat it goes to is shown. */
-  private async ofGone(device: string, back: () => Promise<unknown>): Promise<void> {
+  private async ofGone(device: string, back: () => Promise<boolean>): Promise<void> {
     const mine = (this.givingBack.get(device) ?? Promise.resolve()).then(async () => {
       await this.show(device);
-      await back();
+      await this.giveBack(device, back);
     });
     this.givingBack.set(device, mine.catch(() => undefined));
     await mine;
+  }
+
+  /** Words KOS will not run, said to the device they came from: once it is back, where it is off its line now. */
+  private async giveBack(device: string, back: () => Promise<boolean>): Promise<void> {
+    if ((await back()) || this.online().includes(device)) return;
+    this.owed.set(device, [...(this.owed.get(device) ?? []), back].slice(-OWED_KEPT));
   }
 
   /** What waits on the owner in the chat a device shows, to decide there. */
@@ -772,6 +782,9 @@ export class DevicePanel implements ChannelAdapter {
     // Its chip with it, not waited on: the models are the chat's own on the chat engine, so another chat's would be stale.
     this.modelsOf(device);
     await this.show(device);
+    const owed = this.owed.get(device) ?? [];
+    this.owed.delete(device);
+    for (const back of owed) await this.giveBack(device, back);
     const chat = this.on(device);
     if (!chat) return;
     await this.asksOf(device);
@@ -860,7 +873,7 @@ export class DevicePanel implements ChannelAdapter {
             // Of a chat that is not this panel's, nothing is told but its id, given back; the words come back to the box
             // in sight, so what the device shows is one that is there.
             if (gone) void this.ofGone(device, () => this.tell(device, "chat.status", { chat: chat ?? null, conversation: chat ?? null, held: false, gone: true, ...said }));
-            else void this.tell(device, "chat.status", this.statusOf(chat, { ...said, ...(stopped ? { unread: stopped.words } : {}) }));
+            else void this.giveBack(device, () => this.tell(device, "chat.status", this.statusOf(chat, { ...said, ...(stopped ? { unread: stopped.words } : {}) })));
             return;
           }
           this.last = device;
@@ -1028,7 +1041,7 @@ export class DevicePanel implements ChannelAdapter {
     this.inbox.keepOnly(online);
     this.reader?.keepOnly(online);
     const paired = new Set(this.hub?.list().map((d) => d.id) ?? []);
-    for (const kept of [this.screens, this.begun, this.unseen, this.stops]) for (const d of kept.keys()) if (!paired.has(d)) kept.delete(d);
+    for (const kept of [this.screens, this.begun, this.unseen, this.stops, this.owed]) for (const d of kept.keys()) if (!paired.has(d)) kept.delete(d);
   }
 
   /** The models, for the chat a device shows. */
