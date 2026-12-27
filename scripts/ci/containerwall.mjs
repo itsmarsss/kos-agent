@@ -155,7 +155,6 @@ const top = [
     ["npm install in scratch", "mkdir -p scratch/n && cd scratch/n && npm init -y >/dev/null && npm install --no-fund --no-audit is-odd | tail -1", true],
     ["npx", "npx --yes cowsay ok | head -1", true],
     ["uvx", "uvx pycowsay ok | head -1", true],
-    ["pip install", "python3 -m pip --version", undefined],
   ] : []),
 ];
 for (const [name, line, want] of top) {
