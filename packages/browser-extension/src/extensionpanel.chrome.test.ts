@@ -900,6 +900,7 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
       await settles(`${TITLE}.includes("kitchen")`, true, "moved to kitchen");
     };
     const pause = (ms = 60): Promise<void> => until(() => false, ms);
+    const untaken = (says: string): Promise<void> => settles(`document.body.innerText.includes(${JSON.stringify(says)})`, true, "given back unanswered");
     // Each way out: what KOS does once the words went from Garden, what is said of it, and where they are then.
     const ways: { name: string; walk: (words: string) => Promise<unknown>; says?: string; garden?: string; kitchen?: string }[] = [
       { name: "sent, the chat left", walk: async (said) => (await status({ chat: "garden", said, taken: true }), await show("kitchen")) },
@@ -911,6 +912,10 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
       { name: "the chat gone after KOS took them", walk: async (said) => (await status({ chat: "garden", said, taken: true }), await moved({ chat: "garden", said, ...gone })), says: gone.error, kitchen: "all" },
       { name: "never taken, the chat left", walk: async () => show("kitchen"), says: "Not sent: kept in garden.", garden: "all" },
       { name: "never taken, though KOS says something else meanwhile", walk: async () => status({ chat: "garden", story: "› Looking", said: "Summarize this page" }), says: "KOS did not take that", garden: "all" },
+      // Back in the box as KOS never answered, and then KOS gives them back as well: once, with why.
+      { name: "never taken, then refused in sight", walk: async (said) => (await untaken("KOS did not take that"), await status({ chat: "garden", said, unread: said, ...unread, back: "l1" })), says: unread.error, garden: "all" },
+      { name: "never taken, then refused, the chat left", walk: async (said) => (await show("kitchen"), await untaken("Not sent: kept in garden."), await status({ chat: "garden", said, unread: said, ...unread, back: "l2" })), says: `${unread.error} Kept in garden.`, garden: "all" },
+      { name: "never taken, then the chat gone", walk: async (said) => (await show("kitchen"), await untaken("Not sent: kept in garden."), await status({ chat: "garden", said, ...gone, back: "l3" })), says: gone.error, kitchen: "all" },
     ];
     const found: unknown[] = [];
     const wanted: unknown[] = [];

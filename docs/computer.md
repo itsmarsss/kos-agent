@@ -102,6 +102,7 @@ that is down, or a KOS started anew, loses none: they are said again as the
 device next sends `chat.open`. Each carries an id, `back`, the same each
 time, so a device whose answer was lost puts them in the box once. Whether
 their chat is `gone` is read as they are said, not as they were refused. A
+typed command (`/plan`) from before a panel opened is told of, not put back. A
 device that shows no chat of that KOS (no side panel open on it, the Mac's
 window on another) refuses them with `no_panel`, and they are kept.
 Unpairing the device forgets them.

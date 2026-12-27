@@ -113,6 +113,13 @@ export class Wents {
     return mine;
   }
 
+  /** Whether one KOS gives back is in the box already, put there as KOS never said it took it: waited on no more. */
+  lapsedBack(chat: unknown, said: unknown): boolean {
+    const mine = this.lapsed.filter((w) => is(w, chat, said)).at(-1);
+    this.lapsed = this.lapsed.filter((w) => w !== mine);
+    return mine !== undefined;
+  }
+
   /** Whether KOS says this give-back for the first time: one whose answer it did not hear is said again. */
   first(id: string): boolean {
     if (this.backs.includes(id)) return false;

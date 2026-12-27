@@ -121,6 +121,18 @@ describe("messages that went from the panel", () => {
     expect(went.shown("a", lines("two"))).toEqual([]);
   });
 
+  it("knows words the box has already, never answered for, when KOS gives them back after all: once each", () => {
+    const went = new Wents();
+    went.add("a", { words: "one" }, 0);
+    went.add("a", { words: "one" }, 0);
+    expect(went.back("a", "one")).toBeDefined();
+    went.late(TAKE_MS);
+    expect(went.back("a", "one")).toBeUndefined();
+    expect([went.lapsedBack("b", "one"), went.lapsedBack("a", "one"), went.lapsedBack("a", "one")]).toEqual([false, true, false]);
+    // No longer waited on: the chat showing them is another message's doing.
+    expect(went.taken("a", "one")).toBeUndefined();
+  });
+
   it("waits again from when the line is back", () => {
     const went = new Wents();
     went.add("a", { words: "one" }, 0);
