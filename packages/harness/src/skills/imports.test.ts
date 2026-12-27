@@ -12,8 +12,8 @@ import { runSkillLive } from "./run.js";
 describe("what a script skill loads", { timeout: 30_000 }, () => {
   let root: string;
   let ws: Workspace;
-  /** The platform's sandbox on macOS; elsewhere the test stands in for the container, which is the jail there. */
-  const jail = { contained: process.platform !== "darwin" };
+  /** The platform's sandbox on macOS, and bubblewrap where it is known to work with the network; elsewhere the test stands in for the container, which is the jail there. */
+  const jail = { contained: process.platform !== "darwin", ...(process.env.KOS_EXPECT_BWRAP ? {} : { bubblewrap: false as const }) };
   const put = (path: string, text: string): void => {
     mkdirSync(dirname(join(root, path)), { recursive: true });
     writeFileSync(join(root, path), text);

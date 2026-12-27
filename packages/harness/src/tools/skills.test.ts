@@ -135,6 +135,8 @@ describe("skills tools", () => {
     writeFileSync(join(ws.root, "lib.mjs"), "console.log('planted')");
     skill("reach", "script", "import '../../lib.mjs';");
     promoted["reach"] = hashOf("reach");
+    // A runner's bubblewrap may have no NAT, which a real run asks for.
+    jail = { ...jail, bubblewrap: false };
     const reason = 'reach cannot be kept: it loads "../../lib.mjs", which is not in its folder. Put it in the skill\'s folder';
     for (const tool of ["skills.promote", "skills.commit"]) {
       expect(await registry.refusal(tool, { name: "reach" }), tool).toContain(reason);
