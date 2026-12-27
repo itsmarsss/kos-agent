@@ -50,19 +50,21 @@ import { ArtifactNotes } from "../systems/artifactnotes.js";
 import { AskTurns } from "../systems/artifactask.js";
 import { createHttpModule } from "../tools/http.js";
 import { createMcpModule, readMcpConfig } from "../tools/mcp.js";
+import { McpGate } from "../tools/mcpgate.js";
 import { createGoogleProvider } from "../google/connection.js";
 import { Connections, serverName } from "../connections/manager.js";
 import { createMicrosoftProvider } from "../connections/microsoft.js";
 import { createConnectionsModule } from "../connections/module.js";
 import { createCalendar, ReminderNotSent } from "../calendar/index.js";
-import { ownBrowserHere, retireBrowserEngine } from "../ops/browsersettings.js";
+import { ownBrowserHere } from "../ops/browsersettings.js";
 import { adoptFixes } from "./caretaker.js";
 import { createModulesModule } from "../tools/modules.js";
 import { createSecretsModule } from "../tools/secrets.js";
 import { EventBus } from "../modules/events.js";
+import { recoverCode } from "../modules/source.js";
 import { MODULES_KEY, adoptUnpinned, enabledServers, parseModuleSettings, runnableModules } from "../modules/workspace.js";
 import { BUILTIN_FEATURES } from "../modules/builtins.js";
-import { isContained } from "../sandbox/jail.js";
+import { isContained, readyJail } from "../sandbox/jail.js";
 import { PermissionStore } from "../ops/permissions.js";
 import { createDaemonsModule } from "../tools/daemons.js";
 import { createSearchModule } from "../tools/search.js";
@@ -241,6 +243,8 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
   const crons = new CronStore(workspace.db);
   const audit = new AuditLog(workspace.db, secrets);
   const runs = new RunsLog(workspace.db);
+  // Before the tools say what holds a command here.
+  await readyJail();
   const health = new HealthMonitor(workspace.db);
   const approvals = new ApprovalQueue(workspace.db, secrets);
   // Where a button press goes. A row, because the message it is on outlives
@@ -256,8 +260,6 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
   // Rules an older build kept that no call can match: cleared or respelled, on the record.
   permissions.migrateScopes(audit);
   const settings = new SettingsStore(workspace.db);
-  const retired = retireBrowserEngine(workspace.root, settings, workspace.db);
-  if (retired) console.log(`browser: KOS drives Chrome itself now; the ${retired} server is out of mcp.json, its settings and trusted sites kept`);
   /*
    * The owner's connected accounts (connections/), each with a server of its
    * own once its provider's app registration is in the open vault and it is
@@ -275,17 +277,27 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
    * jail. A module or an account sharing a name with an mcp.json server
    * loses: the owner's file wins.
    */
+  const gate = new McpGate({
+    workspaceRoot: workspace.root,
+    approvals,
+    secrets,
+    ownerId: profile.ownerId,
+    reload: () => void mcp.reload().catch((err: unknown) => console.error(`[mcp] ${err instanceof Error ? err.message : String(err)}`)),
+    report: (message) => console.warn(`[mcp] ${message}`),
+  });
   const mcp = createMcpModule({
     workspaceRoot: workspace.root,
     secrets,
+    gate,
     config: () => {
-      const servers = { ...readMcpConfig(workspace.root).servers };
-      for (const [name, server] of Object.entries(connections.servers())) if (!(name in servers)) servers[name] = server;
+      // Only as the owner approved each: a command may write the file, and what it names runs in no jail.
+      const servers = gate.sift(readMcpConfig(workspace.root).servers);
+      for (const [name, server] of Object.entries(connections.servers())) if (!(name in servers)) servers[name] = { ...server, module: true };
       const instancesOf = (module: string): string[] => manifest.listByModule(module).map((p) => p.slug);
       // A module changed since the owner switched it on waits for them to switch it on again.
       const changed = (name: string): void => console.warn(`modules: ${name} changed since it was switched on; it stays off until the owner switches it on again`);
       for (const [name, server] of Object.entries(enabledServers(workspace, parseModuleSettings(settings.get(MODULES_KEY)), !isContained(), instancesOf, changed))) {
-        if (!(name in servers)) servers[name] = server;
+        if (!(name in servers)) servers[name] = { ...server, module: true };
       }
       return { servers };
     },
@@ -310,11 +322,15 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
   const killSwitch = new PersistentKillSwitch(workspace.db);
   const queue = new WorkQueue();
   const backup = new WorkspaceBackup(workspace.root, undefined, workspace.db);
-  // Before any program runs: an older KOS kept the backup repo at the root, where a chat's shell could read it.
   try {
-    backup.moveLegacyRepo();
+    await backup.ensureRepo();
   } catch (err) {
-    console.warn(`[backup] could not move the backup repo into .kos: ${err instanceof Error ? err.message : String(err)}`);
+    console.warn(`[backup] could not make the backup repo: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  try {
+    recoverCode(workspace);
+  } catch (err) {
+    console.warn(`modules: what an update left half done stays: ${err instanceof Error ? err.message : String(err)}`);
   }
   const promoter = new SkillPromoter({
     workspaceRoot: workspace.root,

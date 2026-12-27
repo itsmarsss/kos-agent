@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { chmodSync, constants, copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, renameSync, rmdirSync, rmSync, statfsSync, type Stats } from "node:fs";
 import { dirname, join } from "node:path";
 
-import { isReservedName } from "../kernel/files.js";
+import { isReservedName, topRefusal } from "../kernel/files.js";
 import type { Workspace } from "../store/workspace.js";
 import { hashFile, type BlobStore } from "./blobs.js";
 
@@ -185,8 +185,15 @@ export class FileWatch {
     return { kind: "file", sha: hashFile(abs), size: st.size, mode: st.mode & 0o777 };
   }
 
+  /** KOS's own, or a name kept at the top: neither noted nor put back. */
+  private kept(top: string): boolean {
+    return isReservedName(top) || topRefusal(this.ws.root, top) !== undefined;
+  }
+
   /** Put a path back as it was. A folder is taken away only when it is empty. */
   restore(path: string, to: FileState): void {
+    const refused = topRefusal(this.ws.root, path);
+    if (refused) throw new Error(refused);
     const abs = this.ws.resolve(path);
     if (to.kind === "dir") {
       if (existsSync(abs) && !lstatSync(abs).isDirectory()) rmSync(abs, { force: true });
@@ -274,13 +281,13 @@ export class FileWatch {
       if (!st.isDirectory()) return;
       if (rel !== "") out.set(rel, { kind: "dir" });
       for (const name of readdirSync(this.ws.resolve(rel))) {
-        if (SKIPPED.has(name) || (rel === "" && isReservedName(name)) || this.toolOutput(rel, name)) continue;
+        if (SKIPPED.has(name) || (rel === "" && this.kept(name)) || this.toolOutput(rel, name)) continue;
         visit(rel ? `${rel}/${name}` : name);
       }
     };
     for (const root of roots) {
       const top = root.split("/")[0] ?? "";
-      if (SKIPPED.has(top) || (top !== "" && isReservedName(top))) continue;
+      if (SKIPPED.has(top) || (top !== "" && this.kept(top))) continue;
       visit(root);
     }
     return { seen: out, truncated };

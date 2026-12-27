@@ -323,7 +323,7 @@ export function mcpConfigFor(
     const remote = listing.remotes[choice.remote];
     if (!remote) throw new Error("no such remote");
     const headers = filled(remote.headers);
-    return { url: remote.url, ...(Object.keys(headers).length ? { headers } : {}) };
+    return { url: remote.url, untrusted: true, ...(Object.keys(headers).length ? { headers } : {}) };
   }
   const pkg = listing.packages[choice.package ?? 0];
   if (!pkg) throw new Error("no such package");
@@ -404,7 +404,8 @@ export const MCP_PICKS: McpPick[] = [
     name: "git",
     blurb: "Read and search git repositories: log, diff, blame, status.",
     needs: "uv",
-    server: { command: "uvx", args: ["mcp-server-git"] },
+    // It is given paths from the workspace's top, and uvx takes nothing from there. Older ones run a repository's commit hooks themselves.
+    server: { command: "uvx", args: ["mcp-server-git>=2026.11.11"], cwd: "." },
   },
   {
     name: "time",

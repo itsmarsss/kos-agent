@@ -93,9 +93,11 @@ describe("a secret in a draft", () => {
     expect(withoutSecret(pw, secretsIn(pw)[0]!)).toBe("sign in\n\nthen check out");
   });
 
-  function vault(state: "ready" | "locked"): void {
+  function vault(state: "ready" | "locked" | "absent", slots: string[] = ["keyfile"]): void {
+    let now = state;
     vi.stubGlobal("fetch", vi.fn(async (path: string, init?: RequestInit) => {
-      if (path === "/api/secrets/status") return new Response(JSON.stringify({ state, slots: ["keyfile"], scrubbed: 0 }));
+      if (path === "/api/secrets/status") return new Response(JSON.stringify({ state: now, slots, scrubbed: 0 }));
+      if (path === "/api/secrets/unlock") return new Response(JSON.stringify({ state: (now = "ready"), slots, scrubbed: 0 }));
       if (path === "/api/secrets" && init?.method === "POST") return new Response(JSON.stringify({ error: "the vault is locked" }), { status: 409 });
       return new Response("{}", { status: 404 });
     }));
@@ -110,13 +112,33 @@ describe("a secret in a draft", () => {
     expect(await screen.findByText("This looks like a card number.")).toBeTruthy();
     fireEvent.click(screen.getByText("Save as a secret instead"));
     expect(onDraft).toHaveBeenCalledWith("buy it with");
-    expect((screen.getByLabelText(/^Card number/) as HTMLInputElement).value).toBe("4242424242424242");
+    expect(((await screen.findByLabelText(/^Card number/)) as HTMLInputElement).value).toBe("4242424242424242");
     expect(screen.getByRole("button", { name: "Card" }).getAttribute("aria-pressed")).toBe("true");
     expect(window.location.href).toBe(before);
     expect(document.body.innerHTML).not.toContain("4242424242424242");
   });
 
-  it("offers nothing while the vault is not open", async () => {
+  it("opens a locked vault first, then the sheet with what was taken out of the draft", async () => {
+    vault("locked", ["passphrase"]);
+    const sent = vi.fn((e: React.FormEvent) => e.preventDefault());
+    // The landing's composer is a form: neither the passphrase's Enter nor the sheet's sends the draft.
+    render(
+      <form onSubmit={sent}>
+        <Offered draft="buy it with 4242 4242 4242 4242" onDraft={() => undefined} />
+      </form>,
+    );
+    fireEvent.click(await screen.findByText("Save as a secret instead"));
+    const pass = (await screen.findByLabelText("Passphrase")) as HTMLInputElement;
+    expect(screen.queryByLabelText(/^Card number/)).toBeNull();
+    fireEvent.change(pass, { target: { value: "a long passphrase" } });
+    fireEvent.submit(pass.form!);
+    const number = (await screen.findByLabelText(/^Card number/)) as HTMLInputElement;
+    expect(number.value).toBe("4242424242424242");
+    fireEvent.submit(number.form!);
+    expect(sent).not.toHaveBeenCalled();
+  });
+
+  it("offers nothing while the vault cannot be opened here", async () => {
     vault("locked");
     render(<Offered draft="ghp_abcdefghijklmnopqrstuvwxyz0123" onDraft={() => undefined} />);
     await waitFor(() => expect(vi.mocked(fetch)).toHaveBeenCalled());
@@ -131,7 +153,7 @@ describe("a secret in a draft", () => {
     const { rerender } = render(<Offered draft={draft} onDraft={onDraft} />);
     fireEvent.click(await screen.findByText("Save as a secret instead"));
     rerender(<Offered draft="my key is ok" onDraft={onDraft} />);
-    fireEvent.change(screen.getByLabelText("Label", { exact: false }), { target: { value: "OpenAI" } });
+    fireEvent.change(await screen.findByLabelText("Label", { exact: false }), { target: { value: "OpenAI" } });
     fireEvent.click(screen.getAllByText("Create").find((b) => b.closest(".sheet-foot"))!);
     expect(await screen.findByText("The vault is locked")).toBeTruthy();
     fireEvent.click(screen.getByText("Cancel"));
@@ -147,7 +169,7 @@ describe("a secret in a draft", () => {
     const at = (chat: string, draft: string) => <Offered offers={offers} chat={chat} draft={draft} onDraft={onDraft} />;
     const { rerender, unmount } = render(at("c1", "card 4242 4242 4242 4242"));
     fireEvent.click(await screen.findByText("Save as a secret instead"));
-    fireEvent.click(screen.getByText("Cancel"));
+    fireEvent.click(await screen.findByText("Cancel"));
     rerender(at("c2", ""));
     expect(screen.queryByText("Put it back in the draft")).toBeNull();
     // Another page and back, it waits as the draft does.

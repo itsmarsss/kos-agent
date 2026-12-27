@@ -23,14 +23,22 @@ export class SecretsError extends Error {
   constructor(
     message: string,
     readonly status: number,
+    /** Past a try budget (429), how long until a try is free. */
+    readonly retryMs?: number,
   ) {
     super(message);
   }
 }
 
+/** A spent try budget: when a try is free again, in whole minutes. */
+export function tooManyWords(retryMs: number): string {
+  const minutes = Math.ceil(retryMs / 60_000);
+  return `Too many tries. Try again in ${minutes <= 1 ? "a minute" : `${minutes} minutes`}.`;
+}
+
 /** What a refusal says to the owner: the server's words as a sentence, or, past the passphrase try budget, when to try again. */
 export function refusal(err: unknown): string {
-  if (err instanceof SecretsError && err.status === 429) return "Too many tries. Wait a few minutes, then try again.";
+  if (err instanceof SecretsError && err.retryMs) return tooManyWords(err.retryMs);
   const words = err instanceof Error ? err.message : String(err);
   // The host's words start low ("that is not the vault's passphrase"); said on their own, they start as a sentence does.
   return words.charAt(0).toUpperCase() + words.slice(1);
@@ -47,7 +55,7 @@ async function call<T>(method: "GET" | "POST" | "PATCH" | "DELETE", path: string
     const refused = await readRefusal(res, path);
     // A label refused (taken, too long) goes under its field, as every form's name does.
     if (refused.field && refused.problem) throw new FieldError(refused.message, refused.field, refused.problem);
-    throw new SecretsError(refused.message, res.status);
+    throw new SecretsError(refused.message, res.status, refused.retryMs);
   }
   return (await res.json()) as T;
 }

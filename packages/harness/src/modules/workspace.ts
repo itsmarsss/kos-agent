@@ -182,14 +182,9 @@ export function adoptUnpinned(ws: Workspace, settings: ModuleSettings): { settin
   return { settings: next, adopted };
 }
 
-/**
- * The owner's own update of a module: one that was on stays on, pinned as
- * its folder is now. Gives the settings to keep, or nothing when it was off.
- */
-export function repinModule(ws: Workspace, settings: ModuleSettings, name: string): ModuleSettings | undefined {
-  if (!settings.enabled.includes(name)) return undefined;
-  const module = readWorkspaceModules(ws).modules.find((m) => m.manifest.name === name);
-  return module ? withModuleEnabled(settings, name, true, pinModule(ws, module)) : undefined;
+/** The owner's own update of a module: one that was on stays on, as what came. Gives the settings to keep, or nothing when it was off. */
+export function repinModule(settings: ModuleSettings, name: string, pin: ModulePin): ModuleSettings | undefined {
+  return settings.enabled.includes(name) ? withModuleEnabled(settings, name, true, pin) : undefined;
 }
 
 /** The modules that are on and unchanged since the owner switched them on: the ones that run. */

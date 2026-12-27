@@ -5,7 +5,7 @@ import { createInterface } from "node:readline/promises";
 import { Writable } from "node:stream";
 
 import type { KosClient } from "@kos/client";
-import { applyEnvMove, isContained, planEnvMove, SECRET_FIELDS, SECRET_KINDS, SECRET_REQUIRED, Vault, VaultError, Verifiers, type EnvMove, type SecretFieldName, type SecretKind, type SecretValues, type VaultStatus } from "@kos/harness";
+import { applyEnvMove, isContained, planEnvMove, SECRET_FIELDS, SECRET_KINDS, SECRET_REQUIRED, keepTokens, Vault, VaultError, VaultShut, Verifiers, withToken, type EnvMove, type KeptTokens, type McpServerConfig, type SecretFieldName, type SecretKind, type SecretValues, type VaultStatus } from "@kos/harness";
 
 import { envFilePath } from "./env.js";
 
@@ -91,6 +91,27 @@ async function piped(): Promise<string | undefined> {
 
 const list = (value: string | boolean | undefined): string[] => (typeof value === "string" ? value.split(",").map((v) => v.trim()).filter(Boolean) : []);
 
+/**
+ * MCP servers about to be written to mcp.json, each token in their headers
+ * kept in the vault instead: a passphrase vault asks for it here. `asked`
+ * names the one server whose token is typed, or piped on stdin.
+ */
+export async function serverTokens(servers: Record<string, McpServerConfig>, before: Record<string, McpServerConfig>, asked: string | undefined, cli: Pick<SecretsCli, "vault" | "ask" | "stdin" | "workspace"> = {}): Promise<KeptTokens> {
+  const vault = cli.vault ?? Vault.fromEnv(process.env, isContained(), cli.workspace);
+  const ask = cli.ask ?? prompt;
+  const token = asked === undefined ? undefined : ((await (cli.stdin ?? piped)()) ?? (await ask("Token: ", true))).trim();
+  if (token === "") throw new VaultError("invalid", "no token was given");
+  const given = token === undefined ? servers : { ...servers, [asked!]: withToken(servers[asked!]!, token) };
+  const keep = (): KeptTokens => keepTokens(vault, given, before);
+  try {
+    return keep();
+  } catch (err) {
+    if (!(err instanceof VaultShut) || err.state !== "locked" || !vault.hasPassphrase()) throw err;
+    await vault.unlock(await ask("Vault passphrase: ", true));
+    return keep();
+  }
+}
+
 export async function runSecrets(rest: string[], flags: Record<string, string | boolean>, cli: SecretsCli = {}): Promise<number> {
   const vault = cli.vault ?? Vault.fromEnv(process.env, isContained(), cli.workspace);
   const ask = cli.ask ?? prompt;
@@ -144,13 +165,12 @@ export async function runSecrets(rest: string[], flags: Record<string, string | 
       }
       case "status": {
         const s = vault.status();
-        out(`vault: ${s.state}${s.slots.length ? ` (${s.slots.join(", ")})` : ""}${s.problem ? `: ${s.problem}` : ""}`);
-        for (const device of s.devices ?? []) out(`  opens at login on ${device.name} (KOS for Mac)`);
+        out(`vault: ${s.state}${s.slots.length ? ` (${s.slots.join(", ")})` : ""}${s.problem || s.masking ? `: ${s.problem ?? s.masking}` : ""}`);
         const client = await cli.live?.();
-        if (client) {
-          const host = await client.get<VaultStatus>("/api/secrets/status");
-          out(`host: ${host.state}, ${host.scrubbed} masked since it started`);
-        }
+        const host = await client?.get<VaultStatus>("/api/secrets/status");
+        // Only the running host knows which of the vault's Macs are still paired.
+        for (const device of host?.devices ?? s.devices ?? []) out(`  opens at login on ${device.name} (KOS for Mac)${"standing" in device ? `, ${device.standing === "unpaired" ? "not paired with KOS now; it keeps its key until its slot is taken off" : "not seen yet"}` : ""}`);
+        if (host) out(`host: ${host.state}, ${host.scrubbed} masked since it started`);
         return 0;
       }
       case "unlock": {

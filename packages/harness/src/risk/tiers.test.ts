@@ -3,6 +3,10 @@ import { describe, expect, it } from "vitest";
 import { classifyRisk, RISKY, SAFE, type ToolRisk } from "./tiers.js";
 
 describe("classifyRisk", () => {
+  it("asks for any floor but safe, one that is no floor at all included", () => {
+    for (const floor of ["", "SAFE", Object, {}, null, 0]) expect(classifyRisk({ floor } as unknown as ToolRisk, {}).tier, String(floor)).toBe("risky");
+  });
+
   it("treats a missing risk as safe", () => {
     expect(classifyRisk(undefined, {})).toEqual({ tier: "safe", escalated: false });
   });

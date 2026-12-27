@@ -4,6 +4,7 @@ import { basename, dirname, extname, join, relative as pathRelative, sep } from 
 import { isOffice, officeNote, officeText } from "../files/office.js";
 import { isPdf, pdfText } from "../files/pdftext.js";
 import { foldedPath, type Workspace } from "../store/workspace.js";
+import { keptAtTop } from "../sandbox/topkept.js";
 
 /**
  * Browsing the workspace for the dashboard.
@@ -277,6 +278,16 @@ export function isReserved(root: string, rel: string): boolean {
   return isReservedName(firstSegment(rel)) || isReservedName(firstSegment(foldedPath(root, rel)));
 }
 
+/**
+ * Why nothing of KOS's own hand writes this path: it is at the workspace's
+ * top under a name kept there (sandbox/topkept.ts), as typed or as it lands
+ * on disk. A .env is as it was, for the tools' own rules.
+ */
+export function topRefusal(root: string, rel: string): string | undefined {
+  const top = [firstSegment(rel), firstSegment(foldedPath(root, rel))].map(foldName).find((name) => name !== ".env" && keptAtTop(name));
+  return top === undefined ? undefined : `${top} at the workspace's top is not written by KOS: programs it starts there take their settings from it. Put it in a project's folder`;
+}
+
 /** A workspace-relative path's first name, past any "." or empty segment, either slash. */
 export function firstSegment(path: string): string {
   return path.replace(/\\/g, "/").split("/").find((s) => s !== "" && s !== ".") ?? "";
@@ -293,6 +304,14 @@ export function managedPath(ws: Workspace, requestPath: unknown): { rel: string;
   return { rel, abs };
 }
 
+/** A path the manager may put something new at. */
+export function newPath(ws: Workspace, requestPath: unknown): { rel: string; abs: string } {
+  const placed = managedPath(ws, requestPath);
+  const kept = topRefusal(ws.root, placed.rel);
+  if (kept) throw new Error(kept);
+  return placed;
+}
+
 /** Something at the top level is part of the workspace's layout, not a thing to move. */
 export function refuseLayout(rel: string): void {
   if (!rel.includes("/")) throw new Error(`${rel} is part of the workspace's layout; manage what is inside it`);
@@ -301,7 +320,7 @@ export function refuseLayout(rel: string): void {
 /** Move or rename, never over something that exists. */
 export function renameEntry(ws: Workspace, from: unknown, to: unknown): { path: string } {
   const src = managedPath(ws, from);
-  const dst = managedPath(ws, to);
+  const dst = newPath(ws, to);
   refuseLayout(src.rel);
   if (!existsSync(src.abs)) throw new Error(`no such file: ${src.rel}`);
   if (existsSync(dst.abs)) throw new Error(`${dst.rel} already exists`);
@@ -389,7 +408,7 @@ export function copyEntry(ws: Workspace, from: unknown, to?: unknown): { path: s
   if (!existsSync(src.abs)) throw new Error(`no such file: ${src.rel}`);
   const parent = dirname(src.rel) === "." ? "" : dirname(src.rel);
   const target = typeof to === "string" && to ? to : `${parent ? `${parent}/` : ""}${uniqueName(ws, parent || ".", basename(src.rel))}`;
-  const dst = managedPath(ws, target);
+  const dst = newPath(ws, target);
   if (existsSync(dst.abs)) throw new Error(`${dst.rel} already exists`);
   if (dst.rel.startsWith(`${src.rel}/`)) throw new Error("a folder cannot be copied into itself");
   mkdirSync(dirname(dst.abs), { recursive: true });
@@ -398,7 +417,7 @@ export function copyEntry(ws: Workspace, from: unknown, to?: unknown): { path: s
 }
 
 export function makeDir(ws: Workspace, requestPath: unknown): { path: string } {
-  const { rel, abs } = managedPath(ws, requestPath);
+  const { rel, abs } = newPath(ws, requestPath);
   if (existsSync(abs)) throw new Error(`${rel} already exists`);
   mkdirSync(abs, { recursive: true });
   return { path: rel };

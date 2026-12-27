@@ -77,6 +77,17 @@ describe("remembering", () => {
   });
 });
 
+describe("the ask for a server in mcp.json", () => {
+  it("runs no tool and resumes no chat, on a yes or a no: the gate that asked acts on it", async () => {
+    const yes = deps(pending({ tool: "mcp.trust", args: "{}", conversationId: null, fullAccess: true }), false);
+    expect(await new Decisions(yes.d).approve(5, "owner", { surface: "dashboard" })).toMatchObject({ ok: true, message: "Approved. KOS starts the server now." });
+    expect(yes.log).toEqual(["approve:5:owner", "audit:mcp.trust:ok"]);
+    const no = deps(pending({ tool: "mcp.trust", args: "{}", conversationId: null, fullAccess: true }), false);
+    expect(await new Decisions(no.d).deny(5, "owner", { surface: "dashboard" })).toMatchObject({ ok: true });
+    expect(no.log.some((line) => /^(run|resume|lane):/.test(line))).toBe(false);
+  });
+});
+
 describe("approving", () => {
   it("releases a waiting turn and does nothing else", async () => {
     const { d, log } = deps(pending(), true);

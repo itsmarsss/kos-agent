@@ -15,7 +15,7 @@ import { shellBeyondAuto } from "../risk/shellauto.js";
 import { runCaptured, stopOf, type CapturedRun } from "../sandbox/capture.js";
 import { childEnv } from "../sandbox/env.js";
 import { GIT_CONTROL_WRITES, GIT_INFO_ATTRIBUTES, gitGlobalConfig, gitHeldOn, gitHoldEnv } from "../sandbox/githold.js";
-import { isContained, jailedCommand, kosSecretFiles, ownJailHolds, shutHomes, type JailOptions } from "../sandbox/jail.js";
+import { containerWall, isContained, jailedCommand, kosSecretFiles, ownJailHolds, readyJail, shutHomes, type JailOptions } from "../sandbox/jail.js";
 import { outsideScratch } from "./files.js";
 import { homeDirs, INTO_ANOTHER, placeFor, reachOutside, writeScope } from "./home.js";
 
@@ -145,6 +145,24 @@ export function refusedSocket(said: string): boolean {
   return said.split("\n").some((line) => /connect|socket/i.test(line) && /operation not permitted|\bEPERM\b/i.test(line) && /(?:^|[\s"'(=]|unix:\/\/)\/[^\s"')]+/.test(line));
 }
 
+/** What a command at the root is told when the container's sandbox refused it a name at the workspace's top. */
+export const TOP_REFUSED =
+  "In the container a command makes, renames and removes nothing at the workspace's own top, nor writes the dot-files and node_modules there: KOS's own files are beside them. For a new folder there, make it with files.mkdir, then run in it (git clone <url> <folder> takes an empty one). Change, move or remove what is there with files.edit, files.mv and files.rm. npm, pnpm and git over the top's own files do not work there: use a folder.";
+
+/** Whether a program's words say it was refused a file, as Landlock refuses one. */
+export function refusedAtTop(said: string): boolean {
+  return /permission denied|\bEACCES\b/i.test(said);
+}
+
+/** What Maintenance is told when SQLite could not open the live database, which it writes beside even to read. */
+export const DATABASE_READ_ONLY = "No command writes kos.sqlite in the container, so SQLite cannot open it live, and a cp of it can be torn. Read and repair it with the sql tool. For a whole copy open kos.snapshot.sqlite, made by KOS at its last backup.";
+
+/** What a command at the root is told of what the sandbox refused it, by its own words. */
+export function topHint(said: string): string | undefined {
+  if (/readonly database|unable to open database/i.test(said)) return DATABASE_READ_ONLY;
+  return refusedAtTop(said) ? TOP_REFUSED : undefined;
+}
+
 /**
  * Where a project's or a blob's command keeps its tools' caches: its home's
  * own cache folder. HOME is the workspace root, which such a command may not
@@ -162,6 +180,17 @@ export function cacheEnv(cache: string): Record<string, string> {
     GOMODCACHE: join(cache, "go", "mod"),
     CARGO_HOME: join(cache, "cargo"),
   };
+}
+
+/**
+ * What a command Landlock holds is given besides, for what worked before it
+ * did: pnpm keeps its locks in /tmp unless told a runtime folder, and uvx's
+ * tools and pnpm's store go to ~/.local, which a project's may not write.
+ */
+function landlockEnv(tmp: string, cache: string | undefined): Record<string, string> {
+  const wall = containerWall()?.holds;
+  if (wall === undefined || wall === "none") return {};
+  return { XDG_RUNTIME_DIR: tmp, ...(cache ? { XDG_DATA_HOME: join(cache, "share"), XDG_STATE_HOME: join(cache, "state") } : {}) };
 }
 
 /**
@@ -230,8 +259,9 @@ export async function runShell(
   // A home's own temp and caches, or the workspace's shared temp at the root; a read-only run's fresh temp inside it.
   const shared = opts.dirs?.tmp ?? join(opts.workspaceRoot, ".kos", "tmp");
   for (const dir of [shared, ...(opts.dirs ? [opts.dirs.cache] : [])]) mkdirSync(dir, { recursive: true });
+  await readyJail();
   const tmp = opts.readOnlyRun ? mkdtempSync(join(shared, "read-")) : shared;
-  const jail = opts.readOnlyRun
+  const jail: JailOptions = opts.readOnlyRun
     ? {
         workspaceRoot: opts.workspaceRoot,
         writes: [tmp],
@@ -250,9 +280,9 @@ export async function runShell(
           ...(opts.hidden ? { hidden: opts.hidden } : {}),
         };
   // A read-only run writes no cache; an approved one keeps its home's own.
-  const extra: Record<string, string> = opts.readOnlyRun ? { NPM_CONFIG_UPDATE_NOTIFIER: "false" } : opts.dirs ? cacheEnv(opts.dirs.cache) : {};
+  const extra: Record<string, string> = opts.readOnlyRun ? { NPM_CONFIG_UPDATE_NOTIFIER: "false" } : { ...(opts.dirs ? cacheEnv(opts.dirs.cache) : {}), ...landlockEnv(tmp, opts.dirs?.cache) };
   try {
-    return await runCaptured(jailedCommand(command, jail), {
+    return await runCaptured(jailedCommand(command, { ...jail, landlock: true }), {
       cwd: opts.cwd,
       // Git's program-naming settings pinned (fsmonitor, pager, editors, gpg,
       // attributes); hooks and transport too for a run nobody approved, read-only or Auto's.
@@ -270,6 +300,8 @@ export function createShellModule(options: ShellModuleOptions = {}): KosModule {
   const timeoutSeconds = options.timeoutSeconds ?? SHELL_TIMEOUT_SECONDS;
   const maxOutput = options.maxOutput ?? SHELL_MAX_OUTPUT;
   const contained = options.contained ?? isContained();
+  const wall = containerWall(contained)?.holds;
+  const walled = wall !== undefined && wall !== "none";
   const onMac = !contained && (options.platform ?? process.platform) === "darwin";
   return {
     manifest: {
@@ -289,10 +321,11 @@ export function createShellModule(options: ShellModuleOptions = {}): KosModule {
           description:
             "Run a shell command inside the workspace: git, pnpm, a build, a program. It cannot see the owner's home directory or write outside the workspace. Prefer the files, search and sql tools when one does the job, and python.run for a calculation or a short Python script, which runs at once without asking; use this for programs. " +
             (contained
-              ? "Every command asks the owner first, even one that only reads: nothing narrower than the container holds it. "
+              ? "Every command asks the owner first, even one that only reads. "
               : "A command line that only reads (ls, cat, grep, find, git status/log/diff, and the like, joined by pipes or &&) runs without asking, offline and unable to write; anything that writes, runs code or reaches the network asks the owner first. ") +
             "To see a project's packages, read package.json with files.read; pnpm and yarn ask. Output is capped; long runs time out. " +
-            (contained ? "" : "A program an earlier command left running is out of reach: the owner stops it, in a terminal. ") +
+            (walled ? "It has no /tmp and no terminal here: write temporary files in $TMPDIR. At the workspace's own top it changes the files and folders that are there but makes, renames and removes none: make a new folder with files.mkdir first, then clone, install or build in it; files.edit, files.mv and files.rm do the rest. " : "") +
+            (wall === "none" || wall === "part" ? "" : "A program an earlier command left running is out of reach: the owner stops it, in a terminal. ") +
             `In a project's or a blob's chat it writes only in your own folder and scratch/; writes: "${WIDE_WRITES}" lets it write anywhere in the workspace, which the owner is asked for by name. ` +
             (onMac ? `It reaches no unix socket outside the workspace, so no docker, tmux or ssh-agent, but with sockets: "${OUTSIDE_SOCKETS}", which the owner is asked for every time. ` : "") +
             "kos.sqlite, KOS's own database, is refused here, not asked about: jobs, chats, tasks, blobs and memory are read through cron.list, chats.list, tasks.list, blobs.list and memory.recall.",
@@ -323,7 +356,10 @@ export function createShellModule(options: ShellModuleOptions = {}): KosModule {
           const narrowed = writeScope(ws, ctx);
           const writes = wide(input) ? undefined : narrowed;
           // A project's or a blob's own temp and caches, even when it may write the whole workspace.
-          const dirs = narrowed ? homeDirs(ws, ctx) : undefined;
+          // So has one at the root where Landlock holds it, as HOME is the top it may not write.
+          await readyJail({ contained });
+          const landlocked = containerWall(contained)?.holds;
+          const dirs = narrowed || (landlocked && landlocked !== "none") ? homeDirs(ws, ctx) : undefined;
           for (const dir of writes ?? []) mkdirSync(dir, { recursive: true });
           // The database is unreadable to every command but Maintenance's own, whatever spelling or glob names it.
           const repairs = ctx.services?.callerProject?.() === MAINTENANCE.slug && guestOrigin() === undefined;
@@ -331,8 +367,11 @@ export function createShellModule(options: ShellModuleOptions = {}): KosModule {
           // A line judged read-only ran unasked, so it runs where the judgement cannot matter, as the line that judgement gives.
           const line = outside(input) ? undefined : readOnly(command);
           const result = await runShell(line ?? command, { workspaceRoot: ws.root, cwd, timeoutMs: seconds * 1000, maxOutput, readOnlyRun: line !== undefined, ...stopOf(turnStop.getStore()), ...(line === undefined && underAuto.getStore() ? { auto: true } : {}), ...(writes ? { writes } : {}), ...(outside(input) ? { outsideSockets: true } : {}), ...(hidden ? { hidden } : {}), ...(dirs ? { dirs } : {}) });
-          const hint = onMac && !outside(input) && result.exitCode !== 0 && refusedSocket(`${result.stderr}\n${result.stdout}`) ? { hint: turnTaint()?.tainted ? SOCKETS_SHUT : SOCKETS_HINT } : {};
-          return JSON.stringify({ ...result, ...hint });
+          const said = `${result.stderr}\n${result.stdout}`;
+          const failed = result.exitCode !== 0;
+          const socket = onMac && !outside(input) && failed && refusedSocket(said) ? (turnTaint()?.tainted ? SOCKETS_SHUT : SOCKETS_HINT) : undefined;
+          const hint = socket ?? (landlocked && landlocked !== "none" && !writes && line === undefined && failed ? topHint(said) : undefined);
+          return JSON.stringify({ ...result, ...(hint ? { hint } : {}) });
         },
         // Risky by floor, as the spec says; a line that provably only reads
         // runs as safe, since asking for every ls teaches the owner to say yes.
@@ -343,9 +382,9 @@ export function createShellModule(options: ShellModuleOptions = {}): KosModule {
         // command that writes, unless a guest's words started the work.
         {
           floor: "risky",
-          // In the container nothing narrower than the container holds a project's command to its folder, and the card says so.
-          why: () => (isContained() && writeScope(ws, ctx) ? "a command that may write anywhere in the workspace: only the container holds it" : "a command that may write"),
-          // In the container a read-only line has no jail narrower than the container, so it asks as any line does.
+          // In a container whose kernel has no Landlock a project's command is not held to its folder, and the card says so.
+          why: () => (containerWall(contained)?.holds === "none" && writeScope(ws, ctx) ? "a command that may write anywhere in the workspace: only the container holds it" : "a command that may write"),
+          // In the container a read-only line asks as any line does, whatever Landlock holds there.
           relax: (input) => !contained && !outside(input) && typeof input["command"] === "string" && readOnly(input["command"]) !== undefined,
           // Writing the whole workspace is its own ask, beyond Auto; run somewhere outside the turn's own folder, the card says where.
           reach: (input) => {

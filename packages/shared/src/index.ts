@@ -102,12 +102,14 @@ export {
   type SecretPolicy,
   type SecretRemember,
   type SecretSummary,
+  type SecretServer,
   type SecretSurface,
   type SecretUse,
   type SecretUseRow,
   type SecretValues,
   type VaultSlotKind,
   type VaultStatus,
+  sentInClear,
 } from "./secrets.js";
 
 export { BIDI, showInvisible, withoutUnseen } from "./invisible.js";
@@ -126,6 +128,7 @@ export {
   fullAccessElsewhere,
   CLIPBOARD_PREVIEW_MAX,
   CLIPBOARD_READ,
+  SERVER_TRUST,
   DETACHED_WORDS,
   type AskBar,
   type AskBarCategory,

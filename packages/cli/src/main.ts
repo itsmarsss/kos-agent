@@ -12,6 +12,9 @@ import {
   AuditLog,
   Kernel,
   MCP_CONFIG_FILE,
+  approveServers,
+  forgetServer,
+  turnOnServer,
   MODULES_DIR,
   SKILLS_DIR,
   SKILLS_KEY,
@@ -44,16 +47,18 @@ import {
   setMcpServerEnabled,
   updateModule,
   updateSkill,
+  UpdateAsk,
   MODULES_KEY,
   parseModuleSettings,
   repinModule,
+  tokenOf,
   upsertMcpServers,
   withSkillEnabled,
   type McpServerConfig,
   readWriteKey,
   writeKeyPath,
 } from "@kos/harness";
-import { deviceLoginUrl, googleSignInUrl } from "@kos/shared";
+import { deviceLoginUrl, googleSignInUrl, sentInClear } from "@kos/shared";
 
 import { KosClient, probeDaemon } from "@kos/client";
 import { runConnections } from "./connections.js";
@@ -73,7 +78,7 @@ import { bindRefusal } from "./bind.js";
 import { HOST_WAIT_MS, SHUTDOWN_MS, awaitNewHost, launchdStep } from "./lifecycle.js";
 import { runHost, waitForPortFree } from "./host.js";
 import { awaitOwnHost } from "./porttaken.js";
-import { runSecrets } from "./secrets.js";
+import { runSecrets, serverTokens } from "./secrets.js";
 import { runMemoryBackfill } from "./backfill.js";
 import { serveMemoryMcp } from "./memorymcp.js";
 import { runRemoteCommand } from "./remote.js";
@@ -436,7 +441,7 @@ async function cmdService(
 }
 
 /**
- * kos module install <git url | folder> [--name x] | update <name> | remove <name> | list
+ * kos module install <git url | folder> [--name x] | update <name> [--yes <word>] | remove <name> | list
  *
  * Against the workspace folder, not the running host: a module is files,
  * and the host reads modules/ fresh when asked. Installed is off; the
@@ -444,6 +449,7 @@ async function cmdService(
  */
 async function cmdModule(rootDir: string, rest: string[], flags: Record<string, string | boolean>): Promise<void> {
   const [sub, arg] = rest;
+  const yes = typeof flags.yes === "string" ? { yes: flags.yes } : {};
   const ws = Workspace.open(rootDir);
   try {
     if (sub === "install" && arg) {
@@ -452,12 +458,12 @@ async function cmdModule(rootDir: string, rest: string[], flags: Record<string, 
       return;
     }
     if (sub === "update" && arg) {
-      const made = await updateModule(ws, arg);
-      // Your own update: a module that was on stays on, pinned as it is now.
+      const made = await updateModule(ws, arg, yes);
+      // Your own update: a module that was on stays on, pinned as what came.
       const settings = new SettingsStore(ws.db);
-      const repinned = repinModule(ws, parseModuleSettings(settings.get(MODULES_KEY)), made.name);
+      const repinned = repinModule(parseModuleSettings(settings.get(MODULES_KEY)), made.name, made.pin);
       if (repinned) settings.set(MODULES_KEY, repinned);
-      console.log(`updated ${made.name}${made.origin ? ` from ${made.origin}` : ""}${repinned ? "; still on, pinned as it is now: restart its server from Settings, or kos restart" : ""}`);
+      console.log(`updated ${made.name}${made.origin ? ` from ${made.origin}` : ""}${repinned ? "; still on: restart its server from Settings, or kos restart" : ""}`);
       return;
     }
     if (sub === "remove" && arg) {
@@ -469,16 +475,17 @@ async function cmdModule(rootDir: string, rest: string[], flags: Record<string, 
       const { modules, invalid } = readWorkspaceModules(ws);
       if (modules.length === 0 && invalid.length === 0) console.log(`no modules under ${MODULES_DIR}/`);
       for (const m of modules) {
-        const origin = await originOf(ws.resolve(m.dir));
+        const origin = originOf(ws, "modules", m.manifest.name);
         console.log(`${m.manifest.name}  ${m.manifest.blueprint ? "blueprint" : "server"}  ${m.manifest.description}${origin ? `  (${origin})` : ""}`);
       }
       for (const bad of invalid) console.log(`${bad.name}  invalid: ${bad.reason}`);
       return;
     }
-    console.error("usage: kos module install <git url | folder> [--name x] | update <name> | remove <name> | list");
+    console.error("usage: kos module install <git url | folder> [--name x] | update <name> [--yes <word>] | remove <name> | list");
     process.exitCode = 1;
   } catch (err) {
     console.error(err instanceof Error ? err.message : String(err));
+    if (err instanceof UpdateAsk) console.error(`To go ahead: kos module update ${arg} --yes ${err.yes}`);
     process.exitCode = 1;
   } finally {
     ws.close();
@@ -526,6 +533,7 @@ async function cmdFiles(rootDir: string, rest: string[], flags: Record<string, s
 /** `kos skill ...`: the same four verbs as a module, for a skill. */
 async function cmdSkill(rootDir: string, rest: string[], flags: Record<string, string | boolean>): Promise<void> {
   const [sub, arg] = rest;
+  const yes = typeof flags.yes === "string" ? { yes: flags.yes } : {};
   const ws = Workspace.open(rootDir);
   try {
     if (sub === "install" && arg) {
@@ -540,7 +548,7 @@ async function cmdSkill(rootDir: string, rest: string[], flags: Record<string, s
       return;
     }
     if (sub === "update" && arg) {
-      const made = await updateSkill(ws, arg);
+      const made = await updateSkill(ws, arg, yes);
       console.log(`updated ${made.name}${made.origin ? ` from ${made.origin}` : ""}`);
       return;
     }
@@ -554,16 +562,17 @@ async function cmdSkill(rootDir: string, rest: string[], flags: Record<string, s
       const off = new Set(parseSkillSettings(new SettingsStore(ws.db).get(SKILLS_KEY)).disabled);
       if (skills.length === 0 && invalid.length === 0) console.log(`no skills under ${SKILLS_DIR}/`);
       for (const s of skills) {
-        const origin = await originOf(ws.resolve(s.dir));
+        const origin = originOf(ws, "skills", s.manifest.name);
         console.log(`${s.manifest.name}  ${s.manifest.kind}  ${off.has(s.manifest.name) ? "off" : "on"}  ${s.manifest.description}${origin ? `  (${origin})` : ""}`);
       }
       for (const bad of invalid) console.log(`${bad.name}  invalid: ${bad.reason}`);
       return;
     }
-    console.error("usage: kos skill install <git url | folder> [--name x] | update <name> | remove <name> | list");
+    console.error("usage: kos skill install <git url | folder> [--name x] | update <name> [--yes <word>] | remove <name> | list");
     process.exitCode = 1;
   } catch (err) {
     console.error(err instanceof Error ? err.message : String(err));
+    if (err instanceof UpdateAsk) console.error(`To go ahead: kos skill update ${arg} --yes ${err.yes}`);
     process.exitCode = 1;
   } finally {
     ws.close();
@@ -578,7 +587,7 @@ async function cmdSkill(rootDir: string, rest: string[], flags: Record<string, s
 async function cmdMcp(rootDir: string, rest: string[], flags: Record<string, string | boolean>): Promise<void> {
   const [sub, arg] = rest;
   const usage =
-    'usage: kos mcp add <name> (--command "<cmd args>" | --url <url>) [--risk safe] | add --json \'<config>\' | list | enable <name> | disable <name> | remove <name>';
+    'usage: kos mcp add <name> (--command "<cmd args>" | --url <url> [--token]) [--risk safe] | add --json \'<config>\' | list | enable <name> | disable <name> | remove <name>';
   const apply = async (): Promise<void> => {
     const live = await resolveLiveClient(rootDir);
     if (!live) {
@@ -608,19 +617,31 @@ async function cmdMcp(rootDir: string, rest: string[], flags: Record<string, str
         servers = serversFromJson(entry, arg);
       }
       if (Object.keys(servers).length === 0) throw new Error("no server in that: it needs a name and a command or a url");
-      const added = upsertMcpServers(rootDir, servers);
-      console.log(`added ${added.join(", ")} to ${MCP_CONFIG_FILE}; tools are risky until floored safe in the file's "tools" map`);
+      if (typeof flags.token === "string") throw new Error("a token is typed when asked, or piped: never on the command line, which the shell keeps");
+      const kept = await serverTokens(servers, readMcpConfig(rootDir).servers, flags.token === undefined ? undefined : arg, { workspace: rootDir });
+      ({ servers } = kept);
+      try {
+        approveServers(rootDir, servers);
+        upsertMcpServers(rootDir, servers);
+      } catch (err) {
+        kept.undo();
+        throw err;
+      }
+      console.log(`added ${Object.keys(servers).join(", ")} to ${MCP_CONFIG_FILE}; tools are risky until floored safe in the file's "tools" map`);
+      for (const [name, server] of Object.entries(servers)) if (tokenOf(server) && sentInClear(server.url ?? "")) console.log(`${name}: its token is sent unencrypted`);
       await apply();
       return;
     }
     if ((sub === "enable" || sub === "disable") && arg) {
       if (!setMcpServerEnabled(rootDir, arg, sub === "enable")) throw new Error(`no server named ${arg} in ${MCP_CONFIG_FILE}`);
+      if (sub === "enable") turnOnServer(rootDir, arg);
       console.log(`${arg} ${sub}d`);
       await apply();
       return;
     }
     if (sub === "remove" && arg) {
       if (!removeMcpServer(rootDir, arg)) throw new Error(`no server named ${arg} in ${MCP_CONFIG_FILE}`);
+      forgetServer(rootDir, arg);
       console.log(`removed ${arg}`);
       await apply();
       return;
@@ -638,7 +659,7 @@ async function cmdMcp(rootDir: string, rest: string[], flags: Record<string, str
         const s = servers[name]!;
         const where = s.command ? [s.command, ...(s.args ?? [])].join(" ") : (s.url ?? "");
         const up = status[name];
-        const state = s.enabled === false ? "off" : up?.connected ? `connected, ${up.tools?.length ?? 0} tools` : up?.error ? `not connected (${up.error})` : "on";
+        const state = s.enabled === false ? "off" : up?.approval?.state === "waiting" ? "waits for your yes in the Inbox" : up?.approval?.state === "refused" ? "off, you said no" : up?.approval?.state === "unreadable" ? "off, ~/.kos/servers.json cannot be read" : up?.connected ? `connected, ${up.tools?.length ?? 0} tools` : up?.error ? `not connected (${up.error})` : "on";
         console.log(`${name}  ${s.risk ?? "risky"}  ${state}  ${where}`);
       }
       return;
@@ -796,7 +817,7 @@ async function main(): Promise<void> {
   const rootDir = workspaceDir(flags.workspace);
 
   if (command === "doctor") {
-    console.log(await runDoctor({ workspace: rootDir }));
+    console.log(await runDoctor({ workspace: rootDir, hostWall: async () => (await (await resolveLiveClient(rootDir))?.client.status())?.host?.commands }));
     return;
   }
 

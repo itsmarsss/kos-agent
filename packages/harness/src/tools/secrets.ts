@@ -442,7 +442,7 @@ export function createSecretsModule(deps: SecretsToolsDeps): KosModule {
           name: "secrets.list",
           description:
             "The owner's saved secrets (logins, cards, API keys, notes), by handle: label, kind, the fields each holds, a hint " +
-            "(never a value), where it may be used (sites, payment frames, apps, API hosts), and whether it can be filled on " +
+            "(never a value), where it may be used (sites, payment frames, apps, API hosts, MCP servers), and whether it can be filled on " +
             "the page your tab is on now (usableHere). You never see a value: fill one with secrets.fill, type one on the owner's " +
             "Mac with secrets.type (into an app the secret names), send an API key with " +
             "{{secret:<handle>}} in an http.fetch header. Never ask the owner to type a password, a card or a key in the chat; " +
@@ -471,6 +471,7 @@ export function createSecretsModule(deps: SecretsToolsDeps): KosModule {
               ...(s.use.web.frames.length ? { frames: s.use.web.frames } : {}),
               ...(s.use.apps.length ? { apps: s.use.apps } : {}),
               ...(s.use.http.hosts.length ? { hosts: s.use.http.hosts } : {}),
+              ...(s.use.mcp ? { servers: s.use.mcp.servers.map((m) => m.name) } : {}),
               ask: s.policy.ask,
               ...(here ? { usableHere: originAllowed(here, s.use.web.origins) } : {}),
             }));

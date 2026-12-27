@@ -51,6 +51,15 @@ describe("secret placement", () => {
     });
   });
 
+  it("finds a secret whatever case its reference is in, and judges it as the one it is", () => {
+    const reg = new SecretsRegistry({ mail: "mail-key-value" });
+    const asked: string[] = [];
+    const slots = { paths: ["headers.*"], admit: (name: string) => void asked.push(name) };
+    expect(placeSecrets("t", { headers: { k: "{{secret:MAIL}}" } }, slots, reg)).toEqual({ input: { headers: { k: "mail-key-value" } } });
+    expect(asked).toEqual(["mail"]);
+    expect(secretsNamed("{{secret:MAIL}} {{Secret:mail}}")).toEqual(["mail"]);
+  });
+
   it("names the secrets a call uses, each once", () => {
     expect(secretsNamed({ a: "{{secret:x}} {{secret:y}}", b: ["{{secret:x}}"] })).toEqual(["x", "y"]);
   });

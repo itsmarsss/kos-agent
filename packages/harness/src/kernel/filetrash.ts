@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import { basename, dirname, extname, join } from "node:path";
 
 import type { Workspace } from "../store/workspace.js";
-import { managedPath, refuseLayout } from "./files.js";
+import { managedPath, newPath, refuseLayout } from "./files.js";
 
 /**
  * The owner's trash for files, as the Artifacts page has one for artifacts.
@@ -98,7 +98,7 @@ function freeName(ws: Workspace, rel: string): string {
 export function restoreEntry(ws: Workspace, id: unknown): { path: string } {
   const item = itemOf(ws, id);
   const { rel } = managedPath(ws, item.path);
-  const target = managedPath(ws, freeName(ws, rel));
+  const target = newPath(ws, freeName(ws, rel));
   mkdirSync(dirname(target.abs), { recursive: true });
   const holder = join(trashDir(ws), item.id);
   renameSync(join(holder, item.name), target.abs);

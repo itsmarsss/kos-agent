@@ -363,6 +363,13 @@ docker compose ps        # healthy, once /api/health answers the token
 docker compose exec kos node packages/cli/dist/main.js status
 ```
 
+Commands and Python runs are kept from KOS's keys by the host kernel's
+Landlock, with nothing to install: all of it from Linux 6.12, part of it
+from 5.19. `uname -r; cat /sys/kernel/security/lsm` on the host
+shows both, `landlock` among the names. Settings, System says how far they
+are held, under Sandbox, and `kos doctor` why when they are not
+([security.md](security.md), The container on a VM).
+
 In the container, keys go in the env file on the host followed by
 `docker compose up -d`. Settings, Models writes only to `/tmp/kos.env`
 inside the container (`KOS_ENV_FILE`, pinned by the image and the compose
@@ -528,7 +535,9 @@ reading what changed, whenever an update changes it. `scripts/vm/setup.sh`
 does all of this and installs `/usr/local/bin/kosc` (Compose through sudo,
 with the build's version); use that, not an alias. Clone the checkout as
 root (`sudo git clone ... /srv/kos/src`), never as your own user: the
-updater refuses a checkout that is not root's.
+updater refuses a checkout that is not root's. Your own additions go in
+`/srv/kos/deploy/docker-compose.local.yml`, which no update touches
+([vm.md](vm.md), Your own Compose file).
 
 **The env file.** `/srv/kos/env`, root's, mode 0600, outside the checkout:
 

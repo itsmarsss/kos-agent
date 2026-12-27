@@ -1,6 +1,7 @@
 // When scripts/vm/update.sh updates and what it refuses: requests and the night, GitHub's checks, the checkout, the Compose
 // project, its own files. What it does with the image is updateimages.test.mjs.
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -592,6 +593,167 @@ describe.skipIf(!runnable)("scripts/vm/update.sh", { timeout: 60_000 }, () => {
     request();
     tick();
     expect(status().last).toMatchObject({ result: "updated", to: NEW });
+  });
+
+  describe("the owner's own Compose file", () => {
+    const local = () => join(root, "srv/kos/deploy/docker-compose.local.yml");
+    const BODY = "services:\n  kos:\n    networks: [default, other-app]\n";
+    let asks = 0;
+    /** An Update now to a commit that passed, KOS idle. */
+    const ask = () => {
+      passed(NEW);
+      idle();
+      request({ v: 1, action: "update", at: Date.now() + ++asks, by: "dashboard" });
+      const { code, out } = tick();
+      expect(code, out).toBe(0);
+    };
+    const held = (words) => {
+      expect(calls()).not.toMatch(/kosc (build|up)/);
+      expect(status().last).toMatchObject({ result: "held", to: NEW });
+      expect(status().last.error).toContain(words);
+    };
+    /** The owner's `kosc up -d`: KOS's container started with the file as it is. */
+    const start = () => put("running-own", existsSync(local()) ? `${createHash("sha256").update(readFileSync(local())).digest("hex")}\n` : "\n");
+    const UNSTARTED = "the running KOS was not started with /srv/kos/deploy/docker-compose.local.yml as it is now (added, changed or removed); run kosc up -d";
+    /** The project as Compose resolves it with the file there. */
+    const joined = () => {
+      const compose = structuredClone(GOOD_COMPOSE);
+      compose.services.kos.networks = { default: null, "other-app": null };
+      compose.networks = { default: { name: "kos" }, "other-app": { name: "other-app", external: true } };
+      put("compose.json", JSON.stringify(compose));
+    };
+
+    it("holds updates while it is added, changed or removed unsealed, and a seal takes each", () => {
+      // The environment is left out of the resolved project: the file's own bytes are sealed, so this is seen too.
+      for (const change of [
+        () => writeFileSync(local(), BODY),
+        () => writeFileSync(local(), `${BODY}    environment: { NODE_OPTIONS: --require=/x }\n`),
+        () => rmSync(local()),
+      ]) {
+        change();
+        ask();
+        held("/srv/kos/deploy/docker-compose.local.yml was added, changed or removed since it was sealed; read it, then run kos-update seal");
+        expect(tick("seal", {}).code).toBe(0);
+      }
+      ask();
+      expect(status().last).toMatchObject({ result: "updated", to: NEW });
+    });
+
+    it("updates with it once it is sealed", () => {
+      writeFileSync(local(), BODY);
+      joined();
+      put("networks", "bridge\nother-app\n");
+      expect(tick("seal").code).toBe(0);
+      start();
+      expect(modeOf("srv/kos/deploy/local.seal")).toBe("600");
+      ask();
+      expect(status().last).toMatchObject({ result: "updated", to: NEW });
+      expect(readFileSync(local(), "utf8")).toBe(BODY);
+    });
+
+    it("holds updates until KOS was started with it as sealed, and a seal says so too", () => {
+      for (const change of [
+        () => writeFileSync(local(), BODY),
+        () => writeFileSync(local(), `${BODY}# changed\n`),
+        () => rmSync(local()),
+      ]) {
+        change();
+        const sealed = tick("seal");
+        expect(sealed.code, sealed.out).toBe(0);
+        expect(sealed.out).toContain(UNSTARTED);
+        ask();
+        held(UNSTARTED);
+        start();
+        expect(tick("seal").out).not.toContain("kosc up -d");
+      }
+      ask();
+      expect(status().last).toMatchObject({ result: "updated", to: NEW });
+    });
+
+    it("does not hold for it while KOS is not there to start", () => {
+      writeFileSync(local(), BODY);
+      rmSync(stub("running-image"));
+      expect(tick("seal").out).not.toContain("kosc up -d");
+    });
+
+    it("is not sealed while the installed kosc does not load it", () => {
+      writeFileSync(local(), BODY);
+      put("old-kosc", "");
+      const { code, out } = tick("seal");
+      expect(code).toBe(1);
+      expect(out).toContain("the installed kosc does not load /srv/kos/deploy/docker-compose.local.yml; run setup.sh --auto-update");
+      expect(existsSync(join(root, "srv/kos/deploy/local.seal"))).toBe(false);
+    });
+
+    it("is named by a rollback that had it in place", () => {
+      writeFileSync(local(), BODY);
+      expect(tick("seal").code).toBe(0);
+      start();
+      put("unhealthy", `sha256:image-of-${NEW}\n`);
+      ask();
+      expect(status().last).toMatchObject({ result: "failed", to: NEW });
+      expect(status().last.error).toBe("rolled back to the image KOS ran before: KOS did not answer within 0s of starting on 2222222, with /srv/kos/deploy/docker-compose.local.yml in place");
+    });
+
+    it("says Docker does not answer, not that a network is gone, and holds when the networks cannot be read", () => {
+      writeFileSync(local(), BODY);
+      joined();
+      expect(tick("seal").code).toBe(0);
+      start();
+      put("docker-down", "");
+      ask();
+      held("Docker did not say whether the network other-app exists");
+      rmSync(stub("docker-down"));
+      put("networks", "other-app\n");
+      put("networks-unread", "");
+      ask();
+      held("the networks of the Compose project could not be read");
+    });
+
+    it("says why kosc refuses it, and seals nothing", () => {
+      put("refused", "kosc: refusing the owner's Compose file: /srv/kos/deploy/docker-compose.local.yml is not root's\n");
+      ask();
+      held("refusing the owner's Compose file: /srv/kos/deploy/docker-compose.local.yml is not root's");
+      const sealed = tick("seal");
+      expect(sealed.code).toBe(1);
+      expect(sealed.out).toContain("docker-compose.local.yml is not root's");
+    });
+
+    it("stops before the build when an external network it joins is gone", () => {
+      writeFileSync(local(), BODY);
+      joined();
+      expect(tick("seal").code).toBe(0);
+      ask();
+      held("the Docker network other-app, which KOS joins, does not exist");
+      expect(calls()).not.toMatch(/^docker (stop|rm|tag) /m);
+      expect(readFileSync(stub("running-image"), "utf8").trim()).toBe("sha256:image-of-old");
+      // Nothing of this machine's failed: a night does not count it.
+      expect(hostState()).not.toContain("fail_count");
+    });
+
+    it("stops before the restart when the network went once the image was built", () => {
+      writeFileSync(local(), BODY);
+      joined();
+      put("networks", "other-app\n");
+      expect(tick("seal").code).toBe(0);
+      start();
+      passed(NEW);
+      busy();
+      request();
+      tick();
+      expect(calls()).toContain("kosc build");
+      expect(status().state).toBe("waiting");
+      put("networks", "bridge\n");
+      ask();
+      expect(calls()).not.toContain("kosc up");
+      expect(status().last).toMatchObject({ result: "held", to: NEW });
+      expect(status().last.error).toContain("other-app");
+      // It is back: the image built is started, with no second build.
+      put("networks", "other-app\n");
+      ask();
+      expect(status().last).toMatchObject({ result: "updated", to: NEW });
+      expect(calls().match(/kosc build/g)).toHaveLength(1);
+    });
   });
 
   it("runs no git as root once the checkout's config or hooks changed, and none of their code", () => {

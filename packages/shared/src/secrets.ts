@@ -19,6 +19,14 @@ export interface SecretBilling {
   country?: string;
 }
 
+/** An MCP server a secret is bound to. */
+export interface SecretServer {
+  /** Its name in mcp.json, in lowercase. */
+  name: string;
+  /** Its address when it was bound, without a query (`https://mail.example.com/mcp`): at any other it gets nothing. Absent for one KOS starts from a command. */
+  at?: string;
+}
+
 /** Where a secret may be used. */
 export interface SecretUse {
   /** Sites a form may be filled on: exact `https://host[:port]` or `https://*.example.com`; `http://localhost` alone may be plain. */
@@ -27,6 +35,8 @@ export interface SecretUse {
   apps: string[];
   /** API hosts http.fetch may send it to, and how. */
   http: { hosts: string[]; as?: "bearer" | "basic" };
+  /** MCP servers in mcp.json whose env, headers or url may carry it: naming one is the owner's yes to that server's start. Absent is none. */
+  mcp?: { servers: SecretServer[] };
   /**
    * The key KOS itself runs on, by its name in the harness: a route's
    * provider (`openai`, `anthropic`, `custom`, `classifier`, `cohere`), a
@@ -93,14 +103,22 @@ export type VaultSlotKind = "keyfile" | "passphrase" | "device";
 export interface VaultStatus {
   state: "absent" | "locked" | "ready";
   slots: VaultSlotKind[];
-  /** The device slots: each a KOS for Mac that opens the vault while its owner is logged in. */
-  devices?: { id: string; name: string }[];
+  /**
+   * The device slots: each a KOS for Mac that opens the vault while its owner
+   * is logged in. `device` is the paired one that holds its key; without it,
+   * `standing` says no Mac paired now does, or that one has not told KOS its
+   * key and may. Either way the slot stays, a sealed copy of the vault's key
+   * for that Mac, until it is taken off.
+   */
+  devices?: { id: string; name: string; device?: string; standing?: "unpaired" | "unseen" }[];
   /** Whether the KOS for Mac on this computer can open the vault at login: its name, or why not. Absent without computer use. */
   mac?: { name: string } | { reason: string };
   /** Values the scrubber has masked since the host started. */
   scrubbed: number;
   /** Why a vault that is there is not ready, when it is not the passphrase it waits for. */
   problem?: string;
+  /** Why a locked vault masks by shape alone, not by its values; opening it puts that right, and an open one says why it could not. */
+  masking?: string;
   /** Why KOS for Mac did not open a locked vault at login; the passphrase still does. */
   atLogin?: string;
 }
@@ -210,4 +228,14 @@ export function codeProblem(raw: string): string | undefined {
   if (typed.length > CODE_MAX) return `A code is at most ${CODE_MAX} characters.`;
   if (!/^[A-Za-z0-9-]+$/.test(typed)) return "A code is letters, digits and dashes.";
   return undefined;
+}
+
+/** Whether a URL is one a token crosses a network to in the clear: http, to anything but this computer. */
+export function sentInClear(url: string): boolean {
+  try {
+    const { protocol, hostname } = new URL(url);
+    return protocol === "http:" && hostname !== "localhost" && !hostname.endsWith(".localhost") && !/^127(\.\d+){3}$/.test(hostname) && hostname !== "[::1]";
+  } catch {
+    return false;
+  }
 }
