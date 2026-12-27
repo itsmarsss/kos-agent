@@ -2,7 +2,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { READY, base, call, devtools, events, lines, openPage, outOfReach, popup, site, startExtension, stopExtension, until } from "../test/extensionrig.js";
+import { READY, base, call, devtools, events, forgotten, lines, openPage, outOfReach, popup, site, startExtension, stopExtension, until } from "../test/extensionrig.js";
 
 /**
  * The side panel's header (kit ChatHead) in a real Chrome, against a KOS
@@ -91,14 +91,17 @@ describe.skipIf(!READY)("the side panel's header", () => {
     await settles(HEAD, ["KOS", NAME, "Read outside text"], "outside text");
     await shoot("outside");
 
-    // The globe's menu: the chat trusted again, by the command every surface has.
+    // The globe's menu: the chat trusted again, by a call of its own.
     const marks = await read<{ x: number; y: number }>(`(() => { const r = document.querySelector(".chat-head-marks").getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
     for (const type of ["mousePressed", "mouseReleased"]) await devtools.send("Input.dispatchMouseEvent", { type, ...marks, button: "left", clickCount: 1 }, panel);
     await settles(`document.querySelector(".kos-menu")?.innerText.replace(/\\s+/g, " ").trim() ?? ""`, "Read outside text Trust this chat again", "the menu");
     await shoot("card");
     await read(`document.querySelector(".kos-menu-row").click()`);
-    await until(() => events.some((e) => e.name === "chat.send" && e.data["text"] === "/trust"));
-    await show({ notice: { text: "This chat is trusted again.", said: "/trust" } });
+    await until(() => events.some((e) => e.name === "chat.trust" && e.data["chat"] === "c1"));
+    // No Stop is lifted by it: only the owner's own words to KOS are kept as said.
+    expect(await read(`chrome.storage.session.get("stops").then((kept) => kept.stops?.saidAt ?? {})`)).toEqual({});
+    expect(events.some((e) => e.name === "chat.send")).toBe(false);
+    await show({ notice: { text: "Trusted again." } });
     await settles(HEAD, ["KOS", NAME, ""], "trusted again");
     await show();
 
@@ -134,5 +137,16 @@ describe.skipIf(!READY)("the side panel's header", () => {
     await settles(`document.querySelectorAll(".kos-picker option").length`, 2, "two to pick from");
     expect(await read(`document.querySelector(".kos-picker > span").textContent`)).toMatch(/^KOS · /);
     await shoot("several");
+
+    // KOS lets the pairing go: why is under the header, with what mends it.
+    for (const [id, line] of lines) {
+      forgotten.add(id);
+      line.close(1001, "KOS is stopping");
+    }
+    await settles(`document.querySelector(".kos-picker > span").textContent`, "Not connected", "its pairing gone");
+    await settles(`document.querySelector(".panel-trouble")?.innerText.replace(/\\s+/g, " ").trim() ?? ""`, "Unknown device: KOS has no device by this id; pair again. Pair again", "why");
+    await shoot("refused");
+    await read(`void (chrome.action.openPopup = () => ((window.OPENED = true), Promise.resolve()), document.querySelector(".panel-trouble button").click())`);
+    expect(await read("window.OPENED")).toBe(true);
   }, 90_000);
 });

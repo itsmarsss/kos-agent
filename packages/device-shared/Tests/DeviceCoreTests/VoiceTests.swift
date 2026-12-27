@@ -283,7 +283,7 @@ struct VoiceRulesTests {
     box.add("open it", during)
     #expect(box.mark?.duringSession == true && Set(box.mark?.at ?? []) == Set(alone.at + during.at))
     let kept = Said.kept(during)
-    #expect(kept.spoken && kept.duringSession && kept.handsBack && !kept.byVoice && !kept.aloud && !VoiceCommand.liftsStop(spoken: kept.spoken))
+    #expect(kept.spoken && kept.duringSession && kept.handsBack && !kept.byVoice && !kept.aloud && !VoiceCommand.liftsStop(spoken: kept.spoken, words: "go on"))
     #expect(!Said.typed.aloud && Said.heard(duringSession: false, byHand: true).aloud)
   }
 
@@ -311,8 +311,10 @@ struct VoiceRulesTests {
   }
 
   @Test func onlyTypedWordsLiftAStop() {
-    #expect(VoiceCommand.liftsStop(spoken: false))
-    #expect(!VoiceCommand.liftsStop(spoken: true))
+    #expect(VoiceCommand.liftsStop(spoken: false, words: "go on"))
+    #expect(!VoiceCommand.liftsStop(spoken: true, words: "go on"))
+    // A chat trusted again loosens that alone.
+    #expect(!VoiceCommand.liftsStop(spoken: false, words: "/trust"))
   }
 
   @Test func theTalkKeyIsKOSsOnlyWhileItHoldsIt() {

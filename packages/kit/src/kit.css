@@ -1461,6 +1461,7 @@ button.status-chip:focus-visible { outline: 2px solid var(--accent); outline-off
 .chat-head-kos[data-tone="muted"] { color: var(--muted); }
 .chat-head-name { display: flex; align-items: center; gap: 3px; height: 18px; margin: 0; font-size: var(--text-base); line-height: 18px; font-weight: 400; letter-spacing: 0; color: var(--muted); outline: none; transition: color var(--hover); }
 .chat-head-name > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-head-name:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: var(--r-xs); }
 .chat-head-chevron { display: inline-flex; flex: none; }
 .chat-head-chevron svg { stroke-width: 2.2; }
 @media (hover: hover) { .chat-head-open:hover ~ .chat-head-words .chat-head-name { color: var(--text); } }

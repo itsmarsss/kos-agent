@@ -16,7 +16,7 @@ extension ChatModel {
     case .connecting, nil: return .connecting
     case .offline: return .away
     case .disconnected: return .off
-    case .untrusted, .replaced, .outdated: return .refused
+    case .untrusted, .addressRefused, .replaced, .outdated: return .refused
     }
   }
 
@@ -49,6 +49,7 @@ public struct ChatHeadBar<Who: View, Acts: View>: View {
   private let acts: Acts
   @State private var card: Bool
   @State private var hovering = false
+  @AccessibilityFocusState private var named: Bool
 
   /// `open`: the chats are up. `rows` is how tall a row of the marks' menu is: `tap` on a phone. `waiting` brings what waits on the owner into sight. `who` is drawn for line one's words,
   /// where there are several KOS to choose from. `card`: the marks' menu is up from the first, for a picture. `acts` are the
@@ -105,6 +106,7 @@ public struct ChatHeadBar<Who: View, Acts: View>: View {
       .onHover { hovering = $0 }
       .pointingHand()
       .accessibilityLabel("Chats, \(chat.headName)")
+      .accessibilityFocused($named)
       #if os(macOS)
         .help("Switch chat")
       #endif
@@ -159,7 +161,11 @@ public struct ChatHeadBar<Who: View, Acts: View>: View {
       Text(ChatHead.Words.outside).font(.kos(.dense)).foregroundStyle(Theme.muted).padding(.horizontal, Look.Menu.inset).padding(.vertical, Look.Menu.head)
         // The menu's own name to VoiceOver.
         .accessibilityHidden(true)
-      verb(ChatHead.Words.trust) { chat.say("/trust") }
+      verb(ChatHead.Words.trust) {
+        chat.trust()
+        // The mark it was pressed from goes with what it marked.
+        named = true
+      }
       if row.hand > 0 { verb(waits(row), act: waiting) }
     }
     .padding(Look.Menu.pad)
@@ -226,7 +232,7 @@ public struct ChatHeadButton: View {
       Image(systemName: symbol)
         .font(.kos(.title))
         .foregroundStyle(!enabled ? Theme.faint : hovering ? (final ? Theme.danger : Theme.text) : Theme.muted)
-        .frame(width: Self.width, height: ChatHead.Look.tap)
+        .frame(width: ChatHead.Look.tap, height: ChatHead.Look.tap)
         .contentShape(Rectangle())
     }
     .buttonStyle(.plain)
@@ -238,11 +244,4 @@ public struct ChatHeadButton: View {
       .help(label)
     #endif
   }
-
-  #if os(iOS)
-  private static let width = ChatHead.Look.tap
-  #else
-  // Two of them end the Mac's: a pointer's, nearer to each other.
-  private static let width: CGFloat = 36
-  #endif
 }

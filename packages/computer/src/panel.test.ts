@@ -2,7 +2,7 @@ import { generateKeyPairSync } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 
 import { attendance, openDatabase, type ApiRequest, type AuditEntry, type ChatEvent, type InboundMessage, type ModuleContext } from "@kos/harness";
-import { ASK, type ChatMode } from "@kos/shared";
+import { ASK, TRUSTED_AGAIN, type ChatMode } from "@kos/shared";
 
 import { OwnerChrome } from "./chrome.js";
 import { FakeDevice } from "./device.fixture.js";
@@ -52,6 +52,7 @@ function setup(opts: { halted?: boolean; place?: PanelPlace; pictures?: Record<n
       { id: "chrome:owner", title: "Chrome", updatedAt: 2 },
       { id: "cm1:owner", title: "Trip plan", updatedAt: 1 },
     ],
+    trust: (c) => outside.delete(c),
     switchTo: (id) => {
       if (id !== "cm1:owner") return false;
       chat = { id, title: "Trip plan" };
@@ -1135,6 +1136,44 @@ describe("a Chrome's side panel", () => {
       { chat: "cm1:owner", conversation: "cm1:owner", held: true },
       { chat: "cm1:owner", conversation: "cm1:owner", held: false },
     ]);
+  });
+
+  it("trusts the chat named, by its own call, and says so where it was pressed; no chat of another's", async () => {
+    const { panel, pair, setChat, outside } = setup();
+    const chrome = pair();
+    const heard: string[] = [];
+    panel.onMessage(async (m) => void heard.push(m.text));
+    setChat({ id: "cm1:owner", title: "Trip plan" });
+    outside.add("cm1:owner").add("someone:else");
+    chrome.event("chat.open", {});
+    await flush();
+    chrome.event("chat.trust", { chat: "someone:else" });
+    await flush();
+    expect([...outside]).toEqual(["cm1:owner", "someone:else"]);
+    chrome.event("chat.trust", { chat: "cm1:owner" });
+    await flush();
+    expect([...outside]).toEqual(["someone:else"]);
+    const shown = chrome.calls.filter((c) => c.method === "chat.show").at(-1)!.params;
+    expect(shown).toMatchObject({ chat: "cm1:owner", notice: { text: TRUSTED_AGAIN } });
+    expect("outside" in shown).toBe(false);
+    // No words of the owner's: nothing is written to the chat, nothing is answered.
+    expect(heard).toEqual([]);
+  });
+
+  it("tells a chat marked again right after it was trusted", async () => {
+    const { panel, pair, setChat, outside } = setup();
+    const chrome = pair();
+    setChat({ id: "cm1:owner", title: "Trip plan" });
+    chrome.event("chat.open", {});
+    outside.add("cm1:owner");
+    await panel.settleApproval("9", "denied");
+    await flush();
+    outside.delete("cm1:owner");
+    panel.trusted("cm1:owner");
+    outside.add("cm1:owner");
+    await panel.settleApproval("9", "denied");
+    await flush();
+    expect(chrome.calls.filter((c) => c.method === "chat.status").map((c) => "outside" in c.params)).toEqual([true, true, false, true]);
   });
 
   it("says a chat read outside text with the chat, on each of its statuses, and until it is trusted again", async () => {

@@ -701,6 +701,7 @@ Events, besides `session.paused`, `session.resumed` and `session.ended`
 | `chat.attach` | `id`, `name`, `mediaType`, `part`, `parts`, `data`: one part of a file's base64, ahead of the `chat.send` that names it |
 | `chat.stop` | `chat?`: the owner pressed Stop for that chat, or the one shown; `waited?`: how many ms ago it was pressed, when it waited on the way (KOS ignores it when the chat's running turn began after the press): its turn stops, its sessions end on every device, an ask for one is withdrawn, and the rest of the turn asks for none |
 | `chat.decide` | `approval`, `approved`: taken only for an ask this panel was shown (`chat.ask`) for the chat it shows now, and never from KOS's cloud browser, whose panel events KOS ignores |
+| `chat.trust` | `chat`: the owner pressed Trust this chat again, for that chat, named as `chat.send` names it. No words of theirs: nothing is written to the chat, and a Stop pressed there still holds |
 | `chat.list` | `{}`: asks for `chat.chats` |
 | `chat.switch` | `conversation`: the panel continues that chat, and is shown it; a session the chat it left holds ends, once a turn running there ends |
 | `chat.models` | `{}`: asks for `chat.models` |

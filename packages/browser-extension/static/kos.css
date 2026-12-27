@@ -212,6 +212,10 @@ input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px 
 /* —— pairing, as KOS for Mac asks for it —— */
 .pair-form { display: flex; flex-direction: column; gap: 10px; scroll-margin-top: var(--gutter); }
 .pair-form--again { padding-top: 2px; }
+/* Why KOS cannot be talked to, under the header. */
+.panel-trouble { display: flex; align-items: center; gap: 10px; padding: 8px 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
+.panel-trouble p { flex: 1; min-width: 0; margin: 0; color: var(--muted); font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
+.panel-trouble .btn { flex: none; }
 .hint-row { display: flex; align-items: baseline; gap: 6px; }
 .hint-row .link { flex: none; margin-left: auto; }
 .pair-fields { display: grid; grid-template-columns: 128px 1fr; align-items: end; gap: 10px; }
@@ -252,7 +256,8 @@ body.side { width: auto; height: 100vh; padding: 0; overflow: hidden; }
 .kos-picker { position: relative; display: inline-flex; align-items: center; gap: 4px; min-width: 0; pointer-events: auto; }
 .kos-picker > span { overflow: hidden; text-overflow: ellipsis; }
 .kos-picker > svg { flex: none; color: var(--muted); }
-.kos-picker > select { position: absolute; inset: 0; width: 100%; opacity: 0; font-size: 13px; cursor: pointer; }
+/* A finger's height, up from the name as the marks' is. */
+.kos-picker > select { position: absolute; inset: auto 0 -4px; width: 100%; height: 44px; opacity: 0; font-size: 13px; cursor: pointer; }
 .kos-picker:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--r-xs); }
 .tabbar { margin: 10px 12px 0; padding: 10px 12px; display: flex; flex-direction: column; gap: 10px; border-radius: var(--r-md); background: var(--panel); border: 1px solid var(--line); transition: border-color 200ms ease; }
 .tabbar[data-live] { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }

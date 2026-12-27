@@ -136,6 +136,7 @@ final class ChatController {
     }
     model.chooseModel = { [weak self] choice in self?.tell(.model(choice)) }
     model.setMode = { [weak self] mode in self?.tell(.mode(mode, for: self?.model.target)) }
+    model.trust = { [weak self] in self?.tell(.trust(self?.model.target)) }
     model.askMentions = { [weak self] q in self?.tell(.mentions(q)) }
     model.close = { [weak self] in self?.close() }
     watchFront()
@@ -243,7 +244,7 @@ final class ChatController {
 
   /// `said` has no default: whoever sends says which it was, so words a microphone heard are never taken for typed.
   private func say(_ text: String, quote: ChatModel.Quote?, said: Said) {
-    if VoiceCommand.liftsStop(spoken: said.spoken), let kos = talkingTo { saidAt[kos] = Date() }
+    if VoiceCommand.liftsStop(spoken: said.spoken, words: text), let kos = talkingTo { saidAt[kos] = Date() }
     // A picture from the clipboard goes ahead of the words, in parts, as a phone's files do.
     let files = clipboardPicture.map { [$0] } ?? []
     clipboardPicture = nil

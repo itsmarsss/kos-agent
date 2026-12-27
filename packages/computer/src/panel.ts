@@ -16,7 +16,7 @@ import {
   type TurnPresence,
   type UserMapping,
 } from "@kos/harness";
-import { ASK, askView, parseChatMode, pickLabel, runningTail, stepMechanics, summarizeAction, usesSecret, type ChatMode, type EngineChoice, type ModelPick, type TaintSource } from "@kos/shared";
+import { ASK, askView, parseChatMode, pickLabel, runningTail, stepMechanics, summarizeAction, TRUSTED_AGAIN, usesSecret, type ChatMode, type EngineChoice, type ModelPick, type TaintSource } from "@kos/shared";
 
 import { ArtifactReader, type PanelArtifacts } from "./artifacts.js";
 import { DashboardRelay, type PanelDashboard } from "./dashboard.js";
@@ -112,6 +112,8 @@ export interface PanelDeps {
   waiting?(conversation: string): ApprovalRequest[];
   /** Whether that chat read text the owner did not write, which its header marks. */
   outside?(conversation: string): boolean;
+  /** The owner trusts that chat again: what it read holds nothing back from here on. False when there was nothing to trust. */
+  trust?(conversation: string): boolean;
   /** The chats the owner may continue from the panel. */
   chats?(): PanelChatItem[];
   /** Any chat's title, for what is said of one the device does not show. */
@@ -596,6 +598,7 @@ export class DevicePanel implements ChannelAdapter {
 
   /** A chat trusted again: its header's mark goes from every device that shows it. */
   trusted(id: string): void {
+    this.told.set(id, JSON.stringify(this.stateOf(id)));
     void this.everyOf(this.showing(id), "chat.status", this.statusOf(id, {}));
   }
 
@@ -939,6 +942,15 @@ export class DevicePanel implements ChannelAdapter {
         });
         return;
       }
+      // A press on the mark, not the owner's words: nothing is written to the chat, and it lifts no Stop where it was pressed.
+      case "chat.trust":
+        this.forChat(device, data["chat"], (chat, refused) => {
+          const did = !refused && chat !== undefined && this.deps.trust?.(chat) === true;
+          this.said(device, `chat.trust for ${refused ? `chat ${loggable(String(data["chat"]))}, refused` : `chat ${chat ?? "none"}`}`);
+          // The mark is gone, or was never there: the chat is shown as it is.
+          void this.show(device, did ? { text: TRUSTED_AGAIN } : undefined);
+        });
+        return;
       case "chat.list":
         void this.tell(device, "chat.chats", { chats: this.deps.chats?.() ?? [], current: this.on(device)?.id ?? null });
         return;

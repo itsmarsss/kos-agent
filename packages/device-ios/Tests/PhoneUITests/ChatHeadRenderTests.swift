@@ -17,6 +17,7 @@ extension RenderTests {
     ("both", { $0.ask(headAsk); $0.readOutside(true) }),
     ("away", { $0.link = .offline("KOS is not answering.") }),
     ("connecting", { $0.link = .connecting }),
+    ("refused", { $0.link = .addressRefused }),
     ("off", { $0.link = .disconnected }),
     ("new", { $0.show(conversation: nil, title: "KOS", lines: []) }),
     ("long", { $0.ask(headAsk); $0.readOutside(true); $0.show(conversation: "c", title: "Friday launch checklist for the Northwind release", lines: $0.lines); $0.readOutside(true) }),
@@ -36,6 +37,19 @@ extension RenderTests {
         .kos("Two things are open:\n\n1. **Release notes**: Ana has the draft\n2. **Rollback test**: not run since `v2.3`\n\nWant me to run the rollback test?"), .you("Yes, run it", files: []),
       ])
     return phone
+  }
+
+  @Test func aReasonOnlyTheOwnerMendsIsSaidWithItsAct() {
+    let chat = Self.headPhone().chat
+    for (link, said, pairs) in [
+      (LinkState.addressRefused, "The saved address is not allowed.", true), (.untrusted, "Something answered that is not your KOS. Nothing was sent to it.", true),
+      (.outdated, "KOS speaks another version of the device protocol. Update this app or KOS.", false),
+    ] {
+      chat.link = link
+      #expect(LineBanner.words(chat) == said && LineBanner.pairs(link) == pairs)
+    }
+    chat.link = .offline("KOS is not answering.")
+    #expect(LineBanner.words(chat) == nil)
   }
 
   @Test func theChatsHeader() throws {

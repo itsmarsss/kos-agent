@@ -463,6 +463,8 @@ public enum ChatEvent: Sendable {
   case model(String)
   /// The chat's mode, set by the owner here.
   case mode(ChatMode, for: ChatTarget?)
+  /// The chat trusted again, by a press on its mark: no words of the owner's, so it lifts no Stop.
+  case trust(ChatTarget?)
   /// What is running, failing and next across KOS, asked by a phone (docs/computer.md, Glance).
   case glance
   /// The owner's artifacts to pick from, and one drawn in this theme, asked by a phone (docs/computer.md, Artifacts).
@@ -494,6 +496,7 @@ public enum ChatEvent: Sendable {
     case .models: return try Outbound.chatEvent("chat.models", data: Empty())
     case .model(let model): return try Outbound.chatEvent("chat.model", data: Model(model: model))
     case .mode(let mode, let chat): return try Outbound.chatEvent("chat.mode", data: Mode(mode: mode, chat: chat))
+    case .trust(let chat): return try Outbound.chatEvent("chat.trust", data: Trust(chat: chat))
     case .glance: return try Outbound.chatEvent("chat.glance", data: Empty())
     case .artifacts: return try Outbound.chatEvent("chat.artifacts", data: Empty())
     case .artifact(let id, let theme): return try Outbound.chatEvent("chat.artifact", data: Open(id: id, theme: theme))
@@ -519,6 +522,7 @@ public enum ChatEvent: Sendable {
       try c.encodeIfPresent(chat, forKey: .chat)
     }
   }
+  private struct Trust: Encodable { let chat: ChatTarget? }
   private struct Send: Encodable {
     let text: String
     let chat: ChatTarget?

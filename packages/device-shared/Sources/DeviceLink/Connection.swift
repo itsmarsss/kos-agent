@@ -19,6 +19,8 @@ public final class Connection: NSObject {
     case offline(String)
     /// The far end could not sign with KOS's key.
     case untrusted
+    /// The address kept from pairing is not one a KOS may be at, so nothing dials it: only pairing again mends it.
+    case addressRefused
     /// Another copy of this device took the line.
     case replaced
     /// KOS speaks another protocol version.
@@ -189,7 +191,7 @@ public final class Connection: NSObject {
     hangUp(code: .goingAway)
     _ = trust.tookRefusal()
     guard let pairing, let address = try? pairing.kosAddress() else {
-      status = .offline("The saved address is not allowed. Pair again.")
+      status = .addressRefused
       return
     }
     generation += 1
@@ -379,12 +381,11 @@ public final class Connection: NSObject {
     case Close.replaced:
       hangUp(code: .normalClosure)
       status = .replaced
-    case Close.unsupported:
+    // A hello KOS cannot read is from an app it is not made for, as a version it does not speak is: waiting mends neither.
+    case Close.unsupported, Close.malformed:
       hangUp(code: .normalClosure)
       status = .outdated
       scheduleRedial()
-    case Close.malformed:
-      lost("KOS could not read this app's hello.")
     default:
       lost("The line to KOS closed.")
     }

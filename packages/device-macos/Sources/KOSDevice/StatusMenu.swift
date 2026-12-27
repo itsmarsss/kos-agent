@@ -299,6 +299,7 @@ final class StatusMenu: NSObject {
     case .connected(let deviceName): return ("Connected as \(deviceName)", .ok)
     case .offline(let reason): return ("Offline: \(reason)", .warn)
     case .untrusted: return ("Could not prove it is KOS", .warn)
+    case .addressRefused: return ("The saved address is not allowed. Pair again.", .warn)
     case .replaced: return ("Connected from another copy", .warn)
     case .outdated: return ("Speaks a newer protocol. Update KOS for Mac.", .warn)
     case .disconnected: return ("Disconnected", .off)

@@ -138,7 +138,7 @@ const SELECTION_SCRIPT = "kos-selection";
 const PAGE_TEXT = 60_000;
 const PANEL_CALLS = new Set(["chat.show", "chat.status", "chat.ask", "chat.settled", "chat.chats", "chat.models", "chat.mentions", "chat.voice", "chat.heard"]);
 /** What a panel asks its KOS for, passed on as it is: the chats to switch to, a switch, the models, a model. */
-const PANEL_ASKS: Record<string, string> = { list: "chat.list", switch: "chat.switch", models: "chat.models", model: "chat.model", mode: "chat.mode", mentions: "chat.mentions", voice: "voice.ask" };
+const PANEL_ASKS: Record<string, string> = { list: "chat.list", switch: "chat.switch", models: "chat.models", model: "chat.model", mode: "chat.mode", trust: "chat.trust", mentions: "chat.mentions", voice: "voice.ask" };
 /** How long a talk shortcut pressed before the side panel was open waits for it. */
 const TALK_WAITS_MS = 5_000;
 
@@ -2017,7 +2017,8 @@ async function fromPanel(panel: Panel, message: Record<string, unknown>): Promis
       // The owner's own words to this KOS, typed in this Chrome's panel: what lifts a Stop (asksAfterStop). Only
       // when the panel says they were typed: words a microphone heard may be the room's, and a send that does not
       // say lifts nothing.
-      if (panel.kos && message["typed"] === true) {
+      // Nor does /trust: it loosens one thing, not two.
+      if (panel.kos && message["typed"] === true && !/^\/trust\b/.test(text)) {
         stops = { ...stops, saidAt: { ...stops.saidAt, [panel.kos]: Date.now() } };
         await saveStops();
       }
@@ -2051,6 +2052,7 @@ async function fromPanel(panel: Panel, message: Record<string, unknown>): Promis
     }
     case "voice":
     case "mode":
+    case "trust":
     case "mentions":
     case "list":
     case "switch":

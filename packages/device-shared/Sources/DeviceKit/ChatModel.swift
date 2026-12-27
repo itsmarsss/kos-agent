@@ -511,6 +511,8 @@ public final class ChatModel: ObservableObject {
   public var chooseModel: (String) -> Void = { _ in }
   /// Sets the chat's mode on KOS, which shows it back.
   public var setMode: (ChatMode) -> Void = { _ in }
+  /// The owner trusts the chat again: what it read holds nothing back from here on.
+  public var trust: () -> Void = {}
   public var close: () -> Void = {}
   public var chooseKOS: (String) -> Void = { _ in }
   /// What an @ may name, by the start of it.

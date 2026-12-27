@@ -14,7 +14,7 @@ import {
 import { createPortal } from "react-dom";
 
 import { AnimatePresence, LayoutGroup, m } from "motion/react";
-import { CHAT_HEAD_WORDS, fileRef, runningTail, timeWords, stepMechanics, summarizeAction, timeMarks, type UndoTurn } from "@kos/shared";
+import { CHAT_HEAD_WORDS, fileRef, runningTail, timeWords, stepMechanics, summarizeAction, timeMarks, TRUSTED_AGAIN, type UndoTurn } from "@kos/shared";
 import { announce, backIn, BrowserRecognizer, dictated, browserSpeech, ChatFlags, ChatHeadButton, COMPOSER_ROWS, type Crumb, fromFoot, GrowMore, heldItems, HEARD_MARK_ID, type HeardMark, HoldMore, keptInChat, Menu, MenuFacts, type MenuItem, MessageBox, micAccess, NavIcon, NotFound, type OverflowItem, PageBar, type PageStatus, rise, showAt, showWaiting, stoppingWords, toast, TranscriptLoading, Unconfirmed, type Recognizer, useAutoGrow, useBoxVoice, useGrowing, useHeardBox, wordsIn, newDrafts, useHeldMenu, VoiceNote, useSheetDrag, useSheetMode, useStopping, Waiting } from "@kos/kit";
 import { keep, peek } from "./resource.js";
 import { voiceConsent } from "./voiceconsent.js";
@@ -1806,7 +1806,7 @@ export function ChatsPage({
               role="menuitem"
               className="kos-menu-row is-danger is-divided"
               label="Delete"
-              text={`Delete “${c.title}”?`}
+              text={`Delete “\u2068${c.title}\u2069”?`}
               onConfirm={() => {
                 setMenuFor(null);
                 heldChat.close();
@@ -2636,7 +2636,7 @@ export function ChatsPage({
                       back={projectBack}
                       {...(headChats ? { chats: headChats } : {})}
                       onWaiting={() => showWaiting(boxRef.current)}
-                      onTrust={() => trust().catch((err: unknown) => void toast.error(err))}
+                      onTrust={() => void trust().then(() => toast.success(TRUSTED_AGAIN), (err: unknown) => toast.error(err))}
                       held={{ id: active.id, menu: heldHead }}
                     >
                       {panelButton || newChatButton}

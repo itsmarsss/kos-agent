@@ -8,6 +8,8 @@ import SwiftUI
 /// being the box's, and an ask in a line that opens its sheet.
 struct Thread: View {
   @ObservedObject var chat: ChatModel
+  /// Moves to the end each time it changes: what waits on the owner has no card here.
+  var toEnd = 0
   let review: () -> Void
   @Environment(\.accessibilityReduceMotion) private var still
   /// The owner is swiping the thread to the left: every line shows its time, as iMessage reveals its times.
@@ -43,6 +45,10 @@ struct Thread: View {
         .tellsPlace(to: ending)
       }
       .onChange(of: chat.conversation) { ending.follow() }
+      .onChange(of: toEnd) {
+        ending.follow()
+        end(reader)
+      }
       .onChange(of: chat.sending.count + chat.asks.count) { was, now in if now > was { ending.follow() } }
       // Sideways only: a drag that is mostly up or down is the thread's scroll.
       .simultaneousGesture(

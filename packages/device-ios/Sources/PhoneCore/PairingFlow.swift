@@ -45,6 +45,8 @@ public final class PairingFlow: ObservableObject {
   @Published public var name: String
   @Published public private(set) var step: Step = .enter
   @Published public private(set) var error: String?
+  /// Asked for by the owner while paired: the pairing they have no longer reaches their KOS.
+  @Published public private(set) var again = false
 
   /// A pairing made: the app keeps it and dials.
   public var paired: (Pairing) -> Void = { _ in }
@@ -68,8 +70,8 @@ public final class PairingFlow: ObservableObject {
     return (try? PairingLink.parse(typed)) != nil || (!typed.isEmpty && !code.trimmingCharacters(in: .whitespaces).isEmpty)
   }
 
-  /// Between entering and pairing: a step the owner answers, or one waiting on KOS.
-  public var underway: Bool { step != .enter }
+  /// Up over the chat while paired: asked for, a step the owner answers or one waiting on KOS, or what went wrong.
+  public var shown: Bool { again || step != .enter || error != nil }
 
   /// A pairing link opened from elsewhere (the dashboard on this phone, a message): read as if pasted, and
   /// confirmed by the owner before anything is sent. One opened while another is being asked about, checked
@@ -141,6 +143,12 @@ public final class PairingFlow: ObservableObject {
     }
   }
 
+  /// The owner pairs again; the pairing they have stays until a new one takes its place.
+  public func pairAgain() {
+    dismiss()
+    again = true
+  }
+
   /// Something to say over the pairing screen: why the phone is back on it.
   public func note(_ words: String) {
     step = .enter
@@ -158,6 +166,7 @@ public final class PairingFlow: ObservableObject {
     address = ""
     code = ""
     error = nil
+    again = false
   }
 
   private func pair(_ link: PairingLink, pin: String?) async {
@@ -168,6 +177,7 @@ public final class PairingFlow: ObservableObject {
       step = .enter
       address = ""
       code = ""
+      again = false
       paired(pairing)
     } catch {
       fail(error)

@@ -10,6 +10,8 @@ public struct ChatScreen: View {
   @ObservedObject private var phone: Phone
   @ObservedObject private var chat: ChatModel
   @State private var sheet: Sheet?
+  /// Counts the presses on what waits with no card here: the thread goes to its end at each.
+  @State private var toWaiting = 0
   /// The asks already seen, so a new one brings its sheet up by itself once.
   @State private var seenAsks: Set<String> = []
   /// An artifact picked in the chats sheet, opened once the sheet has gone.
@@ -30,13 +32,13 @@ public struct ChatScreen: View {
 
   public var body: some View {
     VStack(spacing: 0) {
-      ChatHeadBar(chat, open: sheet == .chats, rows: ChatHead.Look.tap, chats: { open(.chats) }, waiting: { if !chat.asks.isEmpty { open(.ask) } }) {
+      ChatHeadBar(chat, open: sheet == .chats, rows: ChatHead.Look.tap, chats: { open(.chats) }, waiting: { if chat.asks.isEmpty { toWaiting += 1 } else { open(.ask) } }) {
         SpeakerOff(reader: phone.reader, voice: phone.voice)
         ChatHeadButton(symbol: "square.and.pencil", label: ChatHead.Words.newChat) { chat.say("/new") }.disabled(!chat.usable)
       }
       Hairline()
-      if let line = LineBanner.words(chat) { LineBanner(words: line) }
-      Thread(chat: chat, review: { open(.ask) })
+      if let line = LineBanner.words(chat) { LineBanner(words: line, pairAgain: LineBanner.pairs(chat.link) ? { phone.pairing.pairAgain() } : nil) }
+      Thread(chat: chat, toEnd: toWaiting, review: { open(.ask) })
         // An artifact KOS names in its words opens here at a tap, to read.
         .environment(\.chatOpensArtifacts, true)
         .environment(\.openURL, OpenURLAction { url in
@@ -138,11 +140,16 @@ struct HeaderButton: View {
 /// What the owner is to do about a KOS that answers and cannot be talked to, in a line under the header; the header says the rest.
 struct LineBanner: View {
   let words: String
+  /// Pairing again is what mends it.
+  var pairAgain: (() -> Void)?
+
+  static func pairs(_ link: LinkState?) -> Bool { link == .untrusted || link == .addressRefused }
 
   static func words(_ chat: ChatModel) -> String? {
     if chat.silent { return "This KOS cannot talk to phones yet. Update KOS and restart it." }
     switch chat.link {
     case .untrusted: return "Something answered that is not your KOS. Nothing was sent to it."
+    case .addressRefused: return "The saved address is not allowed."
     case .replaced: return "Another copy of this app took the line."
     case .outdated: return "KOS speaks another version of the device protocol. Update this app or KOS."
     case .connected, .connecting, .offline, .disconnected, nil: return nil
@@ -154,10 +161,15 @@ struct LineBanner: View {
       Dot(Theme.warn)
       Text(words).font(.kos(.detail)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
       Spacer(minLength: 0)
+      if let pairAgain {
+        Button("Pair again", action: pairAgain).buttonStyle(KOSButtonStyle(.secondary, small: true))
+          // A finger's height, none of it drawn.
+          .padding(.vertical, 10).contentShape(Rectangle()).padding(.vertical, -10)
+      }
     }
     .padding(.horizontal, 16)
     .padding(.vertical, 8)
     .background(Theme.panel)
-    .accessibilityElement(children: .combine)
+    .accessibilityElement(children: pairAgain == nil ? .combine : .contain)
   }
 }

@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { CHAT_HEAD_LOOK as LOOK, type ChatHeadState } from "@kos/shared";
 
-import { ChatHead, type ChatHeadProps } from "./ChatHead.js";
+import { ChatHead, showWaiting, type ChatHeadProps } from "./ChatHead.js";
 
 const REST: ChatHeadState = { link: "on", working: false, waiting: 0, held: false, outside: false };
 const draw = (over: Partial<ChatHeadState> = {}, props: Partial<ChatHeadProps> = {}): ReturnType<typeof render> => render(<ChatHead state={{ ...REST, ...over }} name="Friday launch checklist" {...props} />);
@@ -59,6 +59,21 @@ describe("a chat's header", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: "Trust this chat again" }));
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
     expect(onTrust).toHaveBeenCalledOnce();
+    // Never left on the page's body, the mark gone from under it.
+    expect(document.activeElement).toBe(screen.getByRole("heading"));
+  });
+
+  it("goes to the card that waits with the focus, and to the thread's end where it waits somewhere else", () => {
+    const seen: string[] = [];
+    Element.prototype.scrollIntoView = function (this: Element) {
+      seen.push(this.id);
+    };
+    const { container } = render(<div><p id="words" /><section id="card" className="ask-card" /><p id="end" /></div>);
+    showWaiting(container.firstElementChild);
+    expect(document.activeElement?.id).toBe("card");
+    container.querySelector("#card")!.remove();
+    showWaiting(container.firstElementChild);
+    expect(seen).toEqual(["card", "end"]);
   });
 
   it("is drawn at the contract's sizes", () => {

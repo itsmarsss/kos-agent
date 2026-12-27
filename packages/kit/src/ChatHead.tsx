@@ -36,10 +36,14 @@ export interface ChatHeadProps {
 /** A button at the header's end: a finger's box round a small mark. */
 export const ChatHeadButton = ({ className, ...rest }: IconButtonProps): ReactElement => <IconButton {...rest} className={["chat-head-btn", className].filter(Boolean).join(" ")} />;
 
-/** Brings the first card waiting on the owner in a thread to its middle. */
+/** Brings the first card waiting on the owner in a thread to its middle, the focus with it; with none here (it waits somewhere else), the thread's end, where what it waits for is said. */
 export function showWaiting(thread: ParentNode | null): void {
   const calm = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-  thread?.querySelector(".kos-ask, .ask-card")?.scrollIntoView({ block: "center", behavior: calm ? "auto" : "smooth" });
+  const card = thread?.querySelector<HTMLElement>(".kos-ask, .ask-card");
+  (card ?? thread?.lastElementChild)?.scrollIntoView({ block: card ? "center" : "end", behavior: calm ? "auto" : "smooth" });
+  if (!card) return;
+  card.tabIndex = -1;
+  card.focus({ preventScroll: true });
 }
 
 /** What a line changes to fades in where it stood. */
@@ -59,10 +63,16 @@ export function ChatHead({ state, name, seed, face, lead, who, chats, onWaiting,
   const marks = useRef<HTMLButtonElement>(null);
   /** The marks' menu stands under all of it, the chat's name still in sight. */
   const whole = useRef<HTMLDivElement>(null);
+  const title = useRef<HTMLHeadingElement>(null);
   const [menu, setMenu] = useState(false);
   const waiting = row.hand > 0 ? `${row.hand} ${CHAT_HEAD_WORDS.waiting}` : "";
   const under = row.under ?? name;
   const opens = chats && row.under === null;
+  const trust = (): void => {
+    onTrust?.();
+    // The mark it was pressed from goes with what it marked.
+    title.current?.focus({ preventScroll: true });
+  };
   return (
     <header className="chat-head">
       {lead}
@@ -105,8 +115,8 @@ export function ChatHead({ state, name, seed, face, lead, who, chats, onWaiting,
               )}
             </AnimatePresence>
           </div>
-          <h1 className="chat-head-name" tabIndex={-1}>
-            <span>{under}</span>
+          <h1 ref={title} className="chat-head-name" tabIndex={-1} title={under}>
+            <span dir="auto">{under}</span>
             {opens && (
               <m.span className="chat-head-chevron" animate={{ rotate: chats.open ? 180 : 0 }} transition={spring}>
                 <ChevronDown size={CHAT_HEAD_LOOK.chevron} title="" />
@@ -127,7 +137,7 @@ export function ChatHead({ state, name, seed, face, lead, who, chats, onWaiting,
         clear={whole}
         align="start"
         className="kos-menu--snug"
-        items={[...(onTrust ? [{ label: CHAT_HEAD_WORDS.trust, act: onTrust }] : []), ...(waiting && onWaiting ? [{ label: waiting, act: onWaiting }] : [])]}
+        items={[...(onTrust ? [{ label: CHAT_HEAD_WORDS.trust, act: trust }] : []), ...(waiting && onWaiting ? [{ label: waiting, act: onWaiting }] : [])]}
       />
     </header>
   );

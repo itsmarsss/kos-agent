@@ -356,7 +356,7 @@ public enum VoiceCommand {
 
   /// Whether the owner's words to a KOS lift a Stop they pressed on it: typed ones only. Words a microphone heard
   /// may be the room's, so they never do.
-  public static func liftsStop(spoken: Bool) -> Bool { !spoken }
+  public static func liftsStop(spoken: Bool, words: String) -> Bool { !spoken && words.split(separator: " ").first != "/trust" }
 
   /// Whether the whole of what was said is Stop.
   public static func isStop(_ said: String) -> Bool {

@@ -8,7 +8,7 @@ import { createRoot } from "react-dom/client";
 import { asked, DONE, EMPTY, FAILED, givenBackAsk, isCommand, isShown, notSent, PANEL_COMMANDS, sent, shown, statused, STEP, storyParts, unsentTaken, yourWords, type Approval, type Chat, type Extra, type Line, type Quote, type Step } from "./chat.js";
 import { pictureSrc, showable, type Pictured } from "./frames.js";
 import { GivenBack } from "./givenback.js";
-import { chatLink } from "./linkwords.js";
+import { chatLink, linkWords, needsPairing } from "./linkwords.js";
 import { lapsed } from "./waiting.js";
 import { canRecord, KosRecognizer, micRecording, voiceSource, type Recorded } from "./recognizers.js";
 import { isHidden } from "./settings.js";
@@ -660,7 +660,7 @@ function Panel(): ReactElement {
         {...(state && state.kos.length > 1 ? { who: (line: string, tone: string) => <KosPicker line={line} tone={tone} all={state.kos} chosen={kos} choose={(id) => (moving(), say({ type: "kos", id }))} /> } : {})}
         {...(usable ? { chats: { open: switching, toggle: () => (switching || say({ type: "list" }), setSwitching(!switching)), ref: titleRef } } : {})}
         onWaiting={() => showWaiting(document.querySelector(".thread"))}
-        onTrust={() => send("/trust")}
+        onTrust={() => say({ type: "trust", ...forChat() })}
       >
         <ChatHeadButton label={CHAT_HEAD_WORDS.newChat} disabled={!usable} onClick={() => (moving(), send("/new"))}>
           <ComposeIcon title="" />
@@ -682,6 +682,7 @@ function Panel(): ReactElement {
           )}
         </AnimatePresence>
       </ChatHead>
+      <AnimatePresence initial={false}>{k && chatLink(k) === "refused" && <Trouble key="trouble" k={k} />}</AnimatePresence>
       <TabBar tab={tab} state={state} reading={reading} session={session} ended={!session && ended?.conversation === chat.conversation ? ended.words : undefined} say={say} />
       {!state?.kos.length ? (
         <Unpaired />
@@ -751,6 +752,20 @@ function KosPicker({ line, tone, all, chosen, choose }: { line: string; tone: st
         ))}
       </select>
     </span>
+  );
+}
+
+/** Why a KOS that answers cannot be talked to, under the header, and what mends it: the pairing is made in the toolbar's popup. */
+function Trouble({ k }: { k: KosState }): ReactElement {
+  return (
+    <m.div className="panel-trouble" role="status" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={ease}>
+      <p>{linkWords(k).detail}</p>
+      {needsPairing(k) && (
+        <button type="button" className="btn btn--sm" onClick={() => void chrome.action.openPopup()}>
+          Pair again
+        </button>
+      )}
+    </m.div>
   );
 }
 
