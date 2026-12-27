@@ -132,7 +132,8 @@ the folder was changed since, names another address, or KOS has no record of
 it (installed before Dec 27, or a workspace copied here); from the command
 line, `--yes <word>` with the word it gives. Git's own settings are not used,
 so a private repository is reached by ssh or `~/.netrc`, and files kept in
-git LFS do not come. A `node_modules` made in the folder counts as a change.
+git LFS do not come. No redirect is followed: one that moved needs its address
+now, and GitLab's want the `.git` at the end. A `node_modules` made in the folder counts as a change.
 
 ## Events
 
@@ -180,6 +181,18 @@ that brought this, in a workspace moved or copied here, or once the file
 is lost, each server that is on asks once ("Server in mcp.json"). npm's
 and uv's caches for these servers are in `~/.kos/server-cache`, unless
 the entry's `env` names its own.
+
+A server starts in an empty folder of KOS's own, not in the workspace, where
+a planted `package.json` could stand in for the program `npx` is asked for.
+What it writes there is gone at its next start. Give it whole paths, or name
+the folder it starts in with `cwd`, from the workspace's top:
+
+```bash
+kos mcp add --json '{"mcpServers":{"mine":{"command":"node","args":["tools/s.mjs"],"cwd":"."}}}'
+```
+
+An entry that names such a path with no `cwd` does not start, and its row in
+Settings says what to write. Add it again under the same name to change it.
 
 Tools are risky until floored safe by name or glob in the
 file's `tools` map; the Settings page shows the floors it has.
