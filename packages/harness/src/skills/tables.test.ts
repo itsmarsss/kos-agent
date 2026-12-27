@@ -32,10 +32,8 @@ describe("a skill's tables", { timeout: 60_000 }, () => {
   const all = (sql: string): unknown[] => ws.db.prepare(sql).all();
 
   /** Copies of this workspace's still there; other tests' are in folders of their own. */
-  const leftBehind = (): string[] => {
-    const copies = join(realpathSync(homedir()), ".kos-skills", createHash("sha256").update(root).digest("hex").slice(0, 16));
-    return existsSync(copies) ? readdirSync(copies) : [];
-  };
+  const copies = (): string => join(realpathSync(homedir()), ".kos-skills", createHash("sha256").update(root).digest("hex").slice(0, 16));
+  const leftBehind = (): string[] => (existsSync(copies()) ? readdirSync(copies()) : []);
 
   beforeEach(() => {
     root = realpathSync(mkdtempSync(join(tmpdir(), "kos-tables-")));
@@ -211,7 +209,7 @@ db.exec("UPDATE w SET v = 9007199254740993 WHERE b = 2; DELETE FROM w WHERE b = 
   it("is the owner's alone, in a folder of its own that goes with the run", async () => {
     const opened = await changed("SELECT 1");
     for (const [path, mode] of [[opened.db, 0o600], [opened.folder, 0o700], [dirname(opened.folder), 0o700]] as const) expect(statSync(path).mode & 0o777).toBe(mode);
-    expect(opened.db.startsWith(copies)).toBe(true);
+    expect(opened.db.startsWith(copies())).toBe(true);
     opened.close();
   });
 
