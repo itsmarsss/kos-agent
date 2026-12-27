@@ -37,7 +37,7 @@ export interface CopyPlan {
   live: string;
   /** An empty file, the copy's. */
   copy: string;
-  /** Where what the run changed is written down, out of the skill's reach. */
+  /** An empty file, where what the run changed is written down, out of the skill's reach. */
   changes: string;
   /** Tables, by folded name, whose new rows' ids the skill's code neither gives nor asks for. */
   unnamed: string[];
@@ -624,8 +624,6 @@ export const WORK_ENV = "KOS_TABLES_WORK";
 
 if (process.env[WORK_ENV] === "1" && process.send) {
   let work: TablesWork | undefined;
-  // What it makes is the owner's alone.
-  process.umask(0o077);
   process.on("SIGUSR1", () => undefined);
   // KOS gone, there is no one to tell: a transaction going on ends first, as this is heard only between asks.
   process.on("disconnect", () => process.exit(0));

@@ -321,7 +321,7 @@ export async function openTables(root: string, skillDir: string, entry: string, 
     mkdirSync(folder, { mode: 0o700 });
     const run = ranIn.getStore();
     if (kind === "run") writeFileSync(note, JSON.stringify({ skill: basename(skillDir), ...(run === undefined ? {} : { run }) } satisfies RunNote), { mode: 0o600 });
-    closeSync(openSync(db, "wx", 0o600));
+    for (const file of [db, plan.changes]) closeSync(openSync(file, "wx", 0o600));
     worker = new Worker();
     const copied = (await worker.ask({ copy: plan })) as Copied;
     const stamp = (): string => [db, `${db}-wal`].map((p) => { const s = lstatSync(p, { throwIfNoEntry: false }); return p === db ? `${s?.ino}:${s?.size}:${s?.mtimeMs}` : String(s?.size ?? 0); }).join();

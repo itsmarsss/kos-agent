@@ -265,7 +265,7 @@ setInterval(() => { const at = performance.now(); db.exec("INSERT INTO beat VALU
   });
 
   it("says plainly that a name changed by case alone is not kept, nor one KOS may want later", async () => {
-    await expect(live(skill(`db.exec("ALTER TABLE leet_board RENAME TO Leet_Board")`))).rejects.toThrow("it renamed leet_board to Leet_Board, and a name changed by case alone is the same name to SQLite: give it another");
+    await expect(live(skill(`db.exec("ALTER TABLE leet_board RENAME TO x; ALTER TABLE x RENAME TO Leet_Board")`))).rejects.toThrow("it renamed leet_board to Leet_Board, and a name changed by case alone is the same name to SQLite: give it another");
     await expect(live(skill(`db.exec("CREATE TABLE kos_mine (a)")`))).rejects.toThrow("kos_mine, which is KOS's own name");
   });
 
