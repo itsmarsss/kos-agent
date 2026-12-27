@@ -33,3 +33,22 @@ export function micMeter(stream: MediaStream): MicMeter {
     return { level: () => undefined, close: () => undefined };
   }
 }
+
+/**
+ * A meter over a stream of its own, beside the browser's recognizer, which gives no level itself. Only in a desktop
+ * Chromium, which lets both hear at once: elsewhere, iOS above all, one of the two goes silent. The microphone as it
+ * is, with no processing asked for, so nothing changes under the recognizer.
+ */
+export async function meterBeside(): Promise<MicMeter | undefined> {
+  const { userAgentData } = navigator as Navigator & { userAgentData?: { mobile: boolean; brands: { brand: string }[] } };
+  if (!userAgentData || userAgentData.mobile || !userAgentData.brands.some((b) => b.brand === "Chromium")) return undefined;
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+  const meter = micMeter(stream);
+  return {
+    level: () => meter.level(),
+    close: () => {
+      meter.close();
+      stream.getTracks().forEach((t) => t.stop());
+    },
+  };
+}

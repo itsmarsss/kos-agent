@@ -216,7 +216,7 @@ export function IconButton({ label, tone, lit, className, title, type = "button"
 
 /**
  * Listening: the microphone's own level over the last moments (`VoiceBars`), the newest bar at the right. Flat while
- * not `on`, under reduced motion, and where the level is not known: what listens then is the browser's, and says none.
+ * not `on`, under reduced motion, and where the level cannot be had (micmeter.ts).
  */
 export function ListeningBars({ on, level }: { on: boolean; /** The level now, as RMS from 0 to 1. */ level?: () => number | undefined }): ReactElement {
   const row = useRef<HTMLSpanElement>(null);

@@ -5,6 +5,7 @@
  * listens until the owner has said yes to it, once.
  */
 
+import { meterBeside, type MicMeter } from "./micmeter.js";
 import type { Recognizer, SpeechAccess } from "./voice.js";
 
 /** Whether this page may use the microphone now. One that can show the browser's prompt may start before it is allowed, and listening asks; a side panel cannot, so there not yet allowed is denied. */
@@ -31,6 +32,8 @@ export interface BrowserSpeech {
   onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
   onerror: ((event: { error?: string }) => void) | null;
   onend: (() => void) | null;
+  /** The microphone is open, so the owner has allowed it. */
+  onaudiostart?: (() => void) | null;
 }
 
 export interface BrowserSpeechMaker {
@@ -91,6 +94,10 @@ export class BrowserRecognizer implements Recognizer {
   private end: () => void = () => undefined;
   /** It hears on the computer alone, and is held to that. */
   private local = false;
+  /** How loud it is, for as long as this listening is on. */
+  private meter: MicMeter | undefined;
+  /** Counts the listenings, so a meter that opens after its own is over is closed. */
+  private run = 0;
 
   constructor(
     private readonly make: BrowserSpeechMaker,
@@ -98,6 +105,7 @@ export class BrowserRecognizer implements Recognizer {
     private readonly consent: VoiceConsent,
     private readonly microphone: () => Promise<SpeechAccess> = () => micAccess(),
     private readonly now: () => number = Date.now,
+    private readonly beside: () => Promise<MicMeter | undefined> = meterBeside,
   ) {}
 
   async access(): Promise<SpeechAccess> {
@@ -112,6 +120,9 @@ export class BrowserRecognizer implements Recognizer {
   async start(heard: (words: string, final: boolean) => void, failed: (why: string, refused?: boolean) => void): Promise<void> {
     let said = "";
     let finishing = false;
+    this.unmeter();
+    const mine = this.run;
+    let measured = false;
     const listen = (): void => {
       const engine = new this.make();
       const began = this.now();
@@ -120,6 +131,12 @@ export class BrowserRecognizer implements Recognizer {
       if (this.local) engine.processLocally = true;
       engine.continuous = true;
       engine.interimResults = true;
+      engine.onaudiostart = () => {
+        if (measured) return;
+        measured = true;
+        // None, and it listens all the same.
+        void this.beside().then((meter) => (mine === this.run ? (this.meter = meter) : meter?.close()), () => undefined);
+      };
       engine.onresult = (event) => {
         said = Array.from(event.results, (r) => r[0]?.transcript ?? "").join("").replace(/\s+/g, " ").trim();
         heard(said, false);
@@ -130,11 +147,13 @@ export class BrowserRecognizer implements Recognizer {
       engine.onend = () => {
         if (this.engine !== engine) return;
         const why = error === undefined ? undefined : ERRORS[error];
+        // Silence, waited through.
+        if (why === undefined && !said && !finishing && this.now() - began >= TOO_SHORT_MS) return listen();
+        this.unmeter();
         // The browser or the owner will not let it listen: the one failure that is not tried again.
         if (why !== undefined) return failed(why, error === "not-allowed" || error === "service-not-allowed");
         if (said || finishing) return heard(said, true);
-        if (this.now() - began < TOO_SHORT_MS) return failed("");
-        listen();
+        failed("");
       };
       this.engine = engine;
       this.end = () => {
@@ -153,6 +172,17 @@ export class BrowserRecognizer implements Recognizer {
   cancel(): void {
     const engine = this.engine;
     this.engine = undefined;
+    this.unmeter();
     engine?.abort();
+  }
+
+  level(): number | undefined {
+    return this.meter?.level();
+  }
+
+  private unmeter(): void {
+    this.run += 1;
+    this.meter?.close();
+    this.meter = undefined;
   }
 }
