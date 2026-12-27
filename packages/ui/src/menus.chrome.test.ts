@@ -92,7 +92,7 @@ describe.skipIf(!CHROME)("a menu in a real Chrome", () => {
   beforeAll(async () => {
     const { build } = await import("esbuild");
     const here = import.meta.dirname;
-    const app = (await build({ stdin: { contents: ENTRY, resolveDir: here, loader: "ts" }, bundle: true, write: false, format: "esm", target: "chrome120", jsx: "automatic", logLevel: "silent", define: { "process.env.NODE_ENV": '"production"' } })).outputFiles[0]!.text;
+    const app = (await build({ stdin: { contents: ENTRY, resolveDir: here, loader: "ts" }, bundle: true, write: false, format: "esm", target: "chrome120", jsx: "automatic", logLevel: "silent", loader: { ".css": "text" }, define: { "process.env.NODE_ENV": '"production"' } })).outputFiles[0]!.text;
     const css = ["../../kit/src/kit.css", "styles.css", "touch.css"].map((p) => readFileSync(join(here, p), "utf8")).join("\n");
     host = createServer((req, res) => {
       if (req.url === "/app.js") return void res.writeHead(200, { "content-type": "text/javascript" }).end(app);
