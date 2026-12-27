@@ -70,8 +70,8 @@ export class MacVault implements VaultDevices {
     };
   }
 
-  holds(key: string): boolean {
-    return this.hub()?.holdsVaultKey(key) ?? false;
+  holder(key: string): string | "unpaired" | "unseen" {
+    return this.hub()?.vaultKeyHolder(key) ?? "unseen";
   }
 
   /** Every Mac here asked in turn, until one answers. */
@@ -97,7 +97,9 @@ export class MacVault implements VaultDevices {
  * can be: when a Mac proves it is here, when the vault changes while locked
  * (another process sealed the slot afresh), and when the kill switch is
  * lifted. Never while KOS is halted. One ask at a time; a failure leaves the
- * vault locked with the reason in its status.
+ * vault locked with the reason in its status. A Mac that connects and has not
+ * told which vault key it holds is asked that too, the vault open or not, so
+ * a slot is matched to a Mac paired anew.
  */
 export function unlockAtLogin(deps: {
   vault: Vault;
@@ -132,7 +134,11 @@ export function unlockAtLogin(deps: {
       }
     }
   };
-  const offs = [hub.onConnected(() => void attempt()), vault.onChange(() => void attempt()), ...(deps.onResumed ? [deps.onResumed(() => void attempt())] : [])];
+  const learn = async (): Promise<void> => {
+    if (halted() || !vault.status().devices?.length) return;
+    for (const mac of hub.vaultKeysUnseen()) await macs.key(mac.id).catch((err: unknown) => log(`secrets: ${words(err)}`));
+  };
+  const offs = [hub.onConnected(() => void attempt().then(learn)), vault.onChange(() => void attempt()), ...(deps.onResumed ? [deps.onResumed(() => void attempt())] : [])];
   void attempt();
   return () => offs.forEach((off) => off());
 }

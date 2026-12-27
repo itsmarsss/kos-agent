@@ -98,31 +98,47 @@ describe("the vault opened by KOS for Mac", () => {
     stop();
   }, 30_000);
 
-  it("knows whose key a slot is from the Mac's own answer, until that Mac is unpaired", async () => {
+  const slotKey = (): string => new Vault({ dir: join(root, "secrets") }).deviceKey("s2")!;
+
+  it("knows whose key a slot is from the Mac's own answer, and that no Mac holds it once that one is unpaired", async () => {
     const { hub, macs, connect, id } = setup();
     await connect();
     await vaultWithMac(macs, id);
-    const slot = new Vault({ dir: join(root, "secrets") }).deviceKey("s2")!;
-    expect(macs.holds(slot)).toBe(true);
-    expect(macs.holds("another point")).toBe(false);
+    expect(macs.holder(slotKey())).toBe(id);
+    expect(macs.holder("another point")).toBe("unpaired");
     hub.closeAll();
     // Offline it still opens the vault at the next login.
-    expect(macs.holds(slot)).toBe(true);
+    expect(macs.holder(slotKey())).toBe(id);
     hub.remove(id);
-    expect(macs.holds(slot)).toBe(false);
+    expect(macs.holder(slotKey())).toBe("unpaired");
   }, 30_000);
 
-  it("learns a slot from before it kept them, the first time the Mac opens it", async () => {
+  it("cannot say a slot's Mac is unpaired while a paired Mac has not told its key", async () => {
+    const { hub, macs, connect, id } = setup();
+    await connect();
+    await vaultWithMac(macs, id);
+    const { code } = hub.issueCode();
+    const other = hub.pair({ code, name: "Laptop", platform: "macos", publicKey: new FakeDevice().publicKey }).device;
+    hub.remove(id);
+    expect(macs.holder(slotKey())).toBe("unseen");
+    hub.remove(other);
+    expect(macs.holder(slotKey())).toBe("unpaired");
+    expect(new MacVault(() => undefined).holder(slotKey())).toBe("unseen");
+  }, 30_000);
+
+  it("learns the key of a Mac paired anew while the vault is open, as it connects", async () => {
     const first = setup();
     await first.connect();
     await vaultWithMac(first.macs, first.id);
     const vault = new Vault({ dir: join(root, "secrets") });
-    const slot = vault.deviceKey("s2")!;
-    const later = setup(first.pair);
-    await later.connect();
-    expect(later.macs.holds(slot)).toBe(false);
-    expect(await vault.unlockWithDevice(later.macs.anyHere())).toBe(true);
-    expect(later.macs.holds(slot)).toBe(true);
+    await vault.unlock(PASS);
+    const again = setup(first.pair);
+    const stop = unlockAtLogin({ vault, hub: again.hub, macs: again.macs, log: () => undefined, halted: () => false });
+    expect(again.macs.holder(slotKey())).toBe("unseen");
+    await again.connect();
+    await settle();
+    expect(again.macs.holder(slotKey())).toBe(again.id);
+    stop();
   }, 30_000);
 
   it("opens nothing while KOS is halted, and opens once the kill switch is lifted", async () => {

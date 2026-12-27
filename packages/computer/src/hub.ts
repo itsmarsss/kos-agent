@@ -898,14 +898,19 @@ export class DeviceHub {
     return link.call(method, params, timeoutMs);
   }
 
-  /** A Mac here answered with this vault key: kept with its pairing, and gone with it. */
+  /** A Mac here answered with this vault key: known while it is paired. */
   heldVaultKey(deviceId: string, key: string): void {
     this.deps.store.setVaultKey(deviceId, key);
   }
 
-  /** Whether a Mac paired now holds this vault key. */
-  holdsVaultKey(key: string): boolean {
-    return this.deps.store.holdsVaultKey(key);
+  /** The paired Mac that holds this vault key, or what is known without one. */
+  vaultKeyHolder(key: string): string | "unpaired" | "unseen" {
+    return this.deps.store.vaultKeyHolder(key);
+  }
+
+  /** The Macs here that have not told which vault key they hold. */
+  vaultKeysUnseen(): Device[] {
+    return this.macsHere().filter((d) => !this.deps.store.hasVaultKey(d.id));
   }
 
   /** End a session here and tell the device, without waiting on it: the overlay goes as soon as it hears. */

@@ -152,7 +152,7 @@ export class DeviceStore {
     // Added with the cloud browser: a store made before it has no role column, and its devices are none of them cloud browsers.
     const columns = this.db.prepare(`PRAGMA table_info(devices)`).all() as { name: string }[];
     if (!columns.some((c) => c.name === "role")) this.db.exec(`ALTER TABLE devices ADD COLUMN role TEXT`);
-    // Which vault key a Mac holds, learnt when it answers with it; on its pairing's row, so unpairing takes it.
+    // Which vault key a Mac holds, learnt when it answers with it; on its pairing's row, so unpairing forgets which Mac it was (the Mac keeps the key).
     if (!columns.some((c) => c.name === "vault_key")) this.db.exec(`ALTER TABLE devices ADD COLUMN vault_key TEXT`);
   }
 
@@ -206,9 +206,15 @@ export class DeviceStore {
     this.db.prepare(`UPDATE devices SET vault_key = ? WHERE id = ?`).run(key, device);
   }
 
-  /** Whether a Mac still paired holds this vault key. */
-  holdsVaultKey(key: string): boolean {
-    return this.db.prepare(`SELECT 1 FROM devices WHERE vault_key = ?`).get(key) !== undefined;
+  /** Which paired Mac holds this vault key: `unseen` while none is known to and one has not told its own. */
+  vaultKeyHolder(key: string): string | "unpaired" | "unseen" {
+    const holder = this.db.prepare(`SELECT id FROM devices WHERE vault_key = ?`).get(key) as { id: string } | undefined;
+    return holder?.id ?? (this.db.prepare(`SELECT 1 FROM devices WHERE platform = 'macos' AND vault_key IS NULL`).get() ? "unseen" : "unpaired");
+  }
+
+  /** Whether a Mac has told which vault key it holds. */
+  hasVaultKey(device: string): boolean {
+    return this.db.prepare(`SELECT 1 FROM devices WHERE id = ? AND vault_key IS NOT NULL`).get(device) !== undefined;
   }
 
   /** How far updating a device to a build got, kept across restarts so a build is tried once. */

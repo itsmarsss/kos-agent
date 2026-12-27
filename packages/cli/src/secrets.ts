@@ -148,7 +148,7 @@ export async function runSecrets(rest: string[], flags: Record<string, string | 
         const client = await cli.live?.();
         const host = await client?.get<VaultStatus>("/api/secrets/status");
         // Only the running host knows which of the vault's Macs are still paired.
-        for (const device of host?.devices ?? s.devices ?? []) out("unpaired" in device ? `  ${device.name} no longer opens it: it is not paired with KOS` : `  opens at login on ${device.name} (KOS for Mac)`);
+        for (const device of host?.devices ?? s.devices ?? []) out(`  opens at login on ${device.name} (KOS for Mac)${"standing" in device ? `, ${device.standing === "unpaired" ? "not paired with KOS now; it keeps its key until its slot is taken off" : "not seen yet"}` : ""}`);
         if (host) out(`host: ${host.state}, ${host.scrubbed} masked since it started`);
         return 0;
       }

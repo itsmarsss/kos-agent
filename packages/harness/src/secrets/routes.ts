@@ -33,8 +33,8 @@ export interface VaultDevices {
   key(device: string): Promise<Buffer>;
   /** Asks that Mac to open a device slot (vault.unwrap). */
   unwrapper(device: string): DeviceUnwrapper;
-  /** Whether a Mac paired with KOS now is known to hold this point's private half. */
-  holds(key: string): boolean;
+  /** The paired Mac known to hold this point's private half; `unpaired` when none does, `unseen` while one has not told its key. */
+  holder(key: string): string | "unpaired" | "unseen";
 }
 
 export interface SecretsRoutesDeps {
@@ -96,12 +96,15 @@ export function secretsRoutes(deps: SecretsRoutesDeps): ApiExtension {
   const status = (): VaultStatus => {
     const here = deps.devices?.here();
     const { devices, atLogin, ...rest } = vault.status();
-    const macs = devices?.map((d) => (deps.devices?.holds(vault.deviceKey(d.id) ?? "") ? d : { ...d, unpaired: true as const }));
+    const macs: VaultStatus["devices"] = devices?.map((d) => {
+      const holder = deps.devices?.holder(vault.deviceKey(d.id) ?? "") ?? "unseen";
+      return holder === "unpaired" || holder === "unseen" ? { ...d, standing: holder } : { ...d, device: holder };
+    });
     return {
       ...rest,
       ...(macs ? { devices: macs } : {}),
-      // Why a Mac did not open it is told of one that could: a slot left by an unpaired Mac has no login to wait for.
-      ...(atLogin && macs?.some((d) => !("unpaired" in d)) ? { atLogin } : {}),
+      // Why a Mac did not open it is told unless every slot's Mac is unpaired: no login is waited for then.
+      ...(atLogin && macs?.some((d) => d.standing !== "unpaired") ? { atLogin } : {}),
       scrubbed: secrets.scrubbed(),
       ...(here ? { mac: "reason" in here ? { reason: here.reason } : { name: here.name } } : {}),
     };

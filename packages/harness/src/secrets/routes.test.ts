@@ -265,15 +265,15 @@ describe("secrets routes on a vault that is not open", () => {
 
 describe("unlock at login", () => {
   /** The Mac here, its key in software where the Secure Enclave would be. */
-  let paired = true;
-  beforeEach(() => (paired = true));
+  let paired: string | "unpaired" | "unseen" = "dev_mac";
+  beforeEach(() => (paired = "dev_mac"));
   function macHere(): VaultDevices {
     const pair = p256Pair();
     return {
       here: () => ({ id: "dev_mac", name: "Studio Mac" }),
       key: async () => pair.pub,
       unwrapper: () => async (req) => keyFrom(pair.priv, pair.pub, Buffer.from(req.epk, "base64"), deviceInfo(req.vault, req.slot)),
-      holds: (key) => paired && key === pair.pub.toString("base64"),
+      holder: (key) => (key === pair.pub.toString("base64") ? paired : "unpaired"),
     };
   }
 
@@ -286,7 +286,7 @@ describe("unlock at login", () => {
     expect(await call("POST", "/api/secrets/devices", { passphrase: "not it at all" })).toMatchObject({ status: 400 });
     expect(audited.at(-1)).toMatchObject({ tool: "secrets.device", result: "refused: not the passphrase", isError: true });
     const added = await call("POST", "/api/secrets/devices", { passphrase: "a long passphrase" });
-    expect(added.body).toMatchObject({ state: "ready", slots: ["passphrase", "device"], devices: [{ id: "s2", name: "Studio Mac" }] });
+    expect(added.body).toMatchObject({ state: "ready", slots: ["passphrase", "device"], devices: [{ id: "s2", name: "Studio Mac", device: "dev_mac" }] });
     expect(audited.at(-1)).toMatchObject({ tool: "secrets.device", args: { change: "add", slot: "s2" }, isError: false });
     expect((await call("POST", "/api/secrets/devices/remove", { slot: "s2", passphrase: "not it at all" })).status).toBe(400);
     expect(audited.at(-1)).toMatchObject({ tool: "secrets.device", isError: true });
@@ -299,21 +299,24 @@ describe("unlock at login", () => {
     routes = secretsRoutes({ vault, secrets: new SecretsRegistry(), uses, audit: () => undefined, devices: mac });
     await call("POST", "/api/secrets/init", { passphrase: "a long passphrase" });
     const added = (await call("POST", "/api/secrets/devices", { passphrase: "a long passphrase" })).body as VaultStatus;
-    expect(added.devices).toEqual([{ id: "s2", name: "Studio Mac" }]);
+    expect(added.devices).toEqual([{ id: "s2", name: "Studio Mac", device: "dev_mac" }]);
     const shut = new Vault({ dir: join(root, "secrets") });
     await shut.unlockWithDevice(async () => {
       throw new Error("the device is offline");
     });
     routes = secretsRoutes({ vault: shut, secrets: new SecretsRegistry(), uses, audit: () => undefined, devices: mac });
     expect((await call("GET", "/api/secrets/status")).body).toMatchObject({ atLogin: expect.stringMatching(/Studio Mac: the device is offline/) });
-    paired = false;
+    // A Mac that never said its key may be the one: its reason is still told.
+    paired = "unseen";
+    expect((await call("GET", "/api/secrets/status")).body).toMatchObject({ devices: [{ id: "s2", name: "Studio Mac", standing: "unseen" }], atLogin: expect.stringMatching(/the device is offline/) });
+    paired = "unpaired";
     const after = (await call("GET", "/api/secrets/status")).body as VaultStatus;
-    expect(after.devices).toEqual([{ id: "s2", name: "Studio Mac", unpaired: true }]);
+    expect(after.devices).toEqual([{ id: "s2", name: "Studio Mac", standing: "unpaired" }]);
     expect(after.atLogin).toBeUndefined();
   }, 30_000);
 
   it("says why when there is no Mac here, and needs a passphrase first", async () => {
-    const away: VaultDevices = { here: () => ({ reason: "KOS for Mac is not running on this computer" }), key: async () => Buffer.alloc(0), unwrapper: () => async () => Buffer.alloc(0), holds: () => false };
+    const away: VaultDevices = { here: () => ({ reason: "KOS for Mac is not running on this computer" }), key: async () => Buffer.alloc(0), unwrapper: () => async () => Buffer.alloc(0), holder: () => "unseen" };
     routes = secretsRoutes({ vault, secrets: new SecretsRegistry(), uses, audit: () => undefined, devices: away });
     await call("POST", "/api/secrets/init", {});
     expect((await call("GET", "/api/secrets/status")).body).toMatchObject({ mac: { reason: "KOS for Mac is not running on this computer" } });
