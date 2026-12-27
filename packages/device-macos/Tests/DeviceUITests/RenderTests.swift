@@ -636,6 +636,8 @@ struct RenderTests {
     _ = try render("home-not-there", HomeView(model: model), height: HomeView.height)
     _ = try render("home-not-there-moving", HomeView(model: model, moving: "d1"), height: HomeView.height)
     _ = try render("home-not-there-open", HomeView(model: model, openKOS: "d1"), height: HomeView.height)
+    model.kos = [kos(host: "kos.example.ts.net")]
+    _ = try render("home-address", HomeView(model: model, openKOS: "d1"), height: HomeView.height)
     _ = try render(
       "change-address-refused",
       ChangeAddress("https://kos.example.ts.net:4317", refused: "kos.example.ts.net:4317 is not the KOS you paired with.", cancel: {}) { _ in nil }.padding(16).background(Theme.panel), width: 392)

@@ -32,7 +32,7 @@ private final class Answering: @unchecked Sendable {
       case .page(let status): Self.page(line, status)
       case .kos(let key): Self.kos(line, key)
       case .turnsAway:
-        Self.say(line, #"{"t":"challenge","protocol":1,"nonce":"\(Handshake.makeNonce())"}"#)
+        Self.say(line, #"{"t":"challenge","protocol":1,"nonce":"\#(Handshake.makeNonce())"}"#)
         line.receiveMessage { _, _, _, _ in Self.close(line, 4003) }
       }
     }
@@ -65,12 +65,12 @@ private final class Answering: @unchecked Sendable {
   }
 
   private static func kos(_ line: NWConnection, _ key: DeviceKey) {
-    say(line, #"{"t":"challenge","protocol":1,"nonce":"\(Handshake.makeNonce())"}"#)
+    say(line, #"{"t":"challenge","protocol":1,"nonce":"\#(Handshake.makeNonce())"}"#)
     line.receiveMessage { data, _, _, _ in
       guard let data, let hello = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let nonce = hello["nonce"] as? String,
         let device = hello["device"] as? String, let signature = try? key.sign(Handshake.hostPayload(deviceNonce: nonce, deviceId: device))
       else { return line.cancel() }
-      say(line, #"{"t":"welcome","name":"Studio","signature":"\(signature)"}"#)
+      say(line, #"{"t":"welcome","name":"Studio","signature":"\#(signature)"}"#)
     }
   }
 
@@ -154,7 +154,7 @@ struct ConnectionTests {
     var told: [Connection.Status] = []
     line.onRemoved = { removed = true }
     line.onStatus = { told.append($0) }
-    guard case .offline = await line.start(proving: pairing(address)) else { return #expect(Bool(false), "\(line.status)") }
+    #expect(await line.start(proving: pairing(address)) == .offline("This Mac was removed from KOS."))
     line.stop()
     #expect(!removed)
     #expect(told.isEmpty)

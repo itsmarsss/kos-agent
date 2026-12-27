@@ -15,7 +15,7 @@ import { CURSOR } from "./cursorlook.js";
 import { installOverlay, type OverlayState, type PointHow } from "./overlay.js";
 import { readPage } from "./page.js";
 import { aimOf, middleOf } from "./pointer.js";
-import { adding, readPairings, removing, replacedBy, shownOf, type Paired } from "./pairings.js";
+import { adding, movedTo, readPairings, removing, replacedBy, shownOf, type Paired } from "./pairings.js";
 import { CallError, PROTOCOL, fromBase64, toBase64 } from "./protocol.js";
 import { changesPage, checkCommand, checkFrameCommand, forwarded, isInput, isKosPage, isWebPage, isWebUrl, OVERLAY_WORLD as WORLD, withoutFieldText, Worlds } from "./relay.js";
 import { HandFrames } from "./handframes.js";
@@ -27,6 +27,7 @@ import { DEFAULTS, SENT_THEME_KEY, asksFirst, afterAllowed, afterEndSaid, asksAf
 import { VoiceHold } from "./voicehold.js";
 import { ChordHand, LATE_MS, chordHas } from "./talkchord.js";
 import { FolderWait, ReloadGate, folderHolds, readBuild, runningBuild, type Build, type Kept, type Reloaded, type UpdateNotice } from "./update.js";
+import { whoAnswers } from "./whoanswers.js";
 
 /**
  * The extension's worker: paired with one KOS or several, it answers each
@@ -516,21 +517,23 @@ function backOnLine(id: string): void {
   else tell("session.resumed", { session: session.info.id });
 }
 
+const linkTo = (p: Paired, keys: CryptoKeyPair, onState = (state: LinkState, detail?: string): void => lineState(p, state, detail)): Link =>
+  new Link({
+    url: p.url,
+    device: p.device,
+    hostKey: p.hostKey,
+    keys,
+    hello: () => hello(p.device),
+    onCall: (method, params) => answer(method, params, p.device),
+    onFace: (face) => void showFace(p.device, face),
+    onTheme: (theme) => void keepTheme(p.device, theme),
+    onUpdate: (update) => updated(p.device, update),
+    onState,
+  });
+
 const lines = new Lines<Link>({
   keysFor,
-  link: (p, keys) =>
-    new Link({
-      url: p.url,
-      device: p.device,
-      hostKey: p.hostKey,
-      keys,
-      hello: () => hello(p.device),
-      onCall: (method, params) => answer(method, params, p.device),
-      onFace: (face) => void showFace(p.device, face),
-      onTheme: (theme) => void keepTheme(p.device, theme),
-      onUpdate: (update) => updated(p.device, update),
-      onState: (state, detail) => lineState(p, state, detail),
-    }),
+  link: (p, keys) => linkTo(p, keys),
   wanted: (id) => !!pairingOf(id) && !held.has(id),
   stateOf: (id) => linkStates.get(id)?.state,
   setState: lineState,
@@ -1796,6 +1799,65 @@ async function pair(given: Pairing, name: string): Promise<void> {
   await connect(next);
 }
 
+/** How long the KOS at an address just typed has to prove itself. */
+const PROVE_WITHIN_MS = 15_000;
+
+/**
+ * A KOS is at another address now, as the owner typed it in the popup: the
+ * same pairing, its key, grants and rules with it, taken once the KOS there
+ * proves the host key kept at pairing. Until then the old line stays.
+ */
+async function changeAddress(id: string, address: string): Promise<void> {
+  if (cloud) throw new Error("The cloud browser's address is KOS's to set.");
+  const next = movedTo(id, address, pairings);
+  const from = pairingOf(id)!.url;
+  const keys = await keysFor(id);
+  if (!keys) throw new Error("This Chrome no longer has the key it paired with. Pair again.");
+  try {
+    const link = await proved(next, keys);
+    if (pairingOf(id)?.url !== from) {
+      link.stop();
+      throw new Error("That pairing changed meanwhile.");
+    }
+    links.get(id)?.stop();
+    links.set(id, link);
+  } catch (err) {
+    // KOS lets one line of a device's go for another, this one too if it got that far.
+    if (linkStates.get(id)?.state === "refused" && !held.has(id)) links.get(id)?.start();
+    throw err;
+  }
+  pairings = pairings.map((p) => (p.device === id ? { ...p, url: next.url } : p));
+  held.delete(id);
+  await Promise.all([savePairings(), saveHeld()]);
+  note(`${from} is at ${next.url} now`);
+  lineState(next, "online");
+}
+
+/** A line to the KOS at `p`, once it has proved itself; else why not, the line stopped. */
+function proved(p: Paired, keys: CryptoKeyPair): Promise<Link> {
+  const host = hostOf(p);
+  return new Promise((resolve, reject) => {
+    let trying = true;
+    const end = (why?: string): void => {
+      if (!trying) return;
+      trying = false;
+      clearTimeout(late);
+      if (why === undefined) return resolve(link);
+      link.stop();
+      reject(new Error(why));
+    };
+    const link = linkTo(p, keys, (state, detail) => {
+      if (!trying) return lineState(p, state, detail);
+      if (state === "online") end();
+      else if (state === "unpaired") end(`${host} does not know this Chrome.`);
+      else if (state === "refused") end(link.distrusted ? `${host} is not the KOS you paired with.` : detail);
+      else if (state === "offline") void whoAnswers(p.url).then((who) => end(who === "other" ? `${host} answers, but KOS is not there.` : `No answer from ${host}.`));
+    });
+    const late = setTimeout(() => end(`No answer from ${host}.`), PROVE_WITHIN_MS);
+    link.start();
+  });
+}
+
 /** A KOS's line ends for good; with `tell`, that KOS hears this Chrome is unpaired and forgets it. */
 async function forgetLine(id: string, say: boolean): Promise<void> {
   if (owner === id) await end("owner");
@@ -2406,6 +2468,9 @@ chrome.runtime.onMessage.addListener((message: Record<string, unknown>, sender, 
         return popupState();
       case "unpair":
         await unpair(id);
+        return popupState();
+      case "address":
+        await changeAddress(id, str(message["address"]));
         return popupState();
       case "disconnect":
         await disconnect(id);

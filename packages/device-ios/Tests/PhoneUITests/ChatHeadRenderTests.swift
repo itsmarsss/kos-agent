@@ -26,8 +26,12 @@ extension RenderTests {
 
   private static let headAsk = ChatModel.Ask(id: "7", tool: "exec", title: "Run: ./rollback.sh --box spare --release v2.3", steps: [[.text("./rollback.sh --box spare --release v2.3")]], notice: "A command that may write", warns: true, always: "Always allow rollback.sh", expires: Date().addingTimeInterval(1800), chat: "c")
 
+  static func pairedAt(_ address: String) -> Pairing {
+    Pairing(deviceId: "d1", address: address, hostKey: "", deviceKey: Data(), name: "iPhone")
+  }
+
   static func headPhone() -> Phone {
-    let phone = Phone.preview()
+    let phone = Phone.preview(paired: Self.pairedAt("https://kos.example.ts.net"))
     let model = phone.chat
     model.paired = true
     model.link = .connected

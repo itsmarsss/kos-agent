@@ -293,6 +293,7 @@ function KosCard({ k, open, toggle, act }: { k: KosState; open: boolean; toggle:
     return () => clearTimeout(t);
   }, [armed]);
   const [pairing, setPairing] = useState(false);
+  const [moving, setMoving] = useState(false);
   const link = linkWords(k);
   const on = connected(k);
   // Why it is not connected, under the row with what puts it right; nothing while it is on or on its way.
@@ -303,7 +304,7 @@ function KosCard({ k, open, toggle, act }: { k: KosState; open: boolean; toggle:
       {trouble && (
         <div className="kos-reason">
           <p title={link.detail}>{link.detail}</p>
-          {!pairing && (
+          {!pairing && !(moving && k.link === "not-there") && (
             <div className="row row--start">
               {needsPairing(k) ? (
                 <button type="button" className="btn btn--primary btn--sm" onClick={() => setPairing(true)}>
@@ -312,6 +313,10 @@ function KosCard({ k, open, toggle, act }: { k: KosState; open: boolean; toggle:
               ) : k.held ? (
                 <button type="button" className="btn btn--primary btn--sm" onClick={() => void act({ type: "connect", id: k.id })}>
                   Connect
+                </button>
+              ) : k.link === "not-there" ? (
+                <button type="button" className="btn btn--primary btn--sm" onClick={() => setMoving(true)}>
+                  Change address
                 </button>
               ) : (
                 <button type="button" className="btn btn--sm" onClick={() => void act({ type: "connect", id: k.id })}>
@@ -325,11 +330,21 @@ function KosCard({ k, open, toggle, act }: { k: KosState; open: boolean; toggle:
       <Collapse open={pairing}>
         <PairForm again={k} cancel={() => setPairing(false)} act={act} />
       </Collapse>
+      <Collapse open={moving}>
+        <AddressForm k={k} done={() => setMoving(false)} act={act} />
+      </Collapse>
       <Collapse open={open}>
         <hr className="rule" />
         <SettingRow label="Ask before each session" description={k.askFirst ? "This KOS asks here, with the task and how long, every time." : "Off: this KOS's approval queue decides instead. The border and Stop still show."}>
           <Switch on={k.askFirst} label="Ask before each session" onChange={(next) => (next ? void act({ type: "askFirst", id: k.id, on: true }) : setConfirming(true))} />
         </SettingRow>
+        {!moving && (k.held || k.link !== "not-there") && (
+          <SettingRow label="Address" description={k.host}>
+            <button type="button" className="btn btn--sm" aria-label="Change address" onClick={() => setMoving(true)}>
+              Change
+            </button>
+          </SettingRow>
+        )}
         <Collapse open={confirming}>
           <div className="confirm">
             <p className="hint">Let {k.host} start sessions in this Chrome without asking here? Its approval queue decides instead, for when you are away; the border and Stop still show.</p>
@@ -374,6 +389,35 @@ function KosCard({ k, open, toggle, act }: { k: KosState; open: boolean; toggle:
         </div>
       </Collapse>
     </div>
+  );
+}
+
+/** A KOS's new address, as its owner types it: taken once the KOS there proves it is the one paired with; else why not, at the popup's foot. */
+function AddressForm({ k, done, act }: { k: KosState; done: () => void; act: Act }): ReactElement {
+  const [address, setAddress] = useState(k.url);
+  const [busy, setBusy] = useState(false);
+  const submit = (e: FormEvent): void => {
+    e.preventDefault();
+    setBusy(true);
+    void act({ type: "address", id: k.id, address }).then((moved) => {
+      setBusy(false);
+      if (moved) done();
+    });
+  };
+  return (
+    <form className="pair-form pair-form--again" onSubmit={submit}>
+      <Field label="KOS address">
+        <input className="mono" type="text" placeholder="https://kos.example.ts.net" spellCheck={false} autoComplete="off" value={address} onChange={(e) => setAddress(e.target.value)} />
+      </Field>
+      <div className="row">
+        <button type="button" className="btn btn--ghost" onClick={done}>
+          Cancel
+        </button>
+        <button type="submit" className="btn btn--primary" disabled={busy || !address.trim()}>
+          Change
+        </button>
+      </div>
+    </form>
   );
 }
 

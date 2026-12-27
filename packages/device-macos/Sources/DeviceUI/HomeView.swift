@@ -389,6 +389,12 @@ public struct HomeView: View {
               ? "This KOS asks here, with the task and how long, every time."
               : "Off: this KOS's approval queue decides instead. The border and Stop still show.",
             isOn: entry.askFirst) { model.actions.setAskFirst(entry.id, $0) }
+          if moving != entry.id, entry.link != .notThere {
+            HStack(spacing: 10) {
+              RowText("Address", entry.host)
+              Button("Change") { moving = entry.id }.buttonStyle(KOSButtonStyle(.secondary, small: true)).accessibilityLabel("Change address")
+            }
+          }
           HStack(spacing: 8) {
             if entry.link == .disconnected {
               Button("Connect") { model.actions.connect(entry.id) }.buttonStyle(KOSButtonStyle(.primary))
@@ -396,9 +402,6 @@ public struct HomeView: View {
               Button("Disconnect") { model.actions.disconnect(entry.id) }
                 .buttonStyle(KOSButtonStyle(.ghost))
                 .help("This KOS sees this Mac offline until you connect again; the pairing stays.")
-            }
-            if moving != entry.id {
-              Button("Change address") { moving = entry.id }.buttonStyle(KOSButtonStyle(.ghost))
             }
             Spacer()
             if let dashboard = entry.dashboard {

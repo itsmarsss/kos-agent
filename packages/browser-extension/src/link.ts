@@ -5,6 +5,7 @@ import { nonce, sign, verify } from "./keys.js";
 import { CallError, PROTOCOL, deviceProof, hostProof, readFrame } from "./protocol.js";
 import type { EndReason } from "./session.js";
 import type { Build, UpdateNotice } from "./update.js";
+import { whoAnswers } from "./whoanswers.js";
 
 /**
  * The extension's connection to KOS: dialled out, both keys proved, then
@@ -12,10 +13,11 @@ import type { Build, UpdateNotice } from "./update.js";
  * a dropped connection is dialled again, later each time. A line KOS turned
  * away is said with KOS's own reason: "unpaired" when KOS does not take this
  * Chrome's pairing (an id it does not know, a key it did not pair), else
- * "refused". "error" is a line this Chrome could not open on its side.
+ * "refused". "not-there" is an address where something answers that is not
+ * KOS. "error" is a line this Chrome could not open on its side.
  */
 
-export type LinkState = "connecting" | "online" | "offline" | "unpaired" | "refused" | "error";
+export type LinkState = "connecting" | "online" | "offline" | "not-there" | "unpaired" | "refused" | "error";
 
 /** Who allows a session: the owner here, or that KOS's approval queue. */
 export type Consent = "device" | "kos";
@@ -72,9 +74,13 @@ export class Link {
   private ws: WebSocket | null = null;
   private ours = "";
   private welcomed = false;
+  /** Something that is not KOS answers at the address: said until the line opens or nobody answers, the tries between not. */
+  private elsewhere = false;
   private stopped = false;
   /** The host at the address could not prove it is the KOS paired with: not dialled again but on the owner's word. */
   private impostor = false;
+  /** Anything was heard on the socket dialled last. */
+  private spoke = false;
   /** When KOS last said anything on the line: its pong to each ping, if nothing else. */
   private heard = 0;
   private retry = 0;
@@ -142,8 +148,9 @@ export class Link {
   }
 
   private dial(): void {
-    this.options.onState("connecting");
+    if (!this.elsewhere) this.options.onState("connecting");
     const ws = new WebSocket(socketUrl(this.options.url));
+    this.spoke = false;
     this.ws = ws;
     this.welcomed = false;
     this.inbox = Promise.resolve();
@@ -167,13 +174,22 @@ export class Link {
     // Another copy of this pairing in its place: dialling again would only put that one out in turn.
     if (event.code === REPLACED) return this.options.onState("refused", "Another copy of this extension connected to KOS in its place.");
     // Any other close, KOS's own reason said, is dialled again, later each time.
-    this.options.onState("offline", event.code >= 4000 && event.reason ? `${said(event.reason, "")} Trying again.` : undefined);
+    if (!this.spoke) void this.look();
+    if (!this.elsewhere) this.options.onState("offline", event.code >= 4000 && event.reason ? `${said(event.reason, "")} Trying again.` : undefined);
     if (this.stopped) return;
     const wait = Math.min(RETRY_MAX_MS, 1_000 * 2 ** this.retry++);
     this.redial = setTimeout(() => {
       this.redial = undefined;
       if (!this.stopped) this.dial();
     }, wait);
+  }
+
+  /** The socket never opened: whether that is nobody there, or something that is not KOS. */
+  private async look(): Promise<void> {
+    const elsewhere = (await whoAnswers(this.options.url)) === "other";
+    if (this.stopped || this.spoke || elsewhere === this.elsewhere) return;
+    this.elsewhere = elsewhere;
+    this.options.onState(elsewhere ? "not-there" : "offline");
   }
 
   /** A ping, unless KOS has been silent past its pongs: then the line is gone, whatever the socket says, and dialled again. */
@@ -187,6 +203,8 @@ export class Link {
     const frame = readFrame(text);
     if (!frame) return;
     this.heard = Date.now();
+    this.spoke = true;
+    this.elsewhere = false;
     if (frame.t === "challenge") {
       if (frame.protocol !== PROTOCOL) return ws.close(1002, "protocol");
       this.ours = nonce();
