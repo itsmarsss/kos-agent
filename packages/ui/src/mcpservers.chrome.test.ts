@@ -196,6 +196,8 @@ describe.skipIf(!CHROME)("MCP servers in Settings, in a real Chrome", () => {
     expect(await value(`[...document.querySelectorAll(".mcp-tools [aria-pressed=true]")].map((b) => b.textContent)`)).toEqual(["Asks", "Asks", "Asks"]);
     await value(`document.querySelector('.mcp-tools [aria-label="search_messages"]').lastElementChild.click()`);
     await pause(150);
+    const covered = `(() => { const r = document.querySelector(".drawer").getBoundingClientRect(); const bar = document.querySelector(".page-bar").getBoundingClientRect(); const over = (x, y) => !!document.elementFromPoint(x, y)?.closest(".drawer-backdrop"); return over(r.left + 40, r.top + 20) && over(bar.left + 20, bar.top + 20); })()`;
+    expect(await value(covered), "the sheet and its dim lie over the page's bar").toBe(true);
     await shot(`${width}-sheet`);
     expect(await wide()).toBeLessThanOrEqual(width);
     if (phone) expect(await value<number>(`Math.min(...[...document.querySelectorAll(".mcp-tools > li")].map((l) => l.getBoundingClientRect().height))`)).toBeGreaterThanOrEqual(44);
