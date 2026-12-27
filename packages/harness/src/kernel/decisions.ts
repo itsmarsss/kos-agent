@@ -419,9 +419,16 @@ export class Decisions {
     // A scheduled run's Always is kept for its job alone, while that job is the one that asked.
     // A copy asked again is judged by when it was first asked: its Always never attaches to a newer job that reused the id.
     const asked = action.againOf !== null ? (d.approvals.firstAskedAt?.(action.id) ?? action.requestedAt) : action.requestedAt;
-    const keep = action.rule?.job === undefined ? action.rule : jobConsent({ ...action, requestedAt: asked }, stored, d.jobMadeAt);
-    const kept = options.remember === true && (placing ? d.registry.keeps?.(action.tool, stored) === true : keep !== null && keep !== undefined && !action.reached);
-    const keepRule = (): void => void (kept && !placing && d.permissions.add({ ...keep!, ...(action.toolIs !== undefined ? { is: action.toolIs } : {}) }));
+    let kept = false;
+    // Judged as it is kept, not at the yes: the job may be gone by then, and its id another's.
+    const keepRule = (): void => {
+      if (options.remember !== true) return;
+      if (placing) return void (kept = d.registry.keeps?.(action.tool, stored) === true);
+      const rule = action.rule?.job === undefined ? action.rule : jobConsent({ ...action, requestedAt: asked }, stored, d.jobMadeAt);
+      if (!rule || action.reached) return;
+      kept = true;
+      d.permissions.add({ ...rule, ...(action.toolIs !== undefined ? { is: action.toolIs } : {}) });
+    };
     // Asked to remember one that keeps nothing: said so, rather than taken as kept.
     const done = (r: DecisionResult): DecisionResult =>
       !options.remember ? r : kept ? { ...r, remembered: true } : { ...r, remembered: false, message: `Approved; nothing to remember for this one. ${r.message}` };
@@ -449,9 +456,7 @@ export class Decisions {
     const taint = this.taintOf(sessionId, action);
     const gone = (): boolean => action.conversationId !== null && d.chatGone?.(action.conversationId) === true;
     const result = await d.queue.enqueue(async () => {
-      // Kept as the call's turn comes, not at the yes: one that lapsed with its chat meanwhile keeps nothing.
       if (gone()) return undefined;
-      keepRule();
       // Secrets only in the slots the tool declared, as GuardedTools places them.
       const placed = placeSecrets(action.tool, stored, d.registry.secretSlots(action.tool), d.secrets, { conversationId: action.conversationId, attended: action.attended, guest: action.guest !== null && action.guest !== undefined });
       // Run as the turn that asked would have: in its chat, as the caller; the owner's reach only if it was the owner's own turn, a guest's room's if a guest's;
@@ -474,6 +479,8 @@ export class Decisions {
             if (d.registry.changedSince?.(action.tool, action.toolIs)) return { content: TOOL_CHANGED, isError: true };
             // Deleted while this waited its turn. Nothing is waited on from here to the run.
             if (gone()) return undefined;
+            // Kept as the call runs: one that lapsed with its chat, or that its tool refuses by now, keeps nothing.
+            keepRule();
             const journaled = d.undo?.(action, stored);
             try {
               const ran = createOnly ? { ...placed.input, createOnly: true } : placed.input;

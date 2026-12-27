@@ -12,6 +12,13 @@ public enum ChatCalls {
     case shown, status, other
   }
 
+  /// What a KOS whose chats no window shows is told: its call is let go, but for words it gives back, which it keeps
+  /// until one does.
+  public static func unshown(_ call: Call, as method: ChatMethod) throws {
+    guard method == .status, try call.params(ChatStatus.self).back != nil else { return }
+    throw DeviceError(.noPanel, "No window here shows this KOS.")
+  }
+
   /// Draws the call into the model. Throws a bad request for params that do not read, which the app answers with.
   @discardableResult
   public static func draw(_ call: Call, as method: ChatMethod, into model: ChatModel) throws -> Heard {
@@ -34,6 +41,10 @@ public enum ChatCalls {
         model.frame(frame.id, image: frame.image, said: p.said, conversation: p.turnChat)
         return .status
       }
+      // Said again, as KOS did not hear that they are back: they are in the box, or the owner has moved them on.
+      if let back = p.back, !model.firstBack(back) { return .status }
+      // Not known here any more, as after a relaunch: what KOS says of them is all there is.
+      let unknown = p.back != nil && p.gone != true && !(model.sending + model.sentElsewhere).contains { $0 == p.said }
       var story = p.story
       if let more = p.more {
         // A piece of a story this window does not have says nothing here: the next comes whole.
@@ -42,7 +53,7 @@ public enum ChatCalls {
       }
       model.status(
         taken: p.taken ?? false, story: story, from: p.from, error: p.error, said: p.said, conversation: p.turnChat,
-        waiting: p.waiting.flatMap { ChatModel.Wait(rawValue: $0.rawValue) }, held: p.held ?? false, command: p.command, unread: p.unread, gone: p.gone ?? false,
+        waiting: p.waiting.flatMap { ChatModel.Wait(rawValue: $0.rawValue) }, held: p.held ?? false, command: p.command, unread: p.unread ?? (unknown ? p.said : nil), gone: p.gone ?? false,
         since: p.since.map { Date(timeIntervalSince1970: $0 / 1000) })
       return .status
     case .ask:

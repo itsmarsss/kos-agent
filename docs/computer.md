@@ -96,6 +96,16 @@ which no model reads, with the words that were not run, so they are not
 lost where the sender is gone (a page reloaded, a phone locked, a restart).
 Words that wait on a New chat still being made are given back so too, by a
 Stop from the device that said them.
+Words to give back are kept (`device_owed`, with secrets taken out, the
+latest fifty for a day) until the device answers that it has them, so a line
+that is down, or a KOS started anew, loses none: they are said again as the
+device next sends `chat.open`. Each carries an id, `back`, the same each
+time, so a device whose answer was lost puts them in the box once. Whether
+their chat is `gone` is read as they are said, not as they were refused. A
+typed command (`/plan`) from before a panel opened is told of, not put back. A
+device that shows no chat of that KOS (no side panel open on it, the Mac's
+window on another) refuses them with `no_panel`, and they are kept.
+Unpairing the device forgets them.
 A message the owner dropped from the queue is not given back. Work that is
 not the owner's words (a schedule, a guest, a handoff) is left to run. The
 kill switch does the same, and says KOS was shut off.
@@ -2312,6 +2322,8 @@ menu) and `partial` (stopped after part of the secret went in); for
 auto-generated) and `changed` (copied over since the preview); for
 `vault.key` and `vault.unwrap`, `not_here` (asked by a KOS not on this Mac)
 and, for `vault.unwrap`, `key` (the slot was sealed to another Mac's key);
+for `chat.status`, `no_panel` (words given back, and no chat of that KOS is
+shown to put them in);
 for `session.begin`, `away` (the Mac is locked, its displays
 are asleep, its screen saver is up or another user is in front, now or
 before the session began).
