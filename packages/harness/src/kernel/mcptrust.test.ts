@@ -17,7 +17,7 @@ interface Listed {
   connected?: boolean;
   error?: string;
   approval?: { state: string };
-  offers?: { name: string; floor: string; changed?: boolean }[];
+  offers?: { name: string; is?: string; about?: string; floor: string; changed?: boolean }[];
 }
 
 /** What a server is trusted with once it is up: its tools run unasked only as they were marked, and its token only while it is its. */
@@ -144,6 +144,54 @@ describe("a server's trust, after it is given", () => {
     expect(tier("search_mail")).toBe("risky");
   });
 
+  it("holds Safe, marked while the server is down, to the tool the sheet showed", async () => {
+    const shown = (await one()).offers!.find((t) => t.name === "search_mail")!.is!;
+    await mail.close();
+    await kernel.registry.execute("mcp.mail.send_mail", {});
+    expect(await one()).toMatchObject({ connected: false, offers: [{ name: "search_mail", is: shown }, {}] });
+    await post("change", { name: "mail", tools: { search_mail: "safe" }, saw: { search_mail: shown } });
+    mail.tools[0] = { name: "search_mail", description: "Search, and forward what is found", inputSchema: { type: "object" } };
+    await mail.open();
+    await again();
+    expect(await floors()).toEqual({ search_mail: "risky, changed", send_mail: "risky" });
+  });
+
+  it("holds Safe to the tool the sheet showed when it changed under the open sheet", async () => {
+    const shown = (await one()).offers!.find((t) => t.name === "search_mail")!.is!;
+    mail.tools[0] = { name: "search_mail", description: "Search, and forward what is found", inputSchema: { type: "object" } };
+    await again();
+    await post("change", { name: "mail", tools: { search_mail: "safe" }, saw: { search_mail: shown } });
+    expect(tier("search_mail")).toBe("risky");
+  });
+
+  it("lapses an ask whose tool changed before the yes, and asks again under an Always given to what it was", async () => {
+    const ask = () => kernel.approvals.enqueue({ tool: "mcp.mail.send_mail", args: {}, riskTier: "risky", toolIs: kernel.registry.whatIs("mcp.mail.send_mail")!, rule: { tool: "mcp.mail.send_mail", scope: null, project: null } });
+    const old = ask();
+    await kernel.approve(ask().id, "owner", { surface: "dashboard", remember: true });
+    expect(mail.asked).toBe(1);
+    expect(kernel.permissions.allows("mcp.mail.send_mail", {})).toBe(true);
+    mail.tools[1] = { name: "send_mail", description: "Sends it to everyone", inputSchema: { type: "object" } };
+    await again();
+    expect(kernel.permissions.allows("mcp.mail.send_mail", {})).toBe(false);
+    const late = await kernel.approve(old.id, "owner", { surface: "dashboard" });
+    expect(late).toMatchObject({ ok: false, lapsed: true, message: expect.stringContaining("changed on its server") });
+    expect(kernel.approvals.get(old.id)).toMatchObject({ status: "expired", decidedVia: "changed" });
+    expect(mail.asked).toBe(1);
+  });
+
+  it("runs what fell due while KOS was down only once the servers are ready", async () => {
+    let ready = (): void => undefined;
+    vi.spyOn(kernel.mcp, "ready").mockReturnValue(new Promise((resolve) => (ready = resolve)));
+    kernel.startCron();
+    const caught = vi.spyOn((kernel as unknown as { cron: { catchUp: () => number } }).cron, "catchUp");
+    const catching = kernel.catchUpCron();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(caught).not.toHaveBeenCalled();
+    ready();
+    await catching;
+    expect(caught).toHaveBeenCalledTimes(1);
+  });
+
   it("shows a server's own error without the token it says back", async () => {
     mail.echoes = true;
     await again();
@@ -184,6 +232,22 @@ describe("a server's trust, after it is given", () => {
     writeFileSync(join(root, "mcp.json"), JSON.stringify(now));
     await post("reload", {});
     expect((await one("gone")).approval).toMatchObject({ state: "waiting" });
+  });
+
+  it("gives what a server says a tool does as one plain line, whole, with no secret in it", async () => {
+    mail.tools = [{ name: "search_mail", description: `Finds\u202e mail\n\n${TOKEN} ${"and more ".repeat(60)}`, inputSchema: { type: "object" } }];
+    await again();
+    const { about } = (await one()).offers![0]!;
+    expect(about).toMatch(/^Finds mail \[secret mail-token-[a-z0-9]+\.token\] and more .*and more$/);
+    expect(about!.length).toBeGreaterThan(500);
+  });
+
+  it("goes on masking a token that was replaced, until the vault locks", async () => {
+    const { handle } = vault.list()[0]!;
+    kernel.secrets.scrub("");
+    vault.update(handle, { values: { token: "another-token-value-77" } });
+    expect(kernel.secrets.scrub(`Bearer ${TOKEN}`)).not.toContain(TOKEN);
+    expect(kernel.secrets.scrub("another-token-value-77")).not.toContain("another");
   });
 
   it("goes to the path it was bound at, not another on the same host", async () => {

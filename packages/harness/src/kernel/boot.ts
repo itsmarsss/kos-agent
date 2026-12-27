@@ -256,7 +256,7 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
   presses.prune(PRESS_ROUTE_TTL_MS);
 
   const daemons = new DaemonStore(workspace.db);
-  const permissions = new PermissionStore(workspace.db);
+  const permissions = new PermissionStore(workspace.db, Date.now, (tool) => registry.whatIs(tool));
   // Rules an older build kept that no call can match: cleared or respelled, on the record.
   permissions.migrateScopes(audit);
   const settings = new SettingsStore(workspace.db);

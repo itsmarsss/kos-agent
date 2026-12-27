@@ -1,5 +1,5 @@
 import { createHash, createHmac, hkdfSync, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, realpathSync, renameSync, statSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, realpathSync, renameSync, rmSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 
@@ -699,6 +699,8 @@ export class Vault {
       }
       if (!key) {
         key = randomBytes(32);
+        // The old index says nothing under a new key: gone first, so a failure here is one missing, not one that finds nothing.
+        rmSync(this.indexPath, { force: true });
         writeAtomic(this.indexKeyPath, `${b64(key)}\n`, this.dir);
         excludeFromBackup(this.indexKeyPath);
       }

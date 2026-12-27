@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ToolRegistry } from "../agent/registry.js";
+import { settled } from "../kernel/mcptestserver.js";
 import { toolRegistryContext } from "../modules/loader.js";
 import { enabledServers, pinModule, readWorkspaceModules, withModuleEnabled } from "../modules/workspace.js";
 import { readyJail } from "../sandbox/jail.js";
@@ -77,8 +78,9 @@ describe("modules tools", () => {
       report: () => undefined,
     });
     await mcp.activate(toolRegistryContext(tools));
+    await settled(mcp);
     try {
-      expect(mcp.status()).toEqual({ hello: { connected: true, tools: ["mcp.hello.greet"], offers: ["greet"] } });
+      expect(mcp.status()).toEqual({ hello: { connected: true, tools: ["mcp.hello.greet"], offers: [{ name: "greet", is: expect.any(String), description: expect.any(String) }] } });
       expect(tools.classify("mcp.hello.greet", {}).tier).toBe("safe");
       const res = await tools.execute("mcp.hello.greet", { name: "Ada" });
       expect(res).toMatchObject({ isError: false, content: "Hello, Ada" });

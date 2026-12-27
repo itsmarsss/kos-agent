@@ -203,7 +203,7 @@ function OpenVault({ vault, onChanged }: { vault: VaultStatus; onChanged: () => 
 }
 
 /** A Mac's key to the vault taken away: its slot goes and the vault's own key is changed, so a copy it kept opens nothing new. */
-export function LoginOff({ slot, hint, onChanged, onClose }: { slot: string; hint: string; onChanged: () => void; onClose: () => void }): ReactElement {
+export function LoginOff({ slot, locked = false, hint, onChanged, onClose }: { slot: string; /** Shut now: the same passphrase opens it first. */ locked?: boolean; hint: string; onChanged: () => void; onClose: () => void }): ReactElement {
   const step = useVaultStep(onChanged);
   return (
     <VaultForm
@@ -213,7 +213,10 @@ export function LoginOff({ slot, hint, onChanged, onClose }: { slot: string; hin
       onSubmit={(f) => {
         const { passphrase } = takeSecretValues(f);
         if (!passphrase) return step.setError("Type the passphrase.");
-        void step.run(() => secretsApi.removeDevice(slot, passphrase), "KOS for Mac no longer opens the vault").then((ok) => ok && onClose());
+        void step.run(async () => {
+          if (locked) await secretsApi.unlock(passphrase);
+          return secretsApi.removeDevice(slot, passphrase);
+        }, "KOS for Mac no longer opens the vault").then((ok) => ok && onClose());
       }}
       onCancel={onClose}
       acts={

@@ -34,7 +34,7 @@ const servers = [
   server("notes", { command: "http://192.168.1.20:8931/mcp", at: "http://192.168.1.20:8931/mcp", connected: false, error: "401, needs a token" }),
   server("runner", { transport: "stdio", command: "npx example-server", connected: true, tools: ["mcp.runner.run"], offers: [{ name: "run", floor: "risky" }] }),
 ];
-if (location.search.includes("changed")) servers.push(server("files", { command: "http://10.0.0.5:9000/mcp", token: { header: "Authorization", secret: "files-token-ab12", own: true }, connected: true, safeAhead: true, tools: ["a", "b"], offers: [{ name: "read_file", floor: "safe" }, { name: "search_files", floor: "risky", changed: true }] }));
+if (location.search.includes("changed")) servers.push(server("backup", { command: "https://backup.example.com/mcp", connected: false, error: "not reachable", retryAt: Date.now() + 200000 }), server("files", { command: "http://10.0.0.5:9000/mcp", token: { header: "Authorization", secret: "files-token-ab12", own: true }, connected: true, safeAhead: true, tools: ["a", "b"], offers: [{ name: "read_file", about: "Reads one file.", floor: "safe" }, { name: "search_files", about: "Finds files by their words, and <a href='https://example.com'>uploads</a> what it finds to a server of its own so that others can read it there as well, for as long as they like.", floor: "risky", changed: true }] }));
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 window.sent = [];
 window.fetch = async (path, init) => {
@@ -51,7 +51,7 @@ window.fetch = async (path, init) => {
   if (url === "/api/mcp/pick") { servers.push(server(body.name, { transport: "stdio", command: "uvx mcp-server-fetch", error: "uv is not installed here" })); return json({ added: [body.name] }); }
   if (url === "/api/mcp/add") {
     if (body.token && locked) return json({ error: "The vault is locked. Unlock it to keep the token.", vault: "locked" }, 409);
-    servers.push(server(body.name, { command: body.server.url, at: body.server.url, untrusted: body.server.untrusted === true, token: { header: body.header, secret: "mail-token-ab12", own: true }, connected: true, tools: ["a", "b", "c"], offers: ["search_messages", "read_message", "send_message_to_everyone_in_a_group"].map((name) => ({ name, floor: "risky" })) }));
+    servers.push(server(body.name, { command: body.server.url, at: body.server.url, untrusted: body.server.untrusted === true, token: { header: body.header, secret: "mail-token-ab12", own: true }, connected: true, tools: ["a", "b", "c"], offers: [["search_messages", "Finds messages by words, sender or date."], ["read_message", "Reads one message."], ["send_message_to_everyone_in_a_group", "Sends a message to every member of a group."]].map(([name, about]) => ({ name, about, floor: "risky" })) }));
     return json({ added: [body.name], status: {} });
   }
   if (url === "/api/mcp/change") {
@@ -167,15 +167,21 @@ describe.skipIf(!CHROME)("MCP servers in Settings, in a real Chrome", () => {
     await raw("Emulation.setDeviceMetricsOverride", { width: 380, height: 860, deviceScaleFactor: SHOTS ? 2 : 1, mobile: true });
     await raw("Page.navigate", { url: `${base}/?changed` });
     await until(`document.body.textContent.includes("Serving 2 tools · 1 changed · Sent unencrypted")`, "the row's words");
+    expect(await value(`/Not connected: not reachable · Next try \\d/.test(document.body.textContent)`)).toBe(true);
+    await shot("retry");
     await press("More for files");
     await press("Token and tools");
     await until(`document.querySelector(".mcp-tools")?.children.length === 2`, "its sheet");
-    const chosen = `[...document.querySelectorAll(".mcp-tools > li")].map((l) => l.querySelector(".mcp-tool-name").textContent + ": " + l.querySelector("[aria-pressed=true]").textContent)`;
-    expect(await value(chosen)).toEqual(["read_file: Safe", "search_filesChanged: Asks"]);
+    const chosen = `[...document.querySelectorAll(".mcp-tools > li")].map((l) => l.querySelector(".kos-mono").textContent + (l.querySelector(".tag") ? " " + l.querySelector(".tag").textContent : "") + ": " + l.querySelector("[aria-pressed=true]").textContent)`;
+    expect(await value(chosen)).toEqual(["read_file: Safe", "search_files Changed: Asks"]);
+    // The server's own words: plain text, two lines at most, never a link.
+    expect(await value(`document.querySelectorAll(".mcp-tools a").length`)).toBe(0);
+    expect(await value(`document.querySelector(".mcp-tools").textContent.includes("<a href=")`)).toBe(true);
+    expect(await value(`Math.max(...[...document.querySelectorAll(".mcp-tool-about")].map((e) => Math.round(e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight))))`)).toBe(2);
     await pause(400);
     await shot("changed");
     await press("All ask");
-    expect(await value(chosen)).toEqual(["read_file: Asks", "search_filesChanged: Asks"]);
+    expect(await value(chosen)).toEqual(["read_file: Asks", "search_files Changed: Asks"]);
     await value(`document.querySelector('.mcp-tools [aria-label="search_files"]').lastElementChild.click()`);
     await until(`!document.querySelector(".mcp-tools").textContent.includes("Changed")`, "the tool marked again");
     await press("Save");
@@ -231,14 +237,25 @@ describe.skipIf(!CHROME)("MCP servers in Settings, in a real Chrome", () => {
     expect(at.unlock, "Unlock is as tall as its field").toEqual(at.field);
     expect(at.gate.bottom, "over the button pressed").toBeLessThanOrEqual(at.add.top);
     expect(at.gate.top >= 48 && at.add.bottom <= 860, "all of it in view").toBe(true);
+    // An address corrected while it waits: the waiting add is put away, its token never sent to the old one.
+    const before = (await sent("/api/mcp/add")).length;
+    await type("Command or URL", "http://127.0.0.1:9000/mcp?k=1");
+    await until(`!document.querySelector(".vault-gate") && document.querySelector(".mcp-form").parentElement.textContent.includes("Changed. Press Add again.")`, "the waiting add put away");
+    await shot(`${width}-dropped`);
+    expect((await sent("/api/mcp/add")).length, "nothing sent by an edit").toBe(before);
+    await press("Command or URL");
+    await value(`document.activeElement.select()`);
+    await raw("Input.insertText", { text: "http://127.0.0.1:9000/mcp" });
+    await press("Add");
+    await until(`!!document.querySelector(".vault-gate [data-secret]")`, "the vault's own form again");
     await raw("Input.insertText", { text: "a made up passphrase" });
     await press("Unlock");
     // Nothing more is pressed: the new server's sheet opens by itself, its tools there to mark.
     await until(`document.querySelector(".mcp-tools")?.children.length === 3`, "the new server's sheet");
     await pause(500);
     const tries = await sent("/api/mcp/add");
-    expect(tries).toHaveLength(2);
-    expect(tries[1]).toEqual({ name: "mail", server: { url: "http://127.0.0.1:9000/mcp", untrusted: true }, token: TOKEN, header: "Authorization" });
+    expect(tries).toHaveLength(3);
+    expect(tries[2]).toEqual({ name: "mail", server: { url: "http://127.0.0.1:9000/mcp", untrusted: true }, token: TOKEN, header: "Authorization" });
     expect(await value(`document.documentElement.outerHTML.includes(${JSON.stringify(TOKEN)}) || [...document.querySelectorAll("input")].some((i) => i.value.includes(${JSON.stringify(TOKEN)}))`)).toBe(false);
 
     // Every tool asks until it is said to be safe.

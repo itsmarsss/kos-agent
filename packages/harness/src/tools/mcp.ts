@@ -1,19 +1,22 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { setTimeout as sleep } from "node:timers/promises";
 
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { Tool } from "@modelcontextprotocol/sdk/types.js";
 import type { FetchLike, Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 
+import { turnStop } from "../kernel/caller.js";
 import type { ToolDef } from "../models/types.js";
 import type { KosModule, ModuleContext } from "../modules/loader.js";
 import { resolvePath } from "../jail/resolvePath.js";
 import { HeldServer } from "./heldserver.js";
 import { serverEnv, startFolder } from "./mcpfolder.js";
 import type { McpGate } from "./mcpgate.js";
-import { callTool, inCall, NoSecret, patientFetch, whyNot } from "./mcphttp.js";
+import { toolHash } from "./mcphash.js";
+import { NoSecret, patientFetch, TooManyRequests, whyNot } from "./mcphttp.js";
+import { callOn, closeLink, comesBack, isGone, listAgain, lostSession, mayBeDone, openLink, sameTool, sessionGone, ToolChanged, waitBefore, WAITS, type Link, type Waits } from "./mcplink.js";
 import { childEnv } from "../sandbox/env.js";
 import { hasSecretRef, hostAllowed, placeSecrets, secretsNamed, type SecretSlots } from "../secrets/inject.js";
 import { addressOf } from "../secrets/records.js";
@@ -277,6 +280,26 @@ function readable(name: string, server: McpServerConfig, text: string): string {
   return server.untrusted && said ? fenced(name, said) : said;
 }
 
+/** Why a call failed, as the model reads it: what the server may have written in it is fenced as its answers are. */
+function failure(name: string, server: McpServerConfig, err: unknown): string {
+  const text = withoutQueries(err instanceof Error ? err.message : String(err));
+  const own = err instanceof TooManyRequests || err instanceof NoSecret || err instanceof ToolChanged;
+  const unsure = mayBeDone(err);
+  return `${own ? text : readable(name, server, text)}${unsure ? `\n${unsure}` : ""}`;
+}
+
+/** Work others wait on too, waited on until this turn is stopped. */
+async function orStopped<T>(work: Promise<T>): Promise<T> {
+  const stop = turnStop.getStore();
+  if (!stop) return work;
+  const over = new AbortController();
+  try {
+    return await Promise.race([work, new Promise<never>((_, reject) => stop.addEventListener("abort", () => reject(new Error("stopped")), { signal: over.signal }))]);
+  } finally {
+    over.abort();
+  }
+}
+
 /** A call whose failure, a transport's included, carries no address's query: it reaches the model and the logs. */
 async function queryless<T>(work: () => Promise<T>): Promise<T> {
   try {
@@ -401,30 +424,66 @@ export interface McpModuleOptions {
   report?: (message: string) => void;
   /** What lets an entry of mcp.json start; `config` sifts by it. */
   gate?: McpGate;
+  /** The waits between tries of a server that is not there; a test's are short. */
+  waits?: Waits;
 }
 
-interface Connected {
-  client: Client;
-  /** What it listed as it came up. */
-  tools: Tool[];
+/** Up this long, a server counts as well again: its next failure is tried from the shortest wait. */
+const STEADY_MS = 60_000;
+/** How long after a server says its tools changed they are looked at. */
+const RELIST_MS = 1_000;
+/** The longest work that wants the servers waits for them as KOS starts. */
+const READY_MS = 60_000;
+
+/** One wanted server: its entry, its connection while there is one, and what is under way to have one. */
+interface Slot {
+  server: McpServerConfig;
   /** The config it was brought up with, so a changed one is noticed. */
   spec: string;
-  /** What its secrets came to, hashed, so one changed or taken away is noticed. */
-  sent: string | undefined;
-  /** How its results are rewritten before anyone reads them (a sign-in prompt in KOS's words). */
-  results?: (text: string) => string;
+  link?: Link;
+  /** What its secrets came to as it was last connected to, hashed, so one changed or taken away is noticed. */
+  sent?: string | undefined;
+  /** When the connection was made. */
+  since: number;
+  /** Ends a connection being made, once the server is no longer wanted so. */
+  end: AbortController;
+  coming?: Promise<Link> | undefined;
+  /** The tries that failed since it was last up for a while, and the next one. */
+  tries: number;
+  retry?: NodeJS.Timeout | undefined;
+  /** Its tools changed and are to be looked at; and that look, which a call waits for. */
+  due: boolean;
+  look?: Promise<void>;
+  /** Its tools as the registry has them, and what they were made from: the same again is left as it is. */
+  registered: string[];
+  offered?: string | undefined;
 }
 
-/** `tools`: as registered (`mcp.mail.send`); `offers`: by the server's own names, which its floors go by; `changed`: its safe tools that are not as they were marked, so they ask; `error`: why it is not connected, in a few words; `note`: what its last start set aside. */
-export type McpStatus = Record<string, { connected: boolean; tools: string[]; offers?: string[]; changed?: string[]; error?: string; note?: string }>;
+/** One of a server's tools by its own name, with what the server says it does; `is`, its hash, by which it is marked Safe. */
+export interface McpOffer {
+  name: string;
+  is: string;
+  description?: string;
+}
+
+/**
+ * `tools`: as registered (`mcp.mail.send`); `offers`: as the server names
+ * them, which its floors go by; `changed`: its safe tools that are not as
+ * they were marked, so they ask; `error`: why it is not connected, in a few
+ * words; `retryAt`: when it is tried again by itself;
+ * `note`: what its last start set aside.
+ */
+export type McpStatus = Record<string, { connected: boolean; tools: string[]; offers?: McpOffer[]; changed?: string[]; error?: string; retryAt?: number; note?: string }>;
 
 /** The MCP module, which can also be told that the set of servers changed. */
 export interface McpModule extends KosModule {
   /** The live set brought in line with the config; `again` names those to start over though their entries stand (a tool marked again). */
   reload(again?: readonly string[]): Promise<McpStatus>;
   status(): McpStatus;
-  /** The owner's word that these tools of a server are safe, as it lists them now. */
-  mark(server: string, tools: readonly string[]): void;
+  /** The owner's word that these tools of a server are safe, each as they saw it (`saw`, its hash), else as it was last listed, up or not. */
+  mark(server: string, tools: readonly string[], saw?: Readonly<Record<string, string>>): void;
+  /** Each server as KOS started is up, or has failed once; a minute at most. */
+  ready(): Promise<void>;
   /** The owner's word on each entry of mcp.json; none for a module made without one. */
   readonly gate?: McpGate;
   /**
@@ -445,14 +504,6 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
   const say = options.report ?? ((m: string) => console.error(`[mcp] ${m}`));
   // A server's own words can carry a sign-in address, with the app's client id and the owner's address in its query, or the token it was sent.
   const report = (m: string): void => say(options.secrets.scrub(withoutQueries(m)));
-  const connected = new Map<string, Connected>();
-  /** What each brought-up server's jail holds until it is dropped. */
-  const holds = new Map<string, () => unknown>();
-  const releaseHold = (name: string): void => {
-    holds.get(name)?.();
-    holds.delete(name);
-  };
-
   const transportFor = (name: string, server: McpServerConfig): Transport => {
     const supplied = options.transportFor?.(name, server);
     if (supplied) return supplied;
@@ -488,94 +539,203 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
     }
   }
 
-  /** Whether a secret a running server was given is another now, or no longer its. */
-  function outdated(name: string, link: Connected, server: McpServerConfig): boolean {
-    const now = sentTo(name, server);
-    return now !== undefined && now !== link.sent;
-  }
-
-  async function connect(name: string, server: McpServerConfig): Promise<Connected> {
-    const sent = sentTo(name, server);
-    const client = new Client({ name: "kos", version: "1.0.0" });
-    const transport = transportFor(name, server);
-    await inCall((options) => client.connect(transport, options));
-    const listed = await inCall((options) => client.listTools(undefined, options));
-    return { client, tools: listed.tools, spec: JSON.stringify(server), sent, ...(server.results ? { results: server.results } : {}) };
-  }
-
+  const waits = options.waits ?? WAITS;
   const status: McpStatus = named();
+  const slots = new Map<string, Slot>();
+  /** What is still closing, by name: the next of that name waits for it. */
+  const leaving = new Map<string, Promise<void>>();
   /** What its last start set aside, of each server. */
   const notes = new Map<string, string | undefined>();
   const standing = (): McpStatus => named(Object.fromEntries(Object.entries(status).map(([name, s]) => [name, { ...s, ...(notes.get(name) ? { note: notes.get(name)! } : {}) }])));
-  /** Servers up for KOS's own calls alone: their tools were never registered. */
-  const hidden = new Set<string>();
   let context: ModuleContext | undefined;
   let offVault: (() => void) | undefined;
   let stopping = false;
+  /** The vault changed, and the servers were not looked at since. */
+  let vaultDue = false;
 
-  /** Connect a server and register its tools. A failure is a status line, not a throw. */
-  async function bring(name: string, server: McpServerConfig): Promise<void> {
-    let link: Connected;
+  /** Whether a secret a running server was given is another now, or no longer its. */
+  function outdated(name: string, slot: Slot): boolean {
+    const now = sentTo(name, slot.server);
+    return now !== undefined && now !== slot.sent;
+  }
+
+  /** Its connection, made or made again; one is made at a time, whoever asks, and no turn's Stop ends it for the rest. */
+  function comeUp(name: string, slot: Slot): Promise<Link> {
+    slot.coming ??= turnStop.exit(() => connect(name, slot)).finally(() => (slot.coming = undefined));
+    return slot.coming;
+  }
+
+  async function connect(name: string, slot: Slot): Promise<Link> {
+    clearTimeout(slot.retry);
+    slot.sent = sentTo(name, slot.server);
+    await leaving.get(name);
+    let made = false;
     try {
-      link = await connect(name, server);
+      if (slot.end.signal.aborted) throw new Error(`${name} was changed or turned off`);
+      const transport = transportFor(name, slot.server);
+      made = true;
+      const link = await openLink(transport, slot.end.signal, () => relistSoon(name, slot));
+      if (slot.end.signal.aborted) {
+        await closeLink(link, true);
+        throw new Error(`${name} was changed or turned off`);
+      }
+      const old = slot.link;
+      Object.assign(slot, { link, since: Date.now() });
+      if (old) void closeLink(old, false);
+      link.client.onclose = () => down(name, slot, link, new Error("it stopped"));
+      if (link.client.transport === undefined) throw new Error("it stopped");
+      offer(name, slot, link);
+      return link;
     } catch (err) {
-      const error = options.secrets.scrub(whyNot(err, hasSecretRef(server)));
-      status[name] = { connected: false, tools: [], error };
-      report(`${name}: not connected (${err instanceof NoSecret ? err.message : error})`);
-      return;
+      if (!slot.end.signal.aborted) down(name, slot, slot.link, err, made && comesBack(err));
+      throw err;
     }
-    connected.set(name, link);
-    const offers = link.tools.map((t) => t.name);
+  }
+
+  /** It is not connected: say why, and try it again later when that can help. Its tools stay, as a call tries it at once. */
+  function down(name: string, slot: Slot, link: Link | undefined, err: unknown, again = true): void {
+    if (slots.get(name) !== slot || slot.link !== link) return;
+    slot.link = undefined;
+    if (link) {
+      void closeLink(link, false);
+      if (Date.now() - slot.since > STEADY_MS) slot.tries = 0;
+    }
+    const error = options.secrets.scrub(whyNot(err, hasSecretRef(slot.server)));
+    const was = status[name];
+    const wait = again ? waitBefore(slot.tries++, err, waits) : undefined;
+    status[name] = { connected: false, tools: [], ...(was?.offers ? { offers: was.offers } : {}), ...(was?.changed ? { changed: was.changed } : {}), error, ...(wait !== undefined ? { retryAt: Date.now() + wait } : {}) };
+    // Once for each reason, not at each try.
+    if (was?.error !== error) report(`${name}: not connected (${err instanceof NoSecret ? err.message : error})`);
+    clearTimeout(slot.retry);
+    if (wait !== undefined) slot.retry = setTimeout(() => void comeUp(name, slot).catch(() => undefined), wait).unref();
+  }
+
+  /** Its tools are looked at again a moment after it says they changed, one look at a time however often it says so. */
+  function relistSoon(name: string, slot: Slot): void {
+    if (slot.due || slot.end.signal.aborted) return;
+    slot.due = true;
+    const before = slot.look;
+    slot.look = (async () => {
+      await before;
+      await sleep(RELIST_MS, undefined, { signal: slot.end.signal, ref: false }).catch(() => undefined);
+      slot.due = false;
+      if (!slot.end.signal.aborted) await relist(name, slot);
+    })();
+  }
+
+  async function relist(name: string, slot: Slot): Promise<void> {
+    const link = slot.link;
+    if (!link) return;
+    try {
+      const tools = await listAgain(link);
+      if (slot.link !== link) return;
+      link.tools = tools;
+      offer(name, slot, link);
+    } catch (err) {
+      if (slot.link !== link) return;
+      if (lostSession(err, link)) await comeUp(name, slot).catch(() => undefined);
+      else report(`${name}: its changed tools could not be read (${whyNot(err, false)})`);
+    }
+  }
+
+  function takeBack(slot: Slot): void {
+    for (const tool of slot.registered.splice(0)) context!.unregisterTool?.(tool);
+    slot.offered = undefined;
+  }
+
+  /** Register the tools it has now, each with its floor; those already there as they are, are left. */
+  function offer(name: string, slot: Slot, link: Link): void {
+    const { server } = slot;
+    const offers = link.tools.map((t) => ({ name: t.name, is: toolHash(t), ...(t.description ? { description: t.description } : {}) }));
     if (server.hidden) {
-      hidden.add(name);
-      status[name] = { connected: true, tools: offers, offers };
+      status[name] = { connected: true, tools: offers.map((t) => t.name), offers };
       return;
     }
     const safe = link.tools.filter((t) => floorFor(server, t.name) === "safe");
     const changed = server.module ? [] : (options.gate?.changedTools(name, safe) ?? []);
-    const registered: string[] = [];
-    for (const tool of link.tools) {
-      const def: ToolDef = {
-        name: mcpToolName(name, tool.name),
-        description: tool.description ?? `${tool.name} from ${name}`,
-        inputSchema: (tool.inputSchema as Record<string, unknown>) ?? { type: "object" },
-      };
-      try {
-        context!.registerTool(
-          def,
-          async (input) => {
-            const result = await queryless(async () => callTool((connected.get(name) ?? (await reconnect(name, server))).client, { name: tool.name, arguments: input }));
-            const text = readable(name, server, renderContent(result.content) || (result.isError ? `${tool.name} reported an error` : ""));
-            if (result.isError) throw new Error(withoutQueries(text));
-            const images = imagesIn(result.content);
-            return images.length ? { text, images } : text;
-          },
-          server.risks?.(tool.name) ?? { floor: changed.includes(tool.name) ? "risky" : floorFor(server, tool.name), beyondAuto: () => beyondAutoByName(tool.name) },
-          server.projects?.length ? { tags: server.projects.map((p) => `project:${p}`) } : undefined,
-        );
-        registered.push(def.name);
-      } catch (err) {
-        // A name already taken is this tool's problem, not the server's.
-        report(`${def.name}: not registered (${err instanceof Error ? err.message : String(err)})`);
-      }
+    const offered = JSON.stringify([link.tools.map((t) => [t.name, toolHash(t)]), changed]);
+    if (offered !== slot.offered) {
+      takeBack(slot);
+      for (const tool of link.tools) register(name, slot, tool, changed.includes(tool.name));
+      slot.offered = offered;
     }
-    status[name] = { connected: true, tools: registered, offers, ...(changed.length ? { changed } : {}) };
+    status[name] = { connected: true, tools: [...slot.registered], offers, ...(changed.length ? { changed } : {}) };
   }
 
-  /** Close a server and take its tools back. */
-  async function drop(name: string): Promise<void> {
-    const link = connected.get(name);
-    if (link) {
-      try {
-        await link.client.close();
-      } catch {
-        // Already gone. The point was that it is not running any more.
-      }
-      connected.delete(name);
+  function register(name: string, slot: Slot, tool: Tool, changed: boolean): void {
+    const { server } = slot;
+    const def: ToolDef = {
+      name: mcpToolName(name, tool.name),
+      description: tool.description ?? `${tool.name} from ${name}`,
+      inputSchema: (tool.inputSchema as Record<string, unknown>) ?? { type: "object" },
+    };
+    const as = toolHash(tool);
+    try {
+      context!.registerTool(
+        def,
+        async (input) => {
+          const result = await call(name, slot, { name: tool.name, arguments: input }, as).catch((err: unknown) => {
+            throw new Error(failure(name, server, err));
+          });
+          const text = readable(name, server, renderContent(result.content) || (result.isError ? `${tool.name} reported an error` : ""));
+          if (result.isError) throw new Error(withoutQueries(text));
+          const images = imagesIn(result.content);
+          return images.length ? { text, images } : text;
+        },
+        server.risks?.(tool.name) ?? { floor: changed ? "risky" : floorFor(server, tool.name), beyondAuto: () => beyondAutoByName(tool.name) },
+        // KOS's own servers change with KOS; the owner's yes to any other is to the tool as it was.
+        { ...(server.projects?.length ? { tags: server.projects.map((p) => `project:${p}`) } : {}), ...(server.module ? {} : { is: as }) },
+      );
+      slot.registered.push(def.name);
+    } catch (err) {
+      // A name already taken is this tool's problem, not the server's.
+      report(`${def.name}: not registered (${err instanceof Error ? err.message : String(err)})`);
     }
-    releaseHold(name);
-    if (!hidden.delete(name)) for (const tool of status[name]?.tools ?? []) context!.unregisterTool?.(tool);
+  }
+
+  /**
+   * One tool called. A server that lost its session, and says so to a ping
+   * too, refused the call and did not do it, so it is connected again and the
+   * call is sent once more; no other failure is, as the server may have done
+   * it. `as`: the tool the call was let through for, checked before each send.
+   */
+  async function call(name: string, slot: Slot, asked: { name: string; arguments: Record<string, unknown> }, as?: string): ReturnType<typeof callOn> {
+    const send = async (link: Link): ReturnType<typeof callOn> => {
+      if (as !== undefined) sameTool(link, asked.name, as);
+      return callOn(link, asked);
+    };
+    // Its tools changed and are not looked at yet: what is sent goes by what they are now.
+    if (slot.look) await orStopped(slot.look);
+    const link = slot.link ?? (await orStopped(comeUp(name, slot)));
+    try {
+      return await send(link);
+    } catch (err) {
+      if (!lostSession(err, link) || !(await orStopped(sessionGone(link)))) {
+        if (isGone(err, link)) down(name, slot, link, err);
+        throw err;
+      }
+    }
+    return send(slot.link && slot.link !== link ? slot.link : await orStopped(comeUp(name, slot)));
+  }
+
+  /** Close a server and take its tools back. Done once it is closed. */
+  function drop(name: string, slot: Slot, now = false): Promise<void> {
+    slots.delete(name);
+    slot.end.abort();
+    clearTimeout(slot.retry);
+    takeBack(slot);
     delete status[name];
+    const { link, coming } = slot;
+    slot.link = undefined;
+    const gone = (async () => {
+      await coming?.catch(() => undefined);
+      if (link) await closeLink(link, now);
+      slot.server.release?.();
+    })().finally(() => {
+      if (leaving.get(name) === gone) leaving.delete(name);
+    });
+    leaving.set(name, gone);
+    return gone;
   }
 
   /**
@@ -584,62 +744,60 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
    * changed (command, args, env, floors) is brought up again with the new
    * one, as is one whose secret is another now or was taken from it. What is
    * up, wanted and unchanged is left alone, so a toggle elsewhere does not
-   * restart it. On a change in the vault (`vaultMoved`), a server that did not come up for want of a secret is
-   * tried again too. One reload runs at a time, so two asked together never
-   * bring a server up twice, and none runs once the module is stopping.
+   * restart it. On a change in the vault, a server that is not
+   * up and needs a secret is tried again too. The set is changed at once, so
+   * two asked together never bring a server up twice; the servers then come
+   * and go side by side, and this ends when those it touched have. None is
+   * brought up once the module is stopping.
    */
-  let reloading: Promise<unknown> = Promise.resolve();
-  function reload(again: readonly string[] = []): Promise<McpStatus> {
-    const run = (): Promise<McpStatus> => reloadNow(false, again);
-    const next = reloading.then(run, run);
-    reloading = next.catch(() => undefined);
-    return next;
-  }
-
-  /** One unlock can tell of several changes; those heard before the reload for the first has begun are in it. */
-  let vaultDue = false;
-  function onVault(): void {
-    if (vaultDue) return;
-    vaultDue = true;
-    const next = reloading.then(() => {
-      vaultDue = false;
-      return reloadNow(true, []);
-    });
-    reloading = next.catch((err: unknown) => report(`reload on vault change: ${err instanceof Error ? err.message : String(err)}`));
-  }
-
-  async function reloadNow(vaultMoved: boolean, again: readonly string[]): Promise<McpStatus> {
+  async function match(again: readonly string[] = []): Promise<McpStatus> {
     if (stopping) return standing();
     if (!context) throw new Error("mcp module is not active");
     const config = (options.config ?? (() => readMcpConfig(options.workspaceRoot)))();
-    const wanted = new Set(Object.entries(config.servers).filter(([, s]) => s.enabled !== false).map(([n]) => n));
-    for (const name of Object.keys(status)) {
-      const link = connected.get(name);
-      if (!wanted.has(name) || again.includes(name)) await drop(name);
-      else if (link && (link.spec !== JSON.stringify(config.servers[name]) || outdated(name, link, config.servers[name]!))) await drop(name);
-      else if (vaultMoved && !link && hasSecretRef(config.servers[name])) await drop(name);
+    const wanted = new Map(Object.entries(config.servers).filter(([, s]) => s.enabled !== false));
+    const vaultMoved = vaultDue;
+    vaultDue = false;
+    const moves: Promise<unknown>[] = [];
+    for (const [name, slot] of slots) {
+      const server = wanted.get(name);
+      const stands = server && !again.includes(name) && slot.spec === JSON.stringify(server) && !(slot.link || slot.coming ? outdated(name, slot) : vaultMoved && hasSecretRef(server));
+      if (!stands) moves.push(drop(name, slot));
     }
-    const brought = new Set<string>();
-    for (const name of wanted) {
-      if (name in status) continue;
-      const server = config.servers[name]!;
-      if (server.release) holds.set(name, server.release);
-      brought.add(name);
-      await bring(name, server);
+    for (const [name, server] of Object.entries(config.servers)) {
+      // A config computed but not brought up holds nothing: its jail is undone now.
+      if (!wanted.has(name) || slots.has(name)) {
+        server.release?.();
+        continue;
+      }
+      const slot: Slot = { server, spec: JSON.stringify(server), since: 0, end: new AbortController(), tries: 0, due: false, registered: [] };
+      slots.set(name, slot);
+      status[name] = { connected: false, tools: [] };
+      moves.push(comeUp(name, slot).catch(() => undefined));
     }
-    // A config computed but not brought up holds nothing: its jail is undone now.
-    for (const [name, server] of Object.entries(config.servers)) if (!brought.has(name)) server.release?.();
+    await Promise.all(moves);
     return standing();
   }
 
-  const module: McpModule = {
+  const matchOrSay = (why: string): Promise<unknown> => match().catch((err: unknown) => report(`${why}: ${err instanceof Error ? err.message : String(err)}`));
+
+  /** One unlock can tell of several changes at once, and a reload asked just after has them all: they are one. */
+  function onVault(): void {
+    if (vaultDue) return;
+    vaultDue = true;
+    setImmediate(() => vaultDue && void matchOrSay("reload on vault change"));
+  }
+
+  /** The first look at the servers. */
+  let started: Promise<unknown> = Promise.resolve();
+
+  return {
     manifest: {
       name: "mcp",
       version: "1.0.0",
       provides: [],
       riskTier: "risky",
     },
-    async activate(ctx: ModuleContext) {
+    activate(ctx: ModuleContext) {
       context = ctx;
       stopping = false;
       /*
@@ -650,40 +808,36 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
        */
       offVault?.();
       offVault = options.secrets.onVaultChange(onVault);
-      await reload();
+      // KOS's start does not wait on them.
+      started = matchOrSay("servers not read");
     },
     async deactivate() {
-      // Set first: a reload queued now (a vault change, Google's own) finds it and brings nothing up.
+      // Set first: a reload asked now (a vault change, Google's own) finds it and brings nothing up.
       stopping = true;
       offVault?.();
       offVault = undefined;
-      const dropAll = async (): Promise<void> => {
-        for (const name of Object.keys(status)) await drop(name);
-      };
-      reloading = reloading.then(dropAll, dropAll);
-      await reloading;
+      for (const [name, slot] of slots) void drop(name, slot, true);
+      await Promise.all(leaving.values());
     },
     ...(options.gate ? { gate: options.gate } : {}),
-    reload,
+    reload: match,
     status: standing,
-    mark: (server, tools) => options.gate?.markTools(server, connected.get(server)?.tools.filter((t) => tools.includes(t.name)) ?? []),
+    ready: async () => void (await Promise.race([started, sleep(READY_MS, undefined, { ref: false })])),
+    mark: (server, tools, saw) => {
+      const seen = named(saw);
+      const listed = new Map(status[server]?.offers?.map((t) => [t.name, t.is]));
+      const as = tools.map((tool) => [tool, seen[tool] ?? listed.get(tool)]).filter((t): t is [string, string] => t[1] !== undefined);
+      options.gate?.markTools(server, Object.fromEntries(as));
+    },
     call: async (server, tool, args) => {
-      const link = connected.get(server);
-      if (!link) throw new Error(`${server} is not connected`);
-      const result = await queryless(() => callTool(link.client, { name: tool, arguments: args }));
+      const slot = slots.get(server);
+      if (!slot) throw new Error(`${server} is not connected`);
+      const result = await queryless(() => call(server, slot, { name: tool, arguments: args }));
       // Rewritten as a registered tool's result is, an error's text too: a sign-in prompt never leaves as the server wrote it.
       const raw = renderContent(result.content);
-      const text = raw && link.results ? link.results(raw) : raw;
+      const text = raw && slot.server.results ? slot.server.results(raw) : raw;
       if (result.isError) throw new Error(withoutQueries(text || `${tool} reported an error`));
       return text;
     },
   };
-
-  async function reconnect(name: string, server: McpServerConfig): Promise<Connected> {
-    const link = await connect(name, server);
-    connected.set(name, link);
-    return link;
-  }
-
-  return module;
 }
