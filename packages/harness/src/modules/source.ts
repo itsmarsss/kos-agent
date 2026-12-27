@@ -40,6 +40,9 @@ interface Source {
   hash: string;
 }
 
+/** Past any fetch's own time limit: one this old was left by a crash. */
+const FETCH_STALE_MS = 60 * 60_000;
+
 /** Fetched code, in KOS's home until it is put in its place. */
 const fetchFolder = (): string => join(homedir(), ".kos", "fetch");
 
@@ -248,7 +251,11 @@ export function recoverCode(ws: Workspace): void {
     }
     for (const { at } of left) rmSync(at, { recursive: true, force: true });
   }
-  rmSync(fetchFolder(), { recursive: true, force: true });
+  // One made lately may be another KOS's or the kos command's, still at work.
+  for (const entry of existsSync(fetchFolder()) ? readdirSync(fetchFolder()) : []) {
+    const at = join(fetchFolder(), entry);
+    if (Date.now() - (lstatSync(at, { throwIfNoEntry: false })?.mtimeMs ?? 0) > FETCH_STALE_MS) rmSync(at, { recursive: true, force: true });
+  }
 }
 
 export interface Landed<M> {

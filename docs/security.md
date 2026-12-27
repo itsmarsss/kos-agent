@@ -666,6 +666,7 @@ could have triggered.
 | Dec 27 | modules and skills, install | L | git followed a redirect, so an https address could lead to a plain or a private one. A `SKILL.md` or manifest that was a link out of the repository was read, and a line of a file of the owner's became the skill's description. A crash between an update's two renames left a module out of its place, its `data/` in a folder nobody looked in. | No redirect is followed, and the error asks for the address now. A manifest, `SKILL.md` or entry out of what came is refused. At boot KOS puts such a folder back with its `data/` and clears the rest. Open: a clone has no size limit but its two minutes, and a command that swaps a folder in `modules/` for a link at the moment of the copy has KOS write through it. Tested. |
 | Dec 27 | mcp.json, the ask | L | A value hidden for its name or place could be a command: `auth=$(curl...)` showed as so many characters. | Closed for what a shell would run: a value with `$(`, `${`, a backtick, `\|`, `;` or `&` is shown whole, so a password with one of these is shown in the ask, to the owner alone. In a line with one, a long run of letters is no longer taken for a key by its look, as it can be a command in base64. Tested. |
 | Dec 27 | modules, skills, daemons | M | A file's hash was kept while its size and modification time stood, and a program can set that time back: a pinned module, skill or daemon changed to the same length passed as unchanged until KOS started again. Found by reading; tried in a test. | Closed. The change time counts too, which a program cannot set. |
+| Dec 27 | VM, the owner's Compose file | M | `/srv/kos/deploy/docker-compose.local.yml`, loaded after the deployed file, configures what runs as root: written by anyone else, or changed unseen, it would be root on the VM. The sealed project leaves the environment out, so a change to the file's own `environment` would not show in it. | kosc and setup.sh refuse a symlink, anything but a plain file, and a file or folder that is not root's or that others can write, and `include`, `extends` or `env_file` in it, which would read files nothing seals; it is never read from the checkout, and the container mounts nothing of that folder. The updater seals the file's own hash beside the resolved project and holds every update until root seals again and KOS was started with it (a label on its container). What root puts there is trusted: a network it joins lets the containers on it reach KOS's ports, token still asked, and KOS's commands reach them. Tested. |
 
 ## Connected accounts
 
@@ -913,7 +914,8 @@ in the review before the move:
   workflows, so whoever pushes to `main` passes it, and a compromised
   GitHub would pass a bad commit. So Compose never reads the checkout
   (kosc runs a root-owned copy in `/srv/kos/deploy` that only a hand run
-  of setup.sh writes); a change to an image, a Compose file, the updater, a
+  of setup.sh writes, and the owner's own `docker-compose.local.yml` beside
+  it, read only while root alone can have written it); a change to an image, a Compose file, the updater, a
   workflow or its scripts, or a symlink is never taken unattended; the resolved project
   must equal the sealed one before every build and restart; git as root
   runs only on a sealed `.git` with hooks, fsmonitor and filters off; the
