@@ -1,8 +1,8 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 
 import { nameFromSource } from "../modules/install.js";
-import { codeThere, installCode, removeCode, updateCode, writeNew, type Landed, type Runner } from "../modules/source.js";
+import { codeThere, fetchedText, installCode, removeCode, updateCode, writeNew, type Landed, type Runner } from "../modules/source.js";
 import type { Workspace } from "../store/workspace.js";
 import { MANIFEST_FILE, SKILL_NAME, SKILLS_DIR, parseManifest, type SkillManifest } from "./manifest.js";
 
@@ -74,10 +74,9 @@ function reader(source: string, given: string | undefined, installing?: (name: s
     let manifest: SkillManifest;
     try {
       const manifestPath = join(folder, MANIFEST_FILE);
-      const prose = join(folder, "SKILL.md");
       let raw: Record<string, unknown>;
-      if (existsSync(manifestPath)) raw = JSON.parse(readFileSync(manifestPath, "utf8")) as Record<string, unknown>;
-      else if (existsSync(prose)) raw = { ...manifestFromSkillMd(readFileSync(prose, "utf8"), nameFromSource(source)) };
+      if (existsSync(manifestPath)) raw = JSON.parse(fetchedText(folder, MANIFEST_FILE)) as Record<string, unknown>;
+      else if (existsSync(join(folder, "SKILL.md"))) raw = { ...manifestFromSkillMd(fetchedText(folder, "SKILL.md"), nameFromSource(source)) };
       else throw new Error(`no ${MANIFEST_FILE} and no SKILL.md`);
       name = given || (typeof raw["name"] === "string" ? raw["name"].trim() : "") || nameFromSource(source);
       if (!SKILL_NAME.test(name)) throw new Error(`not a skill name: ${name}`);
@@ -85,6 +84,7 @@ function reader(source: string, given: string | undefined, installing?: (name: s
       manifest = parseManifest({ ...raw, name }, name);
       const main = manifest.kind === "script" ? manifest.entry! : manifest.instructions!;
       if (!existsSync(join(folder, main))) throw new Error(`${main} does not exist`);
+      fetchedText(folder, main);
       writeNew(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
     } catch (err) {
       throw new Error(`${source} is not a skill: ${err instanceof Error ? err.message : String(err)}`);

@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import { promisify } from "node:util";
@@ -40,6 +40,9 @@ interface Source {
   hash: string;
 }
 
+/** Fetched code, in KOS's home until it is put in its place. */
+const fetchFolder = (): string => join(homedir(), ".kos", "fetch");
+
 const record = new HomeRecord<Partial<Record<CodeKind, Record<string, Source>>>>("sources.json", "where modules and skills came from");
 
 function recorded(ws: Workspace, kind: CodeKind, name: string): Source | undefined {
@@ -61,7 +64,7 @@ export function isGitSource(source: string): boolean {
 
 /** An address without the name and password in it, which is what is shown and what the folder keeps. */
 function shown(source: string): string {
-  return source.replace(/^(https?:\/\/)[^/@\s]*@/i, "$1");
+  return source.replace(/^(https?:\/\/)[^/@\s]*@/i, "$1").replace(/^(ssh:\/\/[^/@:\s]*):[^/@\s]*@/i, "$1@");
 }
 
 /** A small plain file's text, never through a link. */
@@ -129,7 +132,7 @@ function fetchEnv(): Record<string, string> {
   const names = ["PATH", "HOME", "LANG", "TZ", "SSH_AUTH_SOCK", "SSL_CERT_FILE", "SSL_CERT_DIR", "HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "NO_PROXY", "https_proxy", "http_proxy", "all_proxy", "no_proxy"];
   const env = Object.fromEntries(names.flatMap((name) => (process.env[name] ? [[name, process.env[name]]] : []))) as Record<string, string>;
   return {
-    ...gitHoldEnv({ ...env, GIT_CONFIG_COUNT: "2", GIT_CONFIG_KEY_0: "credential.helper", GIT_CONFIG_VALUE_0: "", GIT_CONFIG_KEY_1: "submodule.recurse", GIT_CONFIG_VALUE_1: "false" }, { readOnly: true }),
+    ...gitHoldEnv({ ...env, GIT_CONFIG_COUNT: "3", GIT_CONFIG_KEY_0: "credential.helper", GIT_CONFIG_VALUE_0: "", GIT_CONFIG_KEY_1: "submodule.recurse", GIT_CONFIG_VALUE_1: "false", GIT_CONFIG_KEY_2: "http.followRedirects", GIT_CONFIG_VALUE_2: "false" }, { readOnly: true }),
     GIT_CONFIG_NOSYSTEM: "1",
     GIT_CONFIG_SYSTEM: "/dev/null",
     GIT_CONFIG_GLOBAL: "/dev/null",
@@ -146,7 +149,9 @@ async function clone(source: string, at: string, runner: Runner): Promise<string
   try {
     await runner("git", ["clone", "--depth", "1", "--quiet", "--template=", "--no-recurse-submodules", ...(tree ? ["--branch", tree.ref] : []), "--", url, checkout], { cwd: at, env: fetchEnv() });
   } catch (err) {
-    throw new Error((err instanceof Error ? err.message : String(err)).replaceAll(url, shown(url)));
+    const said = (err instanceof Error ? err.message : String(err)).replaceAll(url, shown(url));
+    // Followed, it could lead to a plain or a private address the owner never named.
+    throw new Error(/returned error: 30\d/.test(said) ? `${shown(url)} has moved, and KOS follows no redirect: give its address now` : said);
   }
   rmSync(join(checkout, ".git"), { recursive: true, force: true });
   let folder = checkout;
@@ -165,9 +170,16 @@ export function writeNew(abs: string, text: string): void {
   writeFileSync(abs, text, { encoding: "utf8", flag: "wx" });
 }
 
+/** A file of fetched code as text; never one a link takes from outside the folder. */
+export function fetchedText(folder: string, name: string): string {
+  const at = realpathSync(join(folder, name));
+  if (!at.startsWith(realpathSync(folder) + sep)) throw new Error(`${name} is a link out of it`);
+  return readFileSync(at, "utf8");
+}
+
 /** The code at `source`, in a folder of KOS's own for as long as `use` runs, and whether it came from a repository. */
 async function fetched<T>(source: string, runner: Runner, use: (folder: string, fromGit: boolean) => T): Promise<T> {
-  const base = join(homedir(), ".kos", "fetch");
+  const base = fetchFolder();
   mkdirSync(base, { recursive: true, mode: 0o700 });
   const at = mkdtempSync(join(base, "code-"));
   try {
@@ -189,8 +201,8 @@ function place(ws: Workspace, kind: CodeKind, name: string, folder: string): voi
   const root = ws.resolve(kind);
   const dir = join(root, name);
   const id = randomBytes(6).toString("hex");
-  const next = join(root, `.new-${id}`);
-  const old = join(root, `.old-${id}`);
+  const next = join(root, `.new-${id}-${name}`);
+  const old = join(root, `.old-${id}-${name}`);
   const data = (at: string): string => join(at, MODULE_DATA_DIR);
   try {
     cpSync(folder, next, { recursive: true, verbatimSymlinks: true });
@@ -217,6 +229,28 @@ function place(ws: Workspace, kind: CodeKind, name: string, folder: string): voi
   }
 }
 
+/**
+ * What a crash in `place` left, put right at boot: a folder moved aside with
+ * nothing in its place goes back, its data/ with it, and the rest is cleared.
+ */
+export function recoverCode(ws: Workspace): void {
+  for (const kind of ["modules", "skills"] as const) {
+    const root = ws.resolve(kind);
+    const left = (existsSync(root) ? readdirSync(root) : []).flatMap((entry) => {
+      const [, which, id, name] = /^\.(new|old)-([0-9a-f]{12})-(.+)$/.exec(entry) ?? [];
+      return name === undefined ? [] : [{ at: join(root, entry), moved: which === "old", next: join(root, `.new-${id}-${name}`), dir: join(root, name) }];
+    });
+    for (const { at, moved, next, dir } of left) {
+      if (!moved || taken(dir) || !lstatSync(at).isDirectory()) continue;
+      const data = join(next, MODULE_DATA_DIR);
+      if (kind === "modules" && !taken(join(at, MODULE_DATA_DIR)) && taken(data)) renameSync(data, join(at, MODULE_DATA_DIR));
+      renameSync(at, dir);
+    }
+    for (const { at } of left) rmSync(at, { recursive: true, force: true });
+  }
+  rmSync(fetchFolder(), { recursive: true, force: true });
+}
+
 export interface Landed<M> {
   name: string;
   manifest: M;
@@ -230,6 +264,8 @@ type Read<M> = (folder: string) => { name: string; manifest: M };
 
 /** Fetch code from an address or a folder and put it in the workspace under the name `read` gives it. */
 export async function installCode<M>(ws: Workspace, kind: CodeKind, source: string, runner: Runner | undefined, read: Read<M>): Promise<Landed<M>> {
+  // One that cannot be read stops this before anything is put in place.
+  record.read(ws.root);
   return fetched(source, runner ?? run, (folder, fromGit) => {
     const { name, manifest } = read(folder);
     const hash = codeHash(kind, folder);

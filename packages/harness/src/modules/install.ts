@@ -1,8 +1,8 @@
-import { existsSync, readFileSync } from "node:fs";
-import { basename, join } from "node:path";
+import { existsSync } from "node:fs";
+import { basename } from "node:path";
 
 import type { Workspace } from "../store/workspace.js";
-import { codeThere, installCode, removeCode, updateCode, type Landed, type Runner } from "./source.js";
+import { codeThere, fetchedText, installCode, removeCode, updateCode, type Landed, type Runner } from "./source.js";
 import { MODULE_FILE, MODULE_NAME, MODULES_DIR, parseModuleManifest, type ModulePin, type WorkspaceModuleManifest } from "./workspace.js";
 
 /**
@@ -37,7 +37,7 @@ export interface InstalledModule {
 function reader(name: string): (folder: string) => { name: string; manifest: WorkspaceModuleManifest } {
   return (folder) => {
     try {
-      return { name, manifest: parseModuleManifest(JSON.parse(readFileSync(join(folder, MODULE_FILE), "utf8")), name) };
+      return { name, manifest: parseModuleManifest(JSON.parse(fetchedText(folder, MODULE_FILE)), name) };
     } catch (err) {
       throw new Error(`not a module: ${err instanceof Error ? err.message : String(err)}`);
     }
