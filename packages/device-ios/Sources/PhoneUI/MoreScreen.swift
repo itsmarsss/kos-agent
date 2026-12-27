@@ -65,6 +65,7 @@ struct SettingsScreen: View {
   @ObservedObject var phone: Phone
   @ObservedObject var reader: ReplyReader
   @State private var confirming = false
+  @State private var moving = false
   @Environment(\.dismiss) private var dismiss
 
   var body: some View {
@@ -86,7 +87,8 @@ struct SettingsScreen: View {
           NotificationsCard(push: phone.push)
           KOSSection("Paired with") {
             Card {
-              RowText(phone.paired?.name ?? "iPhone", phone.paired.map { "KOS at \((try? $0.kosAddress().display) ?? $0.address)" }, size: .body, detailLines: 2)
+              RowText(phone.paired?.name ?? "iPhone", phone.paired.map { "KOS at \($0.shownAddress)" }, size: .body, detailLines: 2)
+              if phone.paired != nil { Button("Change address") { moving = true }.buttonStyle(KOSButtonStyle(.secondary, large: true)) }
             }
           }
           if confirming {
@@ -103,6 +105,9 @@ struct SettingsScreen: View {
         }
         .padding(16)
       }
+    }
+    .sheet(isPresented: $moving) {
+      AddressSheet(phone: phone) { moving = false }.presentationBackground(Theme.panel).presentationDragIndicator(.visible)
     }
   }
 }

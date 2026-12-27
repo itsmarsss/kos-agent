@@ -59,10 +59,11 @@ public struct ChatView: View {
           .padding(.bottom, Self.threadGap)
       }
       thread
-      if let error = model.error {
+      if let error = model.error, !refusedForPause {
         Text(error).font(.kos(.detail)).foregroundStyle(Theme.danger)
           .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.bottom, 6)
       }
+      if model.pausedHere { pausedLine }
       if model.paired && !model.silent { composer }
     }
     .frame(minWidth: Self.smallest.width, minHeight: Self.smallest.height)
@@ -76,6 +77,20 @@ public struct ChatView: View {
     .background(Theme.bg)
     .foregroundStyle(Theme.text)
     .font(.kos(.body))
+  }
+
+  /// What is said is that the pause kept something heard from going.
+  private var refusedForPause: Bool { model.pausedHere && model.error?.hasPrefix(VoiceCommand.pausedWords) == true }
+
+  /// The pause, for as long as it lasts, with the owner's press that ends it: never a voice's, nor KOS's.
+  private var pausedLine: some View {
+    HStack(spacing: 8) {
+      Text(refusedForPause ? model.error ?? "" : "KOS is paused on this Mac.")
+        .font(.kos(.detail)).foregroundStyle(Theme.warn).fixedSize(horizontal: false, vertical: true)
+      Spacer(minLength: 0)
+      Button("End pause", action: model.endPause).buttonStyle(KOSButtonStyle(.secondary, small: true))
+    }
+    .padding(.horizontal, 16).padding(.bottom, 8)
   }
 
   // MARK: Header

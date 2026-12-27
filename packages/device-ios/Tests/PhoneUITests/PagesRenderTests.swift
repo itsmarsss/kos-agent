@@ -171,6 +171,7 @@ extension RenderTests {
        "memory":{"claims":48,"unread":0,"extraction":true,"decisions":0,"jobs":[]}}
       """#)
     try renderPage("overview") { Tabbed(tab: .more, badges: [.inbox: 3, .more: 1]) { OverviewScreen(overview: phone.board.overview, glance: phone.glance, calendar: phone.board.calendar) } }
+    try render("address", only: ["390"]) { AddressSheet(phone: phone) {}.background(Theme.panel) }
     try render("settings", only: ["390"]) { Tabbed(tab: .more) { SettingsScreen(phone: phone, reader: phone.reader) } }
   }
 

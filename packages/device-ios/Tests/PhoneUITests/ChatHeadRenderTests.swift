@@ -17,6 +17,7 @@ extension RenderTests {
     ("both", { $0.ask(headAsk); $0.readOutside(true) }),
     ("away", { $0.link = .offline("KOS is not answering.") }),
     ("connecting", { $0.link = .connecting }),
+    ("not-there", { $0.link = .notThere }),
     ("refused", { $0.link = .addressRefused }),
     ("off", { $0.link = .disconnected }),
     ("new", { $0.show(conversation: nil, title: "KOS", lines: []) }),
@@ -43,13 +44,13 @@ extension RenderTests {
     let chat = Self.headPhone().chat
     for (link, said, pairs) in [
       (LinkState.addressRefused, "The saved address is not allowed.", true), (.untrusted, "Something answered that is not your KOS. Nothing was sent to it.", true),
-      (.outdated, "KOS speaks another version of the device protocol. Update this app or KOS.", false),
+      (.notThere, "kos.example answers, but KOS is not there.", false), (.outdated, "KOS speaks another version of the device protocol. Update this app or KOS.", false),
     ] {
       chat.link = link
-      #expect(LineBanner.words(chat) == said && LineBanner.pairs(link) == pairs)
+      #expect(LineBanner.words(chat, at: "kos.example") == said && LineBanner.pairs(link) == pairs)
     }
     chat.link = .offline("KOS is not answering.")
-    #expect(LineBanner.words(chat) == nil)
+    #expect(LineBanner.words(chat, at: "kos.example") == nil)
   }
 
   @Test func theChatsHeader() throws {

@@ -23,13 +23,16 @@ public enum ChatHead {
     public var held: Bool
     /// The chat read text the owner did not write.
     public var outside: Bool
+    /// "Pause KOS on this Mac" is on. KOS for Mac's alone, so the table shared with the web has no row for it.
+    public var pausedHere: Bool
 
-    public init(link: Link = .on, working: Bool = false, waiting: Int = 0, held: Bool = false, outside: Bool = false) {
+    public init(link: Link = .on, working: Bool = false, waiting: Int = 0, held: Bool = false, outside: Bool = false, pausedHere: Bool = false) {
       self.link = link
       self.working = working
       self.waiting = waiting
       self.held = held
       self.outside = outside
+      self.pausedHere = pausedHere
     }
   }
 
@@ -48,6 +51,7 @@ public enum ChatHead {
 
   public enum Words {
     public static let kos = "KOS"
+    public static let paused = "Paused on this Mac"
     public static let away = "Can't reach KOS"
     public static let connecting = "Connecting"
     public static let off = "Disconnected"
@@ -85,7 +89,7 @@ public enum ChatHead {
   /// Out of KOS's reach it says that alone: what waited or was read may not be so any more.
   public static func row(_ state: State) -> Row {
     let on = state.link == .on
-    let said = line(state.link)
+    let said = on && state.pausedHere ? (line: Words.paused, tone: .warn, under: nil) : line(state.link)
     return Row(
       line: said.line, tone: said.tone, face: !on ? .asleep : state.waiting > 0 || state.held ? .needsYou : state.working ? .working : .idle,
       hand: on ? state.waiting : 0, globe: on && state.outside, under: said.under)

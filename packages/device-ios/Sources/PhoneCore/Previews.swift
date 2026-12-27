@@ -7,6 +7,7 @@ import Foundation
 @MainActor
 public final class QuietLine: Line {
   public var onStatus: ((Connection.Status) -> Void)?
+  public let status = Connection.Status.connecting
   public var onCall: ((Call) async -> Data?)?
   public var onRemoved: (() -> Void)?
   public var onFace: ((FaceDrawing) -> Void)?
@@ -17,6 +18,7 @@ public final class QuietLine: Line {
   public init() {}
 
   public func start(_ pairing: Pairing) {}
+  public func start(proving pairing: Pairing) async -> Connection.Status { status }
   public func hold(_ pairing: Pairing) {}
   public func redialNow() {}
   public func send(_ data: Data, done: (@MainActor () -> Void)?) { done?() }

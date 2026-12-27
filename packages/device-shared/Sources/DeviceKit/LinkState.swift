@@ -5,6 +5,8 @@ public enum LinkState: Equatable {
   case connecting
   case connected
   case offline(String)
+  /// Something answers at the address, and not as KOS: another address is what mends it.
+  case notThere
   /// The far end could not sign with the key pinned at pairing.
   case untrusted
   /// The saved address is not one a KOS may be at: only pairing again mends it.
@@ -20,7 +22,7 @@ extension BlobMood {
   /// How KOS looks on a line, for both windows: sagging when it cannot be reached, asleep only when the owner disconnected it.
   public init(link: LinkState?) {
     switch link {
-    case .offline, .untrusted, .addressRefused, .outdated: self = .error
+    case .offline, .notThere, .untrusted, .addressRefused, .outdated: self = .error
     case .disconnected: self = .asleep
     default: self = .idle
     }

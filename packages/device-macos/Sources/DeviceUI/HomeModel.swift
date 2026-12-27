@@ -203,6 +203,8 @@ public struct HomeActions {
   public var reconnect: (String) -> Void = { _ in }
   public var connect: (String) -> Void = { _ in }
   public var disconnect: (String) -> Void = { _ in }
+  /// A KOS at another address now, as typed; why it was not taken, or nil.
+  public var changeAddress: (String, String) async -> String? = { _, _ in nil }
   public var setAskFirst: (String, Bool) -> Void = { _, _ in }
   /// Read the pairing from the Keychain again, after it refused.
   public var retryKeychain: () -> Void = {}

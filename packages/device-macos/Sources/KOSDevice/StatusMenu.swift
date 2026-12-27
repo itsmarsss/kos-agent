@@ -243,11 +243,11 @@ final class StatusMenu: NSObject {
     let mic = mic()
     let connected = now.kos.contains { if case .connected = $0.link { return true } else { return false } }
     // The mark is a microphone for as long as the chat's is on, whatever KOS for Mac's windows do (StatusIcon).
-    let mark = StatusIcon.symbol(now.turn.state, connected: connected, mic: mic)
+    let mark = StatusIcon.symbol(now.turn.state, connected: connected, mic: mic, pausedHere: pausedHere())
     var image = NSImage(systemSymbolName: mark.name, accessibilityDescription: mark.says)
     var tint: NSColor?
     switch now.turn.state {
-    case .idle: tint = mic == .off ? nil : mic == .muted ? Palette.danger : Palette.accent
+    case .idle: tint = mic == .off ? (pausedHere() ? Palette.amber : nil) : mic == .muted ? Palette.danger : Palette.accent
     case .working: tint = Palette.accent
     case .paused: tint = Palette.amber
     case .waiting: image = image.map { Self.badged($0, Palette.amber) }
@@ -287,7 +287,7 @@ final class StatusMenu: NSObject {
   /// A line that dropped or was taken, which Try now dials again.
   static func redialable(_ link: Connection.Status) -> Bool {
     switch link {
-    case .offline, .replaced, .untrusted: return true
+    case .offline, .notThere, .replaced, .untrusted: return true
     default: return false
     }
   }
@@ -298,6 +298,7 @@ final class StatusMenu: NSObject {
     case .connecting: return ("Connecting…", .busy)
     case .connected(let deviceName): return ("Connected as \(deviceName)", .ok)
     case .offline(let reason): return ("Offline: \(reason)", .warn)
+    case .notThere: return ("KOS is not at this address", .warn)
     case .untrusted: return ("Could not prove it is KOS", .warn)
     case .addressRefused: return ("The saved address is not allowed. Pair again.", .warn)
     case .replaced: return ("Connected from another copy", .warn)

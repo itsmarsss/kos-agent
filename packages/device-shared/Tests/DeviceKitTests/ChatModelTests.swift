@@ -363,7 +363,7 @@ struct ChatModelTests {
     #expect(model.headState.link == .unpaired)
     model.paired = true
     #expect(model.headState.link == .connecting)
-    for (link, said) in [(LinkState.connecting, ChatHead.Link.connecting), (.offline("gone"), .away), (.disconnected, .off), (.untrusted, .refused), (.addressRefused, .refused), (.replaced, .refused), (.outdated, .refused), (.connected, .on)] {
+    for (link, said) in [(LinkState.connecting, ChatHead.Link.connecting), (.offline("gone"), .away), (.disconnected, .off), (.notThere, .refused), (.untrusted, .refused), (.addressRefused, .refused), (.replaced, .refused), (.outdated, .refused), (.connected, .on)] {
       model.link = link
       #expect(model.headState.link == said)
       #expect(model.usable == (said == .on))
@@ -889,5 +889,25 @@ struct ChatModelTests {
     #expect(model.mode == .ask && told.count == 1)
     model.show(conversation: "mac:owner", title: "Mac", lines: [], mode: ChatMode(.auto, until: .task, sessions: true))
     #expect(model.mode == ChatMode(.auto, until: .task, sessions: true))
+  }
+}
+
+@MainActor
+@Suite("A pause of KOS on this Mac")
+struct PausedHereTests {
+  @Test("heard words it kept from going are in the box, and ending it leaves them there and says no more")
+  func words() {
+    let chat = ChatModel()
+    chat.paired = true
+    chat.link = .connected
+    chat.pausedHere = true
+    var ended = 0
+    chat.endPause = { ended += 1 }
+    #expect(chat.headState.pausedHere)
+    chat.keep("Plot the quarter", duringSession: false, box: .unsent(duringSession: false, byHand: false), why: VoiceCommand.pausedWords)
+    #expect(chat.draft == "Plot the quarter" && chat.error == VoiceCommand.pausedWords)
+    #expect(ended == 0)
+    chat.pausedHere = false
+    #expect(chat.draft == "Plot the quarter" && chat.error == nil)
   }
 }
