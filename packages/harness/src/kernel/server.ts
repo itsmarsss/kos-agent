@@ -1062,7 +1062,7 @@ export async function handleApiRequest(
       // A surface that could not start says why here, where Settings can
       // show it, rather than only in a log line at boot.
       ...(options.meta?.imessage ? { imessage: options.meta.imessage } : {}),
-      host: hostFacts(options.opener ?? hostOpener(), options.contained),
+      host: hostFacts(options.opener ?? hostOpener(), options.contained, undefined, undefined, kernel.programs()),
       ...(version ? { version } : {}),
       ...(claudeCode ? { claudeCode } : {}),
       ...(serviceTurnedOff ? { serviceTurnedOff } : {}),
@@ -2803,7 +2803,7 @@ export async function handleApiRequest(
       sitesUrl: sitesBaseUrl() ?? null,
       routes: kernel.routes() ?? null,
       // Where KOS runs, so a setting can say it means nothing here, or that the VM sets it.
-      host: hostFacts(options.opener ?? hostOpener(), options.contained),
+      host: hostFacts(options.opener ?? hostOpener(), options.contained, undefined, undefined, kernel.programs()),
     });
   }
 

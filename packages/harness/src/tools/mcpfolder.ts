@@ -27,8 +27,9 @@ function fromTop(server: McpServerConfig, workspaceRoot: string): string | undef
   return words.find((word) => /^\.{1,2}(?:\/|$)/.test(word) || (!isAbsolute(word) && !word.startsWith("@") && (word.includes("/") || SCRIPT.test(word)) && existsSync(join(workspaceRoot, word))));
 }
 
-/** The folder to start it in, made empty where it is KOS's own. Throws for an entry that needs the workspace and does not say so. */
+/** The folder to start it in, made empty where it is KOS's own. Throws for a server KOS will not start, and for an entry that needs the workspace and does not say so. */
 export function startFolder(name: string, server: McpServerConfig, workspaceRoot: string): string {
+  if (server.refused !== undefined) throw new Error(server.refused);
   if (server.cwd) return resolve(workspaceRoot, server.cwd);
   const path = fromTop(server, workspaceRoot);
   if (path !== undefined) throw new Error(`its entry names "${path}" from the workspace, and it starts in a folder of its own. Write ${resolve(workspaceRoot, path)} instead, or add "cwd": "." to the entry`);

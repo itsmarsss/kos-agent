@@ -148,6 +148,7 @@ export async function runDoctor(options: DoctorOptions): Promise<string> {
   const wall = asked ?? containerWall();
   if (wall?.detail) warn("commands in the container", wall.detail);
   else if (wall) check(true, "commands in the container", "walled off from KOS's keys and home");
+  for (const { name, why } of wall?.refused ?? []) warn(`daemon ${name}`, why);
   const transcripts = leftoverTranscripts(ws);
   if (transcripts.length) {
     warn("Claude Code transcripts", `${transcripts.length} kept from before KOS turned them off, holding unscrubbed tool results; delete them once read: ${[...new Set(transcripts.map((p) => dirname(p)))].join(", ")}`);

@@ -20,6 +20,24 @@ export interface HostFacts {
   commands?: CommandWall;
 }
 
-export function hostFacts(opener: Opener, contained: boolean = isContained(), platform: NodeJS.Platform = process.platform, commands: CommandWall | undefined = containerWall(contained)): HostFacts {
+/** The programs that run on their own beside KOS, as `Kernel.programs` names them. */
+export interface HeldPrograms {
+  /** Daemons and modules that are on. */
+  on: string[];
+  /** Daemons the sandbox stopped, and what it refused each. */
+  refused: { name: string; why: string }[];
+}
+
+/** The wall with what it means for the programs, by name: which it stopped, and which run with none. */
+function withPrograms(wall: CommandWall, { on, refused }: HeldPrograms): CommandWall {
+  return {
+    ...wall,
+    ...(wall.holds === "none" && on.length ? { detail: `${wall.detail}. So can ${on.join(", ")}` } : {}),
+    ...(refused.length ? { refused } : {}),
+  };
+}
+
+export function hostFacts(opener: Opener, contained: boolean = isContained(), platform: NodeJS.Platform = process.platform, wall: CommandWall | undefined = containerWall(contained), programs: HeldPrograms = { on: [], refused: [] }): HostFacts {
+  const commands = wall && withPrograms(wall, programs);
   return { contained, platform, finder: canReveal(opener) && !contained, imessage: platform === "darwin" && !contained, ...(commands ? { commands } : {}) };
 }

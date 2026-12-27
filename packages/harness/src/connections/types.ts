@@ -105,9 +105,9 @@ export interface AccountView {
   error?: string;
   /** Its server, as the MCP module sees it; null when it is not meant to run. */
   server: { connected: boolean; error?: string } | null;
-  /** What holds its server: KOS's jail, the container, or nothing; null before it first starts. */
+  /** What holds its server: KOS's jail (Landlock in the container), the container alone, or nothing; null before it first starts. */
   jail: "kos" | "container" | "none" | null;
-  /** Why its server is not jailed, or would not start. */
+  /** Why its server is not jailed by KOS, or would not start. */
   jailProblem?: string;
   createdAt: string;
   connectedAt: string | null;

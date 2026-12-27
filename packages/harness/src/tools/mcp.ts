@@ -8,6 +8,7 @@ import type { FetchLike, Transport } from "@modelcontextprotocol/sdk/shared/tran
 import type { ToolDef } from "../models/types.js";
 import type { KosModule, ModuleContext } from "../modules/loader.js";
 import { resolvePath } from "../jail/resolvePath.js";
+import { HeldServer } from "./heldserver.js";
 import { startFolder } from "./mcpfolder.js";
 import type { McpGate } from "./mcpgate.js";
 import { childEnv } from "../sandbox/env.js";
@@ -95,6 +96,10 @@ export interface McpServerConfig {
    * account's server is one: KOS offers its own tools over it. Code only.
    */
   hidden?: boolean;
+  /** Why it is not to be started: what its status then says. Code only. */
+  refused?: string;
+  /** The sandbox holds it, so what it says it was refused is the sandbox's doing (heldserver.ts). Code only. */
+  held?: boolean;
   /** Undoes what jailing the server put in place: called once it is dropped, or at once when this config is not the one brought up. */
   release?: () => unknown;
 }
@@ -398,7 +403,7 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
     if (supplied) return supplied;
     const { env, headers, url, holdsSecret } = mcpSettings(name, server, options.secrets);
     if (server.command) {
-      return new StdioClientTransport({
+      return new (server.held ? HeldServer : StdioClientTransport)({
         command: server.command,
         args: server.args ?? [],
         // The same hygiene as any child KOS spawns: an allow-list of host

@@ -460,6 +460,12 @@ function AccountNotes({ account: a, busy, act, msClient }: { account: AccountVie
         {a.server?.connected ? `Running without the jail: ${a.jailProblem ?? "this computer has none"}.` : `Not started. ${capital(a.jailProblem ?? "this computer has no jail for it")}.`}
       </p>,
     );
+  if (a.jail === "container" && a.jailProblem)
+    notes.push(
+      <p key="wall" className="hint">
+        {capital(a.jailProblem)}.
+      </p>,
+    );
   return notes.length ? <div className="conn-notes">{notes}</div> : null;
 }
 

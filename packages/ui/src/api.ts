@@ -66,7 +66,7 @@ export interface HostFacts {
   finder: boolean;
   imessage: boolean;
   /** How far a command is held in the container; absent outside it and from an older host. */
-  commands?: { holds: "all" | "part" | "none" | "refused"; detail?: string };
+  commands?: { holds: "all" | "part" | "none" | "refused"; detail?: string; refused?: { name: string; why: string }[] };
 }
 
 export interface Status {

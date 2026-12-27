@@ -416,7 +416,7 @@ export function createMicrosoftProvider(options: MicrosoftProviderOptions): Prov
       return { problem: err instanceof Error ? err.message : String(err) };
     }
     if (r.jail === "none") return { problem: r.problem ?? "this computer has no jail for it" };
-    return { run: { command: r.command, args: r.args, cwd: context.places.home, env: { HOME: context.places.home, USERPROFILE: context.places.home, TMPDIR: context.places.tmp, npm_config_cache: join(context.places.home, ".npm"), npm_config_update_notifier: "false" } } };
+    return { run: { command: r.command, args: r.args, cwd: context.places.home, env: { HOME: context.places.home, USERPROFILE: context.places.home, TMPDIR: context.places.tmp, npm_config_cache: join(context.places.home, ".npm"), npm_config_update_notifier: "false" }, ...(r.jail === "kos" ? { held: true } : {}) } };
   }
 
   function clientOrThrow(): string {
@@ -473,6 +473,7 @@ export function createMicrosoftProvider(options: MicrosoftProviderOptions): Prov
         cwd: context.places.home,
         env: env(context, clientId),
         untrusted: true,
+        ...(r.jail === "kos" ? { held: true } : {}),
         hidden: true,
         results: (text) => (SIGNED_OUT.test(text) ? MS_SIGN_IN_AGAIN : text),
       };

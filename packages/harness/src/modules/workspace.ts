@@ -2,7 +2,8 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSy
 import { join } from "node:path";
 
 import { RESERVED } from "../kernel/files.js";
-import { jailedProgram } from "../sandbox/jail.js";
+import { childEnv, findProgram } from "../sandbox/env.js";
+import { isContained, jailedProgram } from "../sandbox/jail.js";
 import { SKILL_NAME } from "../skills/manifest.js";
 import { folderHash } from "../store/folderhash.js";
 import type { Workspace } from "../store/workspace.js";
@@ -247,23 +248,33 @@ export function withBuiltinEnabled(current: ModuleSettings, name: string, enable
  */
 export function serverFor(
   module: WorkspaceModule,
-  options: { workspaceRoot: string; jail: boolean; instances?: string[] },
+  options: { workspaceRoot: string; contained?: boolean; instances?: string[] },
 ): McpServerConfig {
   const command = module.manifest.command;
   if (!command) throw new Error(`${module.manifest.name} is a blueprint: it has no server to run`);
-  const { file, args, release } = options.jail
-    ? jailedProgram(command, module.manifest.args ?? [], {
-        workspaceRoot: options.workspaceRoot,
-        hidden: [...RESERVED, ".env"].map((name) => join(options.workspaceRoot, name)),
-        readOnly: [...RESERVED, ".env", module.dir].map((name) => join(options.workspaceRoot, name)),
-        writableWithin: [join(options.workspaceRoot, module.dir, MODULE_DATA_DIR)],
-      })
-    : { file: command, args: module.manifest.args ?? [] };
+  const contained = options.contained ?? isContained();
+  const cwd = join(options.workspaceRoot, module.dir);
+  const data = join(cwd, MODULE_DATA_DIR);
+  // The launcher starts a program by its path, and a folder that is there.
+  if (contained) mkdirSync(data, { recursive: true });
+  const program = contained && !command.includes("/") ? findProgram(command, childEnv({ home: options.workspaceRoot }).PATH ?? "") : command;
+  if (!program) throw new Error(`${command} is not installed here`);
+  const { file, args, release, bare } = jailedProgram(program, module.manifest.args ?? [], {
+    workspaceRoot: options.workspaceRoot,
+    hidden: [...RESERVED, ".env"].map((name) => join(options.workspaceRoot, name)),
+    readOnly: [...RESERVED, ".env", module.dir].map((name) => join(options.workspaceRoot, name)),
+    writableWithin: [data],
+    landlock: true,
+    contained,
+  });
+  // Its home and its temp are its own folder there: the workspace's top takes no new name, and /tmp is shut.
+  const env = { ...(contained ? { HOME: data, TMPDIR: data } : {}), ...module.manifest.env };
   return {
     command: file,
     args,
-    cwd: join(options.workspaceRoot, module.dir),
-    ...(module.manifest.env ? { env: module.manifest.env } : {}),
+    cwd,
+    ...(Object.keys(env).length ? { env } : {}),
+    ...(bare === undefined ? { held: true } : {}),
     ...(module.manifest.risk ? { risk: module.manifest.risk } : {}),
     ...(module.manifest.tools ? { tools: module.manifest.tools } : {}),
     // A blueprint's server is for its instances; a plain module says its own.
@@ -286,22 +297,29 @@ function projectsFor(module: WorkspaceModule, instances: string[]): string[] {
 export function enabledServers(
   ws: Workspace,
   settings: ModuleSettings,
-  jail: boolean,
-  /** The instances of a blueprint, so a blueprint's server is scoped to them. */
-  instancesOf: (module: string) => string[] = () => [],
-  onChanged: (module: string) => void = () => {},
+  options: {
+    /** The instances of a blueprint, so a blueprint's server is scoped to them. */
+    instancesOf?: (module: string) => string[];
+    onChanged?: (module: string) => void;
+    contained?: boolean;
+  } = {},
 ): Record<string, McpServerConfig> {
   const out: Record<string, McpServerConfig> = {};
   for (const module of readWorkspaceModules(ws).modules) {
     if (!settings.enabled.includes(module.manifest.name)) continue;
     const pin = standingPin(ws, module, settings);
     if (!pin) {
-      onChanged(module.manifest.name);
+      options.onChanged?.(module.manifest.name);
       continue;
     }
     // A blueprint alone has nothing to start; on or off, it is a template.
     if (pin.manifest.command) {
-      out[module.manifest.name] = serverFor({ ...module, manifest: pin.manifest }, { workspaceRoot: ws.root, jail, instances: instancesOf(module.manifest.name) });
+      try {
+        out[module.manifest.name] = serverFor({ ...module, manifest: pin.manifest }, { workspaceRoot: ws.root, instances: options.instancesOf?.(module.manifest.name) ?? [], ...(options.contained !== undefined ? { contained: options.contained } : {}) });
+      } catch (err) {
+        // Its own row says why, and the rest start.
+        out[module.manifest.name] = { command: pin.manifest.command, refused: err instanceof Error ? err.message : String(err) };
+      }
     }
   }
   return out;

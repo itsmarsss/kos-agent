@@ -265,7 +265,7 @@ export function landlockPlan(options: JailOptions & { homes: string[]; secretFil
   return {
     // An interpreter's own libraries may be in a home, but a whole home is not a library.
     read: [...new Set([...SYSTEM.map(real), ws, ...(options.reads ?? []).map(real).filter((path) => !homes.some((home) => under(home, path)))])],
-    write: options.writes?.map(rebase) ?? [join(ws, ".kos", "tmp"), join(ws, ".kos", "cache")],
+    write: options.writes?.map(rebase) ?? [...new Set([join(ws, ".kos", "tmp"), join(ws, ".kos", "cache"), ...(options.writableWithin ?? []).map(rebase)])],
     devices: [...new Set(DEVICES.map(real))],
     hidden: [...new Set([...both(options.hidden ?? []), ...(wide ? [join(ws, ".env")] : []), ...both(options.secretFiles), ...homes.filter((home) => home !== ws && under(home, ws))])],
     kept: (options.readOnly ?? []).map(rebase),
@@ -286,6 +286,8 @@ export function landlockCommand(wall: Landlock, file: string, args: string[], op
 export interface CommandWall {
   holds: "all" | "part" | "none" | "refused";
   detail?: string;
+  /** Daemons it stopped, by name, and what each was refused (kernel/hostfacts.ts). */
+  refused?: { name: string; why: string }[];
 }
 
 /** The wall this Landlock makes, for doctor and Settings. */

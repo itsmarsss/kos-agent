@@ -54,9 +54,9 @@ export interface JailOptions {
   contained?: boolean;
   /**
    * True for a program the container alone does not hold: Landlock narrows it
-   * there, as far as the kernel's can (landlock.ts). The shell's, Python's,
-   * TeX's and a search's runs so far; the rest run as the container lets them.
-   * `readyJail` is awaited before such a run.
+   * there, as far as the kernel's can (landlock.ts). Every kind but a skill
+   * and a build, which run as the container lets them. `readyJail` is
+   * awaited before such a run; where the kernel has none, `bare` says so.
    */
   landlock?: boolean;
   /** The bwrap that jails on Linux, or false for none: found and tried once when not given. */
@@ -153,6 +153,8 @@ export function kosSecretFiles(env: NodeJS.ProcessEnv = process.env, homes: read
 export interface JailedCommand {
   file: string;
   args: string[];
+  /** Why the container alone holds it, where Landlock was asked for and the kernel has none: to be told, never kept quiet. */
+  bare?: string;
   /**
    * Undoes what jailing it put in place, once the program has ended (see
    * placeholder.ts), and says what it moved out of the workspace after a
@@ -321,6 +323,9 @@ export async function readyJail(options: Pick<JailOptions, "contained" | "platfo
   await landlockForRun();
 }
 
+/** KOS could not find out what holds a program here, so it was not run: looked for again meanwhile, so the next try may. */
+export class WallUnsure extends Error {}
+
 /** A program and its arguments, jailed for this platform. */
 export function jailedProgram(file: string, args: string[], options: JailOptions): JailedCommand {
   const platform = options.platform ?? process.platform;
@@ -331,9 +336,12 @@ export function jailedProgram(file: string, args: string[], options: JailOptions
   if (options.contained ?? isContained()) {
     const wall = options.landlock && platform === "linux" ? landlock() : undefined;
     // Only the kernel's own no lets a run go without the wall.
-    if (wall && "why" in wall && wall.unsure) throw new Error(`not run, as its sandbox could not be set up: ${wall.why}. Try again`);
+    if (wall && "why" in wall && wall.unsure) {
+      void landlockForRun();
+      throw new WallUnsure(`not run, as its sandbox could not be set up: ${wall.why}. Try again`);
+    }
     if (wall && "abi" in wall) return landlockCommand(wall, file, args, { ...options, homes: options.homes ?? shutHomes(), secretFiles: options.secretFiles ?? kosSecretFiles() });
-    return { file, args };
+    return { file, args, ...(wall ? { bare: wall.why } : {}) };
   }
   if (platform === "darwin") {
     return { file: "/usr/bin/sandbox-exec", args: ["-p", sandboxProfile(options), file, ...args] };
