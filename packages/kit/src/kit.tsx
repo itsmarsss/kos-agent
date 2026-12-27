@@ -230,7 +230,7 @@ export function ListeningBars({ on, level }: { on: boolean; /** The level now, a
     if (!moves) return;
     const all = [...row.current!.children] as HTMLElement[];
     const timer = setInterval(() => {
-      heardBars.heights(performance.now(), read.current?.() ?? 0).forEach((height, i) => (all[i]!.style.height = `${height}px`));
+      heardBars.heights(performance.now(), read.current?.()).forEach((height, i) => (all[i]!.style.height = `${height}px`));
     }, VOICE_BARS.stepMs);
     return () => {
       clearInterval(timer);

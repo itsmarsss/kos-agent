@@ -23,8 +23,16 @@ export class VoiceBars {
   /** Where a bar is full, in dB: just over the loudest of the voice. */
   private top: number = B.roomDb + B.gateDb + B.nearDb;
 
-  /** The bars' heights at `now` (ms), the newest first, `rms` being the level now. */
-  heights(now: number, rms: number): number[] {
+  /**
+   * The bars' heights at `now` (ms), the newest first, `rms` being the level now. With none to be had, a microphone
+   * still opening, they are flat and nothing is learned: that is not silence.
+   */
+  heights(now: number, rms: number | undefined): number[] {
+    if (rms === undefined) {
+      this.levels.fill(0);
+      this.at = undefined;
+      return this.levels.map(() => B.flat);
+    }
     // A clock set back: from there on.
     const from = Math.min(this.at ?? now - B.stepMs, now);
     let steps = Math.floor((now - from) / B.stepMs);

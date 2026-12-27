@@ -44,6 +44,25 @@ it("knows the room again at the next listening", () => {
   expect(Math.max(...heights().map(parseFloat))).toBeLessThan(VOICE_BARS.flat + 0.5);
 });
 
+it("takes no level yet for nothing known, not for silence: the room it learned is kept", () => {
+  const fan = 0.03;
+  let level: number | undefined = fan;
+  render(<ListeningBars on level={() => level} />);
+  pass(600);
+  level = undefined;
+  pass(10);
+  expect(Math.max(...heights().map(parseFloat))).toBe(VOICE_BARS.flat);
+  level = fan;
+  pass(5);
+  expect(Math.max(...heights().map(parseFloat))).toBeLessThan(VOICE_BARS.flat + 0.5);
+  // Nor is what came after it drawn where it was.
+  level = undefined;
+  pass(10);
+  level = 0.5;
+  pass(1);
+  expect(heights().slice(1).map(parseFloat)).toEqual(Array(VOICE_BARS.count - 1).fill(VOICE_BARS.flat));
+});
+
 it("is flat and still while not on, where no level is known, and under reduced motion", () => {
   const loud = (): number => 0.5;
   const { rerender } = render(<ListeningBars on={false} level={loud} />);
