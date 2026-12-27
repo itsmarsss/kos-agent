@@ -7,7 +7,6 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { CdpClient, ChromeHost, probeArtifact, sweepProfiles, type CdpEvent, type ProbeResult } from "@kos/browser";
-import { WebSocket } from "ws";
 
 import { artifactAssets, colourOf, fontById, fontFaceCss, fontStackVars, pageDocument, sameGround, wrapperDocument, type HtmlPage } from "@kos/shared";
 

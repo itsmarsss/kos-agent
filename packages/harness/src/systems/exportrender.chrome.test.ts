@@ -6,7 +6,6 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { CdpClient, ChromeHost, findChrome } from "@kos/browser";
-import { WebSocket } from "ws";
 
 import { SealedTab } from "./exportrender.js";
 
