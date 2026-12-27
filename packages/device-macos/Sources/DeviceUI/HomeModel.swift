@@ -339,7 +339,8 @@ public final class HomeModel: ObservableObject {
     page = .home
     showPairing = true
     linksOpened += 1
-    if filled { return say("A link for \(link.address.display) was opened. Clear the address to use it.") }
+    // One with a pin could not be used if they did: `fill` says why.
+    if filled, link.pin == nil { return say("A link for \(link.address.display) was opened. Clear the address to use it.") }
     fill(link)
   }
 
