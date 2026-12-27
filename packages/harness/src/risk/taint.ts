@@ -45,12 +45,14 @@ export class Taint {
     for (const source of from) this.mark(source);
   }
 
-  /** Mark the turn as having read this. The same source once; past the cap, still tainted. */
+  /**
+   * Mark the turn as having read this. The same source once; past the cap, still tainted. Whoever listens hears of every
+   * read, a source the turn has already too: the owner may have trusted the chat since, and what is read after marks it again.
+   */
   mark(source: TaintSource): void {
-    if (this.read.length >= TAINT_SOURCES_MAX) return;
     const [kept] = keptSources([source]);
-    if (!kept || this.read.some((s) => sameSource(s, kept))) return;
-    this.read.push(kept);
+    if (!kept) return;
+    if (this.read.length < TAINT_SOURCES_MAX && !this.read.some((s) => sameSource(s, kept))) this.read.push(kept);
     for (const told of this.listeners) told(kept);
   }
 
