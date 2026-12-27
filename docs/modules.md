@@ -169,7 +169,7 @@ not made yet nothing is written: the page asks for the passphrase there and
 then sends the same again. An `env` value of a command's is written as given;
 put a reference there for a secret kept in the vault.
 
-The token goes to the scheme, host and port the server had when it was
+The token goes to the scheme, host, port and path the server had when it was
 bound. A URL changed in the file does not get it, even once the entry is
 approved: set the token again from the server's row. Being bound is your yes
 to that server's start with nobody there; "Use it when you're not there"
@@ -180,11 +180,15 @@ is somebody else's program, and a turn that has read it asks again before
 anything risky. A command's is not, as you run it. Set either in the form or
 the sheet; a pasted entry's own `"untrusted": false` stands.
 
-Once added, a server's sheet opens on its tools. From the row's menu, Token and tools changes the token, whether what the
-server says is outside text (`untrusted`), and each tool: Asks or Safe
-(`tools`). All ask until you say so. Remove offers to delete the token too,
-when no other server or place has it. Plain http is allowed, and the form
-says "Sent unencrypted" for any host but this one.
+Once added, a server's sheet opens on its tools. From the row's menu, Token
+and tools changes the token, whether what the server says is outside text
+(`untrusted`), and each tool: Asks or Safe (`tools`). All ask until you say
+so. Safe holds for a tool as it was then: described otherwise, or taking
+other inputs, when the server next starts, it asks again and reads Changed.
+All ask covers tools the server adds later. A token changed or deleted on
+the Secrets page restarts or stops the server at once. Remove offers to
+delete the token too, when no other server or place has it. Plain http is
+allowed, and the form says "Sent unencrypted" for any host but this one.
 
 ### A server that says to wait
 
