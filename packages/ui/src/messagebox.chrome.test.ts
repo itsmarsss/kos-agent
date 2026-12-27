@@ -292,7 +292,9 @@ describe.skipIf(!CHROME)("the message box in the dashboard's page, in a real Chr
     // The browser never says it has ended: its last words are asked for, and the stream beside it is closed there and then.
     await value("(window.speech[0].stop = () => undefined, true)");
     await hears("water the plants");
-    await press(named("Send"));
+    await until(`document.querySelector('${MAIN}').dataset.main === "send"`);
+    await pause(550);
+    await press(MAIN);
     await until("window.beside.getTracks().every((t) => t.readyState === 'ended')");
     await until("window.posted.some(([path]) => path === '/api/message')");
   }, 60_000);
