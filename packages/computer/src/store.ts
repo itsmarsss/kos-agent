@@ -301,6 +301,7 @@ export class DeviceStore {
   /** Words to give back, kept until the device has them (`settle`), so neither its line nor KOS going down loses them. */
   owe(device: string, words: OwedWords): void {
     if (!this.get(device)) return;
+    this.dropOld();
     this.db
       .prepare(`INSERT INTO device_owed (id, device, chat, said, unread, error, gone, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
       .run(randomBytes(9).toString("base64url"), device, words.chat, words.said, words.unread ?? null, words.error, words.gone ? 1 : 0, this.now());
@@ -309,7 +310,7 @@ export class DeviceStore {
 
   /** What a device is owed, in the order it was refused; what waited longer than a day is let go. */
   owed(device: string): (OwedWords & { id: string })[] {
-    this.db.prepare(`DELETE FROM device_owed WHERE at < ?`).run(this.now() - OWED_MS);
+    this.dropOld();
     const rows = this.db.prepare(`SELECT id, chat, said, unread, error, gone FROM device_owed WHERE device = ? ORDER BY rowid`).all(device) as {
       id: string;
       chat: string | null;
@@ -323,6 +324,10 @@ export class DeviceStore {
 
   settle(id: string): void {
     this.db.prepare(`DELETE FROM device_owed WHERE id = ?`).run(id);
+  }
+
+  private dropOld(): void {
+    this.db.prepare(`DELETE FROM device_owed WHERE at < ?`).run(this.now() - OWED_MS);
   }
 
   pushSettings(): PushSettings {
