@@ -479,9 +479,10 @@ function EndVaultKey({ left, onVault, onClose }: { left: VaultKeyLeft | null; on
   const last = useRef(left);
   if (left) last.current = left;
   const shown = left ?? last.current;
+  const words = shown && `${shown.name} keeps a key to the vault.`;
   return (
     <Drawer open={left !== null} title="Unlock at login" onClose={onClose}>
-      {shown && <LoginOff key={shown.slot} slot={shown.slot} locked={shown.locked} hint={`${shown.name} keeps a key to the vault.`} onChanged={onVault} onClose={onClose} />}
+      {shown && words && <LoginOff key={shown.slot} slot={shown.slot} locked={shown.locked} hint={words} onChanged={onVault} onClose={onClose} />}
     </Drawer>
   );
 }

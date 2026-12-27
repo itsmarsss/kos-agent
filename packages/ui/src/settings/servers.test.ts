@@ -13,6 +13,7 @@ describe("a server's row", () => {
     expect(serverState(server({ approval: { state: "refused" } }))).toBe("You refused");
     expect(serverState(server({ enabled: false, approval: { state: "waiting" } }))).toBe("Off");
     expect(serverState(server({ approval: { state: "approved" }, connected: true, tools: ["x"] }))).toBe("Serving 1 tool");
+    expect(serverState(server({ connected: true, tools: ["x"], note: "set aside .env" }))).toBe("Serving 1 tool · set aside .env");
     // An older host says nothing of approvals.
     expect(serverState(server({}))).toBe("Starting");
   });

@@ -237,14 +237,25 @@ describe.skipIf(!CHROME)("MCP servers in Settings, in a real Chrome", () => {
     expect(at.unlock, "Unlock is as tall as its field").toEqual(at.field);
     expect(at.gate.bottom, "over the button pressed").toBeLessThanOrEqual(at.add.top);
     expect(at.gate.top >= 48 && at.add.bottom <= 860, "all of it in view").toBe(true);
+    // An address corrected while it waits: the waiting add is put away, its token never sent to the old one.
+    const before = (await sent("/api/mcp/add")).length;
+    await type("Command or URL", "http://127.0.0.1:9000/mcp?k=1");
+    await until(`!document.querySelector(".vault-gate") && document.querySelector(".mcp-form").parentElement.textContent.includes("Changed. Press Add again.")`, "the waiting add put away");
+    await shot(`${width}-dropped`);
+    expect((await sent("/api/mcp/add")).length, "nothing sent by an edit").toBe(before);
+    await press("Command or URL");
+    await value(`document.activeElement.select()`);
+    await raw("Input.insertText", { text: "http://127.0.0.1:9000/mcp" });
+    await press("Add");
+    await until(`!!document.querySelector(".vault-gate [data-secret]")`, "the vault's own form again");
     await raw("Input.insertText", { text: "a made up passphrase" });
     await press("Unlock");
     // Nothing more is pressed: the new server's sheet opens by itself, its tools there to mark.
     await until(`document.querySelector(".mcp-tools")?.children.length === 3`, "the new server's sheet");
     await pause(500);
     const tries = await sent("/api/mcp/add");
-    expect(tries).toHaveLength(2);
-    expect(tries[1]).toEqual({ name: "mail", server: { url: "http://127.0.0.1:9000/mcp", untrusted: true }, token: TOKEN, header: "Authorization" });
+    expect(tries).toHaveLength(3);
+    expect(tries[2]).toEqual({ name: "mail", server: { url: "http://127.0.0.1:9000/mcp", untrusted: true }, token: TOKEN, header: "Authorization" });
     expect(await value(`document.documentElement.outerHTML.includes(${JSON.stringify(TOKEN)}) || [...document.querySelectorAll("input")].some((i) => i.value.includes(${JSON.stringify(TOKEN)}))`)).toBe(false);
 
     // Every tool asks until it is said to be safe.

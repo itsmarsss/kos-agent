@@ -382,6 +382,8 @@ export interface McpServerInfo {
   error?: string;
   /** When KOS tries it again by itself, in milliseconds. */
   retryAt?: number;
+  /** What its last start set aside. */
+  note?: string;
 }
 
 /** Where a calendar item comes from (docs/calendar.md, Sources). */

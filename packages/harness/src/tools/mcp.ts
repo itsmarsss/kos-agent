@@ -66,7 +66,7 @@ export interface McpServerConfig {
   headers?: Record<string, string>;
   /** Off without deleting it. Default on. */
   enabled?: boolean;
-  /** Where a stdio server runs, from the workspace root; an empty folder of KOS's own when not said (mcpfolder.ts). */
+  /** Where a stdio server runs, from the workspace root; a folder of KOS's own when not said (mcpfolder.ts). */
   cwd?: string;
   /** Floor for every tool this server provides. Default risky. */
   risk?: Extract<RiskTier, "safe" | "risky">;
@@ -459,9 +459,10 @@ export interface McpOffer {
  * `tools`: as registered (`mcp.mail.send`); `offers`: as the server names
  * them, which its floors go by; `changed`: its safe tools that are not as
  * they were marked, so they ask; `error`: why it is not connected, in a few
- * words; `retryAt`: when it is tried again by itself.
+ * words; `retryAt`: when it is tried again by itself;
+ * `note`: what its last start set aside.
  */
-export type McpStatus = Record<string, { connected: boolean; tools: string[]; offers?: McpOffer[]; changed?: string[]; error?: string; retryAt?: number }>;
+export type McpStatus = Record<string, { connected: boolean; tools: string[]; offers?: McpOffer[]; changed?: string[]; error?: string; retryAt?: number; note?: string }>;
 
 /** The MCP module, which can also be told that the set of servers changed. */
 export interface McpModule extends KosModule {
@@ -495,7 +496,7 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
     if (supplied) return supplied;
     const { env, headers, url, holdsSecret } = mcpSettings(name, server, options.secrets);
     if (server.command) {
-      const cwd = startFolder(name, server, options.workspaceRoot);
+      const cwd = startFolder(name, server, options.workspaceRoot, (note) => notes.set(name, note));
       // Else the system says the program is missing, whichever of the two is.
       if (!existsSync(cwd)) throw new Error(`the folder it starts in, ${server.cwd}, is not here`);
       return new StdioClientTransport({
@@ -504,7 +505,7 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
         // The same hygiene as any child KOS spawns: an allow-list of host
         // variables, HOME inside the workspace, and only this server's own
         // settings on top, secrets already substituted.
-        env: serverEnv(server, childEnv({ home: options.workspaceRoot }, env)),
+        env: serverEnv(name, server, options.workspaceRoot, childEnv({ home: options.workspaceRoot }, env)),
         cwd,
         stderr: "ignore",
       });
@@ -530,6 +531,9 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
   const slots = new Map<string, Slot>();
   /** What is still closing, by name: the next of that name waits for it. */
   const leaving = new Map<string, Promise<void>>();
+  /** What its last start set aside, of each server. */
+  const notes = new Map<string, string | undefined>();
+  const standing = (): McpStatus => named(Object.fromEntries(Object.entries(status).map(([name, s]) => [name, { ...s, ...(notes.get(name) ? { note: notes.get(name)! } : {}) }])));
   let context: ModuleContext | undefined;
   let offVault: (() => void) | undefined;
   let stopping = false;
@@ -732,7 +736,7 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
    * brought up once the module is stopping.
    */
   async function match(again: readonly string[] = []): Promise<McpStatus> {
-    if (stopping) return named(status);
+    if (stopping) return standing();
     if (!context) throw new Error("mcp module is not active");
     const config = (options.config ?? (() => readMcpConfig(options.workspaceRoot)))();
     const wanted = new Map(Object.entries(config.servers).filter(([, s]) => s.enabled !== false));
@@ -756,7 +760,7 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
       moves.push(comeUp(name, slot).catch(() => undefined));
     }
     await Promise.all(moves);
-    return named(status);
+    return standing();
   }
 
   const matchOrSay = (why: string): void => void match().catch((err: unknown) => report(`${why}: ${err instanceof Error ? err.message : String(err)}`));
@@ -799,7 +803,7 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
     },
     ...(options.gate ? { gate: options.gate } : {}),
     reload: match,
-    status: () => named(status),
+    status: standing,
     mark: (server, tools) => options.gate?.markTools(server, slots.get(server)?.link?.tools.filter((t) => tools.includes(t.name)) ?? []),
     call: async (server, tool, args) => {
       const slot = slots.get(server);
