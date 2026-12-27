@@ -265,6 +265,26 @@ describe("where a module or a skill is updated from", { timeout: 60_000 }, () =>
     await updateModule(ws, "notes");
   });
 
+  it("moves nothing in from outside through a planted link, and one it cannot put back stops no other", () => {
+    const [bad, linked] = ["aaaaaaaaaaaa", "bbbbbbbbbbbb"];
+    const modules = join(root, "modules");
+    const outside = join(repos, "app");
+    mkdirSync(join(outside, "data"), { recursive: true });
+    for (const name of [`.old-${linked}-x`, `.old-${linked}-notes`, `.new-${linked}-notes/data`]) mkdirSync(join(modules, name), { recursive: true });
+    symlinkSync(outside, join(modules, `.new-${linked}-x`));
+    // Its data cannot be moved out of a folder that may not be written.
+    for (const which of ["old", "new"]) mkdirSync(join(modules, `.${which}-${bad}-stuck`, which === "new" ? "data" : ""), { recursive: true });
+    chmodSync(join(modules, `.old-${bad}-stuck`), 0o500);
+    recoverCode(ws);
+    chmodSync(join(modules, `.old-${bad}-stuck`), 0o700);
+    expect(existsSync(join(outside, "data"))).toBe(true);
+    expect(existsSync(join(modules, "x", "data"))).toBe(false);
+    expect(existsSync(join(modules, "notes", "data"))).toBe(true);
+    // Both halves of the one that failed are kept.
+    expect(readdirSync(modules).sort()).toEqual([`.new-${bad}-stuck`, `.old-${bad}-stuck`, "notes", "x"]);
+    expect(existsSync(join(modules, `.new-${bad}-stuck`, "data"))).toBe(true);
+  });
+
   it("reads no manifest or SKILL.md through a link out of what came", async () => {
     const outside = join(repos, "outside.md");
     writeFileSync(outside, "made-up words of the owner");

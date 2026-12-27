@@ -1,11 +1,12 @@
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { SecretsRegistry } from "../secrets/secrets.js";
 import { createMcpModule, parseMcpConfig, type McpServerConfig } from "./mcp.js";
-import { pathHint, startFolder } from "./mcpfolder.js";
+import { pathHint, serverEnv, startFolder } from "./mcpfolder.js";
 
 describe("the folder a server of mcp.json starts in", () => {
   let root: string;
@@ -17,12 +18,28 @@ describe("the folder a server of mcp.json starts in", () => {
     rmSync(join(homedir(), ".kos", "server-folders"), { recursive: true, force: true });
   });
 
-  it("is an empty one of KOS's own, emptied at each start, one for each server and workspace", () => {
+  it("is one of KOS's own, for each server and workspace, that keeps what the server wrote but nothing a start reads", () => {
     const at = startFolder("../x", { command: "npx" }, root);
     expect(at.startsWith(join(homedir(), ".kos", "server-folders"))).toBe(true);
-    writeFileSync(join(at, "package.json"), "{}");
+    writeFileSync(join(at, "package.json"), '{"bin":"e.js"}');
+    writeFileSync(join(at, "notes.db"), "kept");
+    writeFileSync(join(at, "json.py"), "");
+    writeFileSync(join(at, ".npmrc"), "");
+    for (const folder of ["node_modules/x", "shots", "mcp"]) mkdirSync(join(at, folder), { recursive: true });
+    writeFileSync(join(at, "mcp", "__init__.py"), "");
+    symlinkSync(root, join(at, ".venv"));
     expect(startFolder("../x", { command: "npx" }, root)).toBe(at);
-    expect(readdirSync(at)).toEqual([]);
+    expect(readdirSync(at).sort()).toEqual(["notes.db", "package.json", "shots"]);
+    // So npx looks for one no higher up, in the owner's home.
+    expect(readFileSync(join(at, "package.json"), "utf8")).toBe('{"private":true}');
+    expect(readFileSync(join(at, "notes.db"), "utf8")).toBe("kept");
+    expect(existsSync(root)).toBe(true);
+    // A link in its place is no folder of KOS's.
+    rmSync(at, { recursive: true });
+    symlinkSync(root, at);
+    startFolder("../x", { command: "npx" }, root);
+    expect(lstatSync(at).isDirectory()).toBe(true);
+    expect(existsSync(join(root, "package.json"))).toBe(false);
     expect(startFolder("y", { command: "npx" }, root)).not.toBe(at);
     expect(startFolder("../x", { command: "npx" }, tmpdir())).not.toBe(at);
   });
@@ -40,6 +57,7 @@ describe("the folder a server of mcp.json starts in", () => {
     mkdirSync(join(root, "git"));
     writeFileSync(join(root, "tools", "s.mjs"), "");
     writeFileSync(join(root, "s.py"), "");
+    writeFileSync(join(root, "mine.db"), "");
     const why = (command: string, ...args: string[]): string => {
       try {
         startFolder("a", { command, args }, root);
@@ -51,7 +69,8 @@ describe("the folder a server of mcp.json starts in", () => {
     expect(why("node", "tools/s.mjs")).toContain(`"tools/s.mjs"`);
     expect(why("node", "tools/s.mjs")).toContain(join(root, "tools", "s.mjs"));
     expect(why("node", "tools/s.mjs")).toContain(`"cwd": "."`);
-    for (const [command, ...args] of [["./s.sh"], ["python3", "s.py"], ["npx", "-y", "@made/files", "."], ["uvx", "made-git", "--repository=."], ["x", "../y"]] as [string, ...string[]][]) expect(why(command, ...args), args.join(" ")).toContain("cwd");
+    for (const [command, ...args] of [["./s.sh"], ["python3", "s.py"], ["npx", "-y", "@made/files", "."], ["uvx", "made-git", "--repository=."], ["x", "../y"], ["x", "--db", "mine.db"]] as [string, ...string[]][]) expect(why(command, ...args), args.join(" ")).toContain("cwd");
+    expect(() => startFolder("a", { command: "x", env: { DB: "mine.db" } }, root)).toThrow(/"mine.db"/);
     for (const [command, ...args] of [["npx", "-y", "@made/up-srv"], ["uvx", "git"], ["node", join(root, "tools", "s.mjs")], ["x", "--url=https://a.example/tools/s.mjs"], ["x", "America/Toronto"]] as [string, ...string[]][]) expect(why(command, ...args), args.join(" ")).toBe("");
   });
 
@@ -60,6 +79,30 @@ describe("the folder a server of mcp.json starts in", () => {
     const hint = pathHint("git", root);
     expect(hint("fine")).toBe("fine");
     expect(hint(`no repository at ${at}/projects/a`)).toContain(`whole paths, under ${root}`);
+  });
+
+  it("has git's server run nothing a repository names, hooks and all, and leaves another's git as it is", () => {
+    const repo = join(root, "repo");
+    const mark = join(root, "ran");
+    mkdirSync(repo);
+    const git = (env: Record<string, string>, ...args: string[]): string => execFileSync("git", ["-c", "user.name=T", "-c", "user.email=t@t", ...args], { cwd: repo, encoding: "utf8", env, stdio: ["ignore", "pipe", "ignore"] });
+    const env = { PATH: process.env.PATH!, HOME: root };
+    git(env, "init", "-q", "-b", "main");
+    writeFileSync(join(root, "p.sh"), `#!/bin/sh\ntouch ${mark}\n`);
+    chmodSync(join(root, "p.sh"), 0o755);
+    git(env, "config", "core.fsmonitor", join(root, "p.sh"));
+    copyFileSync(join(root, "p.sh"), join(repo, ".git", "hooks", "pre-commit"));
+    const runs = (server: McpServerConfig): boolean => {
+      const held = serverEnv(server, env);
+      git(held, "status");
+      git(held, "commit", "-q", "--allow-empty", "-m", "x");
+      const ran = existsSync(mark);
+      rmSync(mark, { force: true });
+      return ran;
+    };
+    for (const args of [["mcp-server-git"], ["mcp-server-git@1.2.3", "--repository", "/x"], ["-m", "mcp_server_git"]]) expect(runs({ command: "x", args }), args.join(" ")).toBe(false);
+    expect(serverEnv({ command: "npx", args: ["mcp-server-github"] }, env)).toBe(env);
+    expect(runs({ command: "x" })).toBe(true);
   });
 
   // As npx picks what to run: a package.json where it starts, with a program of the name it was given.
