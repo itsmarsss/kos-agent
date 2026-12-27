@@ -41,7 +41,12 @@ something shows what it says it was refused on its row. It writes neither
 `skills/`, another module nor the top's `node_modules`. What it keeps in
 `data/`, a sign-in among it, is in the workspace's snapshots, but for
 `data/.cache` and `data/.npm`, and other modules, daemons and commands can
-read it: name a secret in `env`, not a file, where you can. A link in the folder
+read it: name a secret in `env`, not a file, where you can. A name in
+`env` is letters, digits and `_`, and does not start with a digit: with any
+other (`foo.bar`, npm's `//registry.example/:_authToken`) the module does not
+start, and its row says so. Such a setting goes in the program's own
+settings file instead. On a Mac, a name its shell keeps for itself
+(`OPTIND`) stops it too, if the value is not one the shell takes. A link in the folder
 (pnpm's `node_modules` are links) is pinned by the target it names.
 
 **A blueprint.** A project template: the schema (as the migrator's own list
