@@ -6,12 +6,15 @@ import Testing
 /// frame from the view's top left.
 @MainActor
 struct Drawn {
-  struct Element {
+  struct Element: CustomReflectable {
     let words: String
     let frame: CGRect
     let node: NSObject
 
     var enabled: Bool { (node.value(forKey: "accessibilityEnabled") as? Bool) ?? true }
+
+    /// What a failed check says of it. Its node holds all of the window, which would be said without end.
+    var customMirror: Mirror { Mirror(self, children: ["words": words, "frame": "\(frame)"]) }
 
     /// Pressed as VoiceOver presses it.
     @discardableResult
@@ -80,8 +83,10 @@ struct Drawn {
   }
 
   /// Every text field, for typing in one.
-  var fields: [NSTextField] {
-    func all(_ view: NSView) -> [NSTextField] { ((view as? NSTextField).map { [$0] } ?? []) + view.subviews.flatMap(all) }
+  var fields: [NSTextField] { views(NSTextField.self) }
+
+  func views<Kind: NSView>(_ kind: Kind.Type) -> [Kind] {
+    func all(_ view: NSView) -> [Kind] { ((view as? Kind).map { [$0] } ?? []) + view.subviews.flatMap(all) }
     return window.contentView.map(all) ?? []
   }
 
