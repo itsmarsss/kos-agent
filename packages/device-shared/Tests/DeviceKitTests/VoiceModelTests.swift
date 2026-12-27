@@ -108,6 +108,24 @@ struct VoiceModelTests {
     #expect(speech.starts == 2 && speech.cancelled == before + 1)
   }
 
+  /// Hands-free, a recognizer whose last words never come is let go of and begun again: it goes on listening.
+  @Test func handsFreeListensOnPastARecognizerGivenUpOn() async throws {
+    let (model, speech, sleeps, heard) = voice()
+    model.startHandsFree()
+    try await until("listening") { model.state == .listening }
+    speech.say("water the plants")
+    try await until("the pause") { sleeps.pending.contains(.seconds(1.6)) }
+    let before = speech.cancelled
+    sleeps.fire(.seconds(1.6))
+    try await until("the last words' wait") { sleeps.pending.contains(.seconds(1.5)) }
+    sleeps.fire(.seconds(1.5))
+    try await until("listening again") { speech.starts == 2 && model.state == .listening }
+    #expect(heard.sent == ["water the plants"] && speech.cancelled == before + 1 && model.handsFree)
+    speech.say("and the ferns", final: true)
+    #expect(heard.sent == ["water the plants", "and the ferns"])
+    model.cancel()
+  }
+
   /// A press sends by its hand, hands-free by none: what tells a device whether heard words may hand it back.
   @Test func wordsSayWhetherTheOwnersHandWasBehindThem() async throws {
     let (model, speech, _, heard) = voice()

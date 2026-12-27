@@ -934,6 +934,21 @@ describe("a recognizer given up on", () => {
     timers.fire();
     expect([sent, state(), speech.cancels]).toEqual([["water the plants"], "idle", 1]);
   });
+
+  it("hands-free, is let go of and begun again, and hears the next thing said", async () => {
+    const { machine, speech, timers, sent, state } = voice();
+    machine.setHandsFree(true);
+    await settle();
+    speech.say("water the plants");
+    timers.fire();
+    expect(state()).toBe("finishing");
+    timers.fire();
+    expect([sent, speech.cancels]).toEqual([["water the plants"], 1]);
+    await settle();
+    expect([state(), machine.view().handsFree, speech.starts]).toEqual(["listening", true, 2]);
+    speech.said("and the ferns");
+    expect(sent).toEqual(["water the plants", "and the ferns"]);
+  });
 });
 
 describe("what listens", () => {
