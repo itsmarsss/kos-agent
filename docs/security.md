@@ -708,6 +708,8 @@ could have triggered.
 | Dec 27 | mcp.json, the ask | L | A value hidden for its name or place could be a command: `auth=$(curl...)` showed as so many characters. | Closed for what a shell would run: a value with `$(`, `${`, a backtick, `\|`, `;` or `&` is shown whole, so a password with one of these is shown in the ask, to the owner alone. In a line with one, a long run of letters is no longer taken for a key by its look, as it can be a command in base64. Tested. |
 | Dec 27 | modules, skills, daemons | M | A file's hash was kept while its size and modification time stood, and a program can set that time back: a pinned module, skill or daemon changed to the same length passed as unchanged until KOS started again. Found by reading; tried in a test. | Closed. The change time counts too, which a program cannot set. |
 | Dec 27 | VM, the owner's Compose file | M | `/srv/kos/deploy/docker-compose.local.yml`, loaded after the deployed file, configures what runs as root: written by anyone else, or changed unseen, it would be root on the VM. The sealed project leaves the environment out, so a change to the file's own `environment` would not show in it. | kosc and setup.sh refuse a symlink, anything but a plain file, and a file or folder that is not root's or that others can write, and `include`, `extends` or `env_file` in it, which would read files nothing seals; it is never read from the checkout, and the container mounts nothing of that folder. The updater seals the file's own hash beside the resolved project and holds every update until root seals again and KOS was started with it (a label on its container). What root puts there is trusted: a network it joins lets the containers on it reach KOS's ports, token still asked, and KOS's commands reach them. Tested. |
+| Dec 27 | security audit, own browser | H | KOS reached its own browser by a port, which says nothing of who answers it. | A pipe to the process KOS started, never a port: nothing else can be at the other end, or drive that browser. With no Chrome here the browser is refused, with why, and nothing is asked. No running Chrome is adopted: one an older KOS left on the profile is closed and replaced, one somebody else runs there is left and named. Tested, and on a real Chrome. |
+| Dec 27 | security audit, the CLI | M | The `kos` command sent the dashboard token before it knew what answered for KOS. | The host proves itself first, by a key it makes as it takes its port; what cannot is sent nothing, and no redirect is followed. Tested. A KOS from before has no key, and is taken as it was until the first start after the update. |
 
 ## Connected accounts
 
@@ -899,7 +901,7 @@ in the review before the move:
   | The owner's terminals in the container | yes: no run gets one | 2 |
   | KOS's other files at the workspace's top (`mcp.json`, `profile.json`, `daemon.json`, `locks`, every dot-name but `.git`, `node_modules`), and any new name there | yes, writing | 2 |
   | A script an approved server names in the workspace | no, where a command may write it | |
-  | The network of any other command, KOS's port 4317 included | no: the port is left to its token | |
+  | The network of any other command, KOS's port 4317 included | no: KOS's port wants its token ([Ports KOS dials](#ports-kos-dials)) | |
   | `chmod`, `chown`, times and extended attributes of KOS's files (damage, not reading) | no | |
   | Named unix sockets (KOS listens on none), the names of files, other programs' arguments in `/proc` | no | |
   | `/dev/shm` between runs: one, a read-only line too, can leave files there for another | no | |
@@ -1110,6 +1112,26 @@ of #666:
   loopback one is read; a pairing link's address is replaced by it, the
   code still the proof. Its sessions start through KOS's approvals by
   default, since no one is at its screen to answer an ask there.
+
+## Ports KOS dials
+
+A port on this machine says nothing of who holds it, so these show who they
+are first, or are sent nothing worth having:
+
+- KOS's own Chrome, the checks' and the exports': a pipe each was started
+  with, and no port ([browser.md](browser.md)).
+- KOS itself, from the `kos` command: a key the host makes as it takes its
+  port, kept in `~/.kos/run` (`hostproof.ts`). The token follows only then.
+- KOS itself, from a paired device: KOS signs each connection
+  ([computer.md](computer.md)).
+- The Google sign-in's callback: the code is of no use without the verifier
+  the sign-in's own server holds.
+- An app KOS runs, through `/apps/`: asked without the owner's token, cookie
+  or key.
+
+A server the owner names by its address (an MCP server in `mcp.json`, a
+model's) is taken as named: on this machine, prefer one KOS starts itself
+(`command`).
 
 ## Remembered browsers
 
