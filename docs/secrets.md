@@ -346,9 +346,9 @@ every start of the container (a restart from Settings is one); or with
 one is there to unlock it, at the cost of the key sitting in the
 container's environment. No key file is written. KOS's home,
 `/home/kos` (the `kos-home` volume or `KOS_HOST_HOME`), holds the vault
-under `.kos/secrets`. Tools still run as KOS's own user there and could
+under `.kos/secrets`. Skills, daemons and MCP servers still run as KOS's own user there and could
 read an open vault, so the vault refuses to open unless
-`KOS_VAULT_ALLOW_SHARED_UID=1`, until tools get a uid of their own
+`KOS_VAULT_ALLOW_SHARED_UID=1`, until they are held as commands are
 ([security.md](security.md), The container on a VM).
 
 ## The scrubber

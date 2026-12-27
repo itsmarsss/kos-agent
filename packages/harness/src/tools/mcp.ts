@@ -8,6 +8,7 @@ import type { FetchLike, Transport } from "@modelcontextprotocol/sdk/shared/tran
 import type { ToolDef } from "../models/types.js";
 import type { KosModule, ModuleContext } from "../modules/loader.js";
 import { resolvePath } from "../jail/resolvePath.js";
+import type { McpGate } from "./mcpgate.js";
 import { childEnv } from "../sandbox/env.js";
 import { hasSecretRef, hostAllowed, placeSecrets, type SecretSlots } from "../secrets/inject.js";
 import type { SecretsRegistry } from "../secrets/secrets.js";
@@ -343,6 +344,8 @@ export interface McpModuleOptions {
   transportFor?: (name: string, server: McpServerConfig) => Transport | undefined;
   /** Where a failed server is reported. Defaults to the console. */
   report?: (message: string) => void;
+  /** What lets an entry of mcp.json start; `config` sifts by it. */
+  gate?: McpGate;
 }
 
 interface Connected {
@@ -360,6 +363,8 @@ export type McpStatus = Record<string, { connected: boolean; tools: string[]; er
 export interface McpModule extends KosModule {
   reload(): Promise<McpStatus>;
   status(): McpStatus;
+  /** The owner's word on each entry of mcp.json; none for a module made without one. */
+  readonly gate?: McpGate;
   /**
    * Call one of a server's tools from KOS itself, outside any turn: no
    * floor, no approval, no audit. For the kernel's own housekeeping of a
@@ -558,6 +563,7 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
       reloading = reloading.then(dropAll, dropAll);
       await reloading;
     },
+    ...(options.gate ? { gate: options.gate } : {}),
     reload: () => reload(),
     status: () => ({ ...status }),
     call: async (server, tool, args) => {

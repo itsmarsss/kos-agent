@@ -65,6 +65,8 @@ export interface HostFacts {
   platform: string;
   finder: boolean;
   imessage: boolean;
+  /** How far a command is held in the container; absent outside it and from an older host. */
+  commands?: { holds: "all" | "part" | "none" | "refused"; detail?: string };
 }
 
 export interface Status {
@@ -362,6 +364,8 @@ export interface McpServerInfo {
   /** Floors the owner set per tool, by name or glob. */
   floors: Record<string, "safe" | "risky">;
   projects: string[];
+  /** The owner's word on the entry: one KOS did not write waits on an ask before it starts. Absent from an older host. */
+  approval?: { state: "approved" | "waiting" | "refused" | "unreadable"; ask?: number };
   /** Set once the server was asked to come up. */
   connected?: boolean;
   tools?: string[];

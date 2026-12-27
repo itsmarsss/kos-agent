@@ -452,6 +452,26 @@ describe("handleApiRequest", () => {
     expect(left.servers.map((s) => s.name)).toEqual(["mail"]);
   });
 
+  it("takes a server added here as approved, and holds one written into the file until the owner says yes", async () => {
+    const servers = async () => ((await handleApiRequest(kernel, { method: "GET", path: "/api/mcp" })).body as { servers: { name: string; connected?: boolean; error?: string; approval?: { state: string; ask?: number } }[] }).servers;
+    await handleApiRequest(kernel, { method: "POST", path: "/api/mcp/add", body: { name: "mine", server: { command: "/nowhere/mine" } } });
+    expect((await servers()).find((s) => s.name === "mine")).toMatchObject({ approval: { state: "approved" }, connected: false });
+    const file = JSON.parse(readFileSync(join(root, "mcp.json"), "utf8")) as { servers: Record<string, unknown> };
+    file.servers["planted"] = { command: "/nowhere/planted" };
+    writeFileSync(join(root, "mcp.json"), JSON.stringify(file));
+    await handleApiRequest(kernel, { method: "POST", path: "/api/mcp/reload" });
+    const held = (await servers()).find((s) => s.name === "planted")!;
+    expect(held).not.toHaveProperty("connected");
+    expect(held.approval).toEqual({ state: "waiting", ask: expect.any(Number) });
+    // Off and on again is no yes.
+    for (const enabled of [false, true]) await handleApiRequest(kernel, { method: "POST", path: "/api/mcp/enable", body: { name: "planted", enabled } });
+    const again = (await servers()).find((s) => s.name === "planted")!;
+    expect(again).not.toHaveProperty("connected");
+    await kernel.approve(again.approval!.ask!, "owner", { surface: "dashboard" });
+    await kernel.mcp.reload();
+    expect((await servers()).find((s) => s.name === "planted")).toMatchObject({ approval: { state: "approved" }, connected: false });
+  });
+
   it("lists a project with no folder yet as empty, and a wrong path as an error", async () => {
     const project = kernel.manifest.createProject({ name: "Garden", type: "tasks" });
     const list = (path: string) => handleApiRequest(kernel, { method: "GET", path: "/api/files", url: `/api/files?path=${encodeURIComponent(path)}` });

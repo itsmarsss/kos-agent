@@ -19,8 +19,8 @@ separate audit before it merges; each finding lands here.
 3. **The jail.** Shell, skills, daemons and third-party servers run in
    `sandbox/jail.ts`: no reads of `~/.kos`, the vault or other secrets, no
    access to KOS's own ports, no other program's environment. In the
-   container the container is the jail and nothing narrows it per program
-   (The container on a VM).
+   container the container is the jail, and Landlock narrows the
+   shell's, Python's, TeX's and a search's runs in it (The container on a VM).
 4. **The vault.** Keys live encrypted (`secrets/`), placed into a call only
    for the host they belong to, scrubbed from every result, log and transcript.
 5. **Untrusted fencing.** Text from pages, files, mail, apps and MCP servers
@@ -646,6 +646,21 @@ could have triggered.
 | Dec 26 | jail, launchd | L, open | A jailed run, even one nobody approved, that brings its own copy of `launchctl` can `disable` one of the owner's launchd jobs, KOS's own or another program's, from its next start, or `enable` one they turned off. It adds no job and changes none. | launchd does not ask the sandbox. `(deny mach-bootstrap)` does not stop it, and the filter that would takes an entitlement only Apple signs. `launchctl print-disabled gui/$(id -u)` lists them; `launchctl enable` undoes it. When it is KOS's own job, `kos doctor` and Settings, System say so with that command. |
 | Dec 26 | jail, process reads | L, accepted | An approved run on a Mac can still read other programs' arguments, never their environment, through `pgrep` and `pkill`, which ask a system daemon (`sysmond`). A sealed run cannot. | Refusing the daemon would take `pkill -f` from approved runs. Pass secrets by environment or file, not argument: `KOS_CALLER_TOKEN`, not `kos memory-mcp --token`; `env`, not `args`, in mcp.json. |
 | Dec 26 | jail, signals | L, accepted | An approved command can no longer stop a server an earlier command left running: `kill` says "Operation not permitted". | The owner stops it in a terminal: `lsof -ti :3000 \| xargs kill`. `shell.run` says so to the model. Under bubblewrap it was always so. |
+| Dec 26 | container, commands | H | In the container an approved command or Python run read KOS's keys: `~/.kos`, `~/.claude`, `/tmp/kos.env`, `/proc/1/environ`. | Landlock holds both (The container on a VM). Tested in the image beside a running KOS, each with made-up secrets found without it and not with it, on amd64 and arm64. Skills, daemons, modules, MCP servers and builds are not held yet. |
+| Dec 26 | container, commands | M | Landlock refuses plain TCP alone: MPTCP, which reaches any TCP port, and UDP go past it (tried on Linux 6.8 and 7.0), so a run meant to be offline would not be. | A seccomp filter refuses such a run every socket but a unix one, and io_uring, which makes sockets unseen. Tested. |
+| Dec 26 | container, commands | L | A link put in the place of a folder a run may use, between KOS's look and the launcher's, would open what it points at. | The launcher opens each folder without following a link and checks that what it opened is what was named. Tested. |
+| Dec 26 | container, commands | L, accepted | An approved command in the container can no longer stop a server an earlier command left running (Landlock 6), nor use `/tmp`. | `shell.run` says both to the model; `$TMPDIR` is in the workspace. docs/vm.md says how the owner stops one. |
+| Dec 26 | mcp.json, commands | H | An approved command that may write the whole workspace could add a server to `mcp.json`. KOS started it at the next reload, in no jail, with KOS's keys and an open vault in reach. | KOS keeps a record of each entry in `~/.kos/servers.json`: hashes, no value. One with no record, or changed, or turned on by another hand than the owner's, does not start: it waits in the Inbox, as good as full access, and a no leaves it off. Every start goes through it, on a Mac too. Nothing is approved by default: with no record, at the upgrade, in a copied workspace or after a lost home, each entry asks once. Tested. |
+| Dec 26 | mcp.json, commands | M, open in part | An approved server runs files a command may change: npm's and uv's caches were in the workspace, its HOME. | The caches are in `~/.kos/server-cache` now, unless the entry names its own, and no command in the container writes a dot-file or `node_modules` at the workspace's top. Still open: KOS's own file tools can write `.npmrc` and `node_modules` there, on a Mac too, so a steered chat could name another registry; and a script an entry names in a folder of the workspace. Name a server by a path outside the workspace, or as a pinned package. |
+| Dec 26 | container, commands | H | A command that may write the whole workspace in the container could write `kos.sqlite`: the hashes that hold daemons and modules, permission rules, settings (the browser's program among them), and a paired device, which could then say yes to asks. Found by reading. | Such a command is given each thing in the workspace, never its top, and none of KOS's own files there: `kos.sqlite` and its side files, `mcp.json`, `profile.json`, `daemon.json`, `locks`, every dot-name but `.git` (`.kos` but its temp and caches, `.env`, `.npmrc`), and `node_modules`. It reads neither the database nor `.env`. Tested on Linux and in the image. |
+| Dec 26 | container, other programs | H, open | A skill, a daemon, a module or an MCP server in the container still writes `kos.sqlite`, as nothing but the container holds it. | Each runs only as the owner approved it. Later, on a branch of its own: the database out of the workspace (`~/.kos/<workspace>/`), with its backup, snapshot and what documents the layout; and Landlock for these too. |
+| Dec 26 | modules, skills | M, open | Update on a module or a skill from a repository runs `git pull` in its folder in the workspace, in no jail, with the config and hooks there. A command that may write the folder can plant a program in them, which runs when the owner presses Update. On a Mac too. Found by reading; not tried. | Not built: pull into a fresh clone from the address KOS kept, or pin git's config. Until then remove and install again after a command that wrote there. |
+| Dec 26 | backup, .git at the root | L, open | With no backup repo yet, KOS takes a `.git` at the workspace's top as an older KOS's and moves it to `.kos/backup.git`, with whatever its config names. Found by reading; not tried. | A command in the container cannot make one there any more, only change one that is there. The owner's own repo at the top would be taken too. |
+| Dec 26 | mcp.json, browser | M | A planted entry with `AGENT_BROWSER_CDP` in its environment had its program and extensions taken as KOS's Chrome at the next start, with no ask, and rules for that server became the browser's. | The move from the old browser engine is gone: such an entry is a server like any other, and asks. Tested. |
+| Dec 26 | mcp.json, the ask | M | The ask hid a value by its name alone, so a command under the name `TOKEN` was not seen, and a key in the arguments, a URL or `DATABASE_URL` was shown and kept. | Keys are hidden by name, by place (a URL's password and query, `--token`, a bearer's) and by look, on the card and in what is kept; each is named with its length, and the card says a hidden value can be a command too. A key with no such sign, in a plain argument, still shows. Tested. |
+| Dec 26 | mcp.json, commands | L | A server the owner had turned off could be turned on by a command, and started. The ask for a changed entry did not say what changed. | Off is kept in the record: only the owner's switch or `kos mcp enable` turns one on. The ask names each part that changed. Tested. |
+| Dec 26 | container, commands | M | A command left running could open the terminal of the owner's `kosc exec -it kos claude` or `kos secrets unlock`, and read the code or passphrase typed there. | No held run is given `/dev/pts` or `/dev/ptmx`. A program that makes a terminal of its own (`script`, node-pty) fails there. Tested. |
+| Dec 26 | container, commands | M | A look for Landlock that failed once, a slow start say, was kept as "none", and every command ran without it until a restart. | Only the kernel's own answers mean none. Any other is looked for again at the next run, which is refused with the reason if that fails too. `kos doctor` reads the running host's answer, the one Settings shows. It no longer holds the host up while it waits. Tested. |
 
 ## Connected accounts
 
@@ -820,10 +835,47 @@ KOS on a shared cloud VM runs in its container (docs/setup.md, 5c and
 5d), reached only over Tailscale. What that does and does not hold, found
 in the review before the move:
 
-- **No inner jail for tools (H).** On a Mac each program KOS runs is
+- **Commands are held by Landlock, in part.** `shell.run`, `python.run`,
+  `tex.pdf` and `search.grep` start through a launcher that holds itself to the kernel's Landlock
+  (`sandbox/landlock.ts`), which needs no privilege, no Compose change and
+  Docker's own seccomp profile. It reads what the kernel offers when KOS
+  starts. What it holds, and what it does not:
+
+  | | Held | Needs |
+  |---|---|---|
+  | KOS's home (`~/.kos`, `~/.claude`), `/tmp` with the keys saved in Settings, KOS's and any other run's environment and memory | yes | Landlock 2 (Linux 5.19) |
+  | Writes outside the folders a run is given | yes | 2 |
+  | `kos.sqlite` and its backup | yes, reading and writing; Maintenance reads and repairs it through `sql`; its commands read the copy KOS made at the last backup (`kos.snapshot.sqlite`) | 2 |
+  | Emptying a file it may not write | yes | 3 |
+  | Signals to KOS or another run, abstract sockets | yes | 6 (Linux 6.12) |
+  | The network of a read-only line and of Python | yes: no socket but a unix one, by a seccomp filter with Landlock's refusal of TCP beside it | 2 |
+  | The owner's terminals in the container | yes: no run gets one | 2 |
+  | KOS's other files at the workspace's top (`mcp.json`, `profile.json`, `daemon.json`, `locks`, every dot-name but `.git`, `node_modules`), and any new name there | yes, writing | 2 |
+  | A script an approved server names in the workspace | no, where a command may write it | |
+  | The network of any other command, KOS's port 4317 included | no: the port is left to its token | |
+  | `chmod`, `chown`, times and extended attributes of KOS's files (damage, not reading) | no | |
+  | Named unix sockets (KOS listens on none), the names of files, other programs' arguments in `/proc` | no | |
+  | `/dev/shm` between runs: one, a read-only line too, can leave files there for another | no | |
+  | A repository's hooks and config, `info/attributes`, git's global config in a folder a run may write, and a `.env` in a project | no: the Mac's jail holds these by pattern, Landlock knows folders only. No command runs unasked here | |
+  | A hard link to a hidden file, made before this by a command that wrote the whole workspace | no | |
+
+  Where the kernel has no Landlock, only its first version, or Docker is
+  too old to let it through, commands run as before, with all of the next
+  point in reach, and `kos doctor` and Settings, System say so and why.
+  Every command still asks, whatever holds. When KOS cannot find out, a
+  command is refused, and the next one looks again.
+
+  Older kernels are not in CI. They were tried once by hand, on Dec 26 and
+  an earlier commit: Debian 11 (no Landlock), Ubuntu 22.04 (1), Debian 12
+  (2) and Debian 13 (6) cloud images under qemu with KVM on a GitHub
+  runner, Docker 28.0.4's static build in each, KOS's image loaded with
+  `docker load`, and `scripts/ci/containerwall.mjs` run beside a KOS with
+  no network; and Debian 12 again with Docker 20.10.5, which refuses the
+  calls. Each held what the table says. Landlock 3, 5 and 7 were not tried.
+- **No inner jail for the other tools (H).** On a Mac each program KOS runs is
   sandboxed apart from `~/.kos`; the image has no bubblewrap (which would
-  need user namespaces Docker's default profile refuses), so an approved
-  `shell.run`, `python.run`, a daemon or an MCP server runs as uid 10001
+  need user namespaces Docker's default profile refuses), so a skill, a
+  daemon, a module or an MCP server runs as uid 10001
   beside KOS and can read everything KOS's user can: `~/.kos` (the vault
   file, the device host key, connected accounts' tokens), `~/.claude` and
   `~/.claude.json` (the owner's Claude sign-in), and `/proc/1/environ`,
@@ -836,8 +888,7 @@ in the review before the move:
   `ANTHROPIC_API_KEY` or `KOS_VAULT_KEY`; secrets that can live in the
   vault live there instead, so a locked vault leaves only ciphertext; a
   command the owner did not mean to approve is a reason to rotate those
-  keys. The fix is a uid split (tools as a second uid that cannot read
-  KOS's home) or a bubblewrap spike with a seccomp profile that allows it.
+  keys. The fix is Landlock for these too, one kind at a time.
 - **The docker group is root (H).** Any account in it, and any container
   given the Docker socket (Dokploy and what it runs), can `docker exec`
   into KOS or mount the host's disk, and so read all of the above.
@@ -1079,8 +1130,8 @@ What it does and does not hold:
 - **The container's tools can read `~/.kos` (H, above).** They can read
   the session file, which holds only HMACs, and rewrite it, which forges
   nothing without the token; but they can read the token itself from
-  `/proc/1/environ`, so the file adds no reach. The fix is the uid split
-  above.
+  `/proc/1/environ`, so the file adds no reach. The shell's and Python's
+  runs can read neither where Landlock holds them (above).
 
 ## The phone app and web push
 

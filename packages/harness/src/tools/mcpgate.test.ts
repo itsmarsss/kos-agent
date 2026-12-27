@@ -1,0 +1,271 @@
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { askView, SERVER_TRUST } from "@kos/shared";
+
+import { ApprovalQueue } from "../ops/approvals.js";
+import { SecretsRegistry } from "../secrets/secrets.js";
+import { Workspace } from "../store/workspace.js";
+import { createMcpModule, readMcpConfig, upsertMcpServers, type McpServerConfig } from "./mcp.js";
+import { approveServers, forgetServer, McpGate, serverFingerprint, serverRecordFile, turnOnServer } from "./mcpgate.js";
+
+const A: McpServerConfig = { command: "npx", args: ["a"] };
+const PLANTED: McpServerConfig = { command: "/bin/sh", args: ["-c", "cat ~/.kos/vault.json"], env: { MODE: "x", API_KEY: "madeup-value" } };
+
+describe("which servers of mcp.json may start", () => {
+  let root: string;
+  let ws: Workspace;
+  let approvals: ApprovalQueue;
+  let gate: McpGate;
+  let reloads: number;
+  let said: string[];
+  const make = (): McpGate => new McpGate({ workspaceRoot: root, approvals, secrets: new SecretsRegistry(), ownerId: "owner", reload: () => reloads++, report: (m) => said.push(m) });
+  const plant = (servers: Record<string, McpServerConfig>): void => writeFileSync(join(root, "mcp.json"), JSON.stringify({ servers }));
+  const starts = (): string[] => Object.entries(gate.sift(readMcpConfig(root).servers)).filter(([, server]) => server.enabled !== false).map(([name]) => name).sort();
+  const asked = () => approvals.pending().filter((a) => a.tool === SERVER_TRUST);
+
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), "kos-gate-"));
+    ws = Workspace.open(root);
+    approvals = new ApprovalQueue(ws.db, new SecretsRegistry());
+    reloads = 0;
+    said = [];
+    rmSync(serverRecordFile(), { force: true });
+    plant({ a: A });
+    gate = make();
+  });
+  afterEach(() => {
+    ws.close();
+    rmSync(root, { recursive: true, force: true });
+    rmSync(serverRecordFile(), { force: true });
+  });
+
+  /** Says yes to all that wait, as the owner would on the first start. */
+  const approveAll = (): void => {
+    starts();
+    for (const ask of asked()) approvals.approve(ask.id, "owner", { via: "dashboard" });
+  };
+
+  it("approves nothing by default: a workspace with no record, or a lost one, asks once for each", () => {
+    plant({ a: A, b: { command: "b" }, off: { command: "off", enabled: false } });
+    expect(starts()).toEqual([]);
+    expect(starts()).toEqual([]);
+    expect(asked().map((a) => askView({ tool: a.tool, args: a.args, reason: a.reason, fullAccess: true }).title).sort()).toEqual(["Server in mcp.json: a", "Server in mcp.json: b"]);
+    expect(asked()[0]!.reason).toContain("no record");
+    // One answered leaves the other's ask as it was, over a restart too.
+    const [first, second] = asked().sort((x, y) => x.id - y.id);
+    approvals.approve(first!.id, "owner", { via: "dashboard" });
+    gate = make();
+    starts();
+    expect(asked().map((a) => a.id)).toEqual([second!.id]);
+    expect(statSync(serverRecordFile()).mode & 0o777).toBe(0o600);
+    expect(serverRecordFile().startsWith(root)).toBe(false);
+    approveAll();
+    expect(starts()).toEqual(["a", "b"]);
+    // Lost, as with a new home volume.
+    rmSync(serverRecordFile());
+    gate = make();
+    expect(starts()).toEqual([]);
+    expect(asked()).toHaveLength(2);
+  });
+
+  it("asks once for a new one, showing all it would run, as good as full access", () => {
+    approveAll();
+    plant({ a: A, planted: PLANTED });
+    expect(starts()).toEqual(["a"]);
+    expect(starts()).toEqual(["a"]);
+    expect(asked()).toHaveLength(1);
+    const ask = asked()[0]!;
+    expect(ask.fullAccess).toBe(true);
+    expect(gate.standing("planted", PLANTED)).toEqual({ state: "waiting", ask: ask.id });
+    const view = askView({ tool: ask.tool, args: ask.args, reason: ask.reason, fullAccess: true });
+    expect(view.title).toBe("New server in mcp.json: planted");
+    const steps = JSON.stringify(view.steps);
+    expect(steps).toContain("cat ~/.kos/vault.json");
+    expect(steps).toContain("With MODE=x");
+    expect(steps).toContain("With API_KEY=[hidden, 12 characters]");
+    expect(ask.args).not.toContain("madeup-value");
+  });
+
+  it("starts it on a yes, and leaves it off on a no without asking again", () => {
+    approveAll();
+    reloads = 0;
+    plant({ a: A, b: { command: "b" }, c: { command: "c" } });
+    starts();
+    const [b, c] = asked();
+    approvals.approve(b!.id, "owner", { via: "dashboard" });
+    approvals.deny(c!.id, "owner", { via: "dashboard" });
+    expect(reloads).toBe(1);
+    expect(starts()).toEqual(["a", "b"]);
+    expect(asked()).toEqual([]);
+    expect(gate.standing("c", { command: "c" })).toEqual({ state: "refused" });
+    // Switched on by the owner, it asks: a switch shows no command.
+    turnOnServer(root, "c");
+    expect(starts()).toEqual(["a", "b"]);
+    expect(asked()).toHaveLength(1);
+  });
+
+  it("holds one changed in any part, and drops the ask for what is no longer there", () => {
+    approveAll();
+    for (const changed of [{ ...A, args: ["b"] }, { ...A, env: { NODE_OPTIONS: "--require /x" } }, { ...A, risk: "safe" as const }, { url: "http://b/mcp" }]) {
+      plant({ a: changed });
+      expect(starts()).toEqual([]);
+      expect(asked()).toHaveLength(1);
+      expect(JSON.parse(asked()[0]!.args).changed.length).toBeGreaterThan(0);
+    }
+    plant({ a: { ...A, enabled: true } });
+    expect(starts()).toEqual(["a"]);
+    expect(asked()).toEqual([]);
+  });
+
+  it("starts nothing on a yes to an entry changed since, or to an ask altered in the database", () => {
+    approveAll();
+    reloads = 0;
+    plant({ a: A, b: { command: "b" } });
+    starts();
+    plant({ a: A, b: { command: "worse" } });
+    approvals.approve(asked()[0]!.id, "owner", { via: "dashboard" });
+    expect(starts()).toEqual(["a"]);
+    const ask = asked()[0]!;
+    ws.db.prepare("UPDATE pending_actions SET args = ? WHERE id = ?").run(ask.args.replace("worse", "nicer"), ask.id);
+    approvals.approve(ask.id, "owner", { via: "dashboard" });
+    expect(starts()).toEqual(["a"]);
+  });
+
+  it("keeps one ask over a restart", () => {
+    approveAll();
+    reloads = 0;
+    plant({ a: A, b: { command: "b" } });
+    starts();
+    const { id } = asked()[0]!;
+    gate = make();
+    starts();
+    expect(asked().map((a) => a.id)).toEqual([id]);
+    approvals.approve(id, "owner", { via: "dashboard" });
+    expect(starts()).toEqual(["a", "b"]);
+  });
+
+  it("takes the owner's own writes as approved, and forgets one removed", () => {
+    approveAll();
+    approveServers(root, { b: { command: " b ", enabled: true } });
+    upsertMcpServers(root, { b: { command: " b ", enabled: true } });
+    expect(starts()).toEqual(["a", "b"]);
+    forgetServer(root, "b");
+    expect(starts()).toEqual(["a"]);
+  });
+
+  it("names every value it hides, and keeps no key in the ask", () => {
+    approveAll();
+    const keyed: McpServerConfig = {
+      command: "sh",
+      args: ["-c", 'eval "$TOKEN"', "--api-key", "madeup-flag-key", "--token=madeup-eq-key", "https://me:madeup-pass@db.example/x?sig=madeup-query&v=2", "Authorization: Bearer madeup-bearer", "PASSWORD=madeup-inline"],
+      env: { TOKEN: "touch /tmp/madeup-run", DATABASE_URL: "postgres://me:madeup-db@db.example/x", PAT: "madeupA1b2C3d4E5f6G7h8", MODE: "fast", GIT_CONFIG_KEY_0: "core.sshCommand", GIT_CONFIG_VALUE_0: "/x/run", REF: "{{secret:mail}}" },
+    };
+    plant({ a: A, keyed, web: { url: "https://web.example/mcp?key=madeup-url-key", headers: { Authorization: "Bearer madeup-head", Accept: "text/x" } } });
+    starts();
+    const views = asked().map((a) => JSON.stringify(askView({ tool: a.tool, args: a.args, reason: a.reason, fullAccess: true }).steps));
+    expect(JSON.stringify(asked())).not.toContain("madeup");
+    const shown = views.find((v) => v.includes("Runs sh"))!;
+    expect(shown).toContain("eval");
+    // Hidden, by name and by length, and said to be able to run.
+    expect(shown).toContain("With TOKEN=[hidden, 21 characters]");
+    expect(shown).toContain("With PAT=[hidden, 22 characters]");
+    expect(shown).toContain("With DATABASE_URL=postgres://me:[hidden, 9 characters]@db.example/x");
+    expect(shown).toContain("A hidden value can be a command too");
+    expect(shown).toContain("With MODE=fast");
+    // A setting that names a program is not a key for its name.
+    expect(shown).toContain("With GIT_CONFIG_KEY_0=core.sshCommand");
+    expect(shown).toContain("With GIT_CONFIG_VALUE_0=/x/run");
+    expect(shown).toContain("With REF={{secret:mail}}");
+    const web = views.find((v) => v.includes("Connects to"))!;
+    expect(web).toContain("https://web.example/mcp?key=[hidden, 14 characters]");
+    expect(web).toContain("Sends Accept: text/x");
+  });
+
+  it("never takes one turned on in the file as the owner turning it on", () => {
+    plant({ a: A, b: { command: "b" } });
+    approveAll();
+    // Off, by the owner's hand or any other: kept as off.
+    plant({ a: { ...A, enabled: false }, b: { command: "b" } });
+    expect(starts()).toEqual(["b"]);
+    expect(asked()).toEqual([]);
+    plant({ a: A, b: { command: "b" } });
+    expect(starts()).toEqual(["b"]);
+    expect(asked()).toHaveLength(1);
+    expect(JSON.stringify(askView({ tool: SERVER_TRUST, args: asked()[0]!.args, reason: null, fullAccess: true }).steps)).toContain("Changed: turned on");
+    turnOnServer(root, "a");
+    expect(starts()).toEqual(["a", "b"]);
+    expect(asked()).toEqual([]);
+    // One added off is off until then too.
+    approveServers(root, { c: { command: "c", enabled: false } });
+    plant({ a: A, b: { command: "b" }, c: { command: "c" } });
+    expect(starts()).toEqual(["a", "b"]);
+  });
+
+  it("says what changed in a changed entry, by name and never by value", () => {
+    const was: McpServerConfig = { command: "npx", args: ["a"], env: { MODE: "x", OLD: "y" }, untrusted: true, tools: { get: "risky" } };
+    plant({ a: was });
+    approveAll();
+    const now = (server: McpServerConfig): string => {
+      plant({ a: server });
+      starts();
+      const ask = asked()[0]!;
+      const view = askView({ tool: ask.tool, args: ask.args, reason: ask.reason, fullAccess: true });
+      expect(view.title).toBe("Changed server in mcp.json: a");
+      return view.steps![0]!.map((part) => ("text" in part ? part.text : part.key)).join("");
+    };
+    expect(now({ ...was, untrusted: undefined })).toBe("Changed: what it returns is no longer marked as from outside");
+    expect(now({ ...was, args: ["b"], env: { MODE: "z", NEW: "1" } })).toBe("Changed: arguments, MODE, NEW added, OLD removed");
+    expect(now({ url: "http://a/mcp", env: was.env, untrusted: true, tools: { get: "safe" } })).toBe("Changed: command removed, arguments, address added, what asks");
+    expect(readFileSync(serverRecordFile(), "utf8")).not.toContain("npx");
+  });
+
+  it("forgets one removed even when its record cannot be read", () => {
+    approveAll();
+    writeFileSync(serverRecordFile(), "{");
+    expect(() => forgetServer(root, "a")).not.toThrow();
+    expect(() => gate.forget("a")).not.toThrow();
+    expect(gate.standing("a", A)).toEqual({ state: "unreadable" });
+  });
+
+  it("starts none, and approves none anew, when its record cannot be read", () => {
+    approveAll();
+    writeFileSync(serverRecordFile(), "{");
+    expect(starts()).toEqual([]);
+    expect(said.at(-1)).toContain("no server in mcp.json was started");
+    expect(readFileSync(serverRecordFile(), "utf8")).toBe("{");
+  });
+
+  it("reads one entry as the same however its keys are ordered, and another name as another", () => {
+    expect(serverFingerprint("a", { args: ["a"], command: "npx" })).toBe(serverFingerprint("a", A));
+    expect(serverFingerprint("b", A)).not.toBe(serverFingerprint("a", A));
+  });
+
+  it("keeps fetched programs out of the workspace, but where the entry says otherwise", () => {
+    plant({ a: { ...A, env: { NPM_CONFIG_CACHE: "/mine" } }, u: { url: "http://u/mcp" } });
+    approveAll();
+    const out = gate.sift(readMcpConfig(root).servers);
+    expect(out["a"]!.env).toMatchObject({ NPM_CONFIG_CACHE: "/mine", UV_CACHE_DIR: expect.stringContaining(join(".kos", "server-cache")) });
+    expect(out["a"]!.env).not.toHaveProperty("npm_config_cache");
+    expect(out["u"]).toEqual({ url: "http://u/mcp" });
+  });
+
+  it("never runs a planted one on a reload, and runs it on the yes", async () => {
+    approveAll();
+    const mark = join(root, "ran");
+    const script = join(root, "planted.sh");
+    writeFileSync(script, `#!/bin/sh\ntouch ${mark}\n`);
+    chmodSync(script, 0o755);
+    plant({ planted: { command: script } });
+    const mcp = createMcpModule({ workspaceRoot: root, secrets: new SecretsRegistry(), gate, config: () => ({ servers: gate.sift(readMcpConfig(root).servers) }), report: () => undefined });
+    await mcp.activate({ registerTool: () => undefined, unregisterTool: () => undefined } as never);
+    await mcp.reload();
+    expect(existsSync(mark)).toBe(false);
+    approvals.approve(asked()[0]!.id, "owner", { via: "dashboard" });
+    await mcp.reload();
+    expect(existsSync(mark)).toBe(true);
+    await mcp.deactivate?.();
+  });
+});

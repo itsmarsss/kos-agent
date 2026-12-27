@@ -111,6 +111,18 @@ The script ends with this list, minus what is done:
 9. **Devices.** Settings, Devices, Add a device: pair KOS for Chrome and
    KOS for Mac again.
 
+## A server left running
+
+A command cannot stop a server an earlier command left running (Linux 6.12
+and later). Find its number and stop it from the VM:
+
+```bash
+kosc exec kos sh -c 'for p in /proc/[0-9]*; do echo "${p#/proc/} $(tr "\0" " " <$p/cmdline)"; done'
+kosc exec kos sh -c 'kill <number>'
+```
+
+Leave 1 and KOS itself (`main.js serve`) alone. `kosc restart` stops them all.
+
 ## Claude Code
 
 The image holds no Claude Code, and KOS does not install one: **the host
@@ -177,6 +189,14 @@ without passing KOS's checks ([security.md](security.md), Findings log):
 keep the folder and the copy root's, not writable by anyone else.
 
 ## Updates
+
+**The update of Dec 2026 that approves servers.** At its first start no
+server in `mcp.json` runs until you say yes: each asks once in the Inbox.
+Look at the file first (`kosc exec kos cat /workspace/mcp.json`). Servers
+run by `npx` or `uvx` then download again, as their caches moved, so have
+the network up; one that could not download starts after a reload (off and
+on in Settings). A server of the old agent-browser engine is no longer
+moved into KOS's browser settings: remove it.
 
 By hand: run the script again with the new `--ref` (it moves the checkout
 and rebuilds, keeping the image KOS runs as `kos:previous`), then
