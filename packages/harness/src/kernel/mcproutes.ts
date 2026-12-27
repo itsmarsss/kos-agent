@@ -1,3 +1,5 @@
+import { withoutUnseen } from "@kos/shared";
+
 import { MCP_PICKS, mcpConfigFor, mcpNameFor, pickConfig, type McpListing } from "../catalog/catalog.js";
 import { addressOf, RecordError } from "../secrets/records.js";
 import { VaultError } from "../secrets/vault.js";
@@ -14,6 +16,9 @@ import type { ApiResponse } from "./server.js";
  */
 
 type Servers = Record<string, McpServerConfig>;
+
+/** The most of a tool's own description the sheet can open. */
+const ABOUT_MOST = 4000;
 
 const ok = (body: unknown): ApiResponse => ({ status: 200, body });
 const fail = (status: number, error: string): ApiResponse => ({ status, body: { error } });
@@ -53,6 +58,12 @@ async function added(kernel: Kernel, given: Servers, typed?: string): Promise<Ap
   }
 }
 
+/** What a server says one of its tools does, as one plain line. */
+function about(description: string, kernel: Kernel): string {
+  const line = kernel.secrets.scrub(withoutUnseen(description.replace(/\s+/g, " ")).trim());
+  return line.length > ABOUT_MOST ? `${line.slice(0, ABOUT_MOST - 1).trimEnd()}…` : line;
+}
+
 function list(kernel: Kernel): unknown[] {
   const status = kernel.mcp.status();
   const vault = kernel.secrets.attached();
@@ -75,7 +86,7 @@ function list(kernel: Kernel): unknown[] {
       ...(token ? { token: { ...token, own: vault ? ownSecrets(vault, name, s).length > 0 : false } } : {}),
       ...(kernel.mcp.gate ? { approval: kernel.mcp.gate.standing(name, s) } : {}),
       ...up,
-      ...(offers ? { offers: offers.map((tool) => (changed?.includes(tool) ? { name: tool, floor: "risky", changed: true } : { name: tool, floor: floorFor(s, tool) })) } : {}),
+      ...(offers ? { offers: offers.map(({ name: tool, is, description }) => ({ name: tool, is, ...(description ? { about: about(description, kernel) } : {}), ...(changed?.includes(tool) ? { floor: "risky", changed: true } : { floor: floorFor(s, tool) }) })) } : {}),
     };
   });
 }
@@ -90,6 +101,8 @@ async function change(kernel: Kernel, body: Record<string, unknown>): Promise<Ap
   const { untrusted: was, ...rest } = server;
   const untrusted = typeof body.untrusted === "boolean" ? body.untrusted : was === true;
   const floors = Object.fromEntries(Object.entries(mapOf<unknown>(body.tools)).filter((e): e is [string, "safe" | "risky"] => e[1] === "safe" || e[1] === "risky"));
+  // The tools as the owner saw them, by the hash each was listed with: one that is another by now asks.
+  const saw = Object.fromEntries(Object.entries(mapOf<unknown>(body.saw)).filter((e): e is [string, string] => typeof e[1] === "string"));
   // All ask is of the tools it adds later too, so whatever let one of those run goes with it.
   const next = withFloors({ ...(body.allAsk === true ? allAsking(rest) : rest), ...(untrusted ? { untrusted } : {}) }, floors);
   const kept = tokenOf(server);
@@ -97,7 +110,7 @@ async function change(kernel: Kernel, body: Record<string, unknown>): Promise<Ap
   // The token it has, moved to another header by its reference, when only the header is new.
   const token = text(body.token) || (kept && kept.header.toLowerCase() !== header.toLowerCase() ? `{{secret:${kept.secret}}}` : "");
   try {
-    kernel.mcp.mark(name, Object.keys(floors).filter((tool) => floors[tool] === "safe"));
+    kernel.mcp.mark(name, Object.keys(floors).filter((tool) => floors[tool] === "safe"), saw);
     const { status } = await save(kernel, { [name]: token ? withToken(next, token, header) : next }, header, true);
     return ok({ name, ...(status[name] ?? {}) });
   } catch (err) {

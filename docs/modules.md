@@ -193,11 +193,25 @@ Once added, a server's sheet opens on its tools. From the row's menu, Token
 and tools changes the token, whether what the server says is outside text
 (`untrusted`), and each tool: Asks or Safe (`tools`). All ask until you say
 so. Safe holds for a tool as it was then: described otherwise, or taking
-other inputs, when the server next starts, it asks again and reads Changed.
-All ask covers tools the server adds later. A token changed or deleted on
-the Secrets page restarts or stops the server at once. Remove offers to
-delete the token too, when no other server or place has it. Plain http is
-allowed, and the form says "Sent unencrypted" for any host but this one.
+other inputs, when KOS next lists the tools, it asks again and reads
+Changed. All ask covers tools the server adds later. A token changed or
+deleted on the Secrets page restarts or stops the server at once. Remove
+offers to delete the token too, when no other server or place has it. Plain
+http is allowed, and the form says "Sent unencrypted" for any host but this
+one.
+
+### A server that goes and comes back
+
+Servers come up side by side, behind KOS's start, each with 60 s to connect
+and list its tools. One that is not there is tried again by itself: after
+5 s, then twice as long each time, up to 5 min. Its row says when. It is not
+tried while only you can help: its token is refused, the vault is locked, its
+program is not installed, or it is off.
+
+A server that restarted and lost KOS's session refuses the next call. If it
+refuses a ping too, KOS connects again, checks the tools as at any start, and
+sends that call once more. No other failed call is sent again, as it may have
+been done; its error says so.
 
 ### A server that says to wait
 

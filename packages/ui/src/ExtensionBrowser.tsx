@@ -405,7 +405,8 @@ function Listing({ listing, onAdded }: { listing: CatalogMcpListing; onAdded: (n
   const [error, setError] = useState<string | null>(null);
   const [added, setAdded] = useState(listing.installed);
   const failed = useCallback((err: unknown) => setError(errorText(err)), []);
-  const { gate, run } = useVaultGate(failed);
+  const { gate, run, edited } = useVaultGate(failed, "Add to mcp.json");
+  useEffect(edited, [edited, choice, values]);
 
   const options = [
     ...listing.packages.map((p, i) => ({ key: `p${i}`, label: `${p.registry}: ${p.identifier}`, choice: { package: i } })),

@@ -111,6 +111,9 @@ export class SecretsRegistry {
   private readonly kept = new Map<string, string>();
   /** Built on first use after any change, so it always looks for today's values. */
   private scrubber: Scrubber | undefined;
+  /** The vault's values as the scrubber last had them, and those since changed or deleted: an old key can still work where it was used, so it is looked for until the vault locks. */
+  private vaulted: Watched[] = [];
+  private former: Watched[] = [];
   /** The scrubber's values as the browser masks them, made with the scrubber from the same values: every one, and the vault's by the sites each may be filled on. */
   private masked: { all: BrowserValue[]; bySite: Map<string, BrowserValue[]> } = { all: [], bySite: new Map() };
   /** The registrable domains the vault's secrets may be filled on, as last seen. */
@@ -170,6 +173,7 @@ export class SecretsRegistry {
     this.vault = vault;
     this.unwatchVault = vault.onChange(() => {
       this.scrubber = undefined;
+      if (vault.status().state !== "ready") this.vaulted = this.former = [];
       this.noteSites();
       this.noteVault();
     });
@@ -423,6 +427,9 @@ export class SecretsRegistry {
     if (!this.scrubber) {
       // One read of the vault's values, for the scrubber and the browser both: no second copy is decrypted.
       const vaulted = this.vault?.scanned() ?? [];
+      const now = new Set(vaulted.map(([, value]) => value));
+      this.former = [...this.former, ...this.vaulted].filter(([, value], i, all) => !now.has(value) && all.findIndex(([, v]) => v === value) === i);
+      this.vaulted = vaulted;
       // A code held for a page is shown to that page's site alone, to mask its pictures, as a vault value is.
       const codeSites = new Map<Watched, string>();
       const codes = this.codes.watched().map(({ handle, value, origin }) => {
@@ -432,7 +439,7 @@ export class SecretsRegistry {
       });
       // Every value the scrubber looks for, by name: secrets first, so a shared value keeps its secret's name.
       const scanned: Watched[] = [...this.map, ...vaulted, ...codes, ...this.watched, ...this.kept];
-      this.scrubber = new Scrubber(scanned, (name, count) => this.counted(name, count));
+      this.scrubber = new Scrubber([...scanned, ...this.former], (name, count) => this.counted(name, count));
       this.masked = this.maskedOf(scanned, new Set(vaulted), codeSites);
     }
     return this.scrubber;

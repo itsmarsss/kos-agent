@@ -1,5 +1,5 @@
 import { clearSecretValues, Field } from "@kos/kit";
-import { useCallback, useId, useRef, useState, type FormEvent, type ReactElement } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactElement } from "react";
 
 import { api } from "./api.js";
 import { TokenField, typedToken, useHeader } from "./mcptoken.js";
@@ -10,12 +10,13 @@ import { useVaultGate } from "./VaultGate.js";
 type OnAdded = (name?: string) => void;
 
 /** One press of Add: what it waits on or was refused for, drawn over its button, and the name of what it added. */
-function useAdd(onAdded: OnAdded): { busy: boolean; said: ReactElement; add: (send: () => Promise<{ added: string[] }>, clear: () => void) => void } {
+function useAdd(onAdded: OnAdded, button: string): { busy: boolean; said: ReactElement; add: (send: () => Promise<{ added: string[] }>, clear: () => void) => void; edited: () => void } {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const failed = useCallback((err: unknown) => setError(err instanceof Error ? err.message : String(err)), []);
-  const { gate, run } = useVaultGate(failed);
+  const { gate, run, edited } = useVaultGate(failed, button);
   return {
+    edited,
     busy,
     said: (
       <>
@@ -50,21 +51,23 @@ export function McpByHand({ onAdded }: { onAdded: OnAdded }): ReactElement {
   /** As the owner set it; until they do, on for an address, which is somebody else's program, and off for a command, which is theirs. */
   const [outside, setOutside] = useState<boolean | null>(null);
   const [paste, setPaste] = useState(false);
-  const { busy, said, add } = useAdd(onAdded);
+  const { busy, said, add, edited } = useAdd(onAdded, "Add");
   const header = useHeader();
   const form = useRef<HTMLFormElement>(null);
   const formId = useId();
   const url = /^https?:\/\//i.test(where.trim()) ? where.trim() : null;
   const untrusted = outside ?? url !== null;
 
+  // The token is in no state: the form says when it is typed over.
+  useEffect(edited, [edited, name, where, untrusted, header.header]);
+
   const submit = (e: FormEvent): void => {
     e.preventDefault();
+    const [command, ...args] = where.trim().split(/\s+/);
+    const token = url && form.current ? typedToken(form.current) : undefined;
+    const input = { name: name.trim(), server: { ...(url ? { url } : { command, args }), untrusted }, ...(token ? { token, header: header.header } : {}) };
     add(
-      () => {
-        const [command, ...args] = where.trim().split(/\s+/);
-        const token = url && form.current ? typedToken(form.current) : undefined;
-        return api.addMcpServer({ name: name.trim(), server: { ...(url ? { url } : { command, args }), untrusted }, ...(token ? { token, header: header.header } : {}) });
-      },
+      () => api.addMcpServer(input),
       () => {
         if (form.current) clearSecretValues(form.current);
         setName("");
@@ -76,7 +79,7 @@ export function McpByHand({ onAdded }: { onAdded: OnAdded }): ReactElement {
 
   return (
     <div className="mcp-hand">
-      <form id={formId} ref={form} className="mcp-form" autoComplete="off" onSubmit={submit}>
+      <form id={formId} ref={form} className="mcp-form" autoComplete="off" onSubmit={submit} onInput={edited}>
         <Field label="Name">
           <input className="kos-input" value={name} placeholder="mail" autoComplete="off" autoCapitalize="off" autoFocus={!isCoarse()} onChange={(e) => setName(e.target.value)} />
         </Field>
@@ -108,8 +111,9 @@ export function McpByHand({ onAdded }: { onAdded: OnAdded }): ReactElement {
 /** A server's config as its README gives it. */
 function McpPaste({ onAdded }: { onAdded: OnAdded }): ReactElement {
   const [json, setJson] = useState("");
-  const { busy, said, add } = useAdd(onAdded);
+  const { busy, said, add, edited } = useAdd(onAdded, "Add from JSON");
   const formId = useId();
+  useEffect(edited, [edited, json]);
   return (
     <>
       <form
