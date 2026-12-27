@@ -976,6 +976,27 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
     await settles("document.body.innerText.includes('Not sent: kept in garden.')", true, "never taken, another KOS between");
     expect([await inBox("kitchen"), await inBox("garden")]).toEqual(["", "water the fern"]);
 
+    // Sent right behind the picker, words are for the KOS they were typed to; what the other KOS heard is told apart by its line.
+    await show("garden");
+    await typed("prune the fig");
+    const other: string[] = [];
+    lines.get("dev_two")!.on("message", (data) => other.push(String(data)));
+    const from = count();
+    await read(`(() => { const s = ${PICKER}; s.value = "dev_two"; s.dispatchEvent(new Event("change", { bubbles: true })); document.querySelector("textarea").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); })()`);
+    await until(() => count() > from && other.some((m) => m.includes("chat.open")));
+    expect([events.filter((e) => e.name === "chat.send").at(-1)?.data, other.filter((m) => m.includes("chat.send"))]).toMatchObject([{ chat: "garden", text: "prune the fig" }, []]);
+    expect(await call("chat.show", { conversation: "elsewhere", title: "elsewhere", messages: [], takesChat: true }, lines.get("dev_two")!)).toMatchObject({ ok: true });
+    await settles(`${TITLE}.includes("elsewhere")`, true, "the KOS picked");
+    // Given back while no panel shows their KOS, they are not had: KOS keeps them. Said again they are, once, though said twice,
+    // and whether this panel knows them or they are from before it opened.
+    const figs = { chat: "garden", said: "prune the fig", unread: "prune the fig", ...unread, back: "b1" };
+    const pears = { chat: "orchard", said: "pick the pears", ...gone, back: "b2" };
+    for (const words of [figs, pears]) expect(await status(words)).toMatchObject({ ok: false, error: { code: "no_panel" } });
+    await talkTo("dev_test");
+    await show("kitchen");
+    for (const words of [figs, pears, figs, pears]) expect(await status(words)).toMatchObject({ ok: true });
+    expect([await inBox("kitchen"), await inBox("garden")]).toEqual(["pick the pears", "prune the fig"]);
+
     // Typed on in the chat that is gone: that draft comes along with the words that went.
     await show("garden");
     await typed("water the plants");

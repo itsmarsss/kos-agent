@@ -20,6 +20,11 @@ describe("messages that went from the panel", () => {
     expect(went.back("a", "one")).toBeUndefined();
   });
 
+  it("knows words given back again, as KOS did not hear that they are", () => {
+    const went = new Wents();
+    expect([went.first("a"), went.first("b"), went.first("a")]).toEqual([true, true, false]);
+  });
+
   it("knows a message its chat already had the words of from the one before", () => {
     const went = new Wents();
     went.shown("a", lines("yes"));

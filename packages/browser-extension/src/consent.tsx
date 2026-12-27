@@ -130,7 +130,7 @@ function Countdown({ waitMs, expiresAt }: { waitMs: number; expiresAt: number })
 createRoot(document.getElementById("root")!).render(
   <LazyMotion features={domMax} strict>
     <MotionConfig reducedMotion="user">
-      <SameCode>
+      <SameCode ask>
         <Consent />
       </SameCode>
     </MotionConfig>
