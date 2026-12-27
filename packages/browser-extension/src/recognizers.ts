@@ -127,22 +127,28 @@ export async function micRecording(): Promise<Recording> {
     meter.close();
     stream.getTracks().forEach((t) => t.stop());
   };
+  // Over by our own stop, or with the microphone taken away: either way all of it is let go.
+  const over = new Promise<void>((done) => {
+    recorder.onstop = () => {
+      close();
+      done();
+    };
+  });
+  const end = (): void => void (recorder.state !== "inactive" && recorder.stop());
   recorder.start();
   return {
     level: () => meter.level(),
-    stop: () =>
-      new Promise((done) => {
-        recorder.onstop = () => {
-          close();
-          const blob = new Blob(parts, { type: recorder.mimeType });
-          if (blob.size < EMPTY_BYTES) return done(undefined);
-          void blob.arrayBuffer().then((buffer) => done({ audio: base64(new Uint8Array(buffer)), type: recorder.mimeType }));
-        };
-        recorder.stop();
-      }),
+    stop: async () => {
+      end();
+      await over;
+      const blob = new Blob(parts, { type: recorder.mimeType });
+      if (blob.size < EMPTY_BYTES) return undefined;
+      return { audio: base64(new Uint8Array(await blob.arrayBuffer())), type: recorder.mimeType };
+    },
     drop: () => {
       recorder.ondataavailable = null;
-      if (recorder.state !== "inactive") recorder.stop();
+      recorder.onstop = null;
+      end();
       close();
     },
   };
