@@ -203,7 +203,8 @@ export function Note({ children }: { children: ReactNode }): ReactElement {
 /** One choice in a row's ⋯ menu; `confirm` asks in the row before it acts (a remove). */
 export interface RowAction {
   label: string;
-  act: () => void;
+  /** Done, or an action to ask about first in the row, when only trying it could tell. */
+  act: () => void | Promise<RowAction | void>;
   danger?: boolean;
   disabled?: boolean;
   confirm?: { text: string; yes: string };
@@ -227,6 +228,7 @@ export function MenuRow({ actions, children, below, phone, ...rest }: SettingRow
   const more = useRef<HTMLButtonElement>(null);
   const face = useRef<HTMLButtonElement>(null);
   const label = rest.label;
+  const run = (a: RowAction): void => void Promise.resolve(a.act()).then((next) => next && setAsking(next));
   const narrow = useSheetMode() && phone !== undefined;
   const verbs = narrow ? [...(phone.actions ?? []), ...actions] : actions;
   const menu = (
@@ -243,7 +245,7 @@ export function MenuRow({ actions, children, below, phone, ...rest }: SettingRow
         act: () => {
           setOpen(false);
           if (a.confirm) setAsking(a);
-          else a.act();
+          else run(a);
         },
       }))}
     />
@@ -277,9 +279,8 @@ export function MenuRow({ actions, children, below, phone, ...rest }: SettingRow
                     type="button"
                     className="btn btn--sm btn--danger"
                     onClick={() => {
-                      const go = asking.act;
                       setAsking(null);
-                      go();
+                      run(asking);
                     }}
                   >
                     {asking.confirm.yes}

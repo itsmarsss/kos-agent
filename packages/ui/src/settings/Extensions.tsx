@@ -1,7 +1,7 @@
 import { RefChip, SettingRow, SettingsCard, StatusStrip, Switch, toast, useInstantSetting } from "@kos/kit";
 import { useCallback, useEffect, useState, type ReactElement } from "react";
 
-import { api, type McpServerInfo, type ModuleInfo, type SkillInfo } from "../api.js";
+import { api, type McpServerInfo, type ModuleInfo, type SkillInfo, type UpdateReply } from "../api.js";
 import { noteBuiltins } from "../calendar/enabled.js";
 import { McpAdd, SkillsAdd } from "../ExtensionBrowser.js";
 import { PageTabs } from "../PageTabs.js";
@@ -26,6 +26,18 @@ function EnabledSwitch({ name, on, write, reload }: { name: string; on: boolean;
 /** Done, said; failed, said why; the list read again. */
 function act(work: Promise<unknown>, done: string, reload: () => void): void {
   void work.then(() => toast.success(done), (err: unknown) => toast.error(err)).finally(reload);
+}
+
+/** Update one; when KOS asks something first, the row asks it and Update goes on from there. */
+async function update(name: string, send: (name: string, yes?: string) => Promise<UpdateReply>, reload: () => void, yes?: string): Promise<RowAction | void> {
+  try {
+    const { ask } = await send(name, yes);
+    if (ask) return { label: "Update", act: () => update(name, send, reload, ask.yes), confirm: { text: ask.text, yes: "Update" } };
+    toast.success(`Updated ${name}`);
+  } catch (err) {
+    toast.error(err);
+  }
+  reload();
 }
 
 /** Skills, MCP servers and modules, each its own inner tab with its list, its Add, and Remove behind a confirm. */
@@ -98,7 +110,7 @@ function Skills({ listed, reload }: { listed: Listed<SkillInfo>; reload: () => v
         {list.filter((sk) => matchesSkillView(sk, view)).map((sk) => {
           const actions: RowAction[] = [
             { label: "Open", act: () => (window.location.hash = hrefFor({ name: "files", path: sk.file })) },
-            ...(sk.origin ? [{ label: "Update", act: () => act(api.updateSkill(sk.name), `Updated ${sk.name}`, reload) }] : []),
+            ...(sk.origin ? [{ label: "Update", act: () => update(sk.name, api.updateSkill, reload) }] : []),
             { label: "Remove", danger: true, act: () => act(api.removeSkill(sk.name), `Removed ${sk.name}`, reload), confirm: { text: `Remove the skill ${sk.name}? Its folder is deleted; ask KOS or install it again to have it back.`, yes: `Remove ${sk.name}` } },
           ];
           return (
@@ -238,7 +250,7 @@ function Modules({ listed, reload }: { listed: (Listed<ModuleInfo> & { builtins:
               ) : undefined
             }
             actions={[
-              ...(m.origin ? [{ label: "Update", act: () => act(api.updateModule(m.name), `Updated ${m.name}`, reload) }] : []),
+              ...(m.origin ? [{ label: "Update", act: () => update(m.name, api.updateModule, reload) }] : []),
               { label: "Remove", danger: true, act: () => act(api.removeModule(m.name), `Removed ${m.name}`, reload), confirm: { text: `Remove the module ${m.name}? Its code goes; what it made stays.`, yes: `Remove ${m.name}` } },
             ]}
           >

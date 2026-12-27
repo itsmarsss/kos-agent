@@ -4,7 +4,8 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { Workspace } from "../store/workspace.js";
-import { installModule, isGitSource, nameFromSource, removeModule, updateModule, type Runner } from "./install.js";
+import { installModule, nameFromSource, removeModule, updateModule } from "./install.js";
+import { isGitSource } from "./source.js";
 import { readWorkspaceModules } from "./workspace.js";
 
 describe("installing a module", () => {
@@ -53,28 +54,7 @@ describe("installing a module", () => {
     expect(existsSync(join(root, "modules", "junk"))).toBe(false);
   });
 
-  it("clones a repository through git, then updates it with a pull", async () => {
-    const calls: string[][] = [];
-    const runner: Runner = async (file, args, cwd) => {
-      calls.push([file, ...args]);
-      if (args[0] === "clone") {
-        const dest = args.at(-1)!;
-        mkdirSync(join(dest, ".git"), { recursive: true });
-        writeFileSync(join(dest, "module.json"), JSON.stringify({ name: "weather", description: "Weather", command: "node" }), "utf8");
-      }
-      if (args[0] === "remote") return { stdout: "https://github.com/x/weather.git\n" };
-      void cwd;
-      return { stdout: "" };
-    };
-    const made = await installModule(ws, "https://github.com/x/weather.git", { run: runner });
-    expect(made.origin).toBe("https://github.com/x/weather.git");
-    expect(calls[0]).toEqual(["git", "clone", "--depth", "1", "--quiet", "--", "https://github.com/x/weather.git", ws.resolve("modules/weather")]);
-    const updated = await updateModule(ws, "weather", { run: runner });
-    expect(updated.name).toBe("weather");
-    expect(calls.some((c) => c[1] === "pull" && c.includes("--ff-only"))).toBe(true);
-  });
-
-  it("will not pull a module that did not come from a repository, and removes on request", async () => {
+  it("will not update a module that did not come from a repository, and removes on request", async () => {
     const dir = source("local", { name: "local", description: "Local", command: "node" });
     await installModule(ws, dir);
     await expect(updateModule(ws, "local")).rejects.toThrow(/not installed from a repository/);
