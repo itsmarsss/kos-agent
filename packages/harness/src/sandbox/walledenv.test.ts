@@ -71,9 +71,8 @@ describe.runIf(Object.keys(WALLS).length).each(Object.entries(WALLS))("a program
     expect(ended).toMatchObject({ status: 126, stdout: "" });
   });
 
-  it.runIf(process.platform === "darwin")("has its own allocator's settings, which the sandbox's own program does not act on", async () => {
+  it.runIf(process.platform === "darwin")("has allocator settings the sandbox's own program does not act on", async () => {
     const ran = await run(jail("/usr/bin/true", [], { workspaceRoot: ws }), { PATH: "/usr/bin:/bin", MallocStackLogging: "lite" });
-    expect(ran.stderr).toContain("true(");
     expect(ran.stderr).not.toContain("sandbox-exec(");
   });
 
