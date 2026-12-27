@@ -203,6 +203,9 @@ export interface ChatsPageProps {
   onComposed?: () => void;
 }
 
+/** A desk's bar while KOS cannot be reached. */
+const AWAY: PageStatus = { tone: "warn", word: CHAT_HEAD_WORDS.away };
+
 /** Each chat's unsent words, kept while another page of the dashboard is open. In memory alone: a draft may hold a secret. */
 export const chatDrafts = newDrafts();
 /** The files beside them, and what became of a secret in them. */
@@ -2314,6 +2317,7 @@ export function ChatsPage({
 
   /** On a phone a project's chat goes back to the project's own page, which lists its chats: no list over the chat there. */
   const projectBack = project && narrow ? { parents: [{ label: "Projects", href: "#/projects" }], label: `Back to ${projectName(project.slug)}`, onBack: () => goUp(hrefFor({ name: "project", slug: project.slug })) } : undefined;
+  const deskHead = `chats-view-head${reach.down ? " is-away" : ""}`;
   /** The list's show/hide at a desk, wherever the view is: a thread's head, or the landing. A blob's page has no list: its chats are in its panel. */
   const listToggle = agent ? undefined : (
     <IconButton className={`chats-toggle ${collapsed ? "" : "is-on"}`} label={collapsed ? "Show the chat list" : "Hide the chat list"} aria-pressed={!collapsed} onClick={() => setCollapsed((v) => !v)}>
@@ -2334,7 +2338,7 @@ export function ChatsPage({
         {headChats && newChatButton}
       </PhoneChatHead>
     ) : (
-      <PageBar className="chats-view-head" lead={listToggle} title={title} crumbs={crumbs} />
+      <PageBar className={deskHead} lead={listToggle} title={title} crumbs={crumbs} {...(reach.down ? { status: AWAY } : {})} />
     );
 
   return (
@@ -2606,7 +2610,8 @@ export function ChatsPage({
                   : active.browsing
                     ? { tone: "live", word: "Browsing", opensDetails: true }
                     : undefined;
-                const status = [wants, reads].filter((s) => s !== undefined);
+                // Out of reach it says that alone: what waited or was read may not be so any more.
+                const status = reach.down ? AWAY : [wants, reads].filter((s) => s !== undefined);
                 const { verbs, rows, canRename } = headMenuOf(active);
                 const trust = (): Promise<unknown> => api.trustChat(active.id).then(() => onChanged());
                 const title = active.kind === "project" ? "Orchestrator" : active.title;
@@ -2644,7 +2649,7 @@ export function ChatsPage({
                   );
                 return (
                   <PageBar
-                    className="chats-view-head"
+                    className={deskHead}
                     lead={listToggle}
                     crumbs={crumbs}
                     title={title}

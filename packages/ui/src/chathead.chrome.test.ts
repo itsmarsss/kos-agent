@@ -251,11 +251,11 @@ describe.skipIf(!CHROME)("a chat's header on the dashboard, in a real Chrome", (
   }, 120_000);
 
   it("says KOS cannot be reached wherever it is so: the sidebar folded to its rail, and typing on a phone on its side", async () => {
-    const pill = `(() => { const r = document.querySelector(".host-banner--away").getBoundingClientRect(); return r.width > 40 && r.height > 20; })()`;
     await show("away", 1280);
-    expect(await value(pill)).toBe(false);
     await value(`(document.documentElement.dataset.sidebar = "rail", true)`);
-    expect(await value(pill)).toBe(true);
+    await pause(400);
+    // In the bar, beside the name and never over it; the pill is heard alone.
+    expect(await value(`(() => { const r = (s) => document.querySelector(s).getBoundingClientRect(); return [document.querySelector(".chats-view-head .status-chip").textContent, r(".chats-view-head h1").right <= r(".chats-view-head .status-chip").left, r(".host-banner--away").width]; })()`)).toEqual(["Can't reach KOS", true, 1]);
     await shoot("dash-1280-rail-dark");
     await value(`(delete document.documentElement.dataset.sidebar, true)`);
     for (const [name, drawn] of [["away", true], ["rest", false]] as const) {
@@ -268,7 +268,7 @@ describe.skipIf(!CHROME)("a chat's header on the dashboard, in a real Chrome", (
   }, 60_000);
 
   it("keeps a desk's bar, with a chip only for what wants the owner, one never hiding the other, and the facts under the ⋯", async () => {
-    const chips: Partial<Record<keyof typeof SCENES, string>> = { needs: "Needs you", both: "Needs you, Read outside text", outside: "Read outside text", long: "Needs you, Read outside text" };
+    const chips: Partial<Record<keyof typeof SCENES, string>> = { needs: "Needs you", away: "Can't reach KOS", both: "Needs you, Read outside text", outside: "Read outside text", long: "Needs you, Read outside text" };
     for (const name of Object.keys(SCENES) as (keyof typeof SCENES)[]) {
       for (const as of SHOTS ? ["dark", "light"] : ["dark"]) {
         await show(name, 1280, as);
