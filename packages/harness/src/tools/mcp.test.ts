@@ -406,12 +406,14 @@ describe("an MCP server's secrets", () => {
       const handle = vault.add({ label: "Mail", kind: "apikey", values: { token: "mail-token-value" }, use: { mcp: { servers: [{ name: "Mail", at: "https://mail.example.com/mcp" }, { name: "runner" }] } }, policy: { chats: ["one"] } });
       expect(vault.get(handle)!.use.mcp).toEqual({ servers: [{ name: "mail", at: "https://mail.example.com/mcp" }, { name: "runner" }] });
       const at = (name: string, url: string) => () => mcpSettings(name, { url, headers: { Authorization: `Bearer {{secret:${handle.toUpperCase()}}}` } }, mine).headers;
-      expect(at("mail", "https://mail.example.com/other")()).toEqual({ Authorization: "Bearer mail-token-value" });
-      // Another host, another port, the same host in the clear, another server.
-      for (const url of ["https://else.example.com/mcp", "https://mail.example.com:8443/mcp", "http://mail.example.com/mcp"]) expect(at("mail", url), url).toThrow(/is for mail at https:\/\/mail\.example\.com/);
+      expect(at("mail", "https://mail.example.com/mcp?team=1")()).toEqual({ Authorization: "Bearer mail-token-value" });
+      // Another path, another host, another port, the same host in the clear, another server.
+      for (const url of ["https://mail.example.com/other", "https://else.example.com/mcp", "https://mail.example.com:8443/mcp", "http://mail.example.com/mcp"]) expect(at("mail", url), url).toThrow(/is for mail at https:\/\/mail\.example\.com/);
       expect(at("other", "https://mail.example.com/mcp")).toThrow(/not bound to MCP server other/);
       expect(at("runner", "https://mail.example.com/mcp")).toThrow(/at its command/);
       expect(mcpSettings("runner", { command: "npx", env: { K: `{{secret:${handle}}}` } }, mine).env).toEqual({ K: "mail-token-value" });
+      // A module that took the name of a server in the file is not that server.
+      expect(() => mcpSettings("runner", { command: "npx", env: { K: `{{secret:${handle}}}` }, module: true }, mine)).toThrow(/not bound to MCP server runner/);
       // Bound to a server says nothing about turns.
       expect(mine.policyRefusal(handle, undefined)).toMatch(/needs the owner present/);
       expect(() => vault.update(handle, { use: { mcp: { servers: [{ name: "mail", at: "ftp://x" }] } } })).toThrow(/address/);

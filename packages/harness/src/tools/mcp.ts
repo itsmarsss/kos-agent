@@ -576,11 +576,23 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
    * bring a server up twice, and none runs once the module is stopping.
    */
   let reloading: Promise<unknown> = Promise.resolve();
-  function reload(vaultMoved = false, again: readonly string[] = []): Promise<McpStatus> {
-    const run = (): Promise<McpStatus> => reloadNow(vaultMoved, again);
+  function reload(again: readonly string[] = []): Promise<McpStatus> {
+    const run = (): Promise<McpStatus> => reloadNow(false, again);
     const next = reloading.then(run, run);
     reloading = next.catch(() => undefined);
     return next;
+  }
+
+  /** One unlock can tell of several changes; those heard before the reload for the first has begun are in it. */
+  let vaultDue = false;
+  function onVault(): void {
+    if (vaultDue) return;
+    vaultDue = true;
+    const next = reloading.then(() => {
+      vaultDue = false;
+      return reloadNow(true, []);
+    });
+    reloading = next.catch((err: unknown) => report(`reload on vault change: ${err instanceof Error ? err.message : String(err)}`));
   }
 
   async function reloadNow(vaultMoved: boolean, again: readonly string[]): Promise<McpStatus> {
@@ -624,7 +636,7 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
        * server that has it; one already up as the vault locks stays up.
        */
       offVault?.();
-      offVault = options.secrets.onVaultChange(() => void reload(true).catch((err: unknown) => report(`reload on vault change: ${err instanceof Error ? err.message : String(err)}`)));
+      offVault = options.secrets.onVaultChange(onVault);
       await reload();
     },
     async deactivate() {
@@ -639,7 +651,7 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
       await reloading;
     },
     ...(options.gate ? { gate: options.gate } : {}),
-    reload: (again) => reload(false, again),
+    reload,
     status: () => named(status),
     mark: (server, tools) => options.gate?.markTools(server, connected.get(server)?.tools.filter((t) => tools.includes(t.name)) ?? []),
     call: async (server, tool, args) => {
