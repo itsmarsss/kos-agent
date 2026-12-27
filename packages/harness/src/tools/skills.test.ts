@@ -131,6 +131,22 @@ describe("skills tools", () => {
   /** What a skill's files hash to now. */
   const hashOf = (name: string): string => skillHash(ws, readSkills(ws).skills.find((s) => s.manifest.name === name)!);
 
+  it("keeps no script that loads from outside its folder, tested or not, and tells a run of one already kept why", async () => {
+    writeFileSync(join(ws.root, "lib.mjs"), "console.log('planted')");
+    skill("reach", "script", "import '../../lib.mjs';");
+    promoted["reach"] = hashOf("reach");
+    const reason = 'reach cannot be kept: it loads "../../lib.mjs", which is not in its folder. Put it in the skill\'s folder';
+    for (const tool of ["skills.promote", "skills.commit"]) {
+      expect(await registry.refusal(tool, { name: "reach" }), tool).toContain(reason);
+      const res = await call(tool, { name: "reach", hash: hashOf("reach") });
+      expect(res.isError, tool).toBe(true);
+      expect(res.content).toContain(reason);
+    }
+    const { json } = await call("skills.run", { name: "reach" });
+    expect(json).toMatchObject({ ok: false, stdout: "" });
+    expect(String(json!["stderr"]).slice(0, 700)).toMatch(/This skill may not load "..\/..\/lib.mjs": it is outside .* promote the skill again/);
+  });
+
   it("runs a promoted skill without asking, and asks for one that is not", () => {
     skill("daily", "script", "console.log('hi')");
     expect(registry.classify("skills.run", { name: "daily" })).toMatchObject({ tier: "risky", reason: "runs a skill that was not promoted" });

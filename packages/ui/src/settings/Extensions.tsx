@@ -127,7 +127,7 @@ function Skills({ listed, reload }: { listed: Listed<SkillInfo>; reload: () => v
               label={sk.name}
               field="Skills"
               pills={<span className="tag">{sk.kind === "script" ? (sk.promoted ? "script, promoted" : "script") : "prompt"}</span>}
-              description={`${skillSummary(sk.description)}${sk.projects ? ` · ${sk.projects.join(", ")}` : ""}`}
+              description={`${skillSummary(sk.description)}${sk.projects ? ` · ${sk.projects.join(", ")}` : ""}${sk.problem ? ` · ${sk.problem}` : ""}`}
               {...(sk.origin ? { about: <span className="setting-value--mono">{sk.origin}</span> } : {})}
               actions={actions}
             >

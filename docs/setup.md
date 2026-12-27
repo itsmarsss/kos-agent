@@ -61,7 +61,7 @@ Read these before anything else and keep to them throughout.
 | --- | --- | --- |
 | macOS (14 or later for KOS for Mac), or Linux | `uname -s`, and on a Mac `sw_vers -productVersion` | `Darwin` or `Linux`, and the macOS version |
 | git | `git --version` | `git version 2.x` |
-| Node 22.5 or newer (for `node:sqlite`; 22 is what CI and the container use) | `node -v` | `v22.5` or later |
+| Node 22.5 or newer (for `node:sqlite`; script skills need 22.15; 22 is what CI and the container use) | `node -v` | `v22.5` or later |
 | pnpm 9.15.4 (pinned in `package.json`) | `pnpm -v` | `9.15.4` |
 | ripgrep, for the search tool | `rg --version` | `ripgrep x.y.z` |
 | Google Chrome, for KOS's browser (optional) | macOS: `ls "/Applications/Google Chrome.app"`; Linux: `command -v google-chrome google-chrome-stable chromium` | the path |

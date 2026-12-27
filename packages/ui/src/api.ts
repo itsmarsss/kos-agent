@@ -216,6 +216,8 @@ export interface SkillInfo {
   enabled: boolean;
   /** A script the owner let through: it runs without asking, so a schedule can run it. */
   promoted?: boolean;
+  /** Why a script cannot run or be promoted as it is, and what to do. */
+  problem?: string;
   /** The repository it was installed from, when it was. */
   origin?: string | null;
 }

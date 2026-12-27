@@ -358,7 +358,11 @@ A script skill, once promoted, runs without asking: `skills.promote`
 asks you every time (no Auto and no remembered yes covers it), and on your
 yes tests it in the sandbox and commits it; from then on `skills.run` of it
 is free while every file in its folder is as you approved it. A change to
-any of them, or a link among them, and it asks again. Tested or for real,
+any of them, or a link among them, and it asks again. It loads Node's own
+modules and files in its folder, nothing else: a package or a file from
+elsewhere in the workspace is refused, as it runs and before it is
+promoted, by name, and its row says so. Put packages in the skill's own
+folder, without links: `npm install --no-bin-links`. Tested or for real,
 a script only runs in the jail (the container, or the macOS sandbox: no
 owner's home, no KOS settings or keys; under test no network and writes
 only to a scratch copy), and where there is none it is refused.

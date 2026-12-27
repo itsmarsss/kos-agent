@@ -168,7 +168,7 @@ function skillFiles(ws: Workspace, dir: string): string[] {
       const child = `${rel}/${entry.name}`;
       if (entry.isDirectory()) walk(child);
       else if (entry.isFile()) out.push(child);
-      else throw new Error(`${child} is not a plain file: a skill is its own files, with no links`);
+      else throw new Error(`${child} is not a plain file: a skill is its own files, with no links (npm install --no-bin-links makes none)`);
       if (out.length > SKILL_MAX_FILES) throw new Error(`${dir} holds more than ${SKILL_MAX_FILES} files`);
     }
   };
