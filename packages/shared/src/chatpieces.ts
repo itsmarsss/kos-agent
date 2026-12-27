@@ -35,8 +35,6 @@ export interface ChatHeadRow {
   globe: boolean;
   /** Line two where there is no chat to name; null is the chat's name. */
   under: string | null;
-  /** The chat can be left for another, and a new one begun. */
-  chats: boolean;
 }
 
 export const CHAT_HEAD_WORDS = {
@@ -85,6 +83,5 @@ export function chatHead({ link, working, waiting, held, outside }: ChatHeadStat
     face: !on ? "asleep" : waiting > 0 || held ? "needs-you" : working ? "working" : "idle",
     hand: on ? waiting : 0,
     globe: on && outside,
-    chats: on,
   };
 }

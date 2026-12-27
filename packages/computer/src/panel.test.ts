@@ -1150,7 +1150,7 @@ describe("a Chrome's side panel", () => {
     expect(chrome.calls.at(-1)).toMatchObject({ method: "chat.status", params: { said: "read it", outside: true } });
     chrome.event("chat.open", {});
     await flush();
-    expect(chrome.calls.findLast((c) => c.method === "chat.show")?.params).toMatchObject({ chat: "cm1:owner", outside: true });
+    expect(chrome.calls.filter((c) => c.method === "chat.show").at(-1)?.params).toMatchObject({ chat: "cm1:owner", outside: true });
     outside.delete("cm1:owner");
     panel.trusted("cm1:owner");
     await flush();

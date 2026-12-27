@@ -283,3 +283,17 @@ function MenuBox({ onClose, label, anchor, clear, at, side, align, items, childr
     </m.div>
   );
 }
+
+/** What a menu's thing is, under its verbs: quiet lines that press nothing (when a chat began, when it was last used). */
+export function MenuFacts({ about, facts }: { about?: string | undefined; facts: readonly { label: string; value: ReactNode }[] }): ReactElement {
+  return (
+    <div className="kos-menu-facts" role="note">
+      {about && <p>{about}</p>}
+      {facts.map((f) => (
+        <p key={f.label}>
+          {f.label} {f.value}
+        </p>
+      ))}
+    </div>
+  );
+}

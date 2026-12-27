@@ -116,6 +116,8 @@ export interface PageBarProps {
   /** `opensDetails`: the chip is a button that opens the details card, where the state's actions are (a chat's outside-text warning). */
   status?: { tone: StatusTone; word?: string; opensDetails?: boolean };
   details?: PageDetails;
+  /** The title opens nothing: only the chip does, its card hung from it (a chat, whose facts are in its ⋯). */
+  titleStill?: boolean;
   /**
    * The details card held open or shut by the page (one that opens it from
    * its own button, or on load to say why nothing works); left out, the
@@ -144,6 +146,7 @@ export function PageBar(props: PageBarProps): ReactElement {
   const { title, crumbs = [], back, details, onRename, menu = [] } = props;
   const shell = useContext(PageBarShell);
   const bar = useRef<HTMLElement | null>(null);
+  const chip = useRef<HTMLButtonElement>(null);
   const narrow = useNarrow(bar);
   const stuck = useStuck(bar);
   const [renaming, setRenaming] = useState(false);
@@ -186,10 +189,11 @@ export function PageBar(props: PageBarProps): ReactElement {
         {renaming && onRename ? (
           <RenameField title={title} onRename={onRename} onDone={endRename} />
         ) : (
-          <Title title={title} mark={props.mark} count={props.count} hint={props.hint} details={details} open={cardOpen} setOpen={setCardOpen} onRename={onRename ? () => setRenaming(true) : undefined} />
+          <Title title={title} mark={props.mark} count={props.count} hint={props.hint} details={props.titleStill ? undefined : details} open={cardOpen} setOpen={setCardOpen} onRename={onRename ? () => setRenaming(true) : undefined} />
         )}
         {/* The one state that asks for attention, right after what it is about; one that says more in the details opens them. */}
-        {props.status && <StatusChip tone={props.status.tone} word={props.status.word} {...(props.status.opensDetails && details ? { onOpen: () => setCardOpen(true) } : {})} />}
+        {props.status && <StatusChip ref={chip} tone={props.status.tone} word={props.status.word} {...(props.status.opensDetails && details ? { onOpen: () => setCardOpen(true) } : {})} />}
+        {props.titleStill && details && <DetailsCard open={cardOpen} onClose={() => setCardOpen(false)} anchor={chip} title={title} details={details} />}
         {props.beside && <span className="page-bar-beside">{props.beside}</span>}
       </div>
       <div className="page-bar-acts">
@@ -298,7 +302,7 @@ function Title({ title, mark, count, hint, details, open, setOpen, onRename }: {
       <span className="page-bar-title-text">{title}</span>
       {count !== undefined && <Count n={count} />}
       {/* Seen, not read: the card it opens says the whole of it. */}
-      {hint && details && (
+      {hint && (
         <span className="page-bar-hint" aria-hidden="true">
           {hint}
         </span>
@@ -351,20 +355,20 @@ function Title({ title, mark, count, hint, details, open, setOpen, onRename }: {
  * Enter or Space; the focus goes in, Escape or a press away shuts it and the
  * focus goes back to the title.
  */
-export function DetailsCard({ id, open, onClose, anchor, title, details }: { id?: string; open: boolean; onClose: () => void; anchor: RefObject<HTMLElement | null>; title: string; details: PageDetails }): ReactElement {
-  return createPortal(<AnimatePresence>{open && <DetailsBox id={id} onClose={onClose} anchor={anchor} title={title} details={details} />}</AnimatePresence>, document.body);
+export function DetailsCard({ id, open, onClose, anchor, under = anchor, title, details }: { id?: string; open: boolean; onClose: () => void; anchor: RefObject<HTMLElement | null>; under?: RefObject<HTMLElement | null>; title: string; details: PageDetails }): ReactElement {
+  return createPortal(<AnimatePresence>{open && <DetailsBox id={id} onClose={onClose} anchor={anchor} under={under} title={title} details={details} />}</AnimatePresence>, document.body);
 }
 
-function DetailsBox({ id, onClose, anchor, title, details }: { id: string | undefined; onClose: () => void; anchor: RefObject<HTMLElement | null>; title: string; details: PageDetails }): ReactElement {
+function DetailsBox({ id, onClose, anchor, under, title, details }: { id: string | undefined; onClose: () => void; anchor: RefObject<HTMLElement | null>; under: RefObject<HTMLElement | null>; title: string; details: PageDetails }): ReactElement {
   const box = useRef<HTMLDivElement>(null);
   const [spot, setSpot] = useState<{ left: number; top: number } | null>(null);
   useDismiss(true, onClose, { inside: [box, anchor], escape: false });
   useLayoutEffect(() => {
     const el = box.current;
     if (!el) return;
-    const place = menuPlace({ width: el.offsetWidth, height: el.offsetHeight }, anchor.current?.getBoundingClientRect() ?? null, undefined, "below", "start");
+    const place = menuPlace({ width: el.offsetWidth, height: el.offsetHeight }, under.current?.getBoundingClientRect() ?? null, undefined, "below", "start");
     setSpot({ left: place.left, top: place.top });
-  }, [anchor]);
+  }, [under]);
   const placed = spot !== null;
   useLayoutEffect(() => {
     if (!placed) return;
@@ -475,7 +479,7 @@ function RenameField({ title, onRename, onDone }: { title: string; onRename: (ti
 }
 
 /** Back, and on a long press (or a right click) the page's parents to go to instead. */
-function BackButton({ back, crumbs }: { back: { label: string; onBack: () => void }; crumbs: Crumb[] }): ReactElement {
+export function BackButton({ back, crumbs }: { back: { label: string; onBack: () => void }; crumbs: Crumb[] }): ReactElement {
   const button = useRef<HTMLButtonElement>(null);
   const [parents, setParents] = useState(false);
   const timer = useRef(0);
