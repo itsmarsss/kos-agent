@@ -55,3 +55,6 @@ export function chatLink(k: Pick<LineOf, "held" | "link"> | undefined): ChatLink
 
 /** Whether pairing again is what puts this line right. */
 export const needsPairing = (k: LineOf): boolean => !k.held && k.link === "unpaired";
+
+/** What the popup has to put this line right, by its button's words; none where waiting or another build is. */
+export const cureOf = (k: LineOf): string | undefined => (needsPairing(k) ? "Pair again" : !k.held && k.link === "not-there" ? "Change address" : undefined);

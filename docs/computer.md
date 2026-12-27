@@ -853,6 +853,17 @@ steps.
   sees the device as one of its own.
 - **Every connection** proves both keys: KOS signs the device's nonce, the
   device signs KOS's. A host that cannot sign is not KOS, whatever its address.
+- **A KOS that moved.** Something that answers at the address and is not KOS
+  (a web page where KOS used to be) is told apart from no answer: the state
+  is "Not there" and names the address. The Mac and the iPhone read the HTTP
+  status that turned the socket down (a 5xx is no answer: KOS is full or
+  starting); a browser hides it, so KOS for Chrome asks beside the socket
+  (`whoanswers.ts`). Change address, on the KOS's card or in the iPhone's
+  Settings, keeps the pairing: same id, keys, grants and rules. The address
+  is the owner's to type, never a link's or an answer's, and is taken only
+  once the host there signs with the key kept at pairing; else the old one
+  stays. A certificate pinned for the local network is held to on it alone.
+  A pairing link for a KOS already here is still a new pairing.
 - **Consent lives on the device.** A session is allowed by the owner on the
   device itself: by its ask (Always allow, This time, No) or by a standing
   grant they made there before (see [Standing grants](#standing-grants)).
@@ -1301,7 +1312,11 @@ model on both devices; one table on each, keyed by the KOS and the target.
   for Mac's own Keychain item, not in preferences, so another program
   running as the owner cannot write them; what cannot be read there, or is
   missing on a Mac that is paired, is no grant, paused, and the password
-  apps hidden. If the Keychain refuses to
+  apps hidden: at every start until the owner ends the pause, which keeps
+  the rules again (a Mac paired before they were kept there has none until
+  then). The pause shows in the menu bar's mark, in the chat's header and
+  over its box with End pause, the owner's press on this Mac alone; words
+  heard meanwhile wait in the box. If the Keychain refuses to
   keep a change, Settings says so beside the switch. If it refused to give
   the rules up, Settings shows what stands in for them (paused, the
   password apps, no grants), says so beside the switch and the hidden

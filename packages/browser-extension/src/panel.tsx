@@ -8,7 +8,7 @@ import { createRoot } from "react-dom/client";
 import { asked, DONE, EMPTY, FAILED, givenBackAsk, isCommand, isShown, notSent, PANEL_COMMANDS, sent, shown, statused, STEP, storyParts, unsentTaken, yourWords, type Approval, type Chat, type Extra, type Line, type Quote, type Step } from "./chat.js";
 import { pictureSrc, showable, type Pictured } from "./frames.js";
 import { GivenBack } from "./givenback.js";
-import { chatLink, linkWords, needsPairing } from "./linkwords.js";
+import { chatLink, cureOf, linkWords } from "./linkwords.js";
 import { lapsed } from "./waiting.js";
 import { canRecord, KosRecognizer, micRecording, voiceSource, type Recorded } from "./recognizers.js";
 import { isHidden } from "./settings.js";
@@ -782,7 +782,8 @@ function KosPicker({ line, tone, all, chosen, choose }: { line: string; tone: st
 function Trouble({ k }: { k: KosState }): ReactElement {
   /** Chrome refused to open the popup: where to press is said in the reason's place. */
   const [shut, setShut] = useState(false);
-  const pair = async (): Promise<void> => {
+  const cure = cureOf(k);
+  const toPopup = async (): Promise<void> => {
     try {
       await chrome.action.openPopup();
       setShut(false);
@@ -792,10 +793,10 @@ function Trouble({ k }: { k: KosState }): ReactElement {
   };
   return (
     <m.div className="panel-trouble" role="status" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={ease}>
-      <p>{shut ? "Press KOS in Chrome's toolbar to pair again." : linkWords(k).detail}</p>
-      {needsPairing(k) && (
-        <button type="button" className="btn btn--sm" onClick={() => void pair()}>
-          Pair again
+      <p>{shut ? `Press KOS in Chrome's toolbar to ${cure?.toLowerCase()}.` : linkWords(k).detail}</p>
+      {cure && (
+        <button type="button" className="btn btn--sm" onClick={() => void toPopup()}>
+          {cure}
         </button>
       )}
     </m.div>

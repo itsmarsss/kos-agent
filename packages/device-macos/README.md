@@ -65,7 +65,9 @@ Add a KOS in the window pairs another the same way. Each KOS has its own card,
 its own line, its own keys and its own Ask before each session. The Mac has one
 screen, so one session runs at a time: while one KOS has it, another that asks
 hears the Mac is busy, and only the KOS that owns a session can act in it or
-end it. Pairing again with a KOS already here replaces that pairing.
+end it. Pairing again with a KOS already here replaces that pairing. A KOS that
+is served somewhere else now needs no new pairing: Change address on its card,
+taken once the KOS there proves it is the one paired with.
 
 ## Chat with KOS
 
