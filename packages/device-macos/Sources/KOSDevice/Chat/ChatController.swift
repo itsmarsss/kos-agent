@@ -162,7 +162,12 @@ final class ChatController {
     noteFront()
     // One read for the opening: becoming key, this, and the box taking focus all ask, and only the first reads.
     openRead = true
-    if key { window.present() } else { window.orderFrontRegardless() }
+    if key {
+      window.present()
+      model.summon()
+    } else {
+      window.orderFrontRegardless()
+    }
     readSelection()
     refresh(asking: true)
   }

@@ -70,7 +70,6 @@ public struct ChatView: View {
     .background(Theme.bg)
     .foregroundStyle(Theme.text)
     .font(.kos(.body))
-    .onAppear { typing = true }
   }
 
   // MARK: Header
@@ -220,6 +219,10 @@ public struct ChatView: View {
             .textFieldStyle(.plain)
             .lineLimit(1...12)
             .focused($typing)
+            // Whenever the box comes in, which may be after the window, and each time the owner opens the window. Not
+            // as it is made key: words selected in the thread stay selected.
+            .onAppear { typing = true }
+            .onChange(of: model.summons) { typing = true }
             // Under what is heard it is there still, and has the keys: typing brings it back, with the words in it.
             .accessibilityHidden(voice.hearing)
             .onSubmit(sendDraft)

@@ -1287,6 +1287,14 @@ public final class ChatModel: ObservableObject {
     self.models = error == nil ? models : self.models
   }
 
+  /// How many times the owner has opened the chat's window: on each, its box has the keys.
+  @Published public private(set) var summons = 0
+
+  /// The owner opened the window to write in it.
+  public func summon() {
+    summons += 1
+  }
+
   /// Another KOS: nothing of the last one's chat stays, its pictures included.
   public func reset() {
     if conversation != nil { leaving() }

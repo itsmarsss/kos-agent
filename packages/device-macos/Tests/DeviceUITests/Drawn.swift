@@ -85,6 +85,9 @@ struct Drawn {
     return window.contentView.map(all) ?? []
   }
 
+  /// What the keys go to, for a failure to say.
+  var keysWith: String { window.firstResponder.map { "\(type(of: $0))" } ?? "nothing" }
+
   /// Written to KOS_SNAPSHOT_DIR, when there is one.
   func save(_ name: String) throws {
     guard let dir = ProcessInfo.processInfo.environment["KOS_SNAPSHOT_DIR"], let host = window.contentView else { return }
