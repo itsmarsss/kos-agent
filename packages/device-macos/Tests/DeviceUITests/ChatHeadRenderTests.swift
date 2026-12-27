@@ -11,7 +11,7 @@ extension RenderTests {
   /// One chat, put in each state of `ChatHead`.
   private static let states: [(name: String, put: @MainActor (ChatModel) -> Void)] = [
     ("rest", { _ in }),
-    ("working", { $0.status(taken: true, story: .some("› Read notes/release.md"), error: nil, conversation: "c") }),
+    ("working", { $0.status(taken: false, story: .some("› Read notes/release.md"), error: nil, said: "Yes, run it", conversation: "c") }),
     ("needs", { $0.ask(headAsk) }),
     ("outside", { $0.readOutside(true) }),
     ("both", { $0.ask(headAsk); $0.readOutside(true) }),

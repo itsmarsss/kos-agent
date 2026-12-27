@@ -85,6 +85,8 @@ public struct ChatHeadBar<Who: View, Acts: View>: View {
       .frame(minHeight: Look.tap)
       // The whole of face and words is one press, under what is drawn on it.
       .background { if chat.usable { opener(row) } }
+      // Under all of it, the chat's name still in sight.
+      .menuCard(ChatHead.Words.outside, isOpen: $card) { offered(row) }
       acts
     }
     .padding(.leading, 16)
@@ -120,9 +122,10 @@ public struct ChatHeadBar<Who: View, Acts: View>: View {
     .accessibilityHidden(chat.usable)
   }
 
+  private func waits(_ row: ChatHead.Row) -> String { "\(row.hand) \(ChatHead.Words.waiting)" }
+
   private func marks(_ row: ChatHead.Row) -> some View {
-    let count = "\(row.hand) \(ChatHead.Words.waiting)"
-    return Button {
+    Button {
       // What waits alone is gone to at once; what was read has a choice to make.
       if row.globe { card.toggle() } else { waiting() }
     } label: {
@@ -144,17 +147,16 @@ public struct ChatHeadBar<Who: View, Acts: View>: View {
     }
     .buttonStyle(.plain)
     .pointingHand()
-    .menuCard(ChatHead.Words.outside, isOpen: $card) { offered(row, count: count) }
     .padding(EdgeInsets(top: -24, leading: -12, bottom: -4, trailing: -12))
-    .accessibilityLabel([row.hand > 0 ? count : nil, row.globe ? ChatHead.Words.outside : nil].compactMap { $0 }.joined(separator: ", "))
+    .accessibilityLabel([row.hand > 0 ? waits(row) : nil, row.globe ? ChatHead.Words.outside : nil].compactMap { $0 }.joined(separator: ", "))
   }
 
   /// The marks' card: the chat trusted again, and to what waits.
-  private func offered(_ row: ChatHead.Row, count: String) -> some View {
+  private func offered(_ row: ChatHead.Row) -> some View {
     VStack(alignment: .leading, spacing: 1) {
       Text(ChatHead.Words.outside).font(.kos(.detail)).foregroundStyle(Theme.muted).padding(.horizontal, 8).padding(.vertical, 6)
       MenuRow(height: Self.rowHeight) { card = false; chat.say("/trust") } content: { _ in Text("Trust this chat again").font(.kos(Self.rowType)) }
-      if row.hand > 0 { MenuRow(height: Self.rowHeight) { card = false; waiting() } content: { _ in Text(count).font(.kos(Self.rowType)) } }
+      if row.hand > 0 { MenuRow(height: Self.rowHeight) { card = false; waiting() } content: { _ in Text(waits(row)).font(.kos(Self.rowType)) } }
     }
     .padding(4)
     .fixedSize()
