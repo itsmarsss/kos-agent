@@ -5,8 +5,9 @@ import { dirname, join } from "node:path";
 import { resolvePath } from "../jail/resolvePath.js";
 import { RESERVED } from "../kernel/files.js";
 import { childEnv, findProgram } from "../sandbox/env.js";
-import { isContained, jailedProgram, WallUnsure, type JailedCommand } from "../sandbox/jail.js";
+import { isContained, jailedProgram, LOOK_AGAIN_MS, WallUnsure, type JailedCommand } from "../sandbox/jail.js";
 import { Refusals } from "../sandbox/refused.js";
+import { walledEnv } from "../sandbox/walledenv.js";
 import { folderHash } from "../store/folderhash.js";
 import type { Daemon, DaemonStatus } from "./types.js";
 
@@ -63,8 +64,6 @@ const CRASH_LIMIT = 5;
 const HEALTHY_MS = 60_000;
 /** Grace between asking a daemon to stop and insisting. */
 const KILL_AFTER_MS = 5_000;
-/** How long a daemon waits when KOS could not find out what holds it. */
-const LOOK_AGAIN_MS = 15_000;
 /** Log lines held in memory for the dashboard. */
 const TAIL_LINES = 400;
 
@@ -202,7 +201,7 @@ export class DaemonSupervisor {
     try {
       child = spawn(program.file, program.args, {
         cwd,
-        env,
+        env: program.walled ? walledEnv(env) : env,
         stdio: ["ignore", "pipe", "pipe"],
       });
     } catch (err) {
@@ -221,7 +220,7 @@ export class DaemonSupervisor {
       lastError: null,
       exitCode: null,
     });
-    const refusals = program.bare === undefined ? new Refusals(cwd) : undefined;
+    const refusals = program.walled ? new Refusals(cwd) : undefined;
     this.running.set(daemon.id, { child, since: Date.now(), stopping: false });
 
     const record = (chunk: Buffer, stream: "out" | "err"): void => {
@@ -253,7 +252,7 @@ export class DaemonSupervisor {
       this.onExit(daemon, code, signal, deliberate);
     });
     // Its last words come after its exit.
-    child.on("close", () => this.heard(daemon.id, refusals?.said()));
+    child.on("close", () => this.heard(daemon.id, refusals?.said(child.exitCode)));
   }
 
   /** Ask it to stop, and insist if it does not. */

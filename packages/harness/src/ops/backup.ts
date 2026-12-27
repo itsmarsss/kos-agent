@@ -45,12 +45,13 @@ const MARKER = "# kos: folders with their own git repo";
  * Never in a snapshot, wherever they are: Claude Code's own records (a
  * transcript holds every tool result), left by a build or chat from before
  * they were kept outside the workspace. A project's own .claude settings
- * stay in.
+ * stay in. Nor what a program downloaded into its home, its data/, where a
+ * module or a daemon runs: it is made again.
  */
-const UNKEPT = ["**/.claude/projects/", "**/.claude/todos/", "**/.claude/statsig/", ".claude.json", "/kos.sqlite", "/kos.sqlite-wal", "/kos.sqlite-shm", "/kos.sqlite-journal", "/kos.snapshot.sqlite.part", "/kos.snapshot.sqlite-wal", "/kos.snapshot.sqlite-shm", "/kos.snapshot.sqlite-journal", "/.kos/"];
+const UNKEPT = ["**/.claude/projects/", "**/.claude/todos/", "**/.claude/statsig/", ".claude.json", "/kos.sqlite", "/kos.sqlite-wal", "/kos.sqlite-shm", "/kos.sqlite-journal", "/kos.snapshot.sqlite.part", "/kos.snapshot.sqlite-wal", "/kos.snapshot.sqlite-shm", "/kos.snapshot.sqlite-journal", "/.kos/", "**/data/.cache/", "**/data/.npm/"];
 
 /** A tracked path under one of those. */
-const UNKEPT_PATH = /(^|\/)(\.claude\/(projects|todos|statsig)\/|\.claude\.json$)|^kos\.sqlite(-wal|-shm|-journal)?$|^kos\.snapshot\.sqlite(\.part|-wal|-shm|-journal)$|^\.kos\//;
+const UNKEPT_PATH = /(^|\/)(\.claude\/(projects|todos|statsig)\/|\.claude\.json$|data\/\.(cache|npm)\/)|^kos\.sqlite(-wal|-shm|-journal)?$|^kos\.snapshot\.sqlite(\.part|-wal|-shm|-journal)$|^\.kos\//;
 
 /** The backup repo's git dir, from the workspace's root: inside .kos, hidden from every jailed program. */
 export const BACKUP_GIT_DIR = ".kos/backup.git";

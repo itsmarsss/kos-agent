@@ -14,7 +14,7 @@ describe("what Settings, System says of commands in the container", () => {
   });
 
   it("names a daemon the sandbox stopped, and what it refused it", () => {
-    const why = "KOS's sandbox refused it /workspace/projects/bot/state.json";
+    const why = "it says it was refused /workspace/projects/bot/state.json";
     expect(commandsFact({ commands: { holds: "all", refused: [{ name: "bot/poll", why }] } })).toEqual([{ label: "Sandbox", value: "Commands walled off" }, { label: "bot/poll", value: "Stopped", detail: why, tone: "warn" }]);
   });
 });

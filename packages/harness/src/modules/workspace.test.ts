@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { runCaptured } from "../sandbox/capture.js";
 import { readyJail } from "../sandbox/jail.js";
 import { Workspace } from "../store/workspace.js";
 import {
@@ -18,6 +19,7 @@ import {
   serverFor,
   withBuiltinEnabled,
   withModuleEnabled,
+  type ModulePin,
   type ModuleSettings,
 } from "./workspace.js";
 
@@ -89,6 +91,27 @@ describe("modules in a workspace", () => {
       expect(jailed.command).toBe("/usr/bin/sandbox-exec");
       expect(jailed.args!.slice(-2)).toEqual(["node", "server.mjs"]);
     }
+  });
+
+  it.runIf(process.platform === "darwin")("keeps its server from the skills, other modules and packages others load, but not its own data", async () => {
+    const mod = { manifest: { name: "m", description: "d", command: "/bin/sh", args: ["-c", 'for f in skills/x modules/n/x modules/m/x node_modules/x modules/m/data/x made; do (echo > "$OUT/$f") 2>/dev/null && echo "$f"; done'], env: { OUT: root } }, dir: "modules/m" };
+    for (const dir of ["skills", "modules/n", "modules/m/data", "node_modules"]) mkdirSync(join(root, dir), { recursive: true });
+    const { command, args, held, env } = serverFor(mod, { workspaceRoot: root, contained: false });
+    const ran = await runCaptured({ file: command!, args: args!, ...(held ? { walled: true as const } : {}) }, { cwd: root, env: { PATH: "/usr/bin:/bin", ...env }, timeoutMs: 15_000, maxOutput: 1000 });
+    expect(ran.stdout.trim().split("\n")).toEqual(["modules/m/data/x", "made"]);
+  });
+
+  it("says once its home has moved from the top, of one that was on before, until its own has what was left", () => {
+    scaffoldModule(ws, "notes", "Made up");
+    const module = readWorkspaceModules(ws).modules[0]!;
+    const on = (pin: ModulePin) => enabledServers(ws, withModuleEnabled({ enabled: [], disabledBuiltins: [] }, "notes", true, pin), { contained: true })["notes"]!.note;
+    const { homed: _, ...before } = pinModule(ws, module);
+    expect(on(before)).toBeUndefined();
+    mkdirSync(join(root, ".config"));
+    expect(on(before)).toBe("its home is now modules/notes/data: sign in again, or move its own there (.config)");
+    expect(on(pinModule(ws, module))).toBeUndefined();
+    mkdirSync(join(root, "modules", "notes", "data", ".config"), { recursive: true });
+    expect(on(before)).toBeUndefined();
   });
 
   it("reads a blueprint-only module, and never tries to start one", () => {
@@ -176,7 +199,7 @@ describe("modules in a workspace", () => {
     const profile = serverFor(mod, { workspaceRoot: "/w", contained: false }).args![1]!;
     expect(profile).toMatch(/\(deny file-read\* [^\n]*\(subpath "\/w\/kos\.sqlite"\)/);
     expect(profile).toMatch(/\(deny file-write\* [^\n]*\(subpath "\/w\/kos\.sqlite-wal"\)/);
-    expect(profile).toMatch(/\(deny file-write\* [^\n]*\(subpath "\/w\/modules\/m"\)/);
+    expect(profile).toMatch(/\(deny file-write\* [^\n]*\(subpath "\/w\/skills"\)[^\n]*\(subpath "\/w\/modules"\)[^\n]*\(subpath "\/w\/node_modules"\)/);
     expect(profile).toMatch(/\(allow file-write\* [^\n]*\(subpath "\/w\/modules\/m\/data"\)/);
     expect(profile).toContain("(deny network-outbound (remote unix-socket))");
   });

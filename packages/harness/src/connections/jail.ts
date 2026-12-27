@@ -2,7 +2,7 @@ import { existsSync, readdirSync, realpathSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
 
 import { serverDirs, type ServerPlaces } from "../google/account.js";
-import { isContained, jailedProgram, kosPorts, kosSecretFiles, shutFolders } from "../sandbox/jail.js";
+import { isContained, jailedProgram, kosPorts, kosSecretFiles, shutFolders, WallUnsure } from "../sandbox/jail.js";
 import { realOf } from "../secrets/vault.js";
 
 /**
@@ -112,6 +112,7 @@ export function jailedServer(places: ServerPlaces, options: ServerJailOptions): 
     if (cmd.bare !== undefined) return { command: cmd.file, args: cmd.args, jail: "container", problem: `only the container holds it: ${cmd.bare}` };
     return { command: cmd.file, args: cmd.args, jail: "kos" };
   } catch (err) {
+    if (err instanceof WallUnsure) throw err;
     return refuse(err instanceof Error ? err.message : String(err));
   }
 }

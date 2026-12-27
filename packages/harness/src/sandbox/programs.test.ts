@@ -108,8 +108,8 @@ describe.runIf(held)("a program KOS starts in the container", { timeout: 60_000 
     try {
       supervisor.start(daemon(`require("node:fs").writeFileSync(${JSON.stringify(join(root, "projects", "bot", "state.json"))}, "{}");`));
       await until(() => supervisor.heldBack().size === 1);
-      expect(supervisor.heldBack().get(1)).toBe(`KOS's sandbox refused it ${join(root, "projects", "bot", "state.json")}`);
-      expect(supervisor.statusOf(1).lastError).toBe(`exited with code 1: KOS's sandbox refused it ${join(root, "projects", "bot", "state.json")}`);
+      expect(supervisor.heldBack().get(1)).toBe(`it says it was refused ${join(root, "projects", "bot", "state.json")}`);
+      expect(supervisor.statusOf(1).lastError).toBe(`exited with code 1: it says it was refused ${join(root, "projects", "bot", "state.json")}`);
     } finally {
       await supervisor.stopAll();
     }
@@ -130,7 +130,7 @@ describe.runIf(held)("a program KOS starts in the container", { timeout: 60_000 
     await mcp.activate({ registerTool: () => undefined, unregisterTool: () => undefined } as never);
     try {
       expect(mcp.status()["works"]).toMatchObject({ connected: true });
-      expect(mcp.status()["breaks"]).toMatchObject({ connected: false, error: expect.stringContaining(`KOS's sandbox refused it ${secret}`) });
+      expect(mcp.status()["breaks"]).toMatchObject({ connected: false, error: expect.stringContaining(`it says it was refused ${secret}`) });
       expect(reached(out)).toEqual([]);
       expect(existsSync(join(root, "projects", "bot", "made.txt"))).toBe(true);
       // Its pin stands: what it keeps in data/ is not its code.
@@ -156,13 +156,13 @@ describe.runIf(held)("a program KOS starts in the container", { timeout: 60_000 
       const server = (args: string[]) => jailedServer(places, { program: process.execPath, install: "node", args, accounts, what: "the test server", contained: true });
       const run = server(["-e", code]);
       expect(run).toMatchObject({ jail: "kos" });
-      const ran = await runCaptured({ file: run.command, args: run.args }, { cwd: places.home, env: { HOME: places.home, TMPDIR: places.tmp }, timeoutMs: 20_000, maxOutput: 10_000 });
+      const ran = await runCaptured({ file: run.command, args: run.args, walled: true }, { cwd: places.home, env: { HOME: places.home, TMPDIR: places.tmp }, timeoutMs: 20_000, maxOutput: 10_000 });
       expect(ran.stderr).toBe("");
       expect(reached(out)).toEqual([]);
       expect(readFileSync(join(places.credentials, "me.json"), "utf8")).toBe("oldfresh");
       // An install that is refused says so too.
       const broken = server(["-e", `require("node:fs").writeFileSync(${JSON.stringify(join(kos, "x"))}, "")`]);
-      expect(await spawnInstall({ command: broken.command, args: broken.args, cwd: places.home, env: { HOME: places.home }, held: true }, 20_000, new AbortController().signal)).toBe(`KOS's sandbox refused it ${join(kos, "x")}`);
+      expect(await spawnInstall({ command: broken.command, args: broken.args, cwd: places.home, env: { HOME: places.home }, held: true }, 20_000, new AbortController().signal)).toBe(`it says it was refused ${join(kos, "x")}`);
     } finally {
       issuer.close();
     }

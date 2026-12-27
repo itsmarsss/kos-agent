@@ -12,7 +12,7 @@ import { createGoogleProvider, GOOGLE_READ_SCOPES, googleInstalled, WORKSPACE_MC
 import { guested } from "../kernel/caller.js";
 import { toolRegistryContext } from "../modules/loader.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
-import { readyJail } from "../sandbox/jail.js";
+import { readyJail, WallUnsure } from "../sandbox/jail.js";
 import { Vault } from "../secrets/vault.js";
 import { createMcpModule, type McpStatus } from "../tools/mcp.js";
 import type { InstallRun } from "./adapter.js";
@@ -661,6 +661,29 @@ describe("where the server cannot be jailed", () => {
     expect(bare.list()[0]).toMatchObject({ jail: "none", jailProblem: expect.stringMatching(/^the Google server cannot run here: KOS installs and runs it only in its jail, and /) });
     // Never the waiting-on-an-install wording; the jail's own reason may say its tool is not installed.
     expect(bare.list()[0]!.jailProblem).not.toMatch(/not installed in this account's folder/);
+  });
+
+  it("tries an account again by itself where KOS could not tell what holds it", async () => {
+    googleToken(legacy, "me@gmail.com");
+    legacySettings({ email: "me@gmail.com", on: true });
+    const c = connections();
+    await c.importClient("google", GOOGLE_CLIENT);
+    const google = createGoogleProvider({ secrets, contained: true });
+    let looks = 0;
+    const unsure = new Connections({
+      providers: { ...(c as unknown as { providers: Record<string, never> }).providers, google: { ...google, server: (context: Parameters<typeof google.server>[0]) => {
+        if (looks++ === 0) throw new WallUnsure("not run, as its sandbox could not be set up: made up. Try again");
+        return google.server(context);
+      } } } as never,
+      dir,
+      legacy: legacy.root,
+      install: async (run) => googleEnv(placesAt(dirname(run.cwd))),
+      lookAgainMs: 5,
+    });
+    unsure.onChange(() => void unsure.servers());
+    unsure.migrate();
+    await until(() => looks > 1);
+    expect(unsure.list()[0]!.jailProblem ?? "").not.toContain("made up");
   });
 
   it("takes an environment of another release for none", () => {

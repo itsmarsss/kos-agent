@@ -2,6 +2,7 @@ import { rmSync } from "node:fs";
 
 import { withoutQueries } from "../secrets/scrub.js";
 import { spawnInstall } from "../google/connection.js";
+import { lookAgain, WallUnsure } from "../sandbox/jail.js";
 import { googleDir } from "../google/account.js";
 import type { McpServerConfig, McpStatus } from "../tools/mcp.js";
 import type { AccountContext, InstallRun, ProviderAdapter, SignInSession } from "./adapter.js";
@@ -48,6 +49,8 @@ export interface ConnectionsOptions {
   /** The first wait before a failed install is tried again; INSTALL_FIRST_RETRY_MS. */
   installRetryMs?: number;
   now?: () => number;
+  /** The wait before an account KOS could not tell what holds is tried again; LOOK_AGAIN_MS. */
+  lookAgainMs?: number;
 }
 
 /** What `add` is given. */
@@ -110,11 +113,13 @@ export class Connections {
   private readonly watchers = new Set<() => void>();
   private attempts = 0;
   private readonly now: () => number;
+  private readonly lookAgain: () => void;
 
   constructor(private readonly options: ConnectionsOptions) {
     this.dir = options.dir ?? connectionsDir();
     this.providers = options.providers;
     this.now = options.now ?? Date.now;
+    this.lookAgain = lookAgain(() => this.stopping.signal.aborted || void this.changed().catch(() => undefined), options.lookAgainMs);
   }
 
   /** The single Google sign-in of an older KOS made the first account, once. A failed move is logged and tried at the next start. */
@@ -358,6 +363,7 @@ export class Connections {
         this.jails.set(account.id, { kind: spawn.jail, ...(spawn.problem ? { problem: spawn.problem } : {}) });
         out[serverName(account.id)] = spawn.config;
       } catch (err) {
+        if (err instanceof WallUnsure) this.lookAgain();
         const problem = err instanceof Error ? err.message : String(err);
         const refused = this.installRefused.get(account.id);
         this.jails.set(account.id, { kind: "none", problem: refused ? `${problem}: ${refused}` : problem });

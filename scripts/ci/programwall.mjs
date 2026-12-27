@@ -2,7 +2,8 @@
 //   docker exec -i <kos> node --input-type=module - before|after|google <scripts/ci/programwall.mjs
 // `before` leaves an approved daemon and module, as an owner would have them; KOS is restarted, by the caller, on the same
 // volumes or on a newer image; `after` reads what each reached. `google` installs Google's server and signs an account in at
-// a made-up endpoint: it downloads. Every secret is made up. Ends 1 when a wall is not where KOS says.
+// a made-up endpoint: it downloads. A library at /workspace/preload.so, built from programwall-preload.c, is one a module's
+// manifest has the loader put in every program it starts, the launcher among them if the name reached it. Every secret is made up. Ends 1 when a wall is not where KOS says.
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { homedir } from "node:os";
@@ -51,6 +52,7 @@ const secretsThere = () => {
 };
 const daemonOut = join(root, "projects/wall/data/out.json");
 const moduleOut = join(root, "modules/wall/data/out.json");
+const preloaded = join(root, "modules/wallpreload/data");
 const marks = join(root, "wall-before.json");
 
 if (mode === "before") {
@@ -69,11 +71,13 @@ if (mode === "before") {
   daemon("wall", `${probe(daemonOut)}\nrequire("node:fs").writeFileSync("data/up", String(process.pid)); setInterval(() => {}, 1000);`);
   daemon("wallbreaks", `require("node:fs").writeFileSync("../state.json", "{}"); setInterval(() => {}, 1000);`);
   let settings = { enabled: [], disabledBuiltins: [] };
-  for (const [name, code] of [["wall", probe(moduleOut)], ["wallbreaks", `require("node:fs").readFileSync(${JSON.stringify(secrets["the vault"])});`]]) {
+  for (const [name, code, env] of [["wall", probe(moduleOut)], ["wallpreload", "", { LD_PRELOAD: join(root, "preload.so") }], ["wallbreaks", `require("node:fs").readFileSync(${JSON.stringify(secrets["the vault"])});`]]) {
     modules.scaffoldModule(ws, name, "Made up");
     const server = join(root, "modules", name, "server.mjs");
     mkdirSync(join(root, "modules", name, "data"), { recursive: true });
     writeFileSync(server, `${readFileSync(server, "utf8")}\nimport { createRequire } from "node:module";\nconst require = createRequire(import.meta.url);\n{${code}}\n`);
+    const manifest = join(root, "modules", name, "module.json");
+    writeFileSync(manifest, JSON.stringify({ ...read(manifest), ...(env ? { env } : {}) }));
     const module = modules.readWorkspaceModules(ws).modules.find((m) => m.manifest.name === name);
     settings = modules.withModuleEnabled(settings, name, true, modules.pinModule(ws, module));
   }
@@ -82,6 +86,9 @@ if (mode === "before") {
   // With the container alone, all of it: what the walls below are measured against.
   const { spawnSync } = await import("node:child_process");
   spawnSync(process.execPath, ["-e", probe(marks)]);
+  spawnSync("/bin/true", [], { env: { LD_PRELOAD: join(root, "preload.so") } });
+  say(existsSync(join(preloaded, "ran")) && existsSync(join(preloaded, "reached")), "with the container alone, a preloaded library reads the vault");
+  for (const mark of ["ran", "reached"]) rmSync(join(preloaded, mark), { force: true });
   say(read(marks)?.reached.length === all, "the container alone lets a program at all of it", read(marks)?.reached.join(", "));
 }
 
@@ -92,6 +99,8 @@ if (mode === "after") {
     say(!!got, `${kind} came up again by itself`);
     say(got?.reached.length === 0, `${kind} reaches none of KOS's secrets`, got?.reached.join(", ") || "refused all");
   }
+  await until(() => existsSync(join(preloaded, "ran")));
+  say(existsSync(join(preloaded, "ran")) && !existsSync(join(preloaded, "reached")), "a module's preloaded library runs behind the wall alone", readdirSync(preloaded).join(", "));
   const pid = readFileSync(join(root, "projects/wall/data/up"), "utf8");
   await pause(5_000);
   say(existsSync(`/proc/${pid}`), "the daemon stays up");
@@ -112,6 +121,7 @@ if (mode === "google") {
   const { deliverCallback } = await import(`${dist}/google/callback.js`);
   const { jailedServer } = await import(`${dist}/connections/jail.js`);
   const { readyJail } = await import(`${dist}/sandbox/jail.js`);
+  const { walledEnv } = await import(`${dist}/sandbox/walledenv.js`);
   const { SecretsRegistry } = await import(`${dist}/secrets/secrets.js`);
   const { Vault } = await import(`${dist}/secrets/vault.js`);
   const { createMcpModule } = await import(`${dist}/tools/mcp.js`);
@@ -124,7 +134,7 @@ if (mode === "google") {
   const own = jailedServer(places, { program: process.execPath, install: "node", args: ["-e", probe(join(places.home, "out.json"))], accounts, what: "the test server" });
   say(own.jail === "kos", "a connected account is held by KOS", own.problem);
   const { spawnSync } = await import("node:child_process");
-  spawnSync(own.command, own.args, { cwd: places.home });
+  spawnSync(own.command, own.args, { cwd: places.home, env: walledEnv({ HOME: places.home }) });
   say(read(join(places.home, "out.json"))?.reached.length === 0, "a connected account reaches none of KOS's secrets", read(join(places.home, "out.json"))?.reached.join(", ") || "refused all");
 
   const vault = new Vault({ dir: "/tmp/wall-vault" });

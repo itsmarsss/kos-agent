@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { RESERVED } from "../kernel/files.js";
 import { childEnv, findProgram } from "../sandbox/env.js";
-import { isContained, jailedProgram } from "../sandbox/jail.js";
+import { isContained, jailedProgram, WallUnsure } from "../sandbox/jail.js";
 import { SKILL_NAME } from "../skills/manifest.js";
 import { folderHash } from "../store/folderhash.js";
 import type { Workspace } from "../store/workspace.js";
@@ -124,6 +124,8 @@ export function readWorkspaceModules(ws: Workspace): { modules: WorkspaceModule[
 export interface ModulePin {
   hash: string;
   manifest: WorkspaceModuleManifest;
+  /** Switched on since its home in the container is its data/, not the workspace's top: nothing of it was left there. */
+  homed?: true;
 }
 
 export interface ModuleSettings {
@@ -148,7 +150,7 @@ export function moduleHash(ws: Workspace, module: WorkspaceModule): string {
 
 /** What the owner switches on: the module's folder as it is now. */
 export function pinModule(ws: Workspace, module: WorkspaceModule): ModulePin {
-  return { hash: moduleHash(ws, module), manifest: module.manifest };
+  return { hash: moduleHash(ws, module), manifest: module.manifest, homed: true };
 }
 
 /** The pin a module still matches, or nothing when it was never pinned or has changed since. */
@@ -185,7 +187,7 @@ export function adoptUnpinned(ws: Workspace, settings: ModuleSettings): { settin
 
 /** The owner's own update of a module: one that was on stays on, as what came. Gives the settings to keep, or nothing when it was off. */
 export function repinModule(settings: ModuleSettings, name: string, pin: ModulePin): ModuleSettings | undefined {
-  return settings.enabled.includes(name) ? withModuleEnabled(settings, name, true, pin) : undefined;
+  return settings.enabled.includes(name) ? withModuleEnabled(settings, name, true, { ...pin, ...(settings.pins?.[name]?.homed ? { homed: true } : {}) }) : undefined;
 }
 
 /** The modules that are on and unchanged since the owner switched them on: the ones that run. */
@@ -202,10 +204,10 @@ function pins(raw: unknown): Record<string, ModulePin> {
   if (typeof raw !== "object" || raw === null) return {};
   const out: Record<string, ModulePin> = {};
   for (const [name, pin] of Object.entries(raw as Record<string, unknown>)) {
-    const p = pin as { hash?: unknown; manifest?: unknown } | null;
+    const p = pin as { hash?: unknown; manifest?: unknown; homed?: unknown } | null;
     if (typeof p?.hash !== "string") continue;
     try {
-      out[name] = { hash: p.hash, manifest: parseModuleManifest(p.manifest, name) };
+      out[name] = { hash: p.hash, manifest: parseModuleManifest(p.manifest, name), ...(p.homed === true ? { homed: true as const } : {}) };
     } catch {
       // A pin that does not read back is no pin: the module waits to be switched on again.
     }
@@ -259,10 +261,11 @@ export function serverFor(
   if (contained) mkdirSync(data, { recursive: true });
   const program = contained && !command.includes("/") ? findProgram(command, childEnv({ home: options.workspaceRoot }).PATH ?? "") : command;
   if (!program) throw new Error(`${command} is not installed here`);
-  const { file, args, release, bare } = jailedProgram(program, module.manifest.args ?? [], {
+  const { file, args, release, walled } = jailedProgram(program, module.manifest.args ?? [], {
     workspaceRoot: options.workspaceRoot,
     hidden: [...RESERVED, ".env"].map((name) => join(options.workspaceRoot, name)),
-    readOnly: [...RESERVED, ".env", module.dir].map((name) => join(options.workspaceRoot, name)),
+    // Nor what runs later unheld or as someone else's: a skill, the packages it finds beside it or at the top, another module.
+    readOnly: [...[...RESERVED, ".env"].map((name) => join(options.workspaceRoot, name)), ...["skills", MODULES_DIR, "node_modules"].map((name) => `${join(options.workspaceRoot, name)}/`)],
     writableWithin: [data],
     landlock: true,
     contained,
@@ -274,7 +277,7 @@ export function serverFor(
     args,
     cwd,
     ...(Object.keys(env).length ? { env } : {}),
-    ...(bare === undefined ? { held: true } : {}),
+    ...(walled ? { held: true } : {}),
     ...(module.manifest.risk ? { risk: module.manifest.risk } : {}),
     ...(module.manifest.tools ? { tools: module.manifest.tools } : {}),
     // A blueprint's server is for its instances; a plain module says its own.
@@ -286,6 +289,22 @@ export function serverFor(
 
 function projectsFor(module: WorkspaceModule, instances: string[]): string[] {
   return [...new Set([...(module.manifest.projects ?? []), ...(module.manifest.blueprint ? instances : [])])];
+}
+
+/** Top-level dot-folders that are KOS's, git's or caches: none a module's sign-in is in. */
+const NOT_A_HOME = new Set([".kos", ".git", ".github", ".claude", ".cache", ".npm", ".vscode"]);
+
+/**
+ * What to say of a module that was on while its home in the container was
+ * the workspace's top: the folders there that may hold its sign-in, until
+ * its own home has one of each name. KOS moves none, as every module,
+ * server and command shared that home.
+ */
+function homeLeft(root: string, module: WorkspaceModule): string | undefined {
+  const left = readdirSync(root, { withFileTypes: true })
+    .filter((e) => e.isDirectory() && e.name.startsWith(".") && !NOT_A_HOME.has(e.name) && !existsSync(join(root, module.dir, MODULE_DATA_DIR, e.name)))
+    .map((e) => e.name);
+  return left.length ? `its home is now ${module.dir}/${MODULE_DATA_DIR}: sign in again, or move its own there (${left.slice(0, 4).join(", ")})` : undefined;
 }
 
 /**
@@ -301,6 +320,8 @@ export function enabledServers(
     /** The instances of a blueprint, so a blueprint's server is scoped to them. */
     instancesOf?: (module: string) => string[];
     onChanged?: (module: string) => void;
+    /** Told of one KOS could not tell what holds, so it is tried again. */
+    onUnsure?: () => void;
     contained?: boolean;
   } = {},
 ): Record<string, McpServerConfig> {
@@ -315,8 +336,11 @@ export function enabledServers(
     // A blueprint alone has nothing to start; on or off, it is a template.
     if (pin.manifest.command) {
       try {
-        out[module.manifest.name] = serverFor({ ...module, manifest: pin.manifest }, { workspaceRoot: ws.root, instances: options.instancesOf?.(module.manifest.name) ?? [], ...(options.contained !== undefined ? { contained: options.contained } : {}) });
+        const note = pin.homed ? undefined : homeLeft(ws.root, module);
+        const server = serverFor({ ...module, manifest: pin.manifest }, { workspaceRoot: ws.root, instances: options.instancesOf?.(module.manifest.name) ?? [], ...(options.contained !== undefined ? { contained: options.contained } : {}) });
+        out[module.manifest.name] = { ...server, ...(note && server.env?.["HOME"] ? { note } : {}) };
       } catch (err) {
+        if (err instanceof WallUnsure) options.onUnsure?.();
         // Its own row says why, and the rest start.
         out[module.manifest.name] = { command: pin.manifest.command, refused: err instanceof Error ? err.message : String(err) };
       }

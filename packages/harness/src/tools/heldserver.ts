@@ -1,7 +1,9 @@
-import { StdioClientTransport, type StdioServerParameters } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { getDefaultEnvironment, StdioClientTransport, type StdioServerParameters } from "@modelcontextprotocol/sdk/client/stdio.js";
+import type { ChildProcess } from "node:child_process";
 import type { JSONRPCMessage } from "@modelcontextprotocol/sdk/types.js";
 
 import { Refusals } from "../sandbox/refused.js";
+import { walledEnv } from "../sandbox/walledenv.js";
 
 /**
  * A server held by the sandbox, over stdio. One that ends before it has
@@ -10,10 +12,12 @@ import { Refusals } from "../sandbox/refused.js";
  */
 export class HeldServer extends StdioClientTransport {
   private readonly refusals: Refusals;
+  private child: ChildProcess | undefined;
   private waiting: string | number | undefined;
 
   constructor(parameters: StdioServerParameters) {
-    super({ ...parameters, stderr: "pipe" });
+    // What the SDK adds is the host's own, and is the server's as well.
+    super({ ...parameters, env: walledEnv({ ...getDefaultEnvironment(), ...parameters.env }), stderr: "pipe" });
     this.refusals = new Refusals(parameters.cwd ?? process.cwd());
     this.stderr!.on("data", (chunk: Buffer) => this.refusals.hear(chunk));
   }
@@ -26,11 +30,12 @@ export class HeldServer extends StdioClientTransport {
       answered?.(message);
     };
     this.onclose = () => {
-      const said = this.refusals.said();
+      const said = this.refusals.said(this.child?.exitCode ?? null);
       if (this.waiting !== undefined && said) answered?.({ jsonrpc: "2.0", id: this.waiting, error: { code: -32000, message: said } });
       closed?.();
     };
     await super.start();
+    this.child = this["_process"];
   }
 
   override async send(message: JSONRPCMessage): Promise<void> {

@@ -418,7 +418,7 @@ export function bwrapCommand(bwrap: string, file: string, args: string[], option
         ended = true;
       }
     };
-    return { file: process.execPath, args: [...helper(), JSON.stringify(plan)], release: done };
+    return { file: process.execPath, args: [...helper(), JSON.stringify(plan)], walled: true, release: done };
   } catch (err) {
     release();
     throw err;
