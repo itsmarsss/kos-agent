@@ -277,7 +277,7 @@ describe("which servers of mcp.json may start", () => {
     expect(starts()).toEqual([]);
     const view = JSON.stringify(askView({ tool: SERVER_TRUST, args: asked()[0]!.args, reason: asked()[0]!.reason, fullAccess: true }));
     expect(view).toContain("Changed: folder it starts in");
-    expect(view).toContain("Starts in .");
+    expect(view).toContain("Starts in the workspace");
   });
 
   it("never runs a planted one on a reload, and runs it on the yes", async () => {

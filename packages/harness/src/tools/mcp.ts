@@ -8,7 +8,7 @@ import type { FetchLike, Transport } from "@modelcontextprotocol/sdk/shared/tran
 import type { ToolDef } from "../models/types.js";
 import type { KosModule, ModuleContext } from "../modules/loader.js";
 import { resolvePath } from "../jail/resolvePath.js";
-import { startFolder } from "./mcpfolder.js";
+import { serverEnv, startFolder } from "./mcpfolder.js";
 import type { McpGate } from "./mcpgate.js";
 import { childEnv } from "../sandbox/env.js";
 import { hasSecretRef, hostAllowed, placeSecrets, type SecretSlots } from "../secrets/inject.js";
@@ -404,7 +404,7 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
         // The same hygiene as any child KOS spawns: an allow-list of host
         // variables, HOME inside the workspace, and only this server's own
         // settings on top, secrets already substituted.
-        env: childEnv({ home: options.workspaceRoot }, env),
+        env: serverEnv(server, childEnv({ home: options.workspaceRoot }, env)),
         cwd: startFolder(name, server, options.workspaceRoot),
         stderr: "ignore",
       });
