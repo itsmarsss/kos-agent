@@ -648,6 +648,11 @@ public final class ChatModel: ObservableObject {
     asks.removeAll { $0.id == id }
     if approved { working = true }
     decide(id, approved, remember, approved ? typed : nil)
+    // Their own answer brings them back to the box, but not from another code begun.
+    if !asks.contains(where: { $0.id == codeBegun }) {
+      summoned = .box
+      summons += 1
+    }
     onAnswered?(id)
   }
 
@@ -1290,11 +1295,13 @@ public final class ChatModel: ObservableObject {
   /// Who has the keys in the chat's window: its box, or the ask the owner came to, in its code's field if it has one.
   public enum Keys: Equatable, Sendable { case box, ask(String) }
 
-  /// How many times the owner has opened the chat's window: on each, `keys` says where theirs go.
+  /// How many times the owner has opened the chat's window, or answered in it: on each, `keys` says where theirs go.
   @Published public private(set) var summons = 0
   private var summoned = Keys.box
   /// The ask whose code the owner has begun to type: that there is one, never what it is.
   private var codeBegun: String?
+  /// The code's ask whose field has the keys by an opening that was not for it: words meant for the chat may be typed there.
+  private var unasked: String?
 
   public var keys: Keys {
     if case .ask(let id) = summoned, !asks.contains(where: { $0.id == id }) { return .box }
@@ -1307,10 +1314,19 @@ public final class ChatModel: ObservableObject {
     let codes = asks.filter { $0.secret?.asksCode == true }.map(\.id)
     let id = codes.first { $0 == ask } ?? codes.first { $0 == codeBegun } ?? ask ?? codes.last
     summoned = id.map(Keys.ask) ?? .box
+    unasked = id == ask ? nil : id
     summons += 1
   }
 
-  /// The owner turned to the box, by a menu of its own.
+  /// The owner pressed into the code's field.
+  public func wentTo(_ ask: String) {
+    if unasked == ask { unasked = nil }
+  }
+
+  /// Whether Return in the code's field is a yes.
+  public func returnApproves(_ ask: String) -> Bool { unasked != ask }
+
+  /// The owner turned to the box, or to a menu of its own.
   public func turnToBox() {
     summoned = .box
   }

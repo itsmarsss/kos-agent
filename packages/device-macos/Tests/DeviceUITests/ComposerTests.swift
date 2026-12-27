@@ -425,6 +425,80 @@ struct ComposerTests {
     #expect(!(box.drawn.window.firstResponder is NSText), "the keys are with \(box.drawn.keysWith)")
   }
 
+  /// The window opened as to write, a code asked for: Return approves with nothing typed there, words that read as a
+  /// code among it, until the owner presses into the field. The button approves at any time.
+  @Test(arguments: ["button", "press", "menu bar"]) func wordsForTheChatAreNoCode(by way: String) async throws {
+    let box = Box { $0.ask(Self.code) }
+    var codes: [String?] = []
+    box.chat.decide = { _, _, _, code in codes.append(code) }
+    box.chat.summon()
+    await box.until(turns: 20) { box.typesCode }
+    try #require(box.typesCode, "the keys are with \(box.drawn.keysWith)")
+    try box.write("yes please do")
+    try box.pressReturn()
+    #expect(codes.isEmpty && box.chat.asks.count == 1)
+    switch way {
+    case "button": #expect(box.drawn.element("Approve")?.press() == true)
+    case "press":
+      let field = try #require(box.drawn.fields.first { $0 is NSSecureTextField })
+      let press = try #require(NSEvent.mouseEvent(
+        with: .leftMouseDown, location: field.convert(NSPoint(x: field.bounds.midX, y: field.bounds.midY), to: nil), modifierFlags: [],
+        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: box.drawn.window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+      try #require(box.drawn.views(PressWatch.self).first).see(press)
+      try box.pressReturn()
+    default:
+      box.chat.summon(to: Self.code.id)
+      box.wait()
+      try box.pressReturn()
+    }
+    box.wait()
+    #expect(codes == ["yespleasedo"])
+  }
+
+  /// The owner's own answer gives the box the keys. A code's ask that goes by itself gives them to nothing: the rest of
+  /// the code would be typed there.
+  @Test(arguments: [true, false]) func theKeysAfterAnAsk(answered: Bool) async throws {
+    let box = Box { chat in
+      chat.ask(Self.code)
+      chat.summon(to: Self.code.id)
+    }
+    await box.until(turns: 20) { box.typesCode }
+    try #require(box.typesCode, "the keys are with \(box.drawn.keysWith)")
+    try box.write(answered ? "123456" : "123")
+    if answered { try box.pressReturn() } else { box.chat.settled(Self.code.id) }
+    await box.until(turns: 20) { answered && box.writes }
+    #expect(box.chat.asks.isEmpty && box.writes == answered && (answered || !(box.drawn.window.firstResponder is NSText)), "the keys are with \(box.drawn.keysWith)")
+  }
+
+  /// The owner in the box, what the window was opened for is over: the box comes back with the keys.
+  @Test func theOwnerInTheBoxEndsTheOpening() async throws {
+    let box = Box { $0.ask(.init(id: "8", tool: "shell.run", openFirst: true)) }
+    box.chat.summon(to: "8")
+    box.wait()
+    try #require(!box.writes)
+    #expect(await box.hasKeys { box.drawn.window.makeFirstResponder(box.drawn.fields.first { $0.isEditable }) })
+    #expect(box.chat.keys == .box)
+  }
+
+  /// A menu open and the box never have the keys at once: the box come in waits for the menu, and dictating more, which
+  /// is the box's, closes it.
+  @Test func theBoxAndAMenuNeverBothHaveTheKeys() async {
+    let coming = Box(opened: .kos) { chat in
+      chat.kosChoices = [.init(id: "a", name: "Home"), .init(id: "b", name: "Work")]
+      chat.kosName = "Home"
+      chat.silent = true
+    }
+    #expect(coming.drawn.element("Work") != nil)
+    coming.chat.silent = false
+    coming.wait()
+    #expect(coming.drawn.element("Work") != nil && !coming.writes, "the keys are with \(coming.drawn.keysWith)")
+    let dictating = Box(draft: "Make the chart", opened: .plus)
+    #expect(dictating.drawn.element("Mention") != nil)
+    dictating.voice.add()
+    await dictating.until(turns: 40) { dictating.drawn.element("Mention") == nil }
+    #expect(dictating.voice.adding && dictating.drawn.element("Mention") == nil)
+  }
+
   /// Opened again over a menu, the menu goes and the box has the keys.
   @Test func openingTheWindowShutsAMenu() async {
     let box = Box(opened: .plus)

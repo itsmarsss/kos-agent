@@ -66,10 +66,7 @@ public struct ChatView: View {
     .menuCardHost()
     // A menu had the keyboard; the box has it back, unless the window was opened for another to have it.
     .onChange(of: opened) { _, now in if now == nil, model.keys == .box { typing = true } }
-    .onChange(of: model.summons) {
-      opened = nil
-      if model.keys == .box { typing = true }
-    }
+    .onChange(of: model.summons) { if model.keys == .box { write() } else { opened = nil } }
     .background(HostReader(host: host))
     // Up to the window's top edge: its title bar is hidden, and the header is where it is dragged from.
     .ignoresSafeArea(.container, edges: .top)
@@ -161,7 +158,7 @@ public struct ChatView: View {
             }
           }
           ForEach(model.asks) { ask in
-            AskCard(ask: ask, summons: model.keys == .ask(ask.id) ? model.summons : nil, codeBegun: { model.codeBegun($0, on: ask.id) }) { id, approved, remember, code in
+            AskCard(ask: ask, summons: model.keys == .ask(ask.id) ? model.summons : nil, codeBegun: { model.codeBegun($0, on: ask.id) }, pressed: { model.wentTo(ask.id) }, returns: { model.returnApproves(ask.id) }) { id, approved, remember, code in
               model.answer(id, approved: approved, remember: remember, code: code)
             }
           }
@@ -230,14 +227,18 @@ public struct ChatView: View {
             .lineLimit(1...12)
             .focused($typing)
             // Whenever the box comes in, which may be after the window.
-            .onAppear { if model.boxTakesKeys(held: host.held) { typing = true } }
+            .onAppear { if opened == nil, model.boxTakesKeys(held: host.held) { typing = true } }
             // Under what is heard it is there still, and has the keys: typing brings it back, with the words in it.
             .accessibilityHidden(voice.hearing)
             .onSubmit(sendDraft)
             .onChange(of: model.menu?.token.raw) { picked = 0 }
-            .onChange(of: typing) { if typing { model.readSelection() } }
+            .onChange(of: typing) {
+              guard typing else { return }
+              model.turnToBox()
+              model.readSelection()
+            }
             // More dictated on to the box, by the wave or by Send: the keys stay in it.
-            .onChange(of: voice.adding) { if voice.adding { typing = true } }
+            .onChange(of: voice.adding) { if voice.adding { write() } }
             .background(CaretAtEnd())
             .onKeyPress(keys: [.upArrow, .downArrow, .tab, .escape, .return]) { press in key(press) }
             // The hint drawn here, not as the field's own: in the faint grey, on one line, cut at its end, as the dashboard's.
@@ -266,7 +267,7 @@ public struct ChatView: View {
       .frame(minHeight: 34)
       .padding(.bottom, 8)
       HStack(spacing: ChipSize.box.gap) {
-        ComposerLead(controls.row, came: came, chat: model, voice: voice, open: opened == .menu, menu: { toggle(.menu) }, crossed: { typing = true }) {
+        ComposerLead(controls.row, came: came, chat: model, voice: voice, open: opened == .menu, menu: { toggle(.menu) }, crossed: write) {
           RoundButton(symbol: "plus", label: "Add", kind: .bare, size: ChipSize.box.round, reach: ChipSize.box.reach) { toggle(.plus) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -274,7 +275,7 @@ public struct ChatView: View {
         // the box, never sends it.
         ComposerEnd(controls.row, came: came, chat: model, voice: voice, returns: controls.speaks && opened == nil, listen: voice.press) {
           sendDraft()
-          typing = true
+          write()
         }
       }
       // From the box's words out to the plus's own edge.
@@ -321,6 +322,12 @@ public struct ChatView: View {
 
   private func isOpen(_ menu: Opened) -> Binding<Bool> {
     Binding(get: { opened == menu }, set: { opened = $0 ? menu : opened == menu ? nil : opened })
+  }
+
+  /// The box has the keys, and no menu does: one that kept them would fight it for them.
+  private func write() {
+    opened = nil
+    typing = true
   }
 
   private func toggle(_ menu: Opened) {
@@ -408,6 +415,34 @@ private struct HostReader: NSViewRepresentable {
   }
 
   func updateNSView(_ view: NSView, context: Context) {}
+}
+
+/// Told of a press into the masked field over it, which takes the press itself.
+private struct FieldPresses: NSViewRepresentable {
+  let pressed: () -> Void
+
+  func makeNSView(context: Context) -> PressWatch { PressWatch() }
+  func updateNSView(_ view: PressWatch, context: Context) { view.pressed = pressed }
+}
+
+final class PressWatch: NSView {
+  var pressed: () -> Void = {}
+  private var monitor: Any?
+
+  override func viewDidMoveToWindow() {
+    super.viewDidMoveToWindow()
+    monitor.map(NSEvent.removeMonitor)
+    monitor = window == nil ? nil : NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
+      MainActor.assumeIsolated { self?.see(event) }
+      return event
+    }
+  }
+
+  func see(_ event: NSEvent) {
+    guard event.window === window, bounds.contains(convert(event.locationInWindow, from: nil)), let content = window?.contentView else { return }
+    let hit = content.hitTest(content.superview?.convert(event.locationInWindow, from: nil) ?? event.locationInWindow)
+    if let hit, sequence(first: hit, next: \.superview).contains(where: { $0 is NSSecureTextField }) { pressed() }
+  }
 }
 
 /// AppKit selects all a field holds as the keys come to it, so the next one would write over it: the caret goes to the
@@ -671,6 +706,9 @@ struct AskCard: View {
   /// The opening of the window that brought the owner to it: it has the keys then.
   var summons: Int?
   var codeBegun: (Bool) -> Void = { _ in }
+  /// The owner pressed into the code's field; and whether Return in it is a yes.
+  var pressed: () -> Void = {}
+  var returns: () -> Bool = { true }
   let answer: (_ id: String, _ approved: Bool, _ remember: Bool, _ code: String?) -> Void
   /// What is typed in the code's box, for this card alone: sent with the yes, then emptied.
   @State private var code = ""
@@ -696,7 +734,10 @@ struct AskCard: View {
       .font(.kos(.small))
       .foregroundStyle(Theme.faint)
       AskSummary(ask)
-      if let secret = ask.secret, secret.asksCode { AskCodeField(secret: secret, code: $code, summons: summons) { decide(approved: true, remember: false) } }
+      if let secret = ask.secret, secret.asksCode {
+        AskCodeField(secret: secret, code: $code, summons: summons) { if returns() { decide(approved: true, remember: false) } }
+          .background(FieldPresses(pressed: pressed))
+      }
       if ask.args != nil || ask.detail != nil { AskDetails(tool: ask.tool, args: ask.args, detail: ask.detail) }
       if ask.tooLong {
         Text("Too long to show here in full. Open it in the dashboard's Inbox to approve it.").font(.kos(.detail)).foregroundStyle(Theme.muted)

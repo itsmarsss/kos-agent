@@ -464,6 +464,36 @@ struct ChatModelTests {
     #expect(model.keys == .box)
   }
 
+  /// Return approves with a code only where the owner went to its field: not with words meant for the chat.
+  @Test func returnApprovesACodeOnlyWhereTheOwnerWentToIt() {
+    let model = ChatModel()
+    model.ask(.init(id: "9", tool: "secrets.fill", secret: .init(handle: "code", label: "One-time code", fields: [], code: true)))
+    #expect(model.returnApproves("9"))
+    model.summon()
+    #expect(model.keys == .ask("9") && !model.returnApproves("9"))
+    model.wentTo("9")
+    #expect(model.returnApproves("9"))
+    model.summon()
+    #expect(!model.returnApproves("9"))
+    model.summon(to: "9")
+    #expect(model.returnApproves("9"))
+  }
+
+  /// The owner's own answer gives the box the keys, but not from another code begun; one that lapses moves nothing.
+  @Test func theOwnersAnswerGivesTheBoxTheKeys() {
+    let model = ChatModel()
+    for id in ["1", "2", "3"] { model.ask(.init(id: id, tool: "shell.run")) }
+    model.summon(to: "1")
+    model.settled("1")
+    #expect(model.summons == 1)
+    model.answer("2", approved: false)
+    #expect(model.summons == 2 && model.keys == .box)
+    model.ask(.init(id: "9", tool: "secrets.fill", secret: .init(handle: "code", label: "One-time code", fields: [], code: true)))
+    model.codeBegun(true, on: "9")
+    model.answer("3", approved: true)
+    #expect(model.summons == 2)
+  }
+
   /// Words said while a turn runs get their own story: neither overwrites the other, and each sits under its own words.
   @Test func eachTurnKeepsItsOwnStoryUnderItsWords() {
     let model = ChatModel()
