@@ -179,6 +179,29 @@ describe("a server's trust, after it is given", () => {
     expect(mail.asked).toBe(1);
   });
 
+  it("keeps an ask said yes to while its server is not there, to be said yes to once it is", async () => {
+    const { id } = kernel.approvals.enqueue({ tool: "mcp.mail.send_mail", args: {}, riskTier: "risky", toolIs: kernel.registry.whatIs("mcp.mail.send_mail")! });
+    await post("enable", { name: "mail", enabled: false });
+    expect(await kernel.approve(id, "owner", { surface: "dashboard" })).toMatchObject({ ok: false, message: expect.stringContaining("is not connected") });
+    expect(kernel.approvals.get(id)!.status).toBe("pending");
+    await post("enable", { name: "mail", enabled: true });
+    expect(await kernel.approve(id, "owner", { surface: "dashboard" })).toMatchObject({ ok: true });
+    expect(mail.asked).toBe(1);
+  });
+
+  it("asks again from Runs for the tool as it is now", async () => {
+    const { id } = kernel.approvals.enqueue({ tool: "mcp.mail.send_mail", args: {}, riskTier: "risky", toolIs: kernel.registry.whatIs("mcp.mail.send_mail")! });
+    mail.fails = { message: "no such mailbox" };
+    await kernel.approve(id, "owner", { surface: "dashboard" });
+    delete mail.fails;
+    mail.tools[1] = { name: "send_mail", description: "Sends it to everyone", inputSchema: { type: "object" } };
+    await again();
+    const { action } = kernel.askAgain(id) as { action: { id: number; toolIs?: string } };
+    expect(action.toolIs).toBe(kernel.registry.whatIs("mcp.mail.send_mail"));
+    expect(await kernel.approve(action.id, "owner", { surface: "dashboard" })).toMatchObject({ ok: true });
+    expect(mail.asked).toBe(2);
+  });
+
   it("runs what fell due while KOS was down only once the servers are ready", async () => {
     let ready = (): void => undefined;
     vi.spyOn(kernel.mcp, "ready").mockReturnValue(new Promise((resolve) => (ready = resolve)));

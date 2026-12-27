@@ -81,8 +81,8 @@ export async function closeLink(link: Link, now: boolean): Promise<void> {
   void Promise.allSettled([...link.underWay]).then(() => shut(link.client));
 }
 
-/** A 400's words for a session the server does not have. The word alone can be of anything: "SMTP session closed". */
-const NO_SESSION = /\b(?:no valid|invalid|unknown|expired) session\b|\bsession(?: id)?(?: is| was| has)? (?:not found|unknown|invalid|expired)\b/i;
+/** A 400's words that may be for a session the server does not have. Wide, as a ping settles it: "SMTP session closed" is one too. */
+const NO_SESSION = /session|not initialized/i;
 
 /** Whether a refusal reads as one for a session the server no longer has. What it called for the request can have said it too: `sessionGone` settles it. */
 export function lostSession(err: unknown, link: Link): boolean {
