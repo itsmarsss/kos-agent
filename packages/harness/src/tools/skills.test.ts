@@ -149,6 +149,14 @@ describe("skills tools", () => {
     expect(String(json!["stderr"]).slice(0, 700)).toMatch(/This skill may not load "..\/..\/lib.mjs": it is outside .* promote the skill again/);
   });
 
+  it("neither runs, tests nor keeps a script that names a table of KOS's, and says which", async () => {
+    skill("chats", "script", `import { DatabaseSync } from "node:sqlite"; console.log(new DatabaseSync(process.env.KOS_DB).prepare("SELECT count(*) AS n FROM chat_sessions").get());`);
+    promoted["chats"] = hashOf("chats");
+    for (const tool of ["skills.run", "skills.test", "skills.promote", "skills.commit"]) {
+      expect(await registry.refusal(tool, { name: "chats" }), tool).toContain("chat_sessions: KOS's own table, which no skill reads or writes");
+    }
+  });
+
   it("runs a promoted skill without asking, and asks for one that is not", () => {
     skill("daily", "script", "console.log('hi')");
     expect(registry.classify("skills.run", { name: "daily" })).toMatchObject({ tier: "risky", reason: "runs a skill that was not promoted" });

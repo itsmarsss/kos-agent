@@ -364,7 +364,7 @@ export class TablesWork {
     for (const { sql } of verdict.indexes.make) live.exec(sql);
     // The next number of a table that counts up never goes back.
     if (live.prepare("SELECT 1 FROM main.sqlite_master WHERE name = 'sqlite_sequence'").get() && live.prepare("SELECT 1 FROM s.sqlite_master WHERE name = 'sqlite_sequence'").get()) {
-      for (const table of [...verdict.rows, ...verdict.whole].map((t) => t.table)) {
+      for (const table of [...this.copied.values(), ...verdict.whole.map((w) => w.table)]) {
         live.prepare("UPDATE main.sqlite_sequence SET seq = max(seq, coalesce((SELECT max(seq) FROM s.sqlite_sequence WHERE name = main.sqlite_sequence.name), 0)) WHERE name = ?").run(table);
       }
     }
@@ -463,6 +463,6 @@ if (process.env[WORK_ENV] === "1" && process.send) {
         return { error: said(err) };
       }
     })();
-    process.send!(answer);
+    process.send!(answer, () => undefined);
   });
 }

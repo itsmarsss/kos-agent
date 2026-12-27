@@ -62,7 +62,7 @@ export async function runSkillLive(options: {
         ...options.jail,
       },
     });
-    const long = tables.copied.ms > LONG_COPY_MS ? `Copying its tables (${Math.round(tables.copied.bytes / 1e6)} MB) took ${Math.round(tables.copied.ms / 1000)} s.` : undefined;
+    const long = tables.copied.ms > (options.limits?.longCopyMs ?? LONG_COPY_MS) ? `Copying its tables (${Math.round(tables.copied.bytes / 1e6)} MB) took ${Math.round(tables.copied.ms / 1000)} s.` : undefined;
     const wrote = tables.wrote();
     if (ran.ok && wrote) {
       try {

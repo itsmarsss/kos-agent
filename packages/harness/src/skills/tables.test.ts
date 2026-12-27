@@ -5,8 +5,10 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { rowWritesOver, type RowMark } from "../kernel/rowmarks.js";
 import { runSandbox, type SandboxResult } from "../sandbox/runner.js";
 import { Workspace } from "../store/workspace.js";
+import { readTables } from "../undo/rows.js";
 import { kosTablesIn, tablesIn } from "./code.js";
 import { runSkillLive } from "./run.js";
 import { openTables, sweepTables, turnAt, type TablesLimits } from "./tables.js";
@@ -53,7 +55,7 @@ db.prepare("INSERT INTO leet_sync (at) VALUES ('now')").run();
 console.log(db.prepare("SELECT sum(n) AS n FROM leet_board").get().n);`);
     expect(await live(entry)).toEqual({ ok: true, exitCode: 0, signal: null, stdout: "16\n", stderr: expect.any(String), timedOut: false });
     expect(await live(entry)).toMatchObject({ ok: true, stdout: "17\n" });
-    expect(all("SELECT * FROM leet_board")).toEqual([{ id: 1, day: "mon", n: 10 }, { id: 2, day: "tue", n: 4 }, { id: 3, day: "wed", n: 3 }]);
+    expect(all("SELECT * FROM leet_board")).toEqual([{ id: 1, day: "mon", n: 10 }, { id: 2, day: "tue", n: 4 }, { id: 4, day: "wed", n: 3 }]);
     expect(all("SELECT * FROM leet_sync")).toEqual([{ id: 1, at: "now", note: "x" }, { id: 2, at: "now", note: "x" }]);
     expect(all("SELECT name FROM sqlite_master WHERE tbl_name = 'leet_sync' ORDER BY name")).toEqual([{ name: "leet_sync" }, { name: "leet_sync_at" }]);
   });
@@ -272,6 +274,17 @@ setTimeout(() => {}, 60_000);`);
     await pause(3000);
     release();
     expect(await waiting).toMatchObject({ ok: true, stdout: "ran\n" });
+    expect(await live(skill(""), { longCopyMs: -1 })).toMatchObject({ ok: true, tables: expect.stringMatching(/^Copying its tables \(\d+ MB\) took \d+ s\.$/) });
+  });
+
+  it("leaves the rows it wrote to the marks of what came from outside, and to undo", async () => {
+    const marks: RowMark[] = [];
+    const watching = rowWritesOver(() => ws.db, { marks: { get: () => marks, set: () => undefined }, keepOutside: (cells) => void marks.push(...cells) }).watch("skills.run", { name: "s" }, false)!;
+    const before = readTables(ws.db, ["leet_board"]);
+    expect(await live(skill(`db.exec("UPDATE leet_board SET n = 9 WHERE id = 2; INSERT INTO leet_board (day, n) VALUES ('wed', 3)")`))).toMatchObject({ ok: true });
+    watching();
+    expect(marks).toEqual([{ table: "leet_board", rowid: 2, columns: ["n"] }, { table: "leet_board", rowid: 3, columns: "*" }]);
+    expect([...readTables(ws.db, ["leet_board"]).get("leet_board") as Map<number, unknown>].map(([id]) => id)).toEqual([...before.get("leet_board") as Map<number, unknown>].map(([id]) => id).concat(3));
   });
 });
 

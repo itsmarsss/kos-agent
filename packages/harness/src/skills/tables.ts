@@ -1,6 +1,6 @@
 import { fork, type ChildProcess } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -18,7 +18,7 @@ import { LANDINGS, WORK_ENV, type Answer, type Ask, type Copied, type CopyPlan, 
  * for the run's length, never the database. What a run that ended well
  * changed in it goes back in one transaction (skills/tableswork.ts).
  *
- * A skill gets every project table its code names, whoever's project it is,
+ * A skill gets every project table its code names, whichever project's it is,
  * as the owner's yes was to that code; its own projects' tables and those of
  * no project, or every project's where it says none; and of those it does
  * not name, only the ones that are quick to copy. KOS's own tables are not
@@ -40,6 +40,15 @@ const STEP_MS = 15 * 60_000;
 export const LONG_COPY_MS = 5_000;
 
 const copiesOf = (root: string): string => join(realpathSync(homedir()), ".kos-skills", createHash("sha256").update(realpathSync(root)).digest("hex").slice(0, 16));
+
+/** The workspace's folder of copies goes with the last of them. */
+function tidy(base: string): void {
+  try {
+    rmdirSync(base);
+  } catch {
+    // Another run's copy is in it, or it is gone.
+  }
+}
 
 /** Folders of runs going on in this process. */
 const going = new Set<string>();
@@ -162,6 +171,7 @@ export interface OpenedTables {
 export interface TablesLimits {
   mostUnnamed?: number;
   spare?: number;
+  longCopyMs?: number;
 }
 
 /**
@@ -189,6 +199,7 @@ export async function openTables(root: string, skillDir: string, entry: string, 
   const close = (): void => {
     worker?.end();
     rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
+    tidy(base);
     going.delete(dir);
     next?.();
   };
@@ -267,6 +278,7 @@ export function sweepTables(ws: Workspace): CutRun[] {
     if (has) ws.db.prepare(`DELETE FROM ${LANDINGS}`).run();
   }).immediate();
   for (const name of left) rmSync(join(base, name), { recursive: true, force: true, maxRetries: 3 });
+  tidy(base);
   return cut;
 }
 
