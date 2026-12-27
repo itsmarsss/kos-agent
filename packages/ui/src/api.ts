@@ -377,8 +377,8 @@ export interface McpServerInfo {
   untrusted?: boolean;
   /** The header its token goes in and the secret it is, by handle; `own` when no other server or place has that secret. */
   token?: { header: string; secret: string; own: boolean };
-  /** Its tools by its own names, `about` as the server describes each, which KOS is not told of (off), asks about (risky) or runs unasked (safe); `changed`, a safe one that asks as it is not what was marked. */
-  offers?: { name: string; /** What the tool is, as listed: sent back as it is marked Safe. */ is?: string; about?: string; floor: ToolFloor; changed?: boolean }[];
+  /** Its tools by its own names, `about` as the server describes each, which KOS is not told of (off), asks about (risky) or runs unasked (safe); `changed`, a safe one that asks as it is not what was marked; `fresh`, one new since a tool was turned off; `unlisted`, an off one the server does not list now. */
+  offers?: { name: string; /** What the tool is, as listed: sent back as it is marked Safe. */ is?: string; about?: string; floor: ToolFloor; changed?: boolean; fresh?: boolean; unlisted?: boolean }[];
   /** The owner's word on the entry: one KOS did not write waits on an ask before it starts. Absent from an older host. */
   approval?: { state: "approved" | "waiting" | "refused" | "unreadable"; ask?: number };
   /** Set once the server was asked to come up. */

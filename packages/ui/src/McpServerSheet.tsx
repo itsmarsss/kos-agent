@@ -67,7 +67,7 @@ function ServerForm({ server, onBusy, onDone }: { server: McpServerInfo; onBusy:
   const { gate, run, edited } = useVaultGate(failed, "Save");
   const header = useHeader(server.token?.header);
   const form = useRef<HTMLFormElement>(null);
-  const tools = (server.offers ?? []).map((t) => ({ name: t.name, is: t.is, about: t.about, floor: floors[t.name] ?? (allAsk && t.floor !== "off" ? "risky" : t.floor), changed: t.changed && floors[t.name] === undefined }));
+  const tools = (server.offers ?? []).map((t) => ({ name: t.name, is: t.is, about: t.about, floor: floors[t.name] ?? (allAsk && t.floor !== "off" ? "risky" : t.floor), tag: t.unlisted ? "Not listed now" : floors[t.name] !== undefined ? undefined : t.fresh ? "New" : t.changed ? "Changed" : undefined }));
   const allOff = tools.every((t) => t.floor === "off");
   const first = tools[0]?.floor;
   // One a server that is safe ahead would add runs unasked, so all do not ask yet.
@@ -137,7 +137,7 @@ function ServerForm({ server, onBusy, onDone }: { server: McpServerInfo; onBusy:
                 <li key={t.name}>
                   <span className="mcp-tool-name">
                     <span className="kos-mono">{t.name}</span>
-                    {t.changed && <Tag>Changed</Tag>}
+                    {t.tag && <Tag>{t.tag}</Tag>}
                     {t.about && <About text={t.about} />}
                   </span>
                   <Chips small label={t.name} options={FLOORS} selected={t.floor} onChoose={(floor: ToolFloor) => choose({ ...floors, [t.name]: floor })} />

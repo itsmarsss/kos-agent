@@ -162,11 +162,13 @@ export function serverState(s: McpServerInfo): string {
   if (s.error) return [`Not connected: ${s.error}`, ...next, ...note].join(" · ");
   if (!s.connected) return "Starting";
   const changed = s.offers?.filter((t) => t.changed).length ?? 0;
+  const fresh = s.offers?.filter((t) => t.fresh).length ?? 0;
   const off = s.offers?.filter((t) => t.floor === "off").length ?? 0;
   return [
     `Serving ${s.tools?.length ?? 0} tool${s.tools?.length === 1 ? "" : "s"}`,
     ...(off ? [`${off} off`] : []),
     ...(changed ? [`${changed} changed`] : []),
+    ...(fresh ? [`${fresh} new`] : []),
     ...(s.token && sentInClear(s.command) ? ["Sent unencrypted"] : []),
     ...(s.projects.length ? [s.projects.join(", ")] : []),
     ...note,

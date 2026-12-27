@@ -35,6 +35,17 @@ const many = (floors: Record<string, "off" | "safe" | "risky">) => <McpServerShe
 const press = (group: string, word: string): boolean => fireEvent.click(within(screen.getByRole("group", { name: group })).getByRole("button", { name: word }));
 const stands = (group: string): string | undefined => within(screen.getByRole("group", { name: group })).queryByRole("button", { pressed: true })?.textContent ?? undefined;
 
+it("says which tools are new, changed or not listed now, each until it is set", () => {
+  const offers = [{ name: "send", floor: "off" as const, unlisted: true }, { name: "mail_send", floor: "risky" as const, fresh: true }, { name: "read", floor: "risky" as const, changed: true }];
+  render(<McpServerSheet server={{ ...server("one"), offers }} state="" onClose={() => undefined} onSaved={() => undefined} />);
+  const words = (): string[] => [...document.querySelectorAll(".mcp-tools > li")].map((li) => li.querySelector(".tag")?.textContent ?? "");
+  expect(words()).toEqual(["Not listed now", "New", "Changed"]);
+  for (const tool of ["mail_send", "read"]) press(tool, "Safe");
+  press("send", "Asks");
+  expect(words()).toEqual(["Not listed now", "", ""]);
+  expect(stands("send")).toBe("Asks");
+});
+
 it("sets every tool at once, and leaves the off ones off unless all are", async () => {
   const change = vi.spyOn(api, "changeMcpServer").mockResolvedValue({ name: "mail" });
   render(many({ read: "risky", send: "safe", wipe: "off" }));
