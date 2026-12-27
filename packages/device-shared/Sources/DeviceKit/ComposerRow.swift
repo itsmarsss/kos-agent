@@ -69,7 +69,7 @@ public struct ComposerLead<Plus: View>: View {
         RoundButton(symbol: "bolt.fill", label: "Mode: \(chat.mode.sign(now: context.date))", kind: .lit(Theme.accent), size: size.height, reach: size == .thumb ? size.reach : size.height, action: menu)
           .accessibilityHint(ComposerChip.opens)
       }
-    case .bars: ListeningBars(on: voice.state == .listening).padding(.leading, size.beside)
+    case .bars: ListeningBars(on: voice.state == .listening, heights: voice.bars(at:)).padding(.leading, size.beside)
     case .muted: Text("Muted").font(size.words).foregroundStyle(Theme.muted).lineLimit(1).fixedSize().padding(.leading, size.beside)
     // The end's.
     case .repeat, .stop, .send, .mic, .mute, .unmute: EmptyView()
