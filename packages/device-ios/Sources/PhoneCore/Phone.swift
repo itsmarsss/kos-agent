@@ -253,7 +253,6 @@ public final class Phone: ObservableObject {
     line.state = { .phone }
     line.onStatus = { [weak self] status in self?.status(status) }
     line.onCall = { [weak self] call in self?.handle(call) }
-    line.onRemoved = { [weak self] in self?.removed() }
     line.onFace = { [weak self] face in self?.faced(face) }
     line.onTheme = { [weak self] theme in self?.themed(theme) }
     line.onUpdate = { [weak self] notice in self?.update = notice }
@@ -366,13 +365,6 @@ public final class Phone: ObservableObject {
     guard theme != self.theme else { return }
     self.theme = theme
     preferences.setValue(KeptTheme(theme), Keys.theme)
-  }
-
-  /// KOS no longer knows this phone: it is unpaired here too, and says so.
-  private func removed() {
-    line = nil
-    forget()
-    pairing.note("KOS no longer knows this iPhone. Pair it again.")
   }
 
   private func forget() {
@@ -507,7 +499,6 @@ public final class Phone: ObservableObject {
       line = nil
       replaced.onStatus = nil
       replaced.onCall = nil
-      replaced.onRemoved = nil
       replaced.onFace = nil
       replaced.onTheme = nil
       replaced.onUpdate = nil
@@ -644,6 +635,7 @@ extension LinkState {
     case .notThere: self = .notThere
     case .untrusted: self = .untrusted
     case .addressRefused: self = .addressRefused
+    case .removed: self = .removed
     case .replaced: self = .replaced
     case .outdated: self = .outdated
     case .disconnected: self = .disconnected

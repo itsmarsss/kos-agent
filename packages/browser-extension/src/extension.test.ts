@@ -535,7 +535,7 @@ describe("a KOS's line in words", () => {
     expect(linkWords(line({}))).toEqual({ word: "Connected", tone: "ok", detail: "As Chrome on macOS · asks here first" });
     expect(linkWords(line({ link: "connecting" })).word).toBe("Connecting");
     expect(linkWords(line({ link: "offline" }))).toMatchObject({ word: "Can't reach KOS", detail: "No answer from 127.0.0.1:4317. Trying again." });
-    expect(linkWords(line({ link: "not-there" }))).toEqual({ word: "Not there", tone: "warn", detail: "127.0.0.1:4317 answers, but KOS is not there." });
+    expect(linkWords(line({ link: "not-there" }))).toEqual({ word: "Wrong address", tone: "warn", detail: "127.0.0.1:4317 answers, but KOS is not there." });
     expect([cureOf(line({ link: "not-there" })), cureOf(line({ link: "unpaired" })), cureOf(line({ link: "offline" })), cureOf(line({ link: "not-there", held: true }))]).toEqual(["Change address", "Pair again", undefined, undefined]);
     const unpaired = line({ link: "unpaired", detail: "Bad signature: not signed by the key this device paired with; pair again." });
     expect(linkWords(unpaired)).toMatchObject({ word: "Not paired", tone: "danger", detail: unpaired.detail });

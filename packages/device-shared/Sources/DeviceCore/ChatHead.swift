@@ -5,7 +5,7 @@ import Foundation
 public enum ChatHead {
   /// Where the line to KOS stands. `off`: the owner disconnected it. `refused`: something answers that cannot be
   /// talked to. `silent`: a KOS that never answers a chat here.
-  public enum Link: String, CaseIterable, Codable, Sendable { case on, connecting, away, off, refused, unpaired, silent }
+  public enum Link: String, CaseIterable, Codable, Sendable { case on, connecting, away, elsewhere, off, refused, unpaired, silent }
   public enum Tone: String, Codable, Sendable { case text, warn, muted }
   public enum Face: String, Codable, Sendable {
     case idle, working
@@ -56,6 +56,7 @@ public enum ChatHead {
     public static let connecting = "Connecting"
     public static let off = "Disconnected"
     public static let refused = "Not connected"
+    public static let elsewhere = "Wrong address"
     public static let unpaired = "Not paired yet"
     public static let silent = "Cannot talk here yet"
     public static let newChat = "New chat"
@@ -100,6 +101,7 @@ public enum ChatHead {
     case .on: (Words.kos, .text, nil)
     case .connecting: (Words.connecting, .muted, nil)
     case .away: (Words.away, .warn, nil)
+    case .elsewhere: (Words.elsewhere, .warn, nil)
     case .off: (Words.off, .muted, nil)
     case .refused: (Words.refused, .warn, nil)
     case .unpaired: (Words.kos, .text, Words.unpaired)

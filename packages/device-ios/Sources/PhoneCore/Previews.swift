@@ -9,7 +9,6 @@ public final class QuietLine: Line {
   public var onStatus: ((Connection.Status) -> Void)?
   public let status = Connection.Status.connecting
   public var onCall: ((Call) async -> Data?)?
-  public var onRemoved: (() -> Void)?
   public var onFace: ((FaceDrawing) -> Void)?
   public var onTheme: ((DashboardTheme) -> Void)?
   public var onUpdate: ((UpdateNotice) -> Void)?

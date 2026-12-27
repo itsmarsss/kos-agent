@@ -855,7 +855,7 @@ steps.
   device signs KOS's. A host that cannot sign is not KOS, whatever its address.
 - **A KOS that moved.** Something that answers at the address and is not KOS
   (a web page where KOS used to be) is told apart from no answer: the state
-  is "Not there" and names the address. The Mac and the iPhone read the HTTP
+  is "Wrong address" and names the address. The Mac and the iPhone read the HTTP
   status that turned the socket down (a 5xx is no answer: KOS is full or
   starting); a browser hides it, so KOS for Chrome asks beside the socket
   (`whoanswers.ts`). Change address, on the KOS's card or in the iPhone's

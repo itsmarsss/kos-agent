@@ -363,7 +363,7 @@ struct ChatModelTests {
     #expect(model.headState.link == .unpaired)
     model.paired = true
     #expect(model.headState.link == .connecting)
-    for (link, said) in [(LinkState.connecting, ChatHead.Link.connecting), (.offline("gone"), .away), (.disconnected, .off), (.notThere, .refused), (.untrusted, .refused), (.addressRefused, .refused), (.replaced, .refused), (.outdated, .refused), (.connected, .on)] {
+    for (link, said) in [(LinkState.connecting, ChatHead.Link.connecting), (.offline("gone"), .away), (.disconnected, .off), (.notThere, .elsewhere), (.untrusted, .refused), (.removed, .refused), (.addressRefused, .refused), (.replaced, .refused), (.outdated, .refused), (.connected, .on)] {
       model.link = link
       #expect(model.headState.link == said)
       #expect(model.usable == (said == .on))
