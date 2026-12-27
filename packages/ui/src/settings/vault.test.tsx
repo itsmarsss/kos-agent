@@ -47,9 +47,15 @@ const card = (vault: VaultStatus | null, onChanged = vi.fn()): ReturnType<typeof
 const toastSays = (words: string): Promise<void> => waitFor(() => expect(document.querySelector(".kos-toasts")?.textContent ?? "").toContain(words));
 
 describe("the vault in Settings, Security", () => {
-  it("sends a vault that is locked or absent to the Secrets page, with nothing to change here", () => {
-    card({ state: "locked", slots: ["passphrase"], scrubbed: 0 });
-    expect(screen.getByRole("link", { name: "Unlock" }).getAttribute("href")).toBe("#/secrets");
+  it("opens a locked vault in its card, with nothing else to change until then, and sends an absent one to be set up", async () => {
+    answers["/api/secrets/unlock"] = () => ready({ slots: ["passphrase"] });
+    const changed = card({ state: "locked", slots: ["passphrase"], scrubbed: 0 });
+    expect(screen.queryByRole("link", { name: "Unlock" })).toBeNull();
+    const pass = screen.getByLabelText("Passphrase") as HTMLInputElement;
+    fireEvent.change(pass, { target: { value: "a long passphrase" } });
+    fireEvent.submit(pass.form!);
+    await waitFor(() => expect(changed).toHaveBeenCalled());
+    expect(calls.find((c) => c.path === "/api/secrets/unlock")?.body).toEqual({ passphrase: "a long passphrase" });
     expect(screen.queryByText("Change the key")).toBeNull();
     expect((within(document.querySelector<HTMLElement>('[data-field="Unlock at login"]')!).getByRole("button") as HTMLButtonElement).disabled).toBe(true);
     cleanup();
@@ -174,6 +180,25 @@ describe("unlock at login with KOS for Mac", () => {
     card(ready({ slots: ["passphrase"], mac: { reason: "KOS for Mac is not running on this computer" } }));
     expect((screen.getByRole("button", { name: "Turn on" }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByText("KOS for Mac is not running on this computer")).toBeTruthy();
+  });
+
+  it("names no Mac that is no longer paired as a way in, and lets its slot be turned off", () => {
+    card(ready({ slots: ["passphrase", "device"], devices: [{ id: "s2", name: "Studio Mac", standing: "unpaired" }], mac: { reason: "KOS for Mac is not running on this computer" } }));
+    expect(screen.queryByText(/At login on/)).toBeNull();
+    expect(screen.getByText("By passphrase")).toBeTruthy();
+    expect(screen.getByText("Studio Mac, not paired")).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Turn off" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("says a Mac it has not heard the key from is not seen yet, never that it is not paired", () => {
+    card(ready({ slots: ["passphrase", "device"], devices: [{ id: "s2", name: "Studio Mac", standing: "unseen" }], mac: { reason: "KOS for Mac is not running on this computer" } }));
+    expect(screen.getByText("Studio Mac, not seen yet")).toBeTruthy();
+    expect(screen.queryByText(/not paired/)).toBeNull();
+  });
+
+  it("says masking could not be put right", () => {
+    card(ready({ slots: ["passphrase"], masking: "the scrub index was not written (EACCES), so a locked vault masks only by shape" }));
+    expect(screen.getByText("Masking not repaired.")).toBeTruthy();
   });
 
   it("shows the Mac that opens it, offers no removing the passphrase, and turns it off with the passphrase", async () => {

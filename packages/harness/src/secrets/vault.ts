@@ -617,15 +617,17 @@ export class Vault {
     this.refresh();
   }
 
-  status(): { state: "absent" | "locked" | "ready"; slots: VaultSlotKind[]; devices?: DeviceSlotInfo[]; problem?: string; atLogin?: string } {
+  /** `problem` keeps the vault shut, or warns of an open one; `masking` is what keeps a locked one from masking by its values: opening it puts that right, or an open one says why it could not. */
+  status(): { state: "absent" | "locked" | "ready"; slots: VaultSlotKind[]; devices?: DeviceSlotInfo[]; problem?: string; masking?: string; atLogin?: string } {
     this.refresh();
     // A file that is there but will not read is a vault shut, not one missing: init must not write over it.
     if (!this.doc) return { state: this.stamp ? "locked" : "absent", slots: [], ...(this.problem ? { problem: this.problem } : {}) };
     const slots = [...new Set(this.doc.slots.map((s) => s.kind))];
     const devices = this.devices();
-    const problem = this.problem ?? (this.dek ? this.warning : undefined) ?? (this.dek ? this.indexProblem : this.shut() && this.indexProblem);
+    const problem = this.problem ?? (this.dek ? this.warning : undefined);
+    const masking = !this.problem && (this.dek || this.shut()) ? this.indexProblem : undefined;
     const atLogin = this.dek ? undefined : this.deviceProblem;
-    return { state: this.dek ? "ready" : "locked", slots, ...(devices.length ? { devices } : {}), ...(problem ? { problem } : {}), ...(atLogin ? { atLogin } : {}) };
+    return { state: this.dek ? "ready" : "locked", slots, ...(devices.length ? { devices } : {}), ...(problem ? { problem } : {}), ...(masking ? { masking } : {}), ...(atLogin ? { atLogin } : {}) };
   }
 
   /** The device slots: the Macs that open the vault at login. */
@@ -669,17 +671,33 @@ export class Vault {
     return { index: this.index.index };
   }
 
-  /** The scrub index made again from every value, under the scrub key (made once). Only while the vault is open. */
-  /**
-   * The scrub index made again from every value. A change is already
-   * committed when this runs, so a failure here never fails it: it is
-   * logged and shown in the status until an index is written.
-   */
-  private writeIndex(): void {
-    if (!this.dek) return;
+  /** The scrub index's own key, unless it is missing, not a key, or could have been read by others. */
+  private indexKey(): Buffer | undefined {
     try {
-      let key = existsSync(this.indexKeyPath) ? unb64(readPrivate(this.indexKeyPath).trim()) : undefined;
-      if (key?.length !== 32) {
+      const key = unb64(readPrivate(this.indexKeyPath).trim());
+      return key.length === 32 ? key : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
+   * The scrub index of an open vault, written unless the one there is
+   * exactly what its values make: one missing, damaged, from an older KOS or
+   * short of a value is put right here, so a later locked start masks by it.
+   * The vault is already open, and a change already committed, so a failure
+   * never fails either: it is logged and in the status until an index is
+   * written.
+   */
+  private settleIndex(): void {
+    try {
+      let key = this.indexKey();
+      if (key && this.indexReads(JSON.stringify(buildIndex(key, this.scanned())))) {
+        key.fill(0);
+        this.indexProblem = undefined;
+        return;
+      }
+      if (!key) {
         key = randomBytes(32);
         writeAtomic(this.indexKeyPath, `${b64(key)}\n`, this.dir);
         excludeFromBackup(this.indexKeyPath);
@@ -690,6 +708,14 @@ export class Vault {
     } catch (err) {
       this.indexProblem = `the scrub index was not written (${err instanceof Error ? err.message : String(err)}), so a locked vault masks only by shape`;
       console.error(`[secrets] ${this.indexProblem}`);
+    }
+  }
+
+  private indexReads(expected: string): boolean {
+    try {
+      return readPrivate(this.indexPath).trim() === expected;
+    } catch {
+      return false;
     }
   }
 
@@ -760,6 +786,12 @@ export class Vault {
     } finally {
       plain.fill(0);
     }
+  }
+
+  /** The point a device slot is sealed to: what tells which Mac holds its key. */
+  deviceKey(id: string): string | undefined {
+    this.refresh();
+    return this.doc?.slots.find((s): s is DeviceSlot => s.kind === "device" && s.id === id)?.key;
   }
 
   // Opening
@@ -854,7 +886,7 @@ export class Vault {
       if (this.dek) return true;
       why.push(`${slot.name}: ${this.problem ?? "the vault would not open"}`);
     }
-    this.deviceProblem = `KOS for Mac did not open the vault (${why.join("; ")}); the passphrase still opens it`;
+    this.deviceProblem = `KOS for Mac did not open the vault (${why.join("; ")})`;
     return false;
   }
 
@@ -1495,8 +1527,7 @@ export class Vault {
         this.dek = opened.dek;
         if (this.opener && this.opener !== opened.opener) this.opener.kek.fill(0);
         this.opener = opened.opener;
-        // A vault from before the scrub index gets one the first time it opens.
-        if (!existsSync(this.indexPath)) this.writeIndex();
+        this.settleIndex();
       }
     } catch (err) {
       this.problem = err instanceof Error ? err.message : String(err);
@@ -1577,7 +1608,6 @@ export class Vault {
     this.doc = undefined;
     this.refresh();
     if (!this.dek) throw new VaultError("tampered", this.problem ?? "the vault did not read back");
-    this.writeIndex();
   }
 
   /** `run` under the vault's file lock, so the host and the CLI never interleave a read and a write. */
