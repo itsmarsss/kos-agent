@@ -113,7 +113,7 @@ describe("the Devices panel", () => {
   const removeFirst = async (): Promise<void> => {
     fireEvent.click(screen.getByRole("button", { name: /More|actions/ }));
     fireEvent.click(await screen.findByText("Remove…"));
-    fireEvent.click(await screen.findByRole("button", { name: "Remove Studio MacBook" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Remove" }));
   };
 
   it("lets the owner keep work they did not start off their computers", async () => {

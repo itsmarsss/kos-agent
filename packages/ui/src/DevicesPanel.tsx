@@ -325,7 +325,7 @@ function DeviceRow({ device, push, onChanged, onRemove }: { device: PairedDevice
         : {})}
       actions={[
         { label: "Rename", act: () => setName(device.name) },
-        { label: "Remove", danger: true, act: onRemove, confirm: { text: `Unpair ${device.name}? KOS cannot use it until you pair it again.`, yes: `Remove ${device.name}` } },
+        { label: "Remove", danger: true, act: onRemove, confirm: { text: `Unpair ${device.name}? KOS cannot use it until you pair it again.`, yes: "Remove" } },
       ]}
       mark={MARKS[device.kind]}
       pills={
