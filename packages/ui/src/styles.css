@@ -4124,9 +4124,9 @@ li:hover .chats-more,
 .mcp-tool-about::after { content: ""; position: absolute; inset: -1.6rem 0 -0.4rem; }
 .mcp-tool-about > span { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
 .mcp-tool-about.is-open > span { display: block; }
-.mcp-sheet .sheet-group .chips { flex: none; flex-wrap: nowrap; }
+.mcp-sheet .sheet-group .chips { flex: none; display: grid; grid-template-columns: repeat(3, 3.4rem); }
 /* One width for each word, so the columns line up whichever is chosen, the head's over the tools'. */
-.mcp-sheet .sheet-group .chips button { min-width: 3.3rem; justify-content: center; text-align: center; }
+.mcp-sheet .sheet-group .chips button { padding-inline: 0; justify-content: center; }
 .vault-gate { scroll-margin-block: 1rem; display: flex; flex-direction: column; gap: 0.6rem; padding-top: 0.8rem; border-top: 1px solid var(--line); }
 
 /* Arranging by hand. A lifted panel is a ghost under the pointer; its cell

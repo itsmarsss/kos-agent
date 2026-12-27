@@ -86,10 +86,12 @@ describe("a server's tool that is off", () => {
   });
 
   it("refuses an ask that waited, on the yes that comes later, and says why", async () => {
-    const id = ask();
+    const { id: chat } = kernel.conversations.create();
+    const { id } = kernel.approvals.enqueue({ tool: SEND, args: {}, riskTier: "risky", conversationId: chat, toolIs: kernel.registry.whatIs(SEND)! });
     await set({ send_mail: "off" });
     expect(await kernel.approve(id, "owner", { surface: "dashboard", remember: true })).toMatchObject({ ok: false, lapsed: true, message: expect.stringContaining("is off") });
     expect(kernel.approvals.get(id)).toMatchObject({ status: "expired", decidedVia: "off" });
+    expect(JSON.stringify(kernel.sessions.get(chat))).toContain("the owner turned its tool off");
     expect(mail.asked).toBe(0);
   });
 
@@ -97,13 +99,14 @@ describe("a server's tool that is off", () => {
     let step = 0;
     let last = "";
     generate = async (req) => (step++ > 0 ? ((last = JSON.stringify(req.messages)), says) : calls(SEND));
-    const turn = kernel.handleMessage("send it");
+    void kernel.handleMessage("send it", { sessionId: "c1" });
     await vi.waitFor(() => expect(kernel.approvals.pending()).toHaveLength(1), 10_000);
     const { id } = kernel.approvals.pending()[0]!;
     await set({ send_mail: "off" });
     expect(await kernel.approve(id, "owner", { surface: "dashboard" })).toMatchObject({ ok: false, lapsed: true });
-    await turn;
-    expect(last).toContain("the owner turned the tool off");
+    // The chat was answered "waiting on you" at the ask; its turn goes on behind.
+    await vi.waitFor(() => expect(last).toContain("the owner turned the tool off"), 10_000);
+    expect(JSON.stringify(kernel.sessions.get("c1"))).not.toContain("nobody decided");
     expect(mail.asked).toBe(0);
   });
 

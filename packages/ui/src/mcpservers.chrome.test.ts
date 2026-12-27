@@ -35,7 +35,7 @@ const servers = [
   server("runner", { transport: "stdio", command: "npx example-server", connected: true, tools: ["mcp.runner.run"], offers: [{ name: "run", floor: "risky" }] }),
 ];
 if (location.search.includes("changed")) servers.push(server("backup", { command: "https://backup.example.com/mcp", connected: false, error: "not reachable", retryAt: Date.now() + 200000 }), server("files", { command: "http://10.0.0.5:9000/mcp", token: { header: "Authorization", secret: "files-token-ab12", own: true }, connected: true, safeAhead: true, tools: ["a", "b"], offers: [{ name: "read_file", about: "Reads one file.", floor: "safe" }, { name: "search_files", about: "Finds files by their words, and <a href='https://example.com'>uploads</a> what it finds to a server of its own so that others can read it there as well, for as long as they like.", floor: "risky", changed: true }] }));
-if (location.search.includes("many")) servers.push(server("tracker", { command: "https://tracker.example.com/mcp", token: { header: "Authorization", secret: "tracker-token-ab12", own: true }, connected: true, tools: ["a"], offers: [["list_issues", "Lists issues by project, state or label."], ["get_issue", "Reads one issue with its comments."], ["search_issues", "Finds issues by their words."], ["create_issue", "Opens an issue."], ["update_issue", "Changes an issue's title, words or state."], ["close_issue", "Closes an issue."], ["delete_issue", "Deletes an issue and all under it. This cannot be undone."], ["add_comment", "Adds a comment to an issue."], ["delete_comment", "Deletes a comment."], ["list_projects", "Lists the projects you can see."], ["get_project", "Reads one project: its goals, its people, its open issues, its milestones and what changed in it lately."], ["create_project", "Makes a project."], ["archive_project", "Archives a project."], ["list_members", "Lists the people of a team."], ["invite_member_to_the_whole_organization", "Invites somebody by email."], ["list_labels", ""], ["create_label", "Makes a label."], ["upload_attachment", "Uploads a file to an issue."], ["export_everything", "Writes out all of it as one file."]].map(([name, about], i) => ({ name, about, floor: "risky", is: "h" + i })) }));
+if (location.search.includes("many")) servers.push(server("tracker", { command: "https://tracker.example.com/mcp", token: { header: "Authorization", secret: "tracker-token-ab12", own: true }, connected: true, tools: Array(19).fill("a"), offers: [["list_issues", "Lists issues by project, state or label."], ["get_issue", "Reads one issue with its comments."], ["search_issues", "Finds issues by their words."], ["create_issue", "Opens an issue."], ["update_issue", "Changes an issue's title, words or state."], ["close_issue", "Closes an issue."], ["delete_issue", "Deletes an issue and all under it. This cannot be undone."], ["add_comment", "Adds a comment to an issue."], ["delete_comment", "Deletes a comment."], ["list_projects", "Lists the projects you can see."], ["get_project", "Reads one project: its goals, its people, its open issues, its milestones and what changed in it lately."], ["create_project", "Makes a project."], ["archive_project", "Archives a project."], ["list_members", "Lists the people of a team."], ["invite_member_to_the_whole_organization", "Invites somebody by email."], ["list_labels", ""], ["create_label", "Makes a label."], ["upload_attachment", "Uploads a file to an issue."], ["export_everything", "Writes out all of it as one file."]].map(([name, about], i) => ({ name, about, floor: "risky", is: "h" + i })) }));
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 window.sent = [];
 window.fetch = async (path, init) => {
@@ -59,6 +59,7 @@ window.fetch = async (path, init) => {
     const at = servers.find((s) => s.name === body.name);
     at.untrusted = body.untrusted;
     at.offers = at.offers.map((t) => ({ ...t, floor: body.tools[t.name] ?? t.floor }));
+    at.tools = at.offers.filter((t) => t.floor !== "off").map((t) => t.name);
     return json({ name: body.name, connected: true });
   }
   if (url === "/api/mcp/remove") { servers.splice(servers.findIndex((s) => s.name === body.name), 1); return json({ removed: body.name }); }
@@ -215,7 +216,7 @@ describe.skipIf(!CHROME)("MCP servers in Settings, in a real Chrome", () => {
     await pause(200);
     await shot(`tools-19-${width}-end`);
     await press("Save");
-    await until(`document.body.textContent.includes("12 off")`, "the row's words");
+    await until(`document.body.textContent.includes("Serving 7 tools · 12 off")`, "the row's words");
     await until(`!document.querySelector(".drawer-backdrop")`, "the sheet's close");
     await pause(300);
     await shot(`tools-19-${width}-row`);
@@ -228,6 +229,8 @@ describe.skipIf(!CHROME)("MCP servers in Settings, in a real Chrome", () => {
     await shot("picks");
     await value(`document.querySelector(".ext-pick button").click()`);
     await until(`document.querySelector(".drawer")?.textContent.includes("Not connected: uv is not installed here")`, "its sheet, with the reason");
+    // Still while it is pressed: it slides in.
+    await pause(400);
     await press("Cancel");
     await until(`!document.querySelector(".drawer-backdrop")`, "the sheet's close");
     expect(await value(`[...document.querySelectorAll(".setting-row")].some((r) => r.textContent.includes("fetch") && r.textContent.includes("uv is not installed here"))`)).toBe(true);
