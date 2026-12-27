@@ -749,7 +749,10 @@ public final class VoiceModel: ObservableObject {
           return
         }
         self.finish()
-      case .finishing: self.deliver(route: "timeout")
+      case .finishing:
+        // Given up on: nothing of it may go on listening.
+        self.recognizer.cancel()
+        self.deliver(route: "timeout")
       default: break
       }
     }

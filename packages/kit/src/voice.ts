@@ -848,7 +848,11 @@ export class VoiceMachine {
     this.timers.clear(this.timer);
     this.timer = this.timers.set(() => {
       if (mine !== this.round) return;
-      if (this.state.kind === "finishing") return this.deliver();
+      if (this.state.kind === "finishing") {
+        // Given up on: nothing of it may go on listening.
+        this.recognizer.cancel();
+        return this.deliver();
+      }
       if (this.state.kind !== "listening") return;
       // A recording at its limit is dropped where it is: no provider is sent two minutes of a forgotten press.
       if (!this.recognizer.live) {

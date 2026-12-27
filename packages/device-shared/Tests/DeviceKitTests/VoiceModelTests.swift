@@ -101,9 +101,11 @@ struct VoiceModelTests {
     model.release()
     #expect(model.state == .finishing)
     try await until("waits for a last result") { sleeps.pending.contains(.seconds(1.5)) }
+    let before = speech.cancelled
     sleeps.fire(.seconds(1.5))
     try await until("sent") { heard.sent == ["close it"] }
-    #expect(speech.starts == 2)
+    // Given up on, the recognizer is let go too: nothing of it listens on.
+    #expect(speech.starts == 2 && speech.cancelled == before + 1)
   }
 
   /// A press sends by its hand, hands-free by none: what tells a device whether heard words may hand it back.
@@ -1345,16 +1347,32 @@ struct VoiceModelTests {
       for i in 0..<160 { buffer.floatChannelData![0][i] = i.isMultiple(of: 2) ? peak : -peak }
       intake.take(buffer)
     }
-    #expect(intake.level == 0)
+    #expect(intake.level() == 0)
     hear(0.25)
-    #expect(abs(intake.level - 0.25) < 0.001)
+    #expect(abs(intake.level() - 0.25) < 0.001)
     hear(0)
-    #expect(intake.level == 0)
+    #expect(intake.level() == 0)
     hear(0.5)
     intake.close()
-    #expect(intake.level == 0)
+    #expect(intake.level() == 0)
     hear(0.5)
-    #expect(intake.level == 0)
+    #expect(intake.level() == 0)
+  }
+
+  /// The system hands over more than a step at once: each of the steps in it is heard as it was, one after another.
+  @Test func theIntakeTellsAStepFromTheNext() throws {
+    let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 16_000, channels: 2))
+    let buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 2_400))
+    buffer.frameLength = 2_400
+    for i in 0..<2_400 {
+      buffer.floatChannelData![0][i] = 0
+      // The second input's alone: a syllable, a gap, a syllable.
+      buffer.floatChannelData![1][i] = (800..<1_600).contains(i) ? 0 : 0.25
+    }
+    let intake = AudioIntake { _ in }
+    intake.take(buffer, at: 10)
+    #expect([10, 10.05, 10.1, 10.4].map { abs(intake.level(at: $0) - 0.25) < 0.001 } == [true, false, true, true])
+    #expect(intake.level(at: 10.07) == 0)
   }
 
   @Test func theBarsRiseWithTheMicrophoneAlone() {

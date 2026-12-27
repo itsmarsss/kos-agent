@@ -923,6 +923,19 @@ describe("what the owner said", () => {
   });
 });
 
+describe("a recognizer given up on", () => {
+  it("is let go of, so nothing of it listens on, and what was heard goes", async () => {
+    const { machine, speech, timers, sent, state } = voice();
+    machine.press();
+    await settle();
+    speech.say("water the plants");
+    machine.press();
+    expect([state(), speech.finishes, speech.cancels]).toEqual(["finishing", 1, 0]);
+    timers.fire();
+    expect([sent, state(), speech.cancels]).toEqual([["water the plants"], "idle", 1]);
+  });
+});
+
 describe("what listens", () => {
   it("hears Chrome's words as they come, begins again after silence, and says why it failed", async () => {
     const made: FakeChrome[] = [];
