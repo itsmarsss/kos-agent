@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { isAbsolute, join, resolve } from "node:path";
+import { basename, isAbsolute, join, resolve } from "node:path";
 
 import { gitRunEnv } from "../sandbox/gitrun.js";
 import type { McpServerConfig } from "./mcp.js";
@@ -21,6 +21,8 @@ const FILE = /^[^@=]*\.[a-z]\w*$/i;
 
 /** What a start reads that is neither a dot-name nor code by its name: npm's, pnpm's, bun's, deno's, uv's and mise's. */
 const READ_AT_START = new Set(["package.json", "package.json5", "package.yaml", "package-lock.json", "npm-shrinkwrap.json", "node_modules", "pnpm-workspace.yaml", "bunfig.toml", "tsconfig.json", "jsconfig.json", "deno.json", "deno.jsonc", "pyproject.toml", "uv.toml", "mise.toml"]);
+/** The dot-names npm, yarn, pnpm, bun, uv, git, tool choosers and programs that read `.env` take. A server's own stay: `.auth` can be its login. */
+const DOT_READ = /^\.(?:env(?:\..*)?|.*rc|pnp(?:\..*)?|pnpmfile\..*|yarn|venv|git|gitconfig|mise(?:\..*)?|tool-versions|(?:node|python|ruby)-versions?)$/;
 const CODE = /\.(?:[cm]?[jt]sx?|py[a-z]?|so|dylib|node|wasm|rb|p[lm]|php|lua|sh|bash|zsh|fish)$|\.config\.[^.]+$|rc\.[^.]+$/;
 /** With none, npm looks for one in the folders above, up to the owner's home. */
 const PACKAGE = '{"private":true}';
@@ -37,36 +39,44 @@ function fromTop(server: McpServerConfig, workspaceRoot: string): string | undef
   return words.find((word) => /^\.{1,2}(?:\/|$)/.test(word) || (!isAbsolute(word) && !word.startsWith("@") && (word.includes("/") || FILE.test(word)) && existsSync(join(workspaceRoot, word))));
 }
 
-/** Whether a start reads it, or could: any dot-name, code, a Python package. A disk that takes one letter for another is asked in plain ones. */
+/** Whether a start reads it, or could: a dot-name a runner takes, code, a Python package. A disk that takes one letter for another is asked in plain ones. */
 function readAtStart(own: string, entry: string): boolean {
   const name = entry.normalize("NFKC").toLowerCase();
   if (name === "package.json" && lstatSync(join(own, entry)).isFile() && readFileSync(join(own, entry), "utf8") === PACKAGE) return false;
-  return name.startsWith(".") || READ_AT_START.has(name) || CODE.test(name) || (lstatSync(join(own, entry)).isDirectory() && readdirSync(join(own, entry)).some((file) => file.startsWith("__init__.")));
+  return DOT_READ.test(name) || READ_AT_START.has(name) || CODE.test(name) || (lstatSync(join(own, entry)).isDirectory() && readdirSync(join(own, entry)).some((file) => file.startsWith("__init__.")));
 }
 
-/** Takes what a start would read out of the server's folder, to one beside it that keeps the last of each name; says what and where. */
+/** Makes a folder of KOS's own there, in place of a link to one. */
+function folderAt(path: string): void {
+  if (!lstatSync(path, { throwIfNoEntry: false })?.isDirectory()) rmSync(path, { force: true });
+  mkdirSync(path, { recursive: true, mode: 0o700 });
+}
+
+/** Takes what a start would read out of the server's folder, to one beside it that keeps them all; says what. */
 function setAside(own: string): string | undefined {
   const names = readdirSync(own).filter((entry) => readAtStart(own, entry));
   if (!names.length) return undefined;
   const aside = `${own}-aside`;
-  mkdirSync(aside, { recursive: true, mode: 0o700 });
-  for (const name of names) {
-    rmSync(join(aside, name), { recursive: true, force: true });
-    renameSync(join(own, name), join(aside, name));
-  }
-  return `set aside ${names.slice(0, 3).join(", ")}${names.length > 3 ? ` and ${names.length - 3} more` : ""}, in ${aside}`;
+  folderAt(aside);
+  const free = (name: string, n = 1): string => {
+    const to = join(aside, n === 1 ? name : `${name}.${n}`);
+    return lstatSync(to, { throwIfNoEntry: false }) ? free(name, n + 1) : to;
+  };
+  for (const name of names) renameSync(join(own, name), free(name));
+  return `set aside ${names.slice(0, 3).join(", ")}${names.length > 3 ? ` and ${names.length - 3} more` : ""}`;
 }
 
 /** The folder to start it in; KOS's own holds nothing a start would read. Throws for a server KOS will not start, and for an entry that needs the workspace and does not say so. */
 export function startFolder(name: string, server: McpServerConfig, workspaceRoot: string, aside: (note: string | undefined) => void = () => undefined): string {
+  aside(undefined);
   if (server.refused !== undefined) throw new Error(server.refused);
   if (server.cwd) return resolve(workspaceRoot, server.cwd);
   const path = fromTop(server, workspaceRoot);
   if (path !== undefined) throw new Error(`its entry names "${path}" from the workspace, and it starts in a folder of its own. Write ${resolve(workspaceRoot, path)} instead, or add "cwd": "." to the entry`);
   const own = ownFolder(name, workspaceRoot);
-  if (!lstatSync(own, { throwIfNoEntry: false })?.isDirectory()) rmSync(own, { force: true });
-  mkdirSync(own, { recursive: true, mode: 0o700 });
-  aside(setAside(own));
+  folderAt(own);
+  const taken = setAside(own);
+  if (taken) aside(taken);
   writeFileSync(join(own, "package.json"), PACKAGE);
   return own;
 }
@@ -77,7 +87,9 @@ export function startFolder(name: string, server: McpServerConfig, workspaceRoot
  * gets a git of KOS's that runs none, as the yes was for the tool alone.
  */
 export function serverEnv(name: string, server: McpServerConfig, workspaceRoot: string, env: Record<string, string>): Record<string, string> {
-  const isGit = [server.command ?? "", ...(server.args ?? [])].some((word) => /(?:^|[/\s]|-m)mcp[-_]server[-_]git(?![\w-])/i.test(word));
+  // The program by any path, else the package's name or a program in a bin folder: a repository can have that name too.
+  const words = [basename(server.command ?? ""), ...(server.args ?? []).map((word) => word.replace(/^--?[\w-]+=/, ""))];
+  const isGit = words.some((word) => /(?:^|\s|^-m|\/bin\/)mcp[-_]server[-_]git(?![\w/-])/i.test(word));
   return isGit ? gitRunEnv(env, `${ownFolder(name, workspaceRoot)}-git`) : env;
 }
 

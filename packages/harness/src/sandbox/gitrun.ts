@@ -3,7 +3,7 @@ import { chmodSync, mkdirSync, readdirSync, rmSync, symlinkSync, writeFileSync }
 import { delimiter, join } from "node:path";
 
 import { findProgram } from "./env.js";
-import { gitHoldEnv } from "./githold.js";
+import { gitHoldEnv, gitSince } from "./githold.js";
 
 /**
  * Git for a server that runs it in any repository it is given.
@@ -32,7 +32,7 @@ const PINNED: ReadonlyArray<readonly [string, string]> = [
 const NAMED: ReadonlyArray<readonly [string, string]> = [
   ["filter.*.clean | filter.*.smudge | filter.*.process", ""],
   ["filter.*.required | diff.*.cachetextconv | pager.*", "false"],
-  ["diff.external | diff.*.command | trailer.*.command | trailer.*.cmd", "true"],
+  ["diff.external | diff.*.command | hook.*.command | trailer.*.command | trailer.*.cmd", "true"],
   ["diff.*.textconv", "cat"],
   ["merge.*.driver", "git merge-file %A %O %B"],
 ];
@@ -46,7 +46,7 @@ function script(git: string, folder: string, path: string): string {
   return `#!/bin/sh
 # KOS's own, written at each start of a server that runs git (sandbox/gitrun.ts).
 git=${quoted(git)}
-unset GIT_CONFIG_PARAMETERS
+unset GIT_CONFIG_PARAMETERS GIT_CONFIG
 export GIT_EXEC_PATH=${quoted(folder)}
 ${vars.map(([name, value]) => `export ${name}=${quoted(value)}`).join("\n")}
 n=\${GIT_CONFIG_COUNT:-0}
@@ -103,18 +103,24 @@ exec "$git" "$@"
 `;
 }
 
-/** An environment whose git is one of KOS's own, made in `folder`; as it was when it has no git. */
+/** An environment whose git is one of KOS's own, made in `folder`. Throws where that cannot be: never git as it is. */
 export function gitRunEnv(env: Record<string, string>, folder: string): Record<string, string> {
   const path = env.PATH ?? "";
   const git = findProgram("git", path);
-  const real = git ? spawnSync(git, ["--exec-path"], { encoding: "utf8", env: { PATH: path }, timeout: 5000 }).stdout?.trim() : undefined;
-  if (!git || !real) return env;
+  if (!git) throw new Error("git is not installed here");
+  const ask = (word: string): string => {
+    const run = spawnSync(git, [word], { encoding: "utf8", env: { PATH: path }, timeout: 5000 });
+    return run.status === 0 ? run.stdout.trim() : "";
+  };
+  const real = ask("--exec-path");
+  if (!real) throw new Error("git cannot be held: it does not say where its programs are");
+  const version = ask("--version");
+  // From then on it takes settings from the environment.
+  if (!gitSince(version, 31)) throw new Error(`${version.replace(" version", "") || "git"} cannot be held: it takes 2.31 or later`);
   rmSync(folder, { recursive: true, force: true });
   mkdirSync(folder, { recursive: true, mode: 0o700 });
   for (const entry of readdirSync(real)) if (entry !== "git") symlinkSync(join(real, entry), join(folder, entry));
   writeFileSync(join(folder, "git"), script(git, folder, path));
   chmodSync(join(folder, "git"), 0o700);
-  // Read over any pin, so the entry's own cannot undo one.
-  const { GIT_CONFIG_PARAMETERS: _, ...rest } = env;
-  return { ...rest, PATH: `${folder}${delimiter}${path}`, GIT_PYTHON_GIT_EXECUTABLE: join(folder, "git") };
+  return { ...env, PATH: `${folder}${delimiter}${path}`, GIT_PYTHON_GIT_EXECUTABLE: join(folder, "git") };
 }
