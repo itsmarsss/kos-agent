@@ -22,6 +22,7 @@ import { HandFrames } from "./handframes.js";
 import { FILLED_PAGE, TAINTS_KEY, editsField, fillField, focusedOn, heldNow, heldRefusal, hiddenValues, marked, maskedShot, movedWithin, readMasks, readPut, readTaints, typesText, type Reach, type SecretPut, type Send, type Shot, type TabTaint } from "./secret.js";
 import { SentFrom } from "./sentfrom.js";
 import { Session, type EndReason, type PageInput } from "./session.js";
+import { liftsStop } from "./chat.js";
 import { DEFAULTS, SENT_THEME_KEY, asksFirst, afterAllowed, afterEndSaid, asksAfterStop, grantCovers, isHidden, originOf, readChosen, readStops, readSettings, siteOf, storedOf, themeOf, withGrant, withoutGrant, type Chosen, type Stops, type ExtensionSettings } from "./settings.js";
 import { VoiceHold } from "./voicehold.js";
 import { ChordHand, LATE_MS, chordHas } from "./talkchord.js";
@@ -2027,8 +2028,7 @@ async function fromPanel(panel: Panel, message: Record<string, unknown>): Promis
       // The owner's own words to this KOS, typed in this Chrome's panel: what lifts a Stop (asksAfterStop). Only
       // when the panel says they were typed: words a microphone heard may be the room's, and a send that does not
       // say lifts nothing.
-      // Nor does /trust: it loosens one thing, not two.
-      if (to && message["typed"] === true && !/^\/trust\b/.test(text)) {
+      if (to && message["typed"] === true && liftsStop(text)) {
         stops = { ...stops, saidAt: { ...stops.saidAt, [to]: Date.now() } };
         await saveStops();
       }

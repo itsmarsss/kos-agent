@@ -146,6 +146,11 @@ export function isCommand(said: string): boolean {
   return word !== undefined && PANEL_COMMANDS.some((c) => c.name === word);
 }
 
+/** Whether words typed to a KOS lift a Stop pressed on it: all but /trust, in any case, as KOS reads it, which loosens one thing, not two. */
+export function liftsStop(said: string): boolean {
+  return !/^\/trust(\s|$)/i.test(said.trim());
+}
+
 /**
  * The owner's words, sent. A command (/new, /switch) is never in the chat's
  * words, so it waits for nothing but its answer. The turn already running

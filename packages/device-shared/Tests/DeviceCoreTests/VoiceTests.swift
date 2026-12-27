@@ -314,7 +314,10 @@ struct VoiceRulesTests {
     #expect(VoiceCommand.liftsStop(spoken: false, words: "go on"))
     #expect(!VoiceCommand.liftsStop(spoken: true, words: "go on"))
     // A chat trusted again loosens that alone.
-    #expect(!VoiceCommand.liftsStop(spoken: false, words: "/trust"))
+    for words in ["/trust", "/TRUST", "/Trust now", " /trust", "/trust\nnow"] {
+      #expect(!VoiceCommand.liftsStop(spoken: false, words: words), "\(words)")
+    }
+    #expect(VoiceCommand.liftsStop(spoken: false, words: "/trusty"))
   }
 
   @Test func theTalkKeyIsKOSsOnlyWhileItHoldsIt() {
