@@ -1759,14 +1759,15 @@ export class UnreadError extends Error {
   }
 }
 
-export async function readRefusal(res: Response, path: string): Promise<{ message: string; field?: string; problem?: NameProblem; unread?: string }> {
+export async function readRefusal(res: Response, path: string): Promise<{ message: string; field?: string; problem?: NameProblem; unread?: string; retryMs?: number }> {
   const text = await res.text();
   try {
-    const body = JSON.parse(text) as { error?: unknown; field?: unknown; problem?: unknown; unread?: unknown };
+    const body = JSON.parse(text) as { error?: unknown; field?: unknown; problem?: unknown; unread?: unknown; retryMs?: unknown };
     if (typeof body.error === "string" && body.error.trim()) {
       return {
         message: body.error,
         ...(typeof body.unread === "string" ? { unread: body.unread } : {}),
+        ...(typeof body.retryMs === "number" ? { retryMs: body.retryMs } : {}),
         ...(typeof body.field === "string" ? { field: body.field } : {}),
         ...(typeof body.problem === "string" ? { problem: body.problem as NameProblem } : {}),
       };

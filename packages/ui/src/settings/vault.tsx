@@ -6,6 +6,8 @@ import { hrefFor } from "../routes.js";
 import { MISMATCH, typedTwice } from "../secretparts.js";
 import { refusal, secretsApi } from "../secrets.js";
 import { scrubbedWords, unlocksWords } from "../secretstate.js";
+import { UnlockForm, VaultRow } from "../VaultUnlock.js";
+import { useSettings } from "./data.js";
 import { Row } from "./rows.js";
 
 /**
@@ -53,17 +55,38 @@ export function VaultCard({ vault, onChanged }: { vault: VaultStatus | null; onC
     <SettingsCard title="Vault" action={pill}>
       {vault?.state === "ready" ? (
         <OpenVault vault={vault} onChanged={onChanged} />
-      ) : (
+      ) : vault?.state === "locked" ? (
         <>
-        <SettingRow label={vault?.state === "locked" ? "Locked" : "No vault yet"}>
-          <a className={`btn btn--sm${vault?.state === "locked" ? " btn--primary" : ""}`} href={SECRETS}>
-            {vault?.state === "locked" ? "Unlock" : "Set up"}
+          <div className="settings-card-body">
+            <UnlockForm status={vault} onDone={onChanged} />
+          </div>
+          <LoginUnlock vault={vault} onChanged={onChanged} />
+        </>
+      ) : (
+        <SettingRow label="No vault yet">
+          <a className="btn btn--sm" href={SECRETS}>
+            Set up
           </a>
         </SettingRow>
-        {vault?.state === "locked" && <LoginUnlock vault={vault} onChanged={onChanged} />}
-        </>
       )}
     </SettingsCard>
+  );
+}
+
+/** Where a tab keeps something in the vault and it is locked: opened there, and the tab read again. */
+export function VaultNeeded({ label, description }: { label?: string; description?: string }): ReactElement | null {
+  const { vault, reload, reloadVault } = useSettings();
+  if (vault?.state !== "locked") return null;
+  return (
+    <VaultRow
+      status={vault}
+      {...(label ? { label } : {})}
+      {...(description ? { description } : {})}
+      onDone={() => {
+        reloadVault();
+        reload();
+      }}
+    />
   );
 }
 
@@ -197,12 +220,12 @@ function LoginUnlock({ vault, onChanged }: { vault: VaultStatus; onChanged: () =
     if (ok) setOpen(false);
   };
   const locked = vault.state !== "ready";
-  const device = vault.devices?.[0];
+  const device = vault.devices?.find((d) => !d.unpaired) ?? vault.devices?.[0];
   const why = device ? undefined : !vault.mac ? "No computer use here." : !vault.slots.includes("passphrase") ? "Set a passphrase first." : "reason" in vault.mac ? vault.mac.reason : undefined;
   const form = (which: "login-on" | "login-off"): ReactNode => (
       <VaultForm
         label={which === "login-on" ? "Unlock at login" : "Turn off unlock at login"}
-        hint={which === "login-on" ? "Opens at login on this Mac." : "Asks for the passphrase after each start."}
+        hint={which === "login-on" ? "Opens at login on this Mac." : "Passphrase after each start."}
         error={step.error}
         onSubmit={(f) => {
           const { passphrase } = takeSecretValues(f);
@@ -228,7 +251,7 @@ function LoginUnlock({ vault, onChanged }: { vault: VaultStatus; onChanged: () =
       label="Unlock at login"
       scope="mac-host"
       onVm="explain"
-      description={device ? `On, ${device.name}` : (why ?? `Off; KOS for Mac on ${vault.mac && "name" in vault.mac ? vault.mac.name : "this Mac"} can open it`)}
+      description={device ? (device.unpaired ? `${device.name}, not paired` : `On, ${device.name}`) : (why ?? `Off; KOS for Mac on ${vault.mac && "name" in vault.mac ? vault.mac.name : "this Mac"} can open it`)}
       explain="On this VM it opens with its passphrase."
       {...(open && !locked ? { below: form(device ? "login-off" : "login-on") } : {})}
     >

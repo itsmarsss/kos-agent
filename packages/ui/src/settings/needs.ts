@@ -11,7 +11,7 @@ export interface NeedItem {
   title: string;
   detail: string;
   /** Where to go to act, or what to do here. */
-  action: { label: string; href: string } | { label: string; run: "resume" };
+  action: { label: string; href: string } | { label: string; run: "resume" | "unlock" };
 }
 
 /** An account that cannot be read until the owner does something in it. */
@@ -37,8 +37,8 @@ export function needsYou(d: Pick<SettingsData, "accounts" | "vault" | "status" |
     out.push({
       id: "vault",
       title: "The vault is locked",
-      detail: onMacHost(d.host) ? "Keys and saved logins wait until it opens." : "Keys and saved logins wait until it opens. On this VM it opens with its passphrase after each restart.",
-      action: { label: "Unlock", href: hrefFor({ name: "secrets" }) },
+      detail: "Keys and saved logins wait until it opens.",
+      action: { label: "Unlock", run: "unlock" },
     });
   }
   if (!d.payload.envWritable) {

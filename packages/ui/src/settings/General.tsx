@@ -11,6 +11,7 @@ import { useSettings } from "./data.js";
 import { needsYou } from "./needs.js";
 import { Note, Row, TextRow } from "./rows.js";
 import { onMacHost } from "./scope.js";
+import { VaultNeeded } from "./vault.js";
 
 /** Where a rule the owner states lives: Memory for every chat, a chat's Brief for one. */
 export const STANDING_RULES_HINT = "“Never message me after 10pm” lives in Memory, pinned so every chat reads it; a rule for one chat, in its Brief.";
@@ -107,7 +108,9 @@ export function GeneralTab(): ReactElement {
       />
       {needs.length > 0 && (
         <SettingsCard title="Needs you">
-          {needs.map((n) => (
+          {needs.map((n) => "run" in n.action && n.action.run === "unlock" ? (
+            <VaultNeeded key={n.id} label={n.title} description={n.detail} />
+          ) : (
             <SettingRow key={n.id} label={n.title} description={n.detail}>
               {"href" in n.action ? (
                 <a className={`btn btn--sm${n.id.startsWith("account:") ? " btn--primary" : ""}`} href={n.action.href}>

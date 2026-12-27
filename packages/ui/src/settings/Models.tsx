@@ -11,6 +11,7 @@ import { ClaudeCodeRow } from "./ClaudeCodeRow.js";
 import { useSettings } from "./data.js";
 import { SecretRow, TextRow } from "./rows.js";
 import { TaskSheet, type TaskKey } from "./TaskSheet.js";
+import { VaultNeeded } from "./vault.js";
 
 /**
  * Which models KOS thinks with. The chat engine first, since it decides what
@@ -202,6 +203,7 @@ export function ModelsTab(): ReactElement {
         ))}
       </SettingsCard>
       <SettingsCard title="Provider keys">
+        <VaultNeeded />
         {keys.map((k) => {
           const meta = s.payload.secrets[k]!;
           return (

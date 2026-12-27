@@ -7447,11 +7447,21 @@ img.ov-shape { object-fit: fill; }
 .secret-rows { display: flex; flex-direction: column; gap: 18px; min-width: 0; outline: none; }
 /* Kept and used nowhere: said in the row's meta as what to do. */
 .secret-unused { color: var(--warn); }
-/* The passphrase in the bar's details card, under its facts. */
-.secret-unlock { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
-.secret-unlock:empty { display: none; }
-.secret-unlock form { display: flex; flex-direction: column; gap: 8px; }
-.secret-unlock .hint { margin: 0; line-height: 1.45; }
+.new-secret { display: contents; }
+/* The vault opened (VaultUnlock.tsx): the passphrase and Unlock on one line, and what there is to say under both, so it moves neither. */
+.vault-unlock { display: flex; flex-direction: column; gap: 8px; width: 100%; max-width: 22rem; min-width: 0; }
+.vault-unlock-row { display: flex; align-items: stretch; gap: 8px; }
+.vault-unlock-row > .passphrase { flex: 1; min-width: 0; }
+/* As tall as the field it stands beside, on a phone too, where a button alone is drawn compact. */
+.vault-unlock-row > .btn { flex: none; height: auto; padding-block: 0; }
+.vault-unlock-line { margin: 0; color: var(--muted); font-size: var(--text-sm); line-height: 1.45; overflow-wrap: anywhere; }
+.vault-unlock-line.field-error { color: var(--danger); }
+/* The page while it is locked: hung from the top, not its middle, so a line that comes under it moves nothing and a phone's keyboard covers nothing. */
+.vault-locked { display: flex; flex-direction: column; align-items: center; gap: 10px; padding-block: clamp(28px, 14vh, 150px) 28px; color: var(--muted); }
+.vault-locked-title { margin: 0 0 8px; color: var(--text); font-size: var(--text-lg); font-weight: 600; }
+.vault-locked .vault-unlock-line { text-align: center; }
+/* The line's room, kept while there is none, so what is listed under it stays put. */
+.vault-locked .vault-unlock:not(:has(.vault-unlock-line))::after { content: ""; height: calc(var(--text-sm) * 1.45); }
 /* A change that lets a secret do more, asked before it is sent: the change, then Cancel and Allow. */
 .secret-allow { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent); border-radius: var(--r-sm); background: var(--warn-dim); }
 .secret-allow-words { margin: 0; color: var(--text); font-size: var(--text-base); line-height: 1.45; overflow-wrap: anywhere; }

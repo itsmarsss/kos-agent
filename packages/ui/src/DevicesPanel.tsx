@@ -2,7 +2,7 @@ import { timeWords } from "@kos/shared";
 import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
 import { HowTo, Pill, SettingRow, SettingsCard, SettingsLoading, StatusStrip, Switch, toast, type ToastHandle, type Tone } from "@kos/kit";
 
-import type { SecretSummary } from "@kos/shared";
+import type { SecretSummary, VaultStatus } from "@kos/shared";
 
 import { api, type ComputerSettings, type DeviceBuild, type DeviceCode, type LanStatus, type PairedDevice, type PushSettings, type PushStatus } from "./api.js";
 import { CommandLine } from "./kit.js";
@@ -12,6 +12,7 @@ import { Select } from "./Select.js";
 import { useScope } from "./settings/data.js";
 import { MenuRow, Row } from "./settings/rows.js";
 import { onMacHost } from "./settings/scope.js";
+import { VaultRow } from "./VaultUnlock.js";
 
 /**
  * The computers KOS may use, and pairing one: Settings' Devices tab.
@@ -246,13 +247,16 @@ export function deviceMeta(d: PairedDevice, now = Date.now()): string {
  */
 function PushRules({ push, onSave }: { push: PushStatus; onSave: (patch: Partial<PushSettings>, words: string) => void }): ReactElement {
   const [secrets, setSecrets] = useState<SecretSummary[]>([]);
+  const [vault, setVault] = useState<VaultStatus | null>(null);
+  useEffect(() => void secretsApi.status().then(setVault, () => undefined), []);
   useEffect(() => {
     void secretsApi.list().then((all) => setSecrets(all.filter((s) => s.source === "vault" && (s.kind === "note" || s.kind === "apikey"))), () => setSecrets([]));
-  }, []);
+  }, [vault?.state]);
+  const locked = vault?.state === "locked";
   const fromEnv = push.source === "env";
   const p = push.settings;
   const options = [{ value: "", label: "None" }, ...secrets.map((s) => ({ value: s.handle, label: s.label, hint: s.handle }))];
-  if (p.secret && !secrets.some((s) => s.handle === p.secret)) options.push({ value: p.secret, label: p.secret, hint: "not in the vault" });
+  if (p.secret && !secrets.some((s) => s.handle === p.secret)) options.push({ value: p.secret, label: p.secret, ...(locked ? {} : { hint: "not in the vault" }) });
   return (
     <>
       <SettingRow label="Phone notifications" pills={<Pill tone={push.problem ? "warn" : push.configured ? "ok" : "muted"}>{push.problem ? "Not working" : push.configured ? "On" : "Off"}</Pill>} description={pushStanding(push)}
@@ -267,6 +271,7 @@ function PushRules({ push, onSave }: { push: PushStatus; onSave: (patch: Partial
           </HowTo>
         }
       />
+      {locked && <VaultRow status={vault} onDone={setVault} />}
       <SettingRow label="APNs key" wide>
         <Select label="APNs key" value={p.secret} options={options} disabled={fromEnv} onChange={(secret) => onSave({ secret }, secret ? "APNs key chosen" : "APNs key cleared")} />
       </SettingRow>

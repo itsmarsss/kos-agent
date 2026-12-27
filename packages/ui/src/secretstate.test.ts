@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { SecretSummary } from "@kos/shared";
 
-import { askChangeWords, askWidens, inUse, kindCounts, opensByPassphrase, placeChangeWords, placesAdded, placesOf, secretShown, whereWords, withSecret, type AskRule } from "./secretstate.js";
+import { askChangeWords, askWidens, inUse, kindCounts, lockedWords, opensByPassphrase, placeChangeWords, placesAdded, placesOf, secretShown, unlocksWords, whereWords, withSecret, type AskRule } from "./secretstate.js";
 
 const secret = (handle: string, label: string, over: Partial<SecretSummary> = {}): SecretSummary => ({
   handle,
@@ -58,6 +58,20 @@ describe("a locked vault", () => {
     expect(opensByPassphrase({ state: "locked", slots: ["keyfile"], scrubbed: 0 })).toBe(false);
     expect(opensByPassphrase({ state: "locked", slots: ["passphrase"], scrubbed: 0, problem: "tampered" })).toBe(false);
     expect(opensByPassphrase({ state: "ready", slots: ["passphrase"], scrubbed: 0 })).toBe(false);
+  });
+
+  it("names a Mac as a way in only while it is paired", () => {
+    const both = { state: "locked", slots: ["passphrase", "device"], scrubbed: 0 } as const;
+    expect(unlocksWords({ ...both, slots: [...both.slots], devices: [{ id: "s2", name: "Studio Mac" }] })).toBe("At login on Studio Mac, or by passphrase");
+    expect(unlocksWords({ ...both, slots: [...both.slots], devices: [{ id: "s2", name: "Studio Mac", unpaired: true }] })).toBe("By passphrase");
+  });
+
+  it("says nothing while it only waits, and else the one thing there is to know", () => {
+    expect(lockedWords({ state: "locked", slots: ["passphrase"], scrubbed: 0, masking: "there is no scrub index" })).toBeNull();
+    expect(lockedWords({ state: "locked", slots: ["passphrase", "device"], scrubbed: 0, atLogin: "KOS for Mac did not open the vault (Studio Mac: it is asleep)" })).toBe("KOS for Mac did not open the vault (Studio Mac: it is asleep).");
+    expect(lockedWords({ state: "locked", slots: ["keyfile"], scrubbed: 0, problem: "the key file does not open this vault" })).toBe("No passphrase is set. The key file does not open this vault.");
+    expect(lockedWords({ state: "locked", slots: ["keyfile"], scrubbed: 0 })).toBe("No passphrase is set. Its key file opens it.");
+    expect(lockedWords({ state: "locked", slots: [], scrubbed: 0, problem: "the vault file does not read." })).toBe("The vault file does not read.");
   });
 });
 
