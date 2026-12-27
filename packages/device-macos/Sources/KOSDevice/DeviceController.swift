@@ -191,7 +191,7 @@ final class DeviceController {
 
   /// "Pause KOS on this Mac" refuses everything KOS asks of this Mac, in a session or out of one.
   private func refuseWhilePaused() throws {
-    if settings.pausedHere { throw DeviceError(.denied, "KOS is paused on this Mac. The owner turns it back on in KOS for Mac.") }
+    if settings.pausedHere { throw DeviceError(.pausedHere, "KOS is paused on this Mac. The owner turns it back on in KOS for Mac.") }
   }
 
   /// The lock ended what was live (`ownerLeft`); a standing grant does not start it again behind the lock.
