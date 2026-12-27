@@ -410,6 +410,30 @@ describe("the consent a yes gives a job", () => {
     await new Decisions(firstAfterJob.d).approve(5, "owner", { remember: true, surface: "dashboard" });
     expect(kept).toEqual([rule]);
   });
+
+  it("is judged as its turn comes: nothing for a job gone by then, whose id is another's, or for a chat gone or a tool that refuses as it is about to run", async () => {
+    const asked = ask({ args: JSON.stringify({ url: "https://api.example/x" }), conversationId: "c1" });
+    const kept: unknown[] = [];
+    let jobMade = 100;
+    let gone = false;
+    let refused: string | undefined;
+    let meanwhile = (): void => undefined;
+    const say = async () => {
+      const { d } = deps(asked, false, { jobMadeAt: () => jobMade, chatGone: () => gone, permissions: { add: (r) => void kept.push(r) }, queue: { enqueue: async (work) => (meanwhile(), work()) } });
+      return new Decisions({ ...d, registry: { ...d.registry, refusal: async () => (duringRefusal(), refused) } }).approve(5, "owner", { remember: true, surface: "dashboard" });
+    };
+    let duringRefusal = (): void => undefined;
+    meanwhile = () => void (jobMade = 300);
+    expect(await say()).toMatchObject({ ok: true, remembered: false });
+    [jobMade, meanwhile, duringRefusal] = [100, () => undefined, () => void (gone = true)];
+    expect(await say()).toMatchObject({ ok: false, lapsed: true });
+    [gone, duringRefusal, refused] = [false, () => undefined, "not from here"];
+    expect(await say()).toMatchObject({ isError: true, remembered: false });
+    expect(kept).toEqual([]);
+    refused = undefined;
+    expect(await say()).toMatchObject({ ok: true, remembered: true });
+    expect(kept).toEqual([rule]);
+  });
 });
 
 describe("an ask as good as full access", () => {
