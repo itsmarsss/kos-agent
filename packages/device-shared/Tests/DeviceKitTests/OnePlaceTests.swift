@@ -365,6 +365,19 @@ struct OnePlaceTests {
     #expect(model.draft == "yes" && !model.working)
   }
 
+  /// The turn on words the chat has already fails: one said meanwhile is KOS's to run still.
+  @Test func aFailedTurnGivesBackNoOtherOnItsWay() {
+    let model = ChatModel()
+    show(model, [("yes", 5)], answered: false)
+    model.say("and the lawn")
+    model.status(taken: true, story: nil, error: nil, said: "and the lawn", conversation: "a")
+    model.status(taken: false, story: .some(nil), error: "The model failed.", said: "yes", conversation: "a")
+    #expect(model.draft.isEmpty && model.sending == ["and the lawn"] && model.working && model.error == "The model failed.")
+    // One that names no words gives back all that was on its way.
+    model.status(taken: false, story: .some(nil), error: "why", conversation: "a")
+    #expect(model.draft == "and the lawn" && model.sending.isEmpty && !model.working)
+  }
+
   /// Off the wire, as KOS says it.
   private func tell(_ model: ChatModel, since: Int) throws {
     let params = #"{"chat":"a","conversation":"a","said":"yes","taken":true,"command":false,"held":false,"since":\#(since)}"#

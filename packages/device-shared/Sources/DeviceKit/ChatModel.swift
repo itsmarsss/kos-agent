@@ -939,6 +939,13 @@ public final class ChatModel: ObservableObject {
     self.held = error == nil && story != .some(nil) && held
     if let error {
       self.error = error
+      // A turn on words the chat has already: what else is on its way is not in it.
+      if let said, !sending.contains(said), had[place(of: self.conversation)]?.said.contains(where: { $0.words == said }) == true {
+        stories.removeAll { $0.said == said }
+        live.removeAll { $0.said == said }
+        working = !stories.isEmpty || !owed.isEmpty
+        return
+      }
       working = false
       stories = []
       live = []
