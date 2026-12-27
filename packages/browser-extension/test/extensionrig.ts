@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { createPublicKey, generateKeyPairSync, randomBytes, sign, verify, type KeyObject } from "node:crypto";
-import { cpSync, existsSync, mkdtempSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -243,6 +243,9 @@ export async function startFrom(dist: string): Promise<void> {
   site = `http://127.0.0.1:${(pages.address() as AddressInfo).port}`;
 
   profile = mkdtempSync(join(tmpdir(), "kos-extension-"));
+  // Developer mode is on, as wherever it is loaded unpacked: without it Chrome disables such an extension as it reloads itself.
+  mkdirSync(join(profile, "Default"));
+  writeFileSync(join(profile, "Default", "Preferences"), JSON.stringify({ extensions: { ui: { developer_mode: true } } }));
   const port = 9800 + Math.floor(Math.random() * 100);
   chrome = spawn(CHROME!, ["--headless=new", `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, "--enable-unsafe-extension-debugging", "--no-first-run", "--use-mock-keychain", "about:blank"], { stdio: "ignore", detached: true });
   let version: { webSocketDebuggerUrl: string } | undefined;
