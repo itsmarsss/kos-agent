@@ -351,7 +351,7 @@ describe("the leak suite: no secret or code escapes any surface", { timeout: 90_
       inference,
       extraModules: [module],
       profileOverrides: { name: "Kenny", timezone: "UTC" },
-      chrome: { port: 1, exists: () => false },
+      chrome: { exists: () => false },
       // As the host wires it: a secret's ask is told to the chat surfaces, never asked there; every device panel is asked.
       onApprovalRequested: (action) => {
         const request = asked(action);

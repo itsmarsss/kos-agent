@@ -2,12 +2,11 @@ import { mkdtempSync, mkdirSync, readFileSync, existsSync, writeFileSync } from 
 import { rm } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { createServer as createHttpServer, type Server } from "node:http";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { CdpClient, ChromeHost, probeArtifact, sweepProfiles, type CdpEvent, type CdpSocket, type ProbeResult } from "@kos/browser";
+import { CdpClient, ChromeHost, probeArtifact, sweepProfiles, type CdpEvent, type ProbeResult } from "@kos/browser";
 import { WebSocket } from "ws";
 
 import { artifactAssets, colourOf, fontById, fontFaceCss, fontStackVars, pageDocument, sameGround, wrapperDocument, type HtmlPage } from "@kos/shared";
@@ -256,16 +255,6 @@ const CLOSED = "the check's Chrome was closed as it started";
 /** A throwaway profile deleted, retried while Chrome's last writes settle; never an error. */
 const removeProfile = (profile: string): Promise<void> => rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }).catch(() => undefined);
 
-const freePort = (): Promise<number> =>
-  new Promise((ok, fail) => {
-    const s = createServer();
-    s.once("error", fail);
-    s.listen(0, "127.0.0.1", () => {
-      const port = (s.address() as { port: number }).port;
-      s.close(() => ok(port));
-    });
-  });
-
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
 export class ArtifactChecker {
@@ -391,21 +380,18 @@ export class ArtifactChecker {
     try {
       // Sealed: it draws what KOS did not write, so it reaches nothing but the port KOS serves its documents on.
       const loopback = await this.servePort();
-      const port = await freePort();
       if (closed()) throw new Error(CLOSED);
       chrome = this.chrome = new ChromeHost({
-        port,
         profileDir: profile,
         ...(this.options.exists ? { exists: this.options.exists } : {}),
         launch: () => ({ ...(binary ? { binary } : {}), windowSize: { width: 1280, height: 800 }, sealed: { loopback: [loopback] } }),
       });
-      const url = await chrome.ensure();
+      const line = await chrome.ensure();
       if (closed()) throw new Error(CLOSED);
-      const client = (cdp = new CdpClient((u) => new WebSocket(u) as unknown as CdpSocket));
-      await client.dial(url, () => {
+      const client = (cdp = new CdpClient());
+      client.attach(line, () => {
         if (this.cdp === client) this.cdp = undefined;
       });
-      if (closed()) throw new Error(CLOSED);
       this.cdp = client;
     } catch (err) {
       if (closed()) {

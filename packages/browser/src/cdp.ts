@@ -2,7 +2,7 @@
  * A thin Chrome DevTools Protocol client.
  *
  * KOS's eyes on the browser are Chrome's own: a tab list, a screencast of
- * any tab, and input to any tab, all over one WebSocket to the browser.
+ * any tab, and input to any tab, all over one line to the browser.
  * The whole of CDP is thousands of methods; this uses a few dozen, and wants
  * nothing from a library beyond what forty lines give it: ids on requests,
  * replies matched by id, events handed on, sessions flattened so a tab's
@@ -12,10 +12,10 @@
 export interface CdpSocket {
   send(data: string): void;
   close(): void;
-  onopen: ((ev: unknown) => void) | null;
-  onmessage: ((ev: { data: unknown }) => void) | null;
-  onclose: ((ev: unknown) => void) | null;
-  onerror: ((ev: unknown) => void) | null;
+  /** Whether the browser is still at the other end. */
+  readonly open: boolean;
+  onmessage: ((ev: { data: string }) => void) | null;
+  onclose: (() => void) | null;
 }
 
 export interface CdpEvent {
@@ -29,8 +29,6 @@ export type CdpListener = (event: CdpEvent) => void;
 
 /** How long a command may wait for its reply. */
 const REPLY_MS = 15_000;
-/** How long the browser may take to answer a dial. */
-const DIAL_MS = 10_000;
 
 export class CdpClient {
   private socket: CdpSocket | null = null;
@@ -39,37 +37,18 @@ export class CdpClient {
   private readonly listeners = new Set<CdpListener>();
   private closedBy: (() => void) | null = null;
 
-  constructor(private readonly connect: (url: string) => CdpSocket) {}
-
   get open(): boolean {
     return this.socket !== null;
   }
 
-  /** Connect to the browser endpoint. Resolves on open, rejects on the first error, or when it has not opened in DIAL_MS. */
-  async dial(url: string, onClosed: () => void, timeoutMs = DIAL_MS): Promise<void> {
+  /** Speak over a line to the browser, already open. `onClosed` is told when the browser hangs up. */
+  attach(socket: CdpSocket, onClosed: () => void): void {
     if (this.socket) throw new Error("already connected");
-    const socket = this.connect(url);
+    if (!socket.open) throw new Error("the browser hung up");
     this.socket = socket;
     this.closedBy = onClosed;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    try {
-      await new Promise<void>((resolve, reject) => {
-        socket.onopen = () => resolve();
-        socket.onerror = () => reject(new Error("could not reach the browser"));
-        socket.onclose = () => {
-          reject(new Error("the browser hung up"));
-          this.dropped(socket);
-        };
-        socket.onmessage = (ev) => this.receive(ev.data);
-        timer = setTimeout(() => {
-          // Given up on, not hung up: the socket is let go without telling anyone it closed.
-          if (this.socket === socket) this.close();
-          reject(new Error("the browser did not answer"));
-        }, timeoutMs);
-      });
-    } finally {
-      clearTimeout(timer);
-    }
+    socket.onmessage = (ev) => this.receive(ev.data);
+    socket.onclose = () => this.dropped(socket);
   }
 
   close(): void {
@@ -107,10 +86,10 @@ export class CdpClient {
     });
   }
 
-  private receive(data: unknown): void {
+  private receive(data: string): void {
     let message: Record<string, unknown>;
     try {
-      message = JSON.parse(typeof data === "string" ? data : String(data)) as Record<string, unknown>;
+      message = JSON.parse(data) as Record<string, unknown>;
     } catch {
       return;
     }

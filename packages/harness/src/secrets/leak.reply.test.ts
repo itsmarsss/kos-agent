@@ -72,7 +72,7 @@ describe.each(["the API loop", "the SDK engine"] as const)("KOS's own words on %
   async function boot(vault: InstanceType<typeof Vault>): Promise<void> {
     const secrets = new SecretsRegistry();
     secrets.attachVault(vault);
-    kernel = await Kernel.boot({ rootDir: join(root, "ws"), secrets, inference, chrome: { port: 1, exists: () => false } });
+    kernel = await Kernel.boot({ rootDir: join(root, "ws"), secrets, inference, chrome: { exists: () => false } });
     kernel.settings.set(BEHAVIOUR_KEY, { engine: engine === "the SDK engine" ? "sdk" : "api" });
     writeFileSync(join(kernel.workspace.root, INPUT.path), "a picture of a table");
     kernel.progress.subscribe((e) => void live.push(e));

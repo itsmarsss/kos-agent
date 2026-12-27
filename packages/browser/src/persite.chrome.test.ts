@@ -113,7 +113,7 @@ describe.skipIf(!findChrome(undefined))("no script on a credential site", { time
     base = `http://127.0.0.1:${(site.address() as { port: number }).port}`;
     otherBase = `http://localhost:${(other.address() as { port: number }).port}`;
     scratch = mkdtempSync(join(tmpdir(), "kos-persite-"));
-    host = new ChromeHost({ port: 10_200 + Math.floor(Math.random() * 200), profileDir: join(scratch, "profile"), launch: () => ({ windowSize: { width: 1100, height: 900 } }) });
+    host = new ChromeHost({ profileDir: join(scratch, "profile"), launch: () => ({ windowSize: { width: 1100, height: 900 } }) });
     const saved = [{ text: PASSWORD, digits: false }];
     const all = [...saved, { text: ELSEWHERE, digits: false }];
     live = new BrowserLive({
@@ -132,7 +132,6 @@ describe.skipIf(!findChrome(undefined))("no script on a credential site", { time
   afterAll(async () => {
     try {
       await live?.shutdown();
-      await host?.waitGone();
     } finally {
       await host?.stop();
       for (const s of [site, other]) {

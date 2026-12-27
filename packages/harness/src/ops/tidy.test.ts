@@ -37,7 +37,7 @@ describe("tidying a project's files back into its folder", () => {
 
   beforeEach(async () => {
     root = mkdtempSync(join(tmpdir(), "kos-tidy-"));
-    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), chrome: { port: 1, exists: () => false } });
+    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), chrome: { exists: () => false } });
     for (const slug of ["school", "resume"]) kernel.manifest.createProject({ name: slug, type: "notes" });
     const owner = kernel.profile.ownerId;
     school = kernel.conversations.create({ userId: owner, title: "Mokable", projectSlug: "school" }).id;

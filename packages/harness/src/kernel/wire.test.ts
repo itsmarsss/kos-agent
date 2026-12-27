@@ -74,7 +74,7 @@ describe("the dashboard's answers over a slow link", () => {
     writeFileSync(join(ui, "index.html"), "<!doctype html><title>KOS</title>" + "<!-- pad -->".repeat(200));
     writeFileSync(join(ui, "assets", "index-abc.js"), script);
     writeFileSync(join(ui, "assets", "font-abc.woff2"), Buffer.alloc(4096, 7));
-    kernel = await Kernel.boot({ rootDir: join(root, "ws"), secrets: new SecretsRegistry(), inference: stub, chrome: { port: 1, exists: () => false } });
+    kernel = await Kernel.boot({ rootDir: join(root, "ws"), secrets: new SecretsRegistry(), inference: stub, chrome: { exists: () => false } });
     for (let i = 0; i < 40; i++) kernel.conversations.create({ userId: kernel.profile.ownerId, title: `A chat about the bakery ${i}` });
     server = createDashboardServer(kernel, { staticDir: ui });
     await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));

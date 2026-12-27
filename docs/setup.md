@@ -1108,8 +1108,8 @@ the one after.
 **Chrome not found.** A browser tool fails with "no Chrome found; name its
 path under Settings > Devices > Browser". Install Google Chrome, or name the binary
 in Settings, Devices, Browser or with `KOS_BROWSER_CHROME=/path/to/chrome`, then
-`kos restart`. KOS's Chrome uses DevTools port 9225; a second KOS on one
-machine needs `KOS_BROWSER_PORT`.
+`kos restart`. "another Chrome (pid N) is using KOS's
+browser profile" is one somebody started on `.kos/browser-profile`: quit it.
 
 **"computer use is switched off".** Settings, Extensions, Modules, switch the built-in
 `computer` module on. Pairing and the devices list answer again at once.

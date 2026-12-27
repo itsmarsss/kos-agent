@@ -90,7 +90,7 @@ const CHECKOUT_LOOK = `(() => {
     payButton: pressable.some((b) => ${PAY_BUTTON.toString()}.test((b.innerText || b.value || b.getAttribute("aria-label") || "").trim())),
   });
 })()`;
-import { BROWSER_KEY, BROWSER_PORT, browserConfig, ownBrowserHere } from "../ops/browsersettings.js";
+import { BROWSER_KEY, browserConfig, ownBrowserHere } from "../ops/browsersettings.js";
 import type { BrowserElsewhere, PageSpot, TabInfo } from "../tools/browser.js";
 import type { SecretPlace } from "../tools/secrets.js";
 import { PageWatchStore, type WatchLook } from "../ops/watches.js";
@@ -268,7 +268,7 @@ export interface KernelOptions {
   /** Disable session history (tests). */
   sessionless?: boolean;
   /** How KOS's Chrome is found and started: another port for a second KOS on the machine; tests point it at none. */
-  chrome?: Pick<ChromeOptions, "port" | "exists" | "spawn">;
+  chrome?: Pick<ChromeOptions, "exists" | "spawn">;
   /** Bytes free on the workspace's disk, as the undo journal reads it before copying; the disk's own when not given (tests give a fixed one). */
   undoFree?: () => number;
   /** Where connected accounts are kept, how their servers install and sign in; tests point them at a folder of their own, record installs and stand in for providers. */
@@ -927,7 +927,7 @@ export class Kernel {
     onApprovalRequested?: (action: PendingAction) => void;
     restart?: () => Promise<void>;
     discord?: DiscordServices;
-    chrome?: Pick<ChromeOptions, "port" | "exists" | "spawn">;
+    chrome?: Pick<ChromeOptions, "exists" | "spawn">;
     undoFree?: () => number;
   }) {
     this.workspace = args.workspace;
@@ -959,7 +959,6 @@ export class Kernel {
         evalBlocked: (origin) => args.secrets.evalBlocked(origin),
         workerSites: () => [...args.secrets.listedDomains()],
         chrome: new ChromeHost({
-          port: BROWSER_PORT,
           profileDir: this.workspace.resolve(".kos/browser-profile"),
           // Read at each launch, so what Settings > Browser says applies
           // the next time Chrome starts, including a restart asked for there.
