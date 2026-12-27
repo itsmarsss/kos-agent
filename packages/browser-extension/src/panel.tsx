@@ -293,7 +293,7 @@ function useChat(windowId: number | undefined, online: boolean): {
             const one = message["elsewhere"] === true ? undefined : went.current.back(about, said);
             if (one && strayedBack(one, message)) return waitOn();
             // From before this panel opened, for a box the chat below does not fill: how they were said is not known, so they are taken for heard.
-            if (!one && typeof id === "string" && message["elsewhere"] !== true && typeof said === "string" && (message["gone"] === true || message["unread"] === undefined || !isShown(now.current, message))) {
+            if (!one && typeof id === "string" && message["elsewhere"] !== true && typeof said === "string" && !isCommand(said) && (message["gone"] === true || message["unread"] === undefined || !isShown(now.current, message))) {
               keepIn(message["gone"] === true || typeof about !== "string" ? null : about, { words: typeof message["unread"] === "string" ? message["unread"] : said, mark: { duringSession: true, at: [Date.now()] } }, went.current.place(), error);
               return waitOn();
             }
