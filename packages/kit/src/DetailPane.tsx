@@ -1,26 +1,29 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactElement, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 
+import { useEdgeFade } from "./edgefade.js";
 import { sheetOpen } from "./layers.js";
+import { useOverlayScroll } from "./OverlayScroll.js";
 import { PageBar, type OverflowItem, type StatusTone } from "./PageBar.js";
 import { PagePushContext, usePagePush } from "./PagePush.js";
 import { PaneHead } from "./PageParts.js";
+import { usePaneShift } from "./paneShift.js";
 import { useFocusTrap } from "./useFocusTrap.js";
 
 /**
  * What a row opens: one pane, drawn by how much room there is
  * (docs/components.md, Lists).
  *
- * - `beside`: 380 px at the list's right, from 1100 px wide, the list still
- *   there to step through with j and k.
+ * - `beside`: 380 px at the list's right, from 1100 px wide, the list giving
+ *   way (`usePaneShift`) and still there to step through with j and k.
  * - `sheet`: from the right over the list, between 640 and 1100, the focus
  *   held in it and Escape shutting it.
  * - `page`: below 640, the pane is the page: the PageBar's back returns to
  *   the list, and the primary pair sits in a bar at the thumb.
  *
  * Its head is the PaneHead (mark, title over a line, a pill, what it is
- * for), then its sections, then the action row, then the danger line at
- * its foot.
+ * for), then its sections, scrolling between the head's edge and the foot:
+ * the action row, then the danger line.
  */
 export type PaneMode = "beside" | "sheet" | "page";
 
@@ -80,6 +83,7 @@ export function ListLayout({ bar, filter, pane, mode: given, className, children
   const mode = given ?? fromWindow;
   const open = pane !== undefined && pane !== null && pane !== false;
   const push = usePagePush(mode === "page", open, pane);
+  const shift = usePaneShift(mode === "beside", open, pane);
   if (mode === "page") {
     const { stage } = push;
     const moving = stage !== "list" && stage !== "page";
@@ -107,12 +111,20 @@ export function ListLayout({ bar, filter, pane, mode: given, className, children
   }
   const cls = ["list-layout", `list-layout--${mode}`, open && "has-pane", className].filter(Boolean).join(" ");
   return (
-    <div className={cls} ref={push.root}>
+    <div className={cls} ref={shift.root}>
       {bar}
       {filter}
       <div className="list-split">
         <div className="list-col">{children}</div>
-        <PaneModeContext.Provider value={mode}>{open && pane}</PaneModeContext.Provider>
+        <PaneModeContext.Provider value={mode}>
+          {mode === "beside" ? (
+            <div className="list-aside" {...(open ? {} : { inert: true, "aria-hidden": true })}>
+              {shift.pane}
+            </div>
+          ) : (
+            open && pane
+          )}
+        </PaneModeContext.Provider>
       </div>
     </div>
   );
@@ -152,6 +164,8 @@ export function DetailPane(props: DetailPaneProps): ReactElement {
   const box = useRef<HTMLElement>(null);
   useFocusTrap(box, mode === "sheet", { onEscape: props.onClose });
   const top = usePaneTop(box, mode === "beside");
+  const body = useEdgeFade<HTMLDivElement>(undefined, "y");
+  const scrolls = useOverlayScroll(body);
   usePageEscape(mode === "page", props.onClose);
   // A pull from the window's edge shuts the page as its back does.
   const pushClose = useContext(PagePushContext);
@@ -199,11 +213,11 @@ export function DetailPane(props: DetailPaneProps): ReactElement {
       {...(mode === "sheet" ? { role: "dialog", "aria-modal": "true" as const } : {})}
       {...(top !== null ? { style: { "--pane-top": `${top}px` } as CSSProperties } : {})}
     >
-      <div className="list-pane-body">
+      <div className="list-pane-body" ref={scrolls}>
         {head}
         {props.children}
-        {acts}
       </div>
+      {acts}
       {danger}
     </aside>
   );
@@ -246,7 +260,7 @@ function usePaneTop(box: RefObject<HTMLElement | null>, on: boolean): number | n
   useLayoutEffect(() => {
     if (!on) return;
     const el = box.current;
-    const split = el?.parentElement;
+    const split = el?.closest(".list-split") ?? el?.parentElement;
     if (!el || !split) return;
     let frame = 0;
     const read = (): void => {

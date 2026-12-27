@@ -458,6 +458,27 @@ button.chip-ref:hover, a.chip-ref:hover { border-color: color-mix(in srgb, curre
 .group-action { display: inline-flex; align-items: center; gap: 0.35rem; flex: none; }
 
 
+/* —— a box to tick (`.kos-check` on a checkbox): the same box and tick as a chosen row's —— */
+.kos-check { appearance: none; position: relative; flex: none; width: 16px; height: 16px; margin: 0; border: 1.5px solid var(--faint); border-radius: var(--r-xs); background: none; cursor: pointer; transition: background-color var(--hover), border-color var(--hover); }
+.kos-check:checked { border-color: var(--accent); background: var(--accent); }
+.kos-check:checked::after { content: ""; position: absolute; left: 4px; top: 1px; width: 3px; height: 7px; border: solid var(--on-accent); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.kos-check:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.kos-check:disabled { opacity: 0.5; cursor: default; }
+@media (hover: hover) { .kos-check:hover:not(:checked, :disabled) { border-color: var(--muted); } }
+@media (forced-colors: active) { .kos-check { appearance: auto; } .kos-check:checked::after { display: none; } }
+
+/* A row that scrolls sideways fades at the edge with more past it (useEdgeFade sets data-more),
+   so the tabs or chips off screen say they are there. */
+[data-more="end"] { mask-image: linear-gradient(to right, #000 calc(100% - 2.5rem), transparent); }
+[data-more="start"] { mask-image: linear-gradient(to left, #000 calc(100% - 2.5rem), transparent); }
+[data-more="start end"] { mask-image: linear-gradient(to right, transparent, #000 2.5rem, #000 calc(100% - 2.5rem), transparent); }
+/* The same for a box that scrolls down (useEdgeFade's "y"). */
+/* How deep the fade is, read too by what keeps a row clear of it (Sidebar's page in the menu). */
+:root { --fade-y: 24px; }
+[data-more-y="end"] { mask-image: linear-gradient(to bottom, #000 calc(100% - var(--fade-y)), transparent); }
+[data-more-y="start"] { mask-image: linear-gradient(to top, #000 calc(100% - var(--fade-y)), transparent); }
+[data-more-y="start end"] { mask-image: linear-gradient(to bottom, transparent, #000 var(--fade-y), #000 calc(100% - var(--fade-y)), transparent); }
+
 /* —— a pane's head beside a chat (PaneHead): mark, name over kind, state, what it is for —— */
 .pane-head { flex: none; display: flex; flex-direction: column; gap: 10px; padding: 4px 2px 2px; }
 .pane-head-top { display: flex; align-items: flex-start; gap: 10px; min-width: 0; }
@@ -467,9 +488,7 @@ button.chip-ref:hover, a.chip-ref:hover { border-color: color-mix(in srgb, curre
 .pane-head-titles h2 { margin: 0; font-size: var(--text-lg); font-weight: 600; line-height: 1.25; overflow-wrap: break-word; }
 .pane-head-sub { color: var(--faint); font-size: var(--text-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pane-head-top .pill { flex: none; }
-.pane-head-close { margin: -4px -4px 0 auto; }
-.pane-head-tools { display: inline-flex; flex: none; gap: 2px; margin-top: -4px; }
-.pane-head-tools + .pane-head-close { margin-left: 0; }
+.pane-head-tools { display: inline-flex; align-items: center; flex: none; gap: 2px; margin: -4px -4px 0 auto; }
 .pane-head-desc { margin: 0; color: var(--muted); font-size: var(--text-base); line-height: 1.45; }
 
 /* —— a search box (SearchField): the glass, the words, a clear —— */
@@ -1537,7 +1556,7 @@ button.list-row-lead:focus-visible { outline: 2px solid var(--accent); outline-o
 .list-rows--bare:not(.list-rows--fold) > .list-row + .list-row::after { content: ""; position: absolute; top: 0; left: 0; right: 0; border-top: 1px solid var(--line); pointer-events: none; }
 .list-rows--bare .list-row-tile { width: 20px; height: 20px; background: none; }
 .list-rows--bare > .list-row.is-open::before { display: none; }
-.list-col { display: flex; flex-direction: column; gap: 18px; min-width: 0; max-width: 1000px; }
+.list-col { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
 @media (max-width: 640px) { .list-col { gap: var(--stack-gap, 14px); } }
 
 /* The one row under the page bar: filters with counts and a quiet tail; the BulkBar in its place at its height. */
@@ -1551,32 +1570,42 @@ button.list-row-lead:focus-visible { outline: 2px solid var(--accent); outline-o
 .list-bulk-verbs { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; }
 .list-bulk-verbs .btn { height: 28px; box-sizing: border-box; padding-block: 0; }
 
-/* A list beside its pane: 380 px at a desk, sticky under the bar and down to the window's foot. */
-.list-split { display: flex; align-items: flex-start; gap: 20px; min-width: 0; }
+/* A list, and its pane's room at its right: none while nothing is open, else the pane's 380 px and the 20 between them (paneShift.ts). It takes the room under the page too, so the pane is whole at the page's end and lengthens no short page. */
+.list-split { display: flex; align-items: flex-start; min-width: 0; }
 .list-split > .list-col { flex: 1; }
+.list-aside { flex: none; align-self: stretch; width: 0; margin-bottom: calc(-1 * var(--page-foot, 0px)); overflow-x: clip; transition: width 180ms cubic-bezier(0.4, 0, 0.2, 1); }
+.has-pane > .list-split > .list-aside { width: 400px; }
+@media (prefers-reduced-motion: reduce) { .list-aside { transition: none; } }
+/* What scrolls under the bar goes under a short fade, not a cut: the 12 px between the two, kept as it scrolls. */
+.list-layout--beside > .list-split > .list-col::before { content: ""; position: sticky; top: var(--page-bar-h, 48px); z-index: 4; flex: none; height: 12px; margin: -12px 0 -18px; background: linear-gradient(var(--bg), transparent); pointer-events: none; }
 .list-pane { display: flex; flex-direction: column; min-width: 0; box-sizing: border-box; background: var(--panel); }
 /* Beside the list, a card of its own: its whole border and radius, 8 px under the bar, 12 px over the window's foot. */
-.list-pane--beside { --pane-stick: 48px; --pane-foot: 12px; position: sticky; top: calc(var(--pane-stick) + 8px); flex: none; width: 380px; height: calc(var(--window-h, 100dvh) - var(--pane-top, calc(var(--pane-stick) + 8px)) - var(--pane-foot)); margin: 0 0 var(--pane-foot) auto; border: 1px solid var(--line); border-radius: var(--r-lg); overflow: hidden; }
+.list-pane--beside { --pane-stick: 48px; --pane-foot: 12px; position: sticky; top: calc(var(--pane-stick) + 8px); flex: none; width: 380px; height: calc(var(--window-h, 100dvh) - var(--pane-top, calc(var(--pane-stick) + 8px)) - var(--pane-foot)); margin: 0 0 var(--pane-foot) 20px; border: 1px solid var(--line); border-radius: var(--r-lg); overflow: hidden; }
 .list-pane-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; }
 .list-pane-body > .pane-head { padding: var(--card-pad-y, 16px) var(--card-pad-x, 16px); border-bottom: 1px solid var(--line); }
 /* Its line wraps rather than ending in an ellipsis beside the state and the verbs. */
 .list-pane-body > .pane-head .pane-head-sub { white-space: normal; overflow: visible; }
-/* The verbs stay in reach at the body's foot while what is above them scrolls. */
-.list-pane-acts { position: sticky; bottom: 0; z-index: 1; display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; padding: var(--card-pad-y, 12px) var(--card-pad-x, 16px); border-top: 1px solid var(--line); background: var(--panel); }
+/* The verbs stay in reach under the body while it scrolls. */
+.list-pane-acts { flex: none; display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; padding: var(--card-pad-y, 12px) var(--card-pad-x, 16px); border-top: 1px solid var(--line); }
 .list-pane-acts .btn { height: var(--control-h-sm, 30px); box-sizing: border-box; padding-block: 0; }
 .list-pane-danger { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: var(--card-pad-y, 10px) var(--card-pad-x, 16px); border-top: 1px solid color-mix(in srgb, var(--danger) 25%, var(--line)); color: var(--muted); font-size: var(--text-sm); }
+/* More of the body below: the foot casts a shadow over it, since the body's fade alone can fall between two lines. */
+.list-pane-acts, .list-pane-danger { position: relative; transition: box-shadow var(--hover); }
+.list-pane-body[data-more-y~="end"] ~ :is(.list-pane-acts, .list-pane-danger) { box-shadow: 0 -10px 18px -4px rgba(0, 0, 0, 0.55); }
+.list-pane-acts ~ .list-pane-danger.list-pane-danger { box-shadow: none; }
+:root[data-theme="light"] .list-pane-body[data-more-y~="end"] ~ :is(.list-pane-acts, .list-pane-danger) { box-shadow: 0 -8px 16px -6px rgba(20, 30, 60, 0.22); }
 .list-pane-section { display: flex; flex-direction: column; gap: 8px; padding: var(--card-pad-y, 12px) var(--card-pad-x, 16px); border-bottom: 1px solid var(--line); min-width: 0; }
+/* The foot has a line of its own, or there is only room under it. */
+.list-pane:not(.list-pane--page) .list-pane-section:last-child { border-bottom: 0; }
 .list-pane-section-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .list-facts { display: grid; gap: 6px; margin: 0; font-size: var(--text-base); }
-.list-facts > div { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 10px; }
+.list-facts > div { display: grid; align-items: baseline; grid-template-columns: 96px minmax(0, 1fr); gap: 10px; }
 .list-facts dt { color: var(--faint); }
 .list-facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; color: var(--text); }
-/* While a pane is beside the list, toasts rise beside it, never over its verbs at its foot. */
-body:has(.list-pane--beside) .kos-toasts { right: calc(380px + 2.5rem); }
 /* Between 640 and 1100, a sheet from the right over the list. */
 .list-pane-backdrop { position: fixed; inset: 0; z-index: 60; display: flex; justify-content: flex-end; background: rgba(0, 0, 0, 0.45); }
 .list-pane-sheet { display: flex; width: min(420px, 100vw); height: 100%; }
-.list-pane--sheet { flex: 1; border-left: 1px solid var(--line-strong); box-shadow: var(--float); }
+.list-pane--sheet { position: relative; flex: 1; border-left: 1px solid var(--line-strong); box-shadow: var(--float); }
 /* Below 640 the pane is the page: its own bar, its body, the primary pair at the thumb. */
 /* As tall as what is left under the page bar and the status bar, so its danger row sits at the window's foot over the bar and not past it. */
 .list-layout--page.has-pane { display: flex; flex-direction: column; min-height: calc(var(--window-h, 100dvh) - var(--page-bar-h, 48px) - 0.75rem - env(safe-area-inset-top, 0px)); }
