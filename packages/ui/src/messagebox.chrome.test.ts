@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { join } from "node:path";
 import type { Plugin } from "esbuild";
@@ -83,6 +83,7 @@ const rawText: Plugin = {
 };
 
 const HOUR = 3_600_000;
+const { speech } = (JSON.parse(readFileSync(join(import.meta.dirname, "../../shared/fixtures/composer.json"), "utf8")) as { bars: { speech: { sizes: number[]; loud: Record<string, number> } } }).bars;
 
 /** Phonetaps' answers with one long chat, in Auto for as long as asked. */
 function answers(auto: string | null): Record<string, unknown> {
@@ -248,6 +249,52 @@ describe.skipIf(!CHROME)("the message box in the dashboard's page, in a real Chr
     await hears("and the ferns");
     await key("Escape");
     expect([await text(), await main()]).toEqual(["and the ferns", "send"]);
+  }, 60_000);
+
+  it("draws the voice the browser hears, syllable by syllable, and lets the microphone go with the last words", async () => {
+    await open(1280);
+    await value(`(() => {
+      window.__loud = 0;
+      navigator.mediaDevices.getUserMedia = async () => {
+        const c = new AudioContext(), tone = new OscillatorNode(c, { frequency: 220 }), gain = new GainNode(c, { gain: 0 }), out = c.createMediaStreamDestination();
+        tone.connect(gain).connect(out);
+        tone.start();
+        // Four and a half syllables a second, as loud at the loudest as the test says.
+        const sizes = ${JSON.stringify(speech.sizes)};
+        setInterval(() => {
+          const at = (performance.now() / 1000) * 4.5;
+          gain.gain.value = window.__loud * Math.SQRT2 * sizes[Math.floor(at) % sizes.length] * Math.sin(Math.PI * (at % 1)) ** 1.5;
+        }, 10);
+        return (window.beside = out.stream);
+      };
+      return true;
+    })()`);
+    await press(MAIN);
+    await until("window.speech.length === 1");
+    await value("(window.speech[0].onaudiostart(), true)");
+    await until("!!window.beside");
+    for (const [name, loud] of [["silence", 0], ...Object.entries(speech.loud)] as const) {
+      await value(`(window.__loud = ${loud}, true)`);
+      await pause(3_000);
+      const row = await value<number[]>("[...document.querySelectorAll('.listening-bars i')].map((b) => b.getBoundingClientRect().height)");
+      const said = `${name}: ${row.map(Math.round).join(" ")}`;
+      if (loud) {
+        expect(Math.max(...row), said).toBeGreaterThan(12);
+        expect(Math.min(...row), said).toBeLessThan(10);
+        expect(row.filter((h) => h > 16).length, said).toBeLessThan(12);
+      } else expect(Math.max(...row), said).toBeLessThan(3.5);
+      const dir = process.env["KOS_SNAPSHOT_DIR"];
+      if (!dir) continue;
+      mkdirSync(dir, { recursive: true });
+      const { data } = (await raw("Page.captureScreenshot", { format: "png" })) as { data: string };
+      writeFileSync(join(dir, `dashboard-bars-${name}.png`), Buffer.from(data, "base64"));
+    }
+    // The browser never says it has ended: its last words are asked for, and the stream beside it is closed there and then.
+    await value("(window.speech[0].stop = () => undefined, true)");
+    await hears("water the plants");
+    await press(named("Send"));
+    await until("window.beside.getTracks().every((t) => t.readyState === 'ended')");
+    await until("window.posted.some(([path]) => path === '/api/message')");
   }, 60_000);
 
   it("stays muted, and the button the microphone's, over words it heard and through a Stop, until the owner types", async () => {

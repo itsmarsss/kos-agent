@@ -5,6 +5,8 @@
  * listens until the owner has said yes to it, once.
  */
 
+import { VOICE_BARS, VoiceBars } from "@kos/shared";
+
 import { meterBeside, type MicMeter } from "./micmeter.js";
 import type { Recognizer, SpeechAccess } from "./voice.js";
 
@@ -81,6 +83,18 @@ const ERRORS: Record<string, string> = {
 /** A listening shorter than this that ends on nothing is the browser failing to listen, not silence. */
 const TOO_SHORT_MS = 1_000;
 
+/** The level had beside the recognizer, for as long as the page lives. */
+export interface Beside {
+  open(): Promise<MicMeter | undefined>;
+  /** A voice was plain in it and the recognizer heard no word: it may be what silenced it, so it is not opened again. */
+  costly?: boolean;
+}
+
+const BESIDE: Beside = { open: meterBeside };
+
+/** Steps over half the bars' height that make a voice plain: a second of them, some three of speech. */
+const VOICE_STEPS = 1_000 / VOICE_BARS.stepMs;
+
 /**
  * The browser's own recognizer: words as they are said. It ends a listening
  * after some seconds of silence; one that has heard nothing yet is begun
@@ -98,6 +112,9 @@ export class BrowserRecognizer implements Recognizer {
   private meter: MicMeter | undefined;
   /** Counts the listenings, so a meter that opens after its own is over is closed. */
   private run = 0;
+  /** Watches the level for a voice while no word has come, and the steps it was plain in. */
+  private watch: ReturnType<typeof setInterval> | undefined;
+  private voiced = 0;
 
   constructor(
     private readonly make: BrowserSpeechMaker,
@@ -105,7 +122,7 @@ export class BrowserRecognizer implements Recognizer {
     private readonly consent: VoiceConsent,
     private readonly microphone: () => Promise<SpeechAccess> = () => micAccess(),
     private readonly now: () => number = Date.now,
-    private readonly beside: () => Promise<MicMeter | undefined> = meterBeside,
+    private readonly beside: Beside = BESIDE,
   ) {}
 
   async access(): Promise<SpeechAccess> {
@@ -121,6 +138,7 @@ export class BrowserRecognizer implements Recognizer {
     let said = "";
     let finishing = false;
     this.unmeter();
+    this.voiced = 0;
     const mine = this.run;
     let measured = false;
     const listen = (): void => {
@@ -132,13 +150,22 @@ export class BrowserRecognizer implements Recognizer {
       engine.continuous = true;
       engine.interimResults = true;
       engine.onaudiostart = () => {
-        if (measured) return;
+        // Told late, of a listening that is over: no microphone is opened for it.
+        if (measured || this.beside.costly || mine !== this.run) return;
         measured = true;
         // None, and it listens all the same.
-        void this.beside().then((meter) => (mine === this.run ? (this.meter = meter) : meter?.close()), () => undefined);
+        void this.beside.open().then(
+          (meter) => {
+            if (!meter || mine !== this.run) return meter?.close();
+            this.meter = meter;
+            if (!said) this.watchFor(meter);
+          },
+          () => undefined,
+        );
       };
       engine.onresult = (event) => {
         said = Array.from(event.results, (r) => r[0]?.transcript ?? "").join("").replace(/\s+/g, " ").trim();
+        if (said) this.worded();
         heard(said, false);
       };
       engine.onerror = (event) => {
@@ -147,6 +174,8 @@ export class BrowserRecognizer implements Recognizer {
       engine.onend = () => {
         if (this.engine !== engine) return;
         const why = error === undefined ? undefined : ERRORS[error];
+        if (why === undefined) this.wordless();
+        else this.worded();
         // Silence, waited through.
         if (why === undefined && !said && !finishing && this.now() - began >= TOO_SHORT_MS) return listen();
         this.unmeter();
@@ -166,12 +195,14 @@ export class BrowserRecognizer implements Recognizer {
   }
 
   finish(): void {
+    this.unmeter();
     this.end();
   }
 
   cancel(): void {
     const engine = this.engine;
     this.engine = undefined;
+    this.wordless();
     this.unmeter();
     engine?.abort();
   }
@@ -180,7 +211,29 @@ export class BrowserRecognizer implements Recognizer {
     return this.meter?.level();
   }
 
+  private watchFor(meter: MicMeter): void {
+    const bars = new VoiceBars();
+    this.watch = setInterval(() => {
+      if (bars.heights(this.now(), meter.level() ?? 0)[0]! > (VOICE_BARS.flat + VOICE_BARS.tall) / 2) this.voiced += 1;
+    }, VOICE_BARS.stepMs);
+  }
+
+  /** A word came, or it failed for a reason of its own: the stream beside it did no harm. */
+  private worded(): void {
+    clearInterval(this.watch);
+    this.voiced = 0;
+  }
+
+  /** It ended with no word since the last: with a voice plain in the level, the stream is not worth its cost. */
+  private wordless(): void {
+    if (this.voiced < VOICE_STEPS) return;
+    this.beside.costly = true;
+    this.voiced = 0;
+    this.unmeter();
+  }
+
   private unmeter(): void {
+    clearInterval(this.watch);
     this.run += 1;
     this.meter?.close();
     this.meter = undefined;

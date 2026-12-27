@@ -1934,8 +1934,10 @@ listen, listening with the words so far in the field, finishing, or
 unavailable, with why. The row under the field says which it is: the
 microphone at its end, and while it is open the cross and sound bars at
 its start ([components.md](components.md), `MessageBox`). The bars are how
-loud the microphone is: one number from the audio it already takes, drawn and
-forgotten, never kept or sent. Three ways in:
+loud the microphone is: a few numbers from the audio it already takes, or, on
+the dashboard and with Chrome's own recognizer in KOS for Chrome, from a second
+stream of the same microphone in a desktop Chromium; drawn and forgotten, never
+kept or sent. Three ways in:
 
 - **a press** of the button listens until the owner stops talking: a
   pause after their words, or Send, sends. It waits twenty
