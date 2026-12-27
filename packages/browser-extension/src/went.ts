@@ -136,14 +136,6 @@ export class Wents {
   waitAgain(now = Date.now()): void {
     for (const w of this.all) w.at = now;
   }
-
-  /** Another KOS is talked to. */
-  clear(): void {
-    this.all = [];
-    this.lapsed = [];
-    this.lines.clear();
-    this.newest.clear();
-  }
 }
 
 /** Whether what KOS says of a message is about this one. */

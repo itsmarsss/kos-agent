@@ -2,6 +2,7 @@ import { tabMap } from "@kos/browser/frames";
 import { KOS_SEED, drawingOf, eyeAt, lookOf, outline, readDashboardTheme, smoothPath, type DashboardTheme, type FaceDrawing } from "@kos/shared";
 
 import { kosAddress, parsePairing, type Pairing } from "./address.js";
+import { CODE } from "./code.js";
 import { readCloud, type Cloud } from "./cloud.js";
 import { ENDED_KEY, HELD_KEY, afterRestart, endedFor, endedWords, helloSession, readEnded, readHeld, type Ended, type HeldSession } from "./held.js";
 import { forgetKeys, keepKeys, keysFor, newKeys, publicKey } from "./keys.js";
@@ -2374,6 +2375,11 @@ chrome.runtime.onMessage.addListener((message: Record<string, unknown>, sender, 
     return false;
   }
   if (!ownPage(sender)) return false;
+  // Asked by each page before it draws (samecode.tsx), and answered before anything is read.
+  if (message["type"] === "code") {
+    reply({ ok: true, value: CODE });
+    return false;
+  }
   const id = str(message["id"]);
   const run = async (): Promise<unknown> => {
     await ready;

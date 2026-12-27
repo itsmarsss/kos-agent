@@ -181,7 +181,7 @@ Behind the gear, kept on this Mac, and nothing KOS sends can change them:
 ## Log
 
 KOS for Mac writes each line's dialling, proofs, drops and redials, each
-pairing read and kept, and each session asked, allowed, paused and ended, to
+pairing read, kept or failed (with why, never its code nor what the other end said), and each session asked, allowed, paused and ended, to
 the system log. Tasks are kept private. Spelled out as `/usr/bin/log`, since in
 zsh a bare `log` is a builtin of the shell's own:
 

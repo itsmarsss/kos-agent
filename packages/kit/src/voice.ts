@@ -102,6 +102,14 @@ export const RECORDING_DROPPED = "Recording dropped.";
 /** After why words were not sent, where the box had words of the owner's own and did not take them (Voice.swift's notKept). */
 export const NOT_KEPT = "Not kept: the box has text.";
 
+/** How a note begins of words that never went and wait in another chat's box. */
+export const KEPT_IN = "Not sent: kept in ";
+/** Words kept in the box of a chat not in sight, by its title, after what became of them where that is known (Voice.swift's moved). */
+export function keptInChat(title: string | undefined, why?: string): string {
+  const chat = title || "its chat";
+  return why ? `${why.replace(/\.?$/, ".")} Kept in ${chat}.` : `${KEPT_IN}${chat}.`;
+}
+
 /** Words heard and not sent on purpose, with what the message they would have been was to say of them (Voice.swift's Unsent). */
 export interface Unsent {
   words: string;

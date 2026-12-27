@@ -281,7 +281,7 @@ final class ChatController {
   private func heard(_ words: String, duringSession: Bool, byHand: Bool) {
     switch VoiceCommand.take(words, going: going(), pausedHere: pausedHere(), connected: model.usable) {
     case .stop: stopSaid()
-    case .refused(let why): keep(words, duringSession: duringSession, why: why, box: byHand ? .append : .afterHeard)
+    case .refused(let why): keep(words, duringSession: duringSession, why: why, box: .unsent(duringSession: duringSession, byHand: byHand))
     case .send: model.sayHeard(words, duringSession: duringSession, byHand: byHand, ownPause: hold.holding)
     }
   }

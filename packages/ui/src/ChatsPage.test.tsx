@@ -138,6 +138,37 @@ describe("a long chat", () => {
   });
 });
 
+describe("a message that did not reach KOS", () => {
+  it("stands where it was sent, and is counted as none of KOS's", async () => {
+    let events = [you("Message 9", 3), kos("New.", 4)];
+    serve(() => ({ events, earlier: 6, ownerAbove: 3 }));
+    const rewind = vi.spyOn(api, "rewind").mockResolvedValue({ reply: "", conversationId: "c1" });
+    const message = vi.spyOn(api, "message").mockRejectedValueOnce(new Error("Failed to fetch"));
+    page();
+    const log = await screen.findByRole("log");
+    await within(log).findByText("New.");
+    const say = async (text: string): Promise<void> => {
+      const box = await screen.findByRole("textbox", { name: "Message Garden" });
+      fireEvent.change(box, { target: { value: text } });
+      await act(async () => void fireEvent.keyDown(box, { key: "Enter" }));
+    };
+    await say("Water the basil");
+    await within(log).findByText(/Failed to fetch/);
+    const now = Date.now() + 60_000;
+    events = [...events, { kind: "message", role: "you", text: "Feed the cat", at: now }, { kind: "message", role: "kos", text: "Fed.", at: now + 1 }];
+    message.mockResolvedValue({ reply: "Fed.", conversationId: "c1" } as never);
+    await say("Feed the cat");
+    await within(log).findByText("Fed.");
+    const order = ["New.", "Water the basil", "Failed to fetch", "Feed the cat", "Fed."].map((words) => log.textContent!.indexOf(words));
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    // KOS's own turns keep their numbers, and the one it never had has none.
+    const ways = within(log).getAllByRole("button", { name: /^Retry your message / });
+    expect(ways).toHaveLength(2);
+    fireEvent.click(ways[1]!);
+    await waitFor(() => expect(rewind).toHaveBeenCalledWith("c1", 4, {}));
+  }, 20_000);
+});
+
 describe("a chat opened again while KOS works in it", () => {
   afterEach(() => clearProgress("c1"));
 
@@ -375,7 +406,7 @@ describe("words the owner said or typed", () => {
     await act(async () => void fireEvent.keyDown(box, { key: "Enter" }));
     await act(async () => rerender(at("c2")));
     await act(async () => refuse(failed));
-    expect(notice).toHaveBeenCalledWith("Not sent: kept in Garden.");
+    expect(notice).toHaveBeenCalledWith("Failed to fetch. Kept in Garden.");
   });
 });
 

@@ -78,9 +78,22 @@ struct ListeningChatTests {
   @Test func whyAndNotKeptAreTwoSentences() {
     for (why, said) in [("Interrupted", "Interrupted. \(VoiceWords.notKept)"), ("Not sent: stopped.", "Not sent: stopped. \(VoiceWords.notKept)")] {
       chat.draft = "Mine"
-      chat.keep("and this", duringSession: true, box: .afterHeard, why: why)
+      chat.keep("and this", duringSession: true, box: .afterMuted, why: why)
       #expect(chat.error == said && chat.draft == "Mine")
     }
+  }
+
+  /// What hands-free heard while KOS worked may be the room's: it follows what a mute held, and no other heard words.
+  @Test func whatMayBeTheRoomsFollowsOnlyAMutesWords() {
+    for (byMute, box) in [(true, "make the chart and the legend"), (false, "make the chart")] {
+      chat.draft = ""
+      chat.keep("make the chart", duringSession: true, box: .afterMuted, why: "why", byMute: byMute)
+      chat.keep("and the legend", duringSession: true, box: .afterMuted, why: "why", byMute: true)
+      #expect(chat.draft == box && chat.carries == byMute)
+    }
+    // With no session on, words cut off follow heard words, as they did.
+    chat.keep("and the key", duringSession: false, box: .afterHeard, why: "why")
+    #expect(chat.draft == "make the chart and the key")
   }
 
   /// Each chat has a box of its own, its mark with it.
@@ -129,7 +142,7 @@ struct ListeningChatTests {
     chat.draft = "plan the trip"
     // Refused meanwhile, what was said before it is the chat's it was said in.
     chat.status(taken: false, story: nil, error: "why", said: "late", conversation: "a")
-    #expect(chat.draft == "plan the trip" && chat.error == "Not sent: kept in a.")
+    #expect(chat.draft == "plan the trip" && chat.error == "why. Kept in a.")
     try await hear("and the hotel") { $0.press() }
     chat.show(conversation: "b", title: "b", lines: [], notice: ("Started", nil, false), answering: "/new", takesChat: true)
     #expect(chat.draft == "plan the trip" && voice.state == .listening && !chat.draftHeard)
@@ -230,11 +243,12 @@ struct ListeningChatTests {
       ("a Stop after a mute", { chat, voice in mute(chat, voice); chat.keep("and more", duringSession: false, box: .append, why: "why") }),
       ("a mute after a Stop", { chat, voice in
         chat.keep("old words", duringSession: true, box: .ifEmpty, why: "why")
-        chat.keep("and more", duringSession: true, box: .afterHeard, why: "why", byMute: true)
+        chat.keep("and more", duringSession: true, box: .afterMuted, why: "why", byMute: true)
       }),
       ("a file beside and taken away", { chat, voice in mute(chat, voice); chat.letGo() }),
       ("a quote put aside", { chat, voice in mute(chat, voice); chat.selected(.init(text: "a", from: "b")); chat.putQuoteAside() }),
       ("a Stop on what went on", { chat, voice in mute(chat, voice); voice.drop() }),
+      ("a Stop on the bar or by its key", { chat, voice in mute(chat, voice); chat.stopTold() }),
       ("a Stop while muted", { _, voice in voice.mute(); voice.drop(); voice.unmute() }),
       ("hands-free ended and on again", { chat, voice in mute(chat, voice); voice.cancel(); voice.startHandsFree() }),
       ("another chat and back", { chat, voice in

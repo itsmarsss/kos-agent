@@ -9,6 +9,7 @@ import { kosAddress, parsePairing } from "./address.js";
 import { CHOICES, isHidden, siteOf, type Takeover, type ThemeChoice } from "./settings.js";
 import { asWords, linkWords, needsPairing } from "./linkwords.js";
 import { ask, minutesLeft, minutesWords } from "./pages.js";
+import { SameCode } from "./samecode.js";
 import type { KosState, PopupState } from "./worker.js";
 
 /**
@@ -721,7 +722,9 @@ createRoot(document.getElementById("root")!).render(
   <LazyMotion features={domMax} strict>
     {/* The one spring KOS for Mac moves by, for anything not told otherwise: a section making room, a page. */}
     <MotionConfig reducedMotion="user" transition={spring}>
-      <Popup />
+      <SameCode>
+        <Popup />
+      </SameCode>
     </MotionConfig>
   </LazyMotion>,
 );
