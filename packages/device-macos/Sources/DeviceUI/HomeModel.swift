@@ -286,7 +286,7 @@ public final class HomeModel: ObservableObject {
   /// The address typed. A pairing link pasted here fills the form and leaves its own plain address: read once the
   /// link has landed, since what a subscriber sets while it is on its way is written over.
   @Published public var address = "" { didSet { if address != oldValue { readAddress(before: oldValue) } } }
-  @Published public var code = ""
+  @Published public var code = "" { didSet { if code != oldValue { corrected() } } }
   @Published public var name = ""
   @Published public var note = ""
   @Published public var noteFailed = false
@@ -331,13 +331,16 @@ public final class HomeModel: ObservableObject {
   public init() {}
 
   /// A pairing link opened from elsewhere, in the form for the owner to check. One opened while another pairs is let
-  /// go, as on iPhone: that pairing's end closes the form.
+  /// go, as on iPhone: that pairing's end closes the form. Nor does one for another KOS take the place of what the owner
+  /// is about to press Pair on, unless that did not pair.
   public func open(_ link: PairingLink) {
     guard !busy else { return }
+    let filled = pairing && !noteFailed && !code.isEmpty && (try? KOSAddress(address)).map { $0 != link.address } == true
     page = .home
     showPairing = true
-    fill(link)
     linksOpened += 1
+    if filled { return say("A link for \(link.address.display) was opened. Clear the address to use it.") }
+    fill(link)
   }
 
   /// What Pair pairs with: the form as it stands. No Mac pairing has a pin (`fill`).
@@ -350,7 +353,13 @@ public final class HomeModel: ObservableObject {
     noteFailed = failed
   }
 
+  /// The owner is putting right what was said to be wrong.
+  private func corrected() {
+    if noteFailed { say("") }
+  }
+
   private func readAddress(before: String) {
+    corrected()
     devicesPage = address.trimmingCharacters(in: .whitespaces).isEmpty ? nil : (try? KOSAddress(address))?.devicesPage
     do {
       guard let link = try PairingLink.parse(address) else { return }

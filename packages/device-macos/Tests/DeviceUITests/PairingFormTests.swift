@@ -43,6 +43,40 @@ struct PairingFormTests {
     #expect(try model.entered() == link)
   }
 
+  @Test func aLinkForAnotherKOSDoesNotTakeAReadyFormsPlace() throws {
+    let model = HomeModel()
+    model.address = Self.pasted
+    let other = try #require(try PairingLink.parse("kos-device://pair?url=https://work.example.ts.net&code=AAAA-BBBB"))
+    model.open(other)
+    #expect(try model.entered().address.display == "kos.example.ts.net")
+    #expect(model.code == "K7QX-M2PA")
+    #expect(model.note == "A link for work.example.ts.net was opened. Clear the address to use it.")
+    #expect(!model.noteFailed)
+    // The same KOS with a new code does, and so does any once the form did not pair, or is cleared.
+    model.open(try #require(try PairingLink.parse("kos-device://pair?url=https://kos.example.ts.net&code=CCCC-DDDD")))
+    #expect(model.code == "CCCC-DDDD")
+    model.say("That code is wrong.", failed: true)
+    model.open(other)
+    #expect(try model.entered() == other)
+    model.address = ""
+    model.open(try #require(try PairingLink.parse(Self.pasted)))
+    #expect(model.address == "https://kos.example.ts.net")
+  }
+
+  @Test func whatWasWrongIsSaidUntilItIsPutRight() {
+    let model = HomeModel()
+    model.address = "kos-device://pair?url=https://kos.example.ts.net"
+    #expect(model.noteFailed)
+    model.address = "https://kos.example.ts.net"
+    #expect(model.note.isEmpty && !model.noteFailed)
+    model.say("That code is wrong.", failed: true)
+    model.code = "K7QX-M2PA"
+    #expect(model.note.isEmpty)
+    model.say("Check this is your KOS, then press Pair.")
+    model.code = "K7QX-M2PB"
+    #expect(!model.note.isEmpty)
+  }
+
   @Test func aLinkOpenedWhileOnePairsIsLetGo() throws {
     let model = HomeModel()
     model.address = Self.pasted
