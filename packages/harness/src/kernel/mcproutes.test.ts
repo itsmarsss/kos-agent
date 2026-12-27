@@ -210,8 +210,7 @@ describe("a server's token, from the dashboard", () => {
   });
 
   it("says which program a command wants when it is not here", async () => {
-    vi.stubEnv("PATH", home);
-    await post("/api/mcp/add", { json: JSON.stringify({ servers: { fetch: { command: "uvx", args: ["x"] }, page: { command: "npx" }, odd: { command: "no-such-program" } } }) });
-    expect(Object.fromEntries((await servers()).map((s) => [s.name, s.error]))).toEqual({ fetch: "uv is not installed here", page: "Node is not installed here", odd: "no-such-program not found" });
+    await post("/api/mcp/add", { json: JSON.stringify({ servers: { odd: { command: "no-such-program" } } }) });
+    expect(Object.fromEntries((await servers()).map((s) => [s.name, s.error]))).toEqual({ odd: "no-such-program not found" });
   });
 });

@@ -4,7 +4,7 @@ import { createServer, type Server } from "node:http";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { turnStop } from "../kernel/caller.js";
-import { callTool, inCall, patientFetch, retryAfterMs, TooManyRequests } from "./mcphttp.js";
+import { callTool, inCall, patientFetch, retryAfterMs, TooManyRequests, whyNot } from "./mcphttp.js";
 
 describe("Retry-After", () => {
   const now = Date.parse("Sat, 26 Dec 2026 12:00:00 GMT");
@@ -15,6 +15,13 @@ describe("Retry-After", () => {
     // Digits without end are a long wait, not one that never ends.
     expect(new TooManyRequests("mail", retryAfterMs("9".repeat(400), now)).message).toBe("mail takes no more requests now (HTTP 429). Try again in more than a day.");
     for (const odd of [null, "", "soon", "-5", "1.5"]) expect(retryAfterMs(odd, now), String(odd)).toBeUndefined();
+  });
+});
+
+describe("why a server is not connected", () => {
+  it("says which program a command wants when it is not here", () => {
+    const missing = (path: string): string => whyNot(Object.assign(new Error(`spawn ${path} ENOENT`), { code: "ENOENT", syscall: `spawn ${path}`, path }), false);
+    expect(["npx", "uvx", "made-up", "constructor"].map(missing)).toEqual(["Node is not installed here", "uv is not installed here", "made-up not found", "constructor not found"]);
   });
 });
 

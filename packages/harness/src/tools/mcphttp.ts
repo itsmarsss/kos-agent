@@ -90,13 +90,13 @@ function codeOf(err: unknown): string | undefined {
 }
 
 /** What a command comes with, for the ones whose own name does not say it. */
-const RUNTIMES: Readonly<Record<string, string>> = { npx: "Node", npm: "Node", node: "Node", uvx: "uv", uv: "uv", docker: "Docker" };
+const RUNTIMES: ReadonlyMap<string, string> = new Map([["npx", "Node"], ["npm", "Node"], ["node", "Node"], ["uvx", "uv"], ["uv", "uv"], ["docker", "Docker"]]);
 
 /** The program that was not there to start, by what there is to install. */
 function missingProgram(err: unknown): string | undefined {
   const { code, syscall, path } = (err ?? {}) as { code?: unknown; syscall?: unknown; path?: unknown };
   if (code !== "ENOENT" || typeof syscall !== "string" || !syscall.startsWith("spawn") || typeof path !== "string") return undefined;
-  const runtime = RUNTIMES[path];
+  const runtime = RUNTIMES.get(path);
   return runtime ? `${runtime} is not installed here` : `${path} not found`;
 }
 

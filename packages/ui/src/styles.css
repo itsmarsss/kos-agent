@@ -4111,8 +4111,9 @@ li:hover .chats-more,
 .vault-gate { scroll-margin-block: 1rem; display: flex; flex-direction: column; gap: 0.6rem; padding-top: 0.8rem; border-top: 1px solid var(--line); }
 .vault-gate .secret-unlock { margin: 0; padding: 0; border: 0; }
 /* Unlock is its field's height, at any width. */
-.vault-gate .secret-reveal-row > .btn { flex: none; box-sizing: border-box; height: 2.25rem; }
-@media (pointer: coarse) { .vault-gate .secret-reveal-row > .btn { min-height: var(--tap); } }
+.vault-gate .secret-reveal-row { --control-h: 2.25rem; }
+.vault-gate .secret-reveal-row > .btn { flex: none; }
+@media (pointer: coarse) { .vault-gate .secret-reveal-row { --control-h: var(--tap); } }
 
 /* Arranging by hand. A lifted panel is a ghost under the pointer; its cell
    stays in the grid as a hole and moves with the layout, so the hole is
