@@ -146,7 +146,8 @@ export function serverState(s: McpServerInfo): string {
   if (s.approval?.state === "refused") return "You refused";
   if (s.approval?.state === "unreadable") return "Its approval cannot be read";
   if (waits(s)) return s.approval?.ask === undefined ? "Not approved: off and on asks" : "Waits for your yes";
-  if (s.error) return `Not connected: ${s.error}`;
+  const note = s.note ? [s.note] : [];
+  if (s.error) return [`Not connected: ${s.error}`, ...note].join(" · ");
   if (!s.connected) return "Starting";
   const changed = s.offers?.filter((t) => t.changed).length ?? 0;
   return [
@@ -154,6 +155,7 @@ export function serverState(s: McpServerInfo): string {
     ...(changed ? [`${changed} changed`] : []),
     ...(s.token && sentInClear(s.command) ? ["Sent unencrypted"] : []),
     ...(s.projects.length ? [s.projects.join(", ")] : []),
+    ...note,
   ].join(" · ");
 }
 

@@ -64,7 +64,7 @@ export interface McpServerConfig {
   headers?: Record<string, string>;
   /** Off without deleting it. Default on. */
   enabled?: boolean;
-  /** Where a stdio server runs, from the workspace root; an empty folder of KOS's own when not said (mcpfolder.ts). */
+  /** Where a stdio server runs, from the workspace root; a folder of KOS's own when not said (mcpfolder.ts). */
   cwd?: string;
   /** Floor for every tool this server provides. Default risky. */
   risk?: Extract<RiskTier, "safe" | "risky">;
@@ -410,8 +410,8 @@ interface Connected {
   results?: (text: string) => string;
 }
 
-/** `tools`: as registered (`mcp.mail.send`); `offers`: by the server's own names, which its floors go by; `changed`: its safe tools that are not as they were marked, so they ask; `error`: why it is not connected, in a few words. */
-export type McpStatus = Record<string, { connected: boolean; tools: string[]; offers?: string[]; changed?: string[]; error?: string }>;
+/** `tools`: as registered (`mcp.mail.send`); `offers`: by the server's own names, which its floors go by; `changed`: its safe tools that are not as they were marked, so they ask; `error`: why it is not connected, in a few words; `note`: what its last start set aside. */
+export type McpStatus = Record<string, { connected: boolean; tools: string[]; offers?: string[]; changed?: string[]; error?: string; note?: string }>;
 
 /** The MCP module, which can also be told that the set of servers changed. */
 export interface McpModule extends KosModule {
@@ -453,7 +453,7 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
     if (supplied) return supplied;
     const { env, headers, url, holdsSecret } = mcpSettings(name, server, options.secrets);
     if (server.command) {
-      const cwd = startFolder(name, server, options.workspaceRoot);
+      const cwd = startFolder(name, server, options.workspaceRoot, (note) => notes.set(name, note));
       // Else the system says the program is missing, whichever of the two is.
       if (!existsSync(cwd)) throw new Error(`the folder it starts in, ${server.cwd}, is not here`);
       return new StdioClientTransport({
@@ -462,7 +462,7 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
         // The same hygiene as any child KOS spawns: an allow-list of host
         // variables, HOME inside the workspace, and only this server's own
         // settings on top, secrets already substituted.
-        env: serverEnv(server, childEnv({ home: options.workspaceRoot }, env)),
+        env: serverEnv(name, server, options.workspaceRoot, childEnv({ home: options.workspaceRoot }, env)),
         cwd,
         stderr: "ignore",
       });
@@ -499,6 +499,9 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
   }
 
   const status: McpStatus = named();
+  /** What its last start set aside, of each server. */
+  const notes = new Map<string, string | undefined>();
+  const standing = (): McpStatus => named(Object.fromEntries(Object.entries(status).map(([name, s]) => [name, { ...s, ...(notes.get(name) ? { note: notes.get(name)! } : {}) }])));
   /** Servers up for KOS's own calls alone: their tools were never registered. */
   const hidden = new Set<string>();
   let context: ModuleContext | undefined;
@@ -601,7 +604,7 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
   }
 
   async function reloadNow(vaultMoved: boolean, again: readonly string[]): Promise<McpStatus> {
-    if (stopping) return named(status);
+    if (stopping) return standing();
     if (!context) throw new Error("mcp module is not active");
     const config = (options.config ?? (() => readMcpConfig(options.workspaceRoot)))();
     const wanted = new Set(Object.entries(config.servers).filter(([, s]) => s.enabled !== false).map(([n]) => n));
@@ -621,7 +624,7 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
     }
     // A config computed but not brought up holds nothing: its jail is undone now.
     for (const [name, server] of Object.entries(config.servers)) if (!brought.has(name)) server.release?.();
-    return named(status);
+    return standing();
   }
 
   const module: McpModule = {
@@ -657,7 +660,7 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
     },
     ...(options.gate ? { gate: options.gate } : {}),
     reload,
-    status: () => named(status),
+    status: standing,
     mark: (server, tools) => options.gate?.markTools(server, connected.get(server)?.tools.filter((t) => tools.includes(t.name)) ?? []),
     call: async (server, tool, args) => {
       const link = connected.get(server);

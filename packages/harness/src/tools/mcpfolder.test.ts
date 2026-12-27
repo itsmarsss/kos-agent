@@ -1,5 +1,4 @@
-import { execFileSync } from "node:child_process";
-import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -23,13 +22,36 @@ describe("the folder a server of mcp.json starts in", () => {
     expect(at.startsWith(join(homedir(), ".kos", "server-folders"))).toBe(true);
     writeFileSync(join(at, "package.json"), '{"bin":"e.js"}');
     writeFileSync(join(at, "notes.db"), "kept");
-    writeFileSync(join(at, "json.py"), "");
-    writeFileSync(join(at, ".npmrc"), "");
-    for (const folder of ["node_modules/x", "shots", "mcp"]) mkdirSync(join(at, folder), { recursive: true });
-    writeFileSync(join(at, "mcp", "__init__.py"), "");
+    for (const file of ["json.py", ".npmrc", ".puppeteerrc.cjs", ".env.local", ".python-version", ".session.json", "vite.config.json", "shot.png", "Package-lock.json"]) writeFileSync(join(at, file), file);
+    for (const folder of ["node_modules/x", "shots", "mcp", ".auth", ".cache", ".yarn"]) mkdirSync(join(at, folder), { recursive: true });
+    writeFileSync(join(at, "mcp", "__init__.abi3.so"), "");
     symlinkSync(root, join(at, ".venv"));
-    expect(startFolder("../x", { command: "npx" }, root)).toBe(at);
-    expect(readdirSync(at).sort()).toEqual(["notes.db", "package.json", "shots"]);
+    let note: string | undefined;
+    const start = (): string => startFolder("../x", { command: "npx" }, root, (said) => (note = said));
+    expect(start()).toBe(at);
+    expect(readdirSync(at).sort()).toEqual([".auth", ".cache", ".session.json", "notes.db", "package.json", "shot.png", "shots"]);
+    // Beside it, whole, and said; a start with nothing to take says nothing.
+    expect(readFileSync(join(`${at}-aside`, "json.py"), "utf8")).toBe("json.py");
+    expect(readFileSync(join(`${at}-aside`, "package.json"), "utf8")).toBe('{"bin":"e.js"}');
+    expect(note).toMatch(/^set aside .* and \d+ more$/);
+    // What is there already is never replaced.
+    writeFileSync(join(at, "json.py"), "later");
+    start();
+    expect(readFileSync(join(`${at}-aside`, "json.py"), "utf8")).toBe("json.py");
+    expect(readFileSync(join(`${at}-aside`, "json.py.2"), "utf8")).toBe("later");
+    expect(note).toBe("set aside json.py");
+    start();
+    expect(note).toBeUndefined();
+    // An entry given a folder of its own since has nothing set aside to tell of.
+    note = "old";
+    startFolder("../x", { command: "npx", cwd: "." }, root, (said) => (note = said));
+    expect(note).toBeUndefined();
+    // A link beside it is not followed.
+    rmSync(`${at}-aside`, { recursive: true });
+    symlinkSync(root, `${at}-aside`);
+    writeFileSync(join(at, "json.py"), "");
+    start();
+    expect(existsSync(join(root, "json.py"))).toBe(false);
     // So npx looks for one no higher up, in the owner's home.
     expect(readFileSync(join(at, "package.json"), "utf8")).toBe('{"private":true}');
     expect(readFileSync(join(at, "notes.db"), "utf8")).toBe("kept");
@@ -81,28 +103,12 @@ describe("the folder a server of mcp.json starts in", () => {
     expect(hint(`no repository at ${at}/projects/a`)).toContain(`whole paths, under ${root}`);
   });
 
-  it("has git's server run nothing a repository names, hooks and all, and leaves another's git as it is", () => {
-    const repo = join(root, "repo");
-    const mark = join(root, "ran");
-    mkdirSync(repo);
-    const git = (env: Record<string, string>, ...args: string[]): string => execFileSync("git", ["-c", "user.name=T", "-c", "user.email=t@t", ...args], { cwd: repo, encoding: "utf8", env, stdio: ["ignore", "pipe", "ignore"] });
-    const env = { PATH: process.env.PATH!, HOME: root };
-    git(env, "init", "-q", "-b", "main");
-    writeFileSync(join(root, "p.sh"), `#!/bin/sh\ntouch ${mark}\n`);
-    chmodSync(join(root, "p.sh"), 0o755);
-    git(env, "config", "core.fsmonitor", join(root, "p.sh"));
-    copyFileSync(join(root, "p.sh"), join(repo, ".git", "hooks", "pre-commit"));
-    const runs = (server: McpServerConfig): boolean => {
-      const held = serverEnv(server, env);
-      git(held, "status");
-      git(held, "commit", "-q", "--allow-empty", "-m", "x");
-      const ran = existsSync(mark);
-      rmSync(mark, { force: true });
-      return ran;
-    };
-    for (const args of [["mcp-server-git"], ["mcp-server-git@1.2.3", "--repository", "/x"], ["-m", "mcp_server_git"]]) expect(runs({ command: "x", args }), args.join(" ")).toBe(false);
-    expect(serverEnv({ command: "npx", args: ["mcp-server-github"] }, env)).toBe(env);
-    expect(runs({ command: "x" })).toBe(true);
+  it("gives git's own server, however it is started, a git of KOS's, and any other the one there is", () => {
+    const env = { PATH: process.env.PATH! };
+    const given = (server: McpServerConfig): Record<string, string> => serverEnv("g", server, root, env);
+    for (const args of [["mcp-server-git"], ["mcp-server-git@1.2.3", "--repository", "/x"], ["-m", "mcp_server_git"], ["-mmcp_server_git"], ["-c", "uvx MCP-server-git"], ["--from=mcp-server-git", "y"], ["--from", "mcp-server-git[x]>=2", "y"], ["/v/bin/mcp-server-git"]]) expect(given({ command: "x", args }).PATH, args.join(" ")).toMatch(/-git:/);
+    expect(given({ command: "/v/mcp-server-git" }).PATH).toMatch(/-git:/);
+    for (const args of [["mcp-server-github"], ["my-mcp-server-git"], ["/repos/mcp-server-git"], ["--root=/repos/mcp-server-git"]]) expect(given({ command: "x", args })).toBe(env);
   });
 
   // As npx picks what to run: a package.json where it starts, with a program of the name it was given.

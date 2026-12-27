@@ -477,7 +477,8 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
   delete process.env.KOS_VAULT_KEY;
   if (vaultKey) secrets.watch("kos_vault_key", vaultKey.trim());
   const vaultState = vault.status();
-  if (vaultState.problem) console.error(`secrets: ${vaultState.problem}`);
+  const vaultSays = vaultState.problem ?? vaultState.masking;
+  if (vaultSays) console.error(`secrets: ${vaultSays}`);
   // Whatever the host prints, to a terminal or daemon.log, carries no value either.
   scrubOutput((text) => secrets.scrub(text));
   /*
