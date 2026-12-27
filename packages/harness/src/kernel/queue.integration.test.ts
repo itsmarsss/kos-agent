@@ -329,9 +329,14 @@ describe("a message sent while a turn is running", () => {
     kernel = await Kernel.boot({ rootDir: root, inference: held });
     kernel.replayQueued();
     await vi.waitFor(() => expect(asked).toBe(1));
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
     kernel.conversations.remove(id);
     await drain();
     expect(asked).toBe(1);
+    expect(logged.mock.calls.filter(([line]) => String(line).startsWith(`queued before the restart, not run in ${id}: `))).toHaveLength(2);
+    logged.mockRestore();
+    // The turn that was stopped writes nothing under the chat's id.
+    expect(kernel.workspace.db.prepare("SELECT id FROM chat_sessions WHERE id = ? UNION SELECT id FROM chat_session_earlier WHERE id = ?").all(id, id)).toEqual([]);
   });
 
   it("keeps every flag of what it runs after a restart, and announces what waited too long or a shut room's guest", async () => {

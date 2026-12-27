@@ -818,7 +818,7 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
     await clear();
     // Given back by a chat that is there still, while another is shown: back in its own box, not in this one's.
     expect(await call("chat.status", { chat: "chrome:owner", conversation: "chrome:owner", said: "water the plants", error: "Not sent: Stop was pressed before KOS read this.", unread: "water the plants" })).toMatchObject({ ok: true });
-    await reads("document.body.innerText.includes('Not sent: kept in chrome:owner.')", true);
+    await reads("document.body.innerText.includes('Not sent: Stop was pressed before KOS read this. Kept in chrome:owner.')", true);
     await reads(BOX, "");
     await show("chrome:owner");
     await reads(BOX, "water the plants");
@@ -904,7 +904,8 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
     const ways: { name: string; walk: (words: string) => Promise<unknown>; says?: string; garden?: string; kitchen?: string }[] = [
       { name: "sent, the chat left", walk: async (said) => (await status({ chat: "garden", said, taken: true }), await show("kitchen")) },
       { name: "refused in sight", walk: async (said) => status({ chat: "garden", said, unread: said, ...unread }), says: unread.error, garden: "all" },
-      { name: "refused, the chat left", walk: async (said) => (await show("kitchen"), await status({ chat: "garden", said, unread: said, ...unread })), says: "Not sent: kept in garden.", garden: "all" },
+      { name: "refused, the chat left", walk: async (said) => (await show("kitchen"), await status({ chat: "garden", said, unread: said, ...unread })), says: `${unread.error} Kept in garden.`, garden: "all" },
+      { name: "failed, the chat left", walk: async (said) => (await status({ chat: "garden", said, taken: true }), await show("kitchen"), await status({ chat: "garden", said, error: "The model failed" })), says: "The model failed. Kept in garden.", garden: "all" },
       { name: "failed, the chat left and come back to", walk: async (said) => (await status({ chat: "garden", said, taken: true }), await show("kitchen"), await show("garden"), await status({ chat: "garden", said, error: "The model failed." })), says: "The model failed.", garden: "all" },
       { name: "the chat gone", walk: async (said) => moved({ chat: "garden", said, ...gone }), says: gone.error, kitchen: "all" },
       { name: "the chat gone after KOS took them", walk: async (said) => (await status({ chat: "garden", said, taken: true }), await moved({ chat: "garden", said, ...gone })), says: gone.error, kitchen: "all" },
@@ -926,6 +927,54 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
       wanted.push({ name, told: true, garden: garden ? words : "", kitchen: kitchen ? words : "" });
     }
     expect(found).toEqual(wanted);
+
+    // Why, then where, whole at the narrowest the panel goes, however long the chat's name.
+    await show("garden", "The garden's watering and planting plan for spring");
+    await typed("water the plants");
+    await enter();
+    await status({ chat: "garden", said: "water the plants", taken: true });
+    await show("kitchen");
+    await status({ chat: "garden", said: "water the plants", error: "The model failed." });
+    const NOTE = "document.querySelector('.panel-error')";
+    await settles(`${NOTE}?.innerText`, "The model failed. Kept in The garden's watering and planting plan for spring.", "why and where");
+    await shooting(panel)("kept-in-320", 320);
+    await devtools.send("Emulation.setDeviceMetricsOverride", { width: 320, height: 520, deviceScaleFactor: 1, mobile: false }, panel);
+    await pause(300);
+    expect(await read(`(() => { const n = ${NOTE}, r = n.getBoundingClientRect(), box = document.querySelector('.composer').getBoundingClientRect(); return [n.scrollWidth <= n.clientWidth, n.scrollHeight <= n.clientHeight, r.left >= 0 && r.right <= innerWidth, r.bottom <= box.top || r.top >= box.bottom, document.documentElement.scrollWidth <= innerWidth]; })()`)).toEqual([true, true, true, true, true]);
+    await devtools.send("Emulation.clearDeviceMetricsOverride", {}, panel);
+    expect(await inBox("garden")).toBe("water the plants");
+
+    // Changed on the dashboard as they waited, their chat gone: they come back as changed.
+    await show("garden");
+    await typed("water the mint");
+    await enter();
+    await status({ chat: "garden", said: "water the mint", taken: true });
+    await moved({ chat: "garden", said: "water the mint", unread: "water the mint, twice", ...gone });
+    await settles(BOX, "water the mint, twice", "changed, and the chat gone");
+    expect([await inBox("kitchen"), await inBox("garden")]).toEqual(["water the mint, twice", ""]);
+
+    // Another KOS talked to meanwhile: back at theirs, words it never took come back to their chat.
+    await show("garden");
+    await typed("water the fern");
+    await enter();
+    const second = `kos-device://pair?url=${encodeURIComponent(base.replace("127.0.0.1", "localhost"))}&code=TEST-TWO`;
+    await devtools.evaluate(popup, `chrome.runtime.sendMessage({ type: "pair", link: ${JSON.stringify(second)}, name: "Test Chrome" })`);
+    await until(() => lines.has("dev_two"));
+    const PICKER = "document.querySelector('.kos-picker')";
+    const talkTo = async (id: string): Promise<void> => {
+      await settles(`!!${PICKER}?.querySelector('option[value="${id}"]')`, true, `${id} to pick`);
+      const opened = events.filter((e) => e.name === "chat.open").length;
+      await read(`(() => { const s = ${PICKER}; s.value = ${JSON.stringify(id)}; s.dispatchEvent(new Event("change", { bubbles: true })); })()`);
+      await until(() => events.filter((e) => e.name === "chat.open").length > opened);
+    };
+    await talkTo("dev_two");
+    expect(await call("chat.show", { conversation: "elsewhere", title: "elsewhere", messages: [], takesChat: true }, lines.get("dev_two")!)).toMatchObject({ ok: true });
+    await settles(`${TITLE}.includes("elsewhere")`, true, "another KOS's chat");
+    expect(await read(BOX)).toBe("");
+    await talkTo("dev_test");
+    await show("kitchen");
+    await settles("document.body.innerText.includes('Not sent: kept in garden.')", true, "never taken, another KOS between");
+    expect([await inBox("kitchen"), await inBox("garden")]).toEqual(["", "water the fern"]);
 
     // Typed on in the chat that is gone: that draft comes along with the words that went.
     await show("garden");

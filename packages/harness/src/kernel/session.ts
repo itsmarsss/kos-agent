@@ -236,6 +236,8 @@ export class SessionStore {
   private maxExchanges: number;
   private autoTrim: boolean;
   private onTrimmed: ((dropped: number, kept: number) => void) | undefined;
+  /** Whether a chat was deleted, and is not made again: what a turn still ending there has to write is left out. */
+  gone: (sessionId: string) => boolean = () => false;
   private readonly earlierKept = new Map<string, { sig: string; stretches: readonly EarlierHistory[] }>();
 
   constructor(
@@ -371,6 +373,7 @@ export class SessionStore {
 
   /** Persist exactly what it is given. Trimming is the caller's business. */
   private write(sessionId: string, messages: ModelMessage[]): void {
+    if (this.gone(sessionId)) return;
     const ts = this.now();
     this.db
       .prepare(
@@ -487,7 +490,7 @@ export class SessionStore {
    * before it rather than drawing a line under every exchange.
    */
   private keepTrimmed(sessionId: string, dropped: ModelMessage[]): void {
-    if (dropped.length === 0) return;
+    if (dropped.length === 0 || this.gone(sessionId)) return;
     const last = this.db.prepare(`SELECT rowid, why, messages_json FROM chat_session_earlier WHERE id = ? ORDER BY at DESC, rowid DESC LIMIT 1`).get(sessionId) as
       | { rowid: number; why: string; messages_json: string }
       | undefined;

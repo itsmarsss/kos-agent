@@ -80,8 +80,13 @@ public enum HeardBox: Equatable, Sendable {
   case ifEmpty
   /// In an empty box, or after heard words nobody has typed on.
   case afterHeard
+  /// In an empty box, or after what a mute held: what may be the room's follows no other words, heard or not.
+  case afterMuted
   /// After what is there: one press of theirs, and never lost.
   case append
+
+  /// Of words that could not go, with nothing the owner did to stop them.
+  public static func unsent(duringSession: Bool, byHand: Bool) -> HeardBox { byHand ? .append : duringSession ? .afterMuted : .afterHeard }
 
   public func draft(_ draft: String, adding words: String) -> String {
     if self == .leave { return draft }
@@ -115,9 +120,9 @@ public struct Unsent: Equatable, Sendable {
   /// what is in the box. Hands-free, what is heard while KOS works may be the room's or the computer's own sound.
   public var box: HeardBox {
     switch why {
-    case .stopped, .muted, .away: return byHand || !duringSession ? .append : .afterHeard
+    case .stopped, .muted, .away: return byHand || !duringSession ? .append : .afterMuted
     // No act of the owner's: what was not asked for never joins a draft they typed in.
-    case .interrupted: return byHand ? .append : .afterHeard
+    case .interrupted: return .unsent(duringSession: duringSession, byHand: byHand)
     case .working: return .ifEmpty
     case .tookOver: return .leave
     }
@@ -180,8 +185,11 @@ public struct HeardInBox: Equatable, Sendable {
 extension VoiceWords {
   /// After why words were not sent, where the box had words of the owner's own and did not take them.
   public static let notKept = "Not kept: the box has text."
-  /// Words kept in the box of a chat not in sight, by its title.
-  public static func moved(_ title: String?) -> String { "Not sent: kept in \(title.flatMap { $0.isEmpty ? nil : $0 } ?? "its chat")." }
+  /// Words kept in the box of a chat not in sight, by its title, after what KOS says became of them.
+  public static func moved(_ title: String?, why: String? = nil) -> String {
+    let chat = title.flatMap { $0.isEmpty ? nil : $0 } ?? "its chat"
+    return why.map { "\($0)\($0.hasSuffix(".") ? "" : ".") Kept in \(chat)." } ?? "Not sent: kept in \(chat)."
+  }
 
   public func reason(_ drop: VoiceDrop) -> String {
     switch drop {

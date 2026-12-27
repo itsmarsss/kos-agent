@@ -136,7 +136,7 @@ public struct ChatView: View {
   private var thread: some View {
     ScrollViewReader { reader in
       OverlayScroll {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: Self.threadGap) {
           if model.lines.isEmpty && model.sending.isEmpty && model.notices.isEmpty {
             EmptyChat(paired: model.paired, silent: model.silent, online: model.online, ask: model.say)
               // The side panel's .empty-state sits in the middle of the thread (margin: auto), and the thread does not scroll.
@@ -583,9 +583,12 @@ private struct ItemView: View, Equatable {
     case .story(_, let story):
       // A turn on the go: its steps so far, live, and what KOS is saying after them.
       let told = ChatModel.read(story.text)
-      if let from = story.from { Text(from).font(.kos(.tiny, .semibold)).foregroundStyle(Theme.violet) }
-      if !told.steps.isEmpty { Steps(steps: told.steps, live: true, pictures: pictures) }
-      if !told.words.isEmpty { ChatMarkdown(told.words) }
+      // Placed as the thread places the lines they become, so nothing moves as the turn ends.
+      VStack(alignment: .leading, spacing: ChatView.threadGap) {
+        if let from = story.from { Text(from).font(.kos(.tiny, .semibold)).foregroundStyle(Theme.violet) }
+        if !told.steps.isEmpty { Steps(steps: told.steps, live: true, pictures: pictures) }
+        if !told.words.isEmpty { ChatMarkdown(told.words) }
+      }
     }
   }
 }

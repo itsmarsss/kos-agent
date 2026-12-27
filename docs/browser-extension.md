@@ -49,6 +49,12 @@ per build: a reload takes an open panel down under the owner. Settings,
 Devices shows its build and where it stands, with Update now. The rules are
 in [computer.md](computer.md#builds-and-updates).
 
+Between a rebuild and that reload the pages Chrome opens are the new build's
+and the worker is the old one's. Each page (popup, side panel, consent window)
+asks the worker for its code's id before it draws, and beside another build's
+it shows only Reload KOS, which reloads the extension (`samecode.tsx`; the id
+is made by `build.mjs` from the bundles).
+
 ### The side panel
 
 The panel button in the popup opens a chat with KOS beside your tabs, as
@@ -310,13 +316,14 @@ words come back whole in one step (an undo, a paste); one letter typed over all 
 them empties it too. Unmuted, hands-free carries on from the words
 the mute held: what is heard next follows them, and all of it goes at the
 pause. Whatever else is in the box (a Stop's words, words given back, words
-you typed on or selected something beside) waits for Send, and what is heard
+you typed on or selected something beside, a mute's after a Stop pressed here) waits for Send, and what is heard
 next is a message of its own. Words KOS did not take
 come back to one panel, the last they were sent from; that one closed or on
 another chat, an open one showing theirs takes them, marked. A failed turn's
 come back only where they were sent from. Words KOS never says it took come
 back after 12 s, the line up. They go to the box of the chat they were said in,
-and the panel says "Not sent: kept in" and its title where another is shown; that chat gone, to
+and the panel says "Not sent: kept in" and its title where another is shown (one KOS refused, or a turn that failed, says
+why first: "The model failed. Kept in Herbs."); that chat gone, to
 the box in sight, with what you had typed there since. Several stand in the
 order you said them, ahead of what you typed since. Should KOS say after all that it had one, it leaves a box
 you have not touched since; one you have keeps it, and the panel says "KOS

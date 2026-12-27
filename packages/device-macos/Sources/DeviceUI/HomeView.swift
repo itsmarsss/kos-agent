@@ -84,11 +84,8 @@ public struct HomeView: View {
         // Settings opens at its top, not wherever the home page was scrolled to.
         .onChange(of: model.page) { scroller.scrollTo(Self.top, anchor: .top) }
         // Add a KOS, or a pairing link opened: the form, wherever it falls on the page.
-        .onChange(of: model.showPairing) {
-          guard model.showPairing else { return }
-          // A turn later: the form is put on the page in this one, and has nowhere to scroll to yet.
-          DispatchQueue.main.async { withAnimation(Self.motion) { scroller.scrollTo(Self.pairingForm, anchor: .top) } }
-        }
+        .onChange(of: model.showPairing) { if model.showPairing { showForm(scroller) } }
+        .onChange(of: model.linksOpened) { showForm(scroller) }
       }
       .overlay(alignment: .bottom) {
         // More below: the page fades out at the foot rather than stopping at an edge.
@@ -260,6 +257,11 @@ public struct HomeView: View {
         CommandBox(command, copied: model.commandCopied) { model.actions.copyCommand(command) }
       }
     }
+  }
+
+  /// A turn later: the form is put on the page in this one, and has nowhere to scroll to yet.
+  private func showForm(_ scroller: ScrollViewProxy) {
+    DispatchQueue.main.async { withAnimation(Self.motion) { scroller.scrollTo(Self.pairingForm, anchor: .top) } }
   }
 
   // MARK: KOS
