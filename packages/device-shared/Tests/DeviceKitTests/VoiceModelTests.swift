@@ -1334,6 +1334,37 @@ struct VoiceModelTests {
     for _ in 0..<5 { intake.take(buffer) }
     #expect(taken == 1)
   }
+
+  /// What the bars draw is the microphone's own: how loud the last buffer was, and nothing once it is closed.
+  @Test func theIntakeSaysHowLoudItIs() throws {
+    let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 16_000, channels: 1))
+    let buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 160))
+    let intake = AudioIntake { _ in }
+    func hear(_ peak: Float) {
+      buffer.frameLength = 160
+      for i in 0..<160 { buffer.floatChannelData![0][i] = i.isMultiple(of: 2) ? peak : -peak }
+      intake.take(buffer)
+    }
+    #expect(intake.level == 0)
+    hear(0.25)
+    #expect(abs(intake.level - 0.25) < 0.001)
+    hear(0)
+    #expect(intake.level == 0)
+    hear(0.5)
+    intake.close()
+    #expect(intake.level == 0)
+    hear(0.5)
+    #expect(intake.level == 0)
+  }
+
+  @Test func theBarsRiseWithTheMicrophoneAlone() {
+    let speech = FakeSpeech(), model = VoiceModel(recognizer: speech)
+    #expect(model.bars(at: 0).allSatisfy { $0 == VoiceBars.flat })
+    speech.level = 0.1
+    #expect(model.bars(at: 0.06)[0] > 10)
+    speech.level = 0
+    #expect(model.bars(at: 1.2).first.map { $0 < 4 } == true)
+  }
 }
 
 /// A microphone a test speaks into.
@@ -1347,6 +1378,7 @@ final class FakeSpeech: SpeechRecognizer {
   /// Set, it will not start, and says this.
   var refuses: String?
   var hold = SoundHold.none
+  var level = 0.0
   private(set) var freed: (() -> Void)?
 
   func onFree(_ free: @escaping () -> Void) { freed = free }

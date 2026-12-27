@@ -15,8 +15,10 @@ import { motionStill } from "./still.js";
 /** The microphone a surface has. What a press on it does is the surface's; which control stands where is the box's. */
 export interface BoxVoice {
   mic: BoxMic;
-  /** It is open and hears: the bars move. */
+  /** It is open and hears: the bars show how loud. */
   on: boolean;
+  /** The microphone's level now, where what listens can say. */
+  level?: () => number | undefined;
   /** What is being heard now: the words of the box it will join, those heard so far, and what is said before there are any. In the field's place, or `beside`, over it, while the owner types. */
   hearing?: { before: string; words: string; waiting: string; beside?: boolean };
   /** Send has something to take of what is being heard. */
@@ -371,7 +373,7 @@ export function MessageBox({ children, hints, over, list, words, sendable, usabl
           <BoltIcon size={12} />
         </button>
       )}
-      {row.left.includes("bars") && <ListeningBars on={voice?.on === true} count={20} />}
+      {row.left.includes("bars") && <ListeningBars on={voice?.on === true} {...(voice?.level ? { level: voice.level } : {})} />}
       {row.left.includes("muted") && (
         <span className="composer-muted" role="status">
           Muted

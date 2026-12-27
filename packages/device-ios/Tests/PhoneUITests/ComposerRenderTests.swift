@@ -165,6 +165,10 @@ extension RenderTests {
     phone.voice.press()
     for _ in 0..<20 { await Task.yield() }
     try render("box-listening-first") { Tabbed { ChatScreen(phone: phone) } }
+    for (name, loud) in [("soft", 0.015), ("loud", 0.15)] {
+      speech.speak(loud, to: phone.voice)
+      try render("box-listening-\(name)") { Tabbed { ChatScreen(phone: phone) } }
+    }
     speech.heard?(Self.four, false)
     try render("box-listening") { Tabbed { ChatScreen(phone: phone) } }
   }

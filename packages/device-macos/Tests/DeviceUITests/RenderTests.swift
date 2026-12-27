@@ -512,6 +512,10 @@ struct RenderTests {
     voice.press()
     try await until { voice.state == .listening }
     _ = try draw("chat-voice-listening-empty")
+    for (name, loud) in [("soft", 0.015), ("loud", 0.15)] {
+      speech.speak(loud, to: voice)
+      _ = try draw("chat-voice-\(name)")
+    }
     speech.heard?("Now make the chart on slide three", false)
     _ = try draw("chat-voice-listening")
     // Hands-free, mid-turn: Stop stays where it is, and what is heard will steer the turn.
@@ -956,6 +960,17 @@ private func until(_ done: () -> Bool) async throws {
 final class RenderSpeech: SpeechRecognizer {
   var access: SpeechAccess = .allowed
   var heard: ((String, Bool) -> Void)?
+  var level = 0.0
+  private var later = 0.0
+  /// How a voice `loud` at its loudest has been, a second of it, heard by the box's bars; later than any render draws them.
+  func speak(_ loud: Double, to voice: VoiceModel) {
+    later += 60
+    let from = Date().timeIntervalSinceReferenceDate + later
+    for (i, share) in [0.5, 0.9, 1, 0.6, 0.2, 0.05, 0.4, 0.8, 0.7, 0.9, 0.3, 0.1, 0.02, 0.5, 1, 0.8, 0.4, 0.7, 0.9, 0.6].enumerated() {
+      level = loud * share
+      _ = voice.bars(at: from + Double(i) * VoiceBars.step)
+    }
+  }
   func requestAccess() async -> SpeechAccess { access }
   func start(heard: @escaping (String, Bool) -> Void, failed: @escaping (String) -> Void) throws { self.heard = heard }
   func finish() {}

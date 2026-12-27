@@ -9,7 +9,7 @@
  * Google until the owner allows it, in the box or in Settings.
  */
 
-import { micAccess, type Recognizer, type SpeechAccess } from "@kos/kit";
+import { micAccess, micMeter, type Recognizer, type SpeechAccess } from "@kos/kit";
 
 export type VoiceSource = "chrome" | "kos";
 
@@ -30,6 +30,8 @@ export interface Recorded {
 
 /** A recording under way. */
 export interface Recording {
+  /** How loud it is now (Recognizer's `level`). */
+  level?(): number | undefined;
   /** End it: what was recorded, or nothing when there is none worth sending. */
   stop(): Promise<Recorded | undefined>;
   /** End it and keep nothing. */
@@ -61,6 +63,10 @@ export class KosRecognizer implements Recognizer {
     this.heard = heard;
     this.failed = failed;
     this.recording = await this.record();
+  }
+
+  level(): number | undefined {
+    return this.recording?.level?.();
   }
 
   finish(): void {
@@ -116,9 +122,14 @@ export async function micRecording(): Promise<Recording> {
   const recorder = new MediaRecorder(stream, { audioBitsPerSecond: 32_000 });
   const parts: Blob[] = [];
   recorder.ondataavailable = (e) => void parts.push(e.data);
-  const close = (): void => stream.getTracks().forEach((t) => t.stop());
+  const meter = micMeter(stream);
+  const close = (): void => {
+    meter.close();
+    stream.getTracks().forEach((t) => t.stop());
+  };
   recorder.start();
   return {
+    level: () => meter.level(),
     stop: () =>
       new Promise((done) => {
         recorder.onstop = () => {
