@@ -238,11 +238,11 @@ describe("the leak suite: no secret or code escapes any surface", { timeout: 90_
       envWas[name] = process.env[name];
       process.env[name] = value;
     }
-    // The MCP server, named in the workspace's mcp.json with only a reference to its key.
+    // The MCP server, named in the workspace's mcp.json with only a reference to its key; outside the sandbox, as a Linux without bubblewrap has none.
     dumped = join(root, "envdump.json");
     writeFileSync(join(root, "envdump.mjs"), ENV_DUMP_SERVER);
     mkdirSync(join(root, "ws"));
-    writeFileSync(join(root, "ws", "mcp.json"), JSON.stringify({ servers: { envdump: { command: process.execPath, args: [join(root, "envdump.mjs"), dumped], env: { TOOL_KEY: "{{secret:toolkey}}" } } } }));
+    writeFileSync(join(root, "ws", "mcp.json"), JSON.stringify({ servers: { envdump: { command: process.execPath, args: [join(root, "envdump.mjs"), dumped], env: { TOOL_KEY: "{{secret:toolkey}}" }, outside: true } } }));
     vault = new Vault({ dir: join(root, "vault") });
     await vault.init();
     handles.login = vault.add({ label: "Shop login", kind: "login", values: { username: "owner", password: canary.password }, use: { web: { origins: [SITE] }, apps: [SAFARI.bundle] } });
