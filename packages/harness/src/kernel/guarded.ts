@@ -14,7 +14,7 @@ import { learnable } from "../risk/learned.js";
 import { GRANT_COUNTED, grantAllows, grantChooses, grantCovers, grantStep, grantSteps, type GrantRun, type GrantScope } from "../risk/browsegrant.js";
 import { READ_OUTSIDE, Taint, TAINT_REASON, taintBars, taintRaises, type TaintBar } from "../risk/taint.js";
 import type { BrowseGrants } from "./browsegrants.js";
-import { TOOL_CHANGED } from "./decisions.js";
+import { HALTED, TOOL_CHANGED } from "./decisions.js";
 import type { RiskAssessment } from "../risk/tiers.js";
 import type { CallPlace } from "../undo/index.js";
 import { keepSafely, recordSafely, watchCall, type AfterCallDeps } from "./aftercall.js";
@@ -221,8 +221,6 @@ export const QUEUED_PREFIX = "queued for approval (pending #";
  * they had said no. Nothing here names an id to wait on. The prefixes are
  * `@kos/shared`'s, so a surface reads the outcome from the same words.
  */
-const HALTED = "KOS is halted (kill switch engaged): nothing runs until the owner resumes it.";
-
 export function undoneResult(decision: "denied" | "expired", what: string): string {
   return decision === "denied"
     ? `${DENIED_PREFIX}${what}. It was not done. Do not retry or ask again in this turn unless they say so. Tell them in one line that you did not do it.`
@@ -626,19 +624,7 @@ export class GuardedTools implements ToolBox {
     const taint = this.taint;
     const within = <T>(work: () => Promise<T>): Promise<T> =>
       upkeepRun.run(this.deps.upkeep === true, () => tainting.run(taint, () => toolScope.run(scope, () => scheduled.run(job, () => guested.run(guest, () => attendance.run(attended, () => ownership.run(owner, () => placed(() => (conversationId ? caller.run(conversationId, () => inTurn(work)) : inTurn(work))))))))));
-    const run = async (n: string, i: Record<string, unknown>, ...as: [site?: string, yes?: { id: number; by: string; askedOrder?: number }, hold?: GrantHold]): Promise<ToolExecution> => {
-      let began = false;
-      try {
-        return await within(() => registry.inTurn(n, i, () => {
-          began = true;
-          return go(n, i, ...as);
-        }));
-      } catch (err) {
-        if (began) throw err;
-        // Its turn never came: the call did not run.
-        return { content: `tool error: ${err instanceof Error ? err.message : String(err)}`, isError: true };
-      }
-    };
+    const run = (n: string, i: Record<string, unknown>, ...as: [site?: string, yes?: { id: number; by: string; askedOrder?: number }, hold?: GrantHold]): Promise<ToolExecution> => within(() => registry.inTurn(n, i, () => go(n, i, ...as)));
     const go = async (n: string, i: Record<string, unknown>, site?: string, yes?: { id: number; by: string; askedOrder?: number }, hold?: GrantHold): Promise<ToolExecution> => {
       if (this.deps.halted?.()) return { content: HALTED, isError: true };
       // Placed at the last moment, so a key changed while the owner was asked is the one sent.

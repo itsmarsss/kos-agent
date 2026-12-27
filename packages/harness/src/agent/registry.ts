@@ -134,10 +134,20 @@ export class ToolRegistry {
     return stamp ? stamp(this.shaped(name, input)) : this.shaped(name, input);
   }
 
-  /** Runs a call's work in its turn, where its tool's calls take turns (ToolRisk.turn). */
-  async inTurn<T>(name: string, input: Record<string, unknown>, work: () => Promise<T>): Promise<T> {
+  /** Runs a call's work in its turn, where its tool's calls take turns (ToolRisk.turn); one whose turn never came did not run, and says why. */
+  async inTurn<T>(name: string, input: Record<string, unknown>, work: () => Promise<T>): Promise<T | ToolExecution> {
     const turn = this.tools.get(name)?.risk.turn;
-    return turn ? turn(this.shaped(name, input), work) : work();
+    if (!turn) return work();
+    let came = false;
+    try {
+      return await turn(this.shaped(name, input), () => {
+        came = true;
+        return work();
+      });
+    } catch (err) {
+      if (came) throw err;
+      return { content: `tool error: ${err instanceof Error ? err.message : String(err)}`, isError: true };
+    }
   }
 
   /** Why a call is refused outright, before its tier is judged; nothing for a call that may be judged. */
