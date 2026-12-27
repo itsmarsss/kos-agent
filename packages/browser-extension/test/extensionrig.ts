@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { createPublicKey, generateKeyPairSync, randomBytes, sign, verify, type KeyObject } from "node:crypto";
-import { existsSync, mkdtempSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -155,7 +155,17 @@ export const until = async (check: () => boolean, ms = 10_000): Promise<void> =>
   while (!check() && Date.now() < end) await new Promise((r) => setTimeout(r, 50));
 };
 
-export async function startExtension(): Promise<void> {
+export const startExtension = (): Promise<void> => startFrom(DIST);
+
+/** The built extension in a folder of the test's own, for one that rebuilds it under Chrome. */
+export function copyOfBuild(): string {
+  const copy = mkdtempSync(join(tmpdir(), "kos-extension-build-"));
+  cpSync(DIST, copy, { recursive: true });
+  return copy;
+}
+
+/** Started as startExtension does, loaded from `dist`. */
+export async function startFrom(dist: string): Promise<void> {
   for (const kept of [keys, lines, unpaired, forgotten, replies]) kept.clear();
   events.length = hellos.length = pressed = 0;
   device = deviceKey = undefined;
@@ -242,7 +252,7 @@ export async function startExtension(): Promise<void> {
     if (!version) await new Promise((r) => setTimeout(r, 100));
   }
   devtools = await Devtools.open(version!.webSocketDebuggerUrl);
-  const { id } = (await devtools.send("Extensions.loadUnpacked", { path: DIST })) as { id: string };
+  const { id } = (await devtools.send("Extensions.loadUnpacked", { path: dist })) as { id: string };
   // Paired from the popup's own message, as its Pair button sends it.
   await devtools.send("Target.createTarget", { url: `chrome-extension://${id}/popup.html` });
   popup = await devtools.attach((u) => u.endsWith("/popup.html"));

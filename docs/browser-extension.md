@@ -49,6 +49,12 @@ per build: a reload takes an open panel down under the owner. Settings,
 Devices shows its build and where it stands, with Update now. The rules are
 in [computer.md](computer.md#builds-and-updates).
 
+Between a rebuild and that reload the pages Chrome opens are the new build's
+and the worker is the old one's. Each page (popup, side panel, consent window)
+asks the worker for its code's id before it draws, and beside another build's
+it shows only Reload KOS, which reloads the extension (`samecode.tsx`; the id
+is made by `build.mjs` from the bundles).
+
 ### The side panel
 
 The panel button in the popup opens a chat with KOS beside your tabs, as

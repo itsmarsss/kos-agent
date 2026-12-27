@@ -317,6 +317,8 @@ body.side { width: auto; height: 100vh; padding: 0; overflow: hidden; }
 .check input { flex: none; width: auto; margin: 2px 0 0; padding: 0; accent-color: var(--accent); box-shadow: none; }
 
 .empty-state { margin: auto; padding: 24px; max-width: 300px; display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; }
+/* A page beside a worker of another build (samecode.tsx): only the way on, in the middle of whichever page it is. */
+.reload { position: fixed; inset: 0; display: flex; }
 .suggest { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
 
 /* The kit's message box (docs/components.md) round the panel's field. */

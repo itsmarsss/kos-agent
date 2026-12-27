@@ -14,6 +14,7 @@ import { lapsed } from "./waiting.js";
 import { canRecord, KosRecognizer, micRecording, voiceSource, type Recorded } from "./recognizers.js";
 import { isHidden } from "./settings.js";
 import { ask, minutesLeft, minutesWords } from "./pages.js";
+import { SameCode } from "./samecode.js";
 import { type Went, Wents } from "./went.js";
 import type { ConsentRequest, KosState, PopupState } from "./worker.js";
 
@@ -1629,7 +1630,9 @@ function boxModel(models: Models | undefined, choose: (model: string) => void): 
 createRoot(document.getElementById("root")!).render(
   <LazyMotion features={domMax} strict>
     <MotionConfig reducedMotion="user">
-      <Panel />
+      <SameCode>
+        <Panel />
+      </SameCode>
     </MotionConfig>
   </LazyMotion>,
 );
