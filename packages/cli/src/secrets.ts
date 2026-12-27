@@ -5,7 +5,7 @@ import { createInterface } from "node:readline/promises";
 import { Writable } from "node:stream";
 
 import type { KosClient } from "@kos/client";
-import { applyEnvMove, isContained, planEnvMove, SECRET_FIELDS, SECRET_KINDS, SECRET_REQUIRED, Vault, VaultError, Verifiers, type EnvMove, type SecretFieldName, type SecretKind, type SecretValues, type VaultStatus } from "@kos/harness";
+import { applyEnvMove, isContained, planEnvMove, SECRET_FIELDS, SECRET_KINDS, SECRET_REQUIRED, keepTokens, Vault, VaultError, VaultShut, Verifiers, withToken, type EnvMove, type McpServerConfig, type SecretFieldName, type SecretKind, type SecretValues, type VaultStatus } from "@kos/harness";
 
 import { envFilePath } from "./env.js";
 
@@ -90,6 +90,27 @@ async function piped(): Promise<string | undefined> {
 }
 
 const list = (value: string | boolean | undefined): string[] => (typeof value === "string" ? value.split(",").map((v) => v.trim()).filter(Boolean) : []);
+
+/**
+ * MCP servers about to be written to mcp.json, each token in their headers
+ * kept in the vault instead: a passphrase vault asks for it here. `asked`
+ * names the one server whose token is typed, or piped on stdin.
+ */
+export async function serverTokens(servers: Record<string, McpServerConfig>, before: Record<string, McpServerConfig>, asked: string | undefined, cli: Pick<SecretsCli, "vault" | "ask" | "stdin" | "workspace"> = {}): Promise<Record<string, McpServerConfig>> {
+  const vault = cli.vault ?? Vault.fromEnv(process.env, isContained(), cli.workspace);
+  const ask = cli.ask ?? prompt;
+  const token = asked === undefined ? undefined : ((await (cli.stdin ?? piped)()) ?? (await ask("Token: ", true))).trim();
+  if (token === "") throw new VaultError("invalid", "no token was given");
+  const given = token === undefined ? servers : { ...servers, [asked!]: withToken(servers[asked!]!, token) };
+  const keep = (): Record<string, McpServerConfig> => keepTokens(vault, given, before).servers;
+  try {
+    return keep();
+  } catch (err) {
+    if (!(err instanceof VaultShut) || err.state !== "locked" || !vault.hasPassphrase()) throw err;
+    await vault.unlock(await ask("Vault passphrase: ", true));
+    return keep();
+  }
+}
 
 export async function runSecrets(rest: string[], flags: Record<string, string | boolean>, cli: SecretsCli = {}): Promise<number> {
   const vault = cli.vault ?? Vault.fromEnv(process.env, isContained(), cli.workspace);

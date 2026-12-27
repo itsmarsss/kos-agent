@@ -1,4 +1,4 @@
-import { SECRET_FIELDS, SECRET_KINDS, SECRET_REQUIRED, type SecretBilling, type SecretFieldName, type SecretKind, type SecretPolicy, type SecretUse, type SecretValues } from "@kos/shared";
+import { SECRET_FIELDS, SECRET_KINDS, SECRET_REQUIRED, type SecretBilling, type SecretFieldName, type SecretKind, type SecretPolicy, type SecretServer, type SecretUse, type SecretValues } from "@kos/shared";
 
 import { MASK_FLOOR } from "./envfile.js";
 import type { ScanMode, Watched } from "./scrub.js";
@@ -130,6 +130,27 @@ function checkApp(app: unknown): string {
   return app.trim();
 }
 
+/** An MCP server by its name in mcp.json, with the origin it was at when it was bound; none for one started from a command. */
+function checkServer(server: unknown): SecretServer {
+  const s = server as { name?: unknown; at?: unknown } | null;
+  const name = typeof s?.name === "string" ? s.name.trim().toLowerCase() : "";
+  if (!name || name.length > 80) throw new RecordError("an MCP server is its name in mcp.json");
+  if (s!.at === undefined || s!.at === null) return { name };
+  const at = typeof s!.at === "string" ? originOf(s!.at) : undefined;
+  if (!at) throw new RecordError("an MCP server's address is one such as https://mail.example.com");
+  return { name, at };
+}
+
+/** An http address's scheme, host and port; undefined for anything else. */
+export function originOf(url: string): string | undefined {
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === "https:" || parsed.protocol === "http:" ? parsed.origin : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 const listOf = <T>(value: unknown, check: (v: unknown) => T, what: string): T[] => {
   if (value === undefined || value === null) return [];
   if (!Array.isArray(value)) throw new RecordError(`${what} is a list`);
@@ -194,16 +215,19 @@ export function originAllowed(origin: string, allowed: readonly string[]): boole
 
 export function checkUse(given: unknown): SecretUse {
   if (given === undefined || given === null) return { web: { origins: [], frames: [] }, apps: [], http: { hosts: [] } };
-  if (typeof given !== "object" || Array.isArray(given)) throw new RecordError("use is an object of web, apps and http");
-  const u = given as { web?: { origins?: unknown; frames?: unknown }; apps?: unknown; http?: { hosts?: unknown; as?: unknown }; harness?: unknown };
+  if (typeof given !== "object" || Array.isArray(given)) throw new RecordError("use is an object of web, apps, http and mcp");
+  const u = given as { mcp?: { servers?: unknown }; web?: { origins?: unknown; frames?: unknown }; apps?: unknown; http?: { hosts?: unknown; as?: unknown }; harness?: unknown };
   const as = u.http?.as;
   if (as !== undefined && as !== null && as !== "bearer" && as !== "basic") throw new RecordError("http.as is bearer or basic");
   const harness = u.harness === undefined || u.harness === null || u.harness === "" ? undefined : u.harness;
   if (harness !== undefined && (typeof harness !== "string" || !HARNESS_NAME.test(harness))) throw new RecordError("harness is a name like openai or stripe: lowercase letters, digits and _");
+  // One binding a server: named again, the later address is the one it has.
+  const servers = [...new Map(listOf(u.mcp?.servers, checkServer, "mcp.servers").map((s) => [s.name, s])).values()];
   return {
     web: { origins: listOf(u.web?.origins, checkOrigin, "web.origins"), frames: listOf(u.web?.frames, checkOrigin, "web.frames") },
     apps: listOf(u.apps, checkApp, "apps"),
     http: { hosts: listOf(u.http?.hosts, checkHost, "http.hosts"), ...(as ? { as } : {}) },
+    ...(servers.length ? { mcp: { servers } } : {}),
     ...(harness ? { harness } : {}),
   };
 }

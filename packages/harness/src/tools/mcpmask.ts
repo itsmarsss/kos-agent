@@ -8,14 +8,16 @@ import type { McpServerConfig } from "./mcp.js";
  */
 
 const hidden = (value: string): string => `[hidden, ${value.length} characters]`;
-const REFERENCE = /^\{\{secret:[^{}]+\}\}$/;
+/** A secret by its name, which is no key; a bearer's with its word before it. */
+const REFERENCE = /^(?:(?:bearer|basic|token) )?\{\{secret:[^{}]+\}\}$/i;
 const KEY_NAME = /key|token|secret|passw|pwd|pass$|auth|cookie|cred|session|signature|(?:^|_)pat$/i;
 /** Git's settings from the environment: their names say KEY, and one can name a program. */
 const GIT_SETTING = /^GIT_CONFIG_(?:KEY|VALUE)_\d+$/;
 /** A long run of small and capital letters and digits: a key by its look. */
 const RANDOM = /(?<![\w/+-])(?=[\w+-]*[a-z])(?=[\w+-]*[A-Z])(?=[\w+-]*\d)[\w+-]{20,}={0,2}(?![\w/+-])/g;
 
-const isKeyName = (name: string): boolean => KEY_NAME.test(name) && !GIT_SETTING.test(name);
+/** Whether a setting's name says it holds a key. */
+export const isKeyName = (name: string): boolean => KEY_NAME.test(name) && !GIT_SETTING.test(name);
 const kept = (value: string): string => (value === "" || REFERENCE.test(value) ? value : hidden(value));
 
 /** The keys in a line: a URL's password and query, NAME=value and --name=value by the name, a bearer's, and any by its look. */

@@ -1,4 +1,4 @@
-import { registrableDomain, SECRET_FIELDS, type SecretFieldName } from "@kos/shared";
+import { registrableDomain, SECRET_FIELDS, type SecretFieldName, type SecretServer } from "@kos/shared";
 
 import { OneTimeCodes } from "./codes.js";
 import { MIN_SCANNED, Scrubber, type Watched } from "./scrub.js";
@@ -30,7 +30,8 @@ type VaultState = ReturnType<Vault["status"]>["state"];
  * With a vault attached (vault.ts), its entries resolve too:
  * `{{secret:<handle>}}` is the kind's main field (a login's password, a
  * key's token), `{{secret:<handle>.<field>}}` any field, and an entry's
- * `use.http.hosts` binds it as `_HOSTS` does. Every vault value is
+ * `use.http.hosts` binds it as `_HOSTS` does, its `use.mcp.servers` to MCP
+ * servers, each at the address it had when bound. Every vault value is
  * scrubbed. An env name wins over a handle; a handle always ends in four
  * random characters after a dash, so the two rarely meet.
  *
@@ -310,7 +311,12 @@ export class SecretsRegistry {
     return bound?.length ? bound : undefined;
   }
 
-  /** The MCP servers a secret may be given to; undefined when it is bound to none. */
+  /** The MCP servers a vault secret names as its own (`use.mcp`), each at the address it had then. */
+  boundServers(name: string): SecretServer[] {
+    return this.vaultMeta(name)?.use.mcp?.servers ?? [];
+  }
+
+  /** The MCP servers the env file lets a secret be given to; undefined when it names none. */
   serversOf(name: string): string[] | undefined {
     const bound = this.bindings.get(name)?.servers;
     return bound?.length ? bound : undefined;

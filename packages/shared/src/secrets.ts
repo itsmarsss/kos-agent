@@ -19,6 +19,14 @@ export interface SecretBilling {
   country?: string;
 }
 
+/** An MCP server a secret is bound to. */
+export interface SecretServer {
+  /** Its name in mcp.json, in lowercase. */
+  name: string;
+  /** Its address when it was bound, as an origin (`https://mail.example.com`): at any other it gets nothing. Absent for one KOS starts from a command. */
+  at?: string;
+}
+
 /** Where a secret may be used. */
 export interface SecretUse {
   /** Sites a form may be filled on: exact `https://host[:port]` or `https://*.example.com`; `http://localhost` alone may be plain. */
@@ -27,6 +35,8 @@ export interface SecretUse {
   apps: string[];
   /** API hosts http.fetch may send it to, and how. */
   http: { hosts: string[]; as?: "bearer" | "basic" };
+  /** MCP servers in mcp.json whose env, headers or url may carry it: naming one is the owner's yes to that server's start. Absent is none. */
+  mcp?: { servers: SecretServer[] };
   /**
    * The key KOS itself runs on, by its name in the harness: a route's
    * provider (`openai`, `anthropic`, `custom`, `classifier`, `cohere`), a

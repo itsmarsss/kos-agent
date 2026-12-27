@@ -76,7 +76,7 @@ import { bindRefusal } from "./bind.js";
 import { HOST_WAIT_MS, SHUTDOWN_MS, awaitNewHost, launchdStep } from "./lifecycle.js";
 import { runHost, waitForPortFree } from "./host.js";
 import { awaitOwnHost } from "./porttaken.js";
-import { runSecrets } from "./secrets.js";
+import { runSecrets, serverTokens } from "./secrets.js";
 import { runMemoryBackfill } from "./backfill.js";
 import { serveMemoryMcp } from "./memorymcp.js";
 import { runRemoteCommand } from "./remote.js";
@@ -581,7 +581,7 @@ async function cmdSkill(rootDir: string, rest: string[], flags: Record<string, s
 async function cmdMcp(rootDir: string, rest: string[], flags: Record<string, string | boolean>): Promise<void> {
   const [sub, arg] = rest;
   const usage =
-    'usage: kos mcp add <name> (--command "<cmd args>" | --url <url>) [--risk safe] | add --json \'<config>\' | list | enable <name> | disable <name> | remove <name>';
+    'usage: kos mcp add <name> (--command "<cmd args>" | --url <url> [--token]) [--risk safe] | add --json \'<config>\' | list | enable <name> | disable <name> | remove <name>';
   const apply = async (): Promise<void> => {
     const live = await resolveLiveClient(rootDir);
     if (!live) {
@@ -611,6 +611,8 @@ async function cmdMcp(rootDir: string, rest: string[], flags: Record<string, str
         servers = serversFromJson(entry, arg);
       }
       if (Object.keys(servers).length === 0) throw new Error("no server in that: it needs a name and a command or a url");
+      if (typeof flags.token === "string") throw new Error("a token is typed when asked, or piped: never on the command line, which the shell keeps");
+      servers = await serverTokens(servers, readMcpConfig(rootDir).servers, flags.token === undefined ? undefined : arg, { workspace: rootDir });
       approveServers(rootDir, servers);
       const added = upsertMcpServers(rootDir, servers);
       console.log(`added ${added.join(", ")} to ${MCP_CONFIG_FILE}; tools are risky until floored safe in the file's "tools" map`);

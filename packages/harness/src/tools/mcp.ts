@@ -3,14 +3,17 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import type { Tool } from "@modelcontextprotocol/sdk/types.js";
 import type { FetchLike, Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 
 import type { ToolDef } from "../models/types.js";
 import type { KosModule, ModuleContext } from "../modules/loader.js";
 import { resolvePath } from "../jail/resolvePath.js";
 import type { McpGate } from "./mcpgate.js";
+import { callTool, inCall, NoSecret, patientFetch, whyNot } from "./mcphttp.js";
 import { childEnv } from "../sandbox/env.js";
-import { hasSecretRef, hostAllowed, placeSecrets, type SecretSlots } from "../secrets/inject.js";
+import { hasSecretRef, hostAllowed, placeSecrets, secretsNamed, type SecretSlots } from "../secrets/inject.js";
+import { originOf } from "../secrets/records.js";
 import type { SecretsRegistry } from "../secrets/secrets.js";
 import { withoutQueries } from "../secrets/scrub.js";
 import { fenced } from "../context/shelf.js";
@@ -33,7 +36,8 @@ import type { RiskTier, ToolRisk } from "../risk/tiers.js";
  *
  * Secrets: `{{secret:NAME}}` in a server's env, headers or url query string is
  * substituted at connect time and never written to a log, for a secret the
- * owner bound to that server (`KOS_SECRET_<NAME>_MCP`); anywhere else in its
+ * owner bound to that server, at the address it was bound at (the vault's
+ * `use.mcp`, or `KOS_SECRET_<NAME>_MCP` in the env file); anywhere else in its
  * config (command, args, cwd) it is refused, as is a secret bound to hosts the
  * server's url is not on. A stdio server has no host, so it cannot take a
  * host-bound secret. The config file itself holds only the reference. A
@@ -226,6 +230,17 @@ export function floorFor(
   return fallback;
 }
 
+/** An entry with these tools' floors set, each by its own name; none is written where the rest of the entry already gives it. */
+export function withFloors(server: McpServerConfig, floors: NonNullable<McpServerConfig["tools"]>): McpServerConfig {
+  const { tools: was, ...rest } = server;
+  const tools = { ...was };
+  for (const [tool, floor] of Object.entries(floors)) {
+    delete tools[tool];
+    if (floorFor({ ...rest, tools }, tool) !== floor) tools[tool] = floor;
+  }
+  return Object.keys(tools).length ? { ...rest, tools } : rest;
+}
+
 /** A result as the model reads it: rewritten as the server's config says, then fenced when its text is from outside. */
 function readable(name: string, server: McpServerConfig, text: string): string {
   const said = server.results ? server.results(text) : text;
@@ -275,17 +290,25 @@ export function renderContent(content: unknown): string {
 
 /**
  * Where a server's settings may carry a secret: its env, its headers and its
- * url's query, for a secret the owner bound to this server, and to its host
- * when the secret is bound to hosts.
+ * url's query, for a secret the owner bound to this server. The vault's
+ * binding goes by the address the server had when it was made; the env
+ * file's by name, and by the secret's hosts when it has any. Bound is the
+ * owner's yes to this server's start, whoever is there.
  */
 function slotsFor(name: string): SecretSlots {
   return {
     paths: ["env.*", "headers.*", "url"],
     urls: ["url"],
+    bound: true,
     host: (settings) => (typeof settings["url"] === "string" ? hostOfUrl(settings["url"]) : undefined),
     admit: (secret, settings, secrets) => {
-      if (!secrets.serversOf(secret)?.includes(name.toLowerCase())) {
-        return `Secret ${secret} is not bound to MCP server ${name}. The owner binds it with KOS_SECRET_${secret.toUpperCase()}_MCP=${name}.`;
+      const mine = name.toLowerCase();
+      const binding = secrets.boundServers(secret).find((s) => s.name === mine);
+      const at = typeof settings["url"] === "string" ? originOf(settings["url"]) : undefined;
+      if (binding && binding.at === at) return undefined;
+      if (!secrets.serversOf(secret)?.includes(mine)) {
+        if (binding) return `Secret ${secret} is for ${name} at ${binding.at ?? "its command"}, not at ${at ?? "a command"}. The owner sets its token again in Settings, Extensions.`;
+        return `Secret ${secret} is not bound to MCP server ${name}. The owner binds it in Settings, Secrets, under Where KOS may use it.`;
       }
       const hosts = secrets.hostsOf(secret);
       if (!hosts) return undefined;
@@ -315,8 +338,10 @@ export function mcpSettings(name: string, server: McpServerConfig, secrets: Secr
     ...(server.args ? { args: server.args } : {}),
     ...(server.cwd ? { cwd: server.cwd } : {}),
   };
+  const lost = secretsNamed(given).find((secret) => !secrets.has(secret));
+  if (lost) throw new NoSecret(secrets.attached()?.status().state === "locked" ? "vault locked" : "no token", `There is no secret named ${lost} now. Nothing was sent.`);
   const placed = placeSecrets(`MCP server ${name}`, given, slotsFor(name), secrets);
-  if ("refused" in placed) throw new Error(placed.refused);
+  if ("refused" in placed) throw new NoSecret("its token is not for this server", placed.refused);
   const { env, headers, url } = placed.input as { env: Record<string, string>; headers: Record<string, string>; url?: string };
   return { env, headers, ...(url ? { url } : {}), holdsSecret: hasSecretRef(given) };
 }
@@ -350,18 +375,21 @@ export interface McpModuleOptions {
 
 interface Connected {
   client: Client;
-  tools: string[];
+  /** What it listed as it came up. */
+  tools: Tool[];
   /** The config it was brought up with, so a changed one is noticed. */
   spec: string;
   /** How its results are rewritten before anyone reads them (a sign-in prompt in KOS's words). */
   results?: (text: string) => string;
 }
 
-export type McpStatus = Record<string, { connected: boolean; tools: string[]; error?: string }>;
+/** `tools`: as registered (`mcp.mail.send`); `offers`: by the server's own names, which its floors go by; `error`: why it is not connected, in a few words. */
+export type McpStatus = Record<string, { connected: boolean; tools: string[]; offers?: string[]; error?: string }>;
 
 /** The MCP module, which can also be told that the set of servers changed. */
 export interface McpModule extends KosModule {
-  reload(): Promise<McpStatus>;
+  /** The live set brought in line with the config; `again` names those to start over though their entries stand (a token is a new one). */
+  reload(again?: readonly string[]): Promise<McpStatus>;
   status(): McpStatus;
   /** The owner's word on each entry of mcp.json; none for a module made without one. */
   readonly gate?: McpGate;
@@ -409,15 +437,16 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
     }
     return new StreamableHTTPClientTransport(new URL(url!), {
       requestInit: Object.keys(headers).length ? { headers } : {},
-      ...(holdsSecret ? { fetch: unredirectedFetch } : {}),
+      fetch: patientFetch(name, holdsSecret ? unredirectedFetch : undefined),
     });
   };
 
   async function connect(name: string, server: McpServerConfig): Promise<Connected> {
     const client = new Client({ name: "kos", version: "1.0.0" });
-    await client.connect(transportFor(name, server));
-    const listed = await client.listTools();
-    return { client, tools: listed.tools.map((t) => t.name), spec: JSON.stringify(server), ...(server.results ? { results: server.results } : {}) };
+    const transport = transportFor(name, server);
+    await inCall((options) => client.connect(transport, options));
+    const listed = await inCall((options) => client.listTools(undefined, options));
+    return { client, tools: listed.tools, spec: JSON.stringify(server), ...(server.results ? { results: server.results } : {}) };
   }
 
   const status: McpStatus = {};
@@ -433,21 +462,20 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
     try {
       link = await connect(name, server);
     } catch (err) {
-      // Shown in Settings and carried into tool errors: no address's query in it.
-      const error = withoutQueries(err instanceof Error ? err.message : String(err));
+      const error = whyNot(err, hasSecretRef(server));
       status[name] = { connected: false, tools: [], error };
-      report(`${name}: not connected (${error})`);
+      report(`${name}: not connected (${err instanceof NoSecret ? err.message : error})`);
       return;
     }
     connected.set(name, link);
+    const offers = link.tools.map((t) => t.name);
     if (server.hidden) {
       hidden.add(name);
-      status[name] = { connected: true, tools: link.tools };
+      status[name] = { connected: true, tools: offers, offers };
       return;
     }
     const registered: string[] = [];
-    const listed = await link.client.listTools();
-    for (const tool of listed.tools) {
+    for (const tool of link.tools) {
       const def: ToolDef = {
         name: mcpToolName(name, tool.name),
         description: tool.description ?? `${tool.name} from ${name}`,
@@ -457,7 +485,7 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
         context!.registerTool(
           def,
           async (input) => {
-            const result = await queryless(async () => (connected.get(name) ?? (await reconnect(name, server))).client.callTool({ name: tool.name, arguments: input }));
+            const result = await queryless(async () => callTool((connected.get(name) ?? (await reconnect(name, server))).client, { name: tool.name, arguments: input }));
             const text = readable(name, server, renderContent(result.content) || (result.isError ? `${tool.name} reported an error` : ""));
             if (result.isError) throw new Error(withoutQueries(text));
             const images = imagesIn(result.content);
@@ -472,7 +500,7 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
         report(`${def.name}: not registered (${err instanceof Error ? err.message : String(err)})`);
       }
     }
-    status[name] = { connected: true, tools: registered };
+    status[name] = { connected: true, tools: registered, offers };
   }
 
   /** Close a server and take its tools back. */
@@ -502,21 +530,21 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
    * bring a server up twice, and none runs once the module is stopping.
    */
   let reloading: Promise<unknown> = Promise.resolve();
-  function reload(vaultMoved = false): Promise<McpStatus> {
-    const run = (): Promise<McpStatus> => reloadNow(vaultMoved);
+  function reload(vaultMoved = false, again: readonly string[] = []): Promise<McpStatus> {
+    const run = (): Promise<McpStatus> => reloadNow(vaultMoved, again);
     const next = reloading.then(run, run);
     reloading = next.catch(() => undefined);
     return next;
   }
 
-  async function reloadNow(vaultMoved: boolean): Promise<McpStatus> {
+  async function reloadNow(vaultMoved: boolean, again: readonly string[]): Promise<McpStatus> {
     if (stopping) return { ...status };
     if (!context) throw new Error("mcp module is not active");
     const config = (options.config ?? (() => readMcpConfig(options.workspaceRoot)))();
     const wanted = new Set(Object.entries(config.servers).filter(([, s]) => s.enabled !== false).map(([n]) => n));
     for (const name of Object.keys(status)) {
       const link = connected.get(name);
-      if (!wanted.has(name)) await drop(name);
+      if (!wanted.has(name) || again.includes(name)) await drop(name);
       else if (link && link.spec !== JSON.stringify(config.servers[name])) await drop(name);
       else if (vaultMoved && !link && hasSecretRef(config.servers[name])) await drop(name);
     }
@@ -564,12 +592,12 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
       await reloading;
     },
     ...(options.gate ? { gate: options.gate } : {}),
-    reload: () => reload(),
+    reload: (again) => reload(false, again),
     status: () => ({ ...status }),
     call: async (server, tool, args) => {
       const link = connected.get(server);
       if (!link) throw new Error(`${server} is not connected`);
-      const result = await queryless(() => link.client.callTool({ name: tool, arguments: args }));
+      const result = await queryless(() => callTool(link.client, { name: tool, arguments: args }));
       // Rewritten as a registered tool's result is, an error's text too: a sign-in prompt never leaves as the server wrote it.
       const raw = renderContent(result.content);
       const text = raw && link.results ? link.results(raw) : raw;

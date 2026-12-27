@@ -102,6 +102,7 @@ export {
   type SecretPolicy,
   type SecretRemember,
   type SecretSummary,
+  type SecretServer,
   type SecretSurface,
   type SecretUse,
   type SecretUseRow,
