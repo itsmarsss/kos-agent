@@ -232,6 +232,9 @@ function place(ws: Workspace, kind: CodeKind, name: string, folder: string): voi
   }
 }
 
+/** A folder and not a link to one: a command can plant either. */
+const realFolder = (path: string): boolean => lstatSync(path, { throwIfNoEntry: false })?.isDirectory() === true;
+
 /**
  * What a crash in `place` left, put right at boot: a folder moved aside with
  * nothing in its place goes back, its data/ with it, and the rest is cleared.
@@ -243,13 +246,25 @@ export function recoverCode(ws: Workspace): void {
       const [, which, id, name] = /^\.(new|old)-([0-9a-f]{12})-(.+)$/.exec(entry) ?? [];
       return name === undefined ? [] : [{ at: join(root, entry), moved: which === "old", next: join(root, `.new-${id}-${name}`), dir: join(root, name) }];
     });
+    // Both halves of one that could not be put back stay: its data may be in either.
+    const kept = new Set<string>();
+    const each = (at: string, next: string, work: () => void): void => {
+      try {
+        work();
+      } catch (err) {
+        kept.add(at).add(next);
+        console.warn(`modules: what an update left half done stays: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    };
     for (const { at, moved, next, dir } of left) {
-      if (!moved || taken(dir) || !lstatSync(at).isDirectory()) continue;
-      const data = join(next, MODULE_DATA_DIR);
-      if (kind === "modules" && !taken(join(at, MODULE_DATA_DIR)) && taken(data)) renameSync(data, join(at, MODULE_DATA_DIR));
-      renameSync(at, dir);
+      each(at, next, () => {
+        if (!moved || taken(dir) || !realFolder(at)) return;
+        const data = join(next, MODULE_DATA_DIR);
+        if (kind === "modules" && !taken(join(at, MODULE_DATA_DIR)) && realFolder(next) && taken(data)) renameSync(data, join(at, MODULE_DATA_DIR));
+        renameSync(at, dir);
+      });
     }
-    for (const { at } of left) rmSync(at, { recursive: true, force: true });
+    for (const { at, next } of left) if (!kept.has(at)) each(at, next, () => rmSync(at, { recursive: true, force: true }));
   }
   // One made lately may be another KOS's or the kos command's, still at work.
   for (const entry of existsSync(fetchFolder()) ? readdirSync(fetchFolder()) : []) {

@@ -179,10 +179,10 @@ if (mode === "google") {
   const mcp = createMcpModule({ workspaceRoot: root, secrets: registry, config: () => ({ servers: { wall: config } }), report: console.log });
   await mcp.activate({ registerTool() {}, unregisterTool() {} });
   say(mcp.status().wall?.connected === true, "its server comes up", mcp.status().wall?.error);
-  // Google itself refuses the made-up token; it was refreshed first.
+  // Google itself refuses the made-up token; it was refreshed and kept first, and what the library then tries again it never keeps.
   await mcp.call("wall", "list_calendars", { user_google_email: "me@example.com" }).catch(() => undefined);
   const now = read(token);
-  say(asked.includes("refresh_token") && now?.token === `madeup-token-${given}` && given > 1, "it refreshes its sign-in and keeps the new one", `${asked.join(", ")}; ${now?.token}`);
+  say(asked.includes("refresh_token") && now?.token?.startsWith("madeup-token-") && now.token !== kept.token, "it refreshes its sign-in and keeps the new one", `${asked.join(", ")}; ${now?.token}`);
   await mcp.deactivate();
   issuer.close();
 }

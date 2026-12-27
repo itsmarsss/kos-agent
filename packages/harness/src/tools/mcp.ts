@@ -9,7 +9,7 @@ import type { ToolDef } from "../models/types.js";
 import type { KosModule, ModuleContext } from "../modules/loader.js";
 import { resolvePath } from "../jail/resolvePath.js";
 import { HeldServer } from "./heldserver.js";
-import { startFolder } from "./mcpfolder.js";
+import { serverEnv, startFolder } from "./mcpfolder.js";
 import type { McpGate } from "./mcpgate.js";
 import { childEnv } from "../sandbox/env.js";
 import { hasSecretRef, hostAllowed, placeSecrets, type SecretSlots } from "../secrets/inject.js";
@@ -60,7 +60,7 @@ export interface McpServerConfig {
   headers?: Record<string, string>;
   /** Off without deleting it. Default on. */
   enabled?: boolean;
-  /** Where a stdio server runs, from the workspace root; an empty folder of KOS's own when not said (mcpfolder.ts). */
+  /** Where a stdio server runs, from the workspace root; a folder of KOS's own when not said (mcpfolder.ts). */
   cwd?: string;
   /** Floor for every tool this server provides. Default risky. */
   risk?: Extract<RiskTier, "safe" | "risky">;
@@ -409,7 +409,7 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
         // The same hygiene as any child KOS spawns: an allow-list of host
         // variables, HOME inside the workspace, and only this server's own
         // settings on top, secrets already substituted.
-        env: childEnv({ home: options.workspaceRoot }, env),
+        env: serverEnv(server, childEnv({ home: options.workspaceRoot }, env)),
         cwd: startFolder(name, server, options.workspaceRoot),
         stderr: "ignore",
       });
