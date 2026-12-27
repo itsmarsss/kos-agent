@@ -154,6 +154,22 @@ struct ChatModelTests {
     #expect(model.working)
   }
 
+  /// A chat trusted again in the middle of a turn: KOS answers with the chat, then the turn so far, and it is drawn as going on.
+  @Test func aTrustMidTurnLeavesTheTurnRunning() {
+    let model = ChatModel()
+    let lines: [ChatModel.Line] = [.you("plan my week", files: [])]
+    let said = "plan my week"
+    model.show(conversation: "mac:owner", title: "Mac", lines: lines)
+    model.status(taken: true, story: nil, error: nil, said: said, conversation: "mac:owner")
+    model.status(taken: false, story: .some("› Read the calendar"), error: nil, said: said, conversation: "mac:owner")
+    model.show(conversation: "mac:owner", title: "Mac", lines: lines, notice: (text: "Trusted again.", from: nil, waiting: false))
+    model.status(taken: true, story: nil, error: nil, said: said, conversation: "mac:owner")
+    model.status(taken: false, story: .some("› Read the calendar"), error: nil, said: said, conversation: "mac:owner")
+    #expect(model.working)
+    #expect(model.sending.isEmpty)
+    #expect(model.story == "› Read the calendar")
+  }
+
   /// A command is never in the chat's words: taken, it is never on its way, so its answer ends the wait.
   @Test func aCommandTakenNeverWaitsOnItsOwnWords() {
     for command in ["/stop", "/clear", "/new", "/switch 2"] {

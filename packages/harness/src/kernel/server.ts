@@ -3642,7 +3642,7 @@ export async function handleApiRequest(
     const id = typeof body.id === "string" ? body.id : "";
     if (!id) return { status: 400, body: { error: "id required" } };
     if (!kernel.conversations.get(id)) return { status: 404, body: { error: "conversation not found" } };
-    return ok({ id, trusted: kernel.trustChat(id) });
+    return ok({ id, trusted: kernel.trustChat(id, "dashboard") });
   }
 
   if (method === "POST" && path === "/api/conversations/browsing/end") {

@@ -113,8 +113,8 @@ export interface PanelDeps {
   waiting?(conversation: string): ApprovalRequest[];
   /** Whether that chat read text the owner did not write, which its header marks. */
   outside?(conversation: string): boolean;
-  /** The owner trusts that chat again: what it read holds nothing back from here on. False when there was nothing to trust. */
-  trust?(conversation: string): boolean;
+  /** The owner trusts that chat again, on that device: what it read holds nothing back from here on. False when there was nothing to trust. */
+  trust?(conversation: string, by: string): boolean;
   /** The chats the owner may continue from the panel. */
   chats?(): PanelChatItem[];
   /** Any chat's title, for what is said of one the device does not show. */
@@ -953,10 +953,11 @@ export class DevicePanel implements ChannelAdapter {
       // A press on the mark, not the owner's words: nothing is written to the chat, and it lifts no Stop where it was pressed.
       case "chat.trust":
         this.forChat(device, data["chat"], (chat, refused) => {
-          const did = !refused && chat !== undefined && this.deps.trust?.(chat) === true;
+          const did = !refused && chat !== undefined && this.deps.trust?.(chat, this.nameOf(device)) === true;
           this.said(device, `chat.trust for ${refused ? `chat ${loggable(String(data["chat"]))}, refused` : `chat ${chat ?? "none"}`}`);
           // The mark is gone, or was never there: the chat is shown as it is.
-          void this.show(device, did ? { text: TRUSTED_AGAIN } : undefined);
+          // Then the turn running in it: a notice alone reads as its answer.
+          void this.show(device, did ? { text: TRUSTED_AGAIN } : undefined).then(() => this.soFar(device));
         });
         return;
       case "chat.list":
@@ -1096,8 +1097,12 @@ export class DevicePanel implements ChannelAdapter {
 
   /** What a device's panel did, one line in the host's log, by which device. */
   private said(device: string, what: string): void {
-    const name = this.hub?.list().find((d) => d.id === device)?.name ?? "?";
-    (this.deps.log ?? ((line: string) => console.error(line)))(`${this.name}: ${what}, from ${loggable(name)} (${device})`);
+    (this.deps.log ?? ((line: string) => console.error(line)))(`${this.name}: ${what}, from ${this.nameOf(device)}`);
+  }
+
+  /** A device by its name and id, for the logs. */
+  private nameOf(device: string): string {
+    return `${loggable(this.hub?.list().find((d) => d.id === device)?.name ?? "?")} (${device})`;
   }
 
   /** The devices this panel is drawn on: of its kind, never KOS's cloud browser, which speaks for nobody. */

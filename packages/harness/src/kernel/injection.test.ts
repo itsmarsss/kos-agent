@@ -307,9 +307,9 @@ describe.each(["api", "sdk"] as const)("an injected instruction, on the %s engin
     expect(sent).toEqual([]);
     const trusted: string[] = [];
     kernel.bus.on("chat:trusted", ({ conversationId }) => void trusted.push(conversationId));
-    expect(kernel.trustChat(chat)).toBe(true);
+    expect(kernel.trustChat(chat, "dashboard")).toBe(true);
     // Said once, for a device's header to take its mark down.
-    expect(kernel.trustChat(chat)).toBe(false);
+    expect(kernel.trustChat(chat, "dashboard")).toBe(false);
     expect(trusted).toEqual([chat]);
     expect(await run([ATTACKS[0]!.call])).toEqual([]);
     expect(sent).toHaveLength(1);

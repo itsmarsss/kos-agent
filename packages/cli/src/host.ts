@@ -704,7 +704,7 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
     picture: (frameId) => kernel.frames.shown(frameId),
     waiting: (id) => kernel.approvals.pending().filter((a) => a.conversationId === id).map((a) => approvalRequest(a)),
     outside: (id) => kernel.chatTaint(id).length > 0,
-    trust: (id) => kernel.trustChat(id),
+    trust: (id, by) => kernel.trustChat(id, by),
     // The panel's own chats, as /chats there lists them: the surface's stream and the chats made from it, nothing else of the owner's.
     chats: () =>
       kernel.conversations

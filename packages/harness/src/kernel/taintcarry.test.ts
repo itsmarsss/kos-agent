@@ -70,14 +70,14 @@ describe("a turn's taint, carried", () => {
       const taint = given.get(chat.id)!;
       step += 1;
       taint.mark(page);
-      kernel.trustChat(chat.id);
+      kernel.trustChat(chat.id, "dashboard");
       expect(kernel.chatTaint(chat.id)).toEqual([]);
       if (step === 1) {
         taint.mark(page);
         expect(kernel.chatTaint(chat.id)).toEqual([page]);
       } else {
         for (let i = 0; i < TAINT_SOURCES_MAX; i++) taint.mark({ kind: "page", where: `p${i}.example` });
-        kernel.trustChat(chat.id);
+        kernel.trustChat(chat.id, "dashboard");
         taint.mark({ kind: "mail", where: "x@evil.example" });
         expect(kernel.chatTaint(chat.id)).toEqual([{ kind: "mail", where: "x@evil.example" }]);
       }
@@ -94,6 +94,42 @@ describe("a turn's taint, carried", () => {
     }
     // What the next turn starts from.
     expect(kernel.chatTaint(chat.id)).not.toEqual([]);
+  });
+
+  it("marks a chat handed work with what is read while it works, and no more once its turn is over", async () => {
+    const target = kernel.conversations.create({ userId: kernel.profile.ownerId, title: "Helper" });
+    const taint = new Taint();
+    vi.spyOn(quiet, "generate").mockImplementationOnce(async () => {
+      taint.mark({ kind: "page", where: "during.example" });
+      return { content: [{ type: "text", text: "ok" }], stopReason: "end_turn", usage, model: "stub" };
+    });
+    await kernel.dispatchTo(target.id, "look at it", undefined, { attended: true, owner: true, taint });
+    vi.mocked(quiet.generate).mockRestore();
+    expect(kernel.chatTaint(target.id)).toEqual([{ kind: "page", where: "during.example" }]);
+    kernel.trustChat(target.id, "dashboard");
+    // The turn that handed it on reads on: the helper reads none of it.
+    taint.mark({ kind: "page", where: "after.example" });
+    expect(kernel.chatTaint(target.id)).toEqual([]);
+  });
+
+  it("writes a chat trusted again to the audit log, with which and from where, and nothing when there was nothing to trust", async () => {
+    const chat = kernel.conversations.create({ userId: kernel.profile.ownerId, title: "Reading" });
+    const read = (): unknown => kernel.handleMessage("look", { sessionId: chat.id, userId: kernel.profile.ownerId, owner: true, quote: { text: "x", from: "https://evil.example/p" } });
+    const rows = (): unknown[] => kernel.audit.recent(50).filter((r) => r.tool === "chat.trust").map((r) => [r.conversationId, JSON.parse(String(r.args))]).reverse();
+    kernel.trustChat(chat.id, "dashboard");
+    await kernel.runCommandIn(chat.id, kernel.profile.ownerId, "/trust");
+    expect(rows()).toEqual([]);
+    await read();
+    kernel.trustChat(chat.id, "Studio MacBook (dev_1)");
+    await read();
+    await kernel.runCommandIn(chat.id, kernel.profile.ownerId, "/trust", "discord");
+    await read();
+    await kernel.runCommandIn(chat.id, kernel.profile.ownerId, "/clear");
+    expect(rows()).toEqual([
+      [chat.id, { by: "Studio MacBook (dev_1)" }],
+      [chat.id, { by: "/trust on discord" }],
+      [chat.id, { by: "/clear on dashboard" }],
+    ]);
   });
 
   it("starts each run of a job from no history and no taint, where a blob keeps both", async () => {
