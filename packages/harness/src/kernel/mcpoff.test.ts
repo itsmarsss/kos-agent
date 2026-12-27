@@ -86,7 +86,7 @@ describe("a server's tool that is off", () => {
   });
 
   it("refuses an ask that waited, on the yes that comes later, and says why", async () => {
-    const { id: chat } = kernel.conversations.create();
+    const { id: chat } = kernel.conversations.create({ userId: kernel.profile.ownerId, title: "Mail" });
     const { id } = kernel.approvals.enqueue({ tool: SEND, args: {}, riskTier: "risky", conversationId: chat, toolIs: kernel.registry.whatIs(SEND)! });
     await set({ send_mail: "off" });
     expect(await kernel.approve(id, "owner", { surface: "dashboard", remember: true })).toMatchObject({ ok: false, lapsed: true, message: expect.stringContaining("is off") });
