@@ -158,14 +158,15 @@ describe("where each decision came from, and asks whose turn is gone", () => {
 
   it("runs nothing on a yes for a chat deleted since, stops one that runs, and carries neither on in a turn", async () => {
     const chat = kernel.conversations.create({ userId: owner(), title: "Chores" }).id;
-    const asked = (tool: string) => kernel.approvals.enqueue({ tool, args: {}, riskTier: "risky", conversationId: chat }).id;
+    const rule = (tool: string) => ({ tool, scope: null, project: null });
+    const asked = (tool: string) => kernel.approvals.enqueue({ tool, args: {}, riskTier: "risky", conversationId: chat, rule: rule(tool) }).id;
     let stopped = false;
     kernel.registry.register({ name: "danger.slow", description: "d", inputSchema: { type: "object" } }, () => new Promise((done) => {
       ran.push("danger.slow");
       turnStop.getStore()?.addEventListener("abort", () => done((stopped = true) && "ended early"));
     }), { floor: "risky" });
     const [slow, next] = [asked("danger.slow"), asked("danger.run")];
-    const yes = [slow, next].map((id) => kernel.approve(id, undefined, { surface: "dashboard" }));
+    const yes = [slow, next].map((id) => kernel.approve(id, undefined, { surface: "dashboard", remember: true }));
     await vi.waitFor(() => expect(ran).toEqual(["danger.slow"]));
     kernel.conversations.remove(chat);
     const [one, two] = await Promise.all(yes);
@@ -173,6 +174,8 @@ describe("where each decision came from, and asks whose turn is gone", () => {
     expect(one).toMatchObject({ ok: true, message: "ended early" });
     expect(two).toMatchObject({ ok: false, lapsed: true });
     expect(one!.reply).toBeUndefined();
+    // Always is kept for the call that ran, not for the one that lapsed.
+    expect(kernel.permissions.list()).toMatchObject([rule("danger.slow")]);
     expect(kernel.approvals.get(next!)).toMatchObject({ status: "expired", decidedVia: "chat-deleted" });
     expect([kernel.sessions.get(chat), kernel.runs.recent(10).filter((r) => r.kind === "chat")]).toEqual([[], []]);
   });
