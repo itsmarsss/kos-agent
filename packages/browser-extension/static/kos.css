@@ -239,14 +239,6 @@ input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px 
 /* —— the side panel: a chat beside the owner's tabs —— */
 body.side { width: auto; height: 100vh; padding: 0; overflow: hidden; }
 .panel { height: 100vh; display: flex; flex-direction: column; }
-.chat-head { position: relative; display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--line); }
-
-/* The chat's name, which opens the chats to switch to. */
-.chat-title { appearance: none; align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; max-width: 100%; margin: 0 -4px; padding: 1px 4px; border: 0; border-radius: var(--r-xs); background: none; color: var(--muted); font: inherit; font-size: 12px; text-align: left; cursor: pointer; transition: color 140ms ease, background 140ms ease; }
-.chat-title:hover, .chat-title[aria-expanded="true"] { color: var(--text); background: var(--panel-2); }
-.chat-title > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* The kit's chevron is faint; in the chat's name it takes the name's colour, which lights under the pointer. */
-.chat-title .chev { color: inherit; }
 .switcher { position: absolute; z-index: 5; top: calc(100% - 4px); left: 12px; right: 12px; max-height: min(60vh, 420px); display: flex; flex-direction: column; padding: 3px; border-radius: var(--r-md); border: 1px solid var(--line-strong); background: var(--panel); box-shadow: var(--float); transform-origin: top center; }
 .switcher-list { overflow-y: auto; display: flex; flex-direction: column; }
 .switcher-row { appearance: none; display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 9px; border: 0; border-radius: var(--r-sm); background: none; color: var(--text); font: inherit; font-size: 12.5px; text-align: left; cursor: pointer; }
@@ -257,7 +249,11 @@ body.side { width: auto; height: 100vh; padding: 0; overflow: hidden; }
 .switcher-when { flex: none; color: var(--faint); font-size: 11px; font-variant-numeric: tabular-nums; }
 .switcher-find { margin: 0 0 3px; padding: 6px 9px; font-size: 12px; }
 .switcher-empty { padding: 8px; }
-.kos-picker { max-width: 140px; padding: 4px 8px; border-radius: var(--r-sm); border: 1px solid var(--line); background: var(--panel-2); color: var(--text); font: inherit; font-size: 12px; }
+.kos-picker { position: relative; display: inline-flex; align-items: center; gap: 4px; min-width: 0; pointer-events: auto; }
+.kos-picker > span { overflow: hidden; text-overflow: ellipsis; }
+.kos-picker > svg { flex: none; color: var(--muted); }
+.kos-picker > select { position: absolute; inset: 0; width: 100%; opacity: 0; font-size: 13px; cursor: pointer; }
+.kos-picker:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--r-xs); }
 .tabbar { margin: 10px 12px 0; padding: 10px 12px; display: flex; flex-direction: column; gap: 10px; border-radius: var(--r-md); background: var(--panel); border: 1px solid var(--line); transition: border-color 200ms ease; }
 .tabbar[data-live] { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
 /* A row's title in the popup and the tab card at the control size, as KOS for Mac sets its rows (KOSType.control). */
@@ -336,8 +332,6 @@ body.side { width: auto; height: 100vh; padding: 0; overflow: hidden; }
 .composer textarea { display: block; width: 100%; box-sizing: border-box; max-height: 40vh; padding: calc(0.3rem + 1px) calc(0.1rem + 1px); resize: none; border: 0; outline: none; background: none; color: var(--text); font: inherit; font-size: var(--text-lg); line-height: 1.5; }
 .composer textarea::placeholder { color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .panel-error { margin: 0 14px; overflow-wrap: anywhere; }
-
-.chat-head .sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* What a turn's steps saw (kit StepPicture), under the steps chip: the newest last, each larger on a press. */
 .step-pictures { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }

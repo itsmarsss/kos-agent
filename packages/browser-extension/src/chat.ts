@@ -98,9 +98,11 @@ export interface Chat {
   waiting?: "consent" | "approval";
   /** The owner has control of the chat's session: KOS waits for them to hand it back. */
   held: boolean;
+  /** The chat read text the owner did not write. */
+  outside: boolean;
 }
 
-export const EMPTY: Chat = { conversation: null, seat: 0, title: "Chrome", lines: [], sending: [], own: [], working: false, extras: [], stories: [], asks: [], mode: ASK, pictures: new Map(), live: [], held: false };
+export const EMPTY: Chat = { conversation: null, seat: 0, title: "Chrome", lines: [], sending: [], own: [], working: false, extras: [], stories: [], asks: [], mode: ASK, pictures: new Map(), live: [], held: false, outside: false };
 export const STEP = "› ";
 /** How a story's step line ends once it finished, or failed (TurnNarrator's marks). */
 export const DONE = " (done)";
@@ -188,10 +190,10 @@ function noted(c: Chat, message: Record<string, unknown>): Chat {
   return typeof said === "string" && c.sending.includes(said) ? { ...c, upcoming: chat } : c;
 }
 
-/** The chat's state as a status says it: what it waits on, and whether the owner holds it. A status without them clears them. */
+/** The chat's state as a status says it: what it waits on, whether the owner holds it, and whether it read outside text. A status without them clears them. */
 function stated(c: Chat, message: Record<string, unknown>): Chat {
   const waiting = message["waiting"] === "consent" || message["waiting"] === "approval" ? message["waiting"] : undefined;
-  return { ...c, waiting, held: message["held"] === true };
+  return { ...c, waiting, held: message["held"] === true, outside: message["outside"] === true };
 }
 
 /**
@@ -229,6 +231,7 @@ export function shown(c: Chat, message: Record<string, unknown>): Chat {
     conversation,
     seat: c.seat + (elsewhere ? 1 : 0),
     title: String(message["title"] ?? "Chrome"),
+    outside: message["outside"] === true,
     // A KOS from before modes says only whether the chat acts alone.
     mode: parseChatMode(message["mode"]) ?? (message["auto"] === true ? { mode: "auto" } : ASK),
     lines,
