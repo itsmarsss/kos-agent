@@ -31,8 +31,8 @@ import { OWN_WRITE_FUNCTION } from "../store/ownwrites.js";
  * words it is spelled with: a book tracker's `pages` column is not KOS's
  * `pages` table, and `'crons'` in quotes is still the crons table.
  *
- * The list of KOS's tables is by name, and a test boots a fresh kernel to
- * check nothing has been added without being named here.
+ * The list of KOS's tables is by name, and tests boot a fresh kernel and a
+ * whole host to check nothing has been added without being named here.
  */
 
 export const KERNEL_TABLES = new Set([
@@ -59,7 +59,9 @@ export const KERNEL_TABLES = new Set([
   "crons",
   "daemons",
   "device_owed",
+  "device_push",
   "device_settings",
+  "device_updates",
   "devices",
   "health_pings",
   "health_state",
@@ -92,7 +94,7 @@ export const KERNEL_TABLE_PREFIXES = ["memory_", "sqlite_"];
  * its own history; `secret_uses` is the record of every secret used;
  * `browse_grants` what a chat may browse unasked.
  */
-export const TRUST_TABLES = new Set(["artifact_notes", "artifact_note_replies", "pending_actions", "pending_messages", "chat_taint", "outside_cells", "browse_grants", "permission_rules", "kill_switch", "devices", "device_owed", "device_settings", "settings", "crons", "audit_log", "runs_log", "secret_tries", "secret_uses"]);
+export const TRUST_TABLES = new Set(["artifact_notes", "artifact_note_replies", "pending_actions", "pending_messages", "chat_taint", "outside_cells", "browse_grants", "permission_rules", "kill_switch", "devices", "device_owed", "device_push", "device_settings", "device_updates", "settings", "crons", "audit_log", "runs_log", "secret_tries", "secret_uses"]);
 
 /** The one project that reaches everything, by its slug, for the tools that judge reach. */
 export const MAINTENANCE_SLUG = MAINTENANCE.slug;
