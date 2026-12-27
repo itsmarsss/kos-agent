@@ -221,6 +221,8 @@ export const QUEUED_PREFIX = "queued for approval (pending #";
  * they had said no. Nothing here names an id to wait on. The prefixes are
  * `@kos/shared`'s, so a surface reads the outcome from the same words.
  */
+const HALTED = "KOS is halted (kill switch engaged): nothing runs until the owner resumes it.";
+
 export function undoneResult(decision: "denied" | "expired", what: string): string {
   return decision === "denied"
     ? `${DENIED_PREFIX}${what}. It was not done. Do not retry or ask again in this turn unless they say so. Tell them in one line that you did not do it.`
@@ -624,7 +626,21 @@ export class GuardedTools implements ToolBox {
     const taint = this.taint;
     const within = <T>(work: () => Promise<T>): Promise<T> =>
       upkeepRun.run(this.deps.upkeep === true, () => tainting.run(taint, () => toolScope.run(scope, () => scheduled.run(job, () => guested.run(guest, () => attendance.run(attended, () => ownership.run(owner, () => placed(() => (conversationId ? caller.run(conversationId, () => inTurn(work)) : inTurn(work))))))))));
-    const run = async (n: string, i: Record<string, unknown>, site?: string, yes?: { id: number; by: string; askedOrder?: number }, hold?: GrantHold): Promise<ToolExecution> => {
+    const run = async (n: string, i: Record<string, unknown>, ...as: [site?: string, yes?: { id: number; by: string; askedOrder?: number }, hold?: GrantHold]): Promise<ToolExecution> => {
+      let began = false;
+      try {
+        return await within(() => registry.inTurn(n, i, () => {
+          began = true;
+          return go(n, i, ...as);
+        }));
+      } catch (err) {
+        if (began) throw err;
+        // Its turn never came: the call did not run.
+        return { content: `tool error: ${err instanceof Error ? err.message : String(err)}`, isError: true };
+      }
+    };
+    const go = async (n: string, i: Record<string, unknown>, site?: string, yes?: { id: number; by: string; askedOrder?: number }, hold?: GrantHold): Promise<ToolExecution> => {
+      if (this.deps.halted?.()) return { content: HALTED, isError: true };
       // Placed at the last moment, so a key changed while the owner was asked is the one sent.
       const placed = placeSecrets(n, i, registry.secretSlots(n), secrets, who);
       if ("refused" in placed) return { content: placed.refused, isError: true };
@@ -699,7 +715,7 @@ export class GuardedTools implements ToolBox {
     this.deps.onStarted?.(name, called);
 
     // Nothing runs while the kill switch is thrown, safe or not: a turn or a job still going when it was thrown does no more.
-    if (this.deps.halted?.()) return refuse("KOS is halted (kill switch engaged): nothing runs until the owner resumes it.");
+    if (this.deps.halted?.()) return refuse(HALTED);
 
     // Enforced here too, not only in defs(): a model can name any tool it
     // likes, and an offered-but-not-executable list would be a fiction.

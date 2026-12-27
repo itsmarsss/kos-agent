@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import type { KosModule, ModuleContext } from "../modules/loader.js";
 import { requireServices } from "../modules/loader.js";
@@ -18,6 +18,7 @@ import {
 import { nodeTooOld, skillProblem, tableProblem } from "../skills/imports.js";
 import type { SkillPromoter } from "../skills/promote.js";
 import { runSkillLive } from "../skills/run.js";
+import { inSkillTurn } from "../skills/tables.js";
 import type { Workspace } from "../store/workspace.js";
 
 /**
@@ -373,6 +374,11 @@ export function createSkillsModule(deps: SkillsModuleDeps): KosModule {
           floor: "risky",
           why: "runs a skill that was not promoted",
           refuse: noRunOf,
+          // What it changes is looked at in its turn, or an earlier skill's rows would be taken for its own.
+          turn: (input, work) => {
+            const skill = scriptNamed(input);
+            return skill ? inSkillTurn(ws.root, dirname(ws.resolve(skill.file)), ws.resolve(skill.file), work) : work();
+          },
           // The hash of the files it would run, set by the harness before it is judged: the run checks they are still those.
           stamp: (input: Record<string, unknown>) => {
             const { hash: _said, ...rest } = input;

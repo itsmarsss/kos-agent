@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { fork, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -10,9 +10,10 @@ import { rowWritesOver, type RowMark } from "../kernel/rowmarks.js";
 import { runSandbox, type SandboxResult } from "../sandbox/runner.js";
 import { Workspace } from "../store/workspace.js";
 import { readTables } from "../undo/rows.js";
-import { kosTablesIn, tablesIn } from "./code.js";
+import { kosTablesIn, tablesIn, unnamedIn } from "./code.js";
 import { runSkillLive } from "./run.js";
-import { openTables, sweepTables, turnAt, type TablesLimits } from "./tables.js";
+import { turnStop } from "../kernel/caller.js";
+import { inSkillTurn, openTables, sweepTables, turnAt, type OpenedTables, type TablesLimits } from "./tables.js";
 import { LANDINGS } from "./tableswork.js";
 
 const jail = { contained: process.platform !== "darwin", ...(process.env.KOS_EXPECT_BWRAP ? {} : { bubblewrap: false as const }) };
@@ -107,8 +108,9 @@ console.log(said("SELECT name FROM " + "man" + "ifest"));`));
   });
 
   /** A run whose skill has ended, before its changes go back. */
-  const changed = async (write: string): Promise<Awaited<ReturnType<typeof openTables>>> => {
-    const opened = await openTables(root, join(root, "skills", "s"), join(root, skill(`"leet_board"`)), "run");
+  const changed = async (write: string, code = `"leet_board"`, limits?: TablesLimits): Promise<OpenedTables> => {
+    const [dir, entry] = [join(root, "skills", "s"), join(root, skill(code))];
+    const opened = await inSkillTurn(root, dir, entry, () => openTables(root, dir, entry, "run", limits));
     const { default: Database } = await import("better-sqlite3");
     const db = new Database(opened.db);
     db.exec(write);
@@ -131,7 +133,7 @@ console.log(said("SELECT name FROM " + "man" + "ifest"));`));
 
     const id = await changed("INSERT INTO leet_board (day, n) VALUES ('sat', 6)");
     ws.db.exec("INSERT INTO leet_board (day, n) VALUES ('sun', 7)");
-    await expect(id.land()).rejects.toThrow("leet_board, row 4: something else changed it");
+    await expect(id.land()).rejects.toThrow("leet_board, row 4: another row took its id while the skill ran");
     id.close();
   });
 
@@ -165,6 +167,128 @@ db.exec("UPDATE w SET v = 9007199254740993 WHERE b = 2; DELETE FROM w WHERE b = 
     expect(all("SELECT t FROM notes")).toEqual([{ t: "one" }, { t: "theirs" }, { t: "mine" }]);
     ws.db.exec("INSERT INTO leet_board (day, n) VALUES ('y', 1)");
     expect(all("SELECT id FROM leet_board WHERE day = 'y'")).toEqual([{ id: 4 }]);
+  });
+
+  it("gives a new row the next id when the code neither gives nor learns it, and fails when a row points at it or the code could know it", async () => {
+    ws.db.exec("CREATE TABLE plain (id INTEGER PRIMARY KEY, a TEXT); INSERT INTO plain (a) VALUES ('one'); CREATE TABLE child (p INTEGER REFERENCES plain(id), n)");
+    const adds = `db.prepare("INSERT INTO plain (a) VALUES (?)").run("mine"); "child"`;
+    const lands = async (write: string, code: string): Promise<string> => {
+      const opened = await changed(write, code);
+      ws.db.exec("INSERT INTO plain (a) VALUES ('theirs')");
+      try {
+        await opened.land();
+        return "kept";
+      } catch (err) {
+        return (err as Error).message;
+      } finally {
+        opened.close();
+      }
+    };
+    expect(await lands("INSERT INTO plain (a) VALUES ('mine'), ('mine too')", adds)).toBe("kept");
+    expect(all("SELECT id, a FROM plain")).toEqual([{ id: 1, a: "one" }, { id: 2, a: "theirs" }, { id: 3, a: "mine too" }, { id: 4, a: "mine" }]);
+    // The very same words are two rows still.
+    expect(await lands("INSERT INTO plain (a) VALUES ('theirs')", adds)).toBe("kept");
+    expect(all("SELECT count(*) AS n FROM plain")).toEqual([{ n: 6 }]);
+    const took = "plain, row 7: another row took its id while the skill ran";
+    expect(await lands("INSERT INTO plain (a) VALUES ('m'); INSERT INTO child VALUES (7, 1)", adds)).toBe(took);
+    expect(await lands("INSERT INTO plain (a) VALUES ('m')", `db.prepare("INSERT INTO plain (id, a) VALUES (?, ?)")`)).toBe(took.replace("7", "8"));
+    ws.db.exec("CREATE TRIGGER tells AFTER INSERT ON plain BEGIN INSERT INTO child VALUES (NULL, new.id); END");
+    expect(await lands("INSERT INTO plain (a) VALUES ('m')", adds)).toBe(took.replace("7", "9"));
+    expect(all("SELECT max(id) AS n FROM plain")).toEqual([{ n: 9 }]);
+  });
+
+  /** 200,000 rows with two indexes, all of them changed in what is indexed too, while another connection writes all along; the longest of its waits. */
+  it("holds the database shortly for a change of 200,000 rows, and takes back one that would hold it long", async () => {
+    ws.db.exec(`CREATE TABLE big (id INTEGER PRIMARY KEY, a TEXT UNIQUE, b INTEGER, c TEXT); CREATE INDEX big_b ON big (b);
+      INSERT INTO big WITH RECURSIVE c(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM c WHERE i < 200000) SELECT i, 'row ' || i, i, hex(randomblob(20)) FROM c; CREATE TABLE beat (n INTEGER)`);
+    const beats = join(root, "beats.mjs");
+    writeFileSync(beats, `import { DatabaseSync } from "node:sqlite"; const db = new DatabaseSync(${JSON.stringify(join(root, "kos.sqlite"))}); db.exec("PRAGMA busy_timeout = 20000");
+let most = 0; process.on("message", () => process.send(most, () => process.exit(0)));
+setInterval(() => { const at = performance.now(); db.exec("INSERT INTO beat VALUES (1)"); most = Math.max(most, performance.now() - at); }, 3); process.send("on");`);
+    const during = async (work: () => Promise<unknown>): Promise<number> => {
+      const child = fork(beats, [], { execArgv: ["--no-warnings"] });
+      const heard = (): Promise<unknown> => new Promise((done) => child.once("message", done));
+      await heard();
+      await work();
+      const most = heard();
+      child.send("end");
+      return (await most) as number;
+    };
+    for (const [what, write] of [["cells", "UPDATE big SET b = b + 1, c = 'x' || c"], ["what only one may have", "UPDATE big SET a = 'n' || a, b = b + 1"], ["new rows", "INSERT INTO big (a, b, c) SELECT 'k' || a, b, c FROM big"]] as const) {
+      const opened = await changed(write, `"big"`);
+      const most = await during(() => opened.land());
+      opened.close();
+      console.log(`held for ${Math.round(most)} ms: ${what}`);
+      expect(most).toBeLessThan(2_600);
+    }
+    expect(all("SELECT count(*) AS n, sum(b) AS b FROM big")).toEqual([{ n: 400_000, b: 2 * (200_001 * 100_000 + 400_000) }]);
+
+    const long = await changed("UPDATE big SET a = 'z' || a", `"big"`, { mostLockedMs: 50 });
+    expect(await during(() => expect(long.land()).rejects.toThrow("putting it in held KOS's database for too long, so it was taken back"))).toBeLessThan(1_500);
+    long.close();
+    expect(all("SELECT count(*) AS n FROM big WHERE a LIKE 'z%'")).toEqual([{ n: 0 }]);
+    expect(ws.db.pragma("integrity_check", { simple: true })).toBe("ok");
+  }, 120_000);
+
+  it("lists the tables in its turn: two that make the same one both keep what they wrote, in the tool's own turn too", async () => {
+    const makes = (name: string): string => skill(`db.exec("CREATE TABLE IF NOT EXISTS log (a TEXT)"); await new Promise((r) => setTimeout(r, 300)); db.prepare("INSERT INTO log (a) VALUES (?)").run("${name}");`, name);
+    expect((await Promise.all([live(makes("one")), live(makes("two"))])).map((r) => r.ok)).toEqual([true, true]);
+    expect(all("SELECT a FROM log ORDER BY a")).toEqual([{ a: "one" }, { a: "two" }]);
+    // One made as it waits, which its code names only by a word.
+    const release = await turnAt([`${join(root, "kos.sqlite")}\0log`]);
+    const late = live(skill(`const t = "later"; "SELECT a FROM log"; console.log(db.prepare("SELECT count(*) AS n FROM " + t).get().n)`, "late"));
+    await pause(300);
+    ws.db.exec("CREATE TABLE later (a); INSERT INTO later VALUES (1)");
+    release();
+    expect(await late).toMatchObject({ ok: true, stdout: "1\n" });
+  });
+
+  it("waits only so long, saying for whom, and not past a stop; those behind it wait on", async () => {
+    const release = await turnAt(["t"], "slow");
+    const second = expect(turnAt(["t"], "second", 60)).rejects.toThrow("it waited 0 s for slow, which has the same tables and is still running, so it did not run");
+    const third = expect(turnAt(["t"], "third", 80)).rejects.toThrow("for slow, which");
+    let went = false;
+    const fourth = turnAt(["t"], "fourth").then((next) => ((went = true), next()));
+    const stop = new AbortController();
+    const stopped = expect(turnStop.run(stop.signal, () => turnAt(["t"], "stopped"))).rejects.toThrow("stopped as it waited");
+    stop.abort();
+    await Promise.all([second, third, stopped]);
+    expect(went).toBe(false);
+    release();
+    await fourth;
+  });
+
+  it("tells names apart as SQLite does, by the case of A to Z alone", async () => {
+    ws.db.exec("CREATE TABLE É (a); CREATE TABLE é (a); INSERT INTO É VALUES (1); INSERT INTO é VALUES (1)");
+    expect(await live(skill(`db.exec("UPDATE É SET a = 2; UPDATE é SET a = 3")`))).toMatchObject({ ok: true });
+    expect(all("SELECT (SELECT a FROM É) AS big, (SELECT a FROM é) AS small")).toEqual([{ big: 2, small: 3 }]);
+  });
+
+  it("says plainly that a name changed by case alone is not kept, nor one KOS may want later", async () => {
+    await expect(live(skill(`db.exec("ALTER TABLE leet_board RENAME TO Leet_Board")`))).rejects.toThrow("it renamed leet_board to Leet_Board, and a name changed by case alone is the same name to SQLite: give it another");
+    await expect(live(skill(`db.exec("CREATE TABLE kos_mine (a)")`))).rejects.toThrow("kos_mine, which is KOS's own name");
+  });
+
+  it("puts in no row over another by what its table says of a clash, and none that points at nothing", async () => {
+    ws.db.exec("CREATE TABLE only (id INTEGER PRIMARY KEY, u TEXT UNIQUE ON CONFLICT REPLACE); CREATE TABLE kid (id INTEGER PRIMARY KEY, p INTEGER REFERENCES leet_board(id), n)");
+    const clash = await changed("INSERT INTO only VALUES (10, 'same')");
+    ws.db.exec("INSERT INTO only VALUES (20, 'same')");
+    await expect(clash.land()).rejects.toThrow(/UNIQUE constraint failed/);
+    clash.close();
+    const lone = await changed("INSERT INTO kid VALUES (1, 2, 0)");
+    ws.db.exec("DELETE FROM leet_board WHERE id = 2");
+    await expect(lone.land()).rejects.toThrow("kid would point at rows that are not there");
+    lone.close();
+    // One that already did is no fault of a run that changed something else of it.
+    ws.db.pragma("foreign_keys = OFF");
+    ws.db.exec("INSERT INTO kid VALUES (2, 77, 0)");
+    expect(await live(skill(`db.exec("UPDATE kid SET n = 1; INSERT INTO leet_board (day, n) VALUES ('new', 1); INSERT INTO kid (p, n) SELECT max(id), 5 FROM leet_board")`))).toMatchObject({ ok: true });
+    expect(all("SELECT n FROM kid")).toEqual([{ n: 1 }, { n: 5 }]);
+  });
+
+  it("names KOS_DB to one that opens the database by its own path", async () => {
+    const failed = await live(skill(`import { join } from "node:path"; new DatabaseSync(join(${JSON.stringify(root)}, "kos.sqlite")).prepare("SELECT 1 FROM leet_board").all();`));
+    expect(failed).toMatchObject({ ok: false, tables: expect.stringContaining("open the file process.env.KOS_DB names") });
   });
 
   it("carries over a column added, a table renamed and one dropped, but not over rows changed meanwhile", async () => {
@@ -237,9 +361,10 @@ db.exec("UPDATE w SET v = 9007199254740993 WHERE b = 2; DELETE FROM w WHERE b = 
     const driver = join(root, "driver.mjs");
     const here = dirname(fileURLToPath(import.meta.url));
     const dist = here.replace(/src(?=[\\/]skills$)/, "dist");
-    writeFileSync(driver, `import { openTables } from ${JSON.stringify(join(dist, "tables.js"))};
+    writeFileSync(driver, `import { inSkillTurn, openTables } from ${JSON.stringify(join(dist, "tables.js"))};
 import { DatabaseSync } from "node:sqlite";
-const opened = await openTables(${JSON.stringify(root)}, ${JSON.stringify(join(root, "skills", "s"))}, ${JSON.stringify(join(root, "skills", "s", "run.mjs"))}, "run");
+const at = [${JSON.stringify(root)}, ${JSON.stringify(join(root, "skills", "s"))}, ${JSON.stringify(join(root, "skills", "s", "run.mjs"))}];
+const opened = await inSkillTurn(...at, () => openTables(...at, "run"));
 const db = new DatabaseSync(opened.db);
 db.exec("UPDATE leet_board SET n = n + 100");
 db.close();
@@ -292,6 +417,16 @@ setTimeout(() => {}, 60_000);`);
 });
 
 describe("the tables a skill's code names", () => {
+  it("have new rows free to take another id only where it cannot have learned theirs", () => {
+    const free = (strings: string[], words: string[] = []): boolean => unnamedIn({ strings, words: new Set(words) }, "log", "id");
+    expect(free(["INSERT INTO log (day, n) VALUES (?, ?)", "SELECT day, count(*) FROM log WHERE n = ?", "SELECT id, title FROM problems", "CREATE TABLE IF NOT EXISTS other (id INTEGER)"])).toBe(true);
+    expect(free(['insert or ignore into main."Log" (day) values (1)'])).toBe(true);
+    const adds = "INSERT INTO log (day) VALUES (?)";
+    for (const more of ["INSERT INTO log VALUES (?, ?)", "INSERT INTO log (id, day) VALUES (?, ?)", "INSERT INTO log (?) VALUES (1)", "SELECT * FROM log", "SELECT max(id) FROM log", "SELECT rowid FROM log", "SELECT ? FROM log", "SELECT day FROM ?", "SELECT * FROM ", "SELECT id, ", "log", "queries.sql"]) expect(free([adds, more]), more).toBe(false);
+    expect(free([adds], ["lastinsertrowid"])).toBe(false);
+    expect(free([])).toBe(false);
+  });
+
   it("are those SQL names, not words that look like them", () => {
     expect(tablesIn(["SELECT a FROM one JOIN \"two\" t", "insert or replace into main.three values (1)", "UPDATE OR IGNORE four SET a = 1", "create table if not exists five (a)", " -- x\n delete from [six]", "WITH seven AS (SELECT 1) SELECT * FROM seven"]).sort()).toEqual(["five", "four", "one", "six", "three", "two"]);
     expect(kosTablesIn(["SELECT * FROM crons, x", "SELECT 1 FROM sqlite_master WHERE name = 'chat_sessions'", "UPDATE runs_log SET a = 1", "SELECT name FROM sqlite_master WHERE name = 'my_table'"])).toEqual(["chat_sessions", "crons", "runs_log"]);

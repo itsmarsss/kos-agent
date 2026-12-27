@@ -7,7 +7,10 @@ import { GIT_CONTROL_WRITES, gitGlobalConfig } from "../sandbox/githold.js";
 import { readyJail } from "../sandbox/jail.js";
 import { nodeReads, runJailedNode, unreadBySkill, type SandboxResult, type SkillJail } from "../sandbox/runner.js";
 import { resolvePath } from "../jail/resolvePath.js";
-import { LONG_COPY_MS, openTables, type TablesLimits } from "./tables.js";
+import { inSkillTurn, inTurnOf, LONG_COPY_MS, openTables, type TablesLimits } from "./tables.js";
+
+/** For one whose code has the database's own name. */
+const SHUT_DATABASE = "KOS's database is shut to a skill: open the file process.env.KOS_DB names, its copy of the project tables.";
 
 /**
  * Run a promoted skill for real: with effects unmocked, and still jailed.
@@ -41,6 +44,13 @@ export async function runSkillLive(options: {
   const root = options.workspaceRoot;
   const entryAbs = resolvePath(root, options.entry);
   await readyJail(options.jail);
+  const run = (): Promise<SandboxResult> => runInTurn(options, entryAbs);
+  // A call of skills.run came with its turn (tools/skills.ts); any other waits for it here.
+  return inTurnOf(dirname(entryAbs)) ? run() : inSkillTurn(root, dirname(entryAbs), entryAbs, run, options.limits?.mostWaitMs);
+}
+
+async function runInTurn(options: Parameters<typeof runSkillLive>[0], entryAbs: string): Promise<SandboxResult> {
+  const root = options.workspaceRoot;
   const tables = await openTables(root, dirname(entryAbs), entryAbs, "run", options.limits);
   try {
     const tmp = join(tables.folder, "tmp");
@@ -71,7 +81,7 @@ export async function runSkillLive(options: {
         throw new Error(`the skill ended well, but nothing it wrote to its tables was kept: ${err instanceof Error ? err.message : String(err)}. What it did elsewhere stands`);
       }
     }
-    const said = [...(wrote && !ran.ok ? ["Nothing it wrote to its tables was kept, as it did not end well."] : []), ...(long ? [long] : [])].join(" ");
+    const said = [...(wrote && !ran.ok ? ["Nothing it wrote to its tables was kept, as it did not end well."] : []), ...(!ran.ok && tables.byPath ? [SHUT_DATABASE] : []), ...(long ? [long] : [])].join(" ");
     return said ? { ...ran, tables: said } : ran;
   } finally {
     tables.close();
