@@ -167,7 +167,8 @@ extension RenderTests {
     try render("box-listening-first") { Tabbed { ChatScreen(phone: phone) } }
     for (name, loud) in [("soft", 0.015), ("loud", 0.15)] {
       speech.speak(loud, to: phone.voice)
-      try render("box-listening-\(name)") { Tabbed { ChatScreen(phone: phone) } }
+      // The Mac it is drawn on may have Reduce Motion on, as GitHub's do.
+      try render("box-listening-\(name)") { Tabbed { ChatScreen(phone: phone) }.environment(\._accessibilityReduceMotion, false) }
     }
     speech.heard?(Self.four, false)
     try render("box-listening") { Tabbed { ChatScreen(phone: phone) } }

@@ -514,7 +514,9 @@ struct RenderTests {
     _ = try draw("chat-voice-listening-empty")
     for (name, loud) in [("soft", 0.015), ("loud", 0.15)] {
       speech.speak(loud, to: voice)
-      _ = try draw("chat-voice-\(name)")
+      // The Mac it is drawn on may have Reduce Motion on, as GitHub's do.
+      let view = ChatView(model: model, voice: voice).environment(\._accessibilityReduceMotion, false)
+      _ = try render("chat-voice-\(name)", view, height: ChatView.size.height, width: ChatView.size.width)
     }
     speech.heard?("Now make the chart on slide three", false)
     _ = try draw("chat-voice-listening")
