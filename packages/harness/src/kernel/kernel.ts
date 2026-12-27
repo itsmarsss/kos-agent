@@ -1054,6 +1054,7 @@ export class Kernel {
     this.profile = args.profile;
     this.loadReport = args.loadReport;
     this.sessions = args.sessions;
+    this.sessions.gone = (id) => this.deleted.has(id) && !this.hasChat(id);
     this.conversations = args.conversations;
     this.facts = args.facts;
     this.bus = args.bus;
@@ -3086,7 +3087,10 @@ export class Kernel {
               if (note) this.askTurns.forgetNote(note.artifact, note.note);
               if (took) this.askTurns.end(key!);
             };
-            const res = await this.handleMessage(r.text, opts).catch(() => undefined);
+            const res = await this.handleMessage(r.text, opts).catch((err: unknown) => {
+              console.error(`queued before the restart, not run in ${conversationId}: ${err instanceof Error ? err.message : String(err)}`);
+              return undefined;
+            });
             if (res?.ended) void res.ended.then(over, over);
             else over();
           }),
@@ -6960,11 +6964,15 @@ export class Kernel {
     return true;
   }
 
+  /** The chats deleted since the start, some of them made again since. */
+  private readonly deleted = new Set<string>();
+
   /**
    * A chat was deleted: it runs nothing more. What waits for a turn there, whoever sent it, is taken as it stands and
    * goes back to its sender, as to a chat that is gone, and the turns running there stop.
    */
   chatDeleted(id: string): void {
+    this.deleted.add(id);
     this.rememberGone(id);
     for (const mine of this.unread.get(id) ?? []) {
       const row = mine.row === undefined ? undefined : this.pending.get(mine.row);
