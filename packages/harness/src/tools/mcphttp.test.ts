@@ -19,7 +19,10 @@ describe("Retry-After", () => {
 describe("a request turned away with 429", () => {
   const open: Server[] = [];
   afterEach(() => {
-    for (const server of open.splice(0)) (server.closeAllConnections(), server.close());
+    for (const server of open.splice(0)) {
+      server.closeAllConnections();
+      server.close();
+    }
   });
 
   /** An MCP server that turns away the first `turns` tool calls with these headers; what it was sent, in order. */

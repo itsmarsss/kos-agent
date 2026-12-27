@@ -171,6 +171,9 @@ describe("a server's token, from the dashboard", () => {
     const handle = vault.list()[0]!.handle;
     expect((await post("/api/mcp/change", { name: "mail", token: TOKEN })).body).toMatchObject({ connected: true });
     expect(vault.list().map((m) => m.handle)).toEqual([handle]);
+    // Another header alone moves the one it has.
+    await post("/api/mcp/change", { name: "mail", header: "X-API-Key" });
+    expect(file().servers["mail"]!.headers).toEqual({ "X-API-Key": `{{secret:${handle}}}` });
     nowhere(TOKEN);
     nowhere(SECOND);
   });

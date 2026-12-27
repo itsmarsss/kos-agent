@@ -91,10 +91,12 @@ async function change(kernel: Kernel, body: Record<string, unknown>): Promise<Ap
   const untrusted = typeof body.untrusted === "boolean" ? body.untrusted : was === true;
   const floors = Object.fromEntries(Object.entries(mapOf<unknown>(body.tools)).filter((e): e is [string, "safe" | "risky"] => e[1] === "safe" || e[1] === "risky"));
   const next = withFloors({ ...rest, ...(untrusted ? { untrusted } : {}) }, floors);
-  const header = text(body.header) || undefined;
+  const kept = tokenOf(server);
+  const header = text(body.header) || kept?.header || "Authorization";
+  // The token it has, moved to another header by its reference, when only the header is new.
+  const token = text(body.token) || (kept && kept.header.toLowerCase() !== header.toLowerCase() ? `{{secret:${kept.secret}}}` : "");
   try {
-    const token = text(body.token);
-    const { status } = await save(kernel, { [name]: token ? withToken(next, token, header) : next }, token ? (header ?? "Authorization") : undefined);
+    const { status } = await save(kernel, { [name]: token ? withToken(next, token, header) : next }, header);
     return ok({ name, ...(status[name] ?? {}) });
   } catch (err) {
     return refused(err);
