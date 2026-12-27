@@ -3,9 +3,42 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { checkOrigin, hintWords, OriginList, PAYMENT_FRAMES, SecretField, takeSecretValues } from "./Secrets.js";
+import { checkOrigin, hintWords, OriginList, PassphraseField, PAYMENT_FRAMES, SecretField, takeSecretValues } from "./Secrets.js";
 
 afterEach(cleanup);
+
+describe("the owner's passphrase", () => {
+  it("is a password a manager may fill, filed under its account, read and cleared as a secret is", () => {
+    render(
+      <form aria-label="Open">
+        <PassphraseField account="KOS vault" />
+      </form>,
+    );
+    const pass = screen.getByLabelText("Passphrase") as HTMLInputElement;
+    expect([pass.type, pass.autocomplete, pass.name]).toEqual(["password", "current-password", "passphrase"]);
+    expect(pass.hasAttribute("data-1p-ignore")).toBe(false);
+    const account = pass.form!.querySelector<HTMLInputElement>('[autocomplete="username"]')!;
+    expect([account.value, account.hidden]).toEqual(["KOS vault", true]);
+    fireEvent.change(pass, { target: { value: "a long passphrase" } });
+    expect(takeSecretValues(pass.form!)).toEqual({ passphrase: "a long passphrase" });
+    expect(pass.value).toBe("");
+  });
+
+  it("shows what was typed on the eye, and masks it again once sent", () => {
+    render(
+      <form aria-label="Open" onSubmit={(e) => e.preventDefault()}>
+        <PassphraseField account="KOS vault" />
+      </form>,
+    );
+    const pass = screen.getByLabelText("Passphrase") as HTMLInputElement;
+    fireEvent.change(pass, { target: { value: "a long passphrase" } });
+    fireEvent.click(screen.getByRole("button", { name: "Show passphrase" }));
+    expect([pass.type, pass.value]).toEqual(["text", "a long passphrase"]);
+    fireEvent.submit(pass.form!);
+    expect(pass.type).toBe("password");
+    expect(screen.getByRole("button", { name: "Show passphrase" })).toBeTruthy();
+  });
+});
 
 describe("a secret's field", () => {
   it("is a text field masked by CSS where the browser can, so no password manager offers to save it", () => {

@@ -264,6 +264,15 @@ describe("the status chip", () => {
     expect(screen.getByRole("dialog", { name: "About Weekend menu" }).textContent).toContain("Trust this chat again");
   });
 
+  it("goes to what its state asks for on the page, saying it opens nothing", () => {
+    const onPress = vi.fn();
+    render(<PageBar title="Secrets" status={{ tone: "needs", word: "Vault locked", onPress }} />);
+    const chip = screen.getByRole("button", { name: "Vault locked" });
+    expect(chip.getAttribute("aria-haspopup")).toBeNull();
+    fireEvent.click(chip);
+    expect(onPress).toHaveBeenCalledOnce();
+  });
+
   it("says its state in words, as a status", () => {
     render(<StatusChip tone="needs" />);
     expect(screen.getByRole("status").textContent).toBe("Needs you");

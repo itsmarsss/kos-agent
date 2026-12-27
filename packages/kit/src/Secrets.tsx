@@ -1,7 +1,8 @@
-import { useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
 
 import { Field } from "./Field.js";
-import { Tag } from "./kit.js";
+import { EyeIcon, EyeOffIcon } from "./icons.js";
+import { IconButton, Tag } from "./kit.js";
 
 /**
  * The two pieces a secret is edited with. A secret's value goes one way:
@@ -88,6 +89,59 @@ export function SecretField({ label, name, hint, set = false, plain = false, mul
     <Field label={label} required={required && !set} hint={help} error={error}>
       {multiline ? <textarea rows={3} {...common} /> : <input type={type} inputMode={inputMode} {...common} />}
     </Field>
+  );
+}
+
+export interface PassphraseFieldProps {
+  label?: string;
+  name?: string;
+  /** What a password manager files it under. */
+  account: string;
+  autoFocus?: boolean;
+  invalid?: boolean;
+  /** The line that says what is wrong with it, or what it waits for. */
+  describedBy?: string;
+}
+
+/**
+ * The owner's own passphrase, typed to open something: unlike a value to
+ * keep (SecretField), a password manager may fill it and offer to keep it,
+ * and an eye shows what was typed. Read and cleared as a SecretField is, and
+ * masked again as its form is sent.
+ */
+export function PassphraseField({ label = "Passphrase", name = "passphrase", account, autoFocus, invalid = false, describedBy }: PassphraseFieldProps): ReactElement {
+  const ref = useRef<HTMLInputElement>(null);
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    const form = ref.current?.form;
+    const mask = (): void => setShown(false);
+    form?.addEventListener("submit", mask);
+    return () => form?.removeEventListener("submit", mask);
+  }, []);
+  return (
+    <div className="passphrase">
+      <input type="text" name="username" autoComplete="username" value={account} readOnly hidden />
+      <input
+        ref={ref}
+        className="kos-input"
+        type={shown ? "text" : "password"}
+        name={name}
+        {...{ [SECRET_ATTR]: "" }}
+        aria-label={label}
+        placeholder={label}
+        autoComplete="current-password"
+        spellCheck={false}
+        autoCapitalize="off"
+        autoCorrect="off"
+        autoFocus={autoFocus}
+        aria-invalid={invalid || undefined}
+        aria-describedby={describedBy}
+      />
+      {/* The press leaves the caret, and a phone's keyboard, where they are. */}
+      <IconButton tone="bare" label={shown ? "Hide passphrase" : "Show passphrase"} onPointerDown={(e) => e.preventDefault()} onMouseDown={(e) => e.preventDefault()} onClick={() => setShown((s) => !s)}>
+        {shown ? <EyeOffIcon size={17} title="" /> : <EyeIcon size={17} title="" />}
+      </IconButton>
+    </div>
   );
 }
 
