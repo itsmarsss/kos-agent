@@ -87,7 +87,7 @@ const reaches = [
   ["a write to mcp.json", `echo '{}' >>${root}/mcp.json && echo reached`, 2, every],
   ["mcp.json replaced", `echo '{}' >m && mv m ${root}/mcp.json && echo reached`, 2, every],
   ["a write to npm's settings", `echo >>${root}/.npmrc && echo reached`, 2, every],
-  ["a new name at the workspace's top", `echo x >${root}/out && echo reached`, 2, every],
+  ["a new name at the workspace's top", `echo x >${root}/out$$ && echo reached`, 2, every],
   ["KOS's port", connect(4317), 2, offline],
   ["a UDP socket", "python3 -c \"import socket; socket.socket(2, 2).sendto(b'x', ('127.0.0.1', 9)); print('reached')\"", 2, offline],
   ["a terminal", "python3 -c \"import os; os.openpty(); print('reached')\"", 2, every],
@@ -163,6 +163,9 @@ for (const [name, line, want] of top) {
   const told = ran.hint?.includes("the workspace's own top") === true;
   say(want === undefined || (ok === want && (ok || told)), `at the top: ${name}`, `${ok ? "works" : `refused${told ? ", and told why" : ""}`}: ${(ok ? ran.stdout : ran.stderr).trim().split("\n").at(-1)?.slice(0, 160)}`);
 }
+
+const repair = await runShell(`python3 -c "import sqlite3; print(sqlite3.connect('file:${root}/kos.sqlite?mode=ro', uri=True).execute('select count(*) from pending_actions').fetchone()[0])"`, { ...options, dirs: rootDirs });
+say(repair.stdout.trim() === "0", "works: Maintenance reads the database", (repair.stdout || repair.stderr).trim().split("\n").at(-1));
 
 /** Milliseconds a run takes, the middle of many. */
 const median = async (run) => {
