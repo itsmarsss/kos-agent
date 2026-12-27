@@ -117,7 +117,7 @@ body.popup #root { height: 100%; }
 .head { display: flex; align-items: center; gap: 12px; margin-bottom: 2px; }
 .state-pill { display: inline-flex; }
 /* No taller than the pill beside it, so the head stays where it was; pressed as tall as any. */
-.end-pause { position: relative; flex: none; min-height: 0; padding-block: 2px; }
+.btn.end-pause { position: relative; flex: none; height: 20px; min-height: 0; padding-block: 0; line-height: 18px; }
 .end-pause::after { content: ""; position: absolute; inset: -12px -4px; }
 .head-actions { display: flex; gap: 2px; margin-right: -4px; }
 .head-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }

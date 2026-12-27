@@ -731,6 +731,8 @@ async function begin(params: Record<string, unknown>, origin: string): Promise<R
     const asked = Math.min(settings.longestMinutes, Math.max(1, Math.round(Number(params["minutes"]) || 15)));
     // Asked in the panel beside a web page: that page's site may be let act without asking.
     const front = panel ? await besideTab(panel) : undefined;
+    // Paused meanwhile: no ask goes up. From here to the ask nothing waits, and a pause pressed later takes it down.
+    refusePaused();
     // The site as a grant and the unasked scope both mean it: one origin, scheme and port included.
     const site = front?.url ? originOf(front.url) : undefined;
     const request: ConsentRequest = {
@@ -2287,7 +2289,9 @@ async function pageRead(params: Record<string, unknown>, origin: string): Promis
   if (offLimits(url)) throw hiddenError(url);
   const readable = (): Promise<boolean> => chrome.permissions.contains({ origins: [`${new URL(url).origin}/*`] });
   // Not allowed yet: asked in the panel, where a press can grant it, and read once it is.
-  if (!(await readable()) && !((await askToRead(panel, new URL(url).host)) && (await readable()))) {
+  const may = await readable();
+  refusePaused();
+  if (!may && !((await askToRead(panel, new URL(url).host)) && (await readable()))) {
     refusePaused();
     throw new CallError("permission", "the owner did not let KOS read pages in this Chrome");
   }

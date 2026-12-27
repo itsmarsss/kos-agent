@@ -20,7 +20,7 @@ export interface IconFace {
 const FRAME = { x: 4, y: 4, size: 92 } as const;
 const EYE = { rx: 5.5, ry: 10 } as const;
 /** A shut eye: a line, thick enough to still be one at 16 px. */
-const SHUT = { rx: 8, ry: 3 } as const;
+const SHUT = { rx: 6.5, ry: 3 } as const;
 
 export function iconPixels(face: IconFace, size: number): ImageData {
   const ctx = new OffscreenCanvas(size, size).getContext("2d")!;

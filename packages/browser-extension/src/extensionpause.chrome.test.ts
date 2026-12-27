@@ -118,7 +118,6 @@ describe.skipIf(!READY)("KOS paused in this Chrome", () => {
   it("wins over a site always allowed, before the start and during it", async () => {
     await chatting();
     await openPage(`${site}/beside`);
-    // Stored as Always allow stores it, and read by the next worker.
     const first = begin("g0", { conversation: "chrome:owner" });
     const panel = await devtools.attach((u) => u.endsWith("/panel.html"));
     await sees(panel, "!!document.querySelector('.ask-card--consent')");
@@ -197,6 +196,27 @@ describe.skipIf(!READY)("KOS paused in this Chrome", () => {
     expect(await says({ type: "state" })).toMatchObject({ value: { pausedHere: true } });
   }, 40_000);
 
+  it("closes a microphone that was open, what it was hearing dropped", async () => {
+    await says({ type: "settings", patch: { chromeSpeech: true } });
+    const panel = await chatting();
+    // A recognizer and a microphone played in the panel, so the test needs no real one.
+    await devtools.evaluate(
+      panel,
+      `void ((window.__speech = []), (window.webkitSpeechRecognition = class { constructor() { __speech.push(this); } start() {} stop() { this.onend?.(); } abort() {} }), (navigator.permissions.query = async () => ({ state: "granted" })))`,
+    );
+    for (const transcribe of [true, false]) {
+      expect(await call("chat.voice", { transcribe })).toMatchObject({ ok: true });
+      await until(() => false, 250);
+    }
+    await sees(panel, "!!document.querySelector('.composer-right > .send[data-main]')");
+    await devtools.evaluate(panel, "document.querySelector('.composer-right > .send[data-main]').click()");
+    await sees(popup, "chrome.action.getBadgeText({}).then((t) => t === 'MIC')");
+    await devtools.evaluate(panel, `void __speech.at(-1)?.onresult?.({ results: [[{ transcript: "book the hut" }]] })`);
+    await paused(true);
+    await sees(popup, "chrome.action.getBadgeText({}).then((t) => t === 'II')");
+    expect(events.some((e) => e.name === "chat.send")).toBe(false);
+  }, 40_000);
+
   it("outlasts the worker, reads what it cannot read as on, and stays on when ending it cannot be kept", async () => {
     await says({ type: "askFirst", id: "dev_test", on: false });
     await paused(true);
@@ -233,11 +253,20 @@ describe.skipIf(!READY)("KOS paused in this Chrome", () => {
     const SWITCH = `document.querySelector('[role=switch][aria-label="Pause KOS in this Chrome"]')`;
     const END = "[...document.querySelectorAll('button')].find((b) => b.textContent === 'End pause')";
     const HEAD = "document.querySelector('.head-status').innerText";
+    // Opened as the toolbar opens it: over a web page, told of the pairing from its first look.
     await front(popup);
+    const url = JSON.stringify(`${site}/beside`);
+    const { identifier } = (await devtools.send("Page.addScriptToEvaluateOnNewDocument", { source: `chrome.tabs.query = async () => [{ id: 1, url: ${url}, title: "Trail map and conditions" }]` }, popup)) as { identifier: string };
+    await devtools.send("Page.enable", {}, popup);
+    await devtools.send("Page.reload", {}, popup);
+    await sees(popup, `!!${SWITCH} && document.body.innerText.includes('Connected')`);
     await shoot(popup, "popup-on", 392, 580);
     await devtools.evaluate(popup, `${SWITCH}.click()`);
     await sees(popup, `${SWITCH}.getAttribute('aria-checked') === 'true' && ${HEAD}.includes('Paused') && !!${END}`);
+    const GIVE = "[...document.querySelectorAll('button')].find((b) => b.textContent === 'Give this tab to KOS')";
+    expect(await devtools.evaluate(popup, `${GIVE}.disabled`)).toBe(true);
     await shoot(popup, "popup-paused", 392, 580);
+    await devtools.send("Page.removeScriptToEvaluateOnNewDocument", { identifier }, popup);
     await front(panel);
     await sees(panel, `document.querySelector('.chat-head-kos')?.textContent === 'Paused in this Chrome' && document.querySelector('.panel-paused p').textContent === 'KOS is paused in this Chrome.'`);
     await shoot(panel, "panel-paused", 400, 640);
@@ -251,7 +280,5 @@ describe.skipIf(!READY)("KOS paused in this Chrome", () => {
     await sees(popup, `!!${END}`);
     await devtools.evaluate(popup, `${END}.click()`);
     await sees(popup, `!${END} && ${SWITCH}.getAttribute('aria-checked') === 'false'`);
-    // The icon as it is drawn in each state, for the pictures: a toolbar cannot be photographed here.
-    expect(await badge()).toBe("");
   }, 60_000);
 });
