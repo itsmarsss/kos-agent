@@ -4499,7 +4499,8 @@ export class Kernel {
   askAgain(id: number): { action: PendingAction } | { refused: string } | undefined {
     const was = this.approvals.get(id);
     if (!was) return undefined;
-    const refused = askAgainRefusal(was, this.registry.detached(was.tool), this.audit.approvedOutcome(id), this.approvals.copyOf(id));
+    const off = this.registry.off(was.tool) !== undefined;
+    const refused = off ? "Its tool is off in its server's settings." : askAgainRefusal(was, this.registry.detached(was.tool), this.audit.approvedOutcome(id), this.approvals.copyOf(id));
     if (refused) return { refused };
     const action = this.approvals.again(id, this.registry.whatIs(was.tool))!;
     this.onApprovalRequested?.(action);

@@ -290,6 +290,8 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
     workspaceRoot: workspace.root,
     secrets,
     gate,
+    // An Always for a tool goes as the owner turns it off: turned to Asks later, it asks.
+    turnedOff: (tools) => permissions.forgetTools(tools),
     config: () => {
       // Only as the owner approved each: a command may write the file, and what it names runs in no jail.
       const servers = gate.sift(readMcpConfig(workspace.root).servers);

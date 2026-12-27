@@ -3,7 +3,7 @@ import { withoutUnseen } from "@kos/shared";
 import { MCP_PICKS, mcpConfigFor, mcpNameFor, pickConfig, type McpListing } from "../catalog/catalog.js";
 import { addressOf, RecordError } from "../secrets/records.js";
 import { VaultError } from "../secrets/vault.js";
-import { allAsking, floorFor, readMcpConfig, removeMcpServer, safeAhead, serversFromJson, setMcpServerEnabled, upsertMcpServers, withFloors, type McpServerConfig, type ToolFloor } from "../tools/mcp.js";
+import { allAsking, floorFor, hasOff, keepingOff, offUnlisted, readMcpConfig, removeMcpServer, safeAhead, serversFromJson, setMcpServerEnabled, upsertMcpServers, withFloors, type McpServerConfig, type ToolFloor } from "../tools/mcp.js";
 import { BadToken, keepTokens, ownSecrets, tokenOf, VaultShut, withToken } from "../tools/mcptoken.js";
 import type { Kernel } from "./kernel.js";
 import type { ApiResponse } from "./server.js";
@@ -51,7 +51,7 @@ async function save(kernel: Kernel, given: Servers, typed?: string, again = fals
 
 async function added(kernel: Kernel, given: Servers, typed?: string): Promise<ApiResponse> {
   try {
-    const { names, status } = await save(kernel, given, typed);
+    const { names, status } = await save(kernel, keepingOff(given, readMcpConfig(kernel.workspace.root).servers), typed);
     return ok({ added: names, status: Object.fromEntries(names.map((n) => [n, status[n] ?? { connected: false, tools: [] }])) });
   } catch (err) {
     return refused(err);
@@ -70,7 +70,7 @@ function list(kernel: Kernel): unknown[] {
   return Object.entries(readMcpConfig(kernel.workspace.root).servers).map(([name, s]) => {
     const token = tokenOf(s);
     const at = s.url ? addressOf(s.url) : undefined;
-    const { offers, changed, ...up } = status[name] ?? {};
+    const { offers, changed, fresh, ...up } = status[name] ?? {};
     return {
       name,
       transport: s.command ? "stdio" : "http",
@@ -86,7 +86,14 @@ function list(kernel: Kernel): unknown[] {
       ...(token ? { token: { ...token, own: vault ? ownSecrets(vault, name, s).length > 0 : false } } : {}),
       ...(kernel.mcp.gate ? { approval: kernel.mcp.gate.standing(name, s) } : {}),
       ...up,
-      ...(offers ? { offers: offers.map(({ name: tool, is, description }) => ({ name: tool, is, ...(description ? { about: about(description, kernel) } : {}), ...(changed?.includes(tool) ? { floor: "risky", changed: true } : { floor: floorFor(s, tool) }) })) } : {}),
+      ...(offers
+        ? {
+            offers: [
+              ...offers.map(({ name: tool, is, description }) => ({ name: tool, is, ...(description ? { about: about(description, kernel) } : {}), ...(changed?.includes(tool) ? { floor: "risky", changed: true } : fresh?.includes(tool) ? { floor: "risky", fresh: true } : { floor: floorFor(s, tool) }) })),
+              ...offUnlisted(s, offers.map((t) => t.name)).map((tool) => ({ name: tool, floor: "off", unlisted: true })),
+            ],
+          }
+        : {}),
     };
   });
 }
@@ -104,7 +111,10 @@ async function change(kernel: Kernel, body: Record<string, unknown>): Promise<Ap
   // The tools as the owner saw them, by the hash each was listed with: one that is another by now asks.
   const saw = Object.fromEntries(Object.entries(mapOf<unknown>(body.saw)).filter((e): e is [string, string] => typeof e[1] === "string"));
   // All ask is of the tools it adds later too, so whatever let one of those run goes with it.
-  const next = withFloors({ ...(body.allAsk === true ? allAsking(rest) : rest), ...(untrusted ? { untrusted } : {}) }, floors);
+  const set = withFloors({ ...(body.allAsk === true ? allAsking(rest) : rest), ...(untrusted ? { untrusted } : {}) }, floors);
+  // With nothing off any more, a tool that came meanwhile still waits for the owner's word on it.
+  const waiting = hasOff(set) ? [] : (kernel.mcp.status()[name]?.fresh ?? []).filter((tool) => !(tool in floors));
+  const next = withFloors(set, Object.fromEntries(waiting.map((tool) => [tool, "risky"])));
   const kept = tokenOf(server);
   const header = text(body.header) || kept?.header || "Authorization";
   // The token it has, moved to another header by its reference, when only the header is new.

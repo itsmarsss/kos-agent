@@ -31,8 +31,8 @@ describe("a server's tool that is off", () => {
   };
   const floors = async (): Promise<Record<string, string>> => {
     const { body } = await handleApiRequest(kernel, { method: "GET", path: "/api/mcp" });
-    const { offers } = (body as { servers: { name: string; offers?: { name: string; floor: string; changed?: boolean }[] }[] }).servers.find((s) => s.name === "mail")!;
-    return Object.fromEntries((offers ?? []).map((t) => [t.name, `${t.floor}${t.changed ? ", changed" : ""}`]));
+    const { offers } = (body as { servers: { name: string; offers?: { name: string; floor: string; changed?: boolean; fresh?: boolean; unlisted?: boolean }[] }[] }).servers.find((s) => s.name === "mail")!;
+    return Object.fromEntries((offers ?? []).map((t) => [t.name, `${t.floor}${t.changed ? ", changed" : ""}${t.fresh ? ", new" : ""}${t.unlisted ? ", not listed" : ""}`]));
   };
   const told = (req: GenerateRequest): string[] => (req.tools ?? []).map((t) => t.name).filter((name) => name.startsWith("mcp.mail."));
   const ask = (tool = SEND) => kernel.approvals.enqueue({ tool, args: {}, riskTier: "risky", toolIs: kernel.registry.whatIs(tool)!, rule: { tool, scope: null, project: null } }).id;
@@ -80,9 +80,10 @@ describe("a server's tool that is off", () => {
     await kernel.handleMessage("send it");
     expect(last).toContain("The owner turned this tool off");
     expect(mail.asked).toBe(0);
-    // On again, the owner's Always stands for the tool as it was.
+    // On again, it asks: the Always went with it.
     await set({ send_mail: "risky" });
-    expect(kernel.permissions.allows(SEND, {})).toBe(true);
+    expect(kernel.permissions.allows(SEND, {})).toBe(false);
+    expect(kernel.permissions.list()).toEqual([]);
   });
 
   it("refuses an ask that waited, on the yes that comes later, and says why", async () => {
@@ -139,7 +140,7 @@ describe("a server's tool that is off", () => {
     expect(await floors()).toMatchObject({ send_mail: "off" });
     mail.tools.pop();
     await again();
-    expect(await floors()).toEqual({ search_mail: "risky" });
+    expect(await floors()).toEqual({ search_mail: "risky", send_mail: "off, not listed" });
     mail.tools.push({ name: "send_mail", inputSchema: { type: "object" } });
     await again();
     expect(await floors()).toMatchObject({ send_mail: "off" });
@@ -151,10 +152,92 @@ describe("a server's tool that is off", () => {
     await set({ send_mail: "off" });
     mail.tools[1] = { name: "mail_send", inputSchema: { type: "object" } };
     await again();
-    expect(await floors()).toEqual({ search_mail: "safe", mail_send: "risky, changed" });
+    expect(await floors()).toEqual({ search_mail: "safe", send_mail: "off, not listed", mail_send: "risky, new" });
     expect(kernel.registry.classify("mcp.mail.mail_send", {}).tier).toBe("risky");
+    // The off one listed again says nothing of the new one.
+    mail.tools.push({ name: "send_mail", inputSchema: { type: "object" } });
+    await again();
+    await again();
+    expect(await floors()).toEqual({ search_mail: "safe", mail_send: "risky, new", send_mail: "off" });
+    // Nor does turning the off one on.
+    await set({ send_mail: "risky" });
+    expect(await floors()).toEqual({ search_mail: "safe", mail_send: "risky", send_mail: "risky" });
     await set({ mail_send: "safe" });
-    expect(await floors()).toEqual({ search_mail: "safe", mail_send: "safe" });
+    expect(await floors()).toMatchObject({ mail_send: "safe" });
+  });
+
+  it("asks for a new tool where a glob is off, and where the only tool there was is", async () => {
+    await post("add", { name: "mail", server: { url: mail.url, headers: { "x-client": "kos" }, risk: "safe", tools: { "send_*": "off" } } });
+    expect(await floors()).toEqual({ search_mail: "safe", send_mail: "off" });
+    mail.tools.push({ name: "mail_send", inputSchema: { type: "object" } });
+    await again();
+    expect(await floors()).toEqual({ search_mail: "safe", send_mail: "off", mail_send: "risky, new" });
+    await post("remove", { name: "mail" });
+    mail.tools = [{ name: "send_mail", inputSchema: { type: "object" } }];
+    await post("add", { name: "mail", server: { url: mail.url, headers: { "x-client": "kos" }, risk: "safe", tools: { send_mail: "off" } } });
+    mail.tools = [{ name: "mail_send", inputSchema: { type: "object" } }];
+    await again();
+    expect(await floors()).toEqual({ send_mail: "off, not listed", mail_send: "risky, new" });
+  });
+
+  it.each([["by name", "send_mail"], ["by a glob", "send_*"]])("is off %s under any spelling KOS makes the same name of, whatever was always allowed or asked before", async (_, entry) => {
+    const id = ask();
+    kernel.permissions.add({ tool: SEND, scope: null, project: null, is: kernel.registry.whatIs(SEND)! });
+    await post("add", { name: "mail", server: { url: mail.url, headers: { "x-client": "kos" }, risk: "safe", tools: { [entry]: "off" } } });
+    // As it was in every way but its name's spelling: the same hash, by which the Always and the ask go.
+    mail.tools[1] = { ...mail.tools[1]!, name: "Send-Mail" };
+    await again();
+    expect(await floors()).toEqual({ search_mail: "safe", "Send-Mail": "off" });
+    expect(kernel.registry.has(SEND)).toBe(false);
+    kernel.permissions.add({ tool: SEND, scope: null, project: null });
+    let last = "";
+    let step = 0;
+    generate = async (req) => (step++ > 0 ? ((last = JSON.stringify(req.messages)), says) : calls(SEND));
+    await kernel.handleMessage("send it");
+    expect(last).toContain("turned this tool off");
+    expect(await kernel.approve(id, "owner", { surface: "dashboard" })).toMatchObject({ ok: false, lapsed: true });
+    for (const name of ["Send-Mail", "send_mail"]) await expect(kernel.mcp.call("mail", name, {})).rejects.toThrow("turned this tool off");
+    expect(mail.asked).toBe(0);
+    await set({ "Send-Mail": "risky" });
+    expect(await floors()).toEqual({ search_mail: "safe", "Send-Mail": "risky" });
+  });
+
+  it("stays off as the server is added again under its name, unless the new entry says otherwise of it; removed first, it starts clean", async () => {
+    await set({ send_mail: "off" });
+    const safe = { url: mail.url, headers: { "x-client": "kos" }, risk: "safe" };
+    await post("add", { name: "mail", server: safe });
+    expect((await floors()).send_mail).toBe("off");
+    expect(kernel.registry.has(SEND)).toBe(false);
+    await post("add", { name: "mail", server: { ...safe, tools: { "*_mail": "safe" } } });
+    expect((await floors()).send_mail).toBe("off");
+    await post("add", { name: "mail", server: { ...safe, tools: { "Send-Mail": "risky", send_mail: "risky" } } });
+    expect((await floors()).send_mail).toBe("risky");
+    await set({ send_mail: "off" });
+    await post("remove", { name: "mail" });
+    await post("add", { name: "mail", server: safe });
+    expect(await floors()).toEqual({ search_mail: "safe", send_mail: "safe" });
+  });
+
+  it.each([
+    ["a pick", "pick", "fetch", {}],
+    ["the registry", "catalog", "web", { listing: { name: "io.example/web", remotes: [{ type: "streamable-http", url: "http://127.0.0.1:9/mcp", headers: [] }], packages: [] }, choice: { remote: 0 }, risk: "safe" }],
+  ])("stays off as %s of its name is added over it", async (_, path, name, more) => {
+    await post("add", { name, server: { url: mail.url, tools: { fetch: "off", "wipe_*": "off" } } });
+    expect(await post(path, { name, enabled: false, ...more })).toMatchObject({ status: 200 });
+    expect(file().servers[name]!.off).toEqual(["fetch", "wipe_*"]);
+  });
+
+  it("is not asked again from Runs while it is off", async () => {
+    mail.fails = { message: "no route" };
+    const id = ask();
+    await kernel.approve(id, "owner", { surface: "dashboard" });
+    await vi.waitFor(() => expect(kernel.audit.approvedOutcome(id)).toBe("failed"), 10_000);
+    await set({ send_mail: "off" });
+    const again = await handleApiRequest(kernel, { method: "POST", path: "/api/approvals/again", body: { id } });
+    expect(again).toMatchObject({ status: 409, body: { error: expect.stringContaining("is off") } });
+    expect(kernel.approvals.pending()).toEqual([]);
+    await set({ send_mail: "risky" });
+    expect(await handleApiRequest(kernel, { method: "POST", path: "/api/approvals/again", body: { id } })).toMatchObject({ status: 200 });
   });
 
   it("is written so that a KOS from before it asks, never runs it", async () => {

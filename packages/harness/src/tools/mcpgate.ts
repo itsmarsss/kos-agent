@@ -269,26 +269,34 @@ export class McpGate {
   }
 
   /**
-   * Which of these safe tools are not as they were marked. One seen safe for
-   * the first time is kept as it is now, unless `newAsks`; with the record
-   * unreadable none is known, and all ask.
+   * Which of these safe tools ask: those not as they were marked, and, where
+   * the owner has a tool of the server off, those new since the record of it
+   * began. Any other seen safe for the first time is kept as it is now, the
+   * first list of a server with no record too; with the record unreadable
+   * none is known, and all ask.
    */
-  changedTools(name: string, safe: readonly Tool[], newAsks = false): string[] {
-    if (safe.length === 0) return [];
+  askingTools(name: string, safe: readonly Tool[], hasOff: boolean): { changed: string[]; fresh: string[] } {
+    if (safe.length === 0 && !hasOff) return { changed: [], fresh: [] };
     try {
-      const known = named(standingOf(this.deps.workspaceRoot).approved[name]?.safe);
+      const kept = standingOf(this.deps.workspaceRoot).approved[name]?.safe;
+      const known = named(kept);
       const fresh = safe.filter((tool) => known[tool.name] === undefined);
-      if (!newAsks) this.markTools(name, Object.fromEntries(fresh.map((tool) => [tool.name, toolHash(tool)])));
-      return safe.filter((tool) => (known[tool.name] === undefined ? newAsks : known[tool.name] !== toolHash(tool))).map((tool) => tool.name);
+      const asks = hasOff && kept !== undefined;
+      // An empty first list is a record too: what comes after it is new.
+      if (!asks && (fresh.length || kept === undefined)) this.keepTools(name, Object.fromEntries(fresh.map((tool) => [tool.name, toolHash(tool)])));
+      return { changed: safe.filter((tool) => known[tool.name] !== undefined && known[tool.name] !== toolHash(tool)).map((tool) => tool.name), fresh: asks ? fresh.map((tool) => tool.name) : [] };
     } catch (err) {
       this.deps.report(`${name}: what its safe tools were could not be read, so they ask: ${err instanceof Error ? err.message : String(err)}`);
-      return safe.map((tool) => tool.name);
+      return { changed: safe.map((tool) => tool.name), fresh: [] };
     }
   }
 
   /** The owner's word that these tools are safe, each as its hash has it. */
   markTools(name: string, tools: Readonly<Record<string, string>>): void {
-    if (Object.keys(tools).length === 0) return;
+    if (Object.keys(tools).length) this.keepTools(name, tools);
+  }
+
+  private keepTools(name: string, tools: Readonly<Record<string, string>>): void {
     change(this.deps.workspaceRoot, (standing) => {
       const approved = standing.approved[name];
       if (approved) approved.safe = Object.assign(named(approved.safe), tools);

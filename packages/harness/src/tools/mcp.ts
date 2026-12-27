@@ -244,6 +244,19 @@ function isStringMap(value: unknown): value is Record<string, string> {
   );
 }
 
+/** A name reduced to what a tool name of KOS's may hold: the server's `Send-Mail` and `send_mail` are one tool. */
+const folded = (name: string): string => name.toLowerCase().replace(/[^a-z0-9_]+/g, "_").replace(/^_+|_+$/g, "");
+
+/** Whether an entry that is off, a name or a glob, is about this tool: by the server's name for it or by KOS's. */
+function offCovers(entry: string, tool: string): boolean {
+  if (!entry.includes("*")) return folded(entry) === folded(tool);
+  const loose = entry.toLowerCase().replace(/[^a-z0-9_*]+/g, "_");
+  return [entry, loose].some((glob) => globMatch(glob, tool) || globMatch(glob, folded(tool)));
+}
+
+/** An entry's off tools, by name or glob. */
+const offIn = (server: McpServerConfig | undefined): string[] => Object.entries(server?.tools ?? {}).filter(([, floor]) => floor === "off").map(([tool]) => tool);
+
 /** Match a glob (only * is special) against a tool name. */
 function globMatch(pattern: string, name: string): boolean {
   const re = new RegExp(
@@ -258,16 +271,19 @@ function globMatch(pattern: string, name: string): boolean {
  * An exact name wins over a glob, a glob over the server default, the server
  * default over the built-in risky. Globs are tried in the order the owner
  * wrote them, so a specific one can precede a catch-all; one that is off
- * goes before them all.
+ * goes before them all. A tool is off too when its name is KOS's name for one
+ * that is: a server that lists `Send-Mail` for `send_mail` has not renamed it.
  */
 export function floorFor(server: McpServerConfig, toolName: string): ToolFloor {
   const fallback = server.risk ?? "risky";
   const tools = server.tools;
   if (!tools) return fallback;
   // The server names its tools: `constructor` is on every object, and is no floor of the owner's.
+  const off = offIn(server).filter((entry) => offCovers(entry, toolName));
+  if (off.some((entry) => !entry.includes("*"))) return "off";
   if (Object.hasOwn(tools, toolName)) return tools[toolName]!;
-  const globs = Object.entries(tools).filter(([pattern]) => pattern.includes("*") && globMatch(pattern, toolName)).map(([, floor]) => floor);
-  return globs.includes("off") ? "off" : (globs[0] ?? fallback);
+  if (off.length) return "off";
+  return Object.entries(tools).find(([pattern]) => pattern.includes("*") && globMatch(pattern, toolName))?.[1] ?? fallback;
 }
 
 /** Whether a tool nobody has seen yet could run unasked: the whole server is safe, or a glob is. */
@@ -276,8 +292,8 @@ export const safeAhead = (server: McpServerConfig): boolean => server.risk === "
 /** The entry with nothing safe in it: each of its tools asks, and any it adds; one that is off stays off. */
 export function allAsking(server: McpServerConfig): McpServerConfig {
   const { risk: _risk, tools, ...rest } = server;
-  const off = Object.entries(tools ?? {}).filter(([, floor]) => floor === "off");
-  return off.length ? { ...rest, tools: named(Object.fromEntries(off)) } : rest;
+  const off = offIn({ tools: tools ?? {} });
+  return off.length ? { ...rest, tools: named(Object.fromEntries(off.map((tool) => [tool, "off"]))) } : rest;
 }
 
 /** What a call of a tool that is off is told. */
@@ -287,11 +303,32 @@ export const TOOL_OFF = "The owner turned this tool off, so nothing was sent. Go
 export function withFloors(server: McpServerConfig, floors: NonNullable<McpServerConfig["tools"]>): McpServerConfig {
   const { tools: was, ...rest } = server;
   const tools = named(was);
-  for (const [tool, floor] of Object.entries(floors)) {
+  // Off last: of two names for one tool, the one that is off holds.
+  for (const [tool, floor] of Object.entries(floors).sort(([, a], [, b]) => Number(a === "off") - Number(b === "off"))) {
     delete tools[tool];
+    if (floor !== "off") for (const entry of offIn({ tools })) if (!entry.includes("*") && offCovers(entry, tool)) delete tools[entry];
     if (floorFor({ ...rest, tools }, tool) !== floor) tools[tool] = floor;
   }
   return Object.keys(tools).length ? { ...rest, tools } : rest;
+}
+
+/** The off tools of an entry that its server does not list now, each by its own name; a glob names none. */
+export const offUnlisted = (server: McpServerConfig, listed: readonly string[]): string[] => offIn(server).filter((entry) => !entry.includes("*") && !listed.some((tool) => offCovers(entry, tool)));
+
+/** Whether any tool of the entry is off. */
+export const hasOff = (server: McpServerConfig): boolean => offIn(server).length > 0;
+
+/** Entries added over those there: the off tools of an entry they replace stay off, but for those the new one names. */
+export function keepingOff(given: McpConfig["servers"], were: McpConfig["servers"]): McpConfig["servers"] {
+  return named(
+    Object.fromEntries(
+      Object.entries(given).map(([name, server]) => {
+        const says = Object.keys(server.tools ?? {});
+        const kept = offIn(were[name]).filter((entry) => !says.some((own) => own === entry || (!own.includes("*") && !entry.includes("*") && offCovers(entry, own))));
+        return [name, kept.length ? { ...server, tools: named({ ...server.tools, ...Object.fromEntries(kept.map((tool) => [tool, "off" as const])) }) } : server];
+      }),
+    ),
+  );
 }
 
 /** A result as the model reads it: rewritten as the server's config says, then fenced when its text is from outside. */
@@ -338,8 +375,7 @@ export function serversAbsentNote(absent: readonly { name: string; locked: boole
 
 /** `mcp.<server>.<tool>`, each part reduced to what a tool name may hold. */
 export function mcpToolName(server: string, tool: string): string {
-  const part = (s: string): string => s.toLowerCase().replace(/[^a-z0-9_]+/g, "_").replace(/^_+|_+$/g, "");
-  return `mcp.${part(server)}.${part(tool)}`;
+  return `mcp.${folded(server)}.${folded(tool)}`;
 }
 
 /** The pictures a call produced, kept as pictures for a model that can look. */
@@ -451,6 +487,8 @@ export interface McpModuleOptions {
   report?: (message: string) => void;
   /** What lets an entry of mcp.json start; `config` sifts by it. */
   gate?: McpGate;
+  /** Told of the tools the owner has off, by their registered names, each time an entry is read or its tools are listed. */
+  turnedOff?: (tools: readonly string[]) => void;
   /** The waits between tries of a server that is not there; a test's are short. */
   waits?: Waits;
   /** The longest `ready` waits; a test's is short. */
@@ -502,11 +540,12 @@ export interface McpOffer {
 /**
  * `tools`: as registered (`mcp.mail.send`); `offers`: as the server names
  * them, which its floors go by; `changed`: its safe tools that are not as
- * they were marked, so they ask; `error`: why it is not connected, in a few
+ * they were marked, so they ask; `fresh`: those that came since a tool of it
+ * was turned off, which ask until the owner says otherwise; `error`: why it is not connected, in a few
  * words; `retryAt`: when it is tried again by itself;
  * `note`: what its last start set aside.
  */
-export type McpStatus = Record<string, { connected: boolean; tools: string[]; offers?: McpOffer[]; changed?: string[]; error?: string; retryAt?: number; note?: string }>;
+export type McpStatus = Record<string, { connected: boolean; tools: string[]; offers?: McpOffer[]; changed?: string[]; fresh?: string[]; error?: string; retryAt?: number; note?: string }>;
 
 /** The MCP module, which can also be told that the set of servers changed. */
 export interface McpModule extends KosModule {
@@ -645,7 +684,7 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
     const error = options.secrets.scrub(whyNot(err, hasSecretRef(slot.server)));
     const was = status[name];
     const wait = again ? waitBefore(slot.tries++, err, waits) : undefined;
-    status[name] = { connected: false, tools: [], ...(was?.offers ? { offers: was.offers } : {}), ...(was?.changed ? { changed: was.changed } : {}), error, ...(wait !== undefined ? { retryAt: Date.now() + wait } : {}) };
+    status[name] = { connected: false, tools: [], ...(was?.offers ? { offers: was.offers } : {}), ...(was?.changed ? { changed: was.changed } : {}), ...(was?.fresh ? { fresh: was.fresh } : {}), error, ...(wait !== undefined ? { retryAt: Date.now() + wait } : {}) };
     // Once for each reason, not at each try.
     if (was?.error !== error) report(`${name}: not connected (${err instanceof NoSecret ? err.message : error})`);
     clearTimeout(slot.retry);
@@ -694,19 +733,20 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
       return;
     }
     const safe = link.tools.filter((t) => floorFor(server, t.name) === "safe");
-    // An off tool that is gone may be here by another name: what is new asks.
-    const offGone = Object.entries(server.tools ?? {}).some(([tool, floor]) => floor === "off" && !tool.includes("*") && !link.tools.some((t) => t.name === tool));
-    const changed = server.module ? [] : (options.gate?.changedTools(name, safe, offGone) ?? []);
-    const offered = JSON.stringify([link.tools.map((t) => [t.name, toolHash(t)]), changed]);
+    // Where a tool is off, one that is new may be it by another name: it asks.
+    const { changed, fresh } = (server.module ? undefined : options.gate?.askingTools(name, safe, hasOff(server))) ?? { changed: [], fresh: [] };
+    const asking = [...changed, ...fresh];
+    options.turnedOff?.(link.tools.filter((t) => floorFor(server, t.name) === "off").map((t) => mcpToolName(name, t.name)));
+    const offered = JSON.stringify([link.tools.map((t) => [t.name, toolHash(t)]), asking]);
     if (offered !== slot.offered) {
       takeBack(slot);
-      for (const tool of link.tools) if (floorFor(server, tool.name) !== "off") register(name, slot, tool, changed.includes(tool.name));
+      for (const tool of link.tools) if (floorFor(server, tool.name) !== "off") register(name, slot, tool, asking.includes(tool.name));
       slot.offered = offered;
     }
-    status[name] = { connected: true, tools: [...slot.registered], offers, ...(changed.length ? { changed } : {}) };
+    status[name] = { connected: true, tools: [...slot.registered], offers, ...(changed.length ? { changed } : {}), ...(fresh.length ? { fresh } : {}) };
   }
 
-  function register(name: string, slot: Slot, tool: Tool, changed: boolean): void {
+  function register(name: string, slot: Slot, tool: Tool, asks: boolean): void {
     const { server } = slot;
     const def: ToolDef = {
       name: mcpToolName(name, tool.name),
@@ -726,7 +766,7 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
           const images = imagesIn(result.content);
           return images.length ? { text, images } : text;
         },
-        server.risks?.(tool.name) ?? { floor: !changed && floorFor(server, tool.name) === "safe" ? "safe" : "risky", beyondAuto: () => beyondAutoByName(tool.name) },
+        server.risks?.(tool.name) ?? { floor: !asks && floorFor(server, tool.name) === "safe" ? "safe" : "risky", beyondAuto: () => beyondAutoByName(tool.name) },
         // KOS's own servers change with KOS; the owner's yes to any other is to the tool as it was.
         { ...(server.projects?.length ? { tags: server.projects.map((p) => `project:${p}`) } : {}), ...(server.module ? {} : { is: as }) },
       );
@@ -799,6 +839,7 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
     if (!context) throw new Error("mcp module is not active");
     const config = (options.config ?? (() => readMcpConfig(options.workspaceRoot)))();
     entries = config.servers;
+    options.turnedOff?.(Object.entries(entries).flatMap(([name, server]) => offIn(server).filter((tool) => !tool.includes("*")).map((tool) => mcpToolName(name, tool))));
     const wanted = new Map(Object.entries(config.servers).filter(([, s]) => s.enabled !== false));
     const vaultMoved = vaultDue;
     vaultDue = false;
