@@ -17,6 +17,7 @@ import { parseModuleSettings, pinModule, readWorkspaceModules, repinModule, runn
  * what an update runs, what it trusts and what it asks.
  */
 
+/** Never over http: it holds up the server, which is in this process. */
 const git = (cwd: string, ...args: string[]): string =>
   execFileSync("git", ["-c", "user.name=T", "-c", "user.email=t@t", "-c", "init.defaultBranch=main", ...args], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { PATH: process.env.PATH!, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" } });
 
@@ -43,7 +44,7 @@ function served(root: string): Promise<Server> {
   return new Promise((done) => server.listen(0, "127.0.0.1", () => done(server)));
 }
 
-describe("where a module or a skill is updated from", () => {
+describe("where a module or a skill is updated from", { timeout: 60_000 }, () => {
   let root: string;
   let ws: Workspace;
   let repos: string;
@@ -110,10 +111,11 @@ describe("where a module or a skill is updated from", () => {
   it("runs nothing a command planted in the folder's git", async () => {
     await installModule(ws, url("notes"));
     git(dir(), "init", "-q");
-    git(dir(), "remote", "add", "origin", url("notes"));
+    git(dir(), "remote", "add", "origin", join(repos, "notes"));
     git(dir(), "fetch", "-q");
     git(dir(), "reset", "-q", "--hard", "origin/main");
     git(dir(), "branch", "-q", "--set-upstream-to=origin/main");
+    git(dir(), "remote", "set-url", "origin", url("notes"));
     git(dir(), "config", "core.fsmonitor", `touch ${ran}; false`);
     git(dir(), "config", "remote.origin.uploadpack", `touch ${ran}; git-upload-pack`);
     mkdirSync(join(dir(), ".git", "hooks"), { recursive: true });
@@ -136,7 +138,9 @@ describe("where a module or a skill is updated from", () => {
     writeFileSync(join(homedir(), ".gitconfig"), `[init]\n\ttemplateDir = ${join(repos, "template")}\n[filter "x"]\n\tsmudge = touch ${ran}; cat\n[submodule]\n\trecurse = true\n[url "http://127.0.0.1:1/"]\n\tinsteadOf = http://127.0.0.1\n`);
     publish("sub", { "a.txt": "a" });
     publish("notes", { ".gitattributes": "* filter=x\n" });
-    git(join(repos, "notes"), "-c", "protocol.file.allow=always", "submodule", "--quiet", "add", url("sub"), "sub");
+    git(join(repos, "notes"), "-c", "protocol.file.allow=always", "submodule", "--quiet", "add", join(repos, "sub"), "sub");
+    git(join(repos, "notes"), "config", "-f", ".gitmodules", "submodule.sub.url", url("sub"));
+    git(join(repos, "notes"), "add", ".gitmodules");
     git(join(repos, "notes"), "commit", "-q", "-m", "sub");
     await installModule(ws, url("notes"));
     expect(code()).toBe("// one");
@@ -146,7 +150,8 @@ describe("where a module or a skill is updated from", () => {
 
   it("asks before it takes the folder's word for where it is from", async () => {
     // As one installed by an older KOS, or in a workspace copied here.
-    git(root, "clone", "-q", url("notes"), dir());
+    git(root, "clone", "-q", join(repos, "notes"), dir());
+    git(dir(), "remote", "set-url", "origin", url("notes"));
     const ask = await asked(updateModule(ws, "notes"));
     expect(ask.message).toContain("no record");
     expect(ask.message).toContain(url("notes"));

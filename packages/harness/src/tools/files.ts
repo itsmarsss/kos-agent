@@ -226,11 +226,11 @@ function defineFileTools(ws: Workspace, ctx: ModuleContext): void {
    */
   const fenced = (path: string, what: "read" | "replace" | "remove", folder = false): HomePath => {
     const placed = usable(ws, ctx, path);
-    const reserved = what === "read" ? reservedReadRefusal(ws, placed.rel, reachOf(ctx)) : reservedRefusal(ws, placed.rel);
-    if (reserved) throw new Error(reserved);
     // A repository's config or hooks name programs a git read would run.
     const git = what === "replace" ? gitControlRefusal(foldedPath(ws.root, placed.rel)) : undefined;
     if (git) throw new Error(git);
+    const reserved = what === "read" ? reservedReadRefusal(ws, placed.rel, reachOf(ctx)) : reservedRefusal(ws, placed.rel);
+    if (reserved) throw new Error(reserved);
     // Said after the artifacts' own refusals, which name what a folder holds.
     const laidOut = (): HomePath => {
       const refused = what === "remove" ? layoutRefusal(placed.rel) : undefined;

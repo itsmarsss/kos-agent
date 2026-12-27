@@ -109,7 +109,7 @@ function Skills({ listed, reload }: { listed: Listed<SkillInfo>; reload: () => v
         {listed && list.length === 0 && <SettingRow label="Nothing installed yet" />}
         {list.filter((sk) => matchesSkillView(sk, view)).map((sk) => {
           const actions: RowAction[] = [
-            { label: "Open", act: () => (window.location.hash = hrefFor({ name: "files", path: sk.file })) },
+            { label: "Open", act: () => void (window.location.hash = hrefFor({ name: "files", path: sk.file })) },
             ...(sk.origin ? [{ label: "Update", act: () => update(sk.name, api.updateSkill, reload) }] : []),
             { label: "Remove", danger: true, act: () => act(api.removeSkill(sk.name), `Removed ${sk.name}`, reload), confirm: { text: `Remove the skill ${sk.name}? Its folder is deleted; ask KOS or install it again to have it back.`, yes: `Remove ${sk.name}` } },
           ];
