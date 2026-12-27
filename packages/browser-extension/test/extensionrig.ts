@@ -253,11 +253,8 @@ export async function startFrom(dist: string): Promise<void> {
   site = `http://127.0.0.1:${(pages.address() as AddressInfo).port}`;
 
   profile = mkdtempSync(join(tmpdir(), "kos-extension-"));
-  // Developer mode is on, as wherever it is loaded unpacked: without it Chrome disables such an extension as it reloads itself.
-  mkdirSync(join(profile, "Default"));
-  writeFileSync(join(profile, "Default", "Preferences"), JSON.stringify({ extensions: { ui: { developer_mode: true } } }));
   const port = 9800 + Math.floor(Math.random() * 100);
-  chrome = spawn(CHROME!, ["--headless=new", `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, "--enable-unsafe-extension-debugging", "--no-first-run", "--use-mock-keychain", "about:blank"], { stdio: "ignore", detached: true });
+  chrome = spawn(CHROME!, ["--headless=new", `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, "--enable-unsafe-extension-debugging", "--no-first-run", "--use-mock-keychain", "--mute-audio", "about:blank"], { stdio: "ignore", detached: true });
   let version: { webSocketDebuggerUrl: string } | undefined;
   // A CI machine can take a while to bring Chrome up; ten seconds once was not enough.
   for (let i = 0; i < 300 && !version; i++) {
@@ -265,6 +262,12 @@ export async function startFrom(dist: string): Promise<void> {
     if (!version) await new Promise((r) => setTimeout(r, 100));
   }
   devtools = await Devtools.open(version!.webSocketDebuggerUrl);
+  // Developer mode is on, as wherever it is loaded unpacked: without it Chrome disables such an extension as it reloads itself.
+  const { targetId } = (await devtools.send("Target.createTarget", { url: "chrome://extensions/" })) as { targetId: string };
+  const chromes = await devtools.attach((u) => u.startsWith("chrome://extensions"));
+  await devtools.loaded(chromes);
+  await devtools.evaluate(chromes, "chrome.developerPrivate.updateProfileConfiguration({ inDeveloperMode: true })");
+  await devtools.send("Target.closeTarget", { targetId });
   const { id } = (await devtools.send("Extensions.loadUnpacked", { path: dist })) as { id: string };
   // Paired from the popup's own message, as its Pair button sends it.
   await devtools.send("Target.createTarget", { url: `chrome-extension://${id}/popup.html` });

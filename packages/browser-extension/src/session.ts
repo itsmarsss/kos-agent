@@ -42,6 +42,10 @@ interface Dispatched {
  * trackpad. A click or a key is never let pass, as on the Mac.
  */
 export const GRACE_MS = 3_000;
+/** The owner's pointer at rest this long has ended a movement: the next begins from nothing, as on the Mac. */
+const TRAVEL_MS = 500;
+/** How long a point KOS's pointer went to is known for its own: longer than a click, as a busy page reports moves late. */
+const AIMED_MS = 5_000;
 /** How long KOS's own input is remembered, to be told from the owner's. */
 const ECHO_MS = 1_500;
 /** How far, in CSS pixels, the page's report of a click may be from where KOS aimed it. */
@@ -55,6 +59,10 @@ export class Session {
   /** Until when the owner's hand is theirs alone: just after they allowed it or handed it back. */
   private graceUntil: number;
   private readonly echoes: Dispatched[] = [];
+  /** Where KOS put the pointer lately. The last is kept however old: the browser reports it again as the page changes under it. */
+  private aimed: { at: number; x: number; y: number }[] = [];
+  /** The owner's pointer as last seen, and how far its movement has gone. */
+  private hand: { at: number; began: number; x: number; y: number; far: number } | undefined;
 
   constructor(
     readonly info: SessionInfo,
@@ -107,6 +115,8 @@ export class Session {
     const num = (k: string): number | undefined => (typeof params[k] === "number" ? (params[k] as number) : undefined);
     if (method === "Input.dispatchMouseEvent") {
       const type = params["type"] === "mousePressed" ? "pointerdown" : params["type"] === "mouseWheel" ? "wheel" : undefined;
+      const [x, y] = [num("x"), num("y")];
+      if (x !== undefined && y !== undefined) this.aimed.push({ at: now, x, y });
       if (type) this.echoes.push({ at: now, type, ...(num("x") !== undefined ? { x: num("x")! } : {}), ...(num("y") !== undefined ? { y: num("y")! } : {}) });
     } else if (method === "Input.dispatchKeyEvent" && (params["type"] === "keyDown" || params["type"] === "rawKeyDown") && typeof params["key"] === "string") {
       this.echoes.push({ at: now, type: "keydown", key: params["key"] });
@@ -132,6 +142,27 @@ export class Session {
     );
     if (i < 0) return true;
     this.echoes.splice(i, 1);
+    return false;
+  }
+
+  /**
+   * Whether the owner's pointer, at these points one after another, has moved
+   * them into taking over: `travel` px in one movement, not counting where
+   * KOS's own went, nor in the moment after they allowed it or handed it back.
+   */
+  moved(points: readonly { x: number; y: number }[], now: number, travel: number): boolean {
+    this.aimed = this.aimed.filter((a, i) => i === this.aimed.length - 1 || now - a.at <= AIMED_MS);
+    for (const p of points) {
+      if (this.aimed.some((a) => Math.abs(a.x - p.x) <= ECHO_SLACK && Math.abs(a.y - p.y) <= ECHO_SLACK)) continue;
+      const was = this.hand;
+      const step = was && now - was.at <= TRAVEL_MS ? Math.hypot(p.x - was.x, p.y - was.y) : 0;
+      const goesOn = was !== undefined && now - was.began <= TRAVEL_MS;
+      this.hand = { at: now, began: goesOn ? was.began : now, ...p, far: now < this.graceUntil ? 0 : (goesOn ? was.far : 0) + step };
+      if (this.hand.far >= travel) {
+        this.hand = undefined;
+        return true;
+      }
+    }
     return false;
   }
 

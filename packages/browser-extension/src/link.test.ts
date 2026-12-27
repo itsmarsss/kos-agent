@@ -120,7 +120,7 @@ describe("a KOS's line, read in order", () => {
     await vi.waitFor(() => expect(ws.sent.length).toBe(1));
     await new Promise((r) => setTimeout(r, 0));
     settle(verified);
-    await vi.waitFor(() => expect(states.at(-1)).toBe(verified ? "online" : "refused"));
+    await vi.waitFor(() => expect(states.at(-1)).toBe(verified ? "online" : "not-kos"));
     return { link, ws, states };
   }
 
@@ -174,7 +174,7 @@ describe("a KOS's line, read in order", () => {
   it("keeps a host that could not prove it is KOS refused, and out of the minute's round", async () => {
     const { link, ws, states } = await welcomed(false);
     ws.onclose!({ code: 1008, reason: "not KOS" });
-    expect(states.at(-1)).toBe("refused");
+    expect(states.at(-1)).toBe("not-kos");
     expect(link.distrusted).toBe(true);
     link.stop();
   });

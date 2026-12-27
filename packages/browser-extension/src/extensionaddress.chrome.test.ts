@@ -74,7 +74,7 @@ describe.skipIf(!READY)("the extension's pairing", () => {
     expect(keys.get("dev_test")).toBe(key);
     expect(unpaired.size).toBe(0);
     await until(() => false, 2_200);
-    await devtools.evaluate(popup, "document.querySelector('.drawer-row, [aria-expanded]')?.click()");
+    await devtools.evaluate(popup, "document.querySelector('.kos-more').click()");
     await picture("address");
 
     await new Promise<void>((r) => (door.close(() => r()), through.forEach((s) => s.destroy())));

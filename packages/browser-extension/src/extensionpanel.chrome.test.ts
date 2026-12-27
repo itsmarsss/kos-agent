@@ -1379,8 +1379,7 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
       for (let i = 0; i < 50 && !(await devtools.evaluate(popup, `!!(${js})`)); i++) await until(() => false, 100);
       return devtools.evaluate(popup, js);
     };
-    expect(await shown("document.querySelector('.kos-reason p')?.textContent")).toBe(reason);
-    expect(await devtools.evaluate(popup, "document.querySelector('.kos-reason p').title")).toBe(reason);
+    expect(await shown("document.querySelector('.kos-reason p')?.textContent")).toBe("KOS removed this Chrome.");
     expect(await devtools.evaluate(popup, "document.querySelector('.head .pill').textContent")).toBe("Not paired");
     await devtools.evaluate(popup, "[...document.querySelectorAll('.kos-reason button')].find((b) => b.textContent === 'Pair again').click()");
     expect(await shown("document.querySelector('.pair-form--again input.mono')?.value")).toBe(base);

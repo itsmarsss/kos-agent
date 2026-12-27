@@ -124,7 +124,7 @@ body.popup #root { height: 100%; }
 .head-text strong { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sub { color: var(--muted); font-size: 12px; }
 /* The state on a line of its own under the name: the pill, then which KOS it is. */
-.head-status { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.head-status { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 20px; }
 .head-status .sub { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: 11.5px; }
 
 /* —— sections and cards —— */
@@ -201,16 +201,19 @@ input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px 
 .quote::before { content: "“"; }
 .quote::after { content: "”"; }
 
-/* —— the note under the hidden sites: how KOS keeps out of the owner's way, and where it says more —— */
-.foot { display: flex; align-items: flex-start; gap: 8px; color: var(--muted); font-size: 11.5px; line-height: 1.25; }
-.foot svg { flex: none; margin-top: 1px; color: var(--faint); }
-.foot-text { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+/* —— under the hidden sites: where KOS says how it keeps out of the owner's way —— */
+.foot { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 11.5px; line-height: 1.25; }
+.foot svg { flex: none; color: var(--faint); }
 .foot .link { font-size: 11.5px; }
 .error { color: var(--danger); font-size: 12px; }
 
-/* —— why a KOS is not connected, under its row: two lines, the rest on hover —— */
-.kos-reason { display: flex; flex-direction: column; gap: 8px; padding: 9px 10px; border-radius: var(--r-sm); background: color-mix(in srgb, var(--panel-2) 70%, transparent); }
-.kos-reason p { color: var(--muted); font-size: 12px; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+/* —— a KOS's card: the menu's button bare at the row's end, pressed a finger's height —— */
+.kos-more { position: relative; margin: 0 -6px 0 -4px; }
+.kos-more::after { content: ""; position: absolute; inset: -9px -8px; }
+/* Why it is not connected, beside what puts that right: two lines, the rest on hover. */
+.kos-reason { display: flex; align-items: center; gap: 12px; padding: 9px 10px; border-radius: var(--r-sm); background: color-mix(in srgb, var(--panel-2) 70%, transparent); }
+.kos-reason .btn { flex: none; }
+.kos-reason p { flex: 1; min-width: 0; color: var(--muted); font-size: 12px; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 
 /* —— pairing, as KOS for Mac asks for it —— */
 .pair-form { display: flex; flex-direction: column; gap: 10px; scroll-margin-top: var(--gutter); }
@@ -235,6 +238,12 @@ input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px 
 /* —— a setting: the kit's SettingRow, set into a card's own inset —— */
 .card > .setting-row, .stack > .setting-row { padding: 0; min-height: 0; }
 .setting-row .btn { flex: none; }
+/* Never larger than the name over it. */
+.setting-row .setting-desc { font-size: var(--text-sm); }
+/* The keys, one under another, as wide as each other until one needs more. */
+.shortcut { min-width: 84px; font-weight: 500; }
+/* The popup is as narrow as a phone, and pressed with a pointer: the desk's height, not a phone's. */
+.setting-ctl :is(.btn, .chips button) { height: 1.875rem; }
 
 /* —— the hidden sites: chips to remove, a field to add —— */
 .add-site { display: flex; gap: 8px; }

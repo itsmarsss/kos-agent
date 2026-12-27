@@ -1,13 +1,13 @@
 import { KOS_SEED } from "@kos/shared";
 import type { BlobMood } from "@kos/shared/blobmotion";
-import { ChatIcon, ChevronLeft, Chips, Collapse, DrawerRow, Face, Field, GearIcon, GlobeIcon, HandIcon, HiddenIcon, IconButton, Pill, PlusIcon, Section, ServerIcon, SettingRow, StatusDot, Switch, Tag, type Tone, arrive, ease, fromTop, pageMove, spring, useOverlayScroll } from "@kos/kit";
+import { ChatIcon, ChevronLeft, Chips, Collapse, DrawerRow, Face, Field, GearIcon, GlobeIcon, HandIcon, HiddenIcon, IconButton, Menu, MoreIcon, Pill, PlusIcon, Section, ServerIcon, SettingRow, StatusDot, Switch, Tag, type Tone, arrive, ease, fromTop, pageMove, spring, useOverlayScroll } from "@kos/kit";
 import { AnimatePresence, LayoutGroup, LazyMotion, MotionConfig, domMax, m } from "motion/react";
-import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactElement } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent, type ReactElement } from "react";
 import { createRoot } from "react-dom/client";
 
 import { kosAddress, parsePairing } from "./address.js";
-import { CHOICES, isHidden, siteOf, type Takeover, type ThemeChoice } from "./settings.js";
-import { asWords, linkWords, needsPairing } from "./linkwords.js";
+import { CHOICES, isHidden, siteOf, type Pace, type Takeover, type ThemeChoice } from "./settings.js";
+import { asksWords, cureOf, linkWords } from "./linkwords.js";
 import { ask, minutesLeft, minutesWords } from "./pages.js";
 import { SameCode } from "./samecode.js";
 import type { KosState, PopupState } from "./worker.js";
@@ -16,9 +16,9 @@ import type { KosState, PopupState } from "./worker.js";
  * The popup under the KOS icon, laid out as KOS for Mac's window is and
  * moving as the dashboard does: KOS's face and where it stands, with the
  * way to the side panel's chat; the live session; this tab, to give or
- * take back; each KOS folded to a line, opening to its rules and its line;
- * the sites hidden from KOS; and behind the gear, the owner's settings for
- * this Chrome. It reads the worker's state and asks the worker for every
+ * take back; each KOS on a line, what may be done with it in its menu; the
+ * pause and the sites hidden from KOS; and behind the gear, the owner's
+ * settings for this Chrome. It reads the worker's state and asks the worker for every
  * change.
  */
 
@@ -119,28 +119,28 @@ function Popup(): ReactElement {
   );
 }
 
-/** KOS's face, the name over where it stands (the pill, then which KOS), and chat and the gear at the right. */
+/** KOS's face, the name over where it stands (the pill, then how many KOS when there are several), and chat and the gear at the right. */
 function Head({ state, act, settings }: { state: PopupState | undefined; act: Act; settings: () => void }): ReactElement {
   const live = state?.session && !state.session.paused;
   const best = state?.kos.find(connected) ?? state?.kos[0];
   // The head says what the card of the KOS it shows says, or that a session has this Chrome.
-  const pill: { word: string; tone: Tone } = state?.pausedHere ? { word: "Paused", tone: "warn" } : state?.session ? (live ? { word: "Working", tone: "accent" } : { word: "Paused", tone: "warn" }) : best ? linkWords(best) : { word: "Not paired", tone: "muted" };
+  const pill: { word: string; tone: Tone } | undefined = !state ? undefined : state.pausedHere ? { word: "Paused", tone: "warn" } : state.session ? (live ? { word: "Working", tone: "accent" } : { word: "Paused", tone: "warn" }) : best ? linkWords(best) : { word: "Not paired", tone: "muted" };
   return (
     <header className="head">
       <Face seed={KOS_SEED} size={40} mood={mood(state)} drawing={state?.session?.face ?? best?.face} label="KOS" />
       <div className="head-text">
         <strong>KOS for Chrome</strong>
         <span className="head-status">
-          <StatePill tone={pill.tone} word={pill.word} />
+          {pill && <StatePill tone={pill.tone} word={pill.word} />}
           <AnimatePresence mode="popLayout" initial={false}>
             {state?.pausedHere ? (
               <m.button key="end" type="button" className="btn btn--sm end-pause" layout="position" onClick={() => void act({ type: "pauseHere", on: false })} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={ease}>
                 End pause
               </m.button>
             ) : (
-              best && (
-                <m.span key="host" className="sub" layout="position" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={ease}>
-                  {state && state.kos.length > 1 ? `${best.host} and ${state.kos.length - 1} more` : best.host}
+              state && state.kos.length > 1 && (
+                <m.span key="count" className="sub" layout="position" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={ease}>
+                  {state.kos.length} KOS
                 </m.span>
               )
             )}
@@ -190,13 +190,12 @@ async function openPanel(): Promise<void> {
 
 function Home({ state, tab, act }: { state: PopupState; tab: chrome.tabs.Tab | undefined; act: Act }): ReactElement {
   return (
-    // One layout: a card arriving or a drawer opening in one section moves the sections under it, on the spring.
+    // One layout: a card arriving or opening in one section moves the sections under it, on the spring.
     <LayoutGroup>
       <div className="stack">
         <AnimatePresence initial={false}>{state.session && <SessionCard key="session" session={state.session} act={act} />}</AnimatePresence>
         {state.kos.length > 0 && <ThisTab state={state} tab={tab} act={act} />}
         <KosSection state={state} act={act} />
-        <GrantsSection state={state} act={act} />
         <HiddenSection state={state} tab={tab} act={act} />
       </div>
     </LayoutGroup>
@@ -234,6 +233,8 @@ function ThisTab({ state, tab, act }: { state: PopupState; tab: chrome.tabs.Tab 
   const host = new URL(url).host;
   const hidden = isHidden(url, state.settings.hiddenSites);
   const given = tab.id !== undefined && state.handed.includes(tab.id);
+  // No KOS to have it while none is connected, nor while the owner has KOS paused here.
+  const nobody = state.pausedHere || !state.kos.some(connected);
   const site = state.settings.hiddenSites.find((x) => isHidden(url, [x]));
   return (
     <Section label="This tab">
@@ -250,7 +251,7 @@ function ThisTab({ state, tab, act }: { state: PopupState; tab: chrome.tabs.Tab 
             Show this site to KOS
           </button>
         ) : (
-          <button type="button" className={given || state.pausedHere ? "btn btn--wide" : "btn btn--wide btn--primary"} disabled={state.pausedHere && !given} onClick={() => void act({ type: "hand", tab: tab.id, give: !given })}>
+          <button type="button" className={given || nobody ? "btn btn--wide" : "btn btn--wide btn--primary"} disabled={nobody && !given} onClick={() => void act({ type: "hand", tab: tab.id, give: !given })}>
             {given ? "Take this tab back" : "Give this tab to KOS"}
           </button>
         )}
@@ -260,7 +261,6 @@ function ThisTab({ state, tab, act }: { state: PopupState; tab: chrome.tabs.Tab 
 }
 
 function KosSection({ state, act }: { state: PopupState; act: Act }): ReactElement {
-  const [open, setOpen] = useState<string>();
   const [adding, setAdding] = useState(false);
   const pairing = !state.kos.length || adding;
   return (
@@ -269,7 +269,7 @@ function KosSection({ state, act }: { state: PopupState; act: Act }): ReactEleme
       action={
         <AnimatePresence initial={false}>
           {state.kos.length > 0 && !adding && (
-            <m.button key="add" type="button" className="btn btn--ghost btn--sm btn--icon" title="Pair this Chrome with another KOS as well, say one at work beside one at home." onClick={() => setAdding(true)} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+            <m.button key="add" type="button" className="btn btn--ghost btn--sm btn--icon" onClick={() => setAdding(true)} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
               <PlusIcon size={11} title="" />
               Add a KOS
             </m.button>
@@ -280,7 +280,7 @@ function KosSection({ state, act }: { state: PopupState; act: Act }): ReactEleme
       <AnimatePresence mode="popLayout" initial={false}>
         {state.kos.map((k) => (
           <m.div key={k.id} layout variants={arrive} initial="hidden" animate="show" exit="hidden">
-            <KosCard k={k} open={open === k.id} toggle={() => setOpen(open === k.id ? undefined : k.id)} act={act} />
+            <KosCard k={k} act={act} />
           </m.div>
         ))}
         {pairing && (
@@ -293,110 +293,88 @@ function KosSection({ state, act }: { state: PopupState; act: Act }): ReactEleme
   );
 }
 
-function KosCard({ k, open, toggle, act }: { k: KosState; open: boolean; toggle: () => void; act: Act }): ReactElement {
-  const [armed, setArmed] = useState(false);
-  const [confirming, setConfirming] = useState(false);
-  useEffect(() => {
-    if (!armed) return;
-    const t = setTimeout(() => setArmed(false), 3_000);
-    return () => clearTimeout(t);
-  }, [armed]);
-  const [pairing, setPairing] = useState(false);
-  const [moving, setMoving] = useState(false);
+/** What a KOS's card has open under its line, one at a time. */
+type CardOpen = "stopAsking" | "unpair" | "pair" | "address";
+
+/** A KOS on a line, where it stands and what may be done with it at the right; under it why it is not connected and the one thing that puts that right, or what the owner chose to do. */
+function KosCard({ k, act }: { k: KosState; act: Act }): ReactElement {
+  const [menu, setMenu] = useState(false);
+  const more = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState<CardOpen>();
+  const shut = (): void => setOpen(undefined);
   const link = linkWords(k);
-  const on = connected(k);
-  // Why it is not connected, under the row with what puts it right; nothing while it is on or on its way.
-  const trouble = !on && (k.held || k.link !== "connecting");
+  const cure = cureOf(k);
+  // On, or on its way: whatever was wrong is not any more, and a form to put it right has nothing to do.
+  const well = !k.held && (k.link === "online" || k.link === "connecting");
+  const form = open === "pair" || open === "address";
   return (
-    <div className="card">
-      <DrawerRow wrap icon={<ServerIcon />} tone={link.tone} title={k.host} detail={asWords(k)} open={open} onToggle={toggle} trailing={<StatePill tone={link.tone} word={link.word} />} />
-      {trouble && (
+    <div className="card kos-card">
+      <div className="line">
+        <span className="icon-tile" data-tone={link.tone}>
+          <ServerIcon />
+        </span>
+        <div className="line-text line-text--wrap">
+          <strong>{k.host}</strong>
+          <span>{asksWords(k)}</span>
+        </div>
+        <StatePill tone={link.tone} word={link.word} />
+        <IconButton ref={more} className="kos-more" label={`${k.host}'s actions`} title="More" aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu(!menu)}>
+          <MoreIcon size={14} title="" />
+        </IconButton>
+      </div>
+      <Menu
+        open={menu}
+        onClose={() => setMenu(false)}
+        anchor={more}
+        label={`${k.host}'s actions`}
+        head={`As ${k.name}`}
+        items={[
+          { label: "Ask before each session", checked: k.askFirst, toggle: true, act: () => (k.askFirst ? setOpen("stopAsking") : void act({ type: "askFirst", id: k.id, on: true })) },
+          { label: "Dashboard", divided: true, act: () => void chrome.tabs.create({ url: k.url }) },
+          { label: "Change address", act: () => setOpen("address") },
+          k.held ? { label: "Connect", act: () => void act({ type: "connect", id: k.id }) } : { label: "Disconnect", act: () => void act({ type: "disconnect", id: k.id }) },
+          { label: "Unpair", danger: true, divided: true, act: () => setOpen("unpair") },
+        ].map((item) => ({ ...item, act: () => (setMenu(false), item.act()) }))}
+      />
+      <Collapse open={!well && !form && link.detail !== undefined}>
         <div className="kos-reason">
           <p title={link.detail}>{link.detail}</p>
-          {!pairing && !(moving && k.link === "not-there") && (
-            <div className="row row--start">
-              {needsPairing(k) ? (
-                <button type="button" className="btn btn--primary btn--sm" onClick={() => setPairing(true)}>
-                  Pair again
-                </button>
-              ) : k.held ? (
-                <button type="button" className="btn btn--primary btn--sm" onClick={() => void act({ type: "connect", id: k.id })}>
-                  Connect
-                </button>
-              ) : k.link === "not-there" ? (
-                <button type="button" className="btn btn--primary btn--sm" onClick={() => setMoving(true)}>
-                  Change address
-                </button>
-              ) : (
-                <button type="button" className="btn btn--sm" onClick={() => void act({ type: "connect", id: k.id })}>
-                  Try now
-                </button>
-              )}
-            </div>
+          {cure && (
+            <button type="button" className={cure.words === "Try now" ? "btn btn--sm" : "btn btn--primary btn--sm"} onClick={() => (cure.does === "connect" ? void act({ type: "connect", id: k.id }) : setOpen(cure.does))}>
+              {cure.words}
+            </button>
           )}
         </div>
-      )}
-      <Collapse open={pairing}>
-        <PairForm again={k} cancel={() => setPairing(false)} act={act} />
       </Collapse>
-      <Collapse open={moving}>
-        <AddressForm k={k} done={() => setMoving(false)} act={act} />
+      <Collapse open={open === "stopAsking"}>
+        <Confirm words="Sessions from this KOS start without asking here. Its approvals decide." keep="Keep asking" go="Stop asking" cancel={shut} act={() => void act({ type: "askFirst", id: k.id, on: false }).then(shut)} />
       </Collapse>
-      <Collapse open={open}>
-        <hr className="rule" />
-        <SettingRow label="Ask before each session" description={k.askFirst ? "This KOS asks here, with the task and how long, every time." : "Off: this KOS's approval queue decides instead. The border and Stop still show."}>
-          <Switch on={k.askFirst} label="Ask before each session" onChange={(next) => (next ? void act({ type: "askFirst", id: k.id, on: true }) : setConfirming(true))} />
-        </SettingRow>
-        {!moving && (k.held || k.link !== "not-there") && (
-          <SettingRow label="Address" description={k.host}>
-            <button type="button" className="btn btn--sm" aria-label="Change address" onClick={() => setMoving(true)}>
-              Change
-            </button>
-          </SettingRow>
-        )}
-        <Collapse open={confirming}>
-          <div className="confirm">
-            <p className="hint">Let {k.host} start sessions in this Chrome without asking here? Its approval queue decides instead, for when you are away; the border and Stop still show.</p>
-            <div className="row">
-              <button type="button" className="btn btn--ghost" onClick={() => setConfirming(false)}>
-                Keep asking
-              </button>
-              <button
-                type="button"
-                className="btn btn--primary"
-                onClick={() => {
-                  setConfirming(false);
-                  void act({ type: "askFirst", id: k.id, on: false });
-                }}
-              >
-                Stop asking here
-              </button>
-            </div>
-          </div>
-        </Collapse>
-        <div className="row row--start">
-          <button type="button" className={k.held ? "btn btn--primary" : "btn btn--ghost"} onClick={() => void act({ type: k.held ? "connect" : "disconnect", id: k.id })} title={k.held ? undefined : "This KOS sees this Chrome offline until you connect again; the pairing stays."}>
-            {k.held ? "Connect" : "Disconnect"}
-          </button>
-        </div>
-        <div className="row">
-          <a className="link grow" href={k.url} target="_blank" rel="noopener">
-            Dashboard
-          </a>
-          <button
-            type="button"
-            className="btn btn--danger"
-            title="This KOS forgets this Chrome too. Any other KOS stays paired."
-            onClick={() => {
-              if (!armed) return setArmed(true);
-              setArmed(false);
-              void act({ type: "unpair", id: k.id });
-            }}
-          >
-            {armed ? "Press again" : "Unpair"}
-          </button>
-        </div>
+      <Collapse open={open === "unpair"}>
+        <Confirm words={`${k.host} forgets this Chrome. Reaching it again takes a new code.`} keep="Cancel" go="Unpair" danger cancel={shut} act={() => void act({ type: "unpair", id: k.id }).then((gone) => gone || shut())} />
       </Collapse>
+      <Collapse open={open === "pair" && !well}>
+        <PairForm again={k} cancel={shut} act={act} />
+      </Collapse>
+      <Collapse open={open === "address"}>
+        <AddressForm k={k} done={shut} act={act} />
+      </Collapse>
+    </div>
+  );
+}
+
+/** A question asked in the card, before something is turned off or let go. */
+function Confirm({ words, keep, go, danger = false, cancel, act }: { words: string; keep: string; go: string; danger?: boolean; cancel: () => void; act: () => void }): ReactElement {
+  return (
+    <div className="confirm">
+      <p className="hint">{words}</p>
+      <div className="row">
+        <button type="button" className="btn btn--ghost btn--sm" onClick={cancel}>
+          {keep}
+        </button>
+        <button type="button" className={danger ? "btn btn--danger btn--sm" : "btn btn--primary btn--sm"} onClick={act}>
+          {go}
+        </button>
+      </div>
     </div>
   );
 }
@@ -533,48 +511,11 @@ function PairForm({ first = false, again, cancel, act }: { first?: boolean; agai
   );
 }
 
-/**
- * The owner's standing grants on this Chrome, each with the KOS it was given
- * to when there are several: removed by its cross, or all at once. Removing
- * one in use ends its session.
- */
-function GrantsSection({ state, act }: { state: PopupState; act: Act }): ReactElement | null {
-  const grants = Object.entries(state.settings.grantedSites).flatMap(([kos, sites]) => sites.map((site) => ({ kos, site })));
-  if (!grants.length) return null;
-  const several = state.kos.length > 1;
-  const nameOf = (kos: string): string => state.kos.find((k) => k.id === kos)?.host ?? "a KOS no longer paired";
-  return (
-    <Section label="Always allowed">
-      <div className="card">
-        <div className="tags">
-          {grants.map(({ kos, site }) => (
-            <Tag key={`${kos} ${site}`} remove={{ label: `Remove ${site}`, onRemove: () => void act({ type: "ungrant", kos, site }) }}>
-              {site.replace(/^https:\/\//, "")}
-              {several ? ` · ${nameOf(kos)}` : ""}
-            </Tag>
-          ))}
-        </div>
-        <div className="row">
-          <button type="button" className="btn" onClick={() => void act({ type: "ungrant" })}>
-            Remove all
-          </button>
-        </div>
-      </div>
-    </Section>
-  );
-}
-
 function HiddenSection({ state, tab, act }: { state: PopupState; tab: chrome.tabs.Tab | undefined; act: Act }): ReactElement {
   const [open, setOpen] = useState(false);
   const [typed, setTyped] = useState("");
   const sites = state.settings.hiddenSites;
-  const summary = open
-    ? "Never opened, acted on or reported to KOS, with every subdomain."
-    : !sites.length
-      ? "Nothing yet. Add a site and KOS never sees it."
-      : sites.length <= 2
-        ? sites.join(" and ")
-        : `${sites[0]}, ${sites[1]} and ${sites.length - 2} more`;
+  const summary = !sites.length ? "None yet" : sites.length <= 2 ? sites.join(" and ") : `${sites[0]}, ${sites[1]} and ${sites.length - 2} more`;
   const here = tab?.url && /^https?:\/\//.test(tab.url) && !isHidden(tab.url, sites) ? siteOf(tab.url) : undefined;
   return (
     <Section label="On this Chrome">
@@ -618,12 +559,9 @@ function HiddenSection({ state, tab, act }: { state: PopupState; tab: chrome.tab
         <hr className="rule" />
         <div className="foot">
           <HandIcon size={13} />
-          <div className="foot-text">
-            <span>KOS works only in its own window and the tabs you give it. Click or type in one of them and it pauses at once.</span>
-            <a className="link" href={SAFETY} target="_blank" rel="noopener">
-              How this keeps your Chrome safe
-            </a>
-          </div>
+          <a className="link" href={SAFETY} target="_blank" rel="noopener">
+            How this keeps your Chrome safe
+          </a>
         </div>
       </div>
     </Section>
@@ -632,19 +570,26 @@ function HiddenSection({ state, tab, act }: { state: PopupState; tab: chrome.tab
 
 // The settings page.
 
+const TAKEOVER: [Takeover, string][] = [
+  ["anyInput", "Any move"],
+  ["realMove", "A real move"],
+  ["clicksAndKeys", "Clicks and keys"],
+];
+const PACE: [Pace, string][] = [
+  ["shown", "Show each move"],
+  ["quick", "Quick"],
+];
+const THEMES: [ThemeChoice, string][] = [
+  ["dashboard", "Same as dashboard"],
+  ["light", "Light"],
+  ["dark", "Dark"],
+  ["system", "System"],
+];
+
+/** The owner's settings for this Chrome, in KOS for Mac's order and words, what only Chrome has last. */
 function SettingsPage({ state, act, back }: { state: PopupState; act: Act; back: () => void }): ReactElement {
   const s = state.settings;
   const set = (patch: Record<string, unknown>): void => void act({ type: "settings", patch });
-  const takeover: [Takeover, string][] = [
-    ["anyInput", "Clicks, keys, scrolling"],
-    ["clicksAndKeys", "Clicks and keys"],
-  ];
-  const themes: [ThemeChoice, string][] = [
-    ["dashboard", "Same as dashboard"],
-    ["light", "Light"],
-    ["dark", "Dark"],
-    ["system", "System"],
-  ];
   return (
     <div className="stack">
       <div className="page-head">
@@ -655,53 +600,53 @@ function SettingsPage({ state, act, back }: { state: PopupState; act: Act; back:
       </div>
       <Section label="Sessions">
         <div className="card">
-          <Setting title="Longest session" detail="KOS may ask for longer; it gets this at most.">
+          <SettingRow label="Longest session" wide>
             <Chips options={CHOICES.longestMinutes.map((v) => [v, minutesWords(v)])} selected={s.longestMinutes} onChoose={(v) => set({ longestMinutes: v })} />
-          </Setting>
+          </SettingRow>
           <hr className="rule" />
-          <Setting title="Wait for an answer" detail="Then the ask says no by itself, so a Chrome nobody is at says no.">
+          <SettingRow label="Wait for an answer" description="Then it is a no." wide>
             <Chips options={CHOICES.promptWaitSeconds.map((v) => [v, v < 60 ? `${v} s` : minutesWords(v / 60)])} selected={s.promptWaitSeconds} onChoose={(v) => set({ promptWaitSeconds: v })} />
-          </Setting>
+          </SettingRow>
           <hr className="rule" />
-          <Setting title="End when idle for" detail="A session KOS has stopped using gives Chrome back on its own.">
+          <SettingRow label="End when idle for" wide>
             <Chips options={CHOICES.idleMinutes.map((v) => [v, minutesWords(v)])} selected={s.idleMinutes} onChoose={(v) => set({ idleMinutes: v })} />
-          </Setting>
+          </SettingRow>
         </div>
       </Section>
+      <Grants state={state} act={act} />
       <Section label="While KOS works">
         <div className="card">
-          <Setting title="What pauses KOS" detail={s.takeover === "anyInput" ? "Your click, key or scroll in a KOS tab pauses it at once." : "Only a click or a key; you can scroll a KOS tab freely."}>
-            <Chips options={takeover} selected={s.takeover} onChoose={(v) => set({ takeover: v })} />
-          </Setting>
+          <SettingRow label="What pauses KOS" wide>
+            <Chips options={TAKEOVER} selected={s.takeover} onChoose={(v) => set({ takeover: v })} />
+          </SettingRow>
+          <hr className="rule" />
+          <SettingRow label="KOS's pointer" wide>
+            <Chips options={PACE} selected={s.pace} onChoose={(v) => set({ pace: v })} />
+          </SettingRow>
         </div>
       </Section>
+      <Shortcuts />
       <Section label="Voice">
         <div className="card">
-          <Toggle title="Chrome's speech recognition" detail={s.chromeSpeech ? "Sends your voice to Google." : "Off. On, it sends your voice to Google."} on={s.chromeSpeech} set={(on) => set({ chromeSpeech: on })} />
-          <Toggle title="During a session, hear only Stop" detail={s.onlyStopInSession ? "Other words want the button." : "Off. What you say steers the work."} on={s.onlyStopInSession} set={(on) => set({ onlyStopInSession: on })} />
+          <Toggle title="Online speech recognition" detail="On, your voice goes to Google." on={s.chromeSpeech} set={(on) => set({ chromeSpeech: on })} />
           <hr className="rule" />
-          <ShortcutsRow />
+          <Toggle title="During a session, hear only Stop" on={s.onlyStopInSession} set={(on) => set({ onlyStopInSession: on })} />
         </div>
       </Section>
       <Section label="Appearance">
         <div className="card">
-          <Setting title="Theme" detail={themeWords(s.theme, state.dashboardTheme)}>
-            <Chips options={themes} selected={s.theme} onChoose={(v) => set({ theme: v })} />
-          </Setting>
+          <SettingRow label="Theme" wide>
+            <Chips options={THEMES} selected={s.theme} onChoose={(v) => set({ theme: v })} />
+          </SettingRow>
         </div>
       </Section>
       <Section label="App">
         <div className="card">
-          <Toggle title="Connect when opened" detail={s.connectOnStart ? "Each KOS can reach this Chrome as soon as Chrome opens." : "Off: each waits for Connect, so KOS cannot reach this Chrome until you say."} on={s.connectOnStart} set={(on) => set({ connectOnStart: on })} />
+          <Toggle title="Connect when opened" on={s.connectOnStart} set={(on) => set({ connectOnStart: on })} />
           <hr className="rule" />
-          <Toggle title="Show time left" detail={s.timeOnIcon ? "On the KOS icon, counting down while a session runs." : "Off: the KOS icon says ON while a session runs."} on={s.timeOnIcon} set={(on) => set({ timeOnIcon: on })} />
+          <Toggle title="Sounds" on={s.sounds} set={(on) => set({ sounds: on })} />
           <hr className="rule" />
-          <Toggle
-            title="Show KOS's full bar on the page"
-            detail={s.fullBar ? "What KOS is doing, with Take over and Stop, on the page it works in." : "Off: a small Stop with KOS's face, beside the glowing border. Your own click still takes over."}
-            on={s.fullBar}
-            set={(on) => set({ fullBar: on })}
-          />
+          <Toggle title="Show time left" on={s.timeOnIcon} set={(on) => set({ timeOnIcon: on })} />
         </div>
       </Section>
       <Section label="Diagnostics">
@@ -709,31 +654,53 @@ function SettingsPage({ state, act, back }: { state: PopupState; act: Act; back:
           <LogRow />
         </div>
       </Section>
+      <Section label="Only in this Chrome">
+        <div className="card">
+          <Toggle title="Full bar on the page" on={s.fullBar} set={(on) => set({ fullBar: on })} />
+        </div>
+      </Section>
     </div>
   );
 }
 
-/** What a theme choice draws, said under it. */
-function themeWords(choice: ThemeChoice, dashboard: PopupState["dashboardTheme"]): string {
-  const system = "follows this computer's appearance";
-  if (choice === "light" || choice === "dark") return `${choice === "light" ? "Light" : "Dark"} here, whatever the dashboard is set to.`;
-  if (choice === "system") return `This Chrome's own: ${system}.`;
-  if (!dashboard) return `The dashboard's theme, once KOS has said it; until then, ${system}.`;
-  const drawn = dashboard.drawn ?? (dashboard.mode === "system" ? undefined : dashboard.mode);
-  return drawn ? `As the dashboard looks, now ${drawn === "light" ? "Light" : "Dark"}.` : `The dashboard's theme, System: ${system}.`;
-}
-
-/** A setting whose choice wants room: the kit's row, its chips under the words in the popup's width. */
-function Setting({ title, detail, children }: { title: string; detail: string; children: ReactElement }): ReactElement {
+/** The owner's standing grants on this Chrome, each with the KOS it was given to when there are several: removed by its cross, or all at once. Removing one in use ends its session. */
+function Grants({ state, act }: { state: PopupState; act: Act }): ReactElement {
+  const grants = Object.entries(state.settings.grantedSites).flatMap(([kos, sites]) => sites.map((site) => ({ kos, site })));
+  const several = state.kos.length > 1;
+  const nameOf = (kos: string): string => state.kos.find((k) => k.id === kos)?.host ?? "a KOS no longer paired";
   return (
-    <SettingRow label={title} description={detail} wide>
-      {children}
-    </SettingRow>
+    <AnimatePresence mode="popLayout" initial={false}>
+      {grants.length > 0 && (
+        <m.div key="grants" layout="position" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+          <Section label="Always allowed">
+            <div className="card">
+              <div className="tags">
+                <AnimatePresence initial={false}>
+                  {grants.map(({ kos, site }) => (
+                    <m.span key={`${kos} ${site}`} layout initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+                      <Tag remove={{ label: `Remove ${site}`, onRemove: () => void act({ type: "ungrant", kos, site }) }}>
+                        {site.replace(/^https:\/\//, "")}
+                        {several ? ` · ${nameOf(kos)}` : ""}
+                      </Tag>
+                    </m.span>
+                  ))}
+                </AnimatePresence>
+              </div>
+              <div className="row">
+                <button type="button" className="btn btn--sm" onClick={() => void act({ type: "ungrant" })}>
+                  Remove all
+                </button>
+              </div>
+            </div>
+          </Section>
+        </m.div>
+      )}
+    </AnimatePresence>
   );
 }
 
 /** A setting that is on or off: the kit's row, its switch at the right. */
-function Toggle({ title, detail, on, set }: { title: string; detail: string; on: boolean; set: (on: boolean) => void }): ReactElement {
+function Toggle({ title, detail, on, set }: { title: string; detail?: string; on: boolean; set: (on: boolean) => void }): ReactElement {
   return (
     <SettingRow label={title} description={detail}>
       <Switch on={on} label={title} onChange={set} />
@@ -741,23 +708,39 @@ function Toggle({ title, detail, on, set }: { title: string; detail: string; on:
   );
 }
 
-/** The owner's shortcuts as Chrome keeps them, changed on Chrome's own page. */
-function ShortcutsRow(): ReactElement {
-  const [keys, setKeys] = useState<Record<string, string>>({});
+const SHORTCUTS: readonly (readonly [command: string, title: string])[] = [
+  ["talk", "Talk to KOS"],
+  ["open-panel", "Chat with KOS"],
+  ["stop", "Stop KOS"],
+];
+
+/** The owner's shortcuts as Chrome keeps them, each changed on Chrome's own page: an extension cannot set one. */
+function Shortcuts(): ReactElement {
+  const [keys, setKeys] = useState<Record<string, string>>();
   useEffect(() => void chrome.commands.getAll().then((all) => setKeys(Object.fromEntries(all.map((c) => [c.name ?? "", c.shortcut ?? ""])))), []);
   return (
-    <SettingRow label="Shortcuts" description={`Talk: ${keys["talk"] || "none"}. Side panel: ${keys["open-panel"] || "none"}.`}>
-      <button type="button" className="btn" onClick={() => void chrome.tabs.create({ url: "chrome://extensions/shortcuts" })}>
-        Change
-      </button>
-    </SettingRow>
+    <Section label="Shortcuts">
+      <div className="card">
+        {SHORTCUTS.map(([command, title], i) => (
+          <Fragment key={command}>
+            {i > 0 && <hr className="rule" />}
+            <SettingRow label={title}>
+              <button type="button" className="btn shortcut" aria-label={`Change ${title}'s shortcut`} onClick={() => void chrome.tabs.create({ url: "chrome://extensions/shortcuts" })}>
+                {/* Chrome runs a Mac's signs into the key's name (⌥⇧Space). */}
+                {keys && (keys[command]?.replace(/([⌃⌥⇧⌘])(?=[A-Z][a-z])/, "$1 ") || "None")}
+              </button>
+            </SettingRow>
+          </Fragment>
+        ))}
+      </div>
+    </Section>
   );
 }
 
 function LogRow(): ReactElement {
   const [copied, setCopied] = useState(false);
   return (
-    <SettingRow label="Log" description="Each KOS's line and every session, since Chrome opened. Tasks are kept out. Copy it to send when something went wrong.">
+    <SettingRow label="Log" description="Tasks are kept out.">
       <button
         type="button"
         className="btn"

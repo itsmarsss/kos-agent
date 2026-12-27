@@ -23,7 +23,7 @@ import { FILLED_PAGE, TAINTS_KEY, editsField, fillField, focusedOn, heldNow, hel
 import { SentFrom } from "./sentfrom.js";
 import { Session, type EndReason, type PageInput } from "./session.js";
 import { liftsStop } from "./chat.js";
-import { DEFAULTS, PAUSED_KEY, PAUSED_NOT_SENT, SENT_THEME_KEY, asksFirst, afterAllowed, afterEndSaid, asksAfterStop, grantCovers, isHidden, originOf, readChosen, readPaused, readStops, readSettings, siteOf, storedOf, themeOf, withGrant, withoutGrant, type Chosen, type Stops, type ExtensionSettings } from "./settings.js";
+import { DEFAULTS, PAUSED_KEY, PAUSED_NOT_SENT, SENT_THEME_KEY, asksFirst, afterAllowed, afterEndSaid, asksAfterStop, grantCovers, isHidden, originOf, readChosen, readPaused, readStops, readSettings, siteOf, storedOf, themeOf, travelOf, withGrant, withoutGrant, type Chosen, type Stops, type ExtensionSettings } from "./settings.js";
 import { VoiceHold } from "./voicehold.js";
 import { ChordHand, LATE_MS, chordHas } from "./talkchord.js";
 import { FolderWait, ReloadGate, folderHolds, readBuild, runningBuild, type Build, type Kept, type Reloaded, type UpdateNotice } from "./update.js";
@@ -82,7 +82,6 @@ export interface PopupState {
   /** The owner paused KOS in this Chrome: nothing starts here until they end it. */
   pausedHere: boolean;
   /** The dashboard's theme and its palette as the KOS the toolbar speaks of last sent them; none before it has. */
-  dashboardTheme?: DashboardTheme;
 }
 
 export interface ConsentRequest {
@@ -146,6 +145,8 @@ const PANEL_ASKS: Record<string, string> = { list: "chat.list", switch: "chat.sw
 /** How long a talk shortcut pressed before the side panel was open waits for it. */
 const TALK_WAITS_MS = 5_000;
 
+/** The most of the pointer's moves one report of the overlay's holds. */
+const MOVES_MOST = 64;
 const BINDING = "kosOverlay";
 const GROUP = "KOS";
 /** The overlay as each frame is given it, in its own world. */
@@ -691,9 +692,21 @@ function hiddenError(url: string): CallError {
   return new CallError("hidden_site", `${new URL(url).host} is hidden from KOS in this Chrome`);
 }
 
+let sounding: Promise<unknown> = Promise.resolve();
+/** A chime, if the owner wants them, one after another: in the page kept for it (sound.ts), which Chrome shuts once it has been quiet a while. */
+function chime(what: "ask" | "start" | "end"): void {
+  if (!settings.sounds) return;
+  sounding = sounding
+    .then(async () => {
+      if (await chrome.offscreen.hasDocument()) return chrome.runtime.sendMessage({ type: "chime", chime: what });
+      return chrome.offscreen.createDocument({ url: `sound.html?${what}`, reasons: ["AUDIO_PLAYBACK"], justification: "A chime when KOS asks, starts or ends" });
+    })
+    .catch((err: unknown) => note(`no chime: ${err instanceof Error ? err.message : String(err)}`));
+}
+
 /** Refused while the owner has KOS paused in this Chrome. */
 function refusePaused(): void {
-  if (pausedHere) throw new CallError("denied", "KOS is paused in this Chrome. The owner turns it back on in KOS for Chrome.");
+  if (pausedHere) throw new CallError("paused_here", "KOS is paused in this Chrome. The owner turns it back on in KOS for Chrome.");
 }
 
 /**
@@ -754,6 +767,7 @@ async function begin(params: Record<string, unknown>, origin: string): Promise<R
     note(`${hostOf(pairingOf(origin) ?? { url: origin })} asks for ${asked} min${conversation ? ` for chat ${conversation}` : ""}`);
     let minutes = asked;
     let alone: string | undefined;
+    let asks = false;
     let standing: string | undefined;
     if (asksFirst(settings, origin)) {
       // After the owner's Stop the next start asks once, grant or not, unless they have typed to this KOS here since.
@@ -764,6 +778,7 @@ async function begin(params: Record<string, unknown>, origin: string): Promise<R
         standing = originOf(front!.url!);
         note("starts on a standing grant");
       } else {
+        asks = true;
         const decided = await askOwner(request, origin, panel);
         // Paused while they were asked: the pause wins over a yes, and nothing the yes gave is kept.
         refusePaused();
@@ -810,9 +825,10 @@ async function begin(params: Record<string, unknown>, origin: string): Promise<R
       if (reason) return void end(reason);
       if (badgeText() !== badgeShown) void badge();
       // The overlay goes by itself unless told the session is still on.
-      if (++beat % 3 === 0) for (const tab of overlays.keys()) void toOverlays(tab, "window.__kos && window.__kos.alive()");
+      if (++beat % 3 === 0) for (const tab of overlays.keys()) void toOverlays(tab, stillOn());
     }, 1_000);
     note(`live for ${minutes} min`);
+    if (!asks) chime("start");
     await keepSession({ id, kos: origin, tabs: [], ...(conversation ? { conversation } : {}) });
     await badge();
     return { granted: true, until: session.info.until, ...(alone ? { auto: { site: alone } } : {}) };
@@ -842,6 +858,7 @@ function askOwner(request: ConsentRequest, origin: string, panel?: Panel): Promi
     const timer = setTimeout(() => settle({ allowed: false, minutes: 0, why: "unanswered" }), Math.max(0, request.expiresAt - Date.now()));
     const entry: Asked = { request, origin, answer: settle, ...(panel ? { panel } : {}) };
     consents.set(request.id, entry);
+    chime("ask");
     if (panel) {
       panel.port.postMessage({ type: "consent", request });
       return;
@@ -871,7 +888,7 @@ async function toOverlays(tab: number, expression: string, withinMs = 1_500, awa
 }
 
 /** The most KOS's hands wait on the cursor: its quick glide is 45 to 135 ms, and a busy page holds nothing up past this. */
-const GLIDE_WAIT_MS = 150;
+const GLIDE_WAIT_MS = { quick: 150, shown: 500 } as const;
 /** Where KOS's cursor went last on each tab, to know whether it has anywhere to go. */
 const pointed = new Map<number, { x: number; y: number }>();
 /** Where it is or rests on each tab, for a new page there to put it back. */
@@ -892,6 +909,7 @@ async function point(tab: number, at: { x: number; y: number }, how: PointHow): 
   if (!goes) return void toOverlays(tab, expression, 300);
   // The overlay starts the glide and says at once how long it takes (none on a tab no one sees): KOS's hands wait that
   // long on their own clock, from when it was sent, and never past the cap, however slow the tab is to answer.
+  const most = GLIDE_WAIT_MS[settings.pace];
   const sent = Date.now();
   const worlds = [...(overlays.get(tab) ?? [])];
   const glides = await Promise.race([
@@ -905,9 +923,9 @@ async function point(tab: number, at: { x: number; y: number }, how: PointHow): 
           ),
       ),
     ),
-    new Promise<number[]>((r) => setTimeout(() => r([GLIDE_WAIT_MS]), GLIDE_WAIT_MS)),
+    new Promise<number[]>((r) => setTimeout(() => r([most]), most)),
   ]);
-  const left = Math.min(Math.max(0, ...glides), GLIDE_WAIT_MS) - (Date.now() - sent);
+  const left = Math.min(Math.max(0, ...glides), most) - (Date.now() - sent);
   if (left > 0) await new Promise((r) => setTimeout(r, left));
 }
 
@@ -922,6 +940,7 @@ async function end(reason: EndReason): Promise<void> {
   if (!ended) return;
   session = undefined;
   grantInUse = undefined;
+  chime("end");
   clearInterval(ticker);
   // Every tab let go of together: the overlay off each frame, then the debugger.
   await Promise.all(
@@ -1517,9 +1536,14 @@ function overlayState(): OverlayState {
     face: { fill: face.fill, ink: face.ink, eyes: face.eyes, body: smoothPath(outline(face.shape)) },
     theme: themeOf(settings.theme, sentTheme),
     bar: settings.fullBar,
+    moves: travelOf(settings.takeover) !== undefined,
+    shown: settings.pace === "shown",
     ...barPlace,
   };
 }
+
+/** Tells an overlay the session is still on, and whether it reports the pointer's moves: all a frame of another process is told. */
+const stillOn = (): string => `window.__kos && window.__kos.alive(${travelOf(settings.takeover) !== undefined})`;
 
 async function paint(): Promise<void> {
   const expression = `window.__kos && window.__kos.set(${JSON.stringify(overlayState())})`;
@@ -1556,7 +1580,7 @@ async function fromOverlay(tab: number, world: number, payload: string, frame?: 
   if (frame !== undefined && message["kind"] !== "input") {
     if (message["kind"] === "hello") {
       handFrames.hello(frame, world);
-      await chrome.debugger.sendCommand({ tabId: tab, sessionId: frame }, "Runtime.evaluate", { expression: "window.__kos && window.__kos.alive()", contextId: world }).catch(() => undefined);
+      await chrome.debugger.sendCommand({ tabId: tab, sessionId: frame }, "Runtime.evaluate", { expression: stillOn(), contextId: world }).catch(() => undefined);
     }
     return;
   }
@@ -1572,9 +1596,10 @@ async function fromOverlay(tab: number, world: number, payload: string, frame?: 
       return;
     }
     case "input": {
-      // The owner may scroll a KOS tab freely, if they said so.
-      if (settings.takeover === "clicksAndKeys" && message["type"] === "wheel") return;
+      // The owner may scroll a KOS tab freely, unless they said any move takes it.
+      if (settings.takeover !== "anyInput" && message["type"] === "wheel") return;
       if (!session) return;
+      if (message["type"] === "move") return handMoved(tab, world, frame, message["points"]);
       const now = Date.now();
       const code = message["type"] === "keydown" ? str(message["code"]) : undefined;
       // The talk shortcut was just pressed, and this is a key of it reaching the page late: the command, not their hand.
@@ -1633,6 +1658,21 @@ async function inTab(tab: number, world: number, frame: string | undefined, inpu
   const from = frame !== undefined ? handFrames.frameOf(frame, world) : worldsOf.get(tab)?.frameOf(world);
   const at = await handFrames.inTab(tab, frame, from, { x: input.x, y: input.y }, mainFrames.get(tab));
   return at ? { ...input, ...at } : { type: input.type };
+}
+
+/** The pointer moved on a KOS tab: the owner's movement, as far as they chose, takes over. Paused already, it is nothing. */
+async function handMoved(tab: number, world: number, frame: string | undefined, points: unknown): Promise<void> {
+  const travel = travelOf(settings.takeover);
+  const seen = (Array.isArray(points) ? points : []).slice(0, MOVES_MOST).map(record).flatMap((p) => (Number.isFinite(p["x"]) && Number.isFinite(p["y"]) ? [{ x: Number(p["x"]), y: Number(p["y"]) }] : []));
+  if (travel === undefined || !seen.length) return;
+  // All from one frame a moment apart: where the first is in the tab places the rest. A frame that cannot be placed says nothing KOS's own moves could be told from.
+  const first = await inTab(tab, world, frame, { type: "pointerdown", ...seen[0]! });
+  if (first.x === undefined || first.y === undefined || !session || session.paused) return;
+  const [dx, dy] = [first.x - seen[0]!.x, first.y - seen[0]!.y];
+  const now = Date.now();
+  if (!session.moved(seen.map((p) => ({ x: p.x + dx, y: p.y + dy })), now, travel)) return;
+  talkKeys.began("pause", undefined, now);
+  await pause();
 }
 
 /** An event about a tab's frames in processes of their own, or on one's session: the overlay's word there is heard as any other's. */
@@ -1804,7 +1844,6 @@ function popupState(): PopupState {
     handed: [...handed],
     settings: shown,
     pausedHere,
-    ...(sentTheme ? { dashboardTheme: sentTheme } : {}),
   };
 }
 
@@ -1868,7 +1907,7 @@ async function changeAddress(id: string, address: string): Promise<void> {
     links.set(id, link);
   } catch (err) {
     // KOS lets one line of a device's go for another, this one too if it got that far.
-    if (linkStates.get(id)?.state === "refused" && !held.has(id)) links.get(id)?.start();
+    if (linkStates.get(id)?.state === "replaced" && !held.has(id)) links.get(id)?.start();
     throw err;
   }
   pairings = pairings.map((p) => (p.device === id ? { ...p, url: next.url } : p));
@@ -1895,7 +1934,8 @@ function proved(p: Paired, keys: CryptoKeyPair): Promise<Link> {
       if (!trying) return lineState(p, state, detail);
       if (state === "online") end();
       else if (state === "unpaired") end(`${host} does not know this Chrome.`);
-      else if (state === "refused") end(link.distrusted ? `${host} is not the KOS you paired with.` : detail);
+      else if (state === "not-kos") end(`${host} is not the KOS you paired with.`);
+      else if (state === "replaced" || state === "version") end(detail);
       else if (state === "offline") void whoAnswers(p.url).then((who) => end(who === "other" ? `${host} answers, but KOS is not there.` : `No answer from ${host}.`));
     });
     const late = setTimeout(() => end(`No answer from ${host}.`), PROVE_WITHIN_MS);
@@ -2606,9 +2646,17 @@ chrome.runtime.onStartup.addListener(() => {
 // Installed, updated or reloaded into a new build: Chrome starts the worker for this, and it dials at once.
 chrome.runtime.onInstalled.addListener(() => void ready.then(() => connectAll()));
 
-// The owner's shortcuts (chrome://extensions/shortcuts): open the side panel, and talk to KOS in it. Opened here
+/** The Stop key: the session at work here ends, or the ask for one comes down, as with Stop in the popup. */
+async function stopKey(): Promise<void> {
+  await ready;
+  for (const asked of [...consents.values()]) asked.answer({ allowed: false, minutes: 0, why: "withdrawn" });
+  await stopByOwner();
+}
+
+// The owner's shortcuts (chrome://extensions/shortcuts): stop KOS, open the side panel, and talk to KOS in it. Opened here
 // and now, while Chrome still counts the key as their gesture; a shortcut has no key-up, so talking is press and press.
 chrome.commands.onCommand.addListener((command, tab) => {
+  if (command === "stop") return void stopKey();
   const window = tab?.windowId;
   if (window === undefined || (command !== "open-panel" && command !== "talk")) return;
   void chrome.sidePanel.open({ windowId: window }).catch((err: unknown) => note(`side panel not opened by its shortcut: ${err instanceof Error ? err.message : String(err)}`));

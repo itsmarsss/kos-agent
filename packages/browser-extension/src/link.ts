@@ -12,12 +12,14 @@ import { whoAnswers } from "./whoanswers.js";
  * KOS's calls answered and the extension's events told. Kept up on its own:
  * a dropped connection is dialled again, later each time. A line KOS turned
  * away is said with KOS's own reason: "unpaired" when KOS does not take this
- * Chrome's pairing (an id it does not know, a key it did not pair), else
- * "refused". "not-there" is an address where something answers that is not
- * KOS. "error" is a line this Chrome could not open on its side.
+ * Chrome's pairing (an id it does not know, a key it did not pair), "version"
+ * when it speaks another protocol, "replaced" when another copy of this
+ * pairing took the line. "not-kos" is a host that could not prove it is the
+ * KOS paired with, "not-there" an address where something answers that is not
+ * KOS, and "error" a line this Chrome could not open on its side.
  */
 
-export type LinkState = "connecting" | "online" | "offline" | "not-there" | "unpaired" | "refused" | "error";
+export type LinkState = "connecting" | "online" | "offline" | "not-there" | "unpaired" | "not-kos" | "replaced" | "version" | "error";
 
 /** Who allows a session: the owner here, or that KOS's approval queue. */
 export type Consent = "device" | "kos";
@@ -170,9 +172,9 @@ export class Link {
     clearInterval(this.ping);
     // Turned away for good: only pairing again, or another version, puts these right, so they are not dialled again at once.
     if (event.code === UNAUTHORIZED) return this.options.onState("unpaired", said(event.reason, "KOS does not take this Chrome's pairing any more. Pair again."));
-    if (event.code === VERSION) return this.options.onState("refused", said(event.reason, "KOS speaks another version of the protocol. Update this extension."));
+    if (event.code === VERSION) return this.options.onState("version", said(event.reason, "KOS speaks another version of the protocol. Update this extension."));
     // Another copy of this pairing in its place: dialling again would only put that one out in turn.
-    if (event.code === REPLACED) return this.options.onState("refused", "Another copy of this extension connected to KOS in its place.");
+    if (event.code === REPLACED) return this.options.onState("replaced", "Another copy of this extension connected to KOS in its place.");
     // Any other close, KOS's own reason said, is dialled again, later each time.
     if (!this.spoke) void this.look();
     if (!this.elsewhere) this.options.onState("offline", event.code >= 4000 && event.reason ? `${said(event.reason, "")} Trying again.` : undefined);
@@ -220,7 +222,7 @@ export class Link {
         // Let go of before it closes, so its close is not said over this as a line that is only offline.
         this.ws = null;
         ws.close(1008, "not KOS");
-        return this.options.onState("refused", "The KOS at that address could not prove it is the one this extension paired with.");
+        return this.options.onState("not-kos", "The KOS at that address could not prove it is the one this extension paired with.");
       }
       this.welcomed = true;
       this.retry = 0;

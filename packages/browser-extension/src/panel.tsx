@@ -821,6 +821,7 @@ function Trouble({ k }: { k: KosState }): ReactElement {
   /** Chrome refused to open the popup: where to press is said in the reason's place. */
   const [shut, setShut] = useState(false);
   const cure = cureOf(k);
+  const inPopup = cure?.does === "pair" || cure?.does === "address";
   const toPopup = async (): Promise<void> => {
     try {
       await chrome.action.openPopup();
@@ -831,10 +832,10 @@ function Trouble({ k }: { k: KosState }): ReactElement {
   };
   return (
     <m.div className="panel-trouble" role="status" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={ease}>
-      <p>{shut ? `Press KOS in Chrome's toolbar to ${cure?.toLowerCase()}.` : linkWords(k).detail}</p>
-      {cure && (
+      <p>{shut ? `Press KOS in Chrome's toolbar to ${cure?.words.toLowerCase()}.` : linkWords(k).detail}</p>
+      {cure && inPopup && (
         <button type="button" className="btn btn--sm" onClick={() => void toPopup()}>
-          {cure}
+          {cure.words}
         </button>
       )}
     </m.div>
