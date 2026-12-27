@@ -25,6 +25,7 @@ public struct ChatView: View {
   @State private var came = Newcomers()
   /// The menu that is open, one at a time: which KOS, the box's plus, its mode and model.
   @State private var opened: Opened?
+  @State private var host = Host()
 
   public enum Opened: Sendable { case kos, plus, menu }
 
@@ -63,8 +64,13 @@ public struct ChatView: View {
     }
     .frame(minWidth: Self.smallest.width, minHeight: Self.smallest.height)
     .menuCardHost()
-    // A menu had the keyboard; the box has it back.
-    .onChange(of: opened) { _, now in if now == nil { typing = true } }
+    // A menu had the keyboard; the box has it back, unless the window was opened for another to have it.
+    .onChange(of: opened) { _, now in if now == nil, model.keys == .box { typing = true } }
+    .onChange(of: model.summons) {
+      opened = nil
+      if model.keys == .box { typing = true }
+    }
+    .background(HostReader(host: host))
     // Up to the window's top edge: its title bar is hidden, and the header is where it is dragged from.
     .ignoresSafeArea(.container, edges: .top)
     .background(Theme.bg)
@@ -154,7 +160,11 @@ public struct ChatView: View {
               Working(what: foot, since: model.workingSince ?? Date(), live: model.footLive)
             }
           }
-          ForEach(model.asks) { ask in AskCard(ask: ask) { id, approved, remember, code in model.answer(id, approved: approved, remember: remember, code: code) } }
+          ForEach(model.asks) { ask in
+            AskCard(ask: ask, summons: model.keys == .ask(ask.id) ? model.summons : nil, codeBegun: { model.codeBegun($0, on: ask.id) }) { id, approved, remember, code in
+              model.answer(id, approved: approved, remember: remember, code: code)
+            }
+          }
           if let consent = model.consent { ConsentCard(consent: consent) }
           Color.clear.frame(height: 1).id("end")
         }
@@ -219,10 +229,8 @@ public struct ChatView: View {
             .textFieldStyle(.plain)
             .lineLimit(1...12)
             .focused($typing)
-            // Whenever the box comes in, which may be after the window, and each time the owner opens the window. Not
-            // as it is made key: words selected in the thread stay selected.
-            .onAppear { typing = true }
-            .onChange(of: model.summons) { typing = true }
+            // Whenever the box comes in, which may be after the window.
+            .onAppear { if model.boxTakesKeys(held: host.held) { typing = true } }
             // Under what is heard it is there still, and has the keys: typing brings it back, with the words in it.
             .accessibilityHidden(voice.hearing)
             .onSubmit(sendDraft)
@@ -315,7 +323,10 @@ public struct ChatView: View {
     Binding(get: { opened == menu }, set: { opened = $0 ? menu : opened == menu ? nil : opened })
   }
 
-  private func toggle(_ menu: Opened) { opened = opened == menu ? nil : menu }
+  private func toggle(_ menu: Opened) {
+    model.turnToBox()
+    opened = opened == menu ? nil : menu
+  }
 
   /// What the empty box says while hands-free waits for a word.
   private var openHint: String {
@@ -376,6 +387,27 @@ struct FieldLines: Layout {
   func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
     subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
   }
+}
+
+/// The window the chat is in, for what SwiftUI does not say: whether something in it has the keys already.
+@MainActor
+private final class Host {
+  weak var view: NSView?
+
+  /// Words selected, or being typed, elsewhere than in the box, which is not there.
+  var held: Bool { view?.window?.firstResponder is NSText }
+}
+
+private struct HostReader: NSViewRepresentable {
+  let host: Host
+
+  func makeNSView(context: Context) -> NSView {
+    let view = NSView()
+    host.view = view
+    return view
+  }
+
+  func updateNSView(_ view: NSView, context: Context) {}
 }
 
 /// AppKit selects all a field holds as the keys come to it, so the next one would write over it: the caret goes to the
@@ -636,6 +668,9 @@ private struct ConsentCard: View {
 /// only once a code is in it.
 struct AskCard: View {
   let ask: ChatModel.Ask
+  /// The opening of the window that brought the owner to it: it has the keys then.
+  var summons: Int?
+  var codeBegun: (Bool) -> Void = { _ in }
   let answer: (_ id: String, _ approved: Bool, _ remember: Bool, _ code: String?) -> Void
   /// What is typed in the code's box, for this card alone: sent with the yes, then emptied.
   @State private var code = ""
@@ -661,7 +696,7 @@ struct AskCard: View {
       .font(.kos(.small))
       .foregroundStyle(Theme.faint)
       AskSummary(ask)
-      if let secret = ask.secret, secret.asksCode { AskCodeField(secret: secret, code: $code) { decide(approved: true, remember: false) } }
+      if let secret = ask.secret, secret.asksCode { AskCodeField(secret: secret, code: $code, summons: summons) { decide(approved: true, remember: false) } }
       if ask.args != nil || ask.detail != nil { AskDetails(tool: ask.tool, args: ask.args, detail: ask.detail) }
       if ask.tooLong {
         Text("Too long to show here in full. Open it in the dashboard's Inbox to approve it.").font(.kos(.detail)).foregroundStyle(Theme.muted)
@@ -692,6 +727,9 @@ struct AskCard: View {
     .focused($focused)
     .focusEffectDisabled()
     .overlay(RoundedRectangle(cornerRadius: Theme.radiusMd + 2, style: .continuous).strokeBorder(Theme.accent, lineWidth: 2).padding(-3).opacity(focused ? 1 : 0))
+    .onChange(of: summons, initial: true) { if summons != nil, ask.secret?.asksCode != true { focused = true } }
+    .onChange(of: code.isEmpty) { codeBegun(!code.isEmpty) }
+    .onDisappear { codeBegun(false) }
     .onChange(of: focused) { _, now in byTab = now && AskKeys.cameByTab(NSApp.currentEvent) }
     // Down only: a held key's repeats are other phases, and are not heard.
     .onKeyPress(keys: [.return, .escape, .delete], phases: .down) { press in

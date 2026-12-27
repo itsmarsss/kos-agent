@@ -425,6 +425,45 @@ struct ChatModelTests {
     #expect(decided.count == 1 && decided.first?.2 == "123456" && model.asks.isEmpty)
   }
 
+  /// Who has the keys as the owner opens the window: the box, unless a code is asked for or they came to an ask.
+  @Test func theKeysGoToTheAskTheOwnerCameTo() {
+    let model = ChatModel()
+    let code = { ChatModel.Ask(id: $0, tool: "secrets.fill", secret: .init(handle: "code", label: "One-time code", fields: [], code: true)) }
+    model.show(conversation: "mac:owner", title: "Mac", lines: [])
+    model.summon()
+    #expect(model.keys == .box && model.summons == 1 && model.boxTakesKeys(held: false) && !model.boxTakesKeys(held: true))
+    model.ask(.init(id: "1", tool: "shell.run", openFirst: true))
+    model.summon()
+    #expect(model.keys == .box)
+    model.summon(to: "1")
+    #expect(model.keys == .ask("1") && !model.boxTakesKeys(held: false))
+    // The box's own menu is the owner's turning to it.
+    model.turnToBox()
+    #expect(model.keys == .box)
+    // Come while they write, a code's ask takes nothing; the window opened again, by whatever way, is for the code.
+    model.ask(code("2"))
+    #expect(model.keys == .box)
+    model.summon()
+    #expect(model.keys == .ask("2"))
+    model.ask(code("3"))
+    model.codeBegun(true, on: "2")
+    model.summon()
+    #expect(model.keys == .ask("2"))
+    model.summon(to: "1")
+    #expect(model.keys == .ask("2"))
+    model.summon(to: "3")
+    #expect(model.keys == .ask("3"))
+    model.turnToBox()
+    #expect(!model.boxTakesKeys(held: false))
+    model.codeBegun(false, on: "3")
+    #expect(!model.boxTakesKeys(held: false))
+    model.codeBegun(false, on: "2")
+    #expect(model.boxTakesKeys(held: false))
+    model.summon()
+    model.settled("3")
+    #expect(model.keys == .box)
+  }
+
   /// Words said while a turn runs get their own story: neither overwrites the other, and each sits under its own words.
   @Test func eachTurnKeepsItsOwnStoryUnderItsWords() {
     let model = ChatModel()

@@ -1287,12 +1287,41 @@ public final class ChatModel: ObservableObject {
     self.models = error == nil ? models : self.models
   }
 
-  /// How many times the owner has opened the chat's window: on each, its box has the keys.
-  @Published public private(set) var summons = 0
+  /// Who has the keys in the chat's window: its box, or the ask the owner came to, in its code's field if it has one.
+  public enum Keys: Equatable, Sendable { case box, ask(String) }
 
-  /// The owner opened the window to write in it.
-  public func summon() {
+  /// How many times the owner has opened the chat's window: on each, `keys` says where theirs go.
+  @Published public private(set) var summons = 0
+  private var summoned = Keys.box
+  /// The ask whose code the owner has begun to type: that there is one, never what it is.
+  private var codeBegun: String?
+
+  public var keys: Keys {
+    if case .ask(let id) = summoned, !asks.contains(where: { $0.id == id }) { return .box }
+    return summoned
+  }
+
+  /// The owner opened the window, to answer `ask` or as they do to write. A code typed in the message box would be
+  /// sent in the clear: one that is asked for, begun before any other, has the keys however the window was opened.
+  public func summon(to ask: String? = nil) {
+    let codes = asks.filter { $0.secret?.asksCode == true }.map(\.id)
+    let id = codes.first { $0 == ask } ?? codes.first { $0 == codeBegun } ?? ask ?? codes.last
+    summoned = id.map(Keys.ask) ?? .box
     summons += 1
+  }
+
+  /// The owner turned to the box, by a menu of its own.
+  public func turnToBox() {
+    summoned = .box
+  }
+
+  public func codeBegun(_ begun: Bool, on ask: String) {
+    if begun { codeBegun = ask } else if codeBegun == ask { codeBegun = nil }
+  }
+
+  /// Whether the box, come into the window, takes the keys: not from words `held` elsewhere in it, nor from a code.
+  public func boxTakesKeys(held: Bool) -> Bool {
+    !held && keys == .box && !asks.contains { $0.id == codeBegun }
   }
 
   /// Another KOS: nothing of the last one's chat stays, its pictures included.

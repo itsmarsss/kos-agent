@@ -155,7 +155,8 @@ final class ChatController {
   }
 
   /// `key` false brings it up without the keyboard: the owner is talking, and the app they are in keeps their keys.
-  func open(key: Bool = true) {
+  /// `ask`: the one they open it to answer.
+  func open(key: Bool = true, to ask: String? = nil) {
     made = true
     // Opened by the owner while it stood aside, it is theirs again.
     _ = aside.take(.opened)
@@ -164,7 +165,7 @@ final class ChatController {
     openRead = true
     if key {
       window.present()
-      model.summon()
+      model.summon(to: ask)
     } else {
       window.orderFrontRegardless()
     }
