@@ -1,9 +1,11 @@
 import { RefChip, SettingRow, SettingsCard, StatusStrip, Switch, toast, useInstantSetting } from "@kos/kit";
+import { sentInClear } from "@kos/shared";
 import { useCallback, useEffect, useState, type ReactElement } from "react";
 
 import { api, type McpServerInfo, type ModuleInfo, type SkillInfo, type UpdateReply } from "../api.js";
 import { noteBuiltins } from "../calendar/enabled.js";
 import { McpAdd, SkillsAdd } from "../ExtensionBrowser.js";
+import { McpServerSheet } from "../McpServerSheet.js";
 import { PageTabs } from "../PageTabs.js";
 import { hrefFor } from "../routes.js";
 import { Select } from "../Select.js";
@@ -144,16 +146,26 @@ export function serverState(s: McpServerInfo): string {
   if (s.approval?.state === "refused") return "You refused";
   if (s.approval?.state === "unreadable") return "Its approval cannot be read";
   if (waits(s)) return s.approval?.ask === undefined ? "Not approved: off and on asks" : "Waits for your yes";
-  const note = s.note ? ` · ${s.note}` : "";
-  if (s.error) return `Not connected: ${s.error}${note}`;
+  const note = s.note ? [s.note] : [];
+  if (s.error) return [`Not connected: ${s.error}`, ...note].join(" · ");
   if (!s.connected) return "Starting";
-  return `Serving ${s.tools?.length ?? 0} tool${s.tools?.length === 1 ? "" : "s"}${s.projects.length ? ` · ${s.projects.join(", ")}` : ""}${note}`;
+  const changed = s.offers?.filter((t) => t.changed).length ?? 0;
+  return [
+    `Serving ${s.tools?.length ?? 0} tool${s.tools?.length === 1 ? "" : "s"}`,
+    ...(changed ? [`${changed} changed`] : []),
+    ...(s.token && sentInClear(s.command) ? ["Sent unencrypted"] : []),
+    ...(s.projects.length ? [s.projects.join(", ")] : []),
+    ...note,
+  ].join(" · ");
 }
 
 function McpServers({ servers, reload }: { servers: McpServerInfo[] | null; reload: () => void }): ReactElement {
+  /** The server whose sheet is open: chosen from its row, or just added. */
+  const [open, setOpen] = useState<string | null>(null);
+  const shown = servers?.find((s) => s.name === open);
   return (
     <>
-      <SettingsCard title="MCP servers" sub="KOS asks before each of a server's tools runs, until you mark that tool safe.">
+      <SettingsCard title="MCP servers">
         {servers?.length === 0 && <SettingRow label="Nothing connected yet" />}
         {(servers ?? []).map((s) => (
           <MenuRow
@@ -169,15 +181,29 @@ function McpServers({ servers, reload }: { servers: McpServerInfo[] | null; relo
                 {Object.keys(s.floors).length > 0 && ` · floors: ${Object.entries(s.floors).map(([t, f]) => `${t} ${f}`).join(", ")}`}
               </>
             }
-            actions={[{ label: "Remove", danger: true, act: () => act(api.removeMcpServer(s.name), `Removed ${s.name}`, reload), confirm: { text: `Remove ${s.name} from mcp.json? Its tools go at once.`, yes: `Remove ${s.name}` } }]}
+            actions={[
+              ...(!s.approval || s.approval.state === "approved" ? [{ label: s.transport === "http" ? "Token and tools" : "Tools", act: () => setOpen(s.name) }] : []),
+              {
+                label: "Remove",
+                danger: true,
+                act: (token) => act(api.removeMcpServer(s.name, token), `Removed ${s.name}`, reload),
+                confirm: { text: `Remove ${s.name} from mcp.json? Its tools go at once.`, yes: `Remove ${s.name}`, ...(s.token?.own ? { also: "Delete its token too" } : {}) },
+              },
+            ]}
           >
             <EnabledSwitch name={s.name} on={s.enabled && s.approval?.state !== "refused"} write={(v) => api.setMcpServerEnabled(s.name, v)} reload={reload} />
           </MenuRow>
         ))}
       </SettingsCard>
       <section className="settings-card" data-field="Add a server">
-        <div className="settings-card-body"><McpAdd onAdded={reload} /></div>
+        <div className="settings-card-body"><McpAdd
+            onAdded={(name) => {
+              reload();
+              if (name) setOpen(name);
+            }}
+          /></div>
       </section>
+      <McpServerSheet server={shown} state={shown ? serverState(shown) : ""} onClose={() => setOpen(null)} onSaved={reload} />
     </>
   );
 }

@@ -21,11 +21,13 @@ export interface SecretSlots {
   urls?: string[];
   /** Where the call goes, as an ask about it says. */
   host?: (input: Record<string, unknown>) => string | undefined;
+  /** What is bound to this place is already the owner's yes (a server's start, which is no turn): `admit` alone decides, and the secret's policy, which is about turns, is not asked. */
+  bound?: boolean;
   /** Why secret `name` may not go where this call goes, if it may not: the secret's binding checked. */
   admit: (name: string, input: Record<string, unknown>, secrets: SecretsRegistry) => string | undefined;
 }
 
-/** Who a call is for, as a vault secret's policy judges it. Absent is no turn at all (a server's start): unattended. */
+/** Who a call is for, as a vault secret's policy judges it. Absent is no turn at all: unattended. */
 export interface SecretCaller {
   conversationId?: string | null;
   attended: boolean;
@@ -47,11 +49,11 @@ export function hostAllowed(host: string, bound: string[]): boolean {
   return bound.some((entry) => (entry.startsWith("*.") ? host.endsWith(entry.slice(1)) : host === entry));
 }
 
-/** The secrets a call's arguments name, each once, in order. */
+/** The secrets a call's arguments name, each once, in order; in lowercase, as every secret goes by. */
 export function secretsNamed(value: unknown): string[] {
   const names = new Set<string>();
   const walk = (v: unknown): void => {
-    if (typeof v === "string") for (const match of v.matchAll(SECRET_REF)) names.add(match[1]!);
+    if (typeof v === "string") for (const match of v.matchAll(SECRET_REF)) names.add(match[1]!.toLowerCase());
     else if (Array.isArray(v)) v.forEach(walk);
     else if (v && typeof v === "object") Object.values(v).forEach(walk);
   };
@@ -91,12 +93,13 @@ export function placeSecrets(tool: string, input: Record<string, unknown>, slots
     }
     const url = slots.urls?.some((pattern) => matches(pattern, path)) === true;
     if (url && !inQuery(value)) return refuse(`A secret in ${tool}'s ${where} may stand only in the query string.`);
-    return value.replace(SECRET_REF, (_match, name: string) => {
+    return value.replace(SECRET_REF, (_match, written: string) => {
+      const name = written.toLowerCase();
       const secret = secrets.get(name);
       if (secret === undefined) return refuse(`There is no secret named ${name}.`);
       // Too short to be found again if it came back: the scrubber would let it through.
       if (secret.length < MIN_SCANNED) return refuse(`Secret ${name} is shorter than ${MIN_SCANNED} characters, too short to keep out of what comes back, so it is not used.`);
-      const barred = secrets.policyRefusal(name, who) ?? slots.admit(name, input, secrets);
+      const barred = (slots.bound ? undefined : secrets.policyRefusal(name, who)) ?? slots.admit(name, input, secrets);
       if (barred) return refuse(barred);
       return url ? encodeURIComponent(secret) : secret;
     });

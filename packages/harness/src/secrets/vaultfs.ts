@@ -195,7 +195,7 @@ export function withFileLock<T>(path: string, run: () => T, now: () => number = 
         }
         continue;
       }
-      if (now() > until) throw new VaultFsError("another KOS process is changing the vault; try again in a moment");
+      if (now() > until) throw new VaultFsError("another KOS process is changing it; try again in a moment");
       pause(20);
     }
   } finally {
