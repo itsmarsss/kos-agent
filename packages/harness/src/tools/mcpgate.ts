@@ -1,12 +1,12 @@
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 
 import { FULL_ACCESS, SERVER_TRUST } from "@kos/shared";
 
 import type { ApprovalQueue, PendingAction } from "../ops/approvals.js";
 import type { SecretsRegistry } from "../secrets/secrets.js";
+import { HomeRecord } from "../store/homerecord.js";
 import { parseMcpConfig, readMcpConfig, type McpServerConfig } from "./mcp.js";
 import { shownEntry } from "./mcpmask.js";
 
@@ -40,7 +40,7 @@ interface Standing {
 }
 
 export function serverRecordFile(): string {
-  return join(homedir(), ".kos", "servers.json");
+  return record.file;
 }
 
 /** An object's text with its keys in order, so two spellings of one entry are one. */
@@ -89,37 +89,18 @@ function changesOf(was: Approved, now: Record<string, string>): string[] {
   return [...new Set(words)];
 }
 
-type Kept = Record<string, Standing>;
-
-/** Every workspace's record; an unreadable one throws, never reads as none. */
-function readRecord(): Kept {
-  const file = serverRecordFile();
-  if (!existsSync(file)) return {};
-  const kept = JSON.parse(readFileSync(file, "utf8")) as { workspaces?: unknown };
-  if (typeof kept !== "object" || kept === null || typeof kept.workspaces !== "object" || kept.workspaces === null) throw new Error(`${file} is not KOS's record of servers`);
-  return kept.workspaces as Kept;
-}
-
-function write(root: string, standing: Standing): void {
-  const file = serverRecordFile();
-  const workspaces = { ...readRecord(), [realpathSync(root)]: standing };
-  mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
-  const next = `${file}.${process.pid}.tmp`;
-  writeFileSync(next, `${JSON.stringify({ workspaces }, null, 2)}\n`, { mode: 0o600 });
-  chmodSync(next, 0o600);
-  renameSync(next, file);
-}
+const record = new HomeRecord<Standing>("servers.json", "servers");
 
 /** A map by a server's name, which may be any word, `constructor` too. */
 const named = <T>(from: Record<string, T> | undefined): Record<string, T> => Object.assign(Object.create(null) as Record<string, T>, from);
 
 /** The workspace's record. Its first time, what mcp.json holds is noted as there already, which its asks say, and nothing is approved. */
 function standingOf(root: string): Standing {
-  const kept = readRecord()[realpathSync(root)];
+  const kept = record.read(root);
   if (kept) return { approved: named(kept.approved), refused: named(kept.refused), first: named(kept.first) };
   const first = named(Object.fromEntries(Object.entries(readMcpConfig(root).servers).map(([name, server]) => [name, serverFingerprint(name, server)])));
   const standing = { approved: named<Approved>({}), refused: named<string>({}), first };
-  write(root, standing);
+  record.write(root, standing);
   return standing;
 }
 
@@ -134,7 +115,7 @@ export function approveServers(root: string, servers: Servers): void {
     standing.approved[name] = approvedAs(name, server);
     delete standing.refused[name];
   }
-  write(root, standing);
+  record.write(root, standing);
 }
 
 /** A server the owner removed: put back as it was, it asks. Never throws, as a removal goes on whatever the record says: unreadable, it approves nothing. */
@@ -143,7 +124,7 @@ export function forgetServer(root: string, name: string): void {
     const standing = standingOf(root);
     delete standing.approved[name];
     delete standing.refused[name];
-    write(root, standing);
+    record.write(root, standing);
   } catch {
     // Said by the next look at the servers.
   }
@@ -156,7 +137,7 @@ export function turnOnServer(root: string, name: string): void {
   const approved = standing.approved[name];
   if (server && approved?.fingerprint === serverFingerprint(name, server)) approved.on = true;
   delete standing.refused[name];
-  write(root, standing);
+  record.write(root, standing);
 }
 
 /**
@@ -270,7 +251,7 @@ export class McpGate {
 
   private keepOff(standing: Standing): void {
     try {
-      write(this.deps.workspaceRoot, standing);
+      record.write(this.deps.workspaceRoot, standing);
     } catch (err) {
       this.deps.report(`which servers are off could not be kept: ${err instanceof Error ? err.message : String(err)}`);
     }
@@ -326,13 +307,13 @@ export class McpGate {
     const standing = standingOf(this.deps.workspaceRoot);
     if (action.status === "denied") {
       standing.refused[asked.name] = serverFingerprint(asked.name, asked.server);
-      write(this.deps.workspaceRoot, standing);
+      record.write(this.deps.workspaceRoot, standing);
       return;
     }
     if (action.args === asked.args) {
       standing.approved[asked.name] = approvedAs(asked.name, asked.server);
       delete standing.refused[asked.name];
-      write(this.deps.workspaceRoot, standing);
+      record.write(this.deps.workspaceRoot, standing);
     } else this.deps.report(`${asked.name}: its ask was altered while it waited, so the yes counts for nothing`);
     // What is on disk now is judged again: one changed since it was asked about waits anew.
     this.deps.reload();
