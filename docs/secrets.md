@@ -59,6 +59,11 @@ Record, sealed whole (metadata included):
 - `use.apps`: Mac bundle ids.
 - `use.http.hosts`: where `http.fetch` may send it, as `KOS_SECRET_<NAME>_HOSTS`
   does for an env key. Bound nowhere, it is sent nowhere.
+- `use.mcp.servers`: the MCP servers in `mcp.json` whose env, headers or url
+  query may carry it, each `{ name, at? }`: `at` is the scheme, host and port
+  of its URL when it was bound, and at any other it is refused; a server
+  started from a command has none. Naming one is the owner's yes to that
+  server's start, so `policy`, which is about turns, is not asked there.
 - `use.harness`: an API key's alone, and one secret's per name: the key KOS
   itself runs on under that harness name (Keys KOS runs on). Lowercase
   letters, digits and `_`.
@@ -114,6 +119,8 @@ When the vault locks, Google goes, since its client is in the vault; other
 servers already running keep the env they were started with. A provider key from the vault goes
 where the env's would (`api.openai.com`, `api.anthropic.com`) unless its
 entry names hosts; `KOS_SECRET_<NAME>_HOSTS` and `_MCP` still bind by name.
+
+A reference is read in any case: `{{secret:NAME}}` is `{{secret:name}}`.
 
 The dashboard's Settings, Models, saves a key into the vault while it is
 open, and takes it out of `.env` under every name it is read by, so the env
