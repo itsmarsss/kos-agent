@@ -379,12 +379,20 @@ own copy of the project tables, made for the run and removed after it, and
 a script leaves what it found in a table there. When it exits 0, the rows
 it changed go into KOS's database, all of them or none, before the run is
 over; ended any other way, none do. If something else changed one of those
-rows meanwhile, the run fails and names it. Two scripts that name the same
-table take turns. A script gets every project table its code names, its own
+rows meanwhile, the run fails and names it. So it is where a new row's id was
+taken meanwhile, unless the script cannot know that id: every `INSERT` in it
+lists its columns without the id, and nothing in it reads the id back
+(`SELECT *`, `RETURNING`, `lastInsertRowid`). Then the row takes the next one.
+Putting the rows in may hold KOS's database for 2 seconds, enough for some
+200,000 rows; a change that needs longer is taken back and the run says so.
+A run that fails so has still done the rest of its work, such as a message
+sent or a file written: write that part so that a repeat does no harm. Two
+scripts that name the same table take turns, for 10 minutes at most, and the
+one that gives up names the one it waited for. A script gets every project table its code names, its own
 projects' (`projects` in `skill.json`) and those of no project, or every
 project's if it names no project. A table over 32 MB is copied only if the
 code names it. It may make, change and drop plain tables and indexes, but
-not triggers, views or virtual tables. KOS's own tables (`crons`,
+not triggers, views or virtual tables, nor a table named `kos_...`. KOS's own tables (`crons`,
 `chat_sessions`, `runs_log` and the like) are not there: a script that names
 one does not run, and its row says which. Its 30 seconds do not count the
 copy, or the wait for another script. Scheduled,
