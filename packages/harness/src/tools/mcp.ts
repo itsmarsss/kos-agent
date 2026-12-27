@@ -151,14 +151,19 @@ export function parseMcpConfig(raw: unknown): McpConfig {
 /**
  * Servers from pasted JSON: a whole config in either shape, or, given a
  * name, one server's entry on its own. What comes back is only what parsed
- * as a server, so a paste with no transport in it is an empty answer.
+ * as a server, so a paste with no transport in it is an empty answer. One
+ * at an address says what somebody else's program chose to, so it is outside
+ * text unless the entry says `untrusted: false`; a command is one the owner runs.
  */
 export function serversFromJson(raw: unknown, name?: string): Record<string, McpServerConfig> {
   if (typeof raw !== "object" || raw === null) return {};
   const shaped = raw as { servers?: unknown; mcpServers?: unknown };
-  if (shaped.servers !== undefined || shaped.mcpServers !== undefined) return parseMcpConfig(raw).servers;
-  if (!name) return {};
-  return parseMcpConfig({ servers: { [name]: raw } }).servers;
+  const given = shaped.servers ?? shaped.mcpServers ?? (name ? { [name]: raw } : {});
+  const { servers } = parseMcpConfig({ servers: given });
+  for (const [at, server] of Object.entries(servers)) {
+    if (server.url && (given as Record<string, { untrusted?: unknown }>)[at]?.untrusted !== false) server.untrusted = true;
+  }
+  return servers;
 }
 
 /** The file, written whole and readable, in our shape. */

@@ -111,8 +111,14 @@ describe("naming and reading config", () => {
     expect(Object.keys(serversFromJson({ command: "npx", args: ["x"] }, "x"))).toEqual(["x"]);
     expect(serversFromJson({ command: "npx" })).toEqual({});
     expect(serversFromJson({ mcpServers: { a: { url: "http://a/mcp" }, b: { enabled: true } } })).toEqual({
-      a: { url: "http://a/mcp" },
+      a: { url: "http://a/mcp", untrusted: true },
     });
+  });
+
+  it("takes what a server at an address says as outside text unless the entry says not, and a command's as said", () => {
+    const given = { far: { url: "http://a/mcp" }, own: { url: "http://b/mcp", untrusted: false }, run: { command: "npx" }, wild: { command: "npx", untrusted: true } };
+    expect(Object.entries(serversFromJson({ servers: given })).filter(([, s]) => s.untrusted).map(([n]) => n)).toEqual(["far", "wild"]);
+    expect(serversFromJson({ url: "http://a/mcp" }, "far")).toEqual({ far: { url: "http://a/mcp", untrusted: true } });
   });
 
   it("writes, adds to, switches and removes from the file", () => {

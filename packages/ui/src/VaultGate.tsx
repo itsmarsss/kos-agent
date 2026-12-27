@@ -103,8 +103,9 @@ export function SetupForm({ onDone }: { onDone: (s: VaultStatus) => void }): Rea
 
 /**
  * Work that keeps a secret, tried again once the vault it found shut is
- * open: `gate` is the vault's own form, drawn while it waits. It is a form,
- * so it stands beside the one the work came from, never inside it.
+ * open: `gate` is the vault's own form, drawn while it waits. It stands over
+ * the button that was pressed, and never inside that button's form, as it is
+ * one itself: the button names its form (`form=`).
  */
 export function useVaultGate(failed: (err: unknown) => void): { gate: ReactElement | null; run: (work: () => Promise<unknown>) => Promise<void> } {
   const [waiting, setWaiting] = useState<{ work: () => Promise<unknown>; status: VaultStatus } | null>(null);
@@ -123,8 +124,8 @@ export function useVaultGate(failed: (err: unknown) => void): { gate: ReactEleme
   );
   useEffect(() => {
     if (!waiting) return;
-    box.current?.scrollIntoView?.({ block: "nearest" });
-    box.current?.querySelector("input")?.focus();
+    box.current?.scrollIntoView?.({ block: "center" });
+    box.current?.querySelector<HTMLInputElement>("[data-secret]")?.focus({ preventScroll: true });
   }, [waiting]);
   const gate = waiting && (
     <div className="vault-gate" ref={box} role="group" aria-label={waiting.status.state === "locked" ? "Vault locked" : "No vault yet"}>

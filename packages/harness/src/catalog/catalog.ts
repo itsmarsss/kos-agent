@@ -323,7 +323,7 @@ export function mcpConfigFor(
     const remote = listing.remotes[choice.remote];
     if (!remote) throw new Error("no such remote");
     const headers = filled(remote.headers);
-    return { url: remote.url, ...(Object.keys(headers).length ? { headers } : {}) };
+    return { url: remote.url, untrusted: true, ...(Object.keys(headers).length ? { headers } : {}) };
   }
   const pkg = listing.packages[choice.package ?? 0];
   if (!pkg) throw new Error("no such package");

@@ -89,6 +89,17 @@ function codeOf(err: unknown): string | undefined {
   return typeof code === "string" ? code : undefined;
 }
 
+/** What a command comes with, for the ones whose own name does not say it. */
+const RUNTIMES: Readonly<Record<string, string>> = { npx: "Node", npm: "Node", node: "Node", uvx: "uv", uv: "uv", docker: "Docker" };
+
+/** The program that was not there to start, by what there is to install. */
+function missingProgram(err: unknown): string | undefined {
+  const { code, syscall, path } = (err ?? {}) as { code?: unknown; syscall?: unknown; path?: unknown };
+  if (code !== "ENOENT" || typeof syscall !== "string" || !syscall.startsWith("spawn") || typeof path !== "string") return undefined;
+  const runtime = RUNTIMES[path];
+  return runtime ? `${runtime} is not installed here` : `${path} not found`;
+}
+
 /**
  * Why a server is not connected, in a few words. What an HTTP server wrote
  * with its refusal is not among them: it can hold what it was sent.
@@ -107,5 +118,7 @@ export function whyNot(err: unknown, withToken: boolean): string {
     if (code === undefined || UNREACHABLE.has(code)) return "not reachable";
     return `not reachable, ${code}`;
   }
+  const missing = missingProgram(err);
+  if (missing) return missing;
   return withoutQueries(err instanceof Error ? err.message : String(err));
 }

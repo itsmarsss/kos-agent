@@ -393,7 +393,7 @@ function Asks({
   );
 }
 
-function Listing({ listing, onAdded }: { listing: CatalogMcpListing; onAdded: () => void }): ReactElement {
+function Listing({ listing, onAdded }: { listing: CatalogMcpListing; onAdded: (name?: string) => void }): ReactElement {
   // The first package, else the first remote: what the registry lists first
   // is what the project documents first.
   const [choice, setChoice] = useState<{ package?: number; remote?: number }>(
@@ -421,11 +421,11 @@ function Listing({ listing, onAdded }: { listing: CatalogMcpListing; onAdded: ()
     setBusy(true);
     setError(null);
     void run(() =>
-      api.addMcpFromCatalog({ listing, choice, values }).then(() => {
+      api.addMcpFromCatalog({ listing, choice, values }).then((r) => {
         setAdded(true);
         setOpen(false);
         setValues({});
-        onAdded();
+        onAdded(r.added[0]);
       }),
     ).finally(() => setBusy(false));
   };
@@ -477,6 +477,7 @@ function Listing({ listing, onAdded }: { listing: CatalogMcpListing; onAdded: ()
           )}
           <Asks listing={listing} choice={choice} values={values} onChange={(k, v) => setValues((cur) => ({ ...cur, [k]: v }))} />
           {error && <p className="ops-alert ops-alert--err">{error}</p>}
+          {gate}
           <div className="ext-add-actions">
             <button type="button" className="btn btn--sm btn--primary" disabled={busy || missing.length > 0} onClick={add}>
               {busy ? "Adding…" : "Add to mcp.json"}
@@ -486,7 +487,6 @@ function Listing({ listing, onAdded }: { listing: CatalogMcpListing; onAdded: ()
             </button>
             {missing.length > 0 && <span className="hint">needs {missing.map((m) => m.name).join(", ")}</span>}
           </div>
-          {gate}
         </div>
       )}
     </li>
@@ -495,7 +495,7 @@ function Listing({ listing, onAdded }: { listing: CatalogMcpListing; onAdded: ()
 
 type McpTab = "picks" | "search" | "manual";
 
-/** `onAdded` names the server when it is one typed or pasted here, whose sheet can open on what is left to say of it. */
+/** `onAdded` names the server when one was added, whose sheet opens on what is left to say of it. */
 export function McpAdd({ onAdded }: { onAdded: (name?: string) => void }): ReactElement {
   const [tab, setTab] = useState<McpTab>("picks");
   const [data, setData] = useState<CatalogMcp | null>(null);
@@ -522,7 +522,7 @@ export function McpAdd({ onAdded }: { onAdded: (name?: string) => void }): React
     void api
       .addMcpPick(name)
       .then(() => {
-        onAdded();
+        onAdded(name);
         setData((cur) => (cur ? { ...cur, picks: cur.picks.map((p) => (p.name === name ? { ...p, installed: true } : p)) } : cur));
       })
       .catch((err: unknown) => setError(errorText(err)))
@@ -549,7 +549,6 @@ export function McpAdd({ onAdded }: { onAdded: (name?: string) => void }): React
 
       {tab === "picks" && (
         <>
-          <p className="hint">A stdio server needs its runtime here: node for npx, uv for uvx.</p>
           {data && (
             <ul className="ext-picks">
               {data.picks.map((p) => (

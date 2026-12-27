@@ -121,6 +121,22 @@ export const PinIcon = ({ size, title = "Attached" }: IconProps = {}): ReactElem
   </Icon>
 );
 
+/** Show what was typed, and hide it again. */
+export const EyeIcon = ({ size, title = "Show" }: IconProps = {}): ReactElement => (
+  <Icon title={title} size={size}>
+    <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" />
+    <circle cx="12" cy="12" r="2.8" />
+  </Icon>
+);
+
+export const EyeOffIcon = ({ size, title = "Hide" }: IconProps = {}): ReactElement => (
+  <Icon title={title} size={size}>
+    <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" />
+    <circle cx="12" cy="12" r="2.8" />
+    <path d="M4.5 4.5l15 15" />
+  </Icon>
+);
+
 export const UnpinIcon = ({ size, title = "Detached" }: IconProps = {}): ReactElement => (
   <Icon title={title} size={size}>
     <path d="M9 4h6l-1 6 3 3v1H7v-1l3-3-1-6zM12 14v6M4 4l16 16" />

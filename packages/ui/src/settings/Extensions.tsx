@@ -144,7 +144,7 @@ function McpServers({ servers, reload }: { servers: McpServerInfo[] | null; relo
   const shown = servers?.find((s) => s.name === open);
   return (
     <>
-      <SettingsCard title="MCP servers" sub="KOS asks before each of a server's tools runs, until you mark that tool safe.">
+      <SettingsCard title="MCP servers">
         {servers?.length === 0 && <SettingRow label="Nothing connected yet" />}
         {(servers ?? []).map((s) => (
           <MenuRow

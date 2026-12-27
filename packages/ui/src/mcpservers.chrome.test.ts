@@ -43,10 +43,11 @@ window.fetch = async (path, init) => {
   if (url === "/api/mcp") return json({ servers });
   if (url === "/api/skills") return json({ skills: [], invalid: [] });
   if (url === "/api/modules") return json({ modules: [], invalid: [], builtins: [] });
-  if (url === "/api/catalog/mcp") return json({ picks: [], results: [] });
+  if (url === "/api/catalog/mcp") return json({ picks: [{ name: "fetch", blurb: "Reads a page as text.", needs: "uv", command: "uvx mcp-server-fetch", installed: false }], results: [] });
   if (url === "/api/settings") return json({ workspace: "/home/ada/workspace", profile: { name: "Ada", timezone: "UTC", ownerId: "owner_1a2b" }, retention: {}, retentionDefaults: {}, buildModel: null, halted: false, envPath: "/home/ada/.kos/env", envWritable: true, secrets: {}, settings: {}, sitesUrl: null, host: { contained: true, platform: "linux", finder: false, imessage: false } });
   if (url === "/api/secrets/status") return json({ state: locked ? "locked" : "ready", slots: ["passphrase"], scrubbed: 0 });
   if (url === "/api/secrets/unlock") { locked = false; return json({ state: "ready", slots: ["passphrase"], scrubbed: 0 }); }
+  if (url === "/api/mcp/pick") { servers.push(server(body.name, { transport: "stdio", command: "uvx mcp-server-fetch", error: "uv is not installed here" })); return json({ added: [body.name] }); }
   if (url === "/api/mcp/add") {
     if (body.token && locked) return json({ error: "The vault is locked. Unlock it to keep the token.", vault: "locked" }, 409);
     servers.push(server(body.name, { command: body.server.url, at: new URL(body.server.url).origin, untrusted: body.server.untrusted === true, token: { header: body.header, secret: "mail-token-ab12", own: true }, connected: true, tools: ["a", "b", "c"], offers: ["search_messages", "read_message", "send_message_to_everyone_in_a_group"].map((name) => ({ name, floor: "risky" })) }));
@@ -160,6 +161,19 @@ describe.skipIf(!CHROME)("MCP servers in Settings, in a real Chrome", () => {
     expect(await value(`document.body.textContent.includes("can't be sent")`)).toBe(true);
   }, 60_000);
 
+  it("adds a pick, and says why it does not run where its runtime is missing", async () => {
+    await raw("Emulation.setDeviceMetricsOverride", { width: 380, height: 860, deviceScaleFactor: SHOTS ? 2 : 1, mobile: true });
+    await raw("Page.navigate", { url: `${base}/?pick` });
+    await until(`!!document.querySelector(".ext-pick button")`, "the picks");
+    await shot("picks");
+    await value(`document.querySelector(".ext-pick button").click()`);
+    await until(`document.querySelector(".drawer")?.textContent.includes("Not connected: uv is not installed here")`, "its sheet, with the reason");
+    await press("Cancel");
+    await until(`!document.querySelector(".drawer-backdrop")`, "the sheet's close");
+    expect(await value(`[...document.querySelectorAll(".setting-row")].some((r) => r.textContent.includes("fetch") && r.textContent.includes("uv is not installed here"))`)).toBe(true);
+    await shot("missing");
+  }, 60_000);
+
   it.each([380, 1280])("at %i, adds a server with its token once the vault is opened, sets its tools, and removes both", async (width) => {
     const phone = width < 600;
     await raw("Emulation.setDeviceMetricsOverride", { width, height: 860, deviceScaleFactor: SHOTS ? 2 : 1, mobile: phone });
@@ -169,22 +183,35 @@ describe.skipIf(!CHROME)("MCP servers in Settings, in a real Chrome", () => {
     await shot(`${width}-row`);
     await press("By hand");
     await type("Name", "mail");
+    const outside = `document.querySelector(".mcp-form [role=switch]").getAttribute("aria-checked")`;
+    expect(await value(outside), "a command is the owner's own").toBe("false");
     await type("Command or URL", "http://10.0.0.5:9000/mcp");
+    expect(await value(outside), "an address is somebody else's").toBe("true");
     await until(`document.querySelector(".mcp-form").textContent.includes("Sent unencrypted")`, "the word on plain http");
     await press("Command or URL");
     await value(`document.activeElement.select()`);
     await raw("Input.insertText", { text: "http://127.0.0.1:9000/mcp" });
     expect(await value(`document.querySelector(".mcp-form").textContent.includes("Sent unencrypted")`)).toBe(false);
     await type("Token (optional)", TOKEN);
-    await press("Treat what it says as outside text");
+    const masked = `getComputedStyle(document.querySelector('.mcp-form input[name="token"]')).webkitTextSecurity`;
+    await press("Show Token (optional)");
+    expect(await value(masked)).toBe("none");
+    await shot(`${width}-shown`);
+    await press("Hide Token (optional)");
+    expect(await value(masked)).toBe("disc");
     await shot(`${width}-form`);
     expect(await wide()).toBeLessThanOrEqual(width);
     await press("Add");
     await until(`!!document.querySelector(".vault-gate input")`, "the vault's own form");
     await shot(`${width}-locked`);
     expect(await value(`document.activeElement === document.querySelector(".vault-gate input")`)).toBe(true);
+    const at = await value<Record<"gate" | "field" | "unlock" | "add", { top: number; bottom: number }>>(`(() => { const box = (e) => { const r = e.getBoundingClientRect(); return { top: Math.round(r.top), bottom: Math.round(r.bottom) }; }; const gate = document.querySelector(".vault-gate"); return { gate: box(gate), field: box(gate.querySelector("input")), unlock: box(gate.querySelector("[type=submit]")), add: box(document.querySelector(".mcp-form-acts .btn--primary")) }; })()`);
+    expect(at.unlock, "Unlock is as tall as its field").toEqual(at.field);
+    expect(at.gate.bottom, "over the button pressed").toBeLessThanOrEqual(at.add.top);
+    expect(at.gate.top >= 48 && at.add.bottom <= 860, "all of it in view").toBe(true);
     await raw("Input.insertText", { text: "a made up passphrase" });
     await press("Unlock");
+    // Nothing more is pressed: the new server's sheet opens by itself, its tools there to mark.
     await until(`document.querySelector(".mcp-tools")?.children.length === 3`, "the new server's sheet");
     await pause(500);
     const tries = await sent("/api/mcp/add");

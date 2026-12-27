@@ -175,7 +175,12 @@ approved: set the token again from the server's row. Being bound is your yes
 to that server's start with nobody there; "Use it when you're not there"
 stays about turns. `KOS_SECRET_NAME_MCP` in the env file still binds by name.
 
-From the row's menu, Token and tools changes the token, whether what the
+What a server at a URL says is outside text (`untrusted`) from the start: it
+is somebody else's program, and a turn that has read it asks again before
+anything risky. A command's is not, as you run it. Set either in the form or
+the sheet; a pasted entry's own `"untrusted": false` stands.
+
+Once added, a server's sheet opens on its tools. From the row's menu, Token and tools changes the token, whether what the
 server says is outside text (`untrusted`), and each tool: Asks or Safe
 (`tools`). All ask until you say so. Remove offers to delete the token too,
 when no other server or place has it. Plain http is allowed, and the form
