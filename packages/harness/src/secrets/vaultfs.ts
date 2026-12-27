@@ -161,6 +161,9 @@ function alive(pid: number): boolean {
   }
 }
 
+/** The locks this process holds now. */
+const holding = new Set<string>();
+
 /**
  * Hold `path` while `run` reads the vault and writes it back, so the host
  * and the CLI never interleave a change. The lock is made whole before it
@@ -201,9 +204,11 @@ export function withFileLock<T>(path: string, run: () => T, now: () => number = 
   } finally {
     unlinkSync(mine);
   }
+  holding.add(path);
   try {
     return run();
   } finally {
+    holding.delete(path);
     try {
       unlinkSync(path);
     } catch {
@@ -227,5 +232,7 @@ function stale(path: string, now: () => number): boolean {
   } catch {
     return false;
   }
+  // In a container a new KOS can have the number of the one that died holding it: its own number on a lock it does not hold is that.
+  if (pid === process.pid) return !holding.has(path);
   return Number.isInteger(pid) && pid > 0 && !alive(pid);
 }

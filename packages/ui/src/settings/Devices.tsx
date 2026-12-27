@@ -16,9 +16,9 @@ const draftOf = (b: BrowserSettings): Draft => ({ headed: b.headed, chrome: b.ch
 export function DevicesTab(): ReactElement {
   const { host, showHidden } = useScope();
   // What Settings read for its rail is drawn at once: the tab waits only when the page has not read it yet.
-  const { devices } = useSettings();
+  const { devices, reloadVault } = useSettings();
   // KOS's own Chrome is a Mac host's: on a VM it has no rows, unless the owner asked to see what is left out.
-  return <DevicesPanel seed={devices} {...(onMacHost(host) || showHidden ? { browser: <KosBrowserRows /> } : {})} phone={<PhoneApp />} />;
+  return <DevicesPanel seed={devices} onVault={reloadVault} {...(onMacHost(host) || showHidden ? { browser: <KosBrowserRows /> } : {})} phone={<PhoneApp />} />;
 }
 
 /**

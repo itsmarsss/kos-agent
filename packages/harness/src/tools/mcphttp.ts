@@ -3,6 +3,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
 import { DEFAULT_REQUEST_TIMEOUT_MSEC } from "@modelcontextprotocol/sdk/shared/protocol.js";
 import type { FetchLike } from "@modelcontextprotocol/sdk/shared/transport.js";
 
@@ -89,6 +90,15 @@ function codeOf(err: unknown): string | undefined {
   return typeof code === "string" ? code : undefined;
 }
 
+/** What a failed fetch is when nothing had been sent yet. */
+const NOT_SENT = new Set(["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "EHOSTUNREACH", "ENETUNREACH", "UND_ERR_CONNECT_TIMEOUT"]);
+
+/** Whether a request went out, or may have, and no answer came: what it asked for may be done. */
+export function unanswered(err: unknown): boolean {
+  if (err instanceof McpError) return err.code === ErrorCode.RequestTimeout;
+  return err instanceof TypeError && !NOT_SENT.has(codeOf(err) ?? "");
+}
+
 /** What a command comes with, for the ones whose own name does not say it. */
 const RUNTIMES: ReadonlyMap<string, string> = new Map([["npx", "Node"], ["npm", "Node"], ["node", "Node"], ["uvx", "uv"], ["uv", "uv"], ["docker", "Docker"]]);
 
@@ -119,6 +129,7 @@ export function whyNot(err: unknown, withToken: boolean): string {
     if (code === undefined || UNREACHABLE.has(code)) return "not reachable";
     return `not reachable, ${code}`;
   }
+  if (err instanceof McpError && err.code === ErrorCode.RequestTimeout) return "no answer";
   const missing = missingProgram(err);
   if (missing) return missing;
   return withoutQueries(err instanceof Error ? err.message : String(err));
