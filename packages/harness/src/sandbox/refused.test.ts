@@ -16,6 +16,7 @@ describe("what a program says it was refused", () => {
     expect(said("PermissionError: [Errno 13] Permission denied: '/workspace/a b.txt'")).toBe("KOS's sandbox refused it /workspace/a b.txt");
     expect(said("cat: /workspace/mcp.json: Permission denied\n/bin/sh: 1: cannot create /workspace/x: Permission denied\n")).toBe("KOS's sandbox refused it /workspace/mcp.json, /workspace/x");
     expect(said("Error: EACCES: permission denied, open 'state.json'\n")).toBe("KOS's sandbox refused it /workspace/projects/bot/state.json");
+    expect(said("kos jail: this run needs the network\n")).toBe("this run needs the network");
     expect(said("Permission denied\n")).toBe("KOS's sandbox refused it something it does not name");
     expect(said("KOS: not run, as its sandbox could not be set up: [Errno 1]\n")).toBe("not run, as its sandbox could not be set up: [Errno 1]");
     expect(said("TypeError: x is not a function\n    at /workspace/a.js:1\n")).toBeUndefined();

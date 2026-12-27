@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { readyJail } from "../sandbox/jail.js";
 import { Workspace } from "../store/workspace.js";
@@ -21,6 +21,8 @@ import {
   type ModuleSettings,
 } from "./workspace.js";
 
+// As in the image, which has no bubblewrap, whatever this machine has.
+vi.mock("../sandbox/bwrap.js", async (original) => ({ ...(await original<typeof import("../sandbox/bwrap.js")>()), bubblewrap: () => false }));
 // What holds a module in the container is known before one is asked for, as at boot.
 await readyJail({ contained: true });
 
@@ -51,8 +53,6 @@ describe("modules in a workspace", () => {
   beforeEach(() => {
     root = mkdtempSync(join(tmpdir(), "kos-wsmod-"));
     ws = Workspace.open(root);
-    // As KOS has it before any module starts.
-    mkdirSync(join(root, ".kos"));
   });
   afterEach(() => {
     ws.close();

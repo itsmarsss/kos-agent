@@ -1,7 +1,7 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ToolRegistry } from "../agent/registry.js";
 import { toolRegistryContext } from "../modules/loader.js";
@@ -16,6 +16,8 @@ import { PageStore } from "../systems/pages.js";
 import { createMcpModule } from "./mcp.js";
 import { createModulesModule } from "./modules.js";
 
+// As in the image, which has no bubblewrap, whatever this machine has.
+vi.mock("../sandbox/bwrap.js", async (original) => ({ ...(await original<typeof import("../sandbox/bwrap.js")>()), bubblewrap: () => false }));
 await readyJail({ contained: true });
 
 describe("modules tools", () => {
@@ -27,7 +29,6 @@ describe("modules tools", () => {
   beforeEach(async () => {
     root = mkdtempSync(join(tmpdir(), "kos-modtools-"));
     ws = Workspace.open(root);
-    mkdirSync(join(root, ".kos"), { recursive: true });
     registry = new ToolRegistry();
     enabled = [];
     const manifest = new ProjectManifest(ws.db);

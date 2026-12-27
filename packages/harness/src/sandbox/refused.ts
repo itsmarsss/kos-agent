@@ -7,8 +7,8 @@ import { resolve } from "node:path";
  */
 
 const DENIED = /permission denied|EACCES|EPERM|operation not permitted/i;
-/** The launcher's own line, when the sandbox itself could not be set up (landlock.ts). */
-const NOT_RUN = /^KOS: (not run, .*)$/;
+/** The launcher's own line, when the sandbox itself could not be set up (landlock.ts, jailrun.ts). */
+const NOT_RUN = /^(?:KOS: (?=not run, )|kos jail: )(.*)$/;
 const KEPT = 8_000;
 
 /** The path a line of refusal names: quoted after the words, as Node and Python do, or bare before them, as a shell does. */
