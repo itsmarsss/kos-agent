@@ -99,14 +99,15 @@ describe("a server's tool that is off", () => {
     let step = 0;
     let last = "";
     generate = async (req) => (step++ > 0 ? ((last = JSON.stringify(req.messages)), says) : calls(SEND));
-    void kernel.handleMessage("send it", { sessionId: "c1" });
+    const { id: chat } = kernel.conversations.create({ userId: kernel.profile.ownerId, title: "Mail" });
+    void kernel.handleMessage("send it", { sessionId: chat });
     await vi.waitFor(() => expect(kernel.approvals.pending()).toHaveLength(1), 10_000);
     const { id } = kernel.approvals.pending()[0]!;
     await set({ send_mail: "off" });
     expect(await kernel.approve(id, "owner", { surface: "dashboard" })).toMatchObject({ ok: false, lapsed: true });
     // The chat was answered "waiting on you" at the ask; its turn goes on behind.
     await vi.waitFor(() => expect(last).toContain("the owner turned the tool off"), 10_000);
-    expect(JSON.stringify(kernel.sessions.get("c1"))).not.toContain("nobody decided");
+    expect(JSON.stringify(kernel.sessions.get(chat))).not.toContain("nobody decided");
     expect(mail.asked).toBe(0);
   });
 
