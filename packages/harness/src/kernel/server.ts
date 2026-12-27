@@ -85,7 +85,8 @@ import { mayRead, oddGrantTags } from "../memory/callers.js";
 import { FORGET_HOLD_MS, GLOBAL_SCOPE, normalizeKey, RenameError, TAG_LONGEST, TAGS_MOST, tagOk, callerScope, type Fact } from "../memory/facts.js";
 import { MODULES_KEY, parseModuleSettings, pinModule, readWorkspaceModules, repinModule, runnableModules, withModuleEnabled, type ModulePin } from "../modules/workspace.js";
 import { instantiateBlueprint } from "../modules/blueprint.js";
-import { installModule, originOf, removeModule, run, updateModule } from "../modules/install.js";
+import { installModule, removeModule, updateModule } from "../modules/install.js";
+import { originOf, UpdateAsk } from "../modules/source.js";
 import { SKILLS_KEY, parseSkillSettings, withSkillEnabled, type SkillSettings } from "../skills/settings.js";
 import {
   blobOf,
@@ -95,7 +96,7 @@ import {
   type ConversationKind,
 } from "./conversations.js";
 import { parseUpload, writeFileInto, writeProjectFile } from "./uploads.js";
-import { installSkill, removeSkill, skillOrigin, updateSkill } from "../skills/install.js";
+import { installSkill, removeSkill, updateSkill } from "../skills/install.js";
 import {
   MCP_PICKS,
   type PickPlaces,
@@ -840,6 +841,9 @@ function notesOf(kernel: Kernel, id: string): (ArtifactNote & { place?: AnchorVi
   });
 }
 
+/** The owner's yes to an update that asked first: the word the ask gave. */
+const yesOf = (body: Record<string, unknown>): { yes?: string } => (typeof body.yes === "string" ? { yes: body.yes } : {});
+
 export async function handleApiRequest(
   kernel: Kernel,
   req: ApiRequest,
@@ -1426,16 +1430,14 @@ export async function handleApiRequest(
     const settings = parseSkillSettings(kernel.settings.get(SKILLS_KEY));
     const off = new Set(settings.disabled);
     // Where each came from, for the ones that came from a repository.
-    const listed = await Promise.all(
-      skills.map(async (s) => ({
-        ...s.manifest,
-        file: s.file,
-        enabled: !off.has(s.manifest.name),
-        // A script that runs without asking, which is what a schedule can run.
-        promoted: promotedAsIs(kernel, settings, s),
-        origin: await skillOrigin(kernel.workspace.resolve(s.dir), run),
-      })),
-    );
+    const listed = skills.map((s) => ({
+      ...s.manifest,
+      file: s.file,
+      enabled: !off.has(s.manifest.name),
+      // A script that runs without asking, which is what a schedule can run.
+      promoted: promotedAsIs(kernel, settings, s),
+      origin: originOf(kernel.workspace, "skills", s.manifest.name),
+    }));
     return ok({ skills: listed, invalid });
   }
 
@@ -1556,9 +1558,10 @@ export async function handleApiRequest(
     const name = typeof body.name === "string" ? body.name.trim() : "";
     if (!name) return { status: 400, body: { error: "name required" } };
     try {
-      const made = await updateSkill(kernel.workspace, name);
+      const made = await updateSkill(kernel.workspace, name, yesOf(body));
       return ok({ updated: made.name, origin: made.origin });
     } catch (err) {
+      if (err instanceof UpdateAsk) return ok({ ask: { text: err.message, yes: err.yes } });
       return { status: 400, body: { error: err instanceof Error ? err.message : String(err) } };
     }
   }
@@ -1671,9 +1674,7 @@ export async function handleApiRequest(
   if (method === "GET" && path === "/api/modules") {
     const report = modulesReport(kernel);
     // Where each came from, for the ones that came from a repository.
-    const withOrigin = await Promise.all(
-      report.modules.map(async (m) => ({ ...m, origin: await originOf(kernel.workspace.resolve(String(m["dir"]))) })),
-    );
+    const withOrigin = report.modules.map((m) => ({ ...m, origin: originOf(kernel.workspace, "modules", String(m["name"])) }));
     return ok({ ...report, modules: withOrigin });
   }
 
@@ -1698,14 +1699,15 @@ export async function handleApiRequest(
     const name = typeof body.name === "string" ? body.name.trim() : "";
     if (!name) return { status: 400, body: { error: "name required" } };
     try {
-      const made = await updateModule(kernel.workspace, name);
-      // The owner's own update: a module that was on stays on as it is now.
-      const repinned = repinModule(kernel.workspace, parseModuleSettings(kernel.settings.get(MODULES_KEY)), name);
+      const made = await updateModule(kernel.workspace, name, yesOf(body));
+      // The owner's own update: a module that was on stays on, as what came.
+      const repinned = repinModule(parseModuleSettings(kernel.settings.get(MODULES_KEY)), name, made.pin);
       if (repinned) kernel.settings.set(MODULES_KEY, repinned);
       // A running server serves the old code until it is brought up again.
       const status = await kernel.mcp.reload();
       return ok({ updated: made.name, origin: made.origin, ...(status[name] ?? {}) });
     } catch (err) {
+      if (err instanceof UpdateAsk) return ok({ ask: { text: err.message, yes: err.yes } });
       return { status: 400, body: { error: err instanceof Error ? err.message : String(err) } };
     }
   }

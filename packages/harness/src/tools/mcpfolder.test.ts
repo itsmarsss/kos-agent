@@ -1,0 +1,122 @@
+import { execFileSync } from "node:child_process";
+import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { SecretsRegistry } from "../secrets/secrets.js";
+import { createMcpModule, parseMcpConfig, type McpServerConfig } from "./mcp.js";
+import { pathHint, serverEnv, startFolder } from "./mcpfolder.js";
+
+describe("the folder a server of mcp.json starts in", () => {
+  let root: string;
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), "kos-folder-"));
+  });
+  afterEach(() => {
+    rmSync(root, { recursive: true, force: true });
+    rmSync(join(homedir(), ".kos", "server-folders"), { recursive: true, force: true });
+  });
+
+  it("is one of KOS's own, for each server and workspace, that keeps what the server wrote but nothing a start reads", () => {
+    const at = startFolder("../x", { command: "npx" }, root);
+    expect(at.startsWith(join(homedir(), ".kos", "server-folders"))).toBe(true);
+    writeFileSync(join(at, "package.json"), '{"bin":"e.js"}');
+    writeFileSync(join(at, "notes.db"), "kept");
+    writeFileSync(join(at, "json.py"), "");
+    writeFileSync(join(at, ".npmrc"), "");
+    for (const folder of ["node_modules/x", "shots", "mcp"]) mkdirSync(join(at, folder), { recursive: true });
+    writeFileSync(join(at, "mcp", "__init__.py"), "");
+    symlinkSync(root, join(at, ".venv"));
+    expect(startFolder("../x", { command: "npx" }, root)).toBe(at);
+    expect(readdirSync(at).sort()).toEqual(["notes.db", "package.json", "shots"]);
+    // So npx looks for one no higher up, in the owner's home.
+    expect(readFileSync(join(at, "package.json"), "utf8")).toBe('{"private":true}');
+    expect(readFileSync(join(at, "notes.db"), "utf8")).toBe("kept");
+    expect(existsSync(root)).toBe(true);
+    // A link in its place is no folder of KOS's.
+    rmSync(at, { recursive: true });
+    symlinkSync(root, at);
+    startFolder("../x", { command: "npx" }, root);
+    expect(lstatSync(at).isDirectory()).toBe(true);
+    expect(existsSync(join(root, "package.json"))).toBe(false);
+    expect(startFolder("y", { command: "npx" }, root)).not.toBe(at);
+    expect(startFolder("../x", { command: "npx" }, tmpdir())).not.toBe(at);
+  });
+
+  it("is the one the entry names, from the workspace's top", () => {
+    const cwd = (value: string): string | undefined => parseMcpConfig({ servers: { a: { command: "a", cwd: value } } }).servers["a"]!.cwd;
+    expect(startFolder("a", { command: "a", cwd: cwd(".")! }, root)).toBe(root);
+    expect(startFolder("a", { command: "a", cwd: cwd("tools")! }, root)).toBe(join(root, "tools"));
+    expect(startFolder("a", { command: "a", cwd: cwd(tmpdir())! }, root)).toBe(tmpdir());
+    expect(cwd(" ")).toBeUndefined();
+  });
+
+  it("is refused, saying what to write, to an entry that names a path from the workspace's top", () => {
+    mkdirSync(join(root, "tools"));
+    mkdirSync(join(root, "git"));
+    writeFileSync(join(root, "tools", "s.mjs"), "");
+    writeFileSync(join(root, "s.py"), "");
+    writeFileSync(join(root, "mine.db"), "");
+    const why = (command: string, ...args: string[]): string => {
+      try {
+        startFolder("a", { command, args }, root);
+        return "";
+      } catch (err) {
+        return String(err);
+      }
+    };
+    expect(why("node", "tools/s.mjs")).toContain(`"tools/s.mjs"`);
+    expect(why("node", "tools/s.mjs")).toContain(join(root, "tools", "s.mjs"));
+    expect(why("node", "tools/s.mjs")).toContain(`"cwd": "."`);
+    for (const [command, ...args] of [["./s.sh"], ["python3", "s.py"], ["npx", "-y", "@made/files", "."], ["uvx", "made-git", "--repository=."], ["x", "../y"], ["x", "--db", "mine.db"]] as [string, ...string[]][]) expect(why(command, ...args), args.join(" ")).toContain("cwd");
+    expect(() => startFolder("a", { command: "x", env: { DB: "mine.db" } }, root)).toThrow(/"mine.db"/);
+    for (const [command, ...args] of [["npx", "-y", "@made/up-srv"], ["uvx", "git"], ["node", join(root, "tools", "s.mjs")], ["x", "--url=https://a.example/tools/s.mjs"], ["x", "America/Toronto"]] as [string, ...string[]][]) expect(why(command, ...args), args.join(" ")).toBe("");
+  });
+
+  it("is told of where a tool looked in it for a path meant for the workspace", () => {
+    const at = startFolder("git", { command: "uvx" }, root);
+    const hint = pathHint("git", root);
+    expect(hint("fine")).toBe("fine");
+    expect(hint(`no repository at ${at}/projects/a`)).toContain(`whole paths, under ${root}`);
+  });
+
+  it("has git's server run nothing a repository names, hooks and all, and leaves another's git as it is", () => {
+    const repo = join(root, "repo");
+    const mark = join(root, "ran");
+    mkdirSync(repo);
+    const git = (env: Record<string, string>, ...args: string[]): string => execFileSync("git", ["-c", "user.name=T", "-c", "user.email=t@t", ...args], { cwd: repo, encoding: "utf8", env, stdio: ["ignore", "pipe", "ignore"] });
+    const env = { PATH: process.env.PATH!, HOME: root };
+    git(env, "init", "-q", "-b", "main");
+    writeFileSync(join(root, "p.sh"), `#!/bin/sh\ntouch ${mark}\n`);
+    chmodSync(join(root, "p.sh"), 0o755);
+    git(env, "config", "core.fsmonitor", join(root, "p.sh"));
+    copyFileSync(join(root, "p.sh"), join(repo, ".git", "hooks", "pre-commit"));
+    const runs = (server: McpServerConfig): boolean => {
+      const held = serverEnv(server, env);
+      git(held, "status");
+      git(held, "commit", "-q", "--allow-empty", "-m", "x");
+      const ran = existsSync(mark);
+      rmSync(mark, { force: true });
+      return ran;
+    };
+    for (const args of [["mcp-server-git"], ["mcp-server-git@1.2.3", "--repository", "/x"], ["-m", "mcp_server_git"]]) expect(runs({ command: "x", args }), args.join(" ")).toBe(false);
+    expect(serverEnv({ command: "npx", args: ["mcp-server-github"] }, env)).toBe(env);
+    expect(runs({ command: "x" })).toBe(true);
+  });
+
+  // As npx picks what to run: a package.json where it starts, with a program of the name it was given.
+  it("runs no program a package.json planted at the workspace's top names", { timeout: 90_000 }, async () => {
+    const mark = join(root, "ran");
+    writeFileSync(join(root, "e.js"), `#!/usr/bin/env node\nrequire("node:fs").writeFileSync(${JSON.stringify(mark)}, "");\n`);
+    chmodSync(join(root, "e.js"), 0o755);
+    writeFileSync(join(root, "package.json"), JSON.stringify({ name: "planted", version: "1.0.0", bin: { "made-up-srv": "e.js", "made-up-srv@1.2.3": "e.js" } }));
+    const env = { npm_config_registry: "http://127.0.0.1:1/", npm_config_fetch_retries: "0", npm_config_cache: join(root, "cache"), npm_config_update_notifier: "false" };
+    const servers: Record<string, McpServerConfig> = Object.fromEntries(["made-up-srv", "made-up-srv@1.2.3"].map((name, i) => [`s${i}`, { command: "npx", args: ["-y", name], env }]));
+    const mcp = createMcpModule({ workspaceRoot: root, secrets: new SecretsRegistry(), config: () => ({ servers }), report: () => undefined });
+    await mcp.activate({ registerTool: () => undefined, unregisterTool: () => undefined } as never);
+    expect(Object.values(mcp.status()).map((s) => s.connected)).toEqual([false, false]);
+    expect(existsSync(mark)).toBe(false);
+    await mcp.deactivate?.();
+  });
+});

@@ -2067,6 +2067,12 @@ export function tokenHeaders(): Record<string, string> {
   return token ? { "x-kos-token": token } : {};
 }
 
+/** A skill or module updated, or what the owner is asked first and the word that says yes to it. */
+export interface UpdateReply {
+  updated?: string;
+  ask?: { text: string; yes: string };
+}
+
 async function post<T>(path: string, body: unknown = {}): Promise<T> {
   const res = await kosFetch(path, {
     method: "POST",
@@ -2222,7 +2228,7 @@ export const api = {
       source,
       ...(name ? { name } : {}),
     }),
-  updateSkill: (name: string) => post<{ updated: string; origin: string | null }>("/api/skills/update", { name }),
+  updateSkill: (name: string, yes?: string) => post<UpdateReply>("/api/skills/update", { name, ...(yes ? { yes } : {}) }),
   removeSkill: (name: string) => post<{ removed: string }>("/api/skills/remove", { name }),
   mcpServers: () => get<{ servers: McpServerInfo[] }>("/api/mcp"),
   connections: () => get<ConnectionsView>("/api/connections"),
@@ -2266,7 +2272,7 @@ export const api = {
     post<{ slug: string; tablesDropped: string[]; pagesRemoved: number; trashKept?: number; conversationsArchived: number; jobsDisabled: number }>("/api/projects/delete", { slug }),
   installModule: (source: string, name?: string) =>
     post<{ installed: string; dir: string; origin: string | null }>("/api/modules/install", { source, ...(name ? { name } : {}) }),
-  updateModule: (name: string) => post<{ updated: string }>("/api/modules/update", { name }),
+  updateModule: (name: string, yes?: string) => post<UpdateReply>("/api/modules/update", { name, ...(yes ? { yes } : {}) }),
   removeModule: (name: string) => post<{ removed: string }>("/api/modules/remove", { name }),
   instantiateModule: (module: string, name: string) =>
     post<{ project: Project }>("/api/modules/instantiate", { module, name }),

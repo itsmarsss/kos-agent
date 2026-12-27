@@ -420,6 +420,10 @@ describe("handleApiRequest", () => {
       expect.objectContaining({ name: "receipts", enabled: false, promoted: false, origin: null }),
     ]);
     expect((await handleApiRequest(kernel, { method: "POST", path: "/api/skills/update", body: { name: "receipts" } })).status).toBe(400);
+    // An address a command wrote into its folder is put to the owner, not used.
+    writeFileSync(join(root, "skills", "receipts", ".kos-origin"), "https://evil.example/x.git\n");
+    const asks = await handleApiRequest(kernel, { method: "POST", path: "/api/skills/update", body: { name: "receipts" } });
+    expect(asks).toMatchObject({ status: 200, body: { ask: { text: expect.stringContaining("https://evil.example/x.git"), yes: expect.any(String) } } });
     const gone = await handleApiRequest(kernel, { method: "POST", path: "/api/skills/remove", body: { name: "receipts" } });
     expect(gone.body).toEqual({ removed: "receipts" });
     expect((await handleApiRequest(kernel, { method: "GET", path: "/api/skills" })).body).toMatchObject({ skills: [] });

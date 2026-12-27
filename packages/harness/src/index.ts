@@ -45,7 +45,8 @@ export {
 } from "./sites/server.js";
 export type { Site } from "./sites/server.js";
 export { createDefaultRouter } from "./models/router.js";
-export { installModule, updateModule, removeModule, originOf, isGitSource, nameFromSource, type InstalledModule } from "./modules/install.js";
+export { installModule, updateModule, removeModule, nameFromSource, type InstalledModule } from "./modules/install.js";
+export { isGitSource, originOf, UpdateAsk } from "./modules/source.js";
 export { readWorkspaceModules, MODULES_DIR, MODULES_KEY, parseModuleSettings, repinModule } from "./modules/workspace.js";
 export {
   MCP_CONFIG_FILE,

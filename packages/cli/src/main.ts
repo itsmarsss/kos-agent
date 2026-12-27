@@ -47,6 +47,7 @@ import {
   setMcpServerEnabled,
   updateModule,
   updateSkill,
+  UpdateAsk,
   MODULES_KEY,
   parseModuleSettings,
   repinModule,
@@ -439,7 +440,7 @@ async function cmdService(
 }
 
 /**
- * kos module install <git url | folder> [--name x] | update <name> | remove <name> | list
+ * kos module install <git url | folder> [--name x] | update <name> [--yes <word>] | remove <name> | list
  *
  * Against the workspace folder, not the running host: a module is files,
  * and the host reads modules/ fresh when asked. Installed is off; the
@@ -447,6 +448,7 @@ async function cmdService(
  */
 async function cmdModule(rootDir: string, rest: string[], flags: Record<string, string | boolean>): Promise<void> {
   const [sub, arg] = rest;
+  const yes = typeof flags.yes === "string" ? { yes: flags.yes } : {};
   const ws = Workspace.open(rootDir);
   try {
     if (sub === "install" && arg) {
@@ -455,12 +457,12 @@ async function cmdModule(rootDir: string, rest: string[], flags: Record<string, 
       return;
     }
     if (sub === "update" && arg) {
-      const made = await updateModule(ws, arg);
-      // Your own update: a module that was on stays on, pinned as it is now.
+      const made = await updateModule(ws, arg, yes);
+      // Your own update: a module that was on stays on, pinned as what came.
       const settings = new SettingsStore(ws.db);
-      const repinned = repinModule(ws, parseModuleSettings(settings.get(MODULES_KEY)), made.name);
+      const repinned = repinModule(parseModuleSettings(settings.get(MODULES_KEY)), made.name, made.pin);
       if (repinned) settings.set(MODULES_KEY, repinned);
-      console.log(`updated ${made.name}${made.origin ? ` from ${made.origin}` : ""}${repinned ? "; still on, pinned as it is now: restart its server from Settings, or kos restart" : ""}`);
+      console.log(`updated ${made.name}${made.origin ? ` from ${made.origin}` : ""}${repinned ? "; still on: restart its server from Settings, or kos restart" : ""}`);
       return;
     }
     if (sub === "remove" && arg) {
@@ -472,16 +474,17 @@ async function cmdModule(rootDir: string, rest: string[], flags: Record<string, 
       const { modules, invalid } = readWorkspaceModules(ws);
       if (modules.length === 0 && invalid.length === 0) console.log(`no modules under ${MODULES_DIR}/`);
       for (const m of modules) {
-        const origin = await originOf(ws.resolve(m.dir));
+        const origin = originOf(ws, "modules", m.manifest.name);
         console.log(`${m.manifest.name}  ${m.manifest.blueprint ? "blueprint" : "server"}  ${m.manifest.description}${origin ? `  (${origin})` : ""}`);
       }
       for (const bad of invalid) console.log(`${bad.name}  invalid: ${bad.reason}`);
       return;
     }
-    console.error("usage: kos module install <git url | folder> [--name x] | update <name> | remove <name> | list");
+    console.error("usage: kos module install <git url | folder> [--name x] | update <name> [--yes <word>] | remove <name> | list");
     process.exitCode = 1;
   } catch (err) {
     console.error(err instanceof Error ? err.message : String(err));
+    if (err instanceof UpdateAsk) console.error(`To go ahead: kos module update ${arg} --yes ${err.yes}`);
     process.exitCode = 1;
   } finally {
     ws.close();
@@ -529,6 +532,7 @@ async function cmdFiles(rootDir: string, rest: string[], flags: Record<string, s
 /** `kos skill ...`: the same four verbs as a module, for a skill. */
 async function cmdSkill(rootDir: string, rest: string[], flags: Record<string, string | boolean>): Promise<void> {
   const [sub, arg] = rest;
+  const yes = typeof flags.yes === "string" ? { yes: flags.yes } : {};
   const ws = Workspace.open(rootDir);
   try {
     if (sub === "install" && arg) {
@@ -543,7 +547,7 @@ async function cmdSkill(rootDir: string, rest: string[], flags: Record<string, s
       return;
     }
     if (sub === "update" && arg) {
-      const made = await updateSkill(ws, arg);
+      const made = await updateSkill(ws, arg, yes);
       console.log(`updated ${made.name}${made.origin ? ` from ${made.origin}` : ""}`);
       return;
     }
@@ -557,16 +561,17 @@ async function cmdSkill(rootDir: string, rest: string[], flags: Record<string, s
       const off = new Set(parseSkillSettings(new SettingsStore(ws.db).get(SKILLS_KEY)).disabled);
       if (skills.length === 0 && invalid.length === 0) console.log(`no skills under ${SKILLS_DIR}/`);
       for (const s of skills) {
-        const origin = await originOf(ws.resolve(s.dir));
+        const origin = originOf(ws, "skills", s.manifest.name);
         console.log(`${s.manifest.name}  ${s.manifest.kind}  ${off.has(s.manifest.name) ? "off" : "on"}  ${s.manifest.description}${origin ? `  (${origin})` : ""}`);
       }
       for (const bad of invalid) console.log(`${bad.name}  invalid: ${bad.reason}`);
       return;
     }
-    console.error("usage: kos skill install <git url | folder> [--name x] | update <name> | remove <name> | list");
+    console.error("usage: kos skill install <git url | folder> [--name x] | update <name> [--yes <word>] | remove <name> | list");
     process.exitCode = 1;
   } catch (err) {
     console.error(err instanceof Error ? err.message : String(err));
+    if (err instanceof UpdateAsk) console.error(`To go ahead: kos skill update ${arg} --yes ${err.yes}`);
     process.exitCode = 1;
   } finally {
     ws.close();

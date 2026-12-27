@@ -7,6 +7,7 @@ import { watchGit } from "./gitwatch.js";
 import type { JailedCommand, JailOptions } from "./jail.js";
 import { offlineFilter } from "./seccomp.js";
 import { findTrusted } from "./trusted.js";
+import { KEPT_AT_TOP_PY } from "./topkept.js";
 
 /**
  * The jail inside KOS's container: Landlock, the kernel's own sandbox a
@@ -49,19 +50,11 @@ export interface LandlockPlan {
   hidden: string[];
   /** Never written, though inside what is. */
   kept: string[];
-  /** The workspace, for a run that names no folder: each thing in it may be written but KOS's own (TOP_KEPT), and nothing made beside them. */
+  /** The workspace, for a run that names no folder: each thing in it may be written but KOS's own (topkept.ts), and nothing made beside them. */
   top?: string;
   /** The seccomp filter that refuses every socket but a unix one, in base64: for a run meant to be offline. */
   offline?: string;
 }
-
-/**
- * What a run may not write at the workspace's top, besides what it is told
- * (`kept`): every dot-name, .kos, .env and .npmrc among them, and
- * node_modules. A server KOS starts there has it as HOME and looks for its
- * settings and programs in those. A repository's .git is not one.
- */
-const TOP_KEPT = "(name.startswith('.') and name != '.git') or name == 'node_modules'";
 
 /** Run by `python3 -IS -c`, which reads neither the environment's settings nor the user's packages. */
 export const LAUNCHER = `
@@ -127,7 +120,7 @@ def each(path, function):
 
 def at_top(path):
     name = os.path.basename(path)
-    if not (${TOP_KEPT}):
+    if not (${KEPT_AT_TOP_PY}):
         writable(path)
 
 plan = json.loads(sys.argv[1])

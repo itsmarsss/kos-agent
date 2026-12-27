@@ -61,6 +61,7 @@ import { adoptFixes } from "./caretaker.js";
 import { createModulesModule } from "../tools/modules.js";
 import { createSecretsModule } from "../tools/secrets.js";
 import { EventBus } from "../modules/events.js";
+import { recoverCode } from "../modules/source.js";
 import { MODULES_KEY, adoptUnpinned, enabledServers, parseModuleSettings, runnableModules } from "../modules/workspace.js";
 import { BUILTIN_FEATURES } from "../modules/builtins.js";
 import { isContained, readyJail } from "../sandbox/jail.js";
@@ -321,11 +322,15 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
   const killSwitch = new PersistentKillSwitch(workspace.db);
   const queue = new WorkQueue();
   const backup = new WorkspaceBackup(workspace.root, undefined, workspace.db);
-  // Before any program runs: an older KOS kept the backup repo at the root, where a chat's shell could read it.
   try {
-    backup.moveLegacyRepo();
+    await backup.ensureRepo();
   } catch (err) {
-    console.warn(`[backup] could not move the backup repo into .kos: ${err instanceof Error ? err.message : String(err)}`);
+    console.warn(`[backup] could not make the backup repo: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  try {
+    recoverCode(workspace);
+  } catch (err) {
+    console.warn(`modules: what an update left half done stays: ${err instanceof Error ? err.message : String(err)}`);
   }
   const promoter = new SkillPromoter({
     workspaceRoot: workspace.root,
