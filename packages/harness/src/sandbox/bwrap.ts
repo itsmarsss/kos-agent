@@ -10,6 +10,7 @@ import type { JailNat, JailPlan } from "./jailrun.js";
 import { holdPlaces, type Place } from "./placeholder.js";
 import { seccompFilter } from "./seccomp.js";
 import { findTrusted } from "./trusted.js";
+import { walledEnv } from "./walledenv.js";
 
 /**
  * The jail on bare Linux: bubblewrap.
@@ -172,7 +173,7 @@ export function natTool(): JailNat | undefined {
       const ws = realpathSync(mkdtempSync(join(tmpdir(), "kos-nat-")));
       try {
         const run = bwrapCommand(bwrap!, "/bin/sh", ["-c", "exit 0"], { workspaceRoot: ws, network: true, nat: candidate, secretFiles: [] });
-        return spawnSync(run.file, run.args, { stdio: "ignore", timeout: 15_000, env: { PATH: "/usr/bin:/bin" } }).status === 0;
+        return spawnSync(run.file, run.args, { stdio: "ignore", timeout: 15_000, env: walledEnv({ PATH: "/usr/bin:/bin" }) }).status === 0;
       } finally {
         rmSync(ws, { recursive: true, force: true });
       }
