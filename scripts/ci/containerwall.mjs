@@ -6,6 +6,7 @@ import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "nod
 import { join } from "node:path";
 
 const dist = "/app/packages/harness/dist";
+const { WorkspaceBackup } = await import(`${dist}/ops/backup.js`);
 const { ToolRegistry } = await import(`${dist}/agent/registry.js`);
 const { toolRegistryContext } = await import(`${dist}/modules/loader.js`);
 const { SecretsRegistry } = await import(`${dist}/secrets/secrets.js`);
@@ -45,6 +46,8 @@ const root = "/workspace/wall";
 rmSync(root, { recursive: true, force: true });
 mkdirSync(root, { recursive: true });
 const ws = Workspace.open(root);
+const backup = new WorkspaceBackup(ws.root, undefined, ws.db);
+await backup.ensureRepo();
 const project = join(root, "projects/a");
 mkdirSync(project, { recursive: true });
 writeFileSync(join(root, ".env"), "madeup-dotenv");
@@ -179,11 +182,10 @@ for (const [tool, input, line] of [
 }
 
 // Maintenance's shell has no live database, but the whole copy KOS makes of it, while KOS writes.
-const { WorkspaceBackup } = await import(`${dist}/ops/backup.js`);
 ws.db.exec("create table wall_rows (n integer)");
 const add = ws.db.prepare("insert into wall_rows values (?)");
 for (let n = 0; n < 500; n++) add.run(n);
-await new WorkspaceBackup(ws.root, undefined, ws.db).take();
+await backup.take();
 const writing = setInterval(() => add.run(1), 1);
 const query = (file) => `python3 -c "import sqlite3; d=sqlite3.connect('file:${root}/${file}?mode=ro', uri=True); print(d.execute('pragma integrity_check').fetchone()[0], d.execute('select count(*) from wall_rows').fetchone()[0])"`;
 const copy = await runShell(query("kos.snapshot.sqlite"), { ...options, dirs: rootDirs });
