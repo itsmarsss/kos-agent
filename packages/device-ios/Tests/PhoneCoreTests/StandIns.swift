@@ -11,7 +11,6 @@ import Testing
 final class FakeLine: Line {
   var onStatus: ((Connection.Status) -> Void)?
   var onCall: ((Call) async -> Data?)?
-  var onRemoved: (() -> Void)?
   var onFace: ((FaceDrawing) -> Void)?
   var onTheme: ((DashboardTheme) -> Void)?
   var onUpdate: ((UpdateNotice) -> Void)?

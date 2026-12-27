@@ -8,7 +8,6 @@ import Foundation
 public protocol Line: AnyObject {
   var onStatus: ((Connection.Status) -> Void)? { get set }
   var onCall: ((Call) async -> Data?)? { get set }
-  var onRemoved: (() -> Void)? { get set }
   var onFace: ((FaceDrawing) -> Void)? { get set }
   var onTheme: ((DashboardTheme) -> Void)? { get set }
   var onUpdate: ((UpdateNotice) -> Void)? { get set }

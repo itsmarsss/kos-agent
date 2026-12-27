@@ -18,6 +18,7 @@ extension RenderTests {
     ("away", { $0.link = .offline("KOS is not answering.") }),
     ("connecting", { $0.link = .connecting }),
     ("not-there", { $0.link = .notThere }),
+    ("removed", { $0.link = .removed }),
     ("refused", { $0.link = .addressRefused }),
     ("off", { $0.link = .disconnected }),
     ("new", { $0.show(conversation: nil, title: "KOS", lines: []) }),
@@ -48,6 +49,7 @@ extension RenderTests {
     let chat = Self.headPhone().chat
     for (link, said, pairs) in [
       (LinkState.addressRefused, "The saved address is not allowed.", true), (.untrusted, "Something answered that is not your KOS. Nothing was sent to it.", true),
+      (.removed, "KOS removed this iPhone.", true),
       (.notThere, "kos.example answers, but KOS is not there.", false), (.outdated, "KOS speaks another version of the device protocol. Update this app or KOS.", false),
     ] {
       chat.link = link

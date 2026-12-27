@@ -717,7 +717,7 @@ function Panel(): ReactElement {
           )}
         </AnimatePresence>
       </ChatHead>
-      <AnimatePresence initial={false}>{k && chatLink(k) === "refused" && <Trouble key="trouble" k={k} />}</AnimatePresence>
+      <AnimatePresence initial={false}>{k && ["refused", "elsewhere"].includes(chatLink(k)) && <Trouble key="trouble" k={k} />}</AnimatePresence>
       <TabBar tab={tab} state={state} reading={reading} session={session} ended={!session && ended?.conversation === chat.conversation ? ended.words : undefined} say={say} />
       {!state?.kos.length ? (
         <Unpaired />

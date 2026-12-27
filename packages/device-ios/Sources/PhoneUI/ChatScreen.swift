@@ -150,7 +150,7 @@ struct LineBanner: View {
   /// What mends it, when the owner can.
   var mend: (words: String, act: () -> Void)?
 
-  static func pairs(_ link: LinkState?) -> Bool { link == .untrusted || link == .addressRefused }
+  static func pairs(_ link: LinkState?) -> Bool { link == .untrusted || link == .addressRefused || link == .removed }
 
   static func words(_ chat: ChatModel, at address: String?) -> String? {
     if chat.silent { return "This KOS cannot talk to phones yet. Update KOS and restart it." }
@@ -158,6 +158,7 @@ struct LineBanner: View {
     case .notThere: return "\(address ?? "Something") answers, but KOS is not there."
     case .untrusted: return "Something answered that is not your KOS. Nothing was sent to it."
     case .addressRefused: return "The saved address is not allowed."
+    case .removed: return "KOS removed this iPhone."
     case .replaced: return "Another copy of this app took the line."
     case .outdated: return "KOS speaks another version of the device protocol. Update this app or KOS."
     case .connected, .connecting, .offline, .disconnected, nil: return nil

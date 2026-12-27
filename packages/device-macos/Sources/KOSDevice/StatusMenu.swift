@@ -287,7 +287,7 @@ final class StatusMenu: NSObject {
   /// A line that dropped or was taken, which Try now dials again.
   static func redialable(_ link: Connection.Status) -> Bool {
     switch link {
-    case .offline, .notThere, .replaced, .untrusted: return true
+    case .offline, .notThere, .replaced, .untrusted, .removed: return true
     default: return false
     }
   }
@@ -301,6 +301,7 @@ final class StatusMenu: NSObject {
     case .notThere: return ("KOS is not at this address", .warn)
     case .untrusted: return ("Could not prove it is KOS", .warn)
     case .addressRefused: return ("The saved address is not allowed. Pair again.", .warn)
+    case .removed: return ("KOS removed this Mac. Pair again.", .warn)
     case .replaced: return ("Connected from another copy", .warn)
     case .outdated: return ("Speaks a newer protocol. Update KOS for Mac.", .warn)
     case .disconnected: return ("Disconnected", .off)

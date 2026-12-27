@@ -11,6 +11,8 @@ private final class Answering: @unchecked Sendable {
   enum Kind {
     case page(Int)
     case kos(DeviceKey)
+    /// Proves itself, then closes as KOS does when the owner removes the device there.
+    case removes(DeviceKey)
     /// Lets the device in or not, never says who it is: closes as KOS does for a device it does not know.
     case turnsAway
   }
@@ -31,6 +33,7 @@ private final class Answering: @unchecked Sendable {
       switch kind {
       case .page(let status): Self.page(line, status)
       case .kos(let key): Self.kos(line, key)
+      case .removes(let key): Self.kos(line, key) { Self.close(line, 4003) }
       case .turnsAway:
         Self.say(line, #"{"t":"challenge","protocol":1,"nonce":"\#(Handshake.makeNonce())"}"#)
         line.receiveMessage { _, _, _, _ in Self.close(line, 4003) }
@@ -64,13 +67,14 @@ private final class Answering: @unchecked Sendable {
     }
   }
 
-  private static func kos(_ line: NWConnection, _ key: DeviceKey) {
+  private static func kos(_ line: NWConnection, _ key: DeviceKey, then: @escaping @Sendable () -> Void = {}) {
     say(line, #"{"t":"challenge","protocol":1,"nonce":"\#(Handshake.makeNonce())"}"#)
     line.receiveMessage { data, _, _, _ in
       guard let data, let hello = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let nonce = hello["nonce"] as? String,
         let device = hello["device"] as? String, let signature = try? key.sign(Handshake.hostPayload(deviceNonce: nonce, deviceId: device))
       else { return line.cancel() }
       say(line, #"{"t":"welcome","name":"Studio","signature":"\#(signature)"}"#)
+      then()
     }
   }
 
@@ -144,19 +148,60 @@ struct ConnectionTests {
     line.stop()
   }
 
-  /// A stranger at the address typed can close the line as KOS does for a device it removed: the pairing stays.
-  @Test func whatAnswersATrialCannotHaveThePairingRemoved() async throws {
+  /// Dials what answers there as a paired device does, and keeps on until it says the device was removed: whether that
+  /// was taken as KOS's word, and how the line stood on the way.
+  private func turnedAway(by kind: Answering.Kind) async throws -> (taken: Bool, told: [Connection.Status], line: Connection, there: Answering) {
+    let there = try Answering(kind)
+    let address = try await there.start()
+    let line = Connection(log: Logger(subsystem: "test", category: "line"), app: AppInfo(version: "1", platform: "macos", os: "test"))
+    var taken = false
+    var told: [Connection.Status] = []
+    line.onRemoved = { taken = true }
+    await withCheckedContinuation { ended in
+      line.onStatus = {
+        told.append($0)
+        if $0 == .removed { ended.resume() }
+      }
+      line.start(pairing(address))
+    }
+    line.onStatus = nil
+    return (taken, told, line, there)
+  }
+
+  /// Anyone at the address can close the line as KOS does for a device it removed: it is a state, and nothing goes.
+  @Test func aHostThatHasNotProvedItselfCannotHaveAnythingForgotten() async throws {
+    let (taken, told, line, there) = try await turnedAway(by: .turnsAway)
+    defer { there.stop() }
+    #expect(!taken)
+    #expect(told == [.connecting, .removed])
+    // The pairing is still there to dial with.
+    line.redialNow()
+    #expect(line.status == .connecting)
+    line.stop()
+  }
+
+  @Test func theKOSPairedWithIsTakenAtItsWordWhenItRemovesTheDevice() async throws {
+    let (taken, told, line, there) = try await turnedAway(by: .removes(kos))
+    defer { there.stop() }
+    #expect(taken)
+    #expect(told == [.connecting, .connected(name: "Studio"), .removed])
+    line.redialNow()
+    #expect(line.status == .connecting)
+    line.stop()
+  }
+
+  @Test func whatTurnsATrialAwayIsHeardByNobodyElse() async throws {
     let there = try Answering(.turnsAway)
     let address = try await there.start()
     defer { there.stop() }
     let line = Connection(log: Logger(subsystem: "test", category: "line"), app: AppInfo(version: "1", platform: "macos", os: "test"))
-    var removed = false
-    var told: [Connection.Status] = []
-    line.onRemoved = { removed = true }
-    line.onStatus = { told.append($0) }
-    #expect(await line.start(proving: pairing(address)) == .offline("This Mac was removed from KOS."))
+    var heard = false
+    line.onRemoved = { heard = true }
+    line.onStatus = { _ in heard = true }
+    let end = await line.start(proving: pairing(address))
+    #expect(end == .removed)
+    #expect(end.refuses(try KOSAddress("https://kos.example.ts.net")) == "kos.example.ts.net does not know this device.")
     line.stop()
-    #expect(!removed)
-    #expect(told.isEmpty)
+    #expect(!heard)
   }
 }

@@ -340,7 +340,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       return await controller.handle(call, from: id)
     }
     line.onDrop = { [unowned self] in controller.lineDropped(from: id) }
-    line.onRemoved = { [unowned self] in forget(id, sayRemoved: true) }
+    line.onRemoved = { [unowned self] in settings.dropGrants(of: id) }
     line.onFace = { [unowned self] face in
       if FaceStore.keep(face, for: id) { changed() }
     }
@@ -468,17 +468,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     question.addButton(withTitle: "Unpair")
     question.addButton(withTitle: "Cancel")
     NSApp.activate(ignoringOtherApps: true)
-    if question.runModal() == .alertFirstButtonReturn { forget(id, sayRemoved: false) }
+    if question.runModal() == .alertFirstButtonReturn { forget(id) }
   }
 
-  /// This Mac and that KOS part: the owner unpaired it here, and that KOS is
-  /// told so it forgets this Mac too; or that KOS removed it, and is not.
-  private func forget(_ id: String, sayRemoved: Bool) {
+  /// This Mac and that KOS part, by the owner alone: that KOS is told, so it forgets this Mac too.
+  private func forget(_ id: String) {
     let name = pairing(id).map(Self.name) ?? "KOS"
     controller.lineDropped(from: id)
-    if let line = lines.removeValue(forKey: id) {
-      if sayRemoved { line.stop() } else { line.unpair {} }
-    }
+    lines.removeValue(forKey: id)?.unpair {}
     lastState[id] = nil
     updates[id] = nil
     pairings = Pairings.removing(id, from: pairings)
@@ -490,9 +487,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     } catch {
       Log.pairing.error("could not keep the pairings after unpairing: \(error.localizedDescription, privacy: .public)")
     }
-    Log.app.notice("unpaired from \(name, privacy: .public)\(sayRemoved ? ", which removed this Mac" : "", privacy: .public)")
+    Log.app.notice("unpaired from \(name, privacy: .public)")
     changed()
-    if sayRemoved { alert("\(name) removed this Mac.", "Pair it again from Settings, Devices in that KOS to use it.") }
   }
 
   /// That KOS sees this Mac offline until Connect; a session it holds ends with its line.
@@ -683,6 +679,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     case .notThere: return .notThere
     case .untrusted: return .untrusted
     case .addressRefused: return .addressRefused
+    case .removed: return .removed
     case .replaced: return .replaced
     case .outdated: return .outdated
     case .disconnected: return .disconnected

@@ -149,12 +149,6 @@ public final class PairingFlow: ObservableObject {
     again = true
   }
 
-  /// Something to say over the pairing screen: why the phone is back on it.
-  public func note(_ words: String) {
-    step = .enter
-    error = words
-  }
-
   /// Back to what was entered: the words did not match, or the owner thought again.
   public func back() {
     step = .enter

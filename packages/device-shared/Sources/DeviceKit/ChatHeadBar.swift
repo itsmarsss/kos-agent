@@ -16,7 +16,8 @@ extension ChatModel {
     case .connecting, nil: return .connecting
     case .offline: return .away
     case .disconnected: return .off
-    case .notThere, .untrusted, .addressRefused, .replaced, .outdated: return .refused
+    case .notThere: return .elsewhere
+    case .untrusted, .addressRefused, .removed, .replaced, .outdated: return .refused
     }
   }
 

@@ -81,9 +81,14 @@ final class Settings {
 
   func consent(for kos: String) -> Consent { askFirst(for: kos) ? .device : .kos }
 
+  /// A KOS that removed this Mac, or was unpaired here: what it was granted goes.
+  func dropGrants(of kos: String) {
+    change { $0.grants.forget(kos: kos) }
+  }
+
   /// A KOS unpaired: nothing of it is kept.
   func forget(kos: String) {
-    change { $0.grants.forget(kos: kos) }
+    dropGrants(of: kos)
     var map = askFirstByKOS
     map[kos] = nil
     defaults.set(map, forKey: Key.askFirstByKOS)

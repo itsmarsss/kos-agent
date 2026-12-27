@@ -425,7 +425,7 @@ public struct HomeView: View {
       switch entry.link {
       case .disconnected:
         Button("Connect") { model.actions.connect(entry.id) }.buttonStyle(KOSButtonStyle(.primary, small: true))
-      case .untrusted, .addressRefused:
+      case .untrusted, .addressRefused, .removed:
         // Dialling again meets the same key, or none; a fresh pairing with that KOS is what mends it.
         Button("Pair again") {
           model.address = entry.dashboard?.absoluteString ?? entry.host
@@ -455,9 +455,10 @@ public struct HomeView: View {
     case .connecting: return Pill("Connecting", tone: .accent, dot: true)
     case .connected: return Pill("Connected", tone: .ok, dot: true)
     case .offline: return Pill("Can't reach KOS", tone: .warn, dot: true)
-    case .notThere: return Pill("Not there", tone: .warn, dot: true)
+    case .notThere: return Pill("Wrong address", tone: .warn, dot: true)
     case .untrusted: return Pill("Not KOS", tone: .danger, dot: true)
     case .addressRefused: return Pill("Refused", tone: .danger, dot: true)
+    case .removed: return Pill("Not paired", tone: .danger, dot: true)
     case .replaced: return Pill("Elsewhere", tone: .warn, dot: true)
     case .outdated: return Pill("Update", tone: .warn, dot: true)
     case .disconnected: return Pill("Disconnected", tone: .muted, dot: true)
@@ -468,7 +469,7 @@ public struct HomeView: View {
     switch link {
     case .connected: return Theme.ok
     case .connecting: return Theme.accent
-    case .untrusted, .addressRefused: return Theme.danger
+    case .untrusted, .addressRefused, .removed: return Theme.danger
     case .disconnected: return Theme.muted
     case .offline, .notThere, .replaced, .outdated: return Theme.warn
     }
@@ -482,6 +483,7 @@ public struct HomeView: View {
     case .notThere: return "\(entry.host) answers, but KOS is not there."
     case .untrusted: return "It could not sign with the key from pairing, so nothing it says is acted on."
     case .addressRefused: return "Its saved address is not allowed."
+    case .removed: return "KOS removed this Mac."
     case .replaced: return "Another KOS for Mac with this pairing took the line. Try now to take it back."
     case .outdated: return "It is newer than this app. Update KOS for Mac to keep using it."
     case .disconnected: return "You disconnected it. The pairing stays; Connect lets it in again."

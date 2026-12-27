@@ -36,7 +36,7 @@ export function linkWords(k: LineOf): LinkWords {
     case "offline":
       return { word: "Can't reach KOS", tone: "warn", detail: k.detail ?? `No answer from ${k.host}. Trying again.` };
     case "not-there":
-      return { word: "Not there", tone: "warn", detail: `${k.host} answers, but KOS is not there.` };
+      return { word: "Wrong address", tone: "warn", detail: `${k.host} answers, but KOS is not there.` };
     case "unpaired":
       return { word: "Not paired", tone: "danger", detail: k.detail ?? "KOS does not take this Chrome's pairing any more. Pair again." };
     case "refused":
@@ -50,7 +50,7 @@ export function linkWords(k: LineOf): LinkWords {
 export function chatLink(k: Pick<LineOf, "held" | "link"> | undefined): ChatLink {
   if (!k) return "connecting";
   if (k.held) return "off";
-  return ({ online: "on", connecting: "connecting", offline: "away", "not-there": "refused", unpaired: "refused", refused: "refused", error: "refused" } as const)[k.link];
+  return ({ online: "on", connecting: "connecting", offline: "away", "not-there": "elsewhere", unpaired: "refused", refused: "refused", error: "refused" } as const)[k.link];
 }
 
 /** Whether pairing again is what puts this line right. */

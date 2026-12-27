@@ -329,7 +329,6 @@ struct PhoneTests {
     await rig.phone.pairing.confirm()
     // The KOS it replaced is told to forget this phone, and is heard no more.
     #expect(old.unpaired)
-    #expect(old.onRemoved == nil)
     #expect(rig.phone.paired?.address == "https://192.168.1.31:4319")
     #expect(try rig.vault.load().map(\.address) == ["https://192.168.1.31:4319"])
     #expect(rig.lines.made.count == 2)
@@ -353,12 +352,19 @@ struct PhoneTests {
     #expect(rig.phone.glance.waiting == 0)
   }
 
-  @Test func aKOSThatForgotThePhoneSendsItBackToPairing() async throws {
+  /// Whoever answers at KOS's address can say so: the pairing and its key are the owner's to give up.
+  @Test func aPhoneRemovedKeepsItsPairingUntilTheOwnerPairsAgainOrUnpairs() async throws {
     let rig = try await Rig.online()
-    rig.line.onRemoved?()
-    #expect(rig.phone.paired == nil)
+    rig.line.onStatus?(.removed)
+    #expect(rig.phone.chat.link == .removed)
+    #expect(rig.phone.chat.headState.link == .refused)
+    #expect(rig.phone.paired == Rig.pairing)
+    #expect(try rig.vault.load() == [Rig.pairing])
+    // Taken back at once by the KOS it is still paired with.
+    rig.phone.foreground()
+    #expect(rig.line.redialled == 1)
+    rig.phone.unpair()
     #expect(try rig.vault.load().isEmpty)
-    #expect(rig.phone.pairing.error?.contains("Pair it again") == true)
   }
 
   @Test func backOnScreenADroppedLineIsDialledAndAnOpenOneAsksAfresh() async throws {

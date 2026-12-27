@@ -23,6 +23,9 @@ public final class Connection: NSObject {
     case untrusted
     /// The address kept from pairing is not one a KOS may be at, so nothing dials it: only pairing again mends it.
     case addressRefused
+    /// What answers there says it has no such device. Said by a host that has not proved itself it is only a claim, so
+    /// the pairing stays; dialled again when the owner asks, or the network comes back.
+    case removed
     /// Another copy of this device took the line.
     case replaced
     /// KOS speaks another protocol version.
@@ -47,7 +50,7 @@ public final class Connection: NSObject {
   public var onCall: ((Call) async -> Data?)?
   /// The line dropped: end anything live.
   public var onDrop: (() -> Void)?
-  /// KOS no longer knows this device.
+  /// The KOS paired with removed this device, said on a line it had proved: what was granted to it goes.
   public var onRemoved: (() -> Void)?
   /// That KOS's face, as it is now and whenever the owner changes it.
   public var onFace: ((FaceDrawing) -> Void)?
@@ -119,10 +122,9 @@ public final class Connection: NSObject {
   }
 
   /// Dials a pairing whose address may be wrong, and how that ended: `connected` once the KOS there proved the key
-  /// kept at pairing. Until then nobody else is told of the line, and what answers cannot have the pairing removed.
+  /// kept at pairing. Until then nobody else is told of the line.
   public func start(proving pairing: Pairing) async -> Status {
-    let (told, removed) = (onStatus, onRemoved)
-    onRemoved = nil
+    let told = onStatus
     let end: Status = await withCheckedContinuation { ended in
       onStatus = { [weak self] status in
         guard status != .connecting else { return }
@@ -132,7 +134,7 @@ public final class Connection: NSObject {
       start(pairing)
     }
     // One that did not prove itself is nobody's line: it is stopped unheard.
-    if case .connected = end { (onStatus, onRemoved) = (told, removed) }
+    if case .connected = end { onStatus = told }
     return end
   }
 
@@ -404,10 +406,10 @@ public final class Connection: NSObject {
     log.notice("\(self.label, privacy: .public): KOS closed the line with \(code, privacy: .public)")
     switch code {
     case Close.unknownDevice:
+      let said = proven
       hangUp(code: .normalClosure)
-      pairing = nil
-      status = .offline("This \(app.platform == "ios" ? "iPhone" : "Mac") was removed from KOS.")
-      onRemoved?()
+      status = .removed
+      if said { onRemoved?() }
     case Close.replaced:
       hangUp(code: .normalClosure)
       status = .replaced
@@ -464,6 +466,7 @@ extension Connection.Status {
     case .notThere: "\(address.display) answers, but KOS is not there."
     case .untrusted: "\(address.display) is not the KOS you paired with."
     case .addressRefused: "That address is not allowed."
+    case .removed: "\(address.display) does not know this device."
     case .outdated: "The KOS at \(address.display) speaks another version."
     case .offline(let why): "\(address.display): \(why)"
     case .connecting, .replaced, .disconnected: "\(address.display) did not answer."

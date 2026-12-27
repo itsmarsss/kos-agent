@@ -675,6 +675,16 @@ struct RenderTests {
       ChangeAddress("https://kos.example.ts.net:4317", refused: "kos.example.ts.net:4317 is not the KOS you paired with.", cancel: {}) { _ in nil }.padding(16).background(Theme.panel), width: 392)
   }
 
+  /// KOS says it has no such Mac: the card stays, with Pair again.
+  @Test func homeWhenKOSRemovedThisMac() throws {
+    let model = home {
+      $0.kos = [kos(host: "kos.example.ts.net", link: .removed)]
+      $0.screenGranted = true
+      $0.inputGranted = true
+    }
+    _ = try render("home-removed", HomeView(model: model), height: HomeView.height)
+  }
+
   @Test func homeWithThePermissionsDrawerOpen() throws {
     let model = home {
       $0.kos = [kos(host: "127.0.0.1:4317")]

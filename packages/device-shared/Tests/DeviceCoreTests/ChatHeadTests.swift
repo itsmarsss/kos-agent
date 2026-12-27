@@ -60,7 +60,7 @@ struct ChatHeadTests {
     typealias L = ChatHead.Look
     let head = try Self.table()
     #expect(head.words == [
-      "kos": W.kos, "away": W.away, "connecting": W.connecting, "off": W.off, "refused": W.refused, "unpaired": W.unpaired, "silent": W.silent,
+      "kos": W.kos, "away": W.away, "connecting": W.connecting, "elsewhere": W.elsewhere, "off": W.off, "refused": W.refused, "unpaired": W.unpaired, "silent": W.silent,
       "newChat": W.newChat, "outside": W.outside, "waiting": W.waiting, "trust": W.trust, "noChats": W.noChats, "loadingChats": W.loadingChats,
     ])
     #expect([head.look.height, head.look.face, head.look.gap, head.look.mark, head.look.chevron, head.look.tap] == [L.height, L.face, L.gap, L.mark, L.chevron, L.tap])
