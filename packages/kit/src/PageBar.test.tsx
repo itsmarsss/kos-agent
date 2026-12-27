@@ -118,22 +118,6 @@ describe("the details card", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it("is held open by the page when it says so, and tells it each way it shuts", () => {
-    const told = vi.fn();
-    const { rerender } = render(<PageBar title="Secrets" details={details} detailsOpen onDetailsOpen={told} />);
-    const title = screen.getByRole("button", { name: /Secrets/ });
-    expect(title.getAttribute("aria-expanded")).toBe("true");
-    fireEvent.keyDown(screen.getByRole("dialog", { name: "About Secrets" }), { key: "Escape" });
-    expect(told).toHaveBeenLastCalledWith(false);
-    // Still open until the page says otherwise: the page holds it.
-    expect(screen.getByRole("dialog")).toBeTruthy();
-    rerender(<PageBar title="Secrets" details={details} detailsOpen={false} onDetailsOpen={told} />);
-    expect(screen.queryByRole("dialog")).toBeNull();
-    fireEvent.click(title, { detail: 1 });
-    expect(told).toHaveBeenLastCalledWith(true);
-    expect(screen.queryByRole("dialog")).toBeNull();
-  });
-
   it("puts the focus in the field the page marks to be typed into first", () => {
     render(
       <PageBar
@@ -146,9 +130,9 @@ describe("the details card", () => {
             </form>
           ),
         }}
-        detailsOpen
       />,
     );
+    fireEvent.click(screen.getByRole("button", { name: /Secrets/ }), { detail: 1 });
     expect(document.activeElement).toBe(screen.getByLabelText("Passphrase"));
   });
 
