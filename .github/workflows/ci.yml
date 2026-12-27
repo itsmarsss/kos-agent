@@ -441,7 +441,7 @@ jobs:
       - if: steps.built.outputs.cache-hit != 'true'
         run: swift build --build-tests
 
-      - run: swift test --skip-build
+      - run: node ../../scripts/ci/swiftsuite.mjs swift test --skip-build
 
   # The app as it is installed: a release build in its bundle.
   device-macos-app:
@@ -476,7 +476,7 @@ jobs:
       - if: steps.built.outputs.cache-hit != 'true'
         run: swift build --build-tests
 
-      - run: swift test --skip-build
+      - run: node ../../scripts/ci/swiftsuite.mjs swift test --skip-build
 
   # KOS for iPhone: its models and screens, tested on macOS.
   device-ios:
@@ -496,7 +496,7 @@ jobs:
       - if: steps.built.outputs.cache-hit != 'true'
         run: swift build --build-tests
 
-      - run: swift test --skip-build
+      - run: node ../../scripts/ci/swiftsuite.mjs swift test --skip-build
 
   # KOS for iPhone built for the iOS simulator, which only a runner with Xcode can.
   device-ios-app:
