@@ -1444,6 +1444,8 @@ button.status-chip:focus-visible { outline: 2px solid var(--accent); outline-off
 /* A menu or a back before the face stands where a button at the other end does. */
 .chat-head:has(> .page-bar-menu, > .page-bar-back, > .chat-head-btn:first-child) { padding-left: 4px; }
 .chat-head > .page-bar-back { margin: 0; }
+/* What leads keeps its own press, up to its edge. */
+.chat-head > * ~ .chat-head-who > .chat-head-open { left: 0; }
 .chat-head-who { position: relative; display: flex; align-items: center; gap: 10px; flex: 1 1 0; min-width: 0; height: 44px; }
 /* The whole of face and words is one press; what is drawn over it lets the press through, but for the marks and a choice of KOS. */
 .chat-head-open { all: unset; position: absolute; inset: 0 0 0 -6px; border-radius: var(--r-md); cursor: pointer; transition: background var(--hover); }
@@ -1479,8 +1481,6 @@ button.status-chip:focus-visible { outline: 2px solid var(--accent); outline-off
 
 /* What a page is (DetailsCard), opened from its title. */
 .details-card { position: fixed; z-index: 130; width: min(22rem, calc(100vw - 16px)); max-height: min(28rem, calc(100vh - 80px)); overflow-y: auto; overscroll-behavior: contain; box-sizing: border-box; padding: 12px 14px; border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--panel); box-shadow: var(--float); color: var(--text); font-size: var(--text-base); outline: none; }
-/* It takes the keys as it opens and is not a control: no ring, wherever the page's own rule for one is. */
-.details-card:focus-visible { outline: none; }
 .details-card-title { margin: 0; font-size: var(--text-md); font-weight: 600; }
 .details-card-about { margin: 4px 0 0; color: var(--muted); line-height: 1.45; }
 .details-card-facts { display: grid; gap: 6px; margin: 10px 0 0; padding-top: 10px; border-top: 1px solid var(--line); }

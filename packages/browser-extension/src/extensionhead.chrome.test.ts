@@ -32,11 +32,12 @@ describe.skipIf(!READY)("the side panel's header", () => {
     };
     const HEAD = `(() => { const h = document.querySelector(".chat-head"); return [h.querySelector(".chat-head-line").innerText.replace(/\\s+/g, " ").trim(), h.querySelector(".chat-head-name").innerText.trim(), h.querySelector(".chat-head-marks")?.getAttribute("aria-label") ?? ""]; })()`;
     const shoot = async (name: string): Promise<void> => {
+      // In front: a page behind another draws no frames, and what leaves would never have left.
+      const { targetInfo } = (await devtools.send("Target.getTargetInfo", {}, panel)) as { targetInfo: { targetId: string } };
+      await devtools.send("Target.activateTarget", { targetId: targetInfo.targetId });
       const shots = process.env["KOS_SNAPSHOT_DIR"];
       if (!shots) return;
       mkdirSync(shots, { recursive: true });
-      const { targetInfo } = (await devtools.send("Target.getTargetInfo", {}, panel)) as { targetInfo: { targetId: string } };
-      await devtools.send("Target.activateTarget", { targetId: targetInfo.targetId });
       await devtools.send("Emulation.setDeviceMetricsOverride", { width: 380, height: 680, deviceScaleFactor: 2, mobile: false }, panel);
       const was = await read<string>("document.documentElement.dataset.theme");
       for (const theme of ["dark", "light"]) {
@@ -91,7 +92,8 @@ describe.skipIf(!READY)("the side panel's header", () => {
     await shoot("outside");
 
     // The globe's card: the chat trusted again, by the command every surface has.
-    await read(`document.querySelector(".chat-head-marks").click()`);
+    const at = await read<{ x: number; y: number }>(`(() => { const r = document.querySelector(".chat-head-marks").getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+    for (const type of ["mousePressed", "mouseReleased"]) await devtools.send("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount: 1 }, panel);
     await settles(`document.querySelector(".details-card")?.innerText.replace(/\\s+/g, " ").trim() ?? ""`, "Read outside text Trust this chat again", "the card");
     await shoot("card");
     await read(`document.querySelector(".details-card .btn").click()`);

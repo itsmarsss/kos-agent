@@ -960,7 +960,7 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
     const second = `kos-device://pair?url=${encodeURIComponent(base.replace("127.0.0.1", "localhost"))}&code=TEST-TWO`;
     await devtools.evaluate(popup, `chrome.runtime.sendMessage({ type: "pair", link: ${JSON.stringify(second)}, name: "Test Chrome" })`);
     await until(() => lines.has("dev_two"));
-    const PICKER = "document.querySelector('.kos-picker')";
+    const PICKER = "document.querySelector('.kos-picker select')";
     const talkTo = async (id: string): Promise<void> => {
       await settles(`!!${PICKER}?.querySelector('option[value="${id}"]')`, true, `${id} to pick`);
       const opened = events.filter((e) => e.name === "chat.open").length;

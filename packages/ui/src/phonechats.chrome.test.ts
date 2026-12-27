@@ -250,7 +250,7 @@ for (const width of [375, 390]) {
       await until(`!!document.querySelector('.chats-sheet [aria-label="New project"]')`);
       await pause(600);
       const sheet = await value<{ left: number; width: number; foot: number; head: number; seen: number }>(`(() => { const r = document.querySelector(".chats-sheet").getBoundingClientRect(); return { left: r.left, width: r.width, foot: Math.round(r.bottom) - innerHeight, head: r.top, seen: document.querySelector(".chat-head").getBoundingClientRect().bottom }; })()`);
-      expect(sheet).toMatchObject({ left: 0, width: 390, foot: 0 });
+      expect(sheet).toMatchObject({ left: 0, width, foot: 0 });
       expect(sheet.head).toBeGreaterThanOrEqual(sheet.seen);
       await tap('.chats-sheet [aria-label="New project"]');
       await until(`!!document.querySelector("#new-project-form input") && !document.querySelector(".chats-sheet")`);

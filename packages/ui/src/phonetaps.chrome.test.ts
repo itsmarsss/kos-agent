@@ -46,14 +46,14 @@ const ASKED = `(() => {
 })();`;
 
 /**
- * Opens a chat's Configure sheet from its ⋯ and does `then` in it. A sheet
+ * Opens a chat's Configure sheet from its name, held, and does `then` in it. A sheet
  * scrolls, and a control its foot cuts through is a box under 44 by where
  * the scroll happens to stop, not by how it is drawn: the body is moved
  * (`way` 1 down, -1 up) until the foot cuts through none.
  */
 const CONFIGURE = `async (then, way) => {
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-  document.querySelector('.page-bar [aria-label="More"]')?.click();
+  document.querySelector('.chat-head .hold-more')?.click();
   await wait(300);
   [...document.querySelectorAll(".kos-menu-row")].find((e) => e.textContent.includes("Configure"))?.click();
   await wait(150);
@@ -483,7 +483,7 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
     it(`${what}: no wider than the window, every control a 44 px box of its own, no two boxes overlapping`, async () => {
       await raw("Page.navigate", { url: `${base}/?n=${Math.random()}#${route}` });
       if (press) {
-        for (const end = Date.now() + BOUND_MS; !(await value<boolean>(`!!document.querySelector(".page-bar")`)) && Date.now() < end; await pause(100));
+        for (const end = Date.now() + BOUND_MS; !(await value<boolean>(`!!document.querySelector(".page-bar, .chat-head")`)) && Date.now() < end; await pause(100));
         await pause(600);
         // A press that takes several steps is waited for, so what is measured is where it ends.
         await value(`Promise.resolve(${press}).then(() => true)`);
