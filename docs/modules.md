@@ -124,7 +124,15 @@ kos module list
 ```
 
 The same from Settings, Extensions, Modules. Installed is off; the manifest is checked
-and a folder that is not a module is removed again.
+and a folder that is not a module is not kept.
+
+KOS keeps in its own home where each came from. Update fetches it anew from
+there and replaces the folder; the module's `data/` stays. It asks first when
+the folder was changed since, names another address, or KOS has no record of
+it (installed before Dec 27, or a workspace copied here); from the command
+line, `--yes <word>` with the word it gives. Git's own settings are not used,
+so a private repository is reached by ssh or `~/.netrc`, and files kept in
+git LFS do not come. A `node_modules` made in the folder counts as a change.
 
 ## Events
 
@@ -244,7 +252,8 @@ kos skill list
 
 The same from Settings, Extensions, Skills. Installed is off: a script from outside and
 instructions from outside both wait for you to switch them on. A folder that
-is not a skill is removed again, and the reason is said.
+is not a skill is not kept, and the reason is said. Update works as a
+module's does (Distribution, above).
 
 A script skill, once promoted, runs without asking: `skills.promote`
 asks you every time (no Auto and no remembered yes covers it), and on your
