@@ -77,7 +77,7 @@ another repository than `--repo`.
 | `--no-ts-ssh` | log Tailscale in without Tailscale SSH |
 | `--auto-update` | install the updater: KOS updates itself at night or from Settings (Updates, below) |
 | `--no-auto-update` | turn the updater off; its files stay |
-| `--print-deploy` | print the Compose file a run would deploy (against the deployed one) and the project it resolves to; changes nothing |
+| `--print-deploy` | print the Compose file a run would deploy (against the deployed one), your own `docker-compose.local.yml`, and the project they resolve to; changes nothing |
 | `--dry-run` | print the plan, change nothing |
 | `--yes` | do not ask first |
 
@@ -247,6 +247,56 @@ Compose file leaves relative land in `/srv/kos/deploy`, never the
 checkout. An install from before this: run `setup.sh --auto-update` once,
 which makes `/srv/kos/deploy`, rewrites `kosc` and seals both.
 
+**Your own Compose file.** `/srv/kos/deploy/docker-compose.yml` is written
+again at every deploy, so an edit there is lost. Put yours in
+`/srv/kos/deploy/docker-compose.local.yml`: optional, root's, 0644. When it
+is there, `kosc`, `setup.sh` and the updater load it after the main file
+(`-f docker-compose.yml -f docker-compose.local.yml`), so it adds to and
+overrides it. Nothing of KOS writes or removes it, and a file of that name
+in the checkout is never read. To join KOS to a Docker network that exists
+already, here `other-app`:
+
+```bash
+sudo tee /srv/kos/deploy/docker-compose.local.yml >/dev/null <<'YAML'
+services:
+  kos:
+    networks:
+      default: {}        # keep it: KOS's own network, which naming another would drop
+      other-app: {}
+networks:
+  other-app:
+    external: true
+YAML
+sudo chown root:root /srv/kos/deploy/docker-compose.local.yml
+sudo chmod 0644 /srv/kos/deploy/docker-compose.local.yml
+kosc config              # the project with it
+sudo kos-update seal     # with the updater installed
+kosc up -d               # restarts KOS once, when no chat is mid-turn
+```
+
+- **Refused** when it, or the folder, is a symlink, not root's or writable
+  by others, or when it is not a plain file: `kosc` runs nothing and says
+  why, and so do `setup.sh` and the updater.
+- **Sealed.** Adding, changing or removing it holds every update until
+  `sudo kos-update seal` (or `setup.sh`, which seals too). To undo it:
+  remove the file, seal, `kosc up -d`.
+- **The network must exist.** Without it `kosc up -d` fails and leaves the
+  running KOS as it is. The updater looks before it builds and before it
+  restarts, and holds the update, naming the network.
+- **It is trusted as root is.** What it sets runs as given: `privileged`
+  or a host mount there undoes the container. On a joined network the
+  other containers reach KOS's ports 4317 and 4318 directly, past Tailscale
+  (the dashboard still asks for its token), and KOS reaches theirs. Put no
+  secret in it: `--print-deploy` shows it whole. Keys go in `/srv/kos/env`.
+
+**A VM set up before this file existed.** The installed `kosc` and
+`kos-update` are copies, and an older `kosc` ignores the file without a
+word. Do A hand update, below: its `setup.sh --auto-update` writes both
+again and seals. It is safe to run again, and asks first. On a VM without
+the updater leave out `--auto-update`, or it installs one. Then make the
+file. `grep -c local.yml /usr/local/bin/kosc /usr/local/sbin/kos-update`
+says 0 for a copy that is still the old one.
+
 **Moving from the old alias.** An older guide had you add
 `alias kosc='sudo docker compose --project-directory /srv/kos/src ...'` to
 `~/.bashrc`. An alias beats `/usr/local/bin/kosc`, so builds skipped the
@@ -307,7 +357,9 @@ What it does, each time it runs:
 - **The deployed project, as deployed.** Before it builds and again
   before it starts KOS, the Compose project as Compose resolves it
   (`kosc config`, parsed as KOS's uid) must be the one `setup.sh` sealed,
-  but for the version build arguments and the environment (keys rotate).
+  but for the version build arguments and the environment (keys rotate),
+  and your own `docker-compose.local.yml` byte for byte the one sealed.
+  Every external network it joins must exist.
   Anything else waits for your hand.
 - **Git as root, guarded.** Before any git command it checks that the
   checkout's `.git`, `.git/config` and `.git/hooks` are root's and that the

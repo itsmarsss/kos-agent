@@ -535,7 +535,9 @@ reading what changed, whenever an update changes it. `scripts/vm/setup.sh`
 does all of this and installs `/usr/local/bin/kosc` (Compose through sudo,
 with the build's version); use that, not an alias. Clone the checkout as
 root (`sudo git clone ... /srv/kos/src`), never as your own user: the
-updater refuses a checkout that is not root's.
+updater refuses a checkout that is not root's. Your own additions go in
+`/srv/kos/deploy/docker-compose.local.yml`, which no update touches
+([vm.md](vm.md), Your own Compose file).
 
 **The env file.** `/srv/kos/env`, root's, mode 0600, outside the checkout:
 

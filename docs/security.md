@@ -661,6 +661,7 @@ could have triggered.
 | Dec 26 | mcp.json, commands | L | A server the owner had turned off could be turned on by a command, and started. The ask for a changed entry did not say what changed. | Off is kept in the record: only the owner's switch or `kos mcp enable` turns one on. The ask names each part that changed. Tested. |
 | Dec 26 | container, commands | M | A command left running could open the terminal of the owner's `kosc exec -it kos claude` or `kos secrets unlock`, and read the code or passphrase typed there. | No held run is given `/dev/pts` or `/dev/ptmx`. A program that makes a terminal of its own (`script`, node-pty) fails there. Tested. |
 | Dec 26 | container, commands | M | A look for Landlock that failed once, a slow start say, was kept as "none", and every command ran without it until a restart. | Only the kernel's own answers mean none. Any other is looked for again at the next run, which is refused with the reason if that fails too. `kos doctor` reads the running host's answer, the one Settings shows. It no longer holds the host up while it waits. Tested. |
+| Dec 27 | VM, the owner's Compose file | M | `/srv/kos/deploy/docker-compose.local.yml`, loaded after the deployed file, configures what runs as root: written by anyone else, or changed unseen, it would be root on the VM. The sealed project leaves the environment out, so a change to the file's own `environment` would not show in it. | kosc and setup.sh refuse a symlink, anything but a plain file, and a file or folder that is not root's or that others can write; it is never read from the checkout, and the container mounts nothing of that folder. The updater seals the file's own hash beside the resolved project and holds every update until root seals again. What root puts there is trusted: a network it joins lets the containers on it reach KOS's ports, token still asked. Tested. |
 
 ## Connected accounts
 
@@ -908,7 +909,8 @@ in the review before the move:
   workflows, so whoever pushes to `main` passes it, and a compromised
   GitHub would pass a bad commit. So Compose never reads the checkout
   (kosc runs a root-owned copy in `/srv/kos/deploy` that only a hand run
-  of setup.sh writes); a change to an image, a Compose file, the updater, a
+  of setup.sh writes, and the owner's own `docker-compose.local.yml` beside
+  it, read only while root alone can have written it); a change to an image, a Compose file, the updater, a
   workflow or its scripts, or a symlink is never taken unattended; the resolved project
   must equal the sealed one before every build and restart; git as root
   runs only on a sealed `.git` with hooks, fsmonitor and filters off; the
