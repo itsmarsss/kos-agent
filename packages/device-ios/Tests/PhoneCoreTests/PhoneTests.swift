@@ -32,6 +32,36 @@ struct PhoneTests {
     #expect(rig.phone.chat.link == .connecting)
   }
 
+  @Test func aKOSAtAnotherAddressIsTheSamePairingOnceItProvesItself() async throws {
+    let rig = Rig(paired: Rig.pairing)
+    rig.phone.start()
+    let old = rig.line
+    old.onStatus?(.notThere)
+    #expect(rig.phone.chat.link == .notThere)
+    #expect(await rig.phone.changeAddress("https://192.168.1.31:4319") == nil)
+    let kept = try #require(try rig.vault.load().first)
+    #expect((kept.address, kept.deviceId, kept.hostKey, kept.deviceKey, kept.pin) == ("https://192.168.1.31:4319", Rig.pairing.deviceId, Rig.pairing.hostKey, Rig.pairing.deviceKey, Rig.pairing.pin))
+    #expect(rig.phone.paired == kept)
+    #expect(rig.line !== old && old.stopped && !old.unpaired)
+    #expect(rig.phone.chat.online)
+    #expect(rig.line.events.contains("chat.open"))
+  }
+
+  @Test func anAddressWithoutThatKOSLeavesTheOldOne() async throws {
+    let rig = Rig(paired: Rig.pairing)
+    rig.phone.start()
+    let old = rig.line
+    old.onStatus?(.notThere)
+    for (end, said) in [(Connection.Status.untrusted, "a.example is not the KOS you paired with."), (.notThere, "a.example answers, but KOS is not there."), (.offline("KOS is not answering."), "a.example: KOS is not answering.")] {
+      rig.lines.proves = end
+      #expect(await rig.phone.changeAddress("https://a.example") == said)
+      #expect(rig.line.stopped && !old.stopped)
+    }
+    #expect(await rig.phone.changeAddress("kos-device://pair?url=https://a.example&code=K7QX-M2PA") != nil)
+    #expect(rig.phone.paired == Rig.pairing)
+    #expect(try rig.vault.load() == [Rig.pairing])
+  }
+
   @Test func onTheLineItAsksForTheChatTheChatsAndTheGlance() {
     let rig = Rig(paired: Rig.pairing)
     rig.phone.start()

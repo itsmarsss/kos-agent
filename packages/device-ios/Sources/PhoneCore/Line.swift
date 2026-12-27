@@ -14,7 +14,11 @@ public protocol Line: AnyObject {
   var onUpdate: ((UpdateNotice) -> Void)? { get set }
   var state: () -> DeviceState { get set }
 
+  var status: Connection.Status { get }
+
   func start(_ pairing: Pairing)
+  /// Dials a pairing whose address may be wrong, and how that ended.
+  func start(proving pairing: Pairing) async -> Connection.Status
   func hold(_ pairing: Pairing)
   func redialNow()
   /// One frame; `done` is told once it went, or could not go.

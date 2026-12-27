@@ -10,11 +10,11 @@ import { Link, said, type Hello, type LinkState } from "./link.js";
 import { isChallenge } from "@kos/browser/frames";
 import { HandFrames } from "./handframes.js";
 import { Lines } from "./lines.js";
-import { linkWords, needsPairing, type LineOf } from "./linkwords.js";
+import { cureOf, linkWords, needsPairing, type LineOf } from "./linkwords.js";
 import { CURSOR } from "./cursorlook.js";
 import { installOverlay } from "./overlay.js";
 import { aimOf, middleOf } from "./pointer.js";
-import { adding, readPairings, removing, replacedBy, shownOf, type Paired } from "./pairings.js";
+import { adding, movedTo, readPairings, removing, replacedBy, shownOf, type Paired } from "./pairings.js";
 import { checkCommand, checkFrameCommand, forwarded, isKosPage, isWebPage, isWebUrl, Worlds } from "./relay.js";
 import { GRACE_MS, Session } from "./session.js";
 import { DEFAULTS, DEFAULT_HIDDEN, asksFirst, isHidden, readSettings, siteOf, themeOf } from "./settings.js";
@@ -507,6 +507,20 @@ describe("the KOS this Chrome is paired with", () => {
   });
 });
 
+describe("a KOS at another address", () => {
+  const home: Paired = { url: "https://kos.example.ts.net", device: "d1", hostKey: "k", name: "Chrome" };
+  const work: Paired = { url: "https://kos.work.ts.net", device: "d2", hostKey: "w", name: "Chrome" };
+
+  it("is the same pairing, at the address typed", () => {
+    expect(movedTo("d1", "kos.example.ts.net:4317", [home, work])).toEqual({ ...home, url: "http://kos.example.ts.net:4317" });
+  });
+
+  it("is refused where it is no move, or not an address", () => {
+    for (const text of ["https://KOS.example.ts.net/", work.url, "http://example.com", "kos-device://pair?url=https://a.example&code=K7QX-M2PA"]) expect(() => movedTo("d1", text, [home, work]), text).toThrow();
+    expect(() => movedTo("d9", "https://a.example", [home, work])).toThrow();
+  });
+});
+
 describe("a KOS's line in words", () => {
   const line = (over: Partial<LineOf>): LineOf => ({ host: "127.0.0.1:4317", name: "Chrome on macOS", link: "online", held: false, askFirst: true, ...over });
 
@@ -521,6 +535,8 @@ describe("a KOS's line in words", () => {
     expect(linkWords(line({}))).toEqual({ word: "Connected", tone: "ok", detail: "As Chrome on macOS · asks here first" });
     expect(linkWords(line({ link: "connecting" })).word).toBe("Connecting");
     expect(linkWords(line({ link: "offline" }))).toMatchObject({ word: "Can't reach KOS", detail: "No answer from 127.0.0.1:4317. Trying again." });
+    expect(linkWords(line({ link: "not-there" }))).toEqual({ word: "Not there", tone: "warn", detail: "127.0.0.1:4317 answers, but KOS is not there." });
+    expect([cureOf(line({ link: "not-there" })), cureOf(line({ link: "unpaired" })), cureOf(line({ link: "offline" })), cureOf(line({ link: "not-there", held: true }))]).toEqual(["Change address", "Pair again", undefined, undefined]);
     const unpaired = line({ link: "unpaired", detail: "Bad signature: not signed by the key this device paired with; pair again." });
     expect(linkWords(unpaired)).toMatchObject({ word: "Not paired", tone: "danger", detail: unpaired.detail });
     expect(needsPairing(unpaired)).toBe(true);

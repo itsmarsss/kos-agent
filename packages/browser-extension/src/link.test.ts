@@ -147,6 +147,30 @@ describe("a KOS's line, read in order", () => {
     }
   });
 
+  it("says when something else answers where KOS was, through the tries after it, until KOS does", async () => {
+    vi.stubGlobal("WebSocket", FakeSocket);
+    let up = true;
+    vi.stubGlobal("fetch", async (_: string, init: RequestInit) => {
+      if (!up || init.mode !== "no-cors") throw new TypeError("Failed to fetch");
+      return Response.error();
+    });
+    const states: string[] = [];
+    const link = new Link({ url: "https://kos.example", device: "dev_a", onUpdate: () => undefined, hostKey: "k", keys: {} as CryptoKeyPair, hello: () => ({}) as Hello, onCall: async () => ({}), onState: (s) => void states.push(s), onFace: () => undefined, onTheme: () => undefined });
+    link.start();
+    FakeSocket.made[0]!.onclose!({ code: 1006, reason: "" });
+    await vi.waitFor(() => expect(states).toEqual(["connecting", "offline", "not-there"]));
+    link.start();
+    FakeSocket.made[1]!.onclose!({ code: 1006, reason: "" });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(states.at(-1)).toBe("not-there");
+    expect(states).toHaveLength(3);
+    up = false;
+    link.start();
+    FakeSocket.made[2]!.onclose!({ code: 1006, reason: "" });
+    await vi.waitFor(() => expect(states.at(-1)).toBe("offline"));
+    link.stop();
+  });
+
   it("keeps a host that could not prove it is KOS refused, and out of the minute's round", async () => {
     const { link, ws, states } = await welcomed(false);
     ws.onclose!({ code: 1008, reason: "not KOS" });

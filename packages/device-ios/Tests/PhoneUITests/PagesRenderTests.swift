@@ -171,6 +171,9 @@ extension RenderTests {
        "memory":{"claims":48,"unread":0,"extraction":true,"decisions":0,"jobs":[]}}
       """#)
     try renderPage("overview") { Tabbed(tab: .more, badges: [.inbox: 3, .more: 1]) { OverviewScreen(overview: phone.board.overview, glance: phone.glance, calendar: phone.board.calendar) } }
+    let paired = Phone.preview(paired: Self.pairedAt("https://kos.example.ts.net"))
+    try render("address", only: ["390"]) { AddressSheet(phone: paired) {}.background(Theme.panel) }
+    try render("settings-paired", only: ["390"]) { Tabbed(tab: .more) { SettingsScreen(phone: paired, reader: paired.reader) } }
     try render("settings", only: ["390"]) { Tabbed(tab: .more) { SettingsScreen(phone: phone, reader: phone.reader) } }
   }
 

@@ -29,6 +29,17 @@ public struct Pairing: Codable, Equatable, Sendable {
   public func signingKey() throws -> DeviceKey { try DeviceKey(raw: deviceKey) }
   public func pinnedHostKey() throws -> HostKey { try HostKey(base64: hostKey) }
 
+  /// The same pairing with its KOS at another address. The certificate pinned is the local network's alone: anywhere
+  /// else the system's own checks decide, and the KOS there still proves its key.
+  public func moved(to address: KOSAddress) -> Pairing {
+    Pairing(
+      deviceId: deviceId, address: address.base.absoluteString, hostKey: hostKey, deviceKey: deviceKey, name: name,
+      pin: address.isLocalNetwork ? pin : nil)
+  }
+
+  /// Its KOS's address as the owner reads it.
+  public var shownAddress: String { (try? kosAddress().display) ?? address }
+
   /// The KOS this pairs with, as one address however it was typed.
   public var kos: String { (try? kosAddress().base.absoluteString) ?? address }
 }
@@ -52,6 +63,20 @@ public enum Pairings {
   /// The pairings `new` takes the place of: the same KOS, or the same device id.
   public static func replaced(by new: Pairing, in list: [Pairing]) -> [Pairing] {
     list.filter { $0.kos == new.kos || $0.deviceId == new.deviceId }
+  }
+
+  /// The pairing `deviceId` as it would be at an address the owner typed; refused where it would be no move.
+  public static func moving(_ deviceId: String, to text: String, in list: [Pairing]) throws -> Pairing {
+    guard let old = list.first(where: { $0.deviceId == deviceId }) else { throw DeviceError.badRequest("That KOS is not paired here any more.") }
+    let moved = old.moved(to: try KOSAddress(text))
+    if moved.kos == old.kos { throw DeviceError.badRequest("That is its address now.") }
+    if list.contains(where: { $0.kos == moved.kos }) { throw DeviceError.badRequest("Another pairing here has that address.") }
+    return moved
+  }
+
+  /// `list` with a pairing in place of the one of the same device id.
+  public static func replacing(_ moved: Pairing, in list: [Pairing]) -> [Pairing] {
+    list.map { $0.deviceId == moved.deviceId ? moved : $0 }
   }
 
   public static func removing(_ deviceId: String, from list: [Pairing]) -> [Pairing] {

@@ -173,6 +173,28 @@ struct HiddenAppsTests {
     #expect(kept.keeper().hiddenApps == HiddenApps.standard + ["com.apple.mail"])
   }
 
+  @Test("a paired Mac with no rules comes up paused at every launch until the owner ends it, and then no more")
+  func missingRules() {
+    let kept = Kept()
+    #expect(kept.keeper().rules.paused)
+    #expect(kept.keeper().rules.paused && kept.saves == 0)
+    var keeper = kept.keeper()
+    let ended = keeper.change { $0.paused = false }
+    #expect(ended && !keeper.rules.paused)
+    for _ in 0..<3 { #expect(!kept.keeper().rules.paused) }
+    // Taken away after all that, they pause it again.
+    kept.item = nil
+    #expect(kept.keeper().rules.paused)
+  }
+
+  @Test("rules written before the first pairing is kept are there at the next launch, not paused")
+  func beforeTheFirstPairing() {
+    let kept = Kept()
+    var keeper = kept.keeper(paired: false)
+    keeper.keep()
+    #expect(!kept.keeper(paired: true).rules.paused)
+  }
+
   @Test("compare whatever the case, and are listed once")
   func compare() {
     #expect(HiddenApps.once(["com.Apple.Mail", "com.apple.mail", "a.b"]) == ["com.Apple.Mail", "a.b"])

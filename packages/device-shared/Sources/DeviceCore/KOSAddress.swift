@@ -31,6 +31,7 @@ public struct KOSAddress: Equatable, Sendable {
       throw DeviceError.badRequest("The address must start with https:// or http://.")
     }
     parts.scheme = scheme
+    parts.host = host
     parts.query = nil
     parts.fragment = nil
     while parts.path.hasSuffix("/") { parts.path.removeLast() }

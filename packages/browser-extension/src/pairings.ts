@@ -9,6 +9,8 @@
 
 import { readDashboardTheme, readDrawing, type DashboardTheme, type FaceDrawing } from "@kos/shared";
 
+import { kosAddress } from "./address.js";
+
 export interface Paired {
   url: string;
   /** This Chrome's device id in that KOS. */
@@ -62,6 +64,16 @@ export function adding(next: Paired, list: readonly Paired[]): Paired[] {
   const at = list.findIndex((p) => old.has(p.device));
   if (at < 0) return [...list, next];
   return list.flatMap((p, i) => (i === at ? [next] : old.has(p.device) ? [] : [p]));
+}
+
+/** The pairing `device` as it would be at an address the owner typed, itself otherwise: refused where it would be no move. */
+export function movedTo(device: string, address: string, list: readonly Paired[]): Paired {
+  const old = list.find((p) => p.device === device);
+  if (!old) throw new Error("That KOS is not paired here any more.");
+  const moved = { ...old, url: kosAddress(address) };
+  if (kosOf(moved) === kosOf(old)) throw new Error("That is its address now.");
+  if (list.some((p) => kosOf(p) === kosOf(moved))) throw new Error("Another pairing here has that address.");
+  return moved;
 }
 
 export function removing(device: string, list: readonly Paired[]): Paired[] {

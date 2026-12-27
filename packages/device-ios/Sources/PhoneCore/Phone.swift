@@ -200,8 +200,55 @@ public final class Phone: ObservableObject {
 
   // MARK: The line
 
+  /// KOS is at another address now, as the owner typed it: taken once the KOS there proves the key kept at pairing,
+  /// else the old one stays. Why it was not, or nil.
+  public func changeAddress(_ text: String) async -> String? {
+    guard let old = paired else { return nil }
+    let moved: Pairing
+    let address: KOSAddress
+    do {
+      moved = try Pairings.moving(old.deviceId, to: text, in: [old])
+      address = try moved.kosAddress()
+    } catch {
+      return (error as? DeviceError)?.message ?? error.localizedDescription
+    }
+    let trial = newLine()
+    if let refused = await trial.start(proving: moved).refuses(address) {
+      trial.stop()
+      // KOS lets one line of a device's go for another, this one too if it got that far.
+      if paired == old, !chat.online { line?.redialNow() }
+      return refused
+    }
+    guard paired == old else {
+      trial.onStatus = nil
+      trial.stop()
+      return nil
+    }
+    do {
+      try vault.save([moved])
+    } catch {
+      trial.onStatus = nil
+      trial.stop()
+      line?.redialNow()
+      return (error as? DeviceError)?.message ?? error.localizedDescription
+    }
+    line?.stop()
+    line = trial
+    paired = moved
+    status(.connecting)
+    status(trial.status)
+    return nil
+  }
+
   private func dial(_ pairing: Pairing) {
     line?.stop()
+    let line = newLine()
+    self.line = line
+    chat.link = .connecting
+    line.start(pairing)
+  }
+
+  private func newLine() -> Line {
     let line = makeLine()
     line.state = { .phone }
     line.onStatus = { [weak self] status in self?.status(status) }
@@ -210,9 +257,7 @@ public final class Phone: ObservableObject {
     line.onFace = { [weak self] face in self?.faced(face) }
     line.onTheme = { [weak self] theme in self?.themed(theme) }
     line.onUpdate = { [weak self] notice in self?.update = notice }
-    self.line = line
-    chat.link = .connecting
-    line.start(pairing)
+    return line
   }
 
   private func status(_ status: Connection.Status) {
@@ -596,6 +641,7 @@ extension LinkState {
     case .connecting: self = .connecting
     case .connected: self = .connected
     case .offline(let why): self = .offline(why)
+    case .notThere: self = .notThere
     case .untrusted: self = .untrusted
     case .addressRefused: self = .addressRefused
     case .replaced: self = .replaced

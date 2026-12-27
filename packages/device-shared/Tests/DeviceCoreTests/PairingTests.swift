@@ -36,4 +36,28 @@ struct PairingTests {
     let work = pairing("d2", "https://kos.work.ts.net")
     #expect(Pairings.removing("d1", from: [home, work]) == [work])
   }
+
+  @Test func aKOSAtAnotherAddressIsTheSamePairing() throws {
+    let home = pairing("d1", "https://kos.example.ts.net")
+    let work = pairing("d2", "https://kos.work.ts.net")
+    let moved = try Pairings.moving("d1", to: "kos.example.ts.net:4317", in: [home, work])
+    #expect((moved.deviceId, moved.hostKey, moved.deviceKey, moved.name) == (home.deviceId, home.hostKey, home.deviceKey, home.name))
+    #expect(moved.address == "http://kos.example.ts.net:4317")
+    #expect(Pairings.replacing(moved, in: [home, work]) == [moved, work])
+  }
+
+  @Test func whatIsNoMoveIsRefused() {
+    let home = pairing("d1", "https://kos.example.ts.net")
+    let work = pairing("d2", "https://kos.work.ts.net")
+    for text in ["https://KOS.example.ts.net/", "https://kos.work.ts.net", "http://example.com", "", "kos-device://pair?url=https://a.example&code=K7QX-M2PA"] {
+      #expect(throws: DeviceError.self, "\(text)") { try Pairings.moving("d1", to: text, in: [home, work]) }
+    }
+    #expect(throws: DeviceError.self) { try Pairings.moving("d9", to: "https://a.example", in: [home, work]) }
+  }
+
+  @Test func theLocalNetworksCertificateIsHeldToThereAlone() throws {
+    let lan = Pairing(deviceId: "d1", address: "https://192.168.1.20:4319", hostKey: "k", deviceKey: Data(), name: "iPhone", pin: "p")
+    #expect(try Pairings.moving("d1", to: "https://192.168.1.31:4319", in: [lan]).pin == "p")
+    #expect(try Pairings.moving("d1", to: "https://kos.example.ts.net", in: [lan]).pin == nil)
+  }
 }

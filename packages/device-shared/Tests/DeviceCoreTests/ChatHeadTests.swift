@@ -47,6 +47,13 @@ struct ChatHeadTests {
     #expect(Set(rows.map(\.link)) == Set(ChatHead.Link.allCases))
   }
 
+  @Test("a Mac whose owner paused KOS says so, unless KOS is out of reach")
+  func pausedHere() {
+    let row = ChatHead.row(.init(waiting: 1, pausedHere: true))
+    #expect(row.line == "Paused on this Mac" && row.tone == .warn && row.hand == 1)
+    #expect(ChatHead.row(.init(link: .away, pausedHere: true)).line == ChatHead.Words.away)
+  }
+
   @Test("its words and sizes are the table's")
   func wordsAndLook() throws {
     typealias W = ChatHead.Words

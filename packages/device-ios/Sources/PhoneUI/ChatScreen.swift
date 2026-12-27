@@ -21,7 +21,7 @@ public struct ChatScreen: View {
   @Environment(\.showTab) private var showTab
 
   enum Sheet: String, Identifiable {
-    case ask, chats
+    case ask, chats, address
     var id: String { rawValue }
   }
 
@@ -37,7 +37,12 @@ public struct ChatScreen: View {
         ChatHeadButton(symbol: "square.and.pencil", label: ChatHead.Words.newChat) { chat.say("/new") }.disabled(!chat.usable)
       }
       Hairline()
-      if let line = LineBanner.words(chat) { LineBanner(words: line, pairAgain: LineBanner.pairs(chat.link) ? { phone.pairing.pairAgain() } : nil) }
+      if let line = LineBanner.words(chat, at: phone.paired?.shownAddress) {
+        LineBanner(
+          words: line,
+          mend: LineBanner.pairs(chat.link) ? ("Pair again", { phone.pairing.pairAgain() })
+            : chat.link == .notThere ? ("Change address", { open(.address) }) : nil)
+      }
       Thread(chat: chat, toEnd: toWaiting, review: { open(.ask) })
         // An artifact KOS names in its words opens here at a tap, to read.
         .environment(\.chatOpensArtifacts, true)
@@ -88,6 +93,8 @@ public struct ChatScreen: View {
     case .ask:
       ApprovalSheet(chat: chat) { sheet = nil }
         .presentationDetents([.medium, .large])
+    case .address:
+      AddressSheet(phone: phone) { sheet = nil }
     case .chats:
       ChatPicker(chat: chat, shelf: phone.artifacts) { id in
         sheet = nil
@@ -140,14 +147,15 @@ struct HeaderButton: View {
 /// What the owner is to do about a KOS that answers and cannot be talked to, in a line under the header; the header says the rest.
 struct LineBanner: View {
   let words: String
-  /// Pairing again is what mends it.
-  var pairAgain: (() -> Void)?
+  /// What mends it, when the owner can.
+  var mend: (words: String, act: () -> Void)?
 
   static func pairs(_ link: LinkState?) -> Bool { link == .untrusted || link == .addressRefused }
 
-  static func words(_ chat: ChatModel) -> String? {
+  static func words(_ chat: ChatModel, at address: String?) -> String? {
     if chat.silent { return "This KOS cannot talk to phones yet. Update KOS and restart it." }
     switch chat.link {
+    case .notThere: return "\(address ?? "Something") answers, but KOS is not there."
     case .untrusted: return "Something answered that is not your KOS. Nothing was sent to it."
     case .addressRefused: return "The saved address is not allowed."
     case .replaced: return "Another copy of this app took the line."
@@ -161,8 +169,8 @@ struct LineBanner: View {
       Dot(Theme.warn)
       Text(words).font(.kos(.detail)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
       Spacer(minLength: 0)
-      if let pairAgain {
-        Button("Pair again", action: pairAgain).buttonStyle(KOSButtonStyle(.secondary, small: true))
+      if let mend {
+        Button(mend.words, action: mend.act).buttonStyle(KOSButtonStyle(.secondary, small: true))
           // A finger's height, none of it drawn.
           .padding(.vertical, 10).contentShape(Rectangle()).padding(.vertical, -10)
       }
@@ -170,6 +178,32 @@ struct LineBanner: View {
     .padding(.horizontal, 16)
     .padding(.vertical, 8)
     .background(Theme.panel)
-    .accessibilityElement(children: pairAgain == nil ? .combine : .contain)
+    .accessibilityElement(children: mend == nil ? .combine : .contain)
+  }
+}
+
+/// Where KOS is now, typed by the owner: the same pairing, once the KOS there proves itself.
+struct AddressSheet: View {
+  let phone: Phone
+  let done: () -> Void
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 16) {
+      Text("KOS address").font(.kos(.title, .semibold)).accessibilityAddTraits(.isHeader)
+      ChangeAddress(phone.paired?.address ?? "", labelled: false, large: true, cancel: done) { text in
+        let refused = await phone.changeAddress(text)
+        if refused == nil { done() }
+        return refused
+      }
+      .autocorrectionDisabled()
+      #if os(iOS)
+      .textInputAutocapitalization(.never)
+      .keyboardType(.URL)
+      #endif
+    }
+    .padding(20)
+    .padding(.top, 4)
+    .frame(maxHeight: .infinity, alignment: .top)
+    .presentationDetents([.height(220)])
   }
 }

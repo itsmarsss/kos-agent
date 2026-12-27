@@ -64,6 +64,11 @@ is made by `build.mjs` from the bundles). While KOS works in that Chrome the
 pages are drawn all the same, for Stop and Hand back, and an ask's window
 always is, for Allow and Deny: a reload would end either.
 
+Loaded again from the same folder, or updated in it, the extension keeps its
+id, its keys and its pairings. Chrome names an unpacked extension by its
+folder's path, so from a folder that was moved it is another one, paired with
+nothing: put the folder back, or pair again.
+
 ### The side panel
 
 The panel button in the popup opens a chat with KOS beside your tabs, as

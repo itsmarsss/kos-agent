@@ -89,6 +89,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     model.actions.reconnect = { [unowned self] id in lines[id]?.redialNow() }
     model.actions.connect = { [unowned self] id in connect(id) }
     model.actions.disconnect = { [unowned self] id in disconnect(id) }
+    model.actions.changeAddress = { [unowned self] id, text in await changeAddress(id, to: text) }
     model.actions.setAskFirst = { [unowned self] id, on in setAskFirst(on, for: id) }
     model.actions.retryKeychain = { [unowned self] in
       loadPairings()
@@ -156,6 +157,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     chat.going = { [unowned self] in controller.live != nil || controller.asking != nil || chat.model.busy }
     chat.stopSaid = { [unowned self] in ownerStop.everything() }
     chat.pausedHere = { [unowned self] in settings.pausedHere }
+    chat.model.endPause = { [unowned self] in
+      setPausedHere(false)
+      if let problem = home.model.pauseProblem { chat.model.error = problem }
+    }
     chat.voice.allow = { Self.openVoiceSettings() }
     chat.voice.onlyStopInSession = settings.onlyStopInSession
     controller.onOwnerHand = { [unowned self] in chat.ownerTookOver() }
@@ -306,6 +311,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       for paired in saved where lines[paired.deviceId] == nil {
         pairings.append(paired)
         let line = line(for: paired)
+        lines[paired.deviceId] = line
         if settings.connectWhenOpened { line.start(paired) } else { line.hold(paired) }
       }
     } catch let error as DeviceError {
@@ -349,7 +355,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       if case .connected = status { lastState[id] = currentState(for: id) }
       changed()
     }
-    lines[id] = line
     return line
   }
 
@@ -381,6 +386,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private func adopt(_ paired: Pairing) {
     let replaced = Pairings.replaced(by: paired, in: pairings)
     let next = Pairings.adding(paired, to: pairings)
+    // Before the pairing: a Mac that has one and no rules had them taken away, and comes up paused.
+    settings.keepRules()
     do {
       try PairingStore.save(next)
     } catch let error as DeviceError {
@@ -399,11 +406,58 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       FaceStore.forget(old.deviceId)
     }
     pairings = next
-    settings.keepRules()
     settings.setAskFirst(askFirst, for: paired.deviceId)
-    line(for: paired).start(paired)
+    let line = line(for: paired)
+    lines[paired.deviceId] = line
+    line.start(paired)
     Log.app.notice("paired with \(paired.kos, privacy: .public)\(replaced.isEmpty ? "" : ", in place of the old pairing", privacy: .public)")
     changed()
+  }
+
+  /// That KOS is at another address now, as the owner typed it: the same pairing, taken once the KOS there proves the
+  /// key kept at pairing, else the old address stays. Why it was not taken, or nil.
+  private func changeAddress(_ id: String, to text: String) async -> String? {
+    guard let old = pairing(id) else { return nil }
+    let moved: Pairing
+    let address: KOSAddress
+    do {
+      moved = try Pairings.moving(id, to: text, in: pairings)
+      address = try moved.kosAddress()
+    } catch {
+      return (error as? DeviceError)?.message ?? error.localizedDescription
+    }
+    let trial = line(for: moved)
+    let onDrop = trial.onDrop
+    trial.onDrop = nil
+    if let refused = await trial.start(proving: moved).refuses(address) {
+      trial.stop()
+      // KOS lets one line of a device's go for another, this one too if it got that far.
+      if lines[id]?.status == .replaced { lines[id]?.redialNow() }
+      Log.pairing.notice("\(Self.name(old), privacy: .public): stays at its address")
+      return refused
+    }
+    var problem: String?
+    if pairing(id) == old {
+      let next = Pairings.replacing(moved, in: pairings)
+      do {
+        try PairingStore.save(next)
+        pairings = next
+      } catch {
+        problem = (error as? DeviceError)?.message ?? error.localizedDescription
+      }
+    }
+    guard pairing(id) == moved else {
+      trial.onStatus = nil
+      trial.stop()
+      lines[id]?.redialNow()
+      return problem
+    }
+    lines[id]?.stop()
+    lines[id] = trial
+    trial.onDrop = onDrop
+    Log.pairing.notice("\(Self.name(old), privacy: .public) is at \(address.display, privacy: .public) now")
+    trial.onStatus?(trial.status)
+    return nil
   }
 
   private func confirmUnpair(_ id: String) {
@@ -472,6 +526,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   /// The menu's icon and the window follow every line, the session and the pairings.
   private func changed() {
     chat.model.kosChoices = pairings.map { .init(id: $0.deviceId, name: Self.name($0)) }
+    chat.model.pausedHere = settings.pausedHere
     chat.refresh()
     followCalendar()
     let model = home.model
@@ -625,6 +680,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     case .connecting: return .connecting
     case .connected: return .connected
     case .offline(let why): return .offline(why)
+    case .notThere: return .notThere
     case .untrusted: return .untrusted
     case .addressRefused: return .addressRefused
     case .replaced: return .replaced

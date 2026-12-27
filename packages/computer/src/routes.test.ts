@@ -125,7 +125,11 @@ describe("the device routes", () => {
 
   it("say so when computer use is switched off", async () => {
     const routes = deviceRoutes(() => undefined, (id) => id);
-    expect(await routes.handle({ method: "GET", path: PREFIX })).toMatchObject({ status: 503 });
+    const off = await routes.handle({ method: "GET", path: PREFIX });
+    expect(off).toMatchObject({ status: 503 });
+    expect(off).not.toHaveProperty("headers");
+    // KOS for Chrome reads it on the open route, from its own origin, to tell KOS from a page that is not.
+    expect(await routes.handle({ method: "POST", path: `${PREFIX}/pair`, body: {} })).toMatchObject({ status: 503, headers: { "access-control-allow-origin": "*" } });
   });
 });
 
