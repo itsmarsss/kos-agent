@@ -214,6 +214,9 @@ export function IconButton({ label, tone, lit, className, title, type = "button"
   return <m.button type={type} className={cls} aria-label={label} title={title ?? label} {...(lit === undefined ? {} : { "aria-pressed": lit })} {...rest} />;
 }
 
+/** The page's, not a row's: there is one microphone, and the room it learned is the same at the next listening. */
+const heardBars = new VoiceBars();
+
 /**
  * Listening: the microphone's own level over the last moments (`VoiceBars`), the newest bar at the right. Flat while
  * not `on`, under reduced motion, and where the level cannot be had (micmeter.ts).
@@ -225,10 +228,9 @@ export function ListeningBars({ on, level }: { on: boolean; /** The level now, a
   const moves = useReducedMotionConfig() !== true && on && level !== undefined;
   useEffect(() => {
     if (!moves) return;
-    const bars = new VoiceBars();
     const all = [...row.current!.children] as HTMLElement[];
     const timer = setInterval(() => {
-      bars.heights(performance.now(), read.current?.() ?? 0).forEach((height, i) => (all[i]!.style.height = `${height}px`));
+      heardBars.heights(performance.now(), read.current?.() ?? 0).forEach((height, i) => (all[i]!.style.height = `${height}px`));
     }, VOICE_BARS.stepMs);
     return () => {
       clearInterval(timer);

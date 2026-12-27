@@ -64,5 +64,8 @@ describe("the listening bars", () => {
     expect(bars.heights(3 * stepMs, 0).slice(3)[0]).toBeCloseTo(first[0]!);
     // Out of sight for longer than they hold: nothing old is drawn as new.
     expect(bars.heights(60_000, 0).every((h) => h === flat)).toBe(true);
+    // The clock set back: they go on from there.
+    bars.heights(10_000, 0.1);
+    expect(bars.heights(10_000 + stepMs, 0.1)[0]).toBeGreaterThan(flat);
   });
 });

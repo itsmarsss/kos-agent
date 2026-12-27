@@ -25,9 +25,10 @@ export class VoiceBars {
 
   /** The bars' heights at `now` (ms), the newest first, `rms` being the level now. */
   heights(now: number, rms: number): number[] {
-    this.at ??= now - B.stepMs;
-    let steps = Math.floor((now - this.at) / B.stepMs);
-    this.at += Math.max(0, steps) * B.stepMs;
+    // A clock set back: from there on.
+    const from = Math.min(this.at ?? now - B.stepMs, now);
+    let steps = Math.floor((now - from) / B.stepMs);
+    this.at = from + steps * B.stepMs;
     // Longer than all of them unseen: nothing is known of what was missed.
     if (steps > B.count) {
       this.levels.fill(0);

@@ -32,6 +32,18 @@ it("draws the microphone's own level, and is flat in silence", () => {
   expect(Math.max(...heights().map(parseFloat))).toBeLessThan(VOICE_BARS.flat + 0.1);
 });
 
+it("knows the room again at the next listening", () => {
+  const fan = 0.03;
+  const { unmount } = render(<ListeningBars on level={() => fan} />);
+  pass(5);
+  expect(parseFloat(heights()[0]!)).toBeGreaterThan(8);
+  pass(600);
+  unmount();
+  render(<ListeningBars on level={() => fan} />);
+  pass(5);
+  expect(Math.max(...heights().map(parseFloat))).toBeLessThan(VOICE_BARS.flat + 0.5);
+});
+
 it("is flat and still while not on, where no level is known, and under reduced motion", () => {
   const loud = (): number => 0.5;
   const { rerender } = render(<ListeningBars on={false} level={loud} />);
