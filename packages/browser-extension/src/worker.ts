@@ -1923,11 +1923,16 @@ async function hand(tab: number, give: boolean): Promise<void> {
 
 // The side panel.
 
-/** Which panel takes the words KOS gives back: the last they went from, where it is open on that chat still, or else one that is. */
+/** Whether a status gives words back: KOS says an id for them, and one from before that the words as they stood. */
+const givesBack = (method: string, params: Record<string, unknown>): boolean => method === "chat.status" && typeof params["error"] === "string" && (typeof params["back"] === "string" || typeof params["unread"] === "string");
+
+/** Which panel takes the words KOS gives back: the last they went from, where it is open on that chat still, or else one that is, or that shows that KOS at all. */
 function takerOf(params: Record<string, unknown>, origin: string): Panel | undefined {
   const chat = typeof params["chat"] === "string" ? params["chat"] : undefined;
-  const showing = [...panels].filter((p) => p.kos === origin && (chat === undefined || p.conversation === undefined || p.conversation === chat));
-  return sentFrom.take(origin, chat, str(params["said"]), showing) ?? showing[0];
+  const on = [...panels].filter((p) => p.kos === origin);
+  const showing = on.filter((p) => chat === undefined || p.conversation === undefined || p.conversation === chat);
+  const among = showing.length ? showing : on;
+  return sentFrom.take(origin, chat, str(params["said"]), among) ?? among[0];
 }
 
 /**
@@ -1939,7 +1944,10 @@ function toPanels(method: string, params: Record<string, unknown>, origin: strin
   const shown = method === "chat.show" && typeof params["conversation"] === "string" ? params["conversation"] : undefined;
   if (shown !== undefined && Array.isArray(params["messages"])) sentFrom.show(origin, shown, params["messages"].map(record).flatMap((m) => (m["role"] === "you" ? [str(m["text"])] : [])));
   // Words given back are one message's, so they go in one panel's box.
-  const taker = method === "chat.status" && typeof params["unread"] === "string" ? takerOf(params, origin) : undefined;
+  const back = givesBack(method, params);
+  const taker = back ? takerOf(params, origin) : undefined;
+  // Nobody to put them in a box: KOS keeps them, and says them again as a panel opens on it.
+  if (back && !taker) throw new CallError("no_panel", "no side panel shows this KOS");
   for (const panel of panels) {
     if (panel.kos !== origin) continue;
     const moved = shown !== undefined && shown !== panel.conversation;
@@ -1986,17 +1994,19 @@ async function fromPanel(panel: Panel, message: Record<string, unknown>): Promis
       return choose(panel, str(message["id"]));
     case "send": {
       const text = str(message["text"]).trim();
-      const link = panel.kos ? links.get(panel.kos) : undefined;
+      // The KOS the panel showed when Send was pressed: another may be picked by now, or while this waits.
+      const to = str(message["kos"]) || panel.kos;
+      const link = to ? links.get(to) : undefined;
       if (!text) return;
       if (!link?.online) throw new Error("KOS is not connected. Connect it from the KOS icon.");
       // The chat the panel showed when Send was pressed, null for none: another may be shown by now, here or at KOS.
       const named = message["chat"] === null || typeof message["chat"] === "string" ? { chat: message["chat"] } : {};
-      const chat = "chat" in named ? (named.chat ?? undefined) : panel.conversation;
-      if (panel.kos) sentFrom.went(panel, panel.kos, chat, text);
+      const chat = "chat" in named ? (named.chat ?? undefined) : to === panel.kos ? panel.conversation : undefined;
+      if (to) sentFrom.went(panel, to, chat, text);
       // The session is paused for these very words, so they were heard during it, whether or not the panel knew of it yet.
       const during = message["duringSession"] === true || (worksFor(panel) && voiceHold.holding);
       // Said beside a tab while the panel's chat works in this Chrome: that tab is where KOS works now.
-      if (session && owner === panel.kos && session.info.conversation === chat) {
+      if (session && owner === to && session.info.conversation === chat) {
         const there = await besideTab(panel);
         if (there?.id !== undefined && there.id !== beside) {
           beside = there.id;
@@ -2018,8 +2028,8 @@ async function fromPanel(panel: Panel, message: Record<string, unknown>): Promis
       // when the panel says they were typed: words a microphone heard may be the room's, and a send that does not
       // say lifts nothing.
       // Nor does /trust: it loosens one thing, not two.
-      if (panel.kos && message["typed"] === true && !/^\/trust\b/.test(text)) {
-        stops = { ...stops, saidAt: { ...stops.saidAt, [panel.kos]: Date.now() } };
+      if (to && message["typed"] === true && !/^\/trust\b/.test(text)) {
+        stops = { ...stops, saidAt: { ...stops.saidAt, [to]: Date.now() } };
         await saveStops();
       }
       // Heard by the microphone, not typed: KOS reads no command in it, and it lifts no Stop above.
@@ -2278,7 +2288,7 @@ chrome.runtime.onConnect.addListener((port) => {
   port.onMessage.addListener((message: Record<string, unknown>) => {
     const done = ready.then(() => fromPanel(panel, message));
     if (message["type"] === "send") panel.sending = done.catch(() => undefined);
-    void done.catch((err: unknown) => port.postMessage({ type: "error", message: err instanceof Error ? err.message : String(err), ...(message["type"] === "send" ? { said: message["text"], chat: message["chat"] } : {}) }));
+    void done.catch((err: unknown) => port.postMessage({ type: "error", message: err instanceof Error ? err.message : String(err), ...(message["type"] === "send" ? { said: message["text"], chat: message["chat"], kos: message["kos"] } : {}) }));
   });
   port.onDisconnect.addListener(() => {
     panels.delete(panel);

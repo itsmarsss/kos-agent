@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { DeviceStore } from "@kos/computer";
-import { AuditLog, Workspace } from "@kos/harness";
+import { AuditLog, isKernelTable, Workspace } from "@kos/harness";
 
 import { runHost, type RunningHost } from "./host.js";
 import { portFree } from "./porttaken.js";
@@ -72,6 +72,10 @@ describe("a host booting after a restart cut a Mac install short", () => {
     try {
       expect(new DeviceStore(ws.db).attempt(device, "b2")).toMatchObject({ outcome: "failed", detail: "KOS restarted during the install" });
       expect(new AuditLog(ws.db).recent().some((r) => r.result === "failed: KOS restarted during the install")).toBe(true);
+      // Every module's tables are made by now: one the sql fence does not name would be some project's.
+      const tables = (ws.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as { name: string }[]).map((t) => t.name);
+      expect(tables).toContain("device_updates");
+      expect(tables.filter((t) => !isKernelTable(t))).toEqual([]);
     } finally {
       ws.close();
     }

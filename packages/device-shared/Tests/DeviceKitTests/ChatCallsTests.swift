@@ -338,6 +338,38 @@ struct ChatCallsTests {
     #expect(model.draft == "two" && !model.draftHeard)
   }
 
+  /// KOS says words given back again until it hears that they are: they come once, known here or not.
+  @Test func wordsGivenBackTwiceComeOnce() throws {
+    let model = ChatModel()
+    try show(model, "c")
+    model.say("one")
+    for status in [
+      #"{"chat":"c","said":"one","error":"why","unread":"one","back":"1"}"#,
+      #"{"chat":"c","said":"two","error":"why","unread":"two","back":"2"}"#,
+      #"{"chat":"z","said":"three","error":"why","gone":true,"back":"3"}"#,
+      #"{"chat":"c","said":"four","error":"why","back":"4"}"#,
+    ] {
+      for _ in 0..<2 { try draw(model, "chat.status", status) }
+    }
+    #expect(model.draft == "one\ntwo\nthree\nfour")
+  }
+
+  /// A KOS the window does not show keeps what it gives back; the rest of what it says is let go.
+  @Test func aKOSNotShownKeepsTheWordsItGivesBack() throws {
+    let (back, status) = try call("chat.status", #"{"chat":"c","said":"one","error":"why","unread":"one","back":"b"}"#)
+    #expect(throws: DeviceError(.noPanel, "No window here shows this KOS.")) { try ChatCalls.unshown(back, as: status) }
+    for (method, params) in [("chat.status", #"{"chat":"c","said":"one","error":"why"}"#), ("chat.status", #"{"chat":"c","story":"› Look"}"#), ("chat.settled", #"{"approval":"4"}"#)] {
+      let (other, known) = try call(method, params)
+      try ChatCalls.unshown(other, as: known)
+    }
+  }
+
+  @Test func whyThenWhereReadsAsTwoSentences() {
+    for (why, said) in [("Stopped", "Stopped."), ("Stopped.", "Stopped."), ("Is that KOS?", "Is that KOS?")] {
+      #expect(VoiceWords.moved("Herbs", why: why) == "\(said) Kept in Herbs.")
+    }
+  }
+
   /// The line drops with words for a chat since left still on their way: they wait in its box.
   @Test func wordsNeverTakenWaitInTheirOwnChat() throws {
     let model = ChatModel()

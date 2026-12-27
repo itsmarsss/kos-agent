@@ -900,6 +900,7 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
       await settles(`${TITLE}.includes("kitchen")`, true, "moved to kitchen");
     };
     const pause = (ms = 60): Promise<void> => until(() => false, ms);
+    const untaken = (says: string): Promise<void> => settles(`document.body.innerText.includes(${JSON.stringify(says)})`, true, "given back unanswered");
     // Each way out: what KOS does once the words went from Garden, what is said of it, and where they are then.
     const ways: { name: string; walk: (words: string) => Promise<unknown>; says?: string; garden?: string; kitchen?: string }[] = [
       { name: "sent, the chat left", walk: async (said) => (await status({ chat: "garden", said, taken: true }), await show("kitchen")) },
@@ -911,6 +912,10 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
       { name: "the chat gone after KOS took them", walk: async (said) => (await status({ chat: "garden", said, taken: true }), await moved({ chat: "garden", said, ...gone })), says: gone.error, kitchen: "all" },
       { name: "never taken, the chat left", walk: async () => show("kitchen"), says: "Not sent: kept in garden.", garden: "all" },
       { name: "never taken, though KOS says something else meanwhile", walk: async () => status({ chat: "garden", story: "› Looking", said: "Summarize this page" }), says: "KOS did not take that", garden: "all" },
+      // Back in the box as KOS never answered, and then KOS gives them back as well: once, with why.
+      { name: "never taken, then refused in sight", walk: async (said) => (await untaken("KOS did not take that"), await status({ chat: "garden", said, unread: said, ...unread, back: "l1" })), says: unread.error, garden: "all" },
+      { name: "never taken, then refused, the chat left", walk: async (said) => (await show("kitchen"), await untaken("Not sent: kept in garden."), await status({ chat: "garden", said, unread: said, ...unread, back: "l2" })), says: `${unread.error} Kept in garden.`, garden: "all" },
+      { name: "never taken, then the chat gone", walk: async (said) => (await show("kitchen"), await untaken("Not sent: kept in garden."), await status({ chat: "garden", said, ...gone, back: "l3" })), says: gone.error, kitchen: "all" },
     ];
     const found: unknown[] = [];
     const wanted: unknown[] = [];
@@ -975,6 +980,27 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
     await show("kitchen");
     await settles("document.body.innerText.includes('Not sent: kept in garden.')", true, "never taken, another KOS between");
     expect([await inBox("kitchen"), await inBox("garden")]).toEqual(["", "water the fern"]);
+
+    // Sent right behind the picker, words are for the KOS they were typed to; what the other KOS heard is told apart by its line.
+    await show("garden");
+    await typed("prune the fig");
+    const other: string[] = [];
+    lines.get("dev_two")!.on("message", (data) => other.push(String(data)));
+    const from = count();
+    await read(`(() => { const s = ${PICKER}; s.value = "dev_two"; s.dispatchEvent(new Event("change", { bubbles: true })); document.querySelector("textarea").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); })()`);
+    await until(() => count() > from && other.some((m) => m.includes("chat.open")));
+    expect([events.filter((e) => e.name === "chat.send").at(-1)?.data, other.filter((m) => m.includes("chat.send"))]).toMatchObject([{ chat: "garden", text: "prune the fig" }, []]);
+    expect(await call("chat.show", { conversation: "elsewhere", title: "elsewhere", messages: [], takesChat: true }, lines.get("dev_two")!)).toMatchObject({ ok: true });
+    await settles(`${TITLE}.includes("elsewhere")`, true, "the KOS picked");
+    // Given back while no panel shows their KOS, they are not had: KOS keeps them. Said again they are, once, though said twice,
+    // and whether this panel knows them or they are from before it opened.
+    const figs = { chat: "garden", said: "prune the fig", unread: "prune the fig", ...unread, back: "b1" };
+    const pears = { chat: "orchard", said: "pick the pears", ...gone, back: "b2" };
+    for (const words of [figs, pears]) expect(await status(words)).toMatchObject({ ok: false, error: { code: "no_panel" } });
+    await talkTo("dev_test");
+    await show("kitchen");
+    for (const words of [figs, pears, figs, pears]) expect(await status(words)).toMatchObject({ ok: true });
+    expect([await inBox("kitchen"), await inBox("garden")]).toEqual(["pick the pears", "prune the fig"]);
 
     // Typed on in the chat that is gone: that draft comes along with the words that went.
     await show("garden");

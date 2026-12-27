@@ -1,6 +1,6 @@
 import { KOS_SEED } from "@kos/shared";
 import { Face } from "@kos/kit";
-import { useEffect, useState, type ReactElement, type ReactNode } from "react";
+import { Component, useEffect, useState, type ReactElement, type ReactNode } from "react";
 
 import { CODE } from "./code.js";
 
@@ -21,20 +21,42 @@ async function sameCode(): Promise<boolean> {
   return false;
 }
 
+/** Whether KOS works in this Chrome now, as far as an older worker says. */
+async function atWork(): Promise<boolean> {
+  const state = (await chrome.runtime.sendMessage({ type: "state" }).catch(() => undefined)) as { value?: { session?: unknown } } | undefined;
+  return Boolean(state?.value?.session);
+}
+
 /** Reads the folder again, worker and pages both; a page whose extension was reloaded under it is loaded afresh instead. */
 const reload = (): void => (chrome.runtime?.id ? chrome.runtime.reload() : location.reload());
+
+/** A page beside an older worker, which may say what it cannot read: Reload KOS then, not nothing. */
+class Guarded extends Component<{ children: ReactNode }, { broke: boolean }> {
+  override state = { broke: false };
+  static getDerivedStateFromError(): { broke: boolean } {
+    return { broke: true };
+  }
+  override render(): ReactNode {
+    return this.state.broke ? <Reload /> : this.props.children;
+  }
+}
 
 /**
  * A page of the extension, drawn once its worker is known to run the same
  * code. After a rebuild it is not until the extension is reloaded, and what
  * the two say to each other may no longer read: the page says so, with the
- * button that puts it right.
+ * button that puts it right. Not while KOS works here, nor on an ask's own
+ * page (`ask`): a reload ends either, so Stop and Deny stay at hand.
  */
-export function SameCode({ children }: { children: ReactNode }): ReactElement | null {
-  const [same, setSame] = useState<boolean>();
-  useEffect(() => void sameCode().then(setSame), []);
-  if (same === undefined) return null;
-  if (same) return <>{children}</>;
+export function SameCode({ ask = false, children }: { ask?: boolean; children: ReactNode }): ReactElement | null {
+  const [draws, setDraws] = useState<"page" | "guarded" | "reload">();
+  useEffect(() => void sameCode().then(async (same) => setDraws(same ? "page" : ask || (await atWork()) ? "guarded" : "reload")), [ask]);
+  if (draws === undefined) return null;
+  if (draws === "page") return <>{children}</>;
+  return draws === "guarded" ? <Guarded>{children}</Guarded> : <Reload />;
+}
+
+function Reload(): ReactElement {
   return (
     <main className="reload">
       <div className="empty-state">

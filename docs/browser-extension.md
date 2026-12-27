@@ -53,7 +53,9 @@ Between a rebuild and that reload the pages Chrome opens are the new build's
 and the worker is the old one's. Each page (popup, side panel, consent window)
 asks the worker for its code's id before it draws, and beside another build's
 it shows only Reload KOS, which reloads the extension (`samecode.tsx`; the id
-is made by `build.mjs` from the bundles).
+is made by `build.mjs` from the bundles). While KOS works in that Chrome the
+pages are drawn all the same, for Stop and Hand back, and an ask's window
+always is, for Allow and Deny: a reload would end either.
 
 ### The side panel
 

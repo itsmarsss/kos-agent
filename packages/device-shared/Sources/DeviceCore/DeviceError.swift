@@ -27,6 +27,8 @@ public enum ErrorCode: String, Codable, Sendable {
   case changed
   /// vault.key, vault.unwrap: asked by a KOS that does not run on this Mac.
   case notHere = "not_here"
+  /// chat.status: words given back, and no window shows the chats of the KOS that gives them.
+  case noPanel = "no_panel"
   /// vault.unwrap: the slot was sealed to another Mac's vault key.
   case key
   /// session.begin: the Mac is locked, its displays are asleep, its screen saver is up or another user is in front, or it came

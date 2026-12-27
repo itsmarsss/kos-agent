@@ -118,6 +118,8 @@ public struct ChatStatus: Decodable, Equatable, Sendable {
   public let unread: String?
   /// With `error`: the chat the words named is not there, so they go back to the box in sight.
   public let gone: Bool?
+  /// With `error`: the id of words given back, the same each time they are said, until KOS hears that they are had.
+  public let back: String?
   /// The turn's steps so far; `.some(nil)` when KOS said null, the turn done; nil when it said nothing of them.
   public let story: String??
   /// The story in pieces: how many of its characters (Unicode code points) this device keeps, and what follows them.
@@ -134,7 +136,7 @@ public struct ChatStatus: Decodable, Equatable, Sendable {
   /// The chat read text the owner did not write.
   public let outside: Bool?
 
-  enum CodingKeys: String, CodingKey { case conversation, chat, said, taken, since, command, error, unread, gone, story, keep, more, from, frame, waiting, held, outside }
+  enum CodingKeys: String, CodingKey { case conversation, chat, said, taken, since, command, error, unread, gone, back, story, keep, more, from, frame, waiting, held, outside }
 
   public init(from decoder: Decoder) throws {
     let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -147,6 +149,7 @@ public struct ChatStatus: Decodable, Equatable, Sendable {
     error = try c.decodeIfPresent(String.self, forKey: .error)
     unread = try c.decodeIfPresent(String.self, forKey: .unread)
     gone = try c.decodeIfPresent(Bool.self, forKey: .gone)
+    back = try c.decodeIfPresent(String.self, forKey: .back)
     story = c.contains(.story) ? .some(try c.decodeIfPresent(String.self, forKey: .story)) : nil
     keep = try c.decodeIfPresent(Int.self, forKey: .keep)
     more = try c.decodeIfPresent(String.self, forKey: .more)

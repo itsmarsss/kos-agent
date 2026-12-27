@@ -895,6 +895,16 @@ public final class ChatModel: ObservableObject {
     draft = ""
   }
 
+  /// The words KOS gave back here, by its ids for them, the latest last.
+  private var backs: [String] = []
+
+  /// Whether KOS says this give-back for the first time.
+  func firstBack(_ id: String) -> Bool {
+    if backs.contains(id) { return false }
+    backs = (backs + [id]).suffix(50)
+    return true
+  }
+
   /// A turn as it goes, for the owner's words `said` in `conversation`. `story` is `.some(nil)` when KOS said the turn is done.
   /// Another chat's turn is not this one's: nothing of it is drawn. `command` says KOS took the words as a command; a KOS
   /// from before it said so (nil) took any words starting with "/" as one. `unread`, with `error`: a Stop took the
