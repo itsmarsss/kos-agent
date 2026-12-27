@@ -1,7 +1,7 @@
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ownJail, readyJail } from "../sandbox/jail.js";
 import { landlock } from "../sandbox/landlock.js";
@@ -10,6 +10,13 @@ import { Workspace } from "../store/workspace.js";
 import { createMcpModule, type McpModule, type McpServerConfig } from "./mcp.js";
 import { serverPlaces } from "./mcpfolder.js";
 import type { ServerJail } from "./mcpwall.js";
+
+// A home of its own: another file's tests clear the servers' folders in the one they share.
+await vi.hoisted(async () => {
+  const { mkdirSync } = await import("node:fs");
+  process.env.HOME = `${process.env.HOME}/mcpwall`;
+  mkdirSync(process.env.HOME, { recursive: true });
+});
 
 /** The jails this machine can be tried with: its own (a Mac's, bubblewrap), and the container's Landlock. */
 await readyJail({ contained: true, bubblewrap: false });
