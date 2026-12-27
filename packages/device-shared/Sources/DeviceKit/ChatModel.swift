@@ -836,7 +836,8 @@ public final class ChatModel: ObservableObject {
 
   /// Heard words into the box, marked, where it takes them.
   private func put(_ words: String, _ mark: HeardMark, as box: HeardBox, byMute: Bool) -> Bool {
-    let next = (box == .afterHeard ? onlyHeard ? .append : .ifEmpty : box).draft(draft, adding: words)
+    let follows = (box == .afterHeard && onlyHeard) || (box == .afterMuted && carries)
+    let next = (follows ? .append : box).draft(draft, adding: words)
     guard next != draft else { return false }
     let alone = heldByMute || draft.allSatisfy(\.isWhitespace)
     putting = true
@@ -1433,6 +1434,7 @@ public final class ChatModel: ObservableObject {
   /// Stop was pressed for this chat, in its box or on the bar, the menu or the key: said now, as KOS is told and
   /// whatever it takes to answer. Whoever tells KOS calls this (the Mac's `ChatController.tellStop`).
   public func stopTold() {
+    letGo()
     guard stoppable else { return }
     let pressed = Date()
     stopPressed = pressed

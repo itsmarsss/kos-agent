@@ -2008,17 +2008,18 @@ this Mac, so that was not sent.", "KOS is not connected, so that was not
 sent.") and the words wait in the box, unsent, for the owner to send by
 hand. What a mute or a Stop cut off under a press or a held key, or
 hands-free with no session on, follows what is in the box. What hands-free
-heard while KOS worked may be the room's, so it never joins the
-owner's own words; nor does what hands-free heard before an error or an
-interruption, which nobody asked for: like all that could not be sent, it takes an empty box,
-or follows words heard before it that nobody typed on, and where the box has
+heard while KOS worked may be the room's, so it takes an empty box, or
+follows what a mute held, and no other words. What hands-free heard, with no
+session on, before an error or an interruption nobody asked for, or with
+KOS's line down, takes an empty box, or follows heard words nobody typed on.
+Where the box has other
 text the chat adds "Not kept: the box has text." Hands-free goes on from
 what a mute cut off in this chat, with nothing added since: what is heard
 next is shown after it, and all of it goes as one message (`Said.carried`).
 Words kept for any other reason (KOS was working, a Stop, a send that
 failed, a file beside them) wait for a press of Send, and what is heard next
 is a message of its own (`ChatModel.carries`). So do a mute's once hands-free
-ends, another chat is shown, a Stop comes, or a file or a selection was put
+ends, another chat is shown, a Stop is pressed or said here (the box's, the bar's, the menu's or its key), or a file or a selection was put
 beside them, taken away again or not. The talk key held, or the microphone pressed, over words already being
 heard makes them the owner's by hand, so a Stop then does add them. Stop
 said as Stop is pressed is not kept. Only a press or the key taking a

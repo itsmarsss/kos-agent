@@ -210,9 +210,10 @@ struct VoiceRulesTests {
     #expect(HeardBox.leave.draft("", adding: "earlier") == "")
     func box(_ why: VoiceDrop, during: Bool, byHand: Bool) -> HeardBox { Unsent(words: "w", why: why, duringSession: during, byHand: byHand).box }
     for why in [VoiceDrop.stopped, .muted, .away] {
-      #expect(box(why, during: true, byHand: false) == .afterHeard, "\(why)")
+      #expect(box(why, during: true, byHand: false) == .afterMuted, "\(why)")
       #expect(box(why, during: true, byHand: true) == .append && box(why, during: false, byHand: false) == .append, "\(why)")
     }
+    #expect([true, false].map { box(.interrupted, during: $0, byHand: false) } == [.afterMuted, .afterHeard] && box(.interrupted, during: true, byHand: true) == .append)
     #expect(box(.working, during: true, byHand: false) == .ifEmpty && box(.tookOver, during: true, byHand: false) == .leave)
   }
 
