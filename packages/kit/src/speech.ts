@@ -86,7 +86,9 @@ const TOO_SHORT_MS = 1_000;
 /** The level had beside the recognizer, for as long as the page lives. */
 export interface Beside {
   open(): Promise<MicMeter | undefined>;
-  /** A voice was plain in it and the recognizer heard no word: it may be what silenced it, so it is not opened again. */
+  /** Listenings in a row that ended with a voice plain in it and no word. */
+  wordless?: number;
+  /** It may be what silences the recognizer, so it is not opened again. */
   costly?: boolean;
 }
 
@@ -94,6 +96,10 @@ const BESIDE: Beside = { open: meterBeside };
 
 /** Steps over half the bars' height that make a voice plain: a second of them, some three of speech. */
 const VOICE_STEPS = 1_000 / VOICE_BARS.stepMs;
+/** Steps in which the room is learned, and noise may look like a voice. */
+const ROOM_STEPS = 5_000 / VOICE_BARS.stepMs;
+/** One such listening may have been noise. */
+const WORDLESS = 2;
 
 /**
  * The browser's own recognizer: words as they are said. It ends a listening
@@ -115,6 +121,9 @@ export class BrowserRecognizer implements Recognizer {
   /** Watches the level for a voice while no word has come, and the steps it was plain in. */
   private watch: ReturnType<typeof setInterval> | undefined;
   private voiced = 0;
+  /** What it knows of the room, from one listening to the next, and the steps it has had to learn it. */
+  private readonly room = new VoiceBars();
+  private learned = 0;
 
   constructor(
     private readonly make: BrowserSpeechMaker,
@@ -165,7 +174,10 @@ export class BrowserRecognizer implements Recognizer {
       };
       engine.onresult = (event) => {
         said = Array.from(event.results, (r) => r[0]?.transcript ?? "").join("").replace(/\s+/g, " ").trim();
-        if (said) this.worded();
+        if (said) {
+          this.unwatch();
+          this.beside.wordless = 0;
+        }
         heard(said, false);
       };
       engine.onerror = (event) => {
@@ -175,7 +187,9 @@ export class BrowserRecognizer implements Recognizer {
         if (this.engine !== engine) return;
         const why = error === undefined ? undefined : ERRORS[error];
         if (why === undefined) this.wordless();
-        else this.worded();
+        // Another stream on the microphone is one way for there to be none.
+        else if (error === "audio-capture" && measured) this.beside.costly = true;
+        else this.unwatch();
         // Silence, waited through.
         if (why === undefined && !said && !finishing && this.now() - began >= TOO_SHORT_MS) return listen();
         this.unmeter();
@@ -212,23 +226,26 @@ export class BrowserRecognizer implements Recognizer {
   }
 
   private watchFor(meter: MicMeter): void {
-    const bars = new VoiceBars();
     this.watch = setInterval(() => {
-      if (bars.heights(this.now(), meter.level() ?? 0)[0]! > (VOICE_BARS.flat + VOICE_BARS.tall) / 2) this.voiced += 1;
+      const newest = this.room.heights(this.now(), meter.level() ?? 0)[0]!;
+      if (++this.learned > ROOM_STEPS && newest > (VOICE_BARS.flat + VOICE_BARS.tall) / 2) this.voiced += 1;
     }, VOICE_BARS.stepMs);
   }
 
-  /** A word came, or it failed for a reason of its own: the stream beside it did no harm. */
-  private worded(): void {
+  /** A word came, or it failed for a reason of its own: this listening says nothing against the stream beside it. */
+  private unwatch(): void {
     clearInterval(this.watch);
     this.voiced = 0;
   }
 
-  /** It ended with no word since the last: with a voice plain in the level, the stream is not worth its cost. */
+  /** It ended with no word: with a voice plain in the level, time and again, the stream is not worth its cost. */
   private wordless(): void {
-    if (this.voiced < VOICE_STEPS) return;
-    this.beside.costly = true;
+    const plain = this.voiced >= VOICE_STEPS;
     this.voiced = 0;
+    if (!plain) return;
+    this.beside.wordless = (this.beside.wordless ?? 0) + 1;
+    if (this.beside.wordless < WORDLESS) return;
+    this.beside.costly = true;
     this.unmeter();
   }
 

@@ -1,9 +1,13 @@
+import { readFileSync } from "node:fs";
+
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { VOICE_BARS } from "@kos/shared";
 
 import { meterBeside, micMeter, type MicMeter } from "./micmeter.js";
 import { BrowserRecognizer, type Beside, type BrowserSpeech } from "./speech.js";
+
+const { speech } = (JSON.parse(readFileSync(new URL("../../shared/fixtures/composer.json", import.meta.url), "utf8")) as { bars: { speech: { sizes: number[]; loud: Record<string, number> } } }).bars;
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -128,51 +132,120 @@ describe("the level beside the browser's recognizer", () => {
     expect(opens).toHaveLength(2);
   });
 
-  /** A voice 4 seconds long, as the meter hears it. */
-  const speaks = async (): Promise<void> => void (await vi.advanceTimersByTimeAsync(4_000));
-  const voice = (): number => 0.05 * Math.abs(Math.sin(performance.now() / 70)) + 0.0005;
+  const lasts = async (ms: number): Promise<void> => void (await vi.advanceTimersByTimeAsync(ms));
+  const at = (db: number): number => 10 ** (db / 20);
+  /** Steady speech at a laptop's distance, four and a half syllables a second (the shared table's). */
+  const voice = (): number => {
+    const said = (Date.now() / 1_000) * 4.5;
+    return speech.loud["normal"]! * speech.sizes[Math.floor(said) % speech.sizes.length]! * Math.sin(Math.PI * (said % 1)) ** 1.5;
+  };
+  /** What the microphone has, which a test changes as it goes. */
+  const heard = (): { level: () => number } => ({ level: () => 0 });
 
-  it.each<[string, (r: ReturnType<typeof rig>) => void]>([
+  type Rig = ReturnType<typeof rig>;
+  const ends: [string, (r: Rig) => void][] = [
     ["ends by itself", (r) => r.engine().onend?.()],
     ["says it heard no speech", (r) => (r.engine().onerror?.({ error: "no-speech" }), r.engine().onend?.())],
     ["is finished", (r) => (r.recognizer.finish(), r.engine().onend?.())],
     ["never ends, and is given up on", (r) => (r.recognizer.finish(), r.recognizer.cancel())],
-  ])("is not had again on this page once it may have cost the owner words: a voice, no word, and the recognizer %s", async (_, end) => {
+  ];
+  it.each(ends)("is not had again on this page once it twice may have cost the owner words: a voice, no word, and the recognizer %s", async (_, end) => {
     vi.useFakeTimers();
-    const only = meter(voice);
-    const open = vi.fn(async () => only);
+    const mic = heard();
+    const open = vi.fn(async () => meter(() => mic.level()));
     const r = rig(open);
-    await r.listen();
-    r.engine().onaudiostart?.();
-    await speaks();
-    end(r);
+    const listening = async (): Promise<void> => {
+      await r.listen();
+      r.engine().onaudiostart?.();
+      await lasts(6_000);
+      mic.level = voice;
+      await lasts(4_000);
+      mic.level = () => 0;
+      end(r);
+      r.recognizer.cancel();
+    };
+    await listening();
+    expect(r.beside.costly).toBeUndefined();
+    await listening();
     expect(r.beside.costly).toBe(true);
-    expect(only.close).toHaveBeenCalledOnce();
-    // It listens on, and from then on alone.
-    r.engine().onaudiostart?.();
+    // From then on it listens alone.
+    await listening();
+    expect(open).toHaveBeenCalledTimes(2);
+    expect(r.recognizer.level()).toBeUndefined();
+  });
+
+  it("is closed there and then once it is known for costly, and the recognizer waits on alone", async () => {
+    vi.useFakeTimers();
+    const from = Date.now();
+    const only = meter(() => (Date.now() - from > 6_000 ? voice() : 0));
+    const r = rig(async () => only);
     await r.listen();
     r.engine().onaudiostart?.();
-    await settle();
-    expect(open).toHaveBeenCalledOnce();
-    expect(r.recognizer.level()).toBeUndefined();
+    await lasts(12_000);
+    r.engine().onend?.();
+    expect(only.close).not.toHaveBeenCalled();
+    await lasts(9_000);
+    r.engine().onend?.();
+    expect(only.close).toHaveBeenCalledOnce();
+    expect(Engine.made).toHaveLength(3);
     r.recognizer.cancel();
   });
 
-  it.each<[string, () => number, (r: ReturnType<typeof rig>) => void]>([
-    ["words came", voice, (r) => r.engine().onresult?.({ results: [[{ transcript: "water the plants" }]] })],
-    ["the room was quiet", () => 0.002, () => undefined],
-    ["the line failed", voice, (r) => r.engine().onerror?.({ error: "network" })],
-  ])("is had again when %s", async (_, level, happens) => {
+  it.each<[string, () => number]>([
+    ["a quiet room", () => 0.002],
+    ["a loud fan", () => at(-25 + 1.5 * Math.sin(Date.now() / 90))],
+    ["steady music", () => at(-30 + 4 * Math.sin(Date.now() / 160))],
+    ["a cough now and then", () => (Date.now() % 15_000 < 300 ? 0.1 : 0.001)],
+  ])("is kept through %s with nobody speaking, however many listenings it lasts", async (_, level) => {
     vi.useFakeTimers();
     const r = rig(async () => meter(level));
+    for (let i = 0; i < 4; i++) {
+      await r.listen();
+      r.engine().onaudiostart?.();
+      for (let ended = 0; ended < 3; ended++) {
+        await lasts(9_000);
+        r.engine().onend?.();
+      }
+      r.recognizer.cancel();
+    }
+    expect(r.beside.costly).toBeUndefined();
+  });
+
+  it.each<[string, (r: Rig) => void]>([
+    ["words came", (r) => r.engine().onresult?.({ results: [[{ transcript: "water the plants" }]] })],
+    ["the line failed", (r) => r.engine().onerror?.({ error: "network" })],
+  ])("is not to blame when %s", async (_, happens) => {
+    vi.useFakeTimers();
+    const r = rig(async () => meter(voice));
+    for (let i = 0; i < 4; i++) {
+      await r.listen();
+      r.engine().onaudiostart?.();
+      await lasts(8_000);
+      happens(r);
+      await lasts(4_000);
+      r.engine().onend?.();
+      r.recognizer.cancel();
+    }
+    expect(r.beside.costly).toBeUndefined();
+  });
+
+  it("is to blame at once for a recognizer that says there is no microphone, where it was opened", async () => {
+    const r = rig(async () => meter());
+    const refused = async (): Promise<void> => {
+      await r.listen();
+      r.engine().onerror?.({ error: "audio-capture" });
+      r.engine().onend?.();
+    };
+    // Before it is opened there is none for it to have taken.
+    await refused();
+    expect(r.beside.costly).toBeUndefined();
     await r.listen();
     r.engine().onaudiostart?.();
-    await speaks();
-    happens(r);
-    await speaks();
+    await settle();
+    r.engine().onerror?.({ error: "audio-capture" });
     r.engine().onend?.();
-    r.recognizer.cancel();
-    expect(r.beside.costly).toBeUndefined();
+    expect(r.beside.costly).toBe(true);
+    expect(r.failures).toEqual(["No microphone", "No microphone"]);
   });
 
   it("watches at the bars' own pace, and no longer than it is open", async () => {
