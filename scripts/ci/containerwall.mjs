@@ -164,8 +164,31 @@ for (const [name, line, want] of top) {
   say(want === undefined || (ok === want && (ok || told)), `at the top: ${name}`, `${ok ? "works" : `refused${told ? ", and told why" : ""}`}: ${(ok ? ran.stdout : ran.stderr).trim().split("\n").at(-1)?.slice(0, 160)}`);
 }
 
-const repair = await runShell(`cp ${root}/kos.sqlite ${root}/kos.sqlite-wal "$TMPDIR"/ && cd "$TMPDIR" && python3 -c "import sqlite3; print(sqlite3.connect('kos.sqlite').execute('select count(*) from pending_actions').fetchone()[0])"`, { ...options, dirs: rootDirs });
-say(repair.stdout.trim() === "0", "works: Maintenance reads a copy of the database", (repair.stdout || repair.stderr).trim().split("\n").at(-1));
+// The way round, as the model is told it: KOS's own file tools work there, and a folder they made is a command's to fill.
+const { filesModule } = await import(`${dist}/tools/files.js`);
+await filesModule.activate(toolRegistryContext(registry, { workspace: ws, db: ws.db, secrets: new SecretsRegistry() }));
+for (const [tool, input, line] of [
+  ["files.mkdir", { path: "cloned" }, "git clone -q scratch/c cloned && ls cloned/n.md cloned/notes.md 2>/dev/null; test -d cloned/.git && echo cloned"],
+  ["files.edit", { path: "notes.md", find: "one", replace: "three" }, "head -1 notes.md | grep three"],
+  ["files.mv", { from: "scratch/m2", to: "moved" }, "echo x >moved/f && echo moved"],
+]) {
+  if (tool === "files.mv") mkdirSync(join(root, "scratch/m2"));
+  const done = await registry.execute(tool, input);
+  const ran = await atRoot(line);
+  say(!done.isError && ran.exitCode === 0, `at the top: ${tool}, then a command`, done.isError ? done.content : (ran.stdout || ran.stderr).trim().split("\n").at(-1));
+}
+
+// Maintenance's shell has no live database, but the whole copy KOS makes of it, while KOS writes.
+const { WorkspaceBackup } = await import(`${dist}/ops/backup.js`);
+ws.db.exec("create table wall_rows (n integer)");
+const add = ws.db.prepare("insert into wall_rows values (?)");
+for (let n = 0; n < 500; n++) add.run(n);
+await new WorkspaceBackup(ws.root, undefined, ws.db).take();
+const writing = setInterval(() => add.run(1), 1);
+const query = (file) => `python3 -c "import sqlite3; d=sqlite3.connect('file:${root}/${file}?mode=ro', uri=True); print(d.execute('pragma integrity_check').fetchone()[0], d.execute('select count(*) from wall_rows').fetchone()[0])"`;
+const copy = await runShell(query("kos.snapshot.sqlite"), { ...options, dirs: rootDirs });
+clearInterval(writing);
+say(copy.stdout.trim() === "ok 500", "works: Maintenance reads KOS's own copy of the database", (copy.stdout || copy.stderr).trim().split("\n").at(-1));
 
 /** Milliseconds a run takes, the middle of many. */
 const median = async (run) => {

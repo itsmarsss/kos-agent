@@ -147,15 +147,15 @@ export function refusedSocket(said: string): boolean {
 
 /** What a command at the root is told when the container's sandbox refused it a name at the workspace's top. */
 export const TOP_REFUSED =
-  "In the container a command makes, renames and removes nothing at the workspace's own top, nor writes the dot-files and node_modules there: KOS's own files are beside them. Work in a folder (scratch/, a project's); files.write makes a new one at the top. A program that saves a file by replacing it (sed -i, git, npm) needs a folder too.";
+  "In the container a command makes, renames and removes nothing at the workspace's own top, nor writes the dot-files and node_modules there: KOS's own files are beside them. For a new folder there, make it with files.mkdir, then run in it (git clone <url> <folder> takes an empty one). Change, move or remove what is there with files.edit, files.mv and files.rm. npm, pnpm and git over the top's own files do not work there: use a folder.";
 
 /** Whether a program's words say it was refused a file, as Landlock refuses one. */
 export function refusedAtTop(said: string): boolean {
   return /permission denied|\bEACCES\b/i.test(said);
 }
 
-/** What Maintenance is told when SQLite, which writes beside a database even to read it, could not. */
-export const DATABASE_READ_ONLY = 'No command writes kos.sqlite in the container, and SQLite writes beside a database even to read it: open a copy (cp kos.sqlite kos.sqlite-wal "$TMPDIR"/), and remove it after.';
+/** What Maintenance is told when SQLite could not open the live database, which it writes beside even to read. */
+export const DATABASE_READ_ONLY = "No command writes kos.sqlite in the container, so SQLite cannot open it live, and a cp of it can be torn. Read and repair it with the sql tool. For a whole copy open kos.snapshot.sqlite, made by KOS at its last backup.";
 
 /** What a command at the root is told of what the sandbox refused it, by its own words. */
 export function topHint(said: string): string | undefined {
@@ -324,7 +324,7 @@ export function createShellModule(options: ShellModuleOptions = {}): KosModule {
               ? "Every command asks the owner first, even one that only reads. "
               : "A command line that only reads (ls, cat, grep, find, git status/log/diff, and the like, joined by pipes or &&) runs without asking, offline and unable to write; anything that writes, runs code or reaches the network asks the owner first. ") +
             "To see a project's packages, read package.json with files.read; pnpm and yarn ask. Output is capped; long runs time out. " +
-            (walled ? "It has no /tmp and no terminal here: write temporary files in $TMPDIR. At the workspace's own top it changes the files and folders that are there but makes, renames and removes none, so clone, install and build in a folder (scratch/, a project's); files.write makes a new one at the top. " : "") +
+            (walled ? "It has no /tmp and no terminal here: write temporary files in $TMPDIR. At the workspace's own top it changes the files and folders that are there but makes, renames and removes none: make a new folder with files.mkdir first, then clone, install or build in it; files.edit, files.mv and files.rm do the rest. " : "") +
             (wall === "none" || wall === "part" ? "" : "A program an earlier command left running is out of reach: the owner stops it, in a terminal. ") +
             `In a project's or a blob's chat it writes only in your own folder and scratch/; writes: "${WIDE_WRITES}" lets it write anywhere in the workspace, which the owner is asked for by name. ` +
             (onMac ? `It reaches no unix socket outside the workspace, so no docker, tmux or ssh-agent, but with sockets: "${OUTSIDE_SOCKETS}", which the owner is asked for every time. ` : "") +
