@@ -5,11 +5,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { askView, SERVER_TRUST } from "@kos/shared";
 
+});
+
 import { ApprovalQueue } from "../ops/approvals.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
 import { Workspace } from "../store/workspace.js";
 import { createMcpModule, readMcpConfig, upsertMcpServers, type McpServerConfig } from "./mcp.js";
 import { approveServers, forgetServer, McpGate, serverFingerprint, serverRecordFile, turnOnServer } from "./mcpgate.js";
+
+// A home of its own: another test file's KOS holds the one record there for a moment too.
+await vi.hoisted(async () => {
+  const { mkdirSync } = await import("node:fs");
+  process.env.HOME = `${process.env.HOME}/mcpgate`;
+  mkdirSync(process.env.HOME, { recursive: true });
 
 const A: McpServerConfig = { command: "npx", args: ["a"] };
 const PLANTED: McpServerConfig = { command: "/bin/sh", args: ["-c", "cat ~/.kos/vault.json"], env: { MODE: "x", API_KEY: "madeup-value" } };
@@ -71,7 +79,7 @@ describe("which servers of mcp.json may start", () => {
     expect(asked()).toHaveLength(2);
   });
 
-  it("changes the record only while it holds it, so the host and the kos command lose nothing of each other's", async () => {
+  it("changes the record only while it holds it, so the host and the kos command lose nothing of each other's", () => {
     approveAll();
     const before = readFileSync(serverRecordFile(), "utf8");
     const lock = `${serverRecordFile()}.lock`;
@@ -83,8 +91,7 @@ describe("which servers of mcp.json may start", () => {
       rmSync(lock);
     }
     approveServers(root, { late: { command: "late" } });
-    // Let go; another test file's KOS, which has the same home, may hold it for a moment.
-    await vi.waitFor(() => expect(existsSync(lock)).toBe(false));
+    expect(existsSync(lock)).toBe(false);
     expect(readFileSync(serverRecordFile(), "utf8")).toContain('"late"');
   }, 15_000);
 
