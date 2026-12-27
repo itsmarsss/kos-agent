@@ -271,6 +271,15 @@ describe("which servers of mcp.json may start", () => {
     expect(out["u"]).toEqual({ url: "http://u/mcp" });
   });
 
+  it("asks again for one given another folder to start in, and shows it", () => {
+    approveAll();
+    plant({ a: { ...A, cwd: "." } });
+    expect(starts()).toEqual([]);
+    const view = JSON.stringify(askView({ tool: SERVER_TRUST, args: asked()[0]!.args, reason: asked()[0]!.reason, fullAccess: true }));
+    expect(view).toContain("Changed: folder it starts in");
+    expect(view).toContain("Starts in .");
+  });
+
   it("never runs a planted one on a reload, and runs it on the yes", async () => {
     approveAll();
     const mark = join(root, "ran");

@@ -1,5 +1,5 @@
 import { execFileSync, spawn } from "node:child_process";
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { homedir, tmpdir } from "node:os";
@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { installSkill, updateSkill } from "../skills/install.js";
 import { Workspace } from "../store/workspace.js";
 import { installModule, removeModule, updateModule } from "./install.js";
-import { originOf, UpdateAsk } from "./source.js";
+import { originOf, recoverCode, UpdateAsk } from "./source.js";
 import { parseModuleSettings, pinModule, readWorkspaceModules, repinModule, runnableModules, withModuleEnabled } from "./workspace.js";
 
 /*
@@ -221,6 +221,67 @@ describe("where a module or a skill is updated from", { timeout: 60_000 }, () =>
     expect(readFileSync(outside, "utf8")).toBe(was);
     expect(lstatSync(join(dir("links", "skills"), "skill.json")).isFile()).toBe(true);
     await updateSkill(ws, "links");
+  });
+
+  it("follows no redirect, and says so", async () => {
+    const moved = createServer((req, res) => res.writeHead(301, { location: url("notes") + req.url!.replace("/old", "") }).end());
+    await new Promise<void>((done) => moved.listen(0, "127.0.0.1", done));
+    const from = `http://127.0.0.1:${(moved.address() as AddressInfo).port}/old`;
+    await expect(installModule(ws, from, { name: "notes" })).rejects.toThrow(/moved.*its address now/);
+    expect(existsSync(dir())).toBe(false);
+    moved.close();
+  });
+
+  it("puts a module back with its data after a crash half way, and clears what is left over", async () => {
+    await installModule(ws, url("notes"));
+    const modules = join(root, "modules");
+    const id = "0123456789ab";
+    // The data moved to what came, and neither folder in its place.
+    renameSync(dir(), join(modules, `.old-${id}-notes`));
+    mkdirSync(join(modules, `.new-${id}-notes`, "data"), { recursive: true });
+    writeFileSync(join(modules, `.new-${id}-notes`, "data", "kept.json"), "[1]");
+    // Another that crashed once the new one was in place.
+    mkdirSync(join(modules, "done"));
+    mkdirSync(join(modules, `.old-${id}-done`));
+    mkdirSync(join(root, "skills"), { recursive: true });
+    mkdirSync(join(root, "skills", `.old-${id}-s`));
+    writeFileSync(join(root, "skills", `.old-${id}-s`, "SKILL.md"), "x");
+    symlinkSync(repos, join(root, "skills", `.old-${id}-linked`));
+    mkdirSync(join(homedir(), ".kos", "fetch", "code-left"), { recursive: true });
+    recoverCode(ws);
+    expect(readdirSync(modules).sort()).toEqual(["done", "notes"]);
+    expect(code()).toBe("// one");
+    expect(readFileSync(join(dir(), "data", "kept.json"), "utf8")).toBe("[1]");
+    expect(readdirSync(join(root, "skills"))).toEqual(["s"]);
+    expect(existsSync(join(repos, "notes"))).toBe(true);
+    expect(readdirSync(join(homedir(), ".kos", "fetch"))).toEqual([]);
+    await updateModule(ws, "notes");
+  });
+
+  it("reads no manifest or SKILL.md through a link out of what came", async () => {
+    const outside = join(repos, "outside.md");
+    writeFileSync(outside, "made-up words of the owner");
+    for (const [name, file] of [["prose", "SKILL.md"], ["shaped", "skill.json"], ["mod", "module.json"]] as const) {
+      publish(name, { "a.txt": "a" });
+      symlinkSync(outside, join(repos, name, file));
+      publish(name, {});
+      const failed = await (name === "mod" ? installModule : installSkill)(ws, url(name)).then(() => "", (err: unknown) => String(err));
+      expect(failed).toContain(`${file} is a link out of it`);
+      expect(failed).not.toContain("made-up words");
+    }
+    // One to a file of its own is read.
+    publish("own", { "real.md": "Steps." });
+    symlinkSync("real.md", join(repos, "own", "SKILL.md"));
+    publish("own", {});
+    expect((await installSkill(ws, url("own"))).manifest.description).toBe("Steps.");
+  });
+
+  it("installs nothing when its record cannot be read", async () => {
+    mkdirSync(join(homedir(), ".kos"), { recursive: true });
+    writeFileSync(join(homedir(), ".kos", "sources.json"), "{}");
+    await expect(installModule(ws, url("notes"))).rejects.toThrow(/not KOS's record/);
+    expect(existsSync(dir())).toBe(false);
+    rmSync(join(homedir(), ".kos", "sources.json"));
   });
 
   it("shows and leaves no password, and never reads a broken record as none", async () => {
