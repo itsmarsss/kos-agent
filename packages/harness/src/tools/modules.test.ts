@@ -75,7 +75,7 @@ describe("modules tools", () => {
     await mcp.activate(toolRegistryContext(tools));
     await settled(mcp);
     try {
-      expect(mcp.status()).toEqual({ hello: { connected: true, tools: ["mcp.hello.greet"], offers: ["greet"] } });
+      expect(mcp.status()).toEqual({ hello: { connected: true, tools: ["mcp.hello.greet"], offers: [{ name: "greet", description: expect.any(String) }] } });
       expect(tools.classify("mcp.hello.greet", {}).tier).toBe("safe");
       const res = await tools.execute("mcp.hello.greet", { name: "Ada" });
       expect(res).toMatchObject({ isError: false, content: "Hello, Ada" });

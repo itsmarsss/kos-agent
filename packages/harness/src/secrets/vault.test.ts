@@ -483,7 +483,7 @@ describe("Vault keys and files", () => {
     writeFileSync(join(dir, "vault.lock"), "999999999\n");
     vault.add({ label: "After a stale lock", kind: "note", values: { text: "written anyway" } });
     expect(existsSync(join(dir, "vault.lock"))).toBe(false);
-    for (const held of [`${process.pid}\n`, ""]) {
+    for (const held of [`${process.ppid}\n`, ""]) {
       // A live holder, and one whose lock does not read yet: both waited for.
       writeFileSync(join(dir, "vault.lock"), held);
       const start = Date.now();
