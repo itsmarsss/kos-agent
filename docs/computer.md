@@ -363,7 +363,7 @@ login with KOS for Mac** adds the slot (the vault open, a passphrase set);
 - When the host starts with a locked vault that has a device slot, and
   whenever a Mac proves it is here or the vault changes while locked, it
   asks that Mac (`vault.unwrap`). A Mac that is away, quits, or answers
-  wrong leaves the vault locked with the reason on the Secrets page and in
+  wrong leaves the vault locked with the reason in Settings, Security and in
   the host's log (`secrets: ...`); the passphrase still opens it.
 - The Mac never sees the vault's data key: it answers the slot's key,
   sealed to an ephemeral key the host made for that one ask.

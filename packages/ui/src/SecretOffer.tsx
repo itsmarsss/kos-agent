@@ -5,8 +5,10 @@ import { createPortal } from "react-dom";
 import { CloseIcon, IconButton } from "@kos/kit";
 
 import { secretsIn, withoutSecret, type FoundSecret } from "./composer.js";
-import { SecretSheet, type SecretSeed } from "./SecretSheet.js";
+import { NewSecret } from "./NewSecret.js";
 import { secretsApi } from "./secrets.js";
+import type { SecretSeed } from "./SecretSheet.js";
+import { opensByPassphrase } from "./secretstate.js";
 
 /** What was taken out of the draft, kept only until it is saved, put back or let go. */
 interface Taken {
@@ -66,7 +68,7 @@ export function useSecretGate(chat: string, offers: Offers): SecretGate {
 
 /**
  * Over the composer, when the draft holds what looks like a secret and the
- * vault is open: an offer to keep it as one instead of sending it. Taken,
+ * vault is open or can be opened here: an offer to keep it as one instead of sending it. Taken,
  * the value leaves the draft and goes, in memory, into a new secret's
  * sheet; it is in no address and no state but the field it is typed into.
  * Closed without saving, the sheet leaves an offer to put it back. A Send
@@ -83,13 +85,13 @@ export function SecretOffer({ gate, draft, onDraft }: { gate: SecretGate; draft:
   const putBack = offer.taken !== undefined && !open;
   const offered = !open && found !== undefined && (ready === true || held);
 
-  // Asked when there is something to offer, so a vault locked or absent offers nothing it could not keep.
+  // Asked when there is something to offer, so a vault that is absent or will not open offers nothing it could not keep.
   useEffect(() => {
     if (!key) return;
     let live = true;
     secretsApi
       .status()
-      .then((s) => live && setReady(s.state === "ready"))
+      .then((s) => live && setReady(s.state === "ready" || opensByPassphrase(s)))
       .catch(() => live && setReady(false));
     return () => {
       live = false;
@@ -149,7 +151,7 @@ export function SecretOffer({ gate, draft, onDraft }: { gate: SecretGate; draft:
         </div>
       )}
       {/* At the body: a composer can be a form itself (the landing's), and a form holds no form. */}
-      {createPortal(<SecretSheet open={open} takeSeed={() => offer.taken?.seed ?? null} onClose={() => setOpen(false)} onSaved={saved} />, document.body)}
+      {createPortal(<NewSecret open={open} takeSeed={() => offer.taken?.seed ?? null} onClose={() => setOpen(false)} onSaved={saved} />, document.body)}
     </>
   );
 }

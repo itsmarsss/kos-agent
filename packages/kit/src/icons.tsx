@@ -121,6 +121,14 @@ export const PinIcon = ({ size, title = "Attached" }: IconProps = {}): ReactElem
   </Icon>
 );
 
+/** Shut, and opened by its owner alone: the vault. */
+export const LockIcon = ({ size, title = "Locked" }: IconProps = {}): ReactElement => (
+  <Icon title={title} size={size}>
+    <rect x="5" y="11" width="14" height="9.5" rx="2.5" />
+    <path d="M8 11V7.8a4 4 0 0 1 8 0V11" />
+  </Icon>
+);
+
 /** Show what was typed, and hide it again. */
 export const EyeIcon = ({ size, title = "Show" }: IconProps = {}): ReactElement => (
   <Icon title={title} size={size}>

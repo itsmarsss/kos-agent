@@ -143,6 +143,13 @@ export class SecretUses {
     return true;
   }
 
+  /** How long until `tryOnce` lets another through: until enough of the window's tries have passed out of it. */
+  nextTry(kind: "reveal" | "unlock", most: number, windowMs: number): number {
+    const now = this.now();
+    const freed = this.db.prepare(`SELECT at FROM secret_tries WHERE kind = ? AND at > ? ORDER BY at DESC LIMIT 1 OFFSET ?`).get(kind, now - windowMs, most - 1) as { at: number } | undefined;
+    return freed ? freed.at + windowMs - now : 0;
+  }
+
   /** A deleted secret's history goes with it. */
   forget(secret: string): void {
     this.db.prepare(`DELETE FROM secret_uses WHERE secret_id = ?`).run(secret);

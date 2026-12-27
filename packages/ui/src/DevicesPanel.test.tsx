@@ -109,6 +109,13 @@ describe("a device's build, in words", () => {
 });
 
 describe("the Devices panel", () => {
+  const settings = { askMinutes: 15, unattended: false, lan: false, autoUpdate: true, browser: "cloud" };
+  const removeFirst = async (): Promise<void> => {
+    fireEvent.click(screen.getByRole("button", { name: /More|actions/ }));
+    fireEvent.click(await screen.findByText("Remove…"));
+    fireEvent.click(await screen.findByRole("button", { name: "Remove" }));
+  };
+
   it("lets the owner keep work they did not start off their computers", async () => {
     vi.spyOn(api, "devices").mockResolvedValue({ devices: [laptop], settings: { askMinutes: 15, unattended: false, lan: false, autoUpdate: true, browser: "cloud" } });
     const set = vi.spyOn(api, "setComputerSettings").mockResolvedValue({ askMinutes: 15, unattended: true, lan: false, autoUpdate: true, browser: "cloud" });
@@ -130,6 +137,39 @@ describe("the Devices panel", () => {
     expect(screen.getByText("in use")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Stop" }));
     expect(stop).toHaveBeenCalledWith("dev_1");
+  });
+
+  it("unpairs a Mac that can open the vault, then offers to end that with the passphrase", async () => {
+    vi.spyOn(api, "devices").mockResolvedValue({ devices: [laptop], settings } as never);
+    const slot = { id: "s2", name: "Studio MacBook" };
+    const vault = { state: "ready", slots: ["passphrase", "device"], scrubbed: 0 } as const;
+    vi.spyOn(secretsApi, "status")
+      .mockResolvedValueOnce({ ...vault, slots: [...vault.slots], devices: [{ ...slot, device: "dev_1" }] })
+      .mockResolvedValue({ ...vault, slots: [...vault.slots], devices: [{ ...slot, standing: "unseen" }] });
+    const unpair = vi.spyOn(api, "removeDevice").mockResolvedValue({ removed: "dev_1" });
+    const end = vi.spyOn(secretsApi, "removeDevice").mockResolvedValue({ state: "ready", slots: ["passphrase"], scrubbed: 0 });
+    render(<DevicesPanel />);
+    await screen.findAllByText("Studio MacBook");
+    await removeFirst();
+    await waitFor(() => expect(unpair).toHaveBeenCalledWith("dev_1"));
+    expect(await screen.findByText("Studio MacBook keeps a key to the vault.")).toBeTruthy();
+    expect(end).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText(/^Passphrase/), { target: { value: "a long passphrase" } });
+    fireEvent.click(screen.getByRole("button", { name: "Turn off" }));
+    await waitFor(() => expect(end).toHaveBeenCalledWith("s2", "a long passphrase"));
+    await waitFor(() => expect(screen.queryByText(/keeps a key/)).toBeNull());
+  });
+
+  it("unpairs a device that never opened the vault without a word of it", async () => {
+    vi.spyOn(api, "devices").mockResolvedValue({ devices: [laptop], settings } as never);
+    vi.spyOn(secretsApi, "status").mockResolvedValue({ state: "ready", slots: ["passphrase", "device"], scrubbed: 0, devices: [{ id: "s2", name: "Another Mac", device: "dev_9" }] });
+    const unpair = vi.spyOn(api, "removeDevice").mockResolvedValue({ removed: "dev_1" });
+    render(<DevicesPanel />);
+    await screen.findAllByText("Studio MacBook");
+    await removeFirst();
+    await waitFor(() => expect(unpair).toHaveBeenCalled());
+    await waitFor(() => expect(secretsApi.status).toHaveBeenCalledTimes(2));
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("makes a code to pair with, and puts it away once a computer used it", async () => {
