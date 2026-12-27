@@ -4,11 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { configHooks } from "./githold.js";
+import { gitSince } from "./githold.js";
 import { gitRunEnv } from "./gitrun.js";
 
 /** Older gits read no hook from a config: with one, `config-hook` below proves nothing. */
-const CONFIG_HOOKS = configHooks(execFileSync("git", ["--version"], { encoding: "utf8" }));
+const CONFIG_HOOKS = gitSince(execFileSync("git", ["--version"], { encoding: "utf8" }), 54);
 
 const FILES = ["a.txt", "Ae.txt", "t.txt"];
 
@@ -146,7 +146,7 @@ describe("the git a server is given", { timeout: 60_000 }, () => {
       return () => gitRunEnv({ PATH: bin }, join(root, "git"));
     };
     expect(with_()).toThrow("git is not installed here");
-    expect(with_("exit 1")).toThrow("git cannot be held: it does not say where its programs are");
+    expect(with_("exit 1")).toThrow("git cannot be held: it did not answer");
     expect(with_(`[ "$1" = --version ] && echo "git version 2.30.9" || echo ${root}`)).toThrow("git 2.30.9 cannot be held: it takes 2.31 or later");
     expect(with_(`[ "$1" = --version ] && echo "git version 2.31.0" || echo ${root}`)).not.toThrow();
   });

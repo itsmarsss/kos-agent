@@ -9,7 +9,7 @@
  * Google until the owner allows it, in the box or in Settings.
  */
 
-import { micAccess, type Recognizer, type SpeechAccess } from "@kos/kit";
+import { micAccess, micMeter, type Recognizer, type SpeechAccess } from "@kos/kit";
 
 export type VoiceSource = "chrome" | "kos";
 
@@ -30,6 +30,8 @@ export interface Recorded {
 
 /** A recording under way. */
 export interface Recording {
+  /** How loud it is now (Recognizer's `level`). */
+  level?(): number | undefined;
   /** End it: what was recorded, or nothing when there is none worth sending. */
   stop(): Promise<Recorded | undefined>;
   /** End it and keep nothing. */
@@ -61,6 +63,10 @@ export class KosRecognizer implements Recognizer {
     this.heard = heard;
     this.failed = failed;
     this.recording = await this.record();
+  }
+
+  level(): number | undefined {
+    return this.recording?.level?.();
   }
 
   finish(): void {
@@ -116,22 +122,33 @@ export async function micRecording(): Promise<Recording> {
   const recorder = new MediaRecorder(stream, { audioBitsPerSecond: 32_000 });
   const parts: Blob[] = [];
   recorder.ondataavailable = (e) => void parts.push(e.data);
-  const close = (): void => stream.getTracks().forEach((t) => t.stop());
+  const meter = micMeter(stream);
+  const close = (): void => {
+    meter.close();
+    stream.getTracks().forEach((t) => t.stop());
+  };
+  // Over by our own stop, or with the microphone taken away: either way all of it is let go.
+  const over = new Promise<void>((done) => {
+    recorder.onstop = () => {
+      close();
+      done();
+    };
+  });
+  const end = (): void => void (recorder.state !== "inactive" && recorder.stop());
   recorder.start();
   return {
-    stop: () =>
-      new Promise((done) => {
-        recorder.onstop = () => {
-          close();
-          const blob = new Blob(parts, { type: recorder.mimeType });
-          if (blob.size < EMPTY_BYTES) return done(undefined);
-          void blob.arrayBuffer().then((buffer) => done({ audio: base64(new Uint8Array(buffer)), type: recorder.mimeType }));
-        };
-        recorder.stop();
-      }),
+    level: () => meter.level(),
+    stop: async () => {
+      end();
+      await over;
+      const blob = new Blob(parts, { type: recorder.mimeType });
+      if (blob.size < EMPTY_BYTES) return undefined;
+      return { audio: base64(new Uint8Array(await blob.arrayBuffer())), type: recorder.mimeType };
+    },
     drop: () => {
       recorder.ondataavailable = null;
-      if (recorder.state !== "inactive") recorder.stop();
+      recorder.onstop = null;
+      end();
       close();
     },
   };

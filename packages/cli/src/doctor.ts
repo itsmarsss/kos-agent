@@ -5,7 +5,7 @@ import { delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
-import { containerWall, isContained, Kernel, readyJail, SecretsRegistry, Vault, type CommandWall } from "@kos/harness";
+import { containerWall, isContained, Kernel, nodeTooOld, readyJail, SecretsRegistry, Vault, type CommandWall } from "@kos/harness";
 
 import { credentialsDir, envFilePath } from "./env.js";
 import { serviceTurnedOff } from "./service.js";
@@ -39,6 +39,11 @@ function resolveOnPath(bin: string): string | undefined {
   return undefined;
 }
 
+/** Whether this Node runs script skills, which takes a later one than the rest of KOS. */
+export function scriptSkills(old: string | undefined = nodeTooOld()): { ok: boolean; detail: string } {
+  return { ok: old === undefined, detail: old ?? "node >= 22.15" };
+}
+
 /**
  * Preflight checks: runtime, build artifacts, secrets presence (not values),
  * workspace writability, and a kernel boot smoke test with stub-free offline path.
@@ -60,6 +65,9 @@ export async function runDoctor(options: DoctorOptions): Promise<string> {
   // 22.5 for node:sqlite, which KOS tells the agent's own scripts to use.
   const [major = 0, minor = 0] = process.versions.node.split(".").map(Number);
   check(major > 22 || (major === 22 && minor >= 5), "node >= 22.5", process.versions.node);
+  const { ok, detail } = scriptSkills();
+  if (ok) check(true, "script skills", detail);
+  else warn("script skills", detail);
 
   // search.grep shells out to ripgrep; without it exact search is dead.
   const rgPath = resolveOnPath("rg");
@@ -148,6 +156,7 @@ export async function runDoctor(options: DoctorOptions): Promise<string> {
   const wall = asked ?? containerWall();
   if (wall?.detail) warn("commands in the container", wall.detail);
   else if (wall) check(true, "commands in the container", "walled off from KOS's keys and home");
+  for (const { name, why } of wall?.refused ?? []) warn(`daemon ${name}`, why);
   const transcripts = leftoverTranscripts(ws);
   if (transcripts.length) {
     warn("Claude Code transcripts", `${transcripts.length} kept from before KOS turned them off, holding unscrubbed tool results; delete them once read: ${[...new Set(transcripts.map((p) => dirname(p)))].join(", ")}`);

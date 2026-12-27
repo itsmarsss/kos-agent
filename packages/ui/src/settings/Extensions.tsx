@@ -93,13 +93,11 @@ export function ExtensionsTab({ sub }: { sub: InnerTab | undefined }): ReactElem
   );
 }
 
-function Invalid({ list }: { list: { name: string; reason: string }[] }): ReactElement | null {
+function Invalid({ list, actions }: { list: { name: string; reason: string }[]; actions?: (name: string) => RowAction[] }): ReactElement | null {
   if (!list.length) return null;
   return (
     <SettingsCard title="Could not be read">
-      {list.map((bad) => (
-        <SettingRow key={bad.name} label={bad.name} description={bad.reason} />
-      ))}
+      {list.map((bad) => (actions ? <MenuRow key={bad.name} label={bad.name} description={bad.reason} actions={actions(bad.name)} /> : <SettingRow key={bad.name} label={bad.name} description={bad.reason} />))}
     </SettingsCard>
   );
 }
@@ -107,6 +105,7 @@ function Invalid({ list }: { list: { name: string; reason: string }[] }): ReactE
 function Skills({ listed, reload }: { listed: Listed<SkillInfo>; reload: () => void }): ReactElement {
   const [view, setView] = useState("all");
   const list = listed?.list ?? [];
+  const remove = (name: string): RowAction => ({ label: "Remove", danger: true, act: () => act(api.removeSkill(name), `Removed ${name}`, reload), confirm: { text: `Remove the skill ${name}? Its folder is deleted; ask KOS or install it again to have it back.`, yes: `Remove ${name}` } });
   return (
     <>
       <SettingsCard
@@ -119,7 +118,7 @@ function Skills({ listed, reload }: { listed: Listed<SkillInfo>; reload: () => v
           const actions: RowAction[] = [
             { label: "Open", act: () => void (window.location.hash = hrefFor({ name: "files", path: sk.file })) },
             ...(sk.origin ? [{ label: "Update", act: () => update(sk.name, api.updateSkill, reload) }] : []),
-            { label: "Remove", danger: true, act: () => act(api.removeSkill(sk.name), `Removed ${sk.name}`, reload), confirm: { text: `Remove the skill ${sk.name}? Its folder is deleted; ask KOS or install it again to have it back.`, yes: `Remove ${sk.name}` } },
+            remove(sk.name),
           ];
           return (
             <MenuRow
@@ -127,7 +126,7 @@ function Skills({ listed, reload }: { listed: Listed<SkillInfo>; reload: () => v
               label={sk.name}
               field="Skills"
               pills={<span className="tag">{sk.kind === "script" ? (sk.promoted ? "script, promoted" : "script") : "prompt"}</span>}
-              description={`${skillSummary(sk.description)}${sk.projects ? ` · ${sk.projects.join(", ")}` : ""}`}
+              description={`${skillSummary(sk.description)}${sk.projects ? ` · ${sk.projects.join(", ")}` : ""}${sk.problem ? ` · ${sk.problem}` : ""}`}
               {...(sk.origin ? { about: <span className="setting-value--mono">{sk.origin}</span> } : {})}
               actions={actions}
             >
@@ -136,7 +135,7 @@ function Skills({ listed, reload }: { listed: Listed<SkillInfo>; reload: () => v
           );
         })}
       </SettingsCard>
-      <Invalid list={listed?.invalid ?? []} />
+      <Invalid list={listed?.invalid ?? []} actions={(name) => [remove(name)]} />
       <section className="settings-card" data-field="Add a skill">
         <div className="settings-card-body"><SkillsAdd onInstalled={reload} /></div>
       </section>
@@ -221,6 +220,13 @@ function McpServers({ servers, reload }: { servers: McpServerInfo[] | null; relo
   );
 }
 
+/** What a module's row says of it: what it is, how it does, and what the owner may have to do for it. */
+export function moduleWords(m: ModuleInfo): string {
+  const plural = (n: number, what: string): string => `${n} ${what}${n === 1 ? "" : "s"}`;
+  const how = m.blueprint ? `${plural(m.blueprint.schema, "schema change")}, ${plural(m.blueprint.pages, "page")}, ${plural(m.blueprint.jobs, "job")}` : m.error ? `not connected: ${m.error}` : m.connected && m.tools ? `serving ${plural(m.tools.length, "tool")}` : undefined;
+  return [m.description, how, m.note].filter(Boolean).join(" · ");
+}
+
 function Modules({ listed, reload }: { listed: (Listed<ModuleInfo> & { builtins: { name: string; description: string; enabled: boolean }[] }) | null; reload: () => void }): ReactElement {
   const [source, setSource] = useState("");
   const [busy, setBusy] = useState(false);
@@ -260,7 +266,7 @@ function Modules({ listed, reload }: { listed: (Listed<ModuleInfo> & { builtins:
             label={m.name}
             field="Your modules"
             {...(m.blueprint ? { pills: <span className="tag">blueprint</span> } : {})}
-            description={m.blueprint ? `${m.description} · ${m.blueprint.schema} schema change${m.blueprint.schema === 1 ? "" : "s"}, ${m.blueprint.pages} page${m.blueprint.pages === 1 ? "" : "s"}, ${m.blueprint.jobs} job${m.blueprint.jobs === 1 ? "" : "s"}` : m.error ? `${m.description} · not connected: ${m.error}` : m.connected && m.tools ? `${m.description} · serving ${m.tools.length} tool${m.tools.length === 1 ? "" : "s"}` : m.description}
+            description={moduleWords(m)}
             {...(m.origin ? { about: <span className="setting-value--mono">{m.origin}</span> } : {})}
             below={
               m.blueprint ? (

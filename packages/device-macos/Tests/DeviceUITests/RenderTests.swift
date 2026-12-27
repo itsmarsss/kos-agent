@@ -441,7 +441,7 @@ struct RenderTests {
   }
 
   /// The box is as tall as the web's, and has its ring with the keys (packages/shared/fixtures/composer.json, look).
-  @Test func theBoxIsDrawnToTheSharedSizes() throws {
+  @Test func theBoxIsDrawnToTheSharedSizes() async throws {
     struct Shared: Decodable {
       struct Look: Decodable {
         struct Desk: Decodable { let height: CGFloat }
@@ -464,11 +464,16 @@ struct RenderTests {
     window.appearance = NSAppearance(named: .darkAqua)
     window.contentView = host
     let rep = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-    // Down the middle, clear of the row's controls: the border is the only accent there, once the box has the keys,
-    // which a busy machine is slow to give it.
+    // Down the middle, clear of the row's controls: the border is the only accent there, once the box has the keys.
+    // By turns, as every other test's window is at the same main actor, and one of them can take the keys: they are
+    // put in the field again on each try.
     var edges: [Int] = []
-    let end = Date().addingTimeInterval(20)
-    repeat {
+    for turn in 0..<100 where edges.isEmpty {
+      if turn > 0 {
+        window.makeFirstResponder(nil)
+        window.makeFirstResponder(Drawn(window).fields.first { $0.isEditable })
+        try await Task.sleep(for: .milliseconds(20))
+      }
       RunLoop.main.run(until: Date().addingTimeInterval(0.4))
       host.layoutSubtreeIfNeeded()
       host.cacheDisplay(in: host.bounds, to: rep)
@@ -476,7 +481,8 @@ struct RenderTests {
         guard let at = rep.colorAt(x: rep.pixelsWide / 2, y: y)?.usingColorSpace(.sRGB) else { return false }
         return at.blueComponent > 0.8 && at.redComponent < 0.7
       }
-    } while edges.isEmpty && Date() < end
+    }
+    try #require(!edges.isEmpty, "no ring: the keys are with \(Drawn(window).keysWith)")
     let first = try #require(edges.first), last = try #require(edges.last)
     #expect(CGFloat(last - first + 1) * host.bounds.height / CGFloat(rep.pixelsHigh) == look.desk.height)
   }
@@ -513,6 +519,12 @@ struct RenderTests {
     voice.press()
     try await until { voice.state == .listening }
     _ = try draw("chat-voice-listening-empty")
+    for (name, loud) in [("soft", 0.015), ("normal", 0.05), ("loud", 0.2)] {
+      speech.speak(loud, to: voice)
+      // The Mac it is drawn on may have Reduce Motion on, as GitHub's do.
+      let view = ChatView(model: model, voice: voice).environment(\._accessibilityReduceMotion, false)
+      _ = try render("chat-voice-\(name)", view, height: ChatView.size.height, width: ChatView.size.width)
+    }
     speech.heard?("Now make the chart on slide three", false)
     _ = try draw("chat-voice-listening")
     // Hands-free, mid-turn: Stop stays where it is, and what is heard will steer the turn.
@@ -957,6 +969,20 @@ private func until(_ done: () -> Bool) async throws {
 final class RenderSpeech: SpeechRecognizer {
   var access: SpeechAccess = .allowed
   var heard: ((String, Bool) -> Void)?
+  var level = 0.0
+  private var later = 0.0
+  /// Steady speech `loud` at its loudest, four and a half syllables a second, heard by the box's bars for as long as they
+  /// take to know the speaker; later than any render draws them.
+  func speak(_ loud: Double, to voice: VoiceModel) {
+    later += 60
+    let from = Date().timeIntervalSinceReferenceDate + later
+    let sizes = [1, 0.55, 0.8, 0.35, 0.9, 0.6, 1, 0.45, 0.7]
+    for i in 0..<80 {
+      let at = Double(i) * VoiceBars.step * 4.5
+      level = loud * sizes[Int(at) % sizes.count] * pow(sin(.pi * at.truncatingRemainder(dividingBy: 1)), 1.5)
+      _ = voice.bars(at: from + Double(i) * VoiceBars.step)
+    }
+  }
   func requestAccess() async -> SpeechAccess { access }
   func start(heard: @escaping (String, Bool) -> Void, failed: @escaping (String) -> Void) throws { self.heard = heard }
   func finish() {}

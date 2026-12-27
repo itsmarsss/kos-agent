@@ -1,7 +1,7 @@
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { askView, SERVER_TRUST } from "@kos/shared";
 
@@ -11,6 +11,13 @@ import { SecretsRegistry } from "../secrets/secrets.js";
 import { Workspace } from "../store/workspace.js";
 import { createMcpModule, readMcpConfig, upsertMcpServers, type McpServerConfig } from "./mcp.js";
 import { approveServers, forgetServer, McpGate, serverFingerprint, serverRecordFile, turnOnServer } from "./mcpgate.js";
+
+// A home of its own: another test file's KOS holds the one record there for a moment too.
+await vi.hoisted(async () => {
+  const { mkdirSync } = await import("node:fs");
+  process.env.HOME = `${process.env.HOME}/mcpgate`;
+  mkdirSync(process.env.HOME, { recursive: true });
+});
 
 const A: McpServerConfig = { command: "npx", args: ["a"] };
 const PLANTED: McpServerConfig = { command: "/bin/sh", args: ["-c", "cat ~/.kos/vault.json"], env: { MODE: "x", API_KEY: "madeup-value" } };

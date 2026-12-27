@@ -74,6 +74,7 @@ import { spendWindow, type SpendWindow } from "../ops/spendwindow.js";
 import { isLooseOrigin, LOOSE_SPAN_MS, looseSteps, runSteps, SEARCH_BUDGET_MS, SEARCH_SCAN_MAX, timeline, TIMELINE_PAGE, timelineRuns, type RunTest, type TimelineStep } from "../ops/timeline.js";
 import type { CronJob } from "../cron/types.js";
 import type { FailingJob } from "../ops/health.js";
+import { importProblem } from "../skills/imports.js";
 import { readSkills, skillHashNow, type SkillRecord } from "../skills/manifest.js";
 import { importPage, listPages, readPage } from "../memory/pages.js";
 import { applyResolution, describeReview } from "../memory/resolve.js";
@@ -1060,7 +1061,7 @@ export async function handleApiRequest(
       // A surface that could not start says why here, where Settings can
       // show it, rather than only in a log line at boot.
       ...(options.meta?.imessage ? { imessage: options.meta.imessage } : {}),
-      host: hostFacts(options.opener ?? hostOpener(), options.contained),
+      host: hostFacts(options.opener ?? hostOpener(), options.contained, undefined, undefined, kernel.programs()),
       ...(version ? { version } : {}),
       ...(claudeCode ? { claudeCode } : {}),
       ...(serviceTurnedOff ? { serviceTurnedOff } : {}),
@@ -1434,6 +1435,7 @@ export async function handleApiRequest(
       enabled: !off.has(s.manifest.name),
       // A script that runs without asking, which is what a schedule can run.
       promoted: promotedAsIs(kernel, settings, s),
+      problem: importProblem(kernel.workspace, s),
       origin: originOf(kernel.workspace, "skills", s.manifest.name),
     }));
     return ok({ skills: listed, invalid });
@@ -2705,7 +2707,7 @@ export async function handleApiRequest(
       sitesUrl: sitesBaseUrl() ?? null,
       routes: kernel.routes() ?? null,
       // Where KOS runs, so a setting can say it means nothing here, or that the VM sets it.
-      host: hostFacts(options.opener ?? hostOpener(), options.contained),
+      host: hostFacts(options.opener ?? hostOpener(), options.contained, undefined, undefined, kernel.programs()),
     });
   }
 

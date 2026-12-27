@@ -8,6 +8,7 @@ import { bubblewrap, bwrapCommand } from "./bwrap.js";
 import type { JailNat } from "./jailrun.js";
 import { commandWall, landlock, landlockCommand, landlockForRun, type CommandWall } from "./landlock.js";
 import { OWN_PROCESSES_ONLY } from "./processes.js";
+import { SET_AND_RUN } from "./walledenv.js";
 import { backupFile, connectionsDir, registryFile } from "../connections/registry.js";
 import { googleDir, googlePort } from "../google/account.js";
 
@@ -54,9 +55,9 @@ export interface JailOptions {
   contained?: boolean;
   /**
    * True for a program the container alone does not hold: Landlock narrows it
-   * there, as far as the kernel's can (landlock.ts). The shell's, Python's,
-   * TeX's and a search's runs so far; the rest run as the container lets them.
-   * `readyJail` is awaited before such a run.
+   * there, as far as the kernel's can (landlock.ts). Every kind but a skill
+   * and a build, which run as the container lets them. `readyJail` is
+   * awaited before such a run; where the kernel has none, `bare` says so.
    */
   landlock?: boolean;
   /** The bwrap that jails on Linux, or false for none: found and tried once when not given. */
@@ -153,6 +154,10 @@ export function kosSecretFiles(env: NodeJS.ProcessEnv = process.env, homes: read
 export interface JailedCommand {
   file: string;
   args: string[];
+  /** A wall is put up before the program runs: started only with `walledEnv` of its environment. Absent, there is none, and it is started with its own. */
+  walled?: true;
+  /** Why the container alone holds it, where Landlock was asked for and the kernel has none: to be told, never kept quiet. */
+  bare?: string;
   /**
    * Undoes what jailing it put in place, once the program has ended (see
    * placeholder.ts), and says what it moved out of the workspace after a
@@ -321,6 +326,23 @@ export async function readyJail(options: Pick<JailOptions, "contained" | "platfo
   await landlockForRun();
 }
 
+/** KOS could not find out what holds a program here, so it was not run: looked for again meanwhile, so the next try may. */
+export class WallUnsure extends Error {}
+
+/** How long a program waits, when KOS could not tell what holds it here, before it is tried again. */
+export const LOOK_AGAIN_MS = 15_000;
+
+/** Starts again what `WallUnsure` stopped, a while after it was last told of one: one wait, however many it stopped. */
+export function lookAgain(start: () => unknown, ms = LOOK_AGAIN_MS): () => void {
+  let waiting: NodeJS.Timeout | undefined;
+  return () => {
+    waiting ??= setTimeout(() => {
+      waiting = undefined;
+      start();
+    }, ms).unref();
+  };
+}
+
 /** A program and its arguments, jailed for this platform. */
 export function jailedProgram(file: string, args: string[], options: JailOptions): JailedCommand {
   const platform = options.platform ?? process.platform;
@@ -331,12 +353,15 @@ export function jailedProgram(file: string, args: string[], options: JailOptions
   if (options.contained ?? isContained()) {
     const wall = options.landlock && platform === "linux" ? landlock() : undefined;
     // Only the kernel's own no lets a run go without the wall.
-    if (wall && "why" in wall && wall.unsure) throw new Error(`not run, as its sandbox could not be set up: ${wall.why}. Try again`);
+    if (wall && "why" in wall && wall.unsure) {
+      void landlockForRun();
+      throw new WallUnsure(`not run, as its sandbox could not be set up: ${wall.why}. Try again`);
+    }
     if (wall && "abi" in wall) return landlockCommand(wall, file, args, { ...options, homes: options.homes ?? shutHomes(), secretFiles: options.secretFiles ?? kosSecretFiles() });
-    return { file, args };
+    return { file, args, ...(wall ? { bare: wall.why } : {}) };
   }
   if (platform === "darwin") {
-    return { file: "/usr/bin/sandbox-exec", args: ["-p", sandboxProfile(options), file, ...args] };
+    return { file: "/usr/bin/sandbox-exec", args: ["-p", sandboxProfile(options), "/bin/dash", "-c", SET_AND_RUN, "kos", file, ...args], walled: true };
   }
   throw new Error("this needs a jail: install bubblewrap (bwrap), run the host in the container (docker compose up), or run on macOS");
 }

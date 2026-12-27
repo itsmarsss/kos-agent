@@ -1241,14 +1241,21 @@ public struct KOSField: View {
   private let mono: Bool
   private let secure: Bool
   private let lines: ClosedRange<Int>?
+  private let keys: FocusState<Bool>.Binding?
+  @FocusState private var own: Bool
 
-  public init(_ label: String?, placeholder: String, text: Binding<String>, mono: Bool = false, secure: Bool = false, lines: ClosedRange<Int>? = nil) {
+  /// `keys`: whether it has the keys, for one that gives them to it.
+  public init(
+    _ label: String?, placeholder: String, text: Binding<String>, mono: Bool = false, secure: Bool = false, lines: ClosedRange<Int>? = nil,
+    keys: FocusState<Bool>.Binding? = nil
+  ) {
     self.label = label
     self.placeholder = placeholder
     _text = text
     self.mono = mono
     self.secure = secure
     self.lines = lines
+    self.keys = keys
   }
 
   public var body: some View {
@@ -1264,6 +1271,7 @@ public struct KOSField: View {
           TextField("", text: $text)
         }
       }
+        .focused(keys ?? $own)
         .textFieldStyle(.plain)
         .font(.kos(.dense, design: mono ? .monospaced : .default))
         .foregroundStyle(Theme.text)

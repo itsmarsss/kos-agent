@@ -1,10 +1,10 @@
 import AppKit
 import DeviceCore
-import DeviceKit
 import SwiftUI
 import Testing
 import WebKit
 
+@testable import DeviceKit
 @testable import PhoneCore
 @testable import PhoneUI
 
@@ -294,6 +294,20 @@ struct RenderTests {
 @MainActor
 final class RenderSpeech: SpeechRecognizer {
   var heard: ((String, Bool) -> Void)?
+  var level = 0.0
+  private var later = 0.0
+  /// Steady speech `loud` at its loudest, four and a half syllables a second, heard by the box's bars for as long as they
+  /// take to know the speaker; later than any render draws them.
+  func speak(_ loud: Double, to voice: VoiceModel) {
+    later += 60
+    let from = Date().timeIntervalSinceReferenceDate + later
+    let sizes = [1, 0.55, 0.8, 0.35, 0.9, 0.6, 1, 0.45, 0.7]
+    for i in 0..<80 {
+      let at = Double(i) * VoiceBars.step * 4.5
+      level = loud * sizes[Int(at) % sizes.count] * pow(sin(.pi * at.truncatingRemainder(dividingBy: 1)), 1.5)
+      _ = voice.bars(at: from + Double(i) * VoiceBars.step)
+    }
+  }
   func requestAccess() async -> SpeechAccess { .allowed }
   func start(heard: @escaping (String, Bool) -> Void, failed: @escaping (String) -> Void) throws { self.heard = heard }
   func finish() {}

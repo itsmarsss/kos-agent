@@ -75,6 +75,8 @@ public final class VoiceModel: ObservableObject {
   @Published public private(set) var handsFree = false {
     didSet { if !handsFree { letGo() } }
   }
+  /// The microphone's level over the last moments, moved on as it is drawn: nothing is told of it, as nothing else hangs on it.
+  private var heardBars = VoiceBars()
   /// The owner refused the microphone or speech recognition: theirs to allow, in the system's settings.
   @Published public private(set) var denied = false
   /// KOS is working this device, for whichever chat.
@@ -202,6 +204,12 @@ public final class VoiceModel: ObservableObject {
   /// What is heard is shown after the box's words, and goes with them: more dictated on to them, or, hands-free, the rest
   /// of what a mute cut off (`carries`).
   public var follows: Bool { adding || (active && way == .open && carries()) }
+
+  /// The listening bars' heights at a time, the newest first.
+  func bars(at now: TimeInterval) -> [Double] {
+    heardBars.move(to: now, rms: recognizer.level)
+    return heardBars.heights
+  }
 
   /// What it had to say for itself, why it could not listen among it, is read: it goes. Whether there was any.
   @discardableResult
@@ -741,7 +749,10 @@ public final class VoiceModel: ObservableObject {
           return
         }
         self.finish()
-      case .finishing: self.deliver(route: "timeout")
+      case .finishing:
+        // Given up on: nothing of it may go on listening.
+        self.recognizer.cancel()
+        self.deliver(route: "timeout")
       default: break
       }
     }

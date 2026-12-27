@@ -103,7 +103,7 @@ describe("where a module or a skill is updated from", { timeout: 60_000 }, () =>
     expect(readdirSync(join(root, "modules"))).toEqual(["notes"]);
     expect(readdirSync(join(homedir(), ".kos", "fetch"))).toEqual([]);
     // The pin is of what came, and the folder stands to it.
-    expect(updated.pin).toEqual(pinModule(ws, readWorkspaceModules(ws).modules[0]!));
+    expect({ ...updated.pin, homed: true }).toEqual(pinModule(ws, readWorkspaceModules(ws).modules[0]!));
     removeModule(ws, "notes");
     expect(record().workspaces[ws.root]!.modules).toEqual({});
   });

@@ -271,7 +271,7 @@ export function useBoxVoice({ recognizer, go, away, ...use }: BoxVoiceUse): BoxV
   return {
     machine,
     view,
-    voice: boxVoice(mic, {
+    voice: boxVoice(mic, recognizer, {
       adding: adding.current !== undefined || carrying,
       hold: () => putAway.current || machine.hold(),
       beside,
@@ -353,11 +353,12 @@ export function VoiceNote({ view, onAllow }: { view: VoiceView | undefined; onAl
  * was heard, and `take` the same for the owner to type on. `beside`, the field
  * is the owner's meanwhile.
  */
-function boxVoice({ machine, view }: Voice, box: { adding: boolean; beside: boolean; text: string; start: () => void; hold: () => void; finish: () => void; ends: () => void; end: () => void; take: () => void; more: (held: boolean) => void }): BoxVoice {
+function boxVoice({ machine, view }: Voice, recognizer: Recognizer | undefined, box: { adding: boolean; beside: boolean; text: string; start: () => void; hold: () => void; finish: () => void; ends: () => void; end: () => void; take: () => void; more: (held: boolean) => void }): BoxVoice {
   const waiting = view.state.kind === "asking" ? "Asking…" : view.state.kind === "finishing" && !view.live ? "Transcribing…" : "Listening…";
   return {
     mic: view.muted ? "muted" : view.handsFree ? "handsfree" : view.active ? "dictating" : "off",
     on: view.state.kind === "listening",
+    ...(recognizer?.level ? { level: () => recognizer.level?.() } : {}),
     // Hands-free with nothing heard yet leaves the field the owner's to type in.
     ...(view.active && !view.waitingOpen ? { hearing: { before: box.adding ? box.text.trim() : "", words: view.words, waiting, ...(box.beside ? { beside: true } : {}) } } : {}),
     // Words in the box, or a recording, whose words are not known yet.

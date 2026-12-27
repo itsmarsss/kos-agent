@@ -4,6 +4,7 @@ export {
   type PromoteOutcome,
   type SkillPromoterDeps,
 } from "./promote.js";
+export { nodeTooOld } from "./imports.js";
 export { runSkillLive } from "./run.js";
 export { installSkill, updateSkill, removeSkill, manifestFromSkillMd, type InstalledSkill } from "./install.js";
 export { readSkills, SKILLS_DIR, type SkillManifest, type SkillRecord } from "./manifest.js";

@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import { KosRecognizer, voiceSource, type Recorded } from "./recognizers.js";
+import { KosRecognizer, micRecording, voiceSource, type Recorded } from "./recognizers.js";
 
 const settle = async (): Promise<void> => {
   for (let i = 0; i < 5; i++) await Promise.resolve();
@@ -78,5 +78,61 @@ describe("what listens in the side panel", () => {
     refused.finish();
     await settle();
     expect(failures).toEqual(["KOS has no speech to text set up."]);
+  });
+});
+
+describe("the microphone's recording", () => {
+  /** A recorder and a sound context played here: the microphone may go before it is asked to stop. */
+  async function recording() {
+    let closed = 0;
+    class Recorder {
+      static now: Recorder;
+      state = "recording";
+      mimeType = "audio/webm";
+      ondataavailable: ((e: { data: Blob }) => void) | null = null;
+      onstop: (() => void) | null = null;
+      constructor() {
+        Recorder.now = this;
+      }
+      start(): void {}
+      stop(): void {
+        if (this.state === "inactive") throw new DOMException("over", "InvalidStateError");
+        this.ends();
+      }
+      ends(): void {
+        this.state = "inactive";
+        queueMicrotask(() => (this.ondataavailable?.({ data: new Blob(["x".repeat(2_000)]) }), this.onstop?.()));
+      }
+    }
+    vi.stubGlobal("MediaRecorder", Recorder);
+    vi.stubGlobal("AudioContext", class {
+      state = "running";
+      createAnalyser = () => ({ getFloatTimeDomainData: () => undefined });
+      createMediaStreamSource = () => ({ connect: () => undefined });
+      resume = async () => undefined;
+      close = async () => void (closed += 1);
+    });
+    vi.stubGlobal("navigator", { mediaDevices: { getUserMedia: async () => ({ getTracks: () => [] }) } });
+    const made = await micRecording();
+    vi.unstubAllGlobals();
+    return { made, recorder: Recorder.now, closed: () => closed };
+  }
+
+  it("lets its meter go when the microphone is taken away, and still has what was said", async () => {
+    const { made, recorder, closed } = await recording();
+    recorder.ends();
+    await settle();
+    expect(closed()).toBe(1);
+    expect((await made.stop())?.type).toBe("audio/webm");
+  });
+
+  it("is stopped, or dropped, once", async () => {
+    const stopped = await recording();
+    expect((await stopped.made.stop())?.audio).toHaveLength(2_668);
+    expect(stopped.closed()).toBe(1);
+    const dropped = await recording();
+    dropped.made.drop();
+    await settle();
+    expect(dropped.closed()).toBe(1);
   });
 });

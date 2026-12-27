@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { envFilePath } from "../secrets/envpath.js";
 import { runCaptured } from "./capture.js";
 import { HANDOFF_PROGRAMS, jailedCommand, jailedProgram, kosPorts, kosSecretFiles, ownJail, sandboxProfile, shutHomes } from "./jail.js";
+import { walledEnv } from "./walledenv.js";
 
 /** The longest a jailed child in these tests may run before it is killed: none may hang the suite. */
 const CHILD_MS = 15_000;
@@ -161,7 +162,7 @@ describe("the shell jail", { timeout: 30_000 }, () => {
     // Run apart from this process, whose servers must go on answering meanwhile.
     const run = async (port: number): Promise<string> => {
       const jailed = jailedCommand(`curl -s -m 3 http://127.0.0.1:${port}/ || echo refused`, { workspaceRoot: tmpdir(), homes: [], kosPorts: [portOf(kos)], secretFiles: [] });
-      return (await promisify(execFile)(jailed.file, jailed.args, { encoding: "utf8", timeout: CHILD_MS, killSignal: "SIGKILL" })).stdout.trim();
+      return (await promisify(execFile)(jailed.file, jailed.args, { env: walledEnv({ PATH: "/usr/bin:/bin" }), encoding: "utf8", timeout: CHILD_MS, killSignal: "SIGKILL" })).stdout.trim();
     };
     try {
       expect(await run(portOf(kos))).toBe("refused");
@@ -180,7 +181,7 @@ describe("the shell jail", { timeout: 30_000 }, () => {
     const port = (kos.address() as { port: number }).port;
     const run = async (command: string): Promise<string> => {
       const jailed = jailedCommand(`${command} 2>/dev/null || echo refused`, { workspaceRoot: dir, homes: [], kosPorts: [port], secretFiles: [key] });
-      return (await promisify(execFile)(jailed.file, jailed.args, { encoding: "utf8", timeout: CHILD_MS, killSignal: "SIGKILL" })).stdout.trim();
+      return (await promisify(execFile)(jailed.file, jailed.args, { env: walledEnv({ PATH: "/usr/bin:/bin" }), encoding: "utf8", timeout: CHILD_MS, killSignal: "SIGKILL" })).stdout.trim();
     };
     try {
       expect(await run(`cat ${key}`)).toBe("refused");
@@ -209,7 +210,7 @@ own.close();`,
     );
     try {
       const jailed = jailedProgram(process.execPath, [script], { workspaceRoot: dir, homes: [], kosPorts: [kosPort, 45_999], secretFiles: [], network: "local" });
-      const out = JSON.parse((await promisify(execFile)(jailed.file, jailed.args, { encoding: "utf8", timeout: CHILD_MS, killSignal: "SIGKILL" })).stdout.trim()) as Record<string, string>;
+      const out = JSON.parse((await promisify(execFile)(jailed.file, jailed.args, { env: walledEnv({ PATH: "/usr/bin:/bin" }), encoding: "utf8", timeout: CHILD_MS, killSignal: "SIGKILL" })).stdout.trim()) as Record<string, string>;
       expect(out.self).toBe("own");
       expect(out.kos).toBe("refused");
       expect(out.world).toBe("refused");
@@ -226,7 +227,7 @@ own.close();`,
     writeFileSync(script, `import { createServer } from "node:http"; const s = createServer(); s.once("error", () => console.log("refused")); s.listen(${port}, "127.0.0.1", () => { console.log("bound"); s.close(); });`);
     try {
       const jailed = jailedProgram(process.execPath, [script], { workspaceRoot: dir, homes: [], kosPorts: [port], secretFiles: [] });
-      expect((await promisify(execFile)(jailed.file, jailed.args, { encoding: "utf8", timeout: CHILD_MS, killSignal: "SIGKILL" })).stdout.trim()).toBe("refused");
+      expect((await promisify(execFile)(jailed.file, jailed.args, { env: walledEnv({ PATH: "/usr/bin:/bin" }), encoding: "utf8", timeout: CHILD_MS, killSignal: "SIGKILL" })).stdout.trim()).toBe("refused");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -337,7 +338,7 @@ print(" ".join(seen) or "nothing")`;
     const jail = { workspaceRoot: dir, homes: [], kosPorts: [], secretFiles: [] };
     const other = jailedProgram(process.execPath, wait, jail);
     // One outside any jail, as KOS's engine is, and one in another run's jail of the very same profile.
-    const processes = [spawn(process.execPath, wait, { cwd: inside, env: { ...env, MADE_UP: value } }), spawn(other.file, other.args, { cwd: inside, env: { ...env, MADE_UP: value } })];
+    const processes = [spawn(process.execPath, wait, { cwd: inside, env: { ...env, MADE_UP: value } }), spawn(other.file, other.args, { cwd: inside, env: walledEnv({ ...env, MADE_UP: value }) })];
     try {
       await Promise.all(processes.map((p) => once(p.stdout, "data")));
       for (const { pid } of processes) {
@@ -372,7 +373,7 @@ run.on("close", () => setTimeout(() => process.exit(0), 300));`);
     try {
       for (const [sealed, detached] of [[false, false], [false, true], [true, false], [true, true]]) {
         const jailed = jailedProgram("/bin/sh", ["-c", 'kill -USR1 "$0" 2>/dev/null && echo signalled || echo refused; /bin/sleep 9 & kill $! && echo own'], { workspaceRoot: dir, homes: [], kosPorts: [], secretFiles: [], ...(sealed ? { sealed } : {}) });
-        const host = await promisify(execFile)(process.execPath, ["--inspect-port=0", "host.mjs", JSON.stringify([jailed.file, jailed.args, detached])], { cwd: dir, env });
+        const host = await promisify(execFile)(process.execPath, ["--inspect-port=0", "host.mjs", JSON.stringify([jailed.file, jailed.args, detached])], { cwd: dir, env: walledEnv(env) });
         expect(`${host.stdout}${host.stderr}`.trim(), `sealed ${sealed}, detached ${detached}`).toBe("refused\nown");
       }
     } finally {

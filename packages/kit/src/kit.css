@@ -616,27 +616,12 @@ mark.marked { background: none; color: var(--accent); font-weight: 600; }
 /* Lit: its thing is on (the microphone, listening). */
 .icon-btn--lit, .icon-btn--lit:hover:not(:disabled) { color: var(--accent); background: var(--accent-dim); border-color: transparent; }
 
-/* —— listening (ListeningBars): three bars of the accent, rising and falling while on —— */
-.listening-bars { display: inline-flex; align-items: center; justify-content: center; gap: 2px; flex: none; width: 14px; height: 16px; }
-.listening-bars i { width: 3px; height: 7px; border-radius: 999px; background: var(--accent); transform-origin: center; }
-.listening-bars i:nth-child(2) { height: 11px; }
-.listening-bars[data-on] i { animation: listening 0.9s ease-in-out infinite alternate; }
-.listening-bars[data-on] i:nth-child(2) { animation-delay: -0.3s; }
-.listening-bars[data-on] i:nth-child(3) { animation-delay: -0.6s; }
-@keyframes listening { from { transform: scaleY(0.55); } to { transform: scaleY(1.45); } }
-/* A row of them, as wide as it is given. */
-/* Bars with no room wrap under the row, out of sight: none is drawn in part. */
-.listening-bars--row { flex: 0 1 auto; flex-wrap: wrap; align-content: flex-start; justify-content: flex-start; gap: 22px 3px; width: auto; min-width: 0; height: 22px; overflow: hidden; pointer-events: none; }
-.listening-bars--row::before { content: ""; height: 22px; margin-right: -3px; }
-.listening-bars--row i { flex: none; height: 5px; }
-.listening-bars--row i:nth-child(3n + 1) { height: 9px; }
-.listening-bars--row i:nth-child(4n + 2) { height: 14px; }
-.listening-bars--row i:nth-child(5n + 3) { height: 12px; }
-.listening-bars--row i:nth-child(3n + 1) { animation-delay: -0.2s; }
-.listening-bars--row i:nth-child(4n + 2) { animation-delay: -0.5s; }
-.listening-bars--row i:nth-child(5n + 3) { animation-delay: -0.75s; }
-.listening-bars--row:not([data-on]) i { background: var(--faint); }
-@media (prefers-reduced-motion: reduce) { .listening-bars[data-on] i { animation: none; } }
+/* —— listening (ListeningBars): the microphone's level over the last moments, the newest bar at the right, each flat at rest ——
+   Bars with no room wrap under the row, out of sight, the oldest first: none is drawn in part. */
+.listening-bars { display: inline-flex; flex: 0 1 auto; flex-flow: row-reverse wrap; align-items: center; align-content: flex-start; gap: 22px 3px; min-width: 0; height: 22px; overflow: hidden; pointer-events: none; }
+.listening-bars::before { content: ""; height: 22px; margin-left: -3px; }
+.listening-bars i { flex: none; width: 3px; height: 3px; border-radius: 999px; background: var(--faint); }
+.listening-bars[data-on] i { background: var(--accent); }
 
 /* —— a small uppercase head over what it labels —— */
 .section { display: flex; flex-direction: column; gap: 8px; }

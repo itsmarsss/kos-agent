@@ -2,6 +2,7 @@ import { spawn, spawnSync, type StdioOptions } from "node:child_process";
 import { closeSync, constants, mkdtempSync, openSync, readFileSync, readlinkSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { networkInterfaces, constants as os } from "node:os";
 import { join } from "node:path";
+import type { Writable } from "node:stream";
 
 /**
  * The process between KOS and bubblewrap: `node jailrun.js <plan>`.
@@ -15,7 +16,9 @@ import { join } from "node:path";
  * first makes a user and network namespace of the run's own (unshare),
  * gives it a NAT through pasta or slirp4netns with the host's loopback out
  * of reach, and only then, inside it, starts bwrap, which shares that
- * network and nothing of the host's.
+ * network and nothing of the host's. The program's environment comes in
+ * other names (walledenv.ts), and bwrap alone is told what they stand for,
+ * over a pipe.
  *
  * Self-contained: it imports nothing of KOS, so it runs from its source
  * (type-stripped) or its build alike.
@@ -235,6 +238,18 @@ async function networked(plan: JailPlan & { nat: JailNat }): Promise<number> {
   }
 }
 
+/** bwrap's arguments that set the program's environment and nothing else, NUL between them: read by it from a pipe. */
+export function environment(carried: NodeJS.ProcessEnv): string {
+  const count = Number(carried.KOS_ENV ?? NaN);
+  if (!Number.isInteger(count)) throw new Error("the program was given no environment");
+  const set = Array.from({ length: count }, (_, i) => {
+    const given = carried[`KOS_ENV_${i}`]!;
+    const at = given.indexOf("=");
+    return ["--setenv", given.slice(0, at), given.slice(at + 1)];
+  });
+  return [...Object.keys(carried).map((name) => ["--unsetenv", name]), ...set].flat().map((a) => `${a}\0`).join("");
+}
+
 /** bwrap itself: every source opened exactly and handed over by descriptor, the filter too. */
 async function jailed(plan: JailPlan, inside?: Inside): Promise<number> {
   const scratch = mkdtempSync(join(plan.scratch, "run-"));
@@ -257,9 +272,15 @@ async function jailed(plan: JailPlan, inside?: Inside): Promise<number> {
         args.push("--uid", String(inside.uid), "--gid", String(inside.gid));
       }
     }
-    const stdio: StdioOptions = ["inherit", "inherit", "inherit", ...fds];
+    const env = environment(process.env);
+    args.push("--args", String(at(fds.length)));
+    const stdio: StdioOptions = ["inherit", "inherit", "inherit", ...fds, "pipe"];
     const [file, ...rest] = plan.prlimit ? [plan.prlimit, ...LIMITS, plan.bwrap] : [plan.bwrap];
     const child = spawn(file!, [...rest, ...args, ...plan.command], { stdio });
+    const pipe = child.stdio[at(fds.length)] as Writable;
+    // One that ended without reading it says why itself.
+    pipe.on("error", () => undefined);
+    pipe.end(env);
     for (const fd of fds.splice(0)) closeSync(fd);
     return await supervise(child);
   } finally {

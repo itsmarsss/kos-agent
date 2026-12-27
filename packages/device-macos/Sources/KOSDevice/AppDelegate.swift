@@ -225,7 +225,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     if stopKeyArmed.changed(settings.stopKey) { armStopKey() }
     // A yes that needs the card (a one-time code typed on it, a reason as good as full access) opens the window to it.
     menu.onDecide = { [unowned self] id, approved in
-      if approved, chat.model.asks.first(where: { $0.id == id })?.opensToApprove == true { chat.open() } else { chat.model.answer(id, approved: approved) }
+      if approved, chat.model.asks.first(where: { $0.id == id })?.opensToApprove == true { chat.open(to: id) } else { chat.model.answer(id, approved: approved) }
     }
     // Every status KOS tells the window moves the menu bar, the window and whether the Mac stays awake for it.
     chat.onDrawn = { [unowned self] in turnChanged() }

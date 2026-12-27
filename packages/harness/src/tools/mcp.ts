@@ -11,6 +11,7 @@ import { turnStop } from "../kernel/caller.js";
 import type { ToolDef } from "../models/types.js";
 import type { KosModule, ModuleContext } from "../modules/loader.js";
 import { resolvePath } from "../jail/resolvePath.js";
+import { HeldServer } from "./heldserver.js";
 import { serverEnv, startFolder } from "./mcpfolder.js";
 import type { McpGate } from "./mcpgate.js";
 import { toolHash } from "./mcphash.js";
@@ -105,6 +106,12 @@ export interface McpServerConfig {
    * account's server is one: KOS offers its own tools over it. Code only.
    */
   hidden?: boolean;
+  /** Why it is not to be started: what its status then says. Code only. */
+  refused?: string;
+  /** What the owner may have to do for it, said on its row; one that changed starts nothing over. Code only. */
+  note?: string;
+  /** The sandbox holds it, so what it says it was refused is the sandbox's doing (heldserver.ts). Code only. */
+  held?: boolean;
   /** Brought by a module or an account rather than mcp.json: a vault secret bound to a server of that file by this name is not its. Code only. */
   module?: boolean;
   /** Undoes what jailing the server put in place: called once it is dropped, or at once when this config is not the one brought up. */
@@ -440,6 +447,9 @@ const RELIST_MS = 1_000;
 const READY_MS = 60_000;
 const READY_LOOK_MS = 50;
 
+/** The entry as a change in it is noticed. */
+const specOf = ({ note: _, ...server }: McpServerConfig): string => JSON.stringify(server);
+
 /** One wanted server: its entry, its connection while there is one, and what is under way to have one. */
 interface Slot {
   server: McpServerConfig;
@@ -519,7 +529,7 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
       const cwd = startFolder(name, server, options.workspaceRoot, (note) => notes.set(name, note));
       // Else the system says the program is missing, whichever of the two is.
       if (!existsSync(cwd)) throw new Error(`the folder it starts in, ${server.cwd}, is not here`);
-      return new StdioClientTransport({
+      return new (server.held ? HeldServer : StdioClientTransport)({
         command: server.command,
         args: server.args ?? [],
         // The same hygiene as any child KOS spawns: an allow-list of host
@@ -553,7 +563,10 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
   const leaving = new Map<string, Promise<void>>();
   /** What its last start set aside, of each server. */
   const notes = new Map<string, string | undefined>();
-  const standing = (): McpStatus => named(Object.fromEntries(Object.entries(status).map(([name, s]) => [name, { ...s, ...(notes.get(name) ? { note: notes.get(name)! } : {}) }])));
+  /** What the config says of each, as it was last read. */
+  const told = new Map<string, string | undefined>();
+  const noteOf = (name: string): string => [notes.get(name), told.get(name)].filter(Boolean).join(". ");
+  const standing = (): McpStatus => named(Object.fromEntries(Object.entries(status).map(([name, s]) => [name, { ...s, ...(noteOf(name) ? { note: noteOf(name) } : {}) }])));
   let context: ModuleContext | undefined;
   let offVault: (() => void) | undefined;
   let stopping = false;
@@ -767,16 +780,17 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
     const moves: Promise<unknown>[] = [];
     for (const [name, slot] of slots) {
       const server = wanted.get(name);
-      const stands = server && !again.includes(name) && slot.spec === JSON.stringify(server) && !(slot.link || slot.coming ? outdated(name, slot) : vaultMoved && hasSecretRef(server));
+      const stands = server && !again.includes(name) && slot.spec === specOf(server) && !(slot.link || slot.coming ? outdated(name, slot) : vaultMoved && hasSecretRef(server));
       if (!stands) moves.push(drop(name, slot));
     }
     for (const [name, server] of Object.entries(config.servers)) {
+      told.set(name, server.note);
       // A config computed but not brought up holds nothing: its jail is undone now.
       if (!wanted.has(name) || slots.has(name)) {
         server.release?.();
         continue;
       }
-      const slot: Slot = { server, spec: JSON.stringify(server), since: 0, end: new AbortController(), tries: 0, due: false, registered: [] };
+      const slot: Slot = { server, spec: specOf(server), since: 0, end: new AbortController(), tries: 0, due: false, registered: [] };
       slots.set(name, slot);
       status[name] = { connected: false, tools: [] };
       moves.push(comeUp(name, slot).catch(() => undefined));
