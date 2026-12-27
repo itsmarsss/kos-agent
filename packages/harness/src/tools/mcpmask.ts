@@ -16,17 +16,20 @@ const GIT_SETTING = /^GIT_CONFIG_(?:KEY|VALUE)_\d+$/;
 const RANDOM = /(?<![\w/+-])(?=[\w+-]*[a-z])(?=[\w+-]*[A-Z])(?=[\w+-]*\d)[\w+-]{20,}={0,2}(?![\w/+-])/g;
 
 const isKeyName = (name: string): boolean => KEY_NAME.test(name) && !GIT_SETTING.test(name);
-const kept = (value: string): string => (value === "" || REFERENCE.test(value) ? value : hidden(value));
+/** What a shell would take as more than a value: such a one is shown whole, whatever its name, as it can be a command. */
+const COMMAND = /\$[({]|[`|;&]/;
+const kept = (value: string): string => (value === "" || REFERENCE.test(value) || COMMAND.test(value) ? value : hidden(value));
 
 /** The keys in a line: a URL's password and query, NAME=value and --name=value by the name, a bearer's, and any by its look. */
 function maskText(text: string): string {
   if (REFERENCE.test(text)) return text;
   const masked = text
-    .replace(/([a-z][a-z0-9+.-]*:\/\/[^\s?#'"]*)([?#][^\s'"]*)/gi, (_, before: string, query: string) => before + query.replace(/(=)([^&#]+)|([?#&])([^=&#]+)(?=[&#]|$)/g, (_m, eq: string | undefined, value: string, mark: string, bare: string) => (eq ? eq + kept(value) : mark + kept(bare))))
+    .replace(/([a-z][a-z0-9+.-]*:\/\/[^\s?#'"]*)([?#][^\s'"]*)/gi, (_, before: string, query: string) => before + query.replace(/(=)([^&#]+)|([?#&])([^=&#]+)(?=[&#]|$)/g, (_m, eq: string | undefined, value: string, mark: string, bare: string) => (eq ? eq + kept(value) : mark === "&" ? mark + bare : mark + kept(bare))))
     .replace(/([a-z][a-z0-9+.-]*:\/\/[^\s/:@'"]*:)([^\s/@'"]+)(?=@)/gi, (_, before: string, value: string) => before + kept(value))
     .replace(/\b(bearer|basic)(\s+)([^\s'"]+)/gi, (_, kind: string, gap: string, value: string) => kind + gap + kept(value))
     .replace(/([\w-]+)(=|:\s*)(?!\[hidden|\/\/)([^\s'"&;]+)/g, (whole, name: string, eq: string, value: string) => (isKeyName(name) && !/^(?:bearer|basic)$/i.test(value) ? name + eq + kept(value) : whole))
-    .replace(RANDOM, hidden);
+    // In a line a shell would run, a long run can be a command in base64.
+    .replace(RANDOM, (run: string) => (COMMAND.test(text.replace(/[a-z][a-z0-9+.-]*:\/\/[^\s'"$`|;]*/gi, "")) ? run : hidden(run)));
   return scrubShapes(masked).text;
 }
 
