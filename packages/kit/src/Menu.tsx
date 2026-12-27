@@ -2,7 +2,6 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type 
 import { createPortal } from "react-dom";
 import { AnimatePresence, m, useIsPresent } from "motion/react";
 
-import { BOX_SETTLE_MS } from "@kos/shared";
 
 import { CheckIcon } from "./icons.js";
 import { MenuMore } from "./MenuMore.js";
@@ -153,7 +152,8 @@ function MenuBox({ onClose, label, anchor, clear, at, side, align, head, items, 
   /** Whether the press now on the menu may choose: one begun on it with no opening press still down. */
   const armed = useRef(false);
   const heardAtOpen = useRef(heard);
-  const openedAt = useRef(performance.now());
+  /** Until a click of its own: the next of a run of clicks (`detail`) is still the one on what opened it. */
+  const unclicked = useRef(true);
   /** Still open: a menu that has been shut is drawn a moment longer as it leaves, and takes no focus then. */
   const present = useRef(true);
   present.current = useIsPresent();
@@ -248,12 +248,13 @@ function MenuBox({ onClose, label, anchor, clear, at, side, align, head, items, 
         // down: the opening finger's own lift, and a second finger's tap while the first holds, are swallowed here and go no further,
         // never through to the row under the menu.
         if (e.detail === 0) return;
-        // Nor is the second click of two on what opened it, where the menu came over that.
-        if (e.detail > 1 && performance.now() - openedAt.current < BOX_SETTLE_MS) {
+        // Nor is the second click of two on what opened it, however slow, where the menu came over that.
+        if (e.detail > 1 && unclicked.current) {
           e.preventDefault();
           e.stopPropagation();
           return;
         }
+        unclicked.current = false;
         // So does one that no pointer made (assistive tech that clicks with a detail): nothing has been pressed or lifted since it opened,
         // and the click names no pointer. One that does is a lift that came between the press opening the menu and its being drawn.
         if (heard === heardAtOpen.current && !(e.nativeEvent as PointerEvent).pointerType) return;

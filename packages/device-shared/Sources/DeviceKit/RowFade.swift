@@ -18,19 +18,29 @@ struct RowFade: Equatable {
     far = min(1, max(0, 2.5 * shown - 1.5))
   }
 
-  /// The row at the foot of a box `box` tall, `offset` down a page `page` tall whose rows end `edge` over its foot;
-  /// none with no more there than `blank`.
-  static func below(offset: CGFloat, box: CGFloat, page: CGFloat, row: CGFloat, strip: CGFloat, edge: CGFloat = 0, blank: CGFloat = 1) -> RowFade? {
-    guard row > 0, box > 0, page - box - offset > blank else { return nil }
-    let out = (page - edge - offset - box + strip) / row
+  /// The row at the foot of a box `box` tall, `offset` down a page `page` tall of even rows; none with no more there.
+  static func below(offset: CGFloat, box: CGFloat, page: CGFloat, row: CGFloat, strip: CGFloat) -> RowFade? {
+    guard row > 0, box > 0, page - box - offset > 1 else { return nil }
+    let out = (page - offset - box + strip) / row
     return RowFade(shown: 1 - max(0, out - out.rounded(.down)), row: row, strip: strip)
   }
 
   /// The same at the box's top.
-  static func above(offset: CGFloat, page: CGFloat, row: CGFloat, strip: CGFloat, edge: CGFloat = 0, blank: CGFloat = 1) -> RowFade? {
-    guard row > 0, offset > blank else { return nil }
-    let left = (page - edge - offset - strip) / row, part = left - left.rounded(.down)
+  static func above(offset: CGFloat, page: CGFloat, row: CGFloat, strip: CGFloat) -> RowFade? {
+    guard row > 0, offset > 1 else { return nil }
+    let left = (page - offset - strip) / row, part = left - left.rounded(.down)
     return RowFade(shown: part < 0.001 ? 1 : part, row: row, strip: strip)
+  }
+
+  /// Of a page whose parts are not all of one height, what crosses `line`, where the clear strip ends at the box's top
+  /// (`up`) or its foot: a part fades whole, and between two there is nothing to fade.
+  init(crossing line: CGFloat, up: Bool, parts: [RowSpan], row: CGFloat, strip: CGFloat) {
+    if let part = parts.first(where: { $0.top < line - 0.5 && $0.foot > line + 0.5 }) {
+      let height = part.foot - part.top
+      self.init(shown: (up ? part.foot - line : line - part.top) / height, row: height, strip: strip)
+    } else {
+      self.init(shown: 1, row: row, strip: strip)
+    }
   }
 
   /// The mask's stops from the edge inwards, in points.
@@ -62,5 +72,30 @@ struct TextLines: Equatable {
   func whole(_ height: CGFloat) -> CGFloat {
     guard more > 0 else { return height }
     return one + max(0, ((height - one) / more + 0.01).rounded(.down)) * more
+  }
+}
+
+/// Where a part of a menu stands in what scrolls, told by `fadesWhole`.
+struct RowSpan: Equatable, Sendable {
+  let top: CGFloat
+  let foot: CGFloat
+}
+
+struct RowSpans: PreferenceKey {
+  /// What scrolls, by name.
+  static let page = "menu page"
+  static var defaultValue: [RowSpan] { [] }
+  static func reduce(value: inout [RowSpan], nextValue: () -> [RowSpan]) { value += nextValue() }
+}
+
+extension View {
+  /// A line of a menu, or a control over its lines: at an edge it scrolls past it fades as one, never cut through.
+  public func fadesWhole() -> some View {
+    background {
+      GeometryReader { box in
+        let at = box.frame(in: .named(RowSpans.page))
+        Color.clear.preference(key: RowSpans.self, value: [RowSpan(top: at.minY, foot: at.maxY)])
+      }
+    }
   }
 }

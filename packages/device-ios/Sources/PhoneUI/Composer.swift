@@ -317,6 +317,7 @@ struct MenuSheet: View {
           Spacer()
           Button("Done") { dismiss() }.buttonStyle(.plain).font(.kos(.body, .semibold)).foregroundStyle(Theme.accent)
         }
+        .fadesWhole()
         .padding(.top, 20)
         .padding(.bottom, 12)
         // Its lines' own insets stand on the head's edge.

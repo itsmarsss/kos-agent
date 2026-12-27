@@ -46,7 +46,7 @@ public struct ComposerMenu: View {
         Hairline().padding(.bottom, 4)
         // Beside a mode that is this chat's alone, a pick that is not.
         if models.everyChat {
-          Text(Self.everyChat).font(.kos(.detail)).foregroundStyle(Theme.muted).padding(.horizontal, 8).padding(.vertical, 5)
+          Text(Self.everyChat).font(.kos(.detail)).foregroundStyle(Theme.muted).padding(.horizontal, 8).padding(.vertical, 5).fadesWhole()
         }
       }
     }
@@ -73,19 +73,22 @@ struct ModeMenu: View {
   var body: some View {
     VStack(alignment: .leading, spacing: gap) {
       KOSChoices(ChatMode.Name.allCases.map { ($0, $0 == .auto ? "Auto" : "Ask") }, selected: mode.mode, size: size) { choose(mode.picking($0)) }
+        .fadesWhole()
       VStack(alignment: .leading, spacing: gap) {
         if mode.mode == .auto {
           KOSChoices(ChatMode.Span.allCases.map { (Optional($0), $0.short) }, selected: mode.span(now: now), paired: true, size: size) { span in
             if let span { choose(mode.lasting(span, now: now)) }
           }
+          .fadesWhole()
           HStack(spacing: 8) {
             Text(ChatMode.sessionsLabel).font(.kos(.control)).foregroundStyle(Theme.text)
             Spacer(minLength: 8)
             KOSSwitch(isOn: mode.sessions, reach: reach) { on in choose(mode.starting(sessions: on)) }
               .accessibilityLabel(ChatMode.sessionsLabel)
           }
+          .fadesWhole()
         }
-        KOSLink("What Auto never covers", to: ChatMode.neverDoc, quiet: true, reach: reach)
+        KOSLink("What Auto never covers", to: ChatMode.neverDoc, quiet: true, reach: reach).fadesWhole()
       }
       .settles(since: came)
     }

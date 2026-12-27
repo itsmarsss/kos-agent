@@ -51,16 +51,36 @@ describe("the select", () => {
 
   it("picks nothing by the second click of two on its button, where the list came over it", () => {
     const onChange = vi.fn();
-    vi.spyOn(performance, "now").mockReturnValue(1_000);
+    const clock = vi.spyOn(performance, "now").mockReturnValue(1_000);
     render(<Select value="gpt-5.5" options={OPTIONS} onChange={onChange} label="Model" />);
     fireEvent.click(screen.getByRole("button", { name: "Model" }), { detail: 1 });
     const option = screen.getAllByRole("option")[1]!;
+    clock.mockReturnValue(1_800);
     fireEvent.click(option, { detail: 2 });
     expect(onChange).not.toHaveBeenCalled();
-    vi.spyOn(performance, "now").mockReturnValue(2_000);
     fireEvent.click(option, { detail: 1 });
     expect(onChange).toHaveBeenCalledTimes(1);
     vi.restoreAllMocks();
+  });
+
+  it("lights the row a pointer is moved to, and none that comes under a still one", () => {
+    const onChange = vi.fn();
+    const button = (render(<Select value="gpt-5.5" options={OPTIONS} onChange={onChange} label="Model" />), screen.getByRole("button", { name: "Model" }));
+    fireEvent.pointerDown(button, { clientX: 40, clientY: 60 });
+    fireEvent.click(button);
+    const under = screen.getAllByRole("option")[1]!;
+    const lit = (): string | null | undefined => document.querySelector(".is-cursor")?.textContent;
+    fireEvent.mouseEnter(under, { clientX: 40, clientY: 60 });
+    fireEvent.pointerMove(under, { clientX: 40, clientY: 60 });
+    expect(lit()).toBe("GPT-5.5");
+    fireEvent.pointerMove(under, { clientX: 40, clientY: 61 });
+    expect(lit()).toBe("GPT-5.4 mini");
+    // A key takes it on, and what scrolls under the pointer since does not take it back.
+    fireEvent.keyDown(screen.getByRole("listbox"), { key: "ArrowDown" });
+    fireEvent.pointerMove(under, { clientX: 40, clientY: 61 });
+    expect(lit()).toBe("GPT-5.5");
+    fireEvent.keyDown(screen.getByRole("listbox"), { key: "Enter" });
+    expect(onChange).toHaveBeenCalledWith("gpt-5.5");
   });
 
   it("picks from the keys and gives the focus back", () => {

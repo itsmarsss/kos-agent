@@ -132,13 +132,22 @@ private struct OverOpener: ViewModifier {
   let space: String
   @State private var came: Date?
 
+  /// How far apart two presses are still one double press here.
+  private static var again: TimeInterval {
+    #if os(macOS)
+    max(Settle.time, NSEvent.doubleClickInterval)
+    #else
+    Settle.time
+    #endif
+  }
+
   init(opener: CGRect, in space: String) {
     self.opener = opener
     self.space = space
   }
 
   func body(content: Content) -> some View {
-    content.settles(since: came)
+    content.settles(since: came, for: Self.again)
       .onGeometryChange(for: Bool.self) { $0.frame(in: .named(space)).intersects(opener) } action: { if $0, came == nil { came = Date() } }
   }
 }
@@ -222,8 +231,10 @@ struct MenuList<Value: Hashable, Head: View>: View {
   private let named: String?
   private let height: CGFloat
   @State private var walk: MenuWalk
-  /// When a key last moved the light: the lines scroll under a still pointer then, which is no pointing.
+  /// When a key last moved the light, for the lines to follow.
   @State private var keyed = Date.distantPast
+  /// The lines come and scroll under a still pointer, which is no pointing.
+  @State private var pointer = PointerMoves()
   @FocusState private var focused: Bool
   @AccessibilityFocusState private var spoken: Int?
 
@@ -315,13 +326,14 @@ struct MenuList<Value: Hashable, Head: View>: View {
       }
     }
     .background(walk.lit == i ? Theme.panel2 : .clear, in: RoundedRectangle(cornerRadius: Theme.radiusSm, style: .continuous))
-    .onHover { over in if over, Date().timeIntervalSince(keyed) > 0.25 { walk.lit = i } }
+    .onContinuousHover(coordinateSpace: .global) { over in if case .active(let at) = over, pointer.moved(to: at) { walk.lit = i } }
     #if os(macOS)
       // Two long names cut in the middle can look the same.
       .help([option.label, option.note].compactMap { $0 }.joined(separator: " "))
     #endif
     .accessibilityAddTraits(option.value == selected ? .isSelected : [])
     .accessibilityFocused($spoken, equals: i)
+    .fadesWhole()
     // Scrolled to with a line's room each side of it, so it comes to rest clear of the fades.
     .background { Color.clear.frame(height: height * 3).id(Self.id(i)) }
   }

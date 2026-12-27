@@ -84,10 +84,16 @@ describe("a menu with more than its room", () => {
     const button = sign("down").querySelector("button")!;
     fireEvent.click(button);
     expect(boxOf().scrollTop).toBe(4 * ROW);
-    fireEvent.pointerEnter(button, { pointerType: "touch" });
+    const to = (clientY: number, pointerType = "mouse"): boolean => fireEvent.pointerMove(button, { pointerType, clientX: 50, clientY });
+    to(190, "touch");
+    to(191, "touch");
     act(() => void vi.advanceTimersByTime(1_000));
     expect(boxOf().scrollTop).toBe(4 * ROW);
-    fireEvent.pointerEnter(button, { pointerType: "mouse" });
+    // It came under a still pointer, which the browser tells of all the same.
+    to(191);
+    act(() => void vi.advanceTimersByTime(1_000));
+    expect(boxOf().scrollTop).toBe(4 * ROW);
+    to(192);
     act(() => void vi.advanceTimersByTime(250 + 90));
     expect(boxOf().scrollTop).toBe(6 * ROW);
     fireEvent.pointerLeave(button);
