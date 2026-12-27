@@ -14,14 +14,15 @@ import {
 import { createPortal } from "react-dom";
 
 import { AnimatePresence, LayoutGroup, m } from "motion/react";
-import { fileRef, runningTail, timeWords, stepMechanics, summarizeAction, timeMarks, type UndoTurn } from "@kos/shared";
-import { announce, backIn, BrowserRecognizer, dictated, browserSpeech, ChatFlags, COMPOSER_ROWS, type Crumb, GrowMore, heldItems, HEARD_MARK_ID, type HeardMark, HoldMore, keptInChat, Menu, type MenuItem, MessageBox, micAccess, NavIcon, NotFound, PageBar, rise, showAt, stoppingWords, toast, TranscriptLoading, Unconfirmed, type Recognizer, useAutoGrow, useBoxVoice, useGrowing, useHeardBox, wordsIn, newDrafts, useHeldMenu, VoiceNote, useSheetMode, useStopping, Waiting } from "@kos/kit";
+import { CHAT_HEAD_WORDS, fileRef, runningTail, timeWords, stepMechanics, summarizeAction, timeMarks, TRUSTED_AGAIN, type UndoTurn } from "@kos/shared";
+import { announce, backIn, BrowserRecognizer, dictated, browserSpeech, ChatFlags, ChatHeadButton, COMPOSER_ROWS, type Crumb, fromFoot, GrowMore, heldItems, HEARD_MARK_ID, type HeardMark, HoldMore, keptInChat, Menu, MenuFacts, type MenuItem, MessageBox, micAccess, NavIcon, NotFound, type OverflowItem, PageBar, type PageStatus, rise, showAt, showWaiting, stoppingWords, toast, TranscriptLoading, Unconfirmed, type Recognizer, useAutoGrow, useBoxVoice, useGrowing, useHeardBox, wordsIn, newDrafts, useHeldMenu, VoiceNote, useSheetDrag, useSheetMode, useStopping, Waiting } from "@kos/kit";
 import { keep, peek } from "./resource.js";
 import { voiceConsent } from "./voiceconsent.js";
 import { ArchiveIcon, type BlockActions, Chips, Field, MessageTime, SearchField, SheetFoot, When, Timed, TimeLine, card, ChevronLeft, CloseIcon, ComposeIcon, CopyIcon, Count, ease, EditIcon, EmptyState, Face, faceLookOf, ForkIcon, HashIcon, IconButton, KOS_SEED, listItem, Markdown, MentionNames, moodOf, MoreIcon, PanelIcon, RefChip, spring, stagger, StatusDot, useFocusTrap, useKosLook, useOverlayScroll, WorkingDots, WrenchIcon } from "@kos/kit";
 
 import { PictureGallery } from "./Lightbox.js";
 import { PendingAsk } from "./PendingAsk.js";
+import { PhoneChatHead } from "./PhoneChatHead.js";
 import { SecretOffer, useSecretGate, type Offers } from "./SecretOffer.js";
 
 import { useChatMemory } from "./chatmemory.js";
@@ -201,6 +202,9 @@ export interface ChatsPageProps {
   /** The composer took them. */
   onComposed?: () => void;
 }
+
+/** A desk's bar while KOS cannot be reached. */
+const AWAY: PageStatus = { tone: "warn", word: CHAT_HEAD_WORDS.away };
 
 /** Each chat's unsent words, kept while another page of the dashboard is open. In memory alone: a draft may hold a secret. */
 export const chatDrafts = newDrafts();
@@ -458,7 +462,8 @@ export function ChatsPage({
   /*
    * On a phone there is no room for two panes. The list is the page, and an
    * open chat a layer pushed over it (phonestack.ts); over the chat the list
-   * is a drawer from the toggle, shut again when a chat is picked.
+   * is a sheet from the foot, opened from the chat's name and shut again when
+   * a chat is picked.
    */
   const narrow = useNarrow();
   /** A phone's rows: no ⋯ of their own (styles.css), so each carries its menu's other door. */
@@ -675,14 +680,16 @@ export function ChatsPage({
   const threadScroll = useOverlayScroll(boxRef);
   const railRef = useRef<HTMLDivElement>(null);
   const railScroll = useOverlayScroll(railRef);
-  /** The same rail in the drawer over an open chat on a phone. */
-  const drawerScroll = useOverlayScroll<HTMLDivElement>();
-  /** The keys go in with the drawer, onto the drawer itself: not its search, which would raise the keyboard over it. Stable, so a render does not take them back. */
-  const drawerBox = useRef<HTMLDivElement | null>(null);
-  // Open, the drawer holds the keys as a sheet does and gives them back as it shuts; Back shuts it rather than leaving the chat.
-  const drawerOpen = narrow && hasView && listOpen && !agent && !project;
-  useFocusTrap(drawerBox, drawerOpen, { onEscape: () => setListOpen(false), fieldsWait: true });
-  useBackCloses(drawerOpen, () => setListOpen(false));
+  /** The same rail in the sheet over an open chat on a phone. */
+  const sheetScroll = useOverlayScroll<HTMLDivElement>();
+  /** The keys go in with the sheet, onto the sheet itself: not its search, which would raise the keyboard over it. Stable, so a render does not take them back. */
+  const sheetBox = useRef<HTMLDivElement | null>(null);
+  const sheetDim = useRef<HTMLDivElement | null>(null);
+  // Open, the sheet holds the keys and gives them back as it shuts; Back shuts it rather than leaving the chat, and a pull puts it down.
+  const sheetOpen = narrow && hasView && listOpen && !agent && !project;
+  useFocusTrap(sheetBox, sheetOpen, { onEscape: () => setListOpen(false), fieldsWait: true });
+  useBackCloses(sheetOpen, () => setListOpen(false));
+  useSheetDrag(sheetBox, sheetOpen, () => setListOpen(false), sheetDim);
   const viewRef = useRef<HTMLElement>(null);
   usePhoneStack(viewRef, narrow, hasView, (hash) => {
     const next = parseRoute(hash);
@@ -1766,10 +1773,8 @@ export function ChatsPage({
     );
   };
 
-  /** What can be done with a chat from its row: its ⋯ and a finger's long press hold the same. */
-  const chatItems = (c: Conversation): MenuItem[] => [
-              // Renaming was only reachable by typing /rename, which is a strange thing to have to know for the one bit of a chat the owner is most likely to change.
-              { label: "Rename", act: () => setRenaming({ id: c.id, title: c.title }) },
+  /** A chat carried on elsewhere, from its row and from its head. */
+  const passingOn = (c: Conversation): MenuItem[] => [
               {
                 label: "Duplicate",
                 act: () =>
@@ -1782,6 +1787,12 @@ export function ChatsPage({
                     .catch(() => undefined),
               },
               { label: "Hand off…", act: () => setHandingOff({ id: c.id, title: c.title }) },
+            ];
+  /** What can be done with a chat from its row: its ⋯ and a finger's long press hold the same. */
+  const chatItems = (c: Conversation): MenuItem[] => [
+              // Renaming was only reachable by typing /rename, which is a strange thing to have to know for the one bit of a chat the owner is most likely to change.
+              { label: "Rename", act: () => setRenaming({ id: c.id, title: c.title }) },
+              ...passingOn(c),
               {
                 label: showArchived ? "Unarchive" : "Archive",
                 // Said, with Undo, as Archive in the chat's head is: the row going was all there was to see.
@@ -1796,13 +1807,17 @@ export function ChatsPage({
   const chatDelete = (c: Conversation): ReactElement => (
             <ConfirmButton
               role="menuitem"
-              className="kos-menu-row is-danger"
+              className="kos-menu-row is-danger is-divided"
               label="Delete"
-              text={`Delete “${c.title}”?`}
+              text={`Delete “\u2068${c.title}\u2069”?`}
               onConfirm={() => {
                 setMenuFor(null);
                 heldChat.close();
-                void api.deleteConversation(c.id).then(onChanged);
+                heldHead.close();
+                void api.deleteConversation(c.id).then(() => {
+                  onChanged();
+                  if (c.id === activeId) window.location.hash = "#/";
+                });
               }}
             />
   );
@@ -1811,6 +1826,66 @@ export function ChatsPage({
     if (!c) return undefined;
     return { label: c.title, items: heldItems([{ label: "Open", act: () => onOpen(c.id) }, ...chatItems(c)]), rows: chatDelete(c) };
   });
+
+  const endBrowsing = (c: Conversation): Promise<unknown> => api.endBrowsing(c.id).then(() => onChanged());
+  /** What a chat is, in the foot of its head's menu: its place, what it lacks, and its times. */
+  const factsOf = (c: Conversation): { label: string; value: ReactNode }[] => {
+    const facts: { label: string; value: ReactNode }[] = [];
+    if (c.kind === "project") facts.push({ label: "Role", value: "Orchestrator" });
+    if (c.kind === "agent" || c.blob) facts.push({ label: "Role", value: "Blob" });
+    if (c.blob && c.projectSlug) facts.push({ label: "Asked by", value: projectName(c.projectSlug) });
+    // Inside the project the rail lists the agents, so the count would say what is already in view.
+    if (c.kind === "project" && !project) facts.push({ label: "Holds", value: projectSummary(tree.byProject.get(c.projectSlug ?? "") ?? []) });
+    // Only the tool scope is said, and only when it is not the default, because that is a capability the chat lacks.
+    if (c.toolAllow !== null) facts.push({ label: "Tools", value: c.toolAllow.length === 0 ? "None" : c.toolAllow.join(", ") });
+    if (c.projectSlug && c.kind !== "project" && !c.blob) facts.push({ label: "Project", value: projectName(c.projectSlug) });
+    facts.push({ label: "Started", value: <When at={c.createdAt} /> }, { label: "Last active", value: <When at={c.updatedAt} /> });
+    return facts;
+  };
+  /** The open chat's verbs, then its facts: the ⋯ of a desk's bar, a long press on the name in a phone's header. Rename is each one's own. */
+  const headMenuOf = (c: Conversation): { verbs: OverflowItem[]; rows: ReactElement; canRename: boolean } => {
+    // KOS's own thread, Maintenance and each surface's stream are KOS's: none is archived or renamed, as in the rail.
+    const kosOwn = c.kind === "orchestrator" || c.kind === "surface" || (c.kind === "project" && projects.find((p) => p.slug === c.projectSlug)?.type === "system");
+    // On a blob's page the blob is what is run, edited and deleted.
+    const blob = agent && blobBar;
+    const archive = (): void =>
+      void api.archiveConversation(c.id).then(() => {
+        onChanged();
+        sayArchived({ id: c.id, title: c.title, reopen: true });
+        window.location.hash = "#/";
+      });
+    return {
+      canRename: !kosOwn && c.renamable !== false,
+      verbs: [
+        ...(blob && blob.run ? [{ label: "Run now", act: blob.run, narrow: true, disabled: blob.running }] : []),
+        ...(blob ? [{ label: `Edit ${blob.title}`, act: blob.edit }] : []),
+        { label: "Configure…", act: () => setEditing({ id: c.id, open: true }) },
+        ...(kosOwn || agent ? [] : passingOn(c)),
+        ...(kosOwn ? [] : [{ label: "Archive", act: archive }]),
+      ],
+      rows: (
+        <>
+          {blob ? (
+            <ConfirmButton role="menuitem" className="kos-menu-row is-danger is-divided" label={`Delete ${blob.title}`} confirmLabel="Delete for good" text={`Delete ${blob.title}? Its thread stays as a chat.`} disabled={blob.running} onConfirm={blob.remove} />
+          ) : (
+            !kosOwn && !agent && chatDelete(c)
+          )}
+          <MenuFacts about={(c.kind !== "orchestrator" && chatLine(c, projects)) || undefined} facts={factsOf(c)} />
+        </>
+      ),
+    };
+  };
+  const heldHead = useHeldMenu((id) => {
+    const c = conversations.find((each) => each.id === id);
+    if (!c) return undefined;
+    const { verbs, rows, canRename } = headMenuOf(c);
+    const browsing = c.browsing && { label: "End browsing", act: () => void endBrowsing(c).catch((err: unknown) => toast.error(err)) };
+    return { label: c.title, items: heldItems([canRename && { label: "Rename", act: () => setRenaming({ id: c.id, title: c.title }) }, ...verbs, browsing]), rows };
+  });
+  const newChat = (): void => {
+    setListOpen(false);
+    window.location.hash = hrefFor({ name: "chats", compose: true });
+  };
 
   /** One chat in the list, at the root or under its project. */
   /** A row for a chat; `label` says what to call it where its own title would not tell rows apart. */
@@ -1879,11 +1954,11 @@ export function ChatsPage({
 
   /**
    * The rail: a project's (its orchestrator, agents and schedule) or the root's. Drawn in its column, and on a
-   * phone once more in the drawer over an open chat, so the list under the chat never moves.
+   * phone once more in the sheet over an open chat, so the list under the chat never moves.
    */
-  const rail = (scroll: (el: HTMLDivElement | null) => (() => void) | undefined, inDrawer: boolean): ReactElement => {
-    /** The copy the owner is using: the drawer's while it is open over a chat, else the column's. Its menus open in that one only. */
-    const live = inDrawer === drawerOpen;
+  const rail = (scroll: (el: HTMLDivElement | null) => (() => void) | undefined, inSheet: boolean): ReactElement => {
+    /** The copy the owner is using: the sheet's while it is open over a chat, else the column's. Its menus open in that one only. */
+    const live = inSheet === sheetOpen;
     return project ? (
       /* The project's own rail: its orchestrator above, its agents below,
          and nothing from outside it. Back is the way out. */
@@ -1953,8 +2028,8 @@ export function ChatsPage({
     ) : (
       <aside className="chats-list chats-list--root" aria-label="Chats" onKeyDown={railRowKeys} {...heldChat.area}>
         {live && heldChat.menu}
-        {/* On a phone the list is the page, under any chat opened over it: it has the page's bar, and the menu in it; the drawer's copy has neither. */}
-        {narrow && !inDrawer && <PageBar className="chats-rail-bar" title="Chats" />}
+        {/* On a phone the list is the page, under any chat opened over it: it has the page's bar, and the menu in it; the sheet's copy has neither. */}
+        {narrow && !inSheet && <PageBar className="chats-rail-bar" title="Chats" />}
         <div className="chats-list-head chats-list-head--root">
           <SearchField className="chats-find" noun={showArchived ? "archived chats" : "chats"} value={query} onChange={setQuery} onKeyDown={railSearchKeys} />
           {/* New chat opens the landing, where you choose a chat, a project,
@@ -1965,10 +2040,7 @@ export function ChatsPage({
             className="chats-compose"
             label="New chat"
             title="New chat"
-            onClick={() => {
-              if (narrow) setListOpen(false);
-              window.location.hash = hrefFor({ name: "chats", compose: true });
-            }}
+            onClick={newChat}
           >
             <ComposeIcon />
           </IconButton>
@@ -2065,7 +2137,7 @@ export function ChatsPage({
                         label="New project"
                         title="Make an empty project: a chat of its own, and nothing else until something is put there"
                         onClick={() => {
-                          // From the drawer over a chat: the drawer goes, so the dialog is not under it.
+                          // From the sheet over a chat: the sheet goes, so the dialog is not under it.
                           setListOpen(false);
                           setMakingProject(true);
                         }}
@@ -2244,21 +2316,30 @@ export function ChatsPage({
   };
 
   /** On a phone a project's chat goes back to the project's own page, which lists its chats: no list over the chat there. */
-  const projectBack = project && narrow ? { label: `Back to ${projectName(project.slug)}`, onBack: () => goUp(hrefFor({ name: "project", slug: project.slug })) } : undefined;
-  /** The list's show/hide, wherever the view is: a thread's head, or the landing. A blob's page has no list: its chats are in its panel. */
+  const projectBack = project && narrow ? { parents: [{ label: "Projects", href: "#/projects" }], label: `Back to ${projectName(project.slug)}`, onBack: () => goUp(hrefFor({ name: "project", slug: project.slug })) } : undefined;
+  const deskHead = `chats-view-head${reach.down ? " is-away" : ""}`;
+  /** The list's show/hide at a desk, wherever the view is: a thread's head, or the landing. A blob's page has no list: its chats are in its panel. */
   const listToggle = agent ? undefined : (
-    <IconButton
-      className={`chats-toggle ${collapsed && !narrow ? "" : "is-on"}`}
-      label={narrow ? "Show chats" : collapsed ? "Show the chat list" : "Hide the chat list"}
-      aria-pressed={!(collapsed && !narrow)}
-      title={narrow ? "Show chats" : collapsed ? "Show the chat list" : "Hide the chat list"}
-      onClick={() => (narrow ? setListOpen(true) : setCollapsed((v) => !v))}
-    >
-      <PanelIcon side="left" on={!(collapsed && !narrow)} />
+    <IconButton className={`chats-toggle ${collapsed ? "" : "is-on"}`} label={collapsed ? "Show the chat list" : "Hide the chat list"} aria-pressed={!collapsed} onClick={() => setCollapsed((v) => !v)}>
+      <PanelIcon side="left" on={!collapsed} />
     </IconButton>
   );
-  /** A bar's leading control: in a narrow project the back to its page, where there is no list to show; else the list's toggle. */
-  const headLead = (): { back: { label: string; onBack: () => void } } | { lead: ReactElement | undefined } => (projectBack ? { back: projectBack } : { lead: listToggle });
+  /** The chats, from the name in a phone's header: a sheet from the foot. A project's are on its own page, a blob's in its panel. */
+  const headChats = project || agent ? undefined : { open: sheetOpen, toggle: () => setListOpen((v) => !v) };
+  const newChatButton = (
+    <ChatHeadButton label={CHAT_HEAD_WORDS.newChat} disabled={reach.down} onClick={newChat}>
+      <ComposeIcon title="" />
+    </ChatHeadButton>
+  );
+  /** The head over a view that shows no chat: its title, and the way to the chats. */
+  const viewHead = (title: string, crumbs: Crumb[] = []): ReactElement =>
+    narrow ? (
+      <PhoneChatHead name={title} face={{ look: faceLookOf(kos) }} back={projectBack} {...(headChats ? { chats: headChats } : {})}>
+        {headChats && newChatButton}
+      </PhoneChatHead>
+    ) : (
+      <PageBar className={deskHead} lead={listToggle} title={title} crumbs={crumbs} {...(reach.down ? { status: AWAY } : {})} />
+    );
 
   return (
     <ArtifactOpen.Provider value={artifactOpeners}>
@@ -2278,24 +2359,25 @@ export function ChatsPage({
           createPortal(
             <AnimatePresence>
               {listOpen && hasView && (
-                <m.div key="shade" className="chats-backdrop" aria-hidden="true" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={ease} onClick={() => setListOpen(false)} />
+                <m.div key="shade" ref={sheetDim} className="chats-backdrop" aria-hidden="true" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={ease} onClick={() => setListOpen(false)} />
               )}
               {listOpen && hasView && (
                 <m.div
-                  key="drawer"
-                  ref={drawerBox}
+                  key="sheet"
+                  ref={sheetBox}
                   tabIndex={-1}
-                  className="chats-drawer"
+                  className="chats-sheet kos-sheet"
                   role="dialog"
                   aria-modal="true"
                   aria-label="Chats"
-                  initial={{ x: "-100%" }}
-                  animate={{ x: 0 }}
-                  exit={{ x: "-100%" }}
-                  transition={ease}
+                  variants={fromFoot}
+                  initial="hidden"
+                  animate="show"
+                  exit="hidden"
+                  transition={spring}
                 >
                   {/* Its own active bar, not one flown in from the list under the chat. */}
-                  <LayoutGroup id="chats-drawer">{rail(drawerScroll, true)}</LayoutGroup>
+                  <LayoutGroup id="chats-sheet">{rail(sheetScroll, true)}</LayoutGroup>
                 </m.div>
               )}
             </AnimatePresence>,
@@ -2375,21 +2457,21 @@ export function ChatsPage({
           </Modal>
           {!active && loading && (activeId || project || agent) ? (
             <>
-              <PageBar className="chats-view-head" {...headLead()} title="Chats" />
+              {viewHead("Chats")}
               <div className="chats-placeholder">
                 <EmptyState loading className="chats-loading" />
               </div>
             </>
           ) : !active && stray === "gone" ? (
             <>
-              <PageBar className="chats-view-head" {...headLead()} title="Not found" crumbs={[{ label: "Chats", href: hrefFor({ name: "chats" }) }]} />
+              {viewHead("Not found", [{ label: "Chats", href: hrefFor({ name: "chats" }) }])}
               <NotFound what="chat" name={activeId!} back={{ label: "Back to Chats", href: hrefFor({ name: "chats" }) }} />
             </>
           ) : !active && (project || agent) ? (
             /* Inside a project or a blob there is no landing: its address names a
                thread, which is being read, being stood up, or not there. */
             <>
-              <PageBar className="chats-view-head" {...headLead()} title={agent ? agent.name : (projectRecord?.name ?? project!.slug)} />
+              {viewHead(agent ? agent.name : (projectRecord?.name ?? project!.slug))}
               <div className="chats-placeholder">
                 <p className="ops-muted">
                   {agent
@@ -2406,7 +2488,7 @@ export function ChatsPage({
             <>
             {/* The toggle is here too: with the list folded and no chat open
                 there was no button to bring it back. */}
-            <PageBar className="chats-view-head" {...headLead()} title="Chats" />
+            {viewHead(CHAT_HEAD_WORDS.newChat)}
             <div className="chats-placeholder">
               {/* Opening KOS lands here. It used to say "pick a chat"; a front
                   door should offer the way in. */}
@@ -2501,11 +2583,11 @@ export function ChatsPage({
           ) : (
             <>
               {(() => {
-                /* The page bar: where the chat sits (KOS, its project or its
-                   blob) as crumbs ending in its title, one chip while it works
-                   or waits on you, then the workspace panel and Configure,
-                   Archive in the ⋯. What it is for (its brief, who asked, its
-                   role, its tools) is in the title's details. */
+                /* A desk's page bar: where the chat sits (KOS, its project or its
+                   blob) as crumbs ending in its title, one chip where it waits on
+                   you or read outside text, then the workspace panel and the ⋯. A
+                   phone's is the header every surface has (kit ChatHead), its ⋯ a
+                   long press on the name. */
                 const crumbs: Crumb[] = [];
                 const blob = active.blob;
                 // A project's chats, its orchestrator's among them, sit under the project's own page; KOS's own project under KOS.
@@ -2517,50 +2599,61 @@ export function ChatsPage({
                 if (blob) crumbs.push({ label: conversations.find((c) => c.id === `agent:${blob}`)?.title ?? blob, onClick: () => onOpen(`agent:${blob}`) });
                 else if (within !== undefined) crumbs.push({ label: projectName(within), href: hrefFor({ name: "project", slug: within }) });
                 const line = chatLine(active, projects);
-                const facts: { label: string; value: ReactNode }[] = [];
-                if (active.kind === "project") facts.push({ label: "Role", value: "Orchestrator" });
-                if (active.kind === "agent" || active.blob) facts.push({ label: "Role", value: "Blob" });
-                if (active.blob && active.projectSlug)
-                  facts.push({
-                    label: "Asked by",
-                    value: (
-                      <button type="button" className="link" onClick={() => onOpen(`project:${active.projectSlug}`)}>
-                        {projectName(active.projectSlug)}
-                      </button>
-                    ),
-                  });
-                // Inside the project the rail lists the agents, so the count would say what is already in view.
-                if (active.kind === "project" && !project) facts.push({ label: "Holds", value: projectSummary(tree.byProject.get(active.projectSlug ?? "") ?? []) });
-                // Only the tool scope is said, and only when it is not the default, because that is a capability the chat lacks.
-                if (active.toolAllow !== null) facts.push({ label: "Tools", value: active.toolAllow.length === 0 ? "None" : active.toolAllow.join(", ") });
-                // Every chat says where it sits and when it began and was last used, so the card is never its title alone.
-                if (active.projectSlug && active.kind !== "project" && !active.blob) facts.push({ label: "Project", value: projectName(active.projectSlug) });
-                facts.push({ label: "Started", value: <When at={active.createdAt} /> }, { label: "Last active", value: <When at={active.updatedAt} /> });
                 const waiting = waitingOn.has(active.id) || active.activity === "needs-you";
-                // One chip, by what matters most: it waits on you, it works, it failed, it read text you did not write (its trust is in the card), it browses.
+                // What wants the owner: it waits on you, or it failed. That it works is said at the thread's foot.
                 // A blob's own thread says the blob's state, as its list row and panel do.
                 const blobStatus = agent && active.id === agentThread?.id && blobBar?.chip ? blobBar.chip : undefined;
-                const status = blobStatus
-                  ? blobStatus
-                  : waiting
-                  ? ({ tone: "needs" } as const)
-                  : active.activity === "working" || turnRunningHere
-                    ? ({ tone: "working" } as const)
-                    : active.activity === "error"
-                      ? ({ tone: "failed" } as const)
-                      : active.tainted
-                        ? ({ tone: "warn", word: "Read outside text", opensDetails: true } as const)
-                        : active.browsing
-                          ? ({ tone: "live", word: "Browsing" } as const)
-                          : undefined;
-                // KOS's own thread, Maintenance and each surface's stream are KOS's: none is archived or renamed, as in the rail.
-                const kosOwn = active.kind === "orchestrator" || active.kind === "surface" || (active.kind === "project" && projects.find((p) => p.slug === active.projectSlug)?.type === "system");
+                const wants: PageStatus | undefined = blobStatus ?? (waiting ? { tone: "needs" } : active.activity === "error" ? { tone: "failed" } : undefined);
+                // Beside it, never lost to it: it read text you did not write, or it browses, each with its action in the card.
+                const reads: PageStatus | undefined = active.tainted
+                  ? { tone: "warn", word: CHAT_HEAD_WORDS.outside, opensDetails: true }
+                  : active.browsing
+                    ? { tone: "live", word: "Browsing", opensDetails: true }
+                    : undefined;
+                // Out of reach it says that alone: what waited or was read may not be so any more.
+                const status = reach.down ? AWAY : [wants, reads].filter((s) => s !== undefined);
+                const { verbs, rows, canRename } = headMenuOf(active);
+                const trust = (): Promise<unknown> => api.trustChat(active.id).then(() => onChanged());
+                const title = active.kind === "project" ? "Orchestrator" : active.title;
+                const panelButton = (project || agent) && (
+                  <IconButton
+                    className={`chats-panel-toggle ${narrow ? "chat-head-btn" : ""} ${panelShown ? "is-on" : ""}`}
+                    aria-pressed={panelShown}
+                    label={panelShown ? "Hide the workspace panel" : "Show the workspace panel"}
+                    title={panelShown ? "Hide files, pages and tables" : "Show files, pages and tables"}
+                    onClick={togglePanel}
+                  >
+                    <PanelIcon on={panelShown} />
+                  </IconButton>
+                );
+                if (narrow)
+                  return (
+                    <PhoneChatHead
+                      // KOS's own thread is no chat with a name: KOS is on the line above, and under it the way to the rest.
+                      name={active.kind === "orchestrator" ? "Chats" : title}
+                      state={{
+                        working: active.activity === "working" || turnRunningHere,
+                        waiting: Math.max(approvals.filter((a) => a.conversationId === active.id).length, waiting ? 1 : 0),
+                        outside: active.tainted !== undefined,
+                      }}
+                      seed={active.role ?? undefined}
+                      {...(active.role ? {} : { face: { look: faceLookOf(kos) } })}
+                      back={projectBack}
+                      {...(headChats ? { chats: headChats } : {})}
+                      onWaiting={() => showWaiting(boxRef.current)}
+                      onTrust={() => void trust().then(() => toast.success(TRUSTED_AGAIN), (err: unknown) => toast.error(err))}
+                      held={{ id: active.id, menu: heldHead }}
+                    >
+                      {panelButton || newChatButton}
+                    </PhoneChatHead>
+                  );
                 return (
                   <PageBar
-                    className="chats-view-head"
-                    {...headLead()}
+                    className={deskHead}
+                    lead={listToggle}
                     crumbs={crumbs}
-                    title={active.kind === "project" ? "Orchestrator" : active.title}
+                    title={title}
+                    titleStill
                     mark={
                       active.kind === "orchestrator" ? (
                         <Face seed={KOS_SEED} look={faceLookOf(kos)} size={18} mood={moodOf(active.activity)} label="" />
@@ -2568,47 +2661,13 @@ export function ChatsPage({
                         <Face seed={active.role} size={18} mood={moodOf(active.activity)} label="" />
                       ) : undefined
                     }
-                    {...(status ? { status } : {})}
+                    status={status}
                     {...(line ? { hint: line } : {})}
-                    details={{
-                      ...(line ? { about: line } : {}),
-                      facts,
-                      children: (
-                        /* Its history holds text you did not write, and a browsing grant that covers it: flags with their meaning, and their actions. */
-                        <ChatFlags
-                          key={active.id}
-                          tainted={active.tainted}
-                          browsing={active.browsing}
-                          onTrust={() => api.trustChat(active.id).then(() => onChanged())}
-                          onEndBrowsing={() => api.endBrowsing(active.id).then(() => onChanged())}
-                        />
-                      ),
-                    }}
-                    {...(kosOwn || active.renamable === false ? {} : { onRename: (title: string) => void api.renameConversation(active.id, title).then(() => onChanged()).catch((err: unknown) => toast.error(err)) })}
-                    {...(agent && blobBar
-                      ? { menuRows: <ConfirmButton role="menuitem" className="kos-menu-row is-danger is-divided" label={`Delete ${blobBar.title}`} confirmLabel="Delete for good" text={`Delete ${blobBar.title}? Its thread stays as a chat.`} disabled={blobBar.running} onConfirm={blobBar.remove} /> }
-                      : {})}
-                    menu={[
-                      ...(agent && blobBar?.run ? [{ label: "Run now", act: blobBar.run, narrow: true, disabled: blobBar.running }] : []),
-                      ...(agent && blobBar ? [{ label: `Edit ${blobBar.title}`, act: blobBar.edit }] : []),
-                      { label: "Configure…", act: () => setEditing({ id: active.id, open: true }) },
-                      ...(kosOwn
-                        ? []
-                        : [
-                            {
-                              divided: true,
-                              label: "Archive",
-                              act: () => {
-                                const was = { id: active.id, title: active.title, reopen: true };
-                                void api.archiveConversation(active.id).then(() => {
-                                  onChanged();
-                                  sayArchived(was);
-                                  window.location.hash = "#/";
-                                });
-                              },
-                            },
-                          ]),
-                    ]}
+                    // Its history holds text you did not write, and a browsing grant that covers it: flags with their meaning, and their actions.
+                    details={{ children: <ChatFlags key={active.id} tainted={active.tainted} browsing={active.browsing} onTrust={trust} onEndBrowsing={() => endBrowsing(active)} /> }}
+                    {...(canRename ? { onRename: (next: string) => void api.renameConversation(active.id, next).then(() => onChanged()).catch((err: unknown) => toast.error(err)) } : {})}
+                    menu={verbs}
+                    menuRows={rows}
                     actions={
                       <>
                         {/* Wide enough, in the row; narrow, in the ⋯ (the menu's narrow item). */}
@@ -2617,17 +2676,7 @@ export function ChatsPage({
                             {blobBar.running ? "Running…" : "Run now"}
                           </button>
                         )}
-                        {(project || agent) && (
-                          <IconButton
-                            className={`chats-panel-toggle ${panelShown ? "is-on" : ""}`}
-                            aria-pressed={panelShown}
-                            label={panelShown ? "Hide the workspace panel" : "Show the workspace panel"}
-                            title={panelShown ? "Hide files, pages and tables" : "Show files, pages and tables"}
-                            onClick={togglePanel}
-                          >
-                            <PanelIcon on={panelShown} />
-                          </IconButton>
-                        )}
+                        {panelButton}
                       </>
                     }
                   />

@@ -39,25 +39,28 @@ export class Taint {
   private privateFull = false;
   /** Linked addresses gone to after the owner's data was read: which of fifty links a turn picks can spell out what it read. */
   private readonly followed = new Set<string>();
-  private readonly listeners: ((source: TaintSource) => void)[] = [];
+  private readonly listeners = new Set<(source: TaintSource) => void>();
 
   constructor(from: readonly TaintSource[] = []) {
     for (const source of from) this.mark(source);
   }
 
-  /** Mark the turn as having read this. The same source once; past the cap, still tainted. */
+  /**
+   * Mark the turn as having read this. The same source once; past the cap, still tainted. Whoever listens hears of every
+   * read, a source the turn has already too: the owner may have trusted the chat since, and what is read after marks it again.
+   */
   mark(source: TaintSource): void {
-    if (this.read.length >= TAINT_SOURCES_MAX) return;
     const [kept] = keptSources([source]);
-    if (!kept || this.read.some((s) => sameSource(s, kept))) return;
-    this.read.push(kept);
+    if (!kept) return;
+    if (this.read.length < TAINT_SOURCES_MAX && !this.read.some((s) => sameSource(s, kept))) this.read.push(kept);
     for (const told of this.listeners) told(kept);
   }
 
-  /** Be told of each source as the turn reads it, and of those it already has: a chat keeping what its history holds. */
-  onMark(told: (source: TaintSource) => void): void {
-    this.listeners.push(told);
+  /** Be told of each source as the turn reads it, and of those it already has: a chat keeping what its history holds. Returns how to stop. */
+  onMark(told: (source: TaintSource) => void): () => void {
+    this.listeners.add(told);
     for (const source of this.read) told(source);
+    return () => void this.listeners.delete(told);
   }
 
   /** Keep the addresses outside text named, as written: going to one carries nothing the turn read from the owner. */

@@ -16,7 +16,7 @@ import {
   type TurnPresence,
   type UserMapping,
 } from "@kos/harness";
-import { ASK, askView, parseChatMode, pickLabel, runningTail, stepMechanics, summarizeAction, usesSecret, type ChatMode, type EngineChoice, type ModelPick, type TaintSource } from "@kos/shared";
+import { ASK, askView, parseChatMode, pickLabel, runningTail, stepMechanics, summarizeAction, TRUSTED_AGAIN, usesSecret, type ChatMode, type EngineChoice, type ModelPick, type TaintSource } from "@kos/shared";
 
 import { ArtifactReader, type PanelArtifacts } from "./artifacts.js";
 import { DashboardRelay, type PanelDashboard } from "./dashboard.js";
@@ -111,6 +111,10 @@ export interface PanelDeps {
   events(conversation: string): ChatEvent[];
   /** Approvals that chat is waiting on, for a panel opened after they were asked. */
   waiting?(conversation: string): ApprovalRequest[];
+  /** Whether that chat read text the owner did not write, which its header marks. */
+  outside?(conversation: string): boolean;
+  /** The owner trusts that chat again, on that device: what it read holds nothing back from here on. False when there was nothing to trust. */
+  trust?(conversation: string, by: string): boolean;
   /** The chats the owner may continue from the panel. */
   chats?(): PanelChatItem[];
   /** Any chat's title, for what is said of one the device does not show. */
@@ -186,10 +190,11 @@ interface Running {
   frames: number[];
 }
 
-/** What a chat is waiting on and who holds its session, as every status says it. */
+/** What a chat is waiting on, who holds its session and whether it read outside text, as every status says it. */
 interface ChatState {
   waiting?: "consent" | "approval";
   held: boolean;
+  outside?: true;
 }
 
 /** A chat waiting on nothing, its session (if any) KOS's. */
@@ -590,6 +595,12 @@ export class DevicePanel implements ChannelAdapter {
     void this.showAll(id);
   }
 
+  /** A chat trusted again: its header's mark goes from every device that shows it. */
+  trusted(id: string): void {
+    this.told.set(id, JSON.stringify(this.stateOf(id)));
+    void this.everyOf(this.showing(id), "chat.status", this.statusOf(id, {}));
+  }
+
   /** Turns kept as running past any wait they could be in: their end was never heard, so they end here. */
   private forgetLost(): void {
     const now = Date.now();
@@ -636,13 +647,13 @@ export class DevicePanel implements ChannelAdapter {
   }
 
   /**
-   * What a chat is waiting on (a device asking for a session, an approval)
-   * and whether the owner holds its session: on every status, so a device
-   * never draws a state that went.
+   * What a chat is waiting on (a device asking for a session, an approval),
+   * whether the owner holds its session and whether it read outside text: on
+   * every status, so a device never draws a state that went.
    */
   private stateOf(chat: string): ChatState {
     const waiting = this.hub?.asking(chat) ? "consent" : (this.deps.waiting?.(chat).length ?? 0) > 0 ? "approval" : undefined;
-    return { ...(waiting ? { waiting } : {}), held: this.hub?.sessionOf(chat)?.paused === true };
+    return { ...(waiting ? { waiting } : {}), held: this.hub?.sessionOf(chat)?.paused === true, ...(this.deps.outside?.(chat) ? { outside: true as const } : {}) };
   }
 
   /** A status about a chat: which one, its state, and what it says. */
@@ -757,6 +768,7 @@ export class DevicePanel implements ChannelAdapter {
       mode: chat ? this.modeOf(chat.id) : ASK,
       // What a device from before modes reads.
       auto: chat ? this.modeOf(chat.id).mode === "auto" : false,
+      ...(chat && this.deps.outside?.(chat.id) ? { outside: true } : {}),
       ...(notice ? { notice } : {}),
       ...shown,
     };
@@ -938,6 +950,16 @@ export class DevicePanel implements ChannelAdapter {
         });
         return;
       }
+      // A press on the mark, not the owner's words: nothing is written to the chat, and it lifts no Stop where it was pressed.
+      case "chat.trust":
+        this.forChat(device, data["chat"], (chat, refused) => {
+          const did = !refused && chat !== undefined && this.deps.trust?.(chat, this.nameOf(device)) === true;
+          this.said(device, `chat.trust for ${refused ? `chat ${loggable(String(data["chat"]))}, refused` : `chat ${chat ?? "none"}`}`);
+          // The mark is gone, or was never there: the chat is shown as it is.
+          // Then the turn running in it: a notice alone reads as its answer.
+          void this.show(device, did ? { text: TRUSTED_AGAIN } : undefined).then(() => this.soFar(device));
+        });
+        return;
       case "chat.list":
         void this.tell(device, "chat.chats", { chats: this.deps.chats?.() ?? [], current: this.on(device)?.id ?? null });
         return;
@@ -1075,8 +1097,12 @@ export class DevicePanel implements ChannelAdapter {
 
   /** What a device's panel did, one line in the host's log, by which device. */
   private said(device: string, what: string): void {
-    const name = this.hub?.list().find((d) => d.id === device)?.name ?? "?";
-    (this.deps.log ?? ((line: string) => console.error(line)))(`${this.name}: ${what}, from ${loggable(name)} (${device})`);
+    (this.deps.log ?? ((line: string) => console.error(line)))(`${this.name}: ${what}, from ${this.nameOf(device)}`);
+  }
+
+  /** A device by its name and id, for the logs. */
+  private nameOf(device: string): string {
+    return `${loggable(this.hub?.list().find((d) => d.id === device)?.name ?? "?")} (${device})`;
   }
 
   /** The devices this panel is drawn on: of its kind, never KOS's cloud browser, which speaks for nobody. */

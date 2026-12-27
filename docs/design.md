@@ -487,7 +487,7 @@ fingertip does not scale with the density setting.
   in a one-field dialog does what its primary button does.
 - **A short window.** Under 500 tall (a phone on its side, or upright with
   Android's keyboard up), one rule set in `touch.css`: on its side the chat's head is one line
-  (the list toggle and crumbs, the title, its actions) and goes while
+  (the header every surface has) and goes while
   typing; a settings card's Save is at the card's foot rather than pinned
   across a form with 300 px to show itself in. The messages kept 32 to
   163 px of such a window; they keep most of it.
@@ -684,9 +684,13 @@ The dashboard's chats, the side panel and the KOS for Mac chat window are the
 same conversation, drawn the same way, the dashboard's numbers on all three;
 the window draws it natively, and shows LaTeX as written.
 
+- **Header:** one bar of 56 on a phone, in Chrome, on the Mac and the
+  iPhone (`ChatHead`, held to `chatpieces.json`): the face at 32, who is
+  there at 15/600 with the amber marks beside it, the chat's name at 13
+  under it. A state never takes the name's place.
 - **Type:** the words, the owner's and KOS's and the box's, at 15, line
   1.45; table cells 14; code blocks and table heads 13; chips, notes and
-  the chat's name 12. KOS for Mac keeps them in `ChatType`.
+  a mark's count 12. KOS for Mac keeps them in `ChatType`.
 - **Spacing:** 10 between messages, 16 at the column's sides, 8 between
   blocks of a reply; a list indents 19. A message's actions take a row
   under it, kept while hidden, the row's room trimmed to the icons: never

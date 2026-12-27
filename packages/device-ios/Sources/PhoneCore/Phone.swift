@@ -406,6 +406,7 @@ public final class Phone: ObservableObject {
     }
     chat.askMentions = { [weak self] q in self?.tell(.mentions(q)) }
     chat.setMode = { [weak self] mode in self?.tell(.mode(mode, for: self?.chat.target)) }
+    chat.trust = { [weak self] in self?.tell(.trust(self?.chat.target)) }
     chat.chooseModel = { [weak self] choice in self?.tell(.model(choice)) }
     chat.stop = { [weak self] in
       self?.reader.stop()
@@ -596,6 +597,7 @@ extension LinkState {
     case .connected: self = .connected
     case .offline(let why): self = .offline(why)
     case .untrusted: self = .untrusted
+    case .addressRefused: self = .addressRefused
     case .replaced: self = .replaced
     case .outdated: self = .outdated
     case .disconnected: self = .disconnected

@@ -30,7 +30,7 @@
   touch-action: none;
 }
 /* A drawer from the side takes a finger down its list and across for its own swipe shut, and nothing else: no pan of the page under it, no pinch. Its scrollers are named too: a scroller does not take its parent's touch-action. */
-:where(.side.is-open, .side.is-open .side-nav, .chats-drawer, .chats-drawer .chats-scroll) {
+:where(.side.is-open, .side.is-open .side-nav, .chats-sheet .chats-scroll) {
   touch-action: pan-y;
 }
 
@@ -506,7 +506,7 @@
   :root[data-keyboard] .chats:has(.chats-composer textarea:focus) .chats-composer {
     padding-block: 0.35rem;
   }
-  /* Typing, the chat's head keeps only its title: the menu, the list, the panel and ⋯ are back when the keyboard goes. */
+  /* Typing on a wide touch screen, the chat's bar keeps only its title: the list, the panel and ⋯ are back when the keyboard goes. */
   .chats:has(.chats-composer textarea:focus) .chats-view-head :is(.page-bar-lead, .page-bar-acts) {
     display: none;
   }
@@ -547,8 +547,8 @@
 }
 
 @media (pointer: coarse) and (max-height: 500px) and (orientation: landscape) {
-  /* Typing, the head goes too: the list and the bar are back when the keyboard is. */
-  .chats:has(.chats-composer textarea:focus) .chats-view-head {
+  /* Typing, the head goes too, unless it says KOS cannot be reached: the list and the bar are back when the keyboard is. */
+  .chats:has(.chats-composer textarea:focus) :is(.chats-view-head:not(.is-away), .chat-head:not(:has([data-tone="warn"]))) {
     display: none;
   }
 }
@@ -588,7 +588,6 @@ body::before {
 }
 /* What covers the whole window (a dim, a drawer from its side, a dialog's wrap) is as tall as the window from its top (--window-h), not stretched to a foot the browser measures (bottom: 0): an installed app on iOS puts that foot a status bar's height short of the screen's. */
 .side-backdrop,
-.chats-drawer,
 .chats-backdrop,
 .modal-backdrop,
 .list-pane-backdrop,

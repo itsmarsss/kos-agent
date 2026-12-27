@@ -1,3 +1,4 @@
+import DeviceCore
 import SwiftUI
 
 #if os(macOS)
@@ -15,6 +16,7 @@ struct MenuCard: Identifiable {
   let above: Bool
   let width: CGFloat?
   let least: CGFloat
+  let snug: Bool
   let close: () -> Void
   let content: AnyView
 }
@@ -27,14 +29,15 @@ private struct MenuCards: PreferenceKey {
 extension View {
   /// A menu opened from this view, `above` it where there is room or else under it; as wide as what it holds unless
   /// told. `least` is how much of its height always shows, over this view if it must: all of it, unless told.
+  /// `snug` is a few verbs on one line each, drawn as the dashboard's menus are: as wide as its words, however narrow.
   /// `label` is what VoiceOver calls it.
   public func menuCard<Content: View>(
-    _ label: String, isOpen: Binding<Bool>, above: Bool = false, width: CGFloat? = nil, least: CGFloat = .infinity, @ViewBuilder content: () -> Content
+    _ label: String, isOpen: Binding<Bool>, above: Bool = false, width: CGFloat? = nil, least: CGFloat = .infinity, snug: Bool = false, @ViewBuilder content: () -> Content
   ) -> some View {
     let content = AnyView(content())
     return transformAnchorPreference(key: MenuCards.self, value: .bounds) { cards, anchor in
       if isOpen.wrappedValue {
-        cards.append(MenuCard(id: label, anchor: anchor, above: above, width: width, least: least, close: { isOpen.wrappedValue = false }, content: content))
+        cards.append(MenuCard(id: label, anchor: anchor, above: above, width: width, least: least, snug: snug, close: { isOpen.wrappedValue = false }, content: content))
       }
     }
   }
@@ -91,7 +94,7 @@ private struct MenuCardHost: ViewModifier {
               .transition(.identity)
           }
           ForEach(cards) { card in
-            MenuCardPlace(anchor: box[card.anchor], above: card.above, width: card.width, least: card.least) { Self.chrome(card) }
+            MenuCardPlace(anchor: box[card.anchor], above: card.above, width: card.width, narrowest: card.snug ? 0 : MenuCardPlace.narrowest, least: card.least) { Self.chrome(card) }
               // Gone at once: still on its way out, it would be the one a quick press brings back, without the keyboard.
               .transition(.asymmetric(insertion: .opacity, removal: .identity))
           }
@@ -106,11 +109,11 @@ private struct MenuCardHost: ViewModifier {
   }
 
   private static func chrome(_ card: MenuCard) -> some View {
-    let shape = RoundedRectangle(cornerRadius: Theme.radiusLg, style: .continuous)
+    let shape = RoundedRectangle(cornerRadius: card.snug ? ChatHead.Look.Menu.corner : Theme.radiusLg, style: .continuous)
     return card.content
       .background(Theme.panel, in: shape)
       .clipShape(shape)
-      .overlay(shape.strokeBorder(Theme.line).allowsHitTesting(false))
+      .overlay(shape.strokeBorder(card.snug ? Theme.lineStrong : Theme.line).allowsHitTesting(false))
       .shadow(color: .black.opacity(0.22), radius: 14, y: 4)
       .accessibilityElement(children: .contain)
       .accessibilityLabel(card.id)
@@ -125,6 +128,7 @@ struct MenuCardPlace: Layout {
   let anchor: CGRect
   let above: Bool
   let width: CGFloat?
+  var narrowest = Self.narrowest
   let least: CGFloat
 
   /// Between the card and what opened it, and between it and the window's edges.
@@ -154,7 +158,7 @@ struct MenuCardPlace: Layout {
 
   func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
     guard let card = subviews.first else { return }
-    let wide = min(width ?? max(min(anchor.width, Self.narrowest), card.sizeThatFits(.unspecified).width), bounds.width - Self.margin * 2)
+    let wide = min(width ?? max(min(anchor.width, narrowest), card.sizeThatFits(.unspecified).width), bounds.width - Self.margin * 2)
     let wanted = CGSize(width: wide, height: card.sizeThatFits(ProposedViewSize(width: wide, height: nil)).height)
     let frame = Self.frame(wanted, against: anchor, above: above, least: least, in: bounds.size)
     card.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY), proposal: ProposedViewSize(frame.size))

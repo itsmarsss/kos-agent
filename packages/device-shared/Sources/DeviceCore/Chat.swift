@@ -82,6 +82,8 @@ public struct ChatShow: Decodable, Equatable, Sendable {
   public let auto: Bool?
   /// Words and a mode may name the chat they are for (`ChatTarget`); nil from a KOS that runs them in the one open then.
   public let takesChat: Bool?
+  /// The chat read text the owner did not write.
+  public let outside: Bool?
   /// The chat this device showed until now, which is not there any more: what waits in its box comes to this one's.
   public let gone: String?
   /// The newest steps' pictures, base64 JPEG by frame id.
@@ -131,8 +133,10 @@ public struct ChatStatus: Decodable, Equatable, Sendable {
   public let waiting: ChatWaiting?
   /// The owner took the Mac over, and the turn waits for it back.
   public let held: Bool?
+  /// The chat read text the owner did not write.
+  public let outside: Bool?
 
-  enum CodingKeys: String, CodingKey { case conversation, chat, said, taken, since, command, error, unread, gone, back, story, keep, more, from, frame, waiting, held }
+  enum CodingKeys: String, CodingKey { case conversation, chat, said, taken, since, command, error, unread, gone, back, story, keep, more, from, frame, waiting, held, outside }
 
   public init(from decoder: Decoder) throws {
     let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -154,6 +158,7 @@ public struct ChatStatus: Decodable, Equatable, Sendable {
     // A wait this window does not know of is still a wait.
     waiting = try c.decodeIfPresent(String.self, forKey: .waiting).map { ChatWaiting(rawValue: $0) ?? .approval }
     held = try c.decodeIfPresent(Bool.self, forKey: .held)
+    outside = try c.decodeIfPresent(Bool.self, forKey: .outside)
   }
 
   /// The chat the turn is in, by either name.
@@ -461,6 +466,8 @@ public enum ChatEvent: Sendable {
   case model(String)
   /// The chat's mode, set by the owner here.
   case mode(ChatMode, for: ChatTarget?)
+  /// The chat trusted again, by a press on its mark: no words of the owner's, so it lifts no Stop.
+  case trust(ChatTarget?)
   /// What is running, failing and next across KOS, asked by a phone (docs/computer.md, Glance).
   case glance
   /// The owner's artifacts to pick from, and one drawn in this theme, asked by a phone (docs/computer.md, Artifacts).
@@ -492,6 +499,7 @@ public enum ChatEvent: Sendable {
     case .models: return try Outbound.chatEvent("chat.models", data: Empty())
     case .model(let model): return try Outbound.chatEvent("chat.model", data: Model(model: model))
     case .mode(let mode, let chat): return try Outbound.chatEvent("chat.mode", data: Mode(mode: mode, chat: chat))
+    case .trust(let chat): return try Outbound.chatEvent("chat.trust", data: Trust(chat: chat))
     case .glance: return try Outbound.chatEvent("chat.glance", data: Empty())
     case .artifacts: return try Outbound.chatEvent("chat.artifacts", data: Empty())
     case .artifact(let id, let theme): return try Outbound.chatEvent("chat.artifact", data: Open(id: id, theme: theme))
@@ -517,6 +525,7 @@ public enum ChatEvent: Sendable {
       try c.encodeIfPresent(chat, forKey: .chat)
     }
   }
+  private struct Trust: Encodable { let chat: ChatTarget? }
   private struct Send: Encodable {
     let text: String
     let chat: ChatTarget?

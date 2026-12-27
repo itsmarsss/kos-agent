@@ -243,14 +243,17 @@ for (const width of [375, 390]) {
       }
     }, 60_000);
 
-    it("the drawer's copy of the list holds the only New project form and the only row menu", async () => {
+    it("the chats rise as a sheet from the name, and its copy of the list holds the only New project form and the only row menu", async () => {
       await open("/chats/primary%3Aowner");
-      await until(`!!document.querySelector(".chats-toggle")`);
-      await tap(".chats-toggle");
-      await until(`!!document.querySelector('.chats-drawer [aria-label="New project"]')`);
-      await pause(400);
-      await tap('.chats-drawer [aria-label="New project"]');
-      await until(`!!document.querySelector("#new-project-form input") && !document.querySelector(".chats-drawer")`);
+      await until(`!!document.querySelector(".chat-head-open")`);
+      await tap(".chat-head-open");
+      await until(`!!document.querySelector('.chats-sheet [aria-label="New project"]')`);
+      await pause(600);
+      const sheet = await value<{ left: number; width: number; foot: number; head: number; seen: number }>(`(() => { const r = document.querySelector(".chats-sheet").getBoundingClientRect(); return { left: r.left, width: r.width, foot: Math.round(r.bottom) - innerHeight, head: r.top, seen: document.querySelector(".chat-head").getBoundingClientRect().bottom }; })()`);
+      expect(sheet).toMatchObject({ left: 0, width, foot: 0 });
+      expect(sheet.head).toBeGreaterThanOrEqual(sheet.seen);
+      await tap('.chats-sheet [aria-label="New project"]');
+      await until(`!!document.querySelector("#new-project-form input") && !document.querySelector(".chats-sheet")`);
       await pause(400);
       expect(await value<number>(`document.querySelectorAll("#new-project-form").length`)).toBe(1);
       // On top: what a finger on the field lands on is the field.
@@ -261,12 +264,12 @@ for (const width of [375, 390]) {
       await until(`window.posted.some((p) => p.startsWith("/api/projects/create") && p.includes("Garden"))`);
       await value(`(document.querySelector(".modal-wrap .icon-btn, [aria-label='Close']")?.click(), true)`);
       await open("/chats/primary%3Aowner");
-      await until(`!!document.querySelector(".chats-toggle")`);
-      await tap(".chats-toggle");
-      await until(`!!document.querySelector(".chats-drawer .chats-flat .chats-row")`);
+      await until(`!!document.querySelector(".chat-head-open")`);
+      await tap(".chat-head-open");
+      await until(`!!document.querySelector(".chats-sheet .chats-flat .chats-row")`);
       await pause(400);
       // A phone's row draws no ⋯: a long press holds its menu.
-      const row = await value<{ x: number; y: number }>(`(() => { const r = document.querySelector(".chats-drawer .chats-flat .chats-row .chats-item").getBoundingClientRect(); return { x: r.left + 60, y: r.top + r.height / 2 }; })()`);
+      const row = await value<{ x: number; y: number }>(`(() => { const r = document.querySelector(".chats-sheet .chats-flat .chats-row .chats-item").getBoundingClientRect(); return { x: r.left + 60, y: r.top + r.height / 2 }; })()`);
       await raw("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [row] });
       await pause(700);
       await raw("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });

@@ -2,7 +2,7 @@ import { generateKeyPairSync } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 
 import { attendance, openDatabase, type ApiRequest, type AuditEntry, type ChatEvent, type InboundMessage, type ModuleContext } from "@kos/harness";
-import { ASK, type ChatMode } from "@kos/shared";
+import { ASK, TRUSTED_AGAIN, type ChatMode } from "@kos/shared";
 
 import { OwnerChrome } from "./chrome.js";
 import { FakeDevice } from "./device.fixture.js";
@@ -41,14 +41,22 @@ function setup(opts: { halted?: boolean; place?: PanelPlace; pictures?: Record<n
   /** Each chat's own model, as the chat engine keeps it. */
   const picks = new Map<string, string>();
   const held = new Set(["chrome:owner"]);
+  /** The chats that read text the owner did not write. */
+  const outside = new Set<string>();
+  const trustedBy: string[] = [];
   const panel = new DevicePanel(opts.place ?? CHROME_PANEL, {
     current: () => chat,
     events: () => events,
     waiting: (c) => (held.has(c) ? [{ id: "3", text: "Approve x?", tool: "files.write", why: "Saving the list." }] : []),
+    outside: (c) => outside.has(c),
     chats: () => [
       { id: "chrome:owner", title: "Chrome", updatedAt: 2 },
       { id: "cm1:owner", title: "Trip plan", updatedAt: 1 },
     ],
+    trust: (c, by) => {
+      trustedBy.push(by);
+      return outside.delete(c);
+    },
     switchTo: (id) => {
       if (id !== "cm1:owner") return false;
       chat = { id, title: "Trip plan" };
@@ -98,6 +106,8 @@ function setup(opts: { halted?: boolean; place?: PanelPlace; pictures?: Record<n
     tools,
     pair,
     logged,
+    outside,
+    trustedBy,
     setChat: (c: typeof chat, e: ChatEvent[] = []) => {
       chat = c;
       events = e;
@@ -1131,6 +1141,87 @@ describe("a Chrome's side panel", () => {
       { chat: "cm1:owner", conversation: "cm1:owner", held: true },
       { chat: "cm1:owner", conversation: "cm1:owner", held: false },
     ]);
+  });
+
+  it("trusts the chat named, by its own call, and says so where it was pressed; no chat of another's", async () => {
+    const { panel, pair, setChat, outside, trustedBy } = setup();
+    const chrome = pair();
+    const heard: string[] = [];
+    panel.onMessage(async (m) => void heard.push(m.text));
+    setChat({ id: "cm1:owner", title: "Trip plan" });
+    outside.add("cm1:owner").add("someone:else");
+    chrome.event("chat.open", {});
+    await flush();
+    chrome.event("chat.trust", { chat: "someone:else" });
+    await flush();
+    expect([...outside]).toEqual(["cm1:owner", "someone:else"]);
+    chrome.event("chat.trust", { chat: "cm1:owner" });
+    await flush();
+    expect([...outside]).toEqual(["someone:else"]);
+    // Which device it was pressed on goes with it, for the audit log.
+    expect(trustedBy).toEqual([`Chrome on macOS (${chrome.id})`]);
+    const shown = chrome.calls.filter((c) => c.method === "chat.show").at(-1)!.params;
+    expect(shown).toMatchObject({ chat: "cm1:owner", notice: { text: TRUSTED_AGAIN } });
+    expect("outside" in shown).toBe(false);
+    // No words of the owner's: nothing is written to the chat, nothing is answered.
+    expect(heard).toEqual([]);
+  });
+
+  it("shows the turn still running after a trust pressed in the middle of it, with its words, its story and its start", async () => {
+    const { panel, pair, setChat, outside } = setup();
+    const chrome = pair();
+    setChat({ id: "cm1:owner", title: "Trip plan" }, [{ kind: "message", role: "you", text: "compare these mugs" }]);
+    outside.add("cm1:owner");
+    chrome.event("chat.open", {});
+    panel.watch({ kind: "turn-start", conversationId: "cm1:owner", said: "compare these mugs", from: "dashboard" });
+    panel.watch({ kind: "tool-start", conversationId: "cm1:owner", tool: "chrome.page", summary: "Read the page" });
+    await flush();
+    const before = chrome.calls.length;
+    chrome.event("chat.trust", { chat: "cm1:owner" });
+    await flush();
+    await flush();
+    const state = { chat: "cm1:owner", conversation: "cm1:owner", held: false };
+    expect(chrome.calls.slice(before)).toEqual([
+      { method: "chat.show", params: expect.objectContaining({ chat: "cm1:owner", notice: { text: TRUSTED_AGAIN } }) },
+      { method: "chat.status", params: { ...state, said: "compare these mugs", taken: true, command: false, since: expect.any(Number) } },
+      { method: "chat.status", params: { ...state, said: "compare these mugs", story: "› Read the page" } },
+    ]);
+  });
+
+  it("tells a chat marked again right after it was trusted", async () => {
+    const { panel, pair, setChat, outside } = setup();
+    const chrome = pair();
+    setChat({ id: "cm1:owner", title: "Trip plan" });
+    chrome.event("chat.open", {});
+    outside.add("cm1:owner");
+    await panel.settleApproval("9", "denied");
+    await flush();
+    outside.delete("cm1:owner");
+    panel.trusted("cm1:owner");
+    outside.add("cm1:owner");
+    await panel.settleApproval("9", "denied");
+    await flush();
+    expect(chrome.calls.filter((c) => c.method === "chat.status").map((c) => "outside" in c.params)).toEqual([true, true, false, true]);
+  });
+
+  it("says a chat read outside text with the chat, on each of its statuses, and until it is trusted again", async () => {
+    const { panel, pair, setChat, outside } = setup();
+    const chrome = pair();
+    setChat({ id: "cm1:owner", title: "Trip plan" });
+    chrome.event("chat.open", {});
+    await flush();
+    expect(chrome.calls.some((c) => "outside" in c.params)).toBe(false);
+    outside.add("cm1:owner");
+    panel.watch({ kind: "turn-start", conversationId: "cm1:owner", said: "read it", from: "dashboard" });
+    await flush();
+    expect(chrome.calls.at(-1)).toMatchObject({ method: "chat.status", params: { said: "read it", outside: true } });
+    chrome.event("chat.open", {});
+    await flush();
+    expect(chrome.calls.filter((c) => c.method === "chat.show").at(-1)?.params).toMatchObject({ chat: "cm1:owner", outside: true });
+    outside.delete("cm1:owner");
+    panel.trusted("cm1:owner");
+    await flush();
+    expect(chrome.calls.at(-1)).toEqual({ method: "chat.status", params: { chat: "cm1:owner", conversation: "cm1:owner", held: false } });
   });
 
   it("says which model answers, changes it, and says when it cannot", async () => {

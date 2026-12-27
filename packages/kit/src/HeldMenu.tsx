@@ -31,7 +31,8 @@ export interface HeldMenu {
   /**
    * For rows that are not the kit's `Row` (a tile, a rail's link, a setting):
    * spread on what holds them, each marked `data-hold-id`. A finger's long
-   * press on one, or at a phone's width a right click, opens its menu.
+   * press on one, or at a phone's width a right click, opens its menu; one
+   * marked `data-hold-under` too has it under itself, not over what was held.
    */
   area: {
     onPointerDown: (e: ReactPointerEvent) => void;
@@ -98,6 +99,10 @@ export function useHeldMenu(of: (id: string) => HeldMenuOf | undefined): HeldMen
     press.current = null;
   };
   const idAt = (target: EventTarget | null): string | undefined => (target instanceof Element ? target.closest<HTMLElement>("[data-hold-id]")?.dataset["holdId"] : undefined);
+  const placeOf = (target: EventTarget | null, finger: { x: number; y: number }): { x: number; y: number } => {
+    const box = target instanceof Element ? target.closest("[data-hold-id][data-hold-under]")?.getBoundingClientRect() : undefined;
+    return box ? { x: box.left, y: box.bottom } : finger;
+  };
   const area: HeldMenu["area"] = {
     onPointerDown: (e) => {
       fired.current = false;
@@ -106,10 +111,11 @@ export function useHeldMenu(of: (id: string) => HeldMenuOf | undefined): HeldMen
       const id = idAt(e.target);
       if (id === undefined || e.pointerType !== "touch") return;
       const at = { x: e.clientX, y: e.clientY };
+      const place = placeOf(e.target, at);
       const timer = window.setTimeout(() => {
         press.current = null;
         fired.current = true;
-        onHold(id, at);
+        onHold(id, place);
       }, LONG_PRESS_MS);
       press.current = { timer, ...at };
     },
@@ -132,7 +138,7 @@ export function useHeldMenu(of: (id: string) => HeldMenuOf | undefined): HeldMen
       if (e.defaultPrevented || id === undefined || touched.current || !window.matchMedia?.(PHONE_WIDTH).matches) return;
       if (!some(build.current(id))) return;
       e.preventDefault();
-      onHold(id, { x: e.clientX, y: e.clientY });
+      onHold(id, placeOf(e.target, { x: e.clientX, y: e.clientY }));
     },
   };
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { asked, EMPTY, givenBack, givenBackAsk, isCommand, sent, shown, statused, storyParts, storyStep } from "./chat.js";
+import { asked, EMPTY, givenBack, givenBackAsk, isCommand, liftsStop, sent, shown, statused, storyParts, storyStep } from "./chat.js";
 
 /** KOS's acknowledgement of words, as the host sends it: a chat not yet made is null, and it says whether they were a command. */
 const taken = (said: string, conversation: string | null): Record<string, unknown> => ({ chat: conversation, conversation, held: false, said, taken: true, command: isCommand(said) });
@@ -77,6 +77,24 @@ describe("the side panel's chat", () => {
     expect(givenBack(sent(EMPTY, "go on now", mark, true)).unsent).toEqual([{ words: "go on now", mark, byHand: true }]);
     // Heard, a slash is not a command.
     expect(sent(EMPTY, "/new", mark).sending).toEqual(["/new"]);
+  });
+
+  it("draws a turn as going on when its chat is trusted again in the middle of it", () => {
+    const messages = [you("compare these")];
+    let c = shown(EMPTY, { conversation: "c1", title: "Chat", messages, outside: true });
+    c = statused(c, { ...taken("compare these", "c1"), outside: true });
+    c = statused(c, { chat: "c1", conversation: "c1", said: "compare these", story: "› Read the page", outside: true });
+    // What KOS answers the press with: the chat, then the turn so far.
+    c = shown(c, { conversation: "c1", title: "Chat", messages, notice: { text: "Trusted again." } });
+    c = statused(c, taken("compare these", "c1"));
+    c = statused(c, { chat: "c1", conversation: "c1", said: "compare these", story: "› Read the page" });
+    expect(c).toMatchObject({ working: true, outside: false, sending: [] });
+    expect(c.stories.map((s) => s.text)).toEqual(["› Read the page"]);
+  });
+
+  it("lifts a Stop with the owner's words, and not with /trust however KOS would read it", () => {
+    expect(["go on", "/trusty", "/new", "trust it"].map(liftsStop)).toEqual([true, true, true, true]);
+    expect(["/trust", "/TRUST", "/Trust now", " /trust", "/trust\nnow"].map(liftsStop)).toEqual([false, false, false, false, false]);
   });
 
   it("counts another chat shown in its place, and not a new one given its name", () => {

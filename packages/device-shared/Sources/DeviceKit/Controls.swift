@@ -677,14 +677,16 @@ public struct MenuRow<Content: View>: View {
   private let on: Bool
   private let lit: Color
   private let height: CGFloat
+  private let inset: CGFloat
   private let action: () -> Void
   private let content: (Bool) -> Content
   @State private var hovering = false
 
-  public init(on: Bool = false, lit: Color = Theme.panel2, height: CGFloat = 30, action: @escaping () -> Void, @ViewBuilder content: @escaping (_ hovering: Bool) -> Content) {
+  public init(on: Bool = false, lit: Color = Theme.panel2, height: CGFloat = 30, inset: CGFloat = 8, action: @escaping () -> Void, @ViewBuilder content: @escaping (_ hovering: Bool) -> Content) {
     self.on = on
     self.lit = lit
     self.height = height
+    self.inset = inset
     self.action = action
     self.content = content
   }
@@ -692,7 +694,7 @@ public struct MenuRow<Content: View>: View {
   public var body: some View {
     Button(action: action) {
       content(hovering)
-        .padding(.horizontal, 8)
+        .padding(.horizontal, inset)
         .frame(maxWidth: .infinity, minHeight: height, alignment: .leading)
         .foregroundStyle(on ? Theme.accent : Theme.text)
         .background(on ? Theme.accent.opacity(Theme.tint) : hovering ? lit : .clear, in: RoundedRectangle(cornerRadius: Theme.radiusSm, style: .continuous))

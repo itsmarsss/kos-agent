@@ -47,13 +47,13 @@ export { ChartLoading, PLACEHOLDER_DELAY_MS, PLACEHOLDER_MIN_MS, showAt, SLOW_MS
 export { useUnconfirmed } from "./unconfirmed.js";
 export { SheetFoot, SheetHead, type SheetFootProps } from "./Sheet.js";
 export { GroupHead, NotFound, PaneHead, SearchField } from "./PageParts.js";
-export { Crumbs, CRUMBS_FOLD, DetailsCard, NARROW_BAR, OverflowMenu, PageBar, PageBarShell, StatusChip, useCrumbsFolded, useDetailsClose, type Crumb, type OverflowItem, type PageBarProps, type PageDetails, type PageSearch, type StatusTone } from "./PageBar.js";
+export { BackButton, Crumbs, CRUMBS_FOLD, DetailsCard, NARROW_BAR, OverflowMenu, PageBar, PageBarShell, StatusChip, useCrumbsFolded, useDetailsClose, type Crumb, type OverflowItem, type PageBarProps, type PageDetails, type PageSearch, type PageStatus, type StatusTone } from "./PageBar.js";
 export { PlacePicker, type Place } from "./PlacePicker.js";
 export { ASK_SETTLE_MS, AskCard, AskDetails, AskSecretBlock, AskStepList, type AskCardProps, type AskPress } from "./AskCard.js";
 export { useDismiss, type DismissOptions } from "./useDismiss.js";
 export { Tile, type TileProps } from "./Tile.js";
 export { HoldMore, heldItems, useHeldMenu, type HeldMenu, type HeldMenuOf } from "./HeldMenu.js";
-export { Menu, menuPlace, type MenuItem, type MenuProps, type MenuSide } from "./Menu.js";
+export { Menu, MenuFacts, menuPlace, type MenuItem, type MenuProps, type MenuSide } from "./Menu.js";
 export { useBoxVoice, VoiceNote, type HeardHow } from "./boxvoice.js";
 export { backIn, changed, dictated, EMPTY_DRAFT, newDrafts, useHeardBox, wordsIn, type Drafts, type HeardBox, type HeardMark, type Words } from "./heardbox.js";
 export { micMeter, type MicMeter } from "./micmeter.js";
@@ -62,6 +62,7 @@ export { KEPT_IN, keptInChat, VOICE_WORDS, type Recognizer, type SpeechAccess } 
 export { HEARD_MARK_ID, MessageBox, type BoxVoice, type MessageBoxProps } from "./MessageBox.js";
 export { type BoxChoices, type BoxModel } from "./BoxMenu.js";
 export { ChatFlags, type ChatFlagsProps } from "./ChatFlags.js";
+export { ChatHead, ChatHeadButton, showWaiting, type ChatHeadProps } from "./ChatHead.js";
 export { announce, ANNOUNCE_GAP_MS, Announcer, type Politeness } from "./Announcer.js";
 export { clearToasts, toast, TOAST_ACTION_MS, toastDuration, TOAST_MS, ToastHost, toastWords, type ToastAction, type ToastHandle, type ToastLink, type ToastOptions, type ToastVariant } from "./Toast.js";
 export { restoreFocus, tabStops, useFocusTrap, type FocusTrapOptions } from "./useFocusTrap.js";

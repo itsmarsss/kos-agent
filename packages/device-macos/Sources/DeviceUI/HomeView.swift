@@ -406,8 +406,8 @@ public struct HomeView: View {
       switch entry.link {
       case .disconnected:
         Button("Connect") { model.actions.connect(entry.id) }.buttonStyle(KOSButtonStyle(.primary, small: true))
-      case .untrusted:
-        // Dialling again meets the same key; a fresh pairing with that KOS is what mends it.
+      case .untrusted, .addressRefused:
+        // Dialling again meets the same key, or none; a fresh pairing with that KOS is what mends it.
         Button("Pair again") {
           model.address = entry.dashboard?.absoluteString ?? entry.host
           model.code = ""
@@ -433,6 +433,7 @@ public struct HomeView: View {
     case .connected: return Pill("Connected", tone: .ok, dot: true)
     case .offline: return Pill("Can't reach KOS", tone: .warn, dot: true)
     case .untrusted: return Pill("Not KOS", tone: .danger, dot: true)
+    case .addressRefused: return Pill("Refused", tone: .danger, dot: true)
     case .replaced: return Pill("Elsewhere", tone: .warn, dot: true)
     case .outdated: return Pill("Update", tone: .warn, dot: true)
     case .disconnected: return Pill("Disconnected", tone: .muted, dot: true)
@@ -443,7 +444,7 @@ public struct HomeView: View {
     switch link {
     case .connected: return Theme.ok
     case .connecting: return Theme.accent
-    case .untrusted: return Theme.danger
+    case .untrusted, .addressRefused: return Theme.danger
     case .disconnected: return Theme.muted
     case .offline, .replaced, .outdated: return Theme.warn
     }
@@ -455,6 +456,7 @@ public struct HomeView: View {
     case .connected, .connecting: return nil
     case .offline(let why): return "Can't reach it: \(why)"
     case .untrusted: return "It could not sign with the key from pairing, so nothing it says is acted on."
+    case .addressRefused: return "Its saved address is not allowed."
     case .replaced: return "Another KOS for Mac with this pairing took the line. Try now to take it back."
     case .outdated: return "It is newer than this app. Update KOS for Mac to keep using it."
     case .disconnected: return "You disconnected it. The pairing stays; Connect lets it in again."
