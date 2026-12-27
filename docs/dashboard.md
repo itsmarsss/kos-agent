@@ -93,7 +93,13 @@ The list on the left, in one scroll:
 In a chat:
 
 - The header says where it sits: an agent names its project, a project
-  chat says it orchestrates the project.
+  chat says it orchestrates the project. When it began and was last used,
+  and what it is for, are at the foot of its ⋯.
+- On a phone the header is the one every surface has: KOS, or "Can't reach
+  KOS" in its place, with an amber hand and count for what waits on you
+  and an amber globe where the chat read outside text, over the chat's
+  name. Press the name for your chats, a sheet from the foot; hold it for
+  the chat's own actions.
 - A message sent from Discord, a phone or another tab shows in the chat
   the moment its turn starts, marked with where it came from, rather than
   when the turn ends. One sent while a turn is already running waits
@@ -230,8 +236,9 @@ In a chat:
   message, rows guests wrote), no Always, burst, job consent or Auto covers
   what it does next that reaches outside, and its card says what it read:
   "After reading: an email from x@y, a page on example.com". The chat
-  keeps that taint: its header says "Read outside text" with **Trust this
-  chat again** until you press it (or `/trust`, `/clear`, a new chat). See
+  keeps that taint: its header says "Read outside text" (an amber globe on
+  a phone, in Chrome and on the Mac), which opens **Trust this chat
+  again**, until you press it (or `/trust`, `/clear`, a new chat). See
   [security](security.md#taint-the-chat).
 
 ## Browser
