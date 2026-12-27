@@ -39,6 +39,7 @@
   "packages/ui/src/InboxPage.tsx": [30, 0],
   "packages/ui/src/InboxPanes.tsx": [39, 0],
   "packages/ui/src/McpByHand.tsx": [6, 0],
+  "packages/ui/src/McpServerSheet.tsx": [6, 0],
   "packages/ui/src/MemoryClaims.tsx": [35, 0],
   "packages/ui/src/MemoryPage.tsx": [19, 0],
   "packages/ui/src/MessageActions.tsx": [13, 0],

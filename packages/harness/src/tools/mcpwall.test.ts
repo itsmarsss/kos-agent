@@ -42,6 +42,7 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
 });`;
 
 describe.each(jails.filter((j): j is [string, ServerJail] => j[1] !== undefined))("a server of mcp.json in %s", (_name, jail) => {
+  const bubbled = process.env.KOS_EXPECT_BWRAP !== undefined && jail.contained === false;
   let root: string;
   let ws: Workspace;
   let mcp: McpModule | undefined;
@@ -89,7 +90,13 @@ describe.each(jails.filter((j): j is [string, ServerJail] => j[1] !== undefined)
     for (const path of [join(root, "projects", "made.txt"), join(mine.home, "x"), join(mine.tmp, "x"), join(mine.folder, "x")]) expect(await run(write(path)), path).toBe("done");
     writeFileSync(join(theirs.home, "token"), "madeup-secret");
     for (const path of [secret, join(theirs.home, "token"), join(root, "kos.sqlite"), join(root, ".env"), join(root, "mcp.json"), join(outside, "other.txt")]) await expect(run(read(path)), path).rejects.toThrow(/EACCES|EPERM|ENOENT/);
-    for (const path of [secret, join(theirs.home, "x"), join(kos, "x"), join(root, "kos.sqlite"), join(root, "mcp.json"), join(root, "skills", "x"), join(outside, "other.txt")]) await expect(run(write(path)), path).rejects.toThrow(/EACCES|EPERM|ENOENT|EROFS/);
+    for (const path of [secret, join(theirs.home, "x"), join(kos, "x"), join(root, "kos.sqlite"), join(root, "mcp.json"), join(root, "skills", "x"), join(outside, "other.txt")]) {
+      const was = existsSync(path) ? readFileSync(path) : undefined;
+      // Bubblewrap has a folder of its own there, empty and gone with the run, which takes a write.
+      if (bubbled) await run(write(path)).catch(() => undefined);
+      else await expect(run(write(path)), path).rejects.toThrow(/EACCES|EPERM|ENOENT/);
+      expect(existsSync(path) ? readFileSync(path) : undefined, path).toEqual(was);
+    }
     for (const [path, was] of [[secret, "madeup-secret"], [join(root, "mcp.json"), "{}"]] as const) expect(readFileSync(path, "utf8")).toBe(was);
   });
 
@@ -116,7 +123,8 @@ describe.each(jails.filter((j): j is [string, ServerJail] => j[1] !== undefined)
     for (const name of ["a", "b", "c"]) expect(module.status()[name]).toMatchObject({ connected: false, error: expect.stringMatching(/holds your home or KOS's keys. Name a folder in it, or let it run outside the sandbox$/) });
   });
 
-  it("says what it was refused when it ends for it, and on its row when a tool does", { timeout: 60_000 }, async () => {
+  // Under bubblewrap what is shut is not there at all: nothing says it was refused.
+  it.skipIf(bubbled)("says what it was refused when it ends for it, and on its row when a tool does", { timeout: 60_000 }, async () => {
     const module = await start({ a: node(), b: node({ env: { BREAK: "vault.json" } }) });
     expect(module.status()["b"]).toMatchObject({ connected: false, error: expect.stringContaining("it says it was refused") });
     expect(module.status()["a"]!.note).toBeUndefined();
