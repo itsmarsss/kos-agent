@@ -392,6 +392,7 @@ public struct HomeView: View {
           if moving != entry.id, entry.link != .notThere {
             HStack(spacing: 10) {
               RowText("Address", entry.host)
+              Spacer(minLength: 0)
               Button("Change") { moving = entry.id }.buttonStyle(KOSButtonStyle(.secondary, small: true)).accessibilityLabel("Change address")
             }
           }

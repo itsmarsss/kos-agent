@@ -85,7 +85,7 @@ describe.skipIf(!READY)("the extension's pairing", () => {
     await until(() => false, 1_000);
     await devtools.loaded(popup);
     await until(() => false, 500);
-    expect(await devtools.evaluate(popup, "document.querySelector('.kos-reason').innerText")).toBe(`${new URL(moved).host} answers, but KOS is not there.\nChange address`);
+    expect(await devtools.evaluate(popup, "[...document.querySelectorAll('.kos-reason p, .kos-reason button')].map((e) => e.innerText)")).toEqual([`${new URL(moved).host} answers, but KOS is not there.`, "Change address"]);
     await picture("not-there");
     await devtools.evaluate(popup, "document.querySelector('.kos-reason button').click()");
     await until(() => false, 600);
