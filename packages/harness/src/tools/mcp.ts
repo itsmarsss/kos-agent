@@ -73,7 +73,7 @@ export interface McpServerConfig {
   enabled?: boolean;
   /** Where a stdio server runs, from the workspace root; a folder of KOS's own when not said (mcpfolder.ts). */
   cwd?: string;
-  /** A command that runs outside KOS's sandbox (mcpwall.ts), which one that starts a browser or an app needs. Default in it. */
+  /** A command that runs outside KOS's sandbox (mcpwall.ts), for one that needs more than its entry can name: an app, Docker. Default in it. */
   outside?: boolean;
   /** Floor for every tool this server provides. Default risky. */
   risk?: Extract<RiskTier, "safe" | "risky">;

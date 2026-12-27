@@ -244,9 +244,24 @@ server on: `enabled` changed in the file asks too.
 KOS keeps a record of what was approved in `~/.kos/servers.json`, as
 hashes. Without one nothing starts: at the first start after the upgrade
 that brought this, in a workspace moved or copied here, or once the file
-is lost, each server that is on asks once ("Server in mcp.json"). npm's
-and uv's caches for these servers are in `~/.kos/server-cache`, unless
-the entry's `env` names its own.
+is lost, each server that is on asks once ("Server in mcp.json").
+
+A command runs in the sandbox, on a Mac and in the container. It may use
+the network, the workspace but for KOS's own files, `.env`, and (to write)
+`skills`, `modules` and `node_modules`, and whatever its entry names by a
+whole path: a folder to read and write, a file too, a program with its
+package to read. An entry that names your home, or a folder that holds it,
+does not start. Its home is `~/.kos/server-folders/<server>-home`, its own,
+with what `npx` and `uvx` fetch and any sign-in; no other server reads it.
+
+One that needs more, an app on a Mac, Docker, a file beside the one it
+names, says what it was refused on its row or in the tool's
+error. Its sheet has "Run outside the sandbox"; `kos mcp add ... --outside`
+does the same. A headless Playwright server runs inside. Outside, one can read KOS's keys and your files. That is part
+of what you approve: `"outside": true` put in the file by anything else
+asks first, and one in a block you paste is left out. Where there is no
+sandbox to be had (Linux without bubblewrap, outside the container) a
+command starts only outside.
 
 A server starts in a folder of KOS's own, not in the workspace, where
 a planted `package.json` could stand in for the program `npx` is asked for.

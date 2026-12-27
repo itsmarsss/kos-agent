@@ -115,7 +115,7 @@ function ServerForm({ server, onBusy, onDone }: { server: McpServerInfo; onBusy:
           </div>
         )}
         <SwitchLine label="Treat what it says as outside text" on={untrusted} disabled={false} onChange={setUntrusted} />
-        {server.transport === "stdio" && <SwitchLine label="Run outside the sandbox" hint="For one that opens a browser or an app" on={outside} disabled={false} onChange={setOutside} />}
+        {server.transport === "stdio" && <SwitchLine label="Run outside the sandbox" hint="For one the sandbox stops" on={outside} disabled={false} onChange={setOutside} />}
         {server.transport === "stdio" && outside && <p className="secret-warn" role="note">It can read KOS's keys and your files.</p>}
         {tools.length > 0 && (
           <section className="section sheet-group">

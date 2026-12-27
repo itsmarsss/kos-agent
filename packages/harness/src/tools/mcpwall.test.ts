@@ -21,7 +21,7 @@ const jails: [string, ServerJail | undefined][] = [
 /** An MCP server whose one tool runs what it is sent; a refusal is an error of the tool's. */
 const SERVER = `
 import fs from "node:fs"; import os from "node:os"; import readline from "node:readline";
-if (process.env.BREAK) fs.readFileSync(process.env.BREAK);
+if (process.env.BREAK) fs.readFileSync(os.homedir() + "/../../" + process.env.BREAK);
 const say = (id, result) => console.log(JSON.stringify({ jsonrpc: "2.0", id, result }));
 readline.createInterface({ input: process.stdin }).on("line", (line) => {
   const { id, method, params } = JSON.parse(line);
@@ -110,7 +110,7 @@ describe.each(jails.filter((j): j is [string, ServerJail] => j[1] !== undefined)
   });
 
   it("says what it was refused when it ends for it, and on its row when a tool does", { timeout: 60_000 }, async () => {
-    const module = await start({ a: node(), b: node({ env: { BREAK: "../../vault.json" } }) });
+    const module = await start({ a: node(), b: node({ env: { BREAK: "vault.json" } }) });
     expect(module.status()["b"]).toMatchObject({ connected: false, error: expect.stringContaining("it says it was refused") });
     expect(module.status()["a"]!.note).toBeUndefined();
     await expect(run(write(join(outside, "x")))).rejects.toThrow("The owner can let it run outside: Settings, Extensions, MCP servers.");
