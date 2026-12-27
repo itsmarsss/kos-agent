@@ -21,11 +21,13 @@ const TOKEN = "browser-canary-token-5521";
 const pause = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
 const ENTRY = `
-import { createElement as h, Fragment } from "react";
+import { createElement as h, Fragment, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { domMax, LazyMotion } from "motion/react";
 import { ToastHost } from "@kos/kit";
 import { SettingsPage } from "./SettingsPage.js";
+import { WhereFields } from "./secretparts.js";
+import { emptyUse } from "./secrets.js";
 let locked = true;
 const server = (name, over) => ({ name, transport: "http", enabled: true, risk: "risky", floors: {}, untrusted: false, projects: [], approval: { state: "approved" }, ...over });
 const servers = [
@@ -59,7 +61,13 @@ window.fetch = async (path, init) => {
   if (url === "/api/mcp/remove") { servers.splice(servers.findIndex((s) => s.name === body.name), 1); return json({ removed: body.name }); }
   return json({});
 };
-createRoot(document.getElementById("root")).render(h(LazyMotion, { features: domMax }, h(Fragment, null, h(SettingsPage, { tab: "extensions", sub: "mcp" }), h(ToastHost))));
+function Where() {
+  const [use, setUse] = useState({ ...emptyUse(), mcp: { servers: [{ name: "notes", at: "https://notes.example.com" }] } });
+  window.use = use;
+  return h(WhereFields, { kind: "apikey", use, onChange: setUse });
+}
+if (location.search.includes("where")) createRoot(document.getElementById("root")).render(h(Where));
+else createRoot(document.getElementById("root")).render(h(LazyMotion, { features: domMax }, h(Fragment, null, h(SettingsPage, { tab: "extensions", sub: "mcp" }), h(ToastHost))));
 `;
 
 describe.skipIf(!CHROME)("MCP servers in Settings, in a real Chrome", () => {
@@ -136,6 +144,21 @@ describe.skipIf(!CHROME)("MCP servers in Settings, in a real Chrome", () => {
     await chrome?.close();
     host?.close();
   });
+
+  it("offers a key the servers there are, at the address each has now, and shows one bound to an address since changed", async () => {
+    await raw("Emulation.setDeviceMetricsOverride", { width: 380, height: 860, deviceScaleFactor: SHOTS ? 2 : 1, mobile: true });
+    await raw("Page.navigate", { url: `${base}/?where` });
+    await until(`document.body.textContent.includes("MCP notes at notes.example.com")`, "the binding as it was made");
+    expect(await value(`[...document.querySelectorAll(".origin-tick input")].map((i) => i.checked)`)).toEqual([false, false]);
+    expect(await value(`document.body.textContent.includes("can't be sent")`)).toBe(false);
+    await shot("where");
+    await value(`document.querySelector(".origin-tick input").click()`);
+    await until(`window.use.mcp.servers[0].at === "http://192.168.1.20:8931"`, "the binding made again");
+    expect(await value(`window.use.mcp.servers`)).toEqual([{ name: "notes", at: "http://192.168.1.20:8931" }]);
+    await value(`document.querySelector(".origin-tick input").click()`);
+    await until(`window.use.mcp === undefined`, "the binding taken off");
+    expect(await value(`document.body.textContent.includes("can't be sent")`)).toBe(true);
+  }, 60_000);
 
   it.each([380, 1280])("at %i, adds a server with its token once the vault is opened, sets its tools, and removes both", async (width) => {
     const phone = width < 600;

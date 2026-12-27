@@ -4103,7 +4103,9 @@ li:hover .chats-more,
 .mcp-tools > li:first-child { border-top: 0; }
 .mcp-tools > li > .kos-mono { min-width: 0; overflow-wrap: anywhere; font-size: var(--text-sm); }
 .mcp-tools .chips { flex: none; flex-wrap: nowrap; }
-.vault-gate { display: flex; flex-direction: column; gap: 0.6rem; padding-top: 0.8rem; border-top: 1px solid var(--line); }
+/* One width for both words, so the column lines up whichever is chosen. */
+.mcp-tools .chips button { min-width: 3.6rem; justify-content: center; text-align: center; }
+.vault-gate { scroll-margin-block: 1rem; display: flex; flex-direction: column; gap: 0.6rem; padding-top: 0.8rem; border-top: 1px solid var(--line); }
 .vault-gate .secret-unlock { margin: 0; padding: 0; border: 0; }
 .ext-toggle-paste { font-size: var(--text-sm); color: var(--muted); margin-top: 0.2rem; }
 .ext-toggle-paste:hover { color: var(--text); }
@@ -8009,6 +8011,7 @@ img.ov-shape { object-fit: fill; }
 .setting-secret { display: flex; flex-wrap: wrap; gap: 0.45rem; align-items: center; max-width: 34rem; }
 .setting-secret .kos-input { flex: 1 1 14rem; min-width: 0; height: var(--control-h-sm); }
 .setting-confirm { display: flex; flex-direction: column; gap: 0.5rem; padding: 0.6rem 0.75rem; border: 1px solid color-mix(in srgb, var(--danger) 35%, var(--line)); border-radius: var(--r-sm); background: var(--danger-dim); }
+.setting-confirm .kos-check { margin-inline-start: 0; }
 .setting-confirm .hint { margin: 0; color: var(--text); }
 .setting-confirm-acts { display: flex; gap: 0.45rem; justify-content: flex-end; }
 /* A fold in a card: its rows open under a quiet head. */
