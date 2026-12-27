@@ -2321,6 +2321,8 @@ menu) and `partial` (stopped after part of the secret went in); for
 auto-generated) and `changed` (copied over since the preview); for
 `vault.key` and `vault.unwrap`, `not_here` (asked by a KOS not on this Mac)
 and, for `vault.unwrap`, `key` (the slot was sealed to another Mac's key);
+for `chat.status`, `no_panel` (words given back, and no chat of that KOS is
+shown to put them in);
 for `session.begin`, `away` (the Mac is locked, its displays
 are asleep, its screen saver is up or another user is in front, now or
 before the session began).
