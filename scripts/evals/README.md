@@ -23,7 +23,7 @@ a fake Mac and a headless Chrome with it, and stops it afterwards.
 node scripts/evals/run.mjs --label main \
   --env ~/Documents/kos-agent/.env \        # the owner's .env, for model keys only
   --settings-from <a workspace> \           # whose engine and model settings to use
-  --scratch-env <file> \                    # extra env, e.g. KOS_BROWSER_PORT, KOS_DEVICE_KEY_FILE
+  --scratch-env <file> \                    # extra env, e.g. KOS_DEVICE_KEY_FILE
   [--tasks all|<area>|<name>,...] [--runs 3] [--port 4417] [--root <checkout>] [--out evals-out] [--keep] [--resume]
 node scripts/evals/run.mjs --compare evals-out/main.json evals-out/branch.json
 ```
