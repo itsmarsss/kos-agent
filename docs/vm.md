@@ -199,6 +199,12 @@ on in Settings). One whose entry names a path from the workspace's top does not
 start until it has a `cwd` ([modules.md](modules.md)). A server of the old agent-browser engine is no longer
 moved into KOS's browser settings: remove it.
 
+**The update of Dec 2026 that holds daemons, modules and accounts.** Each
+starts again by itself, now kept from KOS's keys. A daemon writes only
+`data/` beside its entry: one that kept its files elsewhere stops, and
+Settings, System says which path it was refused. Have it write to `data/` (its
+`$HOME`), then approve it again.
+
 By hand: run the script again with the new `--ref` (it moves the checkout
 and rebuilds, keeping the image KOS runs as `kos:previous`), then
 `kosc up -d` when no chat is mid-turn. It builds when `kos:local` is not

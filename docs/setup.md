@@ -363,7 +363,7 @@ docker compose ps        # healthy, once /api/health answers the token
 docker compose exec kos node packages/cli/dist/main.js status
 ```
 
-Commands and Python runs are kept from KOS's keys by the host kernel's
+Commands, Python runs, daemons, modules and connected accounts are kept from KOS's keys by the host kernel's
 Landlock, with nothing to install: all of it from Linux 6.12, part of it
 from 5.19. `uname -r; cat /sys/kernel/security/lsm` on the host
 shows both, `landlock` among the names. Settings, System says how far they
