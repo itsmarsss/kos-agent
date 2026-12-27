@@ -1608,7 +1608,8 @@ button.list-row-lead:focus-visible { outline: 2px solid var(--accent); outline-o
 .list-pane { display: flex; flex-direction: column; min-width: 0; box-sizing: border-box; background: var(--panel); }
 /* Beside the list, a card of its own: its whole border and radius, 8 px under the bar, 12 px over the window's foot. */
 .list-pane--beside { --pane-stick: 48px; --pane-foot: 12px; position: sticky; top: calc(var(--pane-stick) + 8px); flex: none; width: 380px; height: calc(var(--window-h, 100dvh) - var(--pane-top, calc(var(--pane-stick) + 8px)) - var(--pane-foot)); margin: 0 0 var(--pane-foot) 20px; border: 1px solid var(--line); border-radius: var(--r-lg); overflow: hidden; }
-.list-pane-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; }
+/* Its fade is a line and a half deep, so a line always goes under the foot half read. */
+.list-pane-body { --fade-y: 44px; flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; }
 .list-pane-body > .pane-head { padding: var(--card-pad-y, 16px) var(--card-pad-x, 16px); border-bottom: 1px solid var(--line); }
 /* Its line wraps rather than ending in an ellipsis beside the state and the verbs. */
 .list-pane-body > .pane-head .pane-head-sub { white-space: normal; overflow: visible; }
@@ -1616,11 +1617,6 @@ button.list-row-lead:focus-visible { outline: 2px solid var(--accent); outline-o
 .list-pane-acts { flex: none; display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; padding: var(--card-pad-y, 12px) var(--card-pad-x, 16px); border-top: 1px solid var(--line); }
 .list-pane-acts .btn { height: var(--control-h-sm, 30px); box-sizing: border-box; padding-block: 0; }
 .list-pane-danger { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: var(--card-pad-y, 10px) var(--card-pad-x, 16px); border-top: 1px solid color-mix(in srgb, var(--danger) 25%, var(--line)); color: var(--muted); font-size: var(--text-sm); }
-/* More of the body below: the foot casts a shadow over it, since the body's fade alone can fall between two lines. */
-.list-pane-acts, .list-pane-danger { position: relative; transition: box-shadow var(--hover); }
-.list-pane-body[data-more-y~="end"] ~ :is(.list-pane-acts, .list-pane-danger) { box-shadow: 0 -10px 18px -4px rgba(0, 0, 0, 0.55); }
-.list-pane-acts ~ .list-pane-danger.list-pane-danger { box-shadow: none; }
-:root[data-theme="light"] .list-pane-body[data-more-y~="end"] ~ :is(.list-pane-acts, .list-pane-danger) { box-shadow: 0 -8px 16px -6px rgba(20, 30, 60, 0.22); }
 .list-pane-section { display: flex; flex-direction: column; gap: 8px; padding: var(--card-pad-y, 12px) var(--card-pad-x, 16px); border-bottom: 1px solid var(--line); min-width: 0; }
 /* The foot has a line of its own, or there is only room under it. */
 .list-pane:not(.list-pane--page) .list-pane-section:last-child { border-bottom: 0; }
