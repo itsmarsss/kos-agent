@@ -29,3 +29,16 @@ it("opens the whole of what a server says a tool does", () => {
   fireEvent.click(about);
   expect(about.getAttribute("aria-expanded")).toBe("true");
 });
+
+it("lets a command run outside the sandbox, saying what that opens, and never asks it of a URL", async () => {
+  const change = vi.spyOn(api, "changeMcpServer").mockResolvedValue({ name: "mail" });
+  const { unmount } = render(sheet("one"));
+  expect(screen.queryByRole("switch", { name: "Run outside the sandbox" })).toBeNull();
+  unmount();
+  render(<McpServerSheet server={{ ...server("one"), transport: "stdio", command: "npx a" }} state="" onClose={() => undefined} onSaved={() => undefined} />);
+  expect(screen.queryByRole("note")).toBeNull();
+  fireEvent.click(screen.getByRole("switch", { name: "Run outside the sandbox" }));
+  expect(screen.getByRole("note").textContent).toContain("KOS's keys");
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(change).toHaveBeenCalledWith({ name: "mail", untrusted: false, outside: true, tools: {} }));
+});

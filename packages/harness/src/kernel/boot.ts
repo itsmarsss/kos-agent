@@ -291,7 +291,7 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
     secrets,
     gate,
     config: () => {
-      // Only as the owner approved each: a command may write the file, and what it names runs in no jail.
+      // Only as the owner approved each: a command may write the file, and what it names starts with KOS.
       const servers = gate.sift(readMcpConfig(workspace.root).servers);
       for (const [name, server] of Object.entries(connections.servers())) if (!(name in servers)) servers[name] = { ...server, module: true };
       const instancesOf = (module: string): string[] => manifest.listByModule(module).map((p) => p.slug);

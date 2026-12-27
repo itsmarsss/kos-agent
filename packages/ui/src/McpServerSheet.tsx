@@ -11,7 +11,7 @@ type Floor = "safe" | "risky";
 
 const FORM_ID = "mcp-server-form";
 
-/** One MCP server's settings: its token, whether what it says is outside text, and which of its tools run without asking. */
+/** One MCP server's settings: its token, whether what it says is outside text, whether it runs outside the sandbox, and which of its tools run without asking. */
 export function McpServerSheet({ server, state, onClose, onSaved }: { server: McpServerInfo | undefined; state: string; onClose: () => void; onSaved: () => void }): ReactElement {
   // The one it was open on is drawn while it slides away.
   const last = useRef<McpServerInfo | undefined>(server);
@@ -55,6 +55,7 @@ function About({ text }: { text: string }): ReactElement {
 
 function ServerForm({ server, onBusy, onDone }: { server: McpServerInfo; onBusy: (busy: boolean) => void; onDone: () => void }): ReactElement {
   const [untrusted, setUntrusted] = useState(server.untrusted === true);
+  const [outside, setOutside] = useState(server.outside === true);
   /** The tools moved here; the rest are as the server has them. */
   const [floors, setFloors] = useState<Record<string, Floor>>({});
   /** The tools moved to Safe, each as it was drawn then. */
@@ -75,7 +76,7 @@ function ServerForm({ server, onBusy, onDone }: { server: McpServerInfo; onBusy:
   };
 
   // The token is in no state: the form says when it is typed over.
-  useEffect(edited, [edited, untrusted, floors, allAsk, header.header]);
+  useEffect(edited, [edited, untrusted, outside, floors, allAsk, header.header]);
 
   const save = (): void => {
     setError(null);
@@ -83,7 +84,7 @@ function ServerForm({ server, onBusy, onDone }: { server: McpServerInfo; onBusy:
     void run(async () => {
       onBusy(true);
       try {
-        const saved = await api.changeMcpServer({ name: server.name, untrusted, tools: floors, ...(Object.keys(saw).length ? { saw } : {}), ...(allAsk ? { allAsk } : {}), ...(token ? { token } : {}), ...(token || server.token ? { header: header.header } : {}) });
+        const saved = await api.changeMcpServer({ name: server.name, untrusted, ...(server.transport === "stdio" ? { outside } : {}), tools: floors, ...(Object.keys(saw).length ? { saw } : {}), ...(allAsk ? { allAsk } : {}), ...(token ? { token } : {}), ...(token || server.token ? { header: header.header } : {}) });
         if (form.current) clearSecretValues(form.current);
         if (saved.error) toast.error(`${server.name} saved, not connected: ${saved.error}`);
         else toast.success(`${server.name} saved`);
@@ -114,6 +115,8 @@ function ServerForm({ server, onBusy, onDone }: { server: McpServerInfo; onBusy:
           </div>
         )}
         <SwitchLine label="Treat what it says as outside text" on={untrusted} disabled={false} onChange={setUntrusted} />
+        {server.transport === "stdio" && <SwitchLine label="Run outside the sandbox" hint="For one that opens a browser or an app" on={outside} disabled={false} onChange={setOutside} />}
+        {server.transport === "stdio" && outside && <p className="secret-warn" role="note">It can read KOS's keys and your files.</p>}
         {tools.length > 0 && (
           <section className="section sheet-group">
             <GroupHead

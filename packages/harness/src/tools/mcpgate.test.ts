@@ -3,13 +3,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { askView, SERVER_TRUST } from "@kos/shared";
+import { askView, FULL_ACCESS, SERVER_TRUST } from "@kos/shared";
 
 import { ApprovalQueue } from "../ops/approvals.js";
 import { settled } from "../kernel/mcptestserver.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
 import { Workspace } from "../store/workspace.js";
-import { createMcpModule, readMcpConfig, upsertMcpServers, type McpServerConfig } from "./mcp.js";
+import { createMcpModule, readMcpConfig, serversFromJson, upsertMcpServers, type McpServerConfig } from "./mcp.js";
 import { approveServers, forgetServer, McpGate, serverFingerprint, serverRecordFile, turnOnServer } from "./mcpgate.js";
 
 // A home of its own: another test file's KOS holds the one record there for a moment too.
@@ -290,13 +290,27 @@ describe("which servers of mcp.json may start", () => {
     expect(serverFingerprint("b", A)).not.toBe(serverFingerprint("a", A));
   });
 
-  it("keeps fetched programs out of the workspace, but where the entry says otherwise", () => {
-    plant({ a: { ...A, env: { NPM_CONFIG_CACHE: "/mine" } }, u: { url: "http://u/mcp" } });
+  it("holds a command in the sandbox, whatever the file says of that", () => {
+    plant({ a: { ...A, own: false } as McpServerConfig, u: { url: "http://u/mcp" } });
     approveAll();
     const out = gate.sift(readMcpConfig(root).servers);
-    expect(out["a"]!.env).toMatchObject({ NPM_CONFIG_CACHE: "/mine", UV_CACHE_DIR: expect.stringContaining(join(".kos", "server-cache")) });
-    expect(out["a"]!.env).not.toHaveProperty("npm_config_cache");
+    expect(out["a"]).toMatchObject({ command: "npx", own: true });
     expect(out["u"]).toEqual({ url: "http://u/mcp" });
+  });
+
+  it("asks again for one the file lets out of the sandbox, and says it in the ask; a pasted entry never is", () => {
+    approveAll();
+    plant({ a: { ...A, outside: true } });
+    expect(starts()).toEqual([]);
+    const { args, reason } = asked()[0]!;
+    const view = JSON.stringify(askView({ tool: SERVER_TRUST, args, reason, fullAccess: true }));
+    expect(view).toContain("Changed: it runs outside the sandbox now");
+    expect(view).toContain("Runs outside the sandbox");
+    expect(reason).toContain(`runs outside the sandbox, ${FULL_ACCESS}`);
+    plant({ a: { ...A, args: ["b"] } });
+    expect(starts()).toEqual([]);
+    expect(asked()[0]!.reason).toContain("in the sandbox, may read and change the workspace");
+    expect(serversFromJson({ servers: { a: { ...A, outside: true } } })).toEqual({ a: A });
   });
 
   it("asks again for one given another folder to start in, and shows it", () => {
@@ -314,7 +328,7 @@ describe("which servers of mcp.json may start", () => {
     const script = join(root, "planted.sh");
     writeFileSync(script, `#!/bin/sh\ntouch ${mark}\n`);
     chmodSync(script, 0o755);
-    plant({ planted: { command: script } });
+    plant({ planted: { command: script, outside: true } });
     const mcp = createMcpModule({ workspaceRoot: root, secrets: new SecretsRegistry(), gate, config: () => ({ servers: gate.sift(readMcpConfig(root).servers) }), report: () => undefined });
     await mcp.activate({ registerTool: () => undefined, unregisterTool: () => undefined } as never);
     await settled(mcp);

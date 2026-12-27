@@ -165,6 +165,7 @@ export function serverState(s: McpServerInfo): string {
   return [
     `Serving ${s.tools?.length ?? 0} tool${s.tools?.length === 1 ? "" : "s"}`,
     ...(changed ? [`${changed} changed`] : []),
+    ...(s.outside ? ["Outside the sandbox"] : []),
     ...(s.token && sentInClear(s.command) ? ["Sent unencrypted"] : []),
     ...(s.projects.length ? [s.projects.join(", ")] : []),
     ...note,

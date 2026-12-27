@@ -373,6 +373,7 @@ jobs:
           docker exec -i kos-ci node --input-type=module - before <scripts/ci/programwall.mjs
           docker restart kos-ci
           up; docker exec -i kos-ci node --input-type=module - after <scripts/ci/programwall.mjs || { docker logs kos-ci; exit 1; }
+          docker exec -i kos-ci node --input-type=module - servers <scripts/ci/programwall.mjs
           docker exec -i kos-ci node --input-type=module - google <scripts/ci/programwall.mjs
           docker rm -f kos-ci
 

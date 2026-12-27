@@ -33,6 +33,25 @@ function ownFolder(name: string, workspaceRoot: string): string {
   return join(homedir(), ".kos", "server-folders", `${name.replace(/[^\w-]/g, "_").slice(0, 40)}-${id}`);
 }
 
+/** The folders of KOS's own a server has: where it starts, its home with all it fetches and signs in with, its temp, and the git KOS makes for git's server. */
+export interface ServerPlaces {
+  folder: string;
+  home: string;
+  tmp: string;
+  git: string;
+}
+
+export function serverPlaces(name: string, workspaceRoot: string): ServerPlaces {
+  const folder = ownFolder(name, workspaceRoot);
+  return { folder, home: `${folder}-home`, tmp: `${folder}-tmp`, git: `${folder}-git` };
+}
+
+/** Its home, kept from one start to the next, and its temp, which is not. */
+export function readyPlaces({ folder, home, tmp }: ServerPlaces): void {
+  rmSync(tmp, { recursive: true, force: true });
+  for (const path of [folder, home, tmp]) folderAt(path);
+}
+
 /** The first path its command line or environment gives from the folder it starts in, meant from the workspace's top. */
 function fromTop(server: McpServerConfig, workspaceRoot: string): string | undefined {
   const words = [server.command ?? "", ...(server.args ?? []).map((word) => word.replace(/^--?[\w-]+=/, "")), ...Object.values(server.env ?? {})];
@@ -96,7 +115,7 @@ export function serverEnv(name: string, server: McpServerConfig, workspaceRoot: 
   const args = server.args ?? [];
   const words = [basename(server.command ?? ""), ...args.map((word, i) => (args[i - 1] === "-c" ? word.replace(/^\S*\//, "") : word.replace(/^--?[\w-]+=/, "")))];
   const isGit = words.some((word) => /(?:^|\s|^-m|\/bin\/)mcp[-_]server[-_]git(?![\w/-])|\/mcp_server_git\/\S*\.py/i.test(word));
-  return isGit ? gitRunEnv(env, `${ownFolder(name, workspaceRoot)}-git`) : env;
+  return isGit ? gitRunEnv(env, serverPlaces(name, workspaceRoot).git) : env;
 }
 
 /** Says, after a result that speaks of its own folder, that a path is wanted whole: a tool given "notes/a" looks for it there. */

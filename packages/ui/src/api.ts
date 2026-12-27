@@ -372,6 +372,8 @@ export interface McpServerInfo {
   projects: string[];
   /** What its tools return is outside text. */
   untrusted?: boolean;
+  /** A command that runs outside KOS's sandbox. */
+  outside?: boolean;
   /** The header its token goes in and the secret it is, by handle; `own` when no other server or place has that secret. */
   token?: { header: string; secret: string; own: boolean };
   /** Its tools by its own names, `about` as the server describes each, asking first (risky) or run unasked (safe); `changed`, a safe one that asks as it is not what was marked. */
@@ -2284,7 +2286,7 @@ export const api = {
   /** `token` goes to the vault, in Authorization as a bearer's or alone in `header`; a VaultShutError when it cannot. */
   addMcpServer: (input: { name?: string; server?: Record<string, unknown>; json?: string; token?: string; header?: string }) =>
     post<{ added: string[]; status: Record<string, { connected: boolean; tools: string[]; error?: string }> }>("/api/mcp/add", input),
-  changeMcpServer: (input: { name: string; token?: string; header?: string; untrusted?: boolean; allAsk?: boolean; tools?: Record<string, "safe" | "risky">; saw?: Record<string, string> }) =>
+  changeMcpServer: (input: { name: string; token?: string; header?: string; untrusted?: boolean; outside?: boolean; allAsk?: boolean; tools?: Record<string, "safe" | "risky">; saw?: Record<string, string> }) =>
     post<{ name: string; connected?: boolean; error?: string }>("/api/mcp/change", input),
   removeMcpServer: (name: string, secret = false) => post<{ removed: string }>("/api/mcp/remove", { name, ...(secret ? { secret } : {}) }),
   setMcpServerEnabled: (name: string, enabled: boolean) =>

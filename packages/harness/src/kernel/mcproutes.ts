@@ -81,6 +81,7 @@ function list(kernel: Kernel): unknown[] {
       safeAhead: safeAhead(s),
       floors: s.tools ?? {},
       untrusted: s.untrusted === true,
+      ...(s.outside ? { outside: true } : {}),
       projects: s.projects ?? [],
       // `own`: a secret this server alone has, so removing the server may remove it.
       ...(token ? { token: { ...token, own: vault ? ownSecrets(vault, name, s).length > 0 : false } } : {}),
@@ -91,20 +92,21 @@ function list(kernel: Kernel): unknown[] {
   });
 }
 
-/** What the owner changed on one server: its token, whether what it says is outside text, and which of its tools run unasked. */
+/** What the owner changed on one server: its token, whether it runs outside the sandbox, whether what it says is outside text, and which of its tools run unasked. */
 async function change(kernel: Kernel, body: Record<string, unknown>): Promise<ApiResponse> {
   const name = text(body.name);
   const server = readMcpConfig(kernel.workspace.root).servers[name];
   if (!server) return fail(404, `no server named ${name} in mcp.json`);
   // A save here is the owner's yes to the whole entry, so it is taken only for one they already said yes to.
   if (kernel.mcp.gate && kernel.mcp.gate.standing(name, server).state !== "approved") return fail(409, `${name} changed outside KOS. Answer its ask in the Inbox first.`);
-  const { untrusted: was, ...rest } = server;
+  const { untrusted: was, outside: wasOut, ...rest } = server;
+  const outside = server.command !== undefined && (typeof body.outside === "boolean" ? body.outside : wasOut === true);
   const untrusted = typeof body.untrusted === "boolean" ? body.untrusted : was === true;
   const floors = Object.fromEntries(Object.entries(mapOf<unknown>(body.tools)).filter((e): e is [string, "safe" | "risky"] => e[1] === "safe" || e[1] === "risky"));
   // The tools as the owner saw them, by the hash each was listed with: one that is another by now asks.
   const saw = Object.fromEntries(Object.entries(mapOf<unknown>(body.saw)).filter((e): e is [string, string] => typeof e[1] === "string"));
   // All ask is of the tools it adds later too, so whatever let one of those run goes with it.
-  const next = withFloors({ ...(body.allAsk === true ? allAsking(rest) : rest), ...(untrusted ? { untrusted } : {}) }, floors);
+  const next = withFloors({ ...(body.allAsk === true ? allAsking(rest) : rest), ...(untrusted ? { untrusted } : {}), ...(outside ? { outside } : {}) }, floors);
   const kept = tokenOf(server);
   const header = text(body.header) || kept?.header || "Authorization";
   // The token it has, moved to another header by its reference, when only the header is new.

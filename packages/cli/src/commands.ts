@@ -74,7 +74,7 @@ Chat needs ANTHROPIC_API_KEY or OPENAI_API_KEY in .env.
   module install <git url | folder> [--name x] | update <name> [--yes <word>] | remove <name> | list
   skill install <git url | folder> [--name x] | update <name> [--yes <word>] | remove <name> | list
   files tidy [--yes]   move projects' files written loose at the workspace root into their folders, after asking
-  mcp add <name> (--command "<cmd args>" | --url <url> [--token]) [--risk safe] | add --json '<config>'
+  mcp add <name> (--command "<cmd args>" [--outside] | --url <url> [--token]) [--risk safe] | add --json '<config>'
   mcp list | enable <name> | disable <name> | remove <name>
   connections [list] | client google <file> | client microsoft <id> | add google [label] | add microsoft personal|work [label]
   connections reconnect|cancel|on|off|primary|remove <account> | rename <account> <label> | color <account> <colour>

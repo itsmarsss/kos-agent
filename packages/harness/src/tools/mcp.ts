@@ -12,12 +12,15 @@ import type { ToolDef } from "../models/types.js";
 import type { KosModule, ModuleContext } from "../modules/loader.js";
 import { resolvePath } from "../jail/resolvePath.js";
 import { HeldServer } from "./heldserver.js";
-import { serverEnv, startFolder } from "./mcpfolder.js";
+import { readyPlaces, serverEnv, serverPlaces, startFolder } from "./mcpfolder.js";
 import type { McpGate } from "./mcpgate.js";
 import { toolHash } from "./mcphash.js";
 import { NoSecret, patientFetch, TooManyRequests, whyNot } from "./mcphttp.js";
+import { walledServer, type ServerJail } from "./mcpwall.js";
 import { callOn, closeLink, comesBack, isGone, listAgain, lostSession, mayBeDone, openLink, sameTool, sessionGone, ToolChanged, waitBefore, WAITS, type Link, type Waits } from "./mcplink.js";
 import { childEnv } from "../sandbox/env.js";
+import { readyJail, WallUnsure } from "../sandbox/jail.js";
+import { Refusals } from "../sandbox/refused.js";
 import { hasSecretRef, hostAllowed, placeSecrets, secretsNamed, type SecretSlots } from "../secrets/inject.js";
 import { addressOf } from "../secrets/records.js";
 import type { SecretsRegistry } from "../secrets/secrets.js";
@@ -70,6 +73,8 @@ export interface McpServerConfig {
   enabled?: boolean;
   /** Where a stdio server runs, from the workspace root; a folder of KOS's own when not said (mcpfolder.ts). */
   cwd?: string;
+  /** A command that runs outside KOS's sandbox (mcpwall.ts), which one that starts a browser or an app needs. Default in it. */
+  outside?: boolean;
   /** Floor for every tool this server provides. Default risky. */
   risk?: Extract<RiskTier, "safe" | "risky">;
   /** Project slugs the server's tools are for; they exist only in those projects' conversations. */
@@ -112,6 +117,8 @@ export interface McpServerConfig {
   note?: string;
   /** The sandbox holds it, so what it says it was refused is the sandbox's doing (heldserver.ts). Code only. */
   held?: boolean;
+  /** The owner's, from mcp.json: it has a home of its own, and the sandbox around it unless `outside`. Set by the gate alone, never read from the file. */
+  own?: boolean;
   /** Brought by a module or an account rather than mcp.json: a vault secret bound to a server of that file by this name is not its. Code only. */
   module?: boolean;
   /** Undoes what jailing the server put in place: called once it is dropped, or at once when this config is not the one brought up. */
@@ -154,6 +161,7 @@ export function parseMcpConfig(raw: unknown): McpConfig {
     if (typeof v["enabled"] === "boolean") entry.enabled = v["enabled"];
     if (v["risk"] === "safe" || v["risk"] === "risky") entry.risk = v["risk"];
     if (v["untrusted"] === true) entry.untrusted = true;
+    if (v["outside"] === true && entry.command) entry.outside = true;
     if (typeof v["tools"] === "object" && v["tools"] !== null) {
       const floors = named<"safe" | "risky">();
       for (const [tool, floor] of Object.entries(v["tools"] as Record<string, unknown>)) {
@@ -174,6 +182,7 @@ export function parseMcpConfig(raw: unknown): McpConfig {
  * as a server, so a paste with no transport in it is an empty answer. One
  * at an address says what somebody else's program chose to, so it is outside
  * text unless the entry says `untrusted: false`; a command is one the owner runs.
+ * None is let out of the sandbox by what was pasted: that is said apart.
  */
 export function serversFromJson(raw: unknown, name?: string): Record<string, McpServerConfig> {
   if (typeof raw !== "object" || raw === null) return {};
@@ -181,6 +190,7 @@ export function serversFromJson(raw: unknown, name?: string): Record<string, Mcp
   const given = shaped.servers ?? shaped.mcpServers ?? (name ? { [name]: raw } : {});
   const { servers } = parseMcpConfig({ servers: given });
   for (const [at, server] of Object.entries(servers)) {
+    delete server.outside;
     if (server.url && (given as Record<string, { untrusted?: unknown }>)[at]?.untrusted !== false) server.untrusted = true;
   }
   return servers;
@@ -433,6 +443,8 @@ export interface McpModuleOptions {
   report?: (message: string) => void;
   /** What lets an entry of mcp.json start; `config` sifts by it. */
   gate?: McpGate;
+  /** The sandbox its own servers run in; a test's. */
+  jail?: ServerJail;
   /** The waits between tries of a server that is not there; a test's are short. */
   waits?: Waits;
   /** The longest `ready` waits; a test's is short. */
@@ -529,16 +541,20 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
       const cwd = startFolder(name, server, options.workspaceRoot, (note) => notes.set(name, note));
       // Else the system says the program is missing, whichever of the two is.
       if (!existsSync(cwd)) throw new Error(`the folder it starts in, ${server.cwd}, is not here`);
-      return new (server.held ? HeldServer : StdioClientTransport)({
-        command: server.command,
-        args: server.args ?? [],
-        // The same hygiene as any child KOS spawns: an allow-list of host
-        // variables, HOME inside the workspace, and only this server's own
-        // settings on top, secrets already substituted.
-        env: serverEnv(name, server, options.workspaceRoot, childEnv({ home: options.workspaceRoot }, env)),
-        cwd,
-        stderr: "ignore",
-      });
+      // The same hygiene as any child KOS spawns: an allow-list of host
+      // variables, no program from the workspace, and only this server's own
+      // settings on top, secrets already substituted.
+      const base = childEnv({ home: options.workspaceRoot }, server.own ? {} : env);
+      if (!server.own) return new (server.held ? HeldServer : StdioClientTransport)({ command: server.command, args: server.args ?? [], env: base, cwd, stderr: "ignore" });
+      const places = serverPlaces(name, options.workspaceRoot);
+      readyPlaces(places);
+      // Outside, the system's own temp: a browser's socket has no room for a longer path.
+      const temp: Record<string, string> = server.outside ? {} : { TMPDIR: places.tmp, TEMP: places.tmp, TMP: places.tmp };
+      const own = serverEnv(name, server, options.workspaceRoot, { ...base, HOME: places.home, USERPROFILE: places.home, ...temp, ...env });
+      if (server.outside) return new StdioClientTransport({ command: server.command, args: server.args ?? [], env: own, cwd, stderr: "ignore" });
+      const run = walledServer(server, places, { workspaceRoot: options.workspaceRoot, path: own.PATH ?? "", ...(options.jail ? { jail: options.jail } : {}) });
+      held.set(name, run.bare === undefined ? undefined : `only the container holds it: ${run.bare}`);
+      return new (run.walled ? HeldServer : StdioClientTransport)({ command: run.file, args: run.args, env: own, cwd, stderr: "ignore" }, run.release);
     }
     return new StreamableHTTPClientTransport(new URL(url!), {
       requestInit: Object.keys(headers).length ? { headers } : {},
@@ -563,9 +579,11 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
   const leaving = new Map<string, Promise<void>>();
   /** What its last start set aside, of each server. */
   const notes = new Map<string, string | undefined>();
+  /** What the sandbox has to say of each: that there is none, or what it was refused. */
+  const held = new Map<string, string | undefined>();
   /** What the config says of each, as it was last read. */
   const told = new Map<string, string | undefined>();
-  const noteOf = (name: string): string => [notes.get(name), told.get(name)].filter(Boolean).join(". ");
+  const noteOf = (name: string): string => [notes.get(name), held.get(name), told.get(name)].filter(Boolean).join(". ");
   const standing = (): McpStatus => named(Object.fromEntries(Object.entries(status).map(([name, s]) => [name, { ...s, ...(noteOf(name) ? { note: noteOf(name) } : {}) }])));
   let context: ModuleContext | undefined;
   let offVault: (() => void) | undefined;
@@ -591,6 +609,7 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
     await leaving.get(name);
     let made = false;
     try {
+      if (slot.server.own && !slot.server.outside) await readyJail(options.jail);
       if (slot.end.signal.aborted) throw new Error(`${name} was changed or turned off`);
       const transport = transportFor(name, slot.server);
       made = true;
@@ -607,7 +626,7 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
       offer(name, slot, link);
       return link;
     } catch (err) {
-      if (!slot.end.signal.aborted) down(name, slot, slot.link, err, made && comesBack(err));
+      if (!slot.end.signal.aborted) down(name, slot, slot.link, err, err instanceof WallUnsure || (made && comesBack(err)));
       throw err;
     }
   }
@@ -698,7 +717,7 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
             throw new Error(failure(name, server, err));
           });
           const text = readable(name, server, renderContent(result.content) || (result.isError ? `${tool.name} reported an error` : ""));
-          if (result.isError) throw new Error(withoutQueries(text));
+          if (result.isError) throw new Error(withoutQueries(text) + heldBack(name, slot, text));
           const images = imagesIn(result.content);
           return images.length ? { text, images } : text;
         },
@@ -711,6 +730,17 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
       // A name already taken is this tool's problem, not the server's.
       report(`${def.name}: not registered (${err instanceof Error ? err.message : String(err)})`);
     }
+  }
+
+  /** What to add to an error of a tool that says the system refused it: the sandbox may have, and its row says so too. */
+  function heldBack(name: string, { server }: Slot, text: string): string {
+    if (!server.own || server.outside) return "";
+    const refused = new Refusals(options.workspaceRoot);
+    refused.hear(text);
+    const said = refused.said(null);
+    if (!said) return "";
+    held.set(name, `${said}: it may need to run outside the sandbox`);
+    return `\n(${name} runs in KOS's sandbox, which may be what refused it. The owner can let it run outside: Settings, Extensions, MCP servers.)`;
   }
 
   /**

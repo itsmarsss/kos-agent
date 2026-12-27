@@ -1,6 +1,5 @@
 import { mkdirSync } from "node:fs";
-import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname } from "node:path";
 
 import { FULL_ACCESS, SERVER_TRUST } from "@kos/shared";
 import type { Tool } from "@modelcontextprotocol/sdk/types.js";
@@ -19,8 +18,8 @@ import { shownEntry } from "./mcpmask.js";
  * from the dashboard or the `kos` command, each as it was then and turned
  * on by them.
  *
- * mcp.json is in the workspace, and what it names runs beside KOS in no
- * jail. So KOS keeps a record of each entry in its own home, out of every
+ * mcp.json is in the workspace, and what it names starts with KOS, in the
+ * sandbox (mcpwall.ts) unless the entry says outside. So KOS keeps a record of each entry in its own home, out of every
  * held program's reach: hashes, never a value. An entry with no record, or
  * changed, or turned on by another hand, does not start: it waits on one
  * ask, and a no leaves it off. Nothing is approved by default, a workspace
@@ -81,6 +80,7 @@ function changesOf(was: Approved, now: Record<string, string>): string[] {
     .filter((part) => was.parts[part] !== now[part])
     .sort((a, b) => rank(a) - rank(b) || (a < b ? -1 : 1))
     .map((part) => {
+      if (part === "outside") return now[part] ? "it runs outside the sandbox now" : "it runs in the sandbox now";
       if (part === "untrusted") return now[part] ? PART_WORDS[part]! : "what it returns is no longer marked as from outside";
       const said = PART_WORDS[part] ?? part.replace(/^(?:env|header) /, "");
       if (said === "what asks" || said === "arguments") return said;
@@ -159,19 +159,6 @@ export function turnOnServer(root: string, name: string): void {
   });
 }
 
-/**
- * The entry with npm's and uv's caches in KOS's own home, where a program a
- * server fetches cannot be swapped by a command: its HOME is the workspace.
- * What its own settings name stands.
- */
-function withOwnCaches(server: McpServerConfig): McpServerConfig {
-  if (!server.command) return server;
-  const at = (name: string): string => join(homedir(), ".kos", "server-cache", name);
-  const own = new Set(Object.keys(server.env ?? {}).map((name) => name.toLowerCase()));
-  const ours = Object.entries({ npm_config_cache: at("npm"), UV_CACHE_DIR: at("uv"), UV_TOOL_DIR: at("uv-tools"), UV_PYTHON_INSTALL_DIR: at("uv-python") });
-  return { ...server, env: { ...Object.fromEntries(ours.filter(([name]) => !own.has(name.toLowerCase()))), ...server.env } };
-}
-
 /** What the ask keeps: all that decides what would run and what its tools may do unasked, its keys hidden by name. */
 function askArgs(name: string, server: McpServerConfig, standing: Standing): Record<string, unknown> {
   const fingerprint = serverFingerprint(name, server);
@@ -186,9 +173,9 @@ function askArgs(name: string, server: McpServerConfig, standing: Standing): Rec
 
 /** Why it asks, as the card says it. */
 function askReason(server: McpServerConfig, args: Record<string, unknown>): string {
-  const does = server.command ? "it starts with KOS and runs outside the sandbox" : "KOS uses its tools and reads what they say";
+  const does = !server.command ? "KOS uses its tools and reads what they say" : server.outside ? "it starts with KOS and runs outside the sandbox" : "it starts with KOS and, in the sandbox, may read and change the workspace";
   const why = args.changed ? "KOS did not make this change" : args.first ? "KOS has no record of your yes to it" : "KOS did not write this entry";
-  return `${why}. Approved, ${does}, ${FULL_ACCESS}`;
+  return `${why}. Approved, ${does}${server.command && !server.outside ? "" : `, ${FULL_ACCESS}`}`;
 }
 
 export type ServerStanding = { state: "approved" } | { state: "refused" } | { state: "waiting"; ask?: number } | { state: "unreadable" };
@@ -233,7 +220,7 @@ export class McpGate {
         // Off by any hand is off until the owner turns it on.
         if (same && approved.on) turnedOff.push(name);
         if (same) out[name] = server;
-      } else if (same && approved.on) out[name] = { ...withOwnCaches(server), ...(server.command && !server.cwd ? { results: pathHint(name, this.deps.workspaceRoot) } : {}) };
+      } else if (same && approved.on) out[name] = { ...server, ...(server.command ? { own: true } : {}), ...(server.command && !server.cwd ? { results: pathHint(name, this.deps.workspaceRoot) } : {}) };
       else if (standing.refused[name] !== fingerprint) waiting.set(name, server);
     }
     if (turnedOff.length) this.keepOff(turnedOff);

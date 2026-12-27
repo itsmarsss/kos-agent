@@ -201,6 +201,21 @@ describe("a server's token, from the dashboard", () => {
     expect(file().servers["mail"]).not.toHaveProperty("tools");
   });
 
+  it("lets a command run outside the sandbox on the owner's word alone, and back in", async () => {
+    const at = async () => (await servers()).find((s) => s.name === "odd") as Listed & { outside?: boolean };
+    await post("/api/mcp/add", { name: "odd", server: { command: "no-such-program", outside: true } });
+    expect(await at()).not.toHaveProperty("outside");
+    await post("/api/mcp/change", { name: "odd", outside: true });
+    expect(await at()).toMatchObject({ outside: true, approval: { state: "approved" } });
+    await post("/api/mcp/change", { name: "odd", untrusted: true });
+    expect(file().servers["odd"]).toMatchObject({ outside: true });
+    await post("/api/mcp/change", { name: "odd", outside: false });
+    expect(file().servers["odd"]).not.toHaveProperty("outside");
+    await post("/api/mcp/add", { name: "bare", server: { url: mail.url } });
+    await post("/api/mcp/change", { name: "bare", outside: true });
+    expect(file().servers["bare"]).not.toHaveProperty("outside");
+  });
+
   it("says in a few words why a server is not connected", async () => {
     await vault.init();
     await post("/api/mcp/add", { name: "bare", server: { url: mail.url } });
