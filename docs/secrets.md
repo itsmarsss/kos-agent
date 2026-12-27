@@ -304,10 +304,16 @@ locked, a locked vault with a device slot asks the Mac (`vault.unwrap`,
 [computer.md](computer.md)); the host's ephemeral key seals the answer, the
 host opens the slot with it, and the vault is open until the host stops. A
 Mac that is away or answers wrong leaves the vault locked: the status's
-`atLogin` says why (the Secrets page's details card shows it above the passphrase box), and
+`atLogin` says why (Settings, Security shows it), and
 the host's log says it as `secrets: ...`. A change another process made
 (the CLI's rotate) seals the slot to a new ephemeral point; the host then
 asks the Mac again.
+
+The host keeps the vault key each paired Mac holds (`devices.vault_key`,
+learnt when the slot is made and whenever the Mac opens the vault; unpairing
+drops it). A slot whose key no paired Mac holds is `unpaired` in the status:
+no surface names it as a way in, `atLogin` is not said for it, and Settings
+says the Mac is not paired. The slot stays until **Turn off**.
 
 **Turn off** takes the passphrase (a try against the unlock budget): the
 slot goes, the data key is rotated and `.prev` erased, so that Mac opens no
@@ -702,7 +708,7 @@ in `packages/shared/src/secrets.ts`.
 
 | Route | Body | Answer |
 | --- | --- | --- |
-| `GET /api/secrets/status` | | `VaultStatus`: `state`, `slots` (their kinds), `devices?` (`{id, name}` of each device slot), `mac?` (`{name}` of the KOS for Mac here, or `{reason}` there is none), `problem?`, `atLogin?` (why the Mac did not open it) |
+| `GET /api/secrets/status` | | `VaultStatus`: `state`, `slots` (their kinds), `devices?` (`{id, name, unpaired?}` of each device slot), `mac?` (`{name}` of the KOS for Mac here, or `{reason}` there is none), `problem?` (what keeps it shut), `masking?` (what is wrong with the scrub index while it is locked; the vault still opens), `atLogin?` (why the Mac did not open it) |
 | `POST /api/secrets/init` | `{passphrase?}` | `VaultStatus`: a key-file slot when no passphrase, the passphrase slot alone when one is given |
 | `POST /api/secrets/unlock` | `{passphrase}` | `VaultStatus` |
 | `POST /api/secrets/passphrase` | `{current?, passphrase?}` | `VaultStatus`: added or changed when given, taken off when not (refused while a device slot is there); `current` when there is one |
@@ -725,7 +731,7 @@ Errors are `{error}`: 400 bad input or a failed step-up, 404 no such handle,
 Passphrase tries (`unlock`, `current` on the passphrase route, a reveal's,
 a wipe's or a key change's passphrase) share one budget of 5 in ten minutes, wrong or
 right; a wrong one is 400, past the
-limit 429. Both limits are kept in the workspace database (`secret_tries`,
+limit 429 with `retryMs`, the wait until a try is free. Both limits are kept in the workspace database (`secret_tries`,
 a kernel trust table), so a restart does not reset them, and every unlock,
 refused or not, is audited as `secrets.unlock`.
 
@@ -750,9 +756,14 @@ a value. It is a kernel trust table: no agent SQL reaches it.
 ### The dashboard
 
 The Secrets page (`SecretsPage.tsx`) is a list page: the vault's state is
-the bar's chip (Vault open, Vault locked), and its details card says how
-the vault opens and, while it is locked, takes the passphrase; a locked
-first load opens the card. A row a secret shows its label, its hint, where
+the bar's chip (Vault open, Vault locked). Locked, the page is where it is
+unlocked (`VaultUnlock.tsx`): the passphrase, Unlock, and one line under
+them only for a wrong one, a wait, or how a vault with no passphrase opens;
+the chip puts the focus in the field. Open, the chip goes to Settings,
+Security. The same form is a row wherever Settings needs the vault
+(`VaultRow`: Needs you, provider keys, accounts, Discord, Apple push) and
+comes first in a new secret's sheet (`NewSecret.tsx`: a request's Add it, a
+draft that holds one). A row a secret shows its label, its hint, where
 it may be used and when it was last; a row opens its pane (`secretpane.tsx`):
 each field as its hint, Reveal behind the step-up, where it may be used and
 when KOS asks (one form, saved by Save, which reads Allow and save when the
