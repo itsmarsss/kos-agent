@@ -499,7 +499,7 @@ describe("a chat row, heard", () => {
   it("heads the landing with the page's bar, its question the heading under it", async () => {
     serve(() => ({ events: [] }));
     page(null);
-    expect(await screen.findByRole("heading", { level: 1, name: "Chats" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { level: 1, name: "New chat" })).toBeTruthy();
     expect(screen.getByRole("heading", { level: 2, name: "What do you want done?" })).toBeTruthy();
     expect(screen.getByRole("complementary", { name: "Chats" })).toBeTruthy();
   });
@@ -613,9 +613,11 @@ describe("a blob's work for a project", () => {
           onDecide={() => undefined}
         />,
       );
-      // The role is said in the title's details, not beside the title.
-      fireEvent.click(await screen.findByRole("button", { name: new RegExp(c.title) }), { detail: 1 });
-      expect(screen.getByRole("dialog", { name: `About ${c.title}` }).textContent?.includes("Blob")).toBe(tagged);
+      // The role is said at the foot of the chat's menu, not beside the title, which opens nothing.
+      await screen.findByRole("heading", { name: new RegExp(c.title) });
+      expect(within(view.container.querySelector<HTMLElement>(".chats-view-head")!).queryByRole("button", { name: new RegExp(c.title) })).toBeNull();
+      fireEvent.click(view.container.querySelector(".page-bar-more")!);
+      expect((await screen.findByRole("menu")).querySelector(".kos-menu-facts")?.textContent?.includes("Role Blob")).toBe(tagged);
       view.unmount();
     }
   });
@@ -647,14 +649,14 @@ describe("a blob's work for a project", () => {
     expect(screen.getByRole("dialog", { name: "About Read the web" }).querySelector(".kos-chat-flags")).toBeTruthy();
   });
 
-  it("in a narrow project, a chat that is not there has the back to the project's page and no list toggle that opens nothing", async () => {
+  it("in a narrow project, a chat that is not there has the back to the project's page and no name that opens nothing", async () => {
     const wide = window.matchMedia;
     window.matchMedia = ((q: string) => ({ matches: q.includes("max-width: 860px"), media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, onchange: null, dispatchEvent: () => false })) as never;
     try {
       window.location.hash = "#/project/interview_prep/gone";
       scoped({ project: "interview_prep" }, () => undefined, "gone");
       expect(await screen.findByText("No such thread in this project.")).toBeTruthy();
-      expect(screen.queryByRole("button", { name: "Show chats" })).toBeNull();
+      expect(screen.queryByRole("button", { name: /^Chats, / })).toBeNull();
       expect(screen.queryByRole("complementary", { name: "Chats in this project" })).toBeNull();
       fireEvent.click(screen.getByRole("button", { name: "Back to Career" }));
       await waitFor(() => expect(window.location.hash).toBe("#/project/interview_prep"));

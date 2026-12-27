@@ -544,7 +544,7 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
             window: innerHeight,
             root: getComputedStyle(document.documentElement).overflowY,
             doc: document.documentElement.scrollHeight,
-            bar: box(".chats-view-head").bottom,
+            bar: box(".chat-head").bottom,
             thread: [thread.getBoundingClientRect().top, thread.getBoundingClientRect().bottom],
             composer: [box(".chats-composer").top, box(".chats-composer").bottom],
             send: Math.max(...sends.map((r) => r.bottom)),

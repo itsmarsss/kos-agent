@@ -702,6 +702,18 @@ body:has(.modal-wrap, .pal-wrap, .preview-wrap) .kos-toasts {
   }
   :root:has(.host-banner) .phonebar .brand { visibility: hidden; }
 }
+/* The chats say it themselves, in the phone's header or at the foot of the sidebar: heard here still, not drawn over the chat's name. */
+:root:has(.chat-head, .chats:not(.is-narrow)) .host-banner--away {
+  inset: 0 auto auto 0;
+  width: 1px;
+  min-height: 0;
+  height: 1px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
 
 /* agent pages (keep usable) */
 .kos-page {
@@ -3013,9 +3025,9 @@ li:hover .chats-more,
  * A phone: a stack of two (phonestack.ts). The list is the page; an open
  * chat, or New chat's landing, is a layer over it, pushed in from the right
  * and slid off again by Back, so the list under it never moves or reflows.
- * Over an open chat the list is a drawer of its own (.chats-drawer, from
- * the toggle in the chat's head), shut by picking a chat, its backdrop, or
- * Escape.
+ * Over an open chat the list is a sheet from the foot (.chats-sheet, from
+ * the chat's name in its header), shut by picking a chat, a pull down, the
+ * page over it, or Escape.
  */
 @media (max-width: 860px) {
   /* minmax(0, ...): a bare 1fr is as wide as the longest line in it, and the
@@ -3025,6 +3037,8 @@ li:hover .chats-more,
   .chats.is-narrow > .chats-list { position: relative; z-index: 0; border-right: 0; padding-right: 0; }
   .chats.is-narrow .chats-view { position: absolute; inset: 0; z-index: 2; background: var(--bg); }
   .chats.is-narrow:not(.has-view) .chats-view:not(.is-leaving) { display: none; }
+  /* The chat's header runs edge to edge, its line and its buttons with it. */
+  .chats.is-narrow .chat-head { margin-inline: calc(-1 * var(--page-gutter)); }
   .chats.is-narrow .chats-view.is-leaving { z-index: 3; pointer-events: none; }
   /* Under the layer once it is in: out of a reader's and the Tab key's way, still scrolled where it was. */
   .chats.is-narrow.has-view > .chats-list { visibility: hidden; transition: visibility 0s linear 300ms; }
@@ -3032,24 +3046,22 @@ li:hover .chats-more,
   .chats-list--project { overflow-y: auto; overscroll-behavior: contain; }
   .chats-list--project > ul.chats-flat { flex: none; overflow: visible; }
 }
-.chats-drawer {
+.chats-sheet {
   position: fixed;
-  inset: 0 auto 0 0;
+  inset: auto 0 0;
   z-index: 70;
   display: flex;
   flex-direction: column;
-  width: min(22.5rem, 82vw);
-  box-sizing: border-box;
-  /* Clear of the status bar, the home indicator and a notch on its side. */
-  padding: calc(var(--safe-top, 0px) + 0.5rem) 0.5rem var(--safe-bottom, 0px) calc(var(--safe-left, 0px) + 0.5rem);
+  /* As tall as its chats, up to the header they were opened from. */
+  max-height: calc(var(--window-h) - var(--safe-top, 0px) - 4rem);
+  padding-inline: 0.5rem;
   background: var(--panel);
-  border-right: 1px solid var(--line);
-  box-shadow: var(--float);
+  border-top: 1px solid var(--line-strong);
   outline: none;
 }
-.chats-drawer > .chats-list { flex: 1; min-height: 0; padding: 0; border-right: 0; }
-/* A sticky head over rows scrolled under it paints the drawer's surface, not the page's. */
-.chats-drawer .rail-group-head { background: var(--panel); }
+.chats-sheet > .chats-list { flex: 0 1 auto; min-height: 0; padding: 0; border-right: 0; }
+/* A sticky head over rows scrolled under it paints the sheet's surface, not the page's. */
+.chats-sheet .rail-group-head { background: var(--panel); }
 .chats-backdrop {
   position: fixed;
   inset: 0;
@@ -8087,10 +8099,6 @@ img.ov-shape { object-fit: fill; }
   .turn--kos > .bubble,
   .turn--kos .bubble,
   .live { max-width: 100%; }
-  /* The chat's head has its menu where every page's bar has it. */
-  .chats-view-head { padding-inline: 0; }
-  /* Its back (a project's chat) starts at the view's edge, which clips: the bar's 4 px outdent would cut its box. */
-  .chats-view-head .page-bar-back { margin-left: 0; }
 }
 
 /* Usage: figures, a chart, two tables, in a column of 1060. */
