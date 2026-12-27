@@ -148,7 +148,8 @@ describe("the Devices panel", () => {
       .mockResolvedValue({ ...vault, slots: [...vault.slots], devices: [{ ...slot, standing: "unseen" }] });
     const unpair = vi.spyOn(api, "removeDevice").mockResolvedValue({ removed: "dev_1" });
     const end = vi.spyOn(secretsApi, "removeDevice").mockResolvedValue({ state: "ready", slots: ["passphrase"], scrubbed: 0 });
-    render(<DevicesPanel />);
+    const onVault = vi.fn();
+    render(<DevicesPanel onVault={onVault} />);
     await screen.findAllByText("Studio MacBook");
     await removeFirst();
     await waitFor(() => expect(unpair).toHaveBeenCalledWith("dev_1"));
@@ -156,8 +157,29 @@ describe("the Devices panel", () => {
     expect(end).not.toHaveBeenCalled();
     fireEvent.change(screen.getByLabelText(/^Passphrase/), { target: { value: "a long passphrase" } });
     fireEvent.click(screen.getByRole("button", { name: "Turn off" }));
+    expect(onVault).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(end).toHaveBeenCalledWith("s2", "a long passphrase"));
+    // Security, in the same Settings, hears that the key went.
+    await waitFor(() => expect(onVault).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(screen.queryByText(/keeps a key/)).toBeNull());
+  });
+
+  it("asks the passphrase once to end a Mac's key while the vault is locked", async () => {
+    vi.spyOn(api, "devices").mockResolvedValue({ devices: [laptop], settings } as never);
+    const slot = { id: "s2", name: "Studio MacBook" };
+    vi.spyOn(secretsApi, "status")
+      .mockResolvedValueOnce({ state: "locked", slots: ["passphrase", "device"], scrubbed: 0, devices: [{ ...slot, device: "dev_1" }] })
+      .mockResolvedValue({ state: "locked", slots: ["passphrase", "device"], scrubbed: 0, devices: [slot] });
+    vi.spyOn(api, "removeDevice").mockResolvedValue({ removed: "dev_1" });
+    const unlock = vi.spyOn(secretsApi, "unlock").mockResolvedValue({ state: "ready", slots: ["passphrase", "device"], scrubbed: 0 });
+    const end = vi.spyOn(secretsApi, "removeDevice").mockResolvedValue({ state: "ready", slots: ["passphrase"], scrubbed: 0 });
+    render(<DevicesPanel />);
+    await screen.findAllByText("Studio MacBook");
+    await removeFirst();
+    fireEvent.change(await screen.findByLabelText(/^Passphrase/), { target: { value: "a long passphrase" } });
+    fireEvent.click(screen.getByRole("button", { name: "Turn off" }));
+    await waitFor(() => expect(end).toHaveBeenCalledWith("s2", "a long passphrase"));
+    expect(unlock).toHaveBeenCalledWith("a long passphrase");
   });
 
   it("unpairs a device that never opened the vault without a word of it", async () => {

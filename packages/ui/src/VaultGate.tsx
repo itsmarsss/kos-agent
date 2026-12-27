@@ -52,36 +52,58 @@ export function SetupForm({ onDone }: { onDone: (s: VaultStatus) => void }): Rea
 }
 
 /**
- * Work that keeps a secret, tried again once the vault it found shut is
- * open: `gate` is the vault's own form, drawn while it waits. It stands over
- * the button that was pressed, and never inside that button's form, as it is
- * one itself: the button names its form (`form=`).
+ * Work that keeps a secret, sent again as it was pressed once the vault it
+ * found shut is open: `gate` is the vault's own form, drawn while it waits.
+ * It stands over the button that was pressed, and never inside that button's
+ * form, as it is one itself: the button names its form (`form=`). What the
+ * work sends is read at the press; `edited` puts it away once anything it
+ * was made from changes, so nothing goes to an address since corrected.
  */
-export function useVaultGate(failed: (err: unknown) => void): { gate: ReactElement | null; run: (work: () => Promise<unknown>) => Promise<void> } {
-  const [waiting, setWaiting] = useState<{ work: () => Promise<unknown>; status: VaultStatus } | null>(null);
+export function useVaultGate(failed: (err: unknown) => void, button: string): { gate: ReactElement | null; run: (work: () => Promise<unknown>) => Promise<void>; edited: () => void } {
+  const [waiting, setWaiting] = useState<{ again: () => Promise<void>; status: VaultStatus } | null>(null);
+  const [dropped, setDropped] = useState(false);
+  /** The press whose work is under way or waits; none once it was edited. */
+  const press = useRef<symbol | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const run = useCallback(
     async (work: () => Promise<unknown>): Promise<void> => {
+      const mine = (press.current = Symbol("press"));
       setWaiting(null);
+      setDropped(false);
       try {
         await work();
+        if (press.current === mine) press.current = null;
       } catch (err) {
         if (!(err instanceof VaultShutError)) return failed(err);
-        await secretsApi.status().then((status) => setWaiting({ work, status }), failed);
+        const status = await secretsApi.status().catch(failed);
+        if (press.current === null) setDropped(true);
+        else if (status && press.current === mine) setWaiting({ status, again: async () => (press.current === mine ? run(work) : undefined) });
       }
     },
     [failed],
   );
+  const edited = useCallback(() => {
+    if (press.current === null) return;
+    press.current = null;
+    setWaiting((was) => {
+      if (was) setDropped(true);
+      return null;
+    });
+  }, []);
   useEffect(() => {
     if (!waiting) return;
     box.current?.scrollIntoView?.({ block: "center" });
     box.current?.querySelector<HTMLInputElement>("[data-secret]")?.focus({ preventScroll: true });
   }, [waiting]);
-  const gate = waiting && (
+  const gate = waiting ? (
     <div className="vault-gate" ref={box} role="group" aria-label={waiting.status.state === "locked" ? "Vault locked" : "No vault yet"}>
       <strong>{waiting.status.state === "locked" ? "Vault locked" : "No vault yet"}</strong>
-      {waiting.status.state === "locked" ? <UnlockForm status={waiting.status} onDone={() => run(waiting.work)} /> : <SetupForm onDone={() => void run(waiting.work)} />}
+      {waiting.status.state === "locked" ? <UnlockForm status={waiting.status} onDone={waiting.again} /> : <SetupForm onDone={() => void waiting.again()} />}
     </div>
-  );
-  return { gate, run };
+  ) : dropped ? (
+    <p className="hint" role="status">
+      Changed. Press {button} again.
+    </p>
+  ) : null;
+  return { gate, run, edited };
 }

@@ -1,0 +1,31 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
+
+import { api, type McpServerInfo } from "./api.js";
+import { McpServerSheet } from "./McpServerSheet.js";
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+const server = (is: string): McpServerInfo => ({ name: "mail", transport: "http", command: "https://mail.example.com/mcp", enabled: true, risk: "risky", floors: {}, projects: [], offers: [{ name: "read_mail", is, about: "Reads one message.", floor: "risky" }] });
+const sheet = (is: string) => <McpServerSheet server={server(is)} state="" onClose={() => undefined} onSaved={() => undefined} />;
+
+it("marks a tool Safe as it was drawn when pressed, not as it is by Save", async () => {
+  const change = vi.spyOn(api, "changeMcpServer").mockResolvedValue({ name: "mail" });
+  const { rerender } = render(sheet("one"));
+  fireEvent.click(screen.getByRole("button", { name: "Safe" }));
+  rerender(sheet("two"));
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(change).toHaveBeenCalledWith({ name: "mail", untrusted: false, tools: { read_mail: "safe" }, saw: { read_mail: "one" } }));
+});
+
+it("opens the whole of what a server says a tool does", () => {
+  render(sheet("one"));
+  const about = screen.getByRole("button", { name: "Reads one message." });
+  expect(about.getAttribute("aria-expanded")).toBe("false");
+  fireEvent.click(about);
+  expect(about.getAttribute("aria-expanded")).toBe("true");
+});

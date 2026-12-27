@@ -50,6 +50,8 @@ export interface ToolMeta {
   restricted?: boolean;
   /** Where the call's arguments may carry a `{{secret:name}}` reference; none when absent. */
   secretSlots?: SecretSlots;
+  /** What the tool is, as a hash, for one somebody else can change while KOS is up: a yes to it is a yes to it as it was. */
+  is?: string;
 }
 
 export interface RegisteredTool {
@@ -59,6 +61,7 @@ export interface RegisteredTool {
   tags: string[];
   restricted: boolean;
   secretSlots?: SecretSlots;
+  is?: string;
 }
 
 export interface ToolExecution {
@@ -101,6 +104,7 @@ export class ToolRegistry {
       tags: meta.tags ?? [],
       restricted: meta.restricted === true,
       ...(meta.secretSlots ? { secretSlots: meta.secretSlots } : {}),
+      ...(meta.is !== undefined ? { is: meta.is } : {}),
     });
   }
 
@@ -180,6 +184,17 @@ export class ToolRegistry {
   /** Where a tool's arguments may carry a secret reference; undefined for a tool that takes none. */
   secretSlots(name: string): SecretSlots | undefined {
     return this.tools.get(name)?.secretSlots;
+  }
+
+  /** What a tool is now (ToolMeta.is); undefined for KOS's own, and for one not here. */
+  whatIs(name: string): string | undefined {
+    return this.tools.get(name)?.is;
+  }
+
+  /** Whether a tool is another than the one asked about. One that is not here is not: calling it says so. */
+  changedSince(name: string, was: string | undefined): boolean {
+    const now = this.whatIs(name);
+    return was !== undefined && now !== undefined && now !== was;
   }
 
   has(name: string): boolean {
