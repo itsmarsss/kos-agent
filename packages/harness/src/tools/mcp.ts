@@ -311,6 +311,13 @@ async function queryless<T>(work: () => Promise<T>): Promise<T> {
   }
 }
 
+/** What a run nobody attends is told of the servers whose tools it has not. */
+export function serversAbsentNote(absent: readonly { name: string; locked: boolean }[]): string | undefined {
+  if (!absent.length) return undefined;
+  const names = absent.map(({ name, locked }) => (locked ? `${name} (the vault is locked)` : name)).join(", ");
+  return `## Servers not connected\nTheir tools are missing from this run: ${names}. If the job needs one, say it was not done and why. Do not report that there was nothing.`;
+}
+
 /** `mcp.<server>.<tool>`, each part reduced to what a tool name may hold. */
 export function mcpToolName(server: string, tool: string): string {
   const part = (s: string): string => s.toLowerCase().replace(/[^a-z0-9_]+/g, "_").replace(/^_+|_+$/g, "");
@@ -428,6 +435,8 @@ export interface McpModuleOptions {
   gate?: McpGate;
   /** The waits between tries of a server that is not there; a test's are short. */
   waits?: Waits;
+  /** The longest `ready` waits; a test's is short. */
+  readyMs?: number;
 }
 
 /** Up this long, a server counts as well again: its next failure is tried from the shortest wait. */
@@ -436,6 +445,7 @@ const STEADY_MS = 60_000;
 const RELIST_MS = 1_000;
 /** The longest work that wants the servers waits for them as KOS starts. */
 const READY_MS = 60_000;
+const READY_LOOK_MS = 50;
 
 /** The entry as a change in it is noticed. */
 const specOf = ({ note: _, ...server }: McpServerConfig): string => JSON.stringify(server);
@@ -487,8 +497,10 @@ export interface McpModule extends KosModule {
   status(): McpStatus;
   /** The owner's word that these tools of a server are safe, each as they saw it (`saw`, its hash), else as it was last listed, up or not. */
   mark(server: string, tools: readonly string[], saw?: Readonly<Record<string, string>>): void;
-  /** Each server as KOS started is up, or has failed once; a minute at most. */
+  /** No server is connecting, and the vault their tokens are in is not locked; a minute at most. */
   ready(): Promise<void>;
+  /** The servers that are wanted and have no tools here, as they never were up: by name, and whether for the vault. KOS's own are not among them. */
+  absent(): { name: string; locked: boolean }[];
   /** The owner's word on each entry of mcp.json; none for a module made without one. */
   readonly gate?: McpGate;
   /**
@@ -796,8 +808,13 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
     setImmediate(() => vaultDue && void matchOrSay("reload on vault change"));
   }
 
-  /** The first look at the servers. */
-  let started: Promise<unknown> = Promise.resolve();
+  const locked = (): boolean => options.secrets.attached()?.status().state === "locked";
+
+  async function ready(): Promise<void> {
+    const until = Date.now() + (options.readyMs ?? READY_MS);
+    // Looked at again and again, as an unlock starts them over, and an account's server is not known of before it.
+    while (Date.now() < until && (vaultDue || locked() || [...slots.values()].some((slot) => slot.coming))) await sleep(READY_LOOK_MS, undefined, { ref: false });
+  }
 
   return {
     manifest: {
@@ -818,7 +835,7 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
       offVault?.();
       offVault = options.secrets.onVaultChange(onVault);
       // KOS's start does not wait on them.
-      started = matchOrSay("servers not read");
+      void matchOrSay("servers not read");
     },
     async deactivate() {
       // Set first: a reload asked now (a vault change, Google's own) finds it and brings nothing up.
@@ -831,7 +848,11 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
     ...(options.gate ? { gate: options.gate } : {}),
     reload: match,
     status: standing,
-    ready: async () => void (await Promise.race([started, sleep(READY_MS, undefined, { ref: false })])),
+    ready,
+    absent: () =>
+      [...slots]
+        .filter(([, slot]) => !slot.link && slot.registered.length === 0 && !slot.server.module && !slot.server.hidden)
+        .map(([name, slot]) => ({ name, locked: locked() && hasSecretRef(slot.server) })),
     mark: (server, tools, saw) => {
       const seen = named(saw);
       const listed = new Map(status[server]?.offers?.map((t) => [t.name, t.is]));

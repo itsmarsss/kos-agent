@@ -7,7 +7,7 @@ import { ToolRegistry } from "../agent/registry.js";
 import { mailServer, type MailServer } from "../kernel/mcptestserver.js";
 import { toolRegistryContext } from "../modules/loader.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
-import { createMcpModule, type McpModule, type McpServerConfig } from "./mcp.js";
+import { createMcpModule, serversAbsentNote, type McpModule, type McpServerConfig } from "./mcp.js";
 
 /** A server that goes, comes back, hangs, or lists other tools while KOS is up. */
 describe("a server that does not stay as it was", () => {
@@ -53,6 +53,20 @@ describe("a server that does not stay as it was", () => {
     expect(times("tools/call")).toBe(2);
     expect(times("initialize")).toBe(2);
   });
+
+  it.each(["Invalid or missing session ID", "Session abc123 not found", "Session does not exist", "Missing session ID", "Session terminated", "Mcp-Session-Id header is required", "Bad Request: Server not initialized"])(
+    "is connected again when it says 400, %s, to a ping too",
+    async (body) => {
+      mail.sessions = new Set();
+      mail.lost = { status: 400, body };
+      await start();
+      await up();
+      mail.sessions.clear();
+      expect((await call()).text).toContain("did search_mail");
+      expect(times("tools/call")).toBe(1);
+      expect(times("initialize")).toBe(2);
+    },
+  );
 
   it("does not send a call again that the server may have done", async () => {
     mail.sessions = new Set();
@@ -105,6 +119,48 @@ describe("a server that does not stay as it was", () => {
     await new Promise((r) => setTimeout(r, 150));
     expect((await call()).text).toContain("not the tool it was");
     expect(mail.asked).toBe(0);
+  });
+
+  it("waits a while for a locked vault to be ready, then says whose tools are missing and why", async () => {
+    const secrets = new SecretsRegistry();
+    vi.spyOn(secrets, "attached").mockReturnValue({ status: () => ({ state: "locked" }) } as never);
+    servers = { mail: { url: mail.url, headers: { Authorization: "Bearer {{secret:MAIL}}" } } };
+    module = createMcpModule({ workspaceRoot: root, secrets, config: () => ({ servers }), report: () => undefined, readyMs: 300 });
+    await module.activate(toolRegistryContext(registry));
+    const before = Date.now();
+    await module.ready();
+    expect(Date.now() - before).toBeGreaterThanOrEqual(280);
+    expect(module.absent()).toEqual([{ name: "mail", locked: true }]);
+    expect(serversAbsentNote(module.absent())).toContain("mail (the vault is locked)");
+    expect(serversAbsentNote([])).toBeUndefined();
+  });
+
+  it("is ready only once a server that came with the vault's opening is up", async () => {
+    const secrets = new SecretsRegistry();
+    let state = "locked";
+    let opened = (): void => undefined;
+    vi.spyOn(secrets, "attached").mockReturnValue({ status: () => ({ state }) } as never);
+    vi.spyOn(secrets, "onVaultChange").mockImplementation((listener) => {
+      opened = listener;
+      return () => undefined;
+    });
+    servers = {};
+    module = createMcpModule({ workspaceRoot: root, secrets, config: () => ({ servers }), report: () => undefined });
+    await module.activate(toolRegistryContext(registry));
+    let ready = false;
+    const waiting = module.ready().then(() => (ready = true));
+    await new Promise((r) => setTimeout(r, 150));
+    expect(ready).toBe(false);
+    let go = (): void => undefined;
+    mail.held = new Promise((resolve) => (go = resolve));
+    servers = { mail: { url: mail.url, headers: { Authorization: "Bearer k" } } };
+    state = "ready";
+    opened();
+    await new Promise((r) => setTimeout(r, 250));
+    expect(ready).toBe(false);
+    go();
+    await waiting;
+    expect(registry.has("mcp.mail.search_mail")).toBe(true);
   });
 
   it("is ready once each server is up or has failed once, and not before", async () => {

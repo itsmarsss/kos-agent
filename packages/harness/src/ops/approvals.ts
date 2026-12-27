@@ -502,15 +502,16 @@ export class ApprovalQueue {
    * asked, its run, its chat, its taint and what barred it carried over, and
    * its fate with them: one a turn held for is marked as having no turn now.
    * Never run until it is said yes to again. Whether it may be asked again
-   * (askAgainRefusal) is the caller's to judge first.
+   * (askAgainRefusal) is the caller's to judge first. A new ask is of the
+   * tool as it is now (`toolIs`); as it was, while it is not here to tell.
    */
-  again(id: number): PendingAction | undefined {
+  again(id: number, toolIs?: string): PendingAction | undefined {
     const was = this.get(id);
     if (!was) return undefined;
-    const kept = `tool, args, risk_tier, reason, user_id, conversation_id, rule, picture, why, owner, attended, guest, waits, yours, reached, beyond_auto, secret, job, taint, held_by_taint, targets, run_id, assessed, full_access, tool_is`;
+    const kept = `tool, args, risk_tier, reason, user_id, conversation_id, rule, picture, why, owner, attended, guest, waits, yours, reached, beyond_auto, secret, job, taint, held_by_taint, targets, run_id, assessed, full_access`;
     const info = this.db
-      .prepare(`INSERT INTO pending_actions (${kept}, requested_at, detached_at, again_of) SELECT ${kept}, ?, CASE WHEN waits = 1 THEN ? END, id FROM pending_actions WHERE id = ?`)
-      .run(this.now(), this.now(), id);
+      .prepare(`INSERT INTO pending_actions (${kept}, tool_is, requested_at, detached_at, again_of) SELECT ${kept}, COALESCE(?, tool_is), ?, CASE WHEN waits = 1 THEN ? END, id FROM pending_actions WHERE id = ?`)
+      .run(toolIs ?? null, this.now(), this.now(), id);
     return this.get(Number(info.lastInsertRowid));
   }
 

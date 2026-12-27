@@ -15,7 +15,7 @@ import { ToolRegistry, type ToolExecution } from "../agent/registry.js";
 import { type CronActionResult, cronOutcome, runCronJob, selfPromptResult, thrownTurn, writtenAs, type CronExecResult, type JobTurn } from "../cron/executor.js";
 import { parsePostTemplate } from "../cron/posttemplate.js";
 import { CronStore } from "../cron/store.js";
-import type { McpModule } from "../tools/mcp.js";
+import { mcpToolName, serversAbsentNote, type McpModule } from "../tools/mcp.js";
 import type { Connections, ConnectionsOptions } from "../connections/manager.js";
 import { ACCOUNTS_GATE_TOOL, CONNECTIONS_FAMILY } from "../connections/module.js";
 import { connectionsNote } from "../connections/reach.js";
@@ -1796,13 +1796,15 @@ export class Kernel {
         // A job with a fixed post, on either engine, learns how to send it.
         const fixedTo = scheduledId !== undefined ? this.crons.get(scheduledId)?.postTemplate?.to : undefined;
         const fixedNote = fixedTo ? fixedPostNote(fixedTo) : null;
+        // A schedule's run has nobody to say a server is down: told, it does not take missing tools for nothing to report.
+        const absentNote = scheduledId !== undefined && !guest ? serversAbsentNote(this.mcp.absent().filter(({ name }) => allowsTool(allow, mcpToolName(name, "any")))) : undefined;
         // How the owner's accounts stand, for a turn that may read them: only where the owner alone reads, and not when its scope leaves them out.
         const accountsNote = ownersAlone && allowsTool(allow, ACCOUNTS_GATE_TOOL) ? this.connectionsNow() : undefined;
         // The owner's day, from the cache, where the calendar may be read: account events only where the accounts may be.
         // Its tasks as the tasks tools fence them: a project's chat sees its own project's lists.
         const calendarReach = reachFilter({ project: conversation?.projectSlug ?? undefined, ...(conversation?.role ? { blob: { name: conversation.role, id: "" } } : {}), projects: [] });
         const scheduleText = ownersAlone && this.calendar && allowsTool(allow, CALENDAR_READ_TOOL) ? await untilAborted(scheduleNote(this.calendar, { now: Date.now(), accounts: allowsTool(allow, ACCOUNTS_GATE_TOOL), ...(calendarReach ? { reach: calendarReach } : {}) }), stop.signal) : undefined;
-        const pulled = [opts.context, mentioned, keptNote, guestNote, membersNote, hearingNote, maskedNote, devicesNote, ownBrowserNote, accountsNote, scheduleText, quietNote, fixedNote].filter((part): part is string => Boolean(part)).join("\n\n");
+        const pulled = [opts.context, mentioned, keptNote, guestNote, membersNote, hearingNote, maskedNote, devicesNote, ownBrowserNote, accountsNote, absentNote, scheduleText, quietNote, fixedNote].filter((part): part is string => Boolean(part)).join("\n\n");
         const formatting = channelGuidance(opts.channel, this.surfaceStyle(opts.channel, conversation?.projectSlug ?? undefined));
         // Say when the toolkit has been narrowed. Withheld tools are simply
         // absent, so a scoped agent asked for something outside its reach does
@@ -4497,7 +4499,7 @@ export class Kernel {
     if (!was) return undefined;
     const refused = askAgainRefusal(was, this.registry.detached(was.tool), this.audit.approvedOutcome(id), this.approvals.copyOf(id));
     if (refused) return { refused };
-    const action = this.approvals.again(id)!;
+    const action = this.approvals.again(id, this.registry.whatIs(was.tool))!;
     this.onApprovalRequested?.(action);
     this.bus.emit({ kind: "approval:requested", id: action.id, tool: action.tool, conversationId: action.conversationId });
     return { action };
@@ -7507,7 +7509,7 @@ export class Kernel {
     return { ...res, conversationId: target };
   }
 
-  /** What fell due while KOS was down, run once each server's tools are there, or it failed once. */
+  /** What fell due while KOS was down, run once no server is still connecting and the vault is open, a minute at most: a run then is told whose tools are missing. */
   async catchUpCron(): Promise<number> {
     await this.mcp.ready();
     return this.cron.catchUp();

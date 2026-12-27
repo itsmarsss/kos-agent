@@ -27,6 +27,10 @@ export interface MailServer {
   echoes: boolean;
   /** Gives each client a session, and refuses a request of any it does not know (404). */
   sessions?: Set<string>;
+  /** How it refuses a session it does not know, when not with a 404. */
+  lost?: { status: number; body: string };
+  /** Every request waits for this first. */
+  held?: Promise<void>;
   fails?: Failure;
   /** Takes requests and never answers them. */
   silent: boolean;
@@ -53,6 +57,7 @@ export async function mailServer(wants: { header?: string; value: string }): Pro
     const text = await read(req);
     const got = req.headers[wants.header ?? "authorization"] as string | undefined;
     mail.seen.push(got);
+    await mail.held;
     if (mail.silent) return;
     // It says back what it was sent, as a careless server does.
     if (got !== wants.value) return void res.writeHead(401).end(`bad token: ${got}`);
@@ -72,7 +77,7 @@ export async function mailServer(wants: { header?: string; value: string }): Pro
       return answer({ result: { protocolVersion: "2025-03-26", capabilities: { tools: { listChanged: true } }, serverInfo: { name: "mail", version: "1" } } }, mail.sessions ? { "mcp-session-id": session } : {});
     }
     if (message.method === "tools/call") mail.asked += 1;
-    if (mail.sessions && !mail.sessions.has(String(req.headers["mcp-session-id"]))) return void res.writeHead(404).end("Session not found");
+    if (mail.sessions && !mail.sessions.has(String(req.headers["mcp-session-id"]))) return void res.writeHead(mail.lost?.status ?? 404).end(mail.lost?.body ?? "Session not found");
     if (message.method === "tools/call") {
       await mail.before?.();
       const fails = mail.fails;

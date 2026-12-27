@@ -27,6 +27,9 @@ import { primarySessionId } from "./session.js";
 /** The secrets tools: asked about while the turn waits, and never run for a turn that has gone. */
 const SECRETS_PREFIX = "secrets.";
 
+/** The tools of MCP servers, which are here only once their server was up. */
+const MCP_PREFIX = "mcp.";
+
 /** A build's permission requests are decided here and performed by the build itself. */
 export const BUILD_ACTION_PREFIX = "build.";
 
@@ -177,6 +180,7 @@ export interface DecisionsDeps {
     keeps?: (tool: string, input: Record<string, unknown>) => boolean;
     /** Whether the tool is another than the one asked about; see ToolMeta.is. */
     changedSince?: (tool: string, was: string | undefined) => boolean;
+    has?: (tool: string) => boolean;
     /** Why the tool refuses this call now, judged inside the asking turn's stores; see ToolRisk.refuse. */
     refusal?: (tool: string, input: Record<string, unknown>) => Promise<string | undefined>;
     /** What the audit keeps of a call that ran; see ToolRisk.audited. All of it when absent. */
@@ -369,6 +373,8 @@ export class Decisions {
     if (late) return late;
     const changed = this.changedNow(action);
     if (changed) return changed;
+    // Its server is not up yet, or is off: there is nothing to run, and nothing to compare the tool with. The ask stays.
+    if (action.tool.startsWith(MCP_PREFIX) && action.tool !== SERVER_TRUST && d.registry.has?.(action.tool) === false) return { ok: false, message: `The server of ${toolWords(action.tool)} is not connected, so nothing was done: #${id} still waits for your yes.` };
     // Nothing runs while the kill switch is thrown, whoever waits on it: the ask stays for after.
     if (d.halted?.()) return { ok: false, message: `The kill switch is thrown, so nothing runs: #${id} waits until it is lifted.` };
     const stored = JSON.parse(action.args) as Record<string, unknown>;
