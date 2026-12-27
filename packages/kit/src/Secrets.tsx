@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentPropsWithRef, type ReactElement, type ReactNode } from "react";
 
 import { Field } from "./Field.js";
 import { EyeIcon, EyeOffIcon } from "./icons.js";
@@ -56,7 +56,8 @@ const SECRET_ATTR = "data-secret";
 
 /**
  * A secret's value, masked as it is typed. Blank means unchanged when one
- * is kept; paste works; the browser is told not to remember, fill or check it.
+ * is kept; paste works; the browser is told not to remember, fill or check
+ * it. The eye in its end shows what was typed here for a moment (MaskedInput).
  */
 export function SecretField({ label, name, hint, set = false, plain = false, multiline = false, required = false, disabled = false, placeholder, inputMode, seed, autoFocus, help, newPassword = false, error }: SecretFieldProps): ReactElement {
   const ref = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
@@ -67,8 +68,7 @@ export function SecretField({ label, name, hint, set = false, plain = false, mul
   // The dots alone say nothing a blank field does not: "Unchanged", or "Unchanged · •••• 4242".
   const told = hint && /[^•\s]/.test(hint) ? hintWords(hint) : "";
   const shown = placeholder ?? (set ? (told ? `Unchanged · ${told}` : "Unchanged") : "");
-  const css = masksText();
-  const type = plain || multiline || css ? "text" : "password";
+  const type = plain || multiline || masksText() ? "text" : "password";
   const common = {
     ref,
     name,
@@ -87,12 +87,12 @@ export function SecretField({ label, name, hint, set = false, plain = false, mul
   } as const;
   return (
     <Field label={label} required={required && !set} hint={help} error={error}>
-      {multiline ? <textarea rows={3} {...common} /> : <input type={type} inputMode={inputMode} {...common} />}
+      {multiline ? <textarea rows={3} {...common} /> : plain ? <input type={type} inputMode={inputMode} {...common} /> : <MaskedInput label={label} type={type} inputMode={inputMode} {...common} />}
     </Field>
   );
 }
 
-/** How long the eye shows a passphrase. */
+/** How long the eye shows what was typed. */
 const SHOWN_MS = 10_000;
 
 export interface PassphraseFieldProps {
@@ -108,33 +108,17 @@ export interface PassphraseFieldProps {
 
 /**
  * The owner's own passphrase, typed to open something: unlike a value to
- * keep (SecretField), a password manager may fill it and offer to keep it,
- * and an eye shows what was typed. Read and cleared as a SecretField is.
- * Shown, it is no password field to macOS, so KOS for Mac's pictures do not
- * black it out: it is masked again as its form is sent, as the focus leaves
- * it, and after ten seconds.
+ * keep (SecretField), a password manager may fill it and offer to keep it.
+ * Read, cleared and shown on its eye as a SecretField is.
  */
 export function PassphraseField({ label = "Passphrase", name = "passphrase", account, autoFocus, invalid = false, describedBy }: PassphraseFieldProps): ReactElement {
-  const ref = useRef<HTMLInputElement>(null);
-  const [shown, setShown] = useState(false);
-  useEffect(() => {
-    const form = ref.current?.form;
-    const mask = (): void => setShown(false);
-    form?.addEventListener("submit", mask);
-    return () => form?.removeEventListener("submit", mask);
-  }, []);
-  useEffect(() => {
-    if (!shown) return;
-    const timer = setTimeout(() => setShown(false), SHOWN_MS);
-    return () => clearTimeout(timer);
-  }, [shown]);
   return (
-    <div className="passphrase" onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setShown(false)}>
+    <>
       <input type="text" name="username" autoComplete="username" value={account} readOnly hidden />
-      <input
-        ref={ref}
+      <MaskedInput
+        label={label}
         className="kos-input"
-        type={shown ? "text" : "password"}
+        type="password"
         name={name}
         {...{ [SECRET_ATTR]: "" }}
         aria-label={label}
@@ -147,8 +131,34 @@ export function PassphraseField({ label = "Passphrase", name = "passphrase", acc
         aria-invalid={invalid || undefined}
         aria-describedby={describedBy}
       />
+    </>
+  );
+}
+
+/**
+ * A masked field and its eye. Shown, it is no password field to macOS, so
+ * KOS for Mac's pictures do not black it out: it is masked again as its form
+ * is sent, as the focus leaves it, and after ten seconds.
+ */
+function MaskedInput({ label, className = "", type, ref, ...input }: ComponentPropsWithRef<"input"> & { label: string }): ReactElement {
+  const box = useRef<HTMLDivElement>(null);
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    const form = box.current?.closest("form");
+    const mask = (): void => setShown(false);
+    form?.addEventListener("submit", mask);
+    return () => form?.removeEventListener("submit", mask);
+  }, []);
+  useEffect(() => {
+    if (!shown) return;
+    const timer = setTimeout(() => setShown(false), SHOWN_MS);
+    return () => clearTimeout(timer);
+  }, [shown]);
+  return (
+    <div className="secret-masked" ref={box} onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setShown(false)}>
+      <input ref={ref} {...input} type={shown ? "text" : type} className={shown ? className.replace(" secret-input--masked", "") : className} />
       {/* The press leaves the caret, and a phone's keyboard, where they are. */}
-      <IconButton tone="bare" label={shown ? "Hide passphrase" : "Show passphrase"} onPointerDown={(e) => e.preventDefault()} onMouseDown={(e) => e.preventDefault()} onClick={() => setShown((s) => !s)}>
+      <IconButton tone="bare" label={`${shown ? "Hide" : "Show"} ${label}`} disabled={input.disabled} onPointerDown={(e) => e.preventDefault()} onMouseDown={(e) => e.preventDefault()} onClick={() => setShown((s) => !s)}>
         {shown ? <EyeOffIcon size={17} title="" /> : <EyeIcon size={17} title="" />}
       </IconButton>
     </div>

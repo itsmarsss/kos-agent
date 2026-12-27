@@ -59,6 +59,11 @@ Record, sealed whole (metadata included):
 - `use.apps`: Mac bundle ids.
 - `use.http.hosts`: where `http.fetch` may send it, as `KOS_SECRET_<NAME>_HOSTS`
   does for an env key. Bound nowhere, it is sent nowhere.
+- `use.mcp.servers`: the MCP servers in `mcp.json` whose env, headers or url
+  query may carry it, each `{ name, at? }`: `at` is its URL without the
+  query when it was bound, and at any other it is refused; a server
+  started from a command has none. Naming one is the owner's yes to that
+  server's start, so `policy`, which is about turns, is not asked there.
 - `use.harness`: an API key's alone, and one secret's per name: the key KOS
   itself runs on under that harness name (Keys KOS runs on). Lowercase
   letters, digits and `_`.
@@ -107,13 +112,16 @@ opens after boot (KOS for Mac at login, the passphrase) is used at once:
 the router picks its default routes from the keys there are at each call,
 the embedder likewise (vectors are tagged with the embedder that made them,
 so two never mix), and Discord and SMS, held at boot for want of a key,
-start when the vault opens with theirs. MCP servers are reloaded each time
-the vault opens or locks: one whose env needs a vault secret it could not
-have at boot comes up when the vault opens, and so does the Google account.
+start when the vault opens with theirs. MCP servers are looked over at each
+change in the vault: one whose secret it could not have at boot comes up when
+the vault opens, and so does the Google account, and one whose secret is
+changed, unbound or deleted starts over or stops.
 When the vault locks, Google goes, since its client is in the vault; other
 servers already running keep the env they were started with. A provider key from the vault goes
 where the env's would (`api.openai.com`, `api.anthropic.com`) unless its
 entry names hosts; `KOS_SECRET_<NAME>_HOSTS` and `_MCP` still bind by name.
+
+A reference is read in any case: `{{secret:NAME}}` is `{{secret:name}}`.
 
 The dashboard's Settings, Models, saves a key into the vault while it is
 open, and takes it out of `.env` under every name it is read by, so the env

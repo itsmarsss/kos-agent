@@ -231,7 +231,7 @@ describe.skipIf(!CHROME)("the Secrets page, in a real Chrome", () => {
       expect(await value<number>(`document.querySelectorAll(".details-card, .page-bar .btn--primary, .page-bar input").length`)).toBe(0);
       const box = (await rect(".vault-unlock"))!;
       const pass = (await rect(".vault-unlock [data-secret]"))!;
-      const eye = (await rect(".passphrase .icon-btn"))!;
+      const eye = (await rect(".secret-masked .icon-btn"))!;
       const button = (await rect(".vault-unlock button[type=submit]"))!;
       const page = (await rect(".secret-rows"))!;
       expect(Math.abs((box.left + box.right) / 2 - (page.left + page.right) / 2), "off the page's middle").toBeLessThanOrEqual(1);
@@ -240,7 +240,7 @@ describe.skipIf(!CHROME)("the Secrets page, in a real Chrome", () => {
       if (phone) {
         for (const r of [pass, button]) expect(r.height).toBeGreaterThanOrEqual(44);
         // Drawn as a mark, pressed as a finger's box; and over the keyboard, which leaves about 440 px.
-        expect(await value<boolean>(`[[${eye.left + 1}, ${eye.top + 1}], [${eye.right - 1}, ${eye.bottom - 1}]].every(([x, y]) => !!document.elementFromPoint(x, y)?.closest(".passphrase .icon-btn"))`)).toBe(true);
+        expect(await value<boolean>(`[[${eye.left + 1}, ${eye.top + 1}], [${eye.right - 1}, ${eye.bottom - 1}]].every(([x, y]) => !!document.elementFromPoint(x, y)?.closest(".secret-masked .icon-btn"))`)).toBe(true);
         expect(button.bottom).toBeLessThan(440);
         expect(await value<number>(`parseFloat(getComputedStyle(document.querySelector(".vault-unlock [data-secret]")).fontSize)`)).toBeGreaterThanOrEqual(16);
         expect(await value<string>("document.activeElement.tagName"), "the keyboard is raised unasked").not.toBe("INPUT");
@@ -262,7 +262,7 @@ describe.skipIf(!CHROME)("the Secrets page, in a real Chrome", () => {
       await still("with a wrong one said");
       expect((await rect(".list-row"))!.top, "the line moved what is under it").toBe(listTop);
       // Selected, so it is typed over; the eye shows it.
-      await value(`document.querySelector(".passphrase .icon-btn").click()`);
+      await value(`document.querySelector(".secret-masked .icon-btn").click()`);
       await raw("Input.insertText", { text: "right" });
       expect(await value<string>(`(() => { const e = document.querySelector("[data-secret]"); return e.type + " " + e.value; })()`)).toBe("text right");
       expect(await value<string>(said), "the last try's refusal is said of this one").toBe("");

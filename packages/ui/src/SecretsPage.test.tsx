@@ -89,7 +89,7 @@ describe("the Secrets page", () => {
   it("offers to set up a vault that is absent, with an optional passphrase", async () => {
     serve("absent");
     page();
-    const pass = await screen.findByLabelText(/Passphrase \(optional\)/);
+    const pass = await screen.findByLabelText(/^Passphrase \(optional\)/);
     fireEvent.click(screen.getByText("Create vault"));
     await waitFor(() => expect(calls.some((c) => c.path === "/api/secrets/init")).toBe(true));
     expect(calls.find((c) => c.path === "/api/secrets/init")!.body).toEqual({});

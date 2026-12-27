@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactElement } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import {
   Card,
   Count,
@@ -15,8 +15,6 @@ import {
   Row,
   RowGroup,
   RowsLoading,
-  SecretField,
-  takeSecretValues,
   toast,
   useListKeys,
   usePaneMode,
@@ -30,9 +28,10 @@ import { useBackCloses } from "./backcloses.js";
 import { useHashParam } from "./hashparams.js";
 import { hrefFor } from "./routes.js";
 import { SecretPane } from "./secretpane.js";
-import { KIND_LOOK, MISMATCH, typedTwice } from "./secretparts.js";
+import { KIND_LOOK } from "./secretparts.js";
 import { refusal, secretsApi, SecretsError } from "./secrets.js";
 import { SecretSheet } from "./SecretSheet.js";
+import { SetupForm } from "./VaultGate.js";
 import { VaultLocked } from "./VaultUnlock.js";
 import { inUse, KIND_FILTERS, kindCounts, opensByPassphrase, secretShown, whereWords, withSecret, type KindFilter } from "./secretstate.js";
 
@@ -290,12 +289,14 @@ export function SecretsPage({ conversations = [] }: { conversations?: readonly {
             </p>
           )}
           {status?.state === "absent" && (
-            <SetupCard
-              onDone={(made) => {
-                setStatus(made);
-                void refresh();
-              }}
-            />
+            <Card title="Set up the vault">
+              <SetupForm
+                onDone={(made) => {
+                  setStatus(made);
+                  void refresh();
+                }}
+              />
+            </Card>
           )}
           {locked && <VaultLocked status={status} onDone={unlocked} autoFocus={mode !== "page"} boxRef={lock} />}
           {state === "loading" && <RowsLoading label="Secrets" />}
@@ -350,46 +351,5 @@ export function SecretsPage({ conversations = [] }: { conversations?: readonly {
         }}
       />
     </div>
-  );
-}
-
-/** No vault yet: made here, with a passphrase or a key file. */
-function SetupCard({ onDone }: { onDone: (s: VaultStatus) => void }): ReactElement {
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const submit = async (e: FormEvent<HTMLFormElement>): Promise<void> => {
-    e.preventDefault();
-    if (!typedTwice(e.currentTarget, "passphrase", "again")) return setError(MISMATCH);
-    const { passphrase } = takeSecretValues(e.currentTarget);
-    setError(null);
-    setBusy(true);
-    try {
-      const made = await secretsApi.init(passphrase);
-      toast.success("Vault made");
-      onDone(made);
-    } catch (err) {
-      setError(refusal(err));
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <Card title="Set up the vault">
-      <form className="secret-gate-form" onSubmit={(e) => void submit(e)} autoComplete="off">
-        <p className="hint">With a passphrase it locks after each start; forget it and the secrets are gone.</p>
-        <div className="secret-gate-row">
-          <SecretField label="Passphrase (optional)" name="passphrase" newPassword />
-          <SecretField label="Type it again" name="again" newPassword />
-          <button type="submit" className="btn btn--primary" disabled={busy}>
-            Create vault
-          </button>
-        </div>
-        {error && (
-          <p className="field-error" role="alert">
-            {error}
-          </p>
-        )}
-      </form>
-    </Card>
   );
 }

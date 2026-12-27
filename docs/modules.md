@@ -146,8 +146,8 @@ when it is switched off. The heartbeat is a module built this way.
 
 `mcp.json` at the workspace root declares servers the way Claude Code does.
 A browser, mail, anything with an MCP server. Same floors, same jail, same
-`{{secret:NAME}}` injection, for secrets bound to the server with
-`KOS_SECRET_NAME_MCP`. The agent cannot write `mcp.json`. A browser runs its own profile inside the
+`{{secret:NAME}}` injection, for secrets bound to the server (A server's
+token). The agent cannot write `mcp.json`. A browser runs its own profile inside the
 workspace, never your logged-in one, and KOS never enters a password or a
 payment detail.
 
@@ -155,7 +155,7 @@ Three ways to add one, all of which write that file:
 
 ```bash
 kos mcp add browser --command "npx @playwright/mcp@latest"
-kos mcp add mail --url https://mail.example/mcp --risk safe
+kos mcp add mail --url https://mail.example/mcp --token
 kos mcp add --json '{"mcpServers":{"browser":{"command":"npx","args":["@playwright/mcp@latest"]}}}'
 kos mcp list | enable <name> | disable <name> | remove <name>
 ```
@@ -163,7 +163,48 @@ kos mcp list | enable <name> | disable <name> | remove <name>
 The same from Settings, Extensions, MCP servers: a name and a command line or URL, or
 a block pasted from a README in Claude Code's `mcpServers` shape. A server
 added while the host runs is brought up at once and the page says whether
-it answered.
+it answered, and in a few words why not: `vault locked`, `no token`, `401,
+token refused`, `not reachable`.
+
+### A server's token
+
+The form takes a token for a server at a URL: sent as `Authorization:
+Bearer`, or alone in a header you name. It goes into the vault as an API key
+bound to that server (`use.mcp.servers`), and `mcp.json` holds only
+`Bearer {{secret:<handle>}}`. A key-like header written out in a pasted
+block or a registry listing (`Authorization`, `X-API-Key`) goes the same way, and so do both
+from `kos mcp add`, whose `--token` asks for one. With the vault locked or
+not made yet nothing is written: the page asks for the passphrase there and
+then sends the same again. An `env` value of a command's is written as given;
+put a reference there for a secret kept in the vault.
+
+The token goes to the scheme, host, port and path the server had when it was
+bound. A URL changed in the file does not get it, even once the entry is
+approved: set the token again from the server's row. Being bound is your yes
+to that server's start with nobody there; "Use it when you're not there"
+stays about turns. `KOS_SECRET_NAME_MCP` in the env file still binds by name.
+
+What a server at a URL says is outside text (`untrusted`) from the start: it
+is somebody else's program, so each result is fenced as words from outside.
+A command's is not, as you run it. Any server's result taints the turn alike. Set either in the form or
+the sheet; a pasted entry's own `"untrusted": false` stands.
+
+Once added, a server's sheet opens on its tools. From the row's menu, Token
+and tools changes the token, whether what the server says is outside text
+(`untrusted`), and each tool: Asks or Safe (`tools`). All ask until you say
+so. Safe holds for a tool as it was then: described otherwise, or taking
+other inputs, when the server next starts, it asks again and reads Changed.
+All ask covers tools the server adds later. A token changed or deleted on
+the Secrets page restarts or stops the server at once. Remove offers to
+delete the token too, when no other server or place has it. Plain http is
+allowed, and the form says "Sent unencrypted" for any host but this one.
+
+### A server that says to wait
+
+A request to any HTTP server answered with 429 is sent once more after its
+`Retry-After` (seconds or a date), when that is 30 s or less and inside the
+call's own time; Stop ends the wait. Otherwise the error tells the model how
+long to wait.
 
 A server starts only as the owner approved it. Adding one in any of these
 ways approves it; one that comes into the file or changes there by other
@@ -200,7 +241,7 @@ Settings says what to write. Add it again under the same name to change it.
 repository it is given, whoever wrote its entry.
 
 Tools are risky until floored safe by name or glob in the
-file's `tools` map; the Settings page shows the floors it has.
+file's `tools` map, or tool by tool in Settings.
 
 ### The browser
 

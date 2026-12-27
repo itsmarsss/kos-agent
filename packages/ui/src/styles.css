@@ -3648,6 +3648,8 @@ li:hover .chats-more,
   padding: 0 0.25rem 2rem 0;
 }
 .set-pane-scroll { min-width: 0; }
+/* A sheet opened from the pane lies over the page's bar: the scroller's own layer (kit .kos-scroll) would keep it under. */
+.set-pane-scroll:has(.drawer-backdrop) { isolation: auto; }
 .ops-page--split .set-pane-scroll {
   min-height: 0;
   overflow-y: auto;
@@ -4091,8 +4093,22 @@ li:hover .chats-more,
 .ext-ask-name { font-family: var(--mono); font-size: var(--text-xs); color: var(--muted); }
 .ext-ask-req { color: var(--warn); font-family: inherit; }
 .ext-add-actions { display: flex; align-items: center; gap: 0.5rem; }
-.ext-toggle-paste { font-size: var(--text-sm); color: var(--muted); margin-top: 0.2rem; }
-.ext-toggle-paste:hover { color: var(--text); }
+/* A server added by hand, and one's sheet: its fields, then its tools a line each. */
+.mcp-hand { display: flex; flex-direction: column; align-items: flex-start; gap: 0.6rem; }
+.mcp-hand > :is(form, .vault-gate, .ops-alert) { width: min(30rem, 100%); }
+.mcp-form { display: flex; flex-direction: column; gap: 0.8rem; }
+.mcp-form .kos-field { align-items: stretch; }
+.mcp-form-acts { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.4rem; }
+.mcp-sheet { display: flex; flex-direction: column; gap: 1.2rem; }
+.mcp-tools { list-style: none; margin: 0; padding: 0; }
+.mcp-tools > li { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; min-height: 44px; border-top: 1px solid var(--line); }
+.mcp-tools > li:first-child { border-top: 0; }
+.mcp-tool-name { display: flex; flex-wrap: wrap; align-items: center; gap: 0.2rem 0.5rem; min-width: 0; }
+.mcp-tool-name > .kos-mono { min-width: 0; overflow-wrap: anywhere; font-size: var(--text-sm); }
+.mcp-tools .chips { flex: none; flex-wrap: nowrap; }
+/* One width for both words, so the column lines up whichever is chosen. */
+.mcp-tools .chips button { min-width: 3.6rem; justify-content: center; text-align: center; }
+.vault-gate { scroll-margin-block: 1rem; display: flex; flex-direction: column; gap: 0.6rem; padding-top: 0.8rem; border-top: 1px solid var(--line); }
 
 /* Arranging by hand. A lifted panel is a ghost under the pointer; its cell
    stays in the grid as a hole and moves with the layout, so the hole is
@@ -7453,7 +7469,8 @@ img.ov-shape { object-fit: fill; }
 /* The vault opened (VaultUnlock.tsx): the passphrase and Unlock on one line, and what there is to say under both, so it moves neither. */
 .vault-unlock { display: flex; flex-direction: column; gap: 8px; width: 100%; max-width: 22rem; min-width: 0; }
 .vault-unlock-row { display: flex; align-items: stretch; gap: 8px; }
-.vault-unlock-row > .passphrase { flex: 1; min-width: 0; }
+.vault-unlock-row > .secret-masked { flex: 1; }
+.vault-unlock-row .kos-input { height: var(--control-h, 2.25rem); box-sizing: border-box; }
 /* As tall as the field it stands beside, on a phone too, where a button alone is drawn compact. */
 .vault-unlock-row > .btn { flex: none; height: auto; padding-block: 0; }
 .vault-unlock-line { margin: 0; color: var(--muted); font-size: var(--text-sm); line-height: 1.45; overflow-wrap: anywhere; }
@@ -8007,6 +8024,7 @@ img.ov-shape { object-fit: fill; }
 .setting-secret { display: flex; flex-wrap: wrap; gap: 0.45rem; align-items: center; max-width: 34rem; }
 .setting-secret .kos-input { flex: 1 1 14rem; min-width: 0; height: var(--control-h-sm); }
 .setting-confirm { display: flex; flex-direction: column; gap: 0.5rem; padding: 0.6rem 0.75rem; border: 1px solid color-mix(in srgb, var(--danger) 35%, var(--line)); border-radius: var(--r-sm); background: var(--danger-dim); }
+.setting-confirm .kos-check { margin-inline-start: 0; }
 .setting-confirm .hint { margin: 0; color: var(--text); }
 .setting-confirm-acts { display: flex; gap: 0.45rem; justify-content: flex-end; }
 /* A fold in a card: its rows open under a quiet head. */
