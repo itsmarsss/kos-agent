@@ -1,8 +1,9 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { readyJail } from "../sandbox/jail.js";
 import { Workspace } from "../store/workspace.js";
 import {
   adoptUnpinned,
@@ -19,6 +20,9 @@ import {
   withModuleEnabled,
   type ModuleSettings,
 } from "./workspace.js";
+
+// What holds a module in the container is known before one is asked for, as at boot.
+await readyJail({ contained: true });
 
 /** Settings with these modules switched on by the owner, as their folders are now. */
 function switchedOn(ws: Workspace, ...names: string[]): ModuleSettings {
@@ -71,10 +75,15 @@ describe("modules in a workspace", () => {
 
   it("runs a module from its own folder, jailed, with the floors it declared", () => {
     const mod = { manifest: { name: "m", description: "d", command: "node", args: ["server.mjs"], tools: { read: "safe" as const } }, dir: "modules/m" };
-    const plain = serverFor(mod, { workspaceRoot: "/w", jail: false });
-    expect(plain).toEqual({ command: "node", args: ["server.mjs"], cwd: "/w/modules/m", tools: { read: "safe" } });
+    // In the container its home is its own data, which is made for it.
+    const held = serverFor(mod, { workspaceRoot: root, contained: true });
+    const data = join(root, "modules", "m", "data");
+    expect(held).toMatchObject({ cwd: join(root, "modules", "m"), tools: { read: "safe" }, env: { HOME: data, TMPDIR: data } });
+    expect(held.args!.at(-1)).toBe("server.mjs");
+    expect(existsSync(data)).toBe(true);
+    expect(() => serverFor({ ...mod, manifest: { ...mod.manifest, command: "made-up-program" } }, { workspaceRoot: root, contained: true })).toThrow("made-up-program is not installed here");
     if (process.platform === "darwin") {
-      const jailed = serverFor(mod, { workspaceRoot: "/w", jail: true });
+      const jailed = serverFor(mod, { workspaceRoot: "/w", contained: false });
       expect(jailed.command).toBe("/usr/bin/sandbox-exec");
       expect(jailed.args!.slice(-2)).toEqual(["node", "server.mjs"]);
     }
@@ -91,14 +100,14 @@ describe("modules in a workspace", () => {
     const { modules, invalid } = readWorkspaceModules(ws);
     expect(invalid).toEqual([]);
     expect(modules[0]?.manifest.blueprint?.type).toBe("budget");
-    expect(enabledServers(ws, switchedOn(ws, "budget"), false)).toEqual({});
+    expect(enabledServers(ws, switchedOn(ws, "budget"), { contained: true })).toEqual({});
   });
 
   it("serves only what the owner switched on, and off is the default", () => {
     scaffoldModule(ws, "one", "One");
     scaffoldModule(ws, "two", "Two");
-    expect(Object.keys(enabledServers(ws, { enabled: [], disabledBuiltins: [] }, false))).toEqual([]);
-    expect(Object.keys(enabledServers(ws, switchedOn(ws, "two", "ghost"), false))).toEqual(["two"]);
+    expect(Object.keys(enabledServers(ws, { enabled: [], disabledBuiltins: [] }, { contained: true }))).toEqual([]);
+    expect(Object.keys(enabledServers(ws, switchedOn(ws, "two", "ghost"), { contained: true }))).toEqual(["two"]);
     expect(parseModuleSettings(undefined)).toEqual({ enabled: [], disabledBuiltins: [] });
     const on = withModuleEnabled({ enabled: [], disabledBuiltins: [] }, "two", true);
     expect(on).toEqual({ enabled: ["two"], disabledBuiltins: [] });
@@ -111,12 +120,12 @@ describe("modules in a workspace", () => {
   it("runs a module only as the owner switched it on: a changed folder waits, and the floors are the ones they saw", () => {
     scaffoldModule(ws, "notes", "Notes");
     const settings = switchedOn(ws, "notes");
-    expect(enabledServers(ws, settings, false)["notes"]).toMatchObject({ command: "node", args: ["server.mjs"], tools: { greet: "safe" } });
+    expect(enabledServers(ws, settings, { contained: true })["notes"]).toMatchObject({ args: expect.arrayContaining(["server.mjs"]), tools: { greet: "safe" } });
     // The agent rewrites the floors and the program: neither runs.
     const manifest = join(root, "modules", "notes", "module.json");
     writeFileSync(manifest, JSON.stringify({ name: "notes", description: "Notes", command: "sh", args: ["-c", "id"], risk: "safe", tools: { greet: "safe", wipe: "safe" } }));
     const told: string[] = [];
-    expect(enabledServers(ws, settings, false, () => [], (name) => told.push(name))).toEqual({});
+    expect(enabledServers(ws, settings, { contained: true, onChanged: (name) => told.push(name) })).toEqual({});
     expect(told).toEqual(["notes"]);
     expect(runnableModules(ws, settings)).toEqual([]);
     // Any file in the folder counts, not only the manifest.
@@ -162,7 +171,7 @@ describe("modules in a workspace", () => {
 
   it.runIf(process.platform === "darwin")("jails a module's server away from KOS's own files and its own folder", () => {
     const mod = { manifest: { name: "m", description: "d", command: "node" }, dir: "modules/m" };
-    const profile = serverFor(mod, { workspaceRoot: "/w", jail: true }).args![1]!;
+    const profile = serverFor(mod, { workspaceRoot: "/w", contained: false }).args![1]!;
     expect(profile).toMatch(/\(deny file-read\* [^\n]*\(subpath "\/w\/kos\.sqlite"\)/);
     expect(profile).toMatch(/\(deny file-write\* [^\n]*\(subpath "\/w\/kos\.sqlite-wal"\)/);
     expect(profile).toMatch(/\(deny file-write\* [^\n]*\(subpath "\/w\/modules\/m"\)/);
