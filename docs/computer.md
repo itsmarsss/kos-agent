@@ -1973,7 +1973,7 @@ and a second press do.
 **A listening is its chat's.** Another chat or KOS opened, or New chat,
 ends it, hands-free and a mute with it. What was being heard waits, unsent,
 in that chat's box ("Not sent: kept in Herbs.", or "in its chat" where it has
-no title; `ChatModel.hears`). From the press on New chat the box is the new
+no title; words KOS gives back say why first, "The model failed. Kept in Herbs."; `ChatModel.hears`). From the press on New chat the box is the new
 chat's: what is typed, heard or attached before KOS shows it goes there, and
 the chat left keeps its own draft. Not made, it joins that draft.
 Words typed while no chat is shown are kept for the KOS they were typed to.

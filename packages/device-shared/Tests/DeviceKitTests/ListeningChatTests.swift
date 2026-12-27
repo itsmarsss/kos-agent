@@ -129,7 +129,7 @@ struct ListeningChatTests {
     chat.draft = "plan the trip"
     // Refused meanwhile, what was said before it is the chat's it was said in.
     chat.status(taken: false, story: nil, error: "why", said: "late", conversation: "a")
-    #expect(chat.draft == "plan the trip" && chat.error == "Not sent: kept in a.")
+    #expect(chat.draft == "plan the trip" && chat.error == "why. Kept in a.")
     try await hear("and the hotel") { $0.press() }
     chat.show(conversation: "b", title: "b", lines: [], notice: ("Started", nil, false), answering: "/new", takesChat: true)
     #expect(chat.draft == "plan the trip" && voice.state == .listening && !chat.draftHeard)

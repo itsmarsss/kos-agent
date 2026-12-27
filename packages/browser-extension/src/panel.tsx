@@ -1,6 +1,6 @@
 import { askRisk, briefModel, KOS_SEED, timeMarks, writeRef, type AskView, type ChatMode } from "@kos/shared";
 import type { BlobMood } from "@kos/shared/blobmotion";
-import { AskCard, type BoxModel, BrowserRecognizer, browserSpeech, ChevronDown, Chips, Collapse, ComposeIcon, COMPOSER_ROWS, Countdown, ease, Elapsed, Face, GlobeIcon, HandIcon, HEARD_MARK_ID, type HeardHow, IconButton, Markdown, MessageBox, MessageTime, PageIcon, Pill, QuoteLine, type Recognizer, spring, StepPicture, StepsIcon, StepTime, type Stopping, stoppingWords, TimeLine, type Tone, useAutoGrow, useBoxVoice, useDismiss, useHeardBox, useOverlayScroll, useStopping, useTimeReveal, wordsIn, VOICE_WORDS, VoiceNote, type Words, WorkingDots } from "@kos/kit";
+import { AskCard, type BoxModel, BrowserRecognizer, browserSpeech, ChevronDown, Chips, Collapse, ComposeIcon, COMPOSER_ROWS, Countdown, ease, Elapsed, Face, GlobeIcon, HandIcon, HEARD_MARK_ID, type HeardHow, IconButton, KEPT_IN, keptInChat, Markdown, MessageBox, MessageTime, PageIcon, Pill, QuoteLine, type Recognizer, spring, StepPicture, StepsIcon, StepTime, type Stopping, stoppingWords, TimeLine, type Tone, useAutoGrow, useBoxVoice, useDismiss, useHeardBox, useOverlayScroll, useStopping, useTimeReveal, wordsIn, VOICE_WORDS, VoiceNote, type Words, WorkingDots } from "@kos/kit";
 import { AnimatePresence, LazyMotion, MotionConfig, domMax, m } from "motion/react";
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode, type RefObject } from "react";
 import { flushSync } from "react-dom";
@@ -74,7 +74,6 @@ const boxOf = (kos: string | null, chat: string | null): string => `${kos ?? ""}
 type BoxTurn = { box: string } & ({ words: Words; n: number } | { gone: string } | { had: number });
 
 const NOT_TAKEN = "KOS did not take that. It may be an older KOS without the side panel, or not reachable now; your words are back in the box.";
-const KEPT_IN = "Not sent: kept in ";
 
 const NEW = /^\/new\b/;
 /** The chat's commands that show another chat. */
@@ -509,7 +508,8 @@ function useChat(windowId: number | undefined, online: boolean): {
   function keepIn(chat: string | null, words: Words, n: number, why: string): void {
     const box = boxFor(chat);
     turn({ box, words, n });
-    setError(box === sight() ? why : `${KEPT_IN}${titles.current.get(chat ?? "") || "its chat"}.`);
+    // Never taken, they are not back in the box in sight, as that says.
+    setError(box === sight() ? why : keptInChat(titles.current.get(chat ?? ""), why === NOT_TAKEN ? undefined : why));
   }
 
   /** To the worker, or kept for it while it is away: a port it dropped throws, and a message to none is lost. */

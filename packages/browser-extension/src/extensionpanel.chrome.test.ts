@@ -904,7 +904,8 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
     const ways: { name: string; walk: (words: string) => Promise<unknown>; says?: string; garden?: string; kitchen?: string }[] = [
       { name: "sent, the chat left", walk: async (said) => (await status({ chat: "garden", said, taken: true }), await show("kitchen")) },
       { name: "refused in sight", walk: async (said) => status({ chat: "garden", said, unread: said, ...unread }), says: unread.error, garden: "all" },
-      { name: "refused, the chat left", walk: async (said) => (await show("kitchen"), await status({ chat: "garden", said, unread: said, ...unread })), says: "Not sent: kept in garden.", garden: "all" },
+      { name: "refused, the chat left", walk: async (said) => (await show("kitchen"), await status({ chat: "garden", said, unread: said, ...unread })), says: `${unread.error} Kept in garden.`, garden: "all" },
+      { name: "failed, the chat left", walk: async (said) => (await status({ chat: "garden", said, taken: true }), await show("kitchen"), await status({ chat: "garden", said, error: "The model failed" })), says: "The model failed. Kept in garden.", garden: "all" },
       { name: "failed, the chat left and come back to", walk: async (said) => (await status({ chat: "garden", said, taken: true }), await show("kitchen"), await show("garden"), await status({ chat: "garden", said, error: "The model failed." })), says: "The model failed.", garden: "all" },
       { name: "the chat gone", walk: async (said) => moved({ chat: "garden", said, ...gone }), says: gone.error, kitchen: "all" },
       { name: "the chat gone after KOS took them", walk: async (said) => (await status({ chat: "garden", said, taken: true }), await moved({ chat: "garden", said, ...gone })), says: gone.error, kitchen: "all" },

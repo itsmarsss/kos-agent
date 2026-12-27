@@ -1013,13 +1013,13 @@ public final class ChatModel: ObservableObject {
   /// the chat already.
   private func ofLeft(_ chat: String, taken: Bool, error: String?, said: String?, unread: String?) {
     if taken, let at = left.firstIndex(where: { $0.place == place(of: chat) && $0.sent.words == said && !$0.sent.taken }) { left[at].sent.taken = true }
-    guard error != nil else { return }
+    guard let error else { return }
     let at = left.lastIndex { $0.place == place(of: chat) && $0.sent.words == said }
     let sent = at.map { left.remove(at: $0).sent }
     guard unread != nil || sent?.taken == false else { return }
     // How words not known here any more were said is not known either: they are taken for heard.
     let back = OnWay(words: unread ?? sent?.words ?? "", mark: sent == nil ? HeardMark(duringSession: true) : sent?.mark, edited: sent?.edited == true, n: sent?.n ?? nextPlace())
-    self.error = VoiceWords.moved(title(of: chat))
+    self.error = VoiceWords.moved(title(of: chat), why: error)
     keep(back, in: place(of: chat), sentAs: said)
   }
 
@@ -1327,7 +1327,7 @@ public final class ChatModel: ObservableObject {
   private func comeBack(_ sent: [OnWay], sentAs: String? = nil) {
     let own = begun.isEmpty ? [] : sent.filter { $0.ahead == 0 }
     for sent in own { keep(sent, in: place(of: conversation), sentAs: sentAs) }
-    if !own.isEmpty { error = VoiceWords.moved(conversation.flatMap { title(of: $0) }) }
+    if !own.isEmpty { error = VoiceWords.moved(conversation.flatMap { title(of: $0) }, why: error) }
     backInBox(begun.isEmpty ? sent : sent.filter { $0.ahead > 0 }, sentAs: sentAs)
   }
 

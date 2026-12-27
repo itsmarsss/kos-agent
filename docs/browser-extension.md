@@ -316,7 +316,8 @@ come back to one panel, the last they were sent from; that one closed or on
 another chat, an open one showing theirs takes them, marked. A failed turn's
 come back only where they were sent from. Words KOS never says it took come
 back after 12 s, the line up. They go to the box of the chat they were said in,
-and the panel says "Not sent: kept in" and its title where another is shown; that chat gone, to
+and the panel says "Not sent: kept in" and its title where another is shown (one KOS refused, or a turn that failed, says
+why first: "The model failed. Kept in Herbs."); that chat gone, to
 the box in sight, with what you had typed there since. Several stand in the
 order you said them, ahead of what you typed since. Should KOS say after all that it had one, it leaves a box
 you have not touched since; one you have keeps it, and the panel says "KOS

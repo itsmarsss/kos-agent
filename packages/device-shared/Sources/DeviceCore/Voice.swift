@@ -180,8 +180,11 @@ public struct HeardInBox: Equatable, Sendable {
 extension VoiceWords {
   /// After why words were not sent, where the box had words of the owner's own and did not take them.
   public static let notKept = "Not kept: the box has text."
-  /// Words kept in the box of a chat not in sight, by its title.
-  public static func moved(_ title: String?) -> String { "Not sent: kept in \(title.flatMap { $0.isEmpty ? nil : $0 } ?? "its chat")." }
+  /// Words kept in the box of a chat not in sight, by its title, after what KOS says became of them.
+  public static func moved(_ title: String?, why: String? = nil) -> String {
+    let chat = title.flatMap { $0.isEmpty ? nil : $0 } ?? "its chat"
+    return why.map { "\($0)\($0.hasSuffix(".") ? "" : ".") Kept in \(chat)." } ?? "Not sent: kept in \(chat)."
+  }
 
   public func reason(_ drop: VoiceDrop) -> String {
     switch drop {
