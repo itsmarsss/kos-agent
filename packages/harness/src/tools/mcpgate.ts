@@ -8,6 +8,7 @@ import type { ApprovalQueue, PendingAction } from "../ops/approvals.js";
 import type { SecretsRegistry } from "../secrets/secrets.js";
 import { HomeRecord } from "../store/homerecord.js";
 import { parseMcpConfig, readMcpConfig, type McpServerConfig } from "./mcp.js";
+import { pathHint } from "./mcpfolder.js";
 import { shownEntry } from "./mcpmask.js";
 
 /**
@@ -64,7 +65,7 @@ export function serverFingerprint(name: string, server: McpServerConfig): string
 }
 
 /** What the owner calls each part of an entry. */
-const PART_WORDS: Readonly<Record<string, string>> = { command: "command", args: "arguments", url: "address", risk: "what asks", tools: "what asks", untrusted: "what it returns is marked as from outside" };
+const PART_WORDS: Readonly<Record<string, string>> = { command: "command", args: "arguments", cwd: "folder it starts in", url: "address", risk: "what asks", tools: "what asks", untrusted: "what it returns is marked as from outside" };
 
 /** A hash of each part, an environment's and headers' by name; salted by the entry's name. */
 function partsOf(name: string, server: McpServerConfig): Record<string, string> {
@@ -214,7 +215,7 @@ export class McpGate {
         // Off by any hand is off until the owner turns it on.
         if (same && approved.on) turnedOff = !(approved.on = false);
         if (same) out[name] = server;
-      } else if (same && approved.on) out[name] = withOwnCaches(server);
+      } else if (same && approved.on) out[name] = { ...withOwnCaches(server), ...(server.command && !server.cwd ? { results: pathHint(name, this.deps.workspaceRoot) } : {}) };
       else if (standing.refused[name] !== fingerprint) waiting.set(name, server);
     }
     if (turnedOff) this.keepOff(standing);

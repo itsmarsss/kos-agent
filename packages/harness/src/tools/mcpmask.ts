@@ -46,7 +46,7 @@ function maskValues(values: Record<string, string>): Record<string, string> {
 /** What the entry would run, reach and be let do, as its ask keeps and shows it. */
 export function shownEntry(server: McpServerConfig): Record<string, unknown> {
   return {
-    ...(server.command ? { command: maskText(server.command), args: maskArgs(server.args ?? []) } : { url: maskText(server.url ?? "") }),
+    ...(server.command ? { command: maskText(server.command), args: maskArgs(server.args ?? []), ...(server.cwd ? { cwd: server.cwd } : {}) } : { url: maskText(server.url ?? "") }),
     ...(server.env ? { env: maskValues(server.env) } : {}),
     ...(server.headers ? { headers: maskValues(server.headers) } : {}),
     ...(server.risk === "safe" ? { risk: "safe" } : {}),
