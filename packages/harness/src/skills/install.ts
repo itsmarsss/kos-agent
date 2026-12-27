@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 
 import { nameFromSource } from "../modules/install.js";
 import { codeThere, fetchedText, installCode, removeCode, updateCode, writeNew, type Landed, type Runner } from "../modules/source.js";
@@ -114,7 +114,9 @@ export async function updateSkill(ws: Workspace, name: string, options: { run?: 
   return installed(await updateCode(ws, SKILLS_DIR, name, options, reader(name, name)));
 }
 
+/** Whatever is in skills/ by that name, one that could not be read too: a link goes, never what it leads to. */
 export function removeSkill(ws: Workspace, name: string): void {
-  known(ws, name);
+  if (name !== basename(name) || name === "." || name === "..") throw new Error(`not a skill name: ${name}`);
+  if (!codeThere(ws, SKILLS_DIR, name)) throw new Error(`no skill named ${name}`);
   removeCode(ws, SKILLS_DIR, name);
 }

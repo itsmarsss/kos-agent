@@ -7,6 +7,7 @@ import { childEnv } from "./env.js";
 import { runCaptured } from "./capture.js";
 import { jailedProgram, type JailOptions } from "./jail.js";
 import { resolvePath } from "../jail/resolvePath.js";
+import { importsOnly, nodeTooOld } from "../skills/imports.js";
 import { DB_FILENAME } from "../store/workspace.js";
 import { snapshotDatabase } from "./snapshot.js";
 
@@ -52,14 +53,16 @@ export function unreadByTest(root: string): string[] {
   return [...RESERVED, ".env"].map((name) => join(root, name));
 }
 
-/** A jailed node program, run to its end or its timeout in a process group of its own, output capped. */
+/** A script skill, which loads what is in its own folder alone (skills/imports.ts), run to its end or its timeout in a process group of its own, output capped. */
 export async function runJailedNode(
   entry: string,
   args: string[],
   run: { cwd: string; env: Record<string, string>; timeoutMs: number; jail: JailOptions },
 ): Promise<SandboxResult> {
   // Throws where there is no jail: such a skill is refused, never run on the host unconfined.
-  const command = jailedProgram(process.execPath, [entry, ...args], run.jail);
+  const old = nodeTooOld();
+  if (old) throw new Error(old);
+  const command = jailedProgram(process.execPath, [...importsOnly(dirname(entry)), entry, ...args], run.jail);
   try {
     const ran = await runCaptured(command, { cwd: run.cwd, env: run.env, timeoutMs: run.timeoutMs, maxOutput: SKILL_MAX_OUTPUT });
     return { ok: ran.exitCode === 0 && !ran.timedOut, exitCode: ran.exitCode, signal: null, stdout: ran.stdout, stderr: ran.stderr, timedOut: ran.timedOut };

@@ -41,7 +41,12 @@ something shows what it says it was refused on its row. It writes neither
 `skills/`, another module nor the top's `node_modules`. What it keeps in
 `data/`, a sign-in among it, is in the workspace's snapshots, but for
 `data/.cache` and `data/.npm`, and other modules, daemons and commands can
-read it: name a secret in `env`, not a file, where you can. A link in the folder
+read it: name a secret in `env`, not a file, where you can. A name in
+`env` is letters, digits and `_`, and does not start with a digit: with any
+other (`foo.bar`, npm's `//registry.example/:_authToken`) the module does not
+start, and its row says so. Such a setting goes in the program's own
+settings file instead. On a Mac, a name its shell keeps for itself
+(`OPTIND`) stops it too, if the value is not one the shell takes. A link in the folder
 (pnpm's `node_modules` are links) is pinned by the target it names.
 
 **A blueprint.** A project template: the schema (as the migrator's own list
@@ -353,7 +358,11 @@ A script skill, once promoted, runs without asking: `skills.promote`
 asks you every time (no Auto and no remembered yes covers it), and on your
 yes tests it in the sandbox and commits it; from then on `skills.run` of it
 is free while every file in its folder is as you approved it. A change to
-any of them, or a link among them, and it asks again. Tested or for real,
+any of them, or a link among them, and it asks again. It loads Node's own
+modules and files in its folder, nothing else: a package or a file from
+elsewhere in the workspace is refused, as it runs and before it is
+promoted, by name, and its row says so. Put packages in the skill's own
+folder, without links: `npm install --no-bin-links`. Tested or for real,
 a script only runs in the jail (the container, or the macOS sandbox: no
 owner's home, no KOS settings or keys; under test no network and writes
 only to a scratch copy), and where there is none it is refused.

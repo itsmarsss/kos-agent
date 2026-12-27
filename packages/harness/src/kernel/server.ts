@@ -74,6 +74,7 @@ import { spendWindow, type SpendWindow } from "../ops/spendwindow.js";
 import { isLooseOrigin, LOOSE_SPAN_MS, looseSteps, runSteps, SEARCH_BUDGET_MS, SEARCH_SCAN_MAX, timeline, TIMELINE_PAGE, timelineRuns, type RunTest, type TimelineStep } from "../ops/timeline.js";
 import type { CronJob } from "../cron/types.js";
 import type { FailingJob } from "../ops/health.js";
+import { importProblem } from "../skills/imports.js";
 import { readSkills, skillHashNow, type SkillRecord } from "../skills/manifest.js";
 import { importPage, listPages, readPage } from "../memory/pages.js";
 import { applyResolution, describeReview } from "../memory/resolve.js";
@@ -1434,6 +1435,7 @@ export async function handleApiRequest(
       enabled: !off.has(s.manifest.name),
       // A script that runs without asking, which is what a schedule can run.
       promoted: promotedAsIs(kernel, settings, s),
+      problem: importProblem(kernel.workspace, s),
       origin: originOf(kernel.workspace, "skills", s.manifest.name),
     }));
     return ok({ skills: listed, invalid });

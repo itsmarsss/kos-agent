@@ -150,6 +150,9 @@ importers:
       '@modelcontextprotocol/sdk':
         specifier: ^1.30.0
         version: 1.30.0(zod@4.5.4)
+      acorn:
+        specifier: ^8.17.0
+        version: 8.17.0
       better-sqlite3:
         specifier: ^11.7.0
         version: 11.10.0

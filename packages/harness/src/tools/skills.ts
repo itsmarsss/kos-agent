@@ -15,6 +15,7 @@ import {
   type SkillKind,
   type SkillRecord,
 } from "../skills/manifest.js";
+import { importProblem, nodeTooOld } from "../skills/imports.js";
 import type { SkillPromoter } from "../skills/promote.js";
 import { runSkillLive } from "../skills/run.js";
 import type { Workspace } from "../store/workspace.js";
@@ -127,8 +128,10 @@ export function createSkillsModule(deps: SkillsModuleDeps): KosModule {
         const hash = hashNow(skill);
         return hash !== undefined && deps.promoted()[skill.manifest.name] === hash;
       };
-      /** Why a script cannot run on this machine, refused before anyone is asked: there is no jail for it. */
-      const noJail = (): string | false => {
+      /** Why a script cannot run on this machine, refused before anyone is asked: an old Node, or no jail for it. */
+      const noRun = (): string | false => {
+        const old = nodeTooOld();
+        if (old) return old;
         try {
           jailedProgram(process.execPath, [], { workspaceRoot: ws.root, ...deps.jail });
           return false;
@@ -255,7 +258,7 @@ export function createSkillsModule(deps: SkillsModuleDeps): KosModule {
           const result = await runSandbox({ workspaceRoot: ws.root, entry: skill.file, ...(args ? { args } : {}), ...(deps.jail ? { jail: deps.jail } : {}) });
           return JSON.stringify(sandboxReport(result));
         },
-        { floor: "safe", refuse: () => noJail() },
+        { floor: "safe", refuse: () => noRun() },
       );
 
       /** The owner's yes holds for the files they were shown; changed since, it is not a yes to these. */
@@ -264,6 +267,8 @@ export function createSkillsModule(deps: SkillsModuleDeps): KosModule {
         if (input["hash"] !== hash) {
           throw new Error(`${skill.manifest.name} changed after the owner was asked, so that yes is not to this code. Run skills.promote again to test it and ask anew.`);
         }
+        const problem = importProblem(ws, skill);
+        if (problem) throw new Error(`${skill.manifest.name} cannot be kept: ${problem}`);
         return hash;
       };
       /** On the card, and asked every time: no Auto and no remembered decision keeps code to run. */
@@ -271,7 +276,12 @@ export function createSkillsModule(deps: SkillsModuleDeps): KosModule {
         floor: "risky" as const,
         asksAlways: true,
         // Instructions are kept, never run: they need no jail.
-        refuse: (input: Record<string, unknown>) => (named(input)?.manifest.kind === "prompt" ? false : noJail()),
+        refuse: (input: Record<string, unknown>) => {
+          const skill = named(input);
+          if (skill?.manifest.kind === "prompt") return false;
+          const problem = skill && importProblem(ws, skill);
+          return noRun() || (problem ? `${skill.manifest.name} cannot be kept: ${problem}` : false);
+        },
         why: (input: Record<string, unknown>) => {
           const skill = named(input);
           if (skill?.manifest.kind === "prompt") return `${verb} ${skill.manifest.name}'s instructions as they are, to be followed as yours from now on`;
@@ -355,7 +365,7 @@ export function createSkillsModule(deps: SkillsModuleDeps): KosModule {
         {
           floor: "risky",
           why: "runs a skill that was not promoted",
-          refuse: () => noJail(),
+          refuse: () => noRun(),
           // The hash of the files it would run, set by the harness before it is judged: the run checks they are still those.
           stamp: (input: Record<string, unknown>) => {
             const { hash: _said, ...rest } = input;
