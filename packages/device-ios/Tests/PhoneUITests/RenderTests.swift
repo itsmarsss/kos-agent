@@ -314,12 +314,13 @@ final class RenderSpeech: SpeechRecognizer {
   func cancel() {}
 }
 
-/// A KOS on the Wi-Fi whose certificate is the test one.
+/// A KOS that does not answer.
 struct UnreachedPairer: Pairer {
   func probe(_ address: KOSAddress) async throws -> String { throw DeviceError.badRequest("Could not reach KOS at \(address.display): the request timed out.") }
   func pair(_ link: PairingLink, name: String, pin: String?) async throws -> Pairing { throw DeviceError.badRequest("not in a render") }
 }
 
+/// A KOS on the Wi-Fi whose certificate is the test one.
 struct StandInPairer: Pairer {
   func probe(_ address: KOSAddress) async throws -> String { "5M0IYxHO9_X0el-UCBYbsqpoA5nBtVocc3d18qMjq2I" }
   func pair(_ link: PairingLink, name: String, pin: String?) async throws -> Pairing { throw DeviceError.badRequest("not in a render") }
