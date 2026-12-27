@@ -40,6 +40,8 @@ export interface BoxVoiceUse {
   /** Something is going that Stop, said whole, stops; else the word is one for KOS. */
   stoppable: boolean;
   stopSaid: () => void;
+  /** A Stop was pressed on this surface, the box's own or any other. */
+  stopping?: boolean;
   /** Words heard, to go now. */
   send: (words: string, how: HeardHow) => void;
   /** The box's own Send: `byHand`, pressed; else hands-free's, at the end of what was said after the words in it. */
@@ -139,7 +141,7 @@ function useMachine(recognizer: Recognizer | undefined, use: Omit<BoxVoiceUse, "
 }
 
 export function useBoxVoice({ recognizer, go, away, ...use }: BoxVoiceUse): BoxVoiceState {
-  const { box, online, added = false } = use;
+  const { box, online, added = false, stopping = false } = use;
   /** What is heard now joins the box's words, and whether Send was pressed meanwhile, to send the whole of it; `beside`, the owner types on as it comes, and it goes in `after` what they had there. */
   const adding = useRef<{ send: boolean; beside?: true; after?: string } | undefined>(undefined);
   /** The owner types on while the last words come. */
@@ -207,8 +209,8 @@ export function useBoxVoice({ recognizer, go, away, ...use }: BoxVoiceUse): BoxV
     },
   });
   machineNow.current = mic?.machine;
-  // Something put beside them, or the hands-free that was muted ended: they wait for Send from then on.
-  const over = added || !mic?.view.handsFree;
+  // Something put beside them, a Stop, or the hands-free that was muted ended: they wait for Send from then on.
+  const over = added || stopping || !mic?.view.handsFree;
   useEffect(() => {
     if (over) wait();
   }, [over, box.draft.muted]);

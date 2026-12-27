@@ -1534,6 +1534,7 @@ export function ChatsPage({
     session: overWork,
     stoppable: running,
     stopSaid: stop,
+    stopping: stopping !== undefined,
     send: (text, { duringSession }) => void send({ text, heard: { duringSession, at: [Date.now()] } }),
     go: () => void send(),
     away: (text, { duringSession, at = [Date.now()], edited }, whole) => {
