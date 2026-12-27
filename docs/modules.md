@@ -220,17 +220,26 @@ either engine, and a call by its name is refused from the next one on, a
 running turn's too. No Always, Auto or Safe runs it. An ask that waits for it
 lapses when you say yes. The server's row says how many are off.
 
-Off goes by the tool's own name and stays when the server describes it
-otherwise, drops it or lists it again. A server cannot say that it renamed
-one: the new name is a new tool. While an off tool is not listed, one that is
-new asks, on a server that is safe whole too, and reads Changed. All ask, a
-safe server and a safe glob leave an off tool off; only its own Asks or Safe
-turns it on.
+Off goes by the tool's name as KOS has it, so `Send-Mail` is off where
+`send_mail` is. It stays when the server describes the tool otherwise, drops
+it (the sheet then reads "Not listed now") or lists it again. A server cannot
+say that it renamed one: the new name is a new tool. So while any tool of a
+server is off, by name or glob, one that is new asks until you set it, on a
+server that is safe whole too, and reads New. A server KOS sees for the first
+time has its first list taken as known. All ask, a safe server and a safe glob
+leave an off tool off; only its own Asks or Safe turns it on. Turning a tool
+off drops its Always, so set to Asks again it asks, and an ask of it is not
+asked again from Runs while it is off.
+
+A server added again under its name, from the page or by `kos mcp add`, keeps
+its off tools off, unless the new entry has those tools in its own `tools`.
+Remove it first and it starts clean.
 
 In mcp.json the off tools are listed in `off`, by name or glob, and stand in
 `tools` as `risky`, since a KOS from before Off reads `tools` alone. Such a
 KOS finds the entry changed and waits for your yes, and then asks for those
-tools. It drops `off` when it writes the file, so set them again after. An
+tools. If it writes the file, Off is lost: those tools ask from then on, in a
+newer KOS too, until you turn them off again. An
 edit to `off` by hand waits for your yes like any other.
 
 Off is for the servers in mcp.json. A connected account's tools, a workspace
