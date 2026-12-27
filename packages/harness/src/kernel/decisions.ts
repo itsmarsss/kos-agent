@@ -398,16 +398,20 @@ export class Decisions {
     const asked = action.againOf !== null ? (d.approvals.firstAskedAt?.(action.id) ?? action.requestedAt) : action.requestedAt;
     const keep = action.rule?.job === undefined ? action.rule : jobConsent({ ...action, requestedAt: asked }, stored, d.jobMadeAt);
     const kept = options.remember === true && (placing ? d.registry.keeps?.(action.tool, stored) === true : keep !== null && keep !== undefined && !action.reached);
-    if (kept && !placing) d.permissions.add(keep!);
+    const keepRule = (): void => void (kept && !placing && d.permissions.add(keep!));
     // Asked to remember one that keeps nothing: said so, rather than taken as kept.
     const done = (r: DecisionResult): DecisionResult =>
       !options.remember ? r : kept ? { ...r, remembered: true } : { ...r, remembered: false, message: `Approved; nothing to remember for this one. ${r.message}` };
 
     // A turn suspended on this decision does the rest itself.
-    if (awaited) return done({ ok: true, message: `Approved @approval:${id}. ${toolWords(action.tool)}: running now.` });
+    if (awaited) {
+      keepRule();
+      return done({ ok: true, message: `Approved @approval:${id}. ${toolWords(action.tool)}: running now.` });
+    }
 
     const by = decidedBy ?? d.ownerId;
     if (action.tool.startsWith(BUILD_ACTION_PREFIX)) {
+      keepRule();
       const wanted = action.tool.slice(BUILD_ACTION_PREFIX.length);
       d.audit.record({ tool: action.tool, args: stored, result: `approved; the build runs ${wanted} itself`, isError: false, riskTier: "risky", userId: by, decidedVia: how.via, approvalId: id, ...(action.conversationId ? { conversationId: action.conversationId } : {}), ...(action.runId !== null ? { runId: action.runId } : {}) });
       return done({ ok: true, message: `Approved. The build continues with ${wanted}.` });
@@ -417,6 +421,9 @@ export class Decisions {
     const taint = this.taintOf(sessionId, action);
     const gone = (): boolean => action.conversationId !== null && d.chatGone?.(action.conversationId) === true;
     const result = await d.queue.enqueue(async () => {
+      // Kept as the call's turn comes, not at the yes: one that lapsed with its chat meanwhile keeps nothing.
+      if (gone()) return undefined;
+      keepRule();
       // Secrets only in the slots the tool declared, as GuardedTools places them.
       const placed = placeSecrets(action.tool, stored, d.registry.secretSlots(action.tool), d.secrets, { conversationId: action.conversationId, attended: action.attended, guest: action.guest !== null && action.guest !== undefined });
       // Run as the turn that asked would have: in its chat, as the caller; the owner's reach only if it was the owner's own turn, a guest's room's if a guest's;
