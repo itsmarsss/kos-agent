@@ -90,6 +90,13 @@ describe.skipIf(!READY)("the extension's pairing", () => {
     await devtools.evaluate(popup, "document.querySelector('.kos-reason button').click()");
     await until(() => false, 600);
     await picture("not-there-moving");
+
+    // The side panel's header says the same, with the way to the popup.
+    const panel = await openPage(String(await devtools.evaluate(popup, "chrome.runtime.getURL('panel.html')")));
+    const said = `[document.querySelector(".chat-head-line")?.innerText.trim(), ...[...document.querySelectorAll(".panel-trouble p, .panel-trouble button")].map((e) => e.innerText)]`;
+    const wanted = ["Wrong address", `${new URL(moved).host} answers, but KOS is not there.`, "Change address"];
+    for (let i = 0; i < 50 && String(await devtools.evaluate(panel, said)) !== String(wanted); i++) await until(() => false, 100);
+    expect(await devtools.evaluate(panel, said)).toEqual(wanted);
   }, 90_000);
 
   it("holds over a reload and an update of the same folder, and not over a folder moved", async () => {
