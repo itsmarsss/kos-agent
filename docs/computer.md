@@ -1026,7 +1026,11 @@ session ends with its line.
 Nonces are signed as their base64 text. Either side closes on a bad
 signature. Close codes: `4001` malformed, `4003` unknown device, bad
 signature or (on the Wi-Fi listener) not a phone, `4009` replaced by a newer connection of the same device, `4010`
-protocol version not spoken.
+protocol version not spoken. A `4003` is a state to the device, Not paired
+with Pair again: it keeps the pairing, its key and its grants until the owner
+unpairs or pairs again, as anyone at the address can say it. Only on a line
+whose host has signed the device's nonce does it drop that KOS's grants on the
+Mac; the pairing stays there too.
 
 After the welcome the device sends `{ "t": "state", ... }` with `consent`,
 `permissions` and `displays` whenever one changes.
