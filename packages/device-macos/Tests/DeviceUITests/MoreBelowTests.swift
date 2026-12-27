@@ -90,14 +90,17 @@ struct MoreBelowTests {
 
   /// The chevron at the foot and at the top stands in the menu, over its lines, and takes no room of its own.
   @Test func theSignIsAtTheEdge() throws {
-    let box = Box(Self.list(24, chosen: 12))
+    var picked: [Int?] = []
+    let box = Box(MenuList(options: (1...24).map { MenuOption($0, "provider-model-\($0)") }, selected: 12) { picked.append($0) })
+    box.drawn.window.orderFront(nil)
+    box.settle()
     let below = try #require(box.drawn.frames["More below"]), above = try #require(box.drawn.frames["More above"])
     #expect(below.maxY == 200 && above.minY == 0 && below.height <= 20 && above.height <= 20)
     // It is what the mouse presses there, and chooses no line.
     let was = try box.rest().above
     box.drawn.click(CGPoint(x: 100, y: 194))
     box.settle(12)
-    #expect(try box.rest().above > was + 30)
+    #expect(try box.rest().above > was + 30 && picked.isEmpty, "from \(was), picked \(picked)")
   }
 
   /// A menu that is all there but the blank at its foot does not scroll; one line more, and it does.
