@@ -50,7 +50,7 @@ struct PairingFormTests {
     model.open(other)
     #expect(try model.entered().address.display == "kos.example.ts.net")
     #expect(model.code == "K7QX-M2PA")
-    #expect(model.note == "A link for work.example.ts.net was opened. Clear the address to use it.")
+    #expect(model.note == "A link for work.example.ts.net was opened. Clear the address, then open it again.")
     #expect(!model.noteFailed)
     // The same KOS with a new code does, and so does any once the form did not pair, or is cleared.
     model.open(try #require(try PairingLink.parse("kos-device://pair?url=https://kos.example.ts.net&code=CCCC-DDDD")))
