@@ -53,7 +53,7 @@ describe("a chat's header", () => {
   });
 
   it("is drawn at the contract's sizes", () => {
-    const css = readFileSync(new URL("./kit.css", import.meta.url), "utf8");
+    const css = readFileSync(`${import.meta.dirname}/kit.css`, "utf8");
     const rule = (selector: string): string => new RegExp(`^${selector.replace(/[.:]/g, "\\$&")} \\{([^}]*)\\}`, "m").exec(css)![1]!;
     const px = (selector: string, property: string): number => Number(new RegExp(`(?:^|[; ])${property}: ([\\d.]+)px`).exec(rule(selector))![1]);
     // A step of the scale, at its size at a desk (ui/src/styles.css, browser-extension/static/kos.css).
