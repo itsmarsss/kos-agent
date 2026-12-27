@@ -1,7 +1,7 @@
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { askView, SERVER_TRUST } from "@kos/shared";
 
@@ -71,7 +71,7 @@ describe("which servers of mcp.json may start", () => {
     expect(asked()).toHaveLength(2);
   });
 
-  it("changes the record only while it holds it, so the host and the kos command lose nothing of each other's", () => {
+  it("changes the record only while it holds it, so the host and the kos command lose nothing of each other's", async () => {
     approveAll();
     const before = readFileSync(serverRecordFile(), "utf8");
     const lock = `${serverRecordFile()}.lock`;
@@ -83,7 +83,8 @@ describe("which servers of mcp.json may start", () => {
       rmSync(lock);
     }
     approveServers(root, { late: { command: "late" } });
-    expect(existsSync(lock)).toBe(false);
+    // Let go; another test file's KOS, which has the same home, may hold it for a moment.
+    await vi.waitFor(() => expect(existsSync(lock)).toBe(false));
     expect(readFileSync(serverRecordFile(), "utf8")).toContain('"late"');
   }, 15_000);
 
