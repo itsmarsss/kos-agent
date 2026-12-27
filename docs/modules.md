@@ -176,8 +176,8 @@ to that server's start with nobody there; "Use it when you're not there"
 stays about turns. `KOS_SECRET_NAME_MCP` in the env file still binds by name.
 
 What a server at a URL says is outside text (`untrusted`) from the start: it
-is somebody else's program, and a turn that has read it asks again before
-anything risky. A command's is not, as you run it. Set either in the form or
+is somebody else's program, so each result is fenced as words from outside.
+A command's is not, as you run it. Any server's result taints the turn alike. Set either in the form or
 the sheet; a pasted entry's own `"untrusted": false` stands.
 
 Once added, a server's sheet opens on its tools. From the row's menu, Token
