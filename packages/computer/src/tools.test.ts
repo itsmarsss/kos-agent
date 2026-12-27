@@ -698,6 +698,11 @@ describe("the computer tools", () => {
     fake.answers.set("session.begin", () => ({ ok: false, code: "paused_here", message: "KOS is paused on this Mac. The owner turns it back on in KOS for Mac." }));
     for (let i = 0; i < 2; i++) await expect(call("computer.start", { task: "t" })).rejects.toThrow(/KOS is paused on this Mac.*no answer to this task/);
     expect(fake.calls.filter((c) => c.method === "session.begin")).toHaveLength(2);
+    // An app or an extension from before it had a code of its own says it as a `denied`.
+    fake.answers.set("session.begin", () => ({ ok: false, code: "denied", message: "KOS is paused on this Mac. The owner turns it back on in KOS for Mac." }));
+    for (let i = 0; i < 2; i++) await expect(call("computer.start", { task: "t" })).rejects.toThrow(/KOS is paused on this Mac.*no answer to this task/);
+    fake.answers.set("session.begin", () => ({ ok: false, code: "denied", message: "The owner declined on this Mac." }));
+    await expect(call("computer.start", { task: "t" })).rejects.toThrow(/did not allow the session/);
   });
 
   it("ask before each step that does more than look in a chat set to Ask, once a session is live", async () => {

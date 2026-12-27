@@ -369,6 +369,8 @@ final class DeviceController {
         // Taken down by the lock, not by KOS: said as that.
         if sessions.leftBehind(params.session) { try sessions.standing(params.session) }
         sessions.deny(params.session)
+        // Or by the owner's pause: said as that too.
+        try refuseWhilePaused()
         return SessionNotGrantedResult(reason: .withdrawn)
       }
     } else {

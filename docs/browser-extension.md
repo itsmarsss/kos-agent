@@ -38,8 +38,10 @@ with (Add the cloud browser), and takes nothing from its side panel.
 **Pause KOS in this Chrome**, in the popup under On this Chrome, for every
 KOS paired: a session at work ends as with Stop, an open ask comes down, and
 each start, page read and tab given is refused until you end it, with ask
-first off or a site always allowed too. What the microphone hears is not
-sent; chat you type and Stop still work. The badge says **II**. End pause is
+first off or a site always allowed too; KOS is told it is paused, not that
+you said no. The microphone does not open. Chat you type and Stop still
+work, but the words go alone: not the page in front, nor what is selected on
+it. The badge says **II**. End pause is
 in the popup and over the side panel's box, and nothing starts by it.
 
 To give KOS a tab you are on, click the KOS icon there and press Give this
