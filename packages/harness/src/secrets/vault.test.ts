@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -411,6 +411,19 @@ describe("Vault keys and files", () => {
     cli.removePassphrase();
     expect(host.status().slots).toEqual(["keyfile"]);
     expect(existsSync(join(dir, "key"))).toBe(true);
+  }, 20_000);
+
+  it("says a locked vault masks by shape alone when its index was not written under a new key", async () => {
+    const vault = await twoSecrets();
+    await vault.setPassphrase("a long passphrase");
+    const key = readdirSync(dir).find((f) => /^scrub/.test(f) && f !== "scrub.kosi")!;
+    rmSync(join(dir, key));
+    mkdirSync(join(dir, "scrub.kosi.tmp"));
+    const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vault.add({ label: "Another", kind: "note", values: { text: "a value to look for" } });
+    errors.mockRestore();
+    expect(existsSync(join(dir, "scrub.kosi"))).toBe(false);
+    expect(vaultAt().status()).toMatchObject({ state: "locked", masking: expect.stringMatching(/index/) });
   }, 20_000);
 
   it("keeps a change whose scrub index did not write, and says so; a locked vault says its index does not read, apart from what keeps it shut", async () => {

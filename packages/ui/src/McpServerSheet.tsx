@@ -1,5 +1,5 @@
 import { Chips, clearSecretValues, GroupHead, SheetFoot, Tag, toast } from "@kos/kit";
-import { useCallback, useRef, useState, type ReactElement } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
 
 import { api, type McpServerInfo } from "./api.js";
 import { Drawer } from "./Drawer.js";
@@ -51,16 +51,19 @@ function ServerForm({ server, onBusy, onDone }: { server: McpServerInfo; onBusy:
   const [allAsk, setAllAsk] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const failed = useCallback((err: unknown) => setError(err instanceof Error ? err.message : String(err)), []);
-  const { gate, run } = useVaultGate(failed);
+  const { gate, run, edited } = useVaultGate(failed, "Save");
   const header = useHeader(server.token?.header);
   const form = useRef<HTMLFormElement>(null);
   const tools = (server.offers ?? []).map((t) => ({ name: t.name, about: t.about, floor: floors[t.name] ?? (allAsk ? "risky" : t.floor), changed: t.changed && floors[t.name] === undefined }));
   const someSafe = tools.some((t) => t.floor === "safe") || (server.safeAhead === true && !allAsk);
 
+  // The token is in no state: the form says when it is typed over.
+  useEffect(edited, [edited, untrusted, floors, allAsk, header.header]);
+
   const save = (): void => {
     setError(null);
+    const token = form.current ? typedToken(form.current) : undefined;
     void run(async () => {
-      const token = form.current ? typedToken(form.current) : undefined;
       onBusy(true);
       try {
         const saved = await api.changeMcpServer({ name: server.name, untrusted, tools: floors, ...(allAsk ? { allAsk } : {}), ...(token ? { token } : {}), ...(token || server.token ? { header: header.header } : {}) });
@@ -81,6 +84,7 @@ function ServerForm({ server, onBusy, onDone }: { server: McpServerInfo; onBusy:
         ref={form}
         className="mcp-sheet"
         autoComplete="off"
+        onInput={edited}
         onSubmit={(e) => {
           e.preventDefault();
           save();

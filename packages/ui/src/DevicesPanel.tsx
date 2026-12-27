@@ -14,7 +14,7 @@ import { useScope } from "./settings/data.js";
 import { MenuRow, Row } from "./settings/rows.js";
 import { onMacHost } from "./settings/scope.js";
 import { LoginOff } from "./settings/vault.js";
-import { UnlockForm, VaultRow } from "./VaultUnlock.js";
+import { VaultRow } from "./VaultUnlock.js";
 
 /**
  * The computers KOS may use, and pairing one: Settings' Devices tab.
@@ -247,7 +247,7 @@ export function deviceMeta(d: PairedDevice, now = Date.now()): string {
  * and the vault secret that holds the .p8. The key itself is added on the
  * Secrets page, as a note, so it is sealed, scrubbed and never shown again.
  */
-function PushRules({ push, onSave }: { push: PushStatus; onSave: (patch: Partial<PushSettings>, words: string) => void }): ReactElement {
+function PushRules({ push, onSave, onVault }: { push: PushStatus; onSave: (patch: Partial<PushSettings>, words: string) => void; onVault: () => void }): ReactElement {
   const [secrets, setSecrets] = useState<SecretSummary[]>([]);
   const [vault, setVault] = useState<VaultStatus | null>(null);
   useEffect(() => void secretsApi.status().then(setVault, () => undefined), []);
@@ -273,7 +273,13 @@ function PushRules({ push, onSave }: { push: PushStatus; onSave: (patch: Partial
           </HowTo>
         }
       />
-      {locked && <VaultRow status={vault} onDone={setVault} />}
+      {locked && <VaultRow
+          status={vault}
+          onDone={(opened) => {
+            setVault(opened);
+            onVault();
+          }}
+        />}
       <SettingRow label="APNs key" wide>
         <Select label="APNs key" value={p.secret} options={options} disabled={fromEnv} onChange={(secret) => onSave({ secret }, secret ? "APNs key chosen" : "APNs key cleared")} />
       </SettingRow>
@@ -462,30 +468,28 @@ function PairingCode({ code, now, mac, onDone }: { code: DeviceCode; now: number
 
 /** A Mac just unpaired whose key still opens the vault. */
 interface VaultKeyLeft {
-  vault: VaultStatus;
+  locked: boolean;
   slot: string;
   name: string;
 }
 
 /** After unpairing a Mac that opens the vault at login: its key taken away too, with the passphrase, or left as it is. */
-function EndVaultKey({ left, onVault, onClose }: { left: VaultKeyLeft | null; onVault: (vault: VaultStatus) => void; onClose: () => void }): ReactElement {
-  const words = left && `${left.name} keeps a key to the vault.`;
+function EndVaultKey({ left, onVault, onClose }: { left: VaultKeyLeft | null; onVault: () => void; onClose: () => void }): ReactElement {
+  // The one it was open on is drawn while it slides away.
+  const last = useRef(left);
+  if (left) last.current = left;
+  const shown = left ?? last.current;
   return (
     <Drawer open={left !== null} title="Unlock at login" onClose={onClose}>
-      {left && words && (left.vault.state === "locked" ? (
-        <>
-          <p className="hint">{words}</p>
-          <UnlockForm status={left.vault} onDone={onVault} />
-        </>
-      ) : (
-        <LoginOff slot={left.slot} hint={words} onChanged={onClose} onClose={onClose} />
-      ))}
+      {shown && <LoginOff key={shown.slot} slot={shown.slot} locked={shown.locked} hint={`${shown.name} keeps a key to the vault.`} onChanged={onVault} onClose={onClose} />}
     </Drawer>
   );
 }
 
+const nothing = (): void => undefined;
+
 /** The devices tab's own cards: paired devices and pairing, sessions, the browser KOS works in, phones and updates. */
-export function DevicesPanel({ browser, phone, seed }: { browser?: ReactElement; phone?: ReactElement; /** The devices as the page already read them: drawn at once, and read again here with the rest. */ seed?: PairedDevice[] | null } = {}): ReactElement {
+export function DevicesPanel({ browser, phone, seed, onVault = nothing }: { /** Told when the vault was opened or a key to it went, for what else shows it. */ onVault?: () => void; browser?: ReactElement; phone?: ReactElement; /** The devices as the page already read them: drawn at once, and read again here with the rest. */ seed?: PairedDevice[] | null } = {}): ReactElement {
   const { host } = useScope();
   const mac = onMacHost(host);
   const [devices, setDevices] = useState<PairedDevice[] | null>(seed ?? null);
@@ -595,7 +599,8 @@ export function DevicesPanel({ browser, phone, seed }: { browser?: ReactElement;
     load();
     const after = await secretsApi.status().catch(() => null);
     const slot = after?.devices?.find((d) => !d.device && before?.devices?.some((was) => was.id === d.id && was.device === device.id));
-    if (after && slot) setLeft({ vault: after, slot: slot.id, name: slot.name });
+    onVault();
+    if (after && slot) setLeft({ locked: after.state === "locked", slot: slot.id, name: slot.name });
   };
 
   if (error) return <p className="hint">{error}</p>;
@@ -607,7 +612,7 @@ export function DevicesPanel({ browser, phone, seed }: { browser?: ReactElement;
   const chrome = devices.some((d) => d.kind === "browser");
   return (
     <>
-      <EndVaultKey left={left} onVault={(vault) => setLeft((l) => l && { ...l, vault })} onClose={() => setLeft(null)} />
+      <EndVaultKey left={left} onVault={onVault} onClose={() => setLeft(null)} />
       <StatusStrip
         facts={[
           { label: "Devices", value: devices.length ? `${online} of ${devices.length} online` : "None paired", ...(devices.length ? { detail: devices.map((d) => d.name).join(", "), tone: "ok" as const } : {}) },
@@ -670,7 +675,7 @@ export function DevicesPanel({ browser, phone, seed }: { browser?: ReactElement;
           {push && (
             <details className="setting-fold" open={push.configured || Boolean(push.problem)}>
               <summary className="setting-fold-head">Advanced: phone notifications through Apple</summary>
-              <PushRules push={push} onSave={savePush} />
+              <PushRules onVault={onVault} push={push} onSave={savePush} />
             </details>
           )}
         </SettingsCard>
