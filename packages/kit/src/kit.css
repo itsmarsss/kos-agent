@@ -83,6 +83,19 @@ html, body { overscroll-behavior-y: none; }
    which hold more than rows. */
 .kos-menu, .sel-menu, .box-menu, .artifact-view-menu { position: fixed; z-index: 130; display: flex; flex-direction: column; gap: 1px; min-width: min(12rem, calc(100vw - 16px)); max-width: min(20rem, calc(100vw - 16px)); padding: 3px; border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--panel); box-shadow: var(--float); color: var(--text); font-size: var(--text-base); text-align: left; outline: none; }
 /* As wide as its words, where they are all it is for (the marks' menu of a chat's header). */
+/* One that would be taller than the window is as tall as the window and scrolls, a key's row clear of the fades (MenuMore.tsx). */
+.kos-menu, .sel-menu { box-sizing: border-box; max-height: calc(100dvh - 16px); overflow-y: auto; }
+.kos-menu, .sel-menu, .box-menu-body { overscroll-behavior: contain; scrollbar-width: none; scroll-padding-block: 48px; }
+.menu-more { --in: 3px; --gap: 1px; position: sticky; z-index: 1; flex: none; display: block; height: 0; margin: 0 calc(-1 * var(--in)) calc(-1 * var(--gap)); }
+.box-menu-body > .menu-more { --in: 12px; --gap: 2px; }
+.menu-more[hidden] { display: none; }
+.menu-more[data-way="up"] { top: calc(-1 * var(--in)); --to: to bottom; }
+.menu-more[data-way="down"] { bottom: calc(-1 * var(--in)); --to: to top; margin: calc(-1 * var(--gap)) calc(-1 * var(--in)) 0; }
+.menu-more::before { content: ""; position: absolute; inset-inline: 0; height: var(--inner); pointer-events: none; background: linear-gradient(var(--to), var(--panel) max(0px, var(--outer)), color-mix(in srgb, var(--panel) var(--far), transparent) var(--outer), color-mix(in srgb, var(--panel) var(--near), transparent) var(--inner)); }
+.menu-more button { position: absolute; inset-inline: 0; display: grid; place-items: center; height: 16px; padding: 0; border: 0; background: none; color: var(--muted); cursor: default; }
+.menu-more[data-way="up"] > button, .menu-more[data-way="up"]::before { top: 0; }
+.menu-more[data-way="down"] > button, .menu-more[data-way="down"]::before { bottom: 0; }
+@media (pointer: coarse) { .menu-more button { height: 44px; } .menu-more[data-way="up"] > button { align-items: start; } .menu-more[data-way="down"] > button { align-items: end; } }
 .kos-menu--snug { min-width: 0; }
 .kos-menu-head { margin: 0; padding: 6px 9px; color: var(--muted); white-space: nowrap; }
 .kos-menu-row { appearance: none; display: flex; align-items: center; gap: 8px; width: 100%; min-height: 30px; padding: 5px 9px; border: 0; border-radius: var(--r-sm); background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }

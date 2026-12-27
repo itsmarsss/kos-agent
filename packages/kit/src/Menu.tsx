@@ -2,7 +2,10 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type 
 import { createPortal } from "react-dom";
 import { AnimatePresence, m, useIsPresent } from "motion/react";
 
+import { BOX_SETTLE_MS } from "@kos/shared";
+
 import { CheckIcon } from "./icons.js";
+import { MenuMore } from "./MenuMore.js";
 import { ease, float } from "./motion.js";
 import { useDismiss } from "./useDismiss.js";
 
@@ -126,6 +129,7 @@ export function menuPlace(box: { width: number; height: number }, anchor: DOMRec
  * Its keys: the focus goes to the first row as it opens, the arrows, Home and
  * End walk the rows, Escape shuts it and gives the focus back to what opened
  * it, Tab shuts it and goes on. A press away, a scroll or a resize shuts it.
+ * Taller than the window, it is as tall as the window and scrolls (`MenuMore`).
  */
 export function Menu({ open, onClose, label, anchor, clear, at, side = "below", align = "end", head, items = [], children, className }: MenuProps): ReactElement {
   return createPortal(
@@ -149,6 +153,7 @@ function MenuBox({ onClose, label, anchor, clear, at, side, align, head, items, 
   /** Whether the press now on the menu may choose: one begun on it with no opening press still down. */
   const armed = useRef(false);
   const heardAtOpen = useRef(heard);
+  const openedAt = useRef(performance.now());
   /** Still open: a menu that has been shut is drawn a moment longer as it leaves, and takes no focus then. */
   const present = useRef(true);
   present.current = useIsPresent();
@@ -243,6 +248,12 @@ function MenuBox({ onClose, label, anchor, clear, at, side, align, head, items, 
         // down: the opening finger's own lift, and a second finger's tap while the first holds, are swallowed here and go no further,
         // never through to the row under the menu.
         if (e.detail === 0) return;
+        // Nor is the second click of two on what opened it, where the menu came over that.
+        if (e.detail > 1 && performance.now() - openedAt.current < BOX_SETTLE_MS) {
+          e.preventDefault();
+          e.stopPropagation();
+          return;
+        }
         // So does one that no pointer made (assistive tech that clicks with a detail): nothing has been pressed or lifted since it opened,
         // and the click names no pointer. One that does is a lift that came between the press opening the menu and its being drawn.
         if (heard === heardAtOpen.current && !(e.nativeEvent as PointerEvent).pointerType) return;
@@ -254,6 +265,7 @@ function MenuBox({ onClose, label, anchor, clear, at, side, align, head, items, 
       }}
       onContextMenu={(e) => e.preventDefault()}
     >
+      <MenuMore way="up" box={box} />
       {head && (
         <p className="kos-menu-head" aria-hidden="true">
           {head}
@@ -287,6 +299,7 @@ function MenuBox({ onClose, label, anchor, clear, at, side, align, head, items, 
         </button>
       ))}
       {children}
+      <MenuMore way="down" box={box} />
     </m.div>
   );
 }
