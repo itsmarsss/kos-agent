@@ -93,14 +93,16 @@ export type VaultSlotKind = "keyfile" | "passphrase" | "device";
 export interface VaultStatus {
   state: "absent" | "locked" | "ready";
   slots: VaultSlotKind[];
-  /** The device slots: each a KOS for Mac that opens the vault while its owner is logged in. */
-  devices?: { id: string; name: string }[];
+  /** The device slots: each a KOS for Mac that opens the vault while its owner is logged in; `unpaired`, no Mac paired now holds its key, so it opens nothing. */
+  devices?: { id: string; name: string; unpaired?: true }[];
   /** Whether the KOS for Mac on this computer can open the vault at login: its name, or why not. Absent without computer use. */
   mac?: { name: string } | { reason: string };
   /** Values the scrubber has masked since the host started. */
   scrubbed: number;
   /** Why a vault that is there is not ready, when it is not the passphrase it waits for. */
   problem?: string;
+  /** What masking misses while the vault is locked; opening it puts it right. */
+  masking?: string;
   /** Why KOS for Mac did not open a locked vault at login; the passphrase still does. */
   atLogin?: string;
 }

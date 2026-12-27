@@ -617,15 +617,17 @@ export class Vault {
     this.refresh();
   }
 
-  status(): { state: "absent" | "locked" | "ready"; slots: VaultSlotKind[]; devices?: DeviceSlotInfo[]; problem?: string; atLogin?: string } {
+  /** `problem` keeps the vault shut, or warns of an open one; `masking` is only of what a locked one masks, and opening it puts it right. */
+  status(): { state: "absent" | "locked" | "ready"; slots: VaultSlotKind[]; devices?: DeviceSlotInfo[]; problem?: string; masking?: string; atLogin?: string } {
     this.refresh();
     // A file that is there but will not read is a vault shut, not one missing: init must not write over it.
     if (!this.doc) return { state: this.stamp ? "locked" : "absent", slots: [], ...(this.problem ? { problem: this.problem } : {}) };
     const slots = [...new Set(this.doc.slots.map((s) => s.kind))];
     const devices = this.devices();
-    const problem = this.problem ?? (this.dek ? this.warning : undefined) ?? (this.dek ? this.indexProblem : this.shut() && this.indexProblem);
+    const problem = this.problem ?? (this.dek ? (this.warning ?? this.indexProblem) : undefined);
+    const masking = !this.problem && this.shut() ? this.indexProblem : undefined;
     const atLogin = this.dek ? undefined : this.deviceProblem;
-    return { state: this.dek ? "ready" : "locked", slots, ...(devices.length ? { devices } : {}), ...(problem ? { problem } : {}), ...(atLogin ? { atLogin } : {}) };
+    return { state: this.dek ? "ready" : "locked", slots, ...(devices.length ? { devices } : {}), ...(problem ? { problem } : {}), ...(masking ? { masking } : {}), ...(atLogin ? { atLogin } : {}) };
   }
 
   /** The device slots: the Macs that open the vault at login. */
@@ -762,6 +764,12 @@ export class Vault {
     }
   }
 
+
+  /** The point a device slot is sealed to: what tells which Mac holds its key. */
+  deviceKey(id: string): string | undefined {
+    this.refresh();
+    return this.doc?.slots.find((s): s is DeviceSlot => s.kind === "device" && s.id === id)?.key;
+  }
   // Opening
 
   /** The passphrase slot opened: the vault is ready until the host stops. */
@@ -854,7 +862,7 @@ export class Vault {
       if (this.dek) return true;
       why.push(`${slot.name}: ${this.problem ?? "the vault would not open"}`);
     }
-    this.deviceProblem = `KOS for Mac did not open the vault (${why.join("; ")}); the passphrase still opens it`;
+    this.deviceProblem = `KOS for Mac did not open the vault (${why.join("; ")})`;
     return false;
   }
 

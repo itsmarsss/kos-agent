@@ -144,13 +144,12 @@ export async function runSecrets(rest: string[], flags: Record<string, string | 
       }
       case "status": {
         const s = vault.status();
-        out(`vault: ${s.state}${s.slots.length ? ` (${s.slots.join(", ")})` : ""}${s.problem ? `: ${s.problem}` : ""}`);
-        for (const device of s.devices ?? []) out(`  opens at login on ${device.name} (KOS for Mac)`);
+        out(`vault: ${s.state}${s.slots.length ? ` (${s.slots.join(", ")})` : ""}${s.problem || s.masking ? `: ${s.problem ?? s.masking}` : ""}`);
         const client = await cli.live?.();
-        if (client) {
-          const host = await client.get<VaultStatus>("/api/secrets/status");
-          out(`host: ${host.state}, ${host.scrubbed} masked since it started`);
-        }
+        const host = await client?.get<VaultStatus>("/api/secrets/status");
+        // Only the running host knows which of the vault's Macs are still paired.
+        for (const device of host?.devices ?? s.devices ?? []) out("unpaired" in device ? `  ${device.name} no longer opens it: it is not paired with KOS` : `  opens at login on ${device.name} (KOS for Mac)`);
+        if (host) out(`host: ${host.state}, ${host.scrubbed} masked since it started`);
         return 0;
       }
       case "unlock": {

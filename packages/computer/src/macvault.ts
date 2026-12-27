@@ -39,6 +39,7 @@ export class MacVault implements VaultDevices {
     }
     const key = typeof answer.key === "string" ? Buffer.from(answer.key, "base64") : Buffer.alloc(0);
     if (key.length !== P256_POINT_BYTES || key[0] !== 0x04) throw new VaultError("refused", "KOS for Mac answered with a key that is not a P-256 point; update it");
+    hub.heldVaultKey(device, key.toString("base64"));
     return key;
   }
 
@@ -57,7 +58,9 @@ export class MacVault implements VaultDevices {
         const { epk, nonce, ct } = answer;
         if (typeof epk !== "string" || typeof nonce !== "string" || typeof ct !== "string") throw new VaultError("refused", "KOS for Mac's answer is not a sealed key; update it");
         try {
-          return openFromDevice(host, { epk, nonce, ct }, req.vault, req.slot);
+          const opened = openFromDevice(host, { epk, nonce, ct }, req.vault, req.slot);
+          hub.heldVaultKey(device, req.key);
+          return opened;
         } catch {
           throw new VaultError("refused", "KOS for Mac's answer does not open: it was not sealed to this request");
         }
@@ -65,6 +68,10 @@ export class MacVault implements VaultDevices {
         host.priv.fill(0);
       }
     };
+  }
+
+  holds(key: string): boolean {
+    return this.hub()?.holdsVaultKey(key) ?? false;
   }
 
   /** Every Mac here asked in turn, until one answers. */

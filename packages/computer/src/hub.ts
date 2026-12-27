@@ -898,6 +898,16 @@ export class DeviceHub {
     return link.call(method, params, timeoutMs);
   }
 
+  /** A Mac here answered with this vault key: kept with its pairing, and gone with it. */
+  heldVaultKey(deviceId: string, key: string): void {
+    this.deps.store.setVaultKey(deviceId, key);
+  }
+
+  /** Whether a Mac paired now holds this vault key. */
+  holdsVaultKey(key: string): boolean {
+    return this.deps.store.holdsVaultKey(key);
+  }
+
   /** End a session here and tell the device, without waiting on it: the overlay goes as soon as it hears. */
   private release(session: Session, why: EndReason, by: string, stopped = false): void {
     this.drop(session, why, by);

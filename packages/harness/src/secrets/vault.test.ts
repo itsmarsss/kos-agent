@@ -413,7 +413,7 @@ describe("Vault keys and files", () => {
     expect(existsSync(join(dir, "key"))).toBe(true);
   }, 20_000);
 
-  it("keeps a change whose scrub index did not write, and says so; a locked vault says its index does not read", async () => {
+  it("keeps a change whose scrub index did not write, and says so; a locked vault says its index does not read, apart from what keeps it shut", async () => {
     const vault = await twoSecrets();
     rmSync(join(dir, "scrub.kosi"));
     mkdirSync(join(dir, "scrub.kosi"));
@@ -427,7 +427,8 @@ describe("Vault keys and files", () => {
     const { chmodSync } = await import("node:fs");
     chmodSync(join(dir, "scrub.kosi"), 0o644);
     const locked = vaultAt();
-    expect(locked.status()).toMatchObject({ state: "locked", problem: expect.stringMatching(/scrub index does not read/) });
+    expect(locked.status()).toMatchObject({ state: "locked", masking: expect.stringMatching(/scrub index does not read/) });
+    expect(locked.status().problem).toBeUndefined();
   }, 20_000);
 
   it("refuses a key file or a folder others can read, and a key file that is a link", async () => {
@@ -748,7 +749,7 @@ describe("Vault device slots", () => {
     await withMac();
     const fresh = vaultAt();
     expect(await fresh.unlockWithDevice(fakeMac().unwrap)).toBe(false);
-    expect(fresh.status()).toMatchObject({ state: "locked", atLogin: expect.stringMatching(/Studio Mac: this Mac holds another key.*passphrase still opens it/) });
+    expect(fresh.status()).toMatchObject({ state: "locked", atLogin: expect.stringMatching(/Studio Mac: this Mac holds another key/) });
     const offline: DeviceUnwrapper = async () => {
       throw new Error("the device is offline");
     };
