@@ -24,7 +24,9 @@ const ENTRY = `
 import { createElement as h, Fragment } from "react";
 import { createRoot } from "react-dom/client";
 import { domMax, LazyMotion } from "motion/react";
-import { ToastHost } from "@kos/kit";
+import { useState } from "react";
+import { MessageBox, ToastHost } from "@kos/kit";
+import { SecretOffer, useSecretGate } from "./SecretOffer.js";
 import { SecretsPage } from "./SecretsPage.js";
 const now = Date.now();
 const use = (origins, hosts = []) => ({ web: { origins, frames: [] }, apps: [], http: { hosts } });
@@ -56,7 +58,16 @@ window.fetch = async (path, init) => {
   if (url.includes("/uses")) return json({ uses: [] });
   return json({});
 };
-createRoot(document.getElementById("root")).render(h(LazyMotion, { features: domMax }, h(Fragment, null, h(SecretsPage, { conversations: [] }), h(ToastHost))));
+const offers = new Map();
+/** A new chat's message box, a form of its own, its draft holding a card. */
+function Landing() {
+  const [draft, onDraft] = useState("buy it with 4242 4242 4242 4242");
+  const box = { words: draft ? "typed" : "none", sendable: true, working: false, usable: true, onStop() {}, onSend() {}, plus: [], hints: ["Message"], mode: { mode: "ask" }, onMode() {} };
+  return h("form", { onSubmit: (e) => { e.preventDefault(); window.sent.push("the draft"); } },
+    h(MessageBox, { ...box, over: h(SecretOffer, { gate: useSecretGate("new", offers), draft, onDraft }) }, (hint) => h("textarea", { "aria-label": "Message", placeholder: hint, value: draft, onChange: (e) => onDraft(e.target.value) })));
+}
+const page = location.search.includes("chat") ? h(Landing) : h(SecretsPage, { conversations: [] });
+createRoot(document.getElementById("root")).render(h(LazyMotion, { features: domMax }, h(Fragment, null, page, h(ToastHost))));
 `;
 
 describe.skipIf(!CHROME)("the Secrets page, in a real Chrome", () => {
@@ -128,6 +139,50 @@ describe.skipIf(!CHROME)("the Secrets page, in a real Chrome", () => {
     await chrome?.close();
     host?.close();
   });
+
+  /** A press where a hand would make it, on the middle of what `find` answers. */
+  const press = async (find: string, touch: boolean): Promise<void> => {
+    const at = await value<{ x: number; y: number }>(`(() => { const r = (${find}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+    if (touch) {
+      await raw("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [at] });
+      await raw("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    } else for (const type of ["mousePressed", "mouseReleased"]) await raw("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount: 1 });
+    await pause(100);
+  };
+
+  for (const [width, height] of [[1280, 800], [380, 780]] as const)
+    it(`at ${width}, a card in a draft is kept through the lock's sheet, then the secret's in its place: pressed fields take the focus, and nothing is sent`, async () => {
+      const phone = width < 600;
+      await raw("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: phone });
+      await raw("Emulation.setTouchEmulationEnabled", { enabled: phone, maxTouchPoints: 1 });
+      await raw("Page.navigate", { url: `${base}/?w=${width}&locked&chat` });
+      const button = (words: string): string => `[...document.querySelectorAll("button")].find((b) => b.textContent.trim() === ${JSON.stringify(words)})`;
+      const sheets = (): Promise<string[]> => value(`[...document.querySelectorAll("[role=dialog]")].map((d) => d.querySelector("h2, h3")?.textContent ?? "")`);
+      const focused = (sel: string): Promise<boolean> => value(`document.activeElement === document.querySelector(${JSON.stringify(sel)})`);
+      await until(`!!${button("Save as a secret instead")}`, "the offer");
+      await pause(500);
+      await press(button("Save as a secret instead"), phone);
+      await until(`!!document.querySelector(".vault-unlock [data-secret]")`, "the lock's sheet");
+      await pause(500);
+      expect(await sheets()).toEqual(["Vault locked"]);
+      await value(`document.activeElement.blur()`);
+      await press(`document.querySelector(".vault-unlock [data-secret]")`, phone);
+      expect(await focused(".vault-unlock [data-secret]"), "the pressed passphrase has the focus").toBe(true);
+      await raw("Input.insertText", { text: "right" });
+      await key("Enter");
+      await until(`!!document.querySelector(".secret-form") && document.querySelectorAll("[role=dialog]").length === 1`, "the secret's sheet in its place");
+      await pause(500);
+      expect(await sheets()).toEqual(["New secret"]);
+      expect(await value<string>(`document.querySelector(".secret-form [name=number]").value`)).toBe("4242424242424242");
+      expect(await value<boolean>(`!!document.activeElement.closest("[role=dialog]")`), "the focus went with it").toBe(true);
+      await press(`document.querySelector(".secret-form [name=expiry]")`, phone);
+      expect(await focused(".secret-form [name=expiry]"), "a pressed field of the secret has the focus").toBe(true);
+      expect(await value<string>(`document.querySelector("textarea").value`)).toBe("buy it with");
+      expect(await value<string[]>(`window.sent`)).toEqual(["/api/secrets/unlock"]);
+      await key("Escape");
+      await until(`!document.querySelector("[role=dialog]")`, "Escape shutting it");
+      expect(await value<string>(`document.querySelector(".secret-offer")?.textContent ?? ""`)).toContain("Put it back in the draft");
+    }, 60_000);
 
   it("at a desk, keeps the rows one height, walks them with j, opens the pane with Enter, keeps keys typed into it, and gives the focus back", async () => {
     await open(1280, 800);
