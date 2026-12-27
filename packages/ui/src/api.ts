@@ -359,10 +359,12 @@ export interface McpServerInfo {
   transport: "stdio" | "http";
   /** The command line, or the URL. */
   command: string;
-  /** A URL's scheme and host, which a secret is bound to it by. */
+  /** A URL without its query, which a secret is bound to it by. */
   at?: string;
   enabled: boolean;
   risk: "safe" | "risky";
+  /** A tool it adds later could run unasked: the whole server is safe, or a glob is. */
+  safeAhead?: boolean;
   /** Floors the owner set per tool, by name or glob. */
   floors: Record<string, "safe" | "risky">;
   projects: string[];
@@ -370,8 +372,8 @@ export interface McpServerInfo {
   untrusted?: boolean;
   /** The header its token goes in and the secret it is, by handle; `own` when no other server or place has that secret. */
   token?: { header: string; secret: string; own: boolean };
-  /** Its tools by its own names, each asking first (risky) or run unasked (safe). */
-  offers?: { name: string; floor: "safe" | "risky" }[];
+  /** Its tools by its own names, each asking first (risky) or run unasked (safe); `changed`, a safe one that asks as it is not what was marked. */
+  offers?: { name: string; floor: "safe" | "risky"; changed?: boolean }[];
   /** The owner's word on the entry: one KOS did not write waits on an ask before it starts. Absent from an older host. */
   approval?: { state: "approved" | "waiting" | "refused" | "unreadable"; ask?: number };
   /** Set once the server was asked to come up. */
@@ -2267,7 +2269,7 @@ export const api = {
   /** `token` goes to the vault, in Authorization as a bearer's or alone in `header`; a VaultShutError when it cannot. */
   addMcpServer: (input: { name?: string; server?: Record<string, unknown>; json?: string; token?: string; header?: string }) =>
     post<{ added: string[]; status: Record<string, { connected: boolean; tools: string[]; error?: string }> }>("/api/mcp/add", input),
-  changeMcpServer: (input: { name: string; token?: string; header?: string; untrusted?: boolean; tools?: Record<string, "safe" | "risky"> }) =>
+  changeMcpServer: (input: { name: string; token?: string; header?: string; untrusted?: boolean; allAsk?: boolean; tools?: Record<string, "safe" | "risky"> }) =>
     post<{ name: string; connected?: boolean; error?: string }>("/api/mcp/change", input),
   removeMcpServer: (name: string, secret = false) => post<{ removed: string }>("/api/mcp/remove", { name, ...(secret ? { secret } : {}) }),
   setMcpServerEnabled: (name: string, enabled: boolean) =>

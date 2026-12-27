@@ -1,4 +1,5 @@
 import { Chips, Field, readSecretValues, SecretField } from "@kos/kit";
+import { sentInClear } from "@kos/shared";
 import { useState, type ReactElement } from "react";
 
 /**
@@ -8,16 +9,6 @@ import { useState, type ReactElement } from "react";
  */
 
 const AUTHORIZATION = "Authorization";
-
-/** Whether a URL is one a token crosses a network to in the clear: http, to anything but this computer. */
-export function sentInClear(url: string): boolean {
-  try {
-    const { protocol, hostname } = new URL(url);
-    return protocol === "http:" && hostname !== "localhost" && !hostname.endsWith(".localhost") && !/^127(\.\d+){3}$/.test(hostname) && hostname !== "[::1]";
-  } catch {
-    return false;
-  }
-}
 
 /** The header a token goes in: Authorization as a bearer's, or another by its name. */
 export function useHeader(now?: string): { header: string; fields: (error?: string | null) => ReactElement; ready: boolean } {

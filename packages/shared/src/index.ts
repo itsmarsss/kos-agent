@@ -109,6 +109,7 @@ export {
   type SecretValues,
   type VaultSlotKind,
   type VaultStatus,
+  sentInClear,
 } from "./secrets.js";
 
 export { BIDI, showInvisible, withoutUnseen } from "./invisible.js";

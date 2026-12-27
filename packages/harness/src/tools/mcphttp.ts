@@ -34,8 +34,8 @@ type ToolCall = { name: string; arguments: Record<string, unknown> };
 /** One tool called, in the time a call has. */
 export const callTool = (client: Client, call: ToolCall): ReturnType<Client["callTool"]> => inCall((options) => client.callTool(call, undefined, options));
 
-/** The wait in words a person reads: seconds, or minutes past two. */
-const inWords = (ms: number): string => (ms < 120_000 ? `${Math.max(1, Math.ceil(ms / 1000))} s` : `${Math.ceil(ms / 60_000)} min`);
+/** The wait in words a person reads: seconds, minutes past two, and no count past a day. */
+const inWords = (ms: number): string => (ms > 86_400_000 ? "more than a day" : ms < 120_000 ? `${Math.max(1, Math.ceil(ms / 1000))} s` : `${Math.ceil(ms / 60_000)} min`);
 
 /** A server that turned a request away as one too many: how long to wait, when it says. */
 export class TooManyRequests extends Error {
@@ -102,7 +102,8 @@ function missingProgram(err: unknown): string | undefined {
 
 /**
  * Why a server is not connected, in a few words. What an HTTP server wrote
- * with its refusal is not among them: it can hold what it was sent.
+ * with its refusal is not among them, as it can hold what it was sent. A
+ * JSON-RPC error's message is: whoever shows or logs it scrubs it first.
  */
 export function whyNot(err: unknown, withToken: boolean): string {
   if (err instanceof NoSecret) return err.short;

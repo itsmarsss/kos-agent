@@ -130,22 +130,22 @@ function checkApp(app: unknown): string {
   return app.trim();
 }
 
-/** An MCP server by its name in mcp.json, with the origin it was at when it was bound; none for one started from a command. */
+/** An MCP server by its name in mcp.json, with the address it was at when it was bound; none for one started from a command. */
 function checkServer(server: unknown): SecretServer {
   const s = server as { name?: unknown; at?: unknown } | null;
   const name = typeof s?.name === "string" ? s.name.trim().toLowerCase() : "";
   if (!name || name.length > 80) throw new RecordError("an MCP server is its name in mcp.json");
   if (s!.at === undefined || s!.at === null) return { name };
-  const at = typeof s!.at === "string" ? originOf(s!.at) : undefined;
-  if (!at) throw new RecordError("an MCP server's address is one such as https://mail.example.com");
+  const at = typeof s!.at === "string" ? addressOf(s!.at) : undefined;
+  if (!at) throw new RecordError("an MCP server's address is one such as https://mail.example.com/mcp");
   return { name, at };
 }
 
-/** An http address's scheme, host and port; undefined for anything else. */
-export function originOf(url: string): string | undefined {
+/** An http address without what can hold a key (its query, a password in it): one host can serve many people's servers, each at its path. Undefined for anything else. */
+export function addressOf(url: string): string | undefined {
   try {
     const parsed = new URL(url);
-    return parsed.protocol === "https:" || parsed.protocol === "http:" ? parsed.origin : undefined;
+    return parsed.protocol === "https:" || parsed.protocol === "http:" ? parsed.origin + parsed.pathname : undefined;
   } catch {
     return undefined;
   }

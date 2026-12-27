@@ -291,12 +291,12 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
     config: () => {
       // Only as the owner approved each: a command may write the file, and what it names runs in no jail.
       const servers = gate.sift(readMcpConfig(workspace.root).servers);
-      for (const [name, server] of Object.entries(connections.servers())) if (!(name in servers)) servers[name] = server;
+      for (const [name, server] of Object.entries(connections.servers())) if (!(name in servers)) servers[name] = { ...server, module: true };
       const instancesOf = (module: string): string[] => manifest.listByModule(module).map((p) => p.slug);
       // A module changed since the owner switched it on waits for them to switch it on again.
       const changed = (name: string): void => console.warn(`modules: ${name} changed since it was switched on; it stays off until the owner switches it on again`);
       for (const [name, server] of Object.entries(enabledServers(workspace, parseModuleSettings(settings.get(MODULES_KEY)), !isContained(), instancesOf, changed))) {
-        if (!(name in servers)) servers[name] = server;
+        if (!(name in servers)) servers[name] = { ...server, module: true };
       }
       return { servers };
     },

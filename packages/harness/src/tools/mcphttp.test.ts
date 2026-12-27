@@ -12,6 +12,8 @@ describe("Retry-After", () => {
     expect(retryAfterMs("12", now)).toBe(12_000);
     expect(retryAfterMs("Sat, 26 Dec 2026 12:00:20 GMT", now)).toBe(20_000);
     expect(retryAfterMs("Sat, 26 Dec 2026 11:00:00 GMT", now)).toBe(0);
+    // Digits without end are a long wait, not one that never ends.
+    expect(new TooManyRequests("mail", retryAfterMs("9".repeat(400), now)).message).toBe("mail takes no more requests now (HTTP 429). Try again in more than a day.");
     for (const odd of [null, "", "soon", "-5", "1.5"]) expect(retryAfterMs(odd, now), String(odd)).toBeUndefined();
   });
 });

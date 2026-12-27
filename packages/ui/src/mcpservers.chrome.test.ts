@@ -31,9 +31,10 @@ import { emptyUse } from "./secrets.js";
 let locked = true;
 const server = (name, over) => ({ name, transport: "http", enabled: true, risk: "risky", floors: {}, untrusted: false, projects: [], approval: { state: "approved" }, ...over });
 const servers = [
-  server("notes", { command: "http://192.168.1.20:8931/mcp", at: "http://192.168.1.20:8931", connected: false, error: "401, needs a token" }),
+  server("notes", { command: "http://192.168.1.20:8931/mcp", at: "http://192.168.1.20:8931/mcp", connected: false, error: "401, needs a token" }),
   server("runner", { transport: "stdio", command: "npx example-server", connected: true, tools: ["mcp.runner.run"], offers: [{ name: "run", floor: "risky" }] }),
 ];
+if (location.search.includes("changed")) servers.push(server("files", { command: "http://10.0.0.5:9000/mcp", token: { header: "Authorization", secret: "files-token-ab12", own: true }, connected: true, safeAhead: true, tools: ["a", "b"], offers: [{ name: "read_file", floor: "safe" }, { name: "search_files", floor: "risky", changed: true }] }));
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 window.sent = [];
 window.fetch = async (path, init) => {
@@ -50,7 +51,7 @@ window.fetch = async (path, init) => {
   if (url === "/api/mcp/pick") { servers.push(server(body.name, { transport: "stdio", command: "uvx mcp-server-fetch", error: "uv is not installed here" })); return json({ added: [body.name] }); }
   if (url === "/api/mcp/add") {
     if (body.token && locked) return json({ error: "The vault is locked. Unlock it to keep the token.", vault: "locked" }, 409);
-    servers.push(server(body.name, { command: body.server.url, at: new URL(body.server.url).origin, untrusted: body.server.untrusted === true, token: { header: body.header, secret: "mail-token-ab12", own: true }, connected: true, tools: ["a", "b", "c"], offers: ["search_messages", "read_message", "send_message_to_everyone_in_a_group"].map((name) => ({ name, floor: "risky" })) }));
+    servers.push(server(body.name, { command: body.server.url, at: body.server.url, untrusted: body.server.untrusted === true, token: { header: body.header, secret: "mail-token-ab12", own: true }, connected: true, tools: ["a", "b", "c"], offers: ["search_messages", "read_message", "send_message_to_everyone_in_a_group"].map((name) => ({ name, floor: "risky" })) }));
     return json({ added: [body.name], status: {} });
   }
   if (url === "/api/mcp/change") {
@@ -63,7 +64,7 @@ window.fetch = async (path, init) => {
   return json({});
 };
 function Where() {
-  const [use, setUse] = useState({ ...emptyUse(), mcp: { servers: [{ name: "notes", at: "https://notes.example.com" }] } });
+  const [use, setUse] = useState({ ...emptyUse(), mcp: { servers: [{ name: "notes", at: "https://notes.example.com/mcp" }] } });
   window.use = use;
   return h(WhereFields, { kind: "apikey", use, onChange: setUse });
 }
@@ -149,16 +150,36 @@ describe.skipIf(!CHROME)("MCP servers in Settings, in a real Chrome", () => {
   it("offers a key the servers there are, at the address each has now, and shows one bound to an address since changed", async () => {
     await raw("Emulation.setDeviceMetricsOverride", { width: 380, height: 860, deviceScaleFactor: SHOTS ? 2 : 1, mobile: true });
     await raw("Page.navigate", { url: `${base}/?where` });
-    await until(`document.body.textContent.includes("MCP notes at notes.example.com")`, "the binding as it was made");
+    await until(`document.body.textContent.includes("MCP notes at notes.example.com/mcp")`, "the binding as it was made");
     expect(await value(`[...document.querySelectorAll(".origin-tick input")].map((i) => i.checked)`)).toEqual([false, false]);
     expect(await value(`document.body.textContent.includes("can't be sent")`)).toBe(false);
     await shot("where");
     await value(`document.querySelector(".origin-tick input").click()`);
-    await until(`window.use.mcp.servers[0].at === "http://192.168.1.20:8931"`, "the binding made again");
-    expect(await value(`window.use.mcp.servers`)).toEqual([{ name: "notes", at: "http://192.168.1.20:8931" }]);
+    await until(`window.use.mcp.servers[0].at === "http://192.168.1.20:8931/mcp"`, "the binding made again");
+    expect(await value(`window.use.mcp.servers`)).toEqual([{ name: "notes", at: "http://192.168.1.20:8931/mcp" }]);
     await value(`document.querySelector(".origin-tick input").click()`);
     await until(`window.use.mcp === undefined`, "the binding taken off");
     expect(await value(`document.body.textContent.includes("can't be sent")`)).toBe(true);
+  }, 60_000);
+
+  it("says on the row that a safe tool changed and that the token goes unencrypted, and All ask covers what is added later", async () => {
+    await raw("Emulation.setDeviceMetricsOverride", { width: 380, height: 860, deviceScaleFactor: SHOTS ? 2 : 1, mobile: true });
+    await raw("Page.navigate", { url: `${base}/?changed` });
+    await until(`document.body.textContent.includes("Serving 2 tools · 1 changed · Sent unencrypted")`, "the row's words");
+    await press("More for files");
+    await press("Token and tools");
+    await until(`document.querySelector(".mcp-tools")?.children.length === 2`, "its sheet");
+    const chosen = `[...document.querySelectorAll(".mcp-tools > li")].map((l) => l.querySelector(".mcp-tool-name").textContent + ": " + l.querySelector("[aria-pressed=true]").textContent)`;
+    expect(await value(chosen)).toEqual(["read_file: Safe", "search_filesChanged: Asks"]);
+    await pause(400);
+    await shot("changed");
+    await press("All ask");
+    expect(await value(chosen)).toEqual(["read_file: Asks", "search_filesChanged: Asks"]);
+    await value(`document.querySelector('.mcp-tools [aria-label="search_files"]').lastElementChild.click()`);
+    await until(`!document.querySelector(".mcp-tools").textContent.includes("Changed")`, "the tool marked again");
+    await press("Save");
+    await until(`window.sent.some((s) => s.url === "/api/mcp/change")`, "the save");
+    expect(await sent("/api/mcp/change")).toEqual([{ name: "files", untrusted: false, tools: { search_files: "safe" }, allAsk: true, header: "Authorization" }]);
   }, 60_000);
 
   it("adds a pick, and says why it does not run where its runtime is missing", async () => {

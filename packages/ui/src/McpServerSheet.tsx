@@ -1,4 +1,4 @@
-import { Chips, clearSecretValues, GroupHead, SheetFoot, toast } from "@kos/kit";
+import { Chips, clearSecretValues, GroupHead, SheetFoot, Tag, toast } from "@kos/kit";
 import { useCallback, useRef, useState, type ReactElement } from "react";
 
 import { api, type McpServerInfo } from "./api.js";
@@ -47,13 +47,15 @@ function ServerForm({ server, onBusy, onDone }: { server: McpServerInfo; onBusy:
   const [untrusted, setUntrusted] = useState(server.untrusted === true);
   /** The tools moved here; the rest are as the server has them. */
   const [floors, setFloors] = useState<Record<string, Floor>>({});
+  /** All ask, pressed: nothing the entry says lets a tool run unasked any more, one added later among them. */
+  const [allAsk, setAllAsk] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const failed = useCallback((err: unknown) => setError(err instanceof Error ? err.message : String(err)), []);
   const { gate, run } = useVaultGate(failed);
   const header = useHeader(server.token?.header);
   const form = useRef<HTMLFormElement>(null);
-  const tools = (server.offers ?? []).map((t) => ({ name: t.name, floor: floors[t.name] ?? t.floor }));
-  const all = (floor: Floor): boolean => tools.every((t) => t.floor === floor);
+  const tools = (server.offers ?? []).map((t) => ({ name: t.name, floor: floors[t.name] ?? (allAsk ? "risky" : t.floor), changed: t.changed && floors[t.name] === undefined }));
+  const someSafe = tools.some((t) => t.floor === "safe") || (server.safeAhead === true && !allAsk);
 
   const save = (): void => {
     setError(null);
@@ -61,7 +63,7 @@ function ServerForm({ server, onBusy, onDone }: { server: McpServerInfo; onBusy:
       const token = form.current ? typedToken(form.current) : undefined;
       onBusy(true);
       try {
-        const saved = await api.changeMcpServer({ name: server.name, untrusted, tools: floors, ...(token ? { token } : {}), ...(token || server.token ? { header: header.header } : {}) });
+        const saved = await api.changeMcpServer({ name: server.name, untrusted, tools: floors, ...(allAsk ? { allAsk } : {}), ...(token ? { token } : {}), ...(token || server.token ? { header: header.header } : {}) });
         if (form.current) clearSecretValues(form.current);
         if (saved.error) toast.error(`${server.name} saved, not connected: ${saved.error}`);
         else toast.success(`${server.name} saved`);
@@ -98,15 +100,21 @@ function ServerForm({ server, onBusy, onDone }: { server: McpServerInfo; onBusy:
               title="Tools"
               count={tools.length}
               action={
-                <button type="button" className="link" onClick={() => setFloors(Object.fromEntries(tools.map((t) => [t.name, all("safe") ? "risky" : "safe"])))}>
-                  {all("safe") ? "All ask" : "All safe"}
+                <button type="button" className="link" onClick={() => {
+                    if (someSafe) setAllAsk(true);
+                    setFloors(someSafe ? {} : Object.fromEntries(tools.map((t) => [t.name, "safe"])));
+                  }}>
+                  {someSafe ? "All ask" : "All safe"}
                 </button>
               }
             />
             <ul className="mcp-tools">
               {tools.map((t) => (
                 <li key={t.name}>
-                  <span className="kos-mono">{t.name}</span>
+                  <span className="mcp-tool-name">
+                    <span className="kos-mono">{t.name}</span>
+                    {t.changed && <Tag>Changed</Tag>}
+                  </span>
                   <Chips small label={t.name} options={[["risky", "Asks"], ["safe", "Safe"]] as const} selected={t.floor} onChoose={(floor: Floor) => setFloors((f) => ({ ...f, [t.name]: floor }))} />
                 </li>
               ))}

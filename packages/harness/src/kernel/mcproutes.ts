@@ -1,7 +1,7 @@
 import { MCP_PICKS, mcpConfigFor, mcpNameFor, pickConfig, type McpListing } from "../catalog/catalog.js";
-import { originOf, RecordError } from "../secrets/records.js";
+import { addressOf, RecordError } from "../secrets/records.js";
 import { VaultError } from "../secrets/vault.js";
-import { floorFor, readMcpConfig, removeMcpServer, serversFromJson, setMcpServerEnabled, upsertMcpServers, withFloors, type McpServerConfig } from "../tools/mcp.js";
+import { allAsking, floorFor, readMcpConfig, removeMcpServer, safeAhead, serversFromJson, setMcpServerEnabled, upsertMcpServers, withFloors, type McpServerConfig } from "../tools/mcp.js";
 import { BadToken, keepTokens, ownSecrets, tokenOf, VaultShut, withToken } from "../tools/mcptoken.js";
 import type { Kernel } from "./kernel.js";
 import type { ApiResponse } from "./server.js";
@@ -28,8 +28,8 @@ function refused(err: unknown): ApiResponse {
   throw err;
 }
 
-/** Entries the owner gave, their tokens put in the vault, written and brought up. `typed` is the header they said holds one. */
-async function save(kernel: Kernel, given: Servers, typed?: string): Promise<{ names: string[]; status: Awaited<ReturnType<Kernel["mcp"]["reload"]>> }> {
+/** Entries the owner gave, their tokens put in the vault, written and brought up. `typed` is the header they said holds one; `again` starts them over even as they were. */
+async function save(kernel: Kernel, given: Servers, typed?: string, again = false): Promise<{ names: string[]; status: Awaited<ReturnType<Kernel["mcp"]["reload"]>> }> {
   const { root } = kernel.workspace;
   const { servers, handles, undo } = keepTokens(kernel.secrets.attached(), given, readMcpConfig(root).servers, typed);
   try {
@@ -41,8 +41,7 @@ async function save(kernel: Kernel, given: Servers, typed?: string): Promise<{ n
   }
   const names = Object.keys(servers);
   for (const handle of handles) kernel.audit.record({ tool: "secrets.write", args: { handle, servers: names }, result: "a server's token kept", isError: false, userId: kernel.profile.ownerId });
-  // A token changed in the vault leaves the entry as it was, so those are started over by name.
-  return { names, status: await kernel.mcp.reload(handles.length ? names : []) };
+  return { names, status: await kernel.mcp.reload(again ? names : []) };
 }
 
 async function added(kernel: Kernel, given: Servers, typed?: string): Promise<ApiResponse> {
@@ -59,8 +58,8 @@ function list(kernel: Kernel): unknown[] {
   const vault = kernel.secrets.attached();
   return Object.entries(readMcpConfig(kernel.workspace.root).servers).map(([name, s]) => {
     const token = tokenOf(s);
-    const at = s.url ? originOf(s.url) : undefined;
-    const { offers, ...up } = status[name] ?? {};
+    const at = s.url ? addressOf(s.url) : undefined;
+    const { offers, changed, ...up } = status[name] ?? {};
     return {
       name,
       transport: s.command ? "stdio" : "http",
@@ -68,6 +67,7 @@ function list(kernel: Kernel): unknown[] {
       ...(at ? { at } : {}),
       enabled: s.enabled !== false,
       risk: s.risk ?? "risky",
+      safeAhead: safeAhead(s),
       floors: s.tools ?? {},
       untrusted: s.untrusted === true,
       projects: s.projects ?? [],
@@ -75,7 +75,7 @@ function list(kernel: Kernel): unknown[] {
       ...(token ? { token: { ...token, own: vault ? ownSecrets(vault, name, s).length > 0 : false } } : {}),
       ...(kernel.mcp.gate ? { approval: kernel.mcp.gate.standing(name, s) } : {}),
       ...up,
-      ...(offers ? { offers: offers.map((tool) => ({ name: tool, floor: floorFor(s, tool) })) } : {}),
+      ...(offers ? { offers: offers.map((tool) => (changed?.includes(tool) ? { name: tool, floor: "risky", changed: true } : { name: tool, floor: floorFor(s, tool) })) } : {}),
     };
   });
 }
@@ -90,13 +90,15 @@ async function change(kernel: Kernel, body: Record<string, unknown>): Promise<Ap
   const { untrusted: was, ...rest } = server;
   const untrusted = typeof body.untrusted === "boolean" ? body.untrusted : was === true;
   const floors = Object.fromEntries(Object.entries(mapOf<unknown>(body.tools)).filter((e): e is [string, "safe" | "risky"] => e[1] === "safe" || e[1] === "risky"));
-  const next = withFloors({ ...rest, ...(untrusted ? { untrusted } : {}) }, floors);
+  // All ask is of the tools it adds later too, so whatever let one of those run goes with it.
+  const next = withFloors({ ...(body.allAsk === true ? allAsking(rest) : rest), ...(untrusted ? { untrusted } : {}) }, floors);
   const kept = tokenOf(server);
   const header = text(body.header) || kept?.header || "Authorization";
   // The token it has, moved to another header by its reference, when only the header is new.
   const token = text(body.token) || (kept && kept.header.toLowerCase() !== header.toLowerCase() ? `{{secret:${kept.secret}}}` : "");
   try {
-    const { status } = await save(kernel, { [name]: token ? withToken(next, token, header) : next }, header);
+    kernel.mcp.mark(name, Object.keys(floors).filter((tool) => floors[tool] === "safe"));
+    const { status } = await save(kernel, { [name]: token ? withToken(next, token, header) : next }, header, true);
     return ok({ name, ...(status[name] ?? {}) });
   } catch (err) {
     return refused(err);

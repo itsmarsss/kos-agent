@@ -23,7 +23,7 @@ export interface SecretBilling {
 export interface SecretServer {
   /** Its name in mcp.json, in lowercase. */
   name: string;
-  /** Its address when it was bound, as an origin (`https://mail.example.com`): at any other it gets nothing. Absent for one KOS starts from a command. */
+  /** Its address when it was bound, without a query (`https://mail.example.com/mcp`): at any other it gets nothing. Absent for one KOS starts from a command. */
   at?: string;
 }
 
@@ -220,4 +220,14 @@ export function codeProblem(raw: string): string | undefined {
   if (typed.length > CODE_MAX) return `A code is at most ${CODE_MAX} characters.`;
   if (!/^[A-Za-z0-9-]+$/.test(typed)) return "A code is letters, digits and dashes.";
   return undefined;
+}
+
+/** Whether a URL is one a token crosses a network to in the clear: http, to anything but this computer. */
+export function sentInClear(url: string): boolean {
+  try {
+    const { protocol, hostname } = new URL(url);
+    return protocol === "http:" && hostname !== "localhost" && !hostname.endsWith(".localhost") && !/^127(\.\d+){3}$/.test(hostname) && hostname !== "[::1]";
+  } catch {
+    return false;
+  }
 }

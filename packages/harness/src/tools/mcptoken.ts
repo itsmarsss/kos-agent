@@ -1,7 +1,7 @@
 import { checkName, type SecretServer } from "@kos/shared";
 
 import { hasSecretRef, secretsNamed } from "../secrets/inject.js";
-import { originOf } from "../secrets/records.js";
+import { addressOf } from "../secrets/records.js";
 import { MIN_SCANNED } from "../secrets/scrub.js";
 import type { SecretMeta, Vault } from "../secrets/vault.js";
 import type { McpServerConfig } from "./mcp.js";
@@ -84,23 +84,24 @@ export interface KeptTokens {
   servers: Servers;
   /** The secrets written, new or changed, for the audit log. */
   handles: string[];
-  /** Takes back the secrets made, for a write that failed after. */
+  /** Takes back the secrets made and puts back those changed, for a write that failed after. */
   undo: () => void;
 }
 
 /**
  * `servers` with every key written out in a header kept in the vault
  * instead: a header named like one (Authorization, X-API-Key), or `typed`,
- * which the owner said is one. The secret the server had before, when it
+ * which the owner said is one. A value too short to be a key, in a header
+ * that only sounds like one's (X-Auth-Mode), stays as written. The secret the server had before, when it
  * was that server's alone (`before`, the file's entries), takes the new
  * value rather than a second being made.
  */
 export function keepTokens(vault: Vault | undefined, servers: Servers, before: Servers, typed?: string): KeptTokens {
-  const secret = (header: string, value: string): boolean => value.trim() !== "" && !hasSecretRef(value) && (header === typed || isKeyName(header));
+  const secret = (header: string, value: string): boolean => value.trim() !== "" && !hasSecretRef(value) && (header === typed || isAuthorization(header) || (isKeyName(header) && value.trim().length >= MIN_SCANNED));
   const found = Object.entries(servers).flatMap(([name, server]) => (server.url ? Object.entries(server.headers ?? {}).filter(([header, value]) => secret(header, value)).map(([header, value]) => ({ name, header, ...split(header, value) })) : []));
-  const made: string[] = [];
+  const back: (() => void)[] = [];
   const undo = (): void => {
-    for (const handle of made.splice(0)) vault!.remove(handle);
+    for (const step of back.splice(0).reverse()) step();
   };
   if (found.length === 0) return { servers, handles: [], undo };
   const state = vault?.status().state ?? "absent";
@@ -109,12 +110,14 @@ export function keepTokens(vault: Vault | undefined, servers: Servers, before: S
   const out: Servers = Object.fromEntries(Object.entries(servers).map(([name, server]) => [name, server.headers ? { ...server, headers: { ...server.headers } } : server]));
   try {
     for (const { name, header, scheme, token } of found) {
-      const at = originOf(out[name]!.url!);
+      const at = addressOf(out[name]!.url!);
       if (!at) throw new BadToken(`${name} has no http address.`);
       const use = { mcp: { servers: [{ name, at }] satisfies SecretServer[] } };
       const own = ownSecrets(vault, name, before[name]).find((m) => m.kind === "apikey" && !handles.includes(m.handle));
+      const old = own && vault.reveal(own.handle, "token");
+      const was = own && typeof old === "string" ? { values: { token: old }, use: own.use } : undefined;
       const handle = own ? vault.update(own.handle, { values: { token }, use }).handle : vault.add({ label: labelFor(vault, name), kind: "apikey", values: { token }, use });
-      if (!own) made.push(handle);
+      back.push(was ? () => void vault.update(handle, was) : () => vault.remove(handle));
       handles.push(handle);
       out[name]!.headers![header] = `${scheme}{{secret:${handle}}}`;
     }

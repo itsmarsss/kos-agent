@@ -1,6 +1,6 @@
+import { sentInClear } from "@kos/shared";
 import { describe, expect, it } from "vitest";
 
-import { sentInClear } from "./mcptoken.js";
 import { emptyUse } from "./secrets.js";
 import { placeChangeWords, placesAdded } from "./secretstate.js";
 

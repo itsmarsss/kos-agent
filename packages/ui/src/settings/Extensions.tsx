@@ -1,4 +1,5 @@
 import { RefChip, SettingRow, SettingsCard, StatusStrip, Switch, toast, useInstantSetting } from "@kos/kit";
+import { sentInClear } from "@kos/shared";
 import { useCallback, useEffect, useState, type ReactElement } from "react";
 
 import { api, type McpServerInfo, type ModuleInfo, type SkillInfo } from "../api.js";
@@ -135,7 +136,13 @@ export function serverState(s: McpServerInfo): string {
   if (waits(s)) return s.approval?.ask === undefined ? "Not approved: off and on asks" : "Waits for your yes";
   if (s.error) return `Not connected: ${s.error}`;
   if (!s.connected) return "Starting";
-  return `Serving ${s.tools?.length ?? 0} tool${s.tools?.length === 1 ? "" : "s"}${s.projects.length ? ` · ${s.projects.join(", ")}` : ""}`;
+  const changed = s.offers?.filter((t) => t.changed).length ?? 0;
+  return [
+    `Serving ${s.tools?.length ?? 0} tool${s.tools?.length === 1 ? "" : "s"}`,
+    ...(changed ? [`${changed} changed`] : []),
+    ...(s.token && sentInClear(s.command) ? ["Sent unencrypted"] : []),
+    ...(s.projects.length ? [s.projects.join(", ")] : []),
+  ].join(" · ");
 }
 
 function McpServers({ servers, reload }: { servers: McpServerInfo[] | null; reload: () => void }): ReactElement {

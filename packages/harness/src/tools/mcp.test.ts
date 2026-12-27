@@ -404,7 +404,7 @@ describe("an MCP server's secrets", () => {
       const mine = new SecretsRegistry();
       mine.attachVault(vault);
       const handle = vault.add({ label: "Mail", kind: "apikey", values: { token: "mail-token-value" }, use: { mcp: { servers: [{ name: "Mail", at: "https://mail.example.com/mcp" }, { name: "runner" }] } }, policy: { chats: ["one"] } });
-      expect(vault.get(handle)!.use.mcp).toEqual({ servers: [{ name: "mail", at: "https://mail.example.com" }, { name: "runner" }] });
+      expect(vault.get(handle)!.use.mcp).toEqual({ servers: [{ name: "mail", at: "https://mail.example.com/mcp" }, { name: "runner" }] });
       const at = (name: string, url: string) => () => mcpSettings(name, { url, headers: { Authorization: `Bearer {{secret:${handle.toUpperCase()}}}` } }, mine).headers;
       expect(at("mail", "https://mail.example.com/other")()).toEqual({ Authorization: "Bearer mail-token-value" });
       // Another host, another port, the same host in the clear, another server.

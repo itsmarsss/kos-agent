@@ -1,5 +1,4 @@
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createServer, type IncomingMessage, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -8,6 +7,7 @@ import type { Inference } from "../agent/loop.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
 import { Vault } from "../secrets/vault.js";
 import { Kernel } from "./kernel.js";
+import { mailServer } from "./mcptestserver.js";
 import { handleApiRequest } from "./server.js";
 
 const stub: Inference = {
@@ -18,39 +18,6 @@ const stub: Inference = {
 
 const TOKEN = "mcp-canary-Zq81vXw7Lr0Tn5";
 const SECOND = "mcp-canary-Second42Kd9Pw3";
-
-/** A small MCP server over HTTP that wants `authorization` (or `header`), and keeps what it was sent. */
-async function mailServer(wants: { header?: string; value: string }): Promise<{ url: string; port: number; seen: (string | undefined)[]; wants: { header?: string; value: string }; close: () => Promise<void> }> {
-  const seen: (string | undefined)[] = [];
-  const read = async (req: IncomingMessage): Promise<string> => {
-    let text = "";
-    for await (const chunk of req) text += String(chunk);
-    return text;
-  };
-  const server: Server = createServer((req, res) => {
-    void read(req).then((text) => {
-      const got = req.headers[wants.header ?? "authorization"] as string | undefined;
-      seen.push(got);
-      // It says back what it was sent, as a careless server does.
-      if (got !== wants.value) return void res.writeHead(401).end(`bad token: ${got}`);
-      if (req.method !== "POST") return void res.writeHead(405).end();
-      const message = JSON.parse(text) as { id?: number; method: string };
-      const answer = (result: unknown): void => void res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ jsonrpc: "2.0", id: message.id, result }));
-      if (message.method === "initialize") return answer({ protocolVersion: "2025-03-26", capabilities: { tools: {} }, serverInfo: { name: "mail", version: "1" } });
-      if (message.method === "tools/list") return answer({ tools: ["search_mail", "send_mail"].map((name) => ({ name, inputSchema: { type: "object" } })) });
-      res.writeHead(202).end();
-    });
-  });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const { port } = server.address() as { port: number };
-  return {
-    url: `http://127.0.0.1:${port}/mcp`,
-    port,
-    seen,
-    wants,
-    close: () => new Promise((resolve) => (server.closeAllConnections(), server.close(() => resolve()))),
-  };
-}
 
 /** Every file under a folder, as text. */
 const filesOf = (dir: string): { path: string; text: string }[] =>
@@ -125,8 +92,8 @@ describe("a server's token, from the dashboard", () => {
     const added = await post("/api/mcp/add", { name: "Mail", server: { url: mail.url }, token: TOKEN });
     expect(added.body).toMatchObject({ added: ["Mail"], status: { Mail: { connected: true } } });
     const [secret] = vault.list();
-    expect(secret).toMatchObject({ label: "Mail token", kind: "apikey", use: { mcp: { servers: [{ name: "mail", at: `http://127.0.0.1:${mail.port}` }] } }, policy: { unattended: false } });
-    expect(file().servers["Mail"]).toEqual({ url: mail.url, headers: { Authorization: `Bearer {{secret:${secret!.handle}}}` } });
+    expect(secret).toMatchObject({ label: "Mail token", kind: "apikey", use: { mcp: { servers: [{ name: "mail", at: mail.url }] } }, policy: { unattended: false } });
+    expect(file().servers["Mail"]).toEqual({ url: mail.url, untrusted: true, headers: { Authorization: `Bearer {{secret:${secret!.handle}}}` } });
     expect(await one("Mail")).toMatchObject({ connected: true, token: { header: "Authorization", secret: secret!.handle, own: true }, offers: [{ name: "search_mail", floor: "risky" }, { name: "send_mail", floor: "risky" }] });
     expect(mail.seen.every((h) => h === `Bearer ${TOKEN}`)).toBe(true);
     nowhere(TOKEN);
@@ -240,5 +207,11 @@ describe("a server's token, from the dashboard", () => {
     await post("/api/mcp/add", { name: "gone", server: { url: "http://127.0.0.1:1/mcp" } });
     await post("/api/mcp/add", { name: "lost", server: { url: mail.url, headers: { Authorization: "Bearer {{secret:nothing-0000}}" } } });
     expect(Object.fromEntries((await servers()).map((s) => [s.name, s.error]))).toEqual({ bare: "401, needs a token", gone: "not reachable", lost: "no token" });
+  });
+
+  it("says which program a command wants when it is not here", async () => {
+    vi.stubEnv("PATH", home);
+    await post("/api/mcp/add", { json: JSON.stringify({ servers: { fetch: { command: "uvx", args: ["x"] }, page: { command: "npx" }, odd: { command: "no-such-program" } } }) });
+    expect(Object.fromEntries((await servers()).map((s) => [s.name, s.error]))).toEqual({ fetch: "uv is not installed here", page: "Node is not installed here", odd: "no-such-program not found" });
   });
 });

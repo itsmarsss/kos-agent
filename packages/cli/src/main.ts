@@ -50,13 +50,14 @@ import {
   MODULES_KEY,
   parseModuleSettings,
   repinModule,
+  tokenOf,
   upsertMcpServers,
   withSkillEnabled,
   type McpServerConfig,
   readWriteKey,
   writeKeyPath,
 } from "@kos/harness";
-import { deviceLoginUrl, googleSignInUrl } from "@kos/shared";
+import { deviceLoginUrl, googleSignInUrl, sentInClear } from "@kos/shared";
 
 import { KosClient, probeDaemon } from "@kos/client";
 import { runConnections } from "./connections.js";
@@ -612,10 +613,17 @@ async function cmdMcp(rootDir: string, rest: string[], flags: Record<string, str
       }
       if (Object.keys(servers).length === 0) throw new Error("no server in that: it needs a name and a command or a url");
       if (typeof flags.token === "string") throw new Error("a token is typed when asked, or piped: never on the command line, which the shell keeps");
-      servers = await serverTokens(servers, readMcpConfig(rootDir).servers, flags.token === undefined ? undefined : arg, { workspace: rootDir });
-      approveServers(rootDir, servers);
-      const added = upsertMcpServers(rootDir, servers);
-      console.log(`added ${added.join(", ")} to ${MCP_CONFIG_FILE}; tools are risky until floored safe in the file's "tools" map`);
+      const kept = await serverTokens(servers, readMcpConfig(rootDir).servers, flags.token === undefined ? undefined : arg, { workspace: rootDir });
+      ({ servers } = kept);
+      try {
+        approveServers(rootDir, servers);
+        upsertMcpServers(rootDir, servers);
+      } catch (err) {
+        kept.undo();
+        throw err;
+      }
+      console.log(`added ${Object.keys(servers).join(", ")} to ${MCP_CONFIG_FILE}; tools are risky until floored safe in the file's "tools" map`);
+      for (const [name, server] of Object.entries(servers)) if (tokenOf(server) && sentInClear(server.url ?? "")) console.log(`${name}: its token is sent unencrypted`);
       await apply();
       return;
     }

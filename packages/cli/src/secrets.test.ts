@@ -64,12 +64,12 @@ describe("kos secrets", () => {
     asked = [];
     const url = "https://mail.example.com/mcp";
     const typed = cli(["mail-canary-token", "long enough phrase"]);
-    const one = await serverTokens({ mail: { url } }, {}, "mail", typed);
+    const { servers: one } = await serverTokens({ mail: { url } }, {}, "mail", typed);
     expect(asked).toEqual([{ question: "Token: ", hidden: true }, { question: "Vault passphrase: ", hidden: true }]);
     const [secret] = typed.vault!.list();
     expect(one).toEqual({ mail: { url, headers: { Authorization: `Bearer {{secret:${secret!.handle}}}` } } });
-    expect(secret!.use.mcp).toEqual({ servers: [{ name: "mail", at: "https://mail.example.com" }] });
-    const pasted = await serverTokens({ notes: { url, headers: { Authorization: "Bearer notes-canary-token" } } }, {}, undefined, typed);
+    expect(secret!.use.mcp).toEqual({ servers: [{ name: "mail", at: url }] });
+    const { servers: pasted } = await serverTokens({ notes: { url, headers: { Authorization: "Bearer notes-canary-token" } } }, {}, undefined, typed);
     expect(JSON.stringify(pasted)).not.toContain("canary");
     await expect(serverTokens({ mail: { url } }, {}, "mail", { ...typed, stdin: async () => " " })).rejects.toThrow(/no token/);
   });

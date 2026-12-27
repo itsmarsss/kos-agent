@@ -7,7 +7,6 @@ import { settled } from "./sight.js";
 import type { SecretCaller } from "./inject.js";
 import type { SecretMeta, Vault } from "./vault.js";
 
-type VaultState = ReturnType<Vault["status"]>["state"];
 
 /**
  * Secrets registry. The model never sees a secret value: the agent references
@@ -118,8 +117,7 @@ export class SecretsRegistry {
   private listed = new Set<string>();
   private readonly siteListeners = new Set<(domains: string[]) => void>();
   /** The vault's state as last seen, and who is told when it moves. */
-  private vaultState: VaultState | undefined;
-  private readonly stateListeners = new Set<(state: VaultState | undefined) => void>();
+  private readonly vaultListeners = new Set<() => void>();
   private hits = 0;
   private vault: Vault | undefined;
   private unwatchVault: (() => void) | undefined;
@@ -173,34 +171,30 @@ export class SecretsRegistry {
     this.unwatchVault = vault.onChange(() => {
       this.scrubber = undefined;
       this.noteSites();
-      this.noteState();
+      this.noteVault();
     });
     this.scrubber = undefined;
     this.noteSites();
-    this.vaultState = vault.status().state;
   }
 
   /**
-   * Told each time the vault opens, locks, or comes or goes, not on every
-   * edit: a secret missing at boot (a server's env, Google's client) can be
-   * read now, or no longer can. A server already started keeps the env it
-   * was given; what reads the vault for each use stops at once.
+   * Told each time anything in the vault changes, its opening and locking
+   * among them: a secret missing at boot (a server's env, Google's client)
+   * can be read now, or one in use is another or gone. What reads the vault
+   * for each use needs no telling.
    */
-  onVaultState(listener: (state: VaultState | undefined) => void): () => void {
-    this.stateListeners.add(listener);
-    return () => this.stateListeners.delete(listener);
+  onVaultChange(listener: () => void): () => void {
+    this.vaultListeners.add(listener);
+    return () => this.vaultListeners.delete(listener);
   }
 
-  private noteState(): void {
-    const state = this.vault?.status().state;
-    if (state === this.vaultState) return;
-    this.vaultState = state;
-    for (const listener of this.stateListeners) {
+  private noteVault(): void {
+    for (const listener of this.vaultListeners) {
       // One listener failing must not keep the rest, or the vault's own, from hearing it.
       try {
-        listener(state);
+        listener();
       } catch (err) {
-        console.error(`[secrets] vault state listener: ${err instanceof Error ? err.message : String(err)}`);
+        console.error(`[secrets] vault listener: ${err instanceof Error ? err.message : String(err)}`);
       }
     }
   }
