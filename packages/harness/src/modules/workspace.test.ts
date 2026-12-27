@@ -51,6 +51,8 @@ describe("modules in a workspace", () => {
   beforeEach(() => {
     root = mkdtempSync(join(tmpdir(), "kos-wsmod-"));
     ws = Workspace.open(root);
+    // As KOS has it before any module starts.
+    mkdirSync(join(root, ".kos"));
   });
   afterEach(() => {
     ws.close();

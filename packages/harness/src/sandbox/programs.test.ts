@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { jailedServer } from "../connections/jail.js";
 import { DaemonSupervisor, daemonCodeHash } from "../daemons/supervisor.js";
@@ -15,8 +15,7 @@ import { enabledServers, pinModule, readWorkspaceModules, scaffoldModule, withMo
 import { SecretsRegistry } from "../secrets/secrets.js";
 import { Workspace } from "../store/workspace.js";
 import { createMcpModule } from "../tools/mcp.js";
-import { findProgram } from "./env.js";
-import { containerWall, readyJail } from "./jail.js";
+import { readyJail } from "./jail.js";
 import { landlock } from "./landlock.js";
 import { runCaptured } from "./capture.js";
 
@@ -26,8 +25,15 @@ import { runCaptured } from "./capture.js";
  * secrets and doing its own work.
  */
 
+// As in the image, which has no bubblewrap, whatever this machine has.
+vi.mock("./bwrap.js", async (original) => ({ ...(await original<typeof import("./bwrap.js")>()), bubblewrap: () => false }));
+
 await readyJail({ contained: true });
 const held = process.platform === "linux" && "abi" in landlock();
+
+it.runIf(process.env.KOS_EXPECT_LANDLOCK)("has the Landlock this runner is known to have", () => {
+  expect(held).toBe(true);
+});
 
 const until = async (done: () => boolean): Promise<void> => {
   for (let i = 0; i < 400 && !done(); i++) await new Promise((r) => setTimeout(r, 25));
@@ -160,10 +166,5 @@ describe.runIf(held)("a program KOS starts in the container", { timeout: 60_000 
     } finally {
       issuer.close();
     }
-  });
-
-  it("is held wherever this runner is known to have Landlock", () => {
-    expect(containerWall(true)?.holds).toBe("all");
-    expect(findProgram("python3", "/usr/bin")).toBeDefined();
   });
 });

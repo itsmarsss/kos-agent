@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ToolRegistry } from "../agent/registry.js";
 import { legacySettingsFile, placesAt, readAccount, type ServerPlaces } from "../google/account.js";
@@ -12,6 +12,7 @@ import { createGoogleProvider, GOOGLE_READ_SCOPES, googleInstalled, WORKSPACE_MC
 import { guested } from "../kernel/caller.js";
 import { toolRegistryContext } from "../modules/loader.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
+import { readyJail } from "../sandbox/jail.js";
 import { Vault } from "../secrets/vault.js";
 import { createMcpModule, type McpStatus } from "../tools/mcp.js";
 import type { InstallRun } from "./adapter.js";
@@ -21,6 +22,10 @@ import { CONSUMERS_TENANT, createMicrosoftProvider, MS_INTEGRITY, MS_PACKAGE, MS
 import { createConnectionsModule, graphSender } from "./module.js";
 import { connectionsNote } from "./reach.js";
 import { accountPlaces, backupFile, loadRegistry, migrateLegacyGoogle, readRegistry, registryFile, writeRegistry, type MigrationSteps } from "./registry.js";
+
+// As in the image, which has no bubblewrap, whatever this machine has; what Landlock holds there is known before a server starts.
+vi.mock("../sandbox/bwrap.js", async (original) => ({ ...(await original<typeof import("../sandbox/bwrap.js")>()), bubblewrap: () => false }));
+await readyJail({ contained: true });
 
 const GOOGLE_CLIENT = { installed: { client_id: "123-abc.apps.googleusercontent.com", client_secret: "GOCSPX-not-a-real-secret-0000" } };
 const MS_CLIENT = "11111111-2222-3333-4444-555555555555";

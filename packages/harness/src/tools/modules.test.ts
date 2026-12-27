@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -27,6 +27,7 @@ describe("modules tools", () => {
   beforeEach(async () => {
     root = mkdtempSync(join(tmpdir(), "kos-modtools-"));
     ws = Workspace.open(root);
+    mkdirSync(join(root, ".kos"), { recursive: true });
     registry = new ToolRegistry();
     enabled = [];
     const manifest = new ProjectManifest(ws.db);
