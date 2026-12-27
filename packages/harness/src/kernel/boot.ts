@@ -64,7 +64,7 @@ import { EventBus } from "../modules/events.js";
 import { recoverCode } from "../modules/source.js";
 import { MODULES_KEY, adoptUnpinned, enabledServers, parseModuleSettings, runnableModules } from "../modules/workspace.js";
 import { BUILTIN_FEATURES } from "../modules/builtins.js";
-import { isContained, readyJail } from "../sandbox/jail.js";
+import { readyJail } from "../sandbox/jail.js";
 import { PermissionStore } from "../ops/permissions.js";
 import { createDaemonsModule } from "../tools/daemons.js";
 import { createSearchModule } from "../tools/search.js";
