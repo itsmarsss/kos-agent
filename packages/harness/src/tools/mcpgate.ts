@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -9,7 +9,9 @@ import type { Tool } from "@modelcontextprotocol/sdk/types.js";
 import type { ApprovalQueue, PendingAction } from "../ops/approvals.js";
 import type { SecretsRegistry } from "../secrets/secrets.js";
 import { withFileLock } from "../secrets/vaultfs.js";
+import { HomeRecord } from "../store/homerecord.js";
 import { named, parseMcpConfig, readMcpConfig, type McpServerConfig } from "./mcp.js";
+import { pathHint } from "./mcpfolder.js";
 import { shownEntry } from "./mcpmask.js";
 
 /**
@@ -47,7 +49,7 @@ interface Standing {
 }
 
 export function serverRecordFile(): string {
-  return join(homedir(), ".kos", "servers.json");
+  return record.file;
 }
 
 /** An object's text with its keys in order, so two spellings of one entry are one. */
@@ -71,7 +73,7 @@ export function serverFingerprint(name: string, server: McpServerConfig): string
 }
 
 /** What the owner calls each part of an entry. */
-const PART_WORDS: Readonly<Record<string, string>> = { command: "command", args: "arguments", url: "address", risk: "what asks", tools: "what asks", untrusted: "what it returns is marked as from outside" };
+const PART_WORDS: Readonly<Record<string, string>> = { command: "command", args: "arguments", cwd: "folder it starts in", url: "address", risk: "what asks", tools: "what asks", untrusted: "what it returns is marked as from outside" };
 
 /** A hash of each part, an environment's and headers' by name; salted by the entry's name. */
 function partsOf(name: string, server: McpServerConfig): Record<string, string> {
@@ -96,26 +98,7 @@ function changesOf(was: Approved, now: Record<string, string>): string[] {
   return [...new Set(words)];
 }
 
-type Kept = Record<string, Standing>;
-
-/** Every workspace's record; an unreadable one throws, never reads as none. */
-function readRecord(): Kept {
-  const file = serverRecordFile();
-  if (!existsSync(file)) return {};
-  const kept = JSON.parse(readFileSync(file, "utf8")) as { workspaces?: unknown };
-  if (typeof kept !== "object" || kept === null || typeof kept.workspaces !== "object" || kept.workspaces === null) throw new Error(`${file} is not KOS's record of servers`);
-  return kept.workspaces as Kept;
-}
-
-function write(root: string, standing: Standing): void {
-  const file = serverRecordFile();
-  const workspaces = { ...readRecord(), [realpathSync(root)]: standing };
-  mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
-  const next = `${file}.${process.pid}.tmp`;
-  writeFileSync(next, `${JSON.stringify({ workspaces }, null, 2)}\n`, { mode: 0o600 });
-  chmodSync(next, 0o600);
-  renameSync(next, file);
-}
+const record = new HomeRecord<Standing>("servers.json", "servers");
 
 /** Hold the record while it is read and written back, so the host and the `kos` command never lose each other's change. */
 function holding<T>(run: () => T): T {
@@ -125,7 +108,7 @@ function holding<T>(run: () => T): T {
 }
 
 function keptStanding(root: string): Standing | undefined {
-  const kept = readRecord()[realpathSync(root)];
+  const kept = record.read(root);
   return kept && { approved: named(kept.approved), refused: named(kept.refused), first: named(kept.first) };
 }
 
@@ -135,7 +118,7 @@ const standingOf = (root: string): Standing => keptStanding(root) ?? holding(() 
 function newStanding(root: string): Standing {
   const first = named(Object.fromEntries(Object.entries(readMcpConfig(root).servers).map(([name, server]) => [name, serverFingerprint(name, server)])));
   const standing = { approved: named<Approved>({}), refused: named<string>({}), first };
-  write(root, standing);
+  record.write(root, standing);
   return standing;
 }
 
@@ -144,7 +127,7 @@ function change(root: string, make: (standing: Standing) => void): void {
   holding(() => {
     const standing = keptStanding(root) ?? newStanding(root);
     make(standing);
-    write(root, standing);
+    record.write(root, standing);
   });
 }
 
@@ -262,7 +245,7 @@ export class McpGate {
         // Off by any hand is off until the owner turns it on.
         if (same && approved.on) turnedOff.push(name);
         if (same) out[name] = server;
-      } else if (same && approved.on) out[name] = withOwnCaches(server);
+      } else if (same && approved.on) out[name] = { ...withOwnCaches(server), ...(server.command && !server.cwd ? { results: pathHint(name, this.deps.workspaceRoot) } : {}) };
       else if (standing.refused[name] !== fingerprint) waiting.set(name, server);
     }
     if (turnedOff.length) this.keepOff(turnedOff);

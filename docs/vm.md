@@ -195,7 +195,8 @@ server in `mcp.json` runs until you say yes: each asks once in the Inbox.
 Look at the file first (`kosc exec kos cat /workspace/mcp.json`). Servers
 run by `npx` or `uvx` then download again, as their caches moved, so have
 the network up; one that could not download starts after a reload (off and
-on in Settings). A server of the old agent-browser engine is no longer
+on in Settings). One whose entry names a path from the workspace's top does not
+start until it has a `cwd` ([modules.md](modules.md)). A server of the old agent-browser engine is no longer
 moved into KOS's browser settings: remove it.
 
 By hand: run the script again with the new `--ref` (it moves the checkout

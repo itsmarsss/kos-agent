@@ -10,6 +10,7 @@ import type { FetchLike, Transport } from "@modelcontextprotocol/sdk/shared/tran
 import type { ToolDef } from "../models/types.js";
 import type { KosModule, ModuleContext } from "../modules/loader.js";
 import { resolvePath } from "../jail/resolvePath.js";
+import { serverEnv, startFolder } from "./mcpfolder.js";
 import type { McpGate } from "./mcpgate.js";
 import { callTool, inCall, NoSecret, patientFetch, whyNot } from "./mcphttp.js";
 import { childEnv } from "../sandbox/env.js";
@@ -63,7 +64,7 @@ export interface McpServerConfig {
   headers?: Record<string, string>;
   /** Off without deleting it. Default on. */
   enabled?: boolean;
-  /** Where a stdio server runs. The workspace root unless a module says its own directory. */
+  /** Where a stdio server runs, from the workspace root; an empty folder of KOS's own when not said (mcpfolder.ts). */
   cwd?: string;
   /** Floor for every tool this server provides. Default risky. */
   risk?: Extract<RiskTier, "safe" | "risky">;
@@ -137,6 +138,7 @@ export function parseMcpConfig(raw: unknown): McpConfig {
     if (typeof v["command"] === "string" && v["command"].trim()) entry.command = v["command"].trim();
     if (Array.isArray(v["args"])) entry.args = v["args"].filter((a): a is string => typeof a === "string");
     if (isStringMap(v["env"])) entry.env = v["env"];
+    if (typeof v["cwd"] === "string" && v["cwd"].trim() && entry.command) entry.cwd = v["cwd"].trim();
     if (typeof v["url"] === "string" && v["url"].trim()) entry.url = v["url"].trim();
     if (isStringMap(v["headers"])) entry.headers = v["headers"];
     if (typeof v["enabled"] === "boolean") entry.enabled = v["enabled"];
@@ -451,14 +453,17 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
     if (supplied) return supplied;
     const { env, headers, url, holdsSecret } = mcpSettings(name, server, options.secrets);
     if (server.command) {
+      const cwd = startFolder(name, server, options.workspaceRoot);
+      // Else the system says the program is missing, whichever of the two is.
+      if (!existsSync(cwd)) throw new Error(`the folder it starts in, ${server.cwd}, is not here`);
       return new StdioClientTransport({
         command: server.command,
         args: server.args ?? [],
         // The same hygiene as any child KOS spawns: an allow-list of host
         // variables, HOME inside the workspace, and only this server's own
         // settings on top, secrets already substituted.
-        env: childEnv({ home: options.workspaceRoot }, env),
-        cwd: server.cwd ?? options.workspaceRoot,
+        env: serverEnv(server, childEnv({ home: options.workspaceRoot }, env)),
+        cwd,
         stderr: "ignore",
       });
     }

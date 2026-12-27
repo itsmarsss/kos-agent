@@ -3,7 +3,7 @@ import { dirname, posix } from "node:path";
 
 import { PROJECTS_DIR } from "../sites/server.js";
 import { FILE_MAX_BYTES, decodedBytes, megabytes } from "./attachments.js";
-import { isReservedName } from "./files.js";
+import { isReservedName, topRefusal } from "./files.js";
 import type { Workspace } from "../store/workspace.js";
 
 /**
@@ -94,13 +94,15 @@ export function writeProjectFile(ws: Workspace, slug: string, upload: Upload): W
  * inside the workspace, not its root, not one of its own files. A blob's
  * folder, a project's, a folder the owner made.
  */
-export function uploadDirAnywhere(dir: string): string {
+export function uploadDirAnywhere(root: string, dir: string): string {
   const clean = dir.replace(/\\/g, "/").trim().replace(/\/+$/, "");
   if (clean === "" || clean === "." || clean.startsWith("/") || clean.includes("\0")) throw new Error(`not a folder in the workspace: ${dir}`);
   const rel = posix.normalize(clean);
   if (rel === "." || rel === "" || rel.startsWith("../") || rel === "..") throw new Error(`${dir} is not inside the workspace`);
   const top = rel.split("/")[0]!;
   if (isReservedName(top)) throw new Error(`${top} is the workspace's own; nothing is uploaded there`);
+  const kept = topRefusal(root, rel);
+  if (kept) throw new Error(kept);
   return rel;
 }
 
@@ -109,7 +111,7 @@ export function writeFileInto(ws: Workspace, dir: string, upload: Upload): Writt
   const name = uploadName(upload.name);
   assertUploadFits(name, upload.data);
   const bytes = Buffer.from(upload.data, "base64");
-  const rel = `${uploadDirAnywhere(dir)}/${name}`;
+  const rel = `${uploadDirAnywhere(ws.root, dir)}/${name}`;
   const abs = ws.resolve(rel);
   mkdirSync(dirname(abs), { recursive: true });
   writeFileSync(abs, bytes);

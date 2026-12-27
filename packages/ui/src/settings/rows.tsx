@@ -203,8 +203,8 @@ export function Note({ children }: { children: ReactNode }): ReactElement {
 /** One choice in a row's ⋯ menu; `confirm` asks in the row before it acts (a remove). */
 export interface RowAction {
   label: string;
-  /** `also` is what its confirm's tick was left at. */
-  act: (also: boolean) => void;
+  /** Done, or an action to ask about first in the row, when only trying it could tell. `also` is what its confirm's tick was left at. */
+  act: (also: boolean) => void | Promise<RowAction | void>;
   danger?: boolean;
   disabled?: boolean;
   /** `also`: a second thing it can do at once, off until ticked. */
@@ -230,6 +230,7 @@ export function MenuRow({ actions, children, below, phone, ...rest }: SettingRow
   const more = useRef<HTMLButtonElement>(null);
   const face = useRef<HTMLButtonElement>(null);
   const label = rest.label;
+  const run = (a: RowAction, ticked: boolean): void => void Promise.resolve(a.act(ticked)).then((next) => next && setAsking(next));
   const narrow = useSheetMode() && phone !== undefined;
   const verbs = narrow ? [...(phone.actions ?? []), ...actions] : actions;
   const menu = (
@@ -247,7 +248,7 @@ export function MenuRow({ actions, children, below, phone, ...rest }: SettingRow
           setOpen(false);
           setAlso(false);
           if (a.confirm) setAsking(a);
-          else a.act(false);
+          else run(a, false);
         },
       }))}
     />
@@ -287,9 +288,8 @@ export function MenuRow({ actions, children, below, phone, ...rest }: SettingRow
                     type="button"
                     className="btn btn--sm btn--danger"
                     onClick={() => {
-                      const go = asking.act;
                       setAsking(null);
-                      go(also);
+                      run(asking, also);
                     }}
                   >
                     {asking.confirm.yes}

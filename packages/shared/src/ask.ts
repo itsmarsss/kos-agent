@@ -368,6 +368,7 @@ function serverLines(a: Record<string, unknown>): StepLine[] {
   return [
     ...(changed.length ? [`Changed: ${changed.join(", ")}`] : []),
     typeof a.command === "string" ? `Runs ${[a.command, ...args].map(word).join(" ")}` : `Connects to ${String(a.url)}`,
+    ...(typeof a.cwd === "string" ? [a.cwd === "." ? "Starts in the workspace" : `Starts in ${word(a.cwd)}${a.cwd.startsWith("/") ? "" : ", from the workspace"}`] : []),
     ...strings(a.env).map(([name, value]) => `With ${name}=${value}`),
     ...strings(a.headers).map(([name, value]) => `Sends ${name}: ${value}`),
     ...(a.risk === "safe" ? ["Its tools run without asking"] : free.length ? [`Without asking: ${free.join(", ")}`] : []),

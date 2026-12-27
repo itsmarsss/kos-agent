@@ -16,6 +16,7 @@ interface Listed {
   name: string;
   connected?: boolean;
   error?: string;
+  approval?: { state: string };
   offers?: { name: string; floor: string; changed?: boolean }[];
 }
 
@@ -172,6 +173,17 @@ describe("a server's trust, after it is given", () => {
     await expect(post("change", { name: "mail", token: SECOND })).rejects.toThrow("the disk is full");
     expect(vault.value(handle, "token")).toBe(TOKEN);
     expect(vault.get(handle)!.use).toEqual(use);
+  });
+
+  it("says why one cannot start where its entry has it, and starts no approved one from another folder unasked", async () => {
+    await post("add", { json: JSON.stringify({ servers: { near: { command: "node", args: ["./near.mjs"] }, gone: { command: "node", cwd: "no-such-folder" } } }) });
+    expect((await one("near")).error).toMatch(/^its entry names "\.\/near\.mjs" from the workspace.*"cwd": "\."/);
+    expect((await one("gone")).error).toBe("the folder it starts in, no-such-folder, is not here");
+    const now = file();
+    now.servers["gone"]!["cwd"] = ".";
+    writeFileSync(join(root, "mcp.json"), JSON.stringify(now));
+    await post("reload", {});
+    expect((await one("gone")).approval).toMatchObject({ state: "waiting" });
   });
 
   it("goes to the path it was bound at, not another on the same host", async () => {
