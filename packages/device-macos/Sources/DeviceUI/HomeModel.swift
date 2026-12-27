@@ -283,12 +283,18 @@ public final class HomeModel: ObservableObject {
 
   // The pairing form.
   @Published public var showPairing = false
-  @Published public var address = ""
+  /// The address typed. A pairing link pasted here fills the form and leaves its own plain address: read once the
+  /// link has landed, since what a subscriber sets while it is on its way is written over.
+  @Published public var address = "" { didSet { if address != oldValue { readAddress() } } }
   @Published public var code = ""
   @Published public var name = ""
   @Published public var note = ""
   @Published public var noteFailed = false
   @Published public var busy = false
+  /// Counts the links opened, so the window goes to the form for each, also when it is up already.
+  @Published public private(set) var linksOpened = 0
+  /// The last link read, for the pin of its KOS's certificate.
+  private var linked: PairingLink?
 
   @Published public var page: HomePage = .home
 
@@ -325,6 +331,43 @@ public final class HomeModel: ObservableObject {
   public static let safety = URL(string: "https://github.com/itsmarsss/kos-agent/blob/main/docs/computer.md#security-model")!
 
   public init() {}
+
+  /// A pairing link opened from elsewhere, in the form for the owner to check. One opened while another pairs is let
+  /// go, as on iPhone: that pairing's end closes the form.
+  public func open(_ link: PairingLink) {
+    guard !busy else { return }
+    page = .home
+    showPairing = true
+    fill(link)
+    linksOpened += 1
+  }
+
+  /// What Pair pairs with: the form as it stands, held to its link's pin while the address is still that link's.
+  public func entered() throws -> PairingLink {
+    let at = try KOSAddress(address)
+    return try PairingLink(address: at, code: code, pin: linked?.address == at ? linked?.pin : nil)
+  }
+
+  public func say(_ text: String, failed: Bool = false) {
+    note = text
+    noteFailed = failed
+  }
+
+  private func readAddress() {
+    devicesPage = address.trimmingCharacters(in: .whitespaces).isEmpty ? nil : (try? KOSAddress(address))?.devicesPage
+    do {
+      if let link = try PairingLink.parse(address) { fill(link) }
+    } catch {
+      say((error as? DeviceError)?.message ?? error.localizedDescription, failed: true)
+    }
+  }
+
+  private func fill(_ link: PairingLink) {
+    linked = link
+    address = link.address.base.absoluteString
+    code = link.code
+    say("Check this is your KOS, then press Pair.")
+  }
 
   public func granted(_ grant: Grant) -> Bool {
     grant == .screen ? screenGranted : inputGranted

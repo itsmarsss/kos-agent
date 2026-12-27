@@ -1,6 +1,7 @@
 import DeviceCore
 import DeviceLink
 import Foundation
+import OSLog
 
 /// Pairing with a KOS, the way KOS for Mac does (a code and a key), over the
 /// home Wi-Fi: KOS's listener there shows a certificate KOS made itself, so
@@ -50,6 +51,7 @@ public final class PairingFlow: ObservableObject {
   /// The address of the KOS this phone is paired with now, none before it is.
   public var current: () -> String? = { nil }
 
+  private static let log = Logger(subsystem: "com.itsmarsss.kos-phone", category: "pairing")
   private let pairer: Pairer
   /// Each certificate asked for, counted, so only the latest one's answer is shown.
   private var probes = 0
@@ -174,7 +176,10 @@ public final class PairingFlow: ObservableObject {
 
   private func fail(_ error: Error) {
     step = .enter
-    self.error = (error as? DeviceError)?.message ?? error.localizedDescription
+    let reason = (error as? DeviceError)?.message ?? error.localizedDescription
+    // The reasons never hold the code.
+    Self.log.error("did not pair: \(reason, privacy: .public)")
+    self.error = reason
   }
 
   /// The pairing link pasted, or the address and code. KOS on the Wi-Fi speaks only https, so an http
