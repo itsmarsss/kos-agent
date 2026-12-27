@@ -17,7 +17,7 @@ import { useShownSince } from "./inboxstate.js";
 
 beforeAll(() => {
   // A desk: the pane beside the list.
-  window.matchMedia = ((q: string) => ({ matches: /min-width/.test(q), addEventListener: () => undefined, removeEventListener: () => undefined })) as unknown as typeof window.matchMedia;
+  window.matchMedia = ((q: string) => ({ matches: /min-width|reduced-motion/.test(q), addEventListener: () => undefined, removeEventListener: () => undefined })) as unknown as typeof window.matchMedia;
   Element.prototype.scrollIntoView = vi.fn();
   vi.stubGlobal("ResizeObserver", class { observe(): void {} disconnect(): void {} });
 });
