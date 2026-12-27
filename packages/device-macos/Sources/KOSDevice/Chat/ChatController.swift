@@ -155,14 +155,20 @@ final class ChatController {
   }
 
   /// `key` false brings it up without the keyboard: the owner is talking, and the app they are in keeps their keys.
-  func open(key: Bool = true) {
+  /// `ask`: the one they open it to answer.
+  func open(key: Bool = true, to ask: String? = nil) {
     made = true
     // Opened by the owner while it stood aside, it is theirs again.
     _ = aside.take(.opened)
     noteFront()
     // One read for the opening: becoming key, this, and the box taking focus all ask, and only the first reads.
     openRead = true
-    if key { window.present() } else { window.orderFrontRegardless() }
+    if key {
+      window.present()
+      model.summon(to: ask)
+    } else {
+      window.orderFrontRegardless()
+    }
     readSelection()
     refresh(asking: true)
   }

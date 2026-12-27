@@ -679,6 +679,7 @@ instead: `secrets.fill {secret: "code", fields: [{field: "code", target:
 the Mac. Its card (`AskSecret` with `kind: "code"`, `code: true`, no handle,
 the page's origin or the app as any fill's) has a masked box, kit
 `SecretField` on the web, `AskCodeField` on KOS for Mac and KOS for iPhone.
+KOS for Mac's chat, opened while a code is asked for, puts the keys in it.
 Approve is off until what is typed, spaces taken out, is 6 to 32 letters,
 digits or dashes; there is no "always". The code goes with the yes and the
 box is emptied:
