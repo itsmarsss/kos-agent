@@ -1,0 +1,191 @@
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer, type Server } from "node:http";
+import { join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { launchChrome, type TestChrome } from "./chrometest.js";
+
+/**
+ * Settings, Extensions, MCP servers in a real Chrome, at a phone's width and
+ * a desk's, with a stand-in KOS behind `fetch`: a server added with a token
+ * while the vault is locked, the vault opened in place and the same add sent
+ * again; its sheet, each tool asking until it is said to be safe; removed
+ * with its token. What the owner reads is never the token. Skipped without
+ * Chrome. KOS_TEST_SHOTS names a folder to leave pictures in.
+ */
+
+const CHROME = ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/usr/bin/google-chrome", "/usr/bin/google-chrome-stable", "/usr/bin/chromium"].find((p) => existsSync(p));
+const SHOTS = process.env["KOS_TEST_SHOTS"];
+const BOUND_MS = 15_000;
+const TOKEN = "browser-canary-token-5521";
+const pause = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+
+const ENTRY = `
+import { createElement as h, Fragment } from "react";
+import { createRoot } from "react-dom/client";
+import { domMax, LazyMotion } from "motion/react";
+import { ToastHost } from "@kos/kit";
+import { SettingsPage } from "./SettingsPage.js";
+let locked = true;
+const server = (name, over) => ({ name, transport: "http", enabled: true, risk: "risky", floors: {}, untrusted: false, projects: [], approval: { state: "approved" }, ...over });
+const servers = [
+  server("notes", { command: "http://192.168.1.20:8931/mcp", at: "http://192.168.1.20:8931", connected: false, error: "401, needs a token" }),
+  server("runner", { transport: "stdio", command: "npx example-server", connected: true, tools: ["mcp.runner.run"], offers: [{ name: "run", floor: "risky" }] }),
+];
+const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+window.sent = [];
+window.fetch = async (path, init) => {
+  const url = String(path);
+  const body = init && init.body ? JSON.parse(init.body) : {};
+  if (init && init.method === "POST") window.sent.push({ url, body });
+  if (url === "/api/mcp") return json({ servers });
+  if (url === "/api/skills") return json({ skills: [], invalid: [] });
+  if (url === "/api/modules") return json({ modules: [], invalid: [], builtins: [] });
+  if (url === "/api/catalog/mcp") return json({ picks: [], results: [] });
+  if (url === "/api/settings") return json({ workspace: "/home/ada/workspace", profile: { name: "Ada", timezone: "UTC", ownerId: "owner_1a2b" }, retention: {}, retentionDefaults: {}, buildModel: null, halted: false, envPath: "/home/ada/.kos/env", envWritable: true, secrets: {}, settings: {}, sitesUrl: null, host: { contained: true, platform: "linux", finder: false, imessage: false } });
+  if (url === "/api/secrets/status") return json({ state: locked ? "locked" : "ready", slots: ["passphrase"], scrubbed: 0 });
+  if (url === "/api/secrets/unlock") { locked = false; return json({ state: "ready", slots: ["passphrase"], scrubbed: 0 }); }
+  if (url === "/api/mcp/add") {
+    if (body.token && locked) return json({ error: "The vault is locked. Unlock it to keep the token.", vault: "locked" }, 409);
+    servers.push(server(body.name, { command: body.server.url, at: new URL(body.server.url).origin, untrusted: body.server.untrusted === true, token: { header: body.header, secret: "mail-token-ab12", own: true }, connected: true, tools: ["a", "b", "c"], offers: ["search_messages", "read_message", "send_message_to_everyone_in_a_group"].map((name) => ({ name, floor: "risky" })) }));
+    return json({ added: [body.name], status: {} });
+  }
+  if (url === "/api/mcp/change") {
+    const at = servers.find((s) => s.name === body.name);
+    at.untrusted = body.untrusted;
+    at.offers = at.offers.map((t) => ({ ...t, floor: body.tools[t.name] ?? t.floor }));
+    return json({ name: body.name, connected: true });
+  }
+  if (url === "/api/mcp/remove") { servers.splice(servers.findIndex((s) => s.name === body.name), 1); return json({ removed: body.name }); }
+  return json({});
+};
+createRoot(document.getElementById("root")).render(h(LazyMotion, { features: domMax }, h(Fragment, null, h(SettingsPage, { tab: "extensions", sub: "mcp" }), h(ToastHost))));
+`;
+
+describe.skipIf(!CHROME)("MCP servers in Settings, in a real Chrome", () => {
+  let host: Server;
+  let chrome: TestChrome;
+  let ws: WebSocket;
+  let base = "";
+  let n = 0;
+  let session = "";
+  const wait = new Map<number, (m: { result?: Record<string, unknown>; error?: { message: string } }) => void>();
+  const raw = (method: string, params: Record<string, unknown> = {}): Promise<Record<string, unknown>> =>
+    new Promise((resolve, reject) => {
+      const id = ++n;
+      const timer = setTimeout(() => (wait.delete(id), reject(new Error(`Chrome did not answer ${method}`))), BOUND_MS);
+      wait.set(id, (m) => (clearTimeout(timer), wait.delete(id), m.error ? reject(new Error(`${method}: ${m.error.message}`)) : resolve(m.result ?? {})));
+      ws.send(JSON.stringify({ id, method, params, sessionId: session }));
+    });
+  const value = async <T>(expression: string): Promise<T> => {
+    const out = (await raw("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true })) as { result: { value: T }; exceptionDetails?: { exception?: { description?: string } } };
+    if (out.exceptionDetails) throw new Error(out.exceptionDetails.exception?.description ?? "the page threw");
+    return out.result.value;
+  };
+  const until = async (expression: string, what: string): Promise<void> => {
+    for (const end = Date.now() + BOUND_MS; !(await value<boolean>(expression).catch(() => false)); await pause(50)) if (Date.now() >= end) throw new Error(`${what} did not happen`);
+  };
+  /** The drawn control named by its words, its label or its placeholder; the last one, as a sheet is over the page. */
+  const find = (words: string): string => `[...document.querySelectorAll("button, input, textarea, [role=menuitem], label.origin-tick")].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && !e.disabled && [e.textContent.trim(), e.getAttribute("aria-label"), document.getElementById(e.getAttribute("aria-labelledby"))?.textContent.trim()].includes(${JSON.stringify(words)}); }).at(-1)`;
+  const press = async (words: string): Promise<void> => {
+    await until(`!!${find(words)}`, `${words} there to press`);
+    const at = await value<{ x: number; y: number }>(`(async () => { const e = ${find(words)}; e.scrollIntoView({ block: "center" }); await new Promise((r) => setTimeout(r, 150)); const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+    for (const type of ["mousePressed", "mouseReleased"]) await raw("Input.dispatchMouseEvent", { type, x: at.x, y: at.y, button: "left", clickCount: 1 });
+    await pause(250);
+  };
+  const type = async (words: string, text: string): Promise<void> => {
+    await press(words);
+    await raw("Input.insertText", { text });
+  };
+  const sent = (url: string): Promise<Record<string, unknown>[]> => value(`window.sent.filter((s) => s.url === ${JSON.stringify(url)}).map((s) => s.body)`);
+  const wide = (): Promise<number> => value(`Math.max(document.documentElement.scrollWidth, ...[...document.querySelectorAll(".drawer-body")].map((e) => e.scrollWidth > e.clientWidth ? 9999 : 0))`);
+  const shot = async (name: string): Promise<void> => {
+    if (!SHOTS) return;
+    for (const theme of ["light", "dark"]) {
+      await value(`(document.documentElement.dataset.theme = ${JSON.stringify(theme)}, new Promise((r) => setTimeout(r, 350)))`);
+      const { data } = (await raw("Page.captureScreenshot", { format: "png" })) as { data: string };
+      writeFileSync(join(SHOTS, `${name}-${theme}.png`), Buffer.from(data, "base64"));
+    }
+    await value(`document.documentElement.dataset.theme = "light"`);
+  };
+
+  beforeAll(async () => {
+    const { build } = await import("esbuild");
+    const here = import.meta.dirname;
+    const app = (await build({ stdin: { contents: ENTRY, resolveDir: here, loader: "tsx" }, bundle: true, write: false, format: "esm", target: "chrome120", jsx: "automatic", logLevel: "silent", define: { "process.env.NODE_ENV": '"production"' }, loader: { ".css": "empty" } })).outputFiles[0]!.text;
+    const css = ["../../kit/src/kit.css", "../../kit/src/scrollbars.css", "./styles.css", "./touch.css"].map((p) => readFileSync(join(here, p), "utf8")).join("\n");
+    host = createServer((req, res) => {
+      if ((req.url ?? "").startsWith("/app.js")) return void res.writeHead(200, { "content-type": "text/javascript" }).end(app);
+      res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><html data-phone="" data-theme="light"><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style></head><body><main class="ops-page ops-page--list ops-page--split" id="root"></main><script type="module" src="/app.js"></script></body></html>`);
+    });
+    await new Promise<void>((r) => host.listen(0, "127.0.0.1", r));
+    base = `http://127.0.0.1:${(host.address() as { port: number }).port}`;
+    chrome = await launchChrome(CHROME!, { prefix: "kos-mcp-chrome-", args: ["--hide-scrollbars"] });
+    ws = new WebSocket(chrome.wsUrl);
+    await new Promise((r) => (ws.onopen = r));
+    ws.onmessage = (e) => {
+      const m = JSON.parse(String(e.data)) as { id?: number };
+      if (m.id) wait.get(m.id)?.(m as never);
+    };
+    const { targetId } = (await raw("Target.createTarget", { url: "about:blank" })) as { targetId: string };
+    session = ((await raw("Target.attachToTarget", { targetId, flatten: true })) as { sessionId: string }).sessionId;
+  }, 60_000);
+
+  afterAll(async () => {
+    ws?.close();
+    await chrome?.close();
+    host?.close();
+  });
+
+  it.each([380, 1280])("at %i, adds a server with its token once the vault is opened, sets its tools, and removes both", async (width) => {
+    const phone = width < 600;
+    await raw("Emulation.setDeviceMetricsOverride", { width, height: 860, deviceScaleFactor: SHOTS ? 2 : 1, mobile: phone });
+    await raw("Emulation.setTouchEmulationEnabled", { enabled: phone });
+    await raw("Page.navigate", { url: `${base}/?w=${width}` });
+    await until(`document.body.textContent.includes("Not connected: 401, needs a token")`, "why it is not connected");
+    await shot(`${width}-row`);
+    await press("By hand");
+    await type("Name", "mail");
+    await type("Command or URL", "http://10.0.0.5:9000/mcp");
+    await until(`document.querySelector(".mcp-form").textContent.includes("Sent unencrypted")`, "the word on plain http");
+    await press("Command or URL");
+    await value(`document.activeElement.select()`);
+    await raw("Input.insertText", { text: "http://127.0.0.1:9000/mcp" });
+    expect(await value(`document.querySelector(".mcp-form").textContent.includes("Sent unencrypted")`)).toBe(false);
+    await type("Token (optional)", TOKEN);
+    await press("Treat what it says as outside text");
+    await shot(`${width}-form`);
+    expect(await wide()).toBeLessThanOrEqual(width);
+    await press("Add");
+    await until(`!!document.querySelector(".vault-gate input")`, "the vault's own form");
+    await shot(`${width}-locked`);
+    expect(await value(`document.activeElement === document.querySelector(".vault-gate input")`)).toBe(true);
+    await raw("Input.insertText", { text: "a made up passphrase" });
+    await press("Unlock");
+    await until(`document.querySelector(".mcp-tools")?.children.length === 3`, "the new server's sheet");
+    await pause(500);
+    const tries = await sent("/api/mcp/add");
+    expect(tries).toHaveLength(2);
+    expect(tries[1]).toEqual({ name: "mail", server: { url: "http://127.0.0.1:9000/mcp", untrusted: true }, token: TOKEN, header: "Authorization" });
+    expect(await value(`document.documentElement.outerHTML.includes(${JSON.stringify(TOKEN)}) || [...document.querySelectorAll("input")].some((i) => i.value.includes(${JSON.stringify(TOKEN)}))`)).toBe(false);
+
+    // Every tool asks until it is said to be safe.
+    expect(await value(`[...document.querySelectorAll(".mcp-tools [aria-pressed=true]")].map((b) => b.textContent)`)).toEqual(["Asks", "Asks", "Asks"]);
+    await value(`document.querySelector('.mcp-tools [aria-label="search_messages"]').lastElementChild.click()`);
+    await pause(150);
+    await shot(`${width}-sheet`);
+    expect(await wide()).toBeLessThanOrEqual(width);
+    if (phone) expect(await value<number>(`Math.min(...[...document.querySelectorAll(".mcp-tools > li")].map((l) => l.getBoundingClientRect().height))`)).toBeGreaterThanOrEqual(44);
+    await press("Save");
+    await until(`!document.querySelector(".drawer-backdrop")`, "the sheet's close");
+    expect(await sent("/api/mcp/change")).toEqual([{ name: "mail", untrusted: true, tools: { search_messages: "safe" }, header: "Authorization" }]);
+
+    await press("More for mail");
+    await press("Remove…");
+    await press("Delete its token too");
+    await shot(`${width}-remove`);
+    await press("Remove mail");
+    await until(`window.sent.some((s) => s.url === "/api/mcp/remove")`, "the removal");
+    expect(await sent("/api/mcp/remove")).toEqual([{ name: "mail", secret: true }]);
+  }, 60_000);
+});

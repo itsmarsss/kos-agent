@@ -1,4 +1,4 @@
-import type { SecretKind, SecretPolicy, SecretSummary, SecretUse, VaultStatus } from "@kos/shared";
+import type { SecretKind, SecretPolicy, SecretServer, SecretSummary, SecretUse, VaultStatus } from "@kos/shared";
 
 /**
  * The Secrets page's one state: the secrets as last read, and what a row,
@@ -17,10 +17,15 @@ export const KIND_FILTERS: readonly (readonly [KindFilter, string])[] = [
   ["note", "Notes"],
 ];
 
-/** Where a secret may be used, each place in a few words: sites, payment boxes, API hosts, Mac apps, and the key KOS itself runs on. */
+/** An origin without the scheme every one has; http stays, as it is the one to notice. */
+export const bareOrigin = (origin: string): string => origin.replace(/^https:\/\//, "");
+
+/** An MCP server a secret may go to, and where it was when bound. */
+export const serverPlace = (s: SecretServer): string => `MCP ${s.name}${s.at ? ` at ${bareOrigin(s.at)}` : ""}`;
+
+/** Where a secret may be used, each place in a few words: sites, payment boxes, API hosts, MCP servers, Mac apps, and the key KOS itself runs on. */
 export function placesOf(use: SecretUse): string[] {
-  const bare = (origin: string): string => origin.replace(/^https:\/\//, "");
-  return [...(use.harness ? [`KOS: ${use.harness}`] : []), ...use.web.origins.map(bare), ...use.web.frames.map((f) => `${bare(f)}, in a frame`), ...use.http.hosts, ...use.apps];
+  return [...(use.harness ? [`KOS: ${use.harness}`] : []), ...use.web.origins.map(bareOrigin), ...use.web.frames.map((f) => `${bareOrigin(f)}, in a frame`), ...use.http.hosts, ...(use.mcp?.servers ?? []).map(serverPlace), ...use.apps];
 }
 
 /** Whether KOS may use it anywhere yet: one with no place is kept and never filled. */

@@ -1,0 +1,125 @@
+import { Chips, clearSecretValues, GroupHead, SheetFoot, toast } from "@kos/kit";
+import { useCallback, useRef, useState, type ReactElement } from "react";
+
+import { api, type McpServerInfo } from "./api.js";
+import { Drawer } from "./Drawer.js";
+import { TokenField, typedToken, useHeader } from "./mcptoken.js";
+import { SwitchLine } from "./secretparts.js";
+import { useVaultGate } from "./VaultGate.js";
+
+type Floor = "safe" | "risky";
+
+const FORM_ID = "mcp-server-form";
+
+/** One MCP server's settings: its token, whether what it says is outside text, and which of its tools run without asking. */
+export function McpServerSheet({ server, state, onClose, onSaved }: { server: McpServerInfo | undefined; state: string; onClose: () => void; onSaved: () => void }): ReactElement {
+  // The one it was open on is drawn while it slides away.
+  const last = useRef<McpServerInfo | undefined>(server);
+  if (server) last.current = server;
+  const shown = server ?? last.current;
+  const [busy, setBusy] = useState(false);
+  return (
+    <Drawer
+      open={server !== undefined}
+      title={shown?.name ?? ""}
+      {...(server ? { subtitle: state } : {})}
+      onClose={onClose}
+      footer={
+        <SheetFoot
+          onCancel={onClose}
+          primary={
+            <button type="submit" form={FORM_ID} className="btn btn--primary" disabled={busy}>
+              {busy ? "Saving…" : "Save"}
+            </button>
+          }
+        />
+      }
+    >
+      {shown && <ServerForm key={shown.name} server={shown} onBusy={setBusy} onDone={() => {
+            onSaved();
+            onClose();
+          }} />}
+    </Drawer>
+  );
+}
+
+function ServerForm({ server, onBusy, onDone }: { server: McpServerInfo; onBusy: (busy: boolean) => void; onDone: () => void }): ReactElement {
+  const [untrusted, setUntrusted] = useState(server.untrusted === true);
+  /** The tools moved here; the rest are as the server has them. */
+  const [floors, setFloors] = useState<Record<string, Floor>>({});
+  const [error, setError] = useState<string | null>(null);
+  const failed = useCallback((err: unknown) => setError(err instanceof Error ? err.message : String(err)), []);
+  const { gate, run } = useVaultGate(failed);
+  const header = useHeader(server.token?.header);
+  const form = useRef<HTMLFormElement>(null);
+  const tools = (server.offers ?? []).map((t) => ({ name: t.name, floor: floors[t.name] ?? t.floor }));
+  const all = (floor: Floor): boolean => tools.every((t) => t.floor === floor);
+
+  const save = (): void => {
+    setError(null);
+    void run(async () => {
+      const token = form.current ? typedToken(form.current) : undefined;
+      onBusy(true);
+      try {
+        const saved = await api.changeMcpServer({ name: server.name, untrusted, tools: floors, ...(token ? { token } : {}), ...(token || server.token ? { header: header.header } : {}) });
+        if (form.current) clearSecretValues(form.current);
+        if (saved.error) toast.error(`${server.name} saved, not connected: ${saved.error}`);
+        else toast.success(`${server.name} saved`);
+        onDone();
+      } finally {
+        onBusy(false);
+      }
+    });
+  };
+
+  return (
+    <>
+      <form
+        id={FORM_ID}
+        ref={form}
+        className="mcp-sheet"
+        autoComplete="off"
+        onSubmit={(e) => {
+          e.preventDefault();
+          save();
+        }}
+      >
+        {server.transport === "http" && (
+          <div className="secret-fields">
+            <TokenField url={server.command} set={server.token !== undefined} />
+            {header.fields()}
+          </div>
+        )}
+        <SwitchLine label="Treat what it says as outside text" on={untrusted} disabled={false} onChange={setUntrusted} />
+        {tools.length > 0 && (
+          <section className="section sheet-group">
+            <GroupHead
+              as="h3"
+              title="Tools"
+              count={tools.length}
+              action={
+                <button type="button" className="link" onClick={() => setFloors(Object.fromEntries(tools.map((t) => [t.name, all("safe") ? "risky" : "safe"])))}>
+                  {all("safe") ? "All ask" : "All safe"}
+                </button>
+              }
+            />
+            <ul className="mcp-tools">
+              {tools.map((t) => (
+                <li key={t.name}>
+                  <span className="kos-mono">{t.name}</span>
+                  <Chips small label={t.name} options={[["risky", "Asks"], ["safe", "Safe"]] as const} selected={t.floor} onChoose={(floor: Floor) => setFloors((f) => ({ ...f, [t.name]: floor }))} />
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+      </form>
+      {error && (
+        <p className="ops-alert ops-alert--err" role="alert">
+          {error}
+        </p>
+      )}
+      {gate}
+    </>
+  );
+}

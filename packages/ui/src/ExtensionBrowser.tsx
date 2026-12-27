@@ -1,9 +1,11 @@
-import { useEffect, useState, type ReactElement, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactElement, type ReactNode } from "react";
 
 import { api, type CatalogMcp, type CatalogMcpListing, type CatalogSkills, type RepoHit } from "./api.js";
 import { Chips, EmptyState } from "@kos/kit";
 import { skillSummary } from "./skillviews.js";
+import { McpByHand } from "./McpByHand.js";
 import { isCoarse } from "./touch.js";
+import { useVaultGate } from "./VaultGate.js";
 
 /**
  * Adding skills and MCP servers from Settings.
@@ -402,6 +404,8 @@ function Listing({ listing, onAdded }: { listing: CatalogMcpListing; onAdded: ()
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [added, setAdded] = useState(listing.installed);
+  const failed = useCallback((err: unknown) => setError(errorText(err)), []);
+  const { gate, run } = useVaultGate(failed);
 
   const options = [
     ...listing.packages.map((p, i) => ({ key: `p${i}`, label: `${p.registry}: ${p.identifier}`, choice: { package: i } })),
@@ -416,15 +420,14 @@ function Listing({ listing, onAdded }: { listing: CatalogMcpListing; onAdded: ()
   const add = (): void => {
     setBusy(true);
     setError(null);
-    void api
-      .addMcpFromCatalog({ listing, choice, values })
-      .then(() => {
+    void run(() =>
+      api.addMcpFromCatalog({ listing, choice, values }).then(() => {
         setAdded(true);
         setOpen(false);
+        setValues({});
         onAdded();
-      })
-      .catch((err: unknown) => setError(errorText(err)))
-      .finally(() => setBusy(false));
+      }),
+    ).finally(() => setBusy(false));
   };
 
   return (
@@ -483,6 +486,7 @@ function Listing({ listing, onAdded }: { listing: CatalogMcpListing; onAdded: ()
             </button>
             {missing.length > 0 && <span className="hint">needs {missing.map((m) => m.name).join(", ")}</span>}
           </div>
+          {gate}
         </div>
       )}
     </li>
@@ -491,16 +495,14 @@ function Listing({ listing, onAdded }: { listing: CatalogMcpListing; onAdded: ()
 
 type McpTab = "picks" | "search" | "manual";
 
-export function McpAdd({ onAdded }: { onAdded: () => void }): ReactElement {
+/** `onAdded` names the server when it is one typed or pasted here, whose sheet can open on what is left to say of it. */
+export function McpAdd({ onAdded }: { onAdded: (name?: string) => void }): ReactElement {
   const [tab, setTab] = useState<McpTab>("picks");
   const [data, setData] = useState<CatalogMcp | null>(null);
   const [q, setQ] = useState("");
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [draft, setDraft] = useState({ name: "", where: "", risk: "risky" as "risky" | "safe" });
-  const [json, setJson] = useState("");
-  const [paste, setPaste] = useState(false);
 
   const fetchCatalog = (query: string): void => {
     setLoading(true);
@@ -522,43 +524,6 @@ export function McpAdd({ onAdded }: { onAdded: () => void }): ReactElement {
       .then(() => {
         onAdded();
         setData((cur) => (cur ? { ...cur, picks: cur.picks.map((p) => (p.name === name ? { ...p, installed: true } : p)) } : cur));
-      })
-      .catch((err: unknown) => setError(errorText(err)))
-      .finally(() => setBusy(null));
-  };
-
-  const addManual = (): void => {
-    const name = draft.name.trim();
-    const where = draft.where.trim();
-    if (!name || !where) return;
-    const server: Record<string, unknown> = /^https?:\/\//.test(where)
-      ? { url: where }
-      : (() => {
-          const [command, ...args] = where.split(/\s+/);
-          return { command, args };
-        })();
-    if (draft.risk === "safe") server["risk"] = "safe";
-    setBusy("manual");
-    setError(null);
-    void api
-      .addMcpServer({ name, server })
-      .then(() => {
-        setDraft({ name: "", where: "", risk: "risky" });
-        onAdded();
-      })
-      .catch((err: unknown) => setError(errorText(err)))
-      .finally(() => setBusy(null));
-  };
-
-  const addJson = (): void => {
-    if (!json.trim()) return;
-    setBusy("json");
-    setError(null);
-    void api
-      .addMcpServer({ json: json.trim() })
-      .then(() => {
-        setJson("");
-        onAdded();
       })
       .catch((err: unknown) => setError(errorText(err)))
       .finally(() => setBusy(null));
@@ -638,66 +603,7 @@ export function McpAdd({ onAdded }: { onAdded: () => void }): ReactElement {
         </>
       )}
 
-      {tab === "manual" && (
-        <>
-          <form
-            className="ext-row-form"
-            onSubmit={(e) => {
-              e.preventDefault();
-              addManual();
-            }}
-          >
-            <input
-              className="kos-input ext-name"
-              placeholder="Name, e.g. browser"
-              value={draft.name}
-              autoFocus={!isCoarse()}
-              onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))}
-            />
-            <input
-              className="kos-input"
-              placeholder="Command line (npx @playwright/mcp@latest) or URL (https://…/mcp)"
-              value={draft.where}
-              onChange={(e) => setDraft((d) => ({ ...d, where: e.target.value }))}
-            />
-            <select
-              className="kos-input ext-risk"
-              aria-label="Risk floor"
-              value={draft.risk}
-              onChange={(e) => setDraft((d) => ({ ...d, risk: e.target.value === "safe" ? "safe" : "risky" }))}
-            >
-              <option value="risky">risky: each call asks</option>
-              <option value="safe">safe: every tool runs</option>
-            </select>
-            <button type="submit" className="btn btn--sm" disabled={busy !== null || !draft.name.trim() || !draft.where.trim()}>
-              {busy === "manual" ? "Adding…" : "Add"}
-            </button>
-          </form>
-          <button type="button" className="link ext-toggle-paste" onClick={() => setPaste((v) => !v)}>
-            {paste ? "Hide the JSON box" : "Or paste a config from a README"}
-          </button>
-          {paste && (
-            <form
-              className="set-install-json"
-              onSubmit={(e) => {
-                e.preventDefault();
-                addJson();
-              }}
-            >
-              <textarea
-                className="ops-textarea"
-                rows={4}
-                placeholder={'{"mcpServers": {"browser": {"command": "npx", "args": ["@playwright/mcp@latest"]}}}'}
-                value={json}
-                onChange={(e) => setJson(e.target.value)}
-              />
-              <button type="submit" className="btn btn--sm" disabled={busy !== null || !json.trim()}>
-                {busy === "json" ? "Adding…" : "Add from JSON"}
-              </button>
-            </form>
-          )}
-        </>
-      )}
+      {tab === "manual" && <McpByHand onAdded={onAdded} />}
     </div>
   );
 }

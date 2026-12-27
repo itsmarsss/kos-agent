@@ -203,10 +203,12 @@ export function Note({ children }: { children: ReactNode }): ReactElement {
 /** One choice in a row's ⋯ menu; `confirm` asks in the row before it acts (a remove). */
 export interface RowAction {
   label: string;
-  act: () => void;
+  /** `also` is what its confirm's tick was left at. */
+  act: (also: boolean) => void;
   danger?: boolean;
   disabled?: boolean;
-  confirm?: { text: string; yes: string };
+  /** `also`: a second thing it can do at once, off until ticked. */
+  confirm?: { text: string; yes: string; also?: string };
 }
 
 /** A phone's form of a row: one meta line, at most one note line, and the verbs its controls would have been, first in its menu. */
@@ -224,6 +226,7 @@ export interface PhoneRow {
 export function MenuRow({ actions, children, below, phone, ...rest }: SettingRowProps & { label: string; actions: RowAction[]; phone?: PhoneRow }): ReactElement {
   const [open, setOpen] = useState(false);
   const [asking, setAsking] = useState<RowAction | null>(null);
+  const [also, setAlso] = useState(false);
   const more = useRef<HTMLButtonElement>(null);
   const face = useRef<HTMLButtonElement>(null);
   const label = rest.label;
@@ -242,8 +245,9 @@ export function MenuRow({ actions, children, below, phone, ...rest }: SettingRow
         ...(narrow && !a.danger && i === (phone.actions?.length ?? 0) && i > 0 ? { divided: true } : {}),
         act: () => {
           setOpen(false);
+          setAlso(false);
           if (a.confirm) setAsking(a);
-          else a.act();
+          else a.act(false);
         },
       }))}
     />
@@ -269,6 +273,12 @@ export function MenuRow({ actions, children, below, phone, ...rest }: SettingRow
             {asking?.confirm && (
               <div className="setting-confirm" role="alertdialog" aria-label={asking.label}>
                 <p className="hint">{asking.confirm.text}</p>
+                {asking.confirm.also && (
+                  <label className="origin-tick">
+                    <input type="checkbox" className="kos-check" checked={also} onChange={(e) => setAlso(e.target.checked)} />
+                    <span>{asking.confirm.also}</span>
+                  </label>
+                )}
                 <div className="setting-confirm-acts">
                   <button type="button" className="btn btn--sm btn--ghost" autoFocus onClick={() => setAsking(null)}>
                     Cancel
@@ -279,7 +289,7 @@ export function MenuRow({ actions, children, below, phone, ...rest }: SettingRow
                     onClick={() => {
                       const go = asking.act;
                       setAsking(null);
-                      go();
+                      go(also);
                     }}
                   >
                     {asking.confirm.yes}
