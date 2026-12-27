@@ -1244,7 +1244,7 @@ export class Kernel {
     this.killSwitch.onChange((halted) => {
       if (!halted) return;
       // The turns first: nothing that follows, the modes' own bookkeeping least of all, stands between a halt and what is running.
-      for (const id of [...this.stops.keys()]) this.stop(id, KILL_SWITCH_STOP);
+      for (const id of new Set([...this.stops.keys(), ...this.approvedRuns.keys()])) this.stop(id, KILL_SWITCH_STOP);
       for (const id of this.modes.clear()) this.bus.emit({ kind: "chat:mode", conversationId: id, mode: ASK });
     });
     this.memoryWriter = args.memoryWriter;
@@ -6971,9 +6971,10 @@ export class Kernel {
    * live too: it is the turn the owner most often wants gone.
    */
   stop(sessionId: string, why?: typeof KILL_SWITCH_STOP): boolean {
-    const stops = this.stops.get(sessionId);
-    if (!stops?.size) return false;
-    for (const stop of stops.values()) stop.abort(why);
+    // A call the owner approved and no turn waits on runs in no turn: a Stop ends that too.
+    const stops = [...(this.stops.get(sessionId)?.values() ?? []), ...(this.approvedRuns.get(sessionId) ?? [])];
+    if (!stops.length) return false;
+    for (const stop of stops) stop.abort(why);
     // Words said before the press and not yet heard are not a turn the owner asked for after it: given back, not run.
     const how: Unread = why === KILL_SWITCH_STOP ? "shut" : "stopped";
     for (const mine of this.unread.get(sessionId) ?? []) if (mine.owners) mine.how ??= how;
@@ -7015,7 +7016,6 @@ export class Kernel {
     for (const w of steered) w.taken(this.pending.get(w.id) ? "gone" : "dropped");
     for (const row of this.pending.forConversation(id)) this.pending.remove(row.id);
     this.stop(id);
-    for (const stop of this.approvedRuns.get(id) ?? []) stop.abort();
   }
 
   /** Whether a chat is there: its row is, or it is the one that goes by no chat. A sessionless kernel keeps none to ask after. */

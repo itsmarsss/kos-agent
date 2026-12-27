@@ -134,43 +134,8 @@ export function tablesIn(strings: readonly string[]): string[] {
   return [...out];
 }
 
-const escaped = (name: string): string => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-/** Ways to be told the id a new row got. */
-const ASKED = ["lastinsertrowid", "last_insert_rowid", "returning"];
-
-/**
- * Whether this code puts rows in a table without giving their id, and never
- * learns it: only then may a row take another id than its copy gave it, as
- * the code can have stored that id nowhere. Read strictly, so what cannot be
- * told is no: every INSERT it has lists its columns, without the id; no
- * other SQL of its own names the table with its id, or all of its columns,
- * and none leaves a table's name to be filled in; and none is in a file.
- */
-export function unnamedIn({ strings, words }: Pick<SkillCode, "strings" | "words">, table: string, key: string): boolean {
-  if (ASKED.some((w) => words.has(w))) return false;
-  const [name, id] = [fold(table), fold(key)];
-  const inserts = new RegExp(`\\binto\\s+["\`[]?(?:main["\`\\]]?\\s*\\.\\s*["\`[]?)?${escaped(name)}(?![\\w$\\u0080-\\uffff])["\`\\]]?\\s*(\\([^()?*]*\\))?`, "g");
-  let some = false;
-  for (const raw of strings) {
-    const s = fold(raw);
-    if (/\.sql$/.test(s.trim()) || s.trim() === name) return false;
-    const sql = STATEMENT.test(s);
-    const words = new Set(s.match(/[a-z0-9_$\u0080-\uffff]+/g));
-    if (!sql && !words.has(name)) continue;
-    if (sql && /\b(?:from|join|into|update|table)\s*["`[]?\s*(?:\?|$)/.test(s)) return false;
-    const mine = words.has(name);
-    const elsewhere = !mine && tablesIn([s]).length > 0;
-    if (elsewhere) continue;
-    // Its id, by any name, or every column: of this table, or of one the string leaves open.
-    const rest = s.replace(/\bcount\s*\(\s*\*\s*\)/g, "");
-    if ([id, "rowid", "_rowid_", "oid"].some((w) => words.has(w)) || rest.includes("*") || /\bselect\b[^;]*\?[^;]*\bfrom\b/.test(rest)) return false;
-    for (const [, columns] of s.matchAll(inserts)) {
-      if (!columns) return false;
-      some = true;
-    }
-  }
-  return some;
-}
+/** Whether this code has a word for the number SQLite keeps a row under, which a table with no id of its own has too. */
+export const readsRowids = (words: ReadonlySet<string>): boolean => ["rowid", "_rowid_", "oid", "lastinsertrowid", "last_insert_rowid"].some((w) => words.has(w));
 
 /** KOS's own tables the SQL among these strings names: a skill has its copy of SQLite's list, so that one is not among them. */
 export function kosTablesIn(strings: readonly string[]): string[] {

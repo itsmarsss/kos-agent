@@ -379,10 +379,10 @@ own copy of the project tables, made for the run and removed after it, and
 a script leaves what it found in a table there. When it exits 0, the rows
 it changed go into KOS's database, all of them or none, before the run is
 over; ended any other way, none do. If something else changed one of those
-rows meanwhile, the run fails and names it. So it is where a new row's id was
-taken meanwhile, unless the script cannot know that id: every `INSERT` in it
-lists its columns without the id, and nothing in it reads the id back
-(`SELECT *`, `RETURNING`, `lastInsertRowid`). Then the row takes the next one.
+rows meanwhile, the run fails and names it. So it is where another row took a
+new row's id: the script may have kept that id somewhere, where it would now
+mean the other row. A table with no `INTEGER PRIMARY KEY` has no such id, so a
+log is best made so.
 Putting the rows in may hold KOS's database for 2 seconds, enough for some
 200,000 rows; a change that needs longer is taken back and the run says so.
 A run that fails so has still done the rest of its work, such as a message

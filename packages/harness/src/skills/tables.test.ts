@@ -1,6 +1,6 @@
 import { fork, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statfsSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,7 +10,7 @@ import { rowWritesOver, type RowMark } from "../kernel/rowmarks.js";
 import { runSandbox, type SandboxResult } from "../sandbox/runner.js";
 import { Workspace } from "../store/workspace.js";
 import { readTables } from "../undo/rows.js";
-import { kosTablesIn, tablesIn, unnamedIn } from "./code.js";
+import { kosTablesIn, tablesIn } from "./code.js";
 import { runSkillLive } from "./run.js";
 import { turnStop } from "../kernel/caller.js";
 import { inSkillTurn, openTables, sweepTables, turnAt, type OpenedTables, type TablesLimits } from "./tables.js";
@@ -169,32 +169,40 @@ db.exec("UPDATE w SET v = 9007199254740993 WHERE b = 2; DELETE FROM w WHERE b = 
     expect(all("SELECT id FROM leet_board WHERE day = 'y'")).toEqual([{ id: 4 }]);
   });
 
-  it("gives a new row the next id when the code neither gives nor learns it, and fails when a row points at it or the code could know it", async () => {
-    ws.db.exec("CREATE TABLE plain (id INTEGER PRIMARY KEY, a TEXT); INSERT INTO plain (a) VALUES ('one'); CREATE TABLE child (p INTEGER REFERENCES plain(id), n)");
-    const adds = `db.prepare("INSERT INTO plain (a) VALUES (?)").run("mine"); "child"`;
-    const lands = async (write: string, code: string): Promise<string> => {
+  it("gives no row with an id of its own another, however the skill came by the first", async () => {
+    ws.db.exec("CREATE TABLE plain (id INTEGER PRIMARY KEY, a TEXT); INSERT INTO plain (a) VALUES ('one'); CREATE TABLE child (p INTEGER, n); CREATE VIEW seen AS SELECT * FROM plain");
+    const lands = async (write: string, code = `"plain child"`): Promise<string> => {
       const opened = await changed(write, code);
-      ws.db.exec("INSERT INTO plain (a) VALUES ('theirs')");
-      try {
-        await opened.land();
-        return "kept";
-      } catch (err) {
-        return (err as Error).message;
-      } finally {
-        opened.close();
-      }
+      ws.db.exec("INSERT INTO plain (a) VALUES ('theirs'); INSERT INTO child VALUES (0, 0)");
+      const said = await opened.land().then(() => "kept", (err: Error) => err.message);
+      opened.close();
+      return said;
     };
-    expect(await lands("INSERT INTO plain (a) VALUES ('mine'), ('mine too')", adds)).toBe("kept");
-    expect(all("SELECT id, a FROM plain")).toEqual([{ id: 1, a: "one" }, { id: 2, a: "theirs" }, { id: 3, a: "mine too" }, { id: 4, a: "mine" }]);
-    // The very same words are two rows still.
-    expect(await lands("INSERT INTO plain (a) VALUES ('theirs')", adds)).toBe("kept");
-    expect(all("SELECT count(*) AS n FROM plain")).toEqual([{ n: 6 }]);
-    const took = "plain, row 7: another row took its id while the skill ran";
-    expect(await lands("INSERT INTO plain (a) VALUES ('m'); INSERT INTO child VALUES (7, 1)", adds)).toBe(took);
-    expect(await lands("INSERT INTO plain (a) VALUES ('m')", `db.prepare("INSERT INTO plain (id, a) VALUES (?, ?)")`)).toBe(took.replace("7", "8"));
-    ws.db.exec("CREATE TRIGGER tells AFTER INSERT ON plain BEGIN INSERT INTO child VALUES (NULL, new.id); END");
-    expect(await lands("INSERT INTO plain (a) VALUES ('m')", adds)).toBe(took.replace("7", "9"));
-    expect(all("SELECT max(id) AS n FROM plain")).toEqual([{ n: 9 }]);
+    expect(await lands("INSERT INTO plain (a) VALUES ('mine')")).toBe("plain, row 2: another row took its id while the skill ran");
+    expect(await lands("INSERT INTO plain (a) VALUES ('mine'); INSERT INTO child SELECT max(id), 1 FROM seen")).toBe("plain, row 3: another row took its id while the skill ran");
+    expect(all("SELECT a FROM plain")).toEqual([{ a: "one" }, { a: "theirs" }, { a: "theirs" }]);
+    expect(all("SELECT p FROM child")).toEqual([{ p: 0 }, { p: 0 }]);
+    // One with none has another only where the code has no word for what SQLite keeps it under; all of them move, in order.
+    expect(await lands("INSERT INTO child VALUES (1, 1), (2, 2), (3, 3)", `"rowid"`)).toBe("child, row 3: another row took its id while the skill ran");
+    expect(await lands("INSERT INTO child VALUES (1, 1), (2, 2), (3, 3)")).toBe("kept");
+    expect(all("SELECT p FROM child")).toEqual([0, 0, 0, 0, 1, 2, 3].map((p) => ({ p })));
+  });
+
+  it("moves what only one row may have among those a WHERE picks", async () => {
+    ws.db.exec("CREATE TABLE plan (id INTEGER PRIMARY KEY, name TEXT, active INTEGER); CREATE UNIQUE INDEX one_active ON plan (active) WHERE active = 1; INSERT INTO plan VALUES (1, 'a', 0), (2, 'b', 1)");
+    expect(await live(skill(`db.exec("UPDATE plan SET active = 0; UPDATE plan SET active = 1 WHERE id = 1")`))).toMatchObject({ ok: true });
+    expect(all("SELECT id, active FROM plan")).toEqual([{ id: 1, active: 1 }, { id: 2, active: 0 }]);
+    // Which rows it holds can change though none of its own columns does.
+    ws.db.exec("CREATE TABLE seat (id INTEGER PRIMARY KEY, n INTEGER, used INTEGER); CREATE UNIQUE INDEX one_used ON seat (n) WHERE used = 1; INSERT INTO seat VALUES (1, 5, 0), (2, 5, 1)");
+    expect(await live(skill(`db.exec("UPDATE seat SET used = 0; UPDATE seat SET used = 1 WHERE id = 1")`))).toMatchObject({ ok: true });
+    expect(all("SELECT id, used FROM seat")).toEqual([{ id: 1, used: 1 }, { id: 2, used: 0 }]);
+  });
+
+  it("keeps the disk's room as it writes down a table that goes whole, not only as it copies it", async () => {
+    ws.db.exec("CREATE TABLE wide (a); INSERT INTO wide WITH RECURSIVE c(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM c WHERE i < 60) SELECT randomblob(1000000) FROM c");
+    const { bavail, bsize } = statfsSync(homedir());
+    await expect(live(skill(`"wide"; db.exec("ALTER TABLE wide ADD COLUMN b")`), { spare: Number(bavail) * Number(bsize) - 100_000_000 })).rejects.toThrow(/the disk has no room to write down what it changed/);
+    expect(all("SELECT name FROM pragma_table_info('wide')")).toEqual([{ name: "a" }]);
   });
 
   /** 200,000 rows with two indexes, all of them changed in what is indexed too, while another connection writes all along; the longest of its waits. */
@@ -245,7 +253,7 @@ setInterval(() => { const at = performance.now(); db.exec("INSERT INTO beat VALU
 
   it("waits only so long, saying for whom, and not past a stop; those behind it wait on", async () => {
     const release = await turnAt(["t"], "slow");
-    const second = expect(turnAt(["t"], "second", 60)).rejects.toThrow("it waited 0 s for slow, which has the same tables and is still running, so it did not run");
+    const second = expect(turnAt(["t"], "second", 60, Date.now() - 3_000)).rejects.toThrow("it waited 3 s for slow, which has the same tables and is still running, so it did not run");
     const third = expect(turnAt(["t"], "third", 80)).rejects.toThrow("for slow, which");
     let went = false;
     const fourth = turnAt(["t"], "fourth").then((next) => ((went = true), next()));
@@ -417,16 +425,6 @@ setTimeout(() => {}, 60_000);`);
 });
 
 describe("the tables a skill's code names", () => {
-  it("have new rows free to take another id only where it cannot have learned theirs", () => {
-    const free = (strings: string[], words: string[] = []): boolean => unnamedIn({ strings, words: new Set(words) }, "log", "id");
-    expect(free(["INSERT INTO log (day, n) VALUES (?, ?)", "SELECT day, count(*) FROM log WHERE n = ?", "SELECT id, title FROM problems", "CREATE TABLE IF NOT EXISTS other (id INTEGER)"])).toBe(true);
-    expect(free(['insert or ignore into main."Log" (day) values (1)'])).toBe(true);
-    const adds = "INSERT INTO log (day) VALUES (?)";
-    for (const more of ["INSERT INTO log VALUES (?, ?)", "INSERT INTO log (id, day) VALUES (?, ?)", "INSERT INTO log (?) VALUES (1)", "SELECT * FROM log", "SELECT max(id) FROM log", "SELECT rowid FROM log", "SELECT ? FROM log", "SELECT day FROM ?", "SELECT * FROM ", "SELECT id, ", "log", "queries.sql"]) expect(free([adds, more]), more).toBe(false);
-    expect(free([adds], ["lastinsertrowid"])).toBe(false);
-    expect(free([])).toBe(false);
-  });
-
   it("are those SQL names, not words that look like them", () => {
     expect(tablesIn(["SELECT a FROM one JOIN \"two\" t", "insert or replace into main.three values (1)", "UPDATE OR IGNORE four SET a = 1", "create table if not exists five (a)", " -- x\n delete from [six]", "WITH seven AS (SELECT 1) SELECT * FROM seven"]).sort()).toEqual(["five", "four", "one", "six", "three", "two"]);
     expect(kosTablesIn(["SELECT * FROM crons, x", "SELECT 1 FROM sqlite_master WHERE name = 'chat_sessions'", "UPDATE runs_log SET a = 1", "SELECT name FROM sqlite_master WHERE name = 'my_table'"])).toEqual(["chat_sessions", "crons", "runs_log"]);

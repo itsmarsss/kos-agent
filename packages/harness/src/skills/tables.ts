@@ -11,7 +11,7 @@ import { ranIn, turnStop } from "../kernel/caller.js";
 import { openReadOnlyDatabase, type Db } from "../store/db.js";
 import { DB_FILENAME, type Workspace } from "../store/workspace.js";
 import { isKernelTable, KERNEL_TABLE_PREFIXES, KERNEL_TABLES, ownerOf, tableNames, type Owner } from "../tools/fence.js";
-import { ownTables, readCode, tablesIn, unnamedIn, type SkillCode } from "./code.js";
+import { ownTables, readCode, readsRowids, tablesIn, type SkillCode } from "./code.js";
 import { MANIFEST_FILE } from "./manifest.js";
 import { fold, LANDINGS, TOO_LONG, WORK_ENV, type Answer, type Ask, type Copied, type CopyPlan, type Landed } from "./tableswork.js";
 
@@ -133,13 +133,6 @@ const has = (db: Db, table: string): boolean => db.prepare("SELECT 1 FROM sqlite
 /** Whether the run of this id put its changes in. */
 const landed = (db: Db, id: string): boolean => has(db, LANDINGS) && db.prepare(`SELECT 1 FROM ${LANDINGS} WHERE id = ?`).get(id) !== undefined;
 
-/** Whether a table's new rows may take other ids than their copy gave them: the code never learns them (unnamedIn), and no trigger hands them on. */
-function idFree(db: Db, code: Code, table: string): boolean {
-  const keys = db.prepare("SELECT name, type FROM pragma_table_xinfo(?) WHERE pk > 0").all(table) as { name: string; type: string }[];
-  if (keys.length !== 1 || keys[0]!.type.toUpperCase() !== "INTEGER" || !unnamedIn(code, table, keys[0]!.name)) return false;
-  return db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'trigger' AND tbl_name = ? COLLATE NOCASE").get(table) === undefined;
-}
-
 /** Which tables a skill of this code and these projects is given. */
 export function tablesFor(db: Db, code: Pick<SkillCode, "words" | "strings">, projects: readonly string[]): Pick<CopyPlan, "tables" | "shut"> {
   const all = tableNames(db).filter((t) => !t.toLowerCase().startsWith("sqlite_"));
@@ -173,8 +166,10 @@ function holding(place: Place): string {
   return next ? holding(next) : place.who;
 }
 
+const waitedFor = (ms: number): string => (ms < 60_000 ? `${Math.round(ms / 1000)} s` : `${Math.round(ms / 60_000)} min`);
+
 /** Waits until no earlier run that names one of these is going; the hook given back lets the next one go. Throws past `mostMs`, and when its turn is stopped. */
-export async function turnAt(names: readonly string[], who = "another run", mostMs = MOST_WAIT_MS): Promise<() => void> {
+export async function turnAt(names: readonly string[], who = "another run", mostMs = MOST_WAIT_MS, since = Date.now()): Promise<() => void> {
   const keys = [...new Set(names)];
   const before = [...new Set(keys.flatMap((k) => lines.get(k) ?? []))];
   let done!: () => void;
@@ -193,7 +188,7 @@ export async function turnAt(names: readonly string[], who = "another run", most
     await Promise.race([
       ahead,
       new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error(`it waited ${mostMs < 60_000 ? `${Math.round(mostMs / 1000)} s` : `${Math.round(mostMs / 60_000)} min`} for ${holding(place)}, which has the same tables and is still running, so it did not run`)), mostMs);
+        timer = setTimeout(() => reject(new Error(`it waited ${waitedFor(Date.now() - since)} for ${holding(place)}, which has the same tables and is still running, so it did not run`)), mostMs);
         stopped = () => reject(new Error("stopped as it waited for its tables"));
         if (signal?.aborted) stopped();
         signal?.addEventListener("abort", stopped);
@@ -241,9 +236,9 @@ export async function inSkillTurn<T>(root: string, skillDir: string, entry: stri
   const live = join(realpathSync(root), DB_FILENAME);
   const code = codeIn(skillDir, entry);
   const names = (): string[] => [...read(live, (db) => tablesFor(db, code, [])).tables.filter((t) => t.named).map((t) => fold(t.name)), ...tablesIn(code.strings)];
-  const until = Date.now() + mostWaitMs;
+  const since = Date.now();
   for (let keys = new Set(names()); ; ) {
-    const next = await turnAt([...keys].map((t) => `${live}\0${t}`), basename(skillDir), Math.max(0, until - Date.now()));
+    const next = await turnAt([...keys].map((t) => `${live}\0${t}`), basename(skillDir), Math.max(0, since + mostWaitMs - Date.now()), since);
     try {
       // One made while it waited, which its code has a word for: it goes back in line for that one too.
       const more = names().filter((t) => !keys.has(t));
@@ -307,7 +302,7 @@ export async function openTables(root: string, skillDir: string, entry: string, 
       changes: join(dir, "changes.sqlite"),
       tables,
       shut,
-      unnamed: tables.filter((t) => t.named && idFree(reader, code, t.name)).map((t) => fold(t.name)),
+      rowids: readsRowids(code.words),
       most: limits.mostUnnamed ?? MOST_UNNAMED,
       spare: limits.spare ?? SPARE,
       mostLockedMs: limits.mostLockedMs ?? MOST_LOCKED_MS,

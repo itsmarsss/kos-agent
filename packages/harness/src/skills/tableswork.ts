@@ -39,8 +39,8 @@ export interface CopyPlan {
   copy: string;
   /** An empty file, where what the run changed is written down, out of the skill's reach. */
   changes: string;
-  /** Tables, by folded name, whose new rows' ids the skill's code neither gives nor asks for. */
-  unnamed: string[];
+  /** The skill's code has a word for a rowid, so it may have kept one. */
+  rowids: boolean;
   /** Longest the changes may hold the database. */
   mostLockedMs: number;
   /** The project tables the skill may have; one its code does not name only up to `most` bytes. */
@@ -210,13 +210,22 @@ export class TablesWork {
 
   /** Throws where the disk has no room for the tables; looked at closely only when the whole database would not fit. */
   private needsRoom(base: Db): void {
-    const { bavail, bsize } = statfsSync(dirname(this.plan.copy));
-    const free = Number(bavail) * Number(bsize);
-    if (free - this.plan.spare > statSync(this.plan.live).size) return;
+    if (this.free() > statSync(this.plan.live).size) return;
     const sum = base.prepare("SELECT coalesce(sum(pgsize), 0) AS bytes FROM dbstat WHERE aggregate = 1 AND name IN (SELECT name FROM sqlite_master WHERE tbl_name = ? COLLATE NOCASE)");
     const needs = this.plan.tables.reduce((n, t) => n + (t.named || !this.tooBig(base, t.name) ? (sum.get(t.name) as { bytes: number }).bytes : 0), 0);
+    this.fits(needs, "a copy of its tables");
+  }
+
+  /** What the disk has past what it is to keep. */
+  private free(): number {
+    const { bavail, bsize } = statfsSync(dirname(this.plan.copy));
+    return Number(bavail) * Number(bsize) - this.plan.spare;
+  }
+
+  private fits(needs: number, what: string): void {
+    const free = this.free();
     const mb = (bytes: number): string => `${Math.max(0, Math.round(bytes / 1e6))} MB`;
-    if (free - this.plan.spare < needs) throw new Error(`the disk has no room for a copy of its tables: ${mb(needs)} is needed, with ${mb(this.plan.spare)} left over, and ${mb(free)} is free`);
+    if (free < needs) throw new Error(`the disk has no room for ${what}: ${mb(needs)} is needed, with ${mb(this.plan.spare)} left over, and ${mb(free + this.plan.spare)} is free`);
   }
 
   /** Whether a table's own pages pass the most a table the code does not name is copied by; read no further than that. */
@@ -259,6 +268,15 @@ export class TablesWork {
 
   /** What the run changed in its copy, now at `kept`; throws for what may not go back. */
   judge(kept: string): Verdict {
+    try {
+      return this.compared(kept);
+    } catch (err) {
+      if ((err as { code?: unknown }).code === "SQLITE_FULL") throw new Error(`the disk has no room to write down what it changed, with ${Math.round(this.plan.spare / 1e6)} MB left over`);
+      throw err;
+    }
+  }
+
+  private compared(kept: string): Verdict {
     const base = this.base!;
     const settled = new Database(kept, { fileMustExist: true });
     let now: Item[];
@@ -272,6 +290,8 @@ export class TablesWork {
     }
     base.pragma("trusted_schema = OFF");
     base.pragma("query_only = OFF");
+    const page = Number(base.pragma("x.page_size", { simple: true }));
+    base.pragma(`x.max_page_count = ${Math.max(1, Math.floor(this.free() / page))}`);
     base.prepare("ATTACH ? AS s").run(kept);
 
     const before = new Map(this.was.map((i) => [idOf(i), i]));
@@ -307,7 +327,6 @@ export class TablesWork {
     for (const [lower, table] of this.copied) if (tableNow(table) && !whole.has(lower)) out.rows.push(this.rowsChanged(table, out.rows.length));
     out.rows = out.rows.filter((r) => r.count);
     for (const table of [...out.whole.filter((w) => w.was).map((w) => w.table), ...out.dropped]) out.over.push(this.rowsOf(table, out.over.length));
-    this.hold(out);
     out.astray = this.astray(base, out);
     // Made again here in an empty database, so what goes into KOS's is SQLite's own words for one plain table or index.
     const sqlOf = new Map<string, string>();
@@ -343,7 +362,7 @@ export class TablesWork {
     const on = shape.key.map((k) => `b.${quoted(k)} = s.${quoted(k)}`).join(" AND ");
     const first = quoted(shape.key[0]!);
     const [ours, theirs] = [`s.${quoted(table)}`, `main.${quoted(table)}`];
-    base.exec(`CREATE TABLE ${at} (op, ${[...shape.key.map((_, i) => `k${i}`), ...shape.columns.map((_, i) => `w${i}`)].join(", ")}, held DEFAULT 0)`);
+    base.exec(`CREATE TABLE ${at} (op, ${[...shape.key.map((_, i) => `k${i}`), ...shape.columns.map((_, i) => `w${i}`)].join(", ")})`);
     const into = `INSERT INTO ${at} (op, ${[...shape.key.map((_, i) => `k${i}`), ...shape.columns.map((_, i) => `w${i}`)].join(", ")})`;
     base.exec(`${into} SELECT iif(b.${first} IS NULL, 'new', 'put'), ${listed(shape.key, "s.")}, ${listed(shape.columns, "b.")} FROM ${ours} s LEFT JOIN ${theirs} b ON ${on} WHERE b.${first} IS NULL OR ${shape.columns.map((c) => same(`s.${quoted(c)}`, `b.${quoted(c)}`)).join(" OR ")}`);
     const gone = base.prepare(`${into} SELECT 'gone', ${listed(shape.key, "b.")}, ${listed(shape.columns, "b.")} FROM ${theirs} b WHERE NOT EXISTS (SELECT 1 FROM ${ours} s WHERE ${on})`).run().changes > 0;
@@ -375,6 +394,9 @@ export class TablesWork {
       tables: [...verdict.whole.map((w) => w.table), ...verdict.dropped],
     };
     if (!verdict.rows.length && !landed.tables.length && !verdict.indexes.drop.length && !verdict.indexes.make.length) return landed;
+    // Once more, as KOS's database takes it: the rows about as large as they were written down, and a table that goes in whole.
+    const pages = this.base!.prepare("SELECT coalesce(sum(pgsize), 0) AS bytes FROM dbstat('s', 1) WHERE name IN (SELECT name FROM s.sqlite_master WHERE tbl_name = ? COLLATE NOCASE)");
+    this.fits(verdict.whole.reduce((n, w) => n + (pages.get(w.table) as { bytes: number }).bytes, Number(this.base!.pragma("x.page_count", { simple: true })) * Number(this.base!.pragma("x.page_size", { simple: true }))), "what it changed to go into KOS's database");
     // What it was compared with is let go, and what differed is there for another connection to read.
     this.base!.exec("COMMIT");
     this.close();
@@ -444,7 +466,7 @@ export class TablesWork {
     const triggers = itemsOf(live).filter((i) => i.type === "trigger" && over.has(fold(i.table)));
     for (const t of triggers) live.exec(`DROP TRIGGER main.${quoted(t.name)}`);
 
-    for (const [n, r] of verdict.rows.entries()) this.putRows(live, r, n);
+    for (const r of verdict.rows) this.putRows(live, r);
     for (const { table } of verdict.over) live.exec(`DROP TABLE main.${quoted(table)}`);
     for (const { table, sql } of verdict.whole) {
       live.exec(sql);
@@ -464,24 +486,12 @@ export class TablesWork {
     for (const [table, n] of this.astray(live, verdict)) if (n > (verdict.astray.get(table) ?? 0)) throw new Error(`${table} would point at rows that are not there`);
   }
 
-  private putRows(live: Db, r: Changed, n: number): void {
+  private putRows(live: Db, r: Changed): void {
     const { table, shape, at } = r;
     const [ours, theirs] = [`s.${quoted(table)}`, `main.${quoted(table)}`];
-    // New rows whose key another new row took meanwhile.
-    const taken = `temp.taken${n}`;
-    const ks = shape.key.map((_, i) => `k${i}`).join(", ");
-    live.exec(`CREATE TABLE ${taken} (${ks}, PRIMARY KEY (${ks}))`);
-    const some = live.prepare(`INSERT INTO ${taken} SELECT ${numbered("k", shape.key)} FROM ${at} r CROSS JOIN ${theirs} t WHERE ${keyed(shape, "t")} AND r.op = 'new'`).run().changes > 0;
-    // Its id is nobody's to see, or, by the skill's code, nobody asked for it.
-    const free = shape.loose || this.plan.unnamed.includes(fold(table));
-    if (some) {
-      const of = `${at} r WHERE r.op = 'new' AND EXISTS (SELECT 1 FROM ${taken} g WHERE ${shape.key.map((_, i) => `g.k${i} = r.k${i}`).join(" AND ")})`;
-      const lost = free
-        ? live.prepare(`SELECT ${numbered("k", shape.key)} FROM ${of} AND r.held LIMIT 1`)
-        : live.prepare(`SELECT ${numbered("k", shape.key)} FROM ${at} r CROSS JOIN ${theirs} t CROSS JOIN ${ours} s WHERE r.op = 'new' AND ${keyed(shape, "t")} AND ${keyed(shape, "s")} AND (${shape.columns.map((c) => same(`t.${quoted(c)}`, `s.${quoted(c)}`)).join(" OR ")}) LIMIT 1`);
-      const row = lost.safeIntegers().raw().get() as unknown[] | undefined;
-      if (row) throw new Error(`${table}, row ${row.map(String).join(", ")}: another row took its id while the skill ran`);
-    }
+    const taken = live.prepare(`SELECT ${numbered("k", shape.key)} FROM ${at} r CROSS JOIN ${theirs} t WHERE ${keyed(shape, "t")} AND r.op = 'new' LIMIT 1`).safeIntegers().raw().get() as unknown[] | undefined;
+    // The skill may have kept that id somewhere, where it would now mean the other row: no row with an id of its own takes another.
+    if (taken && (!shape.loose || this.plan.rowids)) throw new Error(`${table}, row ${taken.map(String).join(", ")}: another row took its id while the skill ran`);
     // All that goes is out before anything is put in, so two rows may swap a value only one may have.
     const inPlace = r.set.length > 0 && !r.swaps;
     const those = (ops: string): string => `(${listed(shape.key)}) IN (SELECT ${numbered("k", shape.key)} FROM ${at} r WHERE r.op IN (${ops}))`;
@@ -490,21 +500,11 @@ export class TablesWork {
       const where = shape.key.map((k) => `s.${quoted(k)} = ${quoted(table)}.${quoted(k)}`).join(" AND ");
       live.exec(`UPDATE OR ABORT ${theirs} SET (${listed(r.set)}) = (SELECT ${listed(r.set, "s.")} FROM ${ours} s WHERE ${where}) WHERE ${those("'put'")}`);
     }
-    const all = writtenBy(shape);
-    const free1 = some ? ` AND NOT EXISTS (SELECT 1 FROM ${taken} g WHERE ${shape.key.map((_, i) => `g.k${i} = r.k${i}`).join(" AND ")})` : "";
-    live.exec(`INSERT OR ABORT INTO ${theirs} (${listed(all)}) SELECT ${listed(all, "s.")} FROM ${at} r CROSS JOIN ${ours} s WHERE ${keyed(shape, "s")} AND r.op IN (${inPlace ? "'new'" : "'new', 'put'"})${free1} ORDER BY r.rowid`);
-    // It takes the next id; where the id is the row's own, what is there is that very row.
-    if (some && free) {
-      const cols = shape.columns.filter((c) => !shape.key.includes(c) && !this.isKey(live, table, c));
-      const into = cols.length ? `(${listed(cols)}) SELECT ${listed(cols, "s.")}` : `(${listed(shape.key)}) SELECT NULL`;
-      live.exec(`INSERT OR ABORT INTO ${theirs} ${into} FROM ${taken} r CROSS JOIN ${ours} s WHERE ${keyed(shape, "s")} ORDER BY r.k0`);
-    }
-    live.exec(`DROP TABLE ${taken}`);
-  }
-
-  /** Whether a column is the table's own id, another name of its rowid. */
-  private isKey(db: Db, table: string, column: string): boolean {
-    return !shapeOf(db, table).loose && db.prepare("SELECT 1 FROM pragma_table_xinfo(?, 'main') WHERE name = ? AND pk > 0").get(table, column) !== undefined;
+    const putIn = (op: string, columns: readonly string[]): unknown =>
+      live.exec(`INSERT OR ABORT INTO ${theirs} (${listed(columns)}) SELECT ${listed(columns, "s.")} FROM ${at} r CROSS JOIN ${ours} s WHERE ${keyed(shape, "s")} AND r.op = '${op}' ORDER BY ${numbered("k", shape.key)}`);
+    if (!inPlace) putIn("put", writtenBy(shape));
+    // One place of theirs taken, all of them go after what is there, in the order they had.
+    putIn("new", taken ? shape.columns : writtenBy(shape));
   }
 
   /**
@@ -551,19 +551,6 @@ export class TablesWork {
     return out;
   }
 
-  /** Marks new rows that a row of the copy points at by a foreign key: such a one keeps its id or fails. */
-  private hold(verdict: Verdict): void {
-    const base = this.base!;
-    const rows = verdict.rows.filter((r) => !r.shape.loose && this.plan.unnamed.includes(fold(r.table)));
-    if (!rows.length) return;
-    for (const { name } of base.prepare("SELECT name FROM s.sqlite_master WHERE type = 'table'").all() as { name: string }[]) {
-      for (const k of base.prepare(`SELECT "table" AS "to", "from" FROM pragma_foreign_key_list(?, 's')`).all(name) as { to: string; from: string }[]) {
-        const r = rows.find((row) => fold(row.table) === fold(k.to));
-        if (r) base.exec(`UPDATE ${r.at} SET held = 1 WHERE op = 'new' AND k0 IN (SELECT ${quoted(k.from)} FROM s.${quoted(name)})`);
-      }
-    }
-  }
-
   close(): void {
     this.base?.close();
     this.base = undefined;
@@ -573,8 +560,9 @@ export class TablesWork {
 /** Whether one of these columns is in a UNIQUE index, or could be by an expression or a generated column in one. */
 function inUnique(db: Db, table: string, shape: Shape, set: readonly string[]): boolean {
   if (!set.length) return false;
-  const indexes = db.prepare(`SELECT name FROM pragma_index_list(?, 'main') WHERE "unique" = 1`).all(table) as { name: string }[];
-  return indexes.some(({ name }) => (db.prepare("SELECT name FROM pragma_index_info(?, 'main')").all(name) as { name: string | null }[]).some((c) => c.name === null || set.includes(c.name) || !shape.columns.includes(c.name)));
+  const indexes = db.prepare(`SELECT name, partial FROM pragma_index_list(?, 'main') WHERE "unique" = 1`).all(table) as { name: string; partial: number }[];
+  // A partial one holds a row by what its WHERE reads, which may be any column.
+  return indexes.some(({ name, partial }) => partial === 1 || (db.prepare("SELECT name FROM pragma_index_info(?, 'main')").all(name) as { name: string | null }[]).some((c) => c.name === null || set.includes(c.name) || !shape.columns.includes(c.name)));
 }
 
 /**
