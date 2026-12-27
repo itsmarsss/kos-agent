@@ -13,7 +13,9 @@ struct ChatHeadTests {
       let rows: [Line]
     }
     struct Look: Decodable {
+      struct Menu: Decodable { let row, pad, inset, head, corner: Double }
       let height, face, gap, mark, chevron, tap: Double
+      let menu: Menu
     }
     struct Line: Decodable {
       let link: ChatHead.Link
@@ -52,8 +54,10 @@ struct ChatHeadTests {
     let head = try Self.table()
     #expect(head.words == [
       "kos": W.kos, "away": W.away, "connecting": W.connecting, "off": W.off, "refused": W.refused, "unpaired": W.unpaired, "silent": W.silent,
-      "newChat": W.newChat, "outside": W.outside, "waiting": W.waiting, "noChats": W.noChats, "loadingChats": W.loadingChats,
+      "newChat": W.newChat, "outside": W.outside, "waiting": W.waiting, "trust": W.trust, "noChats": W.noChats, "loadingChats": W.loadingChats,
     ])
     #expect([head.look.height, head.look.face, head.look.gap, head.look.mark, head.look.chevron, head.look.tap] == [L.height, L.face, L.gap, L.mark, L.chevron, L.tap])
+    let menu = head.look.menu
+    #expect([menu.row, menu.pad, menu.inset, menu.head, menu.corner] == [L.Menu.row, L.Menu.pad, L.Menu.inset, L.Menu.head, L.Menu.corner])
   }
 }

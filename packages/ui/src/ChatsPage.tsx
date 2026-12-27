@@ -15,7 +15,7 @@ import { createPortal } from "react-dom";
 
 import { AnimatePresence, LayoutGroup, m } from "motion/react";
 import { CHAT_HEAD_WORDS, fileRef, runningTail, timeWords, stepMechanics, summarizeAction, timeMarks, type UndoTurn } from "@kos/shared";
-import { announce, backIn, BrowserRecognizer, dictated, browserSpeech, ChatFlags, ChatHeadButton, COMPOSER_ROWS, type Crumb, fromFoot, GrowMore, heldItems, HEARD_MARK_ID, type HeardMark, HoldMore, keptInChat, Menu, MenuFacts, type MenuItem, MessageBox, micAccess, NavIcon, NotFound, type OverflowItem, PageBar, rise, showAt, showWaiting, stoppingWords, toast, TranscriptLoading, Unconfirmed, type Recognizer, useAutoGrow, useBoxVoice, useGrowing, useHeardBox, wordsIn, newDrafts, useHeldMenu, VoiceNote, useSheetDrag, useSheetMode, useStopping, Waiting } from "@kos/kit";
+import { announce, backIn, BrowserRecognizer, dictated, browserSpeech, ChatFlags, ChatHeadButton, COMPOSER_ROWS, type Crumb, fromFoot, GrowMore, heldItems, HEARD_MARK_ID, type HeardMark, HoldMore, keptInChat, Menu, MenuFacts, type MenuItem, MessageBox, micAccess, NavIcon, NotFound, type OverflowItem, PageBar, type PageStatus, rise, showAt, showWaiting, stoppingWords, toast, TranscriptLoading, Unconfirmed, type Recognizer, useAutoGrow, useBoxVoice, useGrowing, useHeardBox, wordsIn, newDrafts, useHeldMenu, VoiceNote, useSheetDrag, useSheetMode, useStopping, Waiting } from "@kos/kit";
 import { keep, peek } from "./resource.js";
 import { voiceConsent } from "./voiceconsent.js";
 import { ArchiveIcon, type BlockActions, Chips, Field, MessageTime, SearchField, SheetFoot, When, Timed, TimeLine, card, ChevronLeft, CloseIcon, ComposeIcon, CopyIcon, Count, ease, EditIcon, EmptyState, Face, faceLookOf, ForkIcon, HashIcon, IconButton, KOS_SEED, listItem, Markdown, MentionNames, moodOf, MoreIcon, PanelIcon, RefChip, spring, stagger, StatusDot, useFocusTrap, useKosLook, useOverlayScroll, WorkingDots, WrenchIcon } from "@kos/kit";
@@ -2596,20 +2596,17 @@ export function ChatsPage({
                 else if (within !== undefined) crumbs.push({ label: projectName(within), href: hrefFor({ name: "project", slug: within }) });
                 const line = chatLine(active, projects);
                 const waiting = waitingOn.has(active.id) || active.activity === "needs-you";
-                // One chip, by what matters most: it waits on you, it failed, it read text you did not write (its trust is in the card), it browses. That it works is said at the thread's foot.
+                // What wants the owner: it waits on you, or it failed. That it works is said at the thread's foot.
                 // A blob's own thread says the blob's state, as its list row and panel do.
                 const blobStatus = agent && active.id === agentThread?.id && blobBar?.chip ? blobBar.chip : undefined;
-                const status = blobStatus
-                  ? blobStatus
-                  : waiting
-                  ? ({ tone: "needs" } as const)
-                  : active.activity === "error"
-                    ? ({ tone: "failed" } as const)
-                    : active.tainted
-                      ? ({ tone: "warn", word: CHAT_HEAD_WORDS.outside, opensDetails: true } as const)
-                      : active.browsing
-                        ? ({ tone: "live", word: "Browsing", opensDetails: true } as const)
-                        : undefined;
+                const wants: PageStatus | undefined = blobStatus ?? (waiting ? { tone: "needs" } : active.activity === "error" ? { tone: "failed" } : undefined);
+                // Beside it, never lost to it: it read text you did not write, or it browses, each with its action in the card.
+                const reads: PageStatus | undefined = active.tainted
+                  ? { tone: "warn", word: CHAT_HEAD_WORDS.outside, opensDetails: true }
+                  : active.browsing
+                    ? { tone: "live", word: "Browsing", opensDetails: true }
+                    : undefined;
+                const status = [wants, reads].filter((s) => s !== undefined);
                 const { verbs, rows, canRename } = headMenuOf(active);
                 const trust = (): Promise<unknown> => api.trustChat(active.id).then(() => onChanged());
                 const title = active.kind === "project" ? "Orchestrator" : active.title;
@@ -2639,7 +2636,6 @@ export function ChatsPage({
                       back={projectBack}
                       {...(headChats ? { chats: headChats } : {})}
                       onWaiting={() => showWaiting(boxRef.current)}
-                      read={active.tainted}
                       onTrust={() => trust().catch((err: unknown) => void toast.error(err))}
                       held={{ id: active.id, menu: heldHead }}
                     >
@@ -2660,7 +2656,7 @@ export function ChatsPage({
                         <Face seed={active.role} size={18} mood={moodOf(active.activity)} label="" />
                       ) : undefined
                     }
-                    {...(status ? { status } : {})}
+                    status={status}
                     {...(line ? { hint: line } : {})}
                     // Its history holds text you did not write, and a browsing grant that covers it: flags with their meaning, and their actions.
                     details={{ children: <ChatFlags key={active.id} tainted={active.tainted} browsing={active.browsing} onTrust={trust} onEndBrowsing={() => endBrowsing(active)} /> }}

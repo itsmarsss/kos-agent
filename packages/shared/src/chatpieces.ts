@@ -48,11 +48,12 @@ export const CHAT_HEAD_WORDS = {
   newChat: "New chat",
   outside: "Read outside text",
   waiting: "waiting on you",
+  trust: "Trust this chat again",
   noChats: "None yet",
   loadingChats: "Loading your chats",
 } as const;
 
-/** CSS px or points at the standard text size: the bar, KOS's face, the two lines (size over line height), the gap between face and words, a mark's icon, its count, and what a finger presses. */
+/** CSS px or points at the standard text size: the bar, KOS's face, the two lines (size over line height), the gap between face and words, a mark's icon, its count, what a finger presses, and the marks' menu (its words; a row under a pointer, `tap` on a phone; the air round the rows, in a row and over the heading; its corner). */
 export const CHAT_HEAD_LOOK = {
   height: 56,
   face: 32,
@@ -63,6 +64,7 @@ export const CHAT_HEAD_LOOK = {
   count: 13,
   chevron: 13,
   tap: 44,
+  menu: { size: 13, row: 30, pad: 3, inset: 9, head: 6, corner: 10 },
 } as const;
 
 const LINES: Record<ChatLink, { line: string; tone: ChatHeadTone; under: string | null }> = {

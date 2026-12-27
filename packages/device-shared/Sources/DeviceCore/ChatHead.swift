@@ -57,6 +57,7 @@ public enum ChatHead {
     public static let newChat = "New chat"
     public static let outside = "Read outside text"
     public static let waiting = "waiting on you"
+    public static let trust = "Trust this chat again"
     public static let noChats = "None yet"
     public static let loadingChats = "Loading your chats"
   }
@@ -69,6 +70,16 @@ public enum ChatHead {
     public static let mark = 14.0
     public static let chevron = 13.0
     public static let tap = 44.0
+
+    /// The marks' menu: its words `KOSType.dense`; a row under a pointer, `tap` on a phone; the air round the rows, in a
+    /// row and over the heading; its corner.
+    public enum Menu {
+      public static let row = 30.0
+      public static let pad = 3.0
+      public static let inset = 9.0
+      public static let head = 6.0
+      public static let corner = 10.0
+    }
   }
 
   /// Out of KOS's reach it says that alone: what waited or was read may not be so any more.

@@ -49,7 +49,7 @@ extension RenderTests {
     both.chat.readOutside(true)
     try render("head-card", only: ["430"]) {
       VStack(spacing: 0) {
-        ChatHeadBar(both.chat, open: false, chats: {}, waiting: {}, card: true) { ChatHeadButton(symbol: "square.and.pencil", label: "New chat") {} }
+        ChatHeadBar(both.chat, open: false, rows: ChatHead.Look.tap, chats: {}, waiting: {}, card: true) { ChatHeadButton(symbol: "square.and.pencil", label: "New chat") {} }
         Hairline()
         Spacer()
       }

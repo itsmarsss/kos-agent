@@ -229,11 +229,11 @@ describe.skipIf(!CHROME)("a chat's header on the dashboard, in a real Chrome", (
       }
     }, 120_000);
 
-  it("opens the marks' card, the held name's verbs and the chats from the foot", async () => {
+  it("opens the marks' menu, the held name's verbs and the chats from the foot", async () => {
     for (const as of ["dark", "light"]) {
       await show("both", 380, as);
       await press(".chat-head-marks");
-      expect(await value<string>(`document.querySelector(".details-card").innerText`)).toContain("Trust this chat again");
+      expect(await value<string[]>(`[...document.querySelectorAll(".kos-menu-head, .kos-menu-row")].map((e) => e.textContent + " " + (e.matches("button") ? Math.round(e.getBoundingClientRect().height) : ""))`)).toEqual(["Read outside text ", "Trust this chat again 44", "2 waiting on you 44"]);
       await shoot(`dash-380-card-${as}`);
       await show("outside", 380, as);
       await press(".chat-head-open", 700);
@@ -250,18 +250,24 @@ describe.skipIf(!CHROME)("a chat's header on the dashboard, in a real Chrome", (
     }
   }, 120_000);
 
-  it("keeps a desk's bar, with a chip only for what wants the owner, and the facts under the ⋯", async () => {
-    const chips: Partial<Record<keyof typeof SCENES, string>> = { needs: "Needs you", both: "Needs you", outside: "Read outside text", long: "Read outside text" };
+  it("keeps a desk's bar, with a chip only for what wants the owner, one never hiding the other, and the facts under the ⋯", async () => {
+    const chips: Partial<Record<keyof typeof SCENES, string>> = { needs: "Needs you", both: "Needs you, Read outside text", outside: "Read outside text", long: "Needs you, Read outside text" };
     for (const name of Object.keys(SCENES) as (keyof typeof SCENES)[]) {
       for (const as of SHOTS ? ["dark", "light"] : ["dark"]) {
         await show(name, 1280, as);
-        const got = await value<{ title: string; chip: string; pill: number }>(`({ title: document.querySelector(".chats-view-head h1").textContent, chip: document.querySelector(".chats-view-head .status-chip")?.textContent ?? "", pill: document.querySelector(".host-banner--away")?.getBoundingClientRect().width ?? 0 })`);
+        const got = await value<{ title: string; chip: string; pill: number }>(`({ title: document.querySelector(".chats-view-head h1").textContent, chip: [...document.querySelectorAll(".chats-view-head .status-chip")].map((c) => c.textContent).join(", "), pill: document.querySelector(".host-banner--away")?.getBoundingClientRect().width ?? 0 })`);
         expect(got.title).toContain(EXPECTED[name].name);
-        if (name !== "long") expect(got.chip, name).toBe(chips[name] ?? "");
+        expect(got.chip, name).toBe(chips[name] ?? "");
         expect(got.pill).toBeLessThanOrEqual(1);
         await shoot(`dash-1280-${name}-${as}`);
       }
     }
+    // Trust, beside an ask that waits.
+    await show("both", 1280);
+    await value(`(document.querySelector(".chats-view-head button.status-chip--warn").click(), true)`);
+    await until(`document.querySelector(".details-card")?.innerText.includes("Trust this chat again")`);
+    await pause(400);
+    await shoot("dash-1280-trust-dark");
     await show("rest", 1280);
     await value(`(document.querySelector(".page-bar-more").click(), true)`);
     await until(`!!document.querySelector(".kos-menu-facts")`);

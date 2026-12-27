@@ -91,12 +91,12 @@ describe.skipIf(!READY)("the side panel's header", () => {
     await settles(HEAD, ["KOS", NAME, "Read outside text"], "outside text");
     await shoot("outside");
 
-    // The globe's card: the chat trusted again, by the command every surface has.
+    // The globe's menu: the chat trusted again, by the command every surface has.
     const marks = await read<{ x: number; y: number }>(`(() => { const r = document.querySelector(".chat-head-marks").getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
     for (const type of ["mousePressed", "mouseReleased"]) await devtools.send("Input.dispatchMouseEvent", { type, ...marks, button: "left", clickCount: 1 }, panel);
-    await settles(`document.querySelector(".details-card")?.innerText.replace(/\\s+/g, " ").trim() ?? ""`, "Read outside text Trust this chat again", "the card");
+    await settles(`document.querySelector(".kos-menu")?.innerText.replace(/\\s+/g, " ").trim() ?? ""`, "Read outside text Trust this chat again", "the menu");
     await shoot("card");
-    await read(`document.querySelector(".details-card .btn").click()`);
+    await read(`document.querySelector(".kos-menu-row").click()`);
     await until(() => events.some((e) => e.name === "chat.send" && e.data["text"] === "/trust"));
     await show({ notice: { text: "This chat is trusted again.", said: "/trust" } });
     await settles(HEAD, ["KOS", NAME, ""], "trusted again");

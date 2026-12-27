@@ -38,10 +38,11 @@ extension BlobMood {
 /// A chat's header in KOS for Mac and KOS for iPhone, as `ChatHead` draws it on the dashboard's phone and in KOS for
 /// Chrome: KOS's face; who is on the other end, or why they are not, with what waits on the owner and whether the chat
 /// read outside text as amber marks beside it; and the chat's name under that, which opens the chats. What it says in
-/// each state is `ChatHead.row`. Its view wears `menuCardHost()`, where the marks' card is drawn.
+/// each state is `ChatHead.row`. Its view wears `menuCardHost()`, where the marks' menu is drawn.
 public struct ChatHeadBar<Who: View, Acts: View>: View {
   @ObservedObject private var chat: ChatModel
   private let open: Bool
+  private let rows: Double
   private let chats: () -> Void
   private let waiting: () -> Void
   private let who: ((ChatHead.Row) -> Who)?
@@ -49,14 +50,15 @@ public struct ChatHeadBar<Who: View, Acts: View>: View {
   @State private var card: Bool
   @State private var hovering = false
 
-  /// `open`: the chats are up. `waiting` brings what waits on the owner into sight. `who` is drawn for line one's words,
-  /// where there are several KOS to choose from. `card`: the marks' card is up from the first, for a picture. `acts` are the
+  /// `open`: the chats are up. `rows` is how tall a row of the marks' menu is: `tap` on a phone. `waiting` brings what waits on the owner into sight. `who` is drawn for line one's words,
+  /// where there are several KOS to choose from. `card`: the marks' menu is up from the first, for a picture. `acts` are the
   /// buttons at its end.
   public init(
-    _ chat: ChatModel, open: Bool, chats: @escaping () -> Void, waiting: @escaping () -> Void, who: ((ChatHead.Row) -> Who)?, card: Bool = false, @ViewBuilder acts: () -> Acts
+    _ chat: ChatModel, open: Bool, rows: Double = ChatHead.Look.Menu.row, chats: @escaping () -> Void, waiting: @escaping () -> Void, who: ((ChatHead.Row) -> Who)?, card: Bool = false, @ViewBuilder acts: () -> Acts
   ) {
     self.chat = chat
     self.open = open
+    self.rows = rows
     self.chats = chats
     self.waiting = waiting
     self.who = who
@@ -70,7 +72,7 @@ public struct ChatHeadBar<Who: View, Acts: View>: View {
     let row = ChatHead.row(chat.headState)
     HStack(spacing: 0) {
       HStack(spacing: Look.gap) {
-        KOSFace(size: Look.face, mood: BlobMood(row.face), look: chat.face).allowsHitTesting(false)
+        KOSFace(size: Look.face, mood: BlobMood(row.face), look: chat.face, bang: row.hand == 0).allowsHitTesting(false)
         VStack(alignment: .leading, spacing: 0) {
           HStack(spacing: 7) {
             if let who { who(row) } else { ChatHeadLine(row) }
@@ -86,7 +88,7 @@ public struct ChatHeadBar<Who: View, Acts: View>: View {
       // The whole of face and words is one press, under what is drawn on it.
       .background { if chat.usable { opener(row) } }
       // Under all of it, the chat's name still in sight.
-      .menuCard(ChatHead.Words.outside, isOpen: $card) { offered(row) }
+      .menuCard(ChatHead.Words.outside, isOpen: $card, snug: true) { offered(row) }
       acts
     }
     .padding(.leading, 16)
@@ -151,29 +153,30 @@ public struct ChatHeadBar<Who: View, Acts: View>: View {
     .accessibilityLabel([row.hand > 0 ? waits(row) : nil, row.globe ? ChatHead.Words.outside : nil].compactMap { $0 }.joined(separator: ", "))
   }
 
-  /// The marks' card: the chat trusted again, and to what waits.
+  /// The marks' menu: the chat trusted again, and to what waits.
   private func offered(_ row: ChatHead.Row) -> some View {
     VStack(alignment: .leading, spacing: 1) {
-      Text(ChatHead.Words.outside).font(.kos(.detail)).foregroundStyle(Theme.muted).padding(.horizontal, 8).padding(.vertical, 6)
-      MenuRow(height: Self.rowHeight) { card = false; chat.say("/trust") } content: { _ in Text("Trust this chat again").font(.kos(Self.rowType)) }
-      if row.hand > 0 { MenuRow(height: Self.rowHeight) { card = false; waiting() } content: { _ in Text(waits(row)).font(.kos(Self.rowType)) } }
+      Text(ChatHead.Words.outside).font(.kos(.dense)).foregroundStyle(Theme.muted).padding(.horizontal, Look.Menu.inset).padding(.vertical, Look.Menu.head)
+        // The menu's own name to VoiceOver.
+        .accessibilityHidden(true)
+      verb(ChatHead.Words.trust) { chat.say("/trust") }
+      if row.hand > 0 { verb(waits(row), act: waiting) }
     }
-    .padding(4)
+    .padding(Look.Menu.pad)
     .fixedSize()
   }
 
-  #if os(iOS)
-  private static var rowHeight: CGFloat { 44 }
-  private static var rowType: KOSType { .body }
-  #else
-  private static var rowHeight: CGFloat { 30 }
-  private static var rowType: KOSType { .control }
-  #endif
+  private func verb(_ words: String, act: @escaping () -> Void) -> some View {
+    MenuRow(height: rows, inset: Look.Menu.inset) {
+      card = false
+      act()
+    } content: { _ in Text(words).font(.kos(.dense)) }
+  }
 }
 
 extension ChatHeadBar where Who == EmptyView {
-  public init(_ chat: ChatModel, open: Bool, chats: @escaping () -> Void, waiting: @escaping () -> Void, card: Bool = false, @ViewBuilder acts: () -> Acts) {
-    self.init(chat, open: open, chats: chats, waiting: waiting, who: nil, card: card, acts: acts)
+  public init(_ chat: ChatModel, open: Bool, rows: Double = ChatHead.Look.Menu.row, chats: @escaping () -> Void, waiting: @escaping () -> Void, card: Bool = false, @ViewBuilder acts: () -> Acts) {
+    self.init(chat, open: open, rows: rows, chats: chats, waiting: waiting, who: nil, card: card, acts: acts)
   }
 }
 

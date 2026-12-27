@@ -30,7 +30,7 @@ public struct ChatScreen: View {
 
   public var body: some View {
     VStack(spacing: 0) {
-      ChatHeadBar(chat, open: sheet == .chats, chats: { open(.chats) }, waiting: { if !chat.asks.isEmpty { open(.ask) } }) {
+      ChatHeadBar(chat, open: sheet == .chats, rows: ChatHead.Look.tap, chats: { open(.chats) }, waiting: { if !chat.asks.isEmpty { open(.ask) } }) {
         SpeakerOff(reader: phone.reader, voice: phone.voice)
         ChatHeadButton(symbol: "square.and.pencil", label: ChatHead.Words.newChat) { chat.say("/new") }.disabled(!chat.usable)
       }

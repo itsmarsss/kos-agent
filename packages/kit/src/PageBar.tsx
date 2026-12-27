@@ -99,6 +99,16 @@ export const NARROW_BAR = 560;
 const HOLD_MS = 500;
 const FOCUSABLE = "a[href], button:not([disabled]), input:not([disabled]), select, textarea, [tabindex]:not([tabindex='-1'])";
 
+/** A page's state, as a chip by its title. */
+export interface PageStatus {
+  tone: StatusTone;
+  word?: string;
+  /** The chip is a button that opens the details card, where the state's actions are (a chat's outside-text warning). */
+  opensDetails?: boolean;
+  /** The chip is a button that goes to what the state asks for on the page itself. */
+  onPress?: () => void;
+}
+
 export interface PageBarProps {
   title: string;
   /** A mark before the title: an artifact's kind, a chat's face. */
@@ -113,8 +123,8 @@ export interface PageBarProps {
   back?: { label: string; onBack: () => void };
   /** The page's own control before the crumbs (the chats' list toggle). */
   lead?: ReactNode;
-  /** `opensDetails`: the chip is a button that opens the details card, where the state's actions are (a chat's outside-text warning). */
-  status?: { tone: StatusTone; word?: string; opensDetails?: boolean; /** The chip is a button that goes to what the state asks for on the page itself. */ onPress?: () => void };
+  /** Two only where neither may hide the other: a chat waits on you, and it read outside text. One of them opens the details. */
+  status?: PageStatus | readonly PageStatus[];
   details?: PageDetails;
   /** The title opens nothing: only the chip does, its card hung from it (a chat, whose facts are in its ⋯). */
   titleStill?: boolean;
@@ -139,6 +149,7 @@ export function PageBar(props: PageBarProps): ReactElement {
   const shell = useContext(PageBarShell);
   const bar = useRef<HTMLElement | null>(null);
   const chip = useRef<HTMLButtonElement>(null);
+  const states = [props.status ?? []].flat();
   const narrow = useNarrow(bar);
   const stuck = useStuck(bar);
   const [renaming, setRenaming] = useState(false);
@@ -177,8 +188,10 @@ export function PageBar(props: PageBarProps): ReactElement {
         ) : (
           <Title title={title} mark={props.mark} count={props.count} hint={props.hint} details={props.titleStill ? undefined : details} open={cardOpen} setOpen={setCardOpen} onRename={onRename ? () => setRenaming(true) : undefined} />
         )}
-        {/* The one state that asks for attention, right after what it is about; one that says more in the details opens them. */}
-        {props.status && <StatusChip ref={chip} tone={props.status.tone} word={props.status.word} {...(props.status.onPress ? { onOpen: props.status.onPress, inPage: true } : props.status.opensDetails && details ? { onOpen: () => setCardOpen(true) } : {})} />}
+        {/* The state that asks for attention, right after what it is about; one that says more in the details opens them. */}
+        {states.map((s) => (
+          <StatusChip key={s.word ?? s.tone} ref={s.opensDetails ? chip : undefined} tone={s.tone} word={s.word} {...(s.onPress ? { onOpen: s.onPress, inPage: true } : s.opensDetails && details ? { onOpen: () => setCardOpen(true) } : {})} />
+        ))}
         {props.titleStill && details && <DetailsCard open={cardOpen} onClose={() => setCardOpen(false)} anchor={chip} title={title} details={details} />}
         {props.beside && <span className="page-bar-beside">{props.beside}</span>}
       </div>
@@ -341,20 +354,20 @@ function Title({ title, mark, count, hint, details, open, setOpen, onRename }: {
  * Enter or Space; the focus goes in, Escape or a press away shuts it and the
  * focus goes back to the title.
  */
-export function DetailsCard({ id, open, onClose, anchor, under = anchor, title, details }: { id?: string; open: boolean; onClose: () => void; anchor: RefObject<HTMLElement | null>; under?: RefObject<HTMLElement | null>; title: string; details: PageDetails }): ReactElement {
-  return createPortal(<AnimatePresence>{open && <DetailsBox id={id} onClose={onClose} anchor={anchor} under={under} title={title} details={details} />}</AnimatePresence>, document.body);
+export function DetailsCard({ id, open, onClose, anchor, title, details }: { id?: string; open: boolean; onClose: () => void; anchor: RefObject<HTMLElement | null>; title: string; details: PageDetails }): ReactElement {
+  return createPortal(<AnimatePresence>{open && <DetailsBox id={id} onClose={onClose} anchor={anchor} title={title} details={details} />}</AnimatePresence>, document.body);
 }
 
-function DetailsBox({ id, onClose, anchor, under, title, details }: { id: string | undefined; onClose: () => void; anchor: RefObject<HTMLElement | null>; under: RefObject<HTMLElement | null>; title: string; details: PageDetails }): ReactElement {
+function DetailsBox({ id, onClose, anchor, title, details }: { id: string | undefined; onClose: () => void; anchor: RefObject<HTMLElement | null>; title: string; details: PageDetails }): ReactElement {
   const box = useRef<HTMLDivElement>(null);
   const [spot, setSpot] = useState<{ left: number; top: number } | null>(null);
   useDismiss(true, onClose, { inside: [box, anchor], escape: false });
   useLayoutEffect(() => {
     const el = box.current;
     if (!el) return;
-    const place = menuPlace({ width: el.offsetWidth, height: el.offsetHeight }, under.current?.getBoundingClientRect() ?? null, undefined, "below", "start");
+    const place = menuPlace({ width: el.offsetWidth, height: el.offsetHeight }, anchor.current?.getBoundingClientRect() ?? null, undefined, "below", "start");
     setSpot({ left: place.left, top: place.top });
-  }, [under]);
+  }, [anchor]);
   const placed = spot !== null;
   useLayoutEffect(() => {
     if (!placed) return;

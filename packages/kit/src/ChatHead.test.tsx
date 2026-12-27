@@ -37,18 +37,27 @@ describe("a chat's header", () => {
     draw({ waiting: 2 }, { onWaiting });
     fireEvent.click(screen.getByRole("button", { name: "2 waiting on you" }));
     expect(onWaiting).toHaveBeenCalledOnce();
-    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByRole("menu")).toBeNull();
   });
 
-  it("offers trust from the globe, with what was read and what waits, and shuts once it is trusted", async () => {
-    const onTrust = vi.fn(async () => undefined);
+  it("leaves the blob's ! out while the hand says it", () => {
+    const { container, rerender } = draw({ waiting: 1 });
+    expect(container.querySelector(".blob--needs-you")).not.toBeNull();
+    expect(container.querySelector('[data-part="mark"]')).toBeNull();
+    rerender(<ChatHead state={{ ...REST, held: true }} name="Friday launch checklist" />);
+    expect(container.querySelector('[data-part="mark"]')?.textContent).toBe("!");
+  });
+
+  it("opens one menu from the globe: trust, then what waits, and shuts at a choice", async () => {
+    const onTrust = vi.fn();
     const onWaiting = vi.fn();
-    draw({ waiting: 1, outside: true }, { onTrust, onWaiting, read: "After reading: a page on flights.example" });
+    draw({ waiting: 1, outside: true }, { onTrust, onWaiting });
     fireEvent.click(screen.getByRole("button", { name: "1 waiting on you, Read outside text" }));
-    expect(screen.getByRole("dialog").textContent).toContain("After reading: a page on flights.example");
+    const menu = screen.getByRole("menu", { name: "Read outside text" });
+    expect([...menu.querySelectorAll('.kos-menu-head, [role="menuitem"]')].map((e) => e.textContent)).toEqual(["Read outside text", "Trust this chat again", "1 waiting on you"]);
     expect(onWaiting).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Trust this chat again" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    fireEvent.click(screen.getByRole("menuitem", { name: "Trust this chat again" }));
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
     expect(onTrust).toHaveBeenCalledOnce();
   });
 
@@ -59,6 +68,7 @@ describe("a chat's header", () => {
     // A step of the scale, at its size at a desk (ui/src/styles.css, browser-extension/static/kos.css).
     const STEPS = { "--text-base": 13, "--text-lg": 15 } as const;
     const size = (selector: string): number => STEPS[/font-size: var\((--text-\w+)\)/.exec(rule(selector))![1] as keyof typeof STEPS];
+    const MENUS = ".kos-menu, .sel-menu, .box-menu, .artifact-view-menu";
     expect(px(".chat-head", "height")).toBe(LOOK.height);
     expect(px(".chat-head-who", "gap")).toBe(LOOK.gap);
     expect(px(".chat-head-who", "height")).toBe(LOOK.tap);
@@ -67,5 +77,9 @@ describe("a chat's header", () => {
     expect(size(".chat-head-marks")).toBe(LOOK.count);
     expect(px(".chat-head-marks::after", "height")).toBe(LOOK.tap);
     expect(px(".chat-head .chat-head-btn", "width")).toBe(LOOK.tap);
+    expect([px(".kos-menu-row", "min-height"), /padding: (.*?);/.exec(rule(".kos-menu-row"))![1]]).toEqual([LOOK.menu.row, `5px ${LOOK.menu.inset}px`]);
+    expect(/padding: (.*?);/.exec(rule(".kos-menu-head"))![1]).toBe(`${LOOK.menu.head}px ${LOOK.menu.inset}px`);
+    expect([px(MENUS, "padding"), size(MENUS)]).toEqual([LOOK.menu.pad, LOOK.menu.size]);
+    expect(rule(MENUS)).toContain("border-radius: var(--r-md)");
   });
 });
