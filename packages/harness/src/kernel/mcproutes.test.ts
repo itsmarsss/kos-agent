@@ -73,6 +73,7 @@ interface Listed {
 describe("a server's token, from the dashboard", () => {
   let root: string;
   let vaultDir: string;
+  let home: string;
   let vault: Vault;
   let kernel: Kernel;
   let mail: Awaited<ReturnType<typeof mailServer>>;
@@ -99,6 +100,9 @@ describe("a server's token, from the dashboard", () => {
   beforeEach(async () => {
     root = mkdtempSync(join(tmpdir(), "kos-mcproutes-"));
     vaultDir = mkdtempSync(join(tmpdir(), "kos-mcproutes-vault-"));
+    // The record of approved servers is one file in the home, which the run's other workers write too.
+    home = mkdtempSync(join(tmpdir(), "kos-mcproutes-home-"));
+    vi.stubEnv("HOME", home);
     vault = new Vault({ dir: vaultDir });
     const secrets = new SecretsRegistry();
     secrets.attachVault(vault);
@@ -112,7 +116,8 @@ describe("a server's token, from the dashboard", () => {
     kernel.close();
     await mail.close();
     vi.restoreAllMocks();
-    for (const dir of [root, vaultDir]) rmSync(dir, { recursive: true, force: true });
+    vi.unstubAllEnvs();
+    for (const dir of [root, vaultDir, home]) rmSync(dir, { recursive: true, force: true });
   });
 
   it("goes into the vault bound to that server, and to no file, log or answer", async () => {
