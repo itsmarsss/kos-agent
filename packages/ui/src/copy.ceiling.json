@@ -34,7 +34,7 @@
   "packages/ui/src/HandoffForm.tsx": [21, 0],
   "packages/ui/src/HistoryPage.tsx": [70, 0],
   "packages/ui/src/HomePanels.tsx": [96, 0],
-  "packages/ui/src/HostBanner.tsx": [11, 0],
+  "packages/ui/src/HostBanner.tsx": [6, 0],
   "packages/ui/src/InboxDecided.tsx": [6, 0],
   "packages/ui/src/InboxPage.tsx": [30, 0],
   "packages/ui/src/InboxPanes.tsx": [39, 0],

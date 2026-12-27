@@ -101,9 +101,31 @@ struct VoiceModelTests {
     model.release()
     #expect(model.state == .finishing)
     try await until("waits for a last result") { sleeps.pending.contains(.seconds(1.5)) }
+    let before = speech.cancelled
     sleeps.fire(.seconds(1.5))
     try await until("sent") { heard.sent == ["close it"] }
-    #expect(speech.starts == 2)
+    // Given up on, the recognizer is let go too: nothing of it listens on.
+    #expect(speech.starts == 2 && speech.cancelled == before + 1)
+  }
+
+  /// Hands-free, a recognizer whose last words never come is let go of and begun again: it goes on listening.
+  @Test func handsFreeListensOnPastARecognizerGivenUpOn() async throws {
+    let (model, speech, sleeps, heard) = voice()
+    model.startHandsFree()
+    try await until("listening") { model.state == .listening }
+    speech.say("water the plants")
+    try await until("the pause") { sleeps.pending.contains(.seconds(1.6)) }
+    let before = speech.cancelled
+    sleeps.fire(.seconds(1.6))
+    try await until("the last words' wait") { sleeps.pending.contains(.seconds(1.5)) }
+    sleeps.fire(.seconds(1.5))
+    try await until("listening again") { speech.starts == 2 && model.state == .listening }
+    #expect(heard.sent == ["water the plants"] && speech.cancelled == before + 1 && model.handsFree)
+    speech.say("and the ferns")
+    model.finish()
+    speech.say("and the ferns", final: true)
+    #expect(heard.sent == ["water the plants", "and the ferns"])
+    model.cancel()
   }
 
   /// A press sends by its hand, hands-free by none: what tells a device whether heard words may hand it back.
@@ -1334,6 +1356,53 @@ struct VoiceModelTests {
     for _ in 0..<5 { intake.take(buffer) }
     #expect(taken == 1)
   }
+
+  /// What the bars draw is the microphone's own: how loud the last buffer was, and nothing once it is closed.
+  @Test func theIntakeSaysHowLoudItIs() throws {
+    let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 16_000, channels: 1))
+    let buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 160))
+    let intake = AudioIntake { _ in }
+    func hear(_ peak: Float) {
+      buffer.frameLength = 160
+      for i in 0..<160 { buffer.floatChannelData![0][i] = i.isMultiple(of: 2) ? peak : -peak }
+      intake.take(buffer)
+    }
+    #expect(intake.level() == 0)
+    hear(0.25)
+    #expect(abs(intake.level() - 0.25) < 0.001)
+    hear(0)
+    #expect(intake.level() == 0)
+    hear(0.5)
+    intake.close()
+    #expect(intake.level() == 0)
+    hear(0.5)
+    #expect(intake.level() == 0)
+  }
+
+  /// The system hands over more than a step at once: each of the steps in it is heard as it was, one after another.
+  @Test func theIntakeTellsAStepFromTheNext() throws {
+    let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 16_000, channels: 2))
+    let buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 2_400))
+    buffer.frameLength = 2_400
+    for i in 0..<2_400 {
+      buffer.floatChannelData![0][i] = 0
+      // The second input's alone: a syllable, a gap, a syllable.
+      buffer.floatChannelData![1][i] = (800..<1_600).contains(i) ? 0 : 0.25
+    }
+    let intake = AudioIntake { _ in }
+    intake.take(buffer, at: 10)
+    #expect([10, 10.05, 10.1, 10.4].map { abs(intake.level(at: $0) - 0.25) < 0.001 } == [true, false, true, true])
+    #expect(intake.level(at: 10.07) == 0)
+  }
+
+  @Test func theBarsRiseWithTheMicrophoneAlone() {
+    let speech = FakeSpeech(), model = VoiceModel(recognizer: speech)
+    #expect(model.bars(at: 0).allSatisfy { $0 == VoiceBars.flat })
+    speech.level = 0.1
+    #expect(model.bars(at: 0.06)[0] > 10)
+    speech.level = 0
+    #expect(model.bars(at: 1.2).first.map { $0 < 4 } == true)
+  }
 }
 
 /// A microphone a test speaks into.
@@ -1347,6 +1416,7 @@ final class FakeSpeech: SpeechRecognizer {
   /// Set, it will not start, and says this.
   var refuses: String?
   var hold = SoundHold.none
+  var level = 0.0
   private(set) var freed: (() -> Void)?
 
   func onFree(_ free: @escaping () -> Void) { freed = free }

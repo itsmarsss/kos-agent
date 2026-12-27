@@ -95,7 +95,7 @@ struct ChatPicker: View {
           }
         }
         if chat.chats.isEmpty {
-          Text("Loading your chats").font(.kos(.dense)).foregroundStyle(Theme.faint)
+          Text(chat.listed ? ChatHead.Words.noChats : ChatHead.Words.loadingChats).font(.kos(.dense)).foregroundStyle(Theme.faint)
         }
         ForEach(Self.groups(chat.chats), id: \.title) { group in
           KOSSection(group.title, trailing: {

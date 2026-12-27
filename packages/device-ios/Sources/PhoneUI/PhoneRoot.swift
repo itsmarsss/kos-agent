@@ -42,14 +42,14 @@ public struct PhoneRoot: View {
   }
 }
 
-/// A pairing link opened while paired: the pairing screen over the chat, from the ask to replace the pairing
+/// A pairing link opened while paired, or Pair again pressed: the pairing screen over the chat, from the ask to replace the pairing
 /// to the pairing made, or what went wrong. Put away, nothing of it is sent.
 private struct Repairing: ViewModifier {
   @ObservedObject var flow: PairingFlow
   let problem: String?
 
   func body(content: Content) -> some View {
-    content.sheet(isPresented: Binding(get: { flow.underway || flow.error != nil }, set: { if !$0 { flow.dismiss() } })) {
+    content.sheet(isPresented: Binding(get: { flow.shown }, set: { if !$0 { flow.dismiss() } })) {
       PairingScreen(flow: flow, problem: problem)
         .background(Theme.bg.ignoresSafeArea())
         .presentationDetents([.large])

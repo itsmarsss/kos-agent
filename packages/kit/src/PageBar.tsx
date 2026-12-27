@@ -99,6 +99,16 @@ export const NARROW_BAR = 560;
 const HOLD_MS = 500;
 const FOCUSABLE = "a[href], button:not([disabled]), input:not([disabled]), select, textarea, [tabindex]:not([tabindex='-1'])";
 
+/** A page's state, as a chip by its title. */
+export interface PageStatus {
+  tone: StatusTone;
+  word?: string;
+  /** The chip is a button that opens the details card, where the state's actions are (a chat's outside-text warning). */
+  opensDetails?: boolean;
+  /** The chip is a button that goes to what the state asks for on the page itself. */
+  onPress?: () => void;
+}
+
 export interface PageBarProps {
   title: string;
   /** A mark before the title: an artifact's kind, a chat's face. */
@@ -113,9 +123,11 @@ export interface PageBarProps {
   back?: { label: string; onBack: () => void };
   /** The page's own control before the crumbs (the chats' list toggle). */
   lead?: ReactNode;
-  /** `opensDetails`: the chip is a button that opens the details card, where the state's actions are (a chat's outside-text warning). */
-  status?: { tone: StatusTone; word?: string; opensDetails?: boolean; /** The chip is a button that goes to what the state asks for on the page itself. */ onPress?: () => void };
+  /** Two only where neither may hide the other: a chat waits on you, and it read outside text. One of them opens the details. */
+  status?: PageStatus | readonly PageStatus[];
   details?: PageDetails;
+  /** The title opens nothing: only the chip does, its card hung from it (a chat, whose facts are in its ⋯). */
+  titleStill?: boolean;
   /** Where the page allows it: a double click on the title, or Rename in ⋯, edits it in place. */
   onRename?: (title: string) => void | Promise<void>;
   search?: PageSearch;
@@ -136,6 +148,8 @@ export function PageBar(props: PageBarProps): ReactElement {
   const { title, crumbs = [], back, details, onRename, menu = [] } = props;
   const shell = useContext(PageBarShell);
   const bar = useRef<HTMLElement | null>(null);
+  const chip = useRef<HTMLButtonElement>(null);
+  const states = [props.status ?? []].flat();
   const narrow = useNarrow(bar);
   const stuck = useStuck(bar);
   const [renaming, setRenaming] = useState(false);
@@ -172,10 +186,13 @@ export function PageBar(props: PageBarProps): ReactElement {
         {renaming && onRename ? (
           <RenameField title={title} onRename={onRename} onDone={endRename} />
         ) : (
-          <Title title={title} mark={props.mark} count={props.count} hint={props.hint} details={details} open={cardOpen} setOpen={setCardOpen} onRename={onRename ? () => setRenaming(true) : undefined} />
+          <Title title={title} mark={props.mark} count={props.count} hint={props.hint} details={props.titleStill ? undefined : details} open={cardOpen} setOpen={setCardOpen} onRename={onRename ? () => setRenaming(true) : undefined} />
         )}
-        {/* The one state that asks for attention, right after what it is about; one that says more in the details opens them. */}
-        {props.status && <StatusChip tone={props.status.tone} word={props.status.word} {...(props.status.onPress ? { onOpen: props.status.onPress, inPage: true } : props.status.opensDetails && details ? { onOpen: () => setCardOpen(true) } : {})} />}
+        {/* The state that asks for attention, right after what it is about; one that says more in the details opens them. */}
+        {states.map((s) => (
+          <StatusChip key={s.word ?? s.tone} ref={s.opensDetails ? chip : undefined} tone={s.tone} word={s.word} {...(s.onPress ? { onOpen: s.onPress, inPage: true } : s.opensDetails && details ? { onOpen: () => setCardOpen(true) } : {})} />
+        ))}
+        {props.titleStill && details && <DetailsCard open={cardOpen} onClose={() => setCardOpen(false)} anchor={chip} title={title} details={details} />}
         {props.beside && <span className="page-bar-beside">{props.beside}</span>}
       </div>
       <div className="page-bar-acts">
@@ -284,7 +301,7 @@ function Title({ title, mark, count, hint, details, open, setOpen, onRename }: {
       <span className="page-bar-title-text">{title}</span>
       {count !== undefined && <Count n={count} />}
       {/* Seen, not read: the card it opens says the whole of it. */}
-      {hint && details && (
+      {hint && (
         <span className="page-bar-hint" aria-hidden="true">
           {hint}
         </span>
@@ -461,7 +478,7 @@ function RenameField({ title, onRename, onDone }: { title: string; onRename: (ti
 }
 
 /** Back, and on a long press (or a right click) the page's parents to go to instead. */
-function BackButton({ back, crumbs }: { back: { label: string; onBack: () => void }; crumbs: Crumb[] }): ReactElement {
+export function BackButton({ back, crumbs }: { back: { label: string; onBack: () => void }; crumbs: Crumb[] }): ReactElement {
   const button = useRef<HTMLButtonElement>(null);
   const [parents, setParents] = useState(false);
   const timer = useRef(0);

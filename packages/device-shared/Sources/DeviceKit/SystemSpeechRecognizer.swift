@@ -136,6 +136,8 @@ public final class SystemSpeechRecognizer: SpeechRecognizer {
   }
   #endif
 
+  public var level: Double { intake?.level() ?? 0 }
+
   public var hold: SoundHold {
     #if os(iOS)
     if interrupted { return AVAudioSession.sharedInstance().isOtherAudioPlaying ? .playing : .taken }

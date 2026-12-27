@@ -1,6 +1,5 @@
-import { askRisk, briefModel, KOS_SEED, timeMarks, writeRef, type AskView, type ChatMode } from "@kos/shared";
-import type { BlobMood } from "@kos/shared/blobmotion";
-import { AskCard, type BoxModel, BrowserRecognizer, browserSpeech, ChevronDown, Chips, Collapse, ComposeIcon, COMPOSER_ROWS, Countdown, ease, Elapsed, Face, GlobeIcon, HandIcon, HEARD_MARK_ID, type HeardHow, IconButton, KEPT_IN, keptInChat, Markdown, MessageBox, MessageTime, PageIcon, Pill, QuoteLine, type Recognizer, spring, StepPicture, StepsIcon, StepTime, type Stopping, stoppingWords, TimeLine, type Tone, useAutoGrow, useBoxVoice, useDismiss, useHeardBox, useOverlayScroll, useStopping, useTimeReveal, wordsIn, VOICE_WORDS, VoiceNote, type Words, WorkingDots } from "@kos/kit";
+import { askRisk, briefModel, CHAT_HEAD_WORDS, KOS_SEED, timeMarks, writeRef, type AskView, type ChatMode } from "@kos/shared";
+import { AskCard, type BoxModel, BrowserRecognizer, browserSpeech, ChatHead, ChatHeadButton, ChevronDown, Chips, Collapse, ComposeIcon, COMPOSER_ROWS, Countdown, ease, Elapsed, Face, GlobeIcon, HandIcon, HEARD_MARK_ID, type HeardHow, KEPT_IN, keptInChat, Markdown, MessageBox, MessageTime, PageIcon, Pill, QuoteLine, type Recognizer, showWaiting, spring, StepPicture, StepsIcon, StepTime, type Stopping, stoppingWords, TimeLine, type Tone, useAutoGrow, useBoxVoice, useDismiss, useHeardBox, useOverlayScroll, useStopping, useTimeReveal, wordsIn, VOICE_WORDS, VoiceNote, type Words, WorkingDots } from "@kos/kit";
 import { AnimatePresence, LazyMotion, MotionConfig, domMax, m } from "motion/react";
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode, type RefObject } from "react";
 import { flushSync } from "react-dom";
@@ -9,7 +8,7 @@ import { createRoot } from "react-dom/client";
 import { asked, DONE, EMPTY, FAILED, givenBackAsk, isCommand, isShown, notSent, PANEL_COMMANDS, sent, shown, statused, STEP, storyParts, unsentTaken, yourWords, type Approval, type Chat, type Extra, type Line, type Quote, type Step } from "./chat.js";
 import { pictureSrc, showable, type Pictured } from "./frames.js";
 import { GivenBack } from "./givenback.js";
-import { linkWords } from "./linkwords.js";
+import { chatLink, linkWords, needsPairing } from "./linkwords.js";
 import { lapsed } from "./waiting.js";
 import { canRecord, KosRecognizer, micRecording, voiceSource, type Recorded } from "./recognizers.js";
 import { isHidden } from "./settings.js";
@@ -95,7 +94,8 @@ function useChat(windowId: number | undefined, online: boolean): {
   shownOnce: boolean;
   /** This KOS never showed the chat: it has no side panel to talk to. */
   silent: boolean;
-  chats: ChatItem[];
+  /** The chats KOS said it has here; none until it has answered. */
+  chats: ChatItem[] | undefined;
   models: Models | undefined;
   reads: ReadAsk[];
   /** What the owner has selected on the page beside the panel, as it is now, and the page's site. */
@@ -139,7 +139,7 @@ function useChat(windowId: number | undefined, online: boolean): {
   const [error, setError] = useState("");
   const [shownOnce, setShownOnce] = useState(false);
   const [silent, setSilent] = useState(false);
-  const [chats, setChats] = useState<ChatItem[]>([]);
+  const [chats, setChats] = useState<ChatItem[]>();
   const [models, setModels] = useState<Models>();
   const [reads, setReads] = useState<ReadAsk[]>([]);
   const [selection, setSelection] = useState<Quote>(NO_QUOTE);
@@ -243,6 +243,7 @@ function useChat(windowId: number | undefined, online: boolean): {
           setShownOnce(false);
           setSilent(false);
           setModels(undefined);
+          setChats(undefined);
           setHears(false);
           return;
         }
@@ -671,42 +672,22 @@ function Panel(): ReactElement {
       },
     });
   }, [source, engine, transcribe, withdrawn]);
-  const mood: BlobMood = !online ? "asleep" : chat.asks.length || chat.consent || reads.length || chat.waiting || held ? "needs-you" : chat.working ? "working" : "idle";
+  /** What the owner is waited on for: the asks in the thread, or one shown somewhere else. */
+  const waiting = Math.max(chat.asks.length + (chat.consent ? 1 : 0) + reads.length, chat.waiting ? 1 : 0);
   return (
     <div className="panel">
-      <header className="chat-head">
-        <Face seed={KOS_SEED} size={30} mood={mood} drawing={k?.face} label="KOS" />
-        <div className="head-text">
-          <strong>KOS</strong>
-          {usable ? (
-            <button
-              ref={titleRef}
-              type="button"
-              className="chat-title"
-              aria-expanded={switching}
-              title="Switch chat"
-              onClick={() => {
-                if (!switching) say({ type: "list" });
-                setSwitching(!switching);
-              }}
-            >
-              <span>{chat.conversation ? chat.title : "A chat beside your tabs"}</span>
-              <m.span className="chev" animate={{ rotate: switching ? 180 : 0 }} transition={spring}>
-                <ChevronDown size={11} title="" />
-              </m.span>
-            </button>
-          ) : (
-            <span className="sub" title={k ? linkWords(k).detail : undefined}>
-              {!state?.kos.length ? "Not paired yet" : silent ? "This KOS cannot talk here yet" : k ? linkWords(k).word : "Connecting"}
-            </span>
-          )}
-        </div>
-        {state && state.kos.length > 1 && <KosPicker all={state.kos} chosen={kos} choose={(id) => (moving(), say({ type: "kos", id }))} />}
-        {usable && (
-          <IconButton label="New chat" onClick={() => (moving(), send("/new"))}>
-            <ComposeIcon size={14} title="" />
-          </IconButton>
-        )}
+      <ChatHead
+        state={{ link: !state ? "connecting" : !state.kos.length ? "unpaired" : silent && online ? "silent" : chatLink(k), working: chat.working, waiting, held, outside: chat.outside }}
+        name={chat.conversation ? chat.title : CHAT_HEAD_WORDS.newChat}
+        face={{ drawing: k?.face }}
+        {...(state && state.kos.length > 1 ? { who: (line: string, tone: string) => <KosPicker line={line} tone={tone} all={state.kos} chosen={kos} choose={(id) => (moving(), say({ type: "kos", id }))} /> } : {})}
+        {...(usable ? { chats: { open: switching, toggle: () => (switching || say({ type: "list" }), setSwitching(!switching)), ref: titleRef } } : {})}
+        onWaiting={() => showWaiting(document.querySelector(".thread"))}
+        onTrust={() => say({ type: "trust", ...forChat() })}
+      >
+        <ChatHeadButton label={CHAT_HEAD_WORDS.newChat} disabled={!usable} onClick={() => (moving(), send("/new"))}>
+          <ComposeIcon title="" />
+        </ChatHeadButton>
         <AnimatePresence>
           {switching && usable && (
             <ChatSwitcher
@@ -723,7 +704,8 @@ function Panel(): ReactElement {
             />
           )}
         </AnimatePresence>
-      </header>
+      </ChatHead>
+      <AnimatePresence initial={false}>{k && chatLink(k) === "refused" && <Trouble key="trouble" k={k} />}</AnimatePresence>
       <TabBar tab={tab} state={state} reading={reading} session={session} ended={!session && ended?.conversation === chat.conversation ? ended.words : undefined} say={say} />
       {!state?.kos.length ? (
         <Unpaired />
@@ -778,15 +760,45 @@ function Panel(): ReactElement {
   );
 }
 
-function KosPicker({ all, chosen, choose }: { all: KosState[]; chosen: string | null; choose: (id: string) => void }): ReactElement {
+/** Which KOS, on the header's first line in place of its name, where Chrome is paired with several: what the line says, over the browser's own list. */
+function KosPicker({ line, tone, all, chosen, choose }: { line: string; tone: string; all: KosState[]; chosen: string | null; choose: (id: string) => void }): ReactElement {
+  const host = all.find((k) => k.id === chosen)?.host;
   return (
-    <select className="kos-picker" value={chosen ?? ""} aria-label="Which KOS" onChange={(e) => choose(e.target.value)}>
-      {all.map((k) => (
-        <option key={k.id} value={k.id}>
-          {k.host}
-        </option>
-      ))}
-    </select>
+    <span className="chat-head-kos kos-picker" data-tone={tone}>
+      <span>{line === CHAT_HEAD_WORDS.kos && host ? `${line} · ${host}` : line}</span>
+      <ChevronDown size={11} title="" />
+      <select value={chosen ?? ""} aria-label="Which KOS" onChange={(e) => choose(e.target.value)}>
+        {all.map((k) => (
+          <option key={k.id} value={k.id}>
+            {k.host}
+          </option>
+        ))}
+      </select>
+    </span>
+  );
+}
+
+/** Why a KOS that answers cannot be talked to, under the header, and what mends it: the pairing is made in the toolbar's popup. */
+function Trouble({ k }: { k: KosState }): ReactElement {
+  /** Chrome refused to open the popup: where to press is said in the reason's place. */
+  const [shut, setShut] = useState(false);
+  const pair = async (): Promise<void> => {
+    try {
+      await chrome.action.openPopup();
+      setShut(false);
+    } catch {
+      setShut(true);
+    }
+  };
+  return (
+    <m.div className="panel-trouble" role="status" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={ease}>
+      <p>{shut ? "Press KOS in Chrome's toolbar to pair again." : linkWords(k).detail}</p>
+      {needsPairing(k) && (
+        <button type="button" className="btn btn--sm" onClick={() => void pair()}>
+          Pair again
+        </button>
+      )}
+    </m.div>
   );
 }
 
@@ -854,9 +866,9 @@ function TabBar({
 }
 
 /** The chats this panel may continue, newest first, with a new one on top; a filter once there are many. */
-function ChatSwitcher({ anchor, chats, current, pick, close }: { anchor: RefObject<HTMLButtonElement | null>; chats: ChatItem[]; current: string | null; pick: (id: string | null) => void; close: () => void }): ReactElement {
+function ChatSwitcher({ anchor, chats, current, pick, close }: { anchor: RefObject<HTMLButtonElement | null>; chats: ChatItem[] | undefined; current: string | null; pick: (id: string | null) => void; close: () => void }): ReactElement {
   const [q, setQ] = useState("");
-  const shown = chats.filter((c) => !q || c.title.toLowerCase().includes(q.toLowerCase()));
+  const shown = (chats ?? []).filter((c) => !q || c.title.toLowerCase().includes(q.toLowerCase()));
   const own = useRef<HTMLDivElement>(null);
   // Escape, or a press anywhere else, puts it away; the chat's name, which opens and shuts it, is its own.
   useDismiss(true, close, { inside: [own, anchor], scroll: false, resize: false });
@@ -866,9 +878,9 @@ function ChatSwitcher({ anchor, chats, current, pick, close }: { anchor: RefObje
         <ComposeIcon size={13} title="" />
         <span>New chat</span>
       </button>
-      {chats.length > 8 && <input className="switcher-find" type="text" placeholder="Find a chat" value={q} autoFocus onChange={(e) => setQ(e.target.value)} />}
+      {(chats?.length ?? 0) > 8 && <input className="switcher-find" type="text" placeholder="Find a chat" value={q} autoFocus onChange={(e) => setQ(e.target.value)} />}
       <div className="switcher-list">
-        {!chats.length && <p className="hint switcher-empty">Loading your chats</p>}
+        {!chats?.length && <p className="hint switcher-empty">{chats ? CHAT_HEAD_WORDS.noChats : CHAT_HEAD_WORDS.loadingChats}</p>}
         {shown.map((c) => (
           <button key={c.id} type="button" className="switcher-row" aria-current={c.id === current || undefined} onClick={() => pick(c.id)}>
             <span className="switcher-title">{c.title}</span>

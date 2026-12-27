@@ -1,4 +1,5 @@
 import type { Tone } from "@kos/kit";
+import type { ChatLink } from "@kos/shared";
 
 import type { LinkState } from "./link.js";
 
@@ -41,6 +42,13 @@ export function linkWords(k: LineOf): LinkWords {
     case "error":
       return { word: "Error", tone: "danger", detail: k.detail ?? "This Chrome could not open its line to KOS." };
   }
+}
+
+/** A KOS's line as the chat's header says it; none yet is still connecting. */
+export function chatLink(k: Pick<LineOf, "held" | "link"> | undefined): ChatLink {
+  if (!k) return "connecting";
+  if (k.held) return "off";
+  return ({ online: "on", connecting: "connecting", offline: "away", unpaired: "refused", refused: "refused", error: "refused" } as const)[k.link];
 }
 
 /** Whether pairing again is what puts this line right. */

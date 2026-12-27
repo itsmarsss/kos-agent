@@ -1,7 +1,7 @@
 import { AnimatePresence, m, useReducedMotionConfig, type HTMLMotionProps, type Transition } from "motion/react";
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type HTMLAttributes, type ReactElement, type ReactNode } from "react";
 
-import { formatDuration, STATE_WORDS, type State } from "@kos/shared";
+import { formatDuration, STATE_WORDS, VOICE_BARS, VoiceBars, type State } from "@kos/shared";
 
 import { ChevronDown, CloseIcon, QuoteIcon } from "./icons.js";
 import { hover, inPlace, listItem, spring } from "./motion.js";
@@ -214,11 +214,32 @@ export function IconButton({ label, tone, lit, className, title, type = "button"
   return <m.button type={type} className={cls} aria-label={label} title={title ?? label} {...(lit === undefined ? {} : { "aria-pressed": lit })} {...rest} />;
 }
 
-/** Listening: three bars of the accent that rise and fall, still under reduced motion or while not `on`. */
-export function ListeningBars({ on, count = 3 }: { on: boolean; /** More than three fill a row, as in the message box. */ count?: number }): ReactElement {
+/** The page's, not a row's: there is one microphone, and the room it learned is the same at the next listening. */
+const heardBars = new VoiceBars();
+
+/**
+ * Listening: the microphone's own level over the last moments (`VoiceBars`), the newest bar at the right. Flat while
+ * not `on`, under reduced motion, and where the level cannot be had (micmeter.ts).
+ */
+export function ListeningBars({ on, level }: { on: boolean; /** The level now, as RMS from 0 to 1. */ level?: () => number | undefined }): ReactElement {
+  const row = useRef<HTMLSpanElement>(null);
+  const read = useRef(level);
+  read.current = level;
+  const moves = useReducedMotionConfig() !== true && on && level !== undefined;
+  useEffect(() => {
+    if (!moves) return;
+    const all = [...row.current!.children] as HTMLElement[];
+    const timer = setInterval(() => {
+      heardBars.heights(performance.now(), read.current?.()).forEach((height, i) => (all[i]!.style.height = `${height}px`));
+    }, VOICE_BARS.stepMs);
+    return () => {
+      clearInterval(timer);
+      for (const bar of all) bar.style.height = "";
+    };
+  }, [moves]);
   return (
-    <span className={count > 3 ? "listening-bars listening-bars--row" : "listening-bars"} data-on={on || undefined} aria-hidden="true">
-      {Array.from({ length: count }, (_, i) => (
+    <span ref={row} className="listening-bars" data-on={on || undefined} aria-hidden="true">
+      {Array.from({ length: VOICE_BARS.count }, (_, i) => (
         <i key={i} />
       ))}
     </span>

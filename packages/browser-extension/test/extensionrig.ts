@@ -129,6 +129,12 @@ export const lines = new Map<string, WebSocket>();
 export let deviceKey: KeyObject | undefined;
 export let device: WebSocket | undefined;
 export let popup = "";
+/** KOS out of reach: its lines cut, and every new one with them, until it is set back. */
+let gone = false;
+export function outOfReach(on: boolean): void {
+  gone = on;
+  if (on) for (const ws of lines.values()) ws.terminate();
+}
 export const unpaired = new Set<string>();
 export const forgotten = new Set<string>();
 export const events: { name: string; data: Record<string, unknown> }[] = [];
@@ -169,6 +175,7 @@ export async function startFrom(dist: string): Promise<void> {
   for (const kept of [keys, lines, unpaired, forgotten, replies]) kept.clear();
   events.length = hellos.length = pressed = 0;
   device = deviceKey = undefined;
+  gone = false;
   server = createServer((req, res) => {
     // KOS's pairing, as the real one answers it (readable from any origin, no preflight); the page KOS's tab opens.
     if (req.url === "/api/devices/pair" && req.method === "POST") {
@@ -216,6 +223,7 @@ export async function startFrom(dist: string): Promise<void> {
   });
   sockets = new WebSocketServer({ server, path: "/api/devices/socket" });
   sockets.on("connection", (ws) => {
+    if (gone) return ws.terminate();
     const challenge = randomBytes(32).toString("base64");
     ws.send(JSON.stringify({ t: "challenge", protocol: 1, nonce: challenge }));
     ws.on("message", (raw) => {

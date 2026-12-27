@@ -626,6 +626,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     case .connected: return .connected
     case .offline(let why): return .offline(why)
     case .untrusted: return .untrusted
+    case .addressRefused: return .addressRefused
     case .replaced: return .replaced
     case .outdated: return .outdated
     case .disconnected: return .disconnected

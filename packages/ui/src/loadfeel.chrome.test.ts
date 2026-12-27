@@ -170,11 +170,13 @@ interface Pane {
 }
 
 const OVERVIEW: Pane = { frame: ".home-grid", content: ".home-grid:not(.home-grid--loading) .home-cell .panel", placeholder: ".home-grid--loading", track: [".home-grid", ".home-grid > .home-cell:first-child"] };
+/** A chat's head: a desk's page bar, a phone's own header. */
+const HEAD = ":is(.chats-view-head, .chat-head)";
 const chatPane = (title: string): Pane => ({
-  frame: `.chats-view-head[data-lf="${title}"]`,
-  content: `.chats-view-head[data-lf="${title}"] ~ * .bubble, .chats-view:has(.chats-view-head[data-lf="${title}"]) .bubble`,
+  frame: `${HEAD}[data-lf="${title}"]`,
+  content: `${HEAD}[data-lf="${title}"] ~ * .bubble, .chats-view:has(${HEAD}[data-lf="${title}"]) .bubble`,
   placeholder: ".transcript-loading",
-  track: [".chats-view-head", ".chats-composer"],
+  track: [HEAD, ".chats-composer"],
 });
 
 const SIZES = [
@@ -235,7 +237,7 @@ describe.skipIf(!CHROME)("how the dashboard feels while it loads, in a real Chro
   const watched = (): Promise<Watched> => value<Watched>(`({ ack: window.lf.ack, samples: window.lf.samples })`);
   /** Each chat's head says whose it is, for the sampler: the head of the chat before is not this one's frame. */
   const nameHeads = (): Promise<void> =>
-    value(`void new MutationObserver(() => { for (const head of document.querySelectorAll(".chats-view-head")) { const t = Object.values(window.EXTRA).find((title) => head.textContent.includes(title)) ?? ""; if (head.dataset.lf !== t) head.dataset.lf = t; } }).observe(document.body, { subtree: true, childList: true, characterData: true })`);
+    value(`void new MutationObserver(() => { for (const head of document.querySelectorAll(${JSON.stringify(HEAD)})) { const t = Object.values(window.EXTRA).find((title) => head.textContent.includes(title)) ?? ""; if (head.dataset.lf !== t) head.dataset.lf = t; } }).observe(document.body, { subtree: true, childList: true, characterData: true })`);
 
   /** The rules every load keeps, read off its frames. */
   const expectSteady = (got: Watched, what: string): void => {

@@ -257,6 +257,13 @@ describe("the status chip", () => {
     expect(onPress).toHaveBeenCalledOnce();
   });
 
+  it("shows two states where neither may hide the other, the card hung from the one that opens it", () => {
+    render(<PageBar title="Weekend menu" titleStill status={[{ tone: "needs" }, { tone: "warn", word: "Read outside text", opensDetails: true }]} details={{ children: <button type="button">Trust this chat again</button> }} />);
+    expect(screen.getAllByRole("status").map((s) => s.textContent)).toEqual(["Needs you", "Read outside text"]);
+    fireEvent.click(screen.getByRole("button", { name: "Read outside text" }));
+    expect(screen.getByRole("dialog").textContent).toContain("Trust this chat again");
+  });
+
   it("says its state in words, as a status", () => {
     render(<StatusChip tone="needs" />);
     expect(screen.getByRole("status").textContent).toBe("Needs you");

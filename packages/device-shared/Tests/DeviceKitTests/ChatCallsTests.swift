@@ -381,4 +381,19 @@ struct ChatCallsTests {
     try show(model, "c")
     #expect(model.draft == "one")
   }
+
+  @Test func outsideTextIsTheShownChatsAsKOSLastSaidIt() throws {
+    let model = ChatModel()
+    try draw(model, "chat.show", #"{"chat":"c","title":"T","messages":[],"outside":true}"#)
+    #expect(model.outside)
+    try draw(model, "chat.status", #"{"chat":"another","held":false}"#)
+    #expect(model.outside)
+    // Trusted again.
+    try draw(model, "chat.status", #"{"chat":"c","held":false}"#)
+    #expect(!model.outside)
+    try draw(model, "chat.status", #"{"chat":"c","held":false,"outside":true}"#)
+    #expect(model.outside)
+    try draw(model, "chat.show", #"{"chat":"d","title":"T","messages":[]}"#)
+    #expect(!model.outside)
+  }
 }

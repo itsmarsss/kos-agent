@@ -147,12 +147,14 @@ export interface FaceProps {
   mood?: Mood;
   /** What a screen reader hears of the image of the agent; "" when the words beside it already name it, so it is not said twice. */
   label?: string;
+  /** The "!" beside it while it needs you; left out where the words beside it carry the hand. */
+  bang?: boolean;
 }
 
 /** A mood as a face's label says it, in the words its pills use. */
 const MOOD_WORDS: Readonly<Record<Mood, string>> = { idle: "quiet", working: "working", "needs-you": "needs you", error: "failed", asleep: "asleep" };
 
-export function Face({ seed, look: override, drawing, size = 24, mood = "idle", label }: FaceProps): ReactElement {
+export function Face({ seed, look: override, drawing, size = 24, mood = "idle", label, bang = true }: FaceProps): ReactElement {
   const faces = useContext(AgentFaces);
   const named = lookOf(seed, override ?? faces.get(seed) ?? {});
   const look = drawing ? wearing(named, drawing) : named;
@@ -212,7 +214,7 @@ export function Face({ seed, look: override, drawing, size = 24, mood = "idle", 
             ))}
           </g>
         </g>
-        {mood === "needs-you" && (
+        {mood === "needs-you" && bang && (
           <text data-part="mark" x="80" y="22" fontFamily="sans-serif" fontSize="20" fontWeight="800" fill="#f5a524">
             !
           </text>

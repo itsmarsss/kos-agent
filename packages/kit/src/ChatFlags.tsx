@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactElement } from "react";
 
-import { browsingLabel, browsingTip, outsideTextTip, TRUSTED_AGAIN, type BrowsingGrant } from "@kos/shared";
+import { browsingLabel, browsingTip, CHAT_HEAD_WORDS, outsideTextTip, TRUSTED_AGAIN, type BrowsingGrant } from "@kos/shared";
 
 import { Tooltip } from "./Tooltip.js";
 
@@ -61,7 +61,7 @@ export function ChatFlags({ tainted, browsing, onTrust, onEndBrowsing }: ChatFla
           </Tooltip>
           {onTrust && (
             <button type="button" className="btn btn--sm" disabled={busy} onClick={() => void press(onTrust, () => setTrusted(true))()}>
-              Trust this chat again
+              {CHAT_HEAD_WORDS.trust}
             </button>
           )}
         </span>

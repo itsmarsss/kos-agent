@@ -1617,7 +1617,7 @@ export class Kernel {
       const guest = opts.guested ?? (opts.guest ? this.guestRoomOf(sessionId) : undefined);
       const taint = this.turnTaint(sessionId, opts);
       // What it reads stays in this chat's history, and so with the chat (chattaint.ts); an aside records nothing.
-      if (!opts.noSession) taint.onMark((source) => this.chatTaints.add(sessionId, [source]));
+      const unheard = opts.noSession ? undefined : taint.onMark((source) => this.chatTaints.add(sessionId, [source]));
       const stop = this.stopFor(sessionId, turnId);
       const previousConversation = this.currentConversationId;
       this.currentConversationId = sessionId;
@@ -1657,7 +1657,7 @@ export class Kernel {
       });
       this.bus.emit({ kind: "turn:start", conversationId: sessionId, projectSlug: this.projectOf(sessionId) });
       /** Set when the turn hands its ending over to a deferred settle. */
-      let suspended = false;
+      let later: Promise<TurnEnd> | undefined;
       try {
         // A conversation may be a scoped agent: its own brief, its own reach.
         // An aside has no conversation of its own: it borrows the identity
@@ -2193,7 +2193,7 @@ export class Kernel {
           // A failed SDK turn that took steps closes its chat with a line of its own (above).
           // A live session that ran to its own end is settled as the other engine's turn is: its calls are KOS's own messages.
           const outcome = await this.raceWithApproval(sdkRun, waiting, (r, resumed) => ("messages" in r ? this.settleTurn(r, { ...settleCtx, ...(resumed || opts.replayed ? { resumed: true } : {}) }) : settleSdk(r, resumed)), { sessionId, runId, signal: stop.signal, closesOwnFailure: useSession });
-          suspended = outcome.ended !== undefined;
+          later = outcome.ended;
           return { reply: outcome.reply, halted: false, sessionId, turnId, ...(outcome.ended ? { suspended: true, ended: outcome.ended } : {}) };
         }
 
@@ -2235,7 +2235,7 @@ export class Kernel {
           (r, resumed) => this.settleTurn(r, { ...settleCtx, ...(resumed || opts.replayed ? { resumed: true } : {}) }),
           { sessionId, runId, signal: stop.signal, closesOwnFailure: false },
         );
-        suspended = outcome.ended !== undefined;
+        later = outcome.ended;
         return { reply: outcome.reply, halted: false, sessionId, turnId, ...(outcome.ended ? { suspended: true, ended: outcome.ended } : {}) };
       } catch (err) {
         const why = err instanceof Error ? err.message : String(err);
@@ -2257,7 +2257,9 @@ export class Kernel {
          * settle above ends the turn instead, once the decision has actually
          * been made and the rest of it has run.
          */
-        if (!suspended) this.endTurn(sessionId, turnId);
+        if (!later) this.endTurn(sessionId, turnId);
+        // Handed on, the taint outlives this turn: what the turn that sent the work reads after it is no part of this chat.
+        if (opts.taint) void (later ?? Promise.resolve()).finally(unheard);
       }
     }
   }
@@ -4237,7 +4239,7 @@ export class Kernel {
         if (history.length === 0) return { reply: "Nothing to forget; this chat is empty." };
         this.sessions.clear(conversationId);
         // Out of the model's context, what it held is no longer in the chat's turns.
-        this.chatTaints.clear(conversationId);
+        this.trustChat(conversationId, `/clear on ${channel}`);
         // Careful about what this actually promises. Clearing takes the
         // transcript out of the model's context, not anything saved to
         // memory, and saved facts are recalled into later turns: the first
@@ -4273,7 +4275,7 @@ export class Kernel {
         if (!owner) return { reply: "Only the owner trusts a chat again." };
         if (!CONTROL_SURFACES.has(channel)) return { reply: controlElsewhere("Trusting a chat again") };
         const read = taintLine(this.chatTaints.of(conversationId));
-        if (!this.chatTaints.clear(conversationId)) return { reply: "This chat has read nothing you did not write; there is nothing to trust again." };
+        if (!this.trustChat(conversationId, `/trust on ${channel}`)) return { reply: "This chat has read nothing you did not write; there is nothing to trust again." };
         // What it read may be named in outside words, and every surface but the terminal draws markdown.
         const plain = read?.replace(/^After reading: /, "what it read (") ?? "";
         return { reply: `Trusted again: ${plain ? `${channel === "cli" ? plain : literal(plain)}) ` : ""}no longer holds back what your saved yeses and Auto cover here. Anything it reads from now on does again.` };
@@ -4588,9 +4590,12 @@ export class Kernel {
     return true;
   }
 
-  /** The owner trusts the chat again: its history is theirs, and its turns start clean. True when it was tainted. */
-  trustChat(conversationId: string): boolean {
-    return this.chatTaints.clear(conversationId);
+  /** The owner trusts the chat again: its history is theirs, and its turns start clean, recorded in the audit log with where from. True when it was tainted. */
+  trustChat(conversationId: string, by: string): boolean {
+    if (!this.chatTaints.clear(conversationId)) return false;
+    this.audit.record({ tool: "chat.trust", args: { by }, result: "Trusted the chat again.", isError: false, conversationId });
+    this.bus.emit({ kind: "chat:trusted", conversationId });
+    return true;
   }
 
   /**

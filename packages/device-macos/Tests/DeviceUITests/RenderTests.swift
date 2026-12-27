@@ -15,7 +15,8 @@ import Testing
 @Suite("Windows render")
 struct RenderTests {
   /// `height`: drawn in a window that tall, as the home window is drawn at its one height.
-  private func render<V: View>(_ name: String, _ view: V, height: CGFloat? = nil, width: CGFloat = 460, settle: Bool = false) throws -> CGSize {
+  @discardableResult
+  func render<V: View>(_ name: String, _ view: V, height: CGFloat? = nil, width: CGFloat = 460, settle: Bool = false) throws -> CGSize {
     var sizes: [CGSize] = []
     for (theme, appearance) in [("dark", NSAppearance.Name.darkAqua), ("light", .aqua)] {
       let host = NSHostingView(rootView: view)
@@ -518,6 +519,12 @@ struct RenderTests {
     voice.press()
     try await until { voice.state == .listening }
     _ = try draw("chat-voice-listening-empty")
+    for (name, loud) in [("soft", 0.015), ("normal", 0.05), ("loud", 0.2)] {
+      speech.speak(loud, to: voice)
+      // The Mac it is drawn on may have Reduce Motion on, as GitHub's do.
+      let view = ChatView(model: model, voice: voice).environment(\._accessibilityReduceMotion, false)
+      _ = try render("chat-voice-\(name)", view, height: ChatView.size.height, width: ChatView.size.width)
+    }
     speech.heard?("Now make the chart on slide three", false)
     _ = try draw("chat-voice-listening")
     // Hands-free, mid-turn: Stop stays where it is, and what is heard will steer the turn.
@@ -962,6 +969,20 @@ private func until(_ done: () -> Bool) async throws {
 final class RenderSpeech: SpeechRecognizer {
   var access: SpeechAccess = .allowed
   var heard: ((String, Bool) -> Void)?
+  var level = 0.0
+  private var later = 0.0
+  /// Steady speech `loud` at its loudest, four and a half syllables a second, heard by the box's bars for as long as they
+  /// take to know the speaker; later than any render draws them.
+  func speak(_ loud: Double, to voice: VoiceModel) {
+    later += 60
+    let from = Date().timeIntervalSinceReferenceDate + later
+    let sizes = [1, 0.55, 0.8, 0.35, 0.9, 0.6, 1, 0.45, 0.7]
+    for i in 0..<80 {
+      let at = Double(i) * VoiceBars.step * 4.5
+      level = loud * sizes[Int(at) % sizes.count] * pow(sin(.pi * at.truncatingRemainder(dividingBy: 1)), 1.5)
+      _ = voice.bars(at: from + Double(i) * VoiceBars.step)
+    }
+  }
   func requestAccess() async -> SpeechAccess { access }
   func start(heard: @escaping (String, Bool) -> Void, failed: @escaping (String) -> Void) throws { self.heard = heard }
   func finish() {}

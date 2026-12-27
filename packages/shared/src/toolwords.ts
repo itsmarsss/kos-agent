@@ -170,6 +170,7 @@ export const TOOL_WORDS: Readonly<Record<string, string>> = {
   "calendar.settings": "Change calendar settings",
   "browser.grant_add": "Add a site to a browsing grant",
   "browser.grant_end": "End a browsing grant",
+  "chat.trust": "Trust a chat again",
   "cron.clear_post_marks": "Clear a schedule's post marks",
   "permissions.migrate": "Update a saved yes",
   "permissions.grandfather": "Keep a schedule's yes as a rule",

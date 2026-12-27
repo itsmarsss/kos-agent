@@ -21,6 +21,8 @@ public protocol SpeechRecognizer: AnyObject {
   func finish()
   /// Stops listening and drops what was heard.
   func cancel()
+  /// How loud the microphone is now, as RMS from 0 to 1; 0 while it is closed. Never kept, never sent.
+  var level: Double { get }
   /// Whether something else has the sound: a call, Siri, an alarm.
   var hold: SoundHold { get }
   /// Has `free` told once what had the sound lets go of it.
@@ -37,6 +39,7 @@ public enum SoundHold: Sendable {
 }
 
 extension SpeechRecognizer {
+  public var level: Double { 0 }
   public var hold: SoundHold { .none }
   public func onFree(_ free: @escaping () -> Void) {}
 }

@@ -20,6 +20,12 @@ struct ChatModeTests {
     return try #require(frame?["data"] as? [String: Any])
   }
 
+  @Test func trustGoesAsItsOwnCallWithItsChat() throws {
+    let frame = try JSONSerialization.jsonObject(with: ChatEvent.trust(.chat("c1")).frame()) as? [String: Any]
+    #expect(frame?["name"] as? String == "chat.trust")
+    #expect((frame?["data"] as? [String: Any])?["chat"] as? String == "c1")
+  }
+
   @Test func readsTheModeKOSShowsAndFallsBackToTheOldWord() throws {
     #expect(try show(#""mode":{"mode":"auto","until":"task","sessions":true},"auto":true"#).chatMode == ChatMode(.auto, until: .task, sessions: true))
     #expect(try show(#""mode":{"mode":"auto","until":1700003600000}"#).chatMode == ChatMode(.auto, until: .at(now.addingTimeInterval(3600))))

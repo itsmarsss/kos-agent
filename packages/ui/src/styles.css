@@ -703,6 +703,18 @@ body:has(.modal-wrap, .pal-wrap, .preview-wrap) .kos-toasts {
   }
   :root:has(.host-banner) .phonebar .brand { visibility: hidden; }
 }
+/* The chats say it themselves, in their header: heard here still, not drawn over the chat's name. */
+:root:has(.chat-head, .chats-view-head) .host-banner--away {
+  inset: 0 auto auto 0;
+  width: 1px;
+  min-height: 0;
+  height: 1px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
 
 /* agent pages (keep usable) */
 .kos-page {
@@ -2286,7 +2298,7 @@ a.turn-via:hover { text-decoration: underline; color: var(--muted); }
     top: auto;
     left: 0;
     width: auto;
-    max-height: calc(var(--window-h) - var(--safe-top, 0px) - var(--page-bar-h, 48px) - 12px);
+    max-height: calc(var(--window-h) - var(--safe-top, 0px) - var(--top-bar-h, 48px) - 12px);
     --panel-inset-l: var(--sheet-x, 10px);
     --panel-inset-r: var(--sheet-x, 10px);
     padding: 18px calc(var(--safe-right, 0px) + var(--panel-inset-r)) calc(var(--safe-bottom, 0px) + 12px) calc(var(--safe-left, 0px) + var(--panel-inset-l));
@@ -3017,18 +3029,24 @@ li:hover .chats-more,
  * A phone: a stack of two (phonestack.ts). The list is the page; an open
  * chat, or New chat's landing, is a layer over it, pushed in from the right
  * and slid off again by Back, so the list under it never moves or reflows.
- * Over an open chat the list is a drawer of its own (.chats-drawer, from
- * the toggle in the chat's head), shut by picking a chat, its backdrop, or
- * Escape.
+ * Over an open chat the list is a sheet from the foot (.chats-sheet, from
+ * the chat's name in its header), shut by picking a chat, a pull down, the
+ * page over it, or Escape.
  */
 @media (max-width: 860px) {
   /* minmax(0, ...): a bare 1fr is as wide as the longest line in it, and the
      landing's recent chats widened it past the phone. */
   .chats, .chats.is-project { grid-template-columns: minmax(0, 1fr); height: calc(100vh - 6.5rem); }
   /* A layer of its own, so its sticky bar is under the chat pushed over it, not over it. */
-  .chats.is-narrow > .chats-list { position: relative; z-index: 0; border-right: 0; padding-right: 0; }
-  .chats.is-narrow .chats-view { position: absolute; inset: 0; z-index: 2; background: var(--bg); }
+  .chats.is-narrow > .chats-list { position: relative; z-index: 0; border-right: 0; padding-inline: calc(var(--page-gutter) + 0.5rem) var(--page-gutter); }
+  /* The frame that clips them runs to the window's edges, as the chat's header does; the chat keeps the page's gutter. */
+  .ops-page--full > .chats.is-narrow { margin-inline: calc(-1 * var(--page-gutter)); }
+  .chats.is-narrow .chats-view { position: absolute; inset: 0 var(--page-gutter); z-index: 2; background: var(--bg); }
   .chats.is-narrow:not(.has-view) .chats-view:not(.is-leaving) { display: none; }
+  /* The chat's header runs edge to edge, its line and its buttons with it. */
+  .chats.is-narrow .chat-head { margin-inline: calc(-1 * var(--page-gutter)); }
+  /* A phone's step for 15 px (kit ChatHead's --text-lg is 16 here). */
+  .chats.is-narrow .chat-head-line { font-size: var(--text-md); }
   .chats.is-narrow .chats-view.is-leaving { z-index: 3; pointer-events: none; }
   /* Under the layer once it is in: out of a reader's and the Tab key's way, still scrolled where it was. */
   .chats.is-narrow.has-view > .chats-list { visibility: hidden; transition: visibility 0s linear 300ms; }
@@ -3036,24 +3054,22 @@ li:hover .chats-more,
   .chats-list--project { overflow-y: auto; overscroll-behavior: contain; }
   .chats-list--project > ul.chats-flat { flex: none; overflow: visible; }
 }
-.chats-drawer {
+.chats-sheet {
   position: fixed;
-  inset: 0 auto 0 0;
+  inset: auto 0 0;
   z-index: 70;
   display: flex;
   flex-direction: column;
-  width: min(22.5rem, 82vw);
-  box-sizing: border-box;
-  /* Clear of the status bar, the home indicator and a notch on its side. */
-  padding: calc(var(--safe-top, 0px) + 0.5rem) 0.5rem var(--safe-bottom, 0px) calc(var(--safe-left, 0px) + 0.5rem);
+  /* As tall as its chats, up to the header they were opened from. */
+  max-height: calc(var(--window-h) - var(--safe-top, 0px) - 4rem);
+  padding-inline: 0.5rem;
   background: var(--panel);
-  border-right: 1px solid var(--line);
-  box-shadow: var(--float);
+  border-top: 1px solid var(--line-strong);
   outline: none;
 }
-.chats-drawer > .chats-list { flex: 1; min-height: 0; padding: 0; border-right: 0; }
-/* A sticky head over rows scrolled under it paints the drawer's surface, not the page's. */
-.chats-drawer .rail-group-head { background: var(--panel); }
+.chats-sheet > .chats-list { flex: 0 1 auto; min-height: 0; padding: 0; border-right: 0; }
+/* A sticky head over rows scrolled under it paints the sheet's surface, not the page's. */
+.chats-sheet .rail-group-head { background: var(--panel); }
 .chats-backdrop {
   position: fixed;
   inset: 0;
@@ -5229,7 +5245,7 @@ a.side-version:hover { color: var(--muted); text-decoration: underline; }
 .list-layout { --stack: 0px; }
 .ops-page--list .page-bar { margin-top: calc(-1 * var(--page-top)); margin-bottom: calc(0.75rem - var(--stack, 0px)); }
 /* A full page's bar sits at the window's top as a list page's does, at the same 48 (52) px. */
-.ops-page--full:has(.page-bar) { padding-top: 0; }
+.ops-page--full:has(.page-bar, .chat-head) { padding-top: 0; }
 /* The dashboard's search fields in the kit's look, its portals' too (recall's filter): the engine's own × and its decoration go (a SearchField brings its own ×; a form's search clears as any field does). This sheet is the dashboard's alone; an artifact's frame never loads it, and keeps its own. */
 input[type="search"]::-webkit-search-cancel-button,
 input[type="search"]::-webkit-search-decoration { display: none; -webkit-appearance: none; }
@@ -5271,7 +5287,8 @@ input[type="search"]::-webkit-search-decoration { display: none; -webkit-appeara
   .phonebar .brand { flex: 1; }
   /* One bar on a phone: a page with a bar of its own takes the phone bar's place, its menu button in the bar's lead. */
   :root:has(.ops-page .page-bar) { --phonebar-h: 0px; --top-bar-h: var(--page-bar-h); }
-  .app:has(.ops-page .page-bar) .phonebar { display: none; }
+  :root:has(.ops-page .chat-head) { --phonebar-h: 0px; --top-bar-h: 56px; }
+  .app:has(.ops-page :is(.page-bar, .chat-head)) .phonebar { display: none; }
   .phonebar-menu {
     position: relative;
     width: 2.25rem;
@@ -8082,10 +8099,6 @@ img.ov-shape { object-fit: fill; }
   .turn--kos > .bubble,
   .turn--kos .bubble,
   .live { max-width: 100%; }
-  /* The chat's head has its menu where every page's bar has it. */
-  .chats-view-head { padding-inline: 0; }
-  /* Its back (a project's chat) starts at the view's edge, which clips: the bar's 4 px outdent would cut its box. */
-  .chats-view-head .page-bar-back { margin-left: 0; }
 }
 
 /* Usage: figures, a chart, two tables, in a column of 1060. */
@@ -8181,11 +8194,8 @@ img.ov-shape { object-fit: fill; }
    chat's name is heavier. No ⋯ column: a long press holds the row's menu. */
 @media (max-width: 640px) {
   .chats-list .chats-row > .chats-more { display: none; }
-  /* The list's rows are fills, inset 8 from the window, so their words start on the page's gutter: the frame that clips them
-     runs to the window's edges, and the chat pushed over it keeps the gutter it had. */
-  .ops-page--full > .chats.is-narrow:has(> .chats-list--root) { margin-inline: calc(-1 * var(--page-gutter)); }
-  .chats.is-narrow:has(> .chats-list--root) > .chats-view { inset: 0 var(--page-gutter); }
-  .chats > .chats-list.chats-list--root { padding-inline: var(--fill-inset, 8px); }
+  /* The list's rows are fills, inset 8 from the window, so their words start on the page's gutter. */
+  .chats.is-narrow > .chats-list.chats-list--root { padding-inline: var(--fill-inset, 8px); }
   /* What scrolls runs to the window's edges too, so a finger's box at a row's end is not cut by it. */
   .chats-list--root > .chats-scroll { margin-inline: calc(-1 * var(--fill-inset, 8px)); padding-inline: var(--fill-inset, 8px); }
   .chats-list--root > :is(.chats-rail-bar, .chats-list-head) { margin-inline: 0; padding-inline: var(--fill-inset, 8px); }

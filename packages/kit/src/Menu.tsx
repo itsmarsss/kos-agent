@@ -43,6 +43,8 @@ export interface MenuProps {
   side?: MenuSide;
   /** Which edges line up: the anchor's start with the menu's, or its end with the menu's. */
   align?: "start" | "end";
+  /** A quiet line over the rows: what they are about. A screen reader has it from `label`. */
+  head?: string;
   items?: MenuItem[];
   /** Rows of its own (a confirm), after the items; each a `.kos-menu-row` with a menu role. */
   children?: ReactNode;
@@ -125,11 +127,11 @@ export function menuPlace(box: { width: number; height: number }, anchor: DOMRec
  * End walk the rows, Escape shuts it and gives the focus back to what opened
  * it, Tab shuts it and goes on. A press away, a scroll or a resize shuts it.
  */
-export function Menu({ open, onClose, label, anchor, clear, at, side = "below", align = "end", items = [], children, className }: MenuProps): ReactElement {
+export function Menu({ open, onClose, label, anchor, clear, at, side = "below", align = "end", head, items = [], children, className }: MenuProps): ReactElement {
   return createPortal(
     <AnimatePresence>
       {open && (
-        <MenuBox onClose={onClose} label={label} anchor={anchor} clear={clear} at={at} side={side} align={align} items={items} className={className}>
+        <MenuBox onClose={onClose} label={label} anchor={anchor} clear={clear} at={at} side={side} align={align} head={head} items={items} className={className}>
           {children}
         </MenuBox>
       )}
@@ -138,7 +140,7 @@ export function Menu({ open, onClose, label, anchor, clear, at, side = "below", 
   );
 }
 
-function MenuBox({ onClose, label, anchor, clear, at, side, align, items, children, className }: Required<Pick<MenuProps, "onClose" | "label" | "side" | "align" | "items">> & Pick<MenuProps, "anchor" | "clear" | "at" | "children" | "className">): ReactElement {
+function MenuBox({ onClose, label, anchor, clear, at, side, align, head, items, children, className }: Required<Pick<MenuProps, "onClose" | "label" | "side" | "align" | "items">> & Pick<MenuProps, "anchor" | "clear" | "at" | "head" | "children" | "className">): ReactElement {
   const box = useRef<HTMLDivElement>(null);
   const [spot, setSpot] = useState<{ left: number; top: number; origin: string } | null>(null);
   /** The presses down as it opened at a point: the long press that drew it under a finger, and any finger beside it. */
@@ -252,6 +254,11 @@ function MenuBox({ onClose, label, anchor, clear, at, side, align, items, childr
       }}
       onContextMenu={(e) => e.preventDefault()}
     >
+      {head && (
+        <p className="kos-menu-head" aria-hidden="true">
+          {head}
+        </p>
+      )}
       {items.map((item, i) => (
         <button
           key={item.id ?? (items.filter((other) => other.label === item.label).length > 1 ? `${i}:${item.label}` : item.label)}
@@ -281,5 +288,19 @@ function MenuBox({ onClose, label, anchor, clear, at, side, align, items, childr
       ))}
       {children}
     </m.div>
+  );
+}
+
+/** What a menu's thing is, under its verbs: quiet lines that press nothing (when a chat began, when it was last used). */
+export function MenuFacts({ about, facts }: { about?: string | undefined; facts: readonly { label: string; value: ReactNode }[] }): ReactElement {
+  return (
+    <div className="kos-menu-facts" role="note">
+      {about && <p>{about}</p>}
+      {facts.map((f) => (
+        <p key={f.label}>
+          {f.label} {f.value}
+        </p>
+      ))}
+    </div>
   );
 }

@@ -360,15 +360,15 @@ describe.skipIf(!CHROME)("Projects, a project's page and its panel, in a real Ch
     expect(await value<string>(`document.activeElement?.tagName ?? ""`)).not.toBe("INPUT");
 
     await pressRow("chat:bakery:weekend-menu");
-    await until(`location.hash === "#/project/bakery/bakery%3Aweekend-menu" && !!document.querySelector(".chats-view .page-bar .chats-panel-toggle")`, "the chat");
+    await until(`location.hash === "#/project/bakery/bakery%3Aweekend-menu" && !!document.querySelector(".chats-view .chat-head .chats-panel-toggle")`, "the chat");
     await settled("the chat at rest");
-    // No list over the chat: back is the project's page.
-    expect(await value<number>(`document.querySelectorAll(".chats-toggle").length`)).toBe(0);
+    // No list from the chat's name: back is the project's page.
+    expect(await value<number>(`document.querySelectorAll(".chat-head-open").length`)).toBe(0);
     await value(`(document.querySelector(".chats-panel-toggle").click(), true)`);
     await until(`document.querySelector(".project-panel")?.getAttribute("role") === "dialog"`, "the panel");
     await settled("the panel at rest");
     const sheet = (await rect(".project-panel"))!;
-    const bar = (await rect(".chats-view .page-bar"))!;
+    const bar = (await rect(".chats-view .chat-head"))!;
     expect(Math.round(sheet.left)).toBe(0);
     expect(Math.round(sheet.right)).toBe(390);
     expect(Math.round(sheet.bottom)).toBe(844);
@@ -378,24 +378,24 @@ describe.skipIf(!CHROME)("Projects, a project's page and its panel, in a real Ch
     await value(`(history.back(), true)`);
     await until(`document.querySelector(".project-panel")?.getAttribute("role") !== "dialog"`, "Back shut the panel");
     expect(await hash()).toBe("#/project/bakery/bakery%3Aweekend-menu");
-    await value(`(document.querySelector('.chats-view .page-bar button[aria-label="Back to Bakery"]').click(), true)`);
+    await value(`(document.querySelector('.chats-view .chat-head button[aria-label="Back to Bakery"]').click(), true)`);
     await until(`location.hash === "#/project/bakery" && ${OVERVIEW}`, "the project's page");
     // Reached from the Inbox, the chat's back still goes where it says, the project's page, and that page's to Projects: never a ping-pong.
     await value(`(location.hash = "#/inbox", true)`);
     await until(`location.hash === "#/inbox" && !!document.querySelector(".page-bar")`, "the Inbox");
     await value(`(location.hash = "#/project/bakery/bakery%3Aweekend-menu", true)`);
-    await until(`!!document.querySelector('.chats-view .page-bar button[aria-label="Back to Bakery"]')`, "the chat, from the Inbox");
+    await until(`!!document.querySelector('.chats-view .chat-head button[aria-label="Back to Bakery"]')`, "the chat, from the Inbox");
     await settled("the chat at rest");
-    await value(`(document.querySelector('.chats-view .page-bar button[aria-label="Back to Bakery"]').click(), true)`);
+    await value(`(document.querySelector('.chats-view .chat-head button[aria-label="Back to Bakery"]').click(), true)`);
     await until(`location.hash === "#/project/bakery" && ${OVERVIEW}`, "the project's page, not the Inbox");
     await value(`(document.querySelector('.project-ov .page-bar button[aria-label="Back to Projects"]').click(), true)`);
     await until(`location.hash === "#/projects" && ${CARDS}`, "Projects");
     // A chat that is not there: the back to the project, no toggle for a list that is not drawn.
     await value(`(location.hash = "#/project/bakery/gone", true)`);
-    await until(`location.hash === "#/project/bakery/gone" && !!document.querySelector(".chats-view .page-bar") && !document.querySelector(".project-ov")`, "the missing chat's page");
+    await until(`location.hash === "#/project/bakery/gone" && !!document.querySelector(".chats-view .chat-head") && !document.querySelector(".project-ov")`, "the missing chat's page");
     await pause(400);
-    expect(await value<number>(`document.querySelectorAll(".chats-toggle").length`)).toBe(0);
-    expect(await value<number>(`document.querySelectorAll('.chats-view .page-bar button[aria-label="Back to Bakery"]').length`)).toBe(1);
+    expect(await value<number>(`document.querySelectorAll(".chat-head-open").length`)).toBe(0);
+    expect(await value<number>(`document.querySelectorAll('.chats-view .chat-head button[aria-label="Back to Bakery"]').length`)).toBe(1);
   }, 60_000);
 
   it("on a phone, a card's details are the page with Open at the thumb, Edit raises no keyboard, and a changed draft saves only what changed", async () => {

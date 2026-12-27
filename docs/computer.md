@@ -405,7 +405,8 @@ Its chat is the `phone` surface's, as the Mac window's is `mac`'s: the same
 chat calls and events (`chat.show`, `chat.status`, `chat.ask`,
 `chat.settled`, `chat.chats`, `chat.models`, `chat.mentions`; `chat.open`,
 `chat.send`, `chat.attach`, `chat.stop`, `chat.decide`, `chat.list`,
-`chat.switch`, `chat.models`, `chat.model`, `chat.mentions`), with `beside`
+`chat.switch`, `chat.models`, `chat.model`, `chat.mentions`,
+`chat.trust`), with `beside`
 `{ "kind": "none" }` and no quote, and its own: the glance, the artifacts
 and the dashboard's pages (below), the last the one call and event not
 named `chat.`: `dashboard.reply` and `dashboard.request`. A phone sets
@@ -1871,7 +1872,8 @@ in its menu): the side panel's chat, on the Mac. It takes the side panel's
 calls but `page.read` (`chat.show`, `chat.status`, `chat.ask`,
 `chat.settled`, `chat.chats`, `chat.models`, `chat.mentions`) and sends its
 events (`chat.open`, `chat.send`, `chat.stop`, `chat.decide`, `chat.list`,
-`chat.switch`, `chat.models`, `chat.model`, `chat.mentions` and `chat.mode`),
+`chat.switch`, `chat.models`, `chat.model`, `chat.mentions`, `chat.trust`
+and `chat.mode`),
 as [browser-extension.md](browser-extension.md) lists them: every status says
 which chat it is about (`chat`), what that chat waits on (`waiting`) and
 whether the owner holds its session (`held`), and a device draws none for a
@@ -1943,7 +1945,11 @@ message. It is one machine on every device (`VoiceModel` in device-shared;
 listen, listening with the words so far in the field, finishing, or
 unavailable, with why. The row under the field says which it is: the
 microphone at its end, and while it is open the cross and sound bars at
-its start ([components.md](components.md), `MessageBox`). Three ways in:
+its start ([components.md](components.md), `MessageBox`). The bars are how
+loud the microphone is: a few numbers from the audio it already takes, or, on
+the dashboard and with Chrome's own recognizer in KOS for Chrome, from a second
+stream of the same microphone in a desktop Chromium; drawn and forgotten, never
+kept or sent. Three ways in:
 
 - **a press** of the button listens until the owner stops talking: a
   pause after their words, or Send, sends. It waits twenty

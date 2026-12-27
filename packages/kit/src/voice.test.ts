@@ -929,6 +929,34 @@ describe("what the owner said", () => {
   });
 });
 
+describe("a recognizer given up on", () => {
+  it("is let go of, so nothing of it listens on, and what was heard goes", async () => {
+    const { machine, speech, timers, sent, state } = voice();
+    machine.press();
+    await settle();
+    speech.say("water the plants");
+    machine.press();
+    expect([state(), speech.finishes, speech.cancels]).toEqual(["finishing", 1, 0]);
+    timers.fire();
+    expect([sent, state(), speech.cancels]).toEqual([["water the plants"], "idle", 1]);
+  });
+
+  it("hands-free, is let go of and begun again, and hears the next thing said", async () => {
+    const { machine, speech, timers, sent, state } = voice();
+    machine.setHandsFree(true);
+    await settle();
+    speech.say("water the plants");
+    timers.fire();
+    expect(state()).toBe("finishing");
+    timers.fire();
+    expect([sent, speech.cancels]).toEqual([["water the plants"], 1]);
+    await settle();
+    expect([state(), machine.view().handsFree, speech.starts]).toEqual(["listening", true, 2]);
+    speech.said("and the ferns");
+    expect(sent).toEqual(["water the plants", "and the ferns"]);
+  });
+});
+
 describe("what listens", () => {
   it("hears Chrome's words as they come, begins again after silence, and says why it failed", async () => {
     const made: FakeChrome[] = [];
