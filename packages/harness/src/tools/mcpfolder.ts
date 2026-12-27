@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, isAbsolute, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 
 import { gitRunEnv } from "../sandbox/gitrun.js";
 import type { McpServerConfig } from "./mcp.js";
@@ -19,11 +19,11 @@ import type { McpServerConfig } from "./mcp.js";
 /** A file's name with an ending, which `pkg@1.2.3` and `pkg==1.2` have not. */
 const FILE = /^[^@=]*\.[a-z]\w*$/i;
 
-/** What a start reads that is neither a dot-name nor code by its name: npm's, pnpm's, bun's, deno's, uv's and mise's. */
-const READ_AT_START = new Set(["package.json", "package.json5", "package.yaml", "package-lock.json", "npm-shrinkwrap.json", "node_modules", "pnpm-workspace.yaml", "bunfig.toml", "tsconfig.json", "jsconfig.json", "deno.json", "deno.jsonc", "pyproject.toml", "uv.toml", "mise.toml"]);
+/** What a start reads that is neither a dot-name nor code by its name: npm's, pnpm's, bun's, deno's, uv's, bundler's and docker's. */
+const READ_AT_START = new Set(["package.json", "package.json5", "package.yaml", "package-lock.json", "npm-shrinkwrap.json", "node_modules", "pnpm-workspace.yaml", "bunfig.toml", "tsconfig.json", "jsconfig.json", "deno.json", "deno.jsonc", "pyproject.toml", "uv.toml", "gemfile", "compose.yaml", "compose.yml", "docker-compose.yaml", "docker-compose.yml"]);
 /** The dot-names npm, yarn, pnpm, bun, uv, git, tool choosers and programs that read `.env` take. A server's own stay: `.auth` can be its login. */
-const DOT_READ = /^\.(?:env(?:\..*)?|.*rc|pnp(?:\..*)?|pnpmfile\..*|yarn|venv|git|gitconfig|mise(?:\..*)?|tool-versions|(?:node|python|ruby)-versions?)$/;
-const CODE = /\.(?:[cm]?[jt]sx?|py[a-z]?|so|dylib|node|wasm|rb|p[lm]|php|lua|sh|bash|zsh|fish)$|\.config\.[^.]+$|rc\.[^.]+$/;
+const DOT_READ = /^\.(?:env(?:\..*)?|corepack\.env|.*rc|pnp(?:\..*)?|pnpmfile\..*|yarn|venv|git|gitconfig|mise(?:\..*)?|tool-versions|prototools|cargo|bundle|(?:node|python|ruby)-versions?)$/;
+const CODE = /^mise\..*toml$|\.(?:[cm]?[jt]sx?|py[a-z]?|so|dylib|node|wasm|rb|p[lm]|php|lua|sh|bash|zsh|fish)$|\.config\.[^.]+$|rc\.[^.]+$/;
 /** With none, npm looks for one in the folders above, up to the owner's home. */
 const PACKAGE = '{"private":true}';
 
@@ -59,10 +59,15 @@ function setAside(own: string): string | undefined {
   const aside = `${own}-aside`;
   folderAt(aside);
   const free = (name: string, n = 1): string => {
-    const to = join(aside, n === 1 ? name : `${name}.${n}`);
+    // The folder has the number, as a long name has no room for one.
+    const to = join(aside, n === 1 ? "" : String(n), name);
     return lstatSync(to, { throwIfNoEntry: false }) ? free(name, n + 1) : to;
   };
-  for (const name of names) renameSync(join(own, name), free(name));
+  for (const name of names) {
+    const to = free(name);
+    mkdirSync(dirname(to), { recursive: true, mode: 0o700 });
+    renameSync(join(own, name), to);
+  }
   return `set aside ${names.slice(0, 3).join(", ")}${names.length > 3 ? ` and ${names.length - 3} more` : ""}`;
 }
 
@@ -87,9 +92,10 @@ export function startFolder(name: string, server: McpServerConfig, workspaceRoot
  * gets a git of KOS's that runs none, as the yes was for the tool alone.
  */
 export function serverEnv(name: string, server: McpServerConfig, workspaceRoot: string, env: Record<string, string>): Record<string, string> {
-  // The program by any path, else the package's name or a program in a bin folder: a repository can have that name too.
-  const words = [basename(server.command ?? ""), ...(server.args ?? []).map((word) => word.replace(/^--?[\w-]+=/, ""))];
-  const isGit = words.some((word) => /(?:^|\s|^-m|\/bin\/)mcp[-_]server[-_]git(?![\w/-])/i.test(word));
+  // The program by any path, a shell's too, else the package's name or a program in a bin folder: a repository can have that name too.
+  const args = server.args ?? [];
+  const words = [basename(server.command ?? ""), ...args.map((word, i) => (args[i - 1] === "-c" ? word.replace(/^\S*\//, "") : word.replace(/^--?[\w-]+=/, "")))];
+  const isGit = words.some((word) => /(?:^|\s|^-m|\/bin\/)mcp[-_]server[-_]git(?![\w/-])|\/mcp_server_git\/\S*\.py/i.test(word));
   return isGit ? gitRunEnv(env, `${ownFolder(name, workspaceRoot)}-git`) : env;
 }
 

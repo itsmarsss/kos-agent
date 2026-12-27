@@ -109,11 +109,11 @@ export function gitRunEnv(env: Record<string, string>, folder: string): Record<s
   const git = findProgram("git", path);
   if (!git) throw new Error("git is not installed here");
   const ask = (word: string): string => {
-    const run = spawnSync(git, [word], { encoding: "utf8", env: { PATH: path }, timeout: 5000 });
+    const run = spawnSync(git, [word], { encoding: "utf8", env: { PATH: path }, timeout: 15_000 });
     return run.status === 0 ? run.stdout.trim() : "";
   };
   const real = ask("--exec-path");
-  if (!real) throw new Error("git cannot be held: it does not say where its programs are");
+  if (!real) throw new Error("git cannot be held: it did not answer. Turn this server off and on");
   const version = ask("--version");
   // From then on it takes settings from the environment.
   if (!gitSince(version, 31)) throw new Error(`${version.replace(" version", "") || "git"} cannot be held: it takes 2.31 or later`);
