@@ -82,6 +82,18 @@ struct Drawn {
     return (host.accessibilityHitTest(CGPoint(x: all.minX + point.x, y: all.maxY - point.y)) as? NSObject).map(Self.words) ?? []
   }
 
+  /// The mouse pressed and let go at `point`.
+  func click(_ point: CGPoint) {
+    let at = NSPoint(x: point.x, y: size.height - point.y)
+    for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+      let event = NSEvent.mouseEvent(
+        with: type, location: at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 1,
+        clickCount: 1, pressure: 1)
+      event.map(window.sendEvent)
+      RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+    }
+  }
+
   /// Every text field, for typing in one.
   var fields: [NSTextField] { views(NSTextField.self) }
 

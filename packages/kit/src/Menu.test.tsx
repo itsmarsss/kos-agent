@@ -55,6 +55,23 @@ describe("the one menu", () => {
     expect(onRename).toHaveBeenCalledOnce();
   });
 
+  it("takes the second click of two on what opened it, where it came over that, for no choice", () => {
+    const onRename = vi.fn();
+    vi.spyOn(performance, "now").mockReturnValue(1_000);
+    render(<Opener onRename={onRename} />);
+    fireEvent.click(screen.getByRole("button", { name: "More" }), { detail: 1 });
+    const row = screen.getByRole("menuitem", { name: "Rename" });
+    fireEvent.pointerDown(row, { pointerType: "mouse", isPrimary: true });
+    fireEvent.pointerUp(row, { pointerType: "mouse", isPrimary: true });
+    fireEvent.click(row, { detail: 2 });
+    expect(onRename).not.toHaveBeenCalled();
+    vi.restoreAllMocks();
+    fireEvent.pointerDown(row, { pointerType: "mouse", isPrimary: true });
+    fireEvent.pointerUp(row, { pointerType: "mouse", isPrimary: true });
+    fireEvent.click(row, { detail: 1 });
+    expect(onRename).toHaveBeenCalledOnce();
+  });
+
   it("says a choice of a set as a radio and a layer on or off on its own as a checkbox, each ticked while on", () => {
     render(
       <Menu

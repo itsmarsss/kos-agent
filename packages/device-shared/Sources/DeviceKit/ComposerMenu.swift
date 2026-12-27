@@ -12,8 +12,6 @@ public struct ComposerMenu: View {
 
   /// How wide the card is: the mode's four spans on one row, where the window has the width.
   public static let width: CGFloat = 336
-  /// How much of the card always shows: the modes, and some of the models.
-  public static let least: CGFloat = 260
 
   public init(chat: ChatModel, scrolls: Bool = true, size: ChipSize = .box, done: @escaping () -> Void) {
     self.chat = chat

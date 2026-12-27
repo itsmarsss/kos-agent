@@ -11,7 +11,8 @@ import {
 import { createPortal } from "react-dom";
 import { AnimatePresence, m } from "motion/react";
 
-import { ChevronDown, ease, float, markChanged, useDismiss } from "@kos/kit";
+import { ChevronDown, MenuMore, ease, float, markChanged, useDismiss } from "@kos/kit";
+import { BOX_SETTLE_MS } from "@kos/shared";
 import { nudgeInside, panelMargin, place, type Placement } from "./popover.js";
 
 /**
@@ -62,12 +63,14 @@ export function Select({
   const root = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLUListElement>(null);
+  const openedAt = useRef(0);
 
   const current = options.find((o) => o.value === value);
 
   const measure = useCallback(() => {
     const rect = button.current?.getBoundingClientRect();
-    if (rect) setAt(place(rect));
+    const el = menu.current;
+    if (rect) setAt(place(rect, el ? el.scrollHeight + el.offsetHeight - el.clientHeight : 0));
   }, []);
 
   // Before paint, so the menu never appears in the wrong place first.
@@ -76,6 +79,13 @@ export function Select({
   }, [open, measure]);
   // A menu wider than its button can still overrun the edge: kept inside once per placement, after `at` has it where its button is.
   // A resize places it again (measure, then a new `at`), and that placement is nudged in turn, never a stale one.
+  // Drawn, it is placed once more by how tall it is, and opens at the choice.
+  const drawn = open && at !== null;
+  useLayoutEffect(() => {
+    if (!drawn) return;
+    measure();
+    menu.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView?.({ block: "center" });
+  }, [drawn, measure]);
   useLayoutEffect(() => {
     const el = menu.current;
     if (!open || !at || !el) return;
@@ -123,7 +133,10 @@ export function Select({
         aria-haspopup="listbox"
         aria-expanded={open}
         disabled={disabled}
-        onClick={() => setOpen((v) => !v)}
+        onClick={() => {
+          openedAt.current = performance.now();
+          setOpen((v) => !v);
+        }}
         onKeyDown={(e) => {
           if (e.key === "ArrowDown" && !open) {
             e.preventDefault();
@@ -174,13 +187,11 @@ export function Select({
                 }
                 // Tab leaves it as a native select is left: shut, the focus back on its button, and on from there.
                 if (e.key === "Tab") done();
-                if (e.key === "ArrowDown") {
+                if (e.key === "ArrowDown" || e.key === "ArrowUp") {
                   e.preventDefault();
-                  setCursor((c) => (c + 1) % options.length);
-                }
-                if (e.key === "ArrowUp") {
-                  e.preventDefault();
-                  setCursor((c) => (c - 1 + options.length) % options.length);
+                  const next = (cursor + (e.key === "ArrowDown" ? 1 : options.length - 1)) % options.length;
+                  setCursor(next);
+                  menu.current?.querySelectorAll<HTMLElement>("[role='option']")[next]?.scrollIntoView?.({ block: "nearest" });
                 }
                 if (e.key === "Enter") {
                   e.preventDefault();
@@ -189,6 +200,7 @@ export function Select({
                 }
               }}
             >
+              <MenuMore way="up" box={menu} />
               {options.map((opt, i) => (
                 <li key={opt.value}>
                   <button
@@ -199,7 +211,8 @@ export function Select({
                       opt.value === value ? "is-on" : ""
                     }`}
                     onMouseEnter={() => setCursor(i)}
-                    onClick={() => pick(opt.value)}
+                    // The second click of two on the button, where the menu came over it, picks nothing.
+                    onClick={(e) => (e.detail > 1 && performance.now() - openedAt.current < BOX_SETTLE_MS ? undefined : pick(opt.value))}
                   >
                     <span className="sel-option-label">
                       {opt.icon && <span className="sel-icon" aria-hidden="true">{opt.icon}</span>}
@@ -211,6 +224,7 @@ export function Select({
                   </button>
                 </li>
               ))}
+              <MenuMore way="down" box={menu} />
             </m.ul>
           )}
         </AnimatePresence>,

@@ -5,8 +5,8 @@ import { createPortal } from "react-dom";
 
 import { CheckIcon } from "./icons.js";
 import { Switch } from "./kit.js";
+import { MenuMore } from "./MenuMore.js";
 import { ease, float } from "./motion.js";
-import { useOverlayScroll } from "./OverlayScroll.js";
 import { useDismiss } from "./useDismiss.js";
 
 /** One set of choices in the menu: the models, or how hard the model thinks. */
@@ -58,7 +58,6 @@ function withSessions(mode: ChatMode, on: boolean): ChatMode {
 export function BoxMenu({ open, onClose, anchor, box, mode, onMode, model }: { open: boolean; onClose: () => void; anchor: RefObject<HTMLElement | null>; /** The whole message box, which it stands over. */ box: RefObject<HTMLElement | null>; mode: ChatMode; onMode: (mode: ChatMode) => void; model: BoxModel | undefined }): ReactElement {
   const menu = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
-  const scroll = useOverlayScroll(body);
   const [spot, setSpot] = useState<{ left: number; bottom: number; maxHeight: string } | null>(null);
   const shut = (): void => {
     onClose();
@@ -96,8 +95,9 @@ export function BoxMenu({ open, onClose, anchor, box, mode, onMode, model }: { o
   useLayoutEffect(() => {
     if (!placed) return;
     menu.current?.querySelector<HTMLElement>('[role="menuitemradio"][aria-checked="true"]')?.focus({ preventScroll: true });
-    // One with more than it shows says so as it opens: its thumb, which a scroll brings, is shown for a moment.
-    body.current?.dispatchEvent(new Event("scroll"));
+    // The model in force is in sight as it opens, however far down the list.
+    const chosen = menu.current?.querySelector<HTMLElement>('.box-menu-rows [aria-checked="true"]');
+    chosen?.scrollIntoView?.({ block: "nearest" });
   }, [placed]);
   const walk = (e: KeyboardEvent<HTMLDivElement>): void => {
     const step = e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : e.key === "ArrowUp" || e.key === "ArrowLeft" ? -1 : 0;
@@ -145,7 +145,8 @@ export function BoxMenu({ open, onClose, anchor, box, mode, onMode, model }: { o
     <AnimatePresence>
       {open && (
         <m.div ref={menu} className="box-menu kos-pop" role="menu" aria-label="Mode and model" style={spot ? { ...spot, transformOrigin: "bottom left" } : { visibility: "hidden" }} variants={float} initial="hidden" animate="show" exit="hidden" transition={ease} onKeyDown={walk} onPointerDownCapture={() => (early.current = settling())} onClickCapture={unmeant}>
-          <div className="box-menu-body" ref={scroll}>
+          <div className="box-menu-body" ref={body}>
+            <MenuMore way="up" box={body} />
             <div className="box-menu-chips" role="group" aria-label="Mode">
               {(["ask", "auto"] as const).map((name) => (
                 <button key={name} type="button" role="menuitemradio" aria-checked={mode.mode === name} title={MODE_WORDS[name].does} onClick={() => (name === "ask" ? pick(() => onMode({ mode: "ask" })) : inAuto ? undefined : onMode({ mode: "auto" }))}>
@@ -206,6 +207,7 @@ export function BoxMenu({ open, onClose, anchor, box, mode, onMode, model }: { o
                 {model.settings.label}
               </button>
             )}
+            <MenuMore way="down" box={body} />
           </div>
         </m.div>
       )}

@@ -49,6 +49,20 @@ describe("the select", () => {
     expect(document.activeElement).toBe(button);
   });
 
+  it("picks nothing by the second click of two on its button, where the list came over it", () => {
+    const onChange = vi.fn();
+    vi.spyOn(performance, "now").mockReturnValue(1_000);
+    render(<Select value="gpt-5.5" options={OPTIONS} onChange={onChange} label="Model" />);
+    fireEvent.click(screen.getByRole("button", { name: "Model" }), { detail: 1 });
+    const option = screen.getAllByRole("option")[1]!;
+    fireEvent.click(option, { detail: 2 });
+    expect(onChange).not.toHaveBeenCalled();
+    vi.spyOn(performance, "now").mockReturnValue(2_000);
+    fireEvent.click(option, { detail: 1 });
+    expect(onChange).toHaveBeenCalledTimes(1);
+    vi.restoreAllMocks();
+  });
+
   it("picks from the keys and gives the focus back", () => {
     const onChange = vi.fn();
     render(<Select value="gpt-5.5" options={OPTIONS} onChange={onChange} label="Model" />);

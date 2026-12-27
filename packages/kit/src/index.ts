@@ -53,6 +53,7 @@ export { ASK_SETTLE_MS, AskCard, AskDetails, AskSecretBlock, AskStepList, type A
 export { useDismiss, type DismissOptions } from "./useDismiss.js";
 export { Tile, type TileProps } from "./Tile.js";
 export { HoldMore, heldItems, useHeldMenu, type HeldMenu, type HeldMenuOf } from "./HeldMenu.js";
+export { MenuMore } from "./MenuMore.js";
 export { Menu, MenuFacts, menuPlace, type MenuItem, type MenuProps, type MenuSide } from "./Menu.js";
 export { useBoxVoice, VoiceNote, type HeardHow } from "./boxvoice.js";
 export { backIn, changed, dictated, EMPTY_DRAFT, newDrafts, useHeardBox, wordsIn, type Drafts, type HeardBox, type HeardMark, type Words } from "./heardbox.js";

@@ -279,7 +279,7 @@ public struct ChatView: View {
     .animation(still ? nil : Theme.spring, value: controls.row)
     .onChange(of: controls.row, initial: true) { _, row in came.stand(row) }
     // Both menus stand on the box's top edge.
-    .menuCard("Mode and model", isOpen: isOpen(.menu), above: true, width: ComposerMenu.width, least: ComposerMenu.least) {
+    .menuCard("Mode and model", isOpen: isOpen(.menu), above: true, width: ComposerMenu.width) {
       ComposerMenu(chat: model) { opened = nil }
     }
     .menu("Add", isOpen: isOpen(.plus), above: true, options: additions, selected: nil, choose: add)
