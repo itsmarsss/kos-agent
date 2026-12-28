@@ -109,7 +109,8 @@ export function walledServer(server: McpServerConfig, places: ServerPlaces, opti
     writableWithin: [...own, ...named.writes],
     // Its own folders and those it names are not its to swap for a link; elsewhere the jail holds that without a word.
     ...((options.jail?.platform ?? process.platform) !== "darwin" ? {} : { unwritable: [...own, ...named.writes.filter((path) => statSync(path).isDirectory())].map((path) => `^${regexOf(path)}$`) }),
-    reads: [...new Set([...own, realOf(places.git), ...besideProgram(program, named.at), packageOf(named.at), ...named.reads, ...named.writes])],
+    // The folders it writes in last: bubblewrap cannot lay a program over a link that is in one laid already.
+    reads: [...new Set([...besideProgram(program, named.at), packageOf(named.at), ...named.reads, ...own, realOf(places.git), ...named.writes])],
     secretFiles: secretsBesides([...own, realOf(places.git)]),
     network: true,
     landlock: true,
