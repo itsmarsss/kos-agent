@@ -114,6 +114,18 @@ describe("the side panel's chat", () => {
     expect(c).toMatchObject({ working: true, sending: ["Find the cheapest one"], taken: { said: "Find the cheapest one" } });
   });
 
+  it("knows that a turn runs in the chat shown before it is told of it, until the turn ends, its first step taken or not", () => {
+    const at = (m: Record<string, unknown> = {}) => ({ conversation: "c1", title: "Trip", messages: [], ...m });
+    const running = shown(EMPTY, at({ running: true }));
+    expect(running.running).toBe(true);
+    // The state alone ends nothing.
+    expect(statused(running, { chat: "c1", conversation: "c1", held: false }).running).toBe(true);
+    expect(statused(running, { chat: "c1", conversation: "c1", held: false, story: null }).running).toBeUndefined();
+    expect(shown(running, at()).running).toBeUndefined();
+    // An older KOS never says so.
+    expect(shown(EMPTY, at()).running).toBeUndefined();
+  });
+
   it("takes the chat's mode as KOS shows it, and a KOS from before modes by its auto", () => {
     const at = (m: Record<string, unknown>) => shown(EMPTY, { conversation: "c1", title: "Chrome", messages: [], ...m }).mode;
     expect(at({ mode: { mode: "auto", until: "task", sessions: true }, auto: true })).toEqual({ mode: "auto", until: "task", sessions: true });

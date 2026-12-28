@@ -1,5 +1,5 @@
-import { askRisk, briefModel, CHAT_ASKS, CHAT_HEAD_WORDS, chatAge, KOS_SEED, startsChat, timeMarks, writeRef, type AskView, type ChatLink, type ChatMode } from "@kos/shared";
-import { AskCard, type BoxModel, BrowserRecognizer, browserSpeech, CalendarIcon, ChatHead, ChatHeadButton, ChevronDown, Chips, Collapse, ComposeIcon, COMPOSER_ROWS, Countdown, ease, Elapsed, EmptyChat, Face, GlobeIcon, HandIcon, HEARD_MARK_ID, type HeardHow, KEPT_IN, keptInChat, Markdown, MessageBox, MessageTime, PageIcon, Pill, pointerMoved, QuoteLine, type Recognizer, showWaiting, spring, StepPicture, StepsIcon, StepTime, type Stopping, stoppingWords, TimeLine, type Tone, useAutoGrow, useBoxVoice, useDismiss, useHeardBox, useOverlayScroll, useStopping, useTimeReveal, wordsIn, VOICE_WORDS, VoiceNote, type Words, WorkingDots } from "@kos/kit";
+import { askRisk, briefModel, CHAT_ASKS, CHAT_HEAD_WORDS, KOS_SEED, startsChat, timeMarks, timeWords, writeRef, type AskView, type ChatLink, type ChatMode } from "@kos/shared";
+import { AskCard, type BoxModel, BrowserRecognizer, browserSpeech, CalendarIcon, ChatHead, ChatHeadButton, ChevronDown, Chips, Collapse, ComposeIcon, COMPOSER_ROWS, Countdown, ease, Elapsed, EmptyChat, Face, GlobeIcon, HandIcon, HEARD_MARK_ID, type HeardHow, KEPT_IN, keptInChat, Markdown, MessageBox, MessageTime, PageIcon, Pill, pointerMoved, QuoteLine, type Recognizer, showWaiting, spring, StepPicture, StepsIcon, StepTime, type Stopping, stoppingWords, TimeLine, type Tone, useAutoGrow, useBoxVoice, useDismiss, useHeardBox, useOverlayScroll, useStopping, useTimeReveal, wordsIn, VOICE_WORDS, VoiceNote, When, type Words, WorkingDots } from "@kos/kit";
 import { AnimatePresence, LazyMotion, MotionConfig, domMax, m } from "motion/react";
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode, type RefObject } from "react";
 import { flushSync } from "react-dom";
@@ -948,15 +948,16 @@ function ChatSwitcher({ anchor, chats, current, pick, close }: { anchor: RefObje
     <m.div ref={own} className="switcher" initial={{ opacity: 0, y: -6, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: -6, scale: 0.98 }} transition={ease}>
       <button type="button" className="switcher-row switcher-new" onClick={() => pick(null)}>
         <ComposeIcon size={13} title="" />
-        <span>New chat</span>
+        <span>{CHAT_HEAD_WORDS.newChat}</span>
       </button>
       {(chats?.length ?? 0) > 8 && <input className="switcher-find" type="text" placeholder="Find a chat" value={q} autoFocus onChange={(e) => setQ(e.target.value)} />}
       <div className="switcher-list">
         {!chats?.length && <p className="hint switcher-empty">{chats ? CHAT_HEAD_WORDS.noChats : CHAT_HEAD_WORDS.loadingChats}</p>}
+        {chats && chats.length > 0 && !shown.length && <p className="hint switcher-empty">None</p>}
         {shown.map((c) => (
-          <button key={c.id} type="button" className="switcher-row" aria-current={c.id === current || undefined} onClick={() => pick(c.id)}>
+          <button key={c.id} type="button" className="switcher-row" aria-label={`${c.title}, ${timeWords(c.updatedAt)}`} aria-current={c.id === current || undefined} onClick={() => pick(c.id)}>
             <span className="switcher-title">{c.title}</span>
-            <span className="switcher-when">{chatAge(c.updatedAt)}</span>
+            <span className="switcher-when"><When at={c.updatedAt} say="age" /></span>
           </button>
         ))}
       </div>
@@ -1035,6 +1036,11 @@ function Thread({
     room.observe(el);
     return () => room.disconnect();
   }, []);
+  /** A thing to ask goes as it is, and the cursor to the box, for what comes next. */
+  const ask = (words: string): void => {
+    send(words);
+    document.querySelector<HTMLTextAreaElement>(".composer textarea")?.focus();
+  };
   const empty = !chat.lines.length && !chat.sending.length && !chat.extras.length;
   const items: ReactNode[] = [];
   let seen = 0;
@@ -1076,7 +1082,7 @@ function Thread({
       }}
     >
       <AnimatePresence mode="popLayout">
-        {empty && <EmptyChat key="empty" link={link} said asks={paused || !read ? [] : CHAT_ASKS.chrome} onAsk={send} face={{ drawing: face }} mood={paused ? "asleep" : undefined} />}
+        {empty && <EmptyChat key="empty" link={link} said asks={paused || !read || chat.running ? [] : CHAT_ASKS.chrome} onAsk={ask} face={{ drawing: face }} mood={paused ? "asleep" : undefined} />}
       </AnimatePresence>
       {!empty && <AnimatePresence initial={false}>{items}</AnimatePresence>}
       {/* At the foot for as long as the turn runs, whatever came last: words
