@@ -323,7 +323,9 @@ function storied(c: Chat, message: Record<string, unknown>): Chat {
       // Another panel of this Chrome's takes them (the worker says which). The same words from here are another message,
       // still on their way.
       if (elsewhere && c.own.some((o) => o.words === said)) return c;
-      const { chat, own } = without(c, said);
+      const { chat: rest, own } = without(c, said);
+      // The turn that was stopped may be over already, these words then all there was to wait for.
+      const chat = { ...rest, working: c.working && (rest.stories.length > 0 || pending(rest.sending, rest.extras).length > 0 || (c.taken !== undefined && onTheGo(rest, c.taken.said))) };
       if (elsewhere) return chat;
       // Not sent from here, their panel closed since or this one opened again, how they were said is not known: they
       // are taken for heard.

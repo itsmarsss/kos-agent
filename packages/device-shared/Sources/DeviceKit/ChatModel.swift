@@ -968,6 +968,8 @@ public final class ChatModel: ObservableObject {
       // were said is not known either: they are taken for heard.
       let sent = noLongerSending(said)
       comeBack([OnWay(words: unread, mark: sent?.mine == true ? sent?.mark : HeardMark(duringSession: true), edited: sent?.edited == true, ahead: sent?.ahead ?? 0, n: sent?.n ?? nextPlace())], sentAs: said)
+      // That turn may be over already, these words then all there was to wait for.
+      if stories.isEmpty, owed.isEmpty, takenWords.map(onTheGo) != true { working = false }
       return
     }
     self.waiting = error == nil && story != .some(nil) ? waiting : nil

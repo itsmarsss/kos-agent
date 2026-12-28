@@ -104,6 +104,24 @@ struct ChatStopTests {
     #expect(model.draft == "use the Visa on file\nand a window")
   }
 
+  @Test func wordsAStopTookAfterTheTurnIsOverLeaveNothingWorking() {
+    let model = ChatModel()
+    model.show(conversation: "mac:owner", title: "Mac", lines: [])
+    for words in ["book the flight", "use the Visa", "take the train"] {
+      model.say(words, files: [])
+      model.status(taken: true, story: nil, error: nil, said: words, conversation: "mac:owner")
+    }
+    model.stopTold()
+    model.show(conversation: "mac:owner", title: "Mac", lines: [.you("book the flight", files: []), .kos("Looking")])
+    model.status(taken: false, story: .some(nil), error: nil, said: "book the flight", conversation: "mac:owner")
+    model.draft = "and a window"
+    model.status(taken: false, story: nil, error: "Not sent", said: "use the Visa", conversation: "mac:owner", unread: "use the Visa")
+    #expect(model.working)
+    model.status(taken: false, story: nil, error: "Not sent", said: "take the train", conversation: "mac:owner", unread: "take the train")
+    #expect(!model.working)
+    #expect(model.draft == "use the Visa\ntake the train\nand a window")
+  }
+
   @Test func aStopOfASessionWithNoTurnIsOverWhenTheSessionIs() async throws {
     let model = ChatModel()
     model.stopLateAfter = 0.05

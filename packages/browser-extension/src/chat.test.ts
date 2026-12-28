@@ -346,6 +346,24 @@ describe("a running reply in the side panel", () => {
     expect(givenBack(c).queued).toEqual([]);
   });
 
+  it("is done once a Stop has ended the turn and given back all that waited behind it, in whichever order that is said", () => {
+    const about = { chat: "c1", conversation: "c1" };
+    let c = statused(sent(shown(EMPTY, { conversation: "c1", messages: [] }), "run it"), taken("run it", "c1"));
+    c = statused(c, { ...about, said: "run it", story: "› Looking" });
+    for (const words of ["and then", "and last"]) c = statused(sent(c, words), taken(words, "c1"));
+    const chat = { conversation: "c1", messages: [you("run it"), kos("The first run")] };
+    const over = { ...about, said: "run it", story: null };
+    const [one, two] = ["and then", "and last"].map((words) => ({ ...about, said: words, error: "Not sent", unread: words }));
+    const after = (...said: Record<string, unknown>[]): boolean[] => said.map((s) => (c = statused(c, s)).working);
+    const before = c;
+    c = shown(c, chat);
+    expect(after(over, one!, two!)).toEqual([true, true, false]);
+    // Its own turn is still being stopped.
+    c = before;
+    expect(after(one!, two!)).toEqual([true, true]);
+    expect(shown(c, chat).working).toBe(false);
+  });
+
   it("keeps its clock when a second message comes, and starts another for that message's own turn", () => {
     vi.useFakeTimers({ now: 1_000 });
     try {
