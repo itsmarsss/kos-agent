@@ -8,9 +8,23 @@ uses, all over Chrome's own DevTools protocol (CDP) on one connection. The
 ## The one Chrome
 
 KOS runs a single Chrome, headless unless Settings > Devices > Browser shows its
-window, on DevTools port 9225 (`KOS_BROWSER_PORT` names another, for a
-second KOS on the same machine), with its profile in `.kos/browser-profile`
-under the workspace. A Chrome already answering on that port is adopted.
+window, with its profile in `.kos/browser-profile` under the workspace.
+
+KOS speaks to it over the pipe it started it with
+(`--remote-debugging-pipe`, `pipe.ts`), and nothing else. A port says
+nothing of who answers it; the pipe has only the process KOS started at its
+other end, and no other program can drive that browser. So where there is
+no Chrome, KOS asks nothing and says so, and no Chrome is ever adopted:
+
+- One KOS started quits with it, even when KOS is killed: the pipe closes.
+  The next KOS starts another, on the same sign-ins.
+- One an older KOS left behind on the profile (it listened on port 9225) is
+  asked to quit, so its sign-ins are written, and replaced. It is known by
+  the profile's own lock, its command line and its parent being gone.
+- One somebody else runs on the profile is left alone and named.
+
+A site may refuse a sign-in in KOS's own browser; KOS for Chrome is the way for those.
+
 Each conversation browses in a tab of its own, each tab in a window of its
 own so every page paints at once. A popup belongs to whoever's page opened
 it. Tabs nobody has used for twenty minutes are closed; the owner's own

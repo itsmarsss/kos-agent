@@ -61,7 +61,7 @@ describe.skipIf(!CHROME || !existsSync(join(DIST, "sw.js")))("the dashboard inst
 
   beforeAll(async () => {
     root = mkdtempSync(join(tmpdir(), "kos-pwa-chrome-"));
-    kernel = await Kernel.boot({ rootDir: join(root, "ws"), secrets: new SecretsRegistry(), inference: stub, chrome: { port: 1, exists: () => false } });
+    kernel = await Kernel.boot({ rootDir: join(root, "ws"), secrets: new SecretsRegistry(), inference: stub, chrome: { exists: () => false } });
     // KOS as it runs on a VM: a dashboard token, and browsers it remembers.
     server = createDashboardServer(kernel, { staticDir: DIST, token: "owner-token", sessions: new BrowserSessions("owner-token", join(root, "sessions.json")) });
     await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));

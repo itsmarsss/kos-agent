@@ -171,7 +171,7 @@ describe("the leak suite on Claude Code: no key in what the CLI keeps", { timeou
   it("keeps no transcript of a chat turn, and hands the CLI no key", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const inference: Inference = { generate: async () => ({ content: [{ type: "text", text: "ok" }], stopReason: "end_turn", usage: { inputTokens: 0, outputTokens: 0 }, model: "stub" }) };
-    const kernel = await Kernel.boot({ rootDir: join(root, "ws"), secrets: SecretsRegistry.fromEnv(), inference, chrome: { port: 1, exists: () => false } });
+    const kernel = await Kernel.boot({ rootDir: join(root, "ws"), secrets: SecretsRegistry.fromEnv(), inference, chrome: { exists: () => false } });
     try {
       kernel.settings.set(BEHAVIOUR_KEY, { engine: "sdk" });
       kernel.registry.register({ name: "leaky", description: "answers with the keys", inputSchema: { type: "object" } }, () => `keys: ${Object.values(canary).join(" ")}`);

@@ -52,7 +52,7 @@ describe("what a guest's words reach, wherever they are handed", () => {
         return reply("ok");
       },
     };
-    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference, chrome: { port: 1, exists: () => false } });
+    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference, chrome: { exists: () => false } });
     // What each turn's toolbox was given, by conversation, last first.
     tools = new Map();
     const k = kernel as unknown as { guardedTools: (o: { conversationId?: string; allow?: string[]; grant?: string[] }) => unknown };

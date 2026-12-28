@@ -1,6 +1,11 @@
 import { spawn as nodeSpawn, type ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync } from "node:fs";
 import { homedir, userInfo } from "node:os";
+import type { Readable, Writable } from "node:stream";
+
+import type { CdpSocket } from "./cdp.js";
+import { ChromePipe } from "./pipe.js";
+import { endLeftover } from "./profiles.js";
 
 /**
  * The one Chrome.
@@ -8,8 +13,13 @@ import { homedir, userInfo } from "node:os";
  * KOS runs a single browser and every agent works in a tab of it: a tab is
  * cheap and a browser is not, and one browser means one set of logins, one
  * window to watch, one thing to keep alive. KOS owns it so that it is
- * there before an agent wants it, is found again after it crashes, and
+ * there before an agent wants it, is started again after it crashes, and
  * dies with the host rather than lingering.
+ *
+ * KOS talks to it over a pipe it was started with, never a port: what
+ * answers a port is whoever took it, and what is on this pipe is the
+ * process KOS started. No other program can listen there, nor drive the
+ * browser. Chrome quits when the pipe closes, so one never outlives KOS.
  *
  * Headless by default (the dashboard is the window), with every tab in a
  * window of its own: Chrome paints only a window's front tab, so two tabs in
@@ -56,14 +66,11 @@ export function sealedArgs(sealed: { loopback: number[] }): string[] {
 }
 
 export interface ChromeOptions {
-  /** The DevTools port. Fixed, so a Chrome left running is found again on it. */
-  port: number;
   /** Where cookies, logins and installed extensions live between runs. */
   profileDir: string;
   launch?: () => ChromeLaunch;
   /** Test seams. */
   spawn?: typeof nodeSpawn;
-  fetchJson?: (url: string) => Promise<Record<string, unknown>>;
   exists?: (path: string) => boolean;
   env?: Record<string, string | undefined>;
 }
@@ -96,12 +103,12 @@ export function findChrome(preferred: string | undefined, exists: (p: string) =>
 }
 
 /** The command line, for the record and the tests. */
-export function chromeArgs(options: Pick<ChromeOptions, "port" | "profileDir"> & ChromeLaunch): string[] {
+export function chromeArgs(options: Pick<ChromeOptions, "profileDir"> & ChromeLaunch): string[] {
   const size = options.windowSize ?? { width: 1600, height: 1000 };
   const extensions = (options.extensions ?? []).filter(Boolean);
   return [
     ...(options.headed ? [] : ["--headless=new"]),
-    `--remote-debugging-port=${options.port}`,
+    "--remote-debugging-pipe",
     `--user-data-dir=${options.profileDir}`,
     `--window-size=${size.width},${size.height}`,
     "--no-first-run",
@@ -122,15 +129,13 @@ export function chromeArgs(options: Pick<ChromeOptions, "port" | "profileDir"> &
   ];
 }
 
-const defaultFetchJson = async (url: string): Promise<Record<string, unknown>> => {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`${url}: ${res.status}`);
-  return (await res.json()) as Record<string, unknown>;
-};
-
-/** How long a launch may take to answer on its port: a cold start on a busy machine can pass 15 s. */
+/** What is said when this machine has no Chrome to start: KOS's own browser is off here. */
+export const NO_CHROME = "no Chrome found; name its path under Settings > Browser";
+/** What is said when the Chrome KOS started never answered: a machine too busy, for now. */
+export const NOT_STARTED = "Chrome did not answer in time";
+/** How long a launch may take to answer: a cold start on a busy machine can pass 15 s. */
 const LAUNCH_MS = 30_000;
-/** How long a Chrome told to close may take to stop answering. */
+/** How long a Chrome told to close may take to go. */
 const GONE_MS = 5_000;
 /** How long a Chrome sent SIGTERM has before it is killed. */
 export const STOP_GRACE_MS = 3_000;
@@ -164,20 +169,16 @@ export function signalGroup(child: ChildProcess, signal: NodeJS.Signals): void {
 
 export class ChromeHost {
   private child: ChildProcess | null = null;
-  private starting: Promise<string> | null = null;
-  private wsUrl: string | null = null;
+  private starting: Promise<CdpSocket> | null = null;
+  private pipe: ChromePipe | null = null;
   private readonly exitListeners = new Set<() => void>();
 
   constructor(private readonly options: ChromeOptions) {}
 
   get state(): ChromeState {
-    if (this.wsUrl) return "running";
+    if (this.pipe?.open) return "running";
     if (this.starting) return "starting";
     return "stopped";
-  }
-
-  get port(): number {
-    return this.options.port;
   }
 
   /** The launch as it would be now: what the settings say, and the binary they resolve to. */
@@ -194,12 +195,12 @@ export class ChromeHost {
   }
 
   /**
-   * The browser endpoint, starting Chrome if nothing answers on the port.
-   * A Chrome already there (the last host's, or one started by hand with
-   * the same port) is adopted rather than fought.
+   * The line to the browser, starting Chrome when KOS has none running. No
+   * Chrome is ever adopted: one an earlier KOS left on this profile is
+   * closed first, and one somebody else runs there is said to be in the way.
    */
-  async ensure(): Promise<string> {
-    if (this.wsUrl) return this.wsUrl;
+  async ensure(): Promise<CdpSocket> {
+    if (this.pipe?.open) return this.pipe;
     if (this.starting) return this.starting;
     this.starting = this.start().finally(() => {
       this.starting = null;
@@ -207,9 +208,9 @@ export class ChromeHost {
     return this.starting;
   }
 
-  /** Forget the endpoint: the next ensure() checks the port again. */
+  /** Forget the line: the next ensure() starts afresh. */
   lost(): void {
-    this.wsUrl = null;
+    this.pipe = null;
   }
 
   /**
@@ -218,13 +219,12 @@ export class ChromeHost {
    * network service would cut off the cookies it is still writing. If it has
    * not gone within the grace period, its whole process group (renderers, GPU
    * process and all) is killed. Resolves once the browser has exited, so its
-   * profile can be deleted without Chrome still writing to it. An adopted
-   * Chrome is left be.
+   * profile can be deleted without Chrome still writing to it.
    */
   stop(graceMs = STOP_GRACE_MS): Promise<void> {
     const child = this.child;
     this.child = null;
-    this.wsUrl = null;
+    this.pipe = null;
     if (!child) return Promise.resolve();
     const exited = exitOf(child);
     try {
@@ -242,74 +242,63 @@ export class ChromeHost {
 
   /**
    * Until the Chrome KOS started has exited, so what it writes as it closes
-   * (its cookies among it) is on disk before KOS goes. One KOS adopted is
-   * not its child, so for that one, until nothing answers on the port.
+   * (its cookies among it) is on disk before KOS goes.
    */
   async waitExit(ms = GONE_MS): Promise<void> {
     const child = this.child;
-    if (!child || ended(child)) return this.waitGone();
-    await new Promise<void>((resolve) => {
-      const timer = setTimeout(resolve, ms);
-      child.once("exit", () => {
-        clearTimeout(timer);
-        resolve();
-      });
-    });
+    if (!child || ended(child)) return;
+    await within(exitOf(child), ms);
   }
 
-  /**
-   * Until nothing answers on the port, so a restart does not adopt the
-   * Chrome on its way out. An adopted Chrome is not KOS's child, so this
-   * is the only way to know it has gone.
-   */
-  async waitGone(): Promise<void> {
-    const probe = this.options.fetchJson ?? defaultFetchJson;
-    const version = `http://127.0.0.1:${this.options.port}/json/version`;
-    const deadline = Date.now() + GONE_MS;
-    while (Date.now() < deadline) {
-      const answer = await probe(version).catch(() => null);
-      if (!answer) return;
-      await new Promise((r) => setTimeout(r, 150));
-    }
-  }
-
-  private async start(): Promise<string> {
-    const probe = this.options.fetchJson ?? defaultFetchJson;
-    const version = `http://127.0.0.1:${this.options.port}/json/version`;
-    const found = await probe(version).catch(() => null);
-    if (found && typeof found["webSocketDebuggerUrl"] === "string") {
-      this.wsUrl = found["webSocketDebuggerUrl"];
-      return this.wsUrl;
-    }
+  private async start(): Promise<CdpSocket> {
     const launch = this.options.launch?.() ?? {};
     const binary = findChrome(launch.binary, this.options.exists);
-    if (!binary) throw new Error("no Chrome found; name its path under Settings > Browser");
+    if (!binary) throw new Error(NO_CHROME);
+    // One this end lost touch with still holds the profile.
+    await this.stop();
     mkdirSync(this.options.profileDir, { recursive: true });
+    await endLeftover(this.options.profileDir);
     const spawn = this.options.spawn ?? nodeSpawn;
-    const child = spawn(binary, chromeArgs({ port: this.options.port, profileDir: this.options.profileDir, ...launch }), {
-      stdio: "ignore",
+    const child = spawn(binary, chromeArgs({ profileDir: this.options.profileDir, ...launch }), {
+      // Chrome reads its commands on 3 and answers on 4.
+      stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"],
       env: this.options.env ?? process.env,
       // Its own process group, so stop() reaches the helpers Chrome starts as well as Chrome.
       detached: true,
     });
     this.child = child;
-    child.on("exit", () => {
+    let failed: Error | undefined;
+    child.once("error", (err) => {
+      failed = err;
+    });
+    child.once("exit", () => {
       if (this.child !== child) return;
       this.child = null;
-      this.wsUrl = null;
+      this.pipe = null;
       for (const listener of this.exitListeners) listener();
     });
-    const deadline = Date.now() + LAUNCH_MS;
-    while (Date.now() < deadline) {
-      const answer = await probe(version).catch(() => null);
-      if (answer && typeof answer["webSocketDebuggerUrl"] === "string") {
-        this.wsUrl = answer["webSocketDebuggerUrl"];
-        return this.wsUrl;
-      }
-      if (ended(child)) throw new Error(`Chrome exited with ${child.exitCode ?? child.signalCode} before it answered`);
-      await new Promise((r) => setTimeout(r, 150));
+    const pipe = new ChromePipe(child.stdio[3] as Writable, child.stdio[4] as Readable);
+    const answered = await within(Promise.race([pipe.answers(), exitOf(child).then(() => false)]), LAUNCH_MS);
+    if (answered) {
+      this.pipe = pipe;
+      return pipe;
     }
+    if (failed) {
+      this.child = null;
+      throw new Error(`Chrome could not be started: ${failed.message}`);
+    }
+    if (answered === false) await within(exitOf(child), GONE_MS);
+    if (ended(child)) throw new Error(`Chrome exited with ${child.exitCode ?? child.signalCode} before it answered`);
     await this.stop();
-    throw new Error("Chrome did not answer on its port in time");
+    throw new Error(NOT_STARTED);
   }
+}
+
+/** What a promise gives, or undefined when it has given nothing in time. */
+async function within<T>(work: Promise<T>, ms: number): Promise<T | undefined> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<undefined>((resolve) => {
+    timer = setTimeout(() => resolve(undefined), ms);
+  });
+  return Promise.race([work, late]).finally(() => clearTimeout(timer));
 }

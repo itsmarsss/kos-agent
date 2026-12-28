@@ -76,7 +76,7 @@ describe("a server's token, from the dashboard", () => {
     secrets.attachVault(vault);
     said = [];
     for (const level of ["log", "warn", "error"] as const) vi.spyOn(console, level).mockImplementation((...args: unknown[]) => void said.push(args.map(String).join(" ")));
-    kernel = await Kernel.boot({ rootDir: root, secrets, inference: stub, chrome: { port: 1, exists: () => false } });
+    kernel = await Kernel.boot({ rootDir: root, secrets, inference: stub, chrome: { exists: () => false } });
     mail = await mailServer({ value: `Bearer ${TOKEN}` });
   });
 

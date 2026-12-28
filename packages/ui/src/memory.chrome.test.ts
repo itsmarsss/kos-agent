@@ -182,7 +182,7 @@ describe.skipIf(!CHROME)("the Memory page, in a real Chrome", () => {
     // Enter opens the pane beside the list, 380 px, down to the window's foot.
     await value(`${rowOf("Butter and milk")}.querySelector("[data-row-main]").focus()`);
     await key("Enter");
-    await until(`!!document.querySelector(".list-pane--beside")`, "the pane");
+    await until(`!!document.querySelector(".list-pane--beside") && document.querySelector(".list-aside").offsetWidth === 400`, "the pane");
     const pane = await rect(".list-pane--beside");
     expect(Math.round(pane!.width)).toBe(380);
     // A card of its own, its foot clear of the window's by the gap the kit gives it.

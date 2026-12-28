@@ -3,7 +3,7 @@ import { useEffect, useRef, type RefObject } from "react";
 /**
  * Says which ends of a row that scrolls sideways have more past it, as
  * `data-more` ("start", "end" or both) on the row, so its edge fades there
- * (styles.css): on a phone the last tabs or chips sat off screen with
+ * (kit.css): on a phone the last tabs or chips sat off screen with
  * nothing to say they were there.
  *
  * The ref goes on the row itself, or on a wrapper with `selector` naming
@@ -16,7 +16,7 @@ export function useEdgeFade<T extends HTMLElement>(selector?: string, axis: "x" 
   const ref = useRef<T>(null);
   useEffect(() => {
     const el = selector ? ref.current?.querySelector<HTMLElement>(selector) : ref.current;
-    if (!el) return;
+    if (!el || typeof ResizeObserver === "undefined") return;
     const attr = axis === "x" ? "more" : "moreY";
     const mark = (): void => {
       const [at, seen, whole] = axis === "x" ? [el.scrollLeft, el.clientWidth, el.scrollWidth] : [el.scrollTop, el.clientHeight, el.scrollHeight];
@@ -26,14 +26,20 @@ export function useEdgeFade<T extends HTMLElement>(selector?: string, axis: "x" 
     };
     mark();
     el.addEventListener("scroll", mark, { passive: true });
+    // The box keeps its size while what is in it grows (a face loading, a section arriving): watch the items too.
     const seen = new ResizeObserver(mark);
-    seen.observe(el);
-    if (axis === "y" && el.firstElementChild) seen.observe(el.firstElementChild);
-    // A row's own box keeps its width while what is in it grows (a face loading, a count arriving): watch the items too.
-    if (axis === "x") for (const item of el.children) seen.observe(item);
+    const watch = (): void => {
+      seen.disconnect();
+      seen.observe(el);
+      for (const item of el.children) seen.observe(item);
+    };
+    watch();
+    const items = new MutationObserver(watch);
+    items.observe(el, { childList: true });
     return () => {
       el.removeEventListener("scroll", mark);
       seen.disconnect();
+      items.disconnect();
     };
   }, [selector, axis, ready]);
   return ref;

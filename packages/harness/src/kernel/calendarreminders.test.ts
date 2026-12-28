@@ -26,7 +26,7 @@ describe("reminders from a booted KOS", () => {
   async function boot(notify?: (payload: NotifyPayload) => Promise<void>): Promise<void> {
     root = mkdtempSync(join(tmpdir(), "kos-calendar-reminders-"));
     process.env.KOS_GOOGLE_DIR = join(root, "google");
-    kernel = await Kernel.boot({ rootDir: join(root, "ws"), secrets: new SecretsRegistry(), inference: stub, chrome: { port: 1, exists: () => false }, ...(notify ? { notify } : {}) });
+    kernel = await Kernel.boot({ rootDir: join(root, "ws"), secrets: new SecretsRegistry(), inference: stub, chrome: { exists: () => false }, ...(notify ? { notify } : {}) });
   }
 
   /** An event starting ten minutes from now on the owner's clock, reminding ten minutes before. */

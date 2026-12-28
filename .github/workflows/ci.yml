@@ -358,6 +358,7 @@ jobs:
           health='fetch("http://127.0.0.1:4317/api/health",{headers:{authorization:"Bearer madeup-token"}}).then((r)=>process.exit(r.ok?0:1),()=>process.exit(1))'
           up=; for i in $(seq 1 45); do docker exec kos-ci node -e "$health" && up=1 && break; sleep 2; done
           if [ -z "$up" ]; then docker logs kos-ci; echo "KOS did not come up" >&2; exit 1; fi
+          docker exec kos-ci node -e "$(KOS_ENV_FILE=/dev/null docker compose config --format json | jq -r '.services.kos.healthcheck.test[3]')"
           docker exec -i kos-ci node --input-type=module - 6 <scripts/ci/containerwall.mjs
           docker rm -f kos-ci
 

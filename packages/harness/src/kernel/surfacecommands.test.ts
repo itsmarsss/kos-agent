@@ -24,7 +24,7 @@ describe("commands every surface runs", () => {
 
   beforeEach(async () => {
     root = mkdtempSync(join(tmpdir(), "kos-cmd-"));
-    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference: asksOnce, chrome: { port: 1, exists: () => false } });
+    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference: asksOnce, chrome: { exists: () => false } });
     kernel.registry.register({ name: "danger.run", description: "d", inputSchema: { type: "object" } }, () => "cleared", { floor: "risky" });
   });
 

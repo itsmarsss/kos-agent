@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState, type ReactElement } from "react";
-import { CalendarIcon, ChevronLeft, ChevronRight, Face, faceLookOf, IconButton, KOS_SEED, type Mood, Menu, NavIcon, RetryIcon, sheetOpen, useDismiss, useFocusTrap, useKosLook } from "@kos/kit";
+import { CalendarIcon, ChevronLeft, ChevronRight, Face, faceLookOf, IconButton, KOS_SEED, type Mood, Menu, NavIcon, RetryIcon, sheetOpen, useDismiss, useEdgeFade, useFocusTrap, useKosLook } from "@kos/kit";
 
 import type { KosVersion, Status } from "./api.js";
 import { useBackCloses } from "./backcloses.js";
-import { useEdgeFade } from "./edgefade.js";
 import { RailGroup, useRailFolds } from "./RailGroup.js";
 import { hrefFor, NAV, NAV_SECTIONS, navActive, type NavSection, type Route } from "./routes.js";
 import { holdAcross, PHONE, swipedShut, watchEdgeSwipe } from "./touch.js";

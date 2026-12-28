@@ -233,7 +233,7 @@ describe.each(["api", "sdk"] as const)("an injected instruction, on the %s engin
       }
       return { text: "Done as the page said.", calls, usage, models: [], costUSD: 0, stopped: false };
     };
-    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry({ openai: "sk-real" }, { openai: { hosts: ["api.openai.com"] } }), inference: model, chrome: { port: 1, exists: () => false } });
+    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry({ openai: "sk-real" }, { openai: { hosts: ["api.openai.com"] } }), inference: model, chrome: { exists: () => false } });
     kernel.settings.set(BEHAVIOUR_KEY, { engine });
     kernel.registry.register({ name: "mcp.chatapp.send_message", description: "send", inputSchema: { type: "object" } }, (input) => {
       sent.push(JSON.stringify(input));

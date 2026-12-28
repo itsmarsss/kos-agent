@@ -51,7 +51,7 @@ describe("where each decision came from, and asks whose turn is gone", () => {
   const orphanOf = (over: Partial<EnqueueInput> = {}): EnqueueInput => ({ ...ORPHAN_DELETE, conversationId: maintenance, ...over });
 
   const boot = async (): Promise<Kernel> => {
-    const k = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference: asksOnce, chrome: { port: 1, exists: () => false } });
+    const k = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference: asksOnce, chrome: { exists: () => false } });
     k.registry.register({ name: "danger.run", description: "d", inputSchema: { type: "object" } }, () => (ran.push("danger.run"), "cleared"), { floor: "risky" });
     k.registry.register({ name: "notice.post", description: "d", inputSchema: { type: "object" } }, () => (ran.push("notice.post"), "posted"), { floor: "risky", detached: "runs" });
     return k;

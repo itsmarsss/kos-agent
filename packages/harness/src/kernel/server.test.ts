@@ -43,7 +43,7 @@ describe("handleApiRequest", () => {
       secrets: new SecretsRegistry(),
       inference: stub,
       // No Chrome here, and none on the port: a test never starts one, or reaches the owner's.
-      chrome: { port: 1, exists: () => false },
+      chrome: { exists: () => false },
     });
   });
 
@@ -678,7 +678,7 @@ describe("handleApiRequest", () => {
     kernel.setTheme("system");
     kernel.setDrawnTheme("dark");
     kernel.close();
-    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference: stub, chrome: { port: 1, exists: () => false } });
+    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference: stub, chrome: { exists: () => false } });
     expect(kernel.dashboardTheme()).toEqual({ mode: "system", drawn: "dark" });
     // An older KOS kept when, and let a report go stale after ten minutes: a year-old one still holds.
     kernel.settings.set(DRAWN_KEY, { drawn: "light", at: Date.now() - 365 * 24 * 60 * 60_000 });
@@ -2722,7 +2722,7 @@ describe("handleApiRequest", () => {
     kernel.facts.hold("owner", "dentist", undefined, (events, id) => kernel.events.withhold(events, id));
     kernel.workspace.db.prepare(`UPDATE memory_claims SET forgotten_at = ? WHERE key = 'dentist'`).run(Date.now() - FORGET_HOLD_MS - 1);
     kernel.close();
-    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference: stub, chrome: { port: 1, exists: () => false } });
+    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference: stub, chrome: { exists: () => false } });
     expect(kernel.workspace.db.prepare(`SELECT count(*) AS n FROM memory_claims WHERE key = 'dentist'`).get()).toEqual({ n: 0 });
     expect(kernel.events.get(said)!.text).toBe("[forgotten]");
   });

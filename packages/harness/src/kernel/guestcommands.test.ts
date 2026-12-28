@@ -30,7 +30,7 @@ describe("a guest's slash words", () => {
         return { content: [{ type: "text", text: "ok" }], stopReason: "end_turn", usage: { inputTokens: 0, outputTokens: 0 }, model: "stub" };
       },
     };
-    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference, chrome: { port: 1, exists: () => false } });
+    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference, chrome: { exists: () => false } });
     turns = [];
     const k = kernel as unknown as { guardedTools: (o: { attended?: boolean; owner?: boolean; allow?: string[] }) => unknown };
     const real = k.guardedTools.bind(kernel);

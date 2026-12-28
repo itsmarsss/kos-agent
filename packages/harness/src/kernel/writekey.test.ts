@@ -39,7 +39,7 @@ describe("this boot's write key", () => {
 
   beforeEach(async () => {
     root = mkdtempSync(join(tmpdir(), "kos-writekey-"));
-    kernel = await Kernel.boot({ rootDir: join(root, "ws"), secrets: new SecretsRegistry(), inference: stub, chrome: { port: 1, exists: () => false } });
+    kernel = await Kernel.boot({ rootDir: join(root, "ws"), secrets: new SecretsRegistry(), inference: stub, chrome: { exists: () => false } });
   });
 
   afterEach(async () => {

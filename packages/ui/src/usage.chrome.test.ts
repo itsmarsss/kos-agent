@@ -153,7 +153,7 @@ describe.skipIf(!CHROME)("the Usage page, in a real Chrome", () => {
     const readsBefore = await value<number>("window.reads");
     // "Set a rate" opens the pane at the model's first field.
     await press(button("Set a rate"));
-    await until(`!!document.querySelector(".list-pane--beside")`, "the pane");
+    await until(`!!document.querySelector(".list-pane--beside") && document.querySelector(".list-aside").offsetWidth === 400`, "the pane");
     await until(`document.activeElement?.getAttribute("aria-label") === "In, $/M for local-8b"`, "the model's field");
     const order = await value<string[]>(`[...document.querySelectorAll(".usage-rate-name strong")].map((e) => e.textContent)`);
     expect(order).toEqual([...order].sort((a, b) => a.localeCompare(b)));
