@@ -68,12 +68,16 @@ describe("the words KOS may not have, kept on the device", () => {
     expect(store.all()).not.toContain("pay Ana");
     vi.advanceTimersByTime(TYPED_MS);
     expect(store.all()).toContain("pay Ana");
-    for (const more of ["pay Ana 4242 42", "pay Ana 4242 4242 4242"]) {
-      kept.box("k1/c1", { words: more }, true);
+    // Not as it was before that either: it would come back as what the owner has changed since.
+    for (const typed of [true, false]) {
+      kept.box("k1/c1", { words: "pay Ana 4242 42" }, typed);
       vi.advanceTimersByTime(TYPED_MS);
-      expect(store.all()).toContain('"pay Ana"');
+      expect(store.raw.size).toBe(0);
+      kept.box("k1/c1", { words: "pay Ana 4242 42 today" }, typed);
+      vi.advanceTimersByTime(TYPED_MS);
+      expect(store.all()).toContain("42 today");
     }
-    // It is one: nothing of the box stays.
+    // It is one: gone at once.
     kept.box("k1/c1", { words: "pay Ana 4242 4242 4242 4242" }, true);
     expect(store.raw.size).toBe(0);
   });
@@ -133,7 +137,7 @@ describe("the words KOS may not have, kept on the device", () => {
     expect(store.raw.size).toBe(0);
   });
 
-  it("go from every page as one takes them out, and are written as the page closes, still never the start of a secret", () => {
+  it("go from every page as the owner leaves one, and are written as the page closes, still never the start of a secret", () => {
     const window = new EventTarget();
     vi.stubGlobal("window", window);
     const store = storeOf();
@@ -146,8 +150,19 @@ describe("the words KOS may not have, kept on the device", () => {
     here.box("k1/c1", { words: "pay Ana 4242 42" }, true);
     window.dispatchEvent(new Event("pagehide"));
     expect(store.all()).not.toContain("4242");
+    here.box("k1/c1", { words: "pay Ana" });
+    const told: [string, string][] = [];
+    const set = store.setItem;
+    store.setItem = (key, value) => (told.push([key, value]), set(key, value));
+    const tell = (key: string, newValue: string | null): void => void window.dispatchEvent(Object.assign(new Event("storage"), { key, newValue }));
+    // Emptied by a page that has no more to keep, it says nothing of this one's.
+    tell("k", null);
+    here.only([{ id: "k1" }]);
+    expect(store.all()).toContain("pay Ana");
+    told.length = 0;
     there.clear();
-    window.dispatchEvent(Object.assign(new Event("storage"), { key: "k", newValue: null }));
+    expect(told).toHaveLength(1);
+    tell(...told[0]!);
     here.only([{ id: "k1" }]);
     expect(store.raw.size).toBe(0);
   });

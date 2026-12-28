@@ -25,7 +25,7 @@ public enum SecretWords {
   private static let afterLink = #"[.,;:!?)\]}]+\z"#
   /// Parts of a path that whoever has the link gets in by.
   private static let waysIn: Set = [
-    "reset", "verify", "confirm", "activate", "magic", "invite", "join", "login", "signin", "auth", "oauth", "callback", "token", "tokens", "hook", "hooks",
+    "reset", "password-reset", "reset-password", "verify", "confirm", "activate", "magic", "invite", "join", "login", "signin", "auth", "oauth", "callback", "token", "tokens", "hook", "hooks",
     "webhook", "webhooks", "share", "unsubscribe",
   ]
   private static let secretName = "(?i)pass|pwd|token|key|sig|secret|auth|code|otp|session|jwt|cred|invite|hash|ticket"
@@ -39,8 +39,10 @@ public enum SecretWords {
     guard whole.count == 1 || has(whole[1], #"\A[A-Za-z_-]{0,40}\z"#) else { return false }
     let asked = whole[0].split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false)
     let parts = asked[0].split(separator: "/", omittingEmptySubsequences: false)
-    guard has(parts[0], #"\A[^:@]+(?::[0-9]{1,5})?\z"#), !parts.dropFirst().contains(where: { waysIn.contains($0.lowercased()) }) else { return false }
-    let names = asked.dropFirst().flatMap { $0.split { "&;".contains($0) } }.compactMap { $0.split(separator: "=", omittingEmptySubsequences: false).first }
+    guard !asked[0].contains(";"), has(parts[0], #"\A[^:@]+(?::[0-9]{1,5})?\z"#), !parts.dropFirst().contains(where: { waysIn.contains($0.lowercased()) }) else { return false }
+    let pairs = asked.dropFirst().flatMap { $0.split { "&;".contains($0) } }
+    let names = pairs.compactMap { $0.split(separator: "=", omittingEmptySubsequences: false).first }
+    guard !pairs.contains(where: { $0.split { "=/".contains($0) }.contains { waysIn.contains($0.lowercased()) } }) else { return false }
     guard !names.contains(where: { has($0, secretName) }), !keys.contains(where: { has(link, "(?<![A-Za-z0-9_-])\($0)") }), !cardIn(link, spaced: true) else { return false }
     return whole[0].split { !($0.isASCII && ($0.isLetter || $0.isNumber)) }.allSatisfy { piece in
       let letters = piece.contains(where: \.isLetter), digits = piece.contains(where: \.isNumber)
@@ -71,6 +73,8 @@ public enum SecretWords {
     // A long run of letters and digits mixed is a key or a token, not a word.
     #"(?<![A-Za-z0-9_])(?=[A-Za-z0-9_+/=-]*[0-9])(?=[A-Za-z0-9_+/=-]*[A-Za-z])[A-Za-z0-9_+/=-]{24,}"#,
     "-----BEGIN [A-Z ]*PRIVATE KEY",
+    // A name and password before a host, with no scheme.
+    #"[^\s:@/]:\S{1,128}@[A-Za-z0-9]"#,
   ]
   private static let named =
     #"(?<![A-Za-z0-9])(?:pass(?:word|wd|code|phrase)|pwd|pw|pin|cvc|cvv|secret|token|api[_ -]?key)["'`]?(?:\s+(?:is|was)\s+|\s*[:=]\s*|\s+[-\x{2013}\x{2014}]\s+)["'`]?[^\s"'`]"#

@@ -136,13 +136,14 @@ public final class Phone: ObservableObject {
   /// The saved pairing read and dialled, once it can be: from the screen, or from a notification's action with no screen up.
   private func load() {
     chat.readWords()
-    // With no KOS paired, words that could be read are nobody's.
-    defer { if loaded, paired == nil, !chat.unread { chat.forgetBoxes() } }
     guard !loaded else { return }
     do {
-      paired = try vault.load().first
+      // Nothing found is read once more, and again when the app is next opened: a locked phone may say so of a pairing
+      // that is there. With none at all, words that could be read are nobody's.
+      paired = try vault.load().first ?? vault.load().first
       if problem == unreadable { problem = nil }
-      loaded = true
+      loaded = paired != nil
+      if !loaded, !chat.unread { chat.forgetBoxes() }
     } catch {
       unreadable = (error as? DeviceError)?.message ?? error.localizedDescription
       problem = unreadable

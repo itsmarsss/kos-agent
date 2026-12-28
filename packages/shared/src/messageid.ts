@@ -27,6 +27,9 @@ const FORM = /^[A-Za-z0-9_-]{8,80}$/;
 /** A message's id as a surface sent it; undefined where it is none. */
 export const messageIdOf = (given: unknown): string | undefined => (typeof given === "string" && FORM.test(given) ? given : undefined);
 
+/** On every answer of KOS's own, and on none of a proxy's or a tunnel's in front of it. */
+export const KOS_HEADER = "x-kos";
+
 /** An id for a message about to be sent; a page read over a plain line has no `randomUUID`. */
 export const newMessageId = (): string => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
 
