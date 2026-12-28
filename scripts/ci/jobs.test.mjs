@@ -25,7 +25,8 @@ const TESTS = {
   "check-macos": suites(/suites=\(([^)]*)\)/.exec(workflow)[1]),
   "linux-jail": suites(/run: pnpm exec vitest run ((?:packages\/\S+ ?)+)\n/.exec(workflow)[1]),
 };
-const SWIFT = { "device-macos": "device-macos", "device-macos-app": "device-macos", "device-shared": "device-shared", "device-ios": "device-ios", "device-ios-app": "device-ios" };
+/** The Swift packages a job builds or tests. */
+const SWIFT = { "device-macos": ["device-macos"], "device-ios": ["device-shared", "device-ios"], "device-apps": ["device-macos", "device-ios"] };
 
 /**
  * The tracked files a source names in strings, whole or in parts in a row, from its folder, its package, packages/ or
@@ -70,10 +71,10 @@ const inputs = (() => {
   for (const job of ["check-macos", "linux-jail"]) {
     for (const suite of TESTS[job].filter((path) => !path.startsWith("packages/device-"))) for (const name of builtOn(suite.split("/")[1])) add(job, under(`packages/${name}`), `${suite} imports it`);
   }
-  for (const [job, name] of Object.entries(SWIFT)) {
+  for (const [job, name] of Object.entries(SWIFT).flatMap(([job, names]) => names.map((name) => [job, name]))) {
     const beside = [...read(`packages/${name}/Package.swift`).matchAll(/\.package\(path: "\.\.\/([\w-]+)"\)/g)].map((dep) => dep[1]);
     for (const part of [name, ...beside]) add(job, under(`packages/${part}`).filter((path) => !path.endsWith("/README.md")), "its Swift package");
-    if (!job.endsWith("-app")) for (const test of under(`packages/${name}/Tests`)) add(job, named(test), test);
+    if (job !== "device-apps") for (const test of under(`packages/${name}/Tests`)) add(job, named(test), test);
   }
   return all;
 })();
@@ -86,10 +87,10 @@ describe("the list of what each job reads", () => {
   });
 
   it.each([
-    ["device-shared", "packages/shared/fixtures/keynames.json"],
-    ["device-shared", "packages/shared/fixtures/refids.json"],
-    ["device-shared", "packages/ui/src/calendar/repeat.vectors.json"],
-    ["device-ios-app", "packages/device-shared/Sources/DeviceCore/Voice.swift"],
+    ["device-ios", "packages/shared/fixtures/keynames.json"],
+    ["device-ios", "packages/shared/fixtures/refids.json"],
+    ["device-ios", "packages/ui/src/calendar/repeat.vectors.json"],
+    ["device-apps", "packages/device-shared/Sources/DeviceCore/Voice.swift"],
     ["unit", "packages/device-shared/Sources/DeviceCore/Voice.swift"],
     ["unit", "packages/device-shared/Sources/DeviceKit/Theme.swift"],
     ["unit", "packages/device-macos/Sources/KOSDevice/Overlay/Palette.swift"],
@@ -106,7 +107,7 @@ describe("the list of what each job reads", () => {
 
   it("spares the Macs a change no Swift can see, and runs nothing for words alone", () => {
     expect(jobsFor(["packages/ui/src/App.tsx", "docs/words.md"])).toEqual(["static", "unit", "chrome", "docker"]);
-    expect(jobsFor(["packages/device-ios/Sources/PhoneUI/A.swift"])).toEqual(["unit", "device-ios", "device-ios-app"]);
+    expect(jobsFor(["packages/device-ios/Sources/PhoneUI/A.swift"])).toEqual(["unit", "device-ios", "device-apps"]);
     expect(jobsFor(["docs/words.md", "README.md"])).toEqual([]);
   });
 });

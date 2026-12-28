@@ -38,6 +38,10 @@ failed, or a test file that ran in no shard or in two.
 A Swift suite passes by its last line, not by its exit code alone
 (`scripts/ci/swiftsuite.mjs`): a test that ends the program early ends it with
 0, so a log without `Test run with N tests passed`, or with no tests, fails.
+KOS for Mac's runs in two programs at once on one Mac, split by one pattern
+that one half takes and the other leaves out. GitHub runs five Macs at once
+for the whole account, so short jobs share one: each would wait longer for a
+Mac than its setup costs.
 
 ## What an earlier run must prove
 
