@@ -417,11 +417,12 @@ What it does, each time it runs:
   runs well on the new image, the image that was `kos:previous` before
   goes, so images do not pile up (on the containerd store it went with its
   tag).
-- **Restart only when idle.** It reads `/api/status` on loopback with the
-  dashboard token and restarts (`kosc up -d --no-build`) only when no chat
+- **Restart only when idle.** It asks KOS for `/api/status` inside
+  KOS's own container, once that KOS has proved itself (a KOS from before
+  the proof is asked without it), and restarts (`kosc up -d --no-build`) only when no chat
   is mid-turn and no build runs; otherwise it waits. KOS stopped by hand
   is never started: the image is built and left. After a restart it waits
-  for `/api/health`, and says "updated" only once KOS's container is on
+  for `/api/health`, and for KOS's port on the VM to answer, and says "updated" only once KOS's container is on
   the image it built.
 - **Rolled back when KOS does not come back.** If `kosc up -d` fails or
   KOS does not answer in time on the new image, the updater puts

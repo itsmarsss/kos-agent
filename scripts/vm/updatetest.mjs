@@ -85,10 +85,9 @@ case "$1" in
   *) exit 1 ;;
 esac`,
   // GitHub: <state>/ci/<sha> is the answer, <sha>.code its status (200 unless said).
-  // KOS: <state>/kos-status answers /api/status, <state>/kos-healthy /api/health; down without them.
-  curl: `out=/dev/stdout; url=""; config=""
-while [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift ;; -w|-H|-m) shift ;; -K) config=1; shift ;; http*) url="$1" ;; esac; shift; done
-[ -n "$config" ] && cat >>"$state/curl-config"
+  // KOS's port on the machine: open while <state>/kos-healthy says KOS is up, unless <state>/unpublished.
+  curl: `out=/dev/stdout; url=""
+while [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift ;; -w|-H|-m) shift ;; http*) url="$1" ;; esac; shift; done
 case "$url" in
   https://api.github.com/*/actions/workflows/ci.yml/runs*) echo "$url" >>"$state/github"; event=\${url##*event=}; event=\${event%%&*}
     cat "$state/ci/full.$event" >"$out" 2>/dev/null || echo '{"workflow_runs":[]}' >"$out"
@@ -101,8 +100,7 @@ case "$url" in
     elif [ "$page" = 1 ]; then cat "$state/ci/$sha.$kind" >"$out" 2>/dev/null || echo '{}' >"$out"
     else echo '{}' >"$out"; fi
     printf %s "$code" ;;
-  http://127.0.0.1:4317/api/status) [ -e "$state/kos-status" ] || exit 7; cat "$state/kos-status" ;;
-  http://127.0.0.1:4317/api/health) [ -e "$state/kos-healthy" ] || exit 22; echo '{"ok":true}' ;;
+  http://127.0.0.1:4317/api/health) [ -e "$state/kos-healthy" ] && [ ! -e "$state/unpublished" ] || exit 7; echo '{"error":"unauthorized"}' >"$out" ;;
   *) exit 6 ;;
 esac`,
   docker: `. "$(dirname "$0")/store.sh"
@@ -122,6 +120,13 @@ case "$1 $2" in
     # A stop of the updater while the container is up.
     [ ! -e "$state/boot-kills" ] || kill -TERM "$PPID"
     echo c0ffee ;;
+  # What kos_get asks inside KOS: <state>/kos-status answers /api/status, <state>/kos-healthy /api/health; down without them.
+  "exec kos") for a; do path="$a"; done
+    case "$path" in
+      /api/status) [ -e "$state/kos-status" ] || exit 1; cat "$state/kos-status" ;;
+      /api/health) [ -e "$state/kos-healthy" ] || exit 1; echo '{"ok":true}' ;;
+      *) exit 1 ;;
+    esac ;;
   "exec kos-boot-check") [ -e "$state/boot-up" ] && [ ! -e "$state/boot-silent" ] ;;
   "logs --tail") if [ "$4" = kos ]; then echo "KOS: the vault could not be read"; else echo "Error [ERR_MODULE_NOT_FOUND]: Cannot find package '/app/packages/harness/node_modules/@kos/browser/index.js'"; fi ;;
   "inspect -f") case "$3" in

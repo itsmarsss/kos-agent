@@ -294,6 +294,16 @@ describe.skipIf(!runnable)("scripts/vm/update.sh", { timeout: 60_000 }, () => {
     expect(hostState()).not.toContain("fail_");
   });
 
+  it("rolls back when KOS runs and its port on the machine does not answer", () => {
+    passed(NEW);
+    idle();
+    put("unpublished", "");
+    request();
+    expect(tick().code).toBe(0);
+    expect(status().last.result).toBe("failed");
+    expect(status().last.error).toContain("did not answer");
+  });
+
   it("rolls back when kosc up -d fails on the image built", () => {
     put("up-fails-once", "");
     passed(NEW);

@@ -634,11 +634,30 @@ container_runs() {
   [[ -n "$rev" && "$rev" == "$(image_revision "$1")" ]]
 }
 
-# kos_get path: a loopback route of KOS's, the token sent in curl's config on stdin, never in argv.
+# What kos_get runs in KOS's container. The KOS there proves itself first
+# (packages/harness/src/kernel/hostproof.ts), by its own image's code: an
+# image from before the proof has none, and is asked all the same, so an
+# older KOS, and one rolled back to, is still heard.
+KOS_ASK='
+import { existsSync } from "node:fs";
+const kos = "http://127.0.0.1:4317", proof = "/app/packages/harness/dist/kernel/hostproof.js";
+const at = existsSync(proof) ? await (await import(proof)).provenAt(kos, 5000) : kos;
+if (!at) process.exit(1);
+const res = await fetch(at + process.argv[1], { headers: { authorization: `Bearer ${process.env.KOS_DASHBOARD_TOKEN ?? ""}` }, redirect: "error", signal: AbortSignal.timeout(8000) });
+if (!res.ok) process.exit(1);
+process.stdout.write(await res.text());
+'
+
+# kos_get path: a route of KOS's, asked from inside its container with the
+# token already there: none crosses a port of the VM's, which another
+# account could hold while KOS is down.
 kos_get() {
-  local token
-  token="$({ sed -n 's/^KOS_DASHBOARD_TOKEN=//p' "$ENV_FILE" 2>/dev/null || true; } | head -n 1 | tr -d '"'"'")"
-  printf 'header = "Authorization: Bearer %s"\n' "$token" | curl -sS -f -m 10 --max-filesize "$STATUS_MAX" -K - "$API$1" 2>/dev/null | head -c "$STATUS_MAX"
+  ${LIMIT[@]+"${LIMIT[@]}"} docker exec kos node --input-type=module -e "$KOS_ASK" "$1" 2>/dev/null | head -c "$STATUS_MAX"
+}
+
+# kos_healthy: KOS is well, and its port on this machine answers: any answer, asked without the token (a 401 then).
+kos_healthy() {
+  kos_get /api/health >/dev/null && curl -sS -m 10 -o /dev/null "$API/api/health" 2>/dev/null
 }
 
 # kos_idle: KOS_NOW is idle, busy (BUSY_COUNT chats and builds mid-turn), or down when KOS does not answer.
@@ -660,13 +679,13 @@ kos_idle() {
 wait_healthy() {
   local waited=0
   while [[ "$waited" -lt "$HEALTH_WAIT" ]]; do
-    if kos_get /api/health >/dev/null; then
+    if kos_healthy; then
       return 0
     fi
     sleep 5
     waited=$((waited + 5))
   done
-  kos_get /api/health >/dev/null
+  kos_healthy
 }
 
 # ---------------------------------------------------------------------------
@@ -1142,7 +1161,7 @@ update() {
     ran=0
     if container_runs kos:local; then
       used=1
-      if kos_get /api/health >/dev/null; then
+      if kos_healthy; then
         ran=1
       fi
     fi
@@ -1190,7 +1209,7 @@ update() {
   if container_runs kos:local; then
     set_available "$target" "$head"
     # KOS answering on the image built ends a run of failures; a container a failed kosc up -d left does not.
-    ! kos_get /api/health >/dev/null || forget_failures
+    ! kos_healthy || forget_failures
     prune_images
     end_window
     log "up to date ($(short "$head"))"

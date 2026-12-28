@@ -377,6 +377,13 @@ jobs:
           docker exec -i kos-ci node --input-type=module - google <scripts/ci/programwall.mjs
           docker rm -f kos-ci
 
+      # The updater asks KOS by its own image's proof, and an older image without one.
+      - name: Verify what the VM's updater asks KOS
+        run: |
+          docker run -d --name kos --cap-drop ALL --security-opt no-new-privileges:true -e KOS_DASHBOARD_TOKEN=madeup-token kos:ci
+          bash scripts/ci/updaterasks.sh
+          docker rm -f kos
+
       - name: Check the compose file
         run: KOS_ENV_FILE=.env.example docker compose config --quiet
 
