@@ -14,7 +14,8 @@ describe.skipIf(!READY)("the calendar in the side panel", () => {
   beforeEach(startExtension, 60_000);
   afterEach(stopExtension);
 
-  const ZONE = "America/Toronto";
+  /** The owner's zone, this machine's: its day is the one Chrome opens the calendar on. */
+  const ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const today = todayIn(ZONE);
   const iso = (day: string, minutes: number): string => new Date(instantOf(day, minutes, ZONE)).toISOString();
   const item = (id: string, title: string, day: string, from: number, to: number | null, more: Partial<CalendarItem> = {}): CalendarItem => ({ id, source: "local", kind: "event", title, start: iso(day, from), end: to === null ? null : iso(day, to), allDay: false, trust: "owner", editable: true, ...more });
@@ -98,6 +99,17 @@ describe.skipIf(!READY)("the calendar in the side panel", () => {
     await press(panel, "Today");
     await answer(2, { status: 200, body: feed() });
     await sees(panel, "document.querySelectorAll('.cal-pane-day').length === 3");
+  }, 40_000);
+
+  it("goes by the owner's day where Chrome's clock is on another, once KOS says whose", async () => {
+    // At any hour one of these two is on another day than this machine.
+    const zone = ["Pacific/Kiritimati", "Pacific/Pago_Pago"].find((z) => todayIn(z) !== today)!;
+    const theirs = todayIn(zone);
+    const panel = await opened();
+    await answer(0, { status: 200, body: feed({ timezone: zone }) });
+    const again = await answer(1, { status: 200, body: feed({ timezone: zone }) });
+    expect(again["query"]).toEqual({ from: weekStart(theirs), to: addDays(theirs, 14) });
+    await sees(panel, `document.querySelector('.cal-pane-head a').href.endsWith('date=${theirs}') && document.querySelector('.cal-pane-day')`);
   }, 40_000);
 
   it("says why there is no calendar, and which account did not answer", async () => {
