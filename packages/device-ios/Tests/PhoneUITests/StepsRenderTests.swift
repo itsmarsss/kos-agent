@@ -57,6 +57,11 @@ extension RenderTests {
       put(chat)
       if open { chat.items.compactMap(chat.steps(of:)).last.map(chat.opened.toggle) }
       try render("steps-\(name)", only: ["390"]) { Tabbed { ChatScreen(phone: phone) } }
+      guard name == "long-open" || name == "runs-open" else { continue }
+      // Nothing waits between here and the end, so no other suite is drawn in it.
+      KOSType.scale = 2
+      defer { KOSType.scale = nil }
+      try render("steps-\(name)-accessibility-text", only: ["390"]) { Tabbed { ChatScreen(phone: phone) } }
     }
   }
 }

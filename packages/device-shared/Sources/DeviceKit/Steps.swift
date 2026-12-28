@@ -1,22 +1,17 @@
 import DeviceCore
 import SwiftUI
 
-/// Which of a chat's steps the owner opened. Kept with the chat, so they stay as they were put as a turn ends and its
-/// story becomes the chat's lines.
+/// Which of a chat's steps the owner opened, each by its id in the chat (`ChatModel.steps(of:)`).
 @MainActor
 @Observable
 public final class OpenSteps {
-  /// The turn some steps are of, and which of its steps they are; nil for a turn on the go, which has them all in one.
-  public struct Place: Hashable, Sendable {
-    let turn: String
-    let part: Int?
-  }
+  private var ids: Set<Int> = []
 
-  private var put: [Place: Bool] = [:]
-
-  /// As they were put, or else as their turn was while it ran.
-  func isOpen(_ place: Place) -> Bool { put[place] ?? put[Place(turn: place.turn, part: nil)] ?? false }
-  func toggle(_ place: Place) { put[place] = !isOpen(place) }
+  func isOpen(_ id: Int) -> Bool { ids.contains(id) }
+  func toggle(_ id: Int) { if ids.remove(id) == nil { ids.insert(id) } }
+  func open(_ id: Int) { ids.insert(id) }
+  /// Forgets all others: they are in the chat no more.
+  func keep(_ there: Set<Int>) { if !ids.isSubset(of: there) { ids.formIntersection(there) } }
 }
 
 extension OpenSteps: Equatable {
@@ -31,24 +26,24 @@ struct Steps: View {
   let live: Bool
   let pictures: [ChatModel.Picture]
   let opened: OpenSteps
-  let place: OpenSteps.Place
+  let id: Int
   let finger: Bool
   /// When KOS went out of reach, where a clock stands still.
   let out: Date?
   @Environment(\.accessibilityReduceMotion) private var still
 
   var body: some View {
-    let open = opened.isOpen(place)
+    let open = opened.isOpen(id)
     VStack(alignment: .leading, spacing: TurnSteps.Look.gap) {
       if let chip = TurnSteps.chip(steps, runs: live, open: open) {
         Button {
-          withAnimation(still ? nil : Theme.spring) { opened.toggle(place) }
+          withAnimation(still ? nil : Theme.spring) { opened.toggle(id) }
         } label: {
           face(chip, open: open)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(chip.lit && !open ? "Working: \(chip.words)" : chip.words)
-        .accessibilityHint(open ? "Hides the steps" : "Shows the steps")
+        .accessibilityValue(open ? "Open" : "Shut")
         if open { rows.transition(.opacity.combined(with: .move(edge: .top))) }
       }
       if !pictures.isEmpty { FlowPictures(pictures: pictures) }
@@ -57,7 +52,7 @@ struct Steps: View {
 
   private func face(_ chip: TurnSteps.Chip, open: Bool) -> some View {
     // Under a finger it is pressed around it too, which moves nothing.
-    let around = finger ? (TurnSteps.Look.tap - ChipSize.finger.height) / 2 : 0
+    let around = finger ? max(0, TurnSteps.Look.tap - ChipSize.finger.height) / 2 : 0
     return Chip(words(chip), symbol: "list.bullet", lit: chip.lit, opens: open, size: finger ? .finger : .desk)
       .contentTransition(still ? .identity : .opacity)
       .animation(still ? nil : Theme.spring, value: chip)
@@ -91,11 +86,13 @@ private struct StepRow: View {
   let out: Date?
 
   var body: some View {
-    HStack(alignment: .firstTextBaseline, spacing: 8) {
+    // At an accessibility size what stands at the right would leave the words no room: it goes under them.
+    let layout = KOSType.accessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
+    layout {
       Text(step.summary)
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
-      Group {
+      HStack(alignment: .firstTextBaseline, spacing: 8) {
         if runs, let since = step.since {
           LiveTimeline(.periodic(from: since, by: 1), paused: out != nil) { date in
             Text(step.running(at: out ?? date) ?? "")
@@ -113,5 +110,6 @@ private struct StepRow: View {
     .padding(.vertical, 6)
     .frame(minHeight: TurnSteps.Look.row)
     .accessibilityElement(children: .combine)
+    .accessibilityValue(runs ? "Working" : "")
   }
 }

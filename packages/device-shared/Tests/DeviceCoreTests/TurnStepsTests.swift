@@ -104,6 +104,11 @@ struct TurnStepsTests {
       #expect(step.end == nil && step.time == nil && step.state != .held && !step.summary.isEmpty, "\(line)")
     }
     for tail in ["1m 4s", "1.s", "٣s", "1m 04", "1.5m 04s", "4s ago"] { #expect(TurnSteps.read(line: "› Wait · \(tail) (done)").summary == "Wait · \(tail)", "\(tail)") }
+    // A sign that joins the one before it hides no mark.
+    for words in ["\u{301}a", "a\u{301}", "\u{200D}a"] {
+      let line = "› \(words) · denied (done)"
+      #expect(TurnSteps.isStep(line) && TurnSteps.read(line: line).end == .denied && TurnSteps.read(line: line).summary.unicodeScalars.elementsEqual(words.unicodeScalars))
+    }
     #expect(TurnSteps.read(line: "› Wait · 1h 04m (done)").time == "1h 04m")
   }
 

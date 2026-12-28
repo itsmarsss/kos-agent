@@ -130,6 +130,9 @@ extension KOSType {
     #endif
   }
 
+  /// The owner's text is at one of the accessibility sizes, larger than the sliders go without them.
+  public static var accessibilitySize: Bool { dense.scaled / dense.rawValue > 1.5 }
+
   /// Every size drawn as if the owner had chosen a larger or smaller text size: for a render of how the
   /// screens take one. Nil draws at the device's own.
   nonisolated(unsafe) public static var scale: CGFloat?

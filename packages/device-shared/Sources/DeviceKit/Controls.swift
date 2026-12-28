@@ -347,8 +347,10 @@ public enum ChipSize: Sendable {
   /// `finger` is the desk's under one, among words rather than in a box's row.
   case desk, box, thumb, finger
 
+  /// How much larger than set the owner's text is.
+  private static var grown: CGFloat { KOSType.dense.scaled / KOSType.dense.rawValue }
   /// How much larger than set a thumb's row draws its words and symbols.
-  public static var growth: CGFloat { min(KOSType.dense.scaled / KOSType.dense.rawValue, 1.5) }
+  public static var growth: CGFloat { min(grown, 1.5) }
 
   var words: Font {
     switch self {
@@ -361,13 +363,14 @@ public enum ChipSize: Sendable {
     switch self {
     case .desk, .box: 10
     case .thumb: 13 * Self.growth
-    case .finger: 11
+    case .finger: 11 * Self.grown
     }
   }
   var chevron: CGFloat {
     switch self {
     case .desk: 8
-    case .box, .finger: 9
+    case .box: 9
+    case .finger: 9 * Self.grown
     case .thumb: 11 * Self.growth
     }
   }
@@ -375,7 +378,8 @@ public enum ChipSize: Sendable {
   public var height: CGFloat {
     switch self {
     case .desk: 24
-    case .box, .finger: 28
+    case .box: 28
+    case .finger: 28 * max(1, Self.grown)
     case .thumb: max(34, (26 * Self.growth).rounded())
     }
   }

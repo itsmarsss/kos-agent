@@ -17,6 +17,12 @@ public final class ChatModel: ObservableObject {
     case kos(String)
     case note(String)
     case steps([TurnStep])
+
+    /// The same line told again: a turn's steps may have grown, or their ends come to be known.
+    func begins(as other: Line) -> Bool {
+      if case .steps(let mine) = self, case .steps(let theirs) = other { return mine.first?.summary == theirs.first?.summary }
+      return self == other
+    }
   }
 
   /// A step's picture as the thread draws it: one frame id is one picture for good on its KOS, so it is the same by
@@ -240,6 +246,8 @@ public final class ChatModel: ObservableObject {
 
   /// A turn's steps so far, "› " before each, and the owner's words it is about, when KOS said.
   public struct Story: Equatable, Sendable {
+    /// Its own among the chat's stories and lines, the later the larger.
+    let id: Int
     public let said: String?
     /// The id of the message it is about, for one sent from here.
     var mid: String?
@@ -247,26 +255,38 @@ public final class ChatModel: ObservableObject {
     /// Whose words it is, when not KOS's own: a blob asked by name.
     public let from: String?
     /// Its steps, each at work with when it began, and what KOS is saying.
-    public let steps: [TurnStep]
+    public private(set) var steps: [TurnStep]
     public let words: String
     /// What tells its message from the others: its id, or its words where it has none.
     public var key: String? { mid ?? said }
 
     /// `last` is the same turn's story before this one. A step at work began when it was first seen so, less what its
     /// line had already counted.
-    init(said: String?, mid: String?, text: String, from: String?, last: Story?, now: Date = Date()) {
+    init(id: Int, said: String?, mid: String?, text: String, from: String?, last: Story?, now: Date = Date()) {
+      self.id = id
       self.said = said
       self.mid = mid
       self.text = text
       self.from = from
       var (steps, words) = ChatModel.read(text)
-      var before = last?.steps.filter { $0.state == .running } ?? []
-      for at in steps.indices where steps[at].state == .running {
-        let same = before.firstIndex { $0.summary == steps[at].summary }.map { before.remove(at: $0) }
-        steps[at].since = same?.since ?? now.addingTimeInterval(-steps[at].soFar)
+      // A long story loses its first steps: what is left goes on from the ones it was.
+      let was = last?.steps ?? []
+      let gone = was.indices.first { from in zip(was[from...], steps).allSatisfy { $0.summary == $1.summary } } ?? was.count
+      for at in steps.indices {
+        if steps[at].state == .running { steps[at].since = now.addingTimeInterval(-steps[at].soFar) }
+        if was.indices.contains(gone + at) { steps[at].goOn(from: was[gone + at]) }
       }
       self.steps = steps
       self.words = words
+    }
+
+    /// The step an ask held left with no yes: the one it names, or else the only one there is.
+    mutating func undo(_ ask: Ask, _ how: TurnStep.End) -> Bool {
+      let open = steps.indices.filter { steps[$0].state != .over }
+      let named = open.filter { steps[$0].summary == ask.title || steps[$0].summary == ask.summary }
+      guard let at = named.last { steps[$0].state == .held } ?? named.last ?? open.last(where: { steps[$0].state == .held }) ?? (open.count == 1 ? open[0] : nil) else { return false }
+      steps[at].undo(how)
+      return true
     }
   }
 
@@ -455,7 +475,10 @@ public final class ChatModel: ObservableObject {
   /// Words went since a chat was last shown: the next one shown from none is theirs, unless a status named another.
   private var unshown = false
   /// The story of each turn on the go, under the words it is about: one running, and one said meanwhile.
-  @Published public private(set) var stories: [Story] = []
+  @Published public private(set) var stories: [Story] = [] {
+    // The steps of one that was open are carried to the chat's own once those come (`carry`).
+    didSet { parted += oldValue.filter { was in opened.isOpen(was.id) && !stories.contains { $0.id == was.id } } }
+  }
   /// What each turn on the go saw, by the words it is about.
   @Published public private(set) var live: [Live] = []
   /// The steps' pictures, JPEG by frame id: sent as each step ran, and with the chat as it stands.
@@ -720,7 +743,7 @@ public final class ChatModel: ObservableObject {
     let typed = code.flatMap(OneTimeCode.typed)
     if approved && ask.secret?.asksCode == true && typed == nil { return }
     asks.removeAll { $0.id == id }
-    if approved { working = true }
+    if approved { working = true } else { undo(ask, .denied) }
     decide(id, approved, remember, approved ? typed : nil)
     // Their own answer brings them back to the box, but not from another code begun.
     if !asks.contains(where: { $0.id == codeBegun }) {
@@ -827,9 +850,14 @@ public final class ChatModel: ObservableObject {
       unshown = false
     }
     self.title = title
+    let was = zip(self.lines, zip(self.times, self.mids)).map { ($0, $1.0, $1.1) }
     self.lines = lines
     self.times = lines.indices.map { times.indices.contains($0) ? times[$0] : nil }
     self.mids = lines.indices.map { mids.indices.contains($0) ? mids[$0] : nil }
+    if elsewhere { parted = [] }
+    if fresh { lineIds = [] }
+    number(after: fresh ? [] : was)
+    carry()
     self.mode = mode
     if conversation != nil { titles[place(of: conversation)] = title }
     if begun.isEmpty {
@@ -1217,8 +1245,13 @@ public final class ChatModel: ObservableObject {
       for at in onWay.indices where isIt(onWay[at]) { onWay[at].queued = false }
       // Each turn keeps its own: one said meanwhile does not overwrite the one running.
       let at = stories.firstIndex { $0.key == key }
-      let next = Story(said: said, mid: mid, text: steps, from: from, last: at.map { stories[$0] })
-      if let at { stories[at] = next } else { stories.append(next) }
+      let next = Story(id: at.map { stories[$0].id } ?? newId(), said: said, mid: mid, text: steps, from: from, last: at.map { stories[$0] })
+      if let at {
+        stories[at] = next
+      } else {
+        parted = []
+        stories.append(next)
+      }
       working = true
     case .some(.none):
       // That turn is done; one still going, or words still waiting, keep the foot. One that names no words ends them all.
@@ -1517,11 +1550,28 @@ public final class ChatModel: ObservableObject {
     asks = asks.filter { $0.id != approval.id } + [approval]
   }
 
-  public func settled(_ id: String) {
+  /// Asks gone from here with no word of how: decided on another page, KOS says it after.
+  private var untold: [Ask] = []
+
+  /// `outcome` as KOS says it: approved, denied or expired.
+  public func settled(_ id: String, _ outcome: String? = nil) {
     // Only an ask this model was showing is one whose answer it can vouch for.
-    let shown = asks.contains { $0.id == id }
+    let shown = asks.first { $0.id == id }
     asks.removeAll { $0.id == id }
-    if shown { onAnswered?(id) }
+    if let outcome {
+      let ask = shown ?? untold.first { $0.id == id }
+      untold.removeAll { $0.id == id }
+      if let ask, let how: TurnStep.End = outcome == "denied" ? .denied : outcome == "expired" ? .lapsed : nil { undo(ask, how) }
+    } else if let shown {
+      untold = (untold + [shown]).suffix(Self.leftKept)
+    }
+    if shown != nil { onAnswered?(id) }
+  }
+
+  /// The step an ask held is over, though an older KOS never says so of its line.
+  private func undo(_ ask: Ask, _ how: TurnStep.End) {
+    guard ask.chat == nil || ask.chat == conversation else { return }
+    for at in stories.indices.reversed() where stories[at].undo(ask, how) { return }
   }
 
   public func chats(_ list: [Pick]) {
@@ -1847,15 +1897,20 @@ public final class ChatModel: ObservableObject {
     return blank && unsettled.isEmpty && read && !pausedHere && withKOS && ChatEmpty.row(headState.link).asks
   }
 
+  /// A story's lines, cut where KOS cut them, whatever sign follows.
+  nonisolated private static func told(_ story: String) -> [String] {
+    story.unicodeScalars.split(separator: "\n", omittingEmptySubsequences: false).map { String($0) }
+  }
+
   /// A story as the thread draws it: the steps so far, and what KOS is saying, its paragraphs as they were said.
   nonisolated static func read(_ story: String) -> (steps: [TurnStep], words: String) {
     // A KOS that sends only the end of a long story starts it with "…": its first line is then a fragment, left out
     // where more follows.
-    let all = story.components(separatedBy: "\n")
+    let all = told(story)
     var steps: [TurnStep] = []
     var words: [String] = []
     for line in story.hasPrefix("…") && all.count > 1 ? all.dropFirst() : all[...] {
-      guard line.hasPrefix(TurnSteps.mark) else {
+      guard TurnSteps.isStep(line) else {
         words.append(line)
         continue
       }
@@ -1910,27 +1965,63 @@ public final class ChatModel: ObservableObject {
     guard working || heldByOwner || consent != nil else { return nil }
     if stopping { return stopLate ? "Stopping, no answer from KOS yet" : "Stopping" }
     if heldByOwner { return "Paused, you have control" }
-    let last = story?.components(separatedBy: "\n").last { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
-    return TurnSteps.foot(step: stepAtWork != nil, words: last.map { !$0.hasPrefix(TurnSteps.mark) } ?? false, waiting: waitingOnOwner, card: !asks.isEmpty || consent != nil)
+    let last = story.map(Self.told)?.last { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+    return TurnSteps.foot(step: stepAtWork != nil, words: last.map { !TurnSteps.isStep($0) } ?? false, waiting: waitingOnOwner, card: !asks.isEmpty || consent != nil)
   }
 
   /// The latest step at work, for what has no chip to say it on: the menu bar.
   public var stepAtWork: String? { stories.last?.steps.last { $0.state == .running }?.summary }
 
-  /// How the steps of the chat's turns stand, shut until the owner opens them.
+  /// Which of the chat's steps the owner opened, by their story's id or their line's.
   public let opened = OpenSteps()
+  /// The id of each line, its own for as long as the chat is shown, wherever it stands.
+  private var lineIds: [Int] = []
+  /// Some line of the chat as it was is in it still: what is new is what came since.
+  private var goesOn = false
+  private var lastId = 0
+  /// Stories that left with their steps open, until the chat has those as lines: they may come after it left.
+  private var parted: [Story] = []
 
-  /// What an item's steps are opened by: the turn they are of, and which of its steps they are. A story's are all of its
-  /// turn's, so those stay open as the turn ends and they become the chat's.
-  public func steps(of item: Item) -> OpenSteps.Place? {
+  private func newId() -> Int {
+    lastId += 1
+    return lastId
+  }
+
+  /// What an item's steps are opened by.
+  func steps(of item: Item) -> Int? {
     switch item {
-    case .story(_, let story): return .init(turn: story.key ?? "", part: nil)
-    case .line(let at, .steps, _):
-      let asked = lines[..<at].indices.last { Self.key($0, in: lines, mids) != nil }
-      let part = lines[(asked ?? 0)..<at].filter { if case .steps = $0 { return true } else { return false } }.count
-      return .init(turn: asked.flatMap { Self.key($0, in: lines, mids) } ?? "", part: part)
+    case .story(_, let story): return story.id
+    case .line(let at, .steps, _): return lineIds.indices.contains(at) ? lineIds[at] : nil
     default: return nil
     }
+  }
+
+  /// Gives each line shown the id it had, by the words, time and message id of what `was`, and one of its own to each that is new.
+  private func number(after was: [(line: Line, time: Date?, mid: String?)]) {
+    let now = zip(lines, zip(times, mids)).map { (line: $0, time: $1.0, mid: $1.1) }
+    let changed = now.difference(from: was) { $0.line.begins(as: $1.line) && $0.time == $1.time && $0.mid == $1.mid }
+    let new = Set(changed.insertions.map(\.offset)), gone = Set(changed.removals.map(\.offset))
+    var kept = lineIds.indices.filter { !gone.contains($0) }.map { lineIds[$0] }[...]
+    goesOn = was.isEmpty || !kept.isEmpty
+    lineIds = lines.indices.map { new.contains($0) ? newId() : kept.popFirst() ?? newId() }
+  }
+
+  /// Opens the steps the chat has now for each story that left open: those that came since it began, after its words
+  /// and before another turn's.
+  private func carry() {
+    let begins = { (story: Story) in story.key.flatMap { key in self.lines.indices.last { Self.key($0, in: self.lines, self.mids) == key } } }
+    parted.removeAll { story in
+      let from = begins(story)
+      guard from != nil || goesOn else { return false }
+      let end = stories.compactMap(begins).filter { $0 > from ?? -1 }.min() ?? lines.endIndex
+      let its = lines.indices.filter { at in
+        guard case .steps = lines[at] else { return false }
+        return at > from ?? -1 && at < end && lineIds[at] > story.id
+      }
+      its.forEach { opened.open(lineIds[$0]) }
+      return !its.isEmpty
+    }
+    opened.keep(Set(lineIds + stories.map(\.id)))
   }
 
   /// One thing in the thread, in the order it is drawn: a line with when it was said, the day or pause over the line
@@ -1988,5 +2079,14 @@ public final class ChatModel: ObservableObject {
     }
     place(Int.max)
     return out
+  }
+}
+
+extension CollectionDifference.Change {
+  /// Where in its collection it stood, or stands.
+  fileprivate var offset: Int {
+    switch self {
+    case .insert(let at, _, _), .remove(let at, _, _): at
+    }
   }
 }

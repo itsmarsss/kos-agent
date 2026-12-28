@@ -17,7 +17,13 @@ struct StepsTests {
 
   private func tell(_ chat: ChatModel, _ story: String) { chat.status(taken: false, story: .some(story), error: nil, said: "Run the checks", conversation: "c") }
 
-  private func place(_ chat: ChatModel) throws -> OpenSteps.Place { try #require(chat.items.compactMap(chat.steps(of:)).last) }
+  /// Whether each list of steps in the thread is open, from the top.
+  private func open(_ chat: ChatModel) -> [Bool] { chat.items.compactMap(chat.steps(of:)).map(chat.opened.isOpen) }
+
+  private func press(_ chat: ChatModel, _ at: Int) { chat.opened.toggle(chat.items.compactMap(chat.steps(of:))[at]) }
+
+  private let steps = ChatModel.Line.steps([.init(summary: "Read a")])
+  private func you(_ words: String) -> ChatModel.Line { .you(words, files: []) }
 
   /// The table's chip, as the kit's sizes have it.
   @Test func theChipIsTheTablesSize() throws {
@@ -61,19 +67,92 @@ struct StepsTests {
   }
 
   /// Opened while the turn runs, they stay open as it ends, in every part of it; shut one by one from there.
-  @Test func openStepsStayOpenAsTheTurnEnds() throws {
+  @Test func openStepsStayOpenAsTheTurnEnds() {
+    let chat = chat()
+    chat.show(conversation: "c", title: "KOS", lines: [you("Before"), steps, .kos("Done.")])
+    tell(chat, "› Read a")
+    #expect(open(chat) == [false, false])
+    press(chat, 1)
+    chat.show(conversation: "c", title: "KOS", lines: [you("Before"), steps, .kos("Done."), you("Run the checks"), steps, .kos("One more."), steps, .kos("All green.")])
+    #expect(open(chat) == [false, true, true])
+    press(chat, 1)
+    // As the chat grows, and loses its first lines, each stays as it was put.
+    chat.show(conversation: "c", title: "KOS", lines: [you("Run the checks"), steps, .kos("One more."), steps, .kos("All green."), you("And now?"), steps, .kos("Yes.")])
+    #expect(open(chat) == [false, true, false])
+  }
+
+  /// Words the owner said to the running turn stand between its steps: all of them are its.
+  @Test func openStepsStayOpenPastWordsSaidMeanwhile() {
     let chat = chat()
     tell(chat, "› Read a")
-    let running = try place(chat)
-    #expect(!chat.opened.isOpen(running))
-    chat.opened.toggle(running)
-    let steps = ChatModel.Line.steps([.init(summary: "Read a")])
-    chat.show(
-      conversation: "c", title: "KOS",
-      lines: [.you("Before", files: []), steps, .kos("Done."), .you("Run the checks", files: []), steps, .kos("One more."), steps, .kos("All green.")])
-    let places = chat.items.compactMap(chat.steps(of:))
-    #expect(places.map(chat.opened.isOpen) == [false, true, true])
-    chat.opened.toggle(places[1])
-    #expect(places.map(chat.opened.isOpen) == [false, false, true])
+    press(chat, 0)
+    chat.show(conversation: "c", title: "KOS", lines: [you("Run the checks"), steps, you("Only the fast ones")], running: true)
+    #expect(open(chat).last == true)
+    chat.show(conversation: "c", title: "KOS", lines: [you("Run the checks"), steps, you("Only the fast ones"), steps, .kos("All green.")])
+    #expect(open(chat) == [true, true])
+  }
+
+  /// The same words said twice are two turns: what was opened of one is not of the other, there or in another chat.
+  @Test func theSameWordsTwiceOpenNothingOfEachOther() {
+    let chat = ChatModel()
+    chat.show(conversation: "c", title: "KOS", lines: [])
+    let say = { (story: String?) in chat.status(taken: false, story: .some(story), error: nil, said: "continue", conversation: "c") }
+    say("› Read a")
+    press(chat, 0)
+    say(nil)
+    chat.show(conversation: "c", title: "KOS", lines: [you("continue"), steps, .kos("Done.")])
+    #expect(open(chat) == [true])
+    chat.status(taken: true, story: nil, error: nil, said: "continue", conversation: "c")
+    say("› Read a")
+    #expect(open(chat) == [true, false])
+    chat.show(conversation: "c", title: "KOS", lines: [you("continue"), steps, .kos("Done."), you("continue"), steps, .kos("Done.")])
+    #expect(open(chat) == [true, false])
+    chat.show(conversation: "d", title: "KOS", lines: [you("continue"), steps, .kos("Done.")])
+    #expect(open(chat) == [false])
+  }
+
+  /// A turn KOS began has no words to be known by: its steps are its own all the same, whichever of the two comes first,
+  /// its end or its lines.
+  @Test(arguments: [true, false]) func aTurnOfKOSsOwnKeepsItsSteps(endsFirst: Bool) {
+    let chat = ChatModel()
+    chat.show(conversation: "c", title: "KOS", lines: [you("Before"), steps, .kos("Done.")])
+    let own = { (story: String?) in chat.status(taken: false, story: .some(story), error: nil, conversation: "c") }
+    own("› Read a")
+    press(chat, 1)
+    if endsFirst { own(nil) }
+    chat.show(conversation: "c", title: "KOS", lines: [you("Before"), steps, .kos("Done."), steps, .kos("Backed up.")])
+    #expect(open(chat) == [false, true])
+    if !endsFirst { own(nil) }
+    own("› Read a")
+    #expect(open(chat) == [false, true, false])
+  }
+
+  /// An older KOS leaves the line of a call whose ask was denied as one at work. Its ask gone, it is over here.
+  @Test(arguments: ["denied", "expired"]) func aDeniedStepOfAnOlderKOSIsNotAtWork(outcome: String) {
+    let chat = chat()
+    tell(chat, "› Read a (done)\n› Run c · waiting on you")
+    chat.ask(ChatModel.Ask(id: "a1", tool: "shell.run", title: "Run c"))
+    // Decided on another of the phone's pages, KOS says how after.
+    if outcome == "denied" { chat.settled("a1") }
+    chat.settled("a1", outcome)
+    for story in ["› Read a (done)\n› Run c", "› Read a (done)\n› Run c\nI left it alone.", "› Read a (done)\n› Run c\n› List b"] {
+      tell(chat, story)
+      #expect(chat.stories.last?.steps[1].end == (outcome == "denied" ? .denied : .lapsed), "\(story)")
+    }
+    #expect(chat.stepAtWork == "List b")
+    // Asked again, the same call is a step of its own.
+    tell(chat, "› Read a (done)\n› Run c\n› List b (done)\n› Run c")
+    #expect(chat.stories.last?.steps.map(\.end) == [nil, outcome == "denied" ? .denied : .lapsed, nil, nil] && chat.stepAtWork == "Run c")
+  }
+
+  @Test func aDenialHereIsSaidAtOnceAndAYesIsNot() {
+    for approved in [true, false] {
+      let chat = chat()
+      tell(chat, "› Run c")
+      chat.ask(ChatModel.Ask(id: "a1", tool: "shell.run", title: "Run c"))
+      chat.answer("a1", approved: approved)
+      tell(chat, "› Run c")
+      #expect(chat.stepAtWork == (approved ? "Run c" : nil))
+    }
   }
 }

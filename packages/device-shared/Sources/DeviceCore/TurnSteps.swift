@@ -26,8 +26,10 @@ public struct TurnStep: Equatable, Sendable {
   public enum State: Equatable, Sendable { case over, running, held }
 
   public let summary: String
-  public let end: End?
-  public let state: State
+  public private(set) var end: End?
+  public private(set) var state: State
+  /// Its ask left as denied or lapsed, known here before KOS's line says so: an older KOS's never does.
+  public private(set) var undone = false
   /// How long it took, in words; nil under a second, or when it was not timed.
   public let time: String?
   /// How long it had run as KOS told of it, in seconds.
@@ -44,6 +46,16 @@ public struct TurnStep: Equatable, Sendable {
     self.time = time
     self.soFar = soFar
     self.frame = frame
+  }
+
+  /// Its ask left with no yes.
+  public mutating func undo(_ how: End) {
+    (end, state, undone, since) = (how, .over, true, nil)
+  }
+
+  /// What was known of this step before its line was told again: when it began, and an ask of its that left with no yes.
+  public mutating func goOn(from was: TurnStep) {
+    if was.undone, let how = was.end, end == nil { undo(how) } else if state == .running, was.state == .running { since = was.since }
   }
 
   public init(kept step: ChatStep) {
@@ -120,16 +132,23 @@ public enum TurnSteps {
   public static let mark = "› "
   private static let between = " · "
 
+  /// Whether a story's line is a step's. The marks are KOS's, read by their scalars: words that begin or end with a sign
+  /// that joins the one beside it are a step's all the same.
+  public static func isStep(_ line: String) -> Bool { line.unicodeScalars.starts(with: mark.unicodeScalars) }
+
   /// A story's step line, read from its end. One with no closing mark is at work, or waits on the owner.
   public static func read(line: String) -> TurnStep {
-    var rest = line.hasPrefix(mark) ? String(line.dropFirst(mark.count)) : line
+    var rest = Array(line.unicodeScalars)
+    if isStep(line) { rest.removeFirst(mark.unicodeScalars.count) }
     let failed = drop(" (failed)", from: &rest)
-    let over = drop(" (done)", from: &rest, unless: failed) || failed
-    var parts = rest.components(separatedBy: between)
-    /// The last part, taken off when it is `read` as one of KOS's: the first is the step's own words whatever they say.
+    let over = failed || drop(" (done)", from: &rest)
+    /// What stands after the last dot, taken off with it when it is `read` as KOS's.
     func last<Read>(_ read: (String) -> Read?) -> Read? {
-      guard parts.count > 1, let found = read(parts[parts.count - 1]) else { return nil }
-      parts.removeLast()
+      let dot = Array(between.unicodeScalars)
+      guard rest.count >= dot.count, let at = (0...(rest.count - dot.count)).last(where: { rest[$0..<($0 + dot.count)].elementsEqual(dot) }),
+        let found = read(text(rest[(at + dot.count)...]))
+      else { return nil }
+      rest.removeSubrange(at...)
       return found
     }
     let undone = over && !failed ? last { TurnStep.End(rawValue: $0).flatMap { $0 == .failed ? nil : $0 } } : nil
@@ -140,13 +159,15 @@ public enum TurnSteps {
       return seconds(words).map { (words, $0) }
     }
     return TurnStep(
-      summary: parts.joined(separator: between), end: failed ? .failed : undone, state: over ? .over : waits ? .held : .running,
+      summary: text(rest[...]), end: failed ? .failed : undone, state: over ? .over : waits ? .held : .running,
       time: over ? ran.map { String($0.words) } : nil, soFar: over ? 0 : ran?.seconds ?? 0)
   }
 
-  private static func drop(_ mark: String, from rest: inout String, unless not: Bool = false) -> Bool {
-    guard !not, rest.hasSuffix(mark) else { return false }
-    rest.removeLast(mark.count)
+  private static func text(_ scalars: ArraySlice<Unicode.Scalar>) -> String { String(String.UnicodeScalarView(scalars)) }
+
+  private static func drop(_ mark: String, from rest: inout [Unicode.Scalar]) -> Bool {
+    guard rest.reversed().starts(with: mark.unicodeScalars.reversed()) else { return false }
+    rest.removeLast(mark.unicodeScalars.count)
     return true
   }
 

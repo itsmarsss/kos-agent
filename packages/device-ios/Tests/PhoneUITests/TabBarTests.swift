@@ -41,8 +41,8 @@ struct TabBarTests {
     return (page, tabs)
   }
 
-  @Test("under the bar: part of the home bar's room, upright and on its side, and nothing with a home button", arguments: [(34.0, 18.0), (21, 18), (0, 0)])
-  func theRoomUnderIt(inset: Double, foot: Double) throws {
+  @Test("under the bar: part of the home bar's room, upright and on its side, and nothing with a home button", arguments: [(34, 18), (21, 18), (0, 0)] as [(CGFloat, CGFloat)])
+  func theRoomUnderIt(inset: CGFloat, foot: CGFloat) throws {
     #expect(TabBar.foot(of: inset) == foot)
     let (page, tabs) = try places(inset)
     #expect(tabs.count == PhoneTab.allCases.count)

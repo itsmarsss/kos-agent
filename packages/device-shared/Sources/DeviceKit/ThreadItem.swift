@@ -11,7 +11,7 @@ public struct ThreadItem: View, Equatable {
   let gap: CGFloat
   let finger: Bool
   let opened: OpenSteps
-  let steps: OpenSteps.Place?
+  let steps: Int?
   /// When KOS went out of reach, where a step's clock stands still.
   let out: Date?
 
@@ -21,7 +21,7 @@ public struct ThreadItem: View, Equatable {
     self.finger = finger
     opened = chat.opened
     steps = chat.steps(of: item)
-    if case .story = item, chat.footLine == .still { out = chat.lineOut } else { out = nil }
+    if case .story = item { out = chat.lineOut } else { out = nil }
     pictures = chat.pictures(for: item)
     if case .sending(let at, _, _) = item { files = chat.files(onWay: at) } else { files = [] }
   }
@@ -54,7 +54,7 @@ public struct ThreadItem: View, Equatable {
   }
 
   @ViewBuilder private func drawn(_ steps: [TurnStep], live: Bool) -> some View {
-    if let place = self.steps { Steps(steps: steps, live: live, pictures: pictures, opened: opened, place: place, finger: finger, out: out) }
+    if let id = self.steps { Steps(steps: steps, live: live, pictures: pictures, opened: opened, id: id, finger: finger, out: out) }
   }
 }
 

@@ -62,7 +62,8 @@ public enum ChatCalls {
       let p = try call.params(ChatAsk.self)
       model.ask(ask(p.approval, chat: p.chat))
     case .settled:
-      model.settled(try call.params(ChatSettled.self).approval)
+      let p = try call.params(ChatSettled.self)
+      model.settled(p.approval, p.outcome)
     case .standing:
       let p = try call.params(ChatStandings.self)
       model.stand(p.asked, p.standings)
