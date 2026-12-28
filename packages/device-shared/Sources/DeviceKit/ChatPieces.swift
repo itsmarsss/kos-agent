@@ -252,7 +252,7 @@ extension View {
   }
 }
 
-/// One line of the chat as both devices draw it: the owner's bubble, KOS's words, a note, or a turn's steps. A line
+/// One line of the chat as both devices draw it: the owner's bubble, KOS's words, or a note. A line
 /// with a time shows it on hover on a Mac, or from a tap on the phone: the owner's left of their bubble, KOS's under
 /// its words, a note's after it, each keeping its room while hidden.
 public struct ChatLine: View {
