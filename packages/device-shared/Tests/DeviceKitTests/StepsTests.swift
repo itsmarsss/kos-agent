@@ -194,6 +194,19 @@ struct StepsTests {
     }
   }
 
+  /// One answered here waits on its step until KOS says so: the other is not tied to that step in its place.
+  @Test(arguments: [true, false]) func anAskJustAnsweredKeepsItsStepFromAnother(pressed: Bool) {
+    let chat = chat()
+    for id in ["a1", "a2"] { chat.ask(ChatModel.Ask(id: id, tool: "shell.run", summary: "Run c")) }
+    // Pressed here, or on another of the phone's pages.
+    if pressed { chat.answer("a1", approved: true) } else { chat.settled("a1") }
+    tell(chat, "› Run c · waiting on you")
+    chat.settled("a1", "approved")
+    tell(chat, "› Run c")
+    chat.settled("a2", "denied")
+    #expect(ends(chat) == [nil] && chat.stepAtWork == "Run c")
+  }
+
   /// A press is not KOS's word: someone else's yes may have come first, and the step run.
   @Test func aDenialPressedHereEndsNothingUntilKOSSaysIt() {
     let chat = asking("› Run c · waiting on you", ("a1", "Run c"))

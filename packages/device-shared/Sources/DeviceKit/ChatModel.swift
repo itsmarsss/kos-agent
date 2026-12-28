@@ -751,6 +751,7 @@ public final class ChatModel: ObservableObject {
     if approved && ask.secret?.asksCode == true && typed == nil { return }
     asks.removeAll { $0.id == id }
     if approved { working = true }
+    leave(ask)
     decide(id, approved, remember, approved ? typed : nil)
     // Their own answer brings them back to the box, but not from another code begun.
     if !asks.contains(where: { $0.id == codeBegun }) {
@@ -1264,6 +1265,7 @@ public final class ChatModel: ObservableObject {
     case .some(.none):
       // That turn is done; one still going, or words still waiting, keep the foot. One that names no words ends them all.
       stories.removeAll { key == nil || $0.key == key }
+      if stories.isEmpty { untold = [] }
       live.removeAll { key == nil || $0.key == key }
       for at in onWay.indices where isIt(onWay[at]) { onWay[at].queued = false }
       let next = owed.first { $0 != key }
@@ -1556,14 +1558,20 @@ public final class ChatModel: ObservableObject {
   public func ask(_ approval: Ask) {
     if let chat = approval.chat, let conversation, chat != conversation { return }
     asks = asks.filter { $0.id != approval.id } + [approval]
+    untold.removeAll { $0.id == approval.id }
     end(approval.id, nil)
     tie()
   }
 
-  /// Ties each ask that is up to the step of the running turn that waits on it, as either comes in.
+  /// Asks gone from here that KOS has not said the end of: answered here, or on another page. Their steps wait still, so
+  /// they are told apart from the asks that are up.
+  private var untold: [Ask] = []
+  private func leave(_ ask: Ask) { untold = (untold.filter { $0.id != ask.id } + [ask]).suffix(Self.leftKept) }
+
+  /// Ties each ask not yet decided to the step of the running turn that waits on it, as either comes in.
   private func tie() {
     guard let at = stories.indices.last else { return }
-    stories[at].tie(asks.filter { $0.chat == nil || $0.chat == conversation })
+    stories[at].tie((untold + asks).filter { $0.chat == nil || $0.chat == conversation })
   }
 
   /// How an ask left the step tied to it: nil for one said yes to, or back.
@@ -1574,11 +1582,16 @@ public final class ChatModel: ObservableObject {
   /// `outcome` as KOS says it: approved, denied or expired.
   public func settled(_ id: String, _ outcome: String? = nil) {
     // Only an ask this model was showing is one whose answer it can vouch for.
-    let shown = asks.contains { $0.id == id }
+    let shown = asks.first { $0.id == id }
     asks.removeAll { $0.id == id }
     // A press here is not yet KOS's word, which may be another's yes.
-    if let outcome { end(id, outcome == "denied" ? .denied : outcome == "expired" ? .lapsed : nil) }
-    if shown { onAnswered?(id) }
+    if let outcome {
+      untold.removeAll { $0.id == id }
+      end(id, outcome == "denied" ? .denied : outcome == "expired" ? .lapsed : nil)
+    } else if let shown {
+      leave(shown)
+    }
+    if shown != nil { onAnswered?(id) }
   }
 
   public func chats(_ list: [Pick]) {
