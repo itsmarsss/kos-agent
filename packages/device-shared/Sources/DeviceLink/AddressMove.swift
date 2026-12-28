@@ -18,7 +18,7 @@ public protocol ProvingLine: AnyObject {
   func backOn()
   /// Stays as it is, and dials once more should a given up trial's hello put it out yet.
   func onGuard()
-  /// Its trial over and the line that KOS's now: the calls that came on it until then are answered.
+  /// Its trial over and the line that KOS's now: it is told what changed since the hello, and answered what it called for.
   func adopt()
   /// Off until the owner connects it, its pairing kept.
   func hold(_ pairing: Pairing)

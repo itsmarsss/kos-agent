@@ -19,6 +19,8 @@ final class Answering: @unchecked Sendable {
     case removes(DeviceKey)
     /// Proves itself, then puts the line out as KOS does when another of the same device comes.
     case replaces(DeviceKey)
+    /// Proves itself, and keeps what is said to it.
+    case hears(DeviceKey)
     /// Proves itself, and calls at once.
     case calls(DeviceKey)
     /// Proves itself, then puts the line out as KOS does for another of the device's, after a while.
@@ -30,6 +32,9 @@ final class Answering: @unchecked Sendable {
   private let listener: NWListener
   private let queue = DispatchQueue(label: "answering")
   private var lines: [NWConnection] = []
+  private var words: [String] = []
+  /// What came on the lines after the hello.
+  var heard: [String] { queue.sync { words } }
   /// How many came.
   var came: Int { queue.sync { lines.count } }
 
@@ -51,6 +56,7 @@ final class Answering: @unchecked Sendable {
       case .silent: break
       case .kos(let key): Self.kos(line, key)
       case .replaces(let key): Self.kos(line, key) { Self.close(line, 4009) }
+      case .hears(let key): Self.kos(line, key) { self.hear(line) }
       case .calls(let key): Self.kos(line, key) { Self.say(line, #"{"t":"call","id":1,"method":"chat.show","params":{}}"#) }
       case .replacesLater(let key): Self.kos(line, key) { self.queue.asyncAfter(deadline: .now() + 1) { Self.close(line, 4009) } }
       case .removes(let key): Self.kos(line, key) { Self.close(line, 4003) }
@@ -77,6 +83,14 @@ final class Answering: @unchecked Sendable {
     queue.sync {
       listener.cancel()
       lines.forEach { $0.cancel() }
+    }
+  }
+
+  private func hear(_ line: NWConnection) {
+    line.receiveMessage { data, _, _, error in
+      guard error == nil, let data else { return }
+      self.words.append(String(decoding: data, as: UTF8.self))
+      self.hear(line)
     }
   }
 
@@ -241,6 +255,31 @@ struct ConnectionTests {
     try await Task.sleep(for: .seconds(5))
     #expect(there.came == 2 && line.status == .replaced)
     line.stop()
+  }
+
+  /// Consent given or taken back while an address is tried goes to the old line: the new one hears it once it is that KOS's.
+  @Test func aLineAdoptedHearsWhatChangedSinceItsHello() async throws {
+    let there = try Answering(.hears(kos))
+    let address = try await there.start()
+    defer { there.stop() }
+    for changes in [true, false] {
+      let before = there.heard.count
+      let line = Connection(log: Logger(subsystem: "test", category: "line"), app: AppInfo(version: "1", platform: "macos", os: "test"))
+      var state = DeviceState(consent: .device, permissions: Permissions(screen: true, input: true), displays: [])
+      line.state = { state }
+      #expect(await line.start(proving: pairing(address)) == .connected(name: "Studio"))
+      if changes { state.permissions = Permissions(screen: false, input: true) }
+      line.adopt()
+      let end = ContinuousClock.now + .seconds(changes ? 10 : 1)
+      while there.heard.count == before, ContinuousClock.now < end { try await Task.sleep(for: .milliseconds(20)) }
+      let heard = there.heard.dropFirst(before)
+      #expect(heard.count == (changes ? 1 : 0), "\(heard)")
+      if let word = heard.first {
+        let said = try #require(try JSONSerialization.jsonObject(with: Data(word.utf8)) as? [String: Any])
+        #expect(said["t"] as? String == "state" && (said["permissions"] as? [String: Any])?["screen"] as? Bool == false)
+      }
+      line.stop()
+    }
   }
 
   /// A trial's line is nobody's until it is taken: what KOS calls for on it waits, and is answered once.

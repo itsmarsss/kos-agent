@@ -93,6 +93,8 @@ public final class Connection: NSObject {
   /// Its hello went to a host that has not turned out to be another: KOS may have put it in place of another line.
   public private(set) var reached = false
   public private(set) var greeted = false
+  /// What the hello said of this device.
+  private var stated: DeviceState?
   /// Calls that came on a line still on trial, for when it is that KOS's own (`adopt`); none on any other line.
   private var untaken: [Call]?
   /// Asked as the hello is about to go (ProvingLine).
@@ -232,8 +234,11 @@ public final class Connection: NSObject {
     onceMore = Date().addingTimeInterval(Self.lateHello)
   }
 
-  /// The trial is over and the line is that KOS's: what it called for meanwhile is answered.
+  /// The trial is over and the line is that KOS's: it hears what changed here since the hello, which went to the old
+  /// line alone, and what it called for meanwhile is answered.
   public func adopt() {
+    let now = state()
+    if now != stated, let message = try? Outbound.state(now) { send(message) }
     let calls = untaken ?? []
     untaken = nil
     calls.forEach(take)
@@ -393,9 +398,11 @@ public final class Connection: NSObject {
         return
       }
       deviceNonce = Handshake.makeNonce()
+      let state = state()
+      stated = state
       let hello = try? Outbound.hello(
         device: pairing.deviceId, nonce: deviceNonce, signature: signature, app: app, build: build,
-        here: here?(nonce, pairing.deviceId), state: state())
+        here: here?(nonce, pairing.deviceId), state: state)
       reached = true
       greeted = true
       if let hello { task.send(.string(String(decoding: hello, as: UTF8.self))) { _ in } }
