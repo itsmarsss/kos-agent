@@ -12,7 +12,10 @@ beforeAll(() => {
   window.matchMedia ??= (() => ({ addEventListener: () => undefined, removeEventListener: () => undefined })) as unknown as typeof window.matchMedia;
 });
 
-afterEach(cleanup);
+afterEach(() => {
+  act(() => clearToasts());
+  cleanup();
+});
 
 function show(onCreate = vi.fn().mockResolvedValue({ name: "Garden", slug: "garden" })): { onCreate: typeof onCreate; name: HTMLInputElement; create: HTMLButtonElement } {
   render(<NewProjectDialog open onClose={() => undefined} onCreate={onCreate} taken={["Home lab"]} />);
@@ -77,7 +80,6 @@ describe("New project", () => {
       fireEvent.click(screen.getByRole("button", { name: "Create" }));
       return { made: () => made({ name: "Garden", slug: "garden" }), failed: () => failed(new Error("The disk is full.")), shut: () => fireEvent.click(screen.getByRole("button", { name: "Close" })) };
     }
-    afterEach(() => act(() => clearToasts()));
 
     it("leaves the owner where they are, with the way to the project", async () => {
       const { made, shut } = making();
