@@ -142,7 +142,8 @@ export const events: { name: string; data: Record<string, unknown> }[] = [];
 export const hellos: Record<string, unknown>[] = [];
 const replies = new Map<number, (r: Record<string, unknown>) => void>();
 let nextCall = 1;
-export let pressed = 0;
+/** The host of the page each press was heard on, as pages with PRESSES tell it. */
+export const pressed: string[] = [];
 
 /** A call to the extension, as KOS would make it; one with no answer fails, rather than hanging the test. */
 export const call = (method: string, params: Record<string, unknown>, on: WebSocket = device!): Promise<Record<string, unknown>> => {
@@ -156,6 +157,8 @@ export const call = (method: string, params: Record<string, unknown>, on: WebSoc
     on.send(JSON.stringify({ t: "call", id, method, params }));
   });
 };
+/** A wait of `ms` itself: `until` looks only every 50 ms. */
+export const pause = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 export const until = async (check: () => boolean, ms = 10_000): Promise<void> => {
   const end = Date.now() + ms;
   while (!check() && Date.now() < end) await new Promise((r) => setTimeout(r, 50));
@@ -173,7 +176,7 @@ export function copyOfBuild(): string {
 /** Started as startExtension does, loaded from `dist`. */
 export async function startFrom(dist: string): Promise<void> {
   for (const kept of [keys, lines, unpaired, forgotten, replies]) kept.clear();
-  events.length = hellos.length = pressed = 0;
+  events.length = hellos.length = pressed.length = 0;
   device = deviceKey = undefined;
   gone = false;
   server = createServer((req, res) => {
@@ -201,7 +204,7 @@ export async function startFrom(dist: string): Promise<void> {
     // A page made of frames, as SmartBook is: the overlay must leave every one of them when the session ends.
     // A link that goes on to another site, one the owner may hide.
     // Every press a page here heard, told by the page itself: one on a hidden site counts too.
-    if (req.url === "/pressed") return void (pressed++, res.writeHead(204).end());
+    if (req.url === "/pressed") return void (pressed.push(req.headers.host ?? ""), res.writeHead(204).end());
     if (req.url === "/elsewhere") return void res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><title>Elsewhere</title><script>${PRESSES}</script><p>Elsewhere`);
     if (req.url === "/away") return void res.writeHead(302, { location: `${site.replace("127.0.0.1", "localhost")}/secret` }).end();
     if (req.url === "/link") return void res.writeHead(200, { "content-type": "text/html" }).end("<!doctype html><title>Link</title><a href='/away' style='display:block;margin:80px;padding:20px'>Away</a>");

@@ -2,7 +2,7 @@ import { Page, type Session } from "@kos/browser";
 import { KOS_SEED, drawingOf, lookOf, outline, smoothPath } from "@kos/shared";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { PRESSES, READY, base, boxOf, call, device, deviceKey, devtools, drawn, events, jpegSize, lines, popup, pressed, site, startExtension, stopExtension, unpaired, until } from "../test/extensionrig.js";
+import { PRESSES, READY, base, boxOf, call, device, deviceKey, devtools, drawn, events, jpegSize, lines, pause, popup, pressed, site, startExtension, stopExtension, unpaired, until } from "../test/extensionrig.js";
 import { GRACE_MS } from "./session.js";
 
 /**
@@ -483,7 +483,7 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
     await call("cdp.send", { session: "s1", tab, method: "Input.dispatchMouseEvent", params: { type: "mouseMoved", x: 700, y: 500 } });
     await until(() => false, 500);
     const pressing = call("cdp.send", { session: "s1", tab, method: "Input.dispatchMouseEvent", params: { type: "mousePressed", x: buy.x, y: buy.y, button: "left", clickCount: 1 } });
-    await until(() => false, 30);
+    await pause(30);
     for (const type of ["mousePressed", "mouseReleased"]) await devtools.send("Input.dispatchMouseEvent", { type, x: 600, y: 60, button: "left", clickCount: 1 }, page);
     expect((await pressing)["error"]).toMatchObject({ code: "paused" });
     expect((await call("cdp.send", { session: "s1", tab, method: "Input.dispatchMouseEvent", params: { type: "mouseReleased", x: buy.x, y: buy.y, button: "left", clickCount: 1 } }))["error"]).toMatchObject({ code: "paused" });
@@ -521,26 +521,26 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
     await call("cdp.send", { session: "s1", tab, method: "Input.dispatchMouseEvent", params: { type: "mouseMoved", x: 790, y: 590 } });
     await until(() => false, 300);
     const hiding = call("cdp.send", { session: "s1", tab, method: "Input.dispatchMouseEvent", params: { type: "mousePressed", x: buy.x, y: buy.y, button: "left", clickCount: 1 } });
-    await until(() => false, 15);
+    await pause(15);
     expect(await devtools.evaluate(popup, `chrome.runtime.sendMessage({ type: "hide", site: "127.0.0.1" })`)).toMatchObject({ ok: true });
     expect((await hiding)["error"]).toMatchObject({ code: "hidden_site" });
     expect(await devtools.evaluate(page, "kosBought")).toBe(0);
     expect(await devtools.evaluate(popup, `chrome.runtime.sendMessage({ type: "unhide", site: "127.0.0.1" })`)).toMatchObject({ ok: true });
     for (const type of ["mouseReleased"]) await call("cdp.send", { session: "s1", tab, method: "Input.dispatchMouseEvent", params: { type, x: buy.x, y: buy.y, button: "left", clickCount: 1 } });
 
-    // The page sent to a hidden site while the cursor is on its way to a press: nothing is pressed, and KOS hears the site is hidden.
+    // The page sent to a hidden site while the cursor is on its way to a press: nothing is pressed there, and KOS hears the site is hidden.
+    // The page it leaves may still hear one sent as it goes: KOS was let onto that one.
     const other = site.replace("127.0.0.1", "localhost");
     await call("cdp.send", { session: "s1", tab, method: "Input.dispatchMouseEvent", params: { type: "mouseMoved", x: 790, y: 590 } });
     await until(() => false, 300);
     expect(await devtools.evaluate(popup, `chrome.runtime.sendMessage({ type: "hide", site: "localhost" })`)).toMatchObject({ ok: true });
     await devtools.evaluate(page, `(${PRESSES}, 1)`);
-    const before = pressed;
     const going = call("cdp.send", { session: "s1", tab, method: "Input.dispatchMouseEvent", params: { type: "mousePressed", x: buy.x, y: buy.y, button: "left", clickCount: 1 } });
-    await until(() => false, 15);
+    await pause(15);
     await devtools.evaluate(page, `(location.href = ${JSON.stringify(`${other}/elsewhere`)}, 1)`);
     expect((await going)["error"]).toMatchObject({ code: "hidden_site" });
     await until(() => false, 300);
-    expect(pressed).toBe(before);
+    expect(pressed.filter((host) => host === new URL(other).host)).toEqual([]);
     expect(await devtools.evaluate(popup, `chrome.runtime.sendMessage({ type: "unhide", site: "localhost" })`)).toMatchObject({ ok: true });
     await devtools.send("Page.navigate", { url: `${site}/shop` }, page);
     await devtools.loaded(page);
