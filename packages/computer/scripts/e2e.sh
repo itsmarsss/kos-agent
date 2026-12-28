@@ -18,7 +18,6 @@ ROOT="$(cd "${2:-../..}" && pwd)"
 PORT="${KOS_E2E_PORT:-4417}"
 LAN=$((PORT + 2))
 MODEL=$((PORT + 3))
-BROWSER=$((PORT + 4))
 CDP=$((PORT + 5))
 # A Chrome for Testing, which still loads an unpacked extension from the command line (branded Chrome does not).
 CHROME="${KOS_E2E_CHROME:-$(ls -d "$HOME"/.cache/puppeteer/chrome/*/chrome-mac-*/"Google Chrome for Testing.app"/Contents/MacOS/"Google Chrome for Testing" 2>/dev/null | tail -1)}"
@@ -35,7 +34,7 @@ stop() {
 trap stop EXIT
 
 [[ -x "$CHROME" ]] || { echo "no Chrome for Testing found; set KOS_E2E_CHROME (npx @puppeteer/browsers install chrome@stable)" >&2; exit 1; }
-for p in "$PORT" $((PORT + 1)) "$LAN" "$MODEL" "$BROWSER" "$CDP"; do
+for p in "$PORT" $((PORT + 1)) "$LAN" "$MODEL" "$CDP"; do
   if lsof -iTCP:"$p" -sTCP:LISTEN -n -P >/dev/null 2>&1; then echo "port $p is in use" >&2; exit 1; fi
 done
 
@@ -66,7 +65,7 @@ PIDS+=($!)
 env -i HOME="$HOME" PATH="$PATH" TMPDIR="${TMPDIR:-/tmp}" KOS_WRITE_KEY_FILE="$DIR/write.key" \
   DISCORD_TOKEN= KOS_OWNER_DISCORD= KOS_DISCORD_GUILD= KOS_OWNER_IMESSAGE= \
   KOS_DEVICE_KEY_FILE="$DIR/device-host.key" KOS_DEVICE_LAN_CERT_FILE="$DIR/device-lan.pem" KOS_DEVICE_LOCAL_KEY_FILE="$DIR/device-local.key" \
-  KOS_DEVICE_LAN_HOST=127.0.0.1 KOS_DEVICE_LAN_PORT="$LAN" KOS_BROWSER_PORT="$BROWSER" \
+  KOS_DEVICE_LAN_HOST=127.0.0.1 KOS_DEVICE_LAN_PORT="$LAN" \
   KOS_DEVICE_MAC_INSTALL="$DIR/installer.sh" KOS_DEVICE_MAC_SIGNING="$DIR/signing.sh" \
   node "$ROOT/packages/cli/dist/main.js" serve --workspace "$WS" --host 127.0.0.1 --port "$PORT" --no-discord > "$DIR/host.log" 2>&1 &
 PIDS+=($!)

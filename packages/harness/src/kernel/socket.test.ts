@@ -64,7 +64,7 @@ describe("the dashboard's socket", () => {
 
   beforeEach(async () => {
     root = mkdtempSync(join(tmpdir(), "kos-socket-"));
-    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference: stub, chrome: { port: 1, exists: () => false } });
+    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference: stub, chrome: { exists: () => false } });
   });
 
   afterEach(async () => {

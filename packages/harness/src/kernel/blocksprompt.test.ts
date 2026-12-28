@@ -44,7 +44,7 @@ describe("the typed-block note", () => {
         return said("Drafted.");
       },
     };
-    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference, chrome: { port: 1, exists: () => false } });
+    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference, chrome: { exists: () => false } });
   });
 
   afterEach(() => {

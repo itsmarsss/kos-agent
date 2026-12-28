@@ -42,7 +42,7 @@ describe("handing work to another chat", () => {
   let kernel: InstanceType<typeof Kernel>;
 
   const boot = async (): Promise<InstanceType<typeof Kernel>> => {
-    const k = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry({ STRIPE_KEY: SECRET }), chrome: { port: 1, exists: () => false } });
+    const k = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry({ STRIPE_KEY: SECRET }), chrome: { exists: () => false } });
     k.settings.set(BEHAVIOUR_KEY, { engine: "sdk" });
     return k;
   };

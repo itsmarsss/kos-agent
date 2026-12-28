@@ -1,33 +1,17 @@
 import type { ChildProcess } from "node:child_process";
 import { createServer } from "node:net";
 
+import { baseUrlOf, readHealth } from "./state.js";
+
 /** A start refused because something else holds the port. */
 export class PortTakenError extends Error {
   override name = "PortTakenError";
 }
 
-interface KosAnswer {
-  pid: number;
-  workspace: string;
-}
-
 /** The KOS answering health at host:port, if one does for this token. Bounded: a holder that never answers is not KOS. */
-async function kosAt(host: string, port: number, token: string | undefined): Promise<KosAnswer | null> {
-  try {
-    const res = await fetch(`http://${host}:${port}/api/health`, {
-      ...(token ? { headers: { authorization: `Bearer ${token}` } } : {}),
-      signal: AbortSignal.timeout(1_000),
-    });
-    const health = (await res.json()) as Partial<KosAnswer> & { ok?: unknown };
-    return res.ok && health.ok === true && typeof health.pid === "number"
-      ? { pid: health.pid, workspace: String(health.workspace) }
-      : null;
-  } catch {
-    return null;
-  }
-}
+const kosAt = (host: string, port: number, token: string | undefined): ReturnType<typeof readHealth> => readHealth(baseUrlOf({ host, port }), token, 1_000);
 
-function takenBy(port: number, holder: KosAnswer | null): string {
+function takenBy(port: number, holder: Awaited<ReturnType<typeof kosAt>>): string {
   const by = holder
     ? `another KOS (pid ${holder.pid}, workspace ${holder.workspace})`
     : "a process that is not KOS, or a KOS this token cannot reach";
