@@ -265,7 +265,8 @@ export async function startFrom(dist: string): Promise<void> {
   // Developer mode is on, as wherever it is loaded unpacked: without it Chrome disables such an extension as it reloads itself.
   const { targetId } = (await devtools.send("Target.createTarget", { url: "chrome://extensions/" })) as { targetId: string };
   const chromes = await devtools.attach((u) => u.startsWith("chrome://extensions"));
-  await devtools.loaded(chromes);
+  // The blank page before it is complete too, so its own API is what is waited for.
+  for (let i = 0; i < 300 && !(await devtools.evaluate(chromes, "!!globalThis.chrome?.developerPrivate").catch(() => false)); i++) await new Promise((r) => setTimeout(r, 50));
   await devtools.evaluate(chromes, "chrome.developerPrivate.updateProfileConfiguration({ inDeveloperMode: true })");
   await devtools.send("Target.closeTarget", { targetId });
   const { id } = (await devtools.send("Extensions.loadUnpacked", { path: dist })) as { id: string };
