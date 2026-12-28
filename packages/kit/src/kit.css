@@ -494,7 +494,8 @@ button.chip-ref:hover, a.chip-ref:hover { border-color: color-mix(in srgb, curre
 .pane-head-titles h2 { margin: 0; font-size: var(--text-lg); font-weight: 600; line-height: 1.25; overflow-wrap: break-word; }
 .pane-head-sub { color: var(--faint); font-size: var(--text-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pane-head-top .pill { flex: none; }
-.pane-head-tools { display: inline-flex; align-items: center; flex: none; gap: 2px; margin: -4px -4px 0 auto; }
+.pane-head-tools { display: inline-flex; align-items: center; flex: none; gap: 2px; margin: -4px 0 0 auto; }
+.pane-head-tools:has(> .pane-head-close) { margin-right: -4px; }
 .pane-head-desc { margin: 0; color: var(--muted); font-size: var(--text-base); line-height: 1.45; }
 
 /* —— a search box (SearchField): the glass, the words, a clear —— */
@@ -1602,7 +1603,10 @@ button.list-row-lead:focus-visible { outline: 2px solid var(--accent); outline-o
 .list-split > .list-col { flex: 1; }
 .list-aside { flex: none; align-self: stretch; width: 0; margin-bottom: calc(-1 * var(--page-foot, 0px)); overflow-x: clip; transition: width 180ms cubic-bezier(0.4, 0, 0.2, 1); }
 .has-pane > .list-split > .list-aside { width: 400px; }
-@media (prefers-reduced-motion: reduce) { .list-aside { transition: none; } }
+/* As a sheet the pane is over the page, not in this room. */
+.list-layout--sheet > .list-split > .list-aside { display: none; }
+/* The pane's boxes that are a sheet's only below 1100 px (DetailPane.tsx). */
+.list-pane-seat { display: contents; }
 /* What scrolls under the bar goes under a short fade, not a cut: the 12 px between the two, kept as it scrolls. */
 .list-layout--beside > .list-split > .list-col::before { content: ""; position: sticky; top: var(--page-bar-h, 48px); z-index: 4; flex: none; height: 12px; margin: -12px 0 -18px; background: linear-gradient(var(--bg), transparent); pointer-events: none; }
 .list-pane { display: flex; flex-direction: column; min-width: 0; box-sizing: border-box; background: var(--panel); }
@@ -1691,9 +1695,10 @@ button.list-row-lead:focus-visible { outline: 2px solid var(--accent); outline-o
   /* Under the sub-pages, the filters stay one row that scrolls sideways, not a second and third row of boxes. */
   .list-filter-bar--pages .chips--scroll { flex-wrap: nowrap; overflow-x: auto; }
 }
-/* A toast never lies over the pane beside a list, where its verbs are: it sits to the pane's left. At the lowest weight, so
+/* A toast never lies over the pane beside a list, where its verbs are: it sits to the pane's left, and moves there and back as the pane comes and goes. At the lowest weight, so
    a drawer's or a dialog's own place for toasts (the app's sheet) wins whenever one is open over the page. */
-:where(body:has(.list-pane--beside)) .kos-toasts { right: calc(380px + 2rem); }
+:where(body:has(.list-layout--beside)) .kos-toasts { transition: right 180ms cubic-bezier(0.4, 0, 0.2, 1); }
+:where(body:has(.list-layout--beside.has-pane)) .kos-toasts { right: calc(380px + 2rem); }
 
 /* A row's fold: the chevron at its end, and what it holds set in under its title. */
 .list-row-fold-btn { all: unset; display: grid; place-items: center; width: 24px; height: 24px; border-radius: var(--r-sm); color: var(--faint); cursor: pointer; pointer-events: auto; }

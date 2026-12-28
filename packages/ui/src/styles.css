@@ -605,8 +605,8 @@ body:has(:where(.browserwin.is-max, .browserwin.is-fullscreen)) .kos-toasts {
 /* A drawer is filled from its head: the toasts go to the bottom right, above its foot (a control's height and 0.75rem each way) and the keyboard. */
 /* A list's pane beside the list: toasts in the corner left of it, never over its verbs; with a sheet, at the top left, over the dimmed list. */
 @media (min-width: 1100px) {
-  body:has(.list-pane--beside) .kos-toasts { right: calc(380px + 2rem); }
-  body:has(:where(.list-aside) > .list-pane--beside) .kos-toasts { right: calc(var(--page-side) + 380px + 0.5rem); }
+  body:has(.finder-body .list-pane--beside) .kos-toasts { right: calc(380px + 2rem); }
+  body:has(.list-layout--beside.has-pane) .kos-toasts { right: calc(var(--page-side) + 380px + 0.5rem); }
 }
 @media (max-width: 1099px) and (min-width: 641px) {
   body:has(.list-pane--sheet) .kos-toasts { top: 1rem; bottom: auto; left: 1rem; right: auto; width: min(22.5rem, calc(100vw - min(420px, 100vw) - 2rem)); }
@@ -1574,12 +1574,10 @@ body:has(.modal-wrap, .pal-wrap, .preview-wrap) .kos-toasts {
   --r-sm: 7px;
   --r-md: 10px;
   --r-lg: 14px;
-  /* The page frame (frameOf in routes.ts): the gutter every list and reading
-     page keeps at both sides, the room over its head, and the reading
-     column's width. A control in a page head is one height. */
+  /* The page frame (frameOf in routes.ts): the gutter every page keeps at
+     both sides, and the room over its head. A control in a page head is one height. */
   --page-gutter: 1.5rem;
   --page-top: 1.25rem;
-  --page-reading: 62rem;
   /* The most a list page's frame takes of a wide window, in its middle:
      its bar, filters, list and pane share these two edges, and with the
      pane open the list keeps 1000 px. */
@@ -3593,7 +3591,6 @@ li:hover .chats-more,
   grid-template-columns: 14rem minmax(0, 1fr);
   gap: 1.5rem;
   align-items: start;
-  max-width: var(--page-reading);
 }
 @media (max-width: 52rem) {
   .settings-page { grid-template-columns: minmax(0, 1fr); }
@@ -3662,12 +3659,12 @@ li:hover .chats-more,
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 0 0.5rem 4rem 0;
+  padding: 0 0 4rem;
 }
 @media (max-width: 52rem) {
   .ops-page--split { height: auto; overflow: visible; padding-bottom: 2rem; }
   /* The page's own gutter on both sides of a card. */
-  .ops-page--split .set-pane-scroll { overflow: visible; padding-right: 0; padding-bottom: 0; }
+  .ops-page--split .set-pane-scroll { overflow: visible; padding-bottom: 0; }
   /* The rail is a strip here, and a strip scrolls sideways on its own;
      left visible, its labels ran the whole page out to 1400px. */
   .ops-page--split .set-rail { flex: none; overflow: auto hidden; padding: 0; }
@@ -7313,10 +7310,10 @@ button.finder-col-label:focus-visible { outline: 2px solid var(--accent); outlin
 .finder-column .list-row-trail > svg { color: var(--faint); }
 
 /* The pane beside the files (the kit's DetailPane): a column of the page, not a card on it. */
-.finder-body > .list-pane--beside { position: relative; top: auto; flex: none; width: 340px; height: auto; margin: 0; border: 0; border-left: 1px solid var(--line); border-radius: 0; background: var(--bg); }
+.finder-body .list-pane--beside { position: relative; top: auto; flex: none; width: 340px; height: auto; margin: 0; border: 0; border-left: 1px solid var(--line); border-radius: 0; background: var(--bg); }
 /* In columns it is the last column: it takes what the columns leave, so a chosen file never leaves an empty half. */
-.finder--columns .finder-stage:has(+ .list-pane--beside) { flex: 0 1 auto; }
-.finder--columns .finder-body > .list-pane--beside { flex: 1 1 340px; width: auto; min-width: 340px; border-left: 0; }
+.finder--columns .finder-stage:not(:last-child) { flex: 0 1 auto; }
+.finder--columns .finder-body .list-pane--beside { flex: 1 1 340px; width: auto; min-width: 340px; border-left: 0; }
 .list-pane-acts .icon-btn { width: var(--control-h-sm); height: var(--control-h-sm); }
 
 /* The file in the pane (FilePane.tsx): a box of one size whatever is in it,
