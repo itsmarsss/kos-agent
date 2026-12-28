@@ -175,7 +175,7 @@ describe("what New chat's page sends", () => {
     fireEvent.click(screen.getByRole("link", { name: /^Watering, / }));
     await screen.findByRole("log", { name: "Messages with Watering" });
     await act(async () => fail(new Error("KOS is halted")));
-    await waitFor(() => expect([...(chatUnsent.get("c-new")?.values() ?? [])].map((w) => w.text)).toEqual([ASK]));
+    await waitFor(() => expect([...(chatUnsent.get("c-new")?.values() ?? [])].map((w) => w.given.text)).toEqual([ASK]));
     expect(screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Message Watering" }).value).toBe("");
   });
 
