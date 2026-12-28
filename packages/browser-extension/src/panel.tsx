@@ -1,5 +1,5 @@
-import { askRisk, briefModel, CHAT_ASKS, CHAT_HEAD_WORDS, KOS_SEED, startsChat, timeMarks, timeWords, writeRef, type AskView, type ChatLink, type ChatMode } from "@kos/shared";
-import { AskCard, type BoxModel, BrowserRecognizer, browserSpeech, CalendarIcon, ChatHead, ChatHeadButton, ChevronDown, Chips, Collapse, ComposeIcon, COMPOSER_ROWS, Countdown, ease, Elapsed, EmptyChat, Face, GlobeIcon, HandIcon, HEARD_MARK_ID, type HeardHow, KEPT_IN, keptInChat, Markdown, MessageBox, MessageTime, PageIcon, Pill, pointerMoved, QuoteLine, type Recognizer, showWaiting, spring, StepPicture, StepsIcon, StepTime, type Stopping, stoppingWords, TimeLine, type Tone, useAutoGrow, useBoxVoice, useDismiss, useHeardBox, useOverlayScroll, useStopping, useTimeReveal, wordsIn, VOICE_WORDS, VoiceNote, When, type Words, WorkingDots } from "@kos/kit";
+import { askRisk, briefModel, CHAT_ASKS, CHAT_HEAD_WORDS, chatAgeSaid, KOS_SEED, startsChat, timeMarks, writeRef, type AskView, type ChatLink, type ChatMode } from "@kos/shared";
+import { AskCard, type BoxModel, BrowserRecognizer, browserSpeech, CalendarIcon, ChatHead, ChatHeadButton, CHAT_LINE_ID, ChevronDown, Chips, Collapse, ComposeIcon, COMPOSER_ROWS, Countdown, ease, Elapsed, EmptyChat, Face, GlobeIcon, HandIcon, HEARD_MARK_ID, type HeardHow, KEPT_IN, keptInChat, Markdown, MessageBox, MessageTime, PageIcon, Pill, pointerMoved, QuoteLine, type Recognizer, showWaiting, spring, StepPicture, StepsIcon, StepTime, type Stopping, stoppingWords, TimeLine, type Tone, useAutoGrow, useBoxVoice, useDismiss, useHeardBox, useOverlayScroll, useStopping, useTimeReveal, wordsIn, VOICE_WORDS, VoiceNote, When, type Words, WorkingDots } from "@kos/kit";
 import { AnimatePresence, LazyMotion, MotionConfig, domMax, m } from "motion/react";
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode, type RefObject } from "react";
 import { flushSync } from "react-dom";
@@ -955,7 +955,7 @@ function ChatSwitcher({ anchor, chats, current, pick, close }: { anchor: RefObje
         {!chats?.length && <p className="hint switcher-empty">{chats ? CHAT_HEAD_WORDS.noChats : CHAT_HEAD_WORDS.loadingChats}</p>}
         {chats && chats.length > 0 && !shown.length && <p className="hint switcher-empty">None</p>}
         {shown.map((c) => (
-          <button key={c.id} type="button" className="switcher-row" aria-label={`${c.title}, ${timeWords(c.updatedAt)}`} aria-current={c.id === current || undefined} onClick={() => pick(c.id)}>
+          <button key={c.id} type="button" className="switcher-row" aria-label={`${c.title}, ${chatAgeSaid(c.updatedAt)}`} aria-current={c.id === current || undefined} onClick={() => pick(c.id)}>
             <span className="switcher-title">{c.title}</span>
             <span className="switcher-when"><When at={c.updatedAt} say="age" /></span>
           </button>
@@ -1666,7 +1666,7 @@ function Composer({
           rows={1}
           value={text}
           placeholder={hint}
-          aria-describedby={draft.mark ? HEARD_MARK_ID : undefined}
+          aria-describedby={[!online && CHAT_LINE_ID, draft.mark && HEARD_MARK_ID].filter(Boolean).join(" ") || undefined}
           onChange={(e) => {
             mic.machine?.clearNote();
             setReturned("");

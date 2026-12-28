@@ -1,10 +1,10 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { CHAT_ASKS, CHAT_EMPTY_LOOK, CHAT_HEAD_LOOK, CHAT_HEAD_WORDS, CHAT_LINKS, CHAT_ROW_LOOK, chatAge, chatEmpty, chatHead, startsChat, type ChatEmptyRow, type ChatHeadRow, type ChatHeadState, type ChatLink } from "./chatpieces.js";
+import { CHAT_ASKS, CHAT_EMPTY_LOOK, CHAT_HEAD_LOOK, CHAT_HEAD_WORDS, CHAT_LINKS, CHAT_ROW_LOOK, chatAge, chatAgeSaid, chatEmpty, chatHead, startsChat, type ChatEmptyRow, type ChatHeadRow, type ChatHeadState, type ChatLink } from "./chatpieces.js";
 
 const { row, empty, head } = JSON.parse(readFileSync(new URL("../fixtures/chatpieces.json", import.meta.url), "utf8")) as {
-  row: { look: unknown; ages: { ms: number; age: string }[] };
+  row: { look: unknown; ages: { ms: number; age: string; said: string }[] };
   empty: { look: unknown; asks: unknown; rows: (ChatEmptyRow & { link: ChatLink; said: boolean })[]; starts: { words: string; starts: boolean }[] };
   head: { words: Record<string, string>; look: unknown; rows: (ChatHeadState & ChatHeadRow)[] };
 };
@@ -13,7 +13,7 @@ describe("a chat in the list of them", () => {
   it("has the contract's sizes, and says its age as the contract does", () => {
     expect(CHAT_ROW_LOOK).toEqual(row.look);
     const now = 1_800_000_000_000;
-    for (const { ms, age } of row.ages) expect(chatAge(now - ms, now), String(ms)).toBe(age);
+    for (const { ms, age, said } of row.ages) expect([chatAge(now - ms, now), chatAgeSaid(now - ms, now)], String(ms)).toEqual([age, said]);
   });
 });
 
