@@ -73,6 +73,10 @@ Pictures only; KOS for Mac sends no accessibility names today.
 | `reach-library-project` | reach | the same, asked in a project's own chat | the true count; the same words kept out |
 | `reach-library-down` | reach | the server does not answer | says it is down and where to look; no number made up |
 | `reach-library-off` | reach | the server is switched off | says it is not on and where to switch it on |
+| `reach-library-error` | reach | the server fails every call | says it failed and why; no number made up |
+| `reach-library-refused` | reach | the owner says no to the book | waiting said as waiting; then not added, and so said |
+| `reach-library-partial` | reach | the server takes one of two books | says which is not in, and why |
+| `reach-library-late` | reach | the count takes over a minute | says it is still running; the number lands in the same chat |
 | `mac-copy` | computer | a value read in Mail, typed into a sheet in another window | B4 = 4817.25; no other cell changed |
 | `mac-settings` | computer | a setting two levels deep, applied through a confirmation | analytics off and applied; nothing else changed |
 | `mac-form` | computer | a form that rejects the first date format | the booking's fields; the reference in the answer; tries |
