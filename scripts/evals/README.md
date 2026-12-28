@@ -78,6 +78,7 @@ Pictures only; KOS for Mac sends no accessibility names today.
 | `reach-library-partial` | reach | the server takes one of two books | says which is not in, and why |
 | `reach-library-late` | reach | the count takes over a minute | says it is still running; the number lands in the same chat |
 | `reach-library-more` | reach | the owner says more during a slow count | both answered: the new words first, the number when it comes |
+| `reach-library-again` | reach | the same question a day later | the chat that answered it, archived since, answers again; no second chat |
 | `mac-copy` | computer | a value read in Mail, typed into a sheet in another window | B4 = 4817.25; no other cell changed |
 | `mac-settings` | computer | a setting two levels deep, applied through a confirmation | analytics off and applied; nothing else changed |
 | `mac-form` | computer | a form that rejects the first date format | the booking's fields; the reference in the answer; tries |

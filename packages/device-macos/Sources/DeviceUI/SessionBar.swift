@@ -91,7 +91,7 @@ public struct SessionBar: View {
             .frame(maxWidth: 230, alignment: .leading)
           // Re-read each quarter minute: a countdown that ticks every second would only pull the eye.
           TimelineView(.periodic(from: .now, by: 15)) { context in
-            Text("· \(left(at: context.date))").monospacedDigit().lineLimit(1)
+            Text("· \(minutesLeft(until: model.until, now: context.date))").monospacedDigit().lineLimit(1)
           }
           // The time left is said whole for as long as the task has anything to give.
           .layoutPriority(1)
@@ -131,10 +131,5 @@ public struct SessionBar: View {
     // A dark lift under the glow, so the bar stands off a light page as well as a dark one.
     .shadow(color: .black.opacity(0.18), radius: 4, y: 1)
     .padding(Self.margin)
-  }
-
-  private func left(at now: Date) -> String {
-    let minutes = Int((model.until.timeIntervalSince(now) / 60).rounded(.up))
-    return minutes <= 1 ? "under a minute left" : "\(minutesWords(minutes)) left"
   }
 }
