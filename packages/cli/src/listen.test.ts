@@ -2,7 +2,7 @@ import { createServer } from "node:http";
 import { createServer as createTcpServer, type AddressInfo } from "node:net";
 import { describe, expect, it } from "vitest";
 
-import { hostNamesOf, listenThen } from "./host.js";
+import { listenThen } from "./listen.js";
 
 describe("listenThen", () => {
   it("keeps the key only once the port is this host's, never after a failed start", async () => {
@@ -27,15 +27,22 @@ describe("listenThen", () => {
       other.listen(port, host, () => other.close(() => resolve("held")));
     });
 
-  it("leaves loopback to no other program when KOS is on every address", async () => {
+  it.each([
+    ["0.0.0.0", ["127.0.0.1"]],
+    ["::", ["127.0.0.1", "::1"]],
+  ])("leaves loopback to no other program when KOS is on %s", async (every, loopbacks) => {
     const kos = createServer((req, res) => res.end(req.socket.localAddress));
-    await listenThen(kos, 0, "0.0.0.0", () => undefined);
+    const letGo = await listenThen(kos, 0, every, () => undefined);
     const { port } = kos.address() as AddressInfo;
-    expect(await tried(port, "127.0.0.1")).toBe("EADDRINUSE");
-    expect(await (await fetch(`http://127.0.0.1:${port}`)).text()).toBe("127.0.0.1");
+    for (const at of loopbacks) {
+      expect(await tried(port, at)).toBe("EADDRINUSE");
+      const said = await (await fetch(`http://${at.includes(":") ? `[${at}]` : at}:${port}`)).text();
+      expect(said.replace("::ffff:", "")).toBe(at);
+    }
+    letGo();
     kos.closeAllConnections();
     await new Promise((r) => kos.close(r));
-    expect(await tried(port, "127.0.0.1")).toBe("held");
+    for (const at of loopbacks) expect(await tried(port, at)).toBe("held");
   });
 
   it("does not start half held: another program on loopback refuses every address", async () => {
@@ -47,17 +54,5 @@ describe("listenThen", () => {
     expect(kept).toBe(0);
     await new Promise((r) => other.close(r));
     expect(await tried(port, "0.0.0.0")).toBe("held");
-  });
-});
-
-describe("hostNamesOf", () => {
-  it("takes the bound host, the public url's, the Wi-Fi host and every name in KOS_HOST_NAMES", () => {
-    expect(hostNamesOf("127.0.0.1", { KOS_PUBLIC_URL: "https://kos.example.com:8443/x", KOS_DEVICE_LAN_HOST: "mac.local", KOS_HOST_NAMES: " my-mac.tail1234.ts.net, tunnel.example ," })).toEqual([
-      "127.0.0.1",
-      "mac.local",
-      "kos.example.com",
-      "my-mac.tail1234.ts.net",
-      "tunnel.example",
-    ]);
   });
 });

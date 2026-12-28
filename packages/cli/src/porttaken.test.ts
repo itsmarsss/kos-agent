@@ -3,7 +3,7 @@ import { createServer as createHttpServer, type Server } from "node:http";
 import { createServer as createTcpServer } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { listenThen } from "./host.js";
+import { listenThen } from "./listen.js";
 import { PortTakenError, awaitOwnHost, portFree } from "./porttaken.js";
 
 const HOST = "127.0.0.1";

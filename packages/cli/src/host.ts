@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { spawn } from "node:child_process";
 import type { Server } from "node:http";
-import { connect, createServer as createNetServer, type AddressInfo, type Server as NetServer } from "node:net";
+import { connect } from "node:net";
 import { homedir } from "node:os";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
@@ -81,8 +81,8 @@ import { ThreadMirror } from "./threadmirror.js";
 import { pingsOwner, postInPlace, postRun, postSaid, type JobFacts, type PlaceDeps, type SaidDeps } from "./saidpost.js";
 import { claimHandle, type HandleClaim } from "./imessagelock.js";
 import { clearDaemonState, writeDaemonState } from "./state.js";
-import { PortTakenError, portTakenMessage } from "./porttaken.js";
-import { bindRefusal, loopbacksUnder } from "./bind.js";
+import { listenThen } from "./listen.js";
+import { bindRefusal } from "./bind.js";
 import { BootBox, backoffMs, portClaim, restartArgs, restartContained, retryableLogin, startSurface, stopWithin, whenUp } from "./lifecycle.js";
 import { rotateOwnLog } from "./logrotate.js";
 import { logPath, serviceTurnedOff } from "./service.js";
@@ -207,51 +207,6 @@ export function surfaceUp(surfaces: Map<string, () => ChannelAdapter | undefined
   const send = up(surface);
   if (!send) throw new SurfaceDownError(surface, connected);
   return send;
-}
-
-/**
- * Listen, then do what only the host holding the port may (keep its write
- * key): a port already in use refuses with what to do, and `then` never runs.
- */
-export function listenThen(server: Server, port: number, host: string, then: () => void, token?: string): Promise<void> {
-  return new Promise<void>((resolveListen, reject) => {
-    server.once("error", (err: NodeJS.ErrnoException) => {
-      if (err.code !== "EADDRINUSE") return reject(err);
-      void portTakenMessage(host, port, token).then((message) => reject(new PortTakenError(message)));
-    });
-    server.listen(port, host, () => {
-      holdLoopback(server)
-        .then(then)
-        .then(resolveListen, (err: unknown) => {
-          server.close();
-          reject(err);
-        });
-    });
-  });
-}
-
-/**
- * A server on every address of the machine holds loopback by itself as well:
- * but on Linux, where no other can then have it, another program may listen
- * there and be dialled in KOS's place. Refused when one already does.
- */
-async function holdLoopback(server: Server): Promise<void> {
-  if (process.platform === "linux") return;
-  const { address: every, port } = server.address() as AddressInfo;
-  const holds: NetServer[] = [];
-  const letGo = (): void => holds.forEach((h) => h.close());
-  server.once("close", letGo);
-  for (const address of loopbacksUnder(every)) {
-    const hold = createNetServer({ allowHalfOpen: true, noDelay: true }, (socket) => server.emit("connection", socket));
-    try {
-      await new Promise<void>((resolve, reject) => hold.once("error", reject).listen(port, address, resolve));
-    } catch (err) {
-      letGo();
-      if ((err as NodeJS.ErrnoException).code !== "EADDRINUSE") throw err;
-      throw new PortTakenError(`another program holds ${address} at port ${port}, where KOS on ${every} would be dialled; stop it or pick --port`);
-    }
-    holds.push(hold);
-  }
 }
 
 /**
@@ -474,7 +429,7 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
   const writeKey = contained ? undefined : randomBytes(32).toString("base64url");
   const hostKey = randomBytes(32).toString("base64url");
   const claim = portClaim({ ...(options.token ? { token: options.token } : {}), proof: { key: hostKey, port: options.port } });
-  await listenThen(claim.server, options.port, options.host, () => {
+  const letGoOfLoopback = await listenThen(claim.server, options.port, options.host, () => {
     saveHostKey(options.port, hostKey);
     if (!writeKey) return;
     const keyFile = writeKeyPath(options.port);
@@ -1142,6 +1097,8 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
       clearTimeout(discordRetry);
       clearDaemonState(options.rootDir);
       live.close();
+      // First, so nothing new comes in by them as the rest closes.
+      letGoOfLoopback();
       for (const listening of [claim.server, siteServer]) {
         listening?.close();
         listening?.closeAllConnections();

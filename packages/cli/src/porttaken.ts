@@ -35,6 +35,8 @@ function addressFree(host: string, port: number): Promise<boolean> {
     const probe = createServer();
     probe.once("error", (err: NodeJS.ErrnoException) => {
       if (err.code === "EADDRINUSE") resolve(false);
+      // An address this machine has not (::1 with IPv6 off) is held by nobody.
+      else if (err.code === "EADDRNOTAVAIL") resolve(true);
       else reject(err);
     });
     probe.listen({ host, port, exclusive: true }, () => probe.close(() => resolve(true)));
