@@ -262,7 +262,7 @@ export function TimeGrid({
   const hours = Array.from({ length: 24 }, (_, h) => h);
   return (
     <div className="cal-grid" style={{ "--cal-days": days.length } as CSSProperties}>
-      <div className="cal-grid-head" aria-hidden={false}>
+      <div className="cal-grid-head" data-heads="" aria-hidden={false}>
         <span className="cal-gutter" />
         {days.map((day) => (
           <button key={day} type="button" className={`cal-dayhead${day === today.day ? " is-today" : ""}`} onClick={() => onDay(day)} aria-label={`${dayWords(day, "long")}${day === today.day ? ", today" : ""}`}>

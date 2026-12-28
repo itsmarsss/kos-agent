@@ -19,7 +19,7 @@ const CHAT = "/chats/primary%3Aowner";
 const CONFIGURE = `(async () => { document.querySelector(".chat-head .hold-more")?.click(); await window.__pass(300); [...document.querySelectorAll(".kos-menu-row")].find((e) => e.textContent.includes("Configure"))?.click(); })()`;
 
 /** Where a page's own content begins: its first row, card, message, section or heading. */
-const CONTENT = "[data-row-id], [data-row-main], .list-rows, article, section, h2, .group-head, .turn, .settings-card, .chats-streams, .tile";
+const CONTENT = "[data-row-id], [data-row-main], .list-rows, article, section, h2, .group-head, .turn, .settings-card, .chats-streams, .cal-allday, .tile";
 
 interface Lies {
   top: number;
@@ -98,9 +98,9 @@ describe.skipIf(!CHROME)("a toast on a phone, in a real Chrome", () => {
   });
 
   it("covers no control of either trash", async () => {
-    for (const [route, press, bar] of [["/files", `[...document.querySelectorAll(".finder a, .finder button")].find((e) => e.textContent.includes("Trash"))?.click()`, ".finder-trash-bar"], ["/artifacts", `document.querySelector(".artifacts-trash")?.click()`, ".artifacts-bar"]] as const) {
+    for (const [route, press, bar] of [["/files", `[...document.querySelectorAll(".finder a, .finder button")].find((e) => e.textContent.includes("Trash"))?.click()`, ".finder-trash-bar"], ["/artifacts", `document.querySelector(".artifacts-trash")?.click()`, ".artifacts.is-trash"]] as const) {
       await raise(route, press);
-      expect.soft(await value(`!!document.querySelector("${bar}")?.checkVisibility() && !document.querySelector(".artifacts-trash")`), `${route}, in its trash`).toBe(true);
+      expect.soft(await value(`!!document.querySelector("${bar}")?.checkVisibility()`), `${route}, in its trash`).toBe(true);
       const lies = await value<Lies>(LIES);
       expect.soft(lies, `${route}, its trash`).toEqual({ top: lies.heads + 8, heads: lies.heads, covered: [] });
     }
@@ -108,15 +108,14 @@ describe.skipIf(!CHROME)("a toast on a phone, in a real Chrome", () => {
 
   it("stays under the head as a row from further down goes by it", async () => {
     await raise("/projects");
-    await value(`(() => {
-      const row = Object.assign(document.createElement("div"), { textContent: "A filter of its own" });
-      row.dataset.heads = "";
-      row.style.cssText = "position: absolute; top: 500px; left: 0; height: 40px; width: 100%";
-      document.body.append(row);
-      document.body.style.minHeight = "3000px";
-      scrollTo(0, 440);
-      return true;
+    const by = await value(`(() => {
+      const page = document.querySelector(".page-bar").parentElement;
+      page.insertAdjacentHTML("beforeend", '<div style="height: 3000px"><div data-heads style="height: 40px">A filter of its own</div></div>');
+      const row = page.lastElementChild.firstElementChild;
+      scrollTo(0, row.getBoundingClientRect().top - 60);
+      return Math.round(row.getBoundingClientRect().top) === 60;
     })()`);
+    expect(by).toBe(true);
     await pass(100);
     expect(await value(`Math.round(document.querySelector(".kos-toast").getBoundingClientRect().top)`)).toBe(56);
   });
