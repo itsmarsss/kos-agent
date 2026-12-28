@@ -1346,6 +1346,7 @@ The dashboard installed on a phone (docs/pwa.md), and what it adds:
 | Dec 28 | message states, third audit (RR5) | M | A name and password before a host with no scheme (`bob:hunter2@example.com`) was written. | Refused. It errs: `cc:ana@example.com`, with no space, is not kept either. |
 | Dec 28 | message states, third audit (RR6) | L | Any page that emptied the store made the others drop their own words, kept for no less reason. | Signing out writes a marker of its own, and only that clears the other pages. |
 | Dec 28 | message states, third audit (404) | M | A tunnel with nothing behind it answers 404, read as "this KOS cannot say": a message still waiting in KOS was offered again and could run twice. Cloudflare's 520 to 530 read as answers. | KOS sets `x-kos` on every answer: a 502 to 504, or a 404 about a message, counts only under it (an older KOS's 404 by its exact words); 520 to 530 are a line that is out. |
+| Dec 28 | a message asked again | L | Its files were put back after the turn had run, so in a chat trusted again (`/trust`) neither that turn nor the chat was marked as having read them. | They go with the turn and mark it, as when first sent. Tested. |
 
 ## The Secrets page
 
