@@ -647,7 +647,9 @@ A batch is refused as a whole, with nothing after sent, when at any
 command in it the owner has taken the tab over (`paused`), the session has
 ended (`no_session`) or the tab was taken back (`tab`); a command that goes
 to a hidden site, or comes after a navigation to one, is refused on its own
-(`hidden_site`). `Page.navigate` answers once its page is in, so what comes
+(`hidden_site`). Input a page has not taken within 10 s, stuck or not drawn,
+is answered with `cdp`: it was sent once and may still land, so KOS looks
+before doing it again. `Page.navigate` answers once its page is in, so what comes
 next is checked against where the tab went.
 
 `Page.captureScreenshot` takes one parameter of the extension's own,

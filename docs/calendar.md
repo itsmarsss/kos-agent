@@ -556,7 +556,10 @@ dashboard. A Mac's line reaches the calendar's routes and nothing else of
 the dashboard; KOS for Chrome's reaches the feed alone, to read, and is
 given what its side panel draws: title, time, place, account and how a run
 went, at most 60 days at once. Twelve asks a minute read the accounts; past
-them it is answered from what KOS last had of them.
+them it is answered from what KOS last had of them. Each account says how it
+stands without why: `stale`, `signIn`, and `fetchedAt` null where KOS never
+read those days, which the panel then does not call empty. It asks again by
+itself, after 20 s and then twice as long each time.
 
 KOS for Mac's window goes down to 440 by 480, and opens within its screen.
 Its bar is one row where the views and New fit beside the title, else two
