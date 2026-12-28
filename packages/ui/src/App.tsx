@@ -788,11 +788,12 @@ export function App(): React.ReactElement {
   /** A project's threads open inside the project; the rest open in Chats. */
   const openConversation = (id: string, made?: Conversation): void => {
     const known = made ?? conversations.find((c) => c.id === id);
-    // A project's own chat is placed by its id alone.
-    if (known || id.startsWith("project:")) {
+    if (known) {
       go(placeOf(id, known));
       return;
     }
+    // A project just made: its page is there once the project is read, and says "No project" before.
+    if (id.startsWith("project:")) return void refresh().finally(() => go(placeOf(id)));
     // Made elsewhere (the + in a project, /agent, /fork), so not in the list this
     // render has: ask for the list rather than guess, or an agent opened in
     // Chats instead of in its project.
