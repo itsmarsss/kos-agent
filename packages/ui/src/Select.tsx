@@ -96,7 +96,7 @@ export function Select({
   }, [open, at]);
 
   // A press away or a scroll closes it; it handles its own keys, and a resize places it again.
-  useDismiss(open, () => setOpen(false), { inside: [root, menu], resize: false, escape: false });
+  useDismiss(open, () => setOpen(false), { inside: [root, menu], by: root, resize: false, escape: false });
   useEffect(() => {
     if (!open) return;
     window.addEventListener("resize", measure);
