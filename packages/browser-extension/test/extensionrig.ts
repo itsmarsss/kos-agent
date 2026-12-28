@@ -168,6 +168,7 @@ export const until = async (check: () => boolean, ms = 10_000): Promise<void> =>
  * page, so it is whole in itself.
  */
 function standInClock(): void {
+  if ("__forward" in globalThis) return;
   const real = { set: globalThis.setTimeout.bind(globalThis), clear: globalThis.clearTimeout.bind(globalThis), now: Date.now.bind(Date) };
   const waiting = new Map<number, { due: number; run: () => void; timer: number }>();
   let ahead = 0;
