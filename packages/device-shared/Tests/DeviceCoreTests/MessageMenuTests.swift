@@ -24,7 +24,7 @@ struct MessageMenuTests {
       let state: MessageMenu.State
       let own, changed: Bool
       let pointer, finger: [String]
-      /// The dashboard's alone, which can drop a message that waits.
+      /// Of one the owner may not edit, only the dashboard's: a device has none of another's.
       let drops: Bool?
     }
     struct Line: Decodable {
@@ -42,7 +42,7 @@ struct MessageMenuTests {
 
   @Test("every state offers what the table does, to a pointer and to a finger")
   func theTable() throws {
-    let rows = try Self.table().rows.filter { $0.drops != true }
+    let rows = try Self.table().rows.filter { $0.own || $0.drops != true }
     for r in rows {
       #expect(MessageMenu.entries(r.state, finger: false, own: r.own, changed: r.changed).map(\.rawValue) == r.pointer, "\(r)")
       #expect(MessageMenu.entries(r.state, finger: true, own: r.own, changed: r.changed).map(\.rawValue) == r.finger, "\(r)")
@@ -61,8 +61,8 @@ struct MessageMenuTests {
     typealias L = MessageMenu.Look
     let table = try Self.table()
     #expect(
-      table.words.filter { $0.key != "drop" } == [
-        "copy": W.copy, "select": W.select, "edit": W.edit, "editNew": W.editNew, "retry": W.retry, "undo": W.undo, "editing": W.editing, "editingNew": W.editingNew, "cancel": W.cancel,
+      table.words == [
+        "copy": W.copy, "select": W.select, "edit": W.edit, "editNew": W.editNew, "retry": W.retry, "undo": W.undo, "drop": W.drop, "editing": W.editing, "editingNew": W.editingNew, "cancel": W.cancel,
         "more": W.more, "copied": W.copied,
       ])
     let look = table.look

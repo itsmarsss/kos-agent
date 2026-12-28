@@ -8,7 +8,7 @@ public enum MessageMenu {
   public enum State: String, CaseIterable, Codable, Sendable { case last, earlier, working, queued, unsent, kos }
 
   public enum Entry: String, Codable, Hashable, Sendable {
-    case copy, select, edit, editNew, retry, undo
+    case copy, select, edit, editNew, retry, undo, drop
 
     public var word: String {
       switch self {
@@ -18,6 +18,7 @@ public enum MessageMenu {
       case .editNew: Words.editNew
       case .retry: Words.retry
       case .undo: Words.undo
+      case .drop: Words.drop
       }
     }
   }
@@ -29,6 +30,7 @@ public enum MessageMenu {
     public static let editNew = "Edit in new chat"
     public static let retry = "Retry"
     public static let undo = "Undo changes…"
+    public static let drop = "Drop"
     /// Over the box while a message is edited, and where it goes to a new chat; then its ×, to VoiceOver.
     public static let editing = "Editing"
     public static let editingNew = "Editing in a new chat"
@@ -70,7 +72,7 @@ public enum MessageMenu {
       case .last, .unsent: [.copy, .edit, .retry]
       case .earlier: [.copy, .editNew]
       case .working: [.copy]
-      case .queued: [.copy, .edit]
+      case .queued: [.copy, .edit, .drop]
       case .kos: [.copy, .undo]
       }
     let held = all.filter { $0 == .copy || ($0 == .undo ? changed : own || state == .unsent) }

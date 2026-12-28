@@ -16,6 +16,8 @@ struct KeptWords: Codable, Equatable {
     let at: Date
     /// Files went with it, which are not kept.
     let files: Bool
+    /// The owner took it back as it waited: KOS having dropped it, they are theirs.
+    var takenBack: Bool?
   }
 
   struct Box: Codable, Equatable {

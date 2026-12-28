@@ -13,9 +13,10 @@ struct MessageActs: Equatable {
   /// Nil where the item is no message, or there is nothing to do with it.
   @MainActor init?(_ item: ChatModel.Item, in chat: ChatModel, finger: Bool) {
     guard let message = chat.message(item) else { return nil }
-    // Files alone have no words to take.
-    entries = MessageMenu.entries(message.state, finger: finger, own: message.own).filter { !message.words.isEmpty || ($0 != .copy && $0 != .select) }
-    guard !entries.isEmpty else { return nil }
+    let edited = chat.edits(item)
+    // Files alone have no words to take, and the message in the box is dealt with there.
+    entries = edited ? [] : MessageMenu.entries(message.state, finger: finger, own: message.own).filter { !message.words.isEmpty || ($0 != .copy && $0 != .select) }
+    guard edited || !entries.isEmpty else { return nil }
     self.item = item
     words = message.words
     time = message.time
@@ -35,6 +36,7 @@ struct MessageActs: Equatable {
     case .copy: Clipboard.copy(words)
     case .edit, .editNew: chat.edit(item)
     case .retry: chat.retry(item)
+    case .drop: chat.drop(item)
     case .select, .undo: break
     }
   }
@@ -99,7 +101,7 @@ private struct MarkedMenu: ViewModifier {
   @Environment(\.reachedMessage) private var reached
 
   private typealias Look = MessageMenu.Look
-  private var shown: Bool { hovered || open || focused || copied }
+  private var shown: Bool { !acts.entries.isEmpty && (hovered || open || focused || copied) }
   private var copies: Bool { acts.entries == [.copy] }
   /// The time is beside Copy, and not in what the mark says of itself.
   private var fits: Bool { side == .under || room >= wide + Look.Mark.gap + Look.Mark.time }
@@ -107,7 +109,7 @@ private struct MarkedMenu: ViewModifier {
   func body(content: Content) -> some View {
     content
       .modifier(SpokenActs(entries: acts.entries, take: acts.take))
-      .overlay(alignment: .bottomLeading) { placed.opacity(shown ? 1 : 0).allowsHitTesting(shown).animation(Theme.hover, value: shown).accessibilityHidden(true) }
+      .overlay(alignment: .bottomLeading) { placed.opacity(shown ? 1 : 0).allowsHitTesting(shown).animation(Theme.hover, value: shown).accessibilityHidden(true).disabled(acts.entries.isEmpty) }
       .onGeometryChange(for: CGFloat.self) { $0.frame(in: .scrollView).minX } action: { room = $0 }
       // The pointer is on the message all the way to its mark.
       .padding(reach)
@@ -173,7 +175,7 @@ private struct MarkedMenu: ViewModifier {
       IconButton(symbol: "ellipsis", label: MessageMenu.Words.more, tint: Theme.text, lit: open) { open.toggle() }
         .focused($focused)
         .menuCard(MessageMenu.Words.more, isOpen: $open, snug: true, trailing: true) {
-          MenuList(options: acts.entries.map { MenuOption($0, $0.word) }, selected: nil, does: true, checks: false) { entry in
+          MenuList(options: acts.entries.map { MenuOption($0, $0.word, danger: $0 == .drop) }, selected: nil, does: true, checks: false) { entry in
             took = entry != nil
             open = false
             if let entry { acts.take(entry) }
@@ -202,9 +204,11 @@ private struct HeldMenu<S: InsettableShape>: ViewModifier {
         .contentShape(.contextMenuPreview, preview)
       #endif
       .contextMenu {
-        Section(acts.clock ?? "") {
-          ForEach(acts.entries, id: \.self) { entry in
-            Button { take(entry) } label: { Label(entry.word, systemImage: Self.symbol(entry)) }
+        if !acts.entries.isEmpty {
+          Section(acts.clock ?? "") {
+            ForEach(acts.entries, id: \.self) { entry in
+              Button(role: entry == .drop ? .destructive : nil) { take(entry) } label: { Label(entry.word, systemImage: Self.symbol(entry)) }
+            }
           }
         }
       }
@@ -223,6 +227,7 @@ private struct HeldMenu<S: InsettableShape>: ViewModifier {
     case .edit, .editNew: "pencil"
     case .retry: "arrow.clockwise"
     case .undo: "arrow.uturn.backward"
+    case .drop: "trash"
     }
   }
 }

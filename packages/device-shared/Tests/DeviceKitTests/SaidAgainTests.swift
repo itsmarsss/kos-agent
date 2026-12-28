@@ -86,8 +86,8 @@ struct SaidAgainTests {
     rig.model.edit(rig.item("mint"))
     #expect(rig.model.draft == "mint" && rig.model.editing != nil && !rig.model.editsInNewChat && rig.model.toBox == keys + 1)
     #expect(rig.model.items.map(rig.model.replaces) == [false, false, true, true])
-    // The box is taken: another message offers its words alone.
-    #expect(rig.offers("basil") == [.copy])
+    // The box is taken: another message offers its words alone, and the one in it nothing.
+    #expect(rig.offers("basil") == [.copy] && rig.offers("mint")?.isEmpty == true)
     #expect(rig.moves.last == .putAway("one edit"))
     rig.model.draft = "thyme"
     rig.model.stopEditing()
@@ -286,7 +286,7 @@ struct SaidAgainTests {
     let queue = { rig.model.status(taken: false, story: .some(MessageSaid.queuedStory), error: nil, said: "and sage", mid: id, conversation: "a") }
     #expect(rig.offers("and sage") == [.copy])
     queue()
-    #expect(rig.offers("and sage") == [.copy, .edit] && rig.offers("mint") == [.copy])
+    #expect(rig.offers("and sage") == [.copy, .edit, .drop] && rig.offers("mint") == [.copy])
     rig.model.draft = "buy pots"
     rig.model.edit(rig.item("and sage"))
     #expect(rig.backs == [id] && rig.model.sending == ["and sage"] && rig.model.editing == nil)
@@ -309,14 +309,114 @@ struct SaidAgainTests {
     #expect(rig.sent.last?.words == "and thyme" && rig.again.isEmpty && rig.model.draft == "buy pots" && rig.model.editing == nil)
   }
 
-  @Test func oneTakenBackAndEmptiedIsDropped() throws {
-    let rig = Rig()
+  /// One waits behind a turn in `a`, and Edit or Drop is pressed on it.
+  private func takingBack(_ rig: Rig, dropping: Bool = false) throws -> String {
     rig.show(running: true)
     rig.model.say("and sage")
-    rig.model.unqueued(try #require(rig.sent.first?.id), in: "a", taken: true, words: nil)
+    let id = try #require(rig.sent.first?.id)
+    rig.model.status(taken: true, story: nil, error: nil, said: "and sage", mid: id, conversation: "a", command: false)
+    rig.model.status(taken: false, story: .some(MessageSaid.queuedStory), error: nil, said: "and sage", mid: id, conversation: "a")
+    if dropping { rig.model.drop(rig.item("and sage")) } else { rig.model.edit(rig.item("and sage")) }
+    #expect(rig.backs == [id])
+    return id
+  }
+
+  @Test func theCrossOverAnEmptiedBoxStillSendsItBackAndHandsNothingBack() throws {
+    let rig = Rig()
+    var handed = 0
+    rig.model.handBack = { _ in handed += 1 }
+    let id = try takingBack(rig)
+    rig.model.unqueued(id, in: "a", taken: true, words: nil)
+    rig.model.session = .paused
     rig.model.draft = " "
     rig.model.stopEditing()
-    #expect(rig.sent.count == 1 && rig.model.draft.isEmpty && rig.model.sending.isEmpty)
+    #expect(rig.sent.map(\.words) == ["and sage", "and sage"] && rig.model.draft.isEmpty && rig.model.sending == ["and sage"] && handed == 0)
+  }
+
+  @Test func oneDroppedIsGoneOnceKOSLetsGoOfIt() throws {
+    let rig = Rig()
+    let id = try takingBack(rig, dropping: true)
+    #expect(rig.model.sending == ["and sage"])
+    rig.model.unqueued(id, in: "a", taken: true, words: "and sage")
+    #expect(rig.model.sending.isEmpty && rig.model.draft.isEmpty && rig.model.editing == nil && rig.model.working)
+    // The answer lost with the line, KOS says so when asked.
+    let other = Rig(), lost = try takingBack(other, dropping: true)
+    other.model.stand([lost], [lost: .init("dropped", chat: "a")])
+    #expect(other.model.sending.isEmpty && other.model.draft.isEmpty && other.model.error == nil)
+  }
+
+  /// The words an app opened again has, KOS having let go of all it was asked about.
+  private func reopened(_ store: WordStore) -> String {
+    let rig = Rig()
+    rig.model.keepWords(in: store)
+    rig.show()
+    let asked = rig.model.toAsk
+    rig.model.stand(asked, Dictionary(uniqueKeysWithValues: asked.map { ($0, .init("dropped", chat: "a")) }))
+    return rig.model.draft
+  }
+
+  @Test func oneTakenBackOutlivesTheAppAtEveryStep() throws {
+    let rig = Rig(), store = WordStore.memory()
+    rig.model.keepWords(in: store)
+    let id = try takingBack(rig)
+    #expect(reopened(store) == "and sage")
+    // The app above wrote what it had: this one's words again.
+    rig.model.unqueued(id, in: "a", taken: true, words: nil)
+    rig.model.saveWords()
+    #expect(reopened(store) == "and sage")
+    let edited = Rig(), kept = WordStore.memory()
+    edited.model.keepWords(in: kept)
+    edited.model.unqueued(try takingBack(edited), in: "a", taken: true, words: nil)
+    edited.model.draft = "something else"
+    edited.model.saveWords()
+    #expect(reopened(kept) == "something else")
+    let emptied = Rig(), last = WordStore.memory()
+    emptied.model.keepWords(in: last)
+    emptied.model.unqueued(try takingBack(emptied), in: "a", taken: true, words: nil)
+    emptied.model.draft = ""
+    emptied.model.saveWords()
+    #expect(reopened(last) == "and sage")
+  }
+
+  @Test func oneTakenBackIsNotLostWithKOSAway() throws {
+    let rig = Rig()
+    let id = try takingBack(rig)
+    rig.model.unqueued(id, in: "a", taken: true, words: nil)
+    rig.model.link = .offline("")
+    rig.model.stopEditing()
+    #expect(rig.model.draft == "and sage" && rig.sent.count == 1 && rig.model.editing == nil)
+    // The line went before the answer came.
+    let other = Rig(), lost = try takingBack(other)
+    #expect(other.model.toAsk.contains(lost))
+    other.model.stand([lost], [lost: .init("dropped", chat: "a")])
+    #expect(other.model.draft == "and sage" && other.model.sending.isEmpty)
+  }
+
+  @Test func oneTakenBackIsNotLostWithItsChat() throws {
+    let rig = Rig()
+    rig.model.unqueued(try takingBack(rig), in: "a", taken: true, words: nil)
+    rig.model.draft = ""
+    rig.show("b", ["other"])
+    rig.model.bringBack(from: "a")
+    #expect(rig.model.draft == "and sage" && rig.model.editing == nil)
+    // Gone before the answer came.
+    let other = Rig(), id = try takingBack(other)
+    other.show("b", ["other"])
+    other.model.bringBack(from: "a")
+    other.model.unqueued(id, in: "a", taken: true, words: nil)
+    #expect(other.model.draft == "and sage")
+  }
+
+  @Test func wordsOfAnEditNoLongerHereGoInTheBox() {
+    let rig = Rig()
+    rig.show()
+    rig.model.draft = "buy pots"
+    rig.model.unqueued("another", in: "a", taken: true, words: "and sage")
+    #expect(rig.model.draft == "and sage\nbuy pots")
+    rig.model.unqueued("another", in: "b", taken: true, words: "and dill")
+    #expect(rig.model.draft == "and sage\nbuy pots")
+    rig.show("b", ["other"])
+    #expect(rig.model.draft == "and dill")
   }
 
   /// Nobody else has its words by then.
