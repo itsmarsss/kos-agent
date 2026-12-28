@@ -49,6 +49,11 @@ export class DeviceError extends Error {
   }
 }
 
+/** A device's refusal as KOS takes it. One from before a pause had its own code (Dec 2026) says it as the owner's `denied`, told by its words. */
+function refusal(code: string, message: string): DeviceError {
+  return new DeviceError(code === "denied" && /^KOS is paused (in this Chrome|on this Mac)\./.test(message) ? "paused_here" : code, message);
+}
+
 export interface LinkDeps {
   hostKey: HostKey;
   /** The paired device with this id, or undefined for one KOS does not know. */
@@ -261,7 +266,7 @@ export class DeviceLink {
     this.pending.delete(reply.id);
     clearTimeout(pending.timer);
     if (reply.ok) pending.resolve(reply.result ?? {});
-    else pending.reject(new DeviceError(reply.error?.code ?? "internal", reply.error?.message || "the device refused"));
+    else pending.reject(refusal(reply.error?.code ?? "internal", reply.error?.message || "the device refused"));
   }
 
   private gone(): void {

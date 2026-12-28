@@ -42,19 +42,12 @@ struct ComposerTests {
       drawn.window.contentView?.layoutSubtreeIfNeeded()
     }
 
-    /// A click at the middle of what `words` names.
     func click(_ point: CGPoint) {
-      let at = NSPoint(x: point.x, y: drawn.size.height - point.y)
-      for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-        let event = NSEvent.mouseEvent(
-          with: type, location: at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: drawn.window.windowNumber, context: nil,
-          eventNumber: 1, clickCount: 1, pressure: 1)
-        event.map(drawn.window.sendEvent)
-        RunLoop.main.run(until: Date().addingTimeInterval(0.02))
-      }
+      drawn.click(point)
       wait(0.05)
     }
 
+    /// The middle of what `words` names.
     func middle(_ words: String) throws -> CGPoint {
       let frame = try #require(drawn.element(words)?.frame, "no \(words)")
       return CGPoint(x: frame.midX, y: frame.midY)
@@ -258,6 +251,28 @@ struct ComposerTests {
       await box.until(turns: 40) { false }
       box.click(try box.middle("This task"))
       #expect(box.chat.mode.until == .task)
+      return
+    }
+  }
+
+  /// Two quick clicks on the chip with more models than the window holds: the menu comes over the chip, and the second
+  /// click picks none of them. Later one does.
+  @Test func aDoubleClickOnTheChipPicksNothing() async throws {
+    for _ in 0..<8 {
+      let box = Box()
+      let names = (1...30).map { "model-\($0)" }
+      var picked: [String] = []
+      box.chat.chooseModel = { picked.append($0) }
+      box.chat.models(.init(current: names[0], choices: names))
+      box.wait()
+      let chip = try #require(box.drawn.elements.first { $0.words.contains("model-1") }?.frame), at = CGPoint(x: chip.midX, y: chip.midY), first = Date()
+      box.click(at)
+      box.click(at)
+      guard Date().timeIntervalSince(first) < 0.4 else { continue }
+      #expect(box.drawn.element("model-2") != nil && picked.isEmpty)
+      await box.until(turns: 40) { false }
+      box.click(at)
+      #expect(picked.count == 1)
       return
     }
   }

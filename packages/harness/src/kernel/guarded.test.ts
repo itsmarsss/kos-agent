@@ -52,6 +52,26 @@ describe("GuardedTools", () => {
     expect((await guarded({ timeTools: true }).execute("probe", {})).ranMs).toBeGreaterThanOrEqual(0);
   });
 
+  it("looks at what a call could change in the call's turn, and runs none whose turn never came or that was halted as it waited", async () => {
+    const order: string[] = [];
+    let halted = false;
+    registry.register({ name: "probe", description: "p", inputSchema: { type: "object" } }, () => (order.push("runs"), "ok"), {
+      floor: "safe",
+      turn: async (input, work) => {
+        if (input["late"]) throw new Error("it waited too long");
+        halted = input["halt"] === true;
+        order.push("turn");
+        return work().finally(() => order.push("over"));
+      },
+    });
+    const tools = guarded({ halted: () => halted, undo: () => (order.push("looks"), () => void order.push("keeps")) });
+    expect(await tools.execute("probe", {})).toEqual({ content: "ok", isError: false });
+    expect(order.splice(0)).toEqual(["turn", "looks", "runs", "keeps", "over"]);
+    expect(await tools.execute("probe", { late: true })).toEqual({ content: "tool error: it waited too long", isError: true });
+    expect(await tools.execute("probe", { halt: true })).toMatchObject({ content: expect.stringContaining("KOS is halted"), isError: true });
+    expect(order).toEqual(["turn", "over"]);
+  });
+
   it("tells a tool whether the owner started the turn calling it", async () => {
     registry.register({ name: "probe", description: "p", inputSchema: { type: "object" } }, () => (isAttended() ? "attended" : "unattended"));
     expect((await guarded({ conversationId: "c1" }).execute("probe", {})).content).toBe("attended");

@@ -12,11 +12,15 @@ export interface IconFace {
   body: string;
   /** Where the eyes sit, in the same box. */
   eyes: readonly { x: number; y: number }[];
+  /** Its eyes shut: KOS is paused in this Chrome. */
+  asleep: boolean;
 }
 
 /** The part of the 100-unit box a face fills, as the dashboard's tab icon frames it. */
 const FRAME = { x: 4, y: 4, size: 92 } as const;
 const EYE = { rx: 5.5, ry: 10 } as const;
+/** A shut eye: a line, thick enough to still be one at 16 px. */
+const SHUT = { rx: 6.5, ry: 3 } as const;
 
 export function iconPixels(face: IconFace, size: number): ImageData {
   const ctx = new OffscreenCanvas(size, size).getContext("2d")!;
@@ -25,9 +29,10 @@ export function iconPixels(face: IconFace, size: number): ImageData {
   ctx.fillStyle = face.fill;
   ctx.fill(new Path2D(face.body));
   ctx.fillStyle = face.ink;
+  const { rx, ry } = face.asleep ? SHUT : EYE;
   for (const eye of face.eyes) {
     ctx.beginPath();
-    ctx.ellipse(eye.x, eye.y, EYE.rx, EYE.ry, 0, 0, Math.PI * 2);
+    ctx.ellipse(eye.x, eye.y, rx, ry, 0, 0, Math.PI * 2);
     ctx.fill();
   }
   return ctx.getImageData(0, 0, size, size);

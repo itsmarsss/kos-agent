@@ -187,6 +187,8 @@ export async function startFrom(dist: string): Promise<void> {
         // One code per pairing this server plays: the first KOS, the second it is by another name, and two for pairing again.
         const codes: Record<string, string> = { "TEST-CODE": "dev_test", "TEST-TWO": "dev_two", "TEST-THREE": "dev_three", "TEST-AGAIN": "dev_again" };
         const id = codes[pair.code];
+        // No code in it: refused before any is counted, as the real one answers what asks only who is there.
+        if (!pair.code) return void res.writeHead(400, { "content-type": "application/json" }).end(JSON.stringify({ error: "code, name, platform and publicKey are required" }));
         // A KOS that already holds this key, as the real one answers it.
         if (pair.code === "TEST-TAKEN") return void res.writeHead(409, { "content-type": "application/json" }).end(JSON.stringify({ error: "this device is already paired" }));
         if (!id || pair.platform !== "chrome") return void res.writeHead(403).end("{}");
@@ -237,6 +239,9 @@ export async function startFrom(dist: string): Promise<void> {
         const ok = key && verify(null, Buffer.from(deviceProof(challenge, id)), key, Buffer.from(String(m["signature"]), "base64"));
         if (!ok) return ws.close(4003, "not a paired device");
         ws.send(JSON.stringify({ t: "welcome", name: "Test Chrome", signature: sign(null, Buffer.from(hostProof(String(m["nonce"]), id)), host.privateKey).toString("base64") }));
+        // The device's line before this one is put out, as the real one does it, and it may hear so only later.
+        const before = lines.get(id);
+        if (before && before !== ws) setTimeout(() => before.close(4009, "replaced"), 200);
         lines.set(id, ws);
         if (id === "dev_test") device = ws;
       } else if (m["t"] === "ping") ws.send(JSON.stringify({ t: "pong" }));

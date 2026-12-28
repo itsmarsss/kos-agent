@@ -1,7 +1,5 @@
-import { createPortal } from "react-dom";
-import { ChatIcon, ChevronLeft, ChevronRight, ClockIcon, IconButton, Menu, MoreIcon, PageBar, toast, ease, float, useDismiss, When, type Crumb, type OverflowItem, type StatusTone } from "@kos/kit";
-import { AnimatePresence, m } from "motion/react";
-import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactElement, type ReactNode, type Ref } from "react";
+import { ChatIcon, ChevronLeft, ChevronRight, ClockIcon, IconButton, Menu, MoreIcon, PageBar, toast, When, type Crumb, type OverflowItem, type StatusTone } from "@kos/kit";
+import { useEffect, useRef, useState, type ReactElement, type ReactNode, type Ref } from "react";
 
 import type { PageSummary } from "./api.js";
 import { ConfirmButton } from "./kit.js";
@@ -270,81 +268,32 @@ export function ArtifactHead(props: ArtifactHeadProps): ReactElement {
   );
 }
 
-/**
- * A gallery card's menu: what can be done with the artifact. Fixed to the
- * window, so no card or list clips it.
- */
+/** A gallery card's menu: what can be done with the artifact. */
 export function ArtifactMenu({ items, label = "More", className }: { items: MenuItem[]; label?: string; className?: string }): ReactElement | null {
   const [open, setOpen] = useState(false);
-  const [place, setPlace] = useState<CSSProperties>({});
-  const wrap = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
-  const list = useRef<HTMLDivElement>(null);
-  // Escape closes it here and gives the focus back to its button.
-  const close = (refocus: boolean): void => {
-    setOpen(false);
-    if (refocus) button.current?.focus();
-  };
-  useDismiss(open, () => close(false), { inside: [wrap, list], escape: false });
-  // The focus moves into it as it opens, onto its first item.
-  useEffect(() => {
-    if (open) rows()[0]?.focus();
-  }, [open]);
   if (!items.length) return null;
-  const rows = (): HTMLElement[] => [...(list.current?.querySelectorAll<HTMLElement>("[role^='menuitem']") ?? [])];
-  const keys = (e: KeyboardEvent<HTMLDivElement>): void => {
-    const all = rows();
-    const at = all.indexOf(document.activeElement as HTMLElement);
-    const go = (i: number): void => {
-      e.preventDefault();
-      all[(i + all.length) % all.length]?.focus();
-    };
-    if (e.key === "ArrowDown") go(at + 1);
-    else if (e.key === "ArrowUp") go(at < 0 ? -1 : at - 1);
-    else if (e.key === "Home") go(0);
-    else if (e.key === "End") go(-1);
-    else if (e.key === "Escape") {
-      e.preventDefault();
-      e.stopPropagation();
-      close(true);
-    } else if (e.key === "Tab") close(false);
-  };
-  const toggle = (): void => {
-    const r = button.current?.getBoundingClientRect();
-    if (r) setPlace({ top: r.bottom + 6, right: Math.max(8, window.innerWidth - r.right) });
-    setOpen((v) => !v);
-  };
   return (
-    <div className={`artifact-view-menu-wrap${className ? ` ${className}` : ""}`} ref={wrap}>
-      <IconButton ref={button} className="artifact-view-more" label={label} aria-haspopup="menu" aria-expanded={open} onClick={toggle}>
+    <div className={["artifact-view-menu-wrap", className].filter(Boolean).join(" ")}>
+      <IconButton ref={button} className="artifact-view-more" label={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
         <MoreIcon title="" />
       </IconButton>
-      {/* At the body, as the kit's Menu is: inside the gallery a card that arrives is a stacking context of its own, and the cards after it lay over the menu. */}
-      {createPortal(
-      <AnimatePresence>
-        {open && (
-          <m.div className="kos-menu artifact-view-menu" style={place} variants={float} initial="hidden" animate="show" exit="hidden" transition={ease} onKeyDown={keys}>
-            <div role="menu" aria-label={label} ref={list}>
-              {items.map((item) => {
-                const cls = ["kos-menu-row", item.divided && "is-divided", item.danger && "is-danger"].filter(Boolean).join(" ");
-                const act = (): void => {
-                  close(false);
-                  item.act();
-                };
-                return item.confirm ? (
-                  <ConfirmButton key={item.label} role="menuitem" className={cls} label={item.label} text={item.confirm} onConfirm={act} />
-                ) : (
-                  <button key={item.label} type="button" tabIndex={-1} role="menuitem" className={cls} onClick={act}>
-                    {item.label}
-                  </button>
-                );
-              })}
-            </div>
-          </m.div>
-        )}
-      </AnimatePresence>,
-      document.body,
-      )}
+      <Menu open={open} onClose={() => setOpen(false)} label={label} anchor={button}>
+        {items.map((item) => {
+          const cls = ["kos-menu-row", item.divided && "is-divided", item.danger && "is-danger"].filter(Boolean).join(" ");
+          const act = (): void => {
+            setOpen(false);
+            item.act();
+          };
+          return item.confirm ? (
+            <ConfirmButton key={item.label} role="menuitem" className={cls} label={item.label} text={item.confirm} onConfirm={act} />
+          ) : (
+            <button key={item.label} type="button" tabIndex={-1} role="menuitem" className={cls} onClick={act}>
+              {item.label}
+            </button>
+          );
+        })}
+      </Menu>
     </div>
   );
 }

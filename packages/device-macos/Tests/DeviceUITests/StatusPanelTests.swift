@@ -46,6 +46,7 @@ struct StatusPanelTests {
   @Test("the menu bar's own mark is a microphone for as long as the chat's is open, whatever KOS is at")
   func mark() {
     #expect(StatusIcon.symbol(.idle, connected: true).name == "cursorarrow")
+    #expect(StatusIcon.symbol(.idle, connected: true, pausedHere: true) == ("pause.circle", "KOS for Mac, paused on this Mac"))
     #expect(StatusIcon.symbol(.idle, connected: false).name == "cursorarrow.slash")
     #expect(StatusIcon.symbol(.working, connected: true).name == "cursorarrow.rays")
     for turn in [MenuTurn.State.idle, .working, .paused, .waiting] {

@@ -243,7 +243,7 @@ describe.skipIf(!CHROME)("the Files page, in a real Chrome", () => {
 
     // A press points: the pane opens beside the list, the places, the list and the pane inside the window.
     await press(words("README.md"));
-    await until(`!!document.querySelector(".finder-body > .list-pane--beside")`, "the pane");
+    await until(`!!document.querySelector(".finder-body .list-pane--beside")`, "the pane");
     const side = (await rect(q(".finder-side")))!;
     const stage = (await rect(q(".finder-stage")))!;
     const pane = (await rect(q(".list-pane--beside")))!;
@@ -311,7 +311,7 @@ describe.skipIf(!CHROME)("the Files page, in a real Chrome", () => {
     await press(`document.querySelector('[aria-label="View"] button:nth-child(2)')`);
     await until(`!!document.querySelector(".finder-columns")`, "the columns");
     await press(words("README.md"));
-    await until(`!!document.querySelector(".finder-body > .list-pane--beside")`, "the pane");
+    await until(`!!document.querySelector(".finder-body .list-pane--beside")`, "the pane");
     const strip = (await rect(q(".finder-columns")))!;
     const pane = (await rect(q(".list-pane--beside")))!;
     // No empty half: the columns end where the pane starts, and the pane runs to the window's edge.

@@ -110,6 +110,15 @@ describe("a device's refusal, as the agent is told it", () => {
     expect(refusalText(taken, undefined, "browser")).toMatch(/next browser call waits for them to hand it back.*do not move the work to KOS's own browser/);
     expect(refusalText(taken)).toMatch(/next call waits for them to hand it back, then shows you the screen/);
   });
+
+  it("tells a device its owner has paused by where it is paused, and not as a no", () => {
+    for (const where of ["in this Chrome", "on this Mac"]) {
+      const words = refusalText(new DeviceError("paused_here", `KOS is paused ${where}. The owner turns it back on there.`));
+      expect(words).toContain(`KOS is paused ${where}.`);
+      expect(words).toMatch(/no answer to this task.*ask again once they have ended the pause/);
+      expect(words).not.toMatch(/said no|declined/);
+    }
+  });
 });
 
 describe("the computer tools", () => {
@@ -681,6 +690,19 @@ describe("the computer tools", () => {
     await expect(call("computer.start", { task: "t" })).rejects.toThrow(/did not answer the ask/);
     await expect(call("computer.start", { task: "t" })).rejects.toThrow(/did not answer the ask/);
     expect(fake.calls.filter((c) => c.method === "session.begin")).toHaveLength(1);
+  });
+
+  it("take a device its owner has paused for no answer, and ask it again when called again", async () => {
+    const { call, pair } = setup();
+    const fake = pair();
+    fake.answers.set("session.begin", () => ({ ok: false, code: "paused_here", message: "KOS is paused on this Mac. The owner turns it back on in KOS for Mac." }));
+    for (let i = 0; i < 2; i++) await expect(call("computer.start", { task: "t" })).rejects.toThrow(/KOS is paused on this Mac.*no answer to this task/);
+    expect(fake.calls.filter((c) => c.method === "session.begin")).toHaveLength(2);
+    // An app or an extension from before it had a code of its own says it as a `denied`.
+    fake.answers.set("session.begin", () => ({ ok: false, code: "denied", message: "KOS is paused on this Mac. The owner turns it back on in KOS for Mac." }));
+    for (let i = 0; i < 2; i++) await expect(call("computer.start", { task: "t" })).rejects.toThrow(/KOS is paused on this Mac.*no answer to this task/);
+    fake.answers.set("session.begin", () => ({ ok: false, code: "denied", message: "The owner declined on this Mac." }));
+    await expect(call("computer.start", { task: "t" })).rejects.toThrow(/did not allow the session/);
   });
 
   it("ask before each step that does more than look in a chat set to Ask, once a session is live", async () => {

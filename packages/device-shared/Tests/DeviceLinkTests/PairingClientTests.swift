@@ -13,6 +13,17 @@ struct PairingClientTests {
     #expect(refused.logged == "KOS did not pair: status 500.")
   }
 
+  /// A 307 would take the code, still good, to another host.
+  @Test func aCodeIsNotSentOnToAnotherAddress() async throws {
+    let elsewhere = try Answering(.page(200))
+    let target = try await elsewhere.start()
+    let there = try Answering(.redirects(307, to: "\(target)/api/devices/pair"))
+    let link = try PairingLink(address: KOSAddress(try await there.start()), code: "K7QX-M2PA")
+    defer { [elsewhere, there].forEach { $0.stop() } }
+    await #expect(throws: DeviceError.self) { try await PairingClient.pair(link, name: "Studio", platform: "macos") }
+    #expect(elsewhere.came == 0)
+  }
+
   @Test func theAppsOwnReasonIsLoggedAsItIsSaid() {
     #expect(PairingClient.refusal(502, Data("<html>".utf8)).message == "KOS did not pair: status 502.")
     for status in [403, 429, 502] {

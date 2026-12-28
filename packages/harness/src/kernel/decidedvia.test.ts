@@ -180,6 +180,26 @@ describe("where each decision came from, and asks whose turn is gone", () => {
     expect([kernel.sessions.get(chat), kernel.runs.recent(10).filter((r) => r.kind === "chat")]).toEqual([[], []]);
   });
 
+  it("ends an approved call that waits for its turn on a Stop or a halt, and lets the chat's lane go", async () => {
+    const chat = kernel.conversations.create({ userId: owner(), title: "Chores" }).id;
+    let waiting = 0;
+    kernel.registry.register({ name: "danger.slow", description: "d", inputSchema: { type: "object" } }, () => (ran.push("danger.slow"), "ran"), {
+      floor: "risky",
+      turn: () => new Promise((_, reject) => {
+        waiting += 1;
+        turnStop.getStore()!.addEventListener("abort", () => reject(new Error("stopped as it waited")));
+      }),
+    });
+    for (const [n, end] of [() => expect(kernel.stop(chat)).toBe(true), () => kernel.killSwitch.halt()].entries()) {
+      const ask = kernel.approvals.enqueue({ tool: "danger.slow", args: {}, riskTier: "risky", conversationId: chat }).id;
+      const yes = kernel.approve(ask, undefined, { surface: "dashboard" });
+      await vi.waitFor(() => expect(waiting).toBe(n + 1));
+      end();
+      expect(await yes).toMatchObject({ message: "tool error: stopped as it waited", isError: true });
+    }
+    expect([ran, kernel.stop(chat)]).toEqual([[], false]);
+  });
+
   it("starts no turn where a chat's row is missing, which would reach as KOS at the root does", async () => {
     const chat = kernel.conversations.create({ userId: owner(), title: "Scoped", toolAllow: ["files.read"] }).id;
     kernel.conversations.remove(chat);

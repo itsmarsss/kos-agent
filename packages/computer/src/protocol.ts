@@ -152,6 +152,8 @@ export type ErrorCode =
   | "paused"
   | "busy"
   | "denied"
+  /** The owner has KOS paused on the device: not a no to what was asked. */
+  | "paused_here"
   | "permission"
   | "secure_input"
   | "hidden_app"
