@@ -539,7 +539,6 @@
 @media (max-height: 500px) {
   .list-pane--sheet { overflow-y: auto; overscroll-behavior: contain; }
   .list-pane--sheet > .list-pane-body { flex: none; overflow: visible; }
-  .list-pane--sheet .list-pane-acts { position: static; }
 }
 /* Quick Look's sheet starts under the status bar. */
 @media (max-width: 700px) {

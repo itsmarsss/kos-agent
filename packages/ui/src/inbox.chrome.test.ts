@@ -158,7 +158,7 @@ describe.skipIf(!CHROME)("the Inbox, in a real Chrome", () => {
     await open(1280, 800);
     await toRow("ask:31");
     await key("Enter");
-    await until(`!!document.querySelector(".list-pane--beside .kos-ask")`, "the ask in the pane");
+    await until(`!!document.querySelector(".list-pane--beside .kos-ask") && document.querySelector(".list-aside").offsetWidth === 400`, "the ask in the pane");
     const pane = (await rect(".list-pane--beside"))!;
     expect(Math.round(pane.width)).toBe(380);
     // A card of its own, a little over the window's foot.

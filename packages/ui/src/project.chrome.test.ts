@@ -235,7 +235,7 @@ describe.skipIf(!CHROME)("Projects, a project's page and its panel, in a real Ch
     expect(await value<string>(`document.activeElement?.closest(".project-card")?.dataset.rowId ?? ""`)).toBe("home-reno");
     await key("k");
     await key(" ");
-    await until(`!!document.querySelector(".list-pane--beside")`, "the pane");
+    await until(`!!document.querySelector(".list-pane--beside") && document.querySelector(".list-aside").offsetWidth === 400`, "the pane");
     const pane = (await rect(".list-pane--beside"))!;
     expect(Math.round(pane.width)).toBe(380);
     // Beside the cards, never over one.
