@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { ModelMessage } from "../models/types.js";
-import { decidedLine } from "./decisions.js";
+import { decidedLine, RESUME_HEAD } from "./decisions.js";
 import { approvedResult, undoneResult } from "./guarded.js";
 import { ownerWords } from "../models/heard.js";
 import { askBecame, conversationEvents, historyEvents, LOST_RUN, ownerLinesIn, withAsks, withEnds, type AskRecords, type ChatEvent } from "./transcript.js";
@@ -350,7 +350,7 @@ describe("what became of a call", () => {
     const BOOT = 1_000;
     let looked = 0;
     const told = (ask?: Partial<Parameters<typeof askBecame>[0]>, run?: { result: string; isError: boolean }) =>
-      withAsks(events, (id, tool) => (id === 9 && tool === "shell.run" && ask ? askBecame({ status: "pending", decidedAt: BOOT, ...ask }, () => (looked++, run), BOOT) : undefined))[0];
+      withAsks(events, (id, tool) => (id === 9 && tool === "shell.run" && ask ? askBecame({ status: "pending", decidedAt: BOOT, decidedVia: "dashboard", ...ask }, () => (looked++, run), BOOT) : undefined))[0];
     expect(told({ status: "pending" })).toEqual(events[0]);
     expect(told({ status: "denied" })).toMatchObject({ outcome: "denied" });
     expect(told({ status: "expired" })).toMatchObject({ outcome: "lapsed" });
@@ -361,6 +361,8 @@ describe("what became of a call", () => {
     expect(told({ status: "approved" })).toEqual(events[0]);
     // Said yes to before KOS started: it went down in it.
     expect(told({ status: "approved", decidedAt: BOOT - 1 })).toMatchObject({ outcome: "approved", isError: true, result: LOST_RUN });
+    // From before a run named its ask: it may have run, on a row that does not say so.
+    expect(told({ status: "approved", decidedAt: BOOT - 1, decidedVia: null })).toEqual(events[0]);
     expect(told({ status: "approved" }, { result: "built", isError: false })).toMatchObject({ outcome: "approved", result: "built" });
     expect(told({ status: "approved" }, { result: "no such box", isError: true })).toMatchObject({ outcome: "approved", isError: true });
     // No longer on record: as the chat has it.
@@ -374,5 +376,18 @@ describe("what became of a call", () => {
     // The copy finds none of the asks on record as its own.
     const copy = withAsks(conversationEvents(withEnds(messages, records)), () => undefined);
     expect(copy.map((e) => (e.kind === "tool" ? [e.outcome, e.pendingId, e.isError] : e))).toEqual([[undefined, undefined, true], [undefined, "9", undefined], ["denied", undefined, undefined], ["lapsed", undefined, undefined]]);
+    // Its words no longer say that nothing was done, nor bring what the run answered.
+    expect(copy.map((e) => (e.kind === "tool" ? /ran|denied|Nobody/.exec(e.result ?? "")?.[0] : e))).toEqual(["ran", undefined, "denied", "Nobody"]);
+    expect(JSON.stringify(copy)).not.toContain('"no"');
+  });
+
+  it("keeps what the chat itself says of a run the record lost, here and in a copy", () => {
+    const messages: ModelMessage[] = [...call("a", { content: "Queued for approval (#9). Nothing was done." }), { role: "user", content: [{ type: "text", text: `${RESUME_HEAD} an action you asked for.\n- ${decidedLine(9, "shell.run", "{}", { approved: true, isError: false, result: "built" })}` }] }];
+    const first = (events: ChatEvent[]) => outcomes(events.slice(0, 1))[0];
+    expect(first(conversationEvents(messages))).toEqual(["approved", "9"]);
+    for (const record of [{ outcome: "approved", run: { result: LOST_RUN, isError: true }, lost: true }, "unknown"] as const) {
+      expect(first(withAsks(conversationEvents(messages), () => record))).toEqual(["approved", "9"]);
+      expect(withEnds(messages, () => record)).toEqual(messages);
+    }
   });
 });

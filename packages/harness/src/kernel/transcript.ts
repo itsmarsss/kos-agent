@@ -313,14 +313,14 @@ export type AskRecords = (id: number, tool: string) => AskBecame | "unknown" | u
 export const LOST_RUN = "KOS stopped as this was to run, and how it ended is not known: it may have run. Look before asking for it again.";
 
 /** An ask, by its record and the audit of its run, which is read only where it says something: one said yes to that was not refused. */
-export function askBecame(ask: Pick<PendingAction, "status" | "unrun" | "decidedAt">, runOf: () => AskBecame["run"], bootedAt: number): AskBecame | "unknown" {
+export function askBecame(ask: Pick<PendingAction, "status" | "unrun" | "decidedAt" | "decidedVia">, runOf: () => AskBecame["run"], bootedAt: number): AskBecame | "unknown" {
   if (ask.status === "pending") return "unknown";
   if (ask.status !== "approved") return { outcome: ask.status === "denied" ? "denied" : "lapsed" };
   if (ask.unrun) return { outcome: "not run" };
   const run = runOf();
   if (run) return { outcome: "approved", run };
-  // Said yes to since KOS started: it runs now.
-  return (ask.decidedAt ?? 0) >= bootedAt ? "unknown" : { outcome: "approved", run: { result: LOST_RUN, isError: true }, lost: true };
+  // Said yes to since KOS started: it runs now. One kept before a decision said where it was made is from before a run named its ask: it may be on record, unnamed.
+  return ask.decidedVia === null || (ask.decidedAt ?? 0) >= bootedAt ? "unknown" : { outcome: "approved", run: { result: LOST_RUN, isError: true }, lost: true };
 }
 
 /**
@@ -334,23 +334,34 @@ export function withAsks(events: ChatEvent[], recordOf: AskRecords): ChatEvent[]
   return events.map((e) => {
     if (e.kind !== "tool" || e.pendingId === undefined) return e;
     const { outcome: said, isError: _failed, ...asked } = e;
-    const became = recordOf(Number(e.pendingId), e.name);
-    if (became === "unknown") return asked;
-    const outcome = became && !(became.lost && said) ? became.outcome : said;
+    const found = recordOf(Number(e.pendingId), e.name);
+    // Where the record knows no more, the decision told in the chat stands.
+    const became = found === "unknown" || (found?.lost && said) ? undefined : found;
+    const outcome = became ? became.outcome : said;
     if (outcome === "approved") {
       if (ran.has(e.pendingId)) return asked;
       ran.add(e.pendingId);
     }
-    if (!became || (became.lost && said)) return e;
+    if (!became) return e;
     const { run } = became;
     return { ...asked, outcome: became.outcome, ...(run ? { result: run.result.slice(0, MAX_RESULT), ...(run.isError ? { isError: true } : {}) } : {}) };
   });
 }
 
+/** What a copied call left as an ask says in place of "Queued for approval", once decided. */
+const COPIED = {
+  ran: "The owner approved this, and it ran. What it answered is not kept here.",
+  failed: "The owner approved this; it ran and failed. What it answered is not kept here.",
+  denied: "The owner denied this. It was not done.",
+  lapsed: "Nobody decided in time. It was not done.",
+  "not run": "The owner approved this, but it was refused before it ran. It was not done.",
+} as const;
+
 /**
  * Messages whose calls left as asks say themselves what became of each, for a
- * copy of the chat, whose asks they are not. Its result's words stay as the
- * model was given them; one still unknown stays asked for.
+ * copy of the chat, whose asks they are not. A run's own answer is not brought
+ * along: it may be text from outside that the chat has not read. One whose
+ * end is not known stays as it was.
  */
 export function withEnds(messages: ModelMessage[], recordOf: AskRecords): ModelMessage[] {
   const tools = new Map<string, string>();
@@ -362,12 +373,12 @@ export function withEnds(messages: ModelMessage[], recordOf: AskRecords): ModelM
       if (b.type !== "tool_result") return b;
       const id = b.pendingId ?? (b.fate === undefined ? Number(parseQueuedApproval(typeof b.content === "string" ? b.content : "") ?? NaN) : NaN);
       const became = Number.isNaN(id) ? undefined : recordOf(id, tools.get(b.toolUseId) ?? "");
-      if (!became || became === "unknown") return b;
+      if (!became || became === "unknown" || became.lost) return b;
       const { pendingId: _theirs, isError: _asked, ...kept } = b;
-      if (became.outcome !== "approved") return { ...kept, fate: became.outcome };
+      if (became.outcome !== "approved") return { ...kept, content: COPIED[became.outcome], fate: became.outcome };
       if (ran.has(id)) return b;
       ran.add(id);
-      return { ...kept, fate: "ran" as const, ...(became.run?.isError ? { isError: true } : {}) };
+      return { ...kept, content: became.run?.isError ? COPIED.failed : COPIED.ran, fate: "ran" as const, ...(became.run?.isError ? { isError: true } : {}) };
     }),
   }));
 }

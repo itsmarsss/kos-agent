@@ -2031,7 +2031,7 @@ export class Kernel {
           this.progress.emit({ kind: "delta", conversationId: sessionId, of: "text", text: `${stepwiseLine(outcome.why)}\n\n` });
           // What it did stays in the turn: sent to the model that carries on, and kept with the chat.
           if (this.behaviour().engine === "sdk") {
-            if (useSession && outcome.messages.length) this.sessions.append(sessionId, this.wordsMasked(outcome.messages), mark);
+            if (useSession && outcome.messages.length) this.sessions.append(sessionId, this.wordsMasked(timer.stamp(outcome.messages)), mark);
           } else input = afterLive(input, outcome.messages, liveNote);
           liveWhy = outcome.why;
           return undefined;
