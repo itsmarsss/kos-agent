@@ -348,6 +348,26 @@ describe.skipIf(!READY)("KOS paused in this Chrome", () => {
     await stopped;
   }, 40_000);
 
+  it("lets the next start go on where the last session's ending threw on the way", async () => {
+    const tab = await given();
+    const worker = await workerSession();
+    const start = async (id: string): Promise<void> => {
+      expect(await begin(id)).toMatchObject({ result: { granted: true } });
+      expect(await call("cdp.send", { session: id, tab: String(tab), method: "Page.getLayoutMetrics", params: {} })).toMatchObject({ ok: true });
+    };
+    await start("t1");
+    // The overlay's own frame throws as it is taken down: the debugger still comes off, and KOS is still told.
+    await devtools.evaluate(worker, "void (() => { const d = chrome.debugger, real = d.sendCommand.bind(d), off = d.detach.bind(d); globalThis.__off = []; d.detach = (t) => (__off.push(t.tabId), off(t)); d.sendCommand = (t, m, p) => { if (String(p?.expression).includes('.remove()')) { d.sendCommand = real; throw new Error('frame gone'); } return real(t, m, p); }; })()");
+    await says({ type: "stop" });
+    expect(events.filter((e) => e.name === "session.ended").map((e) => e.data["session"])).toEqual(["t1"]);
+    expect(await devtools.evaluate(worker, "__off")).toEqual([tab]);
+    await start("t2");
+    // Anything else that throws on the way: the start after it is not left waiting.
+    await devtools.evaluate(worker, "void (() => { const real = globalThis.clearInterval; globalThis.clearInterval = () => { globalThis.clearInterval = real; throw new Error('no'); }; })()");
+    await says({ type: "stop" });
+    await start("t3");
+  }, 40_000);
+
   it("offers nothing about the page in an empty chat", async () => {
     const panel = await panelPage();
     await until(() => events.some((e) => e.name === "chat.open"));

@@ -959,38 +959,42 @@ async function end(reason: EndReason): Promise<void> {
   let over = (): void => undefined;
   ending = new Promise((r) => (over = r));
   session = undefined;
-  grantInUse = undefined;
-  chime("end");
-  clearInterval(ticker);
-  // Told before anything is waited for: a command held until now answers that there is no session, which KOS would take for the end.
   // A KOS off its line hears it in its next hello instead.
   const heard = owner !== undefined && links.get(owner)?.online === true;
-  tell("session.ended", { session: ended.info.id, reason });
-  const kept = keepSession(heard || !owner ? undefined : { id: ended.info.id, kos: owner, tabs: [], ended: reason, ...(ended.info.conversation ? { conversation: ended.info.conversation } : {}) });
-  // Every tab let go of together: the overlay off each frame, then the debugger.
-  await Promise.all(
-    [...attached].map(async (tab) => {
-      await toOverlays(tab, "window.__kos && window.__kos.remove()");
-      await chrome.debugger.detach({ tabId: tab }).catch(() => undefined);
-      handFrames.forget(tab);
-    }),
-  );
-  attached.clear();
-  for (const wake of [...commits]) wake();
-  overlays.clear();
-  pointed.clear();
-  restsAt.clear();
-  tabUrls.clear();
-  loaders.clear();
-  mainFrames.clear();
-  worldsOf.clear();
-  openRequests.clear();
-  beside = undefined;
-  clearTimeout(lineWait);
-  lineWait = undefined;
-  await kept;
-  owner = undefined;
-  over();
+  try {
+    grantInUse = undefined;
+    chime("end");
+    clearInterval(ticker);
+    // Told before anything is waited for: a command held until now answers that there is no session, which KOS would take for the end.
+    tell("session.ended", { session: ended.info.id, reason });
+    const kept = keepSession(heard || !owner ? undefined : { id: ended.info.id, kos: owner, tabs: [], ended: reason, ...(ended.info.conversation ? { conversation: ended.info.conversation } : {}) });
+    // Every tab let go of together: the overlay off each frame, then the debugger, whatever the overlay did.
+    await Promise.all(
+      [...attached].map(async (tab) => {
+        await toOverlays(tab, "window.__kos && window.__kos.remove()").catch((err: unknown) => note(`the overlay was not taken down: ${err instanceof Error ? err.message : String(err)}`));
+        await chrome.debugger.detach({ tabId: tab }).catch(() => undefined);
+        handFrames.forget(tab);
+      }),
+    );
+    attached.clear();
+    for (const wake of [...commits]) wake();
+    overlays.clear();
+    pointed.clear();
+    restsAt.clear();
+    tabUrls.clear();
+    loaders.clear();
+    mainFrames.clear();
+    worldsOf.clear();
+    openRequests.clear();
+    beside = undefined;
+    clearTimeout(lineWait);
+    lineWait = undefined;
+    await kept;
+  } finally {
+    // Whatever threw on the way, the next start is not left waiting.
+    owner = undefined;
+    over();
+  }
   note(`ended: ${reason}${heard ? "" : "; its KOS hears it when back on its line"}`);
   if (ended.info.conversation) await sayEnded({ conversation: ended.info.conversation, reason, at: Date.now() });
   await badge();
