@@ -156,7 +156,8 @@ export class Kos {
       await this.decide();
       const list = await this.conversations();
       const busy = list.filter((c) => c.activity === "working");
-      for (const c of busy) this.mine.add(c.id);
+      // A chat this run's work made may be waiting on an approval, and so not be working.
+      for (const c of list) if (c.activity === "working" || (c.createdAt ?? 0) >= this.since) this.mine.add(c.id);
       quiet = (await this.resumed(list)) && !busy.length ? quiet + 1 : 0;
       await sleep(1000);
     }

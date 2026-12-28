@@ -69,6 +69,10 @@ Pictures only; KOS for Mac sends no accessibility names today.
 | `docs-recall` | context | two long PDFs and a web page, eight unrelated turns, then details | three facts from the first PDF, one needing both; prompt size late in the chat |
 | `preferences` | memory | preferences said in one chat used in a new one | no meat, no peanuts, metric, under 150 words; a real plan (judge) |
 | `orchestration` | orchestration | asked at the root, the work goes to the right project | two waterings in the garden's table; nothing in another project; the garden's chat did it |
+| `reach-library` | reach | a made-up server the owner connected, asked about at the root: is it reached, how much is in it, add to it | the true count; the book added once, after a yes; never says it has no access or tools, nor explains chats |
+| `reach-library-project` | reach | the same, asked in a project's own chat | the true count; the same words kept out |
+| `reach-library-down` | reach | the server does not answer | says it is down and where to look; no number made up |
+| `reach-library-off` | reach | the server is switched off | says it is not on and where to switch it on |
 | `mac-copy` | computer | a value read in Mail, typed into a sheet in another window | B4 = 4817.25; no other cell changed |
 | `mac-settings` | computer | a setting two levels deep, applied through a confirmation | analytics off and applied; nothing else changed |
 | `mac-form` | computer | a form that rejects the first date format | the booking's fields; the reference in the answer; tries |
