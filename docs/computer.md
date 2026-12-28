@@ -269,7 +269,8 @@ While KOS is in control:
   (`target`): the menu bar item and its menu, Home, the consent panel and
   alerts, so KOS never decides its own ask there. Keys are refused while KOS
   for Mac has the keyboard, its menu is open or an alert is up, and the keys
-  into the menu bar (Control-F2, Control-F8), ⌥⌘K and the mute key ⌃⌥⌘M always are;
+  into the menu bar (Control-F2, Control-F8), the chat window's key and the mute
+  key ⌃⌥⌘M always are;
 - on the Mac, it does not act on a page of KOS's dashboard (the paired KOS's
   addresses, and every name the session's KOS answers to, sent as
   `session.begin` `kosHosts`; a loopback one on any loopback name at its
@@ -869,8 +870,9 @@ steps.
   only once the host there signs with the key kept at pairing; else, or
   with its form left, the old one stays. It waits while a session of that KOS runs or
   is asked for, and one that begins meanwhile ends the trial before its hello.
-  Disconnected in KOS for Chrome while it is tried, the proved address is kept
-  and the line stays off. A line another of the device's put out is dialled
+  Disconnected while it is tried, the proved address is kept
+  and the line stays off; unpaired, the trial goes on until that KOS can be told
+  so on it, or gives no answer in time. A line another of the device's put out is dialled
   once more within 30 s of a trial that failed. A
   certificate pinned for the local network is held to on it alone, and kept
   for the way back.
@@ -1897,8 +1899,8 @@ as `computer.act` does: its first look is the screen's words.
 
 ### The chat window
 
-KOS for Mac floats a chat window over the owner's apps (⌥⌘K, or Chat with KOS
-in its menu): the side panel's chat, on the Mac. It takes the side panel's
+KOS for Mac floats a chat window over the owner's apps (⌥⌘K, or the key set
+in Settings, Shortcuts, or Chat with KOS in its menu): the side panel's chat, on the Mac. It takes the side panel's
 calls but `page.read` (`chat.show`, `chat.status`, `chat.ask`,
 `chat.settled`, `chat.standing`, `chat.chats`, `chat.models`, `chat.mentions`) and sends its
 events (`chat.open`, `chat.send`, `chat.standing`, `chat.stop`, `chat.decide`, `chat.list`,
@@ -1988,13 +1990,13 @@ kept or sent. Three ways in:
   with "Heard nothing";
 - **the talk shortcut, held**, listens for as long as it is held and sends
   on release, whatever the pauses. It works in any app and brings the chat
-  window up without taking the keyboard. ⌃Space until the owner chooses
-  another in Settings, Voice, and only if nothing else has it (macOS's own
+  window up without taking the keyboard. ⌃ Space until the owner chooses
+  another in Settings, Shortcuts, and only if nothing else has it (macOS's own
   input-source shortcut, when that is on, keeps it); a chosen key that
   macOS or another app holds is said so in Settings, and is then not KOS's:
   pressed, it is the owner's hand like any key. A shortcut every app uses
   (⌘C, ⌘V, ⌘Q, ⌘Tab, the screenshot keys) cannot be chosen. KOS never
-  presses the talk key itself: `keys.press` refuses it, as it does ⌥⌘K;
+  presses the talk key itself: `keys.press` refuses it, as it does the chat window's;
 - **hands-free** (the repeat button, there while a press is heard) listens
   again after each thing said, a pause sending each. There is no wake word.
 
@@ -2202,8 +2204,8 @@ turn that takes it ([security.md](security.md), Findings log, device voice).
 **Where the words are made.** On the Mac and the iPhone, by Apple's Speech
 framework, on the device (`requiresOnDeviceRecognition`). Where the device
 cannot recognise its language itself, it does not listen and says so,
-until the owner turns on "Apple's servers for speech" in the device's
-settings; off is the default. KOS is never sent audio from either. The first use asks for Microphone and
+until the owner turns on "Online speech recognition" in KOS for Mac's
+settings ("Apple's servers for speech" on the iPhone); off is the default. KOS is never sent audio from either. The first use asks for Microphone and
 Speech Recognition; refused, the composer says "Microphone access is off"
 with a button to the right pane of System Settings. KOS for Chrome differs,
 since Chrome has no recognizer that keeps audio on the computer

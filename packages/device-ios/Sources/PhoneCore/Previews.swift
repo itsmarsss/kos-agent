@@ -24,6 +24,9 @@ public final class QuietLine: Line {
   public func hold(_ pairing: Pairing) {}
   public func redialNow() {}
   public func backOn() {}
+  public var greeted: Bool { false }
+  public func onGuard() {}
+  public func adopt() {}
   public func send(_ data: Data, done: (@MainActor () -> Void)?) { done?() }
   public func unpair(then done: @escaping () -> Void) { done() }
   public func stop() {}

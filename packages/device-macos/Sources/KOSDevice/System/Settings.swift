@@ -38,6 +38,7 @@ final class Settings: GrantKeeping {
     static let drawnByKOS = "drawnByKOS"
     static let dismissedUpdate = "dismissedUpdate"
     static let talkKey = "talkKey"
+    static let chatKey = "chatKey"
     static let speechServers = "speechOnAppleServers"
     static let onlyStopInSession = "voiceOnlyStopInSession"
   }
@@ -231,6 +232,12 @@ final class Settings: GrantKeeping {
   var talkKey: String? {
     get { defaults.string(forKey: Key.talkKey) }
     set { flag(newValue ?? "", Key.talkKey) }
+  }
+
+  /// The chat window's key, kept as the talk key is: absent is ⌥⌘K (ChatKey.bind).
+  var chatKey: String? {
+    get { defaults.string(forKey: Key.chatKey) }
+    set { flag(newValue ?? "", Key.chatKey) }
   }
 
   /// Apple's servers may turn the owner's voice to words where this Mac cannot itself. Off until the owner says so.

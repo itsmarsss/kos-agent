@@ -55,6 +55,16 @@ struct MenuCardTests {
     #expect(MenuCardPlace.frame(CGSize(width: 336, height: 100), against: box, above: true, in: CGSize(width: 320, height: 560)).width == 320 - 2 * MenuCardPlace.margin)
   }
 
+  /// One from the end of a row stands under it, their ends in line.
+  @Test func aRowsMenuEndsWhereItsButtonDoes() {
+    let window = CGSize(width: 460, height: 680)
+    let more = CGRect(x: 404, y: 300, width: 26, height: 26)
+    let menu = MenuCardPlace.frame(CGSize(width: 190, height: 220), against: more, above: false, trailing: true, in: window)
+    #expect(menu.maxX == more.maxX && menu.minY == more.maxY + MenuCardPlace.gap)
+    // Wider than the room before it: the window's margin, not past it.
+    #expect(MenuCardPlace.frame(CGSize(width: 440, height: 90), against: more, above: false, trailing: true, in: window).minX == MenuCardPlace.margin)
+  }
+
   /// With little room over a tall box, a card goes over the box rather than hide any of itself.
   @Test func aCardGoesOverWhatOpenedItBeforeItIsCut() {
     let window = CGSize(width: 320, height: 380)

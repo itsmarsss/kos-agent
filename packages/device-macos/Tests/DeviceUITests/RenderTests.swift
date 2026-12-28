@@ -666,13 +666,47 @@ struct RenderTests {
       $0.inputGranted = true
     }
     _ = try render("home-not-there", HomeView(model: model), height: HomeView.height)
-    _ = try render("home-not-there-moving", HomeView(model: model, moving: "d1"), height: HomeView.height)
-    _ = try render("home-not-there-open", HomeView(model: model, openKOS: "d1"), height: HomeView.height)
-    model.kos = [kos(host: "kos.example.ts.net")]
-    _ = try render("home-address", HomeView(model: model, openKOS: "d1"), height: HomeView.height)
+    _ = try render("home-not-there-moving", HomeView(model: model, open: ["d1": .address]), height: HomeView.height)
     _ = try render(
       "change-address-refused",
       ChangeAddress("https://kos.example.ts.net:4317", refused: "kos.example.ts.net:4317 is not the KOS you paired with.", cancel: {}) { _ in nil }.padding(16).background(Theme.panel), width: 392)
+  }
+
+  /// The card's menu, its two questions and the form that pairs it again.
+  @Test func theCardsMenuAndQuestions() throws {
+    let model = home {
+      $0.kos = [kos(host: "kos.example.ts.net"), kos("d2", host: "kos-work.example.ts.net", askFirst: false)]
+      $0.screenGranted = true
+      $0.inputGranted = true
+    }
+    _ = try render("card-menu", HomeView(model: model, menu: "d1"), height: HomeView.height, settle: true)
+    _ = try render("card-stop-asking", HomeView(model: model, open: ["d1": .stopAsking]), height: HomeView.height)
+    _ = try render("card-unpair", HomeView(model: model, open: ["d1": .unpair]), height: HomeView.height)
+    _ = try render("card-unpair-moving", HomeView(model: model, open: ["d1": CardOpen(form: .address, question: .unpair)]), height: HomeView.height)
+    model.kos = [kos(host: "kos.example.ts.net", link: .removed)]
+    model.pairAgain(model.kos[0])
+    _ = try render("card-pair-again", HomeView(model: model), height: HomeView.height)
+  }
+
+  /// Every line that is down, one under another.
+  @Test func everyReason() throws {
+    let links: [LinkState] = [.connecting, .offline("Down."), .notThere, .untrusted, .addressRefused, .removed, .replaced, .outdated, .disconnected]
+    let model = home {
+      $0.kos = links.enumerated().map { kos("d\($0)", host: "kos.example.ts.net", link: $1) }
+      $0.screenGranted = true
+      $0.inputGranted = true
+    }
+    _ = try render("card-reasons", HomeView(model: model), height: 1560)
+  }
+
+  @Test func pausedOnThisMac() throws {
+    let model = home {
+      $0.kos = [kos(host: "kos.example.ts.net")]
+      $0.screenGranted = true
+      $0.inputGranted = true
+      $0.pausedHere = true
+    }
+    _ = try render("home-paused-here", HomeView(model: model), height: HomeView.height)
   }
 
   /// KOS says it has no such Mac: the card stays, with Pair again.
@@ -701,10 +735,15 @@ struct RenderTests {
       $0.longestMinutes = 120
       $0.openAtLogin = .needsApproval
       $0.theme = .light
-      $0.talkKey = "⌃Space"
+      $0.talkKey = .init(combo: TalkKey.standard, held: true)
+      $0.chatKey = .init(combo: OwnKeys.chat, held: true)
+      $0.grants = ["Numbers", "Preview"].map { GrantEntry(kos: "d1", kosName: nil, target: .app(bundle: $0, team: nil), name: $0, icon: nil) }
     }
     _ = try render("settings", HomeView(model: model), height: HomeView.height)
-    _ = try render("settings-full", HomeView(model: model), height: 1300)
+    _ = try render("settings-full", HomeView(model: model), height: 1560)
+    model.openAtLogin = .on
+    model.talkKey = .init(combo: TalkKey.standard, held: false)
+    _ = try render("settings-stop-key", HomeView(model: model, stopKeys: true), height: 1560, settle: true)
   }
 
   @Test func consentWithALengthOfTheOwnersOwn() throws {
@@ -753,13 +792,13 @@ struct RenderTests {
     }
     _ = try render("home-two-kos", HomeView(model: model), height: HomeView.height)
     // One open, the other a line, and the hidden apps open: all of it, as it scrolls.
-    _ = try render("home-two-kos-open", HomeView(model: model, openKOS: "d2", hiddenOpen: true), height: 1100)
+    _ = try render("home-two-kos-open", HomeView(model: model, open: ["d2": .unpair], hiddenOpen: true), height: 1100)
   }
 
   @Test func addingAnotherKOS() throws {
     let model = home {
       $0.kos = [kos(host: "127.0.0.1:4317")]
-      $0.showPairing = true
+      $0.addKOS()
       $0.address = "https://kos.work.ts.net"
       $0.screenGranted = true
       $0.inputGranted = true
