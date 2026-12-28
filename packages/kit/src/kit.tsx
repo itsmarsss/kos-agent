@@ -1,7 +1,7 @@
 import { AnimatePresence, m, useReducedMotionConfig, type HTMLMotionProps, type Transition } from "motion/react";
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type HTMLAttributes, type ReactElement, type ReactNode } from "react";
 
-import { type ChatLink, formatDuration, STATE_WORDS, VOICE_BARS, VoiceBars, type State } from "@kos/shared";
+import { type ChatLink, STATE_WORDS, VOICE_BARS, VoiceBars, type State } from "@kos/shared";
 
 import { ChevronDown, CloseIcon, QuoteIcon } from "./icons.js";
 import { hover, inPlace, listItem, spring } from "./motion.js";

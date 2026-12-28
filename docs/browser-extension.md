@@ -89,8 +89,8 @@ pairing's own line: one stream like iMessage's, shown on the dashboard as
 Chrome, with `/new` behind the pen. The chat is the one KOS keeps, so a turn
 taken on the dashboard (or in another of your Chromes) shows in the panel as
 it goes, as it does in its Discord thread: your words when it starts, its
-steps as they happen, the answer when it lands. Each turn's steps fold to a
-line you can open, and an approval the chat asks for is decided in place.
+steps as they happen, the answer when it lands. Each turn's steps are one
+chip you can open, and an approval the chat asks for is decided on its card.
 
 - **Reading the page.** Each message says which tab it was said beside,
   so "this page" is that tab and not one of KOS's own pages, and KOS reads
@@ -694,7 +694,7 @@ The KOS for Mac chat window takes the same calls and sends the same
 events, but reads no page ([computer.md](computer.md), the chat window).
 
 A message's `role` is `you`, `kos`, `note`, or `steps` with `steps [{
-summary, failed? }]`. `at` is when a `you`, `kos` or `note` line was
+summary, end?, failed?, ms?, frame? }]`. `at` is when a `you`, `kos` or `note` line was
 written to the chat, epoch milliseconds; a line kept before lines kept their
 time has none, and a device shows no time for it rather than a guessed one. Every status carries the chat's `waiting` and `held`
 as they stand, and a status without them clears them; one with none of
@@ -728,9 +728,9 @@ answer as it comes, once the turn has taken a step; trimmed to its steps when
 the answer lands. A reply with no step is one message there, as before.
 
 A turn that carries on in a fresh query (its pictures full) tells
-`› Looking again` as a step, done at its next one. A device's foot says the
-running step, "Thinking" once the last step is done (or before any), and
-"Working" after KOS's words. While a turn runs, `chat.show` leaves out the
+`› Looking again` as a step, done at its next one. A device's foot says
+"Working" while a step runs or KOS is saying something after its steps, and
+"Thinking" otherwise; the steps' chip says which step. While a turn runs, `chat.show` leaves out the
 steps it has written to the chat so far, which its story tells; a story whose
 words that chat shows answered is let go, whatever waits behind it, so the
 finished reply takes the live one's place; a notice
