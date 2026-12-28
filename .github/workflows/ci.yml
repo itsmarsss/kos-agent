@@ -235,6 +235,7 @@ jobs:
             packages/harness/src/tools/tex.test.ts
             packages/harness/src/tools/home.test.ts
             packages/harness/src/files/images.test.ts
+            packages/cli/src/listen.test.ts
             packages/device-macos/scripts/install.test.ts
           )
           # vitest fails only when every path finds nothing, so one that was moved or renamed fails here.
