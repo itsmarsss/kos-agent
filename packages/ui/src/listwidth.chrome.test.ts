@@ -98,6 +98,8 @@ function answersOf(base: Answers): Answers {
     project(5, "Reading list", "list", null),
     project(6, "Taxes", "tracker", "Receipts by month."),
     project(7, "A very long project name that has to end in dots on its card", "notes", null),
+    // Enough that the cards run past the window's foot, and one whose column goes is on another line.
+    ...many([project(8, "Orchard", "notes", "What was planted, and when.")], 24, (i) => ({ id: 8 + i, name: `Orchard ${i + 1}`, slug: `orchard-${i + 1}` })),
     list("/api/projects").find((p) => p["type"] === "system")!,
   ];
   const pages = list("/api/pages").map((p, i) => (i === 0 ? { ...p, projectSlug: "home-reno", headline: { value: "$1,240", label: "spent this month" } } : p));
@@ -197,7 +199,10 @@ describe.skipIf(!CHROME)("How wide a list page is, in a real Chrome", () => {
   /** A page in a window this wide, its rows drawn and nothing moving. */
   const open = async (width: number, route: string, query = "", height = 900): Promise<void> => {
     await raw("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: SHOTS ? 2 : 1, mobile: false });
-    await raw("Page.navigate", { url: `${base}/?n=${Math.random()}${query}#${route}` });
+    // A page with words typed in it can keep its address: asked again until it has gone.
+    const n = String(Math.random());
+    do await raw("Page.navigate", { url: `${base}/?n=${n}${query}#${route}` });
+    while (!(await value<boolean>(`location.search.includes(${JSON.stringify(n)})`)));
     await until(`!!document.querySelector(".list-layout .page-bar") && !document.querySelector(".list-rows--loading, .usage-loading, .empty[aria-busy='true']")`, `${route} at ${width}`);
     await still();
   };
@@ -253,9 +258,9 @@ describe.skipIf(!CHROME)("How wide a list page is, in a real Chrome", () => {
   const rowTop = (id: string): Promise<number> => value(`document.querySelector('.list-col [data-row-id=${JSON.stringify(id)}]').getBoundingClientRect().top`);
   const nameOf = (press: string): Promise<string> => value(`${press}.closest("[data-row-id]")?.dataset.rowId ?? ""`);
   const press = (expression: string): Promise<boolean> => value(`(${expression}.click(), true)`);
-  /** Every frame's reading of `expression` for the length of the move, after `act` runs in the page. */
+  /** Every frame's reading of `expression` as it is painted, for the length of the move, after `act` runs in the page. */
   const during = <T>(act: string, expression: string): Promise<T[]> =>
-    value(`new Promise((done) => { const out = []; const from = performance.now(); ${act}; const step = () => { out.push(${expression}); performance.now() - from < 400 ? requestAnimationFrame(step) : done(out); }; requestAnimationFrame(step); })`);
+    value(`new Promise((done) => { const out = []; const from = performance.now(); ${act}; const step = () => setTimeout(() => { out.push(${expression}); performance.now() - from < 400 ? requestAnimationFrame(step) : done(out); }); requestAnimationFrame(step); })`);
   const GUTTER = 24;
   const ROOM = 1400;
 
@@ -311,7 +316,8 @@ describe.skipIf(!CHROME)("How wide a list page is, in a real Chrome", () => {
       await open(1512, p.route, "", 420);
       await value(`(scrollTo(0, 220), true)`);
       await still();
-      const at = p.name === "projects" ? 4 : 6;
+      // Of the cards, one that goes down a line as a column goes: only a scroll holds it.
+      const at = p.name === "projects" ? 9 : 6;
       const id = await nameOf(p.opens!(at));
       const from = await rowTop(id);
       const read = `[document.querySelector(".list-col").getBoundingClientRect().width, document.querySelector('.list-col [data-row-id=${JSON.stringify(id)}]').getBoundingClientRect().top]`;
@@ -382,6 +388,208 @@ describe.skipIf(!CHROME)("How wide a list page is, in a real Chrome", () => {
       near(grids[1]![0]!.right, cards[0]!.right, `the upkeep at ${width}`);
     }
   }, 60_000);
+
+  /** A real key, as the keyboard sends it. */
+  const key = async (name: string, code = name, text?: string): Promise<void> => {
+    const vk = { Enter: 13, PageDown: 34, Tab: 9, Escape: 27, j: 74, " ": 32 }[name]!;
+    const all = { key: name, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk };
+    await raw("Input.dispatchKeyEvent", { type: text ? "keyDown" : "rawKeyDown", ...all, ...(text ? { text } : {}) });
+    await raw("Input.dispatchKeyEvent", { type: "keyUp", ...all });
+  };
+  const resize = async (width: number): Promise<void> => {
+    await raw("Emulation.setDeviceMetricsOverride", { width, height: 700, deviceScaleFactor: 1, mobile: false });
+    await still();
+  };
+  /** Marks `field`, types into it, and says what of it is left later: the element itself, its words, its caret, the focus. */
+  const typeInto = async (field: string, words: string): Promise<void> => {
+    await value(`(() => { const f = ${field}; f.focus(); f.select?.(); window.FIELD = f; return true; })()`);
+    await raw("Input.insertText", { text: words });
+    await value(`(window.FIELD.setSelectionRange(1, 2), true)`);
+  };
+  const left = (): Promise<{ same: boolean; words: string; focus: boolean; caret: number[] }> => value(`(() => { const f = window.FIELD; return { same: f.isConnected && !!f.closest(".list-pane"), words: f.value, focus: document.activeElement === f, caret: [f.selectionStart, f.selectionEnd] }; })()`);
+  const RATES = `[...document.querySelectorAll(".page-bar button")].find((b) => b.textContent === "Rates")`;
+
+  // Without moveBefore (Safari), the pane is moved by hand.
+  for (const by of ["moveBefore", "hand"])
+    it(`keeps what is typed in a pane, and where, as the window crosses 1100 px either way, moved by ${by}`, async () => {
+      const cases = [
+        { route: "/usage", opens: RATES, edit: null, field: `document.querySelector(".usage-rate-fields input")`, words: "4.25" },
+        { route: "/secrets", opens: row(3), edit: `document.querySelector(".list-pane button[aria-label='Edit its label and values']")`, field: `document.querySelector(".list-pane .secret-form input")`, words: "Mill, new key" },
+      ];
+      for (const c of cases) {
+        await open(1512, c.route, "", 700);
+        if (by === "hand") await value(`(delete Element.prototype.moveBefore, delete DocumentFragment.prototype.moveBefore, delete Document.prototype.moveBefore, true)`);
+        await until(`!!${c.opens}`, `${c.route}'s rows`);
+        await press(c.opens);
+        await still();
+        if (c.edit) await press(c.edit);
+        await until(`!!${c.field}`, `${c.route}'s field`);
+        await typeInto(c.field, c.words);
+        const kept = { same: true, words: c.words, focus: true, caret: [1, 2] };
+        expect(await left(), `${c.route} as typed`).toEqual(kept);
+        for (const width of [1000, 1512, 756, 1100, 1099]) {
+          await resize(width);
+          expect(await left(), `${c.route} at ${width}`).toEqual(kept);
+          expect(await value(`document.querySelectorAll(".list-pane").length`), `${c.route}'s panes at ${width}`).toBe(1);
+          expect(await value(`!!document.querySelector("body > .list-pane-seat .list-pane--sheet")`), `${c.route}, over the page at ${width}`).toBe(width < 1100);
+        }
+      }
+    }, 90_000);
+
+  it("draws a sheet over the page and dimmed list, holds the focus in it, and gives it back to the row", async () => {
+    await open(900, "/runs", "", 700);
+    const id = await nameOf(row(2));
+    await value(`(${row(2)}.focus(), true)`);
+    await key("Enter", "Enter", "\r");
+    await still();
+    const at = await value<{ sheet: Box; dim: Box; list: Box; over: boolean }>(`(() => {
+      const box = (s) => document.querySelector(s).getBoundingClientRect().toJSON();
+      return { sheet: box(".list-pane--sheet"), dim: box(".list-pane-backdrop"), list: box(".list-col"), over: !!document.elementFromPoint(20, 300).closest(".list-pane-backdrop") };
+    })()`);
+    near(at.sheet.right, 900, "the sheet, right");
+    near(at.sheet.right - at.sheet.left, 420, "the sheet's width");
+    near(at.sheet.bottom - at.sheet.top, 700, "the sheet's height");
+    near(at.dim.right - at.dim.left, 900, "the dim, all the window");
+    expect(at.over, "the menu under it").toBe(true);
+    near(at.list.right, 900 - GUTTER, "the list, as wide as before");
+    for (let i = 0; i < 12; i++) {
+      await key("Tab");
+      expect(await value(`!!document.activeElement.closest(".list-pane--sheet")`), `Tab ${i}`).toBe(true);
+    }
+    await key("Escape");
+    await until(`!document.querySelector(".list-pane")`, "the sheet shut");
+    await until(`document.activeElement?.closest("[data-row-id]")?.dataset.rowId === ${JSON.stringify(id)}`, "the focus on the row");
+  }, 60_000);
+
+  it("gives the focus back to what opened the pane, however it shuts", async () => {
+    for (const width of [1512, 900]) {
+      for (const shut of ["x", "back"]) {
+        await open(width, "/usage");
+        await value(`(${RATES}.focus(), true)`);
+        await press(RATES);
+        await still();
+        await value(`(document.querySelector(".usage-rate-fields input").focus(), true)`);
+        await value(shut === "x" ? `(document.querySelector(".list-pane .pane-head-close").click(), true)` : `(history.back(), true)`);
+        await until(`!document.querySelector(".list-pane")`, "the rates shut");
+        expect(await value(`document.activeElement === ${RATES}`), `the Rates button, ${shut} at ${width}`).toBe(true);
+      }
+    }
+    await open(1512, "/runs");
+    const id = await nameOf(row(2));
+    await press(row(2));
+    await still();
+    await value(`(() => { const x = document.querySelector(".list-pane .pane-head-close"); x.focus(); x.click(); return true; })()`);
+    await until(`!document.querySelector(".list-pane")`, "the pane shut");
+    expect(await value(`document.activeElement.closest("[data-row-id]")?.dataset.rowId`)).toBe(id);
+  }, 60_000);
+
+  it("leaves the page to the owner's keys while the list gives way", async () => {
+    // PageDown, a moment after the pane opens.
+    await open(1512, "/runs", "", 500);
+    await value(`(${row(1)}.focus({ preventScroll: true }), true)`);
+    await key("Enter", "Enter", "\r");
+    await key("PageDown");
+    await still();
+    expect(await value(`scrollY`), "PageDown while the pane comes").toBeGreaterThan(200);
+    // The script's own scroll, as a drag of the scrollbar is to the page: no key, no wheel.
+    await open(1512, "/runs", "", 500);
+    await press(row(1));
+    await value(`new Promise((r) => requestAnimationFrame(() => { scrollTo({ top: 300, behavior: "instant" }); r(true); }))`);
+    await still();
+    expect(await value(`scrollY`), "a scroll that is no key's").toBe(300);
+    // The keys that walk the list, faster than it moves, on rows and on cards whose lines change.
+    for (const [route, opens] of [["/runs", "Enter"], ["/projects", " "]] as const) {
+      await open(1512, route, "", 500);
+      const at = route === "/runs" ? 5 : 14;
+      await value(`(${row(at)}.focus(), ${row(at)}.scrollIntoView({ block: "end" }), true)`);
+      await pause(80);
+      // As in Safari, which keeps no row in its place by itself; and all of them before a column has gone.
+      await value(`(document.head.insertAdjacentHTML("beforeend", "<style>* { overflow-anchor: none !important; }</style>"), true)`);
+      await value(`(async () => { for (const key of [${JSON.stringify(opens)}, "j", "j", "j", "j"]) { const on = document.activeElement; if (on.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })) && key === "Enter") on.click(); await new Promise((r) => setTimeout(r)); } })()`);
+      await still();
+      const seen = await value<{ top: number; bottom: number; bar: number }>(`(() => { const r = document.activeElement.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, bar: document.querySelector(".page-bar").getBoundingClientRect().bottom }; })()`);
+      expect(seen.bottom, `${route}'s focused row over the foot`).toBeLessThanOrEqual(501);
+      expect(seen.top, `${route}'s focused row under the bar`).toBeGreaterThanOrEqual(seen.bar - 1);
+    }
+  }, 60_000);
+
+  it("keeps the pane until its room has shut, the toasts moving with it, never over it", async () => {
+    await open(1512, "/runs");
+    await value(`(() => { const t = document.querySelector(".kos-toasts") ?? document.body.appendChild(Object.assign(document.createElement("div"), { className: "kos-toasts" })); window.TOASTS = t; return true; })()`);
+    const read = `[Math.round(document.querySelector(".list-aside").getBoundingClientRect().width), document.querySelectorAll(".list-pane").length, TOASTS.getBoundingClientRect().right, document.querySelector(".list-aside").getBoundingClientRect().left]`;
+    const moves = { open: `${row(2)}.click()`, shut: `document.querySelector(".pane-head-close").click()` };
+    for (const [name, act] of Object.entries(moves)) {
+      const frames = await during<number[]>(act, read);
+      const partly = frames.filter(([w]) => w! > 0 && w! < 400);
+      expect(partly.length, `${name}: the room by degrees`).toBeGreaterThan(3);
+      for (const [w, panes, toast, room] of partly) {
+        expect(panes, `${name}: the pane while its room is ${w}`).toBe(1);
+        expect(toast! - room!, `${name}: the toasts over the pane's room at ${w}`).toBeLessThanOrEqual(24);
+      }
+      const rights = frames.map(([, , right]) => right!);
+      const steps = rights.slice(1).map((r, i) => Math.abs(r - rights[i]!));
+      expect(Math.max(...steps), `${name}: the toasts' longest step of ${Math.abs(rights.at(-1)! - rights[0]!)}`).toBeLessThan(200);
+      if (name === "open") expect(rights.at(-1)!).toBeLessThanOrEqual((await boxes()).pane!.left);
+      else expect(frames.at(-1)!.slice(0, 2)).toEqual([0, 0]);
+    }
+  }, 60_000);
+
+  it("fades the list under its bar, and lets few projects fill their row", async () => {
+    await open(1512, "/runs", "", 500);
+    await value(`(scrollTo(0, 210), true)`);
+    await still();
+    const fade = await value<{ content: string; top: number; height: number; image: string }>(`(() => { const s = getComputedStyle(document.querySelector(".list-col"), "::before"); return { content: s.content, top: parseFloat(s.top), height: parseFloat(s.height), image: s.backgroundImage, position: s.position }; })()`);
+    expect(fade).toMatchObject({ content: '""', height: 12, position: "sticky" });
+    near(fade.top, (await boxes()).bar.bottom, "the fade under the bar");
+    expect(fade.image).toContain("linear-gradient");
+    await open(1512, "/projects", "&rows=one");
+    const [bar, card] = await value<[Box, Box]>(`[document.querySelector(".page-bar").getBoundingClientRect().toJSON(), document.querySelector(".project-card").getBoundingClientRect().toJSON()]`);
+    near(card.right - card.left, (bar.right - bar.left - 12) / 2, "one card, half the row");
+  }, 60_000);
+
+  it("keeps a page's pencil at a phone's own edge", async () => {
+    await open(390, "/secrets", "", 844);
+    await press(row(3));
+    await until(`!!document.querySelector(".list-pane--page") && !document.querySelector(".list-over.is-floating")`, "the secret's page");
+    const [tools, head] = await value<[Box, Box]>(`[".pane-head-tools", ".pane-head-top"].map((s) => document.querySelector(".list-pane--page " + s).getBoundingClientRect().toJSON())`);
+    near(tools.right, head.right, "the pencil's right");
+  }, 60_000);
+
+  const SETTINGS = ["general", "models", "connections", "connections/channels", "connections/calendars", "devices", "behaviour", "memory", "security", "extensions", "extensions/mcp", "extensions/modules", "system"];
+  const settings = async (width: number, tab: string, query = ""): Promise<void> => {
+    await raw("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: SHOTS ? 2 : 1, mobile: false });
+    await raw("Page.navigate", { url: `${base}/?n=${Math.random()}${query}#/settings/${tab}` });
+    await until(`!!document.querySelector(".set-pane :is(.settings-card, .ops-card, .card, section)") && !document.querySelector(".set-pane[aria-busy]")`, `${tab} at ${width}`);
+    await still();
+  };
+
+  it("fills the same frame with every tab of Settings", async () => {
+    for (const width of [1280, 1512, 1700, 1920])
+      for (const tab of SETTINGS) {
+        await settings(width, tab);
+        const at = await value<{ bar: Box; rail: Box; room: Box; cards: Box[]; wide: number }>(`(() => {
+          const box = (e) => e.getBoundingClientRect().toJSON();
+          const q = (s) => box(document.querySelector(s));
+          return { bar: q(".page-bar"), rail: q(".set-side"), room: q(".ops"), cards: [...document.querySelector(".set-pane").children].map(box).filter((b) => b.width > 0), wide: Math.max(...[...document.querySelectorAll(".set-pane, .set-pane-scroll, html")].map((e) => e.scrollWidth - e.clientWidth)) };
+        })()`);
+        const side = Math.max(GUTTER, (at.room.right - at.room.left - ROOM) / 2);
+        near(at.bar.left, at.room.left + side, `${tab}'s bar at ${width}, left`);
+        near(at.bar.right, at.room.right - side, `${tab}'s bar at ${width}, right`);
+        near(at.rail.left, at.bar.left, `${tab}'s rail at ${width}`);
+        near(Math.max(...at.cards.map((c) => c.right)), at.bar.right, `${tab}'s cards at ${width}`);
+        expect(at.wide, `${tab} scrolls sideways at ${width}`).toBeLessThanOrEqual(0);
+      }
+  }, 120_000);
+
+  it.runIf(SHOTS)("draws every tab of Settings", async () => {
+    for (const width of [1280, 1512, 1920])
+      for (const tab of SETTINGS)
+        for (const theme of ["dark", "light"]) {
+          if (theme === "light" && tab !== "general") continue;
+          await settings(width, tab, `&theme=${theme}`);
+          await shoot(`settings-${tab.replace("/", "-")}-${width}-${theme}`);
+        }
+  }, 300_000);
 
   it.runIf(SHOTS)("draws each page, its pane shut and open", async () => {
     const said: string[] = [];
