@@ -14,7 +14,7 @@ describe.skipIf(!READY)("where the owner's words are", () => {
   afterEach(stopExtension);
 
   it("sends each message to the chat it was said in, whichever is shown by the time KOS has it", async () => {
-    const panel = await chatting();
+    const panel = await chatting(true);
     // Said before any chat was shown: for the one KOS has open.
     expect(events.find((e) => e.name === "chat.send")?.data).not.toHaveProperty("chat");
     const { say } = await slowed(panel);

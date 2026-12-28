@@ -153,6 +153,10 @@ export interface ModelMessage {
    * handoff's brief) is already in the words.
    */
   origin?: MessageOrigin;
+  /** The id it was sent with, under who sent it (`messageKey`). Never sent to the model, as origin. */
+  mid?: string;
+  /** The mark of the turn that heard these words while it ran, kept in a message of their own. */
+  heard?: string;
   /**
    * When it was written to the chat, epoch milliseconds, stamped by the
    * session store; 0 for a message kept before messages kept their time,

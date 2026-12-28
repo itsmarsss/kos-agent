@@ -218,7 +218,7 @@ function rules(css: string, property: string): { line: number; selector: string;
 }
 
 /** Glyphs drawn in a box and sized to it, by their class: a project's letter, a caret, a +. */
-const GLYPHS = ["project-mark", "sel-caret", "list-group-caret", "chats-welcome-glyph", "quickask-glyph", "chats-group-add", "rail-group-add"];
+const GLYPHS = ["project-mark", "sel-caret", "list-group-caret", "quickask-glyph", "chats-group-add", "rail-group-add"];
 
 /**
  * A size is a step of the scale or `--text-inline` for what sits in a line of

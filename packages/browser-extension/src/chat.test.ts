@@ -108,10 +108,22 @@ describe("the side panel's chat", () => {
     c = statused(c, taken("/new", null));
     expect(c.sending).toEqual([]);
     expect(c.taken).toBeUndefined();
-    c = shown(c, { conversation: "c1", title: "New conversation", messages: [], notice: { text: "Started 'New conversation'" } });
+    c = shown(c, { conversation: "c1", title: "New chat", messages: [], notice: { text: "Started 'New chat'" } });
     expect(c).toMatchObject({ conversation: "c1", working: false, sending: [] });
     c = statused(sent(c, "Find the cheapest one"), taken("Find the cheapest one", "c1"));
     expect(c).toMatchObject({ working: true, sending: ["Find the cheapest one"], taken: { said: "Find the cheapest one" } });
+  });
+
+  it("knows that a turn runs in the chat shown before it is told of it, until the turn ends, its first step taken or not", () => {
+    const at = (m: Record<string, unknown> = {}) => ({ conversation: "c1", title: "Trip", messages: [], ...m });
+    const running = shown(EMPTY, at({ running: true }));
+    expect(running.running).toBe(true);
+    // The state alone ends nothing.
+    expect(statused(running, { chat: "c1", conversation: "c1", held: false }).running).toBe(true);
+    expect(statused(running, { chat: "c1", conversation: "c1", held: false, story: null }).running).toBeUndefined();
+    expect(shown(running, at()).running).toBeUndefined();
+    // An older KOS never says so.
+    expect(shown(EMPTY, at()).running).toBeUndefined();
   });
 
   it("takes the chat's mode as KOS shows it, and a KOS from before modes by its auto", () => {
@@ -217,13 +229,24 @@ describe("the side panel's chat", () => {
     expect(c.extras.map((x) => x.text)).toEqual(["Switched to 'Shopping'"]);
   });
 
+  it("answers New chat with the empty chat, not a note", () => {
+    const old = { ...EMPTY, conversation: "c1", lines: [you("hi"), kos("hello")] };
+    for (const from of [EMPTY, old])
+      for (const said of ["/new", "/new Groceries"]) {
+        const c = shown(statused(sent(from, said), taken(said, from.conversation)), { conversation: "c2", title: "New chat", messages: [], notice: { text: "Started “New chat”.", said } });
+        expect(c).toMatchObject({ conversation: "c2", lines: [], extras: [], working: false, sending: [] });
+      }
+    // Any other command's answer is still said.
+    expect(shown(old, { conversation: "c1", title: "Chat", messages: [], notice: { text: "Cleared.", said: "/clear" } }).extras).toHaveLength(1);
+  });
+
   it("starts afresh when the first chat is made from none", () => {
     let c = shown(EMPTY, { conversation: null, title: "Chrome", messages: [], notice: { text: "Nothing is running." }, pictures: { "7": "QUJD" } });
     c = statused(sent(c, "/new"), taken("/new", null));
-    c = shown(c, { conversation: "c1", title: "New conversation", messages: [], notice: { text: "Started 'New conversation'" } });
+    c = shown(c, { conversation: "c1", title: "New chat", messages: [], notice: { text: "Started 'New chat'" } });
     expect(c).toMatchObject({ conversation: "c1", working: false, sending: [] });
     // What was said while no chat was shown is not this chat's.
-    expect(c.extras.map((x) => x.text)).toEqual(["Started 'New conversation'"]);
+    expect(c.extras.map((x) => x.text)).toEqual(["Started 'New chat'"]);
     expect([...c.pictures.keys()]).toEqual([]);
   });
 
@@ -242,7 +265,7 @@ describe("the side panel's chat", () => {
   it("keeps words sent from none on their way when the first chat is shown before it has them", () => {
     let c = statused(sent(EMPTY, "/new"), taken("/new", null));
     c = sent(c, "Find the cheapest one");
-    c = shown(c, { conversation: "c1", title: "New conversation", messages: [], notice: { text: "Started 'New conversation'" } });
+    c = shown(c, { conversation: "c1", title: "New chat", messages: [], notice: { text: "Started 'New chat'" } });
     expect(c).toMatchObject({ conversation: "c1", working: true, sending: ["Find the cheapest one"] });
     // Never taken, they still come back to the box.
     expect(givenBack(c).unsent).toEqual([{ words: "Find the cheapest one" }]);
@@ -254,7 +277,7 @@ describe("the side panel's chat", () => {
     let c = statused(sent(EMPTY, "hi"), taken("hi", "z"));
     // None shown again on the way does not end the wait.
     c = shown(c, { conversation: null, title: "Chrome", messages: [] });
-    c = shown(c, { conversation: "z", title: "New conversation", messages: [] });
+    c = shown(c, { conversation: "z", title: "New chat", messages: [] });
     expect(c).toMatchObject({ conversation: "z", working: true, sending: ["hi"] });
   });
 
@@ -263,7 +286,7 @@ describe("the side panel's chat", () => {
     c = shown(c, { conversation: "w", title: "Trip", messages: [you("a"), kos("b")] });
     expect(c).toMatchObject({ conversation: "w", working: false, sending: [] });
     // Nor is a chat shown after the first one made from none.
-    c = shown(shown(sent(EMPTY, "hi"), { conversation: "z", title: "New conversation", messages: [] }), { conversation: "w", title: "Trip", messages: [] });
+    c = shown(shown(sent(EMPTY, "hi"), { conversation: "z", title: "New chat", messages: [] }), { conversation: "w", title: "Trip", messages: [] });
     expect(c.sending).toEqual([]);
   });
 

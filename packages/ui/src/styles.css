@@ -2635,6 +2635,8 @@ li:hover .chats-more,
   color: inherit;
   text-decoration: none;
 }
+/* A chat's row: sizes held to CHAT_ROW_LOOK (shared chatpieces.ts) by chathead.chrome.test.ts. */
+.chats-item { box-sizing: border-box; min-height: 32px; justify-content: center; }
 .chats-item:hover { background: var(--panel-2); }
 .chats-item.is-active { background: var(--accent-dim); }
 
@@ -3015,6 +3017,7 @@ li:hover .chats-more,
 .chats-composer textarea:focus { outline: none; border-color: var(--accent); }
 
 .chats-placeholder {
+  container-type: inline-size;
   flex: 1;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -3043,7 +3046,7 @@ li:hover .chats-more,
   /* The chat's header runs edge to edge, its line and its buttons with it. */
   .chats.is-narrow .chat-head { margin-inline: calc(-1 * var(--page-gutter)); }
   /* A phone's step for 15 px (kit ChatHead's --text-lg is 16 here). */
-  .chats.is-narrow .chat-head-line { font-size: var(--text-md); }
+  .chats.is-narrow :is(.chat-head-line, .chat-empty-line) { font-size: var(--text-md); }
   .chats.is-narrow .chats-view.is-leaving { z-index: 3; pointer-events: none; }
   /* Under the layer once it is in: out of a reader's and the Tab key's way, still scrolled where it was. */
   .chats.is-narrow.has-view > .chats-list { visibility: hidden; transition: visibility 0s linear 300ms; }
@@ -5439,22 +5442,6 @@ input[type="search"]::-webkit-search-decoration { display: none; -webkit-appeara
   width: min(32rem, 100%);
   text-align: center;
 }
-.chats-welcome-glyph {
-  width: 2.75rem;
-  height: 2.75rem;
-  display: grid;
-  place-items: center;
-  border-radius: var(--r-lg);
-  background: var(--accent);
-  color: var(--on-accent);
-  font-size: 1.35rem;
-}
-.chats-welcome-head {
-  display: flex;
-  flex-direction: column;
-  gap: 0.3rem;
-}
-.chats-welcome-title { margin: 0; color: var(--text); font-size: var(--text-2xl); font-weight: var(--title-weight); letter-spacing: -0.02em; }
 .chats-welcome-recent {
   width: 100%;
   display: flex;
@@ -5472,6 +5459,9 @@ input[type="search"]::-webkit-search-decoration { display: none; -webkit-appeara
   gap: 0.4rem;
 }
 .chats-welcome .hint { margin: 0; }
+/* New chat's things to ask stand on one line over a field narrower than they are, where the pane has the room; else they wrap in it. */
+.chats-welcome > .chat-empty { margin: 0; padding: 0 0 0.4rem; }
+@media (min-width: 861px) { .chats-welcome > .chat-empty { width: max-content; max-width: 100cqw; } }
 .chats-welcome-recent li { min-width: 0; max-width: 100%; }
 .chats-welcome-recent li > * { max-width: 100%; }
 /* A chat's chip on its own line, not in words: set at the chips' step rather than against the words around it. */
@@ -5564,6 +5554,8 @@ input[type="search"]::-webkit-search-decoration { display: none; -webkit-appeara
   gap: 0.5rem;
   padding: 0 0.5rem 0.5rem;
 }
+/* At the right edge whether or not the choices leave it room on their line. */
+.chats-welcome-actions > .btn { margin-left: auto; }
 .chats-welcome-kbd { color: var(--faint); font-size: var(--text-sm); }
 /* What Send does with what was typed: hand it to KOS, or force a chat or a
    project. Round holds round: inside the landing's round box the track and
@@ -6308,8 +6300,6 @@ input[type="search"]::-webkit-search-decoration { display: none; -webkit-appeara
 .unread-dot { display: inline-block; width: 0.45em; height: 0.45em; margin-left: 0.4em; border-radius: 50%; background: var(--accent); vertical-align: middle; }
 /* A face beside the three things that may be set about it. */
 .brand .blob { margin-right: 0.4rem; vertical-align: -0.2em; }
-/* The landing's badge was a star in an accent box; a face needs no box. */
-.chats-welcome-glyph:has(.blob) { width: auto; height: auto; background: none; box-shadow: none; }
 
 .chats-item-top .blob { align-self: center; }
 
@@ -8033,7 +8023,6 @@ img.ov-shape { object-fit: fill; }
 @media (max-width: 860px), (pointer: coarse) {
   .chats-item { justify-content: center; }
 }
-.chats-welcome--thread { margin: auto; padding-block: 1.5rem; }
 @media (pointer: coarse) {
   /* A rail group's head: its + a finger's box, the head as tall as it is. */
   .chats-group-head { padding-block: 0; }
@@ -8167,6 +8156,13 @@ img.ov-shape { object-fit: fill; }
   .chats-list .chats-item-top > :is(.chats-item-when, .chats-queued) { order: 5; }
   .chats-list .chats-item-top > .chats-lead:has(> .status-dot--read) { display: none; }
   .chats-list .chats-item:has(.status-dot--unread) .chats-item-title { font-weight: 600; }
+  /* Edge to edge with a hairline between, on the words' lines; none round the chat that is open, which is a fill. */
+  .chats-list .chats-item { min-height: 52px; }
+  .chats-list .chats-item-title { font-size: var(--text-lg); }
+  .chats-list ul { gap: 0; }
+  .chats-list li { position: relative; }
+  .chats-list li:has(.chats-item):not(:last-child)::after { content: ""; position: absolute; left: 0.5rem; right: 0.5rem; bottom: 0; height: 1px; background: var(--line); pointer-events: none; }
+  .chats-list li:is(:has(> .chats-item.is-active, > .chats-row > .chats-item.is-active), :has(+ li > .chats-item.is-active, + li > .chats-row > .chats-item.is-active))::after { content: none; }
 }
 
 /* —— a phone's chat: steps are quiet lines, not a wall of boxes ——

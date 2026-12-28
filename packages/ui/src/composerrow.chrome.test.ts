@@ -53,7 +53,7 @@ function Box({ dash, text, words, working, mic, hearing, auto, model, oneLine, m
   useAutoGrow(ref, text, 12, hearing);
   const area = (hint) => h("textarea", { ref, rows: 1, value: text, onChange: none, className: dash ? "hl-area" : undefined, placeholder: hint });
   return h("div", { className: dash ? "chats-composer composer" : "composer" }, h(MessageBox, {
-    hints: [usable ? "Message KOS" : "Not connected"], words, working, usable, sendable: text !== "", oneLine, onStop: none, onSend: none, onMode: none, over: note && h("p", { className: "voice-note" }, h("span", null, note)), plus: [{ label: "Commands", act: none }],
+    hints: ["Message KOS"], words, working, usable, sendable: text !== "", oneLine, onStop: none, onSend: none, onMode: none, over: note && h("p", { className: "voice-note" }, h("span", null, note)), plus: [{ label: "Commands", act: none }],
     mode: auto ? { mode: "auto", until: Date.now() + 27_630_000 } : { mode: "ask" },
     model: { name: model, brief: model.replace(/ with.*/, ""), choices: models ? [{ label: "Model", value: "1", onChange: none, options: Array.from({ length: models }, (_, i) => ({ value: String(i), label: "Model " + i })) }, { label: "Thinking", short: true, value: "", onChange: none, options: [{ value: "", label: "Usual" }] }] : [] },
     voice: { mic, on: mic !== "muted", end: none, take: none, sendable: Boolean(hearing), start: none, send: none, cancel: none, more: none, moreEnded: none, handsFree: { on: none, mute: none, unmute: none }, ...(hearing === undefined ? {} : { hearing: { before: "", words: hearing, waiting: "Listening…" } }) },

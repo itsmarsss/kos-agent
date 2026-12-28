@@ -1467,6 +1467,20 @@ button.status-chip:focus-visible { outline: 2px solid var(--accent); outline-off
 .status-chip--needs, .status-chip--warn { color: var(--warn); }
 .status-chip--failed { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 30%, transparent); }
 
+/* —— a chat with nothing in it (EmptyChat): sizes held to CHAT_EMPTY_LOOK (shared chatpieces.ts) by EmptyChat.test.tsx —— */
+.chat-empty { position: relative; display: flex; flex-direction: column; align-items: center; gap: 20px; margin: auto; padding: 24px 16px; max-width: 100%; box-sizing: border-box; }
+.chat-empty-line { margin: 0; color: var(--text); font-size: var(--text-lg); line-height: 20px; font-weight: 600; text-align: center; }
+.chat-empty-line[data-tone="warn"] { color: var(--warn); }
+.chat-empty-line[data-tone="muted"] { color: var(--muted); }
+.chat-empty-asks { display: flex; flex-direction: column; align-items: center; gap: 12px; max-width: 100%; }
+.chat-empty-ask { all: unset; position: relative; box-sizing: border-box; max-width: 100%; height: 32px; padding: 0 14px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel-2); color: var(--text); font-size: var(--text-md); line-height: 30px; white-space: nowrap; overflow: hidden; overflow: clip visible; text-overflow: ellipsis; cursor: pointer; transition: background var(--hover, 140ms ease-out), border-color var(--hover, 140ms ease-out); }
+/* What a press finds, however small it is drawn. */
+.chat-empty-ask::after { content: ""; position: absolute; top: 50%; left: 50%; width: calc(100% + 2px); height: 44px; transform: translate(-50%, -50%); }
+.chat-empty-ask:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (hover: hover) { .chat-empty-ask:hover { border-color: var(--line-strong); background: color-mix(in srgb, var(--line) 70%, transparent); } }
+/* One line of them where there is the room: a desk. */
+@media (min-width: 861px) { .chat-empty-asks { flex-flow: row wrap; justify-content: center; } }
+
 /* —— a chat's header (ChatHead): sizes held to CHAT_HEAD_LOOK (shared chatpieces.ts) by ChatHead.test.tsx —— */
 .chat-head { position: relative; z-index: 6; display: flex; align-items: center; flex: none; box-sizing: border-box; min-width: 0; height: 56px; padding: 0 4px 0 16px; border-bottom: 1px solid var(--line); background: var(--bg); }
 /* A menu or a back before the face stands where a button at the other end does. */

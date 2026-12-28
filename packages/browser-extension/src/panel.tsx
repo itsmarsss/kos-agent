@@ -1,5 +1,5 @@
-import { askRisk, briefModel, CHAT_HEAD_WORDS, KOS_SEED, timeMarks, writeRef, type AskView, type ChatMode } from "@kos/shared";
-import { AskCard, type BoxModel, BrowserRecognizer, browserSpeech, CalendarIcon, ChatHead, ChatHeadButton, ChevronDown, Chips, Collapse, ComposeIcon, COMPOSER_ROWS, Countdown, ease, Elapsed, Face, GlobeIcon, HandIcon, HEARD_MARK_ID, type HeardHow, KEPT_IN, keptInChat, Markdown, MessageBox, MessageTime, PageIcon, Pill, pointerMoved, QuoteLine, type Recognizer, showWaiting, spring, StepPicture, StepsIcon, StepTime, type Stopping, stoppingWords, TimeLine, type Tone, useAutoGrow, useBoxVoice, useDismiss, useHeardBox, useOverlayScroll, useStopping, useTimeReveal, wordsIn, VOICE_WORDS, VoiceNote, type Words, WorkingDots } from "@kos/kit";
+import { askRisk, briefModel, CHAT_ASKS, CHAT_HEAD_WORDS, chatAgeSaid, KOS_SEED, startsChat, timeMarks, writeRef, type AskView, type ChatLink, type ChatMode } from "@kos/shared";
+import { AskCard, type BoxModel, BrowserRecognizer, browserSpeech, CalendarIcon, ChatHead, ChatHeadButton, CHAT_LINE_ID, ChevronDown, Chips, Collapse, ComposeIcon, COMPOSER_ROWS, Countdown, ease, Elapsed, EmptyChat, Face, GlobeIcon, HandIcon, HEARD_MARK_ID, type HeardHow, KEPT_IN, keptInChat, Markdown, MessageBox, MessageTime, PageIcon, Pill, pointerMoved, QuoteLine, type Recognizer, showWaiting, spring, StepPicture, StepsIcon, StepTime, type Stopping, stoppingWords, TimeLine, type Tone, useAutoGrow, useBoxVoice, useDismiss, useHeardBox, useOverlayScroll, useStopping, useTimeReveal, wordsIn, VOICE_WORDS, VoiceNote, When, type Words, WorkingDots } from "@kos/kit";
 import { AnimatePresence, LazyMotion, MotionConfig, domMax, m } from "motion/react";
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode, type RefObject } from "react";
 import { flushSync } from "react-dom";
@@ -76,7 +76,6 @@ type BoxTurn = { box: string } & ({ words: Words; n: number } | { gone: string }
 
 const NOT_TAKEN = "KOS did not take that. It may be an older KOS without the side panel, or not reachable now; your words are back in the box.";
 
-const NEW = /^\/new\b/;
 /** The chat's commands that show another chat. */
 const MOVES = /^\/(new|switch|fork|agent|archive|here|project)\b/;
 /** The header's first line while the owner has KOS paused in this Chrome. */
@@ -280,7 +279,7 @@ function useChat(windowId: number | undefined, online: boolean): {
           const { conversation, title, lines, sending } = now.current;
           if (conversation !== null) titles.current.set(boxOf(chosen.current, conversation), title);
           // The chat asked for, or the answer to a /new that showed no other: none is being made.
-          if (conversation !== was || NEW.test(String((message["notice"] as { said?: string } | undefined)?.said ?? ""))) setMaking(false);
+          if (conversation !== was || startsChat(String((message["notice"] as { said?: string } | undefined)?.said ?? ""))) setMaking(false);
           const { gone } = message;
           if (typeof gone === "string" && gone !== conversation) turn({ box: sight(), gone: boxOf(chosen.current, gone) });
           for (const late of went.current.shown(conversation, lines.filter((l) => l.role === "you"))) turn({ box: boxFor(late.chat), had: late.n });
@@ -294,7 +293,7 @@ function useChat(windowId: number | undefined, online: boolean): {
           if (typeof error === "string") {
             // Said again, as KOS did not hear that these words are back: they are in the box, or the owner has moved them on.
             if (typeof id === "string" && message["elsewhere"] !== true && !went.current.first(id)) return;
-            if (NEW.test(String(said ?? "")) || (message["gone"] === true && about === null)) setMaking(false);
+            if (startsChat(String(said ?? "")) || (message["gone"] === true && about === null)) setMaking(false);
             const one = message["elsewhere"] === true ? undefined : went.current.back(about, said);
             if (one && strayedBack(one, message)) return waitOn();
             // In their box already, KOS not having answered in time: only why, and the box of a chat that is gone.
@@ -455,7 +454,7 @@ function useChat(windowId: number | undefined, online: boolean): {
       // Heard while KOS worked this Chrome says that too: KOS taints the turn that takes it, as with a page's text.
       const how = heard ? { voice: true, ...(heard.duringSession ? { duringSession: true } : {}), ...(heard.byHand ? { hand: true } : {}), ...(heard.at ? { heardAt: heard.at } : {}) } : { typed: true };
       say({ type: "send", ...(chosen.current ? { kos: chosen.current } : {}), ...how, ...named, text: said, ...(about ? { quote: { text: about.text } } : {}) });
-      if (!heard && NEW.test(said)) setMaking(true);
+      if (!heard && startsChat(said)) setMaking(true);
     },
     [say],
   );
@@ -528,7 +527,7 @@ function useChat(windowId: number | undefined, online: boolean): {
     const at = outbox.current.findIndex((x) => x.message["type"] === "send" && x.message["text"] === said);
     outbox.current = outbox.current.filter((_, i) => i !== at);
     if (chat === null || chat === now.current.conversation) setChat((c) => notSent(c, said));
-    if (!mark && NEW.test(said)) setMaking(false);
+    if (!mark && startsChat(said)) setMaking(false);
     if (!mark && said === "/new") return setError(why);
     keepIn(chat, words, n, why);
   }
@@ -706,12 +705,13 @@ function Panel(): ReactElement {
         }
       : undefined;
   const pausedLine = pausedHere && online && !silent;
+  const link: ChatLink = !state ? "connecting" : !state.kos.length ? "unpaired" : silent && online ? "silent" : chatLink(k);
   const several = state !== undefined && state.kos.length > 1;
   return (
     <div className="panel">
       <div className="panel-chat" inert={calendar && !!calendarOf}>
       <ChatHead
-        state={{ link: !state ? "connecting" : !state.kos.length ? "unpaired" : silent && online ? "silent" : chatLink(k), working: chat.working, waiting, held, outside: chat.outside }}
+        state={{ link, working: chat.working, waiting, held, outside: chat.outside }}
         name={chat.conversation ? chat.title : CHAT_HEAD_WORDS.newChat}
         face={{ drawing: k?.face }}
         who={(line, tone) => {
@@ -755,7 +755,7 @@ function Panel(): ReactElement {
         <>
           <Stopped.Provider value={stopFlag.stopping}>
           <Pictures.Provider value={{ cache: chat.pictures, hidden: state?.settings.hiddenSites ?? [] }}>
-            <Thread chat={chat} online={online} send={sendOn} answer={answer} reads={reads} answerRead={answerRead} quotes={quotes} held={held} paused={pausedHere} say={say} />
+            <Thread chat={chat} link={link} read={shownOnce} face={k?.face} send={sendOn} answer={answer} reads={reads} answerRead={answerRead} quotes={quotes} held={held} paused={pausedHere} say={say} />
           </Pictures.Provider>
           </Stopped.Provider>
           <AnimatePresence>
@@ -948,29 +948,21 @@ function ChatSwitcher({ anchor, chats, current, pick, close }: { anchor: RefObje
     <m.div ref={own} className="switcher" initial={{ opacity: 0, y: -6, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: -6, scale: 0.98 }} transition={ease}>
       <button type="button" className="switcher-row switcher-new" onClick={() => pick(null)}>
         <ComposeIcon size={13} title="" />
-        <span>New chat</span>
+        <span>{CHAT_HEAD_WORDS.newChat}</span>
       </button>
       {(chats?.length ?? 0) > 8 && <input className="switcher-find" type="text" placeholder="Find a chat" value={q} autoFocus onChange={(e) => setQ(e.target.value)} />}
       <div className="switcher-list">
         {!chats?.length && <p className="hint switcher-empty">{chats ? CHAT_HEAD_WORDS.noChats : CHAT_HEAD_WORDS.loadingChats}</p>}
+        {chats && chats.length > 0 && !shown.length && <p className="hint switcher-empty">None</p>}
         {shown.map((c) => (
-          <button key={c.id} type="button" className="switcher-row" aria-current={c.id === current || undefined} onClick={() => pick(c.id)}>
+          <button key={c.id} type="button" className="switcher-row" aria-label={`${c.title}, ${chatAgeSaid(c.updatedAt)}`} aria-current={c.id === current || undefined} onClick={() => pick(c.id)}>
             <span className="switcher-title">{c.title}</span>
-            <span className="switcher-when">{when(c.updatedAt)}</span>
+            <span className="switcher-when"><When at={c.updatedAt} say="age" /></span>
           </button>
         ))}
       </div>
     </m.div>
   );
-}
-
-/** A time as the chats list says it: now, minutes, hours, days. */
-function when(at: number, now = Date.now()): string {
-  const m = Math.round((now - at) / 60_000);
-  if (m < 1) return "now";
-  if (m < 60) return `${m}m`;
-  if (m < 24 * 60) return `${Math.round(m / 60)}h`;
-  return `${Math.round(m / (24 * 60))}d`;
 }
 
 /** A KOS that is on and never showed the chat: one from before the side panel. */
@@ -994,12 +986,12 @@ function Unpaired(): ReactElement {
   );
 }
 
-const SUGGESTIONS = ["Summarize this page", "What should I know here?", "Find the important parts"];
-
 /** The chat: each exchange, then what came with it, then what is waiting on the owner. */
 function Thread({
   chat,
-  online,
+  link,
+  read,
+  face,
   send,
   answer,
   reads,
@@ -1010,7 +1002,11 @@ function Thread({
   say,
 }: {
   chat: Chat;
-  online: boolean;
+  link: ChatLink;
+  /** KOS has shown the chat: before that it is not known to be empty. */
+  read: boolean;
+  /** KOS's face as it is drawn on this KOS. */
+  face: KosState["face"];
   send: (t: string) => void;
   answer: (m: Record<string, unknown>) => void;
   reads: ReadAsk[];
@@ -1040,6 +1036,11 @@ function Thread({
     room.observe(el);
     return () => room.disconnect();
   }, []);
+  /** A thing to ask goes as it is, and the cursor to the box, for what comes next. */
+  const ask = (words: string): void => {
+    send(words);
+    document.querySelector<HTMLTextAreaElement>(".composer textarea")?.focus();
+  };
   const empty = !chat.lines.length && !chat.sending.length && !chat.extras.length;
   const items: ReactNode[] = [];
   let seen = 0;
@@ -1080,22 +1081,10 @@ function Thread({
         pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
       }}
     >
-      {empty ? (
-        <m.div className="empty-state" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={ease}>
-          <p className="hint">{paused ? "KOS sees no page while it is paused here." : "Ask about this page, or have KOS do something in it. It asks before it works here."}</p>
-          {online && !paused && (
-            <div className="suggest">
-              {SUGGESTIONS.map((s) => (
-                <button key={s} type="button" className="btn btn--sm" onClick={() => send(s)}>
-                  {s}
-                </button>
-              ))}
-            </div>
-          )}
-        </m.div>
-      ) : (
-        <AnimatePresence initial={false}>{items}</AnimatePresence>
-      )}
+      <AnimatePresence mode="popLayout">
+        {empty && <EmptyChat key="empty" link={link} said asks={paused || !read || chat.running ? [] : CHAT_ASKS.chrome} onAsk={ask} face={{ drawing: face }} mood={paused ? "asleep" : undefined} />}
+      </AnimatePresence>
+      {!empty && <AnimatePresence initial={false}>{items}</AnimatePresence>}
       {/* At the foot for as long as the turn runs, whatever came last: words
           after the steps are not the end of the work. Gone the moment it ends,
           as the dashboard's is, not faded out over the answer. */}
@@ -1669,7 +1658,7 @@ function Composer({
           { label: "Mention", keys: "@", act: () => typeIn("@") },
         ]}
         voice={mic.voice}
-        hints={online ? [mic.hint ?? (quoting ? "Ask about the selection" : "Message KOS"), "Message"] : ["Not connected"]}
+        hints={[mic.hint ?? (quoting ? "Ask about the selection" : "Message KOS"), "Message"]}
       >
         {(hint) => (
         <textarea
@@ -1677,7 +1666,7 @@ function Composer({
           rows={1}
           value={text}
           placeholder={hint}
-          aria-describedby={draft.mark ? HEARD_MARK_ID : undefined}
+          aria-describedby={[!online && CHAT_LINE_ID, draft.mark && HEARD_MARK_ID].filter(Boolean).join(" ") || undefined}
           onChange={(e) => {
             mic.machine?.clearNote();
             setReturned("");

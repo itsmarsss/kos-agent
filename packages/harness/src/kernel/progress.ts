@@ -38,6 +38,8 @@ export type ProgressEvent =
       from?: string;
       /** The waiting row those words were, when they waited behind another turn. */
       pendingId?: number;
+      /** The id they were sent with, under who sent them. */
+      mid?: string;
       /** When it began, epoch ms; stamped by the bus when the sender leaves it out. */
       at?: number;
     }
@@ -118,6 +120,8 @@ export type ProgressEvent =
       kind: "heard";
       conversationId: string;
       said: string;
+      /** The id they were sent with, under who sent them. */
+      mid?: string;
       /** The waiting row the words were, so a surface showing it queued knows it is taken. */
       pendingId?: number;
       from?: string;

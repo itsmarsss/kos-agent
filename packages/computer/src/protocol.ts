@@ -222,13 +222,16 @@ export type Method =
  * What KOS says to a Chrome's side panel, outside any session: the chat as it
  * stands, the turn's steps as they happen, an approval to decide there, the
  * chats it may switch to and the models it may answer with, and the page
- * beside the panel, read when the chat asks.
+ * beside the panel, read when the chat asks. `chat.show` carries `running:
+ * true` while a turn runs in the chat it shows, and is without it otherwise,
+ * or from an older KOS: the turn itself is told right after.
  */
 export type PanelMethod =
   | "chat.show"
   | "chat.status"
   | "chat.ask"
   | "chat.settled"
+  | "chat.standing"
   | "chat.chats"
   | "chat.models"
   | "chat.mentions"
