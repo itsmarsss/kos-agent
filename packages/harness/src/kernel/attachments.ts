@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import { IMAGE_MAX_BYTES, forModel, imageTypeOf } from "../files/images.js";
 import { officeKindOf, officeNote, officeText } from "../files/office.js";
 import { pdfPages, pdfText } from "../files/pdftext.js";
@@ -25,7 +27,12 @@ export interface Attachment {
   path?: string;
   /** The type it was sent with, where `data` is no longer the file but what a model takes of it. */
   sentAs?: string;
+  /** A hash of it as it was sent, beside `sentAs`: what is kept at `path` may have been changed since. */
+  sum?: string;
 }
+
+/** A file's bytes as one hash. */
+export const sumOf = (bytes: Buffer): string => createHash("sha256").update(bytes).digest("base64url");
 
 /** A file kept from a message's attachments: what it was called, and where it now lives in the workspace. */
 export interface KeptFile {
@@ -192,7 +199,9 @@ function asText(file: Attachment, text: string): Attachment {
 
 /** What a model takes in a file's place. One replayed was made so before, and keeps the type it was first sent with. */
 function madeOf(file: Attachment, mediaType: string, data: string): Attachment {
-  return { name: file.name, mediaType, data, ...(file.path ? { path: file.path } : {}), sentAs: file.sentAs ?? file.mediaType };
+  const { name, path, sum } = file;
+  const sent = file.sentAs === undefined ? { sentAs: file.mediaType, sum: sumOf(Buffer.from(file.data, "base64")) } : { sentAs: file.sentAs, ...(sum ? { sum } : {}) };
+  return { name, mediaType, data, ...(path ? { path } : {}), ...sent };
 }
 
 export function isTextual(mediaType: string, name: string): boolean {

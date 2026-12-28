@@ -57,6 +57,10 @@ describe.each(["api", "sdk"] as const)("a chat's history changed, on the %s engi
           return { content: [{ type: "text", text: "They grow herbs." }], stopReason: "end_turn", usage, model: "stub" };
         }
         if (last.content.some((b) => b.type === "text" && b.text === "run the risky one")) return { content: [{ type: "tool_use", id: "t1", name: "danger.run", input: {} }], stopReason: "tool_use", usage, model: "stub" };
+        if (says(last).endsWith("wipe the lot")) {
+          asking = (req.tools ?? []).map((t) => t.name).sort();
+          return { content: [{ type: "tool_use", id: "t1", name: "memory.wipe", input: {} }], stopReason: "tool_use", usage, model: "stub" };
+        }
         const text = await turn(says(last), last.content.flatMap((b) => (b.type === "image" ? [b.data] : [])), req.tools ?? []);
         return { content: [{ type: "text", text }], stopReason: "end_turn", usage, model: "stub" };
       },
@@ -79,6 +83,8 @@ describe.each(["api", "sdk"] as const)("a chat's history changed, on the %s engi
   });
 
   let summarised = "";
+  /** The tools of the last turn that asked. */
+  let asking: string[] = [];
   const command = (text: string): Promise<string> => kernel.runCommandIn(chat, kernel.profile.ownerId, text).then((r) => r!.reply);
   const SUMMARY = "[Earlier in this conversation]\n\nThey grow herbs.";
   const aside = (): string[] => kernel.sessions.earlier(chat).flatMap((e) => e.messages.map(says).filter((s) => !s.startsWith("tool_")));
@@ -338,6 +344,62 @@ describe.each(["api", "sdk"] as const)("a chat's history changed, on the %s engi
     expect(await decide([{ conversationId: `cron:${job.id}`, owner: false, attended: false, job: job.id }], "approve")).toEqual(run);
   });
 
+  if (engine === "api")
+    it("gives a turn carried on what the one that asked had, and never more", async () => {
+      const ownerId = kernel.profile.ownerId;
+      kernel.registry.register({ name: "memory.wipe", description: "d", inputSchema: { type: "object" } }, () => "cleared", { floor: "risky", detached: "runs" });
+      const { slug } = kernel.standUpProject({ name: "Bakery", type: "project" });
+      const own = (await kernel.handleChannelTurn({ text: "hello", userId: ownerId, channel: "phone" })).conversationId;
+      const yes = async (...ids: number[]): Promise<string[]> => {
+        const n = sent.length;
+        for (const id of ids) await kernel.approve(id, undefined, { surface: "dashboard" });
+        expect(sent).toHaveLength(n + 1);
+        return sent.at(-1)!.tools;
+      };
+      /** An ask of a turn begun so, asked again once that turn is gone; and the tools it had. */
+      const held = async (begin: () => Promise<unknown>): Promise<{ id: number; had: string[] }> => {
+        const over = begin();
+        const ask = await vi.waitFor(() => {
+          expect(kernel.approvals.pending()).toHaveLength(1);
+          return kernel.approvals.pending()[0]!;
+        });
+        const had = asking;
+        await kernel.deny(ask.id, undefined, { surface: "dashboard" });
+        await over;
+        await vi.waitFor(() => expect(kernel.busyConversations()).toEqual([]));
+        return { id: ask.id, had };
+      };
+      const again = ({ id }: { id: number }): number => kernel.approvals.again(id)!.id;
+      const passedOn = (id: string) => () => kernel.dispatchTo(id, "wipe the lot", chat, { attended: false, owner: false });
+      const said = () => kernel.handleChannelTurn({ text: "wipe the lot", userId: ownerId, channel: "phone" });
+
+      const theirs = await held(passedOn(own));
+      expect(theirs.had).not.toContain("chats.create");
+      expect(await yes(again(theirs))).toEqual(theirs.had);
+      const mine = await held(said);
+      expect(mine.had).toContain("chats.create");
+      expect(await yes(again(mine))).toEqual(mine.had);
+      // Decided together, what both had.
+      expect(await yes(again(theirs), again(mine))).toEqual(theirs.had);
+      expect(await yes(again(mine), again(theirs))).toEqual(theirs.had);
+      // One from before this was kept.
+      const old = kernel.approvals.enqueue({ tool: "memory.wipe", args: {}, riskTier: "risky", conversationId: own, owner: true, attended: true });
+      expect(await yes(old.id)).toEqual(theirs.had);
+
+      for (const [id, first] of [[orchestratorId(ownerId), () => kernel.handleOrchestratorTurn("wipe the lot", { owner: true })], [`project:${slug}`, () => kernel.handleProjectTurn(slug, "wipe the lot", { owner: true })]] as const)
+        for (const begin of [first, passedOn(id)]) {
+          const ask = await held(begin);
+          expect(ask.had).toContain("chats.create");
+          expect(await yes(again(ask))).toEqual(ask.had);
+        }
+
+      // A schedule's, its job gone since.
+      const job = kernel.crons.create({ name: "nightly", schedule: "0 3 * * *", type: "self_prompt", prompt: "wipe the lot", enabled: true, toolAllow: ["memory"] });
+      const run = await held(() => (kernel as unknown as { runJobTurn: (p: string, j: typeof job) => Promise<unknown> }).runJobTurn("wipe the lot", job));
+      kernel.crons.delete(job.id);
+      expect(await yes(again(run))).toEqual(run.had);
+    });
+
   it("names a file it came with as kept only while it is", async () => {
     mkdirSync(join(kernel.workspace.root, "uploads"), { recursive: true });
     writeFileSync(join(kernel.workspace.root, "uploads/cat.png"), "x");
@@ -480,6 +542,51 @@ describe.each(["api", "sdk"] as const)("a chat's history changed, on the %s engi
       expect(sent).toHaveLength(2);
       await again("then", {}, "and dill");
       expect(spoken()).toEqual(["plant basil", "answer 1", "and dill", "answer 3"]);
+    });
+
+    it("lists a copy once its words stand in it, and removes a failed one only as it was made", async () => {
+      const made = chats();
+      const bare = () => kernel.conversations.bareOnes().map((c) => c.id);
+      const first = gathering();
+      const copy = kernel.rewind(chat, 1, { owner: true, text: "and dill", forkTitle: "" });
+      await first.begun;
+      expect([bare().length, chats()]).toEqual([1, made]);
+      first.go();
+      await copy;
+      expect([bare().length, chats()]).toEqual([0, made + 1]);
+
+      const next = gathering();
+      const failed = expect(kernel.rewind(chat, 1, { owner: true, text: "and sage", forkTitle: "" })).rejects.toThrow("the index is gone");
+      await next.begun;
+      const [id] = bare();
+      kernel.sessions.set(id!, [...kernel.sessions.get(id!), { role: "user", content: [{ type: "text", text: "and thyme" }] }]);
+      next.fail();
+      await failed;
+      expect([spoken(id).at(-1), bare().length, chats()]).toEqual(["and thyme", 0, made + 2]);
+    });
+
+    it("removes at the next start a copy the words never reached", async () => {
+      const made = chats();
+      const { begun } = gathering();
+      void kernel.rewind(chat, 1, { owner: true, text: "and dill", forkTitle: "" }).catch(() => undefined);
+      await begun;
+      const { id } = kernel.conversations.bareOnes()[0]!;
+      const written = kernel.conversations.create({ userId: kernel.profile.ownerId, title: "Written in" }).id;
+      kernel.conversations.bare(written, "as it was made");
+      kernel.close();
+      kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), chrome: { exists: () => false } });
+      expect(chats()).toBe(made);
+      kernel.markInterrupted();
+      expect([kernel.conversations.get(id), kernel.sessions.get(id), kernel.conversations.bareOnes()]).toEqual([undefined, [], []]);
+      expect([chats(), kernel.conversations.get(written)?.title]).toEqual([made + 1, "Written in"]);
+    });
+
+    it("claims nothing of the chat when it cannot begin", async () => {
+      vi.spyOn(kernel, "handleMessage").mockImplementationOnce(() => {
+        throw new Error("no");
+      });
+      await expect(kernel.rewind(chat, 1, { owner: true, text: "and dill" })).rejects.toThrow("no");
+      expect(await command("/compact")).not.toContain("dropped the summary");
     });
 
     it("keeps a summary asked for before it or during it from bringing back what it replaced", async () => {

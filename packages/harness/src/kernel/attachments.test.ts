@@ -4,7 +4,7 @@ import { PICTURES } from "../files/images.fixture.js";
 import { imageTypeOf } from "../files/images.js";
 import { pdfOf } from "../files/pdf.fixture.js";
 import { toPdf } from "../tools/pdf.js";
-import { DOCUMENT_MAX_BYTES, FILE_MAX_BYTES, attachmentBlocks, isReadable, parseAttachments, readAttachments } from "./attachments.js";
+import { DOCUMENT_MAX_BYTES, FILE_MAX_BYTES, attachmentBlocks, isReadable, parseAttachments, readAttachments, sumOf } from "./attachments.js";
 
 const b64 = (s: string): string => Buffer.from(s, "utf8").toString("base64");
 const MB = 1024 * 1024;
@@ -18,7 +18,7 @@ describe("readAttachments", () => {
     const pdf = toPdf([{ item: "kettle", price: "42" }], "Shopping").toString("base64");
     const picture = { name: "a.png", mediaType: "image/png", data: PICTURES["image/png"] };
     const out = await readAttachments([{ name: "bill.pdf", mediaType: "application/pdf", data: pdf }, picture, { name: "scan.PDF", mediaType: "", data: pdf }]);
-    expect(out[1]).toEqual({ ...picture, sentAs: "image/png" });
+    expect(out[1]).toEqual({ ...picture, sentAs: "image/png", sum: sumOf(Buffer.from(picture.data, "base64")) });
     expect(out[0]).toMatchObject({ name: "bill.pdf", mediaType: "text/plain" });
     const text = Buffer.from(out[0]!.data, "base64").toString("utf8");
     expect(text.startsWith("[bill.pdf: 1 page]\n")).toBe(true);
@@ -96,7 +96,7 @@ describe("pictures at the door", () => {
       { name: "IMG_1.heic", mediaType: "image/heic", data: PICTURES["image/png"] },
       { name: "scan", mediaType: "application/octet-stream", data: PICTURES["image/tiff"] },
     ]);
-    expect(fake).toEqual({ name: "IMG_1.heic", mediaType: "image/png", data: PICTURES["image/png"], sentAs: "image/heic" });
+    expect(fake).toEqual({ name: "IMG_1.heic", mediaType: "image/png", data: PICTURES["image/png"], sentAs: "image/heic", sum: sumOf(Buffer.from(PICTURES["image/png"], "base64")) });
     expect(untyped!.mediaType === "image/png" || untyped!.mediaType === "image/jpeg").toBe(true);
   });
 

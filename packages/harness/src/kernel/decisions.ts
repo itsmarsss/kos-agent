@@ -1,6 +1,6 @@
 import { fullAccessElsewhere, PRIVATE_TOOLS, SERVER_TRUST, summarizeAction, toolWords, typedVia, usesSecret, type ActionHome, type AskDetached, type DecidedVia, type LapseVia } from "@kos/shared";
 
-import type { DecidedHow, PendingAction } from "../ops/approvals.js";
+import type { DecidedHow, PendingAction, TurnReach } from "../ops/approvals.js";
 import type { PermissionContext } from "../ops/permissions.js";
 import { SHARED_LANE } from "../ops/queue.js";
 import type { ToolRisk } from "../risk/tiers.js";
@@ -300,6 +300,8 @@ export interface ResumeOptions {
   job?: number;
   /** The guest's room, when a guest's words started a turn that asked: carried on under it, with their tools. */
   guest?: GuestOrigin;
+  /** What the turns that asked were given, each ask's; null for one from before that was kept. */
+  reaches: (TurnReach | null)[];
 }
 
 export class Decisions {
@@ -313,7 +315,7 @@ export class Decisions {
    * outcomes are held and the chat resumes once, when the last is decided,
    * told everything that was decided.
    */
-  private readonly held = new Map<string, { lines: string[]; taint: Taint; guest?: GuestOrigin }>();
+  private readonly held = new Map<string, { lines: string[]; taint: Taint; reaches: (TurnReach | null)[]; guest?: GuestOrigin }>();
 
   /** The other pending actions of the same conversation, by id. */
   private siblingsWaiting(conversationId: string | null, id: number): number[] {
@@ -331,11 +333,12 @@ export class Decisions {
     return taint;
   }
 
-  /** Hold an outcome, what its call read and the guest who asked, until the chat's last ask is decided. */
-  private hold(sessionId: string, outcome: string, taint: Taint, guest: GuestOrigin | null): void {
-    const held = this.held.get(sessionId) ?? { lines: [], taint: new Taint() };
+  /** Hold an outcome, what its call read, and who asked with what reach, until the chat's last ask is decided. */
+  private hold(sessionId: string, outcome: string, taint: Taint, { guest, reach }: PendingAction): void {
+    const held = this.held.get(sessionId) ?? { lines: [], taint: new Taint(), reaches: [] };
     held.lines.push(outcome);
     held.taint.join(taint);
+    held.reaches.push(reach);
     if (guest) held.guest = guest;
     this.held.set(sessionId, held);
     this.deps.onHeld?.(sessionId);
@@ -343,8 +346,9 @@ export class Decisions {
 
   /** Tells the chat, once the last of its asks is decided, and carries its turn on. */
   private async resume(sessionId: string, userId: string, action: PendingAction, outcome: string, taint: Taint): Promise<string> {
-    const guest = action.guest ?? this.held.get(sessionId)?.guest;
-    const opts: ResumeOptions = { sessionId, userId, origin: "system", ...(action.attended ? {} : { unattended: true }), taint, ...(action.job != null ? { job: action.job } : {}), ...(guest ? { guest } : {}) };
+    const held = this.held.get(sessionId);
+    const guest = action.guest ?? held?.guest;
+    const opts: ResumeOptions = { sessionId, userId, origin: "system", reaches: [...(held?.reaches ?? []), action.reach], ...(action.attended ? {} : { unattended: true }), taint, ...(action.job != null ? { job: action.job } : {}), ...(guest ? { guest } : {}) };
     return (await this.deps.handleMessage(this.resumeText(sessionId, outcome, taint), opts)).reply;
   }
 
@@ -553,7 +557,7 @@ export class Decisions {
     const outcome = decidedLine(id, action.tool, action.args, { approved: true, isError: result.isError, result: result.content }, this.whereOf(action.conversationId));
     const waiting = this.siblingsWaiting(action.conversationId, id);
     if (waiting.length > 0) {
-      this.hold(sessionId, outcome, taint, action.guest);
+      this.hold(sessionId, outcome, taint, action);
       return done({ ok: true, message: `${result.content} ${this.stillWaiting(waiting)}`, isError: result.isError, waiting });
     }
     let reply: string | undefined;
@@ -584,7 +588,7 @@ export class Decisions {
     const outcome = decidedLine(id, denied.tool, denied.args, { approved: false }, this.whereOf(denied.conversationId));
     const waiting = this.siblingsWaiting(denied.conversationId, id);
     if (waiting.length > 0) {
-      this.hold(sessionId, outcome, taint, denied.guest);
+      this.hold(sessionId, outcome, taint, denied);
       return { ok: true, message: `Denied @approval:${id}. ${this.stillWaiting(waiting)}`, waiting };
     }
     let reply: string | undefined;

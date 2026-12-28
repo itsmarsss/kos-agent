@@ -85,7 +85,7 @@ import { applyResolution, describeReview } from "../memory/resolve.js";
 import type { ReviewItem } from "../memory/review.js";
 import { parseFaceLook, ROLE_NAME, type Role, type RoleRecord } from "../agents/roles.js";
 import type { BlobJob } from "../tools/agents.js";
-import { saidText, type MessageOrigin, type ModelMessage } from "../models/types.js";
+import { saidText, type MessageOrigin, type ModelMessage, type Quote } from "../models/types.js";
 import { mayRead, oddGrantTags } from "../memory/callers.js";
 import { FORGET_HOLD_MS, GLOBAL_SCOPE, normalizeKey, RenameError, TAG_LONGEST, TAGS_MOST, tagOk, callerScope, type Fact } from "../memory/facts.js";
 import { MODULES_KEY, parseModuleSettings, pinModule, readWorkspaceModules, repinModule, runnableModules, withModuleEnabled, type ModulePin } from "../modules/workspace.js";
@@ -124,6 +124,7 @@ import { RETENTION_DEFAULTS, RETENTION_KEY, cronSessionId, historySize, pictures
 /** Where the owner's home arrangement lives. */
 export const HOME_LAYOUT_KEY = "home.layout";
 import { saveProfile } from "./profile.js";
+import { quoteOf } from "./origin.js";
 import { isInside, isWritableKey, WRITABLE_SETTINGS } from "../secrets/envfile.js";
 import { keyStoreOf, KeyStoreError, maskedKeys, saveSettingsKeys } from "../secrets/keystore.js";
 import type { Verifiers } from "../secrets/verifiers.js";
@@ -801,9 +802,9 @@ const STANDINGS_MAX = 50;
  * root, or any other (a blob's, a chat's). Only the owner holds the API, from
  * the dashboard, the extension or a device, so these are their own words.
  */
-async function ownerTurn(kernel: Kernel, sessionId: string, text: string, { userId = kernel.profile.ownerId, attachments, tainted, replyNote, live, heard, mid, takesBack }: { userId?: string; attachments?: ReturnType<typeof parseAttachments>; tainted?: TaintSource[]; replyNote?: { artifact: string; note: number }; live?: boolean; heard?: HeardHow | undefined; mid?: string | undefined; takesBack?: boolean } = {}): ReturnType<Kernel["handleMessage"]> {
+async function ownerTurn(kernel: Kernel, sessionId: string, text: string, { userId = kernel.profile.ownerId, attachments, quote, tainted, replyNote, live, heard, mid, takesBack }: { userId?: string; attachments?: ReturnType<typeof parseAttachments>; quote?: Quote | undefined; tainted?: TaintSource[]; replyNote?: { artifact: string; note: number }; live?: boolean; heard?: HeardHow | undefined; mid?: string | undefined; takesBack?: boolean } = {}): ReturnType<Kernel["handleMessage"]> {
   // Asked to be live, a thread still goes through its own door: a project's and KOS's own are run as theirs, never as a plain chat.
-  const extra = { ...(attachments ? { attachments } : {}), ...(tainted?.length ? { tainted } : {}), ...(replyNote ? { replyNote } : {}), ...(live ? { live: true } : {}), ...(takesBack ? { takesBack: true } : {}), ...(mid !== undefined ? { mid } : {}), ...heard };
+  const extra = { ...(attachments ? { attachments } : {}), ...(quote ? { quote } : {}), ...(tainted?.length ? { tainted } : {}), ...(replyNote ? { replyNote } : {}), ...(live ? { live: true } : {}), ...(takesBack ? { takesBack: true } : {}), ...(mid !== undefined ? { mid } : {}), ...heard };
   if (sessionId.startsWith("project:")) return kernel.handleProjectTurn(sessionId.slice("project:".length), text, { channel: "dashboard", ...extra, owner: true });
   if (sessionId === orchestratorId(kernel.profile.ownerId)) return kernel.handleOrchestratorTurn(text, { channel: "dashboard", ...extra, owner: true });
   return kernel.handleMessage(text, { sessionId, userId, ...extra, owner: true });
@@ -2457,7 +2458,7 @@ export async function handleApiRequest(
       // Words a microphone heard are never one, whatever they begin with.
       const heard = heardIn(kernel, body);
       const command = heard ? null : await kernel.runCommandIn(sessionId, userId, text, "dashboard", mid);
-      return command ?? ownerTurn(kernel, sessionId, text, { userId, attachments, heard, mid, ...(body.live === true ? { live: true } : {}), takesBack: body.takesBack === true });
+      return command ?? ownerTurn(kernel, sessionId, text, { userId, attachments, quote: quoteOf(body.quote), heard, mid, ...(body.live === true ? { live: true } : {}), takesBack: body.takesBack === true });
     };
     try {
       return ok(await (mid === undefined ? say() : kernel.sent.through(mid, say)));
@@ -2873,13 +2874,13 @@ export async function handleApiRequest(
     return ok({ retention: kernel.sessions.retention() });
   }
 
-  // A waiting message of the owner's goes back to their box, and does not run.
-  if (method === "POST" && path === "/api/pending/take") {
+  // A waiting message goes from its queue and does not run: the owner's own back to their box, another's, which no box may hold, for good.
+  if (method === "POST" && (path === "/api/pending/take" || path === "/api/pending/drop")) {
     const id = Number(body.id);
     const chat = typeof body.conversationId === "string" ? body.conversationId : "";
     if (!Number.isInteger(id) || !chat) return { status: 400, body: { error: "id and conversationId required" } };
     try {
-      const taken = kernel.takeWaiting(chat, id, FILES_BODY_MAX);
+      const taken = path === "/api/pending/take" ? kernel.takeWaiting(chat, id, FILES_BODY_MAX) : kernel.dropWaiting(chat, id);
       if (!taken) return { status: 409, body: { error: "that message has already started running" } };
       return ok({ ...taken, pending: waitingIn(kernel, chat) });
     } catch (err) {

@@ -150,7 +150,7 @@ import { applyModelSettings, MODEL_SETTINGS_KEY, parseModelSettings, type ModelS
 import { SettingsStore } from "../store/settings.js";
 import { ModuleLoader, type KosModule, type LoadReport } from "../modules/loader.js";
 import { AuditLog } from "../ops/audit.js";
-import { ApprovalQueue, approvalExpiry, keepOnRecord, type PendingAction } from "../ops/approvals.js";
+import { ApprovalQueue, approvalExpiry, keepOnRecord, type PendingAction, type TurnReach } from "../ops/approvals.js";
 import { PersistentKillSwitch } from "../ops/killswitch.js";
 import { priorForSdk, runSdkChat, sdkCallMessages, withoutCalls, type SdkChatResult, type SdkToolCall } from "../chat/sdkchat.js";
 import type { StepTime } from "../chat/steptimes.js";
@@ -223,7 +223,7 @@ import { noOwnBrowserNote, pairedNote } from "./where.js";
 import { keepFile, readFile as readWorkspaceFile } from "./files.js";
 import { ASK, MODE_WORDS, UNCHANGED, liveMode, modeLabel, bodyHexOf, channelNamesIn, drawingOf, faceSvg, fileRef, pathsIn, isDrawnTheme, isThemeMode, KOS_SEED, lookOf, summarizeAction, tokenRule, type ArtifactEdit, type ChatMode, type DashboardTheme, type DrawnTheme, type FaceDrawing, type FaceSpec, type ActionHome, type FileHome, type HtmlPage, type TaintSource, type ThemeMode, taintLine, type BrowsingGrant, effectivePick, isModelId, parseModelPick, type EngineChoice, type ModelPick, type HadMessage, type OwnerLine, ownWords } from "@kos/shared";
 import { facePng } from "../files/facepng.js";
-import { assertFits, attachmentBlocks, readAttachments, type Attachment, type KeptFile } from "./attachments.js";
+import { assertFits, attachmentBlocks, decodedBytes, readAttachments, sumOf, type Attachment, type KeptFile } from "./attachments.js";
 import { type Profile } from "./profile.js";
 import { SessionStore, cronSessionId, primarySessionId, upkeepSessionId } from "./session.js";
 import type { TurnMade } from "./turnmade.js";
@@ -622,6 +622,15 @@ export interface RewindOptions extends Omit<OwnerLine, "index"> {
   sent?: SentFrom;
 }
 
+/** What two turns of a chat were both given; one with no scope of its own had the chat's. */
+function commonReach(a: TurnReach, b: TurnReach, chats: string[] | undefined): TurnReach {
+  const grant = (a.grant ?? []).filter((t) => b.grant?.includes(t));
+  const [one, other] = [a.allow ?? chats, b.allow ?? chats];
+  const both = one && other ? [...new Set([...one.filter((t) => allowsTool(other, t)), ...other.filter((t) => allowsTool(one, t))])] : (one ?? other);
+  const allow = a.allow || b.allow ? both : undefined;
+  return { ...(grant.length ? { grant } : {}), ...(allow ? { allow } : {}) };
+}
+
 /** What became of taking a message back: it does not run, or how it stands. */
 export type TakenBack = { taken: true; text?: string } | { taken: false; standing: HadMessage["standing"] };
 
@@ -629,6 +638,8 @@ export type TakenBack = { taken: true; text?: string } | { taken: false; standin
 interface Replacing {
   /** The messages it takes the place of: that one and all after it; none in a copy. */
   gone: ModelMessage[];
+  /** In the write that puts the words in the chat. */
+  written: () => void;
   /** The words stand in the chat, and what they replace is gone. */
   stood: () => void;
 }
@@ -1849,6 +1860,7 @@ export class Kernel {
           onQueued: (action) => suspend?.(action),
           ...(allow !== undefined ? { allow } : {}),
           ...(opts.grant?.length && !guest ? { grant: opts.grant } : {}),
+          reach: { ...(opts.grant?.length ? { grant: opts.grant } : {}), ...(opts.allow ? { allow: opts.allow } : {}) },
         });
 
         // An agent with memory of its own reads that beside the global claims.
@@ -2058,6 +2070,7 @@ export class Kernel {
           if (opts.replacing && stop.signal.aborted) throw new RefusedError(STOPPED_FIRST);
           openedAt = this.workspace.db.transaction(() => {
             has();
+            opts.replacing?.written();
             return this.sessions.record(sessionId, [
               ...this.sessions.without(sessionId, gone),
               { role: "user", content: userContent, ...(origin ? { origin } : {}), ...byId },
@@ -2542,15 +2555,17 @@ export class Kernel {
    * handoff held in a job's thread is no run of that job.
    */
   private async resumeDecided(text: string, opts: ResumeOptions): Promise<HandleResult> {
-    const { unattended, job: jobId, guest, ...rest } = opts;
+    const { unattended, job: jobId, guest, reaches, ...rest } = opts;
     // The taint itself, and its sources by name for a resume that waits and outlives this process.
     const resume = { ...rest, ...(rest.taint.tainted ? { tainted: rest.taint.sources } : {}), ...(guest ? { guested: guest } : {}) };
     const job = unattended && jobId !== undefined ? this.crons.get(jobId) : undefined;
-    // With what the turn that asked had: a guest's its room's tools, one in KOS's own thread or a project's what a first message there has.
-    if (!job) return this.handleMessage(text, { ...resume, ...(guest ? {} : this.threadReach(opts.sessionId)) });
+    // With what the turn that asked had, and of several what all had: a guest's its room's tools; one from before that was kept, what work passed on to its thread has.
+    const chats = this.withRole(this.conversations.get(opts.sessionId))?.toolAllow ?? undefined;
+    const reach = guest ? {} : reaches.map((r) => r ?? this.orchestratorReach(opts.sessionId)).reduce((a, b) => commonReach(a, b, chats));
+    if (!job) return this.handleMessage(text, { ...resume, ...reach });
     const mark = this.audit.lastId();
     const since = Date.now();
-    const res = await this.handleMessage(text, { ...resume, via: "schedule", from: { kind: "schedule", name: job.name, id: String(job.id) } });
+    const res = await this.handleMessage(text, { ...resume, ...reach, via: "schedule", from: { kind: "schedule", name: job.name, id: String(job.id) } });
     const tell = (end: TurnEnd): void => this.tellRun(job, opts.sessionId, { reply: "reply" in end ? end.reply : "", ...this.jobTurnCalls(opts.sessionId, mark, since, res.turnId), ...("stopped" in end ? { stopped: end.stopped } : {}) });
     if (res.ended) void res.ended.then(tell, () => undefined);
     else tell({ reply: res.reply });
@@ -3192,7 +3207,8 @@ export class Kernel {
       kept: (chat, mid) => conversationEvents(this.sessions.get(chat)).some((e) => e.kind === "message" && e.mid === mid),
       why: RESTARTED,
     });
-    for (const id of open) this.noteIn(id, `${STOPPED_BEFORE} ${RESTARTED}`);
+    const gone = this.settleBareCopies();
+    for (const id of open) if (!gone.has(id)) this.noteIn(id, `${STOPPED_BEFORE} ${RESTARTED}`);
     this.tellCutSkills(recent);
     // A task handed on whose answer never came: the chat that asked hears it was cut short, once.
     const handed = this.settings.get<Record<string, OpenHandOver>>(HANDED_KEY) ?? {};
@@ -3478,7 +3494,7 @@ export class Kernel {
    */
   async handleOrchestratorTurn(
     text: string,
-    opts: { channel?: string; attachments?: Attachment[]; guest?: Guest; room?: MessageRoom; members?: { id: string; name: string }[]; context?: string; roomTalk?: string; spoken?: boolean; duringSession?: boolean; owner?: boolean; sentAt?: number; mid?: string; tainted?: readonly TaintSource[]; replyNote?: { artifact: string; note: number }; live?: boolean; takesBack?: boolean } = {},
+    opts: { channel?: string; attachments?: Attachment[]; guest?: Guest; room?: MessageRoom; members?: { id: string; name: string }[]; context?: string; quote?: Quote; roomTalk?: string; spoken?: boolean; duringSession?: boolean; owner?: boolean; sentAt?: number; mid?: string; tainted?: readonly TaintSource[]; replyNote?: { artifact: string; note: number }; live?: boolean; takesBack?: boolean } = {},
   ): Promise<HandleResult & { conversationId: string }> {
     const id = this.ensureOrchestratorConversation().id;
     const res = await this.handleMessage(text, {
@@ -3495,6 +3511,7 @@ export class Kernel {
       ...(opts.room ? { room: opts.room } : {}),
       ...(opts.members?.length ? { members: opts.members } : {}),
       ...(opts.context ? { context: opts.context } : {}),
+      ...(opts.quote ? { quote: opts.quote } : {}),
       ...(opts.roomTalk ? { roomTalk: opts.roomTalk } : {}),
       ...(opts.spoken ? { spoken: true } : {}),
       ...(opts.spoken && opts.duringSession ? { duringSession: true } : {}),
@@ -4283,7 +4300,7 @@ export class Kernel {
   async handleProjectTurn(
     slug: string,
     text: string,
-    opts: { channel?: string; attachments?: Attachment[]; guest?: Guest; room?: MessageRoom; members?: { id: string; name: string }[]; context?: string; roomTalk?: string; spoken?: boolean; duringSession?: boolean; owner?: boolean; sentAt?: number; mid?: string; tainted?: readonly TaintSource[]; replyNote?: { artifact: string; note: number }; live?: boolean; takesBack?: boolean } = {},
+    opts: { channel?: string; attachments?: Attachment[]; guest?: Guest; room?: MessageRoom; members?: { id: string; name: string }[]; context?: string; quote?: Quote; roomTalk?: string; spoken?: boolean; duringSession?: boolean; owner?: boolean; sentAt?: number; mid?: string; tainted?: readonly TaintSource[]; replyNote?: { artifact: string; note: number }; live?: boolean; takesBack?: boolean } = {},
   ): Promise<HandleResult & { conversationId: string }> {
     const id = this.ensureProjectConversation(slug).id;
     const res = await this.handleMessage(text, {
@@ -4300,6 +4317,7 @@ export class Kernel {
       ...(opts.room ? { room: opts.room } : {}),
       ...(opts.members?.length ? { members: opts.members } : {}),
       ...(opts.context ? { context: opts.context } : {}),
+      ...(opts.quote ? { quote: opts.quote } : {}),
       ...(opts.roomTalk ? { roomTalk: opts.roomTalk } : {}),
       ...(opts.spoken ? { spoken: true } : {}),
       ...(opts.spoken && opts.duringSession ? { duringSession: true } : {}),
@@ -5609,6 +5627,9 @@ export class Kernel {
         ? this.ownConversation(input.conversationId, input.channel)
         : this.conversationFor(input.channel, input.userId, input.conversationKey);
 
+    // A command too: it ran though its device was told it was taken back.
+    if (this.wasTakenBack(input.mid)) return { reply: "", halted: false, dropped: true, sessionId: conversation.id, conversationId: conversation.id, isCommand: false };
+
     // Said while KOS was away, long enough ago that it may no longer be
     // wanted: not run, whoever said it. The room and the chat are told, to
     // send again; sent again it is said now, and runs.
@@ -5794,6 +5815,8 @@ export class Kernel {
     withhold?: readonly string[];
     /** Restricted tools granted for this turn. */
     grant?: string[];
+    /** The grant and scope the turn was given, as such, kept with what it asks. */
+    reach?: TurnReach;
     /** Told the first time a call in this turn suspends on the owner. */
     onQueued?: (action: PendingAction) => void;
     /** False for unattended work, which queues an approval and moves on. */
@@ -5900,6 +5923,7 @@ export class Kernel {
       ...(opts.allow !== undefined ? { allow: opts.allow } : {}),
       ...(opts.withhold?.length ? { withhold: opts.withhold } : {}),
       ...(opts.grant?.length ? { grant: opts.grant } : {}),
+      ...(opts.reach ? { reach: opts.reach } : {}),
       ...(opts.waitForApproval === false ? { waitForApproval: false } : {}),
       ...(opts.attended === false ? { attended: false } : {}),
       ...(opts.owner === true ? { owner: true } : {}),
@@ -7840,39 +7864,62 @@ export class Kernel {
     return mid !== undefined && this.sent.get(mid)?.standing === "dropped";
   }
 
-  /** Whether a waiting message is the owner's own words and nothing else, so a box can hold it: not an ask about an artifact, nor words sent about a quote. */
+  /** Whether a waiting message is the owner's own words, which a box can hold: not an ask about an artifact, nor one about what KOS's log says. */
   isOwnersWait({ flags, origin }: PendingMessage): boolean {
-    return flags?.owner === true && !origin?.guested && ownWords(origin?.from) && !flags.tainted?.length && !flags.replyNote && !flags.quote;
+    return flags?.owner === true && !origin?.guested && ownWords(origin?.from) && !flags.tainted?.length && !flags.replyNote && !flags.quote?.log;
   }
 
   /**
-   * The same for the owner's box on the dashboard, its files with it as they
-   * were sent: nothing leaves the queue before all of it is in hand. `max`:
+   * The same for the owner's box on the dashboard, what they quoted and its
+   * files with it as they were sent: nothing leaves the queue before all of it is in hand. `max`:
    * the most characters it may come to, as a send is held to. Undefined once
    * it does not wait.
    */
-  takeWaiting(conversationId: string, id: number, max: number): { text: string; attachments: Attachment[]; heard?: { duringSession: boolean } } | undefined {
-    const row = this.pending.get(id);
+  takeWaiting(conversationId: string, id: number, max: number): { text: string; attachments: Attachment[]; quote?: Quote; heard?: { duringSession: boolean } } | undefined {
+    const row = this.waitingRow(conversationId, id);
     if (!row) return undefined;
-    if (row.conversationId !== conversationId) throw new RefusedError("That message waits in another chat.");
     if (!this.isOwnersWait(row)) throw new RefusedError("Only a message of your own words can be taken back.");
-    let room = max - JSON.stringify(row.text).length;
-    const attachments = row.attachments.map((file) => {
-      const { bytes, mediaType } = this.asSent(file);
-      room -= Math.ceil(bytes.byteLength / 3) * 4;
-      if (room < 0) throw new RefusedError("Its files are too big to take back: it still waits.");
-      return { name: file.name, mediaType, data: bytes.toString("base64") };
-    });
+    // Sized before any is read: what is kept may be far larger than what waits.
+    const size = row.attachments.reduce((all, file) => all + Math.ceil(this.sizeAsSent(file) / 3) * 4, JSON.stringify([row.text, row.flags?.quote]).length);
+    if (size > max) throw new RefusedError("Its files are too big to take back: it still waits.");
+    const attachments = row.attachments.map((file) => this.asSent(file));
     this.letGo(row);
-    return { text: row.text, attachments, ...(row.flags?.spoken ? { heard: { duringSession: row.flags.duringSession === true } } : {}) };
+    return { text: row.text, attachments, ...(row.flags?.quote ? { quote: row.flags.quote } : {}), ...(row.flags?.spoken ? { heard: { duringSession: row.flags.duringSession === true } } : {}) };
+  }
+
+  /** One no box may hold, a guest's, another chat's or an ask about an artifact, dropped by the owner. Undefined once it does not wait. */
+  dropWaiting(conversationId: string, id: number): object | undefined {
+    const row = this.waitingRow(conversationId, id);
+    if (!row) return undefined;
+    if (this.isOwnersWait(row)) throw new RefusedError("That message is your own: edit it instead.");
+    this.letGo(row);
+    return {};
+  }
+
+  private waitingRow(conversationId: string, id: number): PendingMessage | undefined {
+    const row = this.pending.get(id);
+    if (row && row.conversationId !== conversationId) throw new RefusedError("That message waits in another chat.");
+    return row;
+  }
+
+  /** How many bytes a waiting message's file was sent with. */
+  private sizeAsSent(file: Attachment): number {
+    return file.sentAs === undefined ? decodedBytes(file.data) : this.keptAsSent(file, (path) => statSync(path).size);
   }
 
   /** A waiting message's file as it was sent: from where it was kept, once what waits is only what a model takes of it. */
-  private asSent({ name, mediaType, data, path, sentAs }: Attachment): { bytes: Buffer; mediaType: string } {
-    if (sentAs === undefined) return { bytes: Buffer.from(data, "base64"), mediaType };
+  private asSent(file: Attachment): Attachment {
+    const { name, mediaType, data, sentAs, sum } = file;
+    if (sentAs === undefined) return { name, mediaType, data };
+    const bytes = this.keptAsSent(file, (path) => readFileSync(path));
+    if (sum !== undefined && sumOf(bytes) !== sum) throw new RefusedError(`${name} was changed in the workspace since: the message still waits.`);
+    return { name, mediaType: sentAs, data: bytes.toString("base64") };
+  }
+
+  private keptAsSent<T>({ name, path }: Attachment, read: (path: string) => T): T {
     try {
       if (path === undefined) throw new Error("it was never kept");
-      return { bytes: readFileSync(this.workspace.resolve(path)), mediaType: sentAs };
+      return read(this.workspace.resolve(path));
     } catch (err) {
       console.warn(`[kernel] could not take back ${name}:`, err instanceof Error ? err.message : String(err));
       throw new RefusedError(`${name} is not in the workspace any more: the message still waits.`);
@@ -7937,15 +7984,10 @@ export class Kernel {
       return Promise.resolve({ reply: "", halted: false, sessionId: fork.id, conversationId: fork.id });
     }
 
-    let target = sessionId;
-    if (opts.forkTitle !== undefined) {
-      target = this.forkOf(source, opts.forkTitle || `${source.title} (fork)`, opts.sent?.channel).id;
-    }
-    const copy = target !== sessionId;
-    if (copy) this.sessions.set(target, this.forCopy(sessionId, history.slice(0, at)));
+    const copy = opts.forkTitle !== undefined;
+    const target = copy ? this.bareCopy(source, history.slice(0, at), opts) : sessionId;
     const gone = copy ? [] : history.slice(at);
     let stood = false;
-    if (!copy) this.replacing.set(sessionId, gone);
     // Asked again by the owner, in a chat that is then theirs.
     if (opts.owner === true) this.takeUpQuick(target);
 
@@ -7958,7 +8000,7 @@ export class Kernel {
     const passedOn = opts.text === undefined && from && !guest ? { from } : {};
     // KOS's own thread and a project's run it with the tools they run a first message with; not one that ran there without them.
     const plain = guest || guested || (passedOn.from && passedOn.from.kind !== "chat");
-    return this.handleMessage(said, {
+    const turn: Parameters<Kernel["handleMessage"]>[1] = {
       sessionId: target,
       userId: source.userId,
       // Work another chat passed on has what it first had here.
@@ -7966,6 +8008,9 @@ export class Kernel {
       ...opts.sent,
       replacing: {
         gone,
+        written: () => {
+          if (copy) this.conversations.bare(target, null);
+        },
         stood: () => {
           stood = true;
           if (!copy) this.replacing.delete(sessionId);
@@ -7985,15 +8030,52 @@ export class Kernel {
           // A chat's words passed on at the owner's own hand (their handoff, their /dispatch) are theirs again.
           { owner: opts.owner === true && (opts.text !== undefined || !from || from.owner === true) }),
       ...(carried.length ? { carried, kept: carried.flatMap((b) => (b.path && this.isKept(b.path) ? [{ name: b.name ?? b.path, path: b.path }] : [])) } : {}),
-    })
+    };
+    // Held until its turn ends, however it does.
+    const run = async (): Promise<HandleResult> => {
+      if (!copy) this.replacing.set(sessionId, gone);
+      return this.handleMessage(said, turn);
+    };
+    return run()
       .then((res) => ({ ...res, conversationId: target }))
       .finally(() => {
         if (stood) return;
         if (!copy) return void this.replacing.delete(sessionId);
-        // A copy the words never reached is nobody's: the message still stands in this chat, and is told of here.
+        // Closed meanwhile, the next start sees to it.
+        if (this.closed) return;
+        // The message still stands in this chat, and is told of here.
         if (opts.sent?.mid !== undefined) this.sent.went(opts.sent.mid, sessionId);
-        this.conversations.remove(target);
+        this.settleBareCopies(target);
       });
+  }
+
+  /** A copy of a chat up to a message, for the words that take its place there: in no list until they stand in it. */
+  private bareCopy(source: Conversation, history: ModelMessage[], { forkTitle, sent }: RewindOptions): string {
+    return this.workspace.db.transaction(() => {
+      const { id } = this.forkOf(source, forkTitle || `${source.title} (fork)`, sent?.channel);
+      this.sessions.set(id, this.forCopy(source.id, history));
+      this.conversations.bare(id, this.historyMark(id));
+      return id;
+    })();
+  }
+
+  private historyMark(id: string): string {
+    return createHash("sha256").update(JSON.stringify(this.sessions.get(id))).digest("base64url");
+  }
+
+  /** Copies the words never reached, `only` that one or all: nobody's, so they go; one written in since, or with something at work or waiting in it, is listed instead. Answers which went. */
+  private settleBareCopies(only?: string): Set<string> {
+    const gone = new Set<string>();
+    for (const { id, mark } of this.conversations.bareOnes()) {
+      if (only !== undefined && id !== only) continue;
+      if (this.heldFromCut(id, false) === undefined && this.historyMark(id) === mark) {
+        this.conversations.remove(id);
+        gone.add(id);
+      } else {
+        this.conversations.bare(id, null);
+      }
+    }
+    return gone;
   }
 
   /** What fell due while KOS was down, run once no server is still connecting and the vault is open, a minute at most: a run then is told whose tools are missing. */

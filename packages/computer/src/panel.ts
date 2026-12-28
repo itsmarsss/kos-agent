@@ -2,6 +2,7 @@ import {
   HOST_KEYS,
   parseChatCommand,
   printOf,
+  quoteOf,
   StoppedUnreadError,
   type SentAs,
   TurnNarrator,
@@ -169,9 +170,6 @@ const NO_SUCH_CHAT = "That chat is not here any more. Your words were not sent."
 /** The most messages one ask may be about. */
 const STANDINGS_MAX = 50;
 
-/** As much of what the owner quoted (selected on a page) as rides with their words, and of where it came from. */
-const QUOTE_MAX = 4_000;
-const QUOTE_FROM_MAX = 300;
 /** The longest message the panel sends, and how much of the chat it is shown. */
 const MAX_TEXT = 20_000;
 const SHOWN = 200;
@@ -1508,14 +1506,6 @@ export function besideTaint(beside: unknown): TaintSource | undefined {
     return { kind: "doc", ...(app ? { where: `${app}'s window` } : {}) };
   }
   return undefined;
-}
-
-/** What the owner quoted with their words, as a device sent it: the text and where from, cut to fit; none when either is missing. */
-function quoteOf(v: unknown): { text: string; from: string } | undefined {
-  const q = typeof v === "object" && v !== null ? (v as Record<string, unknown>) : {};
-  const text = typeof q["text"] === "string" ? q["text"].trim().slice(0, QUOTE_MAX) : "";
-  const from = said(q["from"], QUOTE_FROM_MAX);
-  return text && from ? { text, from } : undefined;
 }
 
 /** One line of a device's own words, its spaces closed up and cut to `max`. */

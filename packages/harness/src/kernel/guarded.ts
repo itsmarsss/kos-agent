@@ -7,7 +7,7 @@ import type { ToolBox } from "../agent/loop.js";
 import type { ToolExecution, ToolRegistry } from "../agent/registry.js";
 import { defang, type HeardWords } from "../models/heard.js";
 import type { AuditLog } from "../ops/audit.js";
-import type { ApprovalQueue, PendingAction } from "../ops/approvals.js";
+import type { ApprovalQueue, PendingAction, TurnReach } from "../ops/approvals.js";
 import type { Caller, PermissionContext } from "../ops/permissions.js";
 import { PAGE_UNCHECKED, mcpBrowserStep, namesCheckout, withBeyondAuto } from "../risk/beyondauto.js";
 import { learnable } from "../risk/learned.js";
@@ -55,6 +55,8 @@ export interface GuardedToolsDeps extends AfterCallDeps {
    * ordinary conversation entirely.
    */
   grant?: string[];
+  /** The grant and scope the turn was given: kept with what it asks, for the turn a decision resumes. */
+  reach?: TurnReach;
   /** Notified when a risky call is queued, so a channel can prompt for approval. */
   onQueued?: (action: PendingAction) => void;
   /** The conversation making the call, so approving resumes the right agent. */
@@ -1019,6 +1021,7 @@ export class GuardedTools implements ToolBox {
         owner,
         attended,
         ...(guest ? { guest } : {}),
+        ...(this.deps.reach ? { reach: this.deps.reach } : {}),
         ...(job !== undefined ? { job } : {}),
         waits: this.deps.waitForApproval !== false,
         ...(context?.browser?.yours ? { yours: true } : {}),

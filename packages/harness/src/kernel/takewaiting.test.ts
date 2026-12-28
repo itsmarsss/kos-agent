@@ -1,11 +1,11 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import type { Inference } from "../agent/loop.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
-import { Kernel } from "./kernel.js";
+import { Kernel, orchestratorId } from "./kernel.js";
 import { handleApiRequest } from "./server.js";
 
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
@@ -44,6 +44,7 @@ describe("a waiting message taken back", () => {
   const post = (path: string, body: Record<string, unknown>) => handleApiRequest(kernel, { method: "POST", path, body });
   const send = (text: string, more: Record<string, unknown> = {}) => post("/api/message", { sessionId: chat, text, ...more });
   const take = (id: number, conversationId = chat) => post("/api/pending/take", { id, conversationId });
+  const drop = (id: number, conversationId = chat) => post("/api/pending/drop", { id, conversationId });
   const waits = (n = 1) => expect.poll(() => kernel.pending.forConversation(chat).length).toBe(n);
   const row = () => kernel.pending.forConversation(chat)[0]!;
   const said = () => kernel.sessions.get(chat).filter((m) => m.role === "user").flatMap((m) => m.content.flatMap((c) => (c.type === "text" ? [c.text] : [])));
@@ -100,11 +101,54 @@ describe("a waiting message taken back", () => {
     expect(asked).toHaveLength(1);
   });
 
+  it("gives back what the owner quoted, which goes with the words wherever they are sent", async () => {
+    const quote = { text: "basil, 2 euros", from: "https://shop.test/a" };
+    const end = await underway();
+    void send("is it dear", { quote: { ...quote, log: true } });
+    await waits();
+    expect((await take(row().id)).body).toEqual({ text: "is it dear", attachments: [], quote, pending: [] });
+    await end();
+    const { slug } = kernel.standUpProject({ name: "Bakery", type: "project" });
+    for (const sessionId of [chat, `project:${slug}`, orchestratorId(kernel.profile.ownerId)]) {
+      const n = asked.length;
+      const over = send("is it dear", { sessionId, quote });
+      await expect.poll(() => asked.length).toBe(n + 1);
+      expect(asked.at(-1)).toContain("basil, 2 euros");
+      release.splice(0).forEach((go) => go());
+      await over;
+      expect(kernel.chatTaint(sessionId)).toMatchObject([{ where: "shop.test" }]);
+    }
+  });
+
+  it("drops another chat's, whose asker is told, and holds nothing back from the chat", async () => {
+    const end = await underway();
+    const passed = kernel.handleMessage("look round", { sessionId: chat, userId: kernel.profile.ownerId, from: { kind: "chat", id: "other", name: "Other" } });
+    await waits();
+    expect(await drop(row().id)).toEqual({ status: 200, body: { pending: [] } });
+    expect((kernel as unknown as { unread: Map<string, unknown> }).unread.has(chat)).toBe(false);
+    await end();
+    expect(await passed).toMatchObject({ dropped: true });
+    expect(asked).toHaveLength(1);
+  });
+
+  it("runs no command that was taken back on its way", async () => {
+    const mid = "mac:1:cccccccc-0003";
+    expect(kernel.takeBack(chat, mid)).toEqual({ taken: true });
+    const mode = kernel.modes.of(chat);
+    const ask = kernel.approvals.enqueue({ tool: "files.rm", args: {}, riskTier: "risky", conversationId: chat });
+    for (const text of ["/mode auto", `/approve ${ask.id}`]) expect(await kernel.handleChannelTurn({ text, userId: kernel.profile.ownerId, channel: "mac", conversationId: chat, mid })).toMatchObject({ dropped: true });
+    expect([kernel.approvals.get(ask.id)!.status, kernel.modes.of(chat)]).toEqual(["pending", mode]);
+  });
+
   it("leaves it waiting when a file is gone, or all of it is past what a send may carry", async () => {
     const end = await underway();
     void send("read it", { attachments: [{ name: "a.pdf", mediaType: "application/pdf", data: b64("%PDF-1.4 no") }] });
     await waits();
     const { id } = row();
+    const path = join(root, row().attachments[0]!.path!);
+    writeFileSync(path, "%PDF-1.4 ye");
+    expect(await take(id)).toMatchObject({ status: 409, body: { error: expect.stringContaining("was changed") } });
+    // Sized before it is read.
     expect(() => kernel.takeWaiting(chat, id, 20)).toThrow("too big");
     rmSync(join(root, row().attachments[0]!.path!));
     expect(await take(id)).toMatchObject({ status: 409, body: { error: expect.stringContaining("still waits") } });
@@ -130,15 +174,19 @@ describe("a waiting message taken back", () => {
       kernel.pending.add(chat, "a guest's", [], { via: "discord", from: { kind: "guest", id: "1", name: "Al" } }, { guest: { id: "1", name: "Al" } }),
       kernel.pending.add(chat, "a chat's", [], { via: "dispatch", from }, { from }),
       kernel.pending.add(chat, "an ask", [], undefined, { ...flags, tainted: [{ kind: "artifact", where: "q3" }] }),
-      kernel.pending.add(chat, "about a page", [], undefined, { ...flags, quote: { text: "x", from: "https://a.test" } }),
+      kernel.pending.add(chat, "about the log", [], undefined, { ...flags, quote: { text: "x", from: "the log", log: true } }),
     ];
     for (const r of rows) expect(await take(r)).toMatchObject({ status: 409, body: { error: expect.stringContaining("your own words") } });
     const view = (await handleApiRequest(kernel, { method: "GET", path: `/api/conversations/${chat}` })).body as { pending: { own?: true }[] };
     expect(view.pending.map((p) => p.own)).toEqual([true, undefined, undefined, undefined, undefined]);
-    rows.forEach((r) => kernel.pending.remove(r));
+    // What no box may hold can only be dropped; the owner's own cannot.
+    expect(await drop(id)).toMatchObject({ status: 409, body: { error: expect.stringContaining("your own") } });
+    expect(await drop(rows[0]!, other)).toMatchObject({ status: 409 });
+    for (const r of rows) expect((await drop(r)).status).toBe(200);
+    expect(kernel.pending.forConversation(chat).map((p) => p.id)).toEqual([id]);
     const over = end();
     await expect.poll(() => asked.length).toBe(2);
-    expect(await take(id)).toEqual({ status: 409, body: { error: "that message has already started running" } });
+    for (const how of [take, drop]) expect(await how(id)).toEqual({ status: 409, body: { error: "that message has already started running" } });
     release.splice(0).forEach((go) => go());
     await over;
   });
