@@ -321,6 +321,8 @@ struct ListeningChatTests {
   @Test func whatComesBackKeepsTheOwnersHand() {
     for edited in [true, false] {
       let chat = ChatModel()
+      // A KOS that knows messages by no ids: nothing heard back gives them back.
+      chat.show(conversation: nil, title: "Mac", lines: [])
       chat.join("make the chart", duringSession: false)
       if edited { chat.draft += " blue" }
       chat.sendDraft()

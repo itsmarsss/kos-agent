@@ -349,6 +349,19 @@ struct MessageIdsTests {
     #expect(rig.model.error == "T: No credit left." && rig.model.draft.isEmpty)
   }
 
+  /// Nothing is offered to ask over words of the owner's that KOS has not answered for, whichever chat they were for.
+  @Test func anEmptyChatOffersNothingWhileWordsAreUnsettled() {
+    let rig = Rig()
+    rig.model.paired = true
+    rig.show()
+    #expect(rig.model.asksOffered)
+    let id = rig.say("basil")
+    rig.show(nil)
+    #expect(rig.model.blank && !rig.model.asksOffered)
+    rig.model.stand([id], [id: .init("waiting", chat: "a")])
+    #expect(rig.model.asksOffered)
+  }
+
   @Test func aFailureOfOneLeavesTheTurnThatRuns() {
     let rig = Rig()
     rig.model.show(conversation: "a", title: "T", lines: [], takesChat: true, ids: true, running: true)

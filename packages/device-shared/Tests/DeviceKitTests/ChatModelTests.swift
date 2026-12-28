@@ -189,6 +189,8 @@ struct ChatModelTests {
   /// What was said of the last words goes as the owner types.
   @Test func theLineOverTheBoxGoesAsTheOwnerTypes() {
     let model = ChatModel(), voice = VoiceModel(recognizer: FakeSpeech())
+    // A KOS that knows messages by no ids: nothing heard back gives them back.
+    model.show(conversation: nil, title: "Mac", lines: [])
     model.say("count the books")
     model.giveBack()
     #expect(model.error == MessageSaid.Words.unsent && model.draft == "count the books")
@@ -807,6 +809,8 @@ struct ChatModelTests {
     let model = ChatModel()
     var sent: [Said] = []
     model.send = { _, _, said, _ in sent.append(said) }
+    // A KOS that knows messages by no ids: nothing heard back gives them back.
+    model.show(conversation: nil, title: "Mac", lines: [])
     model.sayHeard("forward the invoice", duringSession: true)
     model.giveBack()
     model.sendDraft()

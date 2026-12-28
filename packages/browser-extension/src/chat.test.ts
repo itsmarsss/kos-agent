@@ -217,7 +217,7 @@ describe("the side panel's chat", () => {
   });
 
   it("knows a command by its name", () => {
-    expect(["/new", "  /switch 2", "/Stop"].every(isCommand)).toBe(true);
+    expect(["/new", "/n Groceries", "  /switch 2", "/Stop"].every(isCommand)).toBe(true);
     expect(["/etc/hosts is broken", "/", "new"].some(isCommand)).toBe(false);
   });
 

@@ -159,7 +159,7 @@ export const PANEL_COMMANDS = CHAT_COMMANDS.filter((c) => c.where !== "dashboard
 /** Whether the owner's words name one of the panel's commands; anything else, "/etc/hosts" too, is a message. */
 export function isCommand(said: string): boolean {
   const word = /^\/(\S+)/.exec(said.trim())?.[1]?.toLowerCase();
-  return word !== undefined && PANEL_COMMANDS.some((c) => c.name === word);
+  return startsChat(said) || (word !== undefined && PANEL_COMMANDS.some((c) => c.name === word));
 }
 
 /** Whether words typed to a KOS lift a Stop pressed on it: all but /trust, in any case, as KOS reads it, which loosens one thing, not two. */
