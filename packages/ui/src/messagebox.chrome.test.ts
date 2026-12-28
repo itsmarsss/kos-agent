@@ -89,8 +89,8 @@ describe.skipIf(!CHROME)("the message box in the dashboard's page, in a real Chr
         expect(f.below, `${what}: and over its foot`).toBeGreaterThanOrEqual(0);
         expect([f.button, f.plus], `${what}: the button and the plus`).toEqual([1, 1]);
         expect(f.foot, `${what}: the box's foot`).toBeCloseTo(seen[0]!.foot, 0);
-        // As round as its height lets it be, to 24: so its corners go as it does. Any others, on the way or at an end, are a jump.
-        expect(f.radius, `${what}: its corners, ${f.height} tall`).toBeCloseTo(Math.min(24, f.height / 2), 0);
+        // A line's capsule (25), or two lines' 24, and never rounder than its height lets it be: any others, on the way or at an end, are corners that jump.
+        expect(Math.abs(f.radius - Math.min(24, f.height / 2)), `${what}: its corners, ${f.radius} at ${f.height} tall`).toBeLessThanOrEqual(1.1);
       }
       await pass(550);
     }
