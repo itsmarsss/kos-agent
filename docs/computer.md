@@ -856,13 +856,17 @@ steps.
 - **A KOS that moved.** Something that answers at the address and is not KOS
   (a web page where KOS used to be) is told apart from no answer: the state
   is "Wrong address" and names the address. The Mac and the iPhone read the HTTP
-  status that turned the socket down (a 5xx is no answer: KOS is full or
-  starting); a browser hides it, so KOS for Chrome asks beside the socket
-  (`whoanswers.ts`). Change address, on the KOS's card or in the iPhone's
-  Settings, keeps the pairing: same id, keys, grants and rules. The address
-  is the owner's to type, never a link's or an answer's, and is taken only
-  once the host there signs with the key kept at pairing; else the old one
-  stays. A certificate pinned for the local network is held to on it alone.
+  status that turned the socket down (a 5xx, a 408 or a 429 is no answer: KOS
+  is full or starting); a browser hides it, so KOS for Chrome asks beside the
+  socket (`whoanswers.ts`), and says so only after a minute of tries, since a
+  proxy in front of a KOS that restarts reads the same. No redirect is
+  followed: one is another place. Change address, on the KOS's card or in the
+  iPhone's Settings, keeps the pairing: same id, keys, grants and rules. The
+  address is the owner's to type, never a link's or an answer's, and is taken
+  only once the host there signs with the key kept at pairing; else, or
+  cancelled, the old one stays. It waits while a session of that KOS runs. A
+  certificate pinned for the local network is held to on it alone, and kept
+  for the way back.
   A pairing link for a KOS already here is still a new pairing.
 - **Consent lives on the device.** A session is allowed by the owner on the
   device itself: by its ask (Always allow, This time, No) or by a standing
@@ -1030,7 +1034,7 @@ protocol version not spoken. A `4003` is a state to the device, Not paired
 with Pair again: it keeps the pairing, its key and its grants until the owner
 unpairs or pairs again, as anyone at the address can say it. Only on a line
 whose host has signed the device's nonce does it drop that KOS's grants on the
-Mac; the pairing stays there too.
+Mac and in Chrome; the pairing stays there too.
 
 After the welcome the device sends `{ "t": "state", ... }` with `consent`,
 `permissions` and `displays` whenever one changes.
