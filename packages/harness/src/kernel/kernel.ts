@@ -1565,6 +1565,8 @@ export class Kernel {
       guestFiles?: string[];
       /** The guest's room behind work a guest's turn passed on; a guest's own turn finds its room here. */
       guested?: GuestOrigin;
+      /** The turn that waits on this one, stopped: this one stops too. */
+      stopWith?: AbortSignal;
       maxIterations?: number;
       /** Which model class answers; the reasoning route unless a job says cheap. */
       task?: Task;
@@ -1620,6 +1622,12 @@ export class Kernel {
       // What it reads stays in this chat's history, and so with the chat (chattaint.ts); an aside records nothing.
       const unheard = opts.noSession ? undefined : taint.onMark((source) => this.chatTaints.add(sessionId, [source]));
       const stop = this.stopFor(sessionId, turnId);
+      const stopToo = (): void => {
+        stop.abort(opts.stopWith?.reason);
+        this.bus.emit({ kind: "turn:stop", conversationId: sessionId });
+      };
+      if (opts.stopWith?.aborted) stopToo();
+      else opts.stopWith?.addEventListener("abort", stopToo, { once: true });
       const previousConversation = this.currentConversationId;
       this.currentConversationId = sessionId;
       this.working.add(sessionId);
@@ -4091,6 +4099,8 @@ export class Kernel {
      * waiting on its reply too.
      */
     as: { attended: boolean; owner: boolean; guest?: GuestOrigin; taint?: Taint } = { attended: isAttended(), owner: isOwnerTurn(), guest: guestOrigin(), taint: turnTaint() },
+    /** Ends this turn alone, or keeps it from starting: the chat's other work is not the sender's to stop. */
+    stop?: AbortSignal,
   ): Promise<{ reply: string; conversationId: string; ended?: Promise<TurnEnd> }> {
     const conversation = this.conversations.get(conversationId);
     if (!conversation) throw new Error(`no such conversation: ${conversationId}`);
@@ -4111,8 +4121,10 @@ export class Kernel {
     const turn = async (): Promise<HandleResult> => {
       mine.over();
       if (mine.how) throw this.unreadBy(conversation.id, text, mine.how);
+      if (stop?.aborted) throw new Error("stopped before it started, with the turn that waited on it");
       return this.runTurn(text, conversation.userId, conversation.id, {
         channel: "dispatch",
+        ...(stop ? { stopWith: stop } : {}),
         attended: as.attended,
         owner: as.owner,
         ...(as.guest ? { guested: as.guest } : {}),

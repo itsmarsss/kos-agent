@@ -135,8 +135,8 @@ export interface Dispatched {
   ended?: Promise<DispatchEnd>;
 }
 
-/** Run a turn in another conversation; resolves with its reply, or with "waiting on you" and how it ends. */
-export type Dispatch = (conversationId: string, text: string) => Promise<Dispatched>;
+/** Run a turn in another conversation; resolves with its reply, or with "waiting on you" and how it ends. `stop` ends that turn alone, or keeps it from starting. */
+export type Dispatch = (conversationId: string, text: string, stop?: AbortSignal) => Promise<Dispatched>;
 
 /**
  * What a handed-over turn came to: its answer, a wait on the owner's
@@ -160,11 +160,25 @@ export const ASKS_OWNER = "It asks the owner first, and they are shown the ask h
 /** How long the owner's own turn waits for a quick task before it is handed over. */
 const QUICK_MS = 60_000;
 
-/** The work's end within `ms` and before a stop, else nothing; the work goes on either way. */
-async function soon<T>(work: Promise<T>, ms: number, stop: AbortSignal | undefined): Promise<T | undefined> {
-  const late = AbortSignal.any([AbortSignal.timeout(ms), ...(stop ? [stop] : [])]);
-  if (late.aborted) return undefined;
-  return Promise.race([work, new Promise<undefined>((resolve) => late.addEventListener("abort", () => resolve(undefined), { once: true }))]);
+/** The work's end within `ms`, else nothing; the work goes on. */
+async function soon<T>(work: Promise<T>, ms: number): Promise<T | undefined> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<undefined>((resolve) => (timer = setTimeout(() => resolve(undefined), ms)));
+  return Promise.race([work, late]).finally(() => clearTimeout(timer));
+}
+
+/** Give the task and wait on it: a Stop of the turn that waits stops the task too, until `wait` is over. */
+async function waitedOn<T>(deps: Delegation, to: HandedTo, text: string, wait: (running: Promise<Dispatched>) => Promise<T>): Promise<T> {
+  const mine = turnStop.getStore();
+  const stop = new AbortController();
+  const end = (): void => stop.abort(mine?.reason);
+  if (mine?.aborted) end();
+  mine?.addEventListener("abort", end, { once: true });
+  try {
+    return await wait(deps.dispatch(to.id, text, stop.signal));
+  } finally {
+    mine?.removeEventListener("abort", end);
+  }
 }
 
 /**
@@ -222,6 +236,9 @@ function safely(conversationId: string, settle: (outcome: HandOverOutcome) => vo
  *
  * `waitMs` is for a question of the owner's, or a small change: the answer
  * is what they wait for, so their turn waits for it too, that long at most.
+ *
+ * A Stop pressed while the caller waits stops the task with it; once handed
+ * over, the task is its own chat's to stop.
  */
 export async function delegate(deps: Delegation, to: HandedTo, text: string, waitMs = 0): Promise<{ reply: string } | { note: string }> {
   if (deps.handOver && deps.ownerWaiting?.()) {
@@ -229,14 +246,13 @@ export async function delegate(deps: Delegation, to: HandedTo, text: string, wai
       deps.handOver(to, text);
       return { note: HANDED_OVER };
     }
-    const running = deps.dispatch(to.id, text);
-    const res = await soon(running, waitMs, turnStop.getStore());
+    const { running, res } = await waitedOn(deps, to, text, async (running) => ({ running, res: await soon(running, waitMs) }));
     if (res && !res.ended) return { reply: quoteAnswer(res.reply) };
-    // Longer than that, their turn stopped, or held on an approval: from here it is a handed-over task as any other, its ask included.
+    // Longer than that, or held on an approval: from here it is a handed-over task as any other, its ask included.
     deps.handOver(to, text, running);
     return { note: res ? ASKS_OWNER : HANDED_OVER };
   }
-  const res = await deps.dispatch(to.id, text);
+  const res = await waitedOn(deps, to, text, (running) => running);
   // Held on an approval: the reply says so, and what it ends with lands in the asking chat once the owner decides.
   if (res.ended) deps.followUp?.(to, res.ended);
   return { reply: res.reply };

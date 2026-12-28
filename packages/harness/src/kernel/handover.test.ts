@@ -23,7 +23,8 @@ const { Kernel } = await import("./kernel.js");
 const { SecretsRegistry } = await import("../secrets/secrets.js");
 const { BEHAVIOUR_KEY } = await import("./behaviour.js");
 const { ANSWER_VIA } = await import("./answers.js");
-const { ASKS_OWNER, HANDED_OVER, delegate } = await import("../tools/chats.js");
+const { ASKS_OWNER, HANDED_OVER, delegate, handOver } = await import("../tools/chats.js");
+const { turnStop } = await import("./caller.js");
 
 const SECRET = "sk-live-0123456789abcdef0123";
 const ROOT = "orchestrator:owner";
@@ -194,6 +195,46 @@ describe("handing work to another chat", () => {
     release("Four.");
     await vi.waitFor(() => expect(landed).toEqual(["Four."]));
     expect(dispatch).toHaveBeenCalledOnce();
+  });
+
+  it("tells the chat that asked when a quick task fails after the wait, and leaves no rejection unhandled", async () => {
+    const unhandled = vi.fn();
+    process.on("unhandledRejection", unhandled);
+    try {
+      let fail!: (err: Error) => void;
+      const settled: unknown[] = [];
+      const dispatch = (): Promise<never> => new Promise((_r, reject) => (fail = reject));
+      const got = await delegate({ dispatch, ownerWaiting: () => true, handOver: (to, text, running) => handOver(() => running!, to.id, text, (o) => settled.push(o)) }, { id: "c", title: "Cram Sheet" }, "count", 10);
+      expect(got).toEqual({ note: HANDED_OVER });
+      fail(new Error("the model is away"));
+      await vi.waitFor(() => expect(settled).toEqual([{ error: "the model is away" }]));
+      await new Promise((r) => setTimeout(r, 20));
+      expect(unhandled).not.toHaveBeenCalled();
+    } finally {
+      process.off("unhandledRejection", unhandled);
+    }
+  });
+
+  it("stops a quick task with the turn that waits on it, and nothing lands after", async () => {
+    let ended = false;
+    sdk.plays.push({ when: CHILD, run: (o) => new Promise((_r, reject) => o.signal!.addEventListener("abort", () => ((ended = true), reject(new Error("stopped"))))) });
+    sdk.plays.push({ when: "root router", run: async (o) => (await quickChild(o), "Stopped.") });
+    const asked = kernel.handleOrchestratorTurn("how many cram sheets?", { owner: true }).catch(() => undefined);
+    await vi.waitFor(() => expect(sdk.prompts.some((p) => p.system.includes(CHILD))).toBe(true));
+    expect(kernel.stop(ROOT)).toBe(true);
+    await vi.waitFor(() => expect(ended).toBe(true));
+    await asked;
+    await vi.waitFor(() => expect(kernel.busyConversations()).toEqual([]));
+    expect(answers(kernel.sessions.get(ROOT))).toEqual([]);
+  });
+
+  it("leaves a quick task running when the turn that handed it over is stopped after the wait", async () => {
+    const stop = new AbortController();
+    let given: AbortSignal | undefined;
+    const dispatch = (_id: string, _text: string, s?: AbortSignal): Promise<never> => ((given = s), new Promise(() => undefined));
+    await turnStop.run(stop.signal, () => delegate({ dispatch, ownerWaiting: () => true, handOver: () => undefined }, { id: "c", title: "Cram Sheet" }, "count", 10));
+    stop.abort();
+    expect(given!.aborted).toBe(false);
   });
 
   it("tells the owner once, for the final answer, when they asked where they will not read it, and never for a handoff", async () => {
