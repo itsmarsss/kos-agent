@@ -1,4 +1,4 @@
-import { CHAT_COMMANDS } from "@kos/shared";
+import { CHAT_COMMANDS, NEW_CHAT_COMMANDS } from "@kos/shared";
 import type { Conversation, ConversationStore } from "./conversations.js";
 
 /**
@@ -45,8 +45,7 @@ export type ChatCommand =
   | { kind: "help" };
 
 const ALIASES: Record<string, ChatCommand["kind"]> = {
-  new: "new",
-  n: "new",
+  ...Object.fromEntries(NEW_CHAT_COMMANDS.map((c) => [c, "new" as const])),
   chats: "list",
   chat: "list",
   ls: "list",

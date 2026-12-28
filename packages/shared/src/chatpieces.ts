@@ -18,12 +18,19 @@ export const CHAT_ROW_LOOK = {
   age: { size: 12, finger: 13 },
 } as const;
 
-/** How old a chat is, as its row says it: "now", "5m", "3h", "2d". No "ago": the room is its name's. A clock ahead of this one says "now". */
+const AGES = [
+  ["y", 365 * 86_400_000],
+  ["w", 7 * 86_400_000],
+  ["d", 86_400_000],
+  ["h", 3_600_000],
+  ["m", 60_000],
+] as const;
+
+/** How old a chat is, as its row says it, in whole units gone by: "now", "5m", "3h", "2d", "6w", "1y". No "ago": the room is its name's. A clock ahead of this one says "now". */
 export function chatAge(at: number, now = Date.now()): string {
-  const mins = Math.round((now - at) / 60_000);
-  if (mins < 1) return "now";
-  const hours = Math.round(mins / 60);
-  return mins < 60 ? `${mins}m` : hours < 36 ? `${hours}h` : `${Math.round(hours / 24)}d`;
+  const age = now - at;
+  const unit = AGES.find(([, ms]) => age >= ms);
+  return unit ? `${Math.floor(age / unit[1])}${unit[0]}` : "now";
 }
 
 /** The things to ask an empty chat, by where it is: about the day, or what the owner has in front of them. Each is sent as it reads. */
@@ -52,8 +59,14 @@ export function chatEmpty(link: ChatLink, said: boolean): ChatEmptyRow {
   return link === "on" ? { face, line: null, tone, asks: true } : { face, line: said ? null : (under ?? line), tone, asks: false };
 }
 
+/** The command that starts a new chat, and its short form, as KOS reads them: in any case. */
+export const NEW_CHAT_COMMANDS: readonly string[] = ["new", "n"];
+
 /** Whether words are the command that starts a new chat. Its answer is that chat, empty: what KOS says beside it is not drawn there. */
-export const startsChat = (words: string): boolean => /^\s*\/new(\s|$)/.test(words);
+export function startsChat(words: string): boolean {
+  const word = /^\s*\/(\S*)/.exec(words)?.[1];
+  return word !== undefined && NEW_CHAT_COMMANDS.includes(word.toLowerCase());
+}
 
 export interface ChatHeadState {
   link: ChatLink;
