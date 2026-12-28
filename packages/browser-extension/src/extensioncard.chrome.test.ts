@@ -298,12 +298,12 @@ describe.skipIf(!READY)("a session let go of", () => {
     const page = await begin("s1");
     const tab = String((await says({ type: "state" })).value.handed[0]);
     // Busy past the wait, once.
-    await devtools.evaluate(page, "void addEventListener('mousedown', () => { window.presses = (window.presses ?? 0) + 1; for (const t = Date.now(); Date.now() - t < 12_000; ); })");
+    await devtools.evaluate(page, "void addEventListener('mousedown', () => { window.presses = (window.presses ?? 0) + 1; addEventListener('mouseup', () => (window.releases = (window.releases ?? 0) + 1)); for (const t = Date.now(); Date.now() - t < 12_000; ); })");
     const press = (type: string) => ({ method: "Input.dispatchMouseEvent", params: { type, x: 60, y: 300, button: "left", clickCount: 1 } });
     const done = await call("cdp.batch", { session: "s1", tab, calls: [press("mousePressed"), press("mouseReleased")] });
     expect(done).toMatchObject({ result: { results: [{ error: { code: "cdp", message: expect.stringContaining("not responding") } }] } });
     await until(() => false, 3_500);
-    expect(await devtools.evaluate(page, "window.presses")).toBe(1);
+    expect(await devtools.evaluate(page, "[window.presses, window.releases]")).toEqual([1, 1]);
   }, 60_000);
 
   it("is over though Chrome never lets go of its tab, and a Stop meanwhile holds for the start that waits on it", async () => {

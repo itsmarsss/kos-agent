@@ -147,7 +147,7 @@ describe.skipIf(!READY)("the calendar in the side panel", () => {
     const panel = await opened();
     const school = (over: Record<string, unknown>) => ({ ...ACCOUNTS, acc_9876543210: { ok: true, stale: true, provider: "microsoft", label: "School", color: "purple", ...over } });
     // The wait before it asks again, made short.
-    await devtools.evaluate(panel, "void (() => { const t = window.setTimeout.bind(window); window.setTimeout = (f, ms) => t(f, ms === 20000 ? 1500 : ms); })()");
+    await devtools.evaluate(panel, "void (() => { const t = window.setTimeout.bind(window); window.setTimeout = (f, ms) => t(f, ms >= 20000 && ms < 300000 ? 1500 : ms); })()");
     await answer(0, { status: 200, body: feed({ items: [], accounts: school({ fetchedAt: null }) }) });
     await sees(panel, "document.querySelector('.cal-pane-account')?.innerText.replace(/\\s+/g, ' ') === 'School · Not read yet'");
     expect(await text(panel, ".cal-pane-list")).not.toContain("Nothing");
@@ -155,6 +155,17 @@ describe.skipIf(!READY)("the calendar in the side panel", () => {
     await sees(panel, "document.querySelector('.cal-pane-account')?.innerText.replace(/\\s+/g, ' ') === 'School · May be out of date' && !document.querySelector('.cal-pane-account a')");
     expect(await text(panel, ".cal-pane-day")).toContain("Design review");
     await shoot(panel, "calendar-stale");
+    // Not while nobody sees it; seen again, at once.
+    const seen = (state: string): Promise<unknown> => devtools.evaluate(panel, `void (Object.defineProperty(document, "visibilityState", { value: "${state}", configurable: true }), document.dispatchEvent(new Event("visibilitychange")))`);
+    await seen("hidden");
+    await until(() => false, 300);
+    const before = asks().length;
+    await answer(before - 1, { status: 200, body: feed({ accounts: school({ fetchedAt: iso(today, 0) }) }) });
+    await until(() => false, 2_500);
+    expect(asks()).toHaveLength(before);
+    await seen("visible");
+    await until(() => asks().length > before);
+    expect(asks()).toHaveLength(before + 1);
   }, 40_000);
 
   it("asks for the week settled on, not for each one gone past", async () => {

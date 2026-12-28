@@ -649,7 +649,7 @@ ended (`no_session`) or the tab was taken back (`tab`); a command that goes
 to a hidden site, or comes after a navigation to one, is refused on its own
 (`hidden_site`). Input a page has not taken within 10 s, stuck or not drawn,
 is answered with `cdp`: it was sent once and may still land, so KOS looks
-before doing it again. `Page.navigate` answers once its page is in, so what comes
+before doing it again; a button or key it put down is let go of. `Page.navigate` answers once its page is in, so what comes
 next is checked against where the tab went.
 
 `Page.captureScreenshot` takes one parameter of the extension's own,

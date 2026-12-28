@@ -17,7 +17,7 @@ import { readPage } from "./page.js";
 import { aimOf, middleOf } from "./pointer.js";
 import { adding, movedTo, readPairings, removing, replacedBy, shownOf, type Paired } from "./pairings.js";
 import { CallError, PROTOCOL, fromBase64, toBase64 } from "./protocol.js";
-import { changesPage, checkCommand, checkFrameCommand, forwarded, isInput, isKosPage, isWebPage, isWebUrl, OVERLAY_WORLD as WORLD, withoutFieldText, Worlds } from "./relay.js";
+import { changesPage, checkCommand, checkFrameCommand, forwarded, isInput, isKosPage, isWebPage, isWebUrl, OVERLAY_WORLD as WORLD, withoutFieldText, Worlds, releaseOf } from "./relay.js";
 import { HandFrames } from "./handframes.js";
 import { FILLED_PAGE, TAINTS_KEY, editsField, fillField, focusedOn, heldNow, heldRefusal, hiddenValues, marked, maskedShot, movedWithin, readMasks, readPut, readTaints, typesText, type Reach, type SecretPut, type Send, type Shot, type TabTaint } from "./secret.js";
 import { SentFrom } from "./sentfrom.js";
@@ -838,7 +838,7 @@ async function begin(params: Record<string, unknown>, origin: string): Promise<R
         // Allowed: the one answer, beside their own words in the panel, that ends a Stop. A no or a lapse left it standing.
         if (origin in stops.stoppedAt) {
           stops = afterAllowed(stops, origin);
-          await saveStops();
+          await best("the Stop's end", soonDone(saveStops()));
         }
         // What the owner allowed here, this time or always, is the site beside the panel: its ordinary steps are not asked one by one.
         alone = site;
@@ -846,7 +846,7 @@ async function begin(params: Record<string, unknown>, origin: string): Promise<R
           const grants = withGrant(settings, origin, front.url);
           if (grants !== settings.grantedSites) {
             chooseSettings({}, grants);
-            await saveSettings();
+            await best("the standing grant", soonDone(saveSettings()));
             note("the owner made a standing grant");
           }
           if (grantCovers(settings, origin, front.url)) standing = originOf(front.url);
@@ -878,7 +878,7 @@ async function begin(params: Record<string, unknown>, origin: string): Promise<R
     }, 1_000);
     note(`live for ${minutes} min`);
     if (!asks) chime("start");
-    await keepSession({ id, kos: origin, tabs: [], ...(conversation ? { conversation } : {}) });
+    await best("the session", soonDone(keepSession({ id, kos: origin, tabs: [], ...(conversation ? { conversation } : {}) })));
     await badge();
     // Ended as it was being kept: by the pause, said as that, or the owner's Stop.
     refusePaused();
@@ -1386,9 +1386,16 @@ async function relayOne(s: Session, tab: number, method: string, args: Record<st
   try {
     if (method === "Page.captureScreenshot") answer = await picture(tab, args);
     else {
-      const sent = chrome.debugger.sendCommand({ tabId: tab, ...(sessionId ? { sessionId } : {}) }, method, args);
-      // Sent once and never again: Chrome holds it for a page that is stuck, which may still take it.
-      answer = ((await (isInput(method) ? within(INPUT_WAITS_MS, sent, () => new CallError("cdp", INPUT_UNANSWERED)) : sent)) as Record<string, unknown> | undefined) ?? {};
+      const target = { tabId: tab, ...(sessionId ? { sessionId } : {}) };
+      const sent = chrome.debugger.sendCommand(target, method, args);
+      // Sent once and never again: Chrome holds it for a page that is stuck, which may still take it. What it put down
+      // is let go of, as nothing after it is sent; not in a tab that is the owner's now, or on a hidden site.
+      const unanswered = (): Error => {
+        const release = releaseOf(method, args);
+        if (release && session === s && s.tabs.has(tab) && !s.paused && !offLimits(tabUrls.get(tab) ?? "")) void chrome.debugger.sendCommand(target, method, release).catch(() => undefined);
+        return new CallError("cdp", INPUT_UNANSWERED);
+      };
+      answer = ((await (isInput(method) ? within(INPUT_WAITS_MS, sent, unanswered) : sent)) as Record<string, unknown> | undefined) ?? {};
     }
     // A navigation answers before its page is in; the next command waits for it, so it is checked against where the tab went.
     if (method === "Page.navigate" && typeof answer["loaderId"] === "string" && !answer["errorText"]) await committed(tab, answer["loaderId"]);
@@ -1798,10 +1805,9 @@ async function fromFrames(tab: number, frame: string | undefined, method: string
  * ends as theirs to end.
  */
 async function stopByOwner(): Promise<void> {
-  // Remembered for the KOS that was at work or asking: its next start asks, grant or not.
-  if (owner !== undefined) {
-    stops = { ...stops, stoppedAt: { ...stops.stoppedAt, [owner]: Date.now() } };
-  }
+  // Remembered for each KOS that was at work, asking or waiting to start: its next start asks, grant or not.
+  const stopped = new Set([...(owner === undefined ? [] : [owner]), ...[...starts].map((s) => s.origin)]);
+  stops = { ...stops, stoppedAt: { ...stops.stoppedAt, ...Object.fromEntries([...stopped].map((kos) => [kos, Date.now()])) } };
   for (const start of starts) start.stopped = true;
   const chat = session?.info.conversation;
   if (chat) tell("chat.stop", { chat });
@@ -2002,6 +2008,8 @@ const inUse = (id: string): string | undefined => (owner === id || [...starts].s
 const trials = new Map<string, AbortController>();
 /** The trials the owner disconnected their KOS in: a new address that proves itself is kept, its line not taken up. */
 const heldIn = new WeakSet<AbortController>();
+/** The KOSes being unpaired: their old line is not dialled again meanwhile. */
+const unpairing = new Set<string>();
 
 /**
  * A KOS is at another address now, as the owner typed it in the popup: the
@@ -2039,10 +2047,11 @@ async function changeAddress(id: string, address: string, trial: AbortController
     if (pairingOf(id)?.url !== next.url) throw new Error("That pairing changed meanwhile.");
   } catch (err) {
     // Unpaired while it was tried: KOS may have let the old line go for this one, so it hears it here.
-    if (pairingOf(id)) on.link?.stop();
-    else on.link?.unpair();
+    const gone = unpairing.has(id) || !pairingOf(id);
+    if (gone) on.link?.unpair();
+    else on.link?.stop();
     // KOS lets one line of a device's go for another, and may say so to the old one only later: one that got as far as KOS puts it back on.
-    if (on.link?.reached && !held.has(id)) links.get(id)?.backOn();
+    if (!gone && on.link?.reached && !held.has(id)) links.get(id)?.backOn();
     throw err;
   } finally {
     if (trials.get(id) === trial) trials.delete(id);
@@ -2120,8 +2129,14 @@ async function forgetLine(id: string, say: boolean): Promise<void> {
 
 async function unpair(id: string): Promise<void> {
   const p = pairingOf(id);
-  await forgetLine(id, true);
-  pairings = removing(id, pairings);
+  unpairing.add(id);
+  trials.get(id)?.abort("Unpaired meanwhile.");
+  try {
+    await forgetLine(id, true);
+    pairings = removing(id, pairings);
+  } finally {
+    unpairing.delete(id);
+  }
   await Promise.all([savePairings(), saveSettings(), saveHeld()]);
   // Its key goes with it; the one key an older version shared goes once no pairing is left to use it.
   await forgetKeys(id, !pairings.length);
@@ -2147,6 +2162,9 @@ async function disconnect(id: string): Promise<void> {
 
 async function reconnect(id: string): Promise<void> {
   held.delete(id);
+  // Pressed after a Disconnect while an address is tried, it is the one that counts.
+  const trial = trials.get(id);
+  if (trial) heldIn.delete(trial);
   await saveHeld();
   const p = pairingOf(id);
   if (p) await connect(p);
@@ -2329,7 +2347,10 @@ async function fromPanel(panel: Panel, message: Record<string, unknown>): Promis
       void watchFront(panel);
       choose(panel, str(message["kos"]), str(message["conversation"]));
       // Found again by a new worker, which remembers nothing: what is on its way from there, to the KOS it names.
-      if (panel.kos && panel.kos === message["kos"] && Array.isArray(message["sent"])) for (const words of message["sent"]) sentFrom.went(panel, panel.kos, panel.conversation, str(words));
+      if (panel.kos && panel.kos === message["kos"] && Array.isArray(message["sent"])) {
+        for (const words of message["sent"]) sentFrom.went(panel, panel.kos, panel.conversation, str(words));
+        if (message["sent"].length) panel.spoke = Date.now();
+      }
       // The talk shortcut opened this panel: it was pressed to talk.
       if (talkAsked?.window === panel.window && Date.now() - talkAsked.at < TALK_WAITS_MS) talkIn(panel.window);
       return;
@@ -2341,7 +2362,6 @@ async function fromPanel(panel: Panel, message: Record<string, unknown>): Promis
       const to = str(message["kos"]) || panel.kos;
       const link = to ? links.get(to) : undefined;
       if (!text) return;
-      panel.spoke = Date.now();
       // Heard while paused: not sent, unless it waited in the box and the owner pressed Send on it. Typed words go, and a spoken Stop is no send.
       if (pausedHere && message["voice"] === true && !(message["hand"] === true && Array.isArray(message["heardAt"]))) throw new Error(PAUSED_NOT_SENT);
       if (!link?.online) throw new Error("KOS is not connected. Connect it from the KOS icon.");
@@ -2349,6 +2369,7 @@ async function fromPanel(panel: Panel, message: Record<string, unknown>): Promis
       const named = message["chat"] === null || typeof message["chat"] === "string" ? { chat: message["chat"] } : {};
       const chat = "chat" in named ? (named.chat ?? undefined) : to === panel.kos ? panel.conversation : undefined;
       if (to) sentFrom.went(panel, to, chat, text);
+      panel.spoke = Date.now();
       // The session is paused for these very words, so they were heard during it, whether or not the panel knew of it yet.
       const during = message["duringSession"] === true || (worksFor(panel) && voiceHold.holding);
       // Said beside a tab while the panel's chat works in this Chrome: that tab is where KOS works now.

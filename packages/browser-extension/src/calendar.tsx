@@ -75,7 +75,8 @@ export function Calendar({ kos, online, waiting, atWork, back }: { kos: KosState
     let again: ReturnType<typeof setTimeout>;
     const moved = asked.current.from !== from || asked.current.to !== to;
     if (moved) asked.current = { from, to, short: 0 };
-    const soon = (): void => void (again = setTimeout(() => setTries((n) => n + 1), Math.min(AGAIN_MS, SOON_MS * 2 ** asked.current.short++)));
+    // Nothing is asked for a panel nobody sees: shown again, it asks at once (below).
+    const soon = (): void => void (again = setTimeout(() => document.visibilityState === "visible" && setTries((n) => n + 1), Math.min(AGAIN_MS, SOON_MS * 2 ** asked.current.short++)));
     const read = (): void =>
       void ask<CalendarFeed>({ type: "calendar", id: kos.id, from, to }).then(
         (feed) => {

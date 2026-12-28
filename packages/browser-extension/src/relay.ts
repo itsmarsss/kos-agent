@@ -380,6 +380,16 @@ export function changesPage(method: string): boolean {
   return method.startsWith("Input.") || CHANGES_PAGE.has(method);
 }
 
+/** What lets go of a button or a key that a command put down; none for any other. */
+export function releaseOf(method: string, params: Record<string, unknown>): Record<string, unknown> | undefined {
+  const { type } = params;
+  if (method === "Input.dispatchMouseEvent" && type === "mousePressed") return { ...params, type: "mouseReleased", buttons: 0 };
+  if (method !== "Input.dispatchKeyEvent" || (type !== "keyDown" && type !== "rawKeyDown")) return undefined;
+  // The words and editing a key does are its press's alone.
+  const { text: _text, unmodifiedText: _unmodified, commands: _commands, autoRepeat: _repeat, ...key } = params;
+  return { ...key, type: "keyUp" };
+}
+
 /** Pointer and key commands, which are KOS's own hands: told apart from the owner's. */
 export function isInput(method: string): boolean {
   return method === "Input.dispatchMouseEvent" || method === "Input.dispatchKeyEvent" || method === "Input.insertText" || method === "Input.dispatchDragEvent";

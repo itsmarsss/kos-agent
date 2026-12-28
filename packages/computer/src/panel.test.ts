@@ -1579,6 +1579,31 @@ describe("a Chrome's side panel", () => {
     expect(chrome.calls.some((c) => c.method === "session.begin")).toBe(true);
   });
 
+  it("shows a first chat to every Chrome with none as its turn starts, and nothing of a turn in another", async () => {
+    const { panel, pair, setChat } = setup();
+    setChat(undefined);
+    const [speaks, other] = [pair(), pair()];
+    for (const chrome of [speaks, other]) chrome.event("chat.open", {});
+    await flush();
+    const shows = (chrome: FakeDevice): unknown[] => chrome.calls.filter((c) => c.method === "chat.show").map((c) => c.params["conversation"]);
+    expect([shows(speaks), shows(other)]).toEqual([[null], [null]]);
+    // Another chat's turn, before there is a first one here.
+    panel.watch({ kind: "turn-start", conversationId: "cm1:owner", said: "and the trip", from: "dashboard" });
+    await flush();
+    expect([shows(speaks), shows(other)]).toEqual([[null], [null]]);
+    speaks.event("chat.send", { chat: null, text: "compare the quotes" });
+    await flush();
+    panel.watch({ kind: "turn-start", conversationId: "chrome:owner", said: "compare the quotes", from: "chrome" });
+    await flush();
+    expect([shows(speaks), shows(other)]).toEqual([[null, "chrome:owner"], [null, "chrome:owner"]]);
+    const said = (chrome: FakeDevice): number => chrome.calls.length;
+    const before = [said(speaks), said(other)];
+    panel.watch({ kind: "turn-end", conversationId: "cm1:owner" });
+    panel.watch({ kind: "turn-start", conversationId: "cm1:owner", said: "and the trip", from: "dashboard" });
+    await flush();
+    expect([said(speaks), said(other)]).toEqual(before);
+  });
+
   it("reads no page under the kill switch", async () => {
     const { hub, pair } = setup({ halted: true });
     const chrome = pair();

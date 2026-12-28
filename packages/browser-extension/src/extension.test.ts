@@ -15,7 +15,7 @@ import { CURSOR } from "./cursorlook.js";
 import { installOverlay } from "./overlay.js";
 import { aimOf, middleOf } from "./pointer.js";
 import { adding, movedTo, readPairings, removing, replacedBy, shownOf, type Paired } from "./pairings.js";
-import { checkCommand, checkFrameCommand, forwarded, isKosPage, isWebPage, isWebUrl, Worlds } from "./relay.js";
+import { checkCommand, checkFrameCommand, forwarded, isKosPage, isWebPage, isWebUrl, releaseOf, Worlds } from "./relay.js";
 import { GRACE_MS, Session } from "./session.js";
 import { DEFAULTS, DEFAULT_HIDDEN, TAKEOVERS, asksFirst, isHidden, readSettings, siteOf, themeOf, travelOf } from "./settings.js";
 
@@ -23,6 +23,14 @@ import { DEFAULTS, DEFAULT_HIDDEN, TAKEOVERS, asksFirst, isHidden, readSettings,
  * The parts of the extension that keep the owner's Chrome theirs: where it
  * will connect, what it passes on to a tab, and whose hand is on the page.
  */
+
+describe("what lets go of a press", () => {
+  it("is the same button or key released, with none of what a key types or does, and nothing for the rest", () => {
+    expect(releaseOf("Input.dispatchMouseEvent", { type: "mousePressed", x: 4, y: 5, button: "left", buttons: 1, clickCount: 1 })).toEqual({ type: "mouseReleased", x: 4, y: 5, button: "left", buttons: 0, clickCount: 1 });
+    expect(releaseOf("Input.dispatchKeyEvent", { type: "keyDown", key: "a", code: "KeyA", modifiers: 4, text: "a", unmodifiedText: "a", commands: ["selectAll"], autoRepeat: true })).toEqual({ type: "keyUp", key: "a", code: "KeyA", modifiers: 4 });
+    for (const [method, type] of [["Input.dispatchMouseEvent", "mouseMoved"], ["Input.dispatchMouseEvent", "mouseReleased"], ["Input.dispatchMouseEvent", "mouseWheel"], ["Input.dispatchKeyEvent", "keyUp"], ["Input.dispatchKeyEvent", "char"], ["Input.insertText", undefined]] as const) expect(releaseOf(method, { type })).toBeUndefined();
+  });
+});
 
 describe("where the extension connects", () => {
   it("goes to KOS encrypted: https anywhere, plain http only to this computer or a tailnet", () => {
