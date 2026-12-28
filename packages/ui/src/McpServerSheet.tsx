@@ -68,6 +68,8 @@ function ServerForm({ server, onBusy, onDone }: { server: McpServerInfo; onBusy:
   const [saw, setSaw] = useState<Record<string, string>>({});
   /** All ask, pressed: nothing the entry says lets a tool run unasked any more, one added later among them. */
   const [allAsk, setAllAsk] = useState(false);
+  /** What KOS knows of its tools starts over from those listed now. */
+  const [over, setOver] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const failed = useCallback((err: unknown) => setError(err instanceof Error ? err.message : String(err)), []);
   const { gate, run, edited } = useVaultGate(failed, "Save");
@@ -91,7 +93,7 @@ function ServerForm({ server, onBusy, onDone }: { server: McpServerInfo; onBusy:
   };
 
   // The token is in no state: the form says when it is typed over.
-  useEffect(edited, [edited, untrusted, floors, allAsk, header.header]);
+  useEffect(edited, [edited, untrusted, floors, allAsk, over, header.header]);
 
   const save = (): void => {
     setError(null);
@@ -100,7 +102,7 @@ function ServerForm({ server, onBusy, onDone }: { server: McpServerInfo; onBusy:
       onBusy(true);
       try {
         const seen = { ...drawn.current, ...saw };
-        const saved = await api.changeMcpServer({ name: server.name, untrusted, tools: floors, ...(Object.keys(seen).length ? { saw: seen } : {}), ...(allAsk ? { allAsk } : {}), ...(token ? { token } : {}), ...(token || server.token ? { header: header.header } : {}) });
+        const saved = await api.changeMcpServer({ name: server.name, untrusted, tools: floors, ...(Object.keys(seen).length ? { saw: seen } : {}), ...(allAsk ? { allAsk } : {}), ...(over ? { over } : {}), ...(token ? { token } : {}), ...(token || server.token ? { header: header.header } : {}) });
         if (form.current) clearSecretValues(form.current);
         if (saved.error) toast.error(`${server.name} saved, not connected: ${saved.error}`);
         else toast.success(`${server.name} saved`);
@@ -139,6 +141,7 @@ function ServerForm({ server, onBusy, onDone }: { server: McpServerInfo; onBusy:
               count={tools.length}
               action={<Chips small label="All" options={FLOORS} selected={all} onChoose={chooseAll} />}
             />
+            {server.full && <SwitchLine label="Too many tools to keep track of. Start over from these" on={over} disabled={false} onChange={setOver} />}
             <ul className="mcp-tools">
               {tools.map((t) => (
                 <li key={t.name}>

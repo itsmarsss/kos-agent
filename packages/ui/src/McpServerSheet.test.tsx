@@ -71,6 +71,17 @@ it("sets every tool at once, and leaves the off ones off unless all are", async 
   await waitFor(() => expect(change).toHaveBeenCalledWith({ name: "mail", untrusted: false, tools: { read: "risky", send: "risky", wipe: "off" }, saw: { read: "read", send: "send", wipe: "wipe" }, allAsk: true }));
 });
 
+it("says that there are too many tools to keep track of, and starts over from these on Save alone", async () => {
+  const change = vi.spyOn(api, "changeMcpServer").mockResolvedValue({ name: "mail" });
+  const { rerender } = render(sheet("one"));
+  expect(screen.queryByRole("switch", { name: "Too many tools to keep track of. Start over from these" })).toBeNull();
+  rerender(<McpServerSheet server={{ ...server("one"), full: true }} state="" onClose={() => undefined} onSaved={() => undefined} />);
+  fireEvent.click(screen.getByRole("switch", { name: "Too many tools to keep track of. Start over from these" }));
+  expect(change).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(change).toHaveBeenCalledWith({ name: "mail", untrusted: false, tools: {}, saw: { read_mail: "one" }, over: true }));
+});
+
 it("offers no Safe for a tool the server does not list now, by itself or by All", () => {
   const offers = [{ name: "send", floor: "off" as const, unlisted: true }, { name: "read", is: "one", floor: "off" as const }];
   render(<McpServerSheet server={{ ...server("one"), offers }} state="" onClose={() => undefined} onSaved={() => undefined} />);
