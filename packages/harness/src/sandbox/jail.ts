@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { homedir, userInfo } from "node:os";
-import { resolve, sep } from "node:path";
+import { dirname, resolve, sep } from "node:path";
 
 import { envFilePath } from "../secrets/envpath.js";
 import { realOf, vaultDir } from "../secrets/vault.js";
@@ -70,7 +70,7 @@ export interface JailOptions {
   hidden?: string[];
   /** Under the workspace yet not to be written: KOS's own settings and database, whatever path, glob or link names them; a folder ends in a slash. */
   readOnly?: string[];
-  /** Inside a read-only folder yet writable again: KOS's temp and caches under its own state. */
+  /** Inside a read-only folder yet writable again: KOS's temp and caches under its own state. Or beside the workspace, or holding it: what is read-only in it stays so. */
   writableWithin?: string[];
   /** Regexes over absolute paths not to be written, wherever they fall: a repository's config and hooks. */
   unwritable?: string[];
@@ -270,10 +270,23 @@ function networkRules(network: JailOptions["network"], ports: readonly number[])
   return kos;
 }
 
+/** Whether a folder is a path, or holds it. */
+const holds = (folder: string, path: string): boolean => path === folder || path.startsWith(folder.endsWith(sep) ? folder : `${folder}${sep}`);
+
+/** The folders that hold a path, up to `outer`, itself among them. */
+function upTo(outer: string, path: string): string[] {
+  const at = dirname(path);
+  return at === path || !holds(outer, at) ? [] : [at, ...upTo(outer, at)];
+}
+
 export function sandboxProfile(options: JailOptions): string {
   const homes = options.homes ?? shutFolders();
   const ws = subpaths([options.workspaceRoot]);
   const writes = options.writes ? subpaths(options.writes) : ws;
+  const shut = (options.readOnly ?? []).map(realOf);
+  const [inside, around] = [true, false].map((is) => (options.writableWithin ?? []).filter((path) => shut.some((p) => holds(p, realOf(path))) === is)) as [string[], string[]];
+  // Each folder from such a one down to what it holds read-only stays in its place: moved away, another could be put there.
+  const above = [...new Set(around.map(realOf).flatMap((outer) => shut.filter((path) => holds(outer, path)).flatMap((path) => upTo(outer, path))))];
   const lines = [
     "(version 1)",
     "(allow default)",
@@ -286,8 +299,11 @@ export function sandboxProfile(options: JailOptions): string {
     `(allow file-read* ${[ws, ...(options.reads?.length ? [subpaths(options.reads)] : [])].join(" ")})`,
     ...(options.hidden?.length ? [`(deny file-read* ${subpaths(options.hidden)})`] : []),
     ...(options.writes?.length ? [`(allow file-read* ${writes})`] : []),
+    // The later rule wins: a folder that holds what is read-only is opened before that is shut, one inside it after.
+    ...(around.length ? [`(allow file-write* ${subpaths(around)})`] : []),
     ...(options.readOnly?.length ? [`(deny file-write* ${subpaths(options.readOnly)})`] : []),
-    ...(options.writableWithin?.length ? [`(allow file-write* ${subpaths(options.writableWithin)})`] : []),
+    ...(above.length ? [`(deny file-write* ${above.flatMap(spellings).map((p) => `(literal ${sb(p)})`).join(" ")})`] : []),
+    ...(inside.length ? [`(allow file-write* ${subpaths(inside)})`] : []),
     ...(options.unwritable?.length ? [`(deny file-write* ${options.unwritable.map((r) => `(regex #"${r}")`).join(" ")})`] : []),
     ...(options.unreadable?.length ? [`(deny file-read* ${options.unreadable.map((r) => `(regex #"${r}")`).join(" ")})`] : []),
     // Last, so no allow above carves them back out.

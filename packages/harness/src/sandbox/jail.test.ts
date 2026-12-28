@@ -27,6 +27,18 @@ describe("the shell jail", { timeout: 30_000 }, () => {
     expect(p).toContain('(allow file-write* (subpath "/Users/me/kos-workspace")');
   });
 
+  it("opens a folder that holds what is read-only before that is shut, and one inside it after", () => {
+    const p = sandboxProfile({ workspaceRoot: "/Users/me/docs/ws", homes: ["/Users/me"], readOnly: ["/Users/me/docs/ws/.kos"], writableWithin: ["/Users/me/docs", "/Users/me/docs/ws/.kos/tmp"] });
+    const at = (rule: string): number => p.indexOf(rule);
+    const shut = at('(deny file-write* (subpath "/Users/me/docs/ws/.kos")');
+    expect(at('(allow file-write* (subpath "/Users/me/docs")')).toBeGreaterThan(-1);
+    expect(shut).toBeGreaterThan(at('(allow file-write* (subpath "/Users/me/docs")'));
+    expect(at('(allow file-write* (subpath "/Users/me/docs/ws/.kos/tmp")')).toBeGreaterThan(shut);
+    // Nor is a folder on the way to it moved from its place.
+    expect(at('(deny file-write* (literal "/Users/me/docs/ws")')).toBeGreaterThan(shut);
+    expect(p).toContain('(literal "/Users/me/docs")');
+  });
+
   afterEach(() => vi.unstubAllEnvs());
 
   it("shuts the account's own home whatever HOME says", () => {
