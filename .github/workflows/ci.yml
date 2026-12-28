@@ -443,8 +443,12 @@ jobs:
           failed=0
           "${suite[@]}" --scratch-path "$RUNNER_TEMP/build" --skip "$long" || failed=1
           wait $! || failed=1
-          cat "$RUNNER_TEMP/long.log"
           exit $failed
+
+      # Apart, so a half that hangs until the job's time is up still leaves its words.
+      - name: What the first half said
+        if: always()
+        run: cat "$RUNNER_TEMP/long.log" || true
 
   # What KOS for Mac and KOS for iPhone share (the wire, the kit and the line), then KOS for iPhone: its models and
   # screens, tested on macOS. One job, as is device-apps: each job waits for a Mac of its own, and there are five.
