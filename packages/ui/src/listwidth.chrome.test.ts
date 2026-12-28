@@ -126,6 +126,21 @@ function answersOf(base: Answers): Answers {
     "/api/inbox": { ...inbox, approvals: many(inbox["approvals"] as Rec[], 24, (i) => ({ id: 300 + i, requestedAt: AT - i * 60_000 })) },
     "/api/approvals/history": many(list("/api/approvals/history"), 40, (i) => ({ id: 400 - i, requestedAt: AT - i * 4_000_000, decidedAt: AT - i * 4_000_000 + 60_000 })),
     "/api/conversations": chats,
+    "/api/connections": {
+      ...(base["/api/connections"] as Rec),
+      accounts: [
+        { id: "acc_1", provider: "google", kind: "personal", address: "ada@example.com", label: "Personal", color: "blue", capabilities: { mail: true, calendar: true, files: true }, primary: true, status: "connected", scopes: [], server: { connected: true }, jail: "kos", createdAt: "2026-12-01T00:00:00Z", connectedAt: "2026-12-01T00:01:00Z" },
+        { id: "acc_2", provider: "google", kind: "work", address: null, label: "Bakery", color: "green", capabilities: { mail: true, calendar: true, files: true }, primary: false, status: "signing_in", signInUrl: "https://accounts.google.com/o/oauth2/v2/auth?client_id=made-up", scopes: [], server: null, jail: "kos", createdAt: "2026-12-01T00:00:00Z", connectedAt: null },
+      ],
+    },
+    "/api/modules": {
+      builtins: [{ name: "calendar", description: "Reads calendars and holds times.", enabled: true }],
+      modules: [
+        { name: "ledger", description: "Keeps the bakery's books.", dir: "modules/ledger", enabled: true, connected: true, tools: ["ledger.read"], origin: "https://git.example.com/ada/ledger" },
+        { name: "household", description: "A home's jobs and bills.", dir: "modules/household", enabled: true, blueprint: { type: "tracker", instancing: "multi", schema: 2, pages: 1, jobs: 1, instances: [{ slug: "home-reno", name: "Home reno", status: "active" }] } },
+      ],
+      invalid: [],
+    },
   };
 }
 
@@ -579,6 +594,62 @@ describe.skipIf(!CHROME)("How wide a list page is, in a real Chrome", () => {
         near(Math.max(...at.cards.map((c) => c.right)), at.bar.right, `${tab}'s cards at ${width}`);
         expect(at.wide, `${tab} scrolls sideways at ${width}`).toBeLessThanOrEqual(0);
       }
+  }, 120_000);
+
+  /** A tab as a finger (at 380) or a mouse has it, its forms open, in a window as tall as the page. */
+  const opened = async (width: number, tab: string, choose = ""): Promise<void> => {
+    const finger = width < 640;
+    await raw("Emulation.setTouchEmulationEnabled", { enabled: finger, maxTouchPoints: finger ? 5 : 1 });
+    await raw("Emulation.setEmulatedMedia", { features: finger ? [{ name: "pointer", value: "coarse" }, { name: "hover", value: "none" }] : [] });
+    await settings(width, tab);
+    await value(`(() => {
+      for (const d of document.querySelectorAll(".set-pane details")) d.open = true;
+      for (const b of document.querySelectorAll(".set-pane button")) if (b.matches(".howto-head") || ${JSON.stringify(["Set", ...(choose ? [choose] : [])])}.includes(b.textContent.trim())) b.click();
+      document.activeElement?.blur();
+    })()`);
+    await still();
+    const high = await value<number>(`Math.max(...[...document.querySelectorAll(".set-pane, .set-pane-scroll, .ops, html")].map((e) => e.scrollHeight)) + 160`);
+    await raw("Emulation.setDeviceMetricsOverride", { width, height: Math.max(900, Math.min(high, 7000)), deviceScaleFactor: SHOTS ? 2 : 1, mobile: false });
+    await still();
+  };
+  const FORMS = [...SETTINGS.map((tab) => [tab, ""]), ["extensions", "Search GitHub"], ["extensions", "From a URL"], ["extensions", "Other…"], ["extensions/mcp", "By hand"]] as const;
+
+  it.each([380, 900, 1280, 1920])("squeezes no field and leaves no button out of line in Settings, %i wide", async (width) => {
+    const wrong: string[] = [];
+    let lines = 0;
+    for (const [tab, choose] of FORMS) {
+      await opened(width, tab, choose);
+      const at = await value<{ lines: number; wrong: string[] }>(`(() => {
+        const wrong = [];
+        const fields = [...document.querySelectorAll(".set-pane .kos-input:not(.setting-num)")];
+        for (const e of fields) {
+          const name = e.getAttribute("aria-label") ?? e.placeholder;
+          const f = e.getBoundingClientRect();
+          if (f.width < 170) wrong.push(name + " is " + Math.round(f.width) + " wide");
+          if (f.height < 28) wrong.push(name + " is " + Math.round(f.height) + " high");
+          if (e.value && e.scrollWidth > e.clientWidth) wrong.push(name + " cuts what is in it");
+          // A button is on its field's line, as tall as it, or starts a line of its own with every other there.
+          const line = e.closest("form, .set-inline") ?? e.parentElement;
+          if (line.querySelector(".kos-field")) continue;
+          const last = [...line.querySelectorAll(".kos-input")].at(-1) === e;
+          const btns = [...line.querySelectorAll(".btn")].map((b) => b.getBoundingClientRect());
+          if (!last || !btns.length) continue;
+          const beside = btns.every((b) => Math.abs(b.top - f.top) <= 1 && Math.abs(b.bottom - f.bottom) <= 1);
+          const under = btns.every((b) => b.top >= f.bottom && Math.abs(b.top - btns[0].top) <= 1);
+          if (!beside && !under) wrong.push(name + "'s buttons are out of line");
+          // Under it only where the line is too short, or something else is between them.
+          if (under && btns.length === 1 && !line.querySelector(".set-toggle") && f.width + btns[0].width + 16 < line.getBoundingClientRect().width) wrong.push(name + "'s button is under it");
+        }
+        return { lines: fields.length, wrong };
+      })()`);
+      lines += at.lines;
+      wrong.push(...at.wrong.map((w) => `${tab} ${choose}: ${w}`));
+      await shoot(`${tab.replace("/", "-")}${choose ? `-${choose.replace(/\W+/g, "")}` : ""}-${width}`);
+    }
+    await raw("Emulation.setTouchEmulationEnabled", { enabled: false });
+    await raw("Emulation.setEmulatedMedia", { features: [] });
+    expect(wrong).toEqual([]);
+    expect(lines).toBeGreaterThan(20);
   }, 120_000);
 
   it.runIf(SHOTS)("draws every tab of Settings", async () => {
