@@ -31,7 +31,7 @@ public struct TurnStep: Equatable, Sendable {
   /// How long it took, in words; nil under a second, or when it was not timed.
   public let time: String?
   /// How long it had run as KOS told of it, in seconds.
-  let soFar: TimeInterval
+  public let soFar: TimeInterval
   /// When it began, for one at work.
   public var since: Date?
   /// The frame id of what it saw, when it kept a picture.

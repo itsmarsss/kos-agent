@@ -1848,7 +1848,7 @@ public final class ChatModel: ObservableObject {
   }
 
   /// A story as the thread draws it: the steps so far, and what KOS is saying, its paragraphs as they were said.
-  static func read(_ story: String) -> (steps: [TurnStep], words: String) {
+  nonisolated static func read(_ story: String) -> (steps: [TurnStep], words: String) {
     // A KOS that sends only the end of a long story starts it with "…": its first line is then a fragment, left out
     // where more follows.
     let all = story.components(separatedBy: "\n")
