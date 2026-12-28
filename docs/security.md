@@ -1367,6 +1367,8 @@ The dashboard installed on a phone (docs/pwa.md), and what it adds:
 | Dec 28 | a failed copy removed with words in it (UU2) | M | A copy whose turn failed was deleted though the owner had opened it and written there; after a restart it stayed, empty of the words. | In no list until its words stand. Then, or at the next start, it goes only while its history is what was copied and nothing runs or waits in it; else it is listed. Tested. |
 | Dec 28 | a command taken back on its way (UU3) | M | `/approve` or `/mode auto` ran though the device was told it was taken back. | Refused before it is read as a command. Tested. |
 | Dec 28 | a taken-back file read from uploads (UU4) | M | A PDF or picture that had been converted came back from where it was kept, which a turn may have changed: the owner would send other bytes as their own. | A hash of what was sent waits with it, and a file that differs is not given back. All are sized before any is read. Tested. |
+| Dec 28 | a decided ask's own line dropped from the queue (VV1) | M | Once the owner had decided, the turn that tells the chat what was done waited there as any message and could be dropped: the action had run and the chat never heard of it. | The line is marked as KOS's own, and neither taken back nor dropped. Tested. |
+| Dec 28 | where a quote came from (VV2) | M | The passage was masked and its address was not, so a secret in a page's address was kept, and shown on every device. | Both are masked before either is kept. Tested. |
 
 ## The Secrets page
 

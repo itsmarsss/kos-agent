@@ -557,7 +557,7 @@ export function unreadNote(said: string, how: "stopped" | "shut"): string {
 
 /** Who a waiting message's turn is to the fences, kept with it so a restart runs it as that. */
 function flagsOf(opts: PendingFlags): PendingFlags {
-  const keys = ["owner", "attended", "origin", "channel", "grant", "allow", "guest", "guested", "room", "members", "context", "contextRides", "contextTaint", "quote", "roomTalk", "spoken", "duringSession", "via", "from", "trail", "maxIterations", "guestFiles", "sentAt", "tainted", "replyNote", "mid"] as const;
+  const keys = ["owner", "attended", "origin", "channel", "grant", "allow", "guest", "guested", "room", "members", "context", "contextRides", "contextTaint", "quote", "roomTalk", "spoken", "duringSession", "via", "from", "trail", "maxIterations", "guestFiles", "sentAt", "tainted", "replyNote", "mid", "carriesOn"] as const;
   return Object.fromEntries(keys.filter((k) => opts[k] !== undefined).map((k) => [k, opts[k]])) as PendingFlags;
 }
 
@@ -1459,6 +1459,8 @@ export class Kernel {
       contextTaint?: TaintSource;
       /** What the owner quoted with the words: kept with the message and shown with it, told to the model as the page's words. */
       quote?: Quote;
+      /** The turn that goes on after a decision (resumeDecided). */
+      carriesOn?: true;
       /** What guests said in the room in between: kept beside the words as untrusted room talk, never read as them. */
       roomTalk?: string;
       /** The words were heard by a device's microphone, not typed: said so on the message kept. */
@@ -1521,7 +1523,7 @@ export class Kernel {
      */
     const masked = this.secrets.mask(text);
     text = masked.text;
-    if (opts.quote) opts = { ...opts, quote: { ...opts.quote, text: this.secrets.scrub(opts.quote.text) } };
+    if (opts.quote) opts = { ...opts, quote: { ...opts.quote, text: this.secrets.scrub(opts.quote.text), from: this.secrets.scrub(opts.quote.from) } };
     if (opts.roomTalk) opts = { ...opts, roomTalk: this.secrets.scrub(opts.roomTalk) };
     if (opts.context) opts = { ...opts, context: this.secrets.scrub(opts.context) };
     // A guest's words carry their name into the transcript, so the chat
@@ -2557,11 +2559,14 @@ export class Kernel {
   private async resumeDecided(text: string, opts: ResumeOptions): Promise<HandleResult> {
     const { unattended, job: jobId, guest, reaches, ...rest } = opts;
     // The taint itself, and its sources by name for a resume that waits and outlives this process.
-    const resume = { ...rest, ...(rest.taint.tainted ? { tainted: rest.taint.sources } : {}), ...(guest ? { guested: guest } : {}) };
+    const resume = { ...rest, carriesOn: true as const, ...(rest.taint.tainted ? { tainted: rest.taint.sources } : {}), ...(guest ? { guested: guest } : {}) };
     const job = unattended && jobId !== undefined ? this.crons.get(jobId) : undefined;
     // With what the turn that asked had, and of several what all had: a guest's its room's tools; one from before that was kept, what work passed on to its thread has.
     const chats = this.withRole(this.conversations.get(opts.sessionId))?.toolAllow ?? undefined;
-    const reach = guest ? {} : reaches.map((r) => r ?? this.orchestratorReach(opts.sessionId)).reduce((a, b) => commonReach(a, b, chats));
+    // Kept as it was, and no more than a turn there is given now.
+    const now = this.threadReach(opts.sessionId);
+    const then = (r: TurnReach): TurnReach => commonReach(r, { ...(now.grant ? { grant: now.grant } : {}), ...(r.allow && now.allow ? { allow: now.allow } : {}) }, chats);
+    const reach = guest ? {} : reaches.map((r) => (r ? then(r) : this.orchestratorReach(opts.sessionId))).reduce((a, b) => commonReach(a, b, chats));
     if (!job) return this.handleMessage(text, { ...resume, ...reach });
     const mark = this.audit.lastId();
     const since = Date.now();
@@ -3714,7 +3719,7 @@ export class Kernel {
       slug,
     );
     let conversationsArchived = 0;
-    for (const c of this.conversations.list(this.profile.ownerId, { includeArchived: true })) {
+    for (const c of this.conversations.list(this.profile.ownerId, { includeArchived: true, includeBare: true })) {
       if (c.projectSlug !== slug) continue;
       this.conversations.moveToProject(c.id, null);
       if (!c.archived) {
@@ -7887,7 +7892,7 @@ export class Kernel {
     return { text: row.text, attachments, ...(row.flags?.quote ? { quote: row.flags.quote } : {}), ...(row.flags?.spoken ? { heard: { duringSession: row.flags.duringSession === true } } : {}) };
   }
 
-  /** Any waiting message, dropped by the owner's hand: it never runs. Undefined once it does not wait. */
+  /** Any waiting message of someone's, dropped by the owner's hand: it never runs. Undefined once it does not wait. */
   dropWaiting(conversationId: string, id: number): object | undefined {
     const row = this.waitingRow(conversationId, id);
     if (!row) return undefined;
@@ -7898,6 +7903,8 @@ export class Kernel {
   private waitingRow(conversationId: string, id: number): PendingMessage | undefined {
     const row = this.pending.get(id);
     if (row && row.conversationId !== conversationId) throw new RefusedError("That message waits in another chat.");
+    // What the owner decided has run by now, and this is how its chat hears of it.
+    if (row?.flags?.carriesOn) throw new RefusedError("That is KOS carrying on after your decision.");
     return row;
   }
 
@@ -7987,8 +7994,6 @@ export class Kernel {
     const target = copy ? this.bareCopy(source, history.slice(0, at), opts) : sessionId;
     const gone = copy ? [] : history.slice(at);
     let stood = false;
-    // Asked again by the owner, in a chat that is then theirs.
-    if (opts.owner === true) this.takeUpQuick(target);
 
     const overheard = original !== undefined && isOverheard(original);
     // What the owner quoted with the words is what they are about, as a picture is.
@@ -8033,6 +8038,8 @@ export class Kernel {
     // Held until its turn ends, however it does.
     const run = async (): Promise<HandleResult> => {
       if (!copy) this.replacing.set(sessionId, gone);
+      // Asked again by the owner, in a chat that is then theirs.
+      if (opts.owner === true) this.takeUpQuick(target);
       return this.handleMessage(said, turn);
     };
     return run()

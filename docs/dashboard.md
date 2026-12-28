@@ -106,7 +106,8 @@ In a chat:
   under it, marked queued and with where it came from. One of your own words
   can be taken back to the box, its files and its quote with it, until its turn
   starts, and then does not run (`POST /api/pending/take`). Any that waits,
-  a guest's or another chat's too, can be dropped (`POST /api/pending/drop`).
+  a guest's or another chat's too, can be dropped (`POST /api/pending/drop`);
+  its files stay in `uploads/`. KOS's own line after a decision of yours cannot.
   The list says how many wait in each chat, beside the dot,
   as Discord says queued on the message itself.
 - In a project, the rail lists its overview, its orchestrator and its

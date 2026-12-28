@@ -393,6 +393,10 @@ describe.each(["api", "sdk"] as const)("a chat's history changed, on the %s engi
           expect(await yes(again(ask))).toEqual(ask.had);
         }
 
+      // No more than a turn there is given now.
+      const wide = kernel.approvals.enqueue({ tool: "memory.wipe", args: {}, riskTier: "risky", conversationId: chat, reach: { grant: ["chats.create"] } });
+      expect(await yes(wide.id)).not.toContain("chats.create");
+
       // A schedule's, its job gone since.
       const job = kernel.crons.create({ name: "nightly", schedule: "0 3 * * *", type: "self_prompt", prompt: "wipe the lot", enabled: true, toolAllow: ["memory"] });
       const run = await held(() => (kernel as unknown as { runJobTurn: (p: string, j: typeof job) => Promise<unknown> }).runJobTurn("wipe the lot", job));
@@ -579,6 +583,21 @@ describe.each(["api", "sdk"] as const)("a chat's history changed, on the %s engi
       kernel.markInterrupted();
       expect([kernel.conversations.get(id), kernel.sessions.get(id), kernel.conversations.bareOnes()]).toEqual([undefined, [], []]);
       expect([chats(), kernel.conversations.get(written)?.title]).toEqual([made + 1, "Written in"]);
+    });
+
+    it("moves a copy not listed yet out of a project that is deleted", async () => {
+      const { slug } = kernel.standUpProject({ name: "Bakery", type: "project" });
+      kernel.conversations.moveToProject(chat, slug);
+      const { begun, go } = gathering();
+      const copy = kernel.rewind(chat, 1, { owner: true, text: "and dill", forkTitle: "" });
+      await begun;
+      const { id } = kernel.conversations.bareOnes()[0]!;
+      expect(kernel.conversations.get(id)!.projectSlug).toBe(slug);
+      kernel.deleteProject(slug);
+      expect(kernel.conversations.get(id)!.projectSlug).toBeNull();
+      go();
+      await copy;
+      expect(spoken(id)).toContain("and dill");
     });
 
     it("claims nothing of the chat when it cannot begin", async () => {

@@ -439,14 +439,11 @@ export class ConversationStore {
     return row ? toConversation(row) : undefined;
   }
 
-  list(userId: string, options: { includeArchived?: boolean } = {}): Conversation[] {
+  list(userId: string, options: { includeArchived?: boolean; includeBare?: boolean } = {}): Conversation[] {
     // rowid breaks ties: two conversations started in the same millisecond
     // would otherwise come back in whatever order SQLite felt like, and the
     // positions people type into /switch have to be stable.
-    const sql = options.includeArchived
-      ? `SELECT * FROM conversations WHERE user_id = ? AND bare IS NULL
-         ORDER BY updated_at DESC, rowid DESC`
-      : `SELECT * FROM conversations WHERE user_id = ? AND archived = 0 AND bare IS NULL
+    const sql = `SELECT * FROM conversations WHERE user_id = ?${options.includeArchived ? "" : " AND archived = 0"}${options.includeBare ? "" : " AND bare IS NULL"}
          ORDER BY updated_at DESC, rowid DESC`;
     return (this.db.prepare(sql).all(userId) as Row[]).map(toConversation);
   }

@@ -726,7 +726,7 @@ function withKeptPaths(kernel: Kernel, conversationId: string, events: ChatEvent
 }
 
 /** What waits in a chat, as a page draws it. `own`: the owner can take it back to their box. */
-function waitingIn(kernel: Kernel, chat: string): { id: number; text: string; attachments: { name: string }[]; origin?: MessageOrigin; mid?: string; own?: true }[] {
+function waitingIn(kernel: Kernel, chat: string): { id: number; text: string; attachments: { name: string }[]; origin?: MessageOrigin; mid?: string; own?: true; kos?: true }[] {
   return kernel.pending.forConversation(chat).map((m) => ({
     id: m.id,
     text: m.text,
@@ -734,6 +734,8 @@ function waitingIn(kernel: Kernel, chat: string): { id: number; text: string; at
     ...(m.origin ? { origin: m.origin } : {}),
     ...(m.flags?.mid ? { mid: m.flags.mid } : {}),
     ...(kernel.isOwnersWait(m) ? { own: true as const } : {}),
+    // KOS's own line, which nobody drops.
+    ...(m.flags?.carriesOn ? { kos: true as const } : {}),
   }));
 }
 
@@ -2447,7 +2449,7 @@ export async function handleApiRequest(
     const id = messageIdOf(body.mid);
     if (body.mid !== undefined && id === undefined) return { status: 400, body: { error: "a message's id is 8 to 80 letters, digits, - or _" } };
     const mid = id === undefined ? undefined : messageKey(DASHBOARD_SENDER, id);
-    const had = mid === undefined ? undefined : kernel.sent.claim(mid, { print: printOf(text, attachments), chat: sessionId }, body.again === true);
+    const had = mid === undefined ? undefined : kernel.sent.claim(mid, { print: printOf(text, attachments, quoteOf(body.quote)), chat: sessionId }, body.again === true);
     if (had?.other) return { status: 409, body: { error: OTHER_WORDS } };
     if (had) return ok({ reply: "", conversationId: had.chat ?? sessionId, repeat: had });
     const say = async (): Promise<Awaited<ReturnType<typeof ownerTurn>> | NonNullable<Awaited<ReturnType<Kernel["runCommandIn"]>>>> => {

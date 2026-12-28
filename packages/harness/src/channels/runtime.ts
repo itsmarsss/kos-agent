@@ -440,7 +440,7 @@ export class ChannelRuntime {
       return;
     }
     const mid = msg.id !== undefined ? messageKey(`${msg.channel}:${msg.senderId}`, msg.id) : undefined;
-    const as = { print: msg.print ?? printOf(msg.text, msg.attachments), ...(msg.conversationId !== undefined ? { chat: msg.conversationId } : {}) };
+    const as = { print: msg.print ?? printOf(msg.text, msg.attachments, msg.quote), ...(msg.conversationId !== undefined ? { chat: msg.conversationId } : {}) };
     const had = mid !== undefined ? this.claim?.({ mid, as, ...(msg.again ? { again: true } : {}) }) : undefined;
     if (had) return void (await this.adapter.repeated?.(msg, had).catch(() => undefined));
     let presence: TurnPresence | undefined;

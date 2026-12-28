@@ -52,6 +52,8 @@ export interface PendingFlags {
   contextRides?: boolean;
   /** What the context quoted that the owner did not write, tainting the turn. */
   contextTaint?: TaintSource;
+  /** The turn that goes on after a decision, telling its chat what was done: KOS's own line and nobody's message. */
+  carriesOn?: true;
   /** What the owner quoted with the words, kept with them when they run. */
   quote?: Quote;
   roomTalk?: string;

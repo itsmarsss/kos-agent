@@ -1000,16 +1000,16 @@ export class DevicePanel implements ChannelAdapter {
         const text = typeof data["text"] === "string" ? data["text"].trim().slice(0, MAX_TEXT) : "";
         const id = messageIdOf(data["mid"]);
         // Sent again, and KOS has it: said how it stands, its files not looked for, and nothing runs.
-        const as: SentAs = { print: printOf(text, Array.isArray(data["files"]) ? data["files"] : []), ...(typeof data["chat"] === "string" ? { chat: data["chat"] } : {}) };
+        const quote = quoteOf(data["quote"]);
+        const as: SentAs = { print: printOf(text, Array.isArray(data["files"]) ? data["files"] : [], quote), ...(typeof data["chat"] === "string" ? { chat: data["chat"] } : {}) };
         // One that did not run runs when the owner sends it again themselves.
         const again = data["again"] === true;
         if (id !== undefined && this.hadBefore(device, id, as, text, again)) return;
         const taken = this.inbox.take(device, data["files"]);
         const files = "refused" in taken ? [] : taken.files;
         if (!text && !files.length && !("refused" in taken)) return this.took(device, id);
-        const what = `${text.length} chars${files.length ? `, ${files.length} files` : ""}${data["quote"] ? ", a quote" : ""}, beside ${besideKind(data["beside"])}`;
+        const what = `${text.length} chars${files.length ? `, ${files.length} files` : ""}${quote ? ", a quote" : ""}, beside ${besideKind(data["beside"])}`;
         const named = this.hub?.list().find((d) => d.id === device)?.name ?? device;
-        const quote = quoteOf(data["quote"]);
         // Where they were says only that, so it rides with words a running turn takes in.
         const msg: InboundMessage = {
           channel: this.name,

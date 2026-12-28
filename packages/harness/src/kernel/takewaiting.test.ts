@@ -1,11 +1,12 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Inference } from "../agent/loop.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
 import { Kernel, orchestratorId } from "./kernel.js";
+import { printOf } from "./sent.js";
 import { handleApiRequest } from "./server.js";
 
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
@@ -143,6 +144,40 @@ describe("a waiting message taken back", () => {
     await end();
     expect(await passed).toMatchObject({ dropped: true });
     expect(asked).toHaveLength(1);
+  });
+
+  it("keeps KOS's own line after a decision, which nobody takes or drops", async () => {
+    const end = await underway();
+    const ask = kernel.approvals.enqueue({ tool: "files.rm", args: { path: "a.md" }, riskTier: "risky", conversationId: chat });
+    const decided = kernel.deny(ask.id, undefined, { surface: "dashboard" });
+    await waits();
+    const { id } = row();
+    for (const how of [take, drop]) expect(await how(id)).toMatchObject({ status: 409, body: { error: expect.stringContaining("your decision") } });
+    const view = (await handleApiRequest(kernel, { method: "GET", path: `/api/conversations/${chat}` })).body as { pending: object[] };
+    expect(view.pending).toMatchObject([{ id, kos: true }]);
+    expect(view.pending[0]).not.toHaveProperty("own");
+    const over = end();
+    await expect.poll(() => asked.length).toBe(2);
+    release.splice(0).forEach((go) => go());
+    await over;
+    await decided;
+    expect(asked[1]).toContain(`#${ask.id}`);
+  });
+
+  it("masks a secret in where a quote came from, and tells two quotes apart under one id", async () => {
+    kernel.secrets.set("reset_token", "tok-9f8e7d6c5b4a");
+    const end = await underway();
+    const quote = { text: "basil", from: "https://shop.test/r?t=tok-9f8e7d6c5b4a" };
+    const second = send("second", { mid: "bbbbbbbb-0005", quote });
+    await waits();
+    expect(JSON.stringify(row().flags!.quote)).not.toContain("tok-9f8e7d6c5b4a");
+    const claim = vi.spyOn(kernel.sent, "claim");
+    for (const q of [quote, { ...quote, text: "sage" }, undefined]) expect((await send("second", { mid: "bbbbbbbb-0005", quote: q })).body).toMatchObject({ repeat: {} });
+    expect(claim.mock.calls.map(([, as]) => as.print)).toEqual([printOf("second", undefined, quote), printOf("second", undefined, { ...quote, text: "sage" }), printOf("second")]);
+    expect(new Set(claim.mock.calls.map(([, as]) => as.print)).size).toBe(3);
+    await drop(row().id);
+    await end();
+    await second;
   });
 
   it("runs no command that was taken back on its way", async () => {

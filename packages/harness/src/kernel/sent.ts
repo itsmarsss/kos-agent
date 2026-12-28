@@ -5,6 +5,7 @@ import { dirname } from "node:path";
 import { oneLine, type HadMessage } from "@kos/shared";
 
 import { readPrivate, writeAtomic } from "../secrets/vaultfs.js";
+import type { Quote } from "../models/types.js";
 import type { Db } from "../store/db.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -51,8 +52,9 @@ export interface Left {
   why: string;
 }
 
-/** A message's words and files as one hash. */
-export const printOf = (text: string, files: readonly unknown[] = []): string => createHash("sha256").update(JSON.stringify([text, files])).digest("base64url");
+/** A message's words, files and quote as one hash; without a quote, as it was before one counted. */
+export const printOf = (text: string, files: readonly unknown[] = [], quote?: Quote): string =>
+  createHash("sha256").update(JSON.stringify([text, files, ...(quote ? [quote.text, quote.from] : [])])).digest("base64url");
 
 /**
  * What is kept of a message's words to know them again: an HMAC under a key
