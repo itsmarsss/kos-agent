@@ -15,7 +15,7 @@ import { CURSOR } from "./cursorlook.js";
 import { installOverlay, type OverlayState, type PointHow } from "./overlay.js";
 import { readPage } from "./page.js";
 import { aimOf, middleOf } from "./pointer.js";
-import { adding, movedTo, readPairings, removing, replacedBy, shownOf, type Paired } from "./pairings.js";
+import { adding, asksAfter, movedTo, readPairings, removing, replacedBy, shownOf, type Paired } from "./pairings.js";
 import { CallError, PROTOCOL, fromBase64, toBase64 } from "./protocol.js";
 import { changesPage, checkCommand, checkFrameCommand, forwarded, isInput, isKosPage, isWebPage, isWebUrl, OVERLAY_WORLD as WORLD, withoutFieldText, Worlds, releaseOf } from "./relay.js";
 import { HandFrames } from "./handframes.js";
@@ -1983,8 +1983,8 @@ async function pair(given: Pairing, name: string): Promise<void> {
   if (body["protocol"] !== PROTOCOL || typeof body["device"] !== "string" || typeof body["hostKey"] !== "string") throw new Error("KOS answered in a way this extension does not understand; update it");
   const next: Paired = { url, device: body["device"], hostKey: body["hostKey"], name };
   const replaced = replacedBy(next, pairings);
-  // Nobody sits at the cloud browser's screen to answer an ask there, so a first pairing leaves sessions to KOS's approvals.
-  const keep = replaced[0] ? asksFirst(settings, replaced[0].device) : !cloud;
+  // Nobody sits at the cloud browser's screen to answer an ask there, and its address is KOS's own forward: a KOS new to it leaves sessions to KOS's approvals.
+  const keep = asksAfter(next, replaced, (id) => asksFirst(settings, id), !cloud);
   // That KOS made a new device for this pairing; the old one goes from its list, and its key with it, before the new key is kept:
   // a KOS that gave the same id again must not lose the key just kept for it.
   for (const old of replaced) {

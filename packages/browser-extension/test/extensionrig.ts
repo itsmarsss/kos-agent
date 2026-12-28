@@ -188,8 +188,10 @@ export async function startFrom(dist: string): Promise<void> {
       req.on("end", () => {
         const pair = JSON.parse(body) as { code: string; publicKey: string; platform: string };
         // One code per pairing this server plays: the first KOS, the second it is by another name, and two for pairing again.
-        const codes: Record<string, string> = { "TEST-CODE": "dev_test", "TEST-TWO": "dev_two", "TEST-THREE": "dev_three", "TEST-AGAIN": "dev_again" };
+        const codes: Record<string, string> = { "TEST-CODE": "dev_test", "TEST-TWO": "dev_two", "TEST-THREE": "dev_three", "TEST-AGAIN": "dev_again", "TEST-OTHER": "dev_other" };
         const id = codes[pair.code];
+        // Another KOS that answers at the address: a key of its own.
+        const hostKey = pair.code === "TEST-OTHER" ? Buffer.alloc(32, 7) : hostRaw;
         // No code in it: refused before any is counted, as the real one answers what asks only who is there.
         if (!pair.code) return void res.writeHead(400, { "content-type": "application/json" }).end(JSON.stringify({ error: "code, name, platform and publicKey are required" }));
         // A KOS that already holds this key, as the real one answers it.
@@ -197,7 +199,7 @@ export async function startFrom(dist: string): Promise<void> {
         if (!id || pair.platform !== "chrome") return void res.writeHead(403).end("{}");
         keys.set(id, rawKey(Buffer.from(pair.publicKey, "base64")));
         if (id === "dev_test") deviceKey = keys.get(id);
-        res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ device: id, hostKey: hostRaw.toString("base64"), protocol: 1 }));
+        res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ device: id, hostKey: hostKey.toString("base64"), protocol: 1 }));
       });
       return;
     }
