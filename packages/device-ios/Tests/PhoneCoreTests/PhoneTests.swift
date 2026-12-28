@@ -204,8 +204,8 @@ struct PhoneTests {
     rig.phone.chat.say("plan my week")
     _ = try await rig.line.call("chat.status", #"{"chat":"phone:owner","said":"plan my week","taken":true}"#)
     _ = try await rig.line.call("chat.status", #"{"chat":"phone:owner","said":"plan my week","story":"› Read the calendar\nYou have three"}"#)
-    #expect(rig.phone.chat.running.steps.map(\.summary) == ["Read the calendar"])
-    #expect(rig.phone.chat.running.words == "You have three")
+    #expect(rig.phone.chat.stories.last?.steps.map(\.summary) == ["Read the calendar"])
+    #expect(rig.phone.chat.stories.last?.words == "You have three")
     rig.sleeps.fire()
     await settle()
     // Taken, so not given back.

@@ -62,7 +62,7 @@ struct RenderTests {
         .steps([.init(summary: "Read the calendar"), .init(summary: "Check the weather")]),
         .kos("Saturday is clear until **4 pm**, then dinner with Sam at Lucia's.\n\n- Sunny, 21° in the afternoon\n- The bike is booked for a service at 10\n\nWant me to move the service so you can ride?"),
         .you("Yes, push it to Sunday morning", files: []),
-        .steps([.init(summary: "Open the bike shop's booking page"), .init(summary: "Choose Sunday 9:00"), .init(summary: "Confirm the booking", failed: true)]),
+        .steps([.init(summary: "Open the bike shop's booking page"), .init(summary: "Choose Sunday 9:00"), .init(summary: "Confirm the booking", end: .failed)]),
         .kos("I couldn't confirm it: the shop's page asks for a card again. I left it at **Sunday 9:00**, ready for you to finish."),
       ])
   }

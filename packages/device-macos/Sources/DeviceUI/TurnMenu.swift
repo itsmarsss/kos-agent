@@ -33,7 +33,7 @@ public struct MenuTurn: Equatable {
   public static let idle = MenuTurn(state: .idle)
 
   /// Paused while the owner has the Mac, waiting while an approval or a session's ask is up, working while a session or
-  /// the window's turn goes on, else idle. The step is the session's, as KOS said it, else the window's foot.
+  /// the window's turn goes on, else idle. The step is the session's, as KOS said it, else the window's: its step at work, or its foot.
   @MainActor public static func of(session: LiveSession?, kos: String? = nil, chat: ChatModel) -> MenuTurn {
     let state: State
     if session?.paused == true || chat.heldByOwner {
@@ -45,7 +45,7 @@ public struct MenuTurn: Equatable {
     } else {
       return .idle
     }
-    let foot = chat.working && !chat.waitingOnOwner && !chat.heldByOwner ? chat.foot : nil
+    let foot = chat.working && !chat.waitingOnOwner && !chat.heldByOwner ? chat.stepAtWork ?? chat.foot : nil
     // The ask the badge is about: the session's chat's when it is the session that waits, the window's otherwise.
     let ask: ChatModel.Ask?
     if let session, session.waiting {

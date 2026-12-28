@@ -25,7 +25,7 @@ struct Thread: View {
         VStack(alignment: .leading, spacing: Self.gap) {
           // Each item from its own values: a step told elsewhere in the turn never redraws the rest of the thread.
           ForEach(chat.items) { item in
-            ThreadItem(item, in: chat, gap: Self.gap).equatable()
+            ThreadItem(item, in: chat, gap: Self.gap, finger: true).equatable()
           }
           Working(in: chat)
           ForEach(chat.asks) { ask in AskLine(ask: ask, review: review) }

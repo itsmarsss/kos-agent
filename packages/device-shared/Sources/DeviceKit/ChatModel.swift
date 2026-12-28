@@ -16,23 +16,7 @@ public final class ChatModel: ObservableObject {
     case you(String, files: [String], quote: Quote? = nil)
     case kos(String)
     case note(String)
-    case steps([Step])
-  }
-
-  public struct Step: Equatable, Sendable {
-    public let summary: String
-    public let failed: Bool
-    /// The frame id of what it saw, when it kept a picture.
-    public let frame: Int?
-    /// How long it ran, ms, when it was timed.
-    public let ms: Double?
-
-    public init(summary: String, failed: Bool = false, frame: Int? = nil, ms: Double? = nil) {
-      self.summary = summary
-      self.failed = failed
-      self.frame = frame
-      self.ms = ms
-    }
+    case steps([TurnStep])
   }
 
   /// A step's picture as the thread draws it: one frame id is one picture for good on its KOS, so it is the same by
@@ -262,8 +246,28 @@ public final class ChatModel: ObservableObject {
     public let text: String
     /// Whose words it is, when not KOS's own: a blob asked by name.
     public let from: String?
+    /// Its steps, each at work with when it began, and what KOS is saying.
+    public let steps: [TurnStep]
+    public let words: String
     /// What tells its message from the others: its id, or its words where it has none.
     public var key: String? { mid ?? said }
+
+    /// `last` is the same turn's story before this one. A step at work began when it was first seen so, less what its
+    /// line had already counted.
+    init(said: String?, mid: String?, text: String, from: String?, last: Story?, now: Date = Date()) {
+      self.said = said
+      self.mid = mid
+      self.text = text
+      self.from = from
+      var (steps, words) = ChatModel.read(text)
+      var before = last?.steps.filter { $0.state == .running } ?? []
+      for at in steps.indices where steps[at].state == .running {
+        let same = before.firstIndex { $0.summary == steps[at].summary }.map { before.remove(at: $0) }
+        steps[at].since = same?.since ?? now.addingTimeInterval(-steps[at].soFar)
+      }
+      self.steps = steps
+      self.words = words
+    }
   }
 
   /// The frame ids a turn on the go saw, oldest first, by the message it is about (Story.key).
@@ -1212,8 +1216,9 @@ public final class ChatModel: ObservableObject {
       if let key, !onWay.contains(where: isIt), answered(key) { return }
       for at in onWay.indices where isIt(onWay[at]) { onWay[at].queued = false }
       // Each turn keeps its own: one said meanwhile does not overwrite the one running.
-      let next = Story(said: said, mid: mid, text: steps, from: from)
-      if let at = stories.firstIndex(where: { $0.key == key }) { stories[at] = next } else { stories.append(next) }
+      let at = stories.firstIndex { $0.key == key }
+      let next = Story(said: said, mid: mid, text: steps, from: from, last: at.map { stories[$0] })
+      if let at { stories[at] = next } else { stories.append(next) }
       working = true
     case .some(.none):
       // That turn is done; one still going, or words still waiting, keep the foot. One that names no words ends them all.
@@ -1842,29 +1847,19 @@ public final class ChatModel: ObservableObject {
     return blank && unsettled.isEmpty && read && !pausedHere && withKOS && ChatEmpty.row(headState.link).asks
   }
 
-  /// The latest turn's story, as the thread draws it: the steps so far, and what KOS is saying after them.
-  public var running: (steps: [Step], words: String) {
-    story.map(Self.read) ?? ([], "")
-  }
-
   /// A story as the thread draws it: the steps so far, and what KOS is saying, its paragraphs as they were said.
-  public static func read(_ story: String) -> (steps: [Step], words: String) {
+  static func read(_ story: String) -> (steps: [TurnStep], words: String) {
     // A KOS that sends only the end of a long story starts it with "…": its first line is then a fragment, left out
     // where more follows.
     let all = story.components(separatedBy: "\n")
-    var steps: [Step] = []
+    var steps: [TurnStep] = []
     var words: [String] = []
     for line in story.hasPrefix("…") && all.count > 1 ? all.dropFirst() : all[...] {
-      guard line.hasPrefix(stepMark) else {
+      guard line.hasPrefix(TurnSteps.mark) else {
         words.append(line)
         continue
       }
-      let summary = String(line.dropFirst(stepMark.count))
-      if summary.hasSuffix(failedMark) {
-        steps.append(Step(summary: String(summary.dropLast(failedMark.count)), failed: true))
-      } else {
-        steps.append(Step(summary: summary.hasSuffix(doneMark) ? String(summary.dropLast(doneMark.count)) : summary))
-      }
+      steps.append(TurnSteps.read(line: line))
       // What is said after a step is another paragraph than what was said before it.
       words.append("")
     }
@@ -1909,24 +1904,34 @@ public final class ChatModel: ObservableObject {
   /// How the foot stands: it counts the turn's time, or is its words alone, waiting on the owner or stopped by them, or stands still, KOS out of reach.
   public var footLine: WorkingLine.State { WorkingLine.state(link: headLink, waiting: waitingOnOwner || heldByOwner, stopping: stopping) }
 
-  /// What the running turn's foot says it is at, for as long as it runs, whatever came last; nil once it ends.
-  /// Paused while the owner has the Mac, waiting on you while an ask is up, thinking before it has shown anything and
-  /// after a step that finished, its latest step while that runs, else working.
+  /// What the running turn's foot says, for as long as it runs, whatever came last; nil once it ends, and while the
+  /// card of what waits on the owner says it. Never the step, which the steps' chip says.
   public var foot: String? {
     guard working || heldByOwner || consent != nil else { return nil }
     if stopping { return stopLate ? "Stopping, no answer from KOS yet" : "Stopping" }
     if heldByOwner { return "Paused, you have control" }
-    if waitingOnOwner { return "Waiting on you" }
-    let last = story?.components(separatedBy: "\n").last { !$0.trimmingCharacters(in: .whitespaces).isEmpty } ?? ""
-    guard !last.isEmpty, !(last.hasPrefix(Self.stepMark) && last.hasSuffix(Self.doneMark)) else { return "Thinking" }
-    if last.hasPrefix(Self.stepMark) && !last.hasSuffix(Self.failedMark) { return String(last.dropFirst(Self.stepMark.count)) }
-    return "Working"
+    let last = story?.components(separatedBy: "\n").last { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+    return TurnSteps.foot(step: stepAtWork != nil, words: last.map { !$0.hasPrefix(TurnSteps.mark) } ?? false, waiting: waitingOnOwner, card: !asks.isEmpty || consent != nil)
   }
 
-  /// What marks a step in a story, and ends one that finished or failed (TurnNarrator's STEP_MARK, DONE_MARK, FAILED_MARK).
-  static let stepMark = "› "
-  static let doneMark = " (done)"
-  static let failedMark = " (failed)"
+  /// The latest step at work, for what has no chip to say it on: the menu bar.
+  public var stepAtWork: String? { stories.last?.steps.last { $0.state == .running }?.summary }
+
+  /// How the steps of the chat's turns stand, shut until the owner opens them.
+  public let opened = OpenSteps()
+
+  /// What an item's steps are opened by: the turn they are of, and which of its steps they are. A story's are all of its
+  /// turn's, so those stay open as the turn ends and they become the chat's.
+  public func steps(of item: Item) -> OpenSteps.Place? {
+    switch item {
+    case .story(_, let story): return .init(turn: story.key ?? "", part: nil)
+    case .line(let at, .steps, _):
+      let asked = lines[..<at].indices.last { Self.key($0, in: lines, mids) != nil }
+      let part = lines[(asked ?? 0)..<at].filter { if case .steps = $0 { return true } else { return false } }.count
+      return .init(turn: asked.flatMap { Self.key($0, in: lines, mids) } ?? "", part: part)
+    default: return nil
+    }
+  }
 
   /// One thing in the thread, in the order it is drawn: a line with when it was said, the day or pause over the line
   /// of the same place, a notice, words on their way, a turn's story.
