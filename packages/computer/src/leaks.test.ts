@@ -559,7 +559,7 @@ describe("the leak suite: no secret or code escapes any surface", { timeout: 90_
     const settings = await Promise.all(["/api/settings", "/api/settings/models", "/api/status", "/api/mcp"].map((path) => handleApiRequest(kernel, { method: "GET", path })));
     // Held by the sandbox, one that ends is not told of by its own line of refusal, which had the key in it: that is for its sheet, the key out.
     if (walled) {
-      const { error, printed } = (settings.at(-1)!.body as { servers: { name: string; error?: string; printed?: string }[] }).servers.find((s) => s.name === "envdump")!;
+      const { error, printed } = (settings.at(-1)!.body as { servers: { name: string; error?: string; printed?: string }[] }).servers.find((s) => s.name === "refused")!;
       expect(error).toMatch(/the sandbox may be why(?!.*made-up\/)/);
       expect(printed).toMatch(/made-up\//);
     }
