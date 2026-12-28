@@ -111,12 +111,13 @@ private struct MenuMore: View {
 enum MenuEdge { static let strip: CGFloat = 16 }
 
 /// Whether a pointer is moved, or only told of again as lines come or scroll under it: where it is first heard is
-/// where it stood.
+/// where it stood. By a point or more: one still may be told of again with its place rounded.
 struct PointerMoves {
   private var last: CGPoint?
 
   mutating func moved(to at: CGPoint) -> Bool {
-    defer { last = at }
-    return last.map { $0 != at } ?? false
+    let moved = last.map { hypot(at.x - $0.x, at.y - $0.y) >= 1 } ?? false
+    if moved || last == nil { last = at }
+    return moved
   }
 }

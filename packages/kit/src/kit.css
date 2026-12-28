@@ -96,8 +96,8 @@ html, body { overscroll-behavior-y: none; }
 .menu-more button { position: absolute; inset-inline: 0; display: grid; place-items: center; height: 16px; padding: 0; border: 0; background: none; color: var(--muted); cursor: default; }
 .menu-more[data-way="up"] > button, .menu-more[data-way="up"]::before { top: 0; }
 .menu-more[data-way="down"] > button, .menu-more[data-way="down"]::before { bottom: 0; }
-/* Under a finger, as far in as the row that fades: the first plain one takes its own presses. */
-@media (pointer: coarse) { .menu-more button { height: min(44px, var(--inner)); } .menu-more[data-way="up"] > button { align-items: start; } .menu-more[data-way="down"] > button { align-items: end; } }
+/* Under a finger, as far in as the row that fades, with no 44 box round it (touch.css): the first plain one takes its own presses. */
+@media (pointer: coarse) { .menu-more button::after { content: none; } .menu-more button { height: min(44px, var(--inner)); } .menu-more[data-way="up"] > button { align-items: start; } .menu-more[data-way="down"] > button { align-items: end; } }
 /* As wide as its words, where they are all it is for (the marks' menu of a chat's header). */
 .kos-menu--snug { min-width: 0; }
 .kos-menu-head { margin: 0; padding: 6px 9px; color: var(--muted); white-space: nowrap; }
