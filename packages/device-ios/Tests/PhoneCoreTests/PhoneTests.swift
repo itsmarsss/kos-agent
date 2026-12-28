@@ -162,7 +162,7 @@ struct PhoneTests {
     rig.phone.chat.stop()
     // Said under the thread in the press, before KOS answers.
     #expect(rig.phone.chat.foot == "Stopping")
-    #expect(!rig.phone.chat.footLive)
+    #expect(rig.phone.chat.footLine == .words)
     #expect(rig.line.events.last == "chat.stop")
     #expect(rig.speaker.stops >= 1)
   }

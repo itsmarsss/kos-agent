@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElemen
 
 import { changed, dictated, keptIn, waiting, type HeardBox } from "./heardbox.js";
 import type { BoxVoice } from "./MessageBox.js";
-import { isStop, NOT_KEPT, OFFLINE_NOTE, VoiceMachine, type Recognizer, type VoiceView } from "./voice.js";
+import { isStop, OFFLINE_NOTE, VoiceMachine, type Recognizer, type VoiceView } from "./voice.js";
 
 /**
  * The message box's microphone, on the dashboard and in KOS for Chrome: the
@@ -102,7 +102,6 @@ function useMachine(recognizer: Recognizer | undefined, use: Omit<BoxVoiceUse, "
         const kept = keptIn(box.now(home.chat), unsent.why === "interrupted" && asked() ? { ...unsent, byHand: true } : unsent);
         // Where hands-free takes only Stop, what it heard is not sent by it later either.
         if (kept) box.put(onlyStop && unsent.duringSession ? waiting(kept) : kept, home.chat);
-        return kept !== undefined || unsent.why === "tookOver";
       },
       stopped: () => {
         const { stoppable, stopSaid } = latest.current;
@@ -205,7 +204,7 @@ export function useBoxVoice({ recognizer, go, away, ...use }: BoxVoiceUse): BoxV
       // Hands-free stays on while KOS's line is down; what it hears then has nowhere to go.
       const kept = keptIn(box.now(), { words, ...how });
       if (kept) box.put(kept);
-      machineNow.current?.tell(kept ? OFFLINE_NOTE : `${OFFLINE_NOTE} ${NOT_KEPT}`);
+      machineNow.current?.tell(OFFLINE_NOTE);
     },
   });
   machineNow.current = mic?.machine;

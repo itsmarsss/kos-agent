@@ -81,20 +81,15 @@ public struct SentBubble: View {
 }
 
 /// One quiet line over the box, gone as the owner types: that the words are back in it, or what KOS said of an error.
-/// In the danger tone only where words are gone.
 public struct BoxLine: View {
   let words: String
-  let lost: Bool
 
-  public init(_ words: String, lost: Bool = false) {
-    self.words = words
-    self.lost = lost
-  }
+  public init(_ words: String) { self.words = words }
 
   public var body: some View {
     Text(words)
       .font(.kos(.detail))
-      .foregroundStyle(lost ? Theme.danger : Theme.muted)
+      .foregroundStyle(Theme.muted)
       .fixedSize(horizontal: false, vertical: true)
   }
 }
@@ -177,46 +172,58 @@ private struct FlowPictures: View {
 }
 
 /// The dashboard's live head, at the foot of a running turn: three dots of the accent pulsing in turn, what it is at, and for how long.
-/// Not live, held on the owner, it is the words alone: no dots, no clock counting the owner's time.
+/// Held on the owner, it is the words alone: no dots, no clock counting the owner's time. KOS out of reach, both stand
+/// still, the clock where it stood as the line went (`out`).
 public struct Working: View {
   let what: String
   let since: Date
-  let live: Bool
+  let line: WorkingLine.State
+  let out: Date?
 
-  public init(what: String, since: Date, live: Bool) {
+  public init(what: String, since: Date, line: WorkingLine.State, out: Date?) {
     self.what = what
     self.since = since
-    self.live = live
+    self.line = line
+    self.out = out
+  }
+
+  /// As the running turn in the chat stands.
+  @MainActor public init?(in chat: ChatModel) {
+    guard let foot = chat.foot else { return nil }
+    self.init(what: foot, since: chat.workingSince ?? Date(), line: chat.footLine, out: chat.lineOut)
   }
 
   public var body: some View {
     HStack(spacing: 8) {
-      if live { dots }
+      if line != .words { dots }
       Text(what).font(.kos(.detail)).foregroundStyle(Theme.muted).lineLimit(1).truncationMode(.tail)
-      if live { elapsed }
+      if line != .words { elapsed }
     }
     .padding(.vertical, 4)
   }
 
   private var dots: some View {
     // A fade read as well at 30 frames a second, and none while the line cannot be seen.
-    LiveTimeline(.pulse) { date in
+    LiveTimeline(.pulse, paused: line == .still) { date in
       let now = date.timeIntervalSinceReferenceDate
       HStack(spacing: 3) {
         ForEach(0..<3, id: \.self) { i in
-          Dot(Theme.accent, size: 4).opacity(Self.pulse(at: now - Double(i) * 0.15))
+          Dot(Theme.accent, size: 4).opacity(line == .still ? Self.atRest : Self.pulse(at: now - Double(i) * 0.15))
         }
       }
     }
   }
 
   private var elapsed: some View {
-    LiveTimeline(.periodic(from: since, by: 1)) { date in
-      Text(elapsedWords(date.timeIntervalSince(since)))
+    LiveTimeline(.periodic(from: since, by: 1), paused: line == .still) { date in
+      Text(elapsedWords((line == .still ? out ?? date : date).timeIntervalSince(since)))
         .font(.kos(.detail).monospacedDigit())
         .foregroundStyle(Theme.faint)
     }
   }
+
+  /// The dots standing still, as the web's do.
+  static let atRest = 0.7
 
   /// The dashboard's live-pulse: a quarter lit, up to full at 30% of each 1.1 s, and back by 60%.
   static func pulse(at time: Double) -> Double {

@@ -335,11 +335,15 @@ class ProgressStore {
       }
       this.emit();
     });
-    // A dropped connection is not evidence that work stopped; the seed from
-    // the conversation list puts back anything still running, and the
-    // socket, back, catches the store up on the rest.
+    // A dropped connection is not evidence that work stopped: what ran stays
+    // as it was. Back, the socket tells each turn that still runs afresh, and
+    // one that ended meanwhile is in its transcript.
+    let dropped = false;
     const unstate = socket.onState((up) => {
-      if (up || Object.keys(this.map).length === 0) return;
+      if (!up) return void (dropped = true);
+      if (!dropped) return;
+      dropped = false;
+      if (Object.keys(this.map).length === 0) return;
       this.map = {};
       this.emit();
     });

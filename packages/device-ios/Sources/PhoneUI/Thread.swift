@@ -30,9 +30,7 @@ struct Thread: View {
           ForEach(chat.items) { item in
             ItemView(item: item, pictures: chat.pictures(for: item), files: Self.files(of: item, in: chat)).equatable()
           }
-          if let foot = chat.foot {
-            Working(what: foot, since: chat.workingSince ?? Date(), live: chat.footLive)
-          }
+          Working(in: chat)
           ForEach(chat.asks) { ask in AskLine(ask: ask, review: review) }
           Color.clear.frame(height: 1).id("end")
         }

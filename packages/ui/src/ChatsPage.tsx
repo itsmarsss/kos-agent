@@ -15,7 +15,7 @@ import { createPortal } from "react-dom";
 
 import { AnimatePresence, LayoutGroup, m } from "motion/react";
 import { CHAT_HEAD_WORDS, fileRef, MESSAGE_WORDS, runningTail, timeWords, stepMechanics, summarizeAction, timeMarks, TRUSTED_AGAIN, type UndoTurn } from "@kos/shared";
-import { announce, backIn, GivenBack, BoxLine, BrowserRecognizer, dictated, browserSpeech, ChatFlags, ChatHeadButton, COMPOSER_ROWS, type Crumb, fromFoot, GrowMore, heldItems, HEARD_MARK_ID, type HeardMark, HoldMore, keptInChat, Menu, MenuFacts, type MenuItem, MessageBox, MessageWord, micAccess, NavIcon, NotFound, type OverflowItem, PageBar, type PageStatus, rise, showAt, showWaiting, stoppingWords, toast, TranscriptLoading, Unconfirmed, type Recognizer, useAutoGrow, useBoxVoice, useGrowing, useHeardBox, wordsIn, newDrafts, useHeldMenu, VoiceNote, useSheetDrag, useSheetMode, useStopping, Waiting } from "@kos/kit";
+import { announce, backIn, GivenBack, BoxLine, BrowserRecognizer, dictated, browserSpeech, ChatFlags, ChatHeadButton, COMPOSER_ROWS, type Crumb, fromFoot, GrowMore, heldItems, HEARD_MARK_ID, type HeardMark, HoldMore, keptInChat, KosLink, Menu, MenuFacts, type MenuItem, MessageBox, MessageWord, micAccess, NavIcon, NotFound, type OverflowItem, PageBar, type PageStatus, rise, showAt, showWaiting, stoppingWords, toast, TranscriptLoading, Unconfirmed, type Recognizer, useAutoGrow, useBoxVoice, useGrowing, useHeardBox, wordsIn, newDrafts, useHeldMenu, VoiceNote, useSheetDrag, useSheetMode, useStopping, Waiting } from "@kos/kit";
 import { keep, peek } from "./resource.js";
 import { voiceConsent } from "./voiceconsent.js";
 import { ArchiveIcon, type BlockActions, Chips, Field, MessageTime, SearchField, SheetFoot, When, Timed, TimeLine, card, ChevronLeft, CloseIcon, ComposeIcon, CopyIcon, Count, ease, EditIcon, EmptyState, Face, faceLookOf, ForkIcon, HashIcon, IconButton, KOS_SEED, listItem, Markdown, MentionNames, moodOf, MoreIcon, PanelIcon, RefChip, spring, stagger, StatusDot, useFocusTrap, useKosLook, useOverlayScroll, WorkingDots, WrenchIcon } from "@kos/kit";
@@ -94,7 +94,7 @@ import {
   onRenamed,
   type Live,
 } from "./progress.js";
-import { LiveTurn } from "./LiveTurn.js";
+import { LiveFoot, LiveTurn } from "./LiveTurn.js";
 import { ActivityDot, buildDot, QueuedMark } from "./StatusDot.js";
 import { ToolCall } from "./ToolCall.js";
 import { ChatConfig } from "./ChatConfig.js";
@@ -2746,6 +2746,7 @@ export function ChatsPage({
               <MentionNames resolve={nameFor} hrefOf={channelHref}>
               {/* Its step pictures open in the Lightbox, the turn's others a step away. */}
               <PictureGallery>
+              <KosLink.Provider value={reach.down ? "away" : "on"}>
               <div className="chats-thread" ref={threadScroll} role="log" aria-live="polite" aria-relevant="additions" aria-busy={live !== undefined || sendingIn === activeId} aria-label={`Messages with ${threadWho}`}>
                 {cut.earlier > 0 && <EarlierButton count={cut.earlier} scroller={boxRef} onShow={showEarlier} />}
                 {/* Being read: where its messages will be, never a blank pane and never "empty" before the first answer. */}
@@ -2823,25 +2824,7 @@ export function ChatsPage({
                 )}
                 {/* No BlockActions round a running turn: its steps carry the owner's own words too, and
                     KOS's blocks offer Send once the reply is in the thread. */}
-                {live ? (
-                  <LiveTurn
-                    live={live}
-                    waiting={activeId !== undefined && (waitingOn.has(activeId) || active?.activity === "needs-you")}
-                    {...(stopping ? { stopping } : {})}
-                  />
-                ) : (
-                  sendingIn === activeId && (
-                    // The same markup a running turn uses, not a lookalike:
-                    // built separately it picked up the bubble's font size and
-                    // colour and read as a different kind of thing.
-                    <div className="bubble bubble--kos live">
-                      <div className="live-head">
-                        {!stopping && <WorkingDots />}
-                        <span className="live-what">{stopping ? stoppingWords(stopping) : "Sending"}</span>
-                      </div>
-                    </div>
-                  )
-                )}
+                {live && <LiveTurn live={live} />}
 
                 {/* A build this conversation started. It runs somewhere else and
                     for minutes, so the chat says it exists and links to it
@@ -2862,28 +2845,6 @@ export function ChatsPage({
                     <span className="chat-agent-go">Open log →</span>
                   </button>
                 ))}
-
-                {/* Waiting on a decision, and not attached to any tool call in
-                    this transcript. A build's requests arrive this way: the
-                    chat showed "I'll continue once the result comes through"
-                    and then nothing, because the thing waiting on the owner was
-                    invisible from here. */}
-                <AnimatePresence initial={false}>
-                {loose.map((a) => (
-                  <m.div
-                    className="loose-approval"
-                    key={a.id}
-                    layout="position"
-                    variants={rise}
-                    initial="hidden"
-                    animate="show"
-                    exit="exit"
-                    transition={ease}
-                  >
-                    <PendingAsk ask={a} deciding={deciding} onDecide={(id, ok, remember, code) => (code !== undefined ? onDecide(String(id), ok, false, code) : remember ? onDecide(String(id), ok, true) : onDecide(String(id), ok))} />
-                  </m.div>
-                ))}
-                </AnimatePresence>
 
                 {notes.map((n) => (
                   <m.div
@@ -3045,7 +3006,35 @@ export function ChatsPage({
                     {null}
                   </Unconfirmed>
                 )}
+                {/* The working line keeps this place as the thread grows. A turn that has ended holds its steps
+                    until the transcript with them arrives, and no longer says it works. */}
+                {running && (
+                  <LiveFoot live={working ? live : undefined} waiting={activeId !== undefined && (waitingOn.has(activeId) || active?.activity === "needs-you")} stopping={stopping} />
+                )}
+
+                {/* Waiting on a decision, and not attached to any tool call in
+                    this transcript. A build's requests arrive this way: the
+                    chat showed "I'll continue once the result comes through"
+                    and then nothing, because the thing waiting on the owner was
+                    invisible from here. */}
+                <AnimatePresence initial={false}>
+                {loose.map((a) => (
+                  <m.div
+                    className="loose-approval"
+                    key={a.id}
+                    layout="position"
+                    variants={rise}
+                    initial="hidden"
+                    animate="show"
+                    exit="exit"
+                    transition={ease}
+                  >
+                    <PendingAsk ask={a} deciding={deciding} onDecide={(id, ok, remember, code) => (code !== undefined ? onDecide(String(id), ok, false, code) : remember ? onDecide(String(id), ok, true) : onDecide(String(id), ok))} />
+                  </m.div>
+                ))}
+                </AnimatePresence>
               </div>
+              </KosLink.Provider>
               </PictureGallery>
               </MentionNames>
               {/* Outside the log, so showing it is not read as a new message. */}

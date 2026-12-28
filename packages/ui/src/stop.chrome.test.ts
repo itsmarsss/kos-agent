@@ -259,6 +259,8 @@ describe.skipIf(!CHROME)("Stop on the dashboard's chat, in a real Chrome", () =>
     await raw("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
     await raw("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
     await until(`window.kos.queued === 1 && ${box}.value === ""`);
+    // The working line keeps its place under what waits, as CHAT_END has it.
+    expect(await value<boolean>(`document.querySelector(".bubble.live").getBoundingClientRect().top >= document.querySelector(".chats-thread .queued").getBoundingClientRect().bottom`)).toBe(true);
     // A third message, half typed when Stop is pressed.
     await value(`${box}.focus()`);
     await raw("Input.insertText", { text: "and a window" });

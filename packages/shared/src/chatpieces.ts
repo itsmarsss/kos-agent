@@ -2,8 +2,8 @@
  * The pieces every surface draws a chat with, held as one table:
  * packages/shared/fixtures/chatpieces.json is the contract, read by the
  * TypeScript tests and by Swift's (`ChatPieces` in DeviceCore). The message
- * box has a table of its own (composerbox.ts). Here: the chat's header, and
- * what is said of a message the owner sent.
+ * box has a table of its own (composerbox.ts). Here: the chat's header, what
+ * is said of a message the owner sent, and the line of a turn that runs.
  */
 
 /** Where the line to KOS stands. `off`: the owner disconnected it. `elsewhere`: what answers at its address is not KOS. `refused`: something answers that KOS cannot talk to (another version, a pairing gone, not the owner's KOS). `silent`: a KOS that never answers a chat here. */
@@ -125,3 +125,23 @@ export const messageRow = (state: MessageState): MessageRow => MESSAGE_ROWS[stat
 
 /** What the turn's story is to a message that waits behind another: a surface that draws the thread says `queued` for it, and draws no story. */
 export const QUEUED_STORY = "-# KOS is mid-turn and will take this in";
+
+/** What stands at the end of a chat, from the top down: the running turn, the messages that wait behind it, the working line, and what it asks the owner, just over the box. The working line keeps its place there as the thread grows. */
+export const CHAT_END = ["story", "queued", "working", "asks"] as const;
+
+/** The working line: it `runs`, its dots moving and its clock counting; it stands `still` as it was, KOS out of reach and nobody knowing; or it is its `words` alone. */
+export type WorkingLine = "runs" | "still" | "words";
+
+export interface WorkingState {
+  link: ChatLink;
+  /** The turn waits on the owner: the time is theirs. */
+  waiting: boolean;
+  /** Stop was pressed. */
+  stopping: boolean;
+}
+
+/** How a running turn's line stands. Out of reach it goes on, or gives way, once KOS answers again. */
+export function workingLine({ link, waiting, stopping }: WorkingState): WorkingLine {
+  if (waiting || stopping) return "words";
+  return link === "on" ? "runs" : "still";
+}

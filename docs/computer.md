@@ -2055,12 +2055,12 @@ this Mac, so that was not sent.", "KOS is not connected, so that was not
 sent.") and the words wait in the box, unsent, for the owner to send by
 hand. What a mute or a Stop cut off under a press or a held key, or
 hands-free with no session on, follows what is in the box. What hands-free
-heard while KOS worked may be the room's, so it takes an empty box, or
-follows what a mute held, and no other words. What hands-free heard, with no
+heard while KOS worked may be the room's, so it
+follows only what a mute held. What hands-free heard, with no
 session on, before an error or an interruption nobody asked for, or with
-KOS's line down, takes an empty box, or follows heard words nobody typed on.
-Where the box has other
-text the chat adds "Not kept: the box has text." Hands-free goes on from
+KOS's line down, follows heard words nobody typed on.
+Where the box has other text such words stand on a line of their own, ahead
+of what the owner typed, as words given back do. Hands-free goes on from
 what a mute cut off in this chat, with nothing added since: what is heard
 next is shown after it, and all of it goes as one message (`Said.carried`).
 Words kept for any other reason (KOS was working, a Stop, a send that

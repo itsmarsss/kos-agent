@@ -134,6 +134,7 @@ html, body { overscroll-behavior-y: none; }
   0%, 60%, 100% { opacity: 0.25; }
   30% { opacity: 1; }
 }
+.live-dots[data-still] i { animation: none; opacity: 0.7; }
 @media (prefers-reduced-motion: reduce) {
   .live-dots i { animation: none; opacity: 0.7; }
 }
@@ -142,6 +143,7 @@ html, body { overscroll-behavior-y: none; }
 .step-time { display: inline-flex; align-items: center; gap: 5px; color: var(--faint); font-size: var(--text-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .step-time--live i { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); animation: step-pulse 1.4s ease-in-out infinite; }
 @keyframes step-pulse { 50% { opacity: 0.3; transform: scale(0.8); } }
+.step-time--live[data-still] i { animation: none; }
 @media (prefers-reduced-motion: reduce) { .step-time--live i { animation: none; } }
 .countdown { color: var(--faint); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
 .countdown[data-soon] { color: var(--warn); }

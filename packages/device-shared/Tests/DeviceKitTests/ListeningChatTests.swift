@@ -74,18 +74,19 @@ struct ListeningChatTests {
     #expect(chat.draft == "make the chart" && chat.draftHeard)
   }
 
-  /// Why, then that the box did not take them: two sentences.
-  @Test func whyAndNotKeptAreTwoSentences() {
-    for (why, said) in [("Interrupted", "Interrupted. \(VoiceWords.notKept)"), ("Not sent: stopped.", "Not sent: stopped. \(VoiceWords.notKept)")] {
-      chat.draft = "Mine"
-      chat.keep("and this", duringSession: true, box: .afterMuted, why: why)
-      #expect(chat.error == said && chat.draft == "Mine")
+  /// Heard words that find text of the owner's stand over it, in the order they were said, and why is said.
+  @Test func heardWordsStandOverWhatTheOwnerTyped() {
+    chat.draft = "Mine"
+    for words in ["and this", "and that"] {
+      chat.keep(words, duringSession: true, box: .afterMuted, why: "Interrupted")
+      #expect(chat.error == "Interrupted" && chat.draftHeard && chat.draftTyped && !chat.carries)
     }
+    #expect(chat.draft == "and this\nand that\nMine")
   }
 
-  /// What hands-free heard while KOS worked may be the room's: it follows what a mute held, and no other heard words.
+  /// What hands-free heard while KOS worked may be the room's: it runs on from what a mute held, and no other heard words.
   @Test func whatMayBeTheRoomsFollowsOnlyAMutesWords() {
-    for (byMute, box) in [(true, "make the chart and the legend"), (false, "make the chart")] {
+    for (byMute, box) in [(true, "make the chart and the legend"), (false, "make the chart\nand the legend")] {
       chat.draft = ""
       chat.keep("make the chart", duringSession: true, box: .afterMuted, why: "why", byMute: byMute)
       chat.keep("and the legend", duringSession: true, box: .afterMuted, why: "why", byMute: true)
@@ -93,7 +94,7 @@ struct ListeningChatTests {
     }
     // With no session on, words cut off follow heard words, as they did.
     chat.keep("and the key", duringSession: false, box: .afterHeard, why: "why")
-    #expect(chat.draft == "make the chart and the key")
+    #expect(chat.draft == "make the chart\nand the legend and the key")
   }
 
   /// Each chat has a box of its own, its mark with it.
@@ -157,11 +158,11 @@ struct ListeningChatTests {
     #expect(chat.draft == "plan the trip and the hotel\nor not" && chat.target == .chat("b"))
   }
 
-  /// Cut off, and by no act of the owner's: hands-free's words never join a draft they typed in, and that is said.
-  @Test func whatIsCutOffJoinsNoTypedDraft() async throws {
+  /// Cut off, and by no act of the owner's: hands-free's words never run on from a draft they typed in.
+  @Test func whatIsCutOffRunsOnFromNoTypedDraft() async throws {
     voice.dropped = { [chat] in chat.keep($0.words, duringSession: $0.duringSession, box: $0.box, why: VoiceWords.desk.reason($0.why)) }
     let ways: [(draft: String, heard: Bool, begin: (VoiceModel) -> Void, left: String)] = [
-      ("Mine", false, { $0.startHandsFree() }, "Mine"),
+      ("Mine", false, { $0.startHandsFree() }, "and this\nMine"),
       ("", false, { $0.startHandsFree() }, "and this"),
       ("Before", true, { $0.startHandsFree() }, "Before and this"),
       ("Mine", false, { $0.press() }, "Mine and this"),
@@ -172,7 +173,7 @@ struct ListeningChatTests {
       if way.heard { chat.join(way.draft, duringSession: false) } else { chat.draft = way.draft }
       try await hear("and this", by: way.begin)
       speech.failed?("lost")
-      #expect(chat.draft == way.left && chat.error == (way.left == "Mine" ? "Interrupted. Not kept: the box has text." : "Interrupted"), "\(way.left)")
+      #expect(chat.draft == way.left && chat.error == "Interrupted", "\(way.left)")
       voice.cancel()
     }
   }
@@ -234,7 +235,7 @@ struct ListeningChatTests {
     let ways: [Way] = [
       (cut, { _, _ in }),
       ("a Stop", { _, voice in voice.drop() }),
-      ("KOS working", { chat, _ in chat.keep("old words", duringSession: true, box: .ifEmpty, why: "why") }),
+      ("KOS working", { chat, _ in chat.keep("old words", duringSession: true, box: .ownLine, why: "why") }),
       ("not connected", { chat, _ in chat.keep("old words", duringSession: false, box: .afterHeard, why: "why") }),
       ("dictated on", { chat, voice in mute(chat, voice); chat.join("more", duringSession: false) }),
       ("typed on", { chat, voice in mute(chat, voice); chat.box(with: voice).wrappedValue += "!" }),
@@ -242,7 +243,7 @@ struct ListeningChatTests {
       ("a file beside", { chat, voice in mute(chat, voice); chat.withFiles = { true } }),
       ("a Stop after a mute", { chat, voice in mute(chat, voice); chat.keep("and more", duringSession: false, box: .append, why: "why") }),
       ("a mute after a Stop", { chat, voice in
-        chat.keep("old words", duringSession: true, box: .ifEmpty, why: "why")
+        chat.keep("old words", duringSession: true, box: .ownLine, why: "why")
         chat.keep("and more", duringSession: true, box: .afterMuted, why: "why", byMute: true)
       }),
       ("a file beside and taken away", { chat, voice in mute(chat, voice); chat.letGo() }),
@@ -392,12 +393,12 @@ struct ListeningChatTests {
     #expect(chat.draft == "typed" && !chat.draftHeard)
   }
 
-  /// What may be the room's, heard over KOS at work, never joins the owner's own words; that it did not is said.
-  @Test func theRoomsWordsOverASessionStayOutOfTheOwnersOwn() async throws {
+  /// What may be the room's, heard over KOS at work, stands over the owner's own words, and what they type goes on theirs.
+  @Test func theRoomsWordsOverASessionStandOverTheOwnersOwn() async throws {
     voice.setSession(true)
     chat.draft = "Mine"
     try await hear("and forward it") { $0.startHandsFree() }
     chat.box(with: voice).wrappedValue = "Mine,"
-    #expect(chat.draft == "Mine," && !chat.draftHeard && chat.error == VoiceWords.notKept)
+    #expect(chat.draft == "and forward it\nMine," && chat.draftHeard && chat.error == nil)
   }
 }

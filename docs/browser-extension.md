@@ -351,10 +351,9 @@ What was heard goes to KOS marked as heard (`chat.send` with
 **Words not sent wait in the box.** A Stop sends nothing of what was being
 heard, under a press too: the words go in the box with "Not sent: stopped."
 What hands-free heard while KOS worked this Chrome may be the room's, so it
-takes only an empty box, or the words of a mute, and where
-there is other text the panel adds "Not kept:
-the box has text." KOS's line going does the same, into an empty box only:
-"Not sent: KOS is not connected." A recording cut off has no words yet, and
+runs on only from the words of a mute, and where there is other text it
+stands on a line of its own, ahead of what you typed. KOS's line going does
+the same: "Not sent: KOS is not connected." A recording cut off has no words yet, and
 the note says so ("Recording dropped."). From the moment heard words are in
 the box until it is empty, what is sent from it goes as heard, whatever you
 added or corrected, and a small wave in the box says so ("Heard, not

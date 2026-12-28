@@ -1,5 +1,5 @@
-import { askRisk, briefModel, CHAT_HEAD_WORDS, KOS_SEED, MESSAGE_WORDS, timeMarks, writeRef, type AskView, type ChatMode } from "@kos/shared";
-import { AskCard, BoxLine, type BoxModel, BrowserRecognizer, browserSpeech, CalendarIcon, ChatHead, ChatHeadButton, ChevronDown, Chips, Collapse, ComposeIcon, COMPOSER_ROWS, Countdown, ease, Elapsed, Face, GivenBack, GlobeIcon, HandIcon, HEARD_MARK_ID, type HeardHow, KEPT_IN, keptInChat, Markdown, MessageBox, MessageTime, MessageWord, PageIcon, Pill, pointerMoved, QuoteLine, type Recognizer, showWaiting, spring, StepPicture, StepsIcon, StepTime, type Stopping, stoppingWords, TimeLine, type Tone, useAutoGrow, useBoxVoice, useDismiss, useHeardBox, useOverlayScroll, useStopping, useTimeReveal, wordsIn, VOICE_WORDS, VoiceNote, type Words, WorkingDots } from "@kos/kit";
+import { askRisk, briefModel, CHAT_HEAD_WORDS, KOS_SEED, MESSAGE_WORDS, timeMarks, writeRef, workingLine, type AskView, type ChatMode } from "@kos/shared";
+import { AskCard, BoxLine, type BoxModel, BrowserRecognizer, browserSpeech, CalendarIcon, ChatHead, ChatHeadButton, ChevronDown, Chips, Collapse, ComposeIcon, COMPOSER_ROWS, Countdown, ease, Elapsed, Face, GivenBack, GlobeIcon, HandIcon, HEARD_MARK_ID, type HeardHow, KEPT_IN, keptInChat, KosLink, Markdown, MessageBox, MessageTime, MessageWord, PageIcon, Pill, pointerMoved, QuoteLine, type Recognizer, showWaiting, spring, StepPicture, StepsIcon, StepTime, type Stopping, stoppingWords, TimeLine, type Tone, useAutoGrow, useBoxVoice, useDismiss, useHeardBox, useOverlayScroll, useStopping, useTimeReveal, wordsIn, VOICE_WORDS, VoiceNote, type Words, WorkingDots } from "@kos/kit";
 import { AnimatePresence, LazyMotion, MotionConfig, domMax, m } from "motion/react";
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode, type RefObject } from "react";
 import { flushSync } from "react-dom";
@@ -706,12 +706,13 @@ function Panel(): ReactElement {
         }
       : undefined;
   const pausedLine = pausedHere && online && !silent;
+  const link = !state ? "connecting" : !state.kos.length ? "unpaired" : silent && online ? "silent" : chatLink(k);
   const several = state !== undefined && state.kos.length > 1;
   return (
     <div className="panel">
       <div className="panel-chat" inert={calendar && !!calendarOf}>
       <ChatHead
-        state={{ link: !state ? "connecting" : !state.kos.length ? "unpaired" : silent && online ? "silent" : chatLink(k), working: chat.working, waiting, held, outside: chat.outside }}
+        state={{ link, working: chat.working, waiting, held, outside: chat.outside }}
         name={chat.conversation ? chat.title : CHAT_HEAD_WORDS.newChat}
         face={{ drawing: k?.face }}
         who={(line, tone) => {
@@ -753,11 +754,13 @@ function Panel(): ReactElement {
         <Silent />
       ) : (
         <>
+          <KosLink.Provider value={link}>
           <Stopped.Provider value={stopFlag.stopping}>
           <Pictures.Provider value={{ cache: chat.pictures, hidden: state?.settings.hiddenSites ?? [] }}>
             <Thread chat={chat} online={online} send={sendOn} answer={answer} reads={reads} answerRead={answerRead} quotes={quotes} held={held} paused={pausedHere} say={say} />
           </Pictures.Provider>
           </Stopped.Provider>
+          </KosLink.Provider>
           <AnimatePresence>
             {pausedHere && <PausedHere key="paused" notSent={error === PAUSED_NOT_SENT} />}
             {error && !(pausedHere && error === PAUSED_NOT_SENT) && (
@@ -1245,21 +1248,21 @@ const stopPresses = new Set<() => boolean>();
  * Counted from when its words were taken, or from when the foot came if that is later:
  * a take from a turn before this one is not when this one began.
  * Held on the owner, it says so, with no dots and no clock: the wait is theirs.
+ * Out of KOS's reach both stand still (`workingLine`).
  */
 function Working({ stories, since, waiting }: { stories: Extra[]; since: number | undefined; waiting: boolean }): ReactElement {
   const [shown] = useState(() => Date.now());
   const stopping = useContext(Stopped);
+  const line = workingLine({ link: useContext(KosLink), waiting, stopping: stopping !== undefined });
   return (
     <m.div className="working" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={ease}>
-      {stopping ? (
-        <span className="working-what">{stoppingWords(stopping)}</span>
-      ) : waiting ? (
-        <span className="working-what">Waiting on you</span>
+      {line === "words" ? (
+        <span className="working-what">{stopping ? stoppingWords(stopping) : "Waiting on you"}</span>
       ) : (
         <>
-          <WorkingDots />
+          <WorkingDots still={line === "still"} />
           <span className="working-what">{workingWhat(stories)}</span>
-          <Elapsed since={Math.max(since ?? 0, shown)} />
+          <Elapsed since={Math.max(since ?? 0, shown)} still={line === "still"} />
         </>
       )}
     </m.div>

@@ -33,12 +33,9 @@ describe("what is said of a message the owner sent", () => {
     expect(retry).toHaveBeenCalledOnce();
   });
 
-  it("is red over the box only where words are lost", () => {
+  it("is one line over the box", () => {
     render(<BoxLine>Not sent</BoxLine>);
-    expect(screen.getByRole("alert").dataset.lost).toBeUndefined();
-    cleanup();
-    render(<BoxLine lost>That did not go</BoxLine>);
-    expect(screen.getByRole("alert").dataset.lost).toBe("true");
+    expect(screen.getByRole("alert").textContent).toBe("Not sent");
   });
 
   it("has the table's sizes", () => {

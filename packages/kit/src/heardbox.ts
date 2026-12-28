@@ -38,6 +38,8 @@ export interface Draft {
   muted?: true;
   /** Heard phrases of two words or more that were in a box of the surface, the latest last: cut from one chat's and pasted in another's, they are heard still. */
   phrases: { words: string; mark: HeardMark }[];
+  /** Heard words on lines of their own at the head of the box, over what the owner typed: the next such ones go under them. */
+  heardAhead?: string;
 }
 
 export const EMPTY_DRAFT: Draft = { text: "", phrases: [] };
@@ -90,20 +92,27 @@ function put(d: Draft, text: string, added: Words[]): Draft {
 }
 
 /**
- * The box with words heard and not sent, or undefined where it does not take
+ * The box with words heard and not sent; undefined where a press took over from
  * them. Under the owner's press or hold they were speaking on purpose, and,
  * stopped, muted or cut off, the words follow what is there, as they do words a mute held.
  * What hands-free heard while KOS worked may be the room's, and like all that
- * could not be sent takes an empty box only. Cut off by an error, which is no act
- * of the owner's, what it heard follows heard words alone, never a draft they typed in.
+ * could not be sent never runs on from what is there: it stands on a line of its own, ahead of
+ * what the owner typed, as words given back do. Cut off by an error, which is no act
+ * of the owner's, what it heard follows heard words, never a draft they typed in.
  */
 export function keptIn(d: Draft, unsent: Pick<Unsent, "words" | "duringSession" | "byHand"> & { why?: Unsent["why"] }, now = Date.now()): Draft | undefined {
   const { words, why, duringSession, byHand } = unsent;
   const act = why === "stopped" || why === "muted";
   const heardOnly = d.mark !== undefined && d.byHand !== true;
-  const follows = (act || why === "interrupted") && (byHand || d.muted === true || (!duringSession && (act || heardOnly)));
-  if (why === "tookOver" || (d.text.trim() && !follows)) return undefined;
-  const kept = put(d, joined(d.text, words), [{ words, mark: { duringSession, at: [now] } }]);
+  const follows = byHand || (why !== "working" && (d.muted === true || (!duringSession && (act || heardOnly))));
+  if (why === "tookOver") return undefined;
+  const heard = { words, mark: { duringSession, at: [now] } };
+  if (d.text.trim() && !follows) {
+    const ahead = d.heardAhead !== undefined && d.text.startsWith(`${d.heardAhead}\n`) ? d.heardAhead : "";
+    const after = heardOnly ? d.text : ahead;
+    return { ...backIn(d, [heard], after), heardAhead: after ? `${after}\n${words}` : words };
+  }
+  const kept = put(d, joined(d.text, words), [heard]);
   return why === "muted" && (!d.text.trim() || d.muted) ? { ...kept, muted: true } : kept;
 }
 

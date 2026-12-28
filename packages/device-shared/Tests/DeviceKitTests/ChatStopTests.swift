@@ -10,16 +10,18 @@ import Testing
 struct ChatStopTests {
   @Test func aPressIsSaidAtOnceAndUntilTheTurnEnds() {
     let model = ChatModel()
+    model.paired = true
+    model.link = .connected
     model.show(conversation: "mac:owner", title: "Mac", lines: [])
     model.say("go", files: [])
     #expect(model.foot == "Thinking")
-    #expect(model.footLive)
+    #expect(model.footLine == .runs)
     // As the window does when it tells KOS: before anything comes back.
     model.stopTold()
     #expect(model.stopping)
     #expect(model.stopDown)
     #expect(model.foot == "Stopping")
-    #expect(!model.footLive)
+    #expect(model.footLine == .words)
     // A step told meanwhile does not take the word back.
     model.status(taken: false, story: .some("› Look at the screen"), error: nil)
     #expect(model.foot == "Stopping")

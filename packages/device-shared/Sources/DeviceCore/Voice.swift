@@ -72,26 +72,32 @@ public enum VoiceDrop: String, Equatable, Sendable {
   case tookOver
 }
 
-/// What becomes of the box when words are kept there, unsent. Whatever the owner has in it is theirs and stays.
+/// What becomes of the box when words are kept there, unsent. Whatever the owner has in it is theirs and stays: heard
+/// words that do not run on from it stand on a line of their own, ahead of it, as words given back do.
 public enum HeardBox: Equatable, Sendable {
   /// Not kept there.
   case leave
-  /// Only in an empty box: what may be the room's never joins the owner's own words, nor piles up under them.
-  case ifEmpty
-  /// In an empty box, or after heard words nobody has typed on.
+  /// A line of its own: what may be the room's never runs on from the owner's own words.
+  case ownLine
+  /// After heard words nobody has typed on, else a line of its own.
   case afterHeard
-  /// In an empty box, or after what a mute held: what may be the room's follows no other words, heard or not.
+  /// After what a mute held, else a line of its own: what may be the room's runs on from no other words, heard or not.
   case afterMuted
-  /// After what is there: one press of theirs, and never lost.
+  /// After what is there: one press of theirs.
   case append
 
   /// Of words that could not go, with nothing the owner did to stop them.
   public static func unsent(duringSession: Bool, byHand: Bool) -> HeardBox { byHand ? .append : duringSession ? .afterMuted : .afterHeard }
 
-  public func draft(_ draft: String, adding words: String) -> String {
+  /// The box with the words. `ahead`, the lines of heard words it begins with, which new ones go under.
+  public func draft(_ draft: String, adding words: String, under ahead: String = "") -> String {
     if self == .leave { return draft }
     if draft.allSatisfy(\.isWhitespace) { return words }
-    guard self == .append else { return draft }
+    guard self == .append else {
+      if ahead == draft { return "\(draft)\n\(words)" }
+      guard !ahead.isEmpty, draft.hasPrefix("\(ahead)\n") else { return "\(words)\n\(draft)" }
+      return "\(ahead)\n\(words)\(draft.dropFirst(ahead.count))"
+    }
     return draft.last?.isWhitespace == true ? draft + words : "\(draft) \(words)"
   }
 }
@@ -121,9 +127,9 @@ public struct Unsent: Equatable, Sendable {
   public var box: HeardBox {
     switch why {
     case .stopped, .muted, .away: return byHand || !duringSession ? .append : .afterMuted
-    // No act of the owner's: what was not asked for never joins a draft they typed in.
+    // No act of the owner's: what was not asked for never runs on from a draft they typed in.
     case .interrupted: return .unsent(duringSession: duringSession, byHand: byHand)
-    case .working: return .ifEmpty
+    case .working: return .ownLine
     case .tookOver: return .leave
     }
   }
@@ -183,8 +189,6 @@ public struct HeardInBox: Equatable, Sendable {
 }
 
 extension VoiceWords {
-  /// After why words were not sent, where the box had words of the owner's own and did not take them.
-  public static let notKept = "Not kept: the box has text."
   /// Words kept in the box of a chat not in sight, by its title, after what KOS says became of them.
   public static func moved(_ title: String?, why: String? = nil) -> String {
     let chat = title.flatMap { $0.isEmpty ? nil : $0 } ?? "its chat"

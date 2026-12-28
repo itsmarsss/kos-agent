@@ -437,8 +437,6 @@ public final class ChatModel: ObservableObject {
   }
   private var modeEnd: Task<Void, Never>?
   @Published public var error: String?
-  /// `error` says that words are gone, which nothing else here does.
-  public var wordsLost: Bool { error?.hasSuffix(VoiceWords.notKept) == true }
   /// What the box holds: typed, or words KOS never took, given back.
   @Published public var draft = "" {
     didSet {
@@ -492,7 +490,11 @@ public final class ChatModel: ObservableObject {
   /// Whether this Mac is paired with any KOS at all.
   @Published public var paired = false
   /// The line to the KOS this window talks to; none while nothing is paired.
-  @Published public var link: LinkState?
+  @Published public var link: LinkState? {
+    didSet { lineOut = online ? nil : lineOut ?? Date() }
+  }
+  /// When KOS went out of reach, for as long as it is: where the foot's clock stands.
+  public private(set) var lineOut: Date?
   /// "Pause KOS on this Mac" is on: nothing heard goes and no session starts until the owner ends it, here or in the menu bar.
   @Published public var pausedHere = false {
     didSet { if !pausedHere, error?.hasPrefix(VoiceCommand.pausedWords) == true { error = nil } }
@@ -589,11 +591,11 @@ public final class ChatModel: ObservableObject {
   }
 
   /// Words heard and not sent: why is said, and they wait in the box as it takes them (HeardBox), for the owner to
-  /// send by hand, or, `byMute`, for hands-free to go on from. What the box does not take is said too, never lost without a word.
+  /// send by hand, or, `byMute`, for hands-free to go on from.
   public func keep(_ words: String, duringSession: Bool, box: HeardBox, why: String, byMute: Bool = false, at: Date = Date()) {
-    let taken = put(words, HeardMark(duringSession: duringSession, at: [at]), as: box, byMute: byMute)
-    error = taken || box == .leave ? why : "\(why)\(why.hasSuffix(".") ? "" : ".") \(VoiceWords.notKept)"
-    kept = taken ? why : nil
+    put(words, HeardMark(duringSession: duringSession, at: [at]), as: box, byMute: byMute)
+    error = why
+    kept = box == .leave ? nil : why
   }
 
   /// What is in the box, sent by the owner's hand with the names of the files that go with it, the box empty after.
@@ -792,7 +794,7 @@ public final class ChatModel: ObservableObject {
     settle = { [weak voice] in voice?.settleNow() }
     leaving = { [weak self, weak voice] in
       guard let self, let heard = voice?.leaveChat(begun.isEmpty && conversation != nil ? title : nil) else { return }
-      if !put(heard) { error = VoiceWords.notKept }
+      put(heard)
     }
   }
 
@@ -854,20 +856,26 @@ public final class ChatModel: ObservableObject {
     return box
   }
 
-  private func put(_ heard: Unsent) -> Bool { put(heard.words, HeardMark(duringSession: heard.duringSession), as: heard.box, byMute: heard.why == .muted) }
+  private func put(_ heard: Unsent) { put(heard.words, HeardMark(duringSession: heard.duringSession), as: heard.box, byMute: heard.why == .muted) }
 
-  /// Heard words into the box, marked, where it takes them.
-  private func put(_ words: String, _ mark: HeardMark, as box: HeardBox, byMute: Bool) -> Bool {
-    let follows = (box == .afterHeard && onlyHeard) || (box == .afterMuted && carries)
-    let next = (follows ? .append : box).draft(draft, adding: words)
-    guard next != draft else { return false }
+  /// The lines of heard words the box begins with, over what the owner typed.
+  private var heardAhead = ""
+
+  /// Heard words into the box, marked.
+  private func put(_ words: String, _ mark: HeardMark, as box: HeardBox, byMute: Bool) {
+    guard box != .leave else { return }
+    let follows = box == .append || (box == .afterHeard && onlyHeard) || (box == .afterMuted && carries)
+    let next = (follows ? .append : box).draft(draft, adding: words, under: onlyHeard ? draft : heardAhead)
+    if !follows, next != words {
+      let under = onlyHeard ? draft : draft.hasPrefix("\(heardAhead)\n") ? heardAhead : ""
+      heardAhead = under.isEmpty ? words : "\(under)\n\(words)"
+    }
     let alone = heldByMute || draft.allSatisfy(\.isWhitespace)
     putting = true
     draft = next
     putting = false
     heldByMute = byMute && alone
     heardInBox.add(words, mark)
-    return true
   }
 
   /// The box for the owner to type in, whatever the microphone is doing: typed over what is being heard, that joins the
@@ -876,8 +884,8 @@ public final class ChatModel: ObservableObject {
     Binding(get: { self.draft }, set: {
       guard $0 != self.draft else { return }
       voice.dismiss()
-      // Typed on, what was said of the last words is over; that some were lost stands until the next go.
-      if !self.wordsLost { self.error = nil }
+      // Typed on, what was said of the last words is over.
+      self.error = nil
       self.typed($0, over: voice.takeWords())
     })
   }
@@ -894,12 +902,11 @@ public final class ChatModel: ObservableObject {
     return true
   }
 
-  /// Never lost: what the box does not take is said.
   func typed(_ text: String, over heard: Unsent?) {
     guard let heard else { return draft = text }
     let after = text.hasPrefix(draft) ? String(text.dropFirst(draft.count)) : nil
     if after == nil { draft = text }
-    if !put(heard) { error = VoiceWords.notKept }
+    put(heard)
     if let after { draft += after }
   }
 
@@ -1556,8 +1563,8 @@ public final class ChatModel: ObservableObject {
     }
   }
 
-  /// The foot counts the turn's time: it is not waiting on the owner, and the owner has not stopped it.
-  public var footLive: Bool { !waitingOnOwner && !heldByOwner && !stopping }
+  /// How the foot stands: it counts the turn's time, or is its words alone, waiting on the owner or stopped by them, or stands still, KOS out of reach.
+  public var footLine: WorkingLine.State { WorkingLine.state(link: headLink, waiting: waitingOnOwner || heldByOwner, stopping: stopping) }
 
   /// What the running turn's foot says it is at, for as long as it runs, whatever came last; nil once it ends.
   /// Paused while the owner has the Mac, waiting on you while an ask is up, thinking before it has shown anything and

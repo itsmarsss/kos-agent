@@ -40,10 +40,10 @@ export function MessageWord({ state, onEdit, onRetry, down = false, children }: 
   );
 }
 
-/** One quiet line over the message box, gone as the owner types: that the words are back in it, or what KOS said of an error. `lost`, in the danger tone, only where words are gone. */
-export function BoxLine({ children, lost = false }: { children: string; lost?: boolean }): ReactElement {
+/** One quiet line over the message box, gone as the owner types: that the words are back in it, or what KOS said of an error. */
+export function BoxLine({ children }: { children: string }): ReactElement {
   return (
-    <p className="box-line" role="alert" data-lost={lost || undefined}>
+    <p className="box-line" role="alert">
       {children}
     </p>
   );

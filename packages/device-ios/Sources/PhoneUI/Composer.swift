@@ -69,7 +69,7 @@ struct Composer: View {
 
   /// What the box has to say for itself: the worst of it alone.
   private var notice: (words: String, tone: Color)? {
-    if let error = chat.error { return (error, chat.wordsLost ? Theme.danger : Theme.muted) }
+    if let error = chat.error { return (error, Theme.muted) }
     if let note = tray.note { return (note, Theme.warn) }
     if let note = voice.note { return (note, Theme.muted) }
     if case .unavailable(let why) = voice.state { return (why, Theme.muted) }

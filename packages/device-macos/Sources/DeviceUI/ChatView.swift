@@ -60,7 +60,7 @@ public struct ChatView: View {
       }
       thread
       if let error = model.error, !refusedForPause {
-        BoxLine(error, lost: model.wordsLost)
+        BoxLine(error)
           .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.bottom, 6)
       }
       if model.pausedHere { pausedLine }
@@ -148,12 +148,10 @@ public struct ChatView: View {
           }
           // At the foot for as long as the turn runs: words after the steps are not the end of the work.
           // The owner holding the Mac, it is theirs to hand back or stop, here as on the bar.
-          if let foot = model.foot {
-            if model.heldByOwner {
-              HeldCard(handBack: { model.handBack(false) }, stop: model.stop)
-            } else {
-              Working(what: foot, since: model.workingSince ?? Date(), live: model.footLive)
-            }
+          if model.heldByOwner {
+            HeldCard(handBack: { model.handBack(false) }, stop: model.stop)
+          } else {
+            Working(in: model)
           }
           ForEach(model.asks) { ask in
             AskCard(ask: ask, summons: model.keys == .ask(ask.id) ? model.summons : nil, codeBegun: { model.codeBegun($0, on: ask.id) }, pressed: { model.wentTo(ask.id) }, returns: { model.returnApproves(ask.id) }) { id, approved, remember, code in

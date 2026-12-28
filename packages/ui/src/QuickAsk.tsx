@@ -12,7 +12,7 @@ import { api } from "./api.js";
 import { composerKeyDown } from "./composer.js";
 import { EDGES, clampBox, cornerBox, readBox as readStoredBox, resizedBox, saveBox as saveStoredBox, type Box, type Edge, type MinSize } from "./floatbox.js";
 import { useProgress } from "./progress.js";
-import { LiveTurn } from "./LiveTurn.js";
+import { LiveFoot, LiveTurn } from "./LiveTurn.js";
 
 /**
  * A quick question on the side, like Claude Code's /btw.
@@ -329,6 +329,7 @@ export function QuickAsk({
               ) : pending && live && !live.ended ? (
                 <div className="quickask-turn turn turn--kos quickask-turn--live">
                   <LiveTurn live={live} />
+                  <LiveFoot live={live} />
                 </div>
               ) : pending ? (
                 <div className="quickask-turn turn turn--kos">
