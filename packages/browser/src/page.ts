@@ -1058,7 +1058,12 @@ export class Page {
       let why: string | undefined;
       await this.acting(async () => {
         for (; pressed < times; pressed++) {
-          if (pressed > 0 && (elsewhere() || (why = await held?.()) !== undefined || elsewhere())) return;
+          if (pressed > 0) {
+            if (elsewhere() || (why = await held?.()) !== undefined) return;
+            // Chrome can say a key was taken before it says what the page did with it: once the page has answered, that word is here.
+            await this.send("Page.getFrameTree");
+            if (elsewhere()) return;
+          }
           await this.key(press);
         }
       }, typed);

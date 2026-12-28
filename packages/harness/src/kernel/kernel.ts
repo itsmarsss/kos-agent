@@ -4171,7 +4171,7 @@ export class Kernel {
    */
   actOnSuggestion(id: number): { conversationId: string; title: string } | undefined {
     const suggestion = this.suggestions.get(id);
-    if (!suggestion || suggestion.resolvedAt !== null) return undefined;
+    if (!suggestion || suggestion.resolvedAt !== null || suggestion.kind === "news") return undefined;
     const title = suggestion.title.slice(0, 60);
     const conversation = this.conversations.create({ userId: this.profile.ownerId, title });
     const prompt = [

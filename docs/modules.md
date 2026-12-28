@@ -321,9 +321,45 @@ server on: `enabled` changed in the file asks too.
 KOS keeps a record of what was approved in `~/.kos/servers.json`, as
 hashes. Without one nothing starts: at the first start after the upgrade
 that brought this, in a workspace moved or copied here, or once the file
-is lost, each server that is on asks once ("Server in mcp.json"). npm's
-and uv's caches for these servers are in `~/.kos/server-cache`, unless
-the entry's `env` names its own.
+is lost, each server that is on asks once ("Server in mcp.json").
+
+A command runs in the sandbox, on a Mac and in the container. It may use
+the network, the workspace but for KOS's own files, `.env`, and (to write)
+`skills`, `modules` and `node_modules`, and whatever its entry names by a
+whole path: a folder to read and write, a file too, a program with its
+package to read, a script in no package alone. A named folder may hold the
+workspace: KOS's own files in it stay shut. An entry that names your home, a
+folder that holds it, `~/.claude` or `~/.kos` does not start. Its home is
+`~/.kos/server-folders/<server>-home`, its own, with what `npx` and `uvx`
+fetch and any sign-in; no other server reads it. When its command or
+arguments change, a version among them, it starts with an empty one, and what
+was there is kept in `<server>-was`, the last such copy alone; its row says
+so. Put back as it was, it has that again, and the other is the copy. `env`
+alone changed keeps the home it has. A server gone from `mcp.json` by hand
+leaves the same copy at KOS's next start, removed a week or more after. Removing it in Settings or with
+`kos mcp remove` removes all at once. Data worth keeping belongs in a folder
+the entry names. KOS's own program is read-only to every server.
+
+KOS keeps where each path an entry names led when you approved it. One that
+leads elsewhere later, or that was not there and appears as a link, asks
+before the server starts again, with the new place on the card. A path
+through a link that an update moves asks too: name the place itself.
+
+When a server will not start, its sheet has the last lines it printed.
+
+In the container two things differ. It reaches KOS's own ports, as Landlock
+knows no address. And it writes in the folders that were at the workspace's
+top when it started, not at the top itself: turn it off and on for a new one.
+A server by address is held by no sandbox: it runs elsewhere, and gets what
+its tools are given.
+
+One that needs more, an app on a Mac, Docker, a file beside the one it
+names, fails with the system's own words, and KOS says the sandbox may be why. Its sheet has "Run outside the sandbox"; `kos mcp add ... --outside`
+does the same. A headless Playwright server runs inside. Outside, one can read KOS's keys and your files. That is part
+of what you approve: `"outside": true` put in the file by anything else
+asks first, and one in a block you paste is left out. Where there is no
+sandbox to be had (Linux without bubblewrap, outside the container) a
+command starts only outside.
 
 A server starts in a folder of KOS's own, not in the workspace, where
 a planted `package.json` could stand in for the program `npx` is asked for.

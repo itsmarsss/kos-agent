@@ -2,7 +2,7 @@ import { Page, type Session } from "@kos/browser";
 import { KOS_SEED, drawingOf, lookOf, outline, smoothPath } from "@kos/shared";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { PRESSES, READY, base, boxOf, call, device, deviceKey, devtools, drawn, events, jpegSize, lines, pause, popup, pressed, site, startExtension, stopExtension, unpaired, until } from "../test/extensionrig.js";
+import { PRESSES, READY, base, boxOf, call, clockIn, device, deviceKey, devtools, drawn, events, jpegSize, lines, pause, popup, pressed, site, startExtension, stopExtension, unpaired, until, workerSession } from "../test/extensionrig.js";
 import { GRACE_MS } from "./session.js";
 
 /**
@@ -11,9 +11,10 @@ import { GRACE_MS } from "./session.js";
  * tab opened in KOS's window, commands passed on or refused, the overlay on
  * the page, and the owner's own click taking the tab over. A second KOS,
  * the same server by another name, is paired beside it and told this Chrome
- * is busy; a site the owner hides is closed to KOS. The side panel, the
- * popup and pairing again are in extensionpanel.chrome.test.ts, a tab the
- * owner handed KOS in extensionhanded.chrome.test.ts. Run on the
+ * is busy; a site the owner hides is closed to KOS. The side panel and
+ * the popup are in extensionpanel.chrome.test.ts and those named for the
+ * rest of the panel, pairing again in extensionkeys.chrome.test.ts, a tab
+ * the owner handed KOS in extensionhanded.chrome.test.ts. Run on the
  * built extension (pnpm -C packages/browser-extension build); skipped
  * without a Chrome or a build.
  */
@@ -439,7 +440,7 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
     expect(Math.abs(stop.bottom - stop.top - (small.bottom - small.top))).toBeLessThan(1);
     expect(await drawn(page, "take")).toBe(false);
     // The owner's, once the moment after they allowed it has passed: straight to the page, not through KOS.
-    await until(() => false, GRACE_MS);
+    await (await clockIn(await workerSession()))(GRACE_MS);
     for (const type of ["mousePressed", "mouseReleased"]) await devtools.send("Input.dispatchMouseEvent", { type, x: 300, y: 300, button: "left", clickCount: 1 }, page);
     await until(() => events.some((e) => e.name === "session.paused"));
     expect(events.find((e) => e.name === "session.paused")?.data).toMatchObject({ session: "s1", reason: "owner" });
@@ -479,7 +480,7 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
     await devtools.evaluate(page, "(window.kosBought = 0, document.getElementById('buy').addEventListener('pointerdown', () => kosBought++), 1)");
     const buy = (await devtools.evaluate(page, "(() => { const r = document.getElementById('buy').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()")) as { x: number; y: number };
     // Past the moment after the last hand back; the cursor far from the button.
-    await until(() => false, GRACE_MS);
+    await (await clockIn(await workerSession()))(GRACE_MS);
     await call("cdp.send", { session: "s1", tab, method: "Input.dispatchMouseEvent", params: { type: "mouseMoved", x: 700, y: 500 } });
     await until(() => false, 500);
     const pressing = call("cdp.send", { session: "s1", tab, method: "Input.dispatchMouseEvent", params: { type: "mousePressed", x: buy.x, y: buy.y, button: "left", clickCount: 1 } });
@@ -550,7 +551,7 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
     await devtools.evaluate(page, "(history.pushState({}, '', '/shop?step'), 1)");
     const history = (await call("cdp.send", { session: "s1", tab, method: "Page.getNavigationHistory", params: {} }))["result"] as { currentIndex: number; entries: { id: number }[] };
     const back = history.entries[history.currentIndex - 1]!.id;
-    await until(() => false, GRACE_MS);
+    await (await clockIn(await workerSession()))(GRACE_MS);
     const pausedBefore = events.filter((e) => e.name === "session.paused").length;
     for (const type of ["mousePressed", "mouseReleased"]) await devtools.send("Input.dispatchMouseEvent", { type, x: 600, y: 60, button: "left", clickCount: 1 }, page);
     await until(() => events.filter((e) => e.name === "session.paused").length > pausedBefore);
@@ -580,7 +581,7 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
     await until(() => false, 800);
     expect(paused()).toBe(before);
     // The owner's click in the other site's frame takes the tab over, once the moment after they allowed it has passed.
-    await until(() => false, GRACE_MS);
+    await (await clockIn(await workerSession()))(GRACE_MS);
     const at = await buyIn("cross");
     for (const type of ["mousePressed", "mouseReleased"]) await devtools.send("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount: 1 }, page);
     await until(() => paused() > before);
