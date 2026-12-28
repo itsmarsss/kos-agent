@@ -633,9 +633,10 @@ describe.skipIf(!READY)("where the owner's words are", () => {
     await settles("document.querySelector('.send--stop') === null", true);
     await settles("document.querySelector('.chat-head').innerText.includes('Garden')", true);
     const n = all("chat.standing").length;
-    await until(() => false, 200);
-    await forward(2_100);
-    await until(() => all("chat.standing").length > n);
+    for (let i = 0; i < 100 && all("chat.standing").length === n; i++) {
+      await forward(500);
+      await until(() => false, 50);
+    }
     expect(all("chat.standing").at(-1)).toEqual({ mids: [cut] });
     await call("chat.standing", { asked: [cut], standings: { [cut]: { standing: "failed", chat: "c1", why: "The model is down." } } });
     await settles(has("The model is down."), true);

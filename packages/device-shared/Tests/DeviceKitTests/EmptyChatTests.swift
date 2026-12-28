@@ -137,14 +137,14 @@ struct EmptyChatTests {
     let model = shown()
     model.say("What am I looking at?")
     #expect(!model.asksOffered)
-    model.giveBack("KOS did not answer.")
-    #expect(model.draft == "What am I looking at?" && model.error == "KOS did not answer.")
+    model.giveBack()
+    #expect(model.draft == "What am I looking at?" && model.error == MessageSaid.Words.unsent)
     // Words begun in the box meanwhile stay, after them.
     let begun = shown()
     begun.draft = "and the notes"
     begun.say("What am I looking at?")
     #expect(begun.draft == "and the notes")
-    begun.giveBack("KOS did not answer.")
+    begun.giveBack()
     #expect(begun.draft == "What am I looking at?\nand the notes")
   }
 }

@@ -277,7 +277,7 @@ struct RenderTests {
     let model = ChatModel()
     var sent: [String] = []
     var quoted = false
-    model.send = { text, quote, _ in
+    model.send = { text, quote, _, _ in
       sent.append(text)
       quoted = quote != nil
     }
