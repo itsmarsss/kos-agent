@@ -151,15 +151,17 @@ describe.skipIf(!CHROME)("a menu in a real Chrome", () => {
     await show({ kind: "verbs", count: 40, top: 372 });
     const at = await open();
     expect(await value(`Boolean(document.elementFromPoint(${at.x}, ${at.y}).closest(".menu-more"))`), "the chevron came under the pointer").toBe(true);
-    // A browser tells of the still pointer again as rows come under it, and a mouse at rest may report the same place.
-    for (let i = 0; i < 9; i++) {
-      await mouse("mouseMoved", at.x, at.y);
-      await pause(100);
-    }
+    // A mouse at rest may report the same place again, and a browser tells of a still pointer as rows move under it.
+    await mouse("mouseMoved", at.x, at.y);
+    await pause(900);
     expect(await scrolled()).toBe(0);
+    await value(`void (${MENU}.scrollTop = 40)`);
+    await mouse("mouseMoved", at.x, at.y);
+    await pause(900);
+    expect(await scrolled()).toBe(40);
     await mouse("mouseMoved", at.x + 1, at.y);
     await pause(900);
-    expect(await scrolled()).toBeGreaterThan(60);
+    expect(await scrolled()).toBeGreaterThan(100);
   }, 60_000);
 
   it("takes no press once it is leaving, so two on a row do its thing once", async () => {
