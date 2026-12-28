@@ -93,6 +93,8 @@ export function createPressHandler(deps: PressHandlerDeps): ButtonPressHandler {
       if (!filled) return;
     }
 
+    // The owner's press is the owner in that chat.
+    if (!press.guest) deps.kernel.takeUpQuick(conversationId);
     await respond.working({ ...(route.ephemeral ? { ephemeral: true } : {}) });
 
     /*

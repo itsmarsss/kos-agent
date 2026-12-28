@@ -525,7 +525,7 @@ export class ConversationStore {
     return this.db.prepare(`UPDATE conversations SET archived = 1 WHERE id = ? AND quick = 1 AND archived = 0`).run(id).changes > 0;
   }
 
-  /** KOS asks one of its quick chats more: in the list again, its day started over. */
+  /** One of KOS's quick chats is asked more, by KOS or a guest: in the list again, its day started over. */
   askQuick(id: string): void {
     this.db.prepare(`UPDATE conversations SET archived = 0, updated_at = ? WHERE id = ? AND quick = 1`).run(this.now(), id);
   }

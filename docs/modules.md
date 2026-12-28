@@ -294,10 +294,12 @@ asked in, as any handed-over work does.
 
 A chat KOS made with `quick` is archived a day after its last answer, with
 everything in it (`kernel/quickchats.ts`). KOS still finds it, and asking it
-more brings it back. It stays in the list once you write in it, rename it,
-change its settings, open it on a surface or take it out of the archive; when
-it made a file, an artifact, a schedule, a blob or the like; and while it
-works, has work waiting or asks you something.
+more brings it back. It stays in the list once you write in it, hand it work,
+rename it, change its settings, open it on a surface or take it out of the
+archive; while it works, has work waiting or asks you something; and when it
+did anything not known to leave nothing behind: a file, an artifact, a
+schedule, a reminder, a blob, or a call of a server's tool you have not marked
+Safe.
 
 ### A server that says to wait
 
