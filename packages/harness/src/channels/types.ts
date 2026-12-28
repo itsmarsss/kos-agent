@@ -55,7 +55,7 @@ export class BindingGoneError extends Error {
  */
 export class StoppedUnreadError extends Error {
   override name = "StoppedUnreadError";
-  /** `words` are the message as it stood when the Stop landed: as the owner last edited it while it waited. `shut` when the kill switch was the Stop. `back`: what the kernel is told once they are in a box again (`tookBack`). */
+  /** `words` are the message as it stood when the Stop landed. `shut` when the kill switch was the Stop. `back`: what the kernel is told once they are in a box again (`tookBack`). */
   constructor(
     readonly words: string,
     shut = false,

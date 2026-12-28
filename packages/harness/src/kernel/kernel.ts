@@ -294,7 +294,7 @@ export interface HandleResult {
   ended?: Promise<TurnEnd>;
   /** Taken into the turn already running in this chat, whose answer answers it too. */
   steered?: boolean;
-  /** Dropped or forked away while it waited, so it did not run here. */
+  /** Taken back while it waited, so it did not run. */
   dropped?: boolean;
   /** The turn that ran, when one did: what its calls are recorded under. */
   turnId?: string;
@@ -1569,8 +1569,7 @@ export class Kernel {
      * turn of its own, as everything said mid-turn used to.
      */
     /*
-     * While it waits, the row is the message: edited on the dashboard, it
-     * runs as edited; dropped or forked away, it does not run here at all.
+     * While it waits, the row is the message: taken back, it does not run.
      * So what runs is read back from the row when its moment comes, on
      * both paths, rather than the words as they were sent.
      */
@@ -1593,7 +1592,7 @@ export class Kernel {
         if (how === "dropped") return dropped;
         if (how === "gone") throw this.unreadBy(sessionId, mine.words ?? text, how, opts.takesBack);
         if (how !== "left") {
-          // The row is the message: as the owner last edited it, and nothing at all once they dropped it.
+          // The row is the message: nothing at all once it was taken back.
           const row = this.pending.get(waiting);
           if (!row) return dropped;
           this.pending.remove(waiting);
@@ -1631,8 +1630,7 @@ export class Kernel {
           }
           this.pending.take(parked);
           ran = parked;
-          // A guest's words stay named as theirs, however they were edited.
-          text = opts.guest ? `${guestNamed(opts.guest)}${withoutGuestName(row.text, opts.guest)}` : row.text;
+          text = row.text;
         }
         if (opts.mid !== undefined) this.begun.add(opts.mid);
         return this.runTurn(text, userId, sessionId, { ...opts, ...(ran !== undefined ? { pendingId: ran } : {}), ...(masked.found.length ? { masked: masked.found, ...(masked.shut ? { maskedShut: true } : {}) } : {}) });
@@ -7790,67 +7788,6 @@ export class Kernel {
     }
   }
 
-  /**
-   * Drop everything from the owner's Nth message onward, and optionally say it
-   * differently.
-   *
-   * Retry, edit and fork are the same operation seen from three angles: rewind
-   * the transcript to a point and run from there. Fork copies first, so the
-   * original survives; the other two rewrite in place.
-   */
-  /**
-   * Take a waiting message into a conversation of its own.
-   *
-   * The chat as it stands is copied, the message is removed from the queue and
-   * asked in the copy, and the original carries on with whatever else was
-   * behind it. This is for the follow-up you typed while it was working and
-   * then decided was really a different thread.
-   */
-  async forkPending(waiting: PendingMessage): Promise<string> {
-    const source = this.conversations.get(waiting.conversationId);
-    if (!source) throw new Error("that conversation no longer exists");
-
-    const fork = this.conversations.create({
-      userId: source.userId,
-      title: `${source.title} (fork)`,
-      ...(source.brief ? { brief: source.brief } : {}),
-      ...(source.toolAllow !== null ? { toolAllow: source.toolAllow } : {}),
-    });
-    // A snapshot of the history as it is now. The turn still running in the
-    // original will write its own result there and not here.
-    this.sessions.set(fork.id, this.forCopy(waiting.conversationId, this.sessions.get(waiting.conversationId)));
-    // A copy of the history holds what it held: what it read that the owner did not write goes with it.
-    this.chatTaints.copy(waiting.conversationId, fork.id);
-    this.conversations.touch(fork.id);
-
-    // Claimed before it is asked, so it cannot also run in the original.
-    this.pending.remove(waiting.id);
-    // A guest's waiting words stay a guest's in the copy.
-    const from = waiting.origin?.from;
-    const guest: Guest | undefined = from?.kind === "guest" ? { id: from.id ?? "", name: from.name } : undefined;
-    const guested = waiting.origin?.guested;
-    // Its id goes with it: what it comes to in the copy is how it stands.
-    const mid = waiting.flags?.mid;
-    if (mid !== undefined) this.sent.went(mid, fork.id);
-    const run = (): Promise<HandleResult> => this.handleMessage(withoutGuestName(waiting.text, guest), {
-      sessionId: fork.id,
-      ...(mid !== undefined ? { mid } : {}),
-      userId: source.userId,
-      // Asked on the dashboard; the words are the owner's unless a guest or a chat sent them.
-      ...(guest ? { guest } : guested ? { guested } : { owner: !from || from.owner === true }),
-      ...(waiting.attachments.length ? { attachments: waiting.attachments } : {}),
-      // What the words came with that the owner did not write runs with them in the copy; a comment's leave to reply stays with the comment's own turn, never a copy.
-      ...(waiting.flags?.tainted?.length ? { tainted: waiting.flags.tainted } : {}),
-      ...(waiting.flags?.contextTaint ? { contextTaint: waiting.flags.contextTaint } : {}),
-      ...(waiting.flags?.quote ? { quote: waiting.flags.quote } : {}),
-      // Heard words are heard in the copy too: no command, and over a session not the owner's typing.
-      ...(waiting.flags?.spoken ? { spoken: true } : {}),
-      ...(waiting.flags?.spoken && waiting.flags.duringSession ? { duringSession: true } : {}),
-    });
-    void (mid !== undefined ? this.sent.through(mid, run) : run());
-    return fork.id;
-  }
-
   /** Why the chat cannot go back to before that message now, if it cannot. */
   cutRefused(sessionId: string, line: OwnerLine): string | undefined {
     try {
@@ -7861,6 +7798,11 @@ export class Kernel {
     return this.heldFromCut(sessionId, false);
   }
 
+  /**
+   * Say one of the owner's messages again, itself or differently: it takes
+   * the place of what stood from there on, in the one write that puts the
+   * new words in the chat. Into a copy, the original stays whole.
+   */
   async rewind(sessionId: string, userTurnIndex: number, opts: RewindOptions = {}): Promise<HandleResult & { conversationId: string }> {
     return this.startRewind(sessionId, userTurnIndex, opts);
   }

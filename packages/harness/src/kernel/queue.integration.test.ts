@@ -198,13 +198,6 @@ describe("a message sent while a turn is running", () => {
       }
     };
 
-    it("edits a message before it runs", async () => {
-      const { id, pendingId } = await queueOne();
-      expect(kernel.pending.edit(pendingId, "rewritten")).toBe(true);
-      expect(kernel.pending.forConversation(id)[0]?.text).toBe("rewritten");
-      await finish();
-    });
-
     it("drops a message before it runs", async () => {
       const { id, pendingId } = await queueOne();
       expect(kernel.pending.remove(pendingId)).toBe(true);
@@ -212,25 +205,11 @@ describe("a message sent while a turn is running", () => {
       await finish();
     });
 
-    it("refuses to edit or drop one that has already been taken", async () => {
+    it("refuses to drop one that has already been taken", async () => {
       const { pendingId } = await queueOne();
       await finish();
-      // Its turn ran, so it is no longer waiting and neither call finds it.
-      expect(kernel.pending.edit(pendingId, "too late")).toBe(false);
+      // Its turn ran, so it is no longer waiting.
       expect(kernel.pending.remove(pendingId)).toBe(false);
-    });
-
-    it("forks a waiting message into a chat of its own", async () => {
-      const { id, pendingId } = await queueOne();
-      const waiting = kernel.pending.get(pendingId)!;
-      const forkId = await kernel.forkPending(waiting);
-
-      expect(forkId).not.toBe(id);
-      // Claimed, so it cannot also run in the original.
-      expect(kernel.pending.forConversation(id)).toEqual([]);
-      // The fork starts from a copy of the chat as it stood.
-      expect(kernel.conversations.get(forkId)?.title).toContain("fork");
-      await finish();
     });
   });
 
@@ -253,14 +232,6 @@ describe("a message sent while a turn is running", () => {
     return { id, first, second, row: kernel.pending.forConversation(id)[0]!.id };
   };
 
-  it("runs a waiting message as it was edited, not as it was sent", async () => {
-    const { id, first, second, row } = await waitingBehind();
-    expect(kernel.pending.edit(row, "second, edited")).toBe(true);
-    await drain(first, second);
-    expect(history(id)).toEqual(["first", "second, edited"]);
-    expect(asked).toBe(2);
-  });
-
   it("does not run a waiting message that was dropped, and says it was dropped", async () => {
     const { id, first, second, row } = await waitingBehind();
     expect(kernel.pending.remove(row)).toBe(true);
@@ -270,17 +241,7 @@ describe("a message sent while a turn is running", () => {
     expect(asked).toBe(1);
   });
 
-  it("runs a forked message once, in the fork, and not again where it was waiting", async () => {
-    const { id, first, second, row } = await waitingBehind();
-    const fork = await kernel.forkPending(kernel.pending.get(row)!);
-    await drain(first, second);
-    expect(await second).toMatchObject({ dropped: true });
-    expect(history(id)).toEqual(["first"]);
-    expect(history(fork).filter((t) => t === "second")).toHaveLength(1);
-    expect(asked).toBe(2);
-  });
-
-  it("runs one parked behind another queued turn as edited, and skips it when dropped", async () => {
+  it("runs one parked behind another queued turn, and skips it when dropped", async () => {
     const id = kernel.conversations.create({ userId: kernel.profile.ownerId, title: "Queue" }).id;
     // A schedule's turn is never steered: these queue behind the running one.
     const first = kernel.handleMessage("first", { sessionId: id, origin: "system" });
@@ -288,11 +249,10 @@ describe("a message sent while a turn is running", () => {
     const second = kernel.handleMessage("second", { sessionId: id, origin: "system" });
     const third = kernel.handleMessage("third", { sessionId: id, origin: "system" });
     await new Promise((r) => setTimeout(r, 20));
-    const [two, three] = kernel.pending.forConversation(id);
-    kernel.pending.edit(two!.id, "second, edited");
+    const three = kernel.pending.forConversation(id)[1];
     kernel.pending.remove(three!.id);
     await drain(first, second, third);
-    expect(history(id)).toEqual(["first", "second, edited"]);
+    expect(history(id)).toEqual(["first", "second"]);
     expect(await third).toMatchObject({ dropped: true });
     expect(asked).toBe(2);
   });

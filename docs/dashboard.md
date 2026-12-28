@@ -103,8 +103,9 @@ In a chat:
 - A message sent from Discord, a phone or another tab shows in the chat
   the moment its turn starts, marked with where it came from, rather than
   when the turn ends. One sent while a turn is already running waits
-  under it, marked queued and with where it came from, editable until its
-  turn starts; the list says how many wait in each chat, beside the dot,
+  under it, marked queued and with where it came from. One of your own words
+  can be taken back to the box, its files with it, until its turn starts, and
+  then does not run (`POST /api/pending/take`); the list says how many wait in each chat, beside the dot,
   as Discord says queued on the message itself.
 - In a project, the rail lists its overview, its orchestrator and its
   chats; its schedules are in the panel on the right.

@@ -174,14 +174,12 @@ export class SentMessages {
   }
 
   /** One message through whatever runs it: how that ends is how it stands. One that began nothing did not run. */
-  async through<T extends { halted?: boolean; dropped?: boolean; steered?: boolean; notRun?: boolean; sessionId?: string; ended?: Promise<{ reply: string } | { stopped: string }> }>(mid: string, run: () => Promise<T>): Promise<T> {
+  async through<T extends { halted?: boolean; dropped?: boolean; steered?: boolean; notRun?: boolean; ended?: Promise<{ reply: string } | { stopped: string }> }>(mid: string, run: () => Promise<T>): Promise<T> {
     const began = (): boolean => this.db.open && this.get(mid)?.standing !== "waiting";
     try {
       const res = await run();
-      if (res.dropped) {
-        // Forked away, it is another chat's now, and stands as it does there.
-        if (!this.db.open || this.get(mid)?.chat === res.sessionId) this.stands(mid, "dropped");
-      } else if (res.notRun || (res.halted && !began())) this.stands(mid, "notrun", res.halted ? HALTED : undefined);
+      if (res.dropped) this.stands(mid, "dropped");
+      else if (res.notRun || (res.halted && !began())) this.stands(mid, "notrun", res.halted ? HALTED : undefined);
       else if (res.ended) void res.ended.then((end) => ("stopped" in end ? this.stands(mid, "failed", end.stopped) : this.stands(mid, "answered")));
       else if (!res.steered) this.stands(mid, "answered");
       return res;

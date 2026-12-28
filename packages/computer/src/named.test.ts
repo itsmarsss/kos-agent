@@ -372,15 +372,13 @@ for (const surface of PLACES) {
         kernel.dispatchTo(b, "from another chat"),
       ].map((sent) => sent.then(() => "ran", (err: Error) => [err.name, err.message]));
       await vi.waitFor(() => expect([kernel.pending.forConversation(b).length, kernel.laneDepth(b)]).toEqual([5, 4]));
-      // Changed on the dashboard as it waited, it goes back as changed.
-      kernel.pending.edit(kernel.pending.forConversation(b)[0]!.id, "and the mint, chopped");
       const from = device.calls.length;
       kernel.conversations.remove(b);
       expect(kernel.pending.forConversation(b)).toEqual([]);
       expect(await Promise.all(elsewhere)).toEqual(elsewhere.map(() => ["BindingGoneError", GONE]));
       await vi.waitFor(() => expect(refused()).toHaveLength(2));
       expect(refused()).toEqual(["and the mint", "and the thyme"].map((words) => [b, words, GONE]));
-      expect(device.calls.filter((c) => c.method === "chat.status" && c.params["gone"] === true).map((c) => c.params["unread"])).toEqual(["and the mint, chopped", undefined]);
+      expect(device.calls.filter((c) => c.method === "chat.status" && c.params["gone"] === true).map((c) => c.params["unread"])).toEqual([undefined, undefined]);
       // Another is shown for it first, for them to come back to its box.
       const told = device.calls.slice(from).filter((c) => c.params["gone"] !== undefined);
       expect(told[0]).toMatchObject({ method: "chat.show", params: { chat: null, gone: b } });
@@ -755,11 +753,10 @@ for (const surface of PLACES) {
       await vi.waitFor(() => expect(standing(3)).toBe("running"), { timeout: 5_000 });
       device.event("chat.send", { chat: a, text: "and sage", mid: id(4) });
       await vi.waitFor(() => expect(kernel.pending.forConversation(a)).toHaveLength(1), { timeout: 5_000 });
-      kernel.pending.edit(kernel.pending.forConversation(a)[0]!.id, "and red sage");
       for (const n of [4, 4, 3]) device.event("chat.unqueue", { chat: a, mid: id(n) });
       await vi.waitFor(() => expect(answers()).toHaveLength(3));
       expect(answers()).toEqual([
-        { chat: a, mid: id(4), taken: true, text: "and red sage" },
+        { chat: a, mid: id(4), taken: true, text: "and sage" },
         { chat: a, mid: id(4), taken: true },
         { chat: a, mid: id(3), taken: false, standing: "running" },
       ]);

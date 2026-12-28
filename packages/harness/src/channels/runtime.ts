@@ -84,7 +84,7 @@ export type TurnHandler = (ctx: TurnContext) => Promise<string | (OutboundMessag
 
 /** Said where a message was taken into the turn already running, whose answer answers it too. */
 export const STEERED_LINE = "-# taken in by the turn already running";
-/** Said where a waiting message was dropped, or forked away, before its turn came. */
+/** Said where a waiting message was taken back before its turn came. */
 export const DROPPED_LINE = "-# dropped";
 
 export interface DecisionContext {

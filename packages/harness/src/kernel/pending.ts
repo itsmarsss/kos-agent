@@ -175,21 +175,6 @@ export class PendingMessages {
     return row ? toMessage(row) : undefined;
   }
 
-  /**
-   * Change what a waiting message says.
-   *
-   * Only while it is still waiting: once its turn has started the message has
-   * been asked, and editing it then would change the record of a question
-   * that was already answered. Returns false if it was already taken.
-   */
-  edit(id: number, text: string): boolean {
-    return (
-      this.db
-        .prepare(`UPDATE pending_messages SET text = ? WHERE id = ?`)
-        .run(text, id).changes > 0
-    );
-  }
-
   /** Drop a waiting message. Returns false if its turn already started. */
   remove(id: number): boolean {
     return (

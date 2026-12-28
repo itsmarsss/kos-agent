@@ -145,7 +145,7 @@ export function connectChannel(
       // its story until the rest of it has run.
       // Taken into the turn already running here: that turn answers it.
       if (res.steered) return { text: "", steered: true };
-      // Dropped or forked away on the dashboard while it waited.
+      // Taken back while it waited.
       if (res.dropped) return { text: "", dropped: true };
       const waiting = res.suspended ? { suspended: true as const } : {};
       // A chat in Auto went ahead without asking: its answer says so where no chip shows it.

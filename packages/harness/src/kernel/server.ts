@@ -2466,7 +2466,7 @@ export async function handleApiRequest(
       // server fault, and they need to be told which file and why.
       return {
         status: 400,
-        // Words a Stop took before they were read, or whose chat was deleted, go back as they stood, edited while they waited or not.
+        // Words a Stop took before they were read, or whose chat was deleted, go back as they stood.
         body: { error: err instanceof Error ? err.message : String(err), ...((err instanceof StoppedUnreadError || err instanceof BindingGoneError) && err.words !== undefined ? { unread: err.words } : {}), ...(err instanceof StoppedUnreadError && err.back ? { back: err.back } : {}), ...(err instanceof BindingGoneError ? { gone: true } : {}) },
       };
     }
@@ -2885,58 +2885,6 @@ export async function handleApiRequest(
     } catch (err) {
       if (!(err instanceof RefusedError)) throw err;
       return { status: 409, body: { error: err.message } };
-    }
-  }
-
-  if (method === "POST" && path === "/api/pending/edit") {
-    const id = Number(body.id);
-    const text = typeof body.text === "string" ? body.text.trim() : "";
-    if (!Number.isInteger(id)) return { status: 400, body: { error: "id required" } };
-    if (!text) return { status: 400, body: { error: "text required" } };
-    // Only while it is still waiting. Once the turn has started the question
-    // has been asked, and rewriting it would change the record of something
-    // already answered.
-    if (!kernel.pending.edit(id, text)) {
-      return {
-        status: 409,
-        body: { error: "that message has already started running" },
-      };
-    }
-    return ok({ pending: kernel.pending.forConversation(String(body.conversationId ?? "")) });
-  }
-
-  if (method === "POST" && path === "/api/pending/delete") {
-    const id = Number(body.id);
-    if (!Number.isInteger(id)) return { status: 400, body: { error: "id required" } };
-    if (!kernel.pending.remove(id)) {
-      return {
-        status: 409,
-        body: { error: "that message has already started running" },
-      };
-    }
-    return ok({ pending: kernel.pending.forConversation(String(body.conversationId ?? "")) });
-  }
-
-  if (method === "POST" && path === "/api/pending/fork") {
-    const id = Number(body.id);
-    if (!Number.isInteger(id)) return { status: 400, body: { error: "id required" } };
-    const waiting = kernel.pending.get(id);
-    if (!waiting) {
-      return {
-        status: 409,
-        body: { error: "that message has already started running" },
-      };
-    }
-    try {
-      // The conversation as it stands, plus this message, in a thread of its
-      // own. The original keeps running whatever else is queued behind it.
-      const forked = await kernel.forkPending(waiting);
-      return ok({ conversationId: forked });
-    } catch (err) {
-      return {
-        status: 400,
-        body: { error: err instanceof Error ? err.message : String(err) },
-      };
     }
   }
 
