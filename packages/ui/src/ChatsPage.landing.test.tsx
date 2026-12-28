@@ -85,10 +85,11 @@ describe("the rail's New chat", () => {
 describe("what New chat's page sends", () => {
   const ASK = CHAT_ASKS.dashboard[0];
   const of = (id: string, kind: Conversation["kind"], title: string): Conversation => ({ id, userId: "owner", title, channel: "dashboard", createdAt: 1, updatedAt: 2, archived: false, brief: null, toolAllow: null, projectSlug: null, ...(kind ? { kind } : {}) });
-  const chats = [of("primary:owner", "orchestrator", "Main"), of("c-new", "chat", "New chat")];
+  const chats = [of("primary:owner", "orchestrator", "Main"), of("c-new", "chat", "New chat"), of("c-old", "chat", "Watering")];
   /** The page as the app holds it: what it opens is then the chat shown. */
-  function Stage({ composing = false }: { composing?: boolean }): React.ReactElement {
-    const [activeId, open] = useState<string>();
+  function Stage({ composing = false, moves = Promise.resolve() }: { composing?: boolean; moves?: Promise<void> }): React.ReactElement {
+    const [activeId, setActiveId] = useState<string>();
+    const open = (id: string): void => void moves.then(() => setActiveId(id));
     return (
       <>
         <ChatsPage conversations={chats} projects={[{ slug: "garden", name: "Garden", type: "general" }] as never} composing={composing && !activeId} {...(activeId ? { activeId } : {})} pendingApprovals={new Set()} approvals={[]} deciding={new Set()} agents={[]} onOpenAgent={noop} crons={[]} onEditCron={noop} onOpen={open} onOpenProject={noop} onAside={noop} onNotice={noop} onChanged={noop} onDecide={noop} />
@@ -96,13 +97,13 @@ describe("what New chat's page sends", () => {
       </>
     );
   }
-  const stage = (composing = false): void => {
+  const stage = (composing = false, moves?: Promise<void>): void => {
     window.matchMedia ??= ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as never;
     vi.stubGlobal("ResizeObserver", class { observe(): void {} unobserve(): void {} disconnect(): void {} });
     Element.prototype.scrollTo = vi.fn() as never;
     vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("{}", { status: 404 }));
     vi.spyOn(api, "conversation").mockImplementation(async (id: string) => ({ id, messages: [], pending: [], events: [] }) as never);
-    render(<Stage composing={composing} />);
+    render(<Stage composing={composing} {...(moves ? { moves } : {})} />);
   };
   const said = async (): Promise<number> => within(await screen.findByRole("log")).queryAllByText(ASK).length;
 
@@ -130,6 +131,51 @@ describe("what New chat's page sends", () => {
       expect(await said()).toBe(1);
       expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
     });
+
+  it("makes one chat however often it is pressed before the page has moved there", async () => {
+    let move: () => void = () => undefined;
+    const made = vi.spyOn(api, "newConversation").mockResolvedValue(chats[1]!);
+    const sent = vi.spyOn(api, "message").mockReturnValue(new Promise(() => undefined));
+    stage(true, new Promise<void>((r) => (move = r)));
+    fireEvent.click(screen.getByRole("button", { name: ASK }));
+    await waitFor(() => expect(sent).toHaveBeenCalledOnce());
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: ASK })));
+    expect([made.mock.calls.length, sent.mock.calls.length]).toEqual([1, 1]);
+    await act(async () => move());
+    expect(await said()).toBe(1);
+  });
+
+  it("runs a command before any chat is made: /new opens the one it makes, the rest run in KOS's thread, and a path is a message", async () => {
+    const made = vi.spyOn(api, "newConversation").mockResolvedValue(chats[1]!);
+    const sent = vi.spyOn(api, "message").mockReturnValue(new Promise(() => undefined));
+    const type = async (words: string): Promise<void> => {
+      stage(true);
+      fireEvent.change(screen.getByPlaceholderText("Start a chat…"), { target: { value: words } });
+      fireEvent.click(screen.getByRole("button", { name: "Start" }));
+      await screen.findByRole("log");
+      cleanup();
+    };
+    await type("/New Trip");
+    expect([made.mock.calls, sent.mock.calls]).toEqual([[["Trip"]], []]);
+    await type("/tools");
+    expect([made.mock.calls.length, sent.mock.calls.map(([words, to]) => [words, to])]).toEqual([1, [["/tools", "primary:owner"]]]);
+    await type("/etc/hosts is broken");
+    expect([made.mock.calls.length, sent.mock.calls.at(-1)?.slice(0, 2)]).toEqual([2, ["/etc/hosts is broken", "c-new"]]);
+  });
+
+  it("keeps words that did not go with the chat made for them, though the owner is in another by then", async () => {
+    vi.spyOn(api, "newConversation").mockResolvedValue(chats[1]!);
+    let fail: (why: Error) => void = () => undefined;
+    vi.spyOn(api, "message").mockReturnValue(new Promise((_, no) => (fail = no)));
+    stage(true);
+    fireEvent.click(screen.getByRole("button", { name: ASK }));
+    await waitFor(async () => expect(await said()).toBe(1));
+    fireEvent.click(screen.getByRole("link", { name: /^Watering, / }));
+    await screen.findByRole("log", { name: "Messages with Watering" });
+    await act(async () => fail(new Error("KOS is halted")));
+    await waitFor(() => expect([...(chatUnsent.get("c-new")?.values() ?? [])].map((w) => w.text)).toEqual([ASK]));
+    expect(screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Message Watering" }).value).toBe("");
+  });
 
   it("says that no chat could be made, and leaves what was typed in the field", async () => {
     vi.spyOn(api, "newConversation").mockRejectedValue(new Error("KOS is halted"));

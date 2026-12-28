@@ -276,7 +276,7 @@ describe.skipIf(!CHROME)("a chat's header on the dashboard, in a real Chrome", (
           await shoot(`dash-${width}-${name}-${as}`);
           await show({ ...at, down: true }, width, as);
           expect(await value(read), `${name} at ${width}, out of reach`).toMatchObject({ words: [], sizes: [], face: look.face, asleep: true, over: 0 });
-          expect(await value(`[document.querySelector(${width < 700 ? '".chat-head"' : '".chats-view-head"'}).innerText.includes("Can't reach KOS"), document.querySelector(".chats-view textarea, .chats-composer textarea").placeholder]`)).toEqual([true, route ? "Start a chat…" : "Message KOS"]);
+          expect(await value(`[document.querySelector(${width < 700 ? '".chat-head"' : '".chats-view-head"'}).innerText.includes("Can't reach KOS"), ...((box) => [box.placeholder, document.getElementById(box.getAttribute("aria-describedby")).textContent])(document.querySelector(".chats-view textarea, .chats-composer textarea"))]`)).toEqual([true, route ? "Start a chat…" : "Message KOS", "Can't reach KOS"]);
           await shoot(`dash-${width}-${name}-away-${as}`);
         }
     // In a narrow pane they wrap in it, whole: the smallest desk, and one a little wider, the list as it is and as wide as it goes.
