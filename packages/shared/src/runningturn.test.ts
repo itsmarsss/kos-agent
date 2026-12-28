@@ -24,4 +24,10 @@ describe("the running turn's steps in a transcript", () => {
     expect(runningTail([you(), tool, { kind: "divider" }, tool])).toBe(3);
     expect(runningTail([you("first"), tool])).toBe(1);
   });
+
+  it("are after the words that opened the turn, not after ones it heard since", () => {
+    expect(runningTail([kos, you("first"), { ...you("second"), heard: true }])).toBe(2);
+    // A turn that failed left what it heard in the chat, above the next one's words.
+    expect(runningTail([kos, you("first"), { ...you("second"), heard: true }, you("third")])).toBe(4);
+  });
 });

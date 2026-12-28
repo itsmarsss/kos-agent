@@ -10,6 +10,8 @@
  * tail. They join the result's text only on the way to a model.
  */
 
+import type { ModelMessage } from "./types.js";
+
 /** Words the owner said while a turn ran: where they were, and the surface, when there is one to say. */
 export interface OwnerWords {
   text: string;
@@ -19,12 +21,31 @@ export interface OwnerWords {
   via?: string;
   /** A microphone heard them while KOS worked that device: the model is told they may not be the owner's. */
   overheard?: boolean;
+  /** The id they were sent with, under who sent them: for the reader, not the model. */
+  mid?: string;
 }
 
 /** What a tool's result carried in with it, under the turn's mark. */
 export interface HeardWords {
   mark: string;
   words: OwnerWords[];
+}
+
+/** Words a turn heard, as a message of their own under its mark: in the chat from the moment the turn has them. */
+export const heardMessage = (mark: string, w: OwnerWords, at?: number): ModelMessage => ({
+  role: "user",
+  content: [{ type: "text", text: w.text }, ...(w.overheard ? [{ type: "text" as const, text: OVERHEARD_BLOCK, overheard: true as const }] : [])],
+  heard: mark,
+  ...(w.via ? { origin: { via: w.via } } : {}),
+  ...(w.mid ? { mid: w.mid } : {}),
+  ...(at !== undefined ? { at } : {}),
+});
+
+/** A chat without the messages of words its turn heard that the turn's own messages, about to be written, hold themselves. */
+export function withoutHeard(messages: ModelMessage[], mark: string, turn: ModelMessage[]): ModelMessage[] {
+  const textOf = (m: ModelMessage): string[] => m.content.flatMap((b) => (b.type === "text" && !b.overheard ? [b.text] : []));
+  const held = new Set(turn.flatMap((m) => (m.heard === mark ? textOf(m) : m.content.flatMap((b) => (b.type === "tool_result" && b.heard?.mark === mark ? b.heard.words.map((w) => w.text) : [])))));
+  return messages.filter((m) => m.heard !== mark || !textOf(m).every((t) => held.has(t)));
 }
 
 const OWNER_LINE = "[the owner, while you work · ";
