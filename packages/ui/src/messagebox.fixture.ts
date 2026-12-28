@@ -107,7 +107,8 @@ export const page = chromePage({
     }</script>`,
   // The bars of what it hears follow the voice for as long as it listens.
   time: { alive: ".listening-bars" },
-  args: ["--hide-scrollbars"],
+  // A mouse, which a Linux machine without one does not say it has; `open` makes it a finger.
+  args: ["--hide-scrollbars", "--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4"],
 });
 const { raw, value, pass } = page;
 
