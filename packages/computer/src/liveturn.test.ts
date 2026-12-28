@@ -1,5 +1,5 @@
 import { generateKeyPairSync } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -220,7 +220,7 @@ describe("a turn asked to be live", () => {
     const first = await live(r);
     const ask = r.kernel.approvals.pending()[0]!;
     const stop = new AbortController();
-    const given = r.kernel.dispatchTo(CHAT, "how many unread?", undefined, { attended: true, owner: false }, stop.signal).catch(() => undefined);
+    const given = r.kernel.dispatchTo(CHAT, "how many unread?", undefined, { attended: true, owner: false }, { stop: stop.signal }).catch(() => undefined);
     for (let i = 0; i < 100 && !r.asked.length; i += 1) await sleep(20);
     stop.abort();
     await given;
@@ -230,6 +230,28 @@ describe("a turn asked to be live", () => {
     await r.kernel.approve(ask.id, undefined, { surface: "dashboard" });
     expect(await first.ended).toEqual({ reply: "Sent." });
     expect(r.mac.acted.map((a) => a.node.name)).toEqual(["Send"]);
+  });
+
+  it("ends the session a stopped task opened itself, though another turn of its chat still waits on the owner", async () => {
+    const step = (request: GenerateRequest, n: number): Promise<ModelResponse> =>
+      n === 1 ? Promise.resolve({ ...said(""), content: [{ type: "tool_use", id: "t1", name: "files.rm", input: { path: "notes.md" } }], stopReason: "tool_use" })
+      : n === 2 ? Promise.resolve({ ...said(""), content: [{ type: "tool_use", id: "t2", name: "computer.start", input: { task: "look" } }], stopReason: "tool_use" })
+      : new Promise((_r, reject) => request.signal!.addEventListener("abort", () => reject(new Error("stopped"))));
+    const r = await rig([], { route: false, granted: true, stepwise: step });
+    writeFileSync(join(r.kernel.workspace.root, "notes.md"), "old");
+    const first = await r.kernel.handleMessage("remove the notes", { sessionId: CHAT, owner: true });
+    expect(first.suspended).toBe(true);
+    const ask = r.kernel.approvals.pending()[0]!;
+    const stop = new AbortController();
+    const given = r.kernel.dispatchTo(CHAT, "look at my screen", undefined, { attended: true, owner: true }, { stop: stop.signal }).catch(() => undefined);
+    for (let i = 0; i < 100 && r.asked.length < 3; i += 1) await sleep(20);
+    expect(r.hub.sessionOf(CHAT)).toBeDefined();
+    stop.abort();
+    await given;
+    expect(r.hub.sessionOf(CHAT)).toBeUndefined();
+    expect(r.kernel.approvals.pending().map((a) => a.id)).toEqual([ask.id]);
+    r.kernel.stop(CHAT);
+    await first.ended?.catch(() => undefined);
   });
 
   it("stops with the kill switch: the model's session closes and the device streams nothing more", async () => {
