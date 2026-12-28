@@ -543,6 +543,44 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
     expect(await call("chat.voice", { transcribe: false })).toMatchObject({ ok: true });
   }, 60_000);
 
+  it("asks in the panel the chat was last spoken to from, of two on it, before and after the worker started anew", async () => {
+    const panel = await chatting();
+    const other = await extensionPage("/panel.html#other");
+    await until(() => events.filter((e) => e.name === "chat.open").length > 1);
+    const show = (words: string[]): Promise<unknown> => call("chat.show", { conversation: "chrome:owner", title: "Chrome", messages: words.map((text) => ({ role: "you", text })) });
+    await show(["Summarize this page"]);
+    const asking = (page: string): Promise<unknown> => devtools.evaluate(page, "[...document.querySelectorAll('button')].some((b) => b.innerText.trim() === 'This time')");
+    const type = async (page: string, words: string): Promise<void> => {
+      await toFront(page);
+      await devtools.evaluate(page, "document.querySelector('textarea').focus()");
+      await devtools.send("Input.insertText", { text: words }, page);
+      await devtools.evaluate(page, "void document.querySelector('textarea').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))");
+      await until(() => events.some((e) => e.name === "chat.send" && e.data["text"] === words));
+    };
+    const asks = async (id: string, there: string, elsewhere: string): Promise<void> => {
+      void call("session.begin", { session: id, conversation: "chrome:owner", task: "Compare the three quotes", requester: "Chrome", minutes: 5 }).catch(() => undefined);
+      for (let i = 0; i < 100 && !(await asking(there)); i++) await until(() => false, 50);
+      expect([await asking(there), await asking(elsewhere)]).toEqual([true, false]);
+      await call("session.end", { session: id });
+      await devtools.evaluate(there, "void [...document.querySelectorAll('button')].find((b) => b.innerText.trim() === 'No')?.click()");
+      for (let i = 0; i < 100 && (await asking(there)); i++) await until(() => false, 50);
+    };
+    await type(other, "work here");
+    await asks("s1", other, panel);
+    await type(panel, "and here");
+    await asks("s2", panel, other);
+    // KOS has those. Words on their way as the worker stops: the panel they went from says so to the next.
+    await show(["Summarize this page", "work here", "and here"]);
+    await until(() => false, 300);
+    await type(other, "now here");
+    const opens = events.filter((e) => e.name === "chat.open").length;
+    await devtools.send("Target.closeTarget", { targetId: await workerTarget() });
+    await until(() => false, 300);
+    await devtools.evaluate(popup, `chrome.runtime.sendMessage({ type: "state" })`).catch(() => undefined);
+    await until(() => events.filter((e) => e.name === "chat.open").length > opens + 1);
+    await asks("s3", other, panel);
+  }, 60_000);
+
   it("gives words a Stop took to one panel, the one they went from or one still open, and keeps the quote's x clear of the heard mark", async () => {
     // The worker's lines to its panels, for a selection told as a page's is.
     await devtools.evaluate(await workerSession(), "void ((globalThis.__ports = []), chrome.runtime.onConnect.addListener((p) => globalThis.__ports.push(p)))");
@@ -1391,8 +1429,7 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
       for (let i = 0; i < 50 && !(await devtools.evaluate(popup, `!!(${js})`)); i++) await until(() => false, 100);
       return devtools.evaluate(popup, js);
     };
-    expect(await shown("document.querySelector('.kos-reason p')?.textContent")).toBe(reason);
-    expect(await devtools.evaluate(popup, "document.querySelector('.kos-reason p').title")).toBe(reason);
+    expect(await shown("document.querySelector('.kos-reason p')?.textContent")).toBe("KOS removed this Chrome.");
     expect(await devtools.evaluate(popup, "document.querySelector('.head .pill').textContent")).toBe("Not paired");
     await devtools.evaluate(popup, "[...document.querySelectorAll('.kos-reason button')].find((b) => b.textContent === 'Pair again').click()");
     expect(await shown("document.querySelector('.pair-form--again input.mono')?.value")).toBe(base);

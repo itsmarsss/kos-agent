@@ -1,10 +1,11 @@
 import { askRisk, briefModel, CHAT_HEAD_WORDS, KOS_SEED, MESSAGE_WORDS, timeMarks, writeRef, type AskView, type ChatMode } from "@kos/shared";
-import { AskCard, BoxLine, type BoxModel, BrowserRecognizer, browserSpeech, ChatHead, ChatHeadButton, ChevronDown, Chips, Collapse, ComposeIcon, COMPOSER_ROWS, Countdown, ease, Elapsed, Face, GlobeIcon, HandIcon, HEARD_MARK_ID, type HeardHow, KEPT_IN, keptInChat, Markdown, MessageBox, MessageTime, MessageWord, PageIcon, Pill, pointerMoved, QuoteLine, type Recognizer, showWaiting, spring, StepPicture, StepsIcon, StepTime, type Stopping, stoppingWords, TimeLine, type Tone, useAutoGrow, useBoxVoice, useDismiss, useHeardBox, useOverlayScroll, useStopping, useTimeReveal, wordsIn, VOICE_WORDS, VoiceNote, type Words, WorkingDots } from "@kos/kit";
+import { AskCard, BoxLine, type BoxModel, BrowserRecognizer, browserSpeech, CalendarIcon, ChatHead, ChatHeadButton, ChevronDown, Chips, Collapse, ComposeIcon, COMPOSER_ROWS, Countdown, ease, Elapsed, Face, GlobeIcon, HandIcon, HEARD_MARK_ID, type HeardHow, KEPT_IN, keptInChat, Markdown, MessageBox, MessageTime, MessageWord, PageIcon, Pill, pointerMoved, QuoteLine, type Recognizer, showWaiting, spring, StepPicture, StepsIcon, StepTime, type Stopping, stoppingWords, TimeLine, type Tone, useAutoGrow, useBoxVoice, useDismiss, useHeardBox, useOverlayScroll, useStopping, useTimeReveal, wordsIn, VOICE_WORDS, VoiceNote, type Words, WorkingDots } from "@kos/kit";
 import { AnimatePresence, LazyMotion, MotionConfig, domMax, m } from "motion/react";
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 
+import { Calendar, keepCalendars, type AtWork } from "./calendar.js";
 import { asked, DONE, EMPTY, FAILED, givenBackAsk, isCommand, isShown, notSent, PANEL_COMMANDS, sent, shown, statused, STEP, storyParts, unsentTaken, yourWords, type Approval, type Chat, type Extra, type Line, type Quote, type Step } from "./chat.js";
 import { pictureSrc, showable, type Pictured } from "./frames.js";
 import { GivenBack } from "./givenback.js";
@@ -628,7 +629,10 @@ function Panel(): ReactElement {
   useEffect(() => (stopPresses.add(stopFlag.press), () => void stopPresses.delete(stopFlag.press)), [stopFlag.press]);
   // When it was pressed goes with it: a Stop that waited for the worker is not for a turn begun since.
   const stop = (): void => say({ type: "stop", at: Date.now() });
-  const micOpen = useCallback((on: boolean) => say({ type: "listening", on }), [say]);
+  const [listening, setListening] = useState(false);
+  /** Stop, pressed on the calendar: the box's microphone lets go of what it hears, and is turned off where it was all there was to stop. */
+  const [hushes, setHushes] = useState({ times: 0, off: false });
+  const micOpen = useCallback((on: boolean) => (setListening(on), say({ type: "listening", on })), [say]);
   // The owner asked for another chat or another KOS: what is being heard was for this one, before the other is shown,
   // and what they had finished saying is on its way there before the ask is.
   const [moves, setMoves] = useState(0);
@@ -651,6 +655,17 @@ function Panel(): ReactElement {
   };
   useEffect(() => setKosId(kos), [kos]);
   const [switching, setSwitching] = useState(false);
+  /** The calendar is open over the chat; the talk shortcut, pressed to talk, shuts it. */
+  const [calendar, setCalendar] = useState(false);
+  /** The KOS whose calendar may be drawn: none it unpaired from, whose events go with it. */
+  const calendarOf = k?.link === "unpaired" ? undefined : k;
+  useEffect(() => setCalendar(false), [kosId, talks, !calendarOf]);
+  useEffect(() => state && keepCalendars(state.kos.filter((x) => x.link !== "unpaired").map((x) => x.id)), [state]);
+  const calendarButton = useRef<HTMLButtonElement>(null);
+  const shutCalendar = (): void => {
+    flushSync(() => setCalendar(false));
+    calendarButton.current?.focus({ preventScroll: true });
+  };
   const titleRef = useRef<HTMLButtonElement>(null);
   const usable = online && !silent;
   // What listens, if anything. The yes to Chrome's sending the voice to Google is the setting, given here or there.
@@ -680,10 +695,22 @@ function Panel(): ReactElement {
   }, [source, engine, transcribe, withdrawn, pausedHere]);
   /** What the owner is waited on for: the asks in the thread, or one shown somewhere else. */
   const waiting = Math.max(chat.asks.length + (chat.consent ? 1 : 0) + reads.length, chat.waiting ? 1 : 0);
+  /** What Stop on the calendar ends: the session in this Chrome, this chat's or not, and whatever listens. */
+  const atWork: AtWork | undefined =
+    state?.session || listening
+      ? {
+          words: !state?.session ? "The microphone is on" : state.session.paused ? "Paused, you have control" : "KOS is using this Chrome",
+          stop: () => {
+            setHushes(({ times }) => ({ times: times + 1, off: !state?.session }));
+            stopSaid();
+          },
+        }
+      : undefined;
   const pausedLine = pausedHere && online && !silent;
   const several = state !== undefined && state.kos.length > 1;
   return (
     <div className="panel">
+      <div className="panel-chat" inert={calendar && !!calendarOf}>
       <ChatHead
         state={{ link: !state ? "connecting" : !state.kos.length ? "unpaired" : silent && online ? "silent" : chatLink(k), working: chat.working, waiting, held, outside: chat.outside }}
         name={chat.conversation ? chat.title : CHAT_HEAD_WORDS.newChat}
@@ -696,6 +723,9 @@ function Panel(): ReactElement {
         onWaiting={() => showWaiting(document.querySelector(".thread"))}
         onTrust={() => say({ type: "trust", ...forChat() })}
       >
+        <ChatHeadButton ref={calendarButton} label="Calendar" disabled={!usable} onClick={() => (setSwitching(false), setCalendar(true))}>
+          <CalendarIcon />
+        </ChatHeadButton>
         <ChatHeadButton label={CHAT_HEAD_WORDS.newChat} disabled={!usable} onClick={() => (moving(), send("/new"))}>
           <ComposeIcon title="" />
         </ChatHeadButton>
@@ -762,6 +792,7 @@ function Panel(): ReactElement {
             heldHeard={heldHeard}
             speaking={(on, byHand) => say({ type: "speaking", on, ...(byHand ? { hand: true } : {}) })}
             micOpen={micOpen}
+            hushes={hushes}
             warn={warn}
             // Before any chat was shown, or the new one asked for is, what is typed is for the one that comes.
             chat={shownOnce && !newChat.on ? boxOf(kos, chat.conversation) : ""}
@@ -769,6 +800,8 @@ function Panel(): ReactElement {
           />
         </>
       )}
+      </div>
+      <AnimatePresence>{calendar && calendarOf && <Calendar key={calendarOf.id} kos={calendarOf} online={online} waiting={waiting > 0} atWork={atWork} back={shutCalendar} />}</AnimatePresence>
     </div>
   );
 }
@@ -821,6 +854,7 @@ function Trouble({ k }: { k: KosState }): ReactElement {
   /** Chrome refused to open the popup: where to press is said in the reason's place. */
   const [shut, setShut] = useState(false);
   const cure = cureOf(k);
+  const inPopup = cure?.does === "pair" || cure?.does === "address";
   const toPopup = async (): Promise<void> => {
     try {
       await chrome.action.openPopup();
@@ -831,10 +865,10 @@ function Trouble({ k }: { k: KosState }): ReactElement {
   };
   return (
     <m.div className="panel-trouble" role="status" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={ease}>
-      <p>{shut ? `Press KOS in Chrome's toolbar to ${cure?.toLowerCase()}.` : linkWords(k).detail}</p>
-      {cure && (
+      <p>{shut ? `Press KOS in Chrome's toolbar to ${cure?.words.toLowerCase()}.` : linkWords(k).detail}</p>
+      {cure && inPopup && (
         <button type="button" className="btn btn--sm" onClick={() => void toPopup()}>
-          {cure}
+          {cure.words}
         </button>
       )}
     </m.div>
@@ -1391,6 +1425,7 @@ function Composer({
   heldHeard,
   speaking,
   micOpen,
+  hushes,
   warn,
   working,
   onlyStop,
@@ -1434,6 +1469,8 @@ function Composer({
   speaking: (on: boolean, byHand: boolean) => void;
   /** The microphone opened or closed, hands-free between words included: the toolbar icon says so. */
   micOpen: (on: boolean) => void;
+  /** Stops pressed out of the box: what is being heard is dropped, hands-free turned off too with `off`. */
+  hushes: { times: number; off: boolean };
   warn: (why: string) => void;
   /** The chat its words are for, and what makes it the same one (useHeardBox). */
   chat: string;
@@ -1522,6 +1559,13 @@ function Composer({
   // Grows with what is typed, as the dashboard's composer does, then scrolls. Words kept while it was hidden are sized as it comes back.
   useAutoGrow(box, text, COMPOSER_ROWS, mic.covers);
   useEffect(() => micOpen(mic.open), [mic.open]);
+  const hushed = useRef(hushes.times);
+  useEffect(() => {
+    if (hushes.times === hushed.current) return;
+    hushed.current = hushes.times;
+    mic.drop();
+    if (hushes.off) mic.machine?.setHandsFree(false);
+  }, [hushes]);
   const stopAll = (): void => {
     mic.drop();
     stop();

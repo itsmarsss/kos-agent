@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
+import type { CalendarItem } from "@kos/shared/calendar";
 
-import type { CalendarItem, LocalEvent } from "../api.js";
+import type { LocalEvent } from "../api.js";
 import { fixedWords, itemFacts, trustWords } from "./facts.js";
 
 const ZONE = "America/Toronto";

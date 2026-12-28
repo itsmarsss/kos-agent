@@ -2,11 +2,12 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { api, HttpError, type CalendarAccountStatus, type CalendarFeed, type CalendarItem } from "../api.js";
+import { api, HttpError } from "../api.js";
 import { CalendarPage } from "./CalendarPage.js";
 import { resetCalendarOn } from "./enabled.js";
 import { HomeStrip } from "./HomeStrip.js";
 import { MentionNames } from "@kos/kit";
+import type { CalendarAccountStatus, CalendarFeed, CalendarItem } from "@kos/shared/calendar";
 import { DashboardRefs } from "../refs.js";
 
 const ZONE = "America/Toronto";

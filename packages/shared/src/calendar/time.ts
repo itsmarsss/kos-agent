@@ -1,4 +1,4 @@
-import { instantOf as sharedInstantOf } from "@kos/shared";
+import { instantOf as sharedInstantOf } from "../time.js";
 
 /**
  * Days and clock times on the owner's clock, which the calendar is drawn
@@ -26,6 +26,17 @@ function dayOfUtc(ms: number): Day {
   const t = new Date(ms);
   return `${t.getUTCFullYear()}-${two(t.getUTCMonth() + 1)}-${two(t.getUTCDate())}`;
 }
+
+/**
+ * The days the calendar can be on: KOS takes dates and instants in the years
+ * 1900 to 2200, so a view's days are kept inside them, the latest a month
+ * before the end so the month's last week and the list's 30 days still fit.
+ */
+export const FIRST_DAY: Day = "1900-01-01";
+export const LAST_DAY: Day = "2200-11-30";
+
+/** A day kept to the ones the calendar can be on. */
+export const clampDay = (day: Day): Day => (day < FIRST_DAY ? FIRST_DAY : day > LAST_DAY ? LAST_DAY : day);
 
 export const isDay = (text: string): boolean => /^\d{4}-\d{2}-\d{2}$/.test(text) && !Number.isNaN(utcOf(text)) && dayOfUtc(utcOf(text)) === text;
 

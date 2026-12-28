@@ -14,8 +14,10 @@ The first job, `plan` (`scripts/ci/plan.mjs`), decides what runs:
   file its row leaves it out of. A file no row names runs every job.
 - A push to `main` whose tree passed on its pull request runs nothing again:
   `check` passes at once and the summary links the run.
-- Every job runs each night (06:17 UTC), by hand (Actions, CI, Run workflow),
-  and whenever `.github/` or `scripts/ci/` changed, no commit of `main` is
+- A run by hand (Actions, CI, Run workflow) of a branch is planned as its pull
+  request would be, from where the branch last met `main`. It proves nothing
+  for `main`.
+- Every job runs each night (06:17 UTC), by hand on `main`, and whenever `.github/` or `scripts/ci/` changed, no commit of `main` is
   known to have passed, or GitHub does not answer. The badge in the README
   is the nightly run's, and GitHub mails whoever last set its schedule when
   it fails.

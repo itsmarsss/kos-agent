@@ -1,7 +1,9 @@
 import { isValidIdentifier, type ApiRequest, type ApiResponse, type ApprovalDecision, type ApprovalHandler, type AuditEntry } from "@kos/harness";
 import { ARTIFACT_ID_RE } from "@kos/shared";
+import type { CalendarFeed } from "@kos/shared/calendar";
 
 import { ARTIFACT_DOCUMENT_BYTES } from "./artifacts.js";
+import { drawnFeed, feedDays } from "./calendarfeed.js";
 
 /**
  * The dashboard's own pages, on a device that has no dashboard: KOS for
@@ -138,16 +140,28 @@ const SEGMENTS: Record<string, (s: string) => boolean> = {
   "<event>": (s) => /^(local:)?evt_[a-f0-9]{12}(@\d{4}-\d{2}-\d{2})?$/.test(s),
 };
 
-const REFUSED = {
-  notAllowed: "A phone cannot ask the dashboard for that.",
+/** Which of the routes a device's line may ask (`inScope`): a phone's pages, KOS for Mac's calendar, KOS for Chrome's. */
+export type RelayScope = "phone" | "calendar" | "calendar.read";
+
+const refusals = (who: string, it: string) => ({
+  notAllowed: `${who} cannot ask the dashboard for that.`,
   query: "That asks the page for something it does not take.",
   body: "That is not what that action takes.",
   outside: "That file is not in the workspace.",
-  busy: "The phone is asking for too much at once. Try again in a moment.",
-  tooBig: "That is too big to show on a phone. Open it on the dashboard.",
+  busy: `${it} is asking for too much at once. Try again in a moment.`,
+  tooBig: `That is too big to show ${it === "The phone" ? "on a phone" : "here"}. Open it on the dashboard.`,
   undecided: "Approvals cannot be decided from the phone right now.",
   notDecided: "That ask was not decided: it may be gone, or no longer yours to decide.",
-} as const;
+  unread: "KOS could not read the calendar.",
+});
+const REFUSED: Record<RelayScope, ReturnType<typeof refusals>> = {
+  phone: refusals("A phone", "The phone"),
+  calendar: refusals("KOS for Mac", "KOS for Mac"),
+  "calendar.read": refusals("KOS for Chrome", "KOS for Chrome"),
+};
+
+/** How often a minute KOS for Chrome's calendar may have the connected accounts asked; past it, it is answered as they last were. */
+export const FEED_READS = 12;
 
 /** An ask let through: the request to make of the handler, and what kind of route it is. */
 export interface DashboardAsk {
@@ -158,13 +172,13 @@ export interface DashboardAsk {
 }
 
 /**
- * Which of the routes a device's line may ask: a phone every page it has;
- * KOS for Mac the calendar alone, the one page it draws from the dashboard.
+ * Whether a line may ask a route: a phone's every one; KOS for Mac's the
+ * calendar's, the one page it draws from the dashboard (the feed, its
+ * settings and an event, refresh, and KOS's own events made, changed and
+ * removed); KOS for Chrome's the feed, to read and nothing more.
  */
-export type RelayScope = "phone" | "calendar";
-
-/** The calendar's routes: the feed, its settings and an event, refresh, and KOS's own events made, changed and removed. */
 function inScope(route: Route, scope: RelayScope): boolean {
+  if (scope === "calendar.read") return route.path === "/api/calendar";
   return scope === "phone" || route.path === "/api/calendar" || route.path.startsWith("/api/calendar/");
 }
 
@@ -179,21 +193,28 @@ function inScope(route: Route, scope: RelayScope): boolean {
  */
 export function admit(data: Record<string, unknown>, scope: RelayScope = "phone"): DashboardAsk | { refused: string } {
   const { method, path, query, body } = data;
-  if ((method !== "GET" && method !== "POST") || typeof path !== "string" || !wellFormed(path)) return { refused: REFUSED.notAllowed };
+  const refused = REFUSED[scope];
+  if ((method !== "GET" && method !== "POST") || typeof path !== "string" || !wellFormed(path)) return { refused: refused.notAllowed };
   const route = ROUTES.find((r) => r.method === method && matches(r.path, path) && inScope(r, scope));
-  if (!route) return { refused: REFUSED.notAllowed };
+  if (!route) return { refused: refused.notAllowed };
   const params = queryOf(query, route.query ?? []);
-  if (!params) return { refused: REFUSED.query };
-  if (params.has("path") && !inWorkspace(params.get("path")!)) return { refused: REFUSED.outside };
+  if (!params) return { refused: refused.query };
+  if (params.has("path") && !inWorkspace(params.get("path")!)) return { refused: refused.outside };
   for (const [key, most] of Object.entries(route.caps ?? {})) {
     const n = Number(params.get(key));
     if (params.has(key) && Number.isFinite(n) && n > most) params.set(key, String(most));
   }
+  if (scope === "calendar.read") {
+    // Its days and nothing else: no source picked out, no cache asked for.
+    const days = feedDays(params.get("from"), params.get("to"));
+    if (!days || [...params.keys()].length > 2) return { refused: refused.query };
+    params.set("to", days.to);
+  }
   const search = params.toString();
   const request = { method: route.method, path, url: search ? `${path}?${search}` : path };
-  if (!route.body) return body === undefined ? { kind: route.kind, request } : { refused: REFUSED.body };
+  if (!route.body) return body === undefined ? { kind: route.kind, request } : { refused: refused.body };
   const given = bodyOf(body ?? {}, route.body);
-  if (!given) return { refused: REFUSED.body };
+  if (!given) return { refused: refused.body };
   return { kind: route.kind, request: { ...request, body: { ...given, ...route.adds } }, body: given };
 }
 
@@ -280,15 +301,25 @@ export interface DashboardDeps {
  */
 export class DashboardRelay {
   private readonly inFlight = new Map<string, number>();
+  /** When each Chrome's calendar was last read, a minute back. */
+  private readonly reads = new Map<string, number[]>();
 
   constructor(private readonly deps: DashboardDeps) {}
+
+  private get scope(): RelayScope {
+    return this.deps.scope ?? "phone";
+  }
+
+  private get refused(): ReturnType<typeof refusals> {
+    return REFUSED[this.scope];
+  }
 
   /** Answer one ask with `reply`, or not at all for an ask that names no call to answer. */
   async answer(device: string, data: Record<string, unknown>, reply: (answer: Record<string, unknown>) => Promise<unknown>): Promise<void> {
     const call = data["call"];
     if (typeof call !== "number" || !Number.isInteger(call)) return;
     const busy = this.inFlight.get(device) ?? 0;
-    if (busy >= DASHBOARD_IN_FLIGHT) return void (await reply({ call, error: REFUSED.busy }));
+    if (busy >= DASHBOARD_IN_FLIGHT) return void (await reply({ call, error: this.refused.busy }));
     this.inFlight.set(device, busy + 1);
     // Its place is given back once answered, or once the phone has stopped waiting, whichever is first.
     let held = true;
@@ -310,25 +341,42 @@ export class DashboardRelay {
   }
 
   private async settle(device: string, data: Record<string, unknown>): Promise<Record<string, unknown>> {
-    const ask = admit(data, this.deps.scope ?? "phone");
+    const ask = admit(data, this.scope);
     if ("refused" in ask) return { error: ask.refused };
     const { kind, request } = ask;
+    if (this.scope === "calendar.read") return this.feed(device, request);
     // Every action is written down as the phone's; a read is not.
     const audit = (result: string, isError: boolean): void => {
       if (kind !== "read") this.deps.audit?.({ tool: "device.dashboard", args: { device, method: request.method, path: request.path, body: unwritten(ask.body ?? {}) }, result, isError });
     };
     try {
       if (kind === "approve" || kind === "deny") return await this.decide(device, ask.body!, kind === "approve", audit);
-      if (FILE_BYTES.has(request.path) && !(await this.fits(new URLSearchParams(request.url.split("?")[1]).get("path") ?? ""))) return { error: REFUSED.tooBig };
+      if (FILE_BYTES.has(request.path) && !(await this.fits(new URLSearchParams(request.url.split("?")[1]).get("path") ?? ""))) return { error: this.refused.tooBig };
       const response = await this.deps.ask(request);
       // An action the route answered as not done (Run now on a halted KOS, say) is written down as not done.
       audit(JSON.stringify(response.body ?? null), response.status >= 400 || (isRecord(response.body) && response.body["ok"] === false));
-      return fitted(response);
+      return this.fitted(response);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       audit(message, true);
       return { error: message };
     }
+  }
+
+  /** The calendar's feed as KOS for Chrome draws it, or that it could not be read: why is KOS's to know, but for a calendar that is off (409). */
+  private async feed(device: string, request: DashboardAsk["request"]): Promise<Record<string, unknown>> {
+    const now = Date.now();
+    const lately = (this.reads.get(device) ?? []).filter((at) => now - at < 60_000);
+    const often = lately.length >= FEED_READS;
+    this.reads.set(device, often ? lately : [...lately, now]);
+    try {
+      const { status, body } = await this.deps.ask(often ? { ...request, url: `${request.url}&cached=1` } : request);
+      if (status === 409) return { status, body: null };
+      if (status === 200) return this.fitted({ status, body: drawnFeed(body as CalendarFeed) });
+    } catch {
+      // Said below: the owner reads why in KOS.
+    }
+    return { error: this.refused.unread };
   }
 
   /** An approval decided as the phone's chat.decide decides it, the phone as its decider, so it settles everywhere as a phone's decision does. */
@@ -338,14 +386,14 @@ export class DashboardRelay {
     const code = approved && typeof body["code"] === "string" ? { code: body["code"] } : {};
     const deciding = this.deps.decide({ id: String(id), approved, deciderId: device, ...(remember ? { remember } : {}), ...code });
     if (!deciding) {
-      audit(REFUSED.undecided, true);
-      return { error: REFUSED.undecided };
+      audit(this.refused.undecided, true);
+      return { error: this.refused.undecided };
     }
     const settled = await deciding;
     // No outcome is no decision: an id that is not waiting, a decider who is not the owner, a handler that failed.
     if (!settled) {
-      audit(REFUSED.notDecided, true);
-      return { error: REFUSED.notDecided };
+      audit(this.refused.notDecided, true);
+      return { error: this.refused.notDecided };
     }
     const answer = { id, approved, outcome: settled.outcome, ...(settled.already ? { already: true } : {}) };
     audit(JSON.stringify(answer), false);
@@ -362,17 +410,17 @@ export class DashboardRelay {
     // Not listed is the route's to refuse, in its own words.
     return !entry || Math.ceil(entry.size / 3) * 4 <= ARTIFACT_DOCUMENT_BYTES;
   }
-}
 
-/** A route's answer as it goes to the phone, JSON or bytes as base64; refused in words past what a phone's line takes. */
-function fitted(response: ApiResponse): Record<string, unknown> {
-  const { status, body } = response;
-  let answer: Record<string, unknown>;
-  if (body instanceof Uint8Array) {
-    // Known before the bytes are encoded: a file far too big is never turned to base64.
-    if (Math.ceil(body.byteLength / 3) * 4 > ARTIFACT_DOCUMENT_BYTES) return { error: REFUSED.tooBig };
-    answer = { status, type: response.headers?.["content-type"] ?? "application/octet-stream", data: Buffer.from(body).toString("base64") };
-  } else answer = { status, body: body ?? null };
-  // Measured as it goes on the line, escaped and with everything around it.
-  return Buffer.byteLength(JSON.stringify(answer), "utf8") > ARTIFACT_DOCUMENT_BYTES ? { error: REFUSED.tooBig } : answer;
+  /** A route's answer as it goes to the phone, JSON or bytes as base64; refused in words past what a phone's line takes. */
+  private fitted(response: ApiResponse): Record<string, unknown> {
+    const { status, body } = response;
+    let answer: Record<string, unknown>;
+    if (body instanceof Uint8Array) {
+      // Known before the bytes are encoded: a file far too big is never turned to base64.
+      if (Math.ceil(body.byteLength / 3) * 4 > ARTIFACT_DOCUMENT_BYTES) return { error: this.refused.tooBig };
+      answer = { status, type: response.headers?.["content-type"] ?? "application/octet-stream", data: Buffer.from(body).toString("base64") };
+    } else answer = { status, body: body ?? null };
+    // Measured as it goes on the line, escaped and with everything around it.
+    return Buffer.byteLength(JSON.stringify(answer), "utf8") > ARTIFACT_DOCUMENT_BYTES ? { error: this.refused.tooBig } : answer;
+  }
 }

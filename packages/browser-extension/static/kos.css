@@ -21,6 +21,11 @@
   --accent-lit: #9bb4ff;
   --on-accent: #0b0e14;
   --violet: #a57cff;
+  /* The chart slots a calendar's colours are drawn from. */
+  --chart-2: #e76624;
+  --chart-3: #00a888;
+  --chart-4: #d28e05;
+  --chart-5: #e24d8b;
   --ok: #3ecf8e;
   --warn: #e6b84d;
   --danger: #f07178;
@@ -70,6 +75,10 @@
   --accent-lit: #2a47b8;
   --on-accent: #ffffff;
   --violet: #7b4fd6;
+  --chart-2: #f47230;
+  --chart-3: #00b894;
+  --chart-4: #f2a600;
+  --chart-5: #ee7fac;
   --ok: #0f6e45;
   --warn: #7d5400;
   --danger: #cf3b47;
@@ -124,7 +133,7 @@ body.popup #root { height: 100%; }
 .head-text strong { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sub { color: var(--muted); font-size: 12px; }
 /* The state on a line of its own under the name: the pill, then which KOS it is. */
-.head-status { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.head-status { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 20px; }
 .head-status .sub { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: 11.5px; }
 
 /* —— sections and cards —— */
@@ -201,16 +210,19 @@ input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px 
 .quote::before { content: "“"; }
 .quote::after { content: "”"; }
 
-/* —— the note under the hidden sites: how KOS keeps out of the owner's way, and where it says more —— */
-.foot { display: flex; align-items: flex-start; gap: 8px; color: var(--muted); font-size: 11.5px; line-height: 1.25; }
-.foot svg { flex: none; margin-top: 1px; color: var(--faint); }
-.foot-text { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+/* —— under the hidden sites: where KOS says how it keeps out of the owner's way —— */
+.foot { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 11.5px; line-height: 1.25; }
+.foot svg { flex: none; color: var(--faint); }
 .foot .link { font-size: 11.5px; }
 .error { color: var(--danger); font-size: 12px; }
 
-/* —— why a KOS is not connected, under its row: two lines, the rest on hover —— */
-.kos-reason { display: flex; flex-direction: column; gap: 8px; padding: 9px 10px; border-radius: var(--r-sm); background: color-mix(in srgb, var(--panel-2) 70%, transparent); }
-.kos-reason p { color: var(--muted); font-size: 12px; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+/* —— a KOS's card: the menu's button bare at the row's end, pressed a finger's height —— */
+.kos-more { position: relative; margin: 0 -6px 0 -4px; }
+.kos-more::after { content: ""; position: absolute; inset: -9px -8px; }
+/* Why it is not connected, beside what puts that right: two lines, the rest on hover. */
+.kos-reason { display: flex; align-items: center; gap: 12px; padding: 9px 10px; border-radius: var(--r-sm); background: color-mix(in srgb, var(--panel-2) 70%, transparent); }
+.kos-reason .btn { flex: none; }
+.kos-reason p { flex: 1; min-width: 0; color: var(--muted); font-size: 12px; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 
 /* —— pairing, as KOS for Mac asks for it —— */
 .pair-form { display: flex; flex-direction: column; gap: 10px; scroll-margin-top: var(--gutter); }
@@ -235,6 +247,12 @@ input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px 
 /* —— a setting: the kit's SettingRow, set into a card's own inset —— */
 .card > .setting-row, .stack > .setting-row { padding: 0; min-height: 0; }
 .setting-row .btn { flex: none; }
+/* Never larger than the name over it. */
+.setting-row .setting-desc { font-size: var(--text-sm); }
+/* The keys, one under another, as wide as each other until one needs more. */
+.shortcut { min-width: 84px; font-weight: 500; }
+/* The popup is as narrow as a phone, and pressed with a pointer: the desk's height, not a phone's. */
+.setting-ctl :is(.btn, .chips button) { height: 1.875rem; }
 
 /* —— the hidden sites: chips to remove, a field to add —— */
 .add-site { display: flex; gap: 8px; }
@@ -245,7 +263,52 @@ input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px 
 
 /* —— the side panel: a chat beside the owner's tabs —— */
 body.side { width: auto; height: 100vh; padding: 0; overflow: hidden; }
-.panel { height: 100vh; display: flex; flex-direction: column; }
+.panel { position: relative; height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+/* The chat, one box to reach into while the calendar is over it, its parts laid out by the panel. */
+.panel-chat { display: contents; }
+
+/* The calendar over the chat (calendar.tsx): its head as the chat's, a week, and the days from the one picked. */
+.cal-pane { position: absolute; z-index: 20; inset: 0; display: flex; flex-direction: column; background: var(--bg); }
+.cal-pane .icon-btn { position: relative; display: grid; place-items: center; flex: none; width: 30px; height: 30px; border: 0; color: var(--muted); }
+.cal-pane .icon-btn::after { content: ""; position: absolute; inset: -7px; }
+.cal-pane-head { display: flex; align-items: center; gap: 8px; flex: none; height: 56px; padding: 0 12px; border-bottom: 1px solid var(--line); }
+.cal-pane-head h1 { flex: none; margin: 0; font-size: var(--text-lg); font-weight: 600; }
+.cal-pane-host { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-family: var(--mono); font-size: 11.5px; }
+.cal-pane-week { flex: none; padding: 8px 12px 6px; border-bottom: 1px solid var(--line); }
+.cal-pane-bar { display: flex; align-items: center; gap: 6px; min-height: 36px; }
+.cal-pane-bar h2 { flex: 1; min-width: 0; margin: 0 0 0 4px; font-size: var(--text-lg); font-weight: 600; }
+/* From the top, so the days stand still as their dots arrive. */
+.cal-pane .cal-week-day { min-height: 52px; justify-content: flex-start; gap: 0; padding-top: 5px; }
+.cal-pane .cal-week-day-num { height: 1.375rem; font-weight: 600; }
+.cal-pane .cal-week-day[aria-pressed="true"] { background: var(--accent-dim); }
+.cal-pane .cal-week-day[aria-pressed="true"] .cal-week-day-num { background: none; color: inherit; }
+.cal-pane .cal-week-day[aria-pressed="true"] { color: var(--text); }
+.cal-pane .cal-week-day.is-today .cal-week-day-num { color: var(--accent); }
+.cal-pane-list { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 16px 16px; }
+.cal-pane-list > .empty-line { margin-top: 12px; }
+.cal-pane-note { display: flex; align-items: center; gap: 10px; margin: 10px 0 0; color: var(--warn); font-size: 12px; line-height: 1.45; }
+.cal-pane-note p { flex: 1; min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.cal-pane-note .btn { flex: none; }
+.cal-pane-account { gap: 4px; }
+/* Over the days under it, which are a layer of their own while they fade in and would take a press on its lower half. */
+.cal-pane-account .link { position: relative; z-index: 1; border-radius: var(--r-xs); }
+.cal-pane-account .link::before { content: ""; position: absolute; inset: 50% -8px auto; height: 44px; transform: translateY(-50%); }
+.cal-pane-day { padding-top: 14px; }
+.cal-pane-day h3 { display: flex; align-items: baseline; gap: 6px; margin: 0 0 4px; color: var(--muted); font-size: var(--text-base); font-weight: 600; }
+.cal-pane-day h3 span { color: var(--faint); font-size: 11.5px; font-weight: 400; }
+.cal-pane-day[data-today] h3 { color: var(--accent); }
+.cal-pane-day ul { margin: 0; padding: 0; list-style: none; }
+.cal-pane-day .cal-item { display: grid; grid-template-columns: 58px 3px minmax(0, 1fr); gap: 0 10px; padding: 6px 0; }
+.cal-pane-day .cal-item::before { content: ""; grid-column: 2; grid-row: 1; border-radius: 2px; background: var(--cal-c); }
+.cal-pane-when { grid-column: 1; grid-row: 1; display: flex; flex-direction: column; font-size: var(--text-sm); line-height: 18px; text-align: right; font-variant-numeric: tabular-nums; }
+.cal-pane-when span { color: var(--faint); }
+.cal-pane-what { grid-column: 3; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
+.cal-pane-what .cal-item-title { font-size: var(--text-base); line-height: 18px; font-weight: 600; }
+.cal-pane-meta { color: var(--muted); font-size: 12px; line-height: 18px; }
+.cal-pane-more { padding: 2px 0 2px 68px; }
+.cal-pane-waiting { all: unset; display: flex; align-items: center; justify-content: center; gap: 4px; flex: none; box-sizing: border-box; min-height: 44px; border-top: 1px solid var(--line); background: var(--warn-dim); color: var(--warn); font-size: var(--text-base); font-weight: 600; cursor: pointer; }
+.cal-pane-work { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex: none; min-height: 44px; padding: 0 12px 0 16px; border-top: 1px solid var(--line); font-size: var(--text-base); }
+.cal-pane-waiting:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .switcher { position: absolute; z-index: 5; top: calc(100% - 4px); left: 12px; right: 12px; max-height: min(60vh, 420px); display: flex; flex-direction: column; padding: 3px; border-radius: var(--r-md); border: 1px solid var(--line-strong); background: var(--panel); box-shadow: var(--float); transform-origin: top center; }
 .switcher-list { overflow-y: auto; display: flex; flex-direction: column; }
 .switcher-row { appearance: none; display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 9px; border: 0; border-radius: var(--r-sm); background: none; color: var(--text); font: inherit; font-size: 12.5px; text-align: left; cursor: pointer; }

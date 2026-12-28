@@ -1,28 +1,25 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
-import { ChevronLeft, ChevronRight, Chips, ColumnsIcon, DetailsCard, EmptyState, FilterBar, IconButton, ListIcon, type ListToggles, MonthPicker, PageBar, RetryIcon, sheetOpen, StatusChip, toast, useDetailsClose, When } from "@kos/kit";
+import { ChevronLeft, ChevronRight, Chips, ColumnsIcon, DetailsCard, EmptyState, FilterBar, IconButton, ListIcon, MonthPicker, PageBar, RetryIcon, sheetOpen, StatusChip, toast, useDetailsClose, When, WeekStrip, SourceDot, type ListToggles } from "@kos/kit";
 import { errorWords } from "@kos/shared";
+import { FIRST_DAY, LAST_DAY, daysBetween, shownRuns, todayIn, wallOf, type CalendarAccountStatus, type CalendarFeed, type CalendarItem, type Day } from "@kos/shared/calendar";
 
-import { api, HttpError, type CalendarAccountStatus, type CalendarFeed, type CalendarItem, type CalendarScope, type LocalEventFields } from "../api.js";
+import { api, HttpError, type CalendarScope, type LocalEventFields } from "../api.js";
 import { isLooseKey } from "../shortcuts.js";
 import { AgendaList } from "./AgendaList.js";
-import { SourceDot } from "./bits.js";
 import { noteCalendarOn } from "./enabled.js";
 import { seriesFields, sameTimes, shifted, timesFields, timesOf, type Times } from "./edit.js";
 import { EventSheet, plainFields, type Draft, type EventSheetOpen } from "./EventSheet.js";
 import { isHidden, isRepeating, legendOf, SOURCES, targetOf } from "./items.js";
 import { shiftRule } from "./repeat.js";
-import { shownRuns } from "./runs.js";
 import { ItemSheet } from "./ItemSheet.js";
 import { MonthGrid } from "./MonthGrid.js";
 import { MoveDialog, type PendingMove } from "./MoveDialog.js";
 import { QuickCreate, type QuickDraft } from "./QuickCreate.js";
 import { dueOf, movedItem } from "./drag.js";
 import { isNarrow, useNarrow } from "./narrow.js";
-import { FIRST_DAY, LAST_DAY, rangeOf, readPlace, shortTitleOf, stepAnchor, titleOf, VIEWS, type CalView } from "./range.js";
+import { rangeOf, readPlace, shortTitleOf, stepAnchor, titleOf, VIEWS, type CalView } from "./range.js";
 import { ScopeDialog, type ScopeAct } from "./ScopeDialog.js";
-import { daysBetween, todayIn, wallOf, type Day } from "./time.js";
 import { TimeGrid, type Change } from "./TimeGrid.js";
-import { WeekStrip } from "./WeekStrip.js";
 
 /**
  * Everything dated in KOS on one calendar: KOS's own events, deadlines and
@@ -105,7 +102,7 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
   const [error, setError] = useState<string | null>(null);
   const [reads, setReads] = useState(0);
   const [hidden, setHidden] = useState<Set<string>>(readHidden);
-  /** Past runs that went well too; off, they are left out (calendar/runs.ts). */
+  /** Past runs that went well too; off, they are left out (shared/src/calendar/runs.ts). */
   const [everyRun, setEveryRun] = useState(readEveryRun);
   const [defaults, setDefaults] = useState<number[]>(FALLBACK_REMINDERS);
   const [editing, setEditing] = useState<EventSheetOpen | null>(null);
