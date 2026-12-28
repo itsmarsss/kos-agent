@@ -49,7 +49,7 @@ describe("a server's tool that is off", () => {
     vi.stubEnv("HOME", dirs[1]!);
     for (const level of ["log", "warn", "error"] as const) vi.spyOn(console, level).mockImplementation(() => undefined);
     generate = async () => says;
-    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference: { generate: async (_task, req) => (req.system?.includes("## Voice") ? generate(req) : says) }, chrome: { port: 1, exists: () => false } });
+    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference: { generate: async (_task, req) => (req.system?.includes("## Voice") ? generate(req) : says) }, chrome: { exists: () => false } });
     mail = await mailServer({ header: "x-client", value: "kos" });
     await post("add", { name: "mail", server: { url: mail.url, headers: { "x-client": "kos" } } });
     expect(await floors()).toEqual({ search_mail: "risky", send_mail: "risky" });
