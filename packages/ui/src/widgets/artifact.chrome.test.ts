@@ -81,6 +81,14 @@ function attempts(E: string): Record<string, string> {
 const XHTML = "http://www.w3.org/1999/xhtml";
 
 /**
+ * Whether a page inside its frames is on the screen, asked in the page. It can
+ * run, lay out and answer before that, and until then Chrome gives the pointer
+ * there to the dashboard around it, so a test's one move or press is lost. An
+ * owner points at what they see.
+ */
+const DRAWN = `performance.getEntriesByName("first-contentful-paint").length > 0`;
+
+/**
  * Every way this test knows to make an element, crossed with every way to put
  * a node into a document. A page runs the lot, each in its own try, then
  * counts the elements no policy governs that ended up in its document: the
@@ -667,7 +675,7 @@ describe.skipIf(!CHROME)("a page's frame in a real Chrome", () => {
     // Where things are in the doc, told to the dashboard on asking, so the test presses what the owner would see.
     const html = `<article data-doc><p>One</p><p>Two</p><p>Three</p></article><script>
       addEventListener("message", (e) => {
-        if (!e.data || e.data.ask !== "where") return;
+        if (!e.data || e.data.ask !== "where" || !(${DRAWN})) return;
         const box = (el) => { if (!el) return null; const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, left: r.left, top: r.top, bottom: r.bottom }; };
         const ps = [...document.querySelectorAll("article > p")];
         const menu = document.querySelector(".doc-slash");
@@ -744,7 +752,7 @@ describe.skipIf(!CHROME)("a page's frame in a real Chrome", () => {
     // After the runtime has drawn the doc, a script draws into it and opens its toggle, as a page's own code may.
     const html = `<article data-doc><details><summary>More</summary><p>Hidden</p></details><ul class="checklist"><li data-checked="false">Milk</li></ul></article><script>
       setTimeout(() => { const a = document.querySelector("article"); a.querySelector("details").open = true; a.insertAdjacentHTML("beforeend", "<p>drawn</p>"); }, 300);
-      addEventListener("message", (e) => { if (e.data && e.data.ask === "box" && document.querySelector("details").open) { const r = document.querySelector(".todo-box").getBoundingClientRect(); top.postMessage({ box: { x: r.left + r.width / 2, y: r.top + r.height / 2 } }, "*"); } });
+      addEventListener("message", (e) => { if (e.data && e.data.ask === "box" && ${DRAWN} && document.querySelector("details").open) { const r = document.querySelector(".todo-box").getBoundingClientRect(); top.postMessage({ box: { x: r.left + r.width / 2, y: r.top + r.height / 2 } }, "*"); } });
     </script>`;
     const frame = wrapperDocument(pageDocument({ html, tokens: {}, mode: "dark", css: "", libraries: [bundled.outputFiles[0]!.text], kind: "doc" }));
     pages.set("/tick", `<!doctype html><body style="margin:0"><iframe id="f" sandbox="allow-scripts" style="display:block;border:0;width:800px;height:400px" srcdoc="${srcdoc(frame)}"></iframe><script>
@@ -779,7 +787,7 @@ describe.skipIf(!CHROME)("a page's frame in a real Chrome", () => {
     // Where the line is and what it holds, told to the dashboard on asking.
     const html = `<article data-doc><p>See <span class="mention" data-artifact="deck-one">Deck one</span></p><p>Next</p></article><script>
       addEventListener("message", (e) => {
-        if (!e.data || e.data.ask !== "line") return;
+        if (!e.data || e.data.ask !== "line" || !(${DRAWN})) return;
         const p = document.querySelector("article > p"), r = p.getBoundingClientRect();
         top.postMessage({ line: { x: r.right - 4, y: r.top + r.height / 2, chips: p.querySelectorAll(".mention").length, text: p.textContent } }, "*");
       });
