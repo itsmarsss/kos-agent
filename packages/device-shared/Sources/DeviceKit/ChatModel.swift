@@ -847,7 +847,10 @@ public final class ChatModel: ObservableObject {
       stories = []
       live = []
     }
-    if fresh { asks = asks.filter { $0.chat != nil && $0.chat == conversation } }
+    if fresh {
+      asks = asks.filter { $0.chat != nil && $0.chat == conversation }
+      untold = []
+    }
     read = true
     if made != nil { madeHere = conversation }
     self.conversation = conversation
@@ -1692,6 +1695,7 @@ public final class ChatModel: ObservableObject {
     pictures = [:]
     pictureOrder = []
     asks = []
+    untold = []
     chats = []
     listed = false
     read = false
