@@ -26,11 +26,12 @@ describe("the steps a run left as asks", () => {
 
   const boot = async (): Promise<void> => {
     kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference: quiet, chrome: { exists: () => false } });
-    const risky = { classify: () => ({ tier: "risky" as const }) };
-    kernel.registry.register({ name: "send", description: "s", inputSchema: { type: "object" } }, () => "sent", risky as never);
-    kernel.registry.register({ name: "slow", description: "s", inputSchema: { type: "object" } }, () => new Promise<string>((r) => (finish = () => r("sent slowly"))), risky as never);
+    const risky = { floor: "risky" as const };
+    kernel.registry.register({ name: "send", description: "s", inputSchema: { type: "object" } }, () => "sent", risky);
+    kernel.registry.register({ name: "slow", description: "s", inputSchema: { type: "object" } }, () => new Promise<string>((r) => (finish = () => r("sent slowly"))), risky);
   };
   beforeEach(async () => {
+    finish = undefined;
     root = mkdtempSync(join(tmpdir(), "kos-askedsteps-"));
     await boot();
     chat = kernel.conversations.create({ userId: kernel.profile.ownerId, title: "Post" }).id;
@@ -109,7 +110,7 @@ describe("the steps a run left as asks", () => {
     const [first] = await run("send", "send");
     await kernel.deny(first!, undefined, { surface: "dashboard" });
     kernel.sessions.append(chat, [{ role: "assistant", content: [{ type: "text", text: "Asked." }] }]);
-    const { sessionId } = await kernel.rewind(chat, 0, { forkTitle: "Copy" });
+    const { conversationId: sessionId } = await kernel.rewind(chat, 0, { forkTitle: "Copy" });
     expect(sessionId).not.toBe(chat);
     expect(kernel.withAsks(sessionId, conversationEvents(kernel.sessions.get(sessionId))).flatMap((e) => (e.kind === "tool" ? [e.outcome] : []))).toEqual(["denied", undefined]);
   });

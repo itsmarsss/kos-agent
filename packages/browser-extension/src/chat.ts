@@ -259,7 +259,7 @@ export function shown(c: Chat, message: Record<string, unknown>): Chat {
   // A KOS that knows ids says when a turn runs in the chat it shows: with none, and nothing owed or asked, it ended, though nothing came of it here.
   const ended = message["ids"] === true && message["running"] !== true && !notice?.waiting && !c.asks.length && c.waiting === undefined;
   const answered = !owed.length && (ended || (notice !== undefined && !notice.waiting) || lines.at(-1)?.role === "kos");
-  return nextUp({
+  const now = nextUp({
     ...c,
     // Shown none again, the words still wait for the first chat.
     ...(conversation !== null ? { upcoming: undefined, unshown: undefined } : {}),
@@ -284,6 +284,7 @@ export function shown(c: Chat, message: Record<string, unknown>): Chat {
     ...(answered || elsewhere ? { stories: [], live: [] } : {}),
     ...(fresh ? { asks: c.asks.filter((a) => a.chat !== undefined && a.chat === conversation) } : {}),
   });
+  return answered || elsewhere ? untold(now) : now;
 }
 
 /** Whether the turn on these words may still run: its story stands, or nothing in the chat answers them. */
@@ -309,11 +310,14 @@ export function asked(c: Chat, message: Record<string, unknown>): Chat {
 /** An ask's card came, or came back: tied to its step while that waits. */
 const cameIn = (c: Chat, ask: Approval): Chat => tied({ ...c, stepAsks: askCame(c.stepAsks, ask.id, ask.summary ?? ask.title ?? "") });
 
-/** The asks as the latest story stands: each tied to its step, and those whose story is over let go, with those whose card left before their step was known. */
+/** The turn is over, or another chat's shown: its asks are let go, but those whose card is still up. */
+const untold = (c: Chat): Chat => ({ ...c, stepAsks: c.stepAsks.filter((a) => (a.step ? c.stories.some((x) => x.said === a.story) : c.asks.some((o) => o.id === a.id))) });
+
+/** The asks as the latest story stands: each tied to its step, and those whose story is over let go. One pressed here has no card and is still asked for until KOS settles it: another is not to take its step for its own. */
 function tied(c: Chat): Chat {
   if (!c.stepAsks.length) return c;
   const story = c.stories.at(-1);
-  const kept = c.stepAsks.filter((a) => (a.step ? c.stories.some((x) => x.said === a.story) : c.asks.some((o) => o.id === a.id)));
+  const kept = c.stepAsks.filter((a) => !a.step || c.stories.some((x) => x.said === a.story));
   if (!story) return { ...c, stepAsks: kept };
   const here = (a: Chat["stepAsks"][number]): boolean => !a.step || a.story === story.said;
   const now = tieAsks(storyParts(story.text).steps, kept.filter(here), story.text.startsWith("…"));
@@ -400,10 +404,11 @@ function storied(c: Chat, message: Record<string, unknown>): Chat {
   // That turn is done; one still going, or words still waiting, keep the foot. One that names no words ends them all.
   if (story === null) {
     c = { ...c, running: undefined };
-    if (said === undefined) return { ...c, working: false, stories: [] };
+    if (said === undefined) return untold({ ...c, working: false, stories: [] });
     const stories = c.stories.filter((x) => x.said !== said);
     const next = pending(c.sending, c.extras).find((t) => t !== said);
-    return { ...c, working: stories.length > 0 || next !== undefined, stories, queued: c.queued.filter((t) => t !== said), ...(c.taken?.said === said && next !== undefined ? { taken: { said: next, at: Date.now() } } : {}) };
+    const over = { ...c, stories };
+    return { ...(stories.length ? over : untold(over)), working: stories.length > 0 || next !== undefined, queued: c.queued.filter((t) => t !== said), ...(c.taken?.said === said && next !== undefined ? { taken: { said: next, at: Date.now() } } : {}) };
   }
   if (typeof story !== "string") return { ...c, working: false };
   // Behind the turn that runs, told in words older apps draw: said under the message, and no story of its own.
