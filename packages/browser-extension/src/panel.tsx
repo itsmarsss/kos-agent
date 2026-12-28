@@ -1,5 +1,5 @@
 import { askRisk, briefModel, CHAT_HEAD_WORDS, KOS_SEED, MESSAGE_WORDS, timeMarks, writeRef, type AskView, type ChatMode } from "@kos/shared";
-import { AskCard, BoxLine, type BoxModel, BrowserRecognizer, browserSpeech, CalendarIcon, ChatHead, ChatHeadButton, ChevronDown, Chips, Collapse, ComposeIcon, COMPOSER_ROWS, Countdown, ease, Elapsed, Face, GlobeIcon, HandIcon, HEARD_MARK_ID, type HeardHow, KEPT_IN, keptInChat, Markdown, MessageBox, MessageTime, MessageWord, PageIcon, Pill, pointerMoved, QuoteLine, type Recognizer, showWaiting, spring, StepPicture, StepsIcon, StepTime, type Stopping, stoppingWords, TimeLine, type Tone, useAutoGrow, useBoxVoice, useDismiss, useHeardBox, useOverlayScroll, useStopping, useTimeReveal, wordsIn, VOICE_WORDS, VoiceNote, type Words, WorkingDots } from "@kos/kit";
+import { AskCard, BoxLine, type BoxModel, BrowserRecognizer, browserSpeech, CalendarIcon, ChatHead, ChatHeadButton, ChevronDown, Chips, Collapse, ComposeIcon, COMPOSER_ROWS, Countdown, ease, Elapsed, Face, GivenBack, GlobeIcon, HandIcon, HEARD_MARK_ID, type HeardHow, KEPT_IN, keptInChat, Markdown, MessageBox, MessageTime, MessageWord, PageIcon, Pill, pointerMoved, QuoteLine, type Recognizer, showWaiting, spring, StepPicture, StepsIcon, StepTime, type Stopping, stoppingWords, TimeLine, type Tone, useAutoGrow, useBoxVoice, useDismiss, useHeardBox, useOverlayScroll, useStopping, useTimeReveal, wordsIn, VOICE_WORDS, VoiceNote, type Words, WorkingDots } from "@kos/kit";
 import { AnimatePresence, LazyMotion, MotionConfig, domMax, m } from "motion/react";
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode, type RefObject } from "react";
 import { flushSync } from "react-dom";
@@ -8,7 +8,6 @@ import { createRoot } from "react-dom/client";
 import { Calendar, keepCalendars, type AtWork } from "./calendar.js";
 import { asked, DONE, EMPTY, FAILED, givenBackAsk, isCommand, isShown, notSent, PANEL_COMMANDS, sent, shown, statused, STEP, storyParts, unsentTaken, yourWords, type Approval, type Chat, type Extra, type Line, type Quote, type Step } from "./chat.js";
 import { pictureSrc, showable, type Pictured } from "./frames.js";
-import { GivenBack } from "./givenback.js";
 import { chatLink, cureOf, linkWords } from "./linkwords.js";
 import { lapsed } from "./waiting.js";
 import { canRecord, KosRecognizer, micRecording, shutRecognizer, voiceSource, type Recorded } from "./recognizers.js";

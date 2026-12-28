@@ -1,4 +1,4 @@
-import { backIn, changed, EMPTY_DRAFT, type HeardBox, type Words } from "@kos/kit";
+import { backIn, changed, EMPTY_DRAFT, type HeardBox, type Words } from "./heardbox.js";
 
 /**
  * The words given back that stand in each chat's box, at its head: in the

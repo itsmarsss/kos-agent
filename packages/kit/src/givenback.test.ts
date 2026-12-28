@@ -1,4 +1,4 @@
-import type { Draft, HeardBox } from "@kos/kit";
+import type { Draft, HeardBox } from "./heardbox.js";
 import { describe, expect, it } from "vitest";
 
 import { GivenBack } from "./givenback.js";

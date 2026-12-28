@@ -1913,7 +1913,7 @@ They stand there in the order they were sent, ahead of what was typed since,
 whichever came back first. Given back as KOS did not answer in time or the
 line dropped, and taken after all, they leave the box again with their files;
 a box the owner has touched since keeps them, and says "KOS took that after
-all." (`GivenBack`, as the side panel's `givenback.ts`).
+all." (`GivenBack`, as the kit's `givenback.ts`).
 Words and the mode name their chat (`chat`). Each device keeps the chat it
 shows, whatever another device of its surface opens: it is drawn that
 chat's answers, asks, story and mode, and decides only that chat's asks. A

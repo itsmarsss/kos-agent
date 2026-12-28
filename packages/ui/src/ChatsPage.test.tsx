@@ -438,8 +438,10 @@ describe("a message whose answer the line lost", () => {
     cleanup();
     page();
     await screen.findByText("water the beds", undefined, { timeout: 5_000 });
-    await waitFor(() => expect(screen.queryByText("Not sent")).toBeNull());
-    expect(screen.getAllByText("water the beds")).toHaveLength(1);
+    await waitFor(() => {
+      expect(screen.queryByText("Not sent")).toBeNull();
+      expect(screen.getAllByText("water the beds")).toHaveLength(1);
+    });
   });
 
   it("stands as sent when its turn was seen to begin", async () => {
@@ -467,6 +469,23 @@ describe("a message whose answer the line lost", () => {
 });
 
 describe("words a Stop took before KOS read them", () => {
+  it("come back in the order they were said, two of them as one", async () => {
+    serve(() => ({ events: [] }));
+    vi.spyOn(api, "tookBack").mockResolvedValue({ ok: true });
+    const backs: ((err: Error) => void)[] = [];
+    const sent = vi.spyOn(api, "message").mockImplementation(() => new Promise((_, reject) => backs.push(reject)));
+    page();
+    const box = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: /Message Garden/ });
+    for (const [i, words] of ["book the flight", "use the Visa", "take the train"].entries()) {
+      fireEvent.change(box, { target: { value: words } });
+      fireEvent.keyDown(box, { key: "Enter" });
+      await waitFor(() => expect(sent).toHaveBeenCalledTimes(i + 1));
+    }
+    fireEvent.change(box, { target: { value: "and a window" } });
+    for (const [i, words] of [[1, "use the Visa"], [2, "take the train"]] as const) await act(async () => backs[i]!(new UnreadError("Not sent: Stop was pressed before KOS read this.", words, `b${i}`)));
+    await waitFor(() => expect(box.value).toBe("use the Visa\ntake the train\nand a window"));
+  });
+
   it("come back to the box as they stood, ahead of what was typed since, never dropped", async () => {
     serve(() => ({ events: [] }));
     const told = vi.spyOn(api, "tookBack").mockResolvedValue({ ok: true });

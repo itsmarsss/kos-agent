@@ -15,7 +15,7 @@ import { createPortal } from "react-dom";
 
 import { AnimatePresence, LayoutGroup, m } from "motion/react";
 import { CHAT_HEAD_WORDS, fileRef, MESSAGE_WORDS, runningTail, timeWords, stepMechanics, summarizeAction, timeMarks, TRUSTED_AGAIN, type UndoTurn } from "@kos/shared";
-import { announce, backIn, BoxLine, BrowserRecognizer, dictated, browserSpeech, ChatFlags, ChatHeadButton, COMPOSER_ROWS, type Crumb, fromFoot, GrowMore, heldItems, HEARD_MARK_ID, type HeardMark, HoldMore, keptInChat, Menu, MenuFacts, type MenuItem, MessageBox, MessageWord, micAccess, NavIcon, NotFound, type OverflowItem, PageBar, type PageStatus, rise, showAt, showWaiting, stoppingWords, toast, TranscriptLoading, Unconfirmed, type Recognizer, useAutoGrow, useBoxVoice, useGrowing, useHeardBox, wordsIn, newDrafts, useHeldMenu, VoiceNote, useSheetDrag, useSheetMode, useStopping, Waiting } from "@kos/kit";
+import { announce, backIn, GivenBack, BoxLine, BrowserRecognizer, dictated, browserSpeech, ChatFlags, ChatHeadButton, COMPOSER_ROWS, type Crumb, fromFoot, GrowMore, heldItems, HEARD_MARK_ID, type HeardMark, HoldMore, keptInChat, Menu, MenuFacts, type MenuItem, MessageBox, MessageWord, micAccess, NavIcon, NotFound, type OverflowItem, PageBar, type PageStatus, rise, showAt, showWaiting, stoppingWords, toast, TranscriptLoading, Unconfirmed, type Recognizer, useAutoGrow, useBoxVoice, useGrowing, useHeardBox, wordsIn, newDrafts, useHeldMenu, VoiceNote, useSheetDrag, useSheetMode, useStopping, Waiting } from "@kos/kit";
 import { keep, peek } from "./resource.js";
 import { voiceConsent } from "./voiceconsent.js";
 import { ArchiveIcon, type BlockActions, Chips, Field, MessageTime, SearchField, SheetFoot, When, Timed, TimeLine, card, ChevronLeft, CloseIcon, ComposeIcon, CopyIcon, Count, ease, EditIcon, EmptyState, Face, faceLookOf, ForkIcon, HashIcon, IconButton, KOS_SEED, listItem, Markdown, MentionNames, moodOf, MoreIcon, PanelIcon, RefChip, spring, stagger, StatusDot, useFocusTrap, useKosLook, useOverlayScroll, WorkingDots, WrenchIcon } from "@kos/kit";
@@ -208,6 +208,9 @@ const AWAY: PageStatus = { tone: "warn", word: CHAT_HEAD_WORDS.away };
 
 /** Each chat's unsent words, kept while another page of the dashboard is open. In memory alone: a draft may hold a secret. */
 export const chatDrafts = newDrafts();
+/** What was given back into them, and the place of each message among those that went: several given back stand in the order they were said. */
+const chatGivenBack = new GivenBack();
+let chatSends = 0;
 /** The files beside them, and what became of a secret in them. */
 export const chatFiles: ChatFiles = new Map();
 export const chatSecrets: Offers = new Map();
@@ -1322,6 +1325,7 @@ export function ChatsPage({
         : null;
     if (aside) setAsides((a) => [...a, aside]);
     else setSendingIn(target);
+    const place = ++chatSends;
     // Kept by reference, so a send that fails takes back just this bubble.
     const bubble: ChatEvent = {
       kind: "message",
@@ -1431,7 +1435,7 @@ export function ChatsPage({
         const words = stopped ? err.words : text;
         const theirs = chatsRef.current.find((c) => c.id === target);
         const to = theirs || seen ? target : (activeIdRef.current ?? target);
-        box.put(backIn(box.now(to), [{ words, ...(heard ? { mark: heard } : {}), ...(typedOn || words !== text ? { byHand: true } : {}) }]), to);
+        chatGivenBack.put(box, to, place, { words, ...(heard ? { mark: heard } : {}), ...(typedOn || words !== text ? { byHand: true } : {}) });
         attachments.restore(files, to);
         if (stopped && err.back) void api.tookBack(err.back).catch(() => undefined);
         if (!seen) onNotice(theirs ? keptInChat(theirs.title, line) : line);
