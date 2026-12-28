@@ -160,6 +160,8 @@ describe.skipIf(!READY)("the owner's settings at work", () => {
     };
     const handBack = async (): Promise<void> => {
       await says({ type: "handback" });
+      // What the page tells late of the owner's last moves is in before the moment after is over.
+      await settles();
       await forward(GRACE_MS + 100);
     };
     await forward(GRACE_MS);
