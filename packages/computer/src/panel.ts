@@ -18,7 +18,7 @@ import {
   type TurnPresence,
   type UserMapping,
 } from "@kos/harness";
-import { ASK, askView, MESSAGE_WORDS, messageIdOf, messageKey, OTHER_WORDS, ownMessageId, parseChatMode, pickLabel, runningTail, stepMechanics, summarizeAction, TRUSTED_AGAIN, usesSecret, type ChatMode, type EngineChoice, type ModelPick, type HadMessage, type TaintSource } from "@kos/shared";
+import { ASK, askView, MESSAGE_WORDS, messageIdOf, messageKey, OTHER_WORDS, ownMessageId, parseChatMode, pickLabel, runningTail, stepEnd, stepMechanics, summarizeAction, TRUSTED_AGAIN, usesSecret, type ChatMode, type EngineChoice, type ModelPick, type HadMessage, type TaintSource } from "@kos/shared";
 
 import { ArtifactReader, type PanelArtifacts } from "./artifacts.js";
 import { DashboardRelay, type PanelDashboard, type RelayScope } from "./dashboard.js";
@@ -1275,9 +1275,12 @@ export function panelLines(events: ChatEvent[], max = SHOWN, sender = ""): Panel
         break;
       }
       case "tool": {
+        const end = stepEnd({ ...event, queued: event.pendingId !== undefined });
         const step = {
           summary: event.summary,
-          ...(event.isError ? { failed: true as const } : {}),
+          ...(end ? { end } : {}),
+          // What an app from before `end` reads.
+          ...(end === "failed" ? { failed: true as const } : {}),
           ...(event.frameId !== undefined ? { frame: event.frameId } : {}),
           // How long it ran, for a call that was timed; an older one says none.
           ...(event.ms !== undefined ? { ms: event.ms } : {}),

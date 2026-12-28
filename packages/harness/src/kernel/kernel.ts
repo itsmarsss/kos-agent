@@ -26,7 +26,7 @@ import { type Calendar, CALENDAR_FAMILY, CALENDAR_READ_TOOL, reachFilter, schedu
 import type { PermissionContext } from "../ops/permissions.js";
 import { FrameStore } from "../ops/frames.js";
 import { SeenPages } from "./seen.js";
-import { CallTimer } from "./calltimer.js";
+import { CallTimer, type CallTook } from "./calltimer.js";
 import { toolUse, turnStop } from "./caller.js";
 import { ChatModes } from "./chatmodes.js";
 import { conversationEvents, ownerLinesIn } from "./transcript.js";
@@ -5664,6 +5664,31 @@ export class Kernel {
     upkeep?: boolean;
   } = {}): GuardedTools {
     const shelf = this.shelf && this.behaviour().smartContext ? this.shelf : undefined;
+    /** Which call it is, on what is told of it. */
+    const callOf = (): { toolUseId?: string } => {
+      const id = toolUse.getStore();
+      return id ? { toolUseId: id } : {};
+    };
+    const stepHeld = (tool: string, held: boolean): void => {
+      if (opts.conversationId && !opts.signal?.aborted) this.progress.emit({ kind: "tool-held", conversationId: opts.conversationId, tool, held, ...callOf() });
+    };
+    const stepEnded = (tool: string, result: ToolExecution, took: Partial<CallTook> = {}): void => {
+      // A call that ends after its turn was stopped has no live view left to
+      // end; told now, it would land in whatever turn the chat runs next.
+      if (!opts.conversationId || opts.signal?.aborted) return;
+      this.progress.emit({
+        kind: "tool-end",
+        conversationId: opts.conversationId,
+        tool,
+        isError: result.isError === true,
+        // Capped: a live call should be openable like a finished one, and
+        // a tool that returns a megabyte should not be sent down an
+        // event stream to say so.
+        ...(typeof result.content === "string" ? { result: result.content.slice(0, 4000) } : {}),
+        ...took,
+        ...callOf(),
+      });
+    };
     return new GuardedTools({
       // In one SDK query a result cannot be set aside later, so a huge one comes as its start, an outline and a handle.
       ...(shelf
@@ -5732,30 +5757,17 @@ export class Kernel {
         opts.onQueued?.(action);
         this.onApprovalRequested?.(action);
         this.bus.emit({ kind: "approval:requested", id: action.id, tool: action.tool, conversationId: opts.conversationId ?? null });
+        if (opts.waitForApproval !== false) stepHeld(action.tool, true);
       },
+      onDecided: (action) => stepHeld(action.tool, false),
       onExecuted: (tool, result) => {
         const took = this.callTimer.ended(toolUse.getStore(), (id) => this.approvals.get(id));
         this.afterToolRan(tool);
         this.keepFrame(tool, opts.conversationId, result);
         this.bus.emit({ kind: "tool:end", tool, isError: result.isError === true, conversationId: opts.conversationId ?? null });
-        // A call that ends after its turn was stopped has no live view left to
-        // end; told now, it would land in whatever turn the chat runs next.
-        if (opts.conversationId && !opts.signal?.aborted) {
-          this.progress.emit({
-            kind: "tool-end",
-            conversationId: opts.conversationId,
-            tool,
-            isError: result.isError === true,
-            // Capped: a live call should be openable like a finished one, and
-            // a tool that returns a megabyte should not be sent down an
-            // event stream to say so.
-            ...(typeof result.content === "string"
-              ? { result: result.content.slice(0, 4000) }
-              : {}),
-            ...took,
-          });
-        }
+        stepEnded(tool, result, took);
       },
+      onNotRun: (tool, result) => stepEnded(tool, result),
       onFinishedAfterStop: (tool, result) => {
         if (opts.conversationId) this.noteIn(opts.conversationId, finishedAfterStop(tool, result));
       },
@@ -5773,6 +5785,7 @@ export class Kernel {
           input,
           ...(this.inOwnersChrome(tool, opts.conversationId) ? { yours: true as const } : {}),
           at,
+          ...callOf(),
         });
       },
     });

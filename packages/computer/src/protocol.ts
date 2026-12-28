@@ -7,6 +7,8 @@
  * are kept literal rather than clever.
  */
 
+import type { StepEnd } from "@kos/shared";
+
 import { readBuild, type Build } from "./builds.js";
 
 export const PROTOCOL_VERSION = 1;
@@ -245,13 +247,15 @@ export type PanelMethod =
 /**
  * One line of the panel's chat: the owner's words, KOS's, a note, or the
  * steps a turn took. `at` is when a line of words was written to the chat,
- * epoch milliseconds, absent for one kept before lines kept their time.
+ * epoch milliseconds, absent for one kept before lines kept their time. A
+ * step's `end` is how it ended when it did not simply run; an app from
+ * before it reads `failed` alone, sent with it.
  */
 export type PanelMessage =
   | { role: "you"; text: string; mid?: string; files?: string[]; quote?: { text: string; from: string }; at?: number }
   | { role: "kos"; text: string; at?: number }
   | { role: "note"; text: string; at?: number }
-  | { role: "steps"; steps: { summary: string; failed?: true; frame?: number; ms?: number }[] };
+  | { role: "steps"; steps: { summary: string; failed?: true; end?: StepEnd; frame?: number; ms?: number }[] };
 
 /** A device whose host may put it to sleep keeps the connection with these. */
 export interface Ping {

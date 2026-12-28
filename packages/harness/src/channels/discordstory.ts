@@ -1,4 +1,4 @@
-import { RUNNING_STEP } from "./narrate.js";
+import { RUNNING_STEP } from "@kos/shared";
 import type { StoryExtra } from "./types.js";
 
 /**

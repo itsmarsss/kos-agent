@@ -178,6 +178,8 @@ export interface GuardedToolsDeps extends AfterCallDeps {
    * real outcome, so the chat's next turn knows what the stopped one left.
    */
   onFinishedAfterStop?: (tool: string, result: ToolExecution) => void;
+  /** A call that began and did not run: refused, denied, lapsed or only queued, as its result says. */
+  onNotRun?: (tool: string, result: ToolExecution) => void;
   /** Called as a call begins, so a reader can see the step it is on. */
   onStarted?: (tool: string, input: Record<string, unknown>) => void;
   /**
@@ -331,6 +333,14 @@ const repeatKey = (name: string, input: Record<string, unknown>): string => `${n
 export function parseQueuedApproval(result: string): string | null {
   const match = /^queued for approval \(pending #([^)]+)\)/.exec(result);
   return match?.[1] ?? null;
+}
+
+/** How far one call got: `shown`, a reader sees its step; `ran`, it reached its tool; `taken`, the host was told what it came to. */
+interface CallState {
+  ran: boolean;
+  shown?: boolean;
+  taken?: boolean;
+  asked?: string;
 }
 
 /**
@@ -545,7 +555,7 @@ export class GuardedTools implements ToolBox {
     const { signal } = this.deps;
     if (signal?.aborted) return { content: STOPPED_RESULT, isError: true };
     const { runId } = this.deps;
-    const started: { ran: boolean; asked?: string } = { ran: false };
+    const started: CallState = { ran: false };
     const calling = runId !== undefined ? ranIn.run(runId, () => this.call(name, input, started)) : this.call(name, input, started);
     // A call the owner was asked about and that did not run was not a try at it: the same call made again may be asked, and approved, and run.
     // It is the count that is given back, which the guard reads before anything a call came to: an unrun call came to nothing.
@@ -587,8 +597,9 @@ export class GuardedTools implements ToolBox {
     return heard ? { ...result, heard } : result;
   }
 
-  private async call(name: string, asked: Record<string, unknown>, started: { ran: boolean }): Promise<ToolExecution> {
+  private async call(name: string, asked: Record<string, unknown>, started: CallState): Promise<ToolExecution> {
     const result = await this.judged(name, asked, started);
+    if (started.shown && !started.taken) keepSafely(`${name} did not run, and its step was not told`, () => this.deps.onNotRun?.(name, result));
     if (started.ran) this.noteOutcome(name, this.deps.registry.shaped(name, asked), result);
     return result;
   }
@@ -596,7 +607,7 @@ export class GuardedTools implements ToolBox {
   private async judged(
     name: string,
     asked: Record<string, unknown>,
-    started: { ran: boolean; asked?: string },
+    started: CallState,
   ): Promise<ToolExecution> {
     const { registry, secrets, audit, approvals, userId, conversationId } =
       this.deps;
@@ -701,6 +712,11 @@ export class GuardedTools implements ToolBox {
     if (repeated) return refuse(repeated);
 
     this.deps.onStarted?.(name, called);
+    started.shown = true;
+    const taken = (result: ToolExecution): void => {
+      started.taken = true;
+      this.taken(name, result);
+    };
 
     // Nothing runs while the kill switch is thrown, safe or not: a turn or a job still going when it was thrown does no more.
     if (this.deps.halted?.()) return refuse(HALTED);
@@ -826,7 +842,7 @@ export class GuardedTools implements ToolBox {
         // Run as the grant wrote it: each search typed as the owner approved it.
         const granted = await run(name, verdict.input, undefined, undefined, hold);
         recorded({ tool: name, ...audited(granted, verdict.input), ...(turnId ? { turnId } : {}), riskTier: "risky", approvedBy: `browse grant #${grant.id}`, decidedVia: BROWSE_GRANT_VIA, ...(userId ? { userId } : {}), ...(conversationId ? { conversationId } : {}) });
-        this.taken(name, granted);
+        taken(granted);
         return granted;
       }
       // Off the grant's sites and nothing else: the owner's yes adds them, one tap.
@@ -874,7 +890,7 @@ export class GuardedTools implements ToolBox {
         this.spendGrant(name, input);
         const ran = await stepGated(() => underAuto.run(true, () => run(name, input)));
         recorded({ tool: name, ...audited(ran), ...(turnId ? { turnId } : {}), riskTier: "risky", approvedBy: AUTO_DECIDER, decidedVia: "auto", approvalId: settled.id, ...(userId ? { userId } : {}) });
-        this.taken(name, ran);
+        taken(ran);
         return autoResult(ran);
       }
       // What asks every time is covered by no session's yes and no remembered decision either.
@@ -884,7 +900,7 @@ export class GuardedTools implements ToolBox {
         this.spendGrant(name, input);
         const granted = await run(name, input);
         recorded({ tool: name, ...audited(granted), ...(turnId ? { turnId } : {}), riskTier: "risky", approvedBy: GRANT_DECIDER, decidedVia: "grant", ...(userId ? { userId } : {}), ...(conversationId ? { conversationId } : {}) });
-        this.taken(name, granted);
+        taken(granted);
         return granted;
       }
       // In a tainted turn, a call that reaches outside is the owner's to decide now: no session's yes or saved rule covers it.
@@ -916,7 +932,7 @@ export class GuardedTools implements ToolBox {
           ...(userId ? { userId } : {}),
           ...(conversationId ? { conversationId } : {}),
         });
-        this.taken(name, allowedResult);
+        taken(allowedResult);
         return allowedResult;
       }
       // Named now, while the caller's situation is known: the rule a yes-
@@ -1070,7 +1086,7 @@ export class GuardedTools implements ToolBox {
         ...(userId ? { userId } : {}),
         ...(conversationId ? { conversationId } : {}),
       });
-      this.taken(name, approvedRun);
+      taken(approvedRun);
       // A browser step approved one by one, with no grant in this chat: the model is told a grant asks once.
       const hint = name.startsWith("browser.") && owner && !guest && conversationId && this.deps.browseGrants && !this.deps.browseGrants.live(conversationId);
       const shown = approvedResult(approvedRun);
@@ -1089,7 +1105,7 @@ export class GuardedTools implements ToolBox {
       ...(userId ? { userId } : {}),
       ...(conversationId ? { conversationId } : {}),
     });
-    this.taken(name, result);
+    taken(result);
     return result;
   }
 }

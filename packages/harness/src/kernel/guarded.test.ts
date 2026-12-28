@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { opensElsewhere } from "@kos/browser";
+import { stepEnd } from "@kos/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ToolRegistry } from "../agent/registry.js";
@@ -113,6 +114,24 @@ describe("GuardedTools", () => {
     expect(await settle((id) => void approvals.lapse(id, "changed"))).toContain("changed the tool while it waited");
     expect(ran).toBe(0);
     expect(await settle((id) => void approvals.approve(id, "owner", { via: "dashboard" }))).toContain("ran 1");
+  });
+
+  it("tells what became of every call it said had begun: one that ran as taken, one that did not as not run", async () => {
+    registry.register({ name: "danger", description: "d", inputSchema: { type: "object" } }, () => "done", RISKY);
+    const told: string[] = [];
+    const tools = guarded({
+      conversationId: "c1",
+      onStarted: () => void told.push("starts"),
+      onExecuted: (_tool, r) => void told.push(`ran ${r.content}`),
+      onNotRun: (_tool, r) => void told.push(`not run ${stepEnd({ result: r.content, isError: r.isError })}`),
+    });
+    for (const [n, how] of [(id: number) => approvals.approve(id, "owner", { via: "dashboard" }), (id: number) => approvals.deny(id, "owner", { via: "dashboard" }), (id: number) => approvals.lapse(id, "stopped")].entries()) {
+      const call = tools.execute("danger", { n });
+      await vi.waitFor(() => expect(approvals.pending()).toHaveLength(1));
+      void how(approvals.pending()[0]!.id);
+      await call;
+    }
+    expect(told).toEqual(["starts", "ran done", "starts", "not run denied", "starts", "not run lapsed"]);
   });
 
   it("queues the same call once in a run nobody attends, and still counts each try: one Inbox row, and the third try is a repeat", async () => {
