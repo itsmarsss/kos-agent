@@ -76,7 +76,7 @@ describe("a turn's prompt", () => {
         return said("Done.");
       },
     };
-    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference, chrome: { port: 1, exists: () => false } });
+    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference, chrome: { exists: () => false } });
     kernel.setPaired(() => PAIRED);
   });
 
@@ -125,7 +125,7 @@ describe("a host where KOS's own browser cannot run", () => {
         return said("Done.");
       },
     };
-    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference, chrome: { port: 1, exists: () => chrome } });
+    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference, chrome: { exists: () => chrome } });
     return kernel;
   };
   const visit = (tools: readonly { name: string; description: string }[] | undefined): string => tools?.find((t) => t.name === "browser.visit")?.description ?? "";

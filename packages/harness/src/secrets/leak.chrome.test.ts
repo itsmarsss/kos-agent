@@ -2,7 +2,6 @@ import { execFileSync, spawn } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { createServer as createTlsServer } from "node:https";
-import { createServer as createNetServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -52,15 +51,6 @@ const html = (title: string, body: string): string =>
   `<!doctype html><meta charset=utf-8><title>${title}</title><style>input{font-size:26px;width:380px;height:42px;display:block;margin:6px}#pw,#num,#cvc,#pnum{color:${MAGENTA}}</style>${body}`;
 /** Whatever is typed into a field, echoed into the page, its title and its console. */
 const ECHO = `<script>for (const el of document.querySelectorAll('input')) el.addEventListener('input', (e) => { document.getElementById('echo').textContent = e.target.value; document.title = 'typed ' + e.target.value; console.log('typed', e.target.value); });</script>`;
-
-/** A free port on this machine, for a Chrome of the test's own: never the live host's. */
-async function freePort(): Promise<number> {
-  const probe = createNetServer();
-  await new Promise<void>((r) => probe.listen(0, "127.0.0.1", r));
-  const port = (probe.address() as { port: number }).port;
-  await new Promise<void>((r) => probe.close(() => r()));
-  return port;
-}
 
 describe.skipIf(!findChrome(undefined))("a secret filled into KOS's browser never leaks", { timeout: 120_000 }, () => {
   let root: string;
@@ -188,13 +178,12 @@ describe.skipIf(!findChrome(undefined))("a secret filled into KOS's browser neve
         }
       },
     };
-    const port = await freePort();
     kernel = await Kernel.boot({
       rootDir: join(root, "ws"),
       secrets,
       inference,
       profileOverrides: { name: "Kenny", timezone: "UTC" },
-      chrome: { port, spawn: ((binary: string, args: string[], options: object) => spawn(binary, [...args, "--ignore-certificate-errors"], options)) as typeof spawn },
+      chrome: { spawn: ((binary: string, args: string[], options: object) => spawn(binary, [...args, "--ignore-certificate-errors"], options)) as typeof spawn },
     });
     kernel.progress.subscribe((event) => events.push(JSON.parse(JSON.stringify(event)) as ProgressEvent));
     for (const stream of [process.stdout, process.stderr]) {

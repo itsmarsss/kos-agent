@@ -1,6 +1,6 @@
 import { registrableDomain } from "@kos/shared";
 
-import { CdpClient, type CdpEvent, type CdpSocket } from "./cdp.js";
+import { CdpClient, type CdpEvent } from "./cdp.js";
 import type { ChromeHost, ChromeLaunch, ChromeState } from "./chrome.js";
 import { keptSessionCookies, type CdpCookie } from "./cookies.js";
 import { PICTURE } from "./hands.js";
@@ -52,6 +52,8 @@ export interface BrowserStatus {
   tabs: BrowserTab[];
   /** Where the address bar sends words that are not an address, with %s for them. */
   search: string;
+  /** Why the browser is not running, when the last try to start it failed. */
+  problem?: string;
 }
 
 export type BrowserEvent =
@@ -240,8 +242,6 @@ export interface BrowserLiveOptions {
   /** Where Chrome puts downloads first; KOS moves them into the workspace from here. */
   downloadsDir?: string;
   onDownload?: (download: BrowserDownload) => void;
-  /** How to open the CDP socket. Defaults to the runtime's WebSocket. */
-  connect?: (url: string) => CdpSocket;
   /** Frames per second asked of a screencast. */
   maxFps?: number;
   /** How long an agent waits on a tab the owner has taken. */
@@ -307,8 +307,9 @@ const WORKERS_LIST_MS = 3_000;
 const INTERNAL_URL = "about:blank#kos-internal";
 
 export class BrowserLive {
-  private readonly cdp: CdpClient;
+  private readonly cdp = new CdpClient();
   private dialing: Promise<void> | null = null;
+  private problem: string | undefined;
   private readonly targets = new Map<string, Target>();
   /** Conversation -> the tabs KOS made or took for it. */
   private readonly bindings = new Map<string, Binding>();
@@ -362,7 +363,6 @@ export class BrowserLive {
   private closed = false;
 
   constructor(private readonly options: BrowserLiveOptions) {
-    this.cdp = new CdpClient(options.connect ?? ((url) => new WebSocket(url) as unknown as CdpSocket));
     this.maxFps = options.maxFps ?? 30;
     this.now = options.now ?? Date.now;
     this.report = options.report ?? ((m) => console.error(`[browser] ${m}`));
@@ -377,6 +377,7 @@ export class BrowserLive {
       attached: this.cdp.open,
       tabs: this.tabs(),
       search: this.options.config().search,
+      ...(this.problem && !this.cdp.open ? { problem: this.problem } : {}),
     };
   }
 
@@ -420,9 +421,18 @@ export class BrowserLive {
     if (this.closed) throw new Error("the live view is closed");
     if (this.cdp.open) return;
     if (this.dialing) return this.dialing;
-    this.dialing = this.attach().finally(() => {
-      this.dialing = null;
-    });
+    this.dialing = this.attach()
+      .then(
+        () => (this.problem = undefined),
+        (err: unknown) => {
+          this.problem = err instanceof Error ? err.message : String(err);
+          this.emit({ type: "status", status: this.status() });
+          throw err;
+        },
+      )
+      .finally(() => {
+        this.dialing = null;
+      });
     return this.dialing;
   }
 
@@ -823,7 +833,6 @@ export class BrowserLive {
     }
     await this.options.chrome.stop();
     this.onChromeGone();
-    await this.options.chrome.waitGone();
     await this.ensure();
   }
 
@@ -967,8 +976,7 @@ export class BrowserLive {
   }
 
   private async attach(): Promise<void> {
-    const url = await this.options.chrome.ensure();
-    await this.cdp.dial(url, () => this.onChromeGone());
+    this.cdp.attach(await this.options.chrome.ensure(), () => this.onChromeGone());
     const listed = await this.cdp.send("Target.getTargets");
     this.targets.clear();
     for (const info of (listed["targetInfos"] as Record<string, unknown>[] | undefined) ?? []) this.remember(info);

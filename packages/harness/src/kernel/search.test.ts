@@ -45,7 +45,7 @@ describe("GET /api/search", () => {
     vault.add({ label: "Marigold nursery", kind: "login", values: { username: "owner", password: CANARY }, use: { web: { origins: ["https://marigold.example"] } } });
     const secrets = SecretsRegistry.fromEnv({ KOS_SECRET_MARIGOLD_API: `env-${CANARY}` } as NodeJS.ProcessEnv);
     secrets.attachVault(vault);
-    kernel = await Kernel.boot({ rootDir: root, secrets, inference: stub, chrome: { port: 1, exists: () => false } });
+    kernel = await Kernel.boot({ rootDir: root, secrets, inference: stub, chrome: { exists: () => false } });
   });
 
   afterEach(() => {

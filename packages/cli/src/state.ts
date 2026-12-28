@@ -5,6 +5,7 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
 import { dialHost, isLocalHost } from "./bind.js";
+import { provesItself } from "./hostproof.js";
 
 /**
  * On-disk pointer to the multi-modal host (kos start), one per workspace.
@@ -100,25 +101,40 @@ export function baseUrlOf(state: Pick<DaemonState, "host" | "port">): string {
   return `http://${host.includes(":") ? `[${host}]` : host}:${state.port}`;
 }
 
+/** What the KOS at `baseUrl` says of itself. */
+export interface Health {
+  ok?: unknown;
+  pid?: unknown;
+  workspace?: unknown;
+}
+
+/** Ask the KOS at `baseUrl` how it is, with the token only once it has proved itself this owner's. Throws when nothing there can be asked. */
+export async function askHealth(baseUrl: string, token: string | undefined, timeoutMs: number): Promise<{ status: number; health: Health }> {
+  if (!(await provesItself(baseUrl, timeoutMs))) throw new Error("it could not prove itself this KOS, so it was sent nothing");
+  const res = await fetch(`${baseUrl}/api/health`, {
+    ...(token ? { headers: { authorization: `Bearer ${token}` } } : {}),
+    redirect: "error",
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  return { status: res.status, health: (await res.json()) as Health };
+}
+
 /** Whether the state's host is this workspace's KOS, and where it answers; or why it is not trusted. */
 export type HostCheck = { ok: true; baseUrl: string } | { ok: false; why: string };
 
 /**
  * Check the host the state names before anything is sent to it or its pid
  * is signalled: it must be on this machine, and its /api/health must answer
- * with the state's pid and workspace. The token goes only to this machine;
- * the write key, which the caller adds after, only to a host that passed.
+ * with the state's pid and workspace. The token goes only to a host on this
+ * machine that proved itself (hostproof.ts); the write key, which the caller
+ * adds after, only to one that passed.
  */
 export async function verifyHost(state: DaemonState, token: string | undefined, timeoutMs = 2_000): Promise<HostCheck> {
   if (!isLocalHost(state.host)) return { ok: false, why: `it names ${state.host}, which is not this machine` };
   const baseUrl = baseUrlOf(state);
   try {
-    const res = await fetch(`${baseUrl}/api/health`, {
-      ...(token ? { headers: { authorization: `Bearer ${token}` } } : {}),
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-    const health = (await res.json()) as { ok?: unknown; pid?: unknown; workspace?: unknown };
-    if (!res.ok || health.ok !== true) return { ok: false, why: `${baseUrl} did not answer as KOS (${res.status})` };
+    const { status, health } = await askHealth(baseUrl, token, timeoutMs);
+    if (status !== 200 || health.ok !== true) return { ok: false, why: `${baseUrl} did not answer as KOS (${status})` };
     if (health.pid !== state.pid || health.workspace !== state.workspace) {
       return { ok: false, why: `${baseUrl} is another KOS (pid ${String(health.pid)}, workspace ${String(health.workspace)})` };
     }
@@ -131,12 +147,8 @@ export async function verifyHost(state: DaemonState, token: string | undefined, 
 /** Who answers as KOS at `baseUrl`: the pid and workspace its health says, or undefined while nothing does (down, or still booting). */
 export async function readHealth(baseUrl: string, token: string | undefined, timeoutMs = 2_000): Promise<{ pid: number; workspace: string } | undefined> {
   try {
-    const res = await fetch(`${baseUrl}/api/health`, {
-      ...(token ? { headers: { authorization: `Bearer ${token}` } } : {}),
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-    const health = (await res.json()) as { ok?: unknown; pid?: unknown; workspace?: unknown };
-    return res.ok && health.ok === true && typeof health.pid === "number" && typeof health.workspace === "string" ? { pid: health.pid, workspace: health.workspace } : undefined;
+    const { status, health } = await askHealth(baseUrl, token, timeoutMs);
+    return status === 200 && health.ok === true && typeof health.pid === "number" && typeof health.workspace === "string" ? { pid: health.pid, workspace: health.workspace } : undefined;
   } catch {
     return undefined;
   }

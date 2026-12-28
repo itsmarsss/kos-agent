@@ -2,7 +2,7 @@ import SwiftUI
 
 /// A menu's lines where they are more than its room, as the Mac's own menus scroll: the row past an edge fades
 /// (`RowFade`), and a small chevron stands there while there is more that way. Pressed it goes on by what shows; the
-/// pointer resting on it goes on a row at a time. It never takes the keyboard, which is the menu's, and VoiceOver
+/// pointer moved onto it and resting there goes on a row at a time. It never takes the keyboard, which is the menu's, and VoiceOver
 /// hears it as "More below" or "More above".
 public struct MenuScroll<Content: View>: View {
   private let row: CGFloat
@@ -12,6 +12,7 @@ public struct MenuScroll<Content: View>: View {
   @State private var space = UUID()
   @State private var page = Measured()
   @State private var box = Measured()
+  @State private var parts: [RowSpan] = []
 
   /// `row`: a line's height with the gap under it. `edge`: what is blank under the last one.
   public init(row: CGFloat, edge: CGFloat, @ViewBuilder content: () -> Content) {
@@ -26,20 +27,23 @@ public struct MenuScroll<Content: View>: View {
   private var most: CGFloat { max(0, page.height - box.height) }
 
   public var body: some View {
-    let above = RowFade.above(offset: min(offset, most), page: page.height, row: row, strip: MenuEdge.strip, edge: edge, blank: blank)
-    let below = RowFade.below(offset: max(0, offset), box: box.height, page: page.height, row: row, strip: MenuEdge.strip, edge: edge, blank: blank)
+    let strip = MenuEdge.strip, down = min(offset, most), up = max(0, offset)
+    let above = down > blank ? RowFade(crossing: down + strip, up: true, parts: parts, row: row, strip: strip) : nil
+    let below = box.height > 0 && most - up > blank ? RowFade(crossing: up + box.height - strip, up: false, parts: parts, row: row, strip: strip) : nil
     ScrollViewReader { scroller in
       PlainScroll {
         content
+          .coordinateSpace(.named(RowSpans.page))
           .id(space)
           .onGeometryChange(for: Measured.self) { Measured(top: $0.frame(in: .named(space)).minY, height: $0.size.height) } action: { page = $0 }
       }
+      .onPreferenceChange(RowSpans.self) { parts = $0 }
       .scrollBounceBehavior(.basedOnSize)
       .coordinateSpace(.named(space))
       .onGeometryChange(for: Measured.self) { Measured(height: $0.size.height) } action: { box = $0 }
       .mask { RowFade.mask(above: above, below: below, box: box.height) }
-      .overlay(alignment: .top) { if above != nil { MenuMore(up: true) { go(up: true, by: $0, scroller) } } }
-      .overlay(alignment: .bottom) { if below != nil { MenuMore(up: false) { go(up: false, by: $0, scroller) } } }
+      .overlay(alignment: .top) { if let above { MenuMore(up: true, reach: above.reach) { go(up: true, by: $0, scroller) } } }
+      .overlay(alignment: .bottom) { if let below { MenuMore(up: false, reach: below.reach) { go(up: false, by: $0, scroller) } } }
     }
   }
 
@@ -59,16 +63,18 @@ private struct MenuMore: View {
   enum Step { case page, row }
 
   let up: Bool
+  /// How far in from the edge a finger's press counts: to where the first plain line begins, which takes its own.
+  let reach: CGFloat
   let go: (Step) -> Void
+  @State private var pointer = PointerMoves()
   @State private var resting = false
 
   /// How long the pointer rests before the rows move, and how long each takes.
   static let rest: TimeInterval = 0.25
   static let pace: TimeInterval = 0.09
-  /// How far in from the edge a press counts: past the chevron's own place for a finger.
-  private static var reach: CGFloat {
+  private var tall: CGFloat {
     #if os(iOS)
-    44
+    min(44, reach)
     #else
     MenuEdge.strip
     #endif
@@ -80,13 +86,17 @@ private struct MenuMore: View {
         .font(.system(size: 9, weight: .bold))
         .foregroundStyle(Theme.muted)
         .frame(height: MenuEdge.strip)
-        .frame(maxWidth: .infinity, minHeight: Self.reach, alignment: up ? .top : .bottom)
+        .frame(maxWidth: .infinity, minHeight: tall, alignment: up ? .top : .bottom)
         .contentShape(Rectangle())
     }
     .buttonStyle(.plain)
     .focusable(false)
     .accessibilityLabel(up ? "More above" : "More below")
-    .onHover { resting = $0 }
+    // Not for one that comes under a still pointer: the menu would run to its end by itself.
+    .onContinuousHover(coordinateSpace: .global) { over in
+      guard case .active(let at) = over else { return resting = false }
+      if pointer.moved(to: at) { resting = true }
+    }
     .task(id: resting) {
       guard resting, (try? await Task.sleep(for: .seconds(Self.rest))) != nil else { return }
       while !Task.isCancelled {
@@ -99,3 +109,15 @@ private struct MenuMore: View {
 
 /// How deep the chevron's place at a menu's edge is, where no words show.
 enum MenuEdge { static let strip: CGFloat = 16 }
+
+/// Whether a pointer is moved, or only told of again as lines come or scroll under it: where it is first heard is
+/// where it stood. By a point or more: one still may be told of again with its place rounded.
+struct PointerMoves {
+  private var last: CGPoint?
+
+  mutating func moved(to at: CGPoint) -> Bool {
+    let moved = last.map { hypot(at.x - $0.x, at.y - $0.y) >= 1 } ?? false
+    if moved || last == nil { last = at }
+    return moved
+  }
+}

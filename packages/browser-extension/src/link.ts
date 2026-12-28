@@ -39,6 +39,16 @@ export interface Hello {
   session?: { id: string; ended?: EndReason; paused?: boolean };
 }
 
+/** How long something that is not KOS has to answer at the address before it is said: a proxy answers so too while its KOS restarts. */
+const ELSEWHERE_AFTER_MS = 60_000;
+/** And in how many tries, as the clock alone runs through this computer's sleep. */
+const ELSEWHERE_TRIES = 6;
+/** Something that is not KOS answering: since when, and in how many tries. */
+export interface Strange {
+  since: number;
+  tries: number;
+}
+
 export interface LinkOptions {
   url: string;
   device: string;
@@ -53,6 +63,12 @@ export interface LinkOptions {
   onTheme: (theme: DashboardTheme) => void;
   /** KOS's word on this extension's build, after the welcome and whenever it changes. */
   onUpdate: (update: UpdateNotice) => void;
+  /** Something that is not KOS answering there, as the last link to it knew: this worker sleeps before the wait is over. */
+  strange?: Strange;
+  /** That changed, or is over. */
+  onStrange?: (strange: Strange | undefined) => void;
+  /** The KOS paired with, on a line it had proved, says it removed this Chrome. */
+  onRemoved?: () => void;
 }
 
 /** How often the extension says it is still there, which also keeps its worker awake. */
@@ -76,11 +92,15 @@ export class Link {
   private ws: WebSocket | null = null;
   private ours = "";
   private welcomed = false;
-  /** Something that is not KOS answers at the address: said until the line opens or nobody answers, the tries between not. */
+  /** Something that is not KOS answers at the address. */
+  private strange: Strange | undefined;
+  /** And has for long enough to be said: until the line opens or nobody answers, the tries between not. */
   private elsewhere = false;
   private stopped = false;
   /** The host at the address could not prove it is the KOS paired with: not dialled again but on the owner's word. */
   private impostor = false;
+  /** This device has said its hello to the host there, on this link: KOS may have put it in place of the device's other line. */
+  private greeted = false;
   /** Anything was heard on the socket dialled last. */
   private spoke = false;
   /** When KOS last said anything on the line: its pong to each ping, if nothing else. */
@@ -91,7 +111,9 @@ export class Link {
   /** Frames are read in the order they came: a welcome still being verified holds the face and theme sent after it. Calls are only started in order. */
   private inbox: Promise<void> = Promise.resolve();
 
-  constructor(private readonly options: LinkOptions) {}
+  constructor(private readonly options: LinkOptions) {
+    this.strange = options.strange;
+  }
 
   get online(): boolean {
     return this.welcomed;
@@ -100,6 +122,17 @@ export class Link {
   /** Whether the host at the address failed to prove it is the KOS paired with: the minute's round leaves it be. */
   get distrusted(): boolean {
     return this.impostor;
+  }
+
+  /** Whether this link got as far as KOS, which may then have let another line of this device's go for it. */
+  get reached(): boolean {
+    return this.greeted && !this.impostor;
+  }
+
+  /** Dial afresh, in place of any line that is up. */
+  afresh(): void {
+    this.stop();
+    this.start();
   }
 
   /** Dial now, unless a line is up or being dialled: a wait for the next try is cut short. */
@@ -168,10 +201,14 @@ export class Link {
   private closed(ws: WebSocket, event: { code: number; reason: string }): void {
     if (this.ws !== ws) return;
     this.ws = null;
+    const proved = this.welcomed;
     this.welcomed = false;
     clearInterval(this.ping);
     // Turned away for good: only pairing again, or another version, puts these right, so they are not dialled again at once.
-    if (event.code === UNAUTHORIZED) return this.options.onState("unpaired", said(event.reason, "KOS does not take this Chrome's pairing any more. Pair again."));
+    if (event.code === UNAUTHORIZED) {
+      if (proved) this.options.onRemoved?.();
+      return this.options.onState("unpaired", said(event.reason, "KOS does not take this Chrome's pairing any more. Pair again."));
+    }
     if (event.code === VERSION) return this.options.onState("version", said(event.reason, "KOS speaks another version of the protocol. Update this extension."));
     // Another copy of this pairing in its place: dialling again would only put that one out in turn.
     if (event.code === REPLACED) return this.options.onState("replaced", "Another copy of this extension connected to KOS in its place.");
@@ -188,10 +225,19 @@ export class Link {
 
   /** The socket never opened: whether that is nobody there, or something that is not KOS. */
   private async look(): Promise<void> {
-    const elsewhere = (await whoAnswers(this.options.url)) === "other";
-    if (this.stopped || this.spoke || elsewhere === this.elsewhere) return;
+    const who = await whoAnswers(this.options.url);
+    if (this.stopped || this.spoke) return;
+    this.strangeIs(who === "other" ? { since: this.strange?.since ?? Date.now(), tries: (this.strange?.tries ?? 0) + 1 } : undefined);
+    const elsewhere = this.strange !== undefined && this.strange.tries >= ELSEWHERE_TRIES && Date.now() - this.strange.since >= ELSEWHERE_AFTER_MS;
+    if (elsewhere === this.elsewhere) return;
     this.elsewhere = elsewhere;
     this.options.onState(elsewhere ? "not-there" : "offline");
+  }
+
+  private strangeIs(strange: Strange | undefined): void {
+    if (strange === this.strange) return;
+    this.strange = strange;
+    this.options.onStrange?.(strange);
   }
 
   /** A ping, unless KOS has been silent past its pongs: then the line is gone, whatever the socket says, and dialled again. */
@@ -207,10 +253,12 @@ export class Link {
     this.heard = Date.now();
     this.spoke = true;
     this.elsewhere = false;
+    this.strangeIs(undefined);
     if (frame.t === "challenge") {
       if (frame.protocol !== PROTOCOL) return ws.close(1002, "protocol");
       this.ours = nonce();
       const signature = await sign(this.options.keys, deviceProof(frame.nonce, this.options.device));
+      this.greeted = true;
       this.send({ t: "hello", protocol: PROTOCOL, device: this.options.device, nonce: this.ours, signature, ...this.options.hello() });
       return;
     }

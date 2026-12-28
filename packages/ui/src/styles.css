@@ -6859,8 +6859,6 @@ html.has-presenter { overflow: hidden; }
 .page-bar[data-narrow] .artifact-view-deck { gap: 0; margin-right: 0; }
 .page-bar[data-narrow] .artifact-view-count { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .artifact-view-menu-wrap { flex: none; }
-.artifact-view-menu { z-index: 60; transform-origin: top right; }
-.artifact-view-menu [role="menu"] { display: flex; flex-direction: column; }
 .artifact-view-loading { display: flex; flex-direction: column; gap: 10px; }
 /* The artifact and, while open, its notes beside it (ArtifactNotes.tsx); on a narrow view the notes come up from the foot instead. */
 .artifact-view-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; align-items: start; }

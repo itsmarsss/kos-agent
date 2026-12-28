@@ -357,7 +357,7 @@ document.getElementById('host').attachShadow({ mode: 'open' }).innerHTML = '<but
     base = `http://127.0.0.1:${portOf(server)}`;
     otherBase = `http://127.0.0.1:${portOf(other)}`;
     profile = mkdtempSync(join(tmpdir(), "kos-page-"));
-    host = new ChromeHost({ port: 9800 + Math.floor(Math.random() * 150), profileDir: profile, launch: () => ({ windowSize: { width: 1200, height: 800 } }) });
+    host = new ChromeHost({ profileDir: profile, launch: () => ({ windowSize: { width: 1200, height: 800 } }) });
     live = new BrowserLive({ config: () => DEFAULT_CONFIG, chrome: host });
     const id = await live.tabFor("test");
     tab = { page: await live.page(id), capture: (w) => live.capture(id, w) };
@@ -366,7 +366,6 @@ document.getElementById('host').attachShadow({ mode: 'open' }).innerHTML = '<but
   afterAll(async () => {
     try {
       await live?.shutdown();
-      await host?.waitGone();
     } finally {
       await host?.stop();
       for (const s of [server, other]) {

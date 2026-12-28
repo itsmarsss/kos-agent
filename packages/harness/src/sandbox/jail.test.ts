@@ -137,7 +137,7 @@ describe("the shell jail", { timeout: 30_000 }, () => {
     expect(p).toContain('(deny network-bind (local ip "*:4317"))');
     expect(p).toContain('(allow file-write* (subpath "/w")');
     expect(kosPorts({ KOS_PORT: "4420" })).toEqual([4420, 4421, 4422, 9225, 4327, 9229]);
-    expect(kosPorts({ KOS_DEVICE_LAN_PORT: "4500", KOS_BROWSER_PORT: "9300", KOS_GOOGLE_PORT: "4400" })).toEqual([4317, 4318, 4500, 9300, 4400, 9229]);
+    expect(kosPorts({ KOS_DEVICE_LAN_PORT: "4500", KOS_GOOGLE_PORT: "4400" })).toEqual([4317, 4318, 4500, 9225, 4400, 9229]);
   });
 
   it("denies reading this boot's write key and KOS's keys, after every allow", () => {

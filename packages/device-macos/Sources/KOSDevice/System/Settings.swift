@@ -8,7 +8,7 @@ import Foundation
 /// protocol that reaches this type, which is what "nothing KOS sends can
 /// change the device's settings" rests on.
 @MainActor
-final class Settings {
+final class Settings: GrantKeeping {
   /// What the default hidden apps are called, for when one is not on this Mac to ask.
   static let knownNames = [
     "com.1password.1password": "1Password",
@@ -83,7 +83,9 @@ final class Settings {
 
   /// A KOS that removed this Mac, or was unpaired here: what it was granted goes.
   func dropGrants(of kos: String) {
-    change { $0.grants.forget(kos: kos) }
+    if !keeper.dropGrants(of: kos) { Log.app.error("the Keychain would not drop the grants of a KOS removed") }
+    // Told either way: the window says what the Keychain would not do.
+    onChange?()
   }
 
   /// A KOS unpaired: nothing of it is kept.

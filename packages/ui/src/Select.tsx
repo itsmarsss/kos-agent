@@ -11,8 +11,7 @@ import {
 import { createPortal } from "react-dom";
 import { AnimatePresence, m } from "motion/react";
 
-import { ChevronDown, MenuMore, ease, float, markChanged, useDismiss } from "@kos/kit";
-import { BOX_SETTLE_MS } from "@kos/shared";
+import { ChevronDown, MenuMore, ease, float, markChanged, pointerMoved, useDismiss } from "@kos/kit";
 import { nudgeInside, panelMargin, place, type Placement } from "./popover.js";
 
 /**
@@ -63,7 +62,11 @@ export function Select({
   const root = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLUListElement>(null);
-  const openedAt = useRef(0);
+  /** Until a click on a row: the next of a run of clicks (`detail`) is still the one on the button. */
+  const unclicked = useRef(true);
+  /** Shut, the list is drawn a moment longer as it leaves, and takes no press then. */
+  const shownNow = useRef(open);
+  shownNow.current = open;
 
   const current = options.find((o) => o.value === value);
 
@@ -100,15 +103,12 @@ export function Select({
     return () => window.removeEventListener("resize", measure);
   }, [open, measure]);
 
+  // On the choice as it opens, and where the choices become others; the same ones in a new array leave it where the keys had it.
+  const chosen = Math.max(0, options.findIndex((o) => o.value === value));
+  const values = JSON.stringify(options.map((o) => o.value));
   useEffect(() => {
-    if (open)
-      setCursor(
-        Math.max(
-          0,
-          options.findIndex((o) => o.value === value),
-        ),
-      );
-  }, [open, options, value]);
+    if (open) setCursor(chosen);
+  }, [open, chosen, values]);
 
   // Closed from the keys, the focus goes back to the button, as a native select's does.
   const done = (): void => {
@@ -134,7 +134,7 @@ export function Select({
         aria-expanded={open}
         disabled={disabled}
         onClick={() => {
-          openedAt.current = performance.now();
+          unclicked.current = true;
           setOpen((v) => !v);
         }}
         onKeyDown={(e) => {
@@ -178,6 +178,11 @@ export function Select({
                   el.focus();
                 }
               }}
+              onClickCapture={(e) => {
+                if (shownNow.current) return;
+                e.preventDefault();
+                e.stopPropagation();
+              }}
               onKeyDown={(e) => {
                 // Its own Escape, not the drawer's or dialog's it sits in as well.
                 if (e.key === "Escape") {
@@ -210,9 +215,14 @@ export function Select({
                     className={`sel-option ${i === cursor ? "is-cursor" : ""} ${
                       opt.value === value ? "is-on" : ""
                     }`}
-                    onMouseEnter={() => setCursor(i)}
-                    // The second click of two on the button, where the menu came over it, picks nothing.
-                    onClick={(e) => (e.detail > 1 && performance.now() - openedAt.current < BOX_SETTLE_MS ? undefined : pick(opt.value))}
+                    // A pointer that is moved, not one the list came or scrolled under: the keys have the cursor then.
+                    onPointerMove={() => pointerMoved() && setCursor(i)}
+                    // The second click of two on the button, however slow, where the menu came over it, picks nothing.
+                    onClick={(e) => {
+                      if (e.detail > 1 && unclicked.current) return;
+                      unclicked.current = false;
+                      pick(opt.value);
+                    }}
                   >
                     <span className="sel-option-label">
                       {opt.icon && <span className="sel-icon" aria-hidden="true">{opt.icon}</span>}

@@ -55,7 +55,7 @@ describe("showing a file in Finder", () => {
     await home;
     root = mkdtempSync(join(tmpdir(), "kos-reveal-"));
     outside = mkdtempSync(join(tmpdir(), "kos-reveal-out-"));
-    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference: stub, chrome: { port: 1, exists: () => false } });
+    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference: stub, chrome: { exists: () => false } });
     mkdirSync(join(root, "projects/garden/beds"), { recursive: true });
     mkdirSync(join(root, "projects/garden/.hidden"), { recursive: true });
     writeFileSync(join(root, "projects/garden/plan.md"), "# Plan");

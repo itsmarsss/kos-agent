@@ -48,7 +48,7 @@ describe("the schedule in the owner's turns", () => {
         return said("Done.");
       },
     };
-    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference, chrome: { port: 1, exists: () => false } });
+    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference, chrome: { exists: () => false } });
     const later = new Date(Date.now() + 2 * 3_600_000);
     const wall = new Intl.DateTimeFormat("sv-SE", { timeZone: kernel.profile.timezone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(later).replace(" ", "T");
     kernel.calendar!.create({ title: "Dentist with Dr Lee", start: wall, end: null }, OWNER);

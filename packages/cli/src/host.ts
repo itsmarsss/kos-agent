@@ -79,6 +79,7 @@ import { tightenKosHome } from "./hygiene.js";
 import { ThreadMirror } from "./threadmirror.js";
 import { pingsOwner, postInPlace, postRun, postSaid, type JobFacts, type PlaceDeps, type SaidDeps } from "./saidpost.js";
 import { claimHandle, type HandleClaim } from "./imessagelock.js";
+import { saveHostKey } from "./hostproof.js";
 import { clearDaemonState, writeDaemonState } from "./state.js";
 import { PortTakenError, portTakenMessage } from "./porttaken.js";
 import { bindRefusal } from "./bind.js";
@@ -447,8 +448,10 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
    */
   const contained = isContained();
   const writeKey = contained ? undefined : randomBytes(32).toString("base64url");
-  const claim = portClaim(options.token ? { token: options.token } : {});
+  const hostKey = randomBytes(32).toString("base64url");
+  const claim = portClaim({ ...(options.token ? { token: options.token } : {}), proof: { key: hostKey, port: options.port } });
   await listenThen(claim.server, options.port, options.host, () => {
+    saveHostKey(options.port, hostKey);
     if (!writeKey) return;
     const keyFile = writeKeyPath(options.port);
     saveWriteKey(keyFile, writeKey);
@@ -834,9 +837,6 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
     },
   });
 
-  // KOS's Chrome answers on 9225; a second KOS on the machine names another port.
-  const browserPort = Number(process.env.KOS_BROWSER_PORT ?? "");
-
 
   // The dashboard's own notifications, to each browser that turned them on (docs/pwa.md).
   // Browsers the owner asked KOS to remember, bound to this token: a new one opens none of them.
@@ -858,7 +858,6 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
     allowedHosts: options.allowedHosts,
     // KOS's own address, however it is reached: the agent's fetches never come back to its API.
     ownHosts,
-    ...(Number.isInteger(browserPort) && browserPort > 0 && browserPort < 65_536 ? { chrome: { port: browserPort } } : {}),
     extraModules: [computer.module],
     features: [{ name: "computer", description: "Use a paired computer: its screen, pointer and keyboard" }],
     ...(notify ? { notify } : {}),

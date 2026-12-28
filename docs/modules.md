@@ -299,7 +299,7 @@ acting asks until the site is trusted, and a script asks every time. Only
 http and https pages open for an agent. What the page says is handed to
 the model between markers that say so.
 
-Chrome runs headless on DevTools port 9225, with its profile in
+Chrome runs headless, spoken to over a pipe, with its profile in
 `.kos/browser-profile` under the workspace, one tab per conversation in a
 window of its own. Settings > Devices > Browser has its window (shown or not), the
 binary, unpacked extension folders (loaded at each start, Google Chrome

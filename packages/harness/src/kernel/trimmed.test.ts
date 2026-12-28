@@ -22,7 +22,7 @@ describe("a chat that outgrows what it keeps", () => {
         return { content: [{ type: "text", text: "Noted." }], stopReason: "end_turn", usage: { inputTokens: 0, outputTokens: 0 }, model: "stub" };
       },
     };
-    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference, chrome: { port: 1, exists: () => false } });
+    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference, chrome: { exists: () => false } });
     kernel.sessions.configure({ maxExchanges: 3 });
   });
 
@@ -86,7 +86,7 @@ describe("a turn that waited past what a chat keeps", () => {
 
   beforeEach(async () => {
     root = mkdtempSync(join(tmpdir(), "kos-trimmed-late-"));
-    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), chrome: { port: 1, exists: () => false } });
+    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), chrome: { exists: () => false } });
     kernel.sessions.configure({ maxExchanges: 2 });
   });
 

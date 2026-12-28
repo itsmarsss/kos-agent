@@ -58,6 +58,10 @@ struct PairingTests {
   @Test func theLocalNetworksCertificateIsHeldToThereAlone() throws {
     let lan = Pairing(deviceId: "d1", address: "https://192.168.1.20:4319", hostKey: "k", deviceKey: Data(), name: "iPhone", pin: "p")
     #expect(try Pairings.moving("d1", to: "https://192.168.1.31:4319", in: [lan]).pin == "p")
-    #expect(try Pairings.moving("d1", to: "https://kos.example.ts.net", in: [lan]).pin == nil)
+    let away = try Pairings.moving("d1", to: "https://kos.example.ts.net", in: [lan])
+    #expect(away.pin == nil)
+    // Held to again on the way back, after a relaunch too.
+    let kept = try JSONDecoder().decode(Pairing.self, from: JSONEncoder().encode(away))
+    #expect(try Pairings.moving("d1", to: "https://192.168.1.20:4319", in: [kept]) == lan)
   }
 }

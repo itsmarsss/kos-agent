@@ -104,9 +104,34 @@ struct RowFadeTests {
 
   @Test func noneWithNoMoreThere() {
     #expect(RowFade.below(offset: 400, box: 200, page: 600, row: 30, strip: 16) == nil)
-    #expect(RowFade.below(offset: 388, box: 200, page: 600, row: 30, strip: 16, edge: 5, blank: 13) == nil)
     #expect(RowFade.above(offset: 0, page: 600, row: 30, strip: 16) == nil)
     #expect(RowFade.below(offset: 0, box: 200, page: 600, row: 0, strip: 16) == nil)
+  }
+
+  /// Over a menu's lines stand controls of other heights: at the top one is whole, fading as one, or gone.
+  @Test func aHeadsControlsAreNeverCut() {
+    let parts = [RowSpan(top: 9, foot: 37), RowSpan(top: 47, foot: 101), RowSpan(top: 111, foot: 133)] + (0..<10).map { RowSpan(top: 150 + 31 * CGFloat($0), foot: 180 + 31 * CGFloat($0)) }
+    for line in stride(from: CGFloat(16), to: 400, by: 3) {
+      for up in [true, false] {
+        let fade = RowFade(crossing: line, up: up, parts: parts, row: 31, strip: 16)
+        // Where the fade ends, in the page: a control's own edge, or the strip where none is crossed.
+        let ends = up ? line - 16 + fade.inner : line + 16 - fade.inner
+        if let part = parts.first(where: { $0.top < line - 0.5 && $0.foot > line + 0.5 }) {
+          #expect(abs(ends - (up ? part.foot : part.top)) < 0.01, "at \(line)")
+        } else {
+          #expect(shows(fade, 17) == 1, "at \(line)")
+          // The chevron takes no press from the whole line that begins there.
+          #expect(fade.reach == 16, "at \(line)")
+        }
+      }
+    }
+  }
+
+  @Test func onlyAPointerThatIsMovedPoints() {
+    var pointer = PointerMoves()
+    // Where the menu found it, still there as a line scrolls under it, moved, and still again.
+    let moved = [60.5, 60, 61.5, 61.5, 62, 62.5].map { pointer.moved(to: CGPoint(x: 40, y: $0)) }
+    #expect(moved == [false, false, true, false, false, true])
   }
 
   @Test func aBoxOfTextIsWholeLines() {
