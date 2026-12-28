@@ -763,7 +763,8 @@ order and sizes held to `menu` in `packages/shared/fixtures/chatpieces.json`.
   the bubble or the ground lit under KOS's words.
   Where Copy is all there is, the mark is Copy itself.
 - **What it holds.** The owner's last: Copy, Edit, Retry. An earlier one:
-  Copy, Edit in new chat. Any while KOS works: Copy. Queued: Copy, Edit, or Copy, Drop. Not
+  Copy, Edit in new chat. Any while KOS works: Copy. Queued: Copy, Edit, Drop; another's, on
+  the dashboard: Copy, Drop. One of files alone has no Copy. Not
   sent: Copy, Edit, Retry. A reply: Copy and, on the dashboard where its turn
   changed something, Undo changes…. A finger's has Select text after Copy.
 - **Edit is in the message box**, under one line, "Editing" or "Editing in a
@@ -775,9 +776,10 @@ order and sizes held to `menu` in `packages/shared/fixtures/chatpieces.json`.
   to a copy of the chat, and this one stays whole; so does the last once
   another message has come after it.
 - **A queued message** edited leaves the queue for the box. The × sends it
-  back to wait, or drops it where the box was emptied. Only one that is not
-  the owner's words to edit (a guest's, another chat's) has Drop, in red, on
-  the dashboard.
+  back to wait as it was, whatever the box had come to; from the press on it
+  is kept on the device until it is sent, sent back or dropped, and is Not
+  sent after a reload or while KOS is away. Drop, in red and last, lets it go
+  at one press. On a device one with files has neither.
 - **The time** heads the menu where it has no room beside the words: under a
   finger, and for the owner's at 640 or narrower. Else it is beside the ⋯.
 - **Refused,** nothing is cut: why is over the box, and the words are an edit
