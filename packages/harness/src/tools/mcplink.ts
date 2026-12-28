@@ -27,16 +27,17 @@ export interface Link {
   gone?: Promise<boolean> | undefined;
 }
 
+/** Its tools, one of each name: the first of two is the tool, for all that goes by the name. */
 async function toolsOf(client: Client, signal: AbortSignal): Promise<Tool[]> {
-  const tools: Tool[] = [];
+  const tools = new Map<string, Tool>();
   let cursor: string | undefined;
   for (let page = 0; page < PAGES_MOST; page++) {
     const listed = await inCall((options) => client.listTools(cursor === undefined ? undefined : { cursor }, { ...options, signal }), COME_UP_MS);
-    tools.push(...listed.tools);
+    for (const tool of listed.tools) if (!tools.has(tool.name)) tools.set(tool.name, tool);
     cursor = listed.nextCursor;
     if (!cursor) break;
   }
-  return tools;
+  return [...tools.values()];
 }
 
 /** Connect and list its tools, inside its own time; nothing is left open when either fails. */

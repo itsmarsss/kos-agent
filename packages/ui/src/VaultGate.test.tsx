@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api, VaultShutError, type McpServerInfo } from "./api.js";
@@ -81,7 +81,7 @@ describe("a save that waits for the vault", () => {
     type(/^Token/, "made-up-token-1");
     press("Save");
     await screen.findByLabelText(/^Passphrase/);
-    press("Safe");
+    fireEvent.click(within(screen.getByRole("group", { name: "read_mail" })).getByRole("button", { name: "Safe" }));
     expect(await screen.findByText("Changed. Press Save again.")).toBeTruthy();
     expect(save).toHaveBeenCalledTimes(1);
   });

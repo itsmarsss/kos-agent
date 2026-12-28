@@ -202,14 +202,59 @@ the sheet; a pasted entry's own `"untrusted": false` stands.
 
 Once added, a server's sheet opens on its tools. From the row's menu, Token
 and tools changes the token, whether what the server says is outside text
-(`untrusted`), and each tool: Asks or Safe (`tools`). All ask until you say
-so. Safe holds for a tool as it was then: described otherwise, or taking
+(`untrusted`), and each tool: Off, Asks or Safe (`tools`). All ask until you
+say so. Safe holds for a tool as it was then: described otherwise, or taking
 other inputs, when KOS next lists the tools, it asks again and reads
-Changed. All ask covers tools the server adds later. A token changed or
+Changed. The chips beside Tools set every tool at once and leave those that
+are off as they are, unless all are; Asks there covers tools the server adds
+later. A token changed or
 deleted on the Secrets page restarts or stops the server at once. Remove
 offers to delete the token too, when no other server or place has it. Plain
 http is allowed, and the form says "Sent unencrypted" for any host but this
 one.
+
+### A tool that is off
+
+KOS is not told of a tool that is off, in any chat, schedule or sub-agent on
+either engine, and a call by its name is refused from the next one on, a
+running turn's too. No Always, Auto or Safe runs it. An ask that waits for it
+lapses when you say yes. The server's row says how many are off.
+
+Off goes by the tool's name as KOS has it, so `Send-Mail` is off where
+`send_mail` is. It stays when the server describes the tool otherwise, drops
+it (the sheet then reads "Not listed now", and offers Off and Asks, as nobody
+can say yes to what it is) or lists it again. A server cannot
+say that it renamed one: the new name is a new tool. So while any tool of a
+server is off, by name or glob, one that is new, or is not as it was when the
+first was turned off, or as the sheet you turned it off in showed it, asks
+until you set it, on a server that is safe whole too, and reads New. It stays New when the last Off goes, however that is: from
+the sheet, by adding the server again, or by an edit you approve. On a server
+that asks anyway it shows no New tag; added again as safe, that server runs the
+tools it listed before and asks for the new ones. A server KOS sees for the
+first time has its first list taken as known. KOS keeps 500 tools of a server;
+past that, each it does not know asks and reads New until you set it, and only
+removing the server ends that. A tool with a name over 256 letters asks until
+you set it too. All ask, a safe server and a safe glob leave an off tool off; only its own Asks or Safe turns it on. Turning a tool
+off drops its Always, so set to Asks again it asks, and an ask of it is not
+asked again from Runs while it is off.
+
+A server added again under its name, from the page or by `kos mcp add`, keeps
+its off tools off, unless the new entry has those tools in its own `tools`.
+Remove it first and it starts clean.
+
+In mcp.json the off tools are listed in `off`, by name or glob, and stand in
+`tools` as `risky`, since a KOS from before Off reads `tools` alone. Such a
+KOS finds the entry changed and waits for your yes, and then asks for those
+tools. If it writes the file, Off is lost: those tools ask from then on, in a
+newer KOS too, until you turn them off again. It does not know which tools are
+New either: from your yes on it runs them unasked on a server that is safe
+whole, one still off or not, and a newer KOS then takes them as known. So set
+each New tool before you go back to an older KOS. An
+edit to `off` by hand waits for your yes like any other.
+
+Off is for the servers in mcp.json. A connected account's tools, a workspace
+module's and KOS's own have none: switch the account, the module or the
+built-in part off.
 
 ### A server that goes and comes back
 

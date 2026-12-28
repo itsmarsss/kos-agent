@@ -1,6 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 
 import { FULL_ACCESS, SERVER_TRUST } from "@kos/shared";
 import type { Tool } from "@modelcontextprotocol/sdk/types.js";
@@ -10,6 +11,7 @@ import type { SecretsRegistry } from "../secrets/secrets.js";
 import { withFileLock } from "../secrets/vaultfs.js";
 import { HomeRecord } from "../store/homerecord.js";
 import { named, parseMcpConfig, readMcpConfig, type McpServerConfig } from "./mcp.js";
+import { judged, settledBy, type Said, type ToolMarks } from "./mcpmarks.js";
 import { pathHint } from "./mcpfolder.js";
 import { hash, toolHash } from "./mcphash.js";
 import { shownEntry } from "./mcpmask.js";
@@ -31,14 +33,12 @@ type Servers = Record<string, McpServerConfig>;
 
 /**
  * An approved entry: its fingerprint, a hash of each part to say what
- * changed, whether the owner has it on, and a hash of each of its safe tools
- * as it was when marked or first seen so.
+ * changed, whether the owner has it on, and what is known of its tools.
  */
-interface Approved {
+interface Approved extends ToolMarks {
   fingerprint: string;
   parts: Record<string, string>;
   on: boolean;
-  safe?: Record<string, string>;
 }
 
 /** A workspace's servers, by name: those approved, the fingerprint of one the owner said no to, and of those there when KOS first looked. */
@@ -122,9 +122,14 @@ function change(root: string, make: (standing: Standing) => void): void {
   });
 }
 
-/** The entry approved as it is; what its safe tools were stays known. */
+const marksOf = ({ safe, listed, fresh, full }: Approved): ToolMarks => ({ ...(safe ? { safe } : {}), ...(listed ? { listed } : {}), ...(fresh ? { fresh } : {}), ...(full ? { full } : {}) });
+const entryOf = ({ fingerprint, parts, on }: Approved): Approved => ({ fingerprint, parts, on });
+/** As it reads back from the file. */
+const asKept = (marks: ToolMarks): unknown => JSON.parse(JSON.stringify(marks));
+
+/** The entry approved as it is; what is known of its tools stays. */
 function approvedAs(name: string, server: McpServerConfig, was: Approved | undefined): Approved {
-  return { fingerprint: serverFingerprint(name, server), parts: partsOf(name, server), on: server.enabled !== false, ...(was?.safe ? { safe: was.safe } : {}) };
+  return { ...was, fingerprint: serverFingerprint(name, server), parts: partsOf(name, server), on: server.enabled !== false };
 }
 
 /** The owner's own word for these entries, from the dashboard or the `kos` command: given before they are written. */
@@ -269,29 +274,37 @@ export class McpGate {
   }
 
   /**
-   * Which of these safe tools are not as they were marked. One seen safe for
-   * the first time is kept as it is now; with the record unreadable none is
-   * known, and all ask.
+   * Which of the tools listed ask though the entry has them safe (mcpmarks.ts),
+   * what is known of them kept. With no record, or one that cannot be read or
+   * written, none is known, and all ask.
    */
-  changedTools(name: string, safe: readonly Tool[]): string[] {
-    if (safe.length === 0) return [];
+  askingTools(name: string, listed: readonly Tool[], isSafe: (tool: string) => boolean, hasOff: boolean): { changed: string[]; fresh: string[] } {
+    const is = named(Object.fromEntries(listed.map((tool) => [tool.name, toolHash(tool)])));
+    const safe = Object.keys(is).filter(isSafe);
+    const judge = (was: Approved | undefined): ReturnType<typeof judged> | undefined => was && judged(marksOf(was), is, safe, hasOff);
     try {
-      const known = named(standingOf(this.deps.workspaceRoot).approved[name]?.safe);
-      const fresh = safe.filter((tool) => known[tool.name] === undefined);
-      this.markTools(name, Object.fromEntries(fresh.map((tool) => [tool.name, toolHash(tool)])));
-      return safe.filter((tool) => known[tool.name] !== undefined && known[tool.name] !== toolHash(tool)).map((tool) => tool.name);
+      const was = standingOf(this.deps.workspaceRoot).approved[name];
+      let found = judge(was);
+      // Worked out again as it is written: another process may have changed the record since.
+      if (was && !isDeepStrictEqual(asKept(found!.marks), asKept(marksOf(was)))) {
+        change(this.deps.workspaceRoot, (standing) => {
+          const now = standing.approved[name];
+          found = judge(now);
+          if (now) standing.approved[name] = { ...entryOf(now), ...found!.marks };
+        });
+      }
+      return found ? { changed: found.changed, fresh: found.fresh } : { changed: safe, fresh: [] };
     } catch (err) {
       this.deps.report(`${name}: what its safe tools were could not be read, so they ask: ${err instanceof Error ? err.message : String(err)}`);
-      return safe.map((tool) => tool.name);
+      return { changed: safe, fresh: [] };
     }
   }
 
-  /** The owner's word that these tools are safe, each as its hash has it. */
-  markTools(name: string, tools: Readonly<Record<string, string>>): void {
-    if (Object.keys(tools).length === 0) return;
+  /** The owner's word on a server's tools. */
+  settle(name: string, said: Said): void {
     change(this.deps.workspaceRoot, (standing) => {
-      const approved = standing.approved[name];
-      if (approved) approved.safe = Object.assign(named(approved.safe), tools);
+      const was = standing.approved[name];
+      if (was) standing.approved[name] = { ...entryOf(was), ...settledBy(marksOf(was), said) };
     });
   }
 

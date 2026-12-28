@@ -198,6 +198,11 @@ describe("a floor per tool", () => {
     });
     expect(config.servers.b!.tools).toEqual({ navigate: "safe", click: "risky" });
   });
+
+  it("takes off over a glob, whatever its place, and a tool's own name over off", () => {
+    const { b } = parseMcpConfig({ servers: { b: { command: "x", risk: "safe", tools: { "*": "safe", delete_draft: "risky", wipe: "off" }, off: ["delete_*", 7] } } }).servers;
+    expect(["delete_all", "delete_draft", "wipe", "read"].map((tool) => floorFor(b!, tool))).toEqual(["off", "risky", "off", "safe"]);
+  });
 });
 
 describe("reloading when the set of servers changes", () => {
