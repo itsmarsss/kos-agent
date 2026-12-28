@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { spawn } from "node:child_process";
 import type { Server } from "node:http";
-import { connect } from "node:net";
+import { connect, createServer as createNetServer, type AddressInfo, type Server as NetServer } from "node:net";
 import { homedir } from "node:os";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
@@ -82,7 +82,7 @@ import { pingsOwner, postInPlace, postRun, postSaid, type JobFacts, type PlaceDe
 import { claimHandle, type HandleClaim } from "./imessagelock.js";
 import { clearDaemonState, writeDaemonState } from "./state.js";
 import { PortTakenError, portTakenMessage } from "./porttaken.js";
-import { bindRefusal } from "./bind.js";
+import { bindRefusal, loopbacksUnder } from "./bind.js";
 import { BootBox, backoffMs, portClaim, restartArgs, restartContained, retryableLogin, startSurface, stopWithin, whenUp } from "./lifecycle.js";
 import { rotateOwnLog } from "./logrotate.js";
 import { logPath, serviceTurnedOff } from "./service.js";
@@ -220,14 +220,38 @@ export function listenThen(server: Server, port: number, host: string, then: () 
       void portTakenMessage(host, port, token).then((message) => reject(new PortTakenError(message)));
     });
     server.listen(port, host, () => {
-      try {
-        then();
-        resolveListen();
-      } catch (err) {
-        reject(err);
-      }
+      holdLoopback(server)
+        .then(then)
+        .then(resolveListen, (err: unknown) => {
+          server.close();
+          reject(err);
+        });
     });
   });
+}
+
+/**
+ * A server on every address of the machine holds loopback by itself as well:
+ * but on Linux, where no other can then have it, another program may listen
+ * there and be dialled in KOS's place. Refused when one already does.
+ */
+async function holdLoopback(server: Server): Promise<void> {
+  if (process.platform === "linux") return;
+  const { address: every, port } = server.address() as AddressInfo;
+  const holds: NetServer[] = [];
+  const letGo = (): void => holds.forEach((h) => h.close());
+  server.once("close", letGo);
+  for (const address of loopbacksUnder(every)) {
+    const hold = createNetServer({ allowHalfOpen: true, noDelay: true }, (socket) => server.emit("connection", socket));
+    try {
+      await new Promise<void>((resolve, reject) => hold.once("error", reject).listen(port, address, resolve));
+    } catch (err) {
+      letGo();
+      if ((err as NodeJS.ErrnoException).code !== "EADDRINUSE") throw err;
+      throw new PortTakenError(`another program holds ${address} at port ${port}, where KOS on ${every} would be dialled; stop it or pick --port`);
+    }
+    holds.push(hold);
+  }
 }
 
 /**

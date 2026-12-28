@@ -1,5 +1,5 @@
 import { createServer } from "node:http";
-import type { AddressInfo } from "node:net";
+import { createServer as createTcpServer, type AddressInfo } from "node:net";
 import { describe, expect, it } from "vitest";
 
 import { hostNamesOf, listenThen } from "./host.js";
@@ -18,6 +18,35 @@ describe("listenThen", () => {
     await listenThen(first, port, "127.0.0.1", () => void kept++);
     expect(kept).toBe(1);
     await new Promise((r) => first.close(r));
+  });
+
+  const tried = (port: number, host: string): Promise<string> =>
+    new Promise((resolve) => {
+      const other = createTcpServer();
+      other.once("error", (err: NodeJS.ErrnoException) => resolve(err.code ?? "error"));
+      other.listen(port, host, () => other.close(() => resolve("held")));
+    });
+
+  it("leaves loopback to no other program when KOS is on every address", async () => {
+    const kos = createServer((req, res) => res.end(req.socket.localAddress));
+    await listenThen(kos, 0, "0.0.0.0", () => undefined);
+    const { port } = kos.address() as AddressInfo;
+    expect(await tried(port, "127.0.0.1")).toBe("EADDRINUSE");
+    expect(await (await fetch(`http://127.0.0.1:${port}`)).text()).toBe("127.0.0.1");
+    kos.closeAllConnections();
+    await new Promise((r) => kos.close(r));
+    expect(await tried(port, "127.0.0.1")).toBe("held");
+  });
+
+  it("does not start half held: another program on loopback refuses every address", async () => {
+    const other = createServer();
+    await new Promise<void>((r) => other.listen(0, "127.0.0.1", r));
+    const { port } = other.address() as AddressInfo;
+    let kept = 0;
+    await expect(listenThen(createServer(), port, "0.0.0.0", () => void kept++)).rejects.toThrow(/another program holds 127\.0\.0\.1|already in use/);
+    expect(kept).toBe(0);
+    await new Promise((r) => other.close(r));
+    expect(await tried(port, "0.0.0.0")).toBe("held");
   });
 });
 

@@ -23,6 +23,11 @@ export function isLocalHost(host: string): boolean {
   return Object.values(networkInterfaces()).some((addrs) => addrs?.some((a) => a.address.toLowerCase() === h));
 }
 
+/** The loopback addresses under an any-address, which another program could still hold for itself. */
+export function loopbacksUnder(host: string): string[] {
+  return host === "0.0.0.0" ? ["127.0.0.1"] : host === "::" ? ["127.0.0.1", "::1"] : [];
+}
+
 /** Where the CLI dials a host bound to `host`: an any-address is reached on loopback. */
 export function dialHost(host: string): string {
   return host === "0.0.0.0" ? "127.0.0.1" : host === "::" ? "::1" : host;
