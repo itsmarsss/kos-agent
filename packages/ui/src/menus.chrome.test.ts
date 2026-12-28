@@ -76,6 +76,8 @@ describe.skipIf(!CHROME)("a menu in a real Chrome", () => {
   const mouse = (type: string, x: number, y: number, clickCount = 0): Promise<unknown> => raw("Input.dispatchMouseEvent", { type, x, y, clickCount, button: type === "mouseMoved" ? "none" : "left" });
   /** The opener pressed at its middle, and the pointer left there. */
   const open = async (): Promise<{ x: number; y: number }> => {
+    // The menu before it gone first: one still fading takes the press.
+    for (let i = 0; i < 50 && (await value(`Boolean(${MENU})`)); i++) await pause(50);
     const at = await value<{ x: number; y: number }>(`(() => { const r = document.querySelector("#root button").getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
     await mouse("mouseMoved", at.x, at.y);
     await mouse("mousePressed", at.x, at.y, 1);
@@ -123,17 +125,16 @@ describe.skipIf(!CHROME)("a menu in a real Chrome", () => {
     await open();
     await key("Enter");
     expect(await value("window.picked")).toBe("5");
-    // Gone before the opener is pressed again: one still fading takes the press.
-    for (let i = 0; i < 50 && (await value(`Boolean(${MENU})`)); i++) await pause(50);
     await open();
     for (let i = 0; i < 20; i++) await key("ArrowDown");
     await key("Enter");
     expect(await value("window.picked")).toBe("25");
     // A pointer that is moved points.
-    const at = await open();
-    await mouse("mouseMoved", at.x, at.y + 3);
+    await open();
+    const row = await value<{ x: number; y: number }>(`(() => { const r = ${MENU}.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+    await mouse("mouseMoved", row.x, row.y);
     await pause(60);
-    expect(await value(`document.elementFromPoint(${at.x}, ${at.y + 3}).closest(".sel-option").classList.contains("is-cursor")`)).toBe(true);
+    expect(await value(`document.elementFromPoint(${row.x}, ${row.y}).closest(".sel-option").classList.contains("is-cursor")`)).toBe(true);
   }, 60_000);
 
   it("stays where it is under a still pointer, and goes on under one moved to its chevron", async () => {
