@@ -1,4 +1,4 @@
-import { CHAT_COMMANDS } from "@kos/shared";
+import { CHAT_COMMANDS, NEW_CHAT_COMMANDS } from "@kos/shared";
 import type { Conversation, ConversationStore } from "./conversations.js";
 
 /**
@@ -45,8 +45,7 @@ export type ChatCommand =
   | { kind: "help" };
 
 const ALIASES: Record<string, ChatCommand["kind"]> = {
-  new: "new",
-  n: "new",
+  ...Object.fromEntries(NEW_CHAT_COMMANDS.map((c) => [c, "new" as const])),
   chats: "list",
   chat: "list",
   ls: "list",
@@ -347,7 +346,7 @@ export function runChatCommand(
       const remaining = conversations.list(userId).filter((c) => ctx.within?.(c) ?? true);
       const next =
         remaining[0] ??
-        conversations.create({ userId, channel, title: "New conversation" });
+        conversations.create({ userId, channel });
       conversations.setActive(channel, userId, next.id);
       return {
         reply: `Archived “${current.title}”. Now on “${next.title}”.`,

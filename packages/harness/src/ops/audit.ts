@@ -144,6 +144,9 @@ export const BY_HOUR_SQL = `SELECT (created_at / 3600000) * 3600000 AS hour,
          FROM audit_log WHERE created_at >= ?
          GROUP BY hour ORDER BY hour`;
 
+/** One chat's calls since a time (`callsSince`): read by `audit_log_at` too, as an index by chat alone would be built over the whole log at an upgrade's first start. */
+export const CALLS_SINCE_SQL = `SELECT * FROM audit_log WHERE created_at >= ? AND conversation_id = ? ORDER BY created_at, id`;
+
 function ensureAuditIndexes(db: Db): void {
   db.exec(`CREATE INDEX IF NOT EXISTS audit_log_run ON audit_log (run_id) WHERE run_id IS NOT NULL`);
   // Calls with no run, by chat and time (how a run from before run ids finds its steps), and by time alone (what ran outside any run).
@@ -270,6 +273,11 @@ export class AuditLog {
    */
   byHour(since: number): HourCount[] {
     return this.db.prepare(BY_HOUR_SQL).all(since) as HourCount[];
+  }
+
+  /** Every call one chat made since a time, oldest first. */
+  callsSince(conversationId: string, since: number): AuditRecord[] {
+    return (this.db.prepare(CALLS_SINCE_SQL).all(since, conversationId) as Row[]).map(toRecord);
   }
 
   /** The newest call's id, 0 before any: a mark to count a run's own calls from. */

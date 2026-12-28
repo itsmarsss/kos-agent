@@ -81,6 +81,8 @@ export interface Chat {
   /** The story of each turn on the go, under the words it is about: one running, and one said meanwhile. */
   stories: Extra[];
   working: boolean;
+  /** KOS showed the chat with a turn running in it, told right after: nothing is offered to ask until it ends. */
+  running?: true;
   /** The words of the turn KOS last took, and when: a turn queued behind another starts its own clock. */
   taken?: { said: string; at: number };
   extras: Extra[];
@@ -238,6 +240,7 @@ export function shown(c: Chat, message: Record<string, unknown>): Chat {
     seat: c.seat + (elsewhere ? 1 : 0),
     title: String(message["title"] ?? "Chrome"),
     outside: message["outside"] === true,
+    running: message["running"] === true ? true : undefined,
     // A KOS from before modes says only whether the chat acts alone.
     mode: parseChatMode(message["mode"]) ?? (message["auto"] === true ? { mode: "auto" } : ASK),
     lines,
@@ -329,6 +332,7 @@ function storied(c: Chat, message: Record<string, unknown>): Chat {
   }
   // That turn is done; one still going, or words still waiting, keep the foot. One that names no words ends them all.
   if (story === null) {
+    c = { ...c, running: undefined };
     if (said === undefined) return { ...c, working: false, stories: [] };
     const stories = c.stories.filter((x) => x.said !== said);
     return { ...c, working: stories.length > 0 || pending(c.sending, c.extras).some((t) => t !== said), stories };

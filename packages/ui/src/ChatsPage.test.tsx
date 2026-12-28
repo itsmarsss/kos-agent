@@ -6,8 +6,9 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { api, UnreadError, type AgentInfo, type ChatEvent, type Conversation } from "./api.js";
 import { chatDrafts, chatFiles, chatRowWords, chatSecrets, ChatsPage, chatUnsent } from "./ChatsPage.js";
 import { clearToasts, ToastHost } from "@kos/kit";
-import { clearProgress, seedProgress } from "./progress.js";
+import { clearProgress, seedProgress, type ProgressEvent } from "./progress.js";
 import { secretsApi } from "./secrets.js";
+import { socket } from "./socket.js";
 
 /**
  * The chat as a screen reader and a keyboard meet it: a log of who said
@@ -506,6 +507,47 @@ describe("a chat row, heard", () => {
   });
 });
 
+describe("an empty chat", () => {
+  const asks = (): number => CHAT_ASKS.dashboard.filter((words) => screen.queryByRole("button", { name: words })).length;
+  let tell: (event: ProgressEvent) => void;
+  beforeEach(() => {
+    vi.spyOn(socket, "watch").mockImplementation((_name, _params, told) => {
+      tell = (event) => (told as (m: unknown) => void)({ event });
+      return () => undefined;
+    });
+    serve(() => ({ events: [] }));
+  });
+  afterEach(() => clearProgress("c1"));
+
+  for (const from of ["dashboard", "discord"])
+    it(`offers nothing to ask once a turn begins in it, on words said ${from === "dashboard" ? "here" : "on another surface"}`, async () => {
+      page();
+      await waitFor(() => expect(asks()).toBe(3), { timeout: 4000 });
+      act(() => tell({ kind: "turn-start", conversationId: "c1", said: "water the plants", from }));
+      expect(await screen.findByText("water the plants")).toBeTruthy();
+      await waitFor(() => expect(asks()).toBe(0));
+      expect(document.querySelector(".chat-empty:not([inert])")).toBeNull();
+    });
+
+  it("offers nothing while the list says a turn is at work, or in a chat that is not KOS's to be asked in", async () => {
+    for (const other of [{ activity: "working" }, { kind: "schedule" }, { kind: "surface", channel: "discord" }, { projectSlug: "garden" }] as Partial<Conversation>[]) {
+      page("c1", [{ ...chat, ...other }]);
+      await waitFor(() => expect(document.querySelector(".chat-empty, .bubble.live"), JSON.stringify(other)).not.toBeNull(), { timeout: 4000 });
+      expect(asks(), JSON.stringify(other)).toBe(0);
+      cleanup();
+    }
+  });
+
+  it("puts the cursor in the box when a thing to ask is pressed", async () => {
+    vi.spyOn(api, "message").mockReturnValue(new Promise(() => undefined));
+    page();
+    const ask = await screen.findByRole("button", { name: CHAT_ASKS.dashboard[0] }, { timeout: 4000 });
+    ask.focus();
+    fireEvent.click(ask);
+    expect(document.activeElement).toBe(screen.getByRole("textbox", { name: /Message Garden/ }));
+  });
+});
+
 describe("a schedule's thread", () => {
   const digest: Conversation = { ...chat, id: "cron:28", title: "School Morning Digest", kind: "schedule" };
 
@@ -540,6 +582,8 @@ describe("a schedule's thread", () => {
     expect(group.getAttribute("aria-expanded")).toBe("true");
     const rows = [...document.querySelectorAll<HTMLAnchorElement>("a.chats-item--job")];
     expect(rows.map((a) => a.getAttribute("href"))).toEqual(["#/chats/cron%3A28"]);
+    // Heard in words, as every chat's row is: not "5m".
+    expect(rows[0]!.getAttribute("aria-label")).toMatch(/^School Morning Digest, .* ago$/);
   });
 });
 

@@ -689,7 +689,7 @@ the window draws it natively, and shows LaTeX as written.
   there at 15/600 with the amber marks beside it, the chat's name at 13
   under it. A state never takes the name's place.
 - **Empty:** the face at 72 and the things to ask, no sentence; out of
-  reach, the face asleep and why (`EmptyChat`).
+  reach, the face asleep, and why only where no header says it (`EmptyChat`).
 - **Type:** the words, the owner's and KOS's and the box's, at 15, line
   1.45; table cells 14; code blocks and table heads 13; chips, notes and
   a mark's count 12. KOS for Mac keeps them in `ChatType`.

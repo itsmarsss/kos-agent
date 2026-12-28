@@ -8,6 +8,8 @@ import { ease } from "./motion.js";
 
 export interface EmptyChatProps {
   link: ChatLink;
+  /** A header or a bar on the same screen says why KOS cannot be asked: it is not said again here. */
+  said?: boolean;
   /** What may be asked here (`CHAT_ASKS`), each sent as it reads; none where the chat is not KOS's to be asked anything in. */
   asks: readonly string[];
   onAsk: (words: string) => void;
@@ -23,11 +25,11 @@ export interface EmptyChatProps {
 /**
  * A chat with nothing in it, the same on every surface: the face and the
  * things to ask, no sentence. Where KOS cannot be asked the face sleeps, and
- * the reason stands where they were. What it shows on each link is
+ * the reason stands where they were if nothing else says it. What it shows on each link is
  * `chatEmpty`'s, held to packages/shared/fixtures/chatpieces.json.
  */
-export function EmptyChat({ link, asks, onAsk, seed, face, mood, ref }: EmptyChatProps): ReactElement {
-  const row = chatEmpty(link);
+export function EmptyChat({ link, said = false, asks, onAsk, seed, face, mood, ref }: EmptyChatProps): ReactElement {
+  const row = chatEmpty(link, said);
   // Left behind by a chat with words in it, it fades, and takes no press.
   const here = useIsPresent();
   const offered = row.asks && asks.length > 0;

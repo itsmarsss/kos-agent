@@ -1718,7 +1718,7 @@ describe("KOS end-to-end flows", () => {
     kernel = await boot(model.inference);
 
     const created = kernel.conversations.create({ userId: "owner" });
-    expect(created.title).toBe("New conversation");
+    expect(created.title).toBe("New chat");
     await kernel.handleMessage("plan the diecast shelf build", {
       sessionId: created.id,
     });

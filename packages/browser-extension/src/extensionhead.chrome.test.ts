@@ -67,17 +67,21 @@ describe.skipIf(!READY)("the side panel's header", () => {
     await until(() => events.some((e) => e.name === "chat.open"));
     await call("chat.show", { conversation: null, title: "Chrome", messages: [], takesChat: true });
     await settles(HEAD, ["KOS", "New chat", ""], "a new chat");
-    // Nothing in it: the face and the things to ask, no sentence. Out of reach, why, and nothing to press.
+    // Nothing in it: the face and the things to ask, no sentence. Out of reach, asleep and nothing to press: why is in the header, and nowhere else.
     const EMPTY_CHAT = `[[...document.querySelectorAll(".thread p, .chat-empty-ask")].map((e) => e.textContent).join("|"), [...document.querySelectorAll(".chat-empty-ask")].map((b) => b.getBoundingClientRect().height), document.querySelectorAll(".chat-empty .blob").length]`;
     const offered = [CHAT_ASKS.chrome.join("|"), CHAT_ASKS.chrome.map(() => CHAT_EMPTY_LOOK.ask.height), 1];
     await settles(EMPTY_CHAT, offered, "the things to ask");
     await shoot("new");
     outOfReach(true);
-    await settles(EMPTY_CHAT, ["Can't reach KOS", [], 1], "empty and out of reach");
+    await settles(EMPTY_CHAT, ["", [], 1], "empty and out of reach");
+    await settles(HEAD, ["Can't reach KOS", "New chat", ""], "why, in the header");
+    expect(await read(`document.querySelector("textarea").placeholder`)).toBe("Message KOS");
     expect(await read(`document.querySelectorAll(".chat-empty .blob--asleep").length`)).toBe(1);
     await shoot("new-away");
     outOfReach(false);
     await settles(EMPTY_CHAT, offered, "back, and empty");
+    // Before the page beside covers the panel: a tab out of sight draws no more frames of a line on its way out.
+    await settles(HEAD, ["KOS", "New chat", ""], "back, in the header");
 
     await openPage(`${site}/beside`);
     await show();
@@ -140,14 +144,22 @@ describe.skipIf(!READY)("the side panel's header", () => {
     await settles(`document.querySelectorAll(".switcher-list .switcher-row").length`, 4, "the chats");
     await settles(`[...document.querySelectorAll(".switcher-list .switcher-row")].map((r) => [r.querySelector(".switcher-when").textContent, r.getBoundingClientRect().height, parseFloat(getComputedStyle(r.querySelector(".switcher-title")).fontSize), parseFloat(getComputedStyle(r.querySelector(".switcher-when")).fontSize)])`, ["6m", "1h", "3h", "2d"].map((age) => [age, CHAT_ROW_LOOK.drop.height, CHAT_ROW_LOOK.drop.name, CHAT_ROW_LOOK.age.size]), "their rows, once open");
     await shoot("chats");
+    // Heard as every chat's row is, in words.
+    expect(await read(`document.querySelectorAll(".switcher-list .switcher-row")[1].getAttribute("aria-label")`)).toBe("Watering schedule, 1h ago");
     await read(`document.querySelector(".chat-head-open").click()`);
 
     // New chat answers with the empty chat, not with words of KOS's about it.
     await read(`document.querySelector('.chat-head-btn[aria-label="New chat"]').click()`);
     await until(() => events.some((e) => e.name === "chat.send" && e.data["text"] === "/new"));
-    await call("chat.show", { conversation: "c9", chat: "c9", title: "New conversation", messages: [], takesChat: true, notice: { text: "Started “New conversation”. This surface is now on it; `/chats` lists the rest.", said: "/new" } });
-    await settles(HEAD, ["KOS", "New conversation", ""], "the chat New chat made");
+    await call("chat.show", { conversation: "c9", chat: "c9", title: "New chat", messages: [], takesChat: true, notice: { text: "Started “New chat”. This surface is now on it; `/chats` lists the rest.", said: "/new" } });
+    await settles(HEAD, ["KOS", "New chat", ""], "the chat New chat made");
     await settles(EMPTY_CHAT, offered, "empty, after New chat");
+    // Shown with a turn running in it, told only after: nothing to ask, until that turn is over.
+    const c9 = { conversation: "c9", chat: "c9", title: "New chat", messages: [], takesChat: true };
+    await call("chat.show", { ...c9, running: true });
+    await settles(EMPTY_CHAT, ["", [], 1], "a turn runs");
+    await call("chat.show", c9);
+    await settles(EMPTY_CHAT, offered, "the turn over");
     await shoot("after-new-chat");
 
     const LONG = "Friday launch checklist for the Northwind release";

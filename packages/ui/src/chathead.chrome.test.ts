@@ -253,7 +253,7 @@ describe.skipIf(!CHROME)("a chat's header on the dashboard, in a real Chrome", (
     }
   }, 120_000);
 
-  it("shows an empty chat as the face and the things to ask, each a finger's, and out of reach the face asleep and why", async () => {
+  it("shows an empty chat as the face and the things to ask, each a finger's, and out of reach the face asleep, why said in the header alone", async () => {
     const look = CHAT_EMPTY_LOOK;
     const read = `(() => {
       const chat = document.querySelector(".chat-empty"), asks = [...chat.querySelectorAll(".chat-empty-ask")], face = chat.querySelector(".blob").getBoundingClientRect();
@@ -268,11 +268,31 @@ describe.skipIf(!CHROME)("a chat's header on the dashboard, in a real Chrome", (
           await show(at, width, as);
           const type = width < 700 ? look.ask.finger : look.ask.size;
           expect(await value(read), `${name} at ${width}`).toEqual({ words: [...CHAT_ASKS.dashboard], sizes: CHAT_ASKS.dashboard.map(() => [look.ask.height, type, look.ask.tap, true]), face: look.face, asleep: false, over: 0, tops: width < 700 ? 3 : 1 });
+          if (route) {
+            // Start keeps the field's right edge, on the choices' line or under it; and no chat is open, so none is drawn so.
+            expect(await value(`(() => { const r = (s) => document.querySelector(s).getBoundingClientRect(); return Math.round(r(".chats-welcome-field").right - r(".chats-welcome-actions > .btn").right); })()`), `Start at ${width}`).toBe(9);
+            expect(await value(`document.querySelectorAll(".chats-item.is-active").length`)).toBe(0);
+          }
           await shoot(`dash-${width}-${name}-${as}`);
           await show({ ...at, down: true }, width, as);
-          expect(await value(read), `${name} at ${width}, out of reach`).toMatchObject({ words: ["Can't reach KOS"], sizes: [], face: look.face, asleep: true, over: 0 });
+          expect(await value(read), `${name} at ${width}, out of reach`).toMatchObject({ words: [], sizes: [], face: look.face, asleep: true, over: 0 });
+          expect(await value(`[document.querySelector(${width < 700 ? '".chat-head"' : '".chats-view-head"'}).innerText.includes("Can't reach KOS"), document.querySelector(".chats-view textarea, .chats-composer textarea").placeholder]`)).toEqual([true, route ? "Start a chat…" : "Message KOS"]);
           await shoot(`dash-${width}-${name}-away-${as}`);
         }
+    // In a narrow pane they wrap in it, whole: the smallest desk, and one a little wider, the list as it is and as wide as it goes.
+    for (const width of [861, 1000])
+      for (const rail of [240, 420])
+        for (const as of SHOTS ? ["dark", "light"] : ["dark"]) {
+          await value(`(localStorage.setItem("kos.chats.rail", "${rail}"), true)`);
+          await show({ route: "/chats/new" }, width, as);
+          expect(await value(`(() => {
+            const pane = document.querySelector(".chats-placeholder").getBoundingClientRect(), asks = [...document.querySelectorAll(".chat-empty-ask")];
+            const list = document.querySelector(".chats-list").getBoundingClientRect().width;
+            return [Math.round(list), asks.length, asks.every((b) => { const r = b.getBoundingClientRect(), words = document.createRange(); words.selectNodeContents(b); const w = words.getBoundingClientRect(); return r.left >= pane.left && r.right <= pane.right && w.left > r.left && w.right < r.right; }), pane.right <= innerWidth];
+          })()`), `${width}, the list ${rail}`).toEqual([rail, 3, true, true]);
+          await shoot(`dash-${width}-landing-rail${rail}-${as}`);
+        }
+    await value(`(localStorage.removeItem("kos.chats.rail"), true)`);
     // Pressed, it is the owner's own words, and the empty chat makes room for them.
     await show({ empty: true }, 380);
     await press(".chat-empty-ask");
