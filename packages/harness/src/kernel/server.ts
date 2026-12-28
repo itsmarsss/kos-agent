@@ -8,6 +8,7 @@ import { basename, extname, join, normalize, relative, resolve, sep } from "node
 
 import { parseHomeLayout,
   CHAT_COMMANDS,
+  DASHBOARD_SENDER,
   messageIdOf,
   messageKey,
 } from "@kos/shared";
@@ -774,8 +775,6 @@ function heardIn(kernel: Kernel, body: Record<string, unknown>): HeardHow | unde
   return { spoken: true, ...(body["duringSession"] === true || kernel.heardOverWork(body["heardAgo"]) ? { duringSession: true } : {}) };
 }
 
-/** Who a message sent from the dashboard is kept under, by its id. */
-const DASHBOARD_SENDER = "dashboard";
 /** The most messages one ask may be about. */
 const STANDINGS_MAX = 50;
 
@@ -2447,7 +2446,7 @@ export async function handleApiRequest(
       return {
         status: 400,
         // Words a Stop took before they were read, or whose chat was deleted, go back as they stood, edited while they waited or not.
-        body: { error: err instanceof Error ? err.message : String(err), ...((err instanceof StoppedUnreadError || err instanceof BindingGoneError) && err.words !== undefined ? { unread: err.words } : {}), ...(err instanceof StoppedUnreadError && err.back ? { back: err.back } : {}) },
+        body: { error: err instanceof Error ? err.message : String(err), ...((err instanceof StoppedUnreadError || err instanceof BindingGoneError) && err.words !== undefined ? { unread: err.words } : {}), ...(err instanceof StoppedUnreadError && err.back ? { back: err.back } : {}), ...(err instanceof BindingGoneError ? { gone: true } : {}) },
       };
     }
   }

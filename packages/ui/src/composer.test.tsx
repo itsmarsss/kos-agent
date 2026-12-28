@@ -6,7 +6,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { grownHeight } from "@kos/kit";
 
 import { useAttachments } from "./Attachments.js";
-import { composerKeyDown, luhn, secretsIn, unsentHome, withoutSecret } from "./composer.js";
+import { luhn, secretsIn, withoutSecret } from "@kos/shared";
+import { composerKeyDown, unsentHome } from "./composer.js";
 import { SecretOffer, useSecretGate, type Offers } from "./SecretOffer.js";
 
 /** The offer with a gate of its own, as a page gives it. */

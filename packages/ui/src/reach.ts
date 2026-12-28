@@ -64,6 +64,22 @@ export function onReach(listener: () => void): () => void {
   };
 }
 
+/** How long until KOS is asked again, where nothing else of the page's asks it. */
+const ASK_AGAIN_MS = 2_000;
+
+/** Settles once KOS answers again, or is worth asking whether it does. */
+export function answering(): Promise<void> {
+  return new Promise((done) => {
+    const over = (): void => {
+      clearTimeout(timer);
+      stop();
+      done();
+    };
+    const timer = setTimeout(over, ASK_AGAIN_MS);
+    const stop = onReach(() => !state.down && over());
+  });
+}
+
 /** The reach, redrawn as it changes. */
 export function useReach(): Reach {
   return useSyncExternalStore(onReach, reach, reach);

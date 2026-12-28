@@ -22,6 +22,12 @@ const FORM = /^[A-Za-z0-9_-]{8,80}$/;
 /** A message's id as a surface sent it; undefined where it is none. */
 export const messageIdOf = (given: unknown): string | undefined => (typeof given === "string" && FORM.test(given) ? given : undefined);
 
+/** An id for a message about to be sent; a page read over a plain line has no `randomUUID`. */
+export const newMessageId = (): string => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
+
+/** Who a message sent from the dashboard is kept under. */
+export const DASHBOARD_SENDER = "dashboard";
+
 /** An id as KOS keeps it: under who sent it, so no surface, device or guest can claim another's. */
 export const messageKey = (sender: string, id: string): string => `${sender}:${id}`;
 

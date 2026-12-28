@@ -15,7 +15,7 @@ import { socket } from "./socket.js";
  */
 
 export type ProgressEvent =
-  | { kind: "turn-start"; conversationId: string; said?: string; from?: string; origin?: MessageOrigin; files?: { name: string; path: string }[]; pendingId?: number; at?: number }
+  | { kind: "turn-start"; conversationId: string; said?: string; from?: string; origin?: MessageOrigin; files?: { name: string; path: string }[]; mid?: string; pendingId?: number; at?: number }
   | {
       kind: "tool-start";
       conversationId: string;
@@ -38,7 +38,7 @@ export type ProgressEvent =
   | { kind: "note"; conversationId: string; text: string }
   | { kind: "congregation"; conversationId: string; members: CongregationMember[] }
   | { kind: "frame"; conversationId: string; tool: string; frameId: number; toolUseId?: string; site?: string }
-  | { kind: "heard"; conversationId: string; said: string; pendingId?: number; from?: string }
+  | { kind: "heard"; conversationId: string; said: string; pendingId?: number; mid?: string; from?: string }
   | { kind: "renamed"; conversationId: string; title: string }
   | { kind: "turn-end"; conversationId: string };
 
@@ -75,7 +75,7 @@ export type LiveStep =
    * What the owner said while the turn ran, where the turn took it in: after
    * the step whose result carried it, as the stored transcript keeps it.
    */
-  | { kind: "said"; text: string; from?: string; pendingId?: number };
+  | { kind: "said"; text: string; from?: string; pendingId?: number; mid?: string };
 
 export interface Live {
   /** Everything so far this turn, oldest first. */
@@ -97,6 +97,8 @@ export interface Live {
   files?: { name: string; path: string }[];
   /** The waiting row the turn's words were, when they waited behind another turn. */
   pendingId?: number;
+  /** The id the turn's words were sent with. */
+  mid?: string;
   /**
    * The turn is over, but what it did is still the only copy on screen.
    *
@@ -179,7 +181,7 @@ function reduce(live: Live, event: ProgressEvent): Live {
     }
 
     case "heard":
-      steps.push({ kind: "said", text: event.said, ...(event.from ? { from: event.from } : {}), ...(event.pendingId !== undefined ? { pendingId: event.pendingId } : {}) });
+      steps.push({ kind: "said", text: event.said, ...(event.from ? { from: event.from } : {}), ...(event.pendingId !== undefined ? { pendingId: event.pendingId } : {}), ...(event.mid !== undefined ? { mid: event.mid } : {}) });
       return { ...live, steps };
 
     case "congregation":
@@ -315,7 +317,6 @@ class ProgressStore {
         // what turns its dot green, and the next poll was up to five seconds off.
         for (const listener of endListeners) listener(id);
       } else if (event.kind === "turn-start") {
-        for (const listener of startListeners) listener(id, event.said);
         this.map = {
           ...this.map,
           [id]: {
@@ -324,6 +325,7 @@ class ProgressStore {
             // When the host says it began: a reconnect replays the turn, and its clock keeps counting from there.
             since: Math.min(Date.now(), event.at ?? Date.now()),
             ...(event.pendingId !== undefined ? { pendingId: event.pendingId } : {}),
+            ...(event.mid !== undefined ? { mid: event.mid } : {}),
             ...(event.said
               ? { said: event.said, ...(event.from ? { from: event.from } : {}), ...(event.origin ? { origin: event.origin } : {}), ...(event.files?.length ? { files: event.files } : {}) }
               : {}),
@@ -364,15 +366,8 @@ const store = new ProgressStore();
 /** Tell the store about work the server says is in flight. */
 /** Told when something finishes on its own, after the turn that started it. */
 const noteListeners = new Set<(conversationId: string, text: string) => void>();
-const startListeners = new Set<(conversationId: string, said?: string) => void>();
 const endListeners = new Set<(conversationId: string) => void>();
 const renameListeners = new Set<(conversationId: string, title: string) => void>();
-
-/** Called when any turn starts, with the conversation it is in and the words it is on. */
-export function onTurnStart(listener: (conversationId: string, said?: string) => void): () => void {
-  startListeners.add(listener);
-  return () => startListeners.delete(listener);
-}
 
 /** Called when any turn ends, with the conversation it was in. */
 export function onTurnEnd(listener: (conversationId: string) => void): () => void {
