@@ -61,3 +61,11 @@ it("sets every tool at once, and leaves the off ones off unless all are", async 
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
   await waitFor(() => expect(change).toHaveBeenCalledWith({ name: "mail", untrusted: false, tools: { read: "risky", send: "risky", wipe: "off" }, allAsk: true }));
 });
+
+it("offers no Safe for a tool the server does not list now, by itself or by All", () => {
+  const offers = [{ name: "send", floor: "off" as const, unlisted: true }, { name: "read", is: "one", floor: "off" as const }];
+  render(<McpServerSheet server={{ ...server("one"), offers }} state="" onClose={() => undefined} onSaved={() => undefined} />);
+  expect(within(screen.getByRole("group", { name: "send" })).getAllByRole("button").map((b) => b.textContent)).toEqual(["Off", "Asks"]);
+  press("All", "Safe");
+  expect(["send", "read"].map(stands)).toEqual(["Asks", "Safe"]);
+});

@@ -10,6 +10,9 @@ import { useVaultGate } from "./VaultGate.js";
 /** What each tool, or all of them, is set to. */
 const FLOORS = [["off", "Off"], ["risky", "Asks"], ["safe", "Safe"]] as const;
 
+/** One the server does not list now cannot be Safe: nobody has seen what it is. */
+const UNLISTED = FLOORS.filter(([floor]) => floor !== "safe");
+
 const FORM_ID = "mcp-server-form";
 
 /** One MCP server's settings: its token, whether what it says is outside text, and which of its tools are off or run without asking. */
@@ -67,7 +70,7 @@ function ServerForm({ server, onBusy, onDone }: { server: McpServerInfo; onBusy:
   const { gate, run, edited } = useVaultGate(failed, "Save");
   const header = useHeader(server.token?.header);
   const form = useRef<HTMLFormElement>(null);
-  const tools = (server.offers ?? []).map((t) => ({ name: t.name, is: t.is, about: t.about, floor: floors[t.name] ?? (allAsk && t.floor !== "off" ? "risky" : t.floor), tag: t.unlisted ? "Not listed now" : floors[t.name] !== undefined ? undefined : t.fresh ? "New" : t.changed ? "Changed" : undefined }));
+  const tools = (server.offers ?? []).map((t) => ({ name: t.name, is: t.is, unlisted: t.unlisted === true, about: t.about, floor: floors[t.name] ?? (allAsk && t.floor !== "off" ? "risky" : t.floor), tag: t.unlisted ? "Not listed now" : floors[t.name] !== undefined ? undefined : t.fresh ? "New" : t.changed ? "Changed" : undefined }));
   const allOff = tools.every((t) => t.floor === "off");
   const first = tools[0]?.floor;
   // One a server that is safe ahead would add runs unasked, so all do not ask yet.
@@ -81,7 +84,7 @@ function ServerForm({ server, onBusy, onDone }: { server: McpServerInfo; onBusy:
   /** Every tool at once. One that is off stays off, unless they all are. */
   const chooseAll = (floor: ToolFloor): void => {
     if (floor !== "safe") setAllAsk(true);
-    choose(Object.fromEntries(tools.map((t) => [t.name, t.floor === "off" && !allOff ? "off" : floor])));
+    choose(Object.fromEntries(tools.map((t) => [t.name, t.floor === "off" && !allOff ? "off" : t.unlisted && floor === "safe" ? "risky" : floor])));
   };
 
   // The token is in no state: the form says when it is typed over.
@@ -140,7 +143,7 @@ function ServerForm({ server, onBusy, onDone }: { server: McpServerInfo; onBusy:
                     {t.tag && <Tag>{t.tag}</Tag>}
                     {t.about && <About text={t.about} />}
                   </span>
-                  <Chips small label={t.name} options={FLOORS} selected={t.floor} onChoose={(floor: ToolFloor) => choose({ ...floors, [t.name]: floor })} />
+                  <Chips small label={t.name} options={t.unlisted ? UNLISTED : FLOORS} selected={t.floor} onChoose={(floor: ToolFloor) => choose({ ...floors, [t.name]: floor })} />
                 </li>
               ))}
             </ul>
