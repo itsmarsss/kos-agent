@@ -54,7 +54,7 @@ describe.each(["api", "sdk"] as const)("a chat's history changed, on the %s engi
           await meanwhile();
           return { content: [{ type: "text", text: "They grow herbs." }], stopReason: "end_turn", usage, model: "stub" };
         }
-        if (says(last).includes("run the risky one")) return { content: [{ type: "tool_use", id: "t1", name: "danger.run", input: {} }], stopReason: "tool_use", usage, model: "stub" };
+        if (last.content.some((b) => b.type === "text" && b.text === "run the risky one")) return { content: [{ type: "tool_use", id: "t1", name: "danger.run", input: {} }], stopReason: "tool_use", usage, model: "stub" };
         const text = await turn(says(last), last.content.flatMap((b) => (b.type === "image" ? [b.data] : [])), req.tools ?? []);
         return { content: [{ type: "text", text }], stopReason: "end_turn", usage, model: "stub" };
       },

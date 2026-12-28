@@ -457,11 +457,12 @@ export class SessionStore {
     const from = part.findIndex((m, i) => part.length - i <= now.length && part.slice(i).every((p, j) => sameMessage(p, now[j]!)));
     if (from < 0 || this.gone(sessionId)) return false;
     const folded = now.slice(0, part.length - from);
-    // At the time of the last message it stands for: stamped now, it would read as said after what follows it.
-    const at = folded.at(-1)!.at;
+    const rest = now.slice(folded.length);
+    // Before what follows it, at the time of the last message it stands for: stamped now, it would read as said after that.
+    const at = rest.length ? folded.at(-1)!.at : this.now();
     this.db.transaction(() => {
       this.putAside(sessionId, "compacted", folded);
-      this.write(sessionId, [...summary.map((m) => ({ ...m, ...(at !== undefined ? { at } : {}) })), ...now.slice(folded.length)]);
+      this.write(sessionId, [...summary.map((m) => ({ ...m, ...(at !== undefined ? { at } : {}) })), ...rest]);
     })();
     return true;
   }
