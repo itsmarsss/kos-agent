@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { CHROME, pause } from "./chromepage.js";
+import { CHROME, pause, underWay } from "./chromepage.js";
 import { CHIP, FIELD, MAIN, SHELL, focused, key, main, named, open, page, press, text, types, until } from "./messageboxrig.js";
 
 /**
@@ -78,11 +78,11 @@ describe.skipIf(!CHROME)("the message box in the dashboard's page, in a real Chr
     await press(".chats-composer textarea");
     await pass(400);
     /** Every frame of a change, as it was painted: the box's height and corners, the field's place in it, and the button's strength. */
-    const frames = (change: string): Promise<{ height: number; radius: number; above: number; below: number; plus: number; button: number; foot: number }[]> =>
+    const frames = (change: string): Promise<{ height: number; radius: number; above: number; below: number; plus: number; button: number; foot: number; at: number }[]> =>
       value(`(async () => {
         const seen = [];
         const look = () => { const box = document.querySelector(".composer-shell"), r = box.getBoundingClientRect(), f = ${FIELD}.getBoundingClientRect(), b = document.querySelector('${MAIN}');
-          seen.push({ height: r.height, radius: Math.min(parseFloat(getComputedStyle(box).borderTopLeftRadius), r.height / 2), above: f.top - r.top, below: r.bottom - f.top - 30, plus: Number(getComputedStyle(document.querySelector(".composer-plus")).opacity), button: Number(getComputedStyle(b).opacity) * Number(getComputedStyle(b.firstElementChild).opacity), foot: r.bottom }); };
+          seen.push({ height: r.height, radius: Math.min(parseFloat(getComputedStyle(box).borderTopLeftRadius), r.height / 2), above: f.top - r.top, below: r.bottom - f.top - 30, plus: Number(getComputedStyle(document.querySelector(".composer-plus")).opacity), button: Number(getComputedStyle(b).opacity) * Number(getComputedStyle(b.firstElementChild).opacity), foot: r.bottom, at: performance.now() }); };
         look();
         ${change};
         for (const end = performance.now() + 420; performance.now() < end;) { await new Promise((r) => requestAnimationFrame(() => setTimeout(r))); look(); }
@@ -92,6 +92,7 @@ describe.skipIf(!CHROME)("the message box in the dashboard's page, in a real Chr
       const seen = await frames(change);
       const moved = seen.map((f) => f.height);
       expect(new Set(moved.map(Math.round)).size, `${what}: ${moved.map(Math.round).join()}`).toBeGreaterThan(3);
+      expect(underWay(seen.map((f) => [f.height, f.at])), `${what}: how long it was on its way`).toBeGreaterThanOrEqual(50);
       for (const f of seen) {
         expect(f.above, `${what}: the words' line under the box's top`).toBeGreaterThanOrEqual(0);
         expect(f.below, `${what}: and over its foot`).toBeGreaterThanOrEqual(0);
@@ -100,8 +101,9 @@ describe.skipIf(!CHROME)("the message box in the dashboard's page, in a real Chr
         // As round as the line's capsule at most, never an oval on the way.
         expect(f.radius, `${what}: ${f.height} tall`).toBeLessThanOrEqual(25.5);
       }
-      const turns = seen.map((f) => f.radius).filter((r, i, all) => i === 0 || Math.abs(r - all[i - 1]!) > 0.01);
+      const turns = seen.filter((f, i) => i === 0 || Math.abs(f.radius - seen[i - 1]!.radius) > 0.01);
       expect(turns.length, `${what}: its corners go with it`).toBeGreaterThan(3);
+      expect(turns.at(-1)!.at - turns[1]!.at, `${what}: how long they did`).toBeGreaterThanOrEqual(50);
       await pass(550);
     }
   }, 60_000);
@@ -179,7 +181,8 @@ describe.skipIf(!CHROME)("the message box in the dashboard's page, in a real Chr
     await pass(600);
     await key("Backspace", { vk: 8 });
     await until("document.querySelector('.composer-in').dataset.lines === '1'");
-    await pass(200);
+    // Real, not moved past: within the half second in which one just come takes no press.
+    await pause(200);
     await press(CHIP);
     await until("!!document.querySelector('.box-menu')");
   }, 30_000);
@@ -191,14 +194,13 @@ describe.skipIf(!CHROME)("the message box in the dashboard's page, in a real Chr
       for (const [i, words] of ["Hello", "Again", "More"].entries()) {
         await types(words);
         await key("Enter", { vk: 13 });
-        // As long as the reply takes.
-        await pass(600);
         await until(`window.CHAT.events.length === ${2 * i + 2} && document.querySelectorAll(".chats-thread .bubble").length >= ${2 * i + 2}`);
       }
       // Past its twelve rows, where the box grows no more, too.
       for (let i = 0; i < 16; i++) {
         await raw("Input.insertText", { text: `Line ${i}\n` });
-        await pass(120);
+        // As typed, while what the reply set moving is still on its way.
+        await pause(120);
       }
       await pass(300);
       const at = await value<{ below: number; over: number }>(`(() => { const t = document.querySelector(".chats-thread"); return { below: Math.round(t.scrollHeight - t.scrollTop - t.clientHeight), over: t.scrollHeight - t.clientHeight }; })()`);

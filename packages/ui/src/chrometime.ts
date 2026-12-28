@@ -2,9 +2,13 @@
  * A page's time, moved on by the test (`*.chrome.test.ts`). The timeouts and
  * intervals the dashboard sets, and what its Date says, go by this clock,
  * which runs as the real one does and can be put forward: `__pass(ms)` lets
- * `ms` go by at once, each timer due by then going off at its own time and in
- * order, and then waits until the page is at rest, what is on its way there
- * run on to its end. Outside of it transitions and frames come as they really
+ * at least `ms` go by at once, each timer due by then going off at its own
+ * time and in order, and then waits until the page is at rest, what is on its
+ * way there run on to its end. At least: before and after, each frame in which
+ * something still moves takes the clock 100 ms further. So it is right for
+ * "has ended" and for "never comes", and wrong for what is done soon after
+ * something, within a limit or while it moves, and for what the browser times
+ * itself (its long press, its own Back): those wait in real time. Outside of it transitions and frames come as they really
  * do, so a test that watches a move sees it as it is.
  * Test-only: nothing in the dashboard imports it.
  */

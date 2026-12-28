@@ -124,7 +124,7 @@ describe.skipIf(!CHROME)("the list pages on a phone, in a real Chrome", () => {
     if (out.exceptionDetails) throw new Error(out.exceptionDetails.exception?.description ?? "the page threw");
     return out.result.value;
   };
-  /** `ms` of the page's own time gone by, and the page at rest after it. */
+  /** At least `ms` of the page's own time gone by, and the page at rest after it. */
   const pass = (ms: number): Promise<void> => value(`window.__pass(${ms})`);
   const until = async (expression: string, what: string): Promise<void> => {
     for (const end = Date.now() + BOUND_MS; !(await value<boolean>(expression).catch(() => false)); await pause(LOOK_MS)) if (Date.now() >= end) throw new Error(`${what} did not happen`);
@@ -148,7 +148,8 @@ describe.skipIf(!CHROME)("the list pages on a phone, in a real Chrome", () => {
   const tap = async (sel: string, nth = 0, hold = 40): Promise<void> => {
     const at = await pointAt(sel, nth);
     await touch("touchStart", at.x, at.y);
-    await (hold > 100 ? pass(hold) : pause(hold));
+    // Real, however long: Chrome's own long press goes by the real clock, and one held past it is no tap as it lifts.
+    await pause(hold);
     await touch("touchEnd", at.x, at.y);
   };
   const ROWS = ".list-rows:not(.list-rows--fold) > .list-row [data-row-main]";
@@ -212,7 +213,8 @@ describe.skipIf(!CHROME)("the list pages on a phone, in a real Chrome", () => {
             await raw("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
           } else await value("history.back()");
           await arrives(SETTLED_LIST, "the list again");
-          // Not shut and then opened again by the address under it.
+          // Not shut and then opened again by the address under it, which the browser says when it will.
+          await pause(100);
           await pass(500);
           expect(await value("location.hash")).toBe("#/history");
           expect(await value("!!document.querySelector('.list-pane')")).toBe(false);
@@ -334,6 +336,9 @@ describe.skipIf(!CHROME)("the list pages on a phone, in a real Chrome", () => {
         expect(await value("!!document.querySelector('.list-pane')")).toBe(false);
         await tap(".list-row[data-row-id='recap'] [data-row-main]");
         await until(`document.querySelector(".list-bulk-count")?.textContent === "2 blobs chosen"`, "a tap choosing while choosing");
+        // The row held is tapped again: its long press is over, and holds back no tap.
+        await tap(".list-row[data-row-id='price-watch'] [data-row-main]");
+        await until(`document.querySelector(".list-bulk-count")?.textContent === "1 blob chosen"`, "a tap on the row held");
         await tap(".list-bulk button[aria-label='Clear the choice']");
         await until(`!document.querySelector(".list-bulk")`, "the choice cleared");
         await tap(".list-row[data-row-id='recap'] .list-row-lead");

@@ -21,6 +21,17 @@ const BOUND_MS = 20_000;
 const LOOK_MS = 10;
 export const pause = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
+/**
+ * How long a move was seen under way, in ms, of what was read of it, each as
+ * [where, when]: from the first to the last that is neither where it began
+ * nor where it ended. Frames come as fast as they are drawn here, so how many
+ * there were says nothing of how long it took.
+ */
+export function underWay(read: readonly (readonly [number, number])[]): number {
+  const between = read.filter(([where]) => Math.abs(where - read[0]![0]) > 0.5 && Math.abs(where - read.at(-1)![0]) > 0.5);
+  return between.length ? between.at(-1)![1] - between[0]![1] : 0;
+}
+
 /** A stylesheet or SVG imported `?raw` is its text, as Vite gives it. */
 const rawText: Plugin = {
   name: "raw",
@@ -56,7 +67,7 @@ export interface ChromePage {
   raw(method: string, params?: Record<string, unknown>): Promise<Record<string, unknown>>;
   /** What an expression is in the page, waited for if it is a promise. */
   value<T>(expression: string): Promise<T>;
-  /** `ms` of the page's own time gone by, and the page at rest after it. */
+  /** At least `ms` of the page's own time gone by, and the page at rest after it: never for "soon after" (chrometime.ts). */
   pass(ms: number): Promise<void>;
   /** Until an expression is true in the page; one that throws is not yet. */
   until(expression: string, what?: string): Promise<void>;

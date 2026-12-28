@@ -131,7 +131,7 @@ describe.skipIf(!CHROME)("a chat's header on the dashboard, in a real Chrome", (
     if (out.exceptionDetails) throw new Error(out.exceptionDetails.exception?.description ?? "the page threw");
     return out.result.value;
   };
-  /** `ms` of the page's own time gone by, and the page at rest after it. */
+  /** At least `ms` of the page's own time gone by, and the page at rest after it. */
   const pass = (ms: number): Promise<void> => value(`window.__pass(${ms})`);
   const until = async (expression: string): Promise<void> => {
     for (const end = Date.now() + BOUND_MS; Date.now() < end; await pause(LOOK_MS)) if (await value<boolean>(expression).catch(() => false)) return;

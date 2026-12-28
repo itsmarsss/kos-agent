@@ -44,7 +44,7 @@ describe.skipIf(!CHROME)("the dashboard's frame, in a real Chrome", () => {
     const held = await value<MenuAt>(MENU);
     await touch(end, x1, y + fall);
     // The browser's own Back, were the swipe its own, is no timer of the page's: it has this long to leave.
-    await pause(300);
+    await pause(500);
     await pass(500);
     return { held, after: await value<MenuAt>(MENU) };
   };

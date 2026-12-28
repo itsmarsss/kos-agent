@@ -28,9 +28,10 @@ describe.skipIf(!CHROME)("How wide a list page is, in a real Chrome", () => {
 
   it("fills the same frame with every tab of Settings", async () => {
     for (const tab of SETTINGS) {
-      await settings(1280, tab);
       for (const width of [1280, 1512, 1700, 1920]) {
-        await raw("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: false });
+        // Opened at the narrowest and the widest, and resized between them.
+        if (width === 1280 || width === 1920) await settings(width, tab);
+        else await raw("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: false });
         await still();
         const at = await value<{ bar: Box; rail: Box; room: Box; cards: Box[]; wide: number }>(`(() => {
           const box = (e) => e.getBoundingClientRect().toJSON();

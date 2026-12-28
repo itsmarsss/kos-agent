@@ -53,6 +53,8 @@ describe.skipIf(!CHROME)("the message box in the dashboard's page, in a real Chr
     await hears("and the ferns");
     await key("Escape");
     expect([await text(), await main()]).toEqual(["and the ferns", "send"]);
+    await pass(3_000);
+    expect(await value("window.posted.some(([path]) => path === '/api/message')")).toBe(false);
   }, 60_000);
 
   it("draws the voice the browser hears, syllable by syllable, and lets the microphone go with the last words", async () => {

@@ -145,7 +145,7 @@ describe.skipIf(!CHROME)("the message box in a real Chrome", () => {
     if (out.exceptionDetails) throw new Error(out.exceptionDetails.exception?.description ?? "the page threw");
     return out.result.value;
   };
-  /** `ms` of the page's own time gone by, and the page at rest after it. */
+  /** At least `ms` of the page's own time gone by, and the page at rest after it. */
   const pass = (ms: number): Promise<void> => value(`window.__pass(${ms})`);
   const show = async (surface: "dash" | "chrome", width: number, finger: boolean, theme = "dark", zoom = 100): Promise<void> => {
     await raw("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: finger });

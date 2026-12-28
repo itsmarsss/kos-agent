@@ -361,11 +361,12 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
       expect(at).not.toBeNull();
       const before = await value<string>("location.hash");
       await touch("touchStart", at!.x, at!.y);
-      await pass(700);
+      // Real: Chrome's own long press comes meanwhile, so the lift makes no click.
+      await pause(700);
       await touch("touchEnd", at!.x, at!.y);
       // Read at once, and pressed at once: a finger that taps a row of the menu a moment after it lifts chooses that row. It is
       // never let through to the row under the menu, and never taken for the lift's own click.
-      await pass(60);
+      await pause(60);
       const menu = await items();
       expect(menu[0]).toMatch(/^Open/);
       expect(menu.length).toBeGreaterThan(1);
@@ -382,11 +383,19 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
         expect(await value<number>(`document.querySelectorAll(".list-row.is-chosen, .list-bulk").length`)).toBeGreaterThan(0);
         // Chosen, not opened: the press went to the menu's row, not through it.
         expect(await value<string>("location.hash + '|' + document.querySelectorAll('.list-pane, .drawer, .term').length")).toBe(`${before}|0`);
+        // Its long press is over: the next tap on the same row is not held back, and unticks it.
+        const held = (await middle(selector))!;
+        await touch("touchStart", held.x, held.y);
+        await pause(40);
+        await touch("touchEnd", held.x, held.y);
+        await pass(500);
+        expect(await value<number>(`document.querySelectorAll(".list-row.is-chosen").length`)).toBe(0);
         return;
       }
-      await pass(340);
-      // The page afresh, its menu gone: a tap on the same row opens it.
-      await show(route);
+      // Its menu put away, on the same page: a tap on the same row opens it.
+      await raw("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+      await raw("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+      await pass(500);
       expect(await items()).toEqual([]);
       const again = (await middle(selector))!;
       await touch("touchStart", again.x, again.y);

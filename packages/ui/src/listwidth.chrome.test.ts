@@ -2,7 +2,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { CHROME } from "./chromepage.js";
+import { CHROME, underWay } from "./chromepage.js";
 import { type Box, GUTTER, ROOM, SHOTS, boxes, during, nameOf, near, open, page, press, rowTop, shoot, still } from "./listwidthrig.js";
 
 /**
@@ -97,13 +97,14 @@ describe.skipIf(!CHROME)("How wide a list page is, in a real Chrome", () => {
       const at = p.name === "projects" ? 9 : 6;
       const id = await nameOf(p.opens!(at));
       const from = await rowTop(id);
-      const read = `[document.querySelector(".list-col").getBoundingClientRect().width, document.querySelector('.list-col [data-row-id=${JSON.stringify(id)}]').getBoundingClientRect().top]`;
-      const frames = await during<[number, number]>(`${p.opens!(at)}.click()`, read);
+      const read = `[document.querySelector(".list-col").getBoundingClientRect().width, document.querySelector('.list-col [data-row-id=${JSON.stringify(id)}]').getBoundingClientRect().top, performance.now()]`;
+      const frames = await during<[number, number, number]>(`${p.opens!(at)}.click()`, read);
       const widths = frames.map(([w]) => Math.round(w));
       expect(new Set(widths).size, `${p.name}'s list moves`).toBeGreaterThan(3);
+      expect(underWay(frames.map(([w, , when]) => [w, when])), `how long ${p.name}'s list was on its way`).toBeGreaterThanOrEqual(50);
       expect([...widths].sort((a, b) => b - a), `${p.name}'s list only narrows`).toEqual(widths);
       for (const [, top] of frames) expect(Math.abs(top - from), `${p.name}'s row moved to ${top} from ${from}`).toBeLessThanOrEqual(1.5);
-      const other = await during<[number, number]>(`${p.opens!(at + 1)}.click()`, read);
+      const other = await during<[number, number, number]>(`${p.opens!(at + 1)}.click()`, read);
       expect(new Set(other.map(([w]) => Math.round(w))).size, `${p.name}'s list at a swap`).toBe(1);
       expect(new Set(other.map(([, top]) => Math.round(top))).size, `${p.name}'s row at a swap`).toBe(1);
     }
@@ -293,12 +294,13 @@ describe.skipIf(!CHROME)("How wide a list page is, in a real Chrome", () => {
   it("keeps the pane until its room has shut, the toasts moving with it, never over it", async () => {
     await open(1512, "/runs");
     await value(`(() => { const t = document.querySelector(".kos-toasts") ?? document.body.appendChild(Object.assign(document.createElement("div"), { className: "kos-toasts" })); window.TOASTS = t; return true; })()`);
-    const read = `[Math.round(document.querySelector(".list-aside").getBoundingClientRect().width), document.querySelectorAll(".list-pane").length, TOASTS.getBoundingClientRect().right, document.querySelector(".list-aside").getBoundingClientRect().left]`;
+    const read = `[Math.round(document.querySelector(".list-aside").getBoundingClientRect().width), document.querySelectorAll(".list-pane").length, TOASTS.getBoundingClientRect().right, document.querySelector(".list-aside").getBoundingClientRect().left, performance.now()]`;
     const moves = { open: `${row(2)}.click()`, shut: `document.querySelector(".pane-head-close").click()` };
     for (const [name, act] of Object.entries(moves)) {
       const frames = await during<number[]>(act, read);
       const partly = frames.filter(([w]) => w! > 0 && w! < 400);
       expect(partly.length, `${name}: the room by degrees`).toBeGreaterThan(3);
+      expect(partly.at(-1)![4]! - partly[0]![4]!, `${name}: how long the room took`).toBeGreaterThanOrEqual(50);
       for (const [w, panes, toast, room] of partly) {
         expect(panes, `${name}: the pane while its room is ${w}`).toBe(1);
         expect(toast! - room!, `${name}: the toasts over the pane's room at ${w}`).toBeLessThanOrEqual(24);
