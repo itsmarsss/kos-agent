@@ -6,9 +6,11 @@ import { BaseSequencer, type TestSpecification, type Vitest } from "vitest/node"
 const TIMES = JSON.parse(readFileSync(new URL("./times.json", import.meta.url), "utf8")) as Record<string, number>;
 /** What starting a file's worker, its environment and its imports cost. */
 const START = 0.8;
-/** What a file with no recorded time is taken to need: only those over a second are recorded, and one that starts a Chrome is seldom quicker. */
+const drivesChrome = (path: string): boolean => path.includes(".chrome.test.");
+const chromeTimes = Object.entries(TIMES).filter(([path]) => drivesChrome(path)).map(([, seconds]) => seconds).sort((a, b) => a - b);
+/** What a file with no recorded time is taken to need: only those over a second are recorded, so one that starts no Chrome is quick; one that does, as long as the middle one of its kind. */
 const UNLISTED = 0.5;
-const UNLISTED_CHROME = 10;
+const UNLISTED_CHROME = chromeTimes[Math.floor(chromeTimes.length / 2)] ?? 10;
 
 /**
  * Splits a sharded run (`vitest run --shard=2/4`) by recorded time rather than
@@ -43,7 +45,7 @@ export default class ByTime extends BaseSequencer {
 
   private seconds(file: TestSpecification): number {
     const path = this.path(file);
-    return TIMES[path] ?? (path.includes(".chrome.test.") ? UNLISTED_CHROME : UNLISTED);
+    return TIMES[path] ?? (drivesChrome(path) ? UNLISTED_CHROME : UNLISTED);
   }
 
   private path(file: TestSpecification): string {

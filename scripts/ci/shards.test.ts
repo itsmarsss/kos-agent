@@ -33,6 +33,15 @@ describe("the split of the test files over the shards", () => {
     expect(shards.map((files) => files.length)).toEqual([2, 2, 2, 2]);
   });
 
+  it("takes a Chrome file it has no time for to need as long as the middle one it has", async () => {
+    const chrome = Object.keys(recorded).filter((path) => path.includes(".chrome.")).sort((a, b) => recorded[a]! - recorded[b]!);
+    const vitest = { config: { root: "/repo", shard: { index: 1, count: 2 } } } as unknown as Vitest;
+    const added = "packages/new/src/added.chrome.test.ts";
+    const longestFirst = await new ByTime(vitest).sort([added, ...chrome].map((path) => ({ moduleId: `/repo/${path}` }) as TestSpecification));
+    const place = (path: string) => longestFirst.findIndex((file) => file.moduleId.endsWith(path));
+    expect(Math.abs(place(added) - place(chrome[Math.floor(chrome.length / 2)]!))).toBe(1);
+  });
+
   it("does not miss a recorded file that is gone", async () => {
     const paths = Object.keys(recorded).slice(1);
     expect((await split(paths, 3)).flat().sort()).toEqual([...paths].sort());
