@@ -85,6 +85,7 @@ export function connectChannel(
       });
     },
     // A turn running or queued where the message is going: the surface says "queued".
+    claim: (ctx) => kernel.sent.claim(ctx.mid),
     isBusy: (ctx) => kernel.laneDepth(conversationOf(ctx)) > 0,
     // A chat in Auto says so on its story too, as its answer does.
     isAuto: (ctx) => kernel.chatMode(conversationOf(ctx)).mode === "auto",
@@ -96,7 +97,7 @@ export function connectChannel(
     handleTurn: async (ctx) => {
       // The kernel owns conversation resolution and the /new, /chats, /switch
       // verbs, so every adapter behaves the same without implementing any of it.
-      const res = await kernel.handleChannelTurn({
+      const turn = (): ReturnType<Kernel["handleChannelTurn"]> => kernel.handleChannelTurn({
         text: ctx.text,
         userId: ctx.userId,
         channel: ctx.channel,
@@ -117,8 +118,10 @@ export function connectChannel(
         ...(ctx.late ? { late: true } : {}),
         ...(ctx.sentAt !== undefined ? { sentAt: ctx.sentAt } : {}),
         ...(ctx.missed?.length ? { missed: ctx.missed } : {}),
+        ...(ctx.mid !== undefined ? { mid: ctx.mid } : {}),
         ...(adapter.contained ? { contained: true } : {}),
       });
+      const res = await (ctx.mid !== undefined ? kernel.sent.through(ctx.mid, turn) : turn());
       // The owner asked from this surface and the answer lands on it, so
       // the thread is read as far as they are concerned.
       kernel.conversations.markRead(res.conversationId);

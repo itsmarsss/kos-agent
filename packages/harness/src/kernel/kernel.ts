@@ -27,7 +27,7 @@ import { SeenPages } from "./seen.js";
 import { CallTimer } from "./calltimer.js";
 import { toolUse, turnStop } from "./caller.js";
 import { ChatModes } from "./chatmodes.js";
-import { ownerLinesIn } from "./transcript.js";
+import { conversationEvents, ownerLinesIn } from "./transcript.js";
 
 /** KOS's browser tools: they act on the caller's tab and share its site trust. */
 const BROWSER_PREFIX = "browser.";
@@ -143,6 +143,7 @@ import { parseRates, RATES_KEY, SpendStore } from "../ops/spend.js";
 import { BuildRegistry } from "../builds/registry.js";
 import { sitesBaseUrl } from "../sites/server.js";
 import { PendingMessages, type PendingFlags, type PendingMessage } from "./pending.js";
+import { SentMessages } from "./sent.js";
 import { applyModelSettings, MODEL_SETTINGS_KEY, parseModelSettings, type ModelSettings } from "../models/settings.js";
 import { SettingsStore } from "../store/settings.js";
 import { ModuleLoader, type KosModule, type LoadReport } from "../modules/loader.js";
@@ -218,7 +219,7 @@ import { OVERHEARD_BLOCK, OVERHEARD_SHORT, type HeardWords, type OwnerWords } fr
 import { replyLine } from "./voice.js";
 import { noOwnBrowserNote, pairedNote } from "./where.js";
 import { keepFile, readFile as readWorkspaceFile } from "./files.js";
-import { ASK, MODE_WORDS, UNCHANGED, liveMode, modeLabel, bodyHexOf, channelNamesIn, drawingOf, faceSvg, fileRef, pathsIn, isDrawnTheme, isThemeMode, KOS_SEED, lookOf, summarizeAction, tokenRule, type ArtifactEdit, type ChatMode, type DashboardTheme, type DrawnTheme, type FaceDrawing, type FaceSpec, type ActionHome, type FileHome, type HtmlPage, type TaintSource, type ThemeMode, taintLine, type BrowsingGrant, effectivePick, isModelId, parseModelPick, type EngineChoice, type ModelPick } from "@kos/shared";
+import { ASK, MODE_WORDS, UNCHANGED, liveMode, modeLabel, bodyHexOf, channelNamesIn, drawingOf, faceSvg, fileRef, pathsIn, isDrawnTheme, isThemeMode, KOS_SEED, lookOf, summarizeAction, tokenRule, type ArtifactEdit, type ChatMode, type DashboardTheme, type DrawnTheme, type FaceDrawing, type FaceSpec, type ActionHome, type FileHome, type HtmlPage, type TaintSource, type ThemeMode, taintLine, type BrowsingGrant, effectivePick, isModelId, parseModelPick, type EngineChoice, type ModelPick, type HadMessage } from "@kos/shared";
 import { facePng } from "../files/facepng.js";
 import { assertFits, attachmentBlocks, readAttachments, type Attachment, type KeptFile } from "./attachments.js";
 import { type Profile } from "./profile.js";
@@ -293,6 +294,8 @@ export interface HandleResult {
   dropped?: boolean;
   /** The turn that ran, when one did: what its calls are recorded under. */
   turnId?: string;
+  /** KOS had this message already, by its id: how it stands, and nothing was run. */
+  repeat?: HadMessage;
 }
 
 /** How a turn that answered "waiting on you" ended: with its reply, or stopped short of it, and why. */
@@ -546,7 +549,7 @@ export function unreadNote(said: string, how: "stopped" | "shut"): string {
 
 /** Who a waiting message's turn is to the fences, kept with it so a restart runs it as that. */
 function flagsOf(opts: PendingFlags): PendingFlags {
-  const keys = ["owner", "attended", "origin", "channel", "grant", "allow", "guest", "guested", "room", "members", "context", "contextRides", "contextTaint", "quote", "roomTalk", "spoken", "duringSession", "via", "from", "trail", "maxIterations", "guestFiles", "sentAt", "tainted", "replyNote"] as const;
+  const keys = ["owner", "attended", "origin", "channel", "grant", "allow", "guest", "guested", "room", "members", "context", "contextRides", "contextTaint", "quote", "roomTalk", "spoken", "duringSession", "via", "from", "trail", "maxIterations", "guestFiles", "sentAt", "tainted", "replyNote", "mid"] as const;
   return Object.fromEntries(keys.filter((k) => opts[k] !== undefined).map((k) => [k, opts[k]])) as PendingFlags;
 }
 
@@ -645,6 +648,8 @@ export class Kernel {
   readonly crons: CronStore;
   readonly spend: SpendStore;
   readonly pending: PendingMessages;
+  /** The messages KOS has, by the id each was sent with. */
+  readonly sent: SentMessages;
   readonly builds: BuildRegistry;
   readonly audit: AuditLog;
   readonly runs: RunsLog;
@@ -883,6 +888,7 @@ export class Kernel {
     crons: CronStore;
     spend: SpendStore;
     pending: PendingMessages;
+    sent: SentMessages;
     builds: BuildRegistry;
     audit: AuditLog;
     runs: RunsLog;
@@ -1042,6 +1048,7 @@ export class Kernel {
     });
     this.spend = args.spend;
     this.pending = args.pending;
+    this.sent = args.sent;
     this.builds = args.builds;
     this.audit = args.audit;
     this.runs = args.runs;
@@ -1367,6 +1374,8 @@ export class Kernel {
       guested?: GuestOrigin;
       /** When the surface says it was sent, in ms, kept if it waits so a restart judges its age by it. */
       sentAt?: number;
+      /** The id it was sent with, under who sent it: claimed by the door it came through, and kept with the words. */
+      mid?: string;
       /**
        * An aside (/btw): answer with this conversation's history as context,
        * but record nothing into it. Pair with noSession and a sessionId of
@@ -1393,6 +1402,7 @@ export class Kernel {
     const userId = opts.userId ?? this.profile.ownerId;
     const sessionId = opts.sessionId ?? noChatId(userId);
     this.assertChat(sessionId, opts);
+    if (opts.mid !== undefined) this.sent.went(opts.mid, sessionId);
     /*
      * A secret's value pasted into a message is masked before anything keeps
      * it, sends it to a model or shows it back: the stored words, the model
@@ -1576,6 +1586,8 @@ export class Kernel {
       replayed?: boolean;
       /** The waiting row these words were, when they waited. */
       pendingId?: number;
+      /** The id these words were sent with, under who sent them. */
+      mid?: string;
       /** The taint of the turn passing this work on, shared. */
       taint?: Taint;
       /** What the turn this carries on had read that the owner did not write. */
@@ -1656,6 +1668,7 @@ export class Kernel {
         kind: "turn-start",
         conversationId: sessionId,
         ...(opts.pendingId !== undefined ? { pendingId: opts.pendingId } : {}),
+        ...(opts.mid !== undefined ? { mid: opts.mid } : {}),
         ...(opts.origin !== "system" && text.trim()
           ? {
               said: text,
@@ -1913,11 +1926,12 @@ export class Kernel {
         let before = 0;
         // When this turn's opening words were stored, to find them again at its end.
         let openedAt: number | undefined;
+        const byId = opts.mid !== undefined ? { mid: opts.mid } : {};
         if (useSession) {
           const prior = this.sessions.historyForPrompt(sessionId);
           before = prior.length;
           // Sent with big old results set aside; kept as it was.
-          input = [...((await untilAborted(this.shelved(prior), stop.signal)) ?? prior), { role: "user", content: sentContent, ...(origin ? { origin } : {}) }];
+          input = [...((await untilAborted(this.shelved(prior), stop.signal)) ?? prior), { role: "user", content: sentContent, ...(origin ? { origin } : {}), ...byId }];
           // Written before the model is asked anything.
           //
           // Recorded only at the end, what the owner said existed nowhere but
@@ -1927,8 +1941,10 @@ export class Kernel {
           // What the owner said, without the context this turn recalled.
           openedAt = this.sessions.record(sessionId, [
             ...prior,
-            { role: "user", content: userContent, ...(origin ? { origin } : {}) },
+            { role: "user", content: userContent, ...(origin ? { origin } : {}), ...byId },
           ]).at(-1)?.at;
+          // In the chat, it is had whatever comes: a restart from here on never has it sent again.
+          if (opts.mid !== undefined) this.sent.stands(opts.mid, "running");
           this.conversations.touch(
             sessionId,
             ...(opts.origin === "system" ? [] : [text]),
@@ -2905,10 +2921,11 @@ export class Kernel {
       const where = row.flags?.contextRides ? row.flags.context : undefined;
       // The surface rides too, so the chat says where they were said, live and once kept.
       const via = w.channel && w.channel !== "dashboard" ? w.channel : undefined;
-      words.push({ text: row.text, ...(where ? { where } : {}), ...(via ? { via } : {}), ...(overheard ? { overheard: true } : {}) });
+      words.push({ text: row.text, ...(where ? { where } : {}), ...(via ? { via } : {}), ...(overheard ? { overheard: true } : {}), ...(row.flags?.mid ? { mid: row.flags.mid } : {}) });
+      if (row.flags?.mid) this.sent.stands(row.flags.mid, "hearing");
       w.taken("heard");
       // Shown where the chat is mirrored, as the owner's, where the turn heard them.
-      this.progress.emit({ kind: "heard", conversationId: sessionId, said: row.text, pendingId: w.id, ...(w.channel ? { from: w.channel } : {}) });
+      this.progress.emit({ kind: "heard", conversationId: sessionId, said: row.text, pendingId: w.id, ...(row.flags?.mid ? { mid: row.flags.mid } : {}), ...(w.channel ? { from: w.channel } : {}) });
     }
     if (!words.length) return undefined;
     this.bus.emit({ kind: "turn:heard", conversationId: sessionId });
@@ -2958,6 +2975,7 @@ export class Kernel {
     }
     this.trails.delete(sessionId);
     this.ownerSaid.delete(sessionId);
+    if (!this.closed) this.sent.heardIn(sessionId);
     this.progress.emit({ kind: "turn-end", conversationId: sessionId });
     this.bus.emit({ kind: "turn:end", conversationId: sessionId, projectSlug: this.projectOf(sessionId) });
     // News that arrived while the transcript was being written goes in now, once no turn there is still writing it.
@@ -3018,6 +3036,13 @@ export class Kernel {
       Object.entries(held).filter(([id, messages]) => Array.isArray(messages) && messages.length > 0 && !this.writeNote(id, messages)),
     );
     this.settings.set(HELD_NOTES_KEY, unwritten);
+    // What each message on the go came to, by its id: still waiting, in its chat, or never written down.
+    const waiting = new Set(this.pending.leftover().map((m) => m.flags?.mid));
+    this.sent.restarted({
+      waits: (mid) => waiting.has(mid),
+      kept: (chat, mid) => conversationEvents(this.sessions.get(chat)).some((e) => e.kind === "message" && e.mid === mid),
+      why: RESTARTED,
+    });
     for (const id of open) this.noteIn(id, `${STOPPED_BEFORE} ${RESTARTED}`);
     this.tellCutSkills(recent);
     // A task handed on whose answer never came: the chat that asked hears it was cut short, once.
@@ -3089,21 +3114,26 @@ export class Kernel {
         const files = row.attachments.length ? { attachments: row.attachments } : {};
         const base = { sessionId: conversationId, userId, replayed: true, ...files };
         // As old as when it was sent, where the surface said: a message caught up late was queued later still.
-        if ((f?.sentAt ?? row.createdAt) < lateBy) {
+        const mid = f?.mid;
+        const lost = (): void => {
           notRun.push(row.text);
+          if (mid !== undefined) this.sent.forget(mid);
+        };
+        if ((f?.sentAt ?? row.createdAt) < lateBy) {
+          lost();
         } else if (f?.guest) {
           // A room shut to guests since: their words wait for the owner to send again, not run.
           if (this.audienceOf(conversationId) !== "guests") {
-            notRun.push(row.text);
+            lost();
             continue;
           }
           const where = { ...(f.channel ? { channel: f.channel } : {}), ...(f.room ? { room: f.room } : {}), ...(f.roomTalk ? { roomTalk: f.roomTalk } : {}) };
-          const kept = { ...(f.trail ? { trail: f.trail } : {}), ...(f.maxIterations ? { maxIterations: f.maxIterations } : {}), ...(f.guestFiles ? { guestFiles: f.guestFiles } : {}) };
+          const kept = { ...(f.trail ? { trail: f.trail } : {}), ...(f.maxIterations ? { maxIterations: f.maxIterations } : {}), ...(f.guestFiles ? { guestFiles: f.guestFiles } : {}), ...(mid !== undefined ? { mid } : {}) };
           runs.push({ text: withoutGuestName(row.text, f.guest), opts: { ...base, ...where, ...kept, guest: f.guest } });
         } else if (f?.owner === true && f.attended !== false && f.origin !== "system") {
           runs.push({ text: row.text, opts: { ...base, ...f } });
         } else {
-          notRun.push(row.text);
+          lost();
         }
       }
       if (notRun.length) {
@@ -3124,7 +3154,8 @@ export class Kernel {
               if (note) this.askTurns.forgetNote(note.artifact, note.note);
               if (took) this.askTurns.end(key!);
             };
-            const res = await this.handleMessage(r.text, opts).catch((err: unknown) => {
+            const run = (): Promise<HandleResult> => this.handleMessage(r.text, opts);
+            const res = await (opts?.mid !== undefined ? this.sent.through(opts.mid, run) : run()).catch((err: unknown) => {
               console.error(`queued before the restart, not run in ${conversationId}: ${err instanceof Error ? err.message : String(err)}`);
               return undefined;
             });
@@ -3278,7 +3309,7 @@ export class Kernel {
    */
   async handleOrchestratorTurn(
     text: string,
-    opts: { channel?: string; attachments?: Attachment[]; guest?: Guest; room?: MessageRoom; members?: { id: string; name: string }[]; context?: string; roomTalk?: string; spoken?: boolean; duringSession?: boolean; owner?: boolean; sentAt?: number; tainted?: readonly TaintSource[]; replyNote?: { artifact: string; note: number }; live?: boolean } = {},
+    opts: { channel?: string; attachments?: Attachment[]; guest?: Guest; room?: MessageRoom; members?: { id: string; name: string }[]; context?: string; roomTalk?: string; spoken?: boolean; duringSession?: boolean; owner?: boolean; sentAt?: number; mid?: string; tainted?: readonly TaintSource[]; replyNote?: { artifact: string; note: number }; live?: boolean } = {},
   ): Promise<HandleResult & { conversationId: string }> {
     const id = this.ensureOrchestratorConversation().id;
     const res = await this.handleMessage(text, {
@@ -3300,6 +3331,7 @@ export class Kernel {
       ...(opts.spoken && opts.duringSession ? { duringSession: true } : {}),
       ...(opts.owner ? { owner: true } : {}),
       ...(opts.sentAt !== undefined ? { sentAt: opts.sentAt } : {}),
+      ...(opts.mid !== undefined ? { mid: opts.mid } : {}),
       ...(opts.tainted?.length ? { tainted: opts.tainted } : {}),
       ...(opts.replyNote ? { replyNote: opts.replyNote } : {}),
     });
@@ -4043,7 +4075,7 @@ export class Kernel {
   async handleProjectTurn(
     slug: string,
     text: string,
-    opts: { channel?: string; attachments?: Attachment[]; guest?: Guest; room?: MessageRoom; members?: { id: string; name: string }[]; context?: string; roomTalk?: string; spoken?: boolean; duringSession?: boolean; owner?: boolean; sentAt?: number; tainted?: readonly TaintSource[]; replyNote?: { artifact: string; note: number }; live?: boolean } = {},
+    opts: { channel?: string; attachments?: Attachment[]; guest?: Guest; room?: MessageRoom; members?: { id: string; name: string }[]; context?: string; roomTalk?: string; spoken?: boolean; duringSession?: boolean; owner?: boolean; sentAt?: number; mid?: string; tainted?: readonly TaintSource[]; replyNote?: { artifact: string; note: number }; live?: boolean } = {},
   ): Promise<HandleResult & { conversationId: string }> {
     const id = this.ensureProjectConversation(slug).id;
     const res = await this.handleMessage(text, {
@@ -4065,6 +4097,7 @@ export class Kernel {
       ...(opts.spoken && opts.duringSession ? { duringSession: true } : {}),
       ...(opts.owner ? { owner: true } : {}),
       ...(opts.sentAt !== undefined ? { sentAt: opts.sentAt } : {}),
+      ...(opts.mid !== undefined ? { mid: opts.mid } : {}),
       ...(opts.tainted?.length ? { tainted: opts.tainted } : {}),
       ...(opts.replyNote ? { replyNote: opts.replyNote } : {}),
     });
@@ -5276,7 +5309,7 @@ export class Kernel {
   /** A turn in a bound conversation, through the door that gives it its reach. */
   private boundTurn(
     conversation: Conversation,
-    input: { text: string; userId: string; channel: string; attachments?: Attachment[]; guest?: Guest; room?: MessageRoom; members?: { id: string; name: string }[]; context?: string; roomTalk?: string; spoken?: boolean; duringSession?: boolean; sentAt?: number },
+    input: { text: string; userId: string; channel: string; attachments?: Attachment[]; guest?: Guest; room?: MessageRoom; members?: { id: string; name: string }[]; context?: string; roomTalk?: string; spoken?: boolean; duringSession?: boolean; sentAt?: number; mid?: string },
   ): Promise<HandleResult> {
     const opts = {
       channel: input.channel,
@@ -5292,6 +5325,7 @@ export class Kernel {
       // A surface hands on the owner's own words, and names a guest's as theirs.
       ...(input.guest ? {} : { owner: true }),
       ...(input.sentAt !== undefined ? { sentAt: input.sentAt } : {}),
+      ...(input.mid !== undefined ? { mid: input.mid } : {}),
     };
     if (conversation.id === orchestratorId(this.profile.ownerId)) return this.handleOrchestratorTurn(input.text, opts);
     if (conversation.id.startsWith("project:")) return this.handleProjectTurn(conversation.id.slice("project:".length), input.text, opts);
@@ -5326,6 +5360,8 @@ export class Kernel {
     /** Sent while KOS was away, and when, in ms. */
     late?: boolean;
     sentAt?: number;
+    /** The id it was sent with, under who sent it. */
+    mid?: string;
     /** Several sent while away and too old to run, for one note to list. */
     missed?: string[];
   }): Promise<HandleResult & { conversationId: string; isCommand: boolean; from?: Sender }> {
@@ -5390,6 +5426,7 @@ export class Kernel {
         ...(input.members?.length ? { members: input.members } : {}),
         ...(input.context ? { context: input.context } : {}),
         ...(input.roomTalk ? { roomTalk: input.roomTalk } : {}),
+        ...(input.mid !== undefined ? { mid: input.mid } : {}),
       });
       const from = this.senderFor(thread.id);
       return { ...res, ...(from ? { from } : {}), conversationId: thread.id, isCommand: false };
@@ -5438,6 +5475,7 @@ export class Kernel {
       ...(input.attachments?.length ? { attachments: input.attachments } : {}),
       ...(input.guest ? { guest: input.guest } : { owner: true }),
       ...(input.sentAt !== undefined ? { sentAt: input.sentAt } : {}),
+      ...(input.mid !== undefined ? { mid: input.mid } : {}),
     });
     return { ...res, conversationId: conversation.id, isCommand: false };
   }

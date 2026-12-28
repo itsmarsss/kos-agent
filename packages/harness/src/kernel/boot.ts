@@ -24,6 +24,7 @@ import { createDefaultRouter } from "../models/router.js";
 import { parseRates, RATES_KEY, SpendStore } from "../ops/spend.js";
 import { BuildRegistry } from "../builds/registry.js";
 import { PendingMessages } from "./pending.js";
+import { SentMessages } from "./sent.js";
 import { applyModelSettings, MODEL_SETTINGS_KEY, type ModelSettings, CUSTOM_ENDPOINT_KEY, parseCustomEndpoint } from "../models/settings.js";
 import { SettingsStore } from "../store/settings.js";
 import {
@@ -325,6 +326,7 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
   const adopted = adoptPinsOnce(workspace, settings, daemons, audit);
   const spend = new SpendStore(workspace.db);
   const pending = new PendingMessages(workspace.db);
+  const sent = new SentMessages(workspace.db);
   const builds = new BuildRegistry(
     () => (kernelRef?.behaviour().stallMinutes ?? 3) * 60_000,
     (text) => secrets.scrub(text),
@@ -1016,6 +1018,7 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
     crons,
     spend,
     pending,
+    sent,
     builds,
     audit,
     runs,

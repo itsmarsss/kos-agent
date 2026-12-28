@@ -1,4 +1,4 @@
-import type { ActionHome, AskDetached, AskSecret, AskTargets, TaintSource } from "@kos/shared";
+import type { ActionHome, AskDetached, AskSecret, AskTargets, HadMessage, TaintSource } from "@kos/shared";
 
 import type { Attachment } from "../kernel/attachments.js";
 import type { MessageRoom, Quote } from "../models/types.js";
@@ -168,6 +168,8 @@ export interface InboundMessage {
   roomTalk?: string;
   /** Sent while KOS was away and read on its return: the answer says so. */
   late?: boolean;
+  /** The surface's own id for it, one for each message (`messageIdOf`): KOS runs it once, however often it comes. */
+  id?: string;
   /** When it was sent, in ms: a late message older than LATE_RUN_MS is not run. */
   sentAt?: number;
   /** Read on return and too old to run: what each said, for one note to list. The rest of the message is the newest of them. */
@@ -611,6 +613,8 @@ export interface ChannelAdapter {
    * the runtime can show progress and edit the final reply in place.
    */
   acknowledge?(msg: InboundMessage): Promise<TurnPresence | undefined>;
+  /** Optional: a message came again that KOS has, by its id, and nothing runs; how it stands. */
+  repeated?(msg: InboundMessage, standing: HadMessage): Promise<void>;
   /**
    * Optional: receive the authorization predicate at start, so a surface with
    * native UI (Discord buttons) can refuse an unauthorized sender before it
