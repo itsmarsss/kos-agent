@@ -167,10 +167,10 @@ struct MessagesTests {
   }
 
   @Test func everyErrorCodeIsTheProtocolsSpelling() {
-    let spelled = [ErrorCode.noSession, .paused, .busy, .denied, .permission, .secureInput, .hiddenApp, .badRequest, .internal, .target, .origin, .field, .secretField, .partial, .stale, .concealed, .changed]
+    let spelled = [ErrorCode.noSession, .paused, .busy, .denied, .pausedHere, .permission, .secureInput, .hiddenApp, .badRequest, .internal, .target, .origin, .field, .secretField, .partial, .stale, .concealed, .changed]
       .map(\.rawValue)
     #expect(spelled == [
-      "no_session", "paused", "busy", "denied", "permission", "secure_input", "hidden_app", "bad_request", "internal", "target", "origin",
+      "no_session", "paused", "busy", "denied", "paused_here", "permission", "secure_input", "hidden_app", "bad_request", "internal", "target", "origin",
       "field", "secret_field", "partial", "stale", "concealed", "changed",
     ])
   }

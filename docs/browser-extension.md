@@ -35,6 +35,15 @@ loopback and leaves sessions to KOS's approvals. Every other build carries
 an empty one. KOS knows it for the cloud browser by the code it paired
 with (Add the cloud browser), and takes nothing from its side panel.
 
+**Pause KOS in this Chrome**, in the popup under On this Chrome, for every
+KOS paired: a session at work ends as with Stop, an open ask comes down, and
+each start, page read and tab given is refused until you end it, with ask
+first off or a site always allowed too; KOS is told it is paused, not that
+you said no. The microphone does not open. Chat you type and Stop still
+work, but the words go alone: not the page in front, nor what is selected on
+it. The badge says **II**. End pause is
+in the popup and over the side panel's box, and nothing starts by it.
+
 To give KOS a tab you are on, click the KOS icon there and press Give this
 tab to KOS. The extension needs no access to your sites to work in a tab: it
 asks Chrome for the debugger, tabs, tab groups, the side panel and its own
@@ -410,6 +419,13 @@ session, unattended work off unless allowed. In addition:
   KOS, the extension tells it (consent `kos`, at hello and at once in a
   `state` frame), and KOS's `chrome.start` goes to the approval queue there
   instead, so a session is always allowed by someone.
+- **The owner's pause wins.** It is looked at as a session is asked for,
+  after the owner's answer and once more as the session is made, and round
+  each read of a page. Only a press in the extension's own pages changes
+  it: no call of KOS's, no page, no words heard and no settings change does.
+  It is kept on its own in the extension's storage (`pausedHere`): never
+  stored or `false` is off, anything else is on. Ending it that cannot be
+  stored leaves it on.
 - **Hidden sites stay hidden**: refused for opening and for every command
   while a tab is on one, and left out of the tab list and of the events. A
   host is matched as Chrome resolves it (lower case, punycode, one
@@ -699,7 +715,7 @@ Events, besides `session.paused`, `session.resumed` and `session.ended`
 | `tab.closed` | `session`, `tab` |
 | `tab.handed` | `tab`, `url`, `title`, `focus?` (sent outside a session too; `focus` when the owner spoke from the side panel beside it) |
 | `chat.open` | `{}`: a panel opened on this KOS, and asks to be shown the chat |
-| `chat.send` | `text`: the owner's words in the panel; `chat`: the chat they are for, which must be one of this surface's own, or null for one the device has no id of yet: what its own newest `/new` makes, or the first. `/new` itself is taken whatever chat it names. Read as the message arrives; refused with a `chat.status` that says `gone`, never run in the chat shown instead. Missing, from an older app, the chat that device shows; `beside?`: the tab they were said beside, `{ kind: "page", url, title }`, `{ kind: "hidden" }` or `{ kind: "other" }` (not a web page), told to that turn (and taken into a running one with the words) and not kept; `quote? { text, from }`: what they selected on that page and its address, kept with the message; `files? [id]`: files sent ahead with `chat.attach`, to go with the words ([computer.md](computer.md), A phone); `voice? true`: the words were heard by the microphone, so KOS reads no chat command in them and keeps the mark with the message; `duringSession? true`: heard while KOS worked this Chrome; `heardAgo? [ms]`: sent by hand from a box holding heard words, how long ago each was heard |
+| `chat.send` | `text`: the owner's words in the panel; `chat`: the chat they are for, which must be one of this surface's own, or null for one the device has no id of yet: what its own newest `/new` makes, or the first. `/new` itself is taken whatever chat it names. Read as the message arrives; refused with a `chat.status` that says `gone`, never run in the chat shown instead. Missing, from an older app, the chat that device shows; `beside?`: the tab they were said beside, `{ kind: "page", url, title }`, `{ kind: "hidden" }`, `{ kind: "other" }` (not a web page) or `{ kind: "paused" }` (KOS is paused in this Chrome: nothing of the tab), told to that turn (and taken into a running one with the words) and not kept; `quote? { text, from }`: what they selected on that page and its address, kept with the message; `files? [id]`: files sent ahead with `chat.attach`, to go with the words ([computer.md](computer.md), A phone); `voice? true`: the words were heard by the microphone, so KOS reads no chat command in them and keeps the mark with the message; `duringSession? true`: heard while KOS worked this Chrome; `heardAgo? [ms]`: sent by hand from a box holding heard words, how long ago each was heard |
 | `chat.attach` | `id`, `name`, `mediaType`, `part`, `parts`, `data`: one part of a file's base64, ahead of the `chat.send` that names it |
 | `chat.stop` | `chat?`: the owner pressed Stop for that chat, or the one shown; `waited?`: how many ms ago it was pressed, when it waited on the way (KOS ignores it when the chat's running turn began after the press): its turn stops, its sessions end on every device, an ask for one is withdrawn, and the rest of the turn asks for none |
 | `chat.decide` | `approval`, `approved`: taken only for an ask this panel was shown (`chat.ask`) for the chat it shows now, and never from KOS's cloud browser, whose panel events KOS ignores |

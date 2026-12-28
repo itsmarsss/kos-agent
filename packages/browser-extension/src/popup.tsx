@@ -24,8 +24,9 @@ import type { KosState, PopupState } from "./worker.js";
 
 const connected = (k: KosState): boolean => k.link === "online" && !k.held;
 
-/** How KOS looks in the head, as on KOS for Mac: at work in a session, at ease while a KOS is connected or on its way, asleep when the owner disconnected each, sagging when none can be reached. */
+/** How KOS looks in the head, as on KOS for Mac: at work in a session, at ease while a KOS is connected or on its way, asleep while the owner has it paused in this Chrome or disconnected each, sagging when none can be reached. */
 function mood(s: PopupState | undefined): BlobMood {
+  if (s?.pausedHere) return "asleep";
   if (!s || !s.kos.length) return "idle";
   if (s.session) return s.session.paused ? "idle" : "working";
   if (s.kos.some((k) => connected(k) || (!k.held && k.link === "connecting"))) return "idle";
@@ -96,7 +97,7 @@ function Popup(): ReactElement {
           <AnimatePresence initial={false}>
             {page === "home" ? (
               <m.main key="home" ref={pages.home} className="stack page" custom={-1} variants={pageMove} initial="out" animate="in" exit="out">
-                <Head state={state} settings={() => go("settings")} />
+                <Head state={state} act={act} settings={() => go("settings")} />
                 {state && <Home state={state} tab={tab} act={act} />}
               </m.main>
             ) : (
@@ -119,11 +120,11 @@ function Popup(): ReactElement {
 }
 
 /** KOS's face, the name over where it stands (the pill, then which KOS), and chat and the gear at the right. */
-function Head({ state, settings }: { state: PopupState | undefined; settings: () => void }): ReactElement {
+function Head({ state, act, settings }: { state: PopupState | undefined; act: Act; settings: () => void }): ReactElement {
   const live = state?.session && !state.session.paused;
   const best = state?.kos.find(connected) ?? state?.kos[0];
   // The head says what the card of the KOS it shows says, or that a session has this Chrome.
-  const pill: { word: string; tone: Tone } = state?.session ? (live ? { word: "Working", tone: "accent" } : { word: "Paused", tone: "warn" }) : best ? linkWords(best) : { word: "Not paired", tone: "muted" };
+  const pill: { word: string; tone: Tone } = state?.pausedHere ? { word: "Paused", tone: "warn" } : state?.session ? (live ? { word: "Working", tone: "accent" } : { word: "Paused", tone: "warn" }) : best ? linkWords(best) : { word: "Not paired", tone: "muted" };
   return (
     <header className="head">
       <Face seed={KOS_SEED} size={40} mood={mood(state)} drawing={state?.session?.face ?? best?.face} label="KOS" />
@@ -131,11 +132,19 @@ function Head({ state, settings }: { state: PopupState | undefined; settings: ()
         <strong>KOS for Chrome</strong>
         <span className="head-status">
           <StatePill tone={pill.tone} word={pill.word} />
-          {best && (
-            <m.span className="sub" layout="position">
-              {state && state.kos.length > 1 ? `${best.host} and ${state.kos.length - 1} more` : best.host}
-            </m.span>
-          )}
+          <AnimatePresence mode="popLayout" initial={false}>
+            {state?.pausedHere ? (
+              <m.button key="end" type="button" className="btn btn--sm end-pause" layout="position" onClick={() => void act({ type: "pauseHere", on: false })} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={ease}>
+                End pause
+              </m.button>
+            ) : (
+              best && (
+                <m.span key="host" className="sub" layout="position" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={ease}>
+                  {state && state.kos.length > 1 ? `${best.host} and ${state.kos.length - 1} more` : best.host}
+                </m.span>
+              )
+            )}
+          </AnimatePresence>
         </span>
       </div>
       <span className="head-actions">
@@ -241,7 +250,7 @@ function ThisTab({ state, tab, act }: { state: PopupState; tab: chrome.tabs.Tab 
             Show this site to KOS
           </button>
         ) : (
-          <button type="button" className={given ? "btn btn--wide" : "btn btn--wide btn--primary"} onClick={() => void act({ type: "hand", tab: tab.id, give: !given })}>
+          <button type="button" className={given || state.pausedHere ? "btn btn--wide" : "btn btn--wide btn--primary"} disabled={state.pausedHere && !given} onClick={() => void act({ type: "hand", tab: tab.id, give: !given })}>
             {given ? "Take this tab back" : "Give this tab to KOS"}
           </button>
         )}
@@ -526,6 +535,10 @@ function HiddenSection({ state, tab, act }: { state: PopupState; tab: chrome.tab
   return (
     <Section label="On this Chrome">
       <div className="card">
+        <SettingRow label="Pause KOS in this Chrome" description={state.pausedHere ? "Nothing starts here. Chat still works." : undefined}>
+          <Switch on={state.pausedHere} label="Pause KOS in this Chrome" onChange={(on) => void act({ type: "pauseHere", on })} />
+        </SettingRow>
+        <hr className="rule" />
         <DrawerRow wrap icon={<HiddenIcon />} tone="accent" title="Hidden from KOS" detail={summary} open={open} onToggle={() => setOpen(!open)} />
         <Collapse open={open}>
           <hr className="rule" />

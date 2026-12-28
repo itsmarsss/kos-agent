@@ -1214,6 +1214,7 @@ export function besideNote(beside: unknown): string {
   const b = typeof beside === "object" && beside !== null ? (beside as Record<string, unknown>) : {};
   if (b["kind"] === "hidden") return `${lead}, beside a tab on a site the owner hid from KOS. KOS cannot read it or act on it; if they ask about it, say so.`;
   if (b["kind"] === "other") return `${lead}, beside a tab that is not a web page, which chrome.page cannot read.`;
+  if (b["kind"] === "paused") return `${lead}. KOS is paused in that Chrome: it cannot read a tab there or act in one until the owner ends the pause there. If they ask about a page, say so.`;
   if (b["kind"] === "page" && typeof b["url"] === "string") {
     const title = typeof b["title"] === "string" ? b["title"].replace(/\s+/g, " ").trim().slice(0, 120) : "";
     return (
