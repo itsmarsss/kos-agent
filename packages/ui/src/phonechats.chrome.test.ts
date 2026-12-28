@@ -109,6 +109,7 @@ function answers(): Record<string, unknown> {
     ...base,
     "/api/conversations": [...chats, ...agents],
     "/api/crons": [...crons, ...schedules],
+    "/api/projects/create": { slug: "garden", name: "Garden" },
     "/api/conversations/primary%3Aowner/messages?last=200": { id: "primary:owner", messages: [], events, earlier: 0, ownerAbove: 0, pending: [] },
     [`/api/files?path=${enc(FOLDER)}`]: { path: FOLDER, entries },
     [`/api/files/info?path=${enc(FOLDER)}`]: { name: "photos", path: FOLDER, kind: "dir", size: 0, modifiedAt: at, createdAt: at, items: 40 },
@@ -145,9 +146,11 @@ for (const width of [375, 390]) {
       const at = await value<string>(`location.hash + " " + document.querySelector("#root")?.innerText.slice(0, 300).replace(/\\s+/g, " ")`).catch(() => "");
       throw new Error(`never: ${expression} (at ${at})`);
     };
+    /** A fresh load, and no earlier page still there: a step in its history as it is left (an overlay shutting) calls the load off. */
     const open = async (route: string): Promise<void> => {
-      await raw("Page.navigate", { url: `${base}/?n=${Math.random()}#${route}` });
-      await until("document.readyState === 'complete' && !!document.querySelector('#root > *')");
+      const load = `?n=${Math.random()}`;
+      await raw("Page.navigate", { url: `${base}/${load}#${route}` });
+      await until(`location.search === "${load}" && document.readyState === "complete" && !!document.querySelector("#root > *")`);
     };
     /** A finger's tap on the middle of what the selector finds. */
     const tap = async (selector: string): Promise<void> => {
@@ -262,7 +265,8 @@ for (const width of [375, 390]) {
       await value(`(() => { const i = document.querySelector("#new-project-form input"); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(i, "Garden"); i.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`);
       await tap('button[form="new-project-form"]');
       await until(`window.posted.some((p) => p.startsWith("/api/projects/create") && p.includes("Garden"))`);
-      await value(`(document.querySelector(".modal-wrap .icon-btn, [aria-label='Close']")?.click(), true)`);
+      // Made, it opens, and its form has shut.
+      await until(`location.hash === "#/project/garden" && !document.querySelector("#new-project-form")`);
       await open("/chats/primary%3Aowner");
       await until(`!!document.querySelector(".chat-head-open")`);
       await tap(".chat-head-open");
