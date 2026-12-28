@@ -97,6 +97,8 @@ export class Link {
   private ws: WebSocket | null = null;
   private ours = "";
   private welcomed = false;
+  /** When the line last came up. */
+  onlineSince = 0;
   /** Something that is not KOS answers at the address. */
   private strange: Strange | undefined;
   /** And has for long enough to be said: until the line opens or nobody answers, the tries between not. */
@@ -299,6 +301,7 @@ export class Link {
         return this.options.onState("not-kos", "The KOS at that address could not prove it is the one this extension paired with.");
       }
       this.welcomed = true;
+      this.onlineSince = Date.now();
       this.retry = 0;
       this.ping = setInterval(() => this.beat(ws), PING_MS);
       this.options.onState("online");

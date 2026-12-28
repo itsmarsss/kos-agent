@@ -2311,11 +2311,12 @@ function toPanels(method: string, params: Record<string, unknown>, origin: strin
   const taker = back ? takerOf(params, origin) : undefined;
   // Nobody to put them in a box: KOS keeps them, and says them again as a panel opens on it.
   if (back && !taker) throw new CallError("no_panel", "no side panel shows this KOS");
+  const lineSince = links.get(origin)?.onlineSince ?? 0;
   for (const panel of panels) {
     if (panel.kos !== origin) continue;
     const moved = shown !== undefined && shown !== panel.conversation;
     if (shown !== undefined) panel.conversation = shown;
-    panel.port.postMessage({ type: method, ...params, ...(taker && taker !== panel ? { elsewhere: true } : {}) });
+    panel.port.postMessage({ type: method, ...params, lineSince, ...(taker && taker !== panel ? { elsewhere: true } : {}) });
     if (moved) tellEnded(panel);
   }
 }

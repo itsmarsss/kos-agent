@@ -205,6 +205,8 @@ function useChat(windowId: number | undefined, online: boolean): {
     }, Math.max(0, next - Date.now()));
   };
   const line = useRef(online);
+  /** When the line KOS was last heard on came up. */
+  const lineSince = useRef<number | undefined>(undefined);
   useEffect(() => {
     // A New chat the line took with it was not made, or is the chat shown when the line is back.
     if (!online) setMaking(false);
@@ -284,6 +286,12 @@ function useChat(windowId: number | undefined, online: boolean): {
       }
     };
     const heard = (message: Record<string, unknown>): void => {
+      const since = message["lineSince"];
+      if (typeof since === "number" && since !== lineSince.current) {
+        // KOS over another line than last: known here before the chat it shows is read, however short the outage was.
+        if (lineSince.current !== undefined) went.current.waitAgain();
+        lineSince.current = since;
+      }
       switch (message["type"]) {
         case "kos": {
           const id = (message["id"] as string | null) ?? null;
@@ -291,6 +299,7 @@ function useChat(windowId: number | undefined, online: boolean): {
           if (id === chosen.current && id !== null) return;
           chosen.current = id;
           names.current = undefined;
+          lineSince.current = undefined;
           setMaking(false);
           // What went to this one before waits for its word from now.
           went.current = wentsOf(id);
