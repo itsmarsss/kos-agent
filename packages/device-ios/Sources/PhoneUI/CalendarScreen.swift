@@ -47,7 +47,7 @@ struct CalendarScreen: View {
         bar
         ScrollView {
           VStack(alignment: .leading, spacing: 0) {
-            CalendarStatusLine(model: calendar).padding(.top, 10)
+            if calendar.standing != nil { CalendarStatusLine(model: calendar).headsPage().padding(.top, 10) }
             if let error = calendar.error, calendar.feed != nil {
               StaleNote(error: error)
             }

@@ -1,9 +1,10 @@
 import AppKit
+import Combine
 import DeviceKit
-import PhoneCore
 import SwiftUI
 import Testing
 
+@testable import PhoneCore
 @testable import PhoneUI
 
 /// Where a toast stands on a page: 8 under what heads it.
@@ -15,14 +16,33 @@ struct ToastLineTests {
   @Test("under the head, and each row that follows it, one after the other")
   func whatHeadsThePage() {
     let head = row(59, 57)
-    #expect(PageTop.height(head, []) == 57)
+    func height(_ rows: [CGRect]) -> CGFloat { PageTop.measured(head, Dictionary(uniqueKeysWithValues: rows.map { (UUID(), $0) })).height }
+    #expect(height([]) == 57)
     // A search and its filters, whichever was measured first.
-    #expect(PageTop.height(head, [row(172, 44), row(128, 40)]) == 157)
+    #expect(height([row(172, 44), row(128, 40)]) == 157)
     // Further down the page, they head nothing: the Inbox's, over what was decided.
-    #expect(PageTop.height(head, [row(400, 40), row(444, 44)]) == 57)
+    #expect(height([row(400, 40), row(444, 44)]) == 57)
+    // One that draws nothing is none.
+    #expect(height([row(126, 0)]) == 57)
     // Scrolled away in part, and whole.
-    #expect(PageTop.height(head, [row(40, 40), row(84, 44)]) == 69)
-    #expect(PageTop.height(head, [row(-100, 40), row(-56, 44)]) == 57)
+    #expect(height([row(40, 40), row(84, 44)]) == 69)
+    #expect(height([row(-100, 40), row(-56, 44)]) == 57)
+  }
+
+  /// The turn of the loop on which a page is measured.
+  private func turn() { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+
+  @Test("nowhere until the page is drawn, and then at once under all that heads it")
+  func aPageJustOpened() {
+    let top = PageTop()
+    var said: [CGFloat?] = []
+    let watch = top.$height.sink { said.append($0) }
+    defer { watch.cancel() }
+    top.headed(row(0, 57))
+    top.row(UUID(), at: row(69, 40))
+    #expect(top.height == nil)
+    turn()
+    #expect(said == [nil, 109])
   }
 
   @Test("a row no longer drawn heads nothing, and heads the page again as it comes back")
@@ -30,11 +50,46 @@ struct ToastLineTests {
     let top = PageTop(), id = UUID()
     top.headed(row(0, 57))
     top.row(id, at: row(57, 52))
+    turn()
     #expect(top.height == 109)
     top.row(id, drawn: false)
+    turn()
     #expect(top.height == 57)
     top.row(id, drawn: true)
+    turn()
     #expect(top.height == 109)
+  }
+
+  @Test("a pull to refresh takes the toast down with the rows, and no row from further down")
+  func aPull() {
+    let top = PageTop(), search = UUID(), later = UUID()
+    func rows(down: CGFloat) {
+      top.row(search, at: row(69 + down, 40))
+      top.row(later, at: row(200 + down, 40))
+      turn()
+    }
+    top.headed(row(0, 57))
+    rows(down: 0)
+    #expect(top.height == 109)
+    rows(down: 100)
+    #expect(top.height == 209)
+    rows(down: 0)
+    #expect(top.height == 109)
+  }
+
+  @Test("on the calendar: under its bar, and under the line on its accounts while that says anything")
+  func theCalendar() async throws {
+    let toasts = Toasts(announce: { _ in })
+    toasts.say(.init("Restored Garden"))
+    func at(_ phone: Phone) throws -> CGFloat {
+      try #require(try frames(["Restored Garden"], toasts: toasts, CalendarScreen(calendar: phone.board.calendar, toasts: toasts))["Restored Garden"]).minY
+    }
+    let silent = Phone.preview(), telling = await RenderTests().calendarPhone(span: .agenda)
+    #expect(silent.board.calendar.standing == nil && telling.board.calendar.standing != nil)
+    let bar = try at(silent), line = try at(telling)
+    // The head and its hairline, the bar, and 8.
+    #expect(abs(bar - (57 + 52 + 8)) < 1)
+    #expect(line > bar + 10 + 30)
   }
 
   /// The frames of what a page over the tabs draws, by what a screen reader calls it, from the page's top.
@@ -65,7 +120,7 @@ struct ToastLineTests {
   func asDrawn(scale: Double) throws {
     KOSType.scale = scale
     defer { KOSType.scale = nil }
-    let toasts = Toasts()
+    let toasts = Toasts(announce: { _ in })
     toasts.say(.init("Restored Garden"))
     let head = PageHead(title: "Garden", detail: "4 beds") { HeaderButton(symbol: "plus", label: "New") {} }
     let plain = try frames(["New", "Restored Garden"], toasts: toasts, PageFrame { head } content: { Color.clear })

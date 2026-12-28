@@ -11,10 +11,11 @@ struct ToastLine: View {
 
   var body: some View {
     ZStack {
-      if let toast = toasts.shown {
+      // On a page just opened, not before it is known where.
+      if let toast = toasts.shown, let height = under.height {
         ToastCard(toast.words, variant: toast.tone == .done ? .success : .error) { toasts.dismiss() }
           .padding(.horizontal, 12)
-          .padding(.top, under.height + 8)
+          .padding(.top, height + 8)
           .transition(.offset(y: -8).combined(with: .opacity))
           .accessibilityAddTraits(.updatesFrequently)
       }
@@ -28,17 +29,28 @@ struct ToastLine: View {
 /// it, as they are drawn. `PageFrame` measures the head, and a row says where it is with `headsPage`.
 @MainActor
 final class PageTop: ObservableObject {
-  @Published private(set) var height: CGFloat = 0
-  private var head = CGRect.zero
+  /// Nil until the page is first drawn, its rows and all.
+  @Published private(set) var height: CGFloat?
+  private var head: CGRect?
   private var rows: [UUID: CGRect] = [:]
   /// Rows no longer drawn: a list keeps one it scrolled away, and says nothing of its place as it comes back.
   private var gone: Set<UUID> = []
+  /// The rows that headed the page as it was last measured.
+  private var counted: Set<UUID> = []
+  private var measuring = false
 
   /// The widest gap between the head and a row that belongs to it.
   nonisolated static let gap: CGFloat = 24
+  /// The same for a row that was counted: a pull to refresh takes it from the head for a moment.
+  nonisolated static let pull: CGFloat = 160
 
-  nonisolated static func height(_ head: CGRect, _ rows: [CGRect]) -> CGFloat {
-    rows.sorted { $0.minY < $1.minY }.reduce(head.maxY) { foot, row in row.minY <= foot + gap ? max(foot, row.maxY) : foot } - head.minY
+  nonisolated static func measured(_ head: CGRect, _ rows: [UUID: CGRect], counted: Set<UUID> = []) -> (height: CGFloat, counted: Set<UUID>) {
+    var foot = head.maxY, now: Set<UUID> = []
+    for (id, row) in rows.sorted(by: { $0.value.minY < $1.value.minY }) where row.height > 0 && row.minY <= foot + (counted.contains(id) ? pull : gap) {
+      foot = max(foot, row.maxY)
+      now.insert(id)
+    }
+    return (foot - head.minY, now)
   }
 
   func headed(_ at: CGRect) {
@@ -56,10 +68,21 @@ final class PageTop: ObservableObject {
     measure()
   }
 
-  /// Said only as it changes: a page that scrolls is measured at every step.
+  /// The head and its rows each say where they are as the page is drawn: it is measured once they all have, on the next
+  /// turn of the loop, and said only as it changes.
   private func measure() {
-    let now = Self.height(head, rows.filter { !gone.contains($0.key) }.map(\.value))
-    if now != height { height = now }
+    guard !measuring else { return }
+    measuring = true
+    RunLoop.main.perform(inModes: [.common]) { [weak self] in
+      MainActor.assumeIsolated {
+        guard let self else { return }
+        self.measuring = false
+        guard let head = self.head else { return }
+        let now = Self.measured(head, self.rows.filter { !self.gone.contains($0.key) }, counted: self.counted)
+        self.counted = now.counted
+        if now.height != self.height { self.height = now.height }
+      }
+    }
   }
 }
 
