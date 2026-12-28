@@ -222,11 +222,16 @@ lapses when you say yes. The server's row says how many are off.
 
 Off goes by the tool's name as KOS has it, so `Send-Mail` is off where
 `send_mail` is. It stays when the server describes the tool otherwise, drops
-it (the sheet then reads "Not listed now") or lists it again. A server cannot
+it (the sheet then reads "Not listed now", and offers Off and Asks, as nobody
+can say yes to what it is) or lists it again. A server cannot
 say that it renamed one: the new name is a new tool. So while any tool of a
-server is off, by name or glob, one that is new asks until you set it, on a
-server that is safe whole too, and reads New. A server KOS sees for the first
-time has its first list taken as known. All ask, a safe server and a safe glob
+server is off, by name or glob, one that is new, or is not as it was when the
+first was turned off, asks until you set it, on a server that is safe whole
+too, and reads New. It stays New when the last Off goes, however that is: from
+the sheet, by adding the server again, or by an edit you approve. On a server
+that asks anyway it shows no New tag; added again as safe, that server runs the
+tools it listed before and asks for the new ones. A server KOS sees for the
+first time has its first list taken as known. All ask, a safe server and a safe glob
 leave an off tool off; only its own Asks or Safe turns it on. Turning a tool
 off drops its Always, so set to Asks again it asks, and an ask of it is not
 asked again from Runs while it is off.
@@ -239,7 +244,9 @@ In mcp.json the off tools are listed in `off`, by name or glob, and stand in
 `tools` as `risky`, since a KOS from before Off reads `tools` alone. Such a
 KOS finds the entry changed and waits for your yes, and then asks for those
 tools. If it writes the file, Off is lost: those tools ask from then on, in a
-newer KOS too, until you turn them off again. An
+newer KOS too, until you turn them off again. It does not know which tools are
+New either: once nothing is off, it runs them unasked on a server that is safe
+whole, so set them before you go back to it. An
 edit to `off` by hand waits for your yes like any other.
 
 Off is for the servers in mcp.json. A connected account's tools, a workspace
