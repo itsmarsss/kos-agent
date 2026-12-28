@@ -1,4 +1,4 @@
-import { QUEUED_STORY, type TaintSource } from "@kos/shared";
+import { messageKey, QUEUED_STORY, type HadMessage, type TaintSource } from "@kos/shared";
 
 import { runAgent, type Inference } from "../agent/loop.js";
 import type { MessageRoom, Quote } from "../models/types.js";
@@ -60,6 +60,8 @@ export interface TurnContext {
   /** Sent while KOS was away, and when: too old, it is not run. */
   late?: boolean;
   sentAt?: number;
+  /** The id it was sent with, under who sent it. */
+  mid?: string;
   /** Several such, too old to run, for one note to list. */
   missed?: string[];
 }
@@ -160,6 +162,8 @@ export interface ChannelRuntimeOptions {
   answeredBy?: (ctx: TurnWatch) => string | undefined;
   /** A step's picture by frame id, base64 JPEG, for the story to show the newest. */
   pictureOf?: (frameId: number) => string | undefined;
+  /** Takes a message in by its id, or says how it stands where KOS has it: it runs nothing then. */
+  claim?: (ctx: { mid: string }) => HadMessage | undefined;
   /** Whether a turn is already running or queued where this message is going, so the surface can say "queued". */
   isBusy?: (ctx: TurnWatch) => boolean;
   /** Told that words a Stop took are kept for the box they came from. */
@@ -211,6 +215,7 @@ export class ChannelRuntime {
   private readonly watchDecisions: ChannelRuntimeOptions["watchDecisions"];
   private readonly watchTurn: ChannelRuntimeOptions["watchTurn"];
   private readonly narrateEveryMs: number;
+  private readonly claim: ChannelRuntimeOptions["claim"];
   private readonly isBusy: ChannelRuntimeOptions["isBusy"];
   private readonly tookBack: ChannelRuntimeOptions["tookBack"];
   private readonly tickEveryMs: number;
@@ -232,6 +237,7 @@ export class ChannelRuntime {
     this.watchDecisions = options.watchDecisions;
     this.watchTurn = options.watchTurn;
     this.narrateEveryMs = options.narrateEveryMs ?? NARRATE_EVERY_MS;
+    this.claim = options.claim;
     this.isBusy = options.isBusy;
     this.tookBack = options.tookBack;
     this.tickEveryMs = options.tickEveryMs ?? TICK_EVERY_MS;
@@ -429,6 +435,9 @@ export class ChannelRuntime {
       });
       return;
     }
+    const mid = msg.id !== undefined ? messageKey(`${msg.channel}:${msg.senderId}`, msg.id) : undefined;
+    const had = mid !== undefined ? this.claim?.({ mid }) : undefined;
+    if (had) return void (await this.adapter.repeated?.(msg, had).catch(() => undefined));
     let presence: TurnPresence | undefined;
     try {
       presence = await this.adapter.acknowledge?.(given);
@@ -474,6 +483,7 @@ export class ChannelRuntime {
         ...(msg.late ? { late: true } : {}),
         ...(msg.sentAt !== undefined ? { sentAt: msg.sentAt } : {}),
         ...(msg.missed?.length ? { missed: msg.missed } : {}),
+        ...(mid !== undefined ? { mid } : {}),
         ...guest,
       });
       const { suspended = false, steered = false, dropped = false, ...message } = typeof answer === "string" ? { text: answer } : answer;

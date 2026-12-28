@@ -1,0 +1,29 @@
+/**
+ * Every message the owner sends has an id, made by the surface it is sent
+ * from and sent with it. KOS keeps it with the words wherever they stand (its
+ * queue, a turn's start, the chat) and answers a second send of one it has
+ * with how that one stands, running nothing: a surface whose line was cut may
+ * ask, and send again, without the words running twice.
+ */
+
+/** What KOS did with a message it has: it waits its turn, runs, was taken in by a turn already running, was answered, failed, or was dropped by the owner while it waited. */
+export type MessageStanding = "waiting" | "running" | "heard" | "answered" | "failed" | "dropped";
+
+export interface HadMessage {
+  standing: MessageStanding;
+  /** The chat it went to. */
+  chat?: string;
+  /** Why it failed, in KOS's words. */
+  why?: string;
+}
+
+const FORM = /^[A-Za-z0-9_-]{8,80}$/;
+
+/** A message's id as a surface sent it; undefined where it is none. */
+export const messageIdOf = (given: unknown): string | undefined => (typeof given === "string" && FORM.test(given) ? given : undefined);
+
+/** An id as KOS keeps it: under who sent it, so no surface, device or guest can claim another's. */
+export const messageKey = (sender: string, id: string): string => `${sender}:${id}`;
+
+/** The sender's own id out of a kept one; undefined for another's. */
+export const ownMessageId = (sender: string, mid: string | undefined): string | undefined => (mid?.startsWith(`${sender}:`) ? mid.slice(sender.length + 1) : undefined);

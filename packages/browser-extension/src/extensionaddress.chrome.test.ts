@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { removeTree } from "@kos/browser/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { READY, base, call, copyOfBuild, device, devtools, hellos, keys, lines, openPage, popup, startFrom, stopExtension, unpaired, until, workerSession } from "../test/extensionrig.js";
+import { READY, type Clock, base, call, clockIn, copyOfBuild, device, devtools, hellos, keys, lines, openPage, popup, startFrom, stopExtension, unpaired, until, workerSession } from "../test/extensionrig.js";
 import type { PopupState } from "./worker.js";
 
 /**
@@ -59,9 +59,40 @@ describe.skipIf(!READY)("the extension's pairing", () => {
     });
     return { door, shut: () => new Promise((r) => (door.close(() => r()), through.forEach((s) => s.destroy()))) };
   };
-  /** The same, by a door that lets each through only after two seconds. */
-  const slowDoor = (): Server =>
-    createRelay((from) => void setTimeout(() => from.on("error", () => from.destroy()).pipe(connect(Number(new URL(base).port), "127.0.0.1").on("error", () => from.destroy())).pipe(from), 2_000));
+  /** The same, by a door that keeps each waiting until the test opens it: `knocked` once one waits there, `left` once none does. */
+  const heldDoor = (): { door: Server; knocked: () => Promise<void>; left: () => Promise<void>; open: () => void } => {
+    const waiting = new Map<Socket, () => void>();
+    let held = true;
+    const through = (from: Socket, said: Buffer[] = []): void => {
+      const to = connect(Number(new URL(base).port), "127.0.0.1").on("error", () => from.destroy());
+      for (const words of said) to.write(words);
+      from.pipe(to).pipe(from);
+    };
+    const door = createRelay((from) => {
+      from.on("error", () => from.destroy());
+      if (!held) return through(from);
+      // Read as it waits, or its hanging up would not be heard.
+      const said: Buffer[] = [];
+      const keep = (words: Buffer): void => void said.push(words);
+      from.on("data", keep).on("close", () => waiting.delete(from));
+      waiting.set(from, () => through(from.off("data", keep), said));
+    });
+    const waits = async (there: boolean, ms?: number): Promise<void> => {
+      await until(() => waiting.size > 0 === there, ms);
+      expect(waiting.size > 0, there ? "one waits at the door" : "none waits at the door").toBe(there);
+    };
+    return {
+      door,
+      knocked: () => waits(true),
+      // Soon, or it was the KOS's own time for an answer that ended it.
+      left: () => waits(false, 2_000),
+      open: () => {
+        held = false;
+        for (const go of waiting.values()) go();
+        waiting.clear();
+      },
+    };
+  };
   const opened = async (ext: string): Promise<string> => {
     const at = `chrome-extension://${ext}/popup.html?again=${Math.random()}`;
     const shown = await openPage(at);
@@ -76,6 +107,20 @@ describe.skipIf(!READY)("the extension's pairing", () => {
     await until(() => hellos.length > before);
     for (let i = 0; i < 50 && (await kos(shown))[0]?.link !== "online"; i++) await until(() => false, 100);
     expect(await kos(shown)).toEqual([expect.objectContaining({ id: "dev_test", url: base, link: "online" })]);
+  };
+  /** Until the popup shows it. */
+  const shows = async (expression: string, wanted: unknown): Promise<void> => {
+    const read = (): Promise<unknown> => devtools.evaluate(popup, expression).catch(() => undefined);
+    for (let i = 0; i < 100 && JSON.stringify(await read()) !== JSON.stringify(wanted); i++) await until(() => false, 50);
+    expect(await read()).toEqual(wanted);
+  };
+  /** No line comes up: past the second after which a dropped one dials again, and the time its hello takes. */
+  const noLine = async (forward: Clock): Promise<void> => {
+    const before = hellos.length;
+    await until(() => false, 200);
+    await forward(2_000);
+    await until(() => false, 300);
+    expect(hellos).toHaveLength(before);
   };
   const page: RequestListener = (_, res) => void res.writeHead(404, { "content-type": "text/html" }).end("<h1>Hello");
   const picture = async (name: string): Promise<void> => {
@@ -107,23 +152,25 @@ describe.skipIf(!READY)("the extension's pairing", () => {
     expect(hellos.slice(before).map((h) => h["device"])).toEqual(["dev_test"]);
     expect(keys.get("dev_test")).toBe(key);
     expect(unpaired.size).toBe(0);
-    await until(() => false, 2_200);
+    await shows("document.querySelector('.kos-card strong')?.textContent", new URL(moved).host);
     await devtools.evaluate(popup, "document.querySelector('.kos-more').click()");
     await picture("address");
 
+    const forward = await clockIn(await workerSession());
     await shut();
     await listening(createServer(page), Number(new URL(moved).port));
-    // Said once it has held for a minute of tries.
-    for (let i = 0; i < 500 && (await kos())[0]?.link !== "not-there"; i++) await until(() => false, 200);
+    // Said once it has held for a minute of tries, and no sooner.
+    let waited = 0;
+    for (; waited < 100_000 && (await kos())[0]?.link !== "not-there"; waited += 5_000) {
+      await forward(5_000);
+      await until(() => false, 100);
+    }
+    expect(waited).toBeGreaterThan(50_000);
     expect(await kos()).toEqual([expect.objectContaining({ id: "dev_test", url: moved, link: "not-there" })]);
-    await devtools.evaluate(popup, "location.reload()");
-    await until(() => false, 1_000);
-    await devtools.loaded(popup);
-    await until(() => false, 500);
-    expect(await devtools.evaluate(popup, "[...document.querySelectorAll('.kos-reason p, .kos-reason button')].map((e) => e.innerText)")).toEqual([`${new URL(moved).host} answers, but KOS is not there.`, "Change address"]);
+    await devtools.send("Page.reload", {}, popup);
+    await shows("[...document.querySelectorAll('.kos-reason p, .kos-reason button')].map((e) => e.innerText)", [`${new URL(moved).host} answers, but KOS is not there.`, "Change address"]);
     await picture("not-there");
     await devtools.evaluate(popup, "document.querySelector('.kos-reason button').click()");
-    await until(() => false, 600);
     await picture("not-there-moving");
 
     // The side panel's header says the same, with the way to the popup.
@@ -132,7 +179,7 @@ describe.skipIf(!READY)("the extension's pairing", () => {
     const wanted = ["Wrong address", `${new URL(moved).host} answers, but KOS is not there.`, "Change address"];
     for (let i = 0; i < 50 && String(await devtools.evaluate(panel, said)) !== String(wanted); i++) await until(() => false, 100);
     expect(await devtools.evaluate(panel, said)).toEqual(wanted);
-  }, 180_000);
+  }, 60_000);
 
   it("keeps a session through its KOS's restart behind a proxy, and is not moved while one runs", async () => {
     const { door, shut } = doorTo();
@@ -142,19 +189,32 @@ describe.skipIf(!READY)("the extension's pairing", () => {
     expect(await call("session.begin", { session: "s1", task: "sort the list", requester: "Test", minutes: 5 })).toMatchObject({ ok: true, result: { granted: true } });
     expect(await move({ id: "dev_test", address: base })).toMatchObject({ ok: false, error: "KOS is using this Chrome. Stop it first." });
 
-    // The proxy answers for a KOS that is down, and lets no script read it.
+    // The proxy answers for a KOS that is down, and lets no script read it: for three seconds, which is two more tries.
+    const forward = await clockIn(await workerSession());
     await shut();
-    const proxy = createServer((_, res) => void res.writeHead(502).end());
+    let tries = 0;
+    const proxy = createServer((req, res) => {
+      if (req.headers.upgrade) tries += 1;
+      res.writeHead(502).end();
+    });
     await listening(proxy, Number(new URL(moved).port));
     const before = hellos.length;
     const seen = new Set<string>();
-    for (const end = Date.now() + 4_000; Date.now() < end; await until(() => false, 100)) seen.add(String((await kos())[0]?.link));
+    for (const on of [0, 1_000, 2_000]) {
+      await forward(on);
+      for (let i = 0; i < 4; i++, await until(() => false, 100)) seen.add(String((await kos())[0]?.link));
+    }
+    expect(tries).toBeGreaterThanOrEqual(2);
     expect(seen.has("not-there")).toBe(false);
     expect((await tell({ type: "state" })).value.session).toBeDefined();
     await new Promise<void>((r) => (proxy.close(() => r()), proxy.closeAllConnections()));
     await listening(doorTo().door, Number(new URL(moved).port));
+    await forward(4_000);
     await until(() => hellos.length > before);
-    await until(() => false, 11_000);
+    for (let i = 0; i < 50 && (await kos())[0]?.link !== "online"; i++) await until(() => false, 100);
+    // Past the time a session waits for its line.
+    await forward(11_000);
+    await until(() => false, 200);
     expect((await tell({ type: "state" })).value).toMatchObject({ kos: [{ url: moved, link: "online" }], session: { task: "sort the list" } });
   }, 90_000);
 
@@ -166,25 +226,32 @@ describe.skipIf(!READY)("the extension's pairing", () => {
     expect(await move({ id: "dev_test", address: other })).toMatchObject({ ok: false, error: `${new URL(other).host} answers, but KOS is not there.` });
     expect(await moving).toMatchObject({ ok: false, error: "Another address was tried after it." });
 
-    const at = await listening(slowDoor());
-    const stays = async (): Promise<void> => {
-      await until(() => false, 3_000);
+    const before = hellos.length;
+    /** The trial has hung up; the door opened, and long enough for one still on to have reached KOS. */
+    const stays = async ({ left, open }: ReturnType<typeof heldDoor>): Promise<void> => {
+      await left();
+      open();
+      await until(() => false, 1_000);
+      expect(hellos).toHaveLength(before);
       expect(await kos()).toEqual([expect.objectContaining({ url: base, link: "online" })]);
     };
     // Cancel, once under way and at once, while the key is still being read.
-    for (const after of [300, 0]) {
-      const cancelled = move({ id: "dev_test", address: at });
-      await until(() => false, after);
+    for (const underWay of [true, false]) {
+      const held = heldDoor();
+      const cancelled = move({ id: "dev_test", address: await listening(held.door) });
+      if (underWay) await held.knocked();
       await devtools.evaluate(popup, "window.trial()");
       expect(await cancelled).toBe("let go");
-      await stays();
+      await stays(held);
     }
     // The popup shut.
+    const held = heldDoor();
+    const at = await listening(held.door);
     const shut2 = await opened(String(await devtools.evaluate(popup, "chrome.runtime.id")));
     await devtools.evaluate(shut2, `(() => { const port = chrome.runtime.connect({ name: "address" }); port.postMessage(${JSON.stringify({ id: "dev_test", address: at })}); })()`);
-    await until(() => false, 300);
+    await held.knocked();
     await devtools.send("Page.close", {}, shut2).catch(() => undefined);
-    await stays();
+    await stays(held);
   }, 60_000);
 
   it("leaves the line alone for an ask that is open, and for a session begun while an address is tried", async () => {
@@ -198,9 +265,11 @@ describe.skipIf(!READY)("the extension's pairing", () => {
 
     await tell({ type: "askFirst", id: "dev_test", on: false });
     const before = hellos.length;
-    const trying = move({ id: "dev_test", address: await listening(slowDoor()) });
-    await until(() => false, 300);
+    const { door, knocked, open } = heldDoor();
+    const trying = move({ id: "dev_test", address: await listening(door) });
+    await knocked();
     expect(await call("session.begin", { session: "a2", task: "sort the list", requester: "Test", minutes: 5 })).toMatchObject({ ok: true, result: { granted: true } });
+    open();
     expect(await trying).toEqual(using);
     await until(() => false, 1_000);
     expect(hellos.length).toBe(before);
@@ -238,15 +307,17 @@ describe.skipIf(!READY)("the extension's pairing", () => {
   }, 60_000);
 
   it("keeps a new address proved while the owner disconnects, its line left off until Connect", async () => {
-    const slow = await listening(slowDoor());
+    const forward = await clockIn(await workerSession());
+    const { door, knocked, open } = heldDoor();
+    const slow = await listening(door);
     const trying = move({ id: "dev_test", address: slow });
-    await until(() => false, 500);
+    await knocked();
     await tell({ type: "disconnect", id: "dev_test" });
+    open();
     expect(await trying).toMatchObject({ ok: true });
-    const before = hellos.length;
-    await until(() => false, 2_500);
+    await noLine(forward);
     expect(await kos()).toEqual([expect.objectContaining({ id: "dev_test", url: slow, held: true, link: "offline" })]);
-    expect(hellos).toHaveLength(before);
+    const before = hellos.length;
     await tell({ type: "connect", id: "dev_test" });
     await until(() => hellos.length > before);
     for (let i = 0; i < 50 && (await kos())[0]?.link !== "online"; i++) await until(() => false, 100);
@@ -254,11 +325,13 @@ describe.skipIf(!READY)("the extension's pairing", () => {
   }, 60_000);
 
   it("takes up a new address the owner connects to again while it is tried", async () => {
-    const slow = await listening(slowDoor());
+    const { door, knocked, open } = heldDoor();
+    const slow = await listening(door);
     const trying = move({ id: "dev_test", address: slow });
-    await until(() => false, 500);
+    await knocked();
     await tell({ type: "disconnect", id: "dev_test" });
     await tell({ type: "connect", id: "dev_test" });
+    open();
     expect(await trying).toMatchObject({ ok: true });
     for (let i = 0; i < 50 && (await kos())[0]?.link !== "online"; i++) await until(() => false, 100);
     expect(await kos()).toEqual([expect.objectContaining({ url: slow, held: false, link: "online" })]);
@@ -285,23 +358,27 @@ describe.skipIf(!READY)("the extension's pairing", () => {
   }, 60_000);
 
   it("stays paused, or unpaired, when that was pressed while an address is tried", async () => {
-    const slow = await listening(slowDoor());
+    const forward = await clockIn(await workerSession());
+    const { door, knocked, open } = heldDoor();
+    const slow = await listening(door);
     const trying = move({ id: "dev_test", address: slow });
-    await until(() => false, 500);
+    await knocked();
     await tell({ type: "pauseHere", on: true });
+    open();
     expect(await trying).toMatchObject({ ok: true });
     expect((await tell({ type: "state" })).value).toMatchObject({ pausedHere: true, kos: [{ url: slow, link: "online" }] });
     expect(await call("session.begin", { session: "s1", task: "Compare the three quotes", requester: "Trips", minutes: 5 })).toMatchObject({ ok: false, error: { code: "paused_here" } });
 
-    const back = move({ id: "dev_test", address: await listening(slowDoor()) });
-    await until(() => false, 500);
+    const second = heldDoor();
+    const back = move({ id: "dev_test", address: await listening(second.door) });
+    await second.knocked();
     await tell({ type: "unpair", id: "dev_test" });
+    second.open();
     expect(await back).toMatchObject({ ok: false, error: "Unpaired meanwhile." });
+    await until(() => unpaired.has("dev_test"));
     expect(unpaired.has("dev_test")).toBe(true);
-    const before = hellos.length;
-    await until(() => false, 2_500);
+    await noLine(forward);
     expect(await kos()).toEqual([]);
-    expect(hellos).toHaveLength(before);
   }, 60_000);
 
   it("holds over a reload and an update of the same folder, and not over a folder moved", async () => {

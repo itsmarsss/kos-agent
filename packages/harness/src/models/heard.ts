@@ -19,6 +19,8 @@ export interface OwnerWords {
   via?: string;
   /** A microphone heard them while KOS worked that device: the model is told they may not be the owner's. */
   overheard?: boolean;
+  /** The id they were sent with, under who sent them: for the reader, not the model. */
+  mid?: string;
 }
 
 /** What a tool's result carried in with it, under the turn's mark. */

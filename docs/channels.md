@@ -446,6 +446,10 @@ the waiting message is the one on the dashboard: edited there, it is heard
 or run as edited; dropped or forked away, it does not run in this chat,
 and its line on Discord says "dropped".
 
+Every message is kept by the id its surface gave it, under who sent it, and
+an id runs once: one that comes again, from a surface that lost its line or
+says it twice, runs nothing.
+
 ## Where a message goes
 
 `notify` from a turn goes to you on the first surface wired, or to a named

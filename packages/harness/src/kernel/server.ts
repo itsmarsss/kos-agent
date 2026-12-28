@@ -8,6 +8,8 @@ import { basename, extname, join, normalize, relative, resolve, sep } from "node
 
 import { parseHomeLayout,
   CHAT_COMMANDS,
+  messageIdOf,
+  messageKey,
 } from "@kos/shared";
 import { SDK_ENGINE_NAME } from "../chat/sdkmodels.js";
 import { compressible, etagOf, holds, mixesOutsideText, packedFile, packJson } from "./wire.js";
@@ -772,14 +774,19 @@ function heardIn(kernel: Kernel, body: Record<string, unknown>): HeardHow | unde
   return { spoken: true, ...(body["duringSession"] === true || kernel.heardOverWork(body["heardAgo"]) ? { duringSession: true } : {}) };
 }
 
+/** Who a message sent from the dashboard is kept under, by its id. */
+const DASHBOARD_SENDER = "dashboard";
+/** The most messages one ask may be about. */
+const STANDINGS_MAX = 50;
+
 /**
  * The owner's words as a turn in a thread: a project's, KOS's own at the
  * root, or any other (a blob's, a chat's). Only the owner holds the API, from
  * the dashboard, the extension or a device, so these are their own words.
  */
-async function ownerTurn(kernel: Kernel, sessionId: string, text: string, { userId = kernel.profile.ownerId, attachments, tainted, replyNote, live, heard, takesBack }: { userId?: string; attachments?: ReturnType<typeof parseAttachments>; tainted?: TaintSource[]; replyNote?: { artifact: string; note: number }; live?: boolean; heard?: HeardHow | undefined; takesBack?: boolean } = {}): ReturnType<Kernel["handleMessage"]> {
+async function ownerTurn(kernel: Kernel, sessionId: string, text: string, { userId = kernel.profile.ownerId, attachments, tainted, replyNote, live, heard, mid, takesBack }: { userId?: string; attachments?: ReturnType<typeof parseAttachments>; tainted?: TaintSource[]; replyNote?: { artifact: string; note: number }; live?: boolean; heard?: HeardHow | undefined; mid?: string | undefined; takesBack?: boolean } = {}): ReturnType<Kernel["handleMessage"]> {
   // Asked to be live, a thread still goes through its own door: a project's and KOS's own are run as theirs, never as a plain chat.
-  const extra = { ...(attachments ? { attachments } : {}), ...(tainted?.length ? { tainted } : {}), ...(replyNote ? { replyNote } : {}), ...(live ? { live: true } : {}), ...(takesBack ? { takesBack: true } : {}), ...heard };
+  const extra = { ...(attachments ? { attachments } : {}), ...(tainted?.length ? { tainted } : {}), ...(replyNote ? { replyNote } : {}), ...(live ? { live: true } : {}), ...(takesBack ? { takesBack: true } : {}), ...(mid !== undefined ? { mid } : {}), ...heard };
   if (sessionId.startsWith("project:")) return kernel.handleProjectTurn(sessionId.slice("project:".length), text, { channel: "dashboard", ...extra, owner: true });
   if (sessionId === orchestratorId(kernel.profile.ownerId)) return kernel.handleOrchestratorTurn(text, { channel: "dashboard", ...extra, owner: true });
   return kernel.handleMessage(text, { sessionId, userId, ...extra, owner: true });
@@ -2402,7 +2409,9 @@ export async function handleApiRequest(
 
   if (method === "POST" && path === "/api/message") {
     const text = typeof body.text === "string" ? body.text : "";
-    if (text === "") return { status: 400, body: { error: "text required" } };
+    const attachments = parseAttachments(body.attachments);
+    // A photo or a file may go with no words.
+    if (text === "" && !attachments.length) return { status: 400, body: { error: "text required" } };
     const sessionId =
       typeof body.sessionId === "string" && body.sessionId.length > 0
         ? body.sessionId
@@ -2415,8 +2424,12 @@ export async function handleApiRequest(
     // and it has to be the same agent there as it is under cmd-K. Routing on
     // the id keeps one definition of what it can do instead of two doors with
     // different toolkits behind them.
-    const attachments = parseAttachments(body.attachments);
-    try {
+    const id = messageIdOf(body.mid);
+    if (body.mid !== undefined && id === undefined) return { status: 400, body: { error: "a message's id is 8 to 80 letters, digits, - or _" } };
+    const mid = id === undefined ? undefined : messageKey(DASHBOARD_SENDER, id);
+    const had = mid === undefined ? undefined : kernel.sent.claim(mid);
+    if (had) return ok({ reply: "", conversationId: had.chat ?? sessionId, repeat: had });
+    const say = async (): Promise<Awaited<ReturnType<typeof ownerTurn>> | NonNullable<Awaited<ReturnType<Kernel["runCommandIn"]>>>> => {
       // A slash command is bookkeeping, not something to ask a model about.
       // Checked before the thread is routed: in a project's or KOS's own
       // thread the commands used to reach the model as prose, which
@@ -2424,8 +2437,10 @@ export async function handleApiRequest(
       // Words a microphone heard are never one, whatever they begin with.
       const heard = heardIn(kernel, body);
       const command = heard ? null : await kernel.runCommandIn(sessionId, userId, text);
-      if (command) return ok(command);
-      return ok(await ownerTurn(kernel, sessionId, text, { userId, attachments, heard, ...(body.live === true ? { live: true } : {}), takesBack: body.takesBack === true }));
+      return command ?? ownerTurn(kernel, sessionId, text, { userId, attachments, heard, mid, ...(body.live === true ? { live: true } : {}), takesBack: body.takesBack === true });
+    };
+    try {
+      return ok(await (mid === undefined ? say() : kernel.sent.through(mid, say)));
     } catch (err) {
       // An attachment we cannot send is the caller's problem to fix, not a
       // server fault, and they need to be told which file and why.
@@ -2441,6 +2456,16 @@ export async function handleApiRequest(
   if (method === "POST" && path === "/api/message/back") {
     if (typeof body.back === "string") kernel.tookBack(body.back);
     return ok({ ok: true });
+  }
+
+  // How messages this dashboard sent stand, by their ids: one that is left out never reached KOS.
+  if (method === "GET" && path === "/api/message/standing") {
+    const ids = queryParams(req.url).getAll("mid").slice(0, STANDINGS_MAX);
+    const standings = ids.flatMap((id) => {
+      const had = messageIdOf(id) ? kernel.sent.get(messageKey(DASHBOARD_SENDER, id)) : undefined;
+      return had ? [[id, had] as const] : [];
+    });
+    return ok({ standings: Object.fromEntries(standings) });
   }
 
   if (method === "POST" && path === "/api/orchestrator") {
@@ -3576,6 +3601,7 @@ export async function handleApiRequest(
         text: m.text,
         attachments: m.attachments.map((a) => ({ name: a.name })),
         ...(m.origin ? { origin: m.origin } : {}),
+        ...(m.flags?.mid ? { mid: m.flags.mid } : {}),
       })),
     });
   }
