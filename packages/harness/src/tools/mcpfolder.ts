@@ -6,6 +6,7 @@ import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 
 import { gitRunEnv } from "../sandbox/gitrun.js";
 import { realOf } from "../secrets/vault.js";
+import { writeAtomic } from "../secrets/vaultfs.js";
 import type { McpServerConfig } from "./mcp.js";
 
 /**
@@ -86,7 +87,7 @@ function madeFor(folder: string): MadeFor | undefined {
   }
 }
 
-const noteFor = (folder: string, made: MadeFor): void => writeFileSync(`${folder}-for`, JSON.stringify(made), { mode: 0o600 });
+const noteFor = (folder: string, made: MadeFor): void => writeAtomic(`${folder}-for`, JSON.stringify(made), dirname(folder));
 
 type Kept = Pick<ServerPlaces, "folder" | "home">;
 
@@ -211,10 +212,10 @@ export function clearStrays(workspaceRoot: string, names: readonly string[], alo
   }
 }
 
-/** A server the owner removed: nothing it had is left for a next one of its name. What was set aside stays, as ever. */
+/** A server the owner removed: nothing it had is left for a next one of its name; its copies go first, so one cut short brings none of them back. What was set aside stays, as ever. */
 export function removePlaces(name: string, workspaceRoot: string): void {
   const { folder, home, tmp, git } = serverPlaces(name, workspaceRoot);
-  for (const path of [folder, home, tmp, git, earlierOf(folder), gatheredOf(folder), returningOf(folder), `${folder}-for`]) remove(path);
+  for (const path of [earlierOf(folder), gatheredOf(folder), returningOf(folder), folder, home, tmp, git, `${folder}-for`]) remove(path);
 }
 
 const MEMORY = "memory-server-";

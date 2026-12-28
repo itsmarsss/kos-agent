@@ -16,7 +16,7 @@ import { clearStrays, movedMemory, pathHint, removePlaces } from "./mcpfolder.js
 import { hash, toolHash } from "./mcphash.js";
 import { shownEntry } from "./mcpmask.js";
 import { judged, settledBy, unseenBut, type Said, type ToolMarks } from "./mcpmarks.js";
-import { keptPlaces, linkedPlaces, movedPlaces, placesNamed, type KeptPlaces, type NamedPlace } from "./mcpnamed.js";
+import { firstPlaces, keptPlaces, linkedPlaces, movedPlaces, placesNamed, type KeptPlaces, type NamedPlace } from "./mcpnamed.js";
 
 /**
  * Which servers of mcp.json may start: those the owner approved, or added
@@ -363,7 +363,7 @@ export class McpGate {
     });
     if (!due.length) return standing;
     change(root, ({ approved }) => {
-      for (const [name, server] of due) if (approved[name] && !approved[name].places) approved[name].places = keptPlaces(placesNamed(server, root));
+      for (const [name, server] of due) if (approved[name] && !approved[name].places) approved[name].places = firstPlaces(placesNamed(server, root));
     });
     return standingOf(root);
   }

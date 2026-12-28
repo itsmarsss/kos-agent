@@ -18,8 +18,10 @@ export class Printed {
 
   /** Its last lines as plain text, `scrub` taking the secrets out; nothing where it printed none. */
   last(scrub: (text: string) => string): string | undefined {
-    // The first line of a cut text may be the end of a secret, which nothing would know.
-    const whole = this.cut ? this.text.slice(this.text.indexOf("\n") + 1) : this.text;
+    // The first line of a cut text may be the end of a secret, which nothing would know; with no other, there is nothing to show.
+    const first = this.text.indexOf("\n");
+    if (this.cut && first < 0) return undefined;
+    const whole = this.cut ? this.text.slice(first + 1) : this.text;
     const lines = whole
       .replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, "")
       .split(/\r?\n|\r/)

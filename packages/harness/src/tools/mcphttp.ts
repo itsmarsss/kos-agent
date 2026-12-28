@@ -8,6 +8,7 @@ import { DEFAULT_REQUEST_TIMEOUT_MSEC } from "@modelcontextprotocol/sdk/shared/p
 import type { FetchLike } from "@modelcontextprotocol/sdk/shared/transport.js";
 
 import { turnStop } from "../kernel/caller.js";
+import { withoutUnseen } from "@kos/shared";
 import { withoutQueries } from "../secrets/scrub.js";
 
 /**
@@ -113,6 +114,9 @@ export class Stopped extends Error {
   }
 }
 
+/** The most of a server's own words on why it is not connected: they are in its row, the log and a failed call. */
+const SAID_MOST = 300;
+
 /** The number the SDK puts before what an error says. */
 const NUMBERED = /^(?:MCP error -?\d+: )+/;
 
@@ -152,5 +156,8 @@ export function whyNot(err: unknown, withToken: boolean): string {
   if (wasCut(err)) return "it closed the connection";
   const missing = missingProgram(err);
   if (missing) return missing;
-  return withoutQueries(err instanceof Error ? err.message : String(err)).replace(NUMBERED, "");
+  const said = withoutQueries(err instanceof Error ? err.message : String(err));
+  if (!(err instanceof McpError)) return said;
+  const plain = withoutUnseen(said.replace(NUMBERED, "").replace(/\s+/g, " "));
+  return plain.length > SAID_MOST ? `${plain.slice(0, SAID_MOST)}…` : plain;
 }

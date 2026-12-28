@@ -1,6 +1,6 @@
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { askView, FULL_ACCESS, SERVER_TRUST } from "@kos/shared";
@@ -202,6 +202,51 @@ describe("which servers of mcp.json may start", () => {
         symlinkSync(join(notes, "a.txt"), path);
       }
       expect(starts()).toEqual(["b"]);
+    });
+
+    it("holds one to its program however it names it: from the folder it starts in, by the PATH it is given, or in the workspace", () => {
+      const program = join(notes, "run");
+      const mine = join(root, "tools", "run");
+      mkdirSync(dirname(mine), { recursive: true });
+      for (const path of [program, mine]) writeFileSync(path, "", { mode: 0o755 });
+      plant({ from: { command: "./run", cwd: notes }, named: { command: "run", args: [notes], env: { PATH: notes } }, ours: { command: "./tools/run", cwd: "." }, whole: { command: mine } });
+      approveAll();
+      expect(starts()).toEqual(["from", "named", "ours", "whole"]);
+      chmodSync(join(shut, "key"), 0o755);
+      for (const path of [program, mine]) {
+        rmSync(path);
+        symlinkSync(join(shut, "key"), path);
+      }
+      expect(starts()).toEqual([]);
+      expect(asked().map((ask) => JSON.stringify(askView({ tool: ask.tool, args: ask.args, reason: ask.reason, fullAccess: true })).includes(`run leads to ${join(shut, "key")}`))).toEqual([true, true, true, true]);
+      approveAll();
+      expect(starts()).toEqual(["from", "named", "ours", "whole"]);
+    });
+
+    it("shows where a name leads before anything is there", () => {
+      symlinkSync(shut, join(notes, "link"));
+      const later = join(notes, "link", "later");
+      plant({ a: { command: "npx", args: [later] } });
+      starts();
+      expect(JSON.stringify(asked()[0]!.args)).toContain(join(shut, "later"));
+    });
+
+    it("asks once, of those alone, where one approved before names what leads elsewhere already", () => {
+      const link = join(out, "link");
+      symlinkSync(shut, link);
+      plant({ a: { command: "npx", args: [notes] }, b: { command: "npx", args: [link, notes] } });
+      approveAll();
+      const text = JSON.parse(readFileSync(serverRecordFile(), "utf8")) as { workspaces: Record<string, { approved: Record<string, { places?: unknown }> }> };
+      for (const standing of Object.values(text.workspaces)) for (const entry of Object.values(standing.approved)) delete entry.places;
+      writeFileSync(serverRecordFile(), JSON.stringify(text));
+      expect(starts()).toEqual(["a"]);
+      expect(asked()).toHaveLength(1);
+      expect(JSON.stringify(asked()[0]!.args)).toContain(`where ${link} leads`);
+      // Saved with no word on the place, it waits all the same.
+      approveServers(root, readMcpConfig(root).servers);
+      expect(starts()).toEqual(["a"]);
+      approveAll();
+      expect([starts(), asked().length]).toEqual([["a", "b"], 0]);
     });
 
     it("keeps where the names of one approved before lead, at its next start", () => {

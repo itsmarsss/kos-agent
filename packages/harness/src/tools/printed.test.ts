@@ -20,9 +20,10 @@ it("keeps the last lines as plain text, with the secrets out", () => {
   // One that would not be known with a character nobody sees in it.
   expect(last("key made\u200b-up", (t) => t.replaceAll("made-up", "[secret]"))).toBe("key [secret]");
   expect(last(Array.from({ length: 50 }, (_, i) => `line ${i}`).join("\n"))!.split("\n")).toEqual(Array.from({ length: 20 }, (_, i) => `line ${i + 30}`));
-  expect(last("x".repeat(40_000))).toHaveLength(4_000);
+  expect(last("x".repeat(10_000))).toHaveLength(4_000);
   // The line a cut goes through may begin in the middle of a secret.
   expect(last(`${"s".repeat(20_000)}\nlast`)).toBe("last");
+  expect(last("s".repeat(20_000))).toBeUndefined();
 });
 
 it("is there for one let outside the sandbox too, its keys hidden, and in no error or report", async () => {

@@ -29,6 +29,8 @@ describe("why a server is not connected", () => {
     const refused = Object.assign(new Error("spawn /made/up EACCES"), { code: "EACCES", syscall: "spawn /made/up", path: "/made/up" });
     const errors = [new Stopped(), new Stopped(1), new McpError(ErrorCode.ConnectionClosed, "Connection closed"), new McpError(ErrorCode.RequestTimeout, "Request timed out"), refused, new McpError(-32000, "no account here"), new McpError(-32601, "Method not found")];
     expect(errors.map((err) => whyNot(err, false))).toEqual(["it stopped", "it stopped with code 1", "it closed the connection", "no answer", "/made/up may not be run", "no account here", "Method not found"]);
+    // A server's own are for one line of a row: cut, and with nothing unseen in them.
+    expect(whyNot(new McpError(-32000, `no\u202e account\n${"x".repeat(900)}`), false)).toBe(`no account ${"x".repeat(289)}…`);
   });
 });
 

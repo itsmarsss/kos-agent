@@ -61,6 +61,24 @@ describe("the folder a server of mcp.json starts in", () => {
     expect(readFileSync(join(root, "mine"), "utf8")).toBe("kept");
   });
 
+  it("removes the copies of a removed server first, so one cut short brings none back", () => {
+    const places = serverPlaces("a", root);
+    readyPlaces(places, { command: "npx", args: ["one"] }, root);
+    writeFileSync(join(places.home, "token"), "made-up");
+    readyPlaces(places, { command: "npx", args: ["two"] }, root);
+    mkdirSync(join(places.folder, "held"));
+    writeFileSync(join(places.folder, "held", "x"), "");
+    chmodSync(join(places.folder, "held"), 0o500);
+    try {
+      expect(() => removePlaces("a", root)).toThrow();
+    } finally {
+      chmodSync(join(places.folder, "held"), 0o700);
+    }
+    readyPlaces(places, { command: "npx", args: ["one"] }, root);
+    expect(readdirSync(places.home)).toEqual([]);
+    removePlaces("a", root);
+  });
+
   it("keeps one copy of what a server gone from mcp.json had, for a week, and touches no other's", () => {
     const other = mkdtempSync(join(tmpdir(), "kos-folder-"));
     const at = (name: string, workspace = root): ReturnType<typeof serverPlaces> => serverPlaces(name, workspace);

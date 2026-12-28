@@ -126,6 +126,19 @@ describe.each(jails.filter((j): j is [string, ServerJail] => j[1] !== undefined)
     expect(module.status()["a"]).toMatchObject({ connected: false, error: `${data} leads elsewhere now, so it waits for your yes` });
   });
 
+  it("does not start by a name from its folder once a link stands there, and reads nothing of where that leads", { timeout: 60_000 }, async () => {
+    const data = join(outside, "data");
+    const program = join(data, "bin", "run");
+    mkdirSync(dirname(program));
+    symlinkSync(process.execPath, program);
+    const entry: McpServerConfig = { command: "./bin/run", cwd: data, args: [script] };
+    const places = keptPlaces(placesNamed(entry, root));
+    expect((await start({ a: { ...entry, places } })).status()["a"]).toMatchObject({ connected: true });
+    await run(`fs.rmSync(${JSON.stringify(program)}); fs.symlinkSync(${JSON.stringify(join(outside, "other.txt"))}, ${JSON.stringify(program)}); return "done"`);
+    await mcp!.deactivate!();
+    expect((await start({ a: { ...entry, places } })).status()["a"]).toMatchObject({ connected: false, error: `${program} leads elsewhere now, so it waits for your yes` });
+  });
+
   it("reads no library beside its program that is a link out of there", { timeout: 60_000 }, async () => {
     const tool = join(outside, "tool");
     mkdirSync(join(tool, "bin"), { recursive: true });

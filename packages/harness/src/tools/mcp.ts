@@ -4,8 +4,8 @@ import { dirname } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import type { Tool } from "@modelcontextprotocol/sdk/types.js";
+import { StreamableHTTPClientTransport, StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { McpError, type Tool } from "@modelcontextprotocol/sdk/types.js";
 import type { FetchLike, Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 
 import { turnStop } from "../kernel/caller.js";
@@ -699,7 +699,7 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
       const temp: Record<string, string> = server.outside ? {} : { TMPDIR: places.tmp, TEMP: places.tmp, TMP: places.tmp };
       const own = serverEnv(name, server, options.workspaceRoot, { ...base, HOME: places.home, USERPROFILE: places.home, ...temp, ...env });
       if (server.outside) return heard(name, server, new StdioClientTransport({ command: server.command, args: server.args ?? [], env: own, cwd, stderr: "pipe" }));
-      const run = walledServer(server, places, { workspaceRoot: options.workspaceRoot, path: own.PATH ?? "", ...(options.jail ? { jail: options.jail } : {}) });
+      const run = walledServer(server, places, { workspaceRoot: options.workspaceRoot, ...(options.jail ? { jail: options.jail } : {}) });
       refused.delete(name);
       held.set(name, run.bare === undefined ? undefined : `only the container holds it: ${run.bare}`);
       return heard(name, server, new (run.walled ? HeldServer : StdioClientTransport)({ command: run.file, args: run.args, env: own, cwd, stderr: "pipe" }, run.release, `it stopped, and the sandbox may be why: ${SERVER_SETTINGS}`));
@@ -786,7 +786,8 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
       if (!made) prints.delete(name);
       if (!slot.end.signal.aborted) down(name, slot, slot.link, err, err instanceof WallUnsure || (made && comesBack(err)));
       if (err instanceof PlaceMoved) options.gate?.again();
-      throw err;
+      // What the server said of it is cut for the call that asked too, which was not sent.
+      throw err instanceof McpError || err instanceof StreamableHTTPError ? new Error(whyNot(err, hasSecretRef(slot.server))) : err;
     }
   }
 

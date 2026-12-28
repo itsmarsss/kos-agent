@@ -4,14 +4,13 @@ import { basename, dirname, join, resolve, sep } from "node:path";
 import { regexOf, secretsBesides } from "../connections/jail.js";
 import { RESERVED } from "../kernel/files.js";
 import { MODULES_DIR } from "../modules/workspace.js";
-import { findProgram } from "../sandbox/env.js";
 import { jailedProgram, kosSecretFiles, shutHomes, type JailedCommand, type JailOptions } from "../sandbox/jail.js";
 import { REPO_ROOT } from "../secrets/envpath.js";
 import { realOf } from "../secrets/vault.js";
 import { SKILLS_DIR } from "../skills/manifest.js";
 import type { McpServerConfig } from "./mcp.js";
 import type { ServerPlaces } from "./mcpfolder.js";
-import { movedPlaces, PlaceMoved, placesNamed, under } from "./mcpnamed.js";
+import { movedPlaces, PlaceMoved, placesNamed, programOf, under } from "./mcpnamed.js";
 
 /**
  * What a server of mcp.json started from a command may touch, on a Mac, in
@@ -66,39 +65,39 @@ function runs(file: string): boolean {
 }
 
 /** A program in a `bin`, with what is beside it there (uv by uvx, node by npx), and its libraries; not one that is a link out of there, which a server that may write in it could have made. */
-const besideProgram = (program: string): string[] =>
-  [...new Set([program, realpathSync(program)])].flatMap((path) => {
+const besideProgram = (program: string, real: string): string[] =>
+  [...new Set([program, real])].flatMap((path) => {
     const bin = dirname(path);
     const more = basename(bin) === "bin" ? [bin, join(bin, "..", "lib"), join(bin, "..", "pyvenv.cfg")] : [];
     const top = realOf(dirname(bin));
     return [path, ...more.filter((place) => under(realOf(place), top))].filter((place) => existsSync(place) && !tooWide(place));
   });
 
-/** What its entry names outside the workspace: folders and files of its data, to write too, and its code, to read; each where it really is, as the jail compares names letter by letter. In KOS's program all is to read. Throws where one leads elsewhere than at the owner's yes. */
-function namedIn(server: McpServerConfig, root: string, program: string): { reads: string[]; writes: string[] } {
+/** What its entry names outside the workspace: folders and files of its data, to write too, and its code, to read; each where it really is, as the jail compares names letter by letter. In KOS's program all is to read. `at`: where its program is. Throws where one leads elsewhere than at the owner's yes. */
+function namedIn(server: McpServerConfig, root: string, program: string, kosProgram: string): { reads: string[]; writes: string[]; at: string } {
   const reads: string[] = [];
   const writes: string[] = [];
   const places = placesNamed(server, root).filter(({ there }) => there);
   const moved = server.places && movedPlaces(places, server.places)[0];
   if (moved) throw new PlaceMoved(`${moved.word} leads elsewhere now, so it waits for your yes`);
   for (const { word, real } of places) {
-    if (word === server.command) continue;
+    if (word === program) continue;
     if (roundabout(real)) throw new Error(`its entry names ${word}. Name it by its plain path`);
     if (tooWide(real)) throw new Error(`its entry names ${word}, which holds your home, KOS's keys or Claude's sign-in. Name a folder in it, or let it run outside the sandbox`);
-    if (!statSync(real).isDirectory() && runs(real)) reads.push(...besideProgram(resolve(word)), packageOf(resolve(word)));
-    else (under(real, program) ? reads : writes).push(real);
+    if (!statSync(real).isDirectory() && runs(real)) reads.push(resolve(word), ...besideProgram(real, real), packageOf(real));
+    else (under(real, kosProgram) ? reads : writes).push(real);
   }
-  return { reads, writes };
+  return { reads, writes, at: places.find(({ word }) => word === program)?.real ?? realpathSync(program) };
 }
 
 /** The server's program behind the wall. Throws, saying why, where it cannot run so. */
-export function walledServer(server: McpServerConfig, places: ServerPlaces, options: { workspaceRoot: string; path: string; jail?: ServerJail }): JailedCommand {
+export function walledServer(server: McpServerConfig, places: ServerPlaces, options: { workspaceRoot: string; jail?: ServerJail }): JailedCommand {
   const root = realOf(options.workspaceRoot);
   const kosProgram = realOf(REPO_ROOT);
   const command = server.command!;
-  const program = command.includes("/") ? resolve(server.cwd ? resolve(root, server.cwd) : places.folder, command) : findProgram(command, options.path);
+  const program = programOf(server, root, places.folder);
   if (!program || !existsSync(program)) throw Object.assign(new Error(`${command} is not installed here`), { code: "ENOENT", syscall: `spawn ${command}`, path: command });
-  const named = namedIn(server, root, kosProgram);
+  const named = namedIn(server, root, program, kosProgram);
   const own = [places.folder, places.home, places.tmp].map(realOf);
   const kept = [...RESERVED, ".env"].map((name) => join(root, name));
   const programWritable = [root, ...named.writes].some((path) => under(kosProgram, path));
@@ -110,7 +109,7 @@ export function walledServer(server: McpServerConfig, places: ServerPlaces, opti
     writableWithin: [...own, ...named.writes],
     // Its own folders and those it names are not its to swap for a link; elsewhere the jail holds that without a word.
     ...((options.jail?.platform ?? process.platform) !== "darwin" ? {} : { unwritable: [...own, ...named.writes.filter((path) => statSync(path).isDirectory())].map((path) => `^${regexOf(path)}$`) }),
-    reads: [...new Set([...own, realOf(places.git), ...besideProgram(program), packageOf(realpathSync(program)), ...named.reads, ...named.writes])],
+    reads: [...new Set([...own, realOf(places.git), ...besideProgram(program, named.at), packageOf(named.at), ...named.reads, ...named.writes])],
     secretFiles: secretsBesides([...own, realOf(places.git)]),
     network: true,
     landlock: true,

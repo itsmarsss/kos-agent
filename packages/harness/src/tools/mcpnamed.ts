@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 
+import { childEnv, findProgram } from "../sandbox/env.js";
 import { realOf } from "../secrets/vault.js";
 import type { McpServerConfig } from "./mcp.js";
 import { hash } from "./mcphash.js";
@@ -36,15 +37,23 @@ function inWorkspace(path: string, root: string): boolean {
   return under(realOf(at), root) || (dirname(at) !== at && inWorkspace(dirname(at), root));
 }
 
-/** Each whole path of its arguments, environment and folder outside the workspace, and its program where that is in one of them. */
+/** The program its command starts: by its path from the folder it starts in, KOS's own (`folder`) where it names none, or by the PATH it is given. */
+export function programOf(server: McpServerConfig, workspaceRoot: string, folder?: string): string | undefined {
+  const command = server.command!;
+  if (!command.includes("/")) return findProgram(command, server.env?.["PATH"] ?? childEnv({ home: workspaceRoot }).PATH!);
+  const from = server.cwd ? resolve(realOf(workspaceRoot), server.cwd) : folder;
+  return isAbsolute(command) || from !== undefined ? resolve(from ?? "/", command) : undefined;
+}
+
+/** Each whole path of its arguments, environment and folder outside the workspace, and its program where that is in one of them or in the workspace: where a server may write, it may put a link in its place. */
 export function placesNamed(server: McpServerConfig, workspaceRoot: string): NamedPlace[] {
   if (!server.command || server.outside) return [];
   const root = realOf(workspaceRoot);
   const words = [...(server.args ?? []).map((word) => word.replace(/^--?[\w-]+=/, "")), ...Object.values(server.env ?? {}), ...(server.cwd ? [server.cwd] : [])];
   const place = (word: string): NamedPlace => ({ word, real: realOf(word), there: existsSync(word) });
   const named = [...new Set(words)].filter((word) => isAbsolute(word) && !inWorkspace(word, root)).map(place);
-  const program = server.command;
-  const swappable = isAbsolute(program) && !named.some((p) => p.word === program) && named.some((p) => under(realOf(dirname(program)), p.real));
+  const program = programOf(server, workspaceRoot);
+  const swappable = program !== undefined && !named.some((p) => p.word === program) && (inWorkspace(program, root) || named.some((p) => under(realOf(dirname(program)), p.real)));
   return swappable ? [...named, place(program)] : named;
 }
 
@@ -53,8 +62,14 @@ const keyOf = (word: string): string => hash(["place", word]);
 /** As they are now, to keep; `was`: those kept already, which stand. */
 export const keptPlaces = (places: readonly NamedPlace[], was: KeptPlaces = {}): KeptPlaces => Object.fromEntries(places.map(({ word, real }) => [keyOf(word), was[keyOf(word)] ?? hash(real)]));
 
+/** As they are now, of an entry approved before KOS kept them: the owner never saw where a link of it leads, so what is kept of one is no place, and it asks. */
+export function firstPlaces(places: readonly NamedPlace[]): KeptPlaces {
+  const linked = linkedPlaces(places);
+  return { ...keptPlaces(places), ...Object.fromEntries(linked.map(({ word }) => [keyOf(word), ""])) };
+}
+
 /** Those that are there and lead elsewhere than was kept, or that nothing was kept of. */
 export const movedPlaces = (places: readonly NamedPlace[], kept: KeptPlaces): NamedPlace[] => places.filter(({ word, real, there }) => there && kept[keyOf(word)] !== hash(real));
 
 /** Those to show where they lead: a name that is a link, or in one. A Mac's own /private is no news. */
-export const linkedPlaces = (places: readonly NamedPlace[]): NamedPlace[] => places.filter(({ word, real, there }) => there && real !== resolve(word) && real !== `/private${resolve(word)}`);
+export const linkedPlaces = (places: readonly NamedPlace[]): NamedPlace[] => places.filter(({ word, real }) => real !== resolve(word) && real !== `/private${resolve(word)}`);
