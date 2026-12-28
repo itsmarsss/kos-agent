@@ -14,11 +14,11 @@ import {
 import { createPortal } from "react-dom";
 
 import { AnimatePresence, LayoutGroup, m } from "motion/react";
-import { CHAT_HEAD_WORDS, fileRef, runningTail, timeWords, stepMechanics, summarizeAction, timeMarks, TRUSTED_AGAIN, type UndoTurn } from "@kos/shared";
+import { CHAT_ASKS, CHAT_HEAD_WORDS, fileRef, runningTail, timeWords, startsChat, stepMechanics, summarizeAction, timeMarks, TRUSTED_AGAIN, type UndoTurn } from "@kos/shared";
 import { announce, backIn, BrowserRecognizer, dictated, browserSpeech, ChatFlags, ChatHeadButton, COMPOSER_ROWS, type Crumb, fromFoot, GrowMore, heldItems, HEARD_MARK_ID, type HeardMark, HoldMore, keptInChat, Menu, MenuFacts, type MenuItem, MessageBox, micAccess, NavIcon, NotFound, type OverflowItem, PageBar, type PageStatus, rise, showAt, showWaiting, stoppingWords, toast, TranscriptLoading, Unconfirmed, type Recognizer, useAutoGrow, useBoxVoice, useGrowing, useHeardBox, wordsIn, newDrafts, useHeldMenu, VoiceNote, useSheetDrag, useSheetMode, useStopping, Waiting } from "@kos/kit";
 import { keep, peek } from "./resource.js";
 import { voiceConsent } from "./voiceconsent.js";
-import { ArchiveIcon, type BlockActions, Chips, Field, MessageTime, SearchField, SheetFoot, When, Timed, TimeLine, card, ChevronLeft, CloseIcon, ComposeIcon, CopyIcon, Count, ease, EditIcon, EmptyState, Face, faceLookOf, ForkIcon, HashIcon, IconButton, KOS_SEED, listItem, Markdown, MentionNames, moodOf, MoreIcon, PanelIcon, RefChip, spring, stagger, StatusDot, useFocusTrap, useKosLook, useOverlayScroll, WorkingDots, WrenchIcon } from "@kos/kit";
+import { ArchiveIcon, type BlockActions, Chips, Field, MessageTime, SearchField, SheetFoot, When, Timed, TimeLine, card, ChevronLeft, CloseIcon, ComposeIcon, CopyIcon, Count, ease, EditIcon, EmptyChat, EmptyState, Face, faceLookOf, ForkIcon, HashIcon, IconButton, KOS_SEED, listItem, Markdown, MentionNames, moodOf, MoreIcon, PanelIcon, RefChip, spring, stagger, StatusDot, useFocusTrap, useKosLook, useOverlayScroll, WorkingDots, WrenchIcon } from "@kos/kit";
 
 import { PictureGallery } from "./Lightbox.js";
 import { PendingAsk } from "./PendingAsk.js";
@@ -302,13 +302,6 @@ export function landingMode(composing: boolean): LandingMode {
   return composing ? "chat" : "kos";
 }
 
-/** The landing's heading for each choice, so it never promises KOS's routing for a chat of the owner's own. */
-export const LANDING_WORDS: Readonly<Record<LandingMode, { title: string }>> = {
-  kos: { title: "What do you want done?" },
-  chat: { title: "Start a new chat" },
-  project: { title: "Start a project" },
-};
-
 /** What KOS's own chat is for, in place of the prompt it runs on. */
 export const KOS_CHAT_LINE = "Tell KOS what you want done.";
 
@@ -499,9 +492,10 @@ export function ChatsPage({
   const [mode, setMode] = useState<LandingMode>(landingMode(composing));
   // New chat means a chat of the owner's own; opening Chats bare means KOS's front door.
   useEffect(() => setMode(landingMode(composing)), [composing]);
-  const startFromLanding = async (): Promise<void> => {
-    const text = opening.trim();
-    if (!text || creating || landingSecrets.holds(opening)) return;
+  /** `asked`: one of the things to ask, pressed; else what is typed. */
+  const startFromLanding = async (asked?: string): Promise<void> => {
+    const text = asked ?? opening.trim();
+    if (!text || creating || (asked === undefined && landingSecrets.holds(opening))) return;
     setCreating(true);
     try {
       let id: string;
@@ -517,7 +511,7 @@ export function ChatsPage({
         void api.message(text, c.id).catch(() => undefined);
         id = c.id;
       }
-      setOpening("");
+      if (asked === undefined) setOpening("");
       onChanged();
       onOpen(id);
     } finally {
@@ -1352,7 +1346,10 @@ export function ChatsPage({
         // report stays in the thread as a note. A move is told over the page
         // too, since a note would be left behind on the thread being left.
         if (res.reply) {
-          if (res.switchedTo || !res.reply.includes("\n")) onNotice(res.reply);
+          if (res.switchedTo || !res.reply.includes("\n")) {
+            // A new chat is its own answer: empty, with the things to ask.
+            if (!startsChat(text)) onNotice(res.reply);
+          }
           else setNotes((n) => [...n, { id: Date.now(), text: res.reply }]);
         }
         // A command may ask the surface to open something. The kernel has no
@@ -1657,6 +1654,8 @@ export function ChatsPage({
       });
   };
 
+  /** A blob's own face, in its chat; none for everything KOS answers itself. */
+  const blobFace = (active?.kind !== "orchestrator" && active?.role) || undefined;
   // What a typed block in KOS's words may do here: name a tool this KOS has, and say so to KOS in this chat.
   const ask = useStable((text: string) => void send({ text }));
   const blockActions: BlockActions = useMemo(() => ({ tools: toolNames, ask }), [toolNames, ask]);
@@ -1941,7 +1940,7 @@ export function ChatsPage({
             {c.role && <Face seed={c.role} size={16} mood={moodOf(c.activity)} />}
             <span className="chats-item-title">{label ?? c.title}</span>
             <QueuedMark n={c.queued} />
-            <span className="chats-item-when"><When at={c.updatedAt} /></span>
+            <span className="chats-item-when"><When at={c.updatedAt} say="age" /></span>
           </span>
           {/* Title and state only. The brief and the tool list made every
               row a paragraph; a chat's details are one click away. */}
@@ -2116,7 +2115,7 @@ export function ChatsPage({
                           </span>
                           <span className="chats-item-title">{surfaceName(c.channel ?? c.title)}</span>
                           {stirring(c) && <ThreadDot live={progress[c.id]} chat={c} waiting={waitingOn.has(c.id)} />}
-                          <span className="chats-item-when"><When at={c.updatedAt} /></span>
+                          <span className="chats-item-when"><When at={c.updatedAt} say="age" /></span>
                         </span>
                       </a>
                     </li>
@@ -2248,7 +2247,7 @@ export function ChatsPage({
                             </span>
                             <span className="chats-item-title">{c.title}</span>
                             <QueuedMark n={c.queued} />
-                            <span className="chats-item-when"><When at={c.updatedAt} /></span>
+                            <span className="chats-item-when"><When at={c.updatedAt} say="age" /></span>
                           </span>
                         </a>
                       </li>
@@ -2268,7 +2267,7 @@ export function ChatsPage({
                     {filtered.slice(0, chatRows.shown).map((c) => renderChat(c, undefined, live))}
                     {chatRows.more && <GrowMore onMore={chatRows.more} />}
                     {filtered.length === 0 && (
-                      <li><EmptyState variant="inline" loading={loading} className="chats-empty">No direct chats</EmptyState></li>
+                      <li><EmptyState variant="inline" loading={loading} className="chats-empty">{CHAT_HEAD_WORDS.noChats}</EmptyState></li>
                     )}
                   </ul>
                 </RailGroup>
@@ -2498,12 +2497,8 @@ export function ChatsPage({
                 initial="hidden"
                 animate="show"
               >
-                <m.span className="chats-welcome-glyph" variants={card}>
-                  <Face seed={KOS_SEED} look={faceLookOf(kos)} size={56} mood={moodOf(orchestrator?.activity)} label="KOS" />
-                </m.span>
-                <m.div className="chats-welcome-head" variants={card}>
-                  <h2 className="chats-welcome-title" tabIndex={-1}>{LANDING_WORDS[mode].title}</h2>
-                </m.div>
+                {/* A project is described, not asked for: its words are its owner's own. */}
+                <EmptyChat link={reach.down ? "away" : "on"} asks={mode === "project" ? [] : CHAT_ASKS.dashboard} onAsk={(words) => void startFromLanding(words)} face={{ look: faceLookOf(kos) }} mood={moodOf(orchestrator?.activity)} />
                 {/* The question has to be answerable here. A button that leads
                     to an empty chat is a detour; typing is the way in. */}
                 <m.form
@@ -2728,21 +2723,20 @@ export function ChatsPage({
                     <TranscriptLoading />
                   </Waiting>
                 )}
-                {/* Once read and empty: as New chat's landing, a face and a title, no more. */}
-                {visible.length === 0 && active && loadedFor?.id === active.id && (() => {
-                  // A blob's own face; KOS's for everything KOS answers itself.
-                  const own = active.kind !== "orchestrator" ? active.role : undefined;
-                  return (
-                    <m.div className="chats-welcome chats-welcome--thread" variants={stagger} initial="hidden" animate="show">
-                      <m.span className="chats-welcome-glyph" variants={card}>
-                        <Face seed={own || KOS_SEED} {...(own ? {} : { look: faceLookOf(kos) })} size={56} mood={moodOf(active.activity)} label="" />
-                      </m.span>
-                      <m.h2 className="chats-welcome-title" variants={card}>
-                        {active.kind === "orchestrator" ? LANDING_WORDS.kos.title : active.title}
-                      </m.h2>
-                    </m.div>
-                  );
-                })()}
+                {/* Once read and empty: the empty chat every surface has. */}
+                <AnimatePresence mode="popLayout">
+                  {visible.length === 0 && loadedFor?.id === active.id && (
+                    <EmptyChat
+                      key={active.id}
+                      link={reach.down ? "away" : "on"}
+                      asks={blobFace || active.projectSlug ? [] : CHAT_ASKS.dashboard}
+                      onAsk={ask}
+                      seed={blobFace}
+                      {...(blobFace ? {} : { face: { look: faceLookOf(kos) } })}
+                      mood={moodOf(active.activity)}
+                    />
+                  )}
+                </AnimatePresence>
                 {(() => {
                   // Owner turns are numbered in order, because rewind addresses
                   // them by position rather than by any id a transcript keeps;

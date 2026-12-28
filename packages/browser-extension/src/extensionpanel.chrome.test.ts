@@ -17,13 +17,19 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
   afterEach(stopExtension);
 
   const extensionPage = async (path: string): Promise<string> => openPage(`chrome-extension://${new URL((await devtools.evaluate(popup, "location.href")) as string).host}${path}`);
-  /** The side panel, its empty chat started by the press of a suggestion and answered by KOS. */
-  const chatting = async (): Promise<string> => {
+  /** The side panel, its empty chat started by the press of a thing to ask, or `unshown` by the same words typed before KOS shows any chat, and answered by KOS. */
+  const chatting = async (unshown = false): Promise<string> => {
     const panel = await extensionPage("/panel.html");
     await until(() => events.some((e) => e.name === "chat.open"));
-    // An empty chat offers a start; pressing one says it to KOS.
-    for (let i = 0; i < 100 && !(await devtools.evaluate(panel, "!!document.querySelector('.suggest button')")); i++) await until(() => false, 100);
-    await devtools.evaluate(panel, "document.querySelector('.suggest button').click()");
+    if (!unshown) await call("chat.show", { conversation: null, title: "Chrome", messages: [] });
+    // An empty chat offers a start, once KOS has shown that it is empty; pressing one says it to KOS.
+    const ready = unshown ? "document.querySelector('.composer textarea:not(:disabled)')" : "document.querySelector('.chat-empty-ask')";
+    for (let i = 0; i < 100 && !(await devtools.evaluate(panel, `!!${ready}`)); i++) await until(() => false, 100);
+    if (unshown) {
+      expect(await devtools.evaluate(panel, "document.querySelectorAll('.chat-empty-ask').length")).toBe(0);
+      await devtools.evaluate(panel, `(() => { const ta = ${ready}; Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(ta, "Summarize this page"); ta.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+      await devtools.evaluate(panel, `${ready}.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))`);
+    } else await devtools.evaluate(panel, `${ready}.click()`);
     await until(() => events.some((e) => e.name === "chat.send"));
     expect(events.find((e) => e.name === "chat.send")?.data).toMatchObject({ text: "Summarize this page", beside: { kind: expect.stringMatching(/page|other/) } });
     expect(await call("chat.show", { conversation: "chrome:owner", title: "Chrome", messages: [{ role: "you", text: "Summarize this page" }, { role: "kos", text: "It is a **shop**." }] })).toMatchObject({ ok: true });
@@ -804,7 +810,7 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
   }, 60_000);
 
   it("sends each message to the chat it was said in, whichever is shown by the time KOS has it", async () => {
-    const panel = await chatting();
+    const panel = await chatting(true);
     // Said before any chat was shown: for the one KOS has open.
     expect(events.find((e) => e.name === "chat.send")?.data).not.toHaveProperty("chat");
     const { say } = await slowed(panel);

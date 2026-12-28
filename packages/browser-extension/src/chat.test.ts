@@ -217,6 +217,17 @@ describe("the side panel's chat", () => {
     expect(c.extras.map((x) => x.text)).toEqual(["Switched to 'Shopping'"]);
   });
 
+  it("answers New chat with the empty chat, not a note", () => {
+    const old = { ...EMPTY, conversation: "c1", lines: [you("hi"), kos("hello")] };
+    for (const from of [EMPTY, old])
+      for (const said of ["/new", "/new Groceries"]) {
+        const c = shown(statused(sent(from, said), taken(said, from.conversation)), { conversation: "c2", title: "New conversation", messages: [], notice: { text: "Started “New conversation”.", said } });
+        expect(c).toMatchObject({ conversation: "c2", lines: [], extras: [], working: false, sending: [] });
+      }
+    // Any other command's answer is still said.
+    expect(shown(old, { conversation: "c1", title: "Chat", messages: [], notice: { text: "Cleared.", said: "/clear" } }).extras).toHaveLength(1);
+  });
+
   it("starts afresh when the first chat is made from none", () => {
     let c = shown(EMPTY, { conversation: null, title: "Chrome", messages: [], notice: { text: "Nothing is running." }, pictures: { "7": "QUJD" } });
     c = statused(sent(c, "/new"), taken("/new", null));

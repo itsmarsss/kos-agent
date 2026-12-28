@@ -1,16 +1,17 @@
 import type { ReactElement } from "react";
 
-import { clockWords, momentWords, timeCard, timeWords } from "@kos/shared";
+import { chatAge, clockWords, momentWords, timeCard, timeWords } from "@kos/shared";
 
 import { TimeCard } from "./ChatTime.js";
 import { Tooltip } from "./Tooltip.js";
 
-/** The words a moment is said in: how long ago or off, the moment, or the clock time alone. */
-const SAY = { ago: timeWords, moment: momentWords, clock: (at: number) => clockWords(at) } as const;
+/** The words a moment is said in: how long ago or off, a chat's age, the moment, or the clock time alone. */
+const SAY = { ago: timeWords, age: chatAge, moment: momentWords, clock: (at: number) => clockWords(at) } as const;
 
 /**
  * A moment as a list says it: how long ago or how far off, in the one short
- * vocabulary (`timeWords`: "5m ago", "in 3h"); with `say`, the moment
+ * vocabulary (`timeWords`: "5m ago", "in 3h"); with `say`, how old a chat is
+ * in the list of them ("5m", `chatAge`), the moment
  * ("Tomorrow 8:00 AM", `momentWords`) or, in a list grouped by day, the
  * clock time alone ("4:09 PM", `clockWords`). Hovered or focused, it opens
  * the one time card a chat's times open: the date in full over the clock

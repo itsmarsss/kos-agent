@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { CHAT_ASKS } from "@kos/shared";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -496,11 +497,11 @@ describe("a chat row, heard", () => {
     expect(chatRowWords("Lisbon", { activity: "idle", unread: true, updatedAt: now - 5_000 }, { queued: 2 })).toBe("Lisbon, unread, 2 queued, just now");
   });
 
-  it("heads the landing with the page's bar, its question the heading under it", async () => {
+  it("heads the landing with the page's bar, the things to ask KOS under it", async () => {
     serve(() => ({ events: [] }));
     page(null);
     expect(await screen.findByRole("heading", { level: 1, name: "New chat" })).toBeTruthy();
-    expect(screen.getByRole("heading", { level: 2, name: "What do you want done?" })).toBeTruthy();
+    for (const words of CHAT_ASKS.dashboard) expect(screen.getByRole("button", { name: words })).toBeTruthy();
     expect(screen.getByRole("complementary", { name: "Chats" })).toBeTruthy();
   });
 });

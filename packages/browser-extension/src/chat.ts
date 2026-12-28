@@ -1,4 +1,4 @@
-import { ASK, CHAT_COMMANDS, parseChatMode, type AskView, type ChatMode } from "@kos/shared";
+import { ASK, CHAT_COMMANDS, parseChatMode, startsChat, type AskView, type ChatMode } from "@kos/shared";
 
 import type { HeardMark, Words } from "@kos/kit";
 import { keep, frameOf, picturesOf, type Pictured } from "./frames.js";
@@ -224,7 +224,8 @@ export function shown(c: Chat, message: Record<string, unknown>): Chat {
   const kept = fresh ? [] : c.extras.filter((x) => !x.waiting);
   const extras = [
     ...kept,
-    ...(notice ? [{ after: yours(lines), text: notice.text, ...(notice.said ? { said: notice.said } : {}), ...(notice.from ? { from: notice.from } : {}), ...(notice.waiting ? { waiting: true as const } : {}) }] : []),
+    // A new chat is its own answer: empty, with the things to ask.
+    ...(notice && !startsChat(notice.said ?? "") ? [{ after: yours(lines), text: notice.text, ...(notice.said ? { said: notice.said } : {}), ...(notice.from ? { from: notice.from } : {}), ...(notice.waiting ? { waiting: true as const } : {}) }] : []),
   ];
   // Answered by KOS's words after the owner's, or by an answer outside them; a wait on the owner or words the turn heard leave it running.
   const owed = pending(sending, extras);

@@ -375,7 +375,7 @@ describe.skipIf(!READY)("KOS paused in this Chrome", () => {
     await call("chat.show", { conversation: null, title: "", messages: [] });
     await sees(panel, "document.querySelector('.thread')?.innerText.includes('Summarize this page')");
     await paused(true);
-    await sees(panel, "document.querySelector('.thread .empty-state') && !document.querySelector('.thread .suggest') && !document.querySelector('.thread').innerText.includes('this page')");
+    await sees(panel, "document.querySelector('.thread .chat-empty') && !document.querySelector('.thread .chat-empty-ask') && !document.querySelector('.thread').innerText.includes('this page')");
     await paused(false);
     await sees(panel, "document.querySelector('.thread')?.innerText.includes('Summarize this page')");
   }, 40_000);

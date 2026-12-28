@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { CHAT_ASKS } from "@kos/shared";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { api, type Conversation } from "./api.js";
-import { chatLine, ChatsPage, KOS_CHAT_LINE, landingMode, LANDING_WORDS } from "./ChatsPage.js";
+import { chatLine, ChatsPage, KOS_CHAT_LINE, landingMode } from "./ChatsPage.js";
 
 afterEach(() => {
   cleanup();
@@ -45,13 +46,30 @@ describe("the rail's New chat", () => {
     const sent = vi.spyOn(api, "message").mockResolvedValue({} as Awaited<ReturnType<typeof api.message>>);
     const routed = vi.spyOn(api, "orchestrator");
     const { opened } = landing(true);
-    expect(screen.getByText(LANDING_WORDS.chat.title)).toBeTruthy();
     fireEvent.change(screen.getByPlaceholderText("Start a chat…"), { target: { value: "never message me after 10pm" } });
     fireEvent.click(screen.getByRole("button", { name: "Start" }));
     await waitFor(() => expect(opened).toEqual(["c-new"]));
     expect(made).toHaveBeenCalledOnce();
     expect(sent).toHaveBeenCalledWith("never message me after 10pm", "c-new");
     expect(routed).not.toHaveBeenCalled();
+  });
+
+  it("sends a thing to ask as it reads, in the chat it starts, and leaves what was typed", async () => {
+    vi.spyOn(api, "newConversation").mockResolvedValue({ id: "c-new" } as Conversation);
+    const sent = vi.spyOn(api, "message").mockResolvedValue({} as Awaited<ReturnType<typeof api.message>>);
+    const { opened } = landing(true);
+    const field = screen.getByPlaceholderText<HTMLTextAreaElement>("Start a chat…");
+    fireEvent.change(field, { target: { value: "half a thought" } });
+    fireEvent.click(screen.getByRole("button", { name: CHAT_ASKS.dashboard[2] }));
+    await waitFor(() => expect(opened).toEqual(["c-new"]));
+    expect(sent.mock.calls).toEqual([[CHAT_ASKS.dashboard[2], "c-new"]]);
+    expect(field.value).toBe("half a thought");
+  });
+
+  it("offers nothing to ask for a new project", async () => {
+    landing(true);
+    fireEvent.click(within(screen.getByRole("group", { name: "What to create" })).getByRole("button", { name: "New project" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: CHAT_ASKS.dashboard[0] })).toBeNull());
   });
 
   it("leaves Chats opened bare as KOS's front door", () => {
@@ -65,7 +83,7 @@ describe("a link to a chat that is not there", () => {
     vi.spyOn(api, "conversations").mockResolvedValue([]);
     landing(false, "nope:owner");
     expect(await screen.findByText("No chat called “nope:owner”")).toBeTruthy();
-    expect(screen.queryByText(LANDING_WORDS.kos.title)).toBeNull();
+    expect(screen.queryByRole("button", { name: CHAT_ASKS.dashboard[0] })).toBeNull();
     expect(screen.getByRole("link", { name: "Back to Chats" }).getAttribute("href")).toBe("#/chats");
   });
 });
