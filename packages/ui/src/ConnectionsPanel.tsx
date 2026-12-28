@@ -5,6 +5,7 @@ import { adminConsentUrl, errorWords, googleSignInUrl, providerWord, signInUrlOf
 import { ACCOUNT_COLORS, api, type AccountCapability, type AccountColor, type AccountPatch, type AccountProvider, type AccountRemoved, type AccountView, type ConnectionsView } from "./api.js";
 import { FitName } from "./finder/names.js";
 import { CommandLine } from "./kit.js";
+import { FieldLine } from "./settings/rows.js";
 import { socket } from "./socket.js";
 
 /**
@@ -532,24 +533,28 @@ function ReturnAddress({ busy, onReturned }: { busy: boolean; onReturned: (url: 
   const form = (
     <div className="conn-return">
       <p className="hint">If the page after sign-in fails to load, paste its address here.</p>
-      <span className="set-inline">
+      <FieldLine
+        onSubmit={() => {
+          if (!busy) send();
+        }}
+        acts={
+          <button type="submit" className="btn btn--sm" disabled={busy || !text.trim()}>
+            Finish sign-in
+          </button>
+        }
+      >
         <input
-          className="kos-input conn-client"
-          type="url"
+          className="kos-input setting-input--mono"
+          type="text"
+          inputMode="url"
           spellCheck={false}
           autoComplete="off"
           aria-label="The address the page failed to load"
-          placeholder="http://localhost:…/oauth2callback?state=…"
+          placeholder="http://localhost:…"
           value={text}
           onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && text.trim() && !busy) send();
-          }}
         />
-        <button type="button" className="btn btn--sm" disabled={busy || !text.trim()} onClick={send}>
-          Finish sign-in
-        </button>
-      </span>
+      </FieldLine>
     </div>
   );
   if (!servedLocally()) return form;
@@ -731,7 +736,7 @@ function AppSetup({
               </Field>
             ) : (
               <Field label="Application (client) ID">
-                <input className="kos-input conn-client" spellCheck={false} autoComplete="off" placeholder="00000000-0000-0000-0000-000000000000" value={text} onChange={(e) => setText(e.target.value)} />
+                <input className="kos-input conn-client" spellCheck={false} autoComplete="off" placeholder="00000000-0000-0000-…" value={text} onChange={(e) => setText(e.target.value)} />
               </Field>
             )}
             <span className="set-inline">

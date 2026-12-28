@@ -6,7 +6,7 @@ import { api, type BrowserSessions, type PermissionRule } from "../api.js";
 import { ConfirmButton } from "../kit.js";
 import { DashboardAccess } from "../TokenGate.js";
 import { useSettings } from "./data.js";
-import { SecretRow, TextRow } from "./rows.js";
+import { FieldLine, SecretRow, TextRow } from "./rows.js";
 import { VaultCard, vaultWord, WipeRow } from "./vault.js";
 
 /** The settings the host keeps in its environment file that decide where it listens, in the order shown: each with its default as the field's placeholder, and the one fact to act by. */
@@ -114,18 +114,16 @@ export function SecurityTab(): ReactElement {
           ) : (
             <p className="hint">None listed: every fetch asks first.</p>
           )}
-          <form
-            className="setting-add"
-            onSubmit={(e) => {
-              e.preventDefault();
-              add();
-            }}
+          <FieldLine
+            onSubmit={add}
+            acts={
+              <button type="submit" className="btn btn--sm" disabled={!cleanHost(adding)}>
+                Add site
+              </button>
+            }
           >
             <input className="kos-input" aria-label="A site KOS may reach" placeholder="rss.example.com" value={adding} spellCheck={false} onChange={(e) => setAdding(e.target.value)} />
-            <button type="submit" className="btn btn--sm" disabled={!cleanHost(adding)}>
-              Add site
-            </button>
-          </form>
+          </FieldLine>
         </div>
       </SettingsCard>
       <SettingsCard

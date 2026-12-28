@@ -9,7 +9,9 @@ import { ApprovalQueue } from "../ops/approvals.js";
 import { settled } from "../kernel/mcptestserver.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
 import { Workspace } from "../store/workspace.js";
-import { createMcpModule, readMcpConfig, upsertMcpServers, type McpServerConfig } from "./mcp.js";
+import { createMcpModule, readMcpConfig, type McpServerConfig } from "./mcp.js";
+import { toolHash } from "./mcphash.js";
+import type { Said } from "./mcpmarks.js";
 import { approveServers, forgetServer, McpGate, serverFingerprint, serverRecordFile, turnOnServer } from "./mcpgate.js";
 
 // A home of its own: another test file's KOS holds the one record there for a moment too.
@@ -17,6 +19,21 @@ await vi.hoisted(async () => {
   const { mkdirSync } = await import("node:fs");
   process.env.HOME = `${process.env.HOME}/mcpgate`;
   mkdirSync(process.env.HOME, { recursive: true });
+});
+
+/** Run once as the record is next held: what another process does between KOS's look at it and its write. */
+let meanwhile: (() => void) | undefined;
+vi.mock("../secrets/vaultfs.js", async (real) => {
+  const fs = await real<typeof import("../secrets/vaultfs.js")>();
+  return {
+    ...fs,
+    withFileLock: <T>(file: string, run: () => T): T => {
+      const first = meanwhile;
+      meanwhile = undefined;
+      first?.();
+      return fs.withFileLock(file, run);
+    },
+  };
 });
 
 const A: McpServerConfig = { command: "npx", args: ["a"] };
@@ -99,6 +116,27 @@ describe("which servers of mcp.json may start", () => {
     expect(existsSync(lock)).toBe(false);
   }, 15_000);
 
+  it("keeps the old word when mcp.json cannot be written", () => {
+    approveAll();
+    const before = readFileSync(serverRecordFile(), "utf8");
+    chmodSync(root, 0o500);
+    try {
+      expect(() => approveServers(root, { a: { command: "other" } }, { said: { set: {}, safe: [], unseen: ["send"] } })).toThrow();
+    } finally {
+      chmodSync(root, 0o700);
+    }
+    expect(readFileSync(serverRecordFile(), "utf8")).toBe(before);
+    expect(starts()).toEqual(["a"]);
+  });
+
+  it("writes nothing to mcp.json on a yes to an entry as it is there, whatever else is in it", () => {
+    const text = JSON.stringify({ note: "mine", mcpServers: { a: { ...A, type: "stdio" }, half: { type: "sse" } } });
+    writeFileSync(join(root, "mcp.json"), text);
+    approveAll();
+    expect(starts()).toEqual(["a"]);
+    expect(readFileSync(join(root, "mcp.json"), "utf8")).toBe(text);
+  });
+
   it("asks once for a new one, showing all it would run, as good as full access", () => {
     approveAll();
     plant({ a: A, planted: PLANTED });
@@ -178,7 +216,6 @@ describe("which servers of mcp.json may start", () => {
   it("takes the owner's own writes as approved, and forgets one removed", () => {
     approveAll();
     approveServers(root, { b: { command: " b ", enabled: true } });
-    upsertMcpServers(root, { b: { command: " b ", enabled: true } });
     expect(starts()).toEqual(["a", "b"]);
     forgetServer(root, "b");
     expect(starts()).toEqual(["a"]);
@@ -297,6 +334,129 @@ describe("which servers of mcp.json may start", () => {
     expect(out["a"]!.env).toMatchObject({ NPM_CONFIG_CACHE: "/mine", UV_CACHE_DIR: expect.stringContaining(join(".kos", "server-cache")) });
     expect(out["a"]!.env).not.toHaveProperty("npm_config_cache");
     expect(out["u"]).toEqual({ url: "http://u/mcp" });
+  });
+
+  describe("what is known of a server's tools", () => {
+    const tool = (name: string, description?: string) => ({ name, ...(description ? { description } : {}), inputSchema: { type: "object" as const } });
+    const names = (from: number, to: number) => Array.from({ length: to - from }, (_, i) => tool(`t${from + i}`));
+    const look = (tools: ReturnType<typeof tool>[], off = false, safe = true) => gate.askingTools("a", tools, { ...A, risk: safe ? "safe" : "risky", ...(off ? { tools: { wipe: "off" } } : {}) });
+    const settle = (word: Partial<Said>) => approveServers(root, { a: A }, { said: { set: {}, safe: [], unseen: [], ...word } });
+    const kept = () => (Object.values((JSON.parse(readFileSync(serverRecordFile(), "utf8")) as { workspaces: Record<string, { approved: Record<string, { safe?: object; listed?: object; fresh?: string[]; full?: boolean }> }> }).workspaces)[0]!.approved["a"])!;
+    const none = { changed: [], fresh: [] };
+
+    it("reads a record from before Off as it was read then", () => {
+      approveAll();
+      const file = JSON.parse(readFileSync(serverRecordFile(), "utf8")) as { workspaces: Record<string, { approved: Record<string, object> }> };
+      const all = [tool("read"), tool("send")];
+      Object.assign(Object.values(file.workspaces)[0]!.approved["a"]!, { safe: { read: toolHash(all[0]!) } });
+      writeFileSync(serverRecordFile(), JSON.stringify(file));
+      // One marked, one that asks, then the whole server safe with one more: nothing is new, nothing asks.
+      expect(gate.askingTools("a", all, { ...A, tools: { read: "safe" } })).toEqual(none);
+      expect(look([...all, tool("wipe")])).toEqual(none);
+      expect(look([tool("read", "And send."), all[1]!])).toEqual({ changed: ["read"], fresh: [] });
+    });
+
+    it("keeps at most so many, and then asks for each it does not know, the last Off gone too, until the server is removed", () => {
+      approveAll();
+      expect(look(names(0, 10))).toEqual(none);
+      expect(look([...names(0, 10), ...names(100, 300)], true).fresh).toHaveLength(200);
+      // Others by name each time, as a server that means to have the first ones forgotten would.
+      expect(look([...names(0, 10), ...names(1000, 1400)], true).fresh).toHaveLength(400);
+      expect(kept()).toMatchObject({ full: true });
+      expect(kept()).not.toHaveProperty("fresh");
+      expect(Object.keys({ ...kept().safe, ...kept().listed })).toHaveLength(10);
+      expect(look([...names(0, 10), ...names(100, 102), tool("t5000")])).toEqual({ changed: [], fresh: ["t100", "t101", "t5000"], full: true });
+      settle({ set: { t100: toolHash(tool("t100")), t101: toolHash(tool("t101")) }, safe: ["t100"], unseen: [] });
+      expect(look([...names(0, 10), ...names(100, 102), tool("t5000")])).toEqual({ changed: [], fresh: ["t5000"], full: true });
+      approveServers(root, { a: { ...A, risk: "safe" } });
+      expect(look([tool("t5000")]).fresh).toEqual(["t5000"]);
+      forgetServer(root, "a");
+      approveServers(root, { a: A });
+      expect(look([tool("t5000")])).toEqual(none);
+    });
+
+    it("keeps no name too long to be one, and asks for it until the owner marks it", () => {
+      approveAll();
+      const long = tool("x".repeat(300));
+      expect(look([tool("read"), long])).toEqual({ changed: [], fresh: [long.name] });
+      expect(JSON.stringify(kept())).not.toContain(long.name);
+      settle({ set: { [long.name]: toolHash(long) }, safe: [long.name], unseen: [] });
+      expect(look([tool("read"), long])).toEqual(none);
+    });
+
+    it("goes by the record as it is when it writes it", () => {
+      approveAll();
+      look([tool("read")]);
+      meanwhile = () => settle({ set: {}, safe: [], unseen: ["send"] });
+      expect(look([tool("read"), tool("send")])).toEqual({ changed: [], fresh: ["send"] });
+      expect(kept().fresh).toEqual(["send"]);
+    });
+
+    it("keeps no name too long to be one of those not seen either", () => {
+      approveAll();
+      const long = "x".repeat(300);
+      settle({ unseen: ["send", long] });
+      expect(kept().fresh).toEqual(["send"]);
+    });
+
+    it("writes those new as asking at each save, none that the owner set, and takes its own out once they are listed no more", () => {
+      const written = () => readMcpConfig(root).servers["a"]!.tools;
+      const again = (word?: Partial<Said>) => gate.approve(readMcpConfig(root).servers, { set: {}, safe: [], unseen: [], ...word });
+      approveServers(root, { a: { ...A, risk: "safe", tools: { wipe: "off", kept: "risky" } } });
+      look([tool("read"), tool("send"), tool("copy")], true);
+      again({ set: { read: toolHash(tool("read")) }, safe: ["read"] });
+      expect(written()).toEqual({ wipe: "off", kept: "risky", send: "risky", copy: "risky" });
+      expect(starts()).toEqual(["a"]);
+      again({ set: { send: toolHash(tool("send")) } });
+      look([tool("read")], true);
+      again();
+      expect(written()).toEqual({ wipe: "off", kept: "risky", send: "risky" });
+      // Back, it is new still.
+      expect(look([tool("read"), tool("copy")], true).fresh).toEqual(["copy"]);
+      again();
+      // Past the bound none is written, and that one goes as the rest did.
+      look(names(0, 600), true);
+      again();
+      expect(written()).toEqual({ wipe: "off", kept: "risky", send: "risky" });
+      expect(starts()).toEqual(["a"]);
+    });
+
+    it("takes a tool an added entry has as safe by its name as seen, and not one an edited entry has", () => {
+      const file = (tools: McpServerConfig["tools"]) => ({ a: { ...A, risk: "safe" as const, tools: { wipe: "off" as const, ...tools } } });
+      approveServers(root, file({}));
+      look([tool("send"), tool("copy")], true);
+      plant({ a: { ...file({ copy: "safe" }).a, args: ["b"] } });
+      approveAll();
+      expect(kept().fresh).toEqual(["send", "copy"]);
+      approveServers(root, file({ send: "safe" }));
+      expect(kept().fresh).toEqual(["copy"]);
+    });
+
+    it("keeps what was marked as it starts over, but for tools not listed where there is no room", () => {
+      const over = (to: number) => settle({ over: { listed: Object.fromEntries(names(0, to).map((t) => [t.name, toolHash(t)])), safe: { t0: "seen" } } });
+      approveAll();
+      look(names(0, 400));
+      over(3);
+      expect(Object.keys(kept().safe!)).toHaveLength(400);
+      expect(kept().safe).toMatchObject({ t0: "seen", t1: toolHash(tool("t1")) });
+      look(names(300, 500));
+      look(names(500, 900));
+      expect(kept()).toMatchObject({ full: true });
+      settle({ over: { listed: Object.fromEntries(names(1000, 1300).map((t) => [t.name, toolHash(t)])), safe: {} } });
+      expect(kept()).not.toHaveProperty("full");
+      expect(kept().safe).toEqual({});
+    });
+
+    it("starts over from what is listed now", () => {
+      approveAll();
+      look(names(0, 10));
+      look(names(0, 600), true);
+      expect(kept()).toMatchObject({ full: true });
+      const now = [...names(0, 3), tool("send")];
+      settle({ over: { listed: Object.fromEntries(now.map((t) => [t.name, toolHash(t)])), safe: {} }, unseen: ["send"] });
+      expect(kept()).not.toHaveProperty("full");
+      expect(look(now, true)).toEqual({ changed: [], fresh: ["send"] });
+    });
   });
 
   it("asks again for one given another folder to start in, and shows it", () => {

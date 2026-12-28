@@ -74,6 +74,13 @@ describe("kos secrets", () => {
     await expect(serverTokens({ mail: { url } }, {}, "mail", { ...typed, stdin: async () => " " })).rejects.toThrow(/no token/);
   });
 
+  it("keeps a server's off tools off as it is added again, but for those the new entry names", async () => {
+    const url = "https://mail.example.com/mcp";
+    const before = { mail: { url, tools: { send: "off" as const, wipe: "off" as const, read: "safe" as const } } };
+    const { servers } = await serverTokens({ mail: { url, risk: "safe", tools: { wipe: "risky" } }, notes: { url } }, before, undefined, cli());
+    expect(servers).toEqual({ mail: { url, risk: "safe", tools: { wipe: "risky", send: "off" } }, notes: { url } });
+  });
+
   it("asks a passphrase vault's passphrase before a change, and rotates, exports, removes and wipes", async () => {
     await runSecrets(["init"], { passphrase: true }, cli(["a long passphrase", "a long passphrase"]));
     expect(await runSecrets(["add", "note", "Recovery"], {}, cli(["a long passphrase", "the words of the phrase"]))).toBe(0);

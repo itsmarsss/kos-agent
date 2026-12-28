@@ -92,6 +92,17 @@ export class StoppedWithTurn extends Error {}
  */
 export class ToolRegistry {
   private readonly tools = new Map<string, RegisteredTool>();
+  private whyOff: (name: string) => string | undefined = () => undefined;
+
+  /** Who knows of tools that are not here because the owner turned them off, and what a call of one is told. */
+  offBy(why: (name: string) => string | undefined): void {
+    this.whyOff = why;
+  }
+
+  /** What a call of a tool the owner turned off is told; nothing for one that is here, or that nobody knows. */
+  off(name: string): string | undefined {
+    return this.tools.has(name) ? undefined : this.whyOff(name);
+  }
 
   register(
     def: ToolDef,
@@ -157,6 +168,8 @@ export class ToolRegistry {
 
   /** Why a call is refused outright, before its tier is judged; nothing for a call that may be judged. */
   async refusal(name: string, input: Record<string, unknown>): Promise<string | undefined> {
+    const off = this.off(name);
+    if (off) return off;
     const refused = await this.tools.get(name)?.risk.refuse?.(this.shaped(name, input));
     return refused || undefined;
   }
@@ -271,7 +284,7 @@ export class ToolRegistry {
   ): Promise<ToolExecution> {
     const tool = this.tools.get(name);
     if (!tool) {
-      return { content: `unknown tool: ${name}`, isError: true };
+      return { content: this.off(name) ?? `unknown tool: ${name}`, isError: true };
     }
     try {
       const out = await tool.handler(this.shaped(name, input));

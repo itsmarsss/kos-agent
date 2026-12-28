@@ -82,12 +82,12 @@ export function fsyncDir(dir: string): void {
 /**
  * Write `data` so the file is either all old or all new: a temp file made
  * fresh (never one already there, never through a link), fsynced, renamed
- * over, then the directory synced.
+ * over, then the directory synced. The owner's alone unless `mode` says otherwise.
  */
-export function writeAtomic(path: string, data: string | Buffer, dir: string): void {
+export function writeAtomic(path: string, data: string | Buffer, dir: string, mode = 0o600): void {
   const tmp = `${path}.tmp`;
   if (existsSync(tmp)) unlinkSync(tmp);
-  const fd = openSync(tmp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
+  const fd = openSync(tmp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, mode);
   try {
     writeSync(fd, typeof data === "string" ? Buffer.from(data, "utf8") : data);
     fsyncSync(fd);

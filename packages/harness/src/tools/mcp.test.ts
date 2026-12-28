@@ -1,6 +1,6 @@
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -142,6 +142,36 @@ describe("naming and reading config", () => {
     }
   });
 
+  it("keeps the file's own shape, what KOS cannot read and the fields it does not know, and is never half written", () => {
+    const root = mkdtempSync(join(tmpdir(), "kos-mcp-"));
+    const path = join(root, "mcp.json");
+    const read = () => JSON.parse(readFileSync(path, "utf8")) as unknown;
+    try {
+      const a = { type: "stdio", command: "node" };
+      const half = { type: "sse" };
+      writeFileSync(path, JSON.stringify({ inputs: [], mcpServers: { a, half } }), { mode: 0o640 });
+      const was = statSync(path);
+      upsertMcpServers(root, { a: { command: "node", risk: "safe" }, b: { url: "http://b/mcp" } });
+      expect(read()).toEqual({ inputs: [], mcpServers: { a: { ...a, risk: "safe" }, half, b: { url: "http://b/mcp" } } });
+      expect([statSync(path).ino === was.ino, statSync(path).mode & 0o777, readdirSync(root)]).toEqual([false, 0o640, ["mcp.json"]]);
+      setMcpServerEnabled(root, "a", false);
+      removeMcpServer(root, "b");
+      // Another program by the name is another entry.
+      upsertMcpServers(root, { half: { command: "x" } });
+      expect(read()).toEqual({ inputs: [], mcpServers: { a: { ...a, risk: "safe", enabled: false }, half: { command: "x" } } });
+      const now = statSync(path).ino;
+      upsertMcpServers(root, readMcpConfig(root).servers);
+      expect(statSync(path).ino).toBe(now);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("never has a tool safe whose own name holds a glob's star", () => {
+    expect(floorFor({ command: "x", risk: "safe", tools: { "*": "safe", "send*": "safe" } }, "send*")).toBe("risky");
+    expect(floorFor({ command: "x", tools: { "send*": "off" } }, "send*")).toBe("off");
+  });
+
   it("renders what a call produced as text the model can read", () => {
     expect(renderContent([{ type: "text", text: "hi" }])).toBe("hi");
     expect(renderContent([{ type: "image", mimeType: "image/png" }])).toBe("[image image/png]");
@@ -197,6 +227,11 @@ describe("a floor per tool", () => {
       servers: { b: { command: "x", tools: { navigate: "safe", click: "risky", bogus: "maybe" } } },
     });
     expect(config.servers.b!.tools).toEqual({ navigate: "safe", click: "risky" });
+  });
+
+  it("takes off over a glob, whatever its place, and a tool's own name over off", () => {
+    const { b } = parseMcpConfig({ servers: { b: { command: "x", risk: "safe", tools: { "*": "safe", delete_draft: "risky", wipe: "off" }, off: ["delete_*", 7] } } }).servers;
+    expect(["delete_all", "delete_draft", "wipe", "read"].map((tool) => floorFor(b!, tool))).toEqual(["off", "risky", "off", "safe"]);
   });
 });
 
