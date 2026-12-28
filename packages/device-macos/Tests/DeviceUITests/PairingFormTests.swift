@@ -116,6 +116,33 @@ struct PairingFormTests {
     #expect(model.showPairing && model.code == "K7QX-M2PA")
   }
 
+  /// Edited to another KOS's address, it would have taken that one's place.
+  @Test func pairingAgainKeepsToItsOwnAddress() throws {
+    let model = HomeModel()
+    let removed = KOSEntry(id: "d1", host: "kos.example.ts.net", dashboard: URL(string: "https://kos.example.ts.net"), deviceName: "Studio", link: .untrusted, askFirst: false)
+    let work = KOSEntry(id: "d2", host: "work.example.ts.net", dashboard: URL(string: "https://work.example.ts.net"), deviceName: "Studio", link: .connected, askFirst: true)
+    model.kos = [removed, work]
+    model.pairAgain(removed)
+    // Its link goes in with the code, and another KOS's does not.
+    model.code = Self.pasted
+    #expect(model.address == "https://kos.example.ts.net" && model.code == "K7QX-M2PA" && !model.noteFailed)
+    model.code = "kos-device://pair?url=https://work.example.ts.net&code=AAAA-BBBB"
+    #expect(model.address == "https://kos.example.ts.net" && model.code == "K7QX-M2PA")
+    #expect(model.noteFailed && model.note == "That link is for work.example.ts.net.")
+    #expect(try model.entered().address.display == "kos.example.ts.net")
+    // One whose kept address is not allowed is typed anew, and still takes no other's place.
+    let refused = KOSEntry(id: "d1", host: "http://kos.example.com", dashboard: nil, deviceName: "Studio", link: .addressRefused, askFirst: true)
+    model.endPairing()
+    model.kos = [refused, work]
+    model.pairAgain(refused)
+    #expect(model.lockedTo == nil)
+    model.address = "https://work.example.ts.net"
+    model.code = "AAAA-BBBB"
+    #expect(throws: DeviceError.self) { try model.entered() }
+    model.address = "https://kos.example.ts.net"
+    #expect(try model.entered().address.display == "kos.example.ts.net")
+  }
+
   /// A pin would have the Mac take a certificate nobody vouches for: such a link is a phone's.
   @Test func aLinkWithAPinIsRefusedAndTheFormStays() throws {
     let phones = "kos-device://pair?url=https://192.168.1.20:4319&code=AAAA-BBBB&pin=\(Self.pin)"

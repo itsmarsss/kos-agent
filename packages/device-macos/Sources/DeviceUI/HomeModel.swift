@@ -291,7 +291,8 @@ public final class HomeModel: ObservableObject {
   /// The address typed. A pairing link pasted here fills the form and leaves its own plain address: read once the
   /// link has landed, since what a subscriber sets while it is on its way is written over.
   @Published public var address = "" { didSet { if address != oldValue { readAddress(before: oldValue) } } }
-  @Published public var code = "" { didSet { if code != oldValue { corrected() } } }
+  /// The code typed, or that KOS's pairing link pasted in its place.
+  @Published public var code = "" { didSet { if code != oldValue { readCode(before: oldValue) } } }
   @Published public var name = ""
   @Published public var note = ""
   @Published public var noteFailed = false
@@ -354,6 +355,10 @@ public final class HomeModel: ObservableObject {
   /// The KOS being paired again, until its line is well: then there is nothing to put right.
   var again: KOSEntry? { kos.first { $0.id == pairingAgain && !$0.link.well } }
 
+  /// The address of the KOS being paired again, which the form keeps to: another address is Change address's, or another
+  /// KOS. None where the one kept is not allowed, and is what must be put right.
+  var lockedTo: KOSAddress? { again?.dashboard.flatMap { try? KOSAddress($0.absoluteString) } }
+
   /// Paired, or not after all: the form goes.
   public func endPairing() {
     showPairing = false
@@ -382,7 +387,7 @@ public final class HomeModel: ObservableObject {
     linksOpened += 1
     // One with a pin could not be used if they did: `fill` says why.
     if filled, link.pin == nil { return say("A link for \(link.address.display) was opened. Clear the address, then open it again.") }
-    if again?.dashboard.flatMap({ try? KOSAddress($0.absoluteString) }) != link.address {
+    if lockedTo != link.address {
       if pairingAgain != nil { clearForm() }
       showPairing = true
     }
@@ -391,7 +396,12 @@ public final class HomeModel: ObservableObject {
 
   /// What Pair pairs with: the form as it stands. No Mac pairing has a pin (`fill`).
   public func entered() throws -> PairingLink {
-    try PairingLink(address: KOSAddress(address), code: code)
+    let link = try PairingLink(address: KOSAddress(address), code: code)
+    // Paired again, it takes its own old pairing's place and no other's.
+    if let again, kos.contains(where: { $0.id != again.id && $0.dashboard.flatMap { try? KOSAddress($0.absoluteString) } == link.address }) {
+      throw DeviceError.badRequest("Another pairing here has that address.")
+    }
+    return link
   }
 
   public func say(_ text: String, failed: Bool = false) {
@@ -416,11 +426,25 @@ public final class HomeModel: ObservableObject {
     }
   }
 
+  private func readCode(before: String) {
+    corrected()
+    do {
+      guard let link = try PairingLink.parse(code) else { return }
+      code = before
+      fill(link)
+    } catch {
+      say((error as? DeviceError)?.message ?? error.localizedDescription, failed: true)
+    }
+  }
+
   /// The link into the form; one with a pin leaves the form as it was. A pin has a certificate taken that no authority
   /// vouches for, which only a phone does, over Wi-Fi, once the owner has compared its words.
   private func fill(_ link: PairingLink) {
     guard link.pin == nil else {
       return say("That link is for a phone. For a Mac, press Copy link in KOS.", failed: true)
+    }
+    if let lockedTo, link.address != lockedTo {
+      return say("That link is for \(link.address.display).", failed: true)
     }
     address = link.address.base.absoluteString
     code = link.code

@@ -1251,8 +1251,9 @@ public struct KOSField: View {
   private let lines: ClosedRange<Int>?
   private let keys: FocusState<Bool>.Binding?
   @FocusState private var own: Bool
+  @Environment(\.isEnabled) private var enabled
 
-  /// `keys`: whether it has the keys, for one that gives them to it.
+  /// `keys`: whether it has the keys, for one that gives them to it. Disabled, its words are there to read.
   public init(
     _ label: String?, placeholder: String, text: Binding<String>, mono: Bool = false, secure: Bool = false, lines: ClosedRange<Int>? = nil,
     keys: FocusState<Bool>.Binding? = nil
@@ -1282,7 +1283,7 @@ public struct KOSField: View {
         .focused(keys ?? $own)
         .textFieldStyle(.plain)
         .font(.kos(.dense, design: mono ? .monospaced : .default))
-        .foregroundStyle(Theme.text)
+        .foregroundStyle(enabled ? Theme.text : Theme.muted)
         .overlay(alignment: lines == nil ? .leading : .topLeading) {
           if text.isEmpty {
             Text(placeholder).font(.kos(.dense, design: mono ? .monospaced : .default)).foregroundStyle(Theme.faint).allowsHitTesting(false)

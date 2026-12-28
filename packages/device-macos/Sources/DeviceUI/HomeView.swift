@@ -323,12 +323,15 @@ public struct HomeView: View {
   }
 
   /// What a KOS's card has open: the pairing form is the model's, one for all of them.
-  private func opened(_ entry: KOSEntry) -> Binding<CardOpen?> {
+  private func opened(_ entry: KOSEntry) -> Binding<CardOpen> {
     Binding {
-      model.again?.id == entry.id ? .pair : open[entry.id]
+      var shown = open[entry.id] ?? CardOpen()
+      if model.again?.id == entry.id { shown.form = .pair }
+      return shown
     } set: { next in
-      if next == .pair { model.pairAgain(entry) } else if model.again?.id == entry.id { model.endPairing() }
-      open[entry.id] = next == .pair ? nil : next
+      let again = model.again?.id == entry.id
+      if next.form == .pair, !again { model.pairAgain(entry) } else if next.form != .pair, again { model.endPairing() }
+      open[entry.id] = CardOpen(form: next.form == .pair ? nil : next.form, question: next.question)
     }
   }
 

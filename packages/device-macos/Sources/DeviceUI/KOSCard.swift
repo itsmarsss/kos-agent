@@ -1,9 +1,17 @@
 import DeviceCore
 import SwiftUI
 
-/// What a KOS's card has open under its line, one at a time. Pairing it again is the model's, whose form it is.
-enum CardOpen {
-  case stopAsking, unpair, pair, address
+/// What a KOS's card has open under its line: a form, and over it a question, which leaves the form, and an address being
+/// tried in it, as they are. Pairing it again is the model's, whose form it is.
+struct CardOpen: Equatable {
+  enum Form { case pair, address }
+  enum Question { case stopAsking, unpair }
+  var form: Form?
+  var question: Question?
+
+  static let address = CardOpen(form: .address)
+  static let stopAsking = CardOpen(question: .stopAsking)
+  static let unpair = CardOpen(question: .unpair)
 }
 
 /// A KOS on a line, where it stands and what may be done with it at the right; under it why it is not connected and
@@ -11,7 +19,7 @@ enum CardOpen {
 struct KOSCard: View {
   @ObservedObject var model: HomeModel
   let entry: KOSEntry
-  @Binding var open: CardOpen?
+  @Binding var open: CardOpen
   @Binding var menu: Bool
   @Environment(\.openURL) private var openURL
 
@@ -29,20 +37,21 @@ struct KOSCard: View {
           .padding(.leading, -4)
           .padding(.trailing, -6)
       }
-      if let why = words.why, !entry.link.well, open != .pair, open != .address {
+      if let why = words.why, !entry.link.well, open.form == nil {
         reason(why).transition(HomeView.inPlace)
       }
-      switch open {
-      case .stopAsking:
-        ask(.stopAsking) { model.actions.setAskFirst(entry.id, false) }
-      case .unpair:
-        ask(.unpair(entry.host), .danger) { model.actions.unpair(entry.id) }
+      switch open.question {
+      case .stopAsking: ask(.stopAsking) { model.actions.setAskFirst(entry.id, false) }
+      case .unpair: ask(.unpair(entry.host), .danger) { model.actions.unpair(entry.id) }
+      case nil: EmptyView()
+      }
+      switch open.form {
       case .pair:
         PairForm(model: model, again: entry).padding(.top, 2).id(HomeView.pairingForm).transition(HomeView.inPlace)
       case .address:
-        ChangeAddress(entry.dashboard?.absoluteString ?? entry.host, cancel: { open = nil }) { text in
+        ChangeAddress(entry.dashboard?.absoluteString ?? entry.host, cancel: { open.form = nil }) { text in
           let refused = await model.actions.changeAddress(entry.id, text)
-          if refused == nil { open = nil }
+          if refused == nil { open.form = nil }
           return refused
         }
         .padding(.top, 2)
@@ -60,12 +69,12 @@ struct KOSCard: View {
   private func act(_ action: CardAction) {
     guard let now = model.kos.first(where: { $0.id == entry.id }) else { return }
     switch action {
-    case .ask: if now.askFirst { open = .stopAsking } else { model.actions.setAskFirst(now.id, true) }
+    case .ask: if now.askFirst { open.question = .stopAsking } else { model.actions.setAskFirst(now.id, true) }
     case .dashboard: if let dashboard = now.dashboard { openURL(dashboard) }
-    case .address: open = .address
+    case .address: open = CardOpen(form: .address)
     case .connect: model.actions.connect(now.id)
     case .disconnect: model.actions.disconnect(now.id)
-    case .unpair: open = .unpair
+    case .unpair: open.question = .unpair
     }
   }
 
@@ -90,8 +99,8 @@ struct KOSCard: View {
   private func put(right cure: Cure) {
     switch cure {
     // Dialling again meets the same key, or none: a fresh pairing with that KOS is what mends it.
-    case .pairAgain: open = .pair
-    case .changeAddress: open = .address
+    case .pairAgain: open = CardOpen(form: .pair)
+    case .changeAddress: open = CardOpen(form: .address)
     case .connect: model.actions.connect(entry.id)
     case .tryNow: model.actions.reconnect(entry.id)
     }
@@ -102,9 +111,9 @@ struct KOSCard: View {
       Text(question.words).font(.kos(.dense)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
       HStack(spacing: 8) {
         Spacer()
-        Button(question.keep) { open = nil }.buttonStyle(KOSButtonStyle(.ghost, small: true))
+        Button(question.keep) { open.question = nil }.buttonStyle(KOSButtonStyle(.ghost, small: true))
         Button(question.go) {
-          open = nil
+          open.question = nil
           act()
         }
         .buttonStyle(KOSButtonStyle(kind, small: true))

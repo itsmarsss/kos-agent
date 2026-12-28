@@ -682,6 +682,7 @@ struct RenderTests {
     _ = try render("card-menu", HomeView(model: model, menu: "d1"), height: HomeView.height, settle: true)
     _ = try render("card-stop-asking", HomeView(model: model, open: ["d1": .stopAsking]), height: HomeView.height)
     _ = try render("card-unpair", HomeView(model: model, open: ["d1": .unpair]), height: HomeView.height)
+    _ = try render("card-unpair-moving", HomeView(model: model, open: ["d1": CardOpen(form: .address, question: .unpair)]), height: HomeView.height)
     model.kos = [kos(host: "kos.example.ts.net", link: .removed)]
     model.pairAgain(model.kos[0])
     _ = try render("card-pair-again", HomeView(model: model), height: HomeView.height)

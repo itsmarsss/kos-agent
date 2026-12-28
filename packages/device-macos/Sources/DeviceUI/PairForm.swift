@@ -21,6 +21,7 @@ struct PairForm: View {
         }
       }
       KOSField("KOS address or pairing link", placeholder: "https://kos.example.ts.net", text: $model.address, mono: true)
+        .disabled(model.lockedTo != nil)
       HStack(alignment: .top, spacing: 10) {
         KOSField("Code", placeholder: "K7QX-M2PA", text: $model.code, mono: true).frame(width: 140)
         KOSField("This Mac's name in KOS", placeholder: "MacBook", text: $model.name)
