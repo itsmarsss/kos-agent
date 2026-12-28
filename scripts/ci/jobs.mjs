@@ -2,7 +2,7 @@
 // The first row that matches a file decides. A file no row names is every job's: unsure means run.
 // scripts/ci/jobs.test.mjs fails when a job reads a file that its row leaves the job out of.
 
-export const JOBS = ["static", "unit", "chrome", "check-macos", "linux-jail", "docker", "device-macos", "device-macos-app", "device-shared", "device-ios", "device-ios-app"];
+export const JOBS = ["static", "unit", "chrome", "check-macos", "linux-jail", "docker", "device-macos", "device-ios", "device-apps"];
 
 /** The jobs split over runners, and over how many: the workflow's matrix, which a test holds to this. */
 export const SHARDS = { unit: 2, chrome: 6 };
@@ -19,9 +19,9 @@ const ROWS = [
   // What Swift and TypeScript both hold to: the vectors both test against, and the wire to a device.
   [/^packages\/shared\/fixtures\/|^packages\/ui\/src\/calendar\/repeat\.vectors\.json$|^packages\/computer\/src\/protocol\.ts$/, JOBS],
   // Swift. The unit suites read some of it (the design, the blocks, the cursor); no Chrome suite, jail or image does.
-  [/^packages\/device-shared\/.+\.swift$/, ["unit", "device-macos", "device-macos-app", "device-shared", "device-ios", "device-ios-app"]],
-  [/^packages\/device-macos\/.+\.swift$/, ["unit", "device-macos", "device-macos-app"]],
-  [/^packages\/device-ios\/.+\.swift$/, ["unit", "device-ios", "device-ios-app"]],
+  [/^packages\/device-shared\/.+\.swift$/, ["unit", "device-macos", "device-ios", "device-apps"]],
+  [/^packages\/device-macos\/.+\.swift$/, ["unit", "device-macos", "device-apps"]],
+  [/^packages\/device-ios\/.+\.swift$/, ["unit", "device-ios", "device-apps"]],
   // The packages the jails' suites are in, and those they are built on.
   [/^packages\/(harness|browser|shared|computer)\//, [...PACKAGES, ...JAILS]],
   // The macOS suite of how KOS takes its port is in cli, which is built on client; no jail suite is.
