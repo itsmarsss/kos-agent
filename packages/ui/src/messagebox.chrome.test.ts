@@ -454,6 +454,21 @@ describe.skipIf(!CHROME)("the message box in the dashboard's page, in a real Chr
     }
   }, 30_000);
 
+  it("follows to the very end as a line comes, and leaves a reader who went a little way up", async () => {
+    await open(380, { height: 620 });
+    const below = (): Promise<number> => value(`(() => { const t = document.querySelector(".chats-thread"); return Math.round(t.scrollHeight - t.scrollTop - t.clientHeight); })()`);
+    const line = (): Promise<unknown> => value(`(document.querySelector(".chats-thread").append(Object.assign(document.createElement("div"), { style: "flex: none; height: 23px" })), true)`);
+    await until("(() => { const t = document.querySelector('.chats-thread'); return t.scrollHeight > t.clientHeight + 200; })()");
+    await line();
+    await pause(200);
+    expect(await below()).toBeLessThanOrEqual(1);
+    await value(`(() => { const t = document.querySelector(".chats-thread"); t.dispatchEvent(new WheelEvent("wheel", { deltaY: -30 })); t.scrollTop -= 30; return true; })()`);
+    await pause(100);
+    await line();
+    await pause(200);
+    expect(await below()).toBeGreaterThan(40);
+  }, 30_000);
+
   it("answers a tap on the chip as soon as the box is emptied", async () => {
     await open(380, { auto: "8" });
     await press(".chats-composer textarea");

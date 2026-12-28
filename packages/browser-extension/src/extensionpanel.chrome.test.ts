@@ -1141,7 +1141,7 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
     const last = (): unknown[] => [events.filter((e) => e.name === "chat.send").at(-1)?.data["text"], events.filter((e) => e.name === "chat.send").at(-1)?.data["chat"]];
     await show("garden");
     await read(`document.querySelector('.chat-head button[aria-label="New chat"]').click()`);
-    await settles("document.body.innerText.includes('Not sent')", true, "/new lost");
+    await settles(LINE, "Not sent", "/new lost");
     expect(await inBox("garden")).toBe("");
     await typed("feed the cat");
     await enter();

@@ -81,8 +81,7 @@ export function useStickToBottom<T extends HTMLElement>(
     const el = ref.current;
     if (!el) return;
 
-    const atBottom = (): boolean =>
-      el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+    const above = (): number => el.scrollHeight - el.scrollTop - el.clientHeight;
 
     /*
      * Only the reader's own scrolling decides whether to follow. A snap to
@@ -97,17 +96,21 @@ export function useStickToBottom<T extends HTMLElement>(
     /** Where the reader is, for Back to bring them to: "end" only when truly at the newest, which follows on; else the message at the top. */
     const keep = (): void => {
       if (!memory || restoring.current) return;
-      const newest = el.scrollHeight - el.scrollTop - el.clientHeight < 4;
-      keepPlace(memory, newest ? "end" : (placeIn(el) ?? "end"));
+      keepPlace(memory, above() < 4 ? "end" : (placeIn(el) ?? "end"));
     };
+    let top = el.scrollTop;
     const onScroll = (): void => {
+      const down = el.scrollTop > top;
+      top = el.scrollTop;
       if (restoring.current) return;
       if (snapping) {
         snapping = false;
         keep();
         return;
       }
-      stick.current = atBottom();
+      // Near the end and on the way to it is following again; a little way up from it stays as it was.
+      if (above() >= 48) stick.current = false;
+      else if (down || above() < 4) stick.current = true;
       keep();
     };
     const onWheel = (e: WheelEvent): void => {
@@ -153,7 +156,8 @@ export function useStickToBottom<T extends HTMLElement>(
     el.addEventListener("touchmove", onTouch, { passive: true });
 
     const follow = (): void => {
-      if (restoring.current || !stick.current || atBottom()) return;
+      // To its very end: short of it, the working line and a waiting message's word were behind the box.
+      if (restoring.current || !stick.current || above() < 1) return;
       snapping = true;
       el.scrollTop = el.scrollHeight;
     };

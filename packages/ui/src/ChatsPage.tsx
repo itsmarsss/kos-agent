@@ -453,8 +453,9 @@ export function ChatsPage({
   // with no words and no streamed text. A fresh entry is given time for the
   // list to catch up.
   useEffect(() => {
-    // While KOS is not reached the list is an old one: a turn that ended as the line went is not told of as running.
-    if (!reach.down) seedProgress(conversations.filter((c) => c.activity === "working").map((c) => c.id));
+    seedProgress(
+      conversations.filter((c) => c.activity === "working").map((c) => c.id),
+    );
     for (const c of conversations) {
       const live = progress[c.id];
       if (!live || c.activity === "working") continue;
@@ -466,7 +467,7 @@ export function ChatsPage({
         clearProgress(c.id);
       }
     }
-  }, [conversations, progress, activeId, reach.down]);
+  }, [conversations, progress, activeId]);
   const [creating, setCreating] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   /*
