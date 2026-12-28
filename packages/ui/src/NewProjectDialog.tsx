@@ -67,7 +67,7 @@ export function NewProjectDialog({ open, onClose, onCreate, taken = [] }: NewPro
         offOwnLayer(() => (window.location.hash = href));
       })
       .catch((err: unknown) => {
-        if (shuts.current !== then) return void toast.error(`Could not make “${name}”`, { description: errorWords(err) });
+        if (shuts.current !== then) return void toast.error(`Could not make “${name}”`, { description: errorWords(err instanceof Error ? err.message : String(err)) });
         const onName = fieldErrorOf(err, "name");
         if (onName) setRefused(onName);
         else setError(err instanceof Error ? err.message : String(err));

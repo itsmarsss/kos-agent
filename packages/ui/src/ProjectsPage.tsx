@@ -6,7 +6,7 @@ import { api, type Conversation, type CronJob, type PageSummary, type Project, t
 import { useBackCloses } from "./backcloses.js";
 import { useCreateParam } from "./hashparams.js";
 import { ConfirmRow } from "./kit.js";
-import { NewProjectDialog } from "./NewProjectDialog.js";
+import { NewProjectDialog, type NewProjectDialogProps } from "./NewProjectDialog.js";
 import { ProjectEdit } from "./ProjectEdit.js";
 import { markLetter, markStyle } from "./ProjectMark.js";
 import { useProjectOps } from "./projectops.js";
@@ -38,7 +38,7 @@ export interface ProjectsPageProps {
   crons: CronJob[];
   onOpen: (slug: string) => void;
   /** An empty project of the owner's own, with nothing in it until they or KOS put something there. */
-  onCreate?: (input: { name: string; type: string }) => Promise<void>;
+  onCreate?: NewProjectDialogProps["onCreate"];
   onDelete: (slug: string) => Promise<void>;
   /** A job's form; with no job, a new one for the project named. */
   onEditCron: (job?: CronJob, projectSlug?: string) => void;

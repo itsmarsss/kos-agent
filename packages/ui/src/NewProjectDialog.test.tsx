@@ -84,7 +84,7 @@ describe("New project", () => {
       shut();
       made();
       expect((await screen.findByRole("link", { name: "Open" })).getAttribute("href")).toBe("#/project/garden");
-      expect(screen.getByText("Made Garden")).toBeTruthy();
+      expect(screen.getByText("Made Garden", { selector: ".kos-toast-title" })).toBeTruthy();
       await act(async () => new Promise((r) => setTimeout(r, 500)));
       expect(window.location.hash).toBe("#/chats/primary%3Aowner");
     });
@@ -93,7 +93,7 @@ describe("New project", () => {
       const { failed, shut } = making();
       shut();
       failed();
-      expect(await screen.findByText("Could not make “Garden”")).toBeTruthy();
+      expect(await screen.findByText("Could not make “Garden”", { selector: ".kos-toast-title" })).toBeTruthy();
     });
 
     it("opens the project when it was not shut", async () => {

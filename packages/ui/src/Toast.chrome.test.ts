@@ -81,7 +81,7 @@ const mount = (sheet) => {
   root?.unmount();
   clearToasts();
   root = createRoot(document.getElementById("root"));
-  root.render(h(LazyMotion, { features: domMax, strict: true }, h(MotionConfig, { reducedMotion: "always" }, h(ToastHost, { avoid: ".composer-box" }), SHEETS[sheet]())));
+  root.render(h(LazyMotion, { features: domMax, strict: true }, h(MotionConfig, { reducedMotion: "always" }, h(ToastHost, { avoid: ".composer-box", under: ".phonebar" }), SHEETS[sheet]())));
 };
 window.show = (sheet) => {
   mount(sheet);

@@ -36,6 +36,9 @@ const LIES = `(() => {
   return { top: Math.round(box.top), heads: Math.round(Math.max(...rows.map((e) => e.getBoundingClientRect().bottom))), covered };
 })()`;
 
+/** Files, with one of them chosen: its Move and Trash stand under the head. */
+const CHOSEN = `(async () => { document.querySelector('.page-bar [aria-label="More"]')?.click(); await window.__pass(300); [...document.querySelectorAll(".kos-menu-row")].find((e) => e.textContent.includes("Select"))?.click(); await window.__pass(300); const row = document.querySelector(".finder [data-row-id] [data-row-main]"); for (const type of ["pointerdown", "pointerup"]) row.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerType: "touch" })); row.click(); await window.__pass(300); })()`;
+
 /** Opens a page, does `press` on it and raises a toast with an Undo. */
 async function raise(route: string, press?: string): Promise<void> {
   await go(route);
@@ -75,6 +78,14 @@ describe.skipIf(!CHROME)("a toast on a phone, in a real Chrome", () => {
         if ([CHAT, "/inbox", "/projects"].includes(route)) await shoot(`${route.split("/")[1]}-${width}`);
       }
     }, 120_000);
+
+  it("covers no verb of what is chosen", async () => {
+    await raise("/files/.", CHOSEN);
+    expect(await value(`!!document.querySelector(".list-bulk")`)).toBe(true);
+    const lies = await value<Lies>(LIES);
+    expect(lies).toEqual({ top: lies.heads + 8, heads: lies.heads, covered: [] });
+    await shoot("chosen-390");
+  });
 
   it("follows a head that grows, as large text makes it", async () => {
     await raise("/projects");
