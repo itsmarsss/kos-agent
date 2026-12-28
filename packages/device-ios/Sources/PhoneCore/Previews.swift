@@ -15,6 +15,7 @@ public final class QuietLine: Line {
   public var state: () -> DeviceState = { .phone }
 
   public var reached: Bool { false }
+  public var mayGreet: (() -> Bool)?
 
   public init() {}
 
@@ -22,6 +23,7 @@ public final class QuietLine: Line {
   public func start(proving pairing: Pairing) async -> Connection.Status { status }
   public func hold(_ pairing: Pairing) {}
   public func redialNow() {}
+  public func backOn() {}
   public func send(_ data: Data, done: (@MainActor () -> Void)?) { done?() }
   public func unpair(then done: @escaping () -> Void) { done() }
   public func stop() {}

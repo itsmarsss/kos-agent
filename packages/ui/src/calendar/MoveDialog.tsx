@@ -1,12 +1,12 @@
 import { useEffect, type ReactElement } from "react";
 import { SheetFoot } from "@kos/kit";
+import { dayWords, type CalendarItem } from "@kos/shared/calendar";
 
-import type { CalendarItem, CalendarScope } from "../api.js";
+import type { CalendarScope } from "../api.js";
 import { Modal } from "../Modal.js";
 import { timesWords } from "./drag.js";
 import type { Times } from "./edit.js";
 import { isRepeating } from "./items.js";
-import { dayWords } from "./time.js";
 
 /** A drag let go, waiting on the owner: the item, where it was, where it would go, and whether its length changed or it moved. */
 export interface PendingMove {

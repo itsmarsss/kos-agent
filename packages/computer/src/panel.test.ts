@@ -412,22 +412,44 @@ describe("KOS for iPhone's dashboard pages", () => {
     expect(replies.map((r) => [r["call"], r["status"] ?? r["error"]])).toEqual([
       [1, 200],
       [2, 200],
-      [3, "A phone cannot ask the dashboard for that."],
-      [4, "A phone cannot ask the dashboard for that."],
-      [5, "A phone cannot ask the dashboard for that."],
-      [6, "A phone cannot ask the dashboard for that."],
+      [3, "KOS for Mac cannot ask the dashboard for that."],
+      [4, "KOS for Mac cannot ask the dashboard for that."],
+      [5, "KOS for Mac cannot ask the dashboard for that."],
+      [6, "KOS for Mac cannot ask the dashboard for that."],
       [7, "That is not what that action takes."],
     ]);
     expect(asked.map((r) => r.url)).toEqual(["/api/calendar?from=2026-12-01&days=7", "/api/calendar/events"]);
     expect(audited.map((e) => [e.tool, e.args["device"], e.args["path"]])).toEqual([["device.dashboard", mac.id, "/api/calendar/events"]]);
   });
 
-  it("leaves a Chrome's asks unanswered, a device of another kind unheard, and a removed Mac's line deaf", async () => {
-    const { asked, dashboard } = handler();
-    const chrome = setup({ place: CHROME_PANEL, dashboard }).pair("chrome");
-    chrome.event("dashboard.request", { call: 5, method: "GET", path: "/api/calendar" });
+  it("answers KOS for Chrome its calendar's feed and nothing else, KOS's cloud browser nothing at all", async () => {
+    const asked: ApiRequest[] = [];
+    const dashboard: PanelDashboard = async (req) => (asked.push(req), { status: 200, body: { from: "2026-12-21", to: "2027-01-10", timezone: "UTC", items: [], sources: {} } });
+    const { pair, hub } = setup({ place: CHROME_PANEL, dashboard });
+    const chrome = pair("chrome");
+    chrome.event("dashboard.request", { call: 1, method: "GET", path: "/api/calendar", query: { from: "2026-12-21", to: "2027-01-10" } });
+    chrome.event("dashboard.request", { call: 2, method: "GET", path: "/api/calendar/settings" });
+    chrome.event("dashboard.request", { call: 3, method: "GET", path: "/api/calendar/events/evt_0123456789ab" });
+    chrome.event("dashboard.request", { call: 4, method: "POST", path: "/api/calendar/events", body: { title: "Dentist", start: "2026-12-07T09:00" } });
     await flush();
-    expect(sent(chrome, "dashboard.reply")).toEqual([]);
+    chrome.event("dashboard.request", { call: 5, method: "POST", path: "/api/calendar/refresh", body: {} });
+    chrome.event("dashboard.request", { call: 6, method: "POST", path: "/api/approve", body: { id: 41 } });
+    chrome.event("dashboard.request", { call: 7, method: "GET", path: "/api/secrets" });
+    await flush();
+    const refused = "KOS for Chrome cannot ask the dashboard for that.";
+    const replies = sent(chrome, "dashboard.reply").sort((a, b) => Number(a["call"]) - Number(b["call"]));
+    expect(replies.map((r) => [r["call"], r["status"] ?? r["error"]])).toEqual([[1, 200], ...[2, 3, 4, 5, 6, 7].map((n) => [n, refused])]);
+    expect(asked.map((r) => r.url)).toEqual(["/api/calendar?from=2026-12-21&to=2027-01-10"]);
+    const cloud = pair("chrome");
+    vi.spyOn(hub, "isCloud").mockImplementation((d) => (d as { id?: string }).id === cloud.id);
+    cloud.event("dashboard.request", { call: 8, method: "GET", path: "/api/calendar" });
+    await flush();
+    expect(sent(cloud, "dashboard.reply")).toEqual([]);
+    expect(asked).toHaveLength(1);
+  });
+
+  it("leaves a device of another kind unheard, and a removed Mac's line deaf", async () => {
+    const { asked, dashboard } = handler();
     // A phone's line is not the Mac panel's to answer, and a Chrome's is not either.
     const mac = setup({ place: MAC_PANEL, dashboard });
     mac.pair("ios").event("dashboard.request", { call: 6, method: "GET", path: "/api/calendar" });
@@ -1555,6 +1577,31 @@ describe("a Chrome's side panel", () => {
     await flush();
     await attendance.run(true, () => tools.get("chrome.start")!({ task: "buy the mug" }));
     expect(chrome.calls.some((c) => c.method === "session.begin")).toBe(true);
+  });
+
+  it("shows a first chat to every Chrome with none as its turn starts, and nothing of a turn in another", async () => {
+    const { panel, pair, setChat } = setup();
+    setChat(undefined);
+    const [speaks, other] = [pair(), pair()];
+    for (const chrome of [speaks, other]) chrome.event("chat.open", {});
+    await flush();
+    const shows = (chrome: FakeDevice): unknown[] => chrome.calls.filter((c) => c.method === "chat.show").map((c) => c.params["conversation"]);
+    expect([shows(speaks), shows(other)]).toEqual([[null], [null]]);
+    // Another chat's turn, before there is a first one here.
+    panel.watch({ kind: "turn-start", conversationId: "cm1:owner", said: "and the trip", from: "dashboard" });
+    await flush();
+    expect([shows(speaks), shows(other)]).toEqual([[null], [null]]);
+    speaks.event("chat.send", { chat: null, text: "compare the quotes" });
+    await flush();
+    panel.watch({ kind: "turn-start", conversationId: "chrome:owner", said: "compare the quotes", from: "chrome" });
+    await flush();
+    expect([shows(speaks), shows(other)]).toEqual([[null, "chrome:owner"], [null, "chrome:owner"]]);
+    const said = (chrome: FakeDevice): number => chrome.calls.length;
+    const before = [said(speaks), said(other)];
+    panel.watch({ kind: "turn-end", conversationId: "cm1:owner" });
+    panel.watch({ kind: "turn-start", conversationId: "cm1:owner", said: "and the trip", from: "dashboard" });
+    await flush();
+    expect([said(speaks), said(other)]).toEqual(before);
   });
 
   it("reads no page under the kill switch", async () => {

@@ -476,7 +476,7 @@ A schedule that runs every hour would be most of what the calendar holds.
 - **Clients leave quiet runs out.** A past run that went well (`ok`,
   `skipped`) is left out; on the dashboard, Done runs beside the sources
   shows them again. One that failed, one running and one still to come
-  are always shown (`ui/src/calendar/runs.ts`, `CalendarRuns` in
+  are always shown (`shared/src/calendar/runs.ts`, `CalendarRuns` in
   DeviceCore).
 - On a day's hours a run is a mark at the time it ran, a line tall,
   whatever it took, and a span shorter than the clock reads is one time.
@@ -553,7 +553,13 @@ event are reads; refresh, make, change, remove and a task's due are actions
 with exactly the fields above (`text?` fields at most 2,000 characters or null,
 `reminders` at most five whole numbers). Settings are changed on the
 dashboard. A Mac's line reaches the calendar's routes and nothing else of
-the dashboard.
+the dashboard; KOS for Chrome's reaches the feed alone, to read, and is
+given what its side panel draws: title, time, place, account and how a run
+went, at most 60 days at once. Twelve asks a minute read the accounts; past
+them it is answered from what KOS last had of them. Each account says how it
+stands without why: `stale`, `signIn`, and `fetchedAt` null where KOS never
+read those days, which the panel then does not call empty. It asks again by
+itself, after 20 s and then twice as long each time.
 
 KOS for Mac's window goes down to 440 by 480, and opens within its screen.
 Its bar is one row where the views and New fit beside the title, else two

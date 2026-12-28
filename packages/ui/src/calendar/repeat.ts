@@ -1,4 +1,4 @@
-import { addDays, daysBetween, isDay, weekdayOf, type Day } from "./time.js";
+import { addDays, daysBetween, isDay, weekdayOf, type Day } from "@kos/shared/calendar";
 
 /**
  * How a KOS event repeats, as Google Calendar asks it: presets read from the

@@ -73,7 +73,7 @@ describe.skipIf(!READY)("the side panel's header", () => {
     await shoot("rest");
     // What a finger or a pointer lands on: the name opens the chats, the buttons are 44 px.
     expect(await read(`(() => { const r = document.querySelector(".chat-head-name > span").getBoundingClientRect(); return document.elementFromPoint(r.left + 10, r.top + r.height / 2).className; })()`)).toBe("chat-head-open");
-    expect(await read(`[...document.querySelectorAll(".chat-head .chat-head-btn")].map((b) => b.getBoundingClientRect()).map((r) => [r.width, r.height])`)).toEqual([[44, 44]]);
+    expect(await read(`[...document.querySelectorAll(".chat-head .chat-head-btn")].map((b) => b.getBoundingClientRect()).map((r) => [r.width, r.height])`)).toEqual([[44, 44], [44, 44]]);
 
     await show({ messages: [...messages, { role: "you", text: "And the notes?" }] });
     await status({ taken: true, said: "And the notes?", story: "› Read notes/release.md" });
@@ -155,7 +155,7 @@ describe.skipIf(!READY)("the side panel's header", () => {
       line.close(1001, "KOS is stopping");
     }
     await settles(`document.querySelector(".kos-picker > span").textContent`, "Not connected", "its pairing gone");
-    await settles(`document.querySelector(".panel-trouble")?.innerText.replace(/\\s+/g, " ").trim() ?? ""`, "Unknown device: KOS has no device by this id; pair again. Pair again", "why");
+    await settles(`document.querySelector(".panel-trouble")?.innerText.replace(/\\s+/g, " ").trim() ?? ""`, "KOS removed this Chrome. Pair again", "why");
     await shoot("refused");
     // Chrome may refuse to open it: then where to press is said in its place.
     await read(`void (chrome.action.openPopup = () => Promise.reject(new Error("no")), document.querySelector(".panel-trouble button").click())`);

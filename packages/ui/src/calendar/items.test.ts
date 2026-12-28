@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
+import type { CalendarItem } from "@kos/shared/calendar";
 
-import type { CalendarItem, LocalEvent } from "../api.js";
+import type { LocalEvent } from "../api.js";
 import { seriesFields, shifted, timesFields, timesOf } from "./edit.js";
 import { draftOf, draftProblem, plainFields, ruleOf } from "./EventSheet.js";
 import { dayStrip, googleLink, isRepeating, itemHref, targetOf } from "./items.js";

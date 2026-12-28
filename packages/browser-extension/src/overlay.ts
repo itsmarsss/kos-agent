@@ -49,6 +49,10 @@ export interface OverlayState {
   face?: { fill: string; ink: string; eyes: string; body: string };
   /** The palette the bar is drawn in: the extension's theme, "system" being the page's own appearance. */
   theme?: "light" | "dark" | "system";
+  /** Whether a move of the owner's pointer may take over: the page's moves are reported only then. */
+  moves?: boolean;
+  /** KOS's cursor at a pace the owner can follow, rather than its quick one. */
+  shown?: boolean;
   /** False when the owner chose the small bar in Settings: KOS's face and Stop alone, still one press to stop, with the border and KOS's cursor. */
   bar?: boolean;
 }
@@ -67,7 +71,7 @@ export function installOverlay(look: CursorLook): void {
     __kos?: {
       set(state: OverlayState): void;
       remove(): void;
-      alive(): void;
+      alive(moves?: boolean): void;
       point(x: number, y: number, how: PointHow): number;
       typing(): void;
       capturing(on: boolean): Promise<void>;
@@ -78,9 +82,9 @@ export function installOverlay(look: CursorLook): void {
   const top = window.top === window;
   // Gone unless the extension says otherwise this often: it does every few seconds while the session lasts.
   const ALIVE_MS = 9_000;
-  // KOS for Mac's glide (DeviceCore's Glide), its quick one: longer the further it goes, within bounds, eased in and out.
+  // KOS for Mac's glide (DeviceCore's Glide), its quick one unless the owner chose to follow it: longer the further it goes, within bounds, eased in and out.
   const { glide: g } = look;
-  const glideMs = (distance: number): number => (distance > 0 ? 1000 * g.quickShare * (g.shortest + (g.longest - g.shortest) * Math.min(1, distance / g.far)) : 0);
+  const glideMs = (distance: number): number => (distance > 0 ? 1000 * (state.shown ? 1 : g.quickShare) * (g.shortest + (g.longest - g.shortest) * Math.min(1, distance / g.far)) : 0);
   const ease = (t: number): number => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
   // A held button's moves come a few milliseconds apart: each is followed this quickly.
   const DRAG_MS = 60;
@@ -442,22 +446,48 @@ export function installOverlay(look: CursorLook): void {
     });
   };
   for (const type of ["pointerdown", "keydown", "wheel"]) window.addEventListener(type, report, { capture: true, passive: true });
+  // The pointer's moves, a few at a time, and only while the owner has them take over.
+  const MOVES_MS = 60;
+  const MOVES_MOST = 64;
+  let watching = false;
+  let trail: { x: number; y: number }[] = [];
+  let telling: ReturnType<typeof setTimeout> | undefined;
+  const follow = (e: PointerEvent): void => {
+    if (!e.isTrusted || (host && e.composedPath().includes(host))) return;
+    if (trail.length < MOVES_MOST) trail.push({ x: e.clientX, y: e.clientY });
+    telling ??= setTimeout(() => {
+      telling = undefined;
+      const points = trail;
+      trail = [];
+      if (watching) tell({ kind: "input", type: "move", points });
+    }, MOVES_MS);
+  };
+  const watch = (on: boolean): void => {
+    if (on === watching) return;
+    watching = on;
+    trail = [];
+    if (on) window.addEventListener("pointermove", follow, { capture: true, passive: true });
+    else window.removeEventListener("pointermove", follow, { capture: true });
+  };
 
   const remove = (): void => {
     removed = true;
     host?.remove();
     clearInterval(ticker);
+    watch(false);
     for (const type of ["pointerdown", "keydown", "wheel"]) window.removeEventListener(type, report, { capture: true });
   };
   w.__kos = {
     set(next) {
       lastAlive = Date.now();
       state = next;
+      watch(next.moves === true);
       render();
     },
     remove,
-    alive() {
+    alive(moves = watching) {
       lastAlive = Date.now();
+      watch(moves);
     },
     // KOS's cursor to where its hands are about to act: answered at once with how long its glide takes, for KOS's hands to wait on their own clock.
     point(x, y, how) {

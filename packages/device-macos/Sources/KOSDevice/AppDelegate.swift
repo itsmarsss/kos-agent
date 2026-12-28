@@ -421,7 +421,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let onDrop = trial.onDrop
     trial.onDrop = nil
     let refused = await AddressMove.refused(
-      id, to: text, on: trial, old: { lines[id] }, inUse: { controller.liveOrigin == id }, in: { pairings }
+      id, to: text, on: trial, old: { lines[id] }, inUse: { [controller] in controller.inUse(by: id) }, in: { pairings }
     ) { next in
       try PairingStore.save(next)
       pairings = next
