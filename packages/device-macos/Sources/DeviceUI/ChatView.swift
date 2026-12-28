@@ -206,9 +206,9 @@ public struct ChatView: View {
     VStack(alignment: .leading, spacing: 0) {
       EditingLine(chat: model).padding(.top, 2).padding(.trailing, -2)
       if let menu = commands { CommandMenu(options: menu.options, picked: picked, take: model.take).padding(.top, 4) }
-      // Not with a message being edited: what is selected now waits for the next words.
-      if model.editing == nil, let quote = model.quote {
-        QuoteCard(text: quote.text, from: quote.from, label: "Selected text", lines: 2, remove: model.putQuoteAside).padding(.leading, -4).padding(.top, 4)
+      // A message being edited has its own: what is selected now waits for the next words.
+      if let quote = model.editing == nil ? model.quote : model.editing?.quote {
+        QuoteCard(text: quote.text, from: quote.from, label: "Selected text", lines: 2, remove: model.editing == nil ? { model.putQuoteAside() } : nil).padding(.leading, -4).padding(.top, 4)
       }
       if let said = voiceNote {
         VoiceNote(text: said, allow: voice.denied ? voice.allow : nil).padding(.top, 6)

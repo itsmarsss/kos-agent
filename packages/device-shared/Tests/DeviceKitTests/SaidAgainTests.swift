@@ -218,6 +218,16 @@ struct SaidAgainTests {
     #expect(rig.again.first?.text == "mint by the door" && rig.again.first?.said.spoken == true && rig.again.first?.said.duringSession == true)
   }
 
+  @Test func whatHandsFreeHearsDuringAnEditIsTheEdits() {
+    let rig = Rig()
+    rig.show()
+    rig.model.edit(rig.item("mint"))
+    rig.model.sayHeard("by the door")
+    #expect(rig.sent.isEmpty && rig.model.draft == "mint by the door" && rig.model.editing != nil)
+    rig.model.sayHeard("stop")
+    #expect(rig.sent.map(\.words) == ["stop"] && rig.model.draft == "mint by the door")
+  }
+
   @Test func anEditsFilesGoWithItAndNothingElseDoes() {
     let rig = Rig()
     rig.show("a", ["look"], files: ["a.jpg"])

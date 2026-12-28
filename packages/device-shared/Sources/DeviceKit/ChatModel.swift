@@ -677,6 +677,8 @@ public final class ChatModel: ObservableObject {
     let stop = VoiceCommand.isStop(words)
     // A Stop goes alone, and what waited goes on waiting.
     if stop { letGo() }
+    // Heard while a message is edited, they are what it says next.
+    if editing != nil, !stop { return join(words, duringSession: duringSession) }
     guard !byHand, !stop, carries, let left = heardInBox.mark else {
       return say(words, files: [], said: .heard(duringSession: duringSession, byHand: byHand, ownPause: ownPause))
     }
@@ -2189,7 +2191,8 @@ public final class ChatModel: ObservableObject {
     /// How one that waited was said, to wait again as it was.
     var mark: HeardMark?
     var edited = false
-    var quote: Quote?
+    /// The selection it was sent with.
+    public internal(set) var quote: Quote?
     /// Sent and refused, its place among the messages that went.
     var back: Int?
   }
