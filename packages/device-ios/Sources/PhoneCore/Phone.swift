@@ -76,6 +76,8 @@ public final class Phone: ObservableObject {
   private let preferences: Preferences
   private let timing: Timing
   private var line: Line?
+  /// Addresses being tried now: the line there is stays as it is, as one of the two would put the other out.
+  private var trying = 0
   private var wasOnline = false
   private var taking: Task<Void, Never>?
   private var showing: Task<Void, Never>?
@@ -147,7 +149,7 @@ public final class Phone: ObservableObject {
     if chat.online {
       if listenWhenShown, chat.usable { beginListening() }
       opened()
-    } else {
+    } else if trying == 0 {
       line?.redialNow()
     }
   }
@@ -200,41 +202,23 @@ public final class Phone: ObservableObject {
 
   // MARK: The line
 
-  /// KOS is at another address now, as the owner typed it: taken once the KOS there proves the key kept at pairing,
-  /// else the old one stays. Why it was not, or nil.
+  /// KOS is at another address now, as the owner typed it (AddressMove). Why it was not taken, or nil.
   public func changeAddress(_ text: String) async -> String? {
-    guard let old = paired else { return nil }
-    let moved: Pairing
-    let address: KOSAddress
-    do {
-      moved = try Pairings.moving(old.deviceId, to: text, in: [old])
-      address = try moved.kosAddress()
-    } catch {
-      return (error as? DeviceError)?.message ?? error.localizedDescription
-    }
+    guard let old = paired else { return "This iPhone is not paired any more." }
     let trial = newLine()
-    if let refused = await trial.start(proving: moved).refuses(address) {
-      trial.stop()
+    trying += 1
+    let refused = await AddressMove.refused(old.deviceId, to: text, on: trial, in: { paired.map { [$0] } ?? [] }) { next in
+      try vault.save(next)
+      paired = next.first
+    }
+    trying -= 1
+    if refused != nil {
       // KOS lets one line of a device's go for another, this one too if it got that far.
       if paired == old, !chat.online { line?.redialNow() }
       return refused
     }
-    guard paired == old else {
-      trial.onStatus = nil
-      trial.stop()
-      return nil
-    }
-    do {
-      try vault.save([moved])
-    } catch {
-      trial.onStatus = nil
-      trial.stop()
-      line?.redialNow()
-      return (error as? DeviceError)?.message ?? error.localizedDescription
-    }
     line?.stop()
     line = trial
-    paired = moved
     status(.connecting)
     status(trial.status)
     return nil
@@ -632,7 +616,8 @@ extension LinkState {
     case .connecting: self = .connecting
     case .connected: self = .connected
     case .offline(let why): self = .offline(why)
-    case .notThere: self = .notThere
+    // Where phones alone are taken is the wrong address for anything else.
+    case .notThere, .phonesOnly: self = .notThere
     case .untrusted: self = .untrusted
     case .addressRefused: self = .addressRefused
     case .removed: self = .removed

@@ -340,7 +340,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       return await controller.handle(call, from: id)
     }
     line.onDrop = { [unowned self] in controller.lineDropped(from: id) }
-    line.onRemoved = { [unowned self] in settings.dropGrants(of: id) }
+    line.grants = settings
     line.onFace = { [unowned self] face in
       if FaceStore.keep(face, for: id) { changed() }
     }
@@ -414,48 +414,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     changed()
   }
 
-  /// That KOS is at another address now, as the owner typed it: the same pairing, taken once the KOS there proves the
-  /// key kept at pairing, else the old address stays. Why it was not taken, or nil.
+  /// That KOS is at another address now, as the owner typed it (AddressMove). Why it was not taken, or nil.
   private func changeAddress(_ id: String, to text: String) async -> String? {
-    guard let old = pairing(id) else { return nil }
-    let moved: Pairing
-    let address: KOSAddress
-    do {
-      moved = try Pairings.moving(id, to: text, in: pairings)
-      address = try moved.kosAddress()
-    } catch {
-      return (error as? DeviceError)?.message ?? error.localizedDescription
-    }
-    let trial = line(for: moved)
+    guard let old = pairing(id) else { return "That KOS is not paired here any more." }
+    let trial = line(for: old)
     let onDrop = trial.onDrop
     trial.onDrop = nil
-    if let refused = await trial.start(proving: moved).refuses(address) {
-      trial.stop()
+    let refused = await AddressMove.refused(id, to: text, inUse: controller.liveOrigin == id, on: trial, in: { pairings }) { next in
+      try PairingStore.save(next)
+      pairings = next
+    }
+    if let refused {
       // KOS lets one line of a device's go for another, this one too if it got that far.
       if lines[id]?.status == .replaced { lines[id]?.redialNow() }
       Log.pairing.notice("\(Self.name(old), privacy: .public): stays at its address")
       return refused
     }
-    var problem: String?
-    if pairing(id) == old {
-      let next = Pairings.replacing(moved, in: pairings)
-      do {
-        try PairingStore.save(next)
-        pairings = next
-      } catch {
-        problem = (error as? DeviceError)?.message ?? error.localizedDescription
-      }
-    }
-    guard pairing(id) == moved else {
-      trial.onStatus = nil
-      trial.stop()
-      lines[id]?.redialNow()
-      return problem
-    }
     lines[id]?.stop()
     lines[id] = trial
     trial.onDrop = onDrop
-    Log.pairing.notice("\(Self.name(old), privacy: .public) is at \(address.display, privacy: .public) now")
+    Log.pairing.notice("\(Self.name(old), privacy: .public) is at \(self.pairing(id)?.shownAddress ?? "", privacy: .public) now")
     trial.onStatus?(trial.status)
     return nil
   }
@@ -676,7 +654,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     case .connecting: return .connecting
     case .connected: return .connected
     case .offline(let why): return .offline(why)
-    case .notThere: return .notThere
+    case .notThere, .phonesOnly: return .notThere
     case .untrusted: return .untrusted
     case .addressRefused: return .addressRefused
     case .removed: return .removed

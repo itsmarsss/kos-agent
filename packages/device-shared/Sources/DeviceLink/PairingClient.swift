@@ -115,40 +115,56 @@ public enum PairingClient {
   }
 }
 
+/// A session that follows no redirect, so a pairing code goes to the address the owner gave and nowhere else, and that
+/// takes the certificate it is shown as its kind says.
+private class Unmoved: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+  func answer(_ challenge: URLAuthenticationChallenge) -> (URLSession.AuthChallengeDisposition, URLCredential?) {
+    (.performDefaultHandling, nil)
+  }
+
+  final func urlSession(
+    _ session: URLSession, didReceive challenge: URLAuthenticationChallenge,
+    completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
+  ) {
+    let (disposition, credential) = answer(challenge)
+    completionHandler(disposition, credential)
+  }
+
+  final func urlSession(
+    _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
+    completionHandler: @escaping (URLRequest?) -> Void
+  ) {
+    completionHandler(nil)
+  }
+}
+
 /// A session's trust held to a pin, or to the system's checks without one.
-private final class Pinned: NSObject, URLSessionDelegate, @unchecked Sendable {
+private final class Pinned: Unmoved, @unchecked Sendable {
   let box: PinBox
 
   init(box: PinBox) {
     self.box = box
   }
 
-  func urlSession(
-    _ session: URLSession, didReceive challenge: URLAuthenticationChallenge,
-    completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
-  ) {
-    let (disposition, credential) = box.answer(challenge)
-    completionHandler(disposition, credential)
+  override func answer(_ challenge: URLAuthenticationChallenge) -> (URLSession.AuthChallengeDisposition, URLCredential?) {
+    box.answer(challenge)
   }
 }
 
 /// A session that takes whatever certificate it is shown, once, to learn its pin. It carries nothing secret:
 /// the probe only asks whether KOS is there.
-private final class SeenPin: NSObject, URLSessionDelegate, @unchecked Sendable {
+private final class SeenPin: Unmoved, @unchecked Sendable {
   private let lock = NSLock()
   private var seen: String?
 
   var pin: String? { lock.withLock { seen } }
 
-  func urlSession(
-    _ session: URLSession, didReceive challenge: URLAuthenticationChallenge,
-    completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
-  ) {
+  override func answer(_ challenge: URLAuthenticationChallenge) -> (URLSession.AuthChallengeDisposition, URLCredential?) {
     guard challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
           let trust = challenge.protectionSpace.serverTrust, let pin = ServerTrust.pinOf(trust) else {
-      return completionHandler(.performDefaultHandling, nil)
+      return (.performDefaultHandling, nil)
     }
     lock.withLock { seen = pin }
-    completionHandler(.useCredential, URLCredential(trust: trust))
+    return (.useCredential, URLCredential(trust: trust))
   }
 }

@@ -28,8 +28,11 @@ final class FakeLine: Line {
   /// How a trial of another address ends.
   var proves: Connection.Status = .connected(name: "iPhone")
   private(set) var status: Connection.Status = .connecting
+  /// What happens while it is tried.
+  var meanwhile: @MainActor () -> Void = {}
   func start(proving pairing: Pairing) async -> Connection.Status {
     started = pairing
+    meanwhile()
     status = proves
     return proves
   }
@@ -254,6 +257,7 @@ struct Rig {
     var made: [FakeLine] = []
     /// How a line dialled to another address ends.
     var proves: Connection.Status = .connected(name: "iPhone")
+    var meanwhile: @MainActor () -> Void = {}
     var latest: FakeLine { made.last! }
   }
 
@@ -274,6 +278,7 @@ struct Rig {
       line: {
         let line = FakeLine()
         line.proves = lines.proves
+        line.meanwhile = lines.meanwhile
         lines.made.append(line)
         return line
       }, notifier: notifier, timing: .init(takeWithin: .seconds(12), showWithin: .seconds(6), sleep: sleeps.sleep))
