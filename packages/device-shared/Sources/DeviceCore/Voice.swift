@@ -77,8 +77,8 @@ public enum VoiceDrop: String, Equatable, Sendable {
 public enum HeardBox: Equatable, Sendable {
   /// Not kept there.
   case leave
-  /// A line of its own: what may be the room's never runs on from the owner's own words.
-  case ownLine
+  /// Only in an empty box: where hands-free takes only Stop, what else it hears is nobody's to KOS.
+  case ifEmpty
   /// After heard words nobody has typed on, else a line of its own.
   case afterHeard
   /// After what a mute held, else a line of its own: what may be the room's runs on from no other words, heard or not.
@@ -93,6 +93,7 @@ public enum HeardBox: Equatable, Sendable {
   public func draft(_ draft: String, adding words: String, under ahead: String = "") -> String {
     if self == .leave { return draft }
     if draft.allSatisfy(\.isWhitespace) { return words }
+    if self == .ifEmpty { return draft }
     guard self == .append else {
       if ahead == draft { return "\(draft)\n\(words)" }
       guard !ahead.isEmpty, draft.hasPrefix("\(ahead)\n") else { return "\(words)\n\(draft)" }
@@ -110,8 +111,11 @@ public struct Unsent: Equatable, Sendable {
   public let duringSession: Bool
   /// The owner's hand was on the button or the key for them.
   public let byHand: Bool
+  /// Heard where hands-free takes only Stop.
+  public let onlyStop: Bool
 
-  public init(words: String, why: VoiceDrop, duringSession: Bool, byHand: Bool) {
+  public init(words: String, why: VoiceDrop, duringSession: Bool, byHand: Bool, onlyStop: Bool = false) {
+    self.onlyStop = onlyStop
     self.words = words
     self.why = why
     self.duringSession = duringSession
@@ -124,12 +128,14 @@ public struct Unsent: Equatable, Sendable {
 
   /// Under their press or their key the owner was speaking on purpose, so what cuts them off leaves the words after
   /// what is in the box. Hands-free, what is heard while KOS works may be the room's or the computer's own sound.
+  /// Where it takes only Stop, whatever ended it, nothing else it hears joins the box's words.
   public var box: HeardBox {
+    if onlyStop, why != .tookOver { return .ifEmpty }
     switch why {
     case .stopped, .muted, .away: return byHand || !duringSession ? .append : .afterMuted
     // No act of the owner's: what was not asked for never runs on from a draft they typed in.
     case .interrupted: return .unsent(duringSession: duringSession, byHand: byHand)
-    case .working: return .ownLine
+    case .working: return .ifEmpty
     case .tookOver: return .leave
     }
   }
@@ -189,6 +195,8 @@ public struct HeardInBox: Equatable, Sendable {
 }
 
 extension VoiceWords {
+  /// After why words were not sent, where the box had text and did not take them.
+  public static let notKept = "Not kept: the box has text."
   /// Words kept in the box of a chat not in sight, by its title, after what KOS says became of them.
   public static func moved(_ title: String?, why: String? = nil) -> String {
     let chat = title.flatMap { $0.isEmpty ? nil : $0 } ?? "its chat"

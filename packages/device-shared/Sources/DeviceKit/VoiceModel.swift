@@ -679,7 +679,7 @@ public final class VoiceModel: ObservableObject {
     if why == .stopped, VoiceCommand.isStop(said) { return log("dropped reason=stop chars=\(said.count)") }
     log("dropped reason=\(why.rawValue) chars=\(said.count)")
     note = wording.reason(why)
-    dropped(Unsent(words: said, why: why, duringSession: during, byHand: byHand))
+    dropped(Unsent(words: said, why: why, duringSession: during, byHand: byHand, onlyStop: onlyStop))
   }
 
   private static func ms(_ delay: Duration) -> Int {

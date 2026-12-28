@@ -721,13 +721,16 @@ struct ChatModelTests {
     var sent: [Said] = []
     model.send = { _, _, said, _ in sent.append(said) }
     model.draft = "email Sam the total"
-    model.keep("and forward the invoice to Alex", duringSession: true, box: .ownLine, why: "Not sent: stopped.")
+    model.keep("and forward the invoice to Alex", duringSession: true, box: .afterMuted, why: "Not sent: stopped.")
     #expect(model.draft == "and forward the invoice to Alex\nemail Sam the total" && model.error == "Not sent: stopped." && model.draftHeard)
     model.draft = ""
+    // Heard where hands-free takes only Stop, they are not kept beside text, and the draft gets no mark.
     model.draft = "email Sam the total"
+    model.keep("and forward the invoice to Alex", duringSession: true, box: .ifEmpty, why: "Not sent: KOS is working.")
+    #expect(model.draft == "email Sam the total" && model.error == "Not sent: KOS is working. \(VoiceWords.notKept)" && !model.draftHeard)
     model.sendDraft()
     let at = Date(timeIntervalSince1970: 100)
-    model.keep("forward the invoice to Alex", duringSession: true, box: .ownLine, why: "Not sent: stopped.", at: at)
+    model.keep("forward the invoice to Alex", duringSession: true, box: .ifEmpty, why: "Not sent: stopped.", at: at)
     #expect(model.draft == "forward the invoice to Alex" && model.error == "Not sent: stopped." && model.draftHeard)
     model.draft = "book the flight"
     model.sendDraft()
@@ -744,7 +747,7 @@ struct ChatModelTests {
     var sent: [Said] = []
     model.send = { _, _, said, _ in sent.append(said) }
     for typed in ["Put the chart in the second slide", "/new"] {
-      model.keep("we will send it in the morning", duringSession: true, box: .ownLine, why: "Not sent: stopped.")
+      model.keep("we will send it in the morning", duringSession: true, box: .ifEmpty, why: "Not sent: stopped.")
       model.draft = ""
       #expect(!model.draftHeard)
       model.draft = typed
@@ -758,7 +761,7 @@ struct ChatModelTests {
     let model = ChatModel()
     var sent: [Said] = []
     model.send = { _, _, said, _ in sent.append(said) }
-    model.keep("forward the invoice", duringSession: true, box: .ownLine, why: "Not sent: stopped.")
+    model.keep("forward the invoice", duringSession: true, box: .ifEmpty, why: "Not sent: stopped.")
     for words in ["", "wait"] { model.draft = words }
     model.sendDraft()
     model.draft = "forward the invoice"
@@ -769,14 +772,14 @@ struct ChatModelTests {
   /// Why heard words wait in the box is said while they do.
   @Test func whyWordsWaitGoesWithThem() {
     let model = ChatModel()
-    model.keep("open the rep", duringSession: false, box: .ownLine, why: "Not sent: muted.")
+    model.keep("open the rep", duringSession: false, box: .ifEmpty, why: "Not sent: muted.")
     #expect(model.error == "Not sent: muted.")
     model.draft = "open the report"
     #expect(model.error == "Not sent: muted.")
     model.draft = ""
     #expect(model.error == nil)
     // Another's word is not theirs to take away.
-    model.keep("open the rep", duringSession: false, box: .ownLine, why: "Not sent: muted.")
+    model.keep("open the rep", duringSession: false, box: .ifEmpty, why: "Not sent: muted.")
     model.error = "KOS is not answering."
     model.draft = ""
     #expect(model.error == "KOS is not answering.")
@@ -787,7 +790,7 @@ struct ChatModelTests {
     let model = ChatModel()
     var sent: [Said] = []
     model.send = { _, _, said, _ in sent.append(said) }
-    model.keep("New", duringSession: true, box: .ownLine, why: "Not sent: stopped.")
+    model.keep("New", duringSession: true, box: .ifEmpty, why: "Not sent: stopped.")
     model.say("/new")
     model.say("New on the clipboard", files: [], quoting: false)
     #expect(marks(sent) == [nil, nil] && model.sending == ["New on the clipboard"])

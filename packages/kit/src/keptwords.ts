@@ -1,4 +1,4 @@
-import { newMessageId, secretsIn } from "@kos/shared";
+import { mayBeginSecret, mayKeep, newMessageId } from "@kos/shared";
 
 import type { HeardMark, Words } from "./heardbox.js";
 
@@ -6,7 +6,9 @@ import type { HeardMark, Words } from "./heardbox.js";
  * The owner's words that KOS may not have, kept on this device until they are
  * sent or cleared: a message from Send until KOS answers for it, and a box
  * with words given back in it. A page that is closed or reloaded has them
- * again. What looks like a secret is never written here.
+ * again. Each is a KOS's: only those of the ones this surface is with stay
+ * (`only`). What may hold a secret is never written, nor words being typed
+ * that may begin one; and none stay past a week.
  */
 
 /** A message on its way, by its id. */
@@ -19,16 +21,23 @@ export interface KeptMessage extends Words {
   files?: true;
 }
 
-/** Each as the page that wrote it left it: two pages of one browser keep their own. */
-type Paged<T> = T & { page: string };
+export interface KeptBox extends Words {
+  chat: string;
+  /** When it was last changed, epoch ms. */
+  at: number;
+}
+
+/** What it was written for, and by which page: two pages of one browser keep their own. */
+type Stored<T> = T & { page: string; kos: string };
 interface Kept {
-  messages: Record<string, Paged<KeptMessage>>;
-  boxes: Record<string, Paged<Words> & { chat: string }>;
+  messages: Record<string, Stored<KeptMessage>>;
+  boxes: Record<string, Stored<KeptBox>>;
 }
 
 export interface KeptStore {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
+  removeItem(key: string): void;
 }
 
 /** The part of the Web Locks a page says it is open by; none on a page read over a plain line. */
@@ -37,14 +46,25 @@ export interface PageLocks {
   query(): Promise<{ held?: { name?: string }[] }>;
 }
 
-/** What pages that are open no more left. */
+/** What pages that are open no more left, and the KOS each is for. */
 export interface LeftWords {
-  messages: [string, KeptMessage][];
-  boxes: [string, Words][];
+  messages: [string, KeptMessage & { kos: string }][];
+  boxes: [string, Words & { kos: string }][];
 }
 
-/** The most messages kept, the oldest going first. */
+/** A KOS the surface is with, and what it went by before it was paired again. */
+export interface KeptFor {
+  id: string;
+  was?: readonly string[];
+}
+
+/** The most kept, the oldest going first, and how long. */
 const MESSAGES_MAX = 50;
+const BOXES_MAX = 20;
+const CHARS_MAX = 200_000;
+export const KEPT_MS = 7 * 24 * 60 * 60_000;
+/** How long the owner has to have stopped typing before a box is written. */
+export const TYPED_MS = 700;
 
 /** This page's own storage; none where the browser gives none. */
 export function pageStore(): KeptStore | undefined {
@@ -57,29 +77,65 @@ export function pageStore(): KeptStore | undefined {
 
 export class KeptWords {
   private readonly page = newMessageId();
+  /** This page's own, written or not: `kos` once it is known whose. */
+  private readonly messages = new Map<string, KeptMessage & { kos?: string }>();
+  private readonly boxes = new Map<string, KeptBox & { kos?: string; typed?: true }>();
+  private kos: readonly KeptFor[] | undefined;
+  private pause: ReturnType<typeof setTimeout> | undefined;
 
+  /** `ownerOf`: the KOS a chat's words are for; none while it is not known, and nothing is written of them till it is. */
   constructor(
     private readonly key: string,
+    private readonly ownerOf: (chat: string) => string | undefined,
     private readonly store: KeptStore | undefined = pageStore(),
     private readonly locks: PageLocks | undefined = globalThis.navigator?.locks as PageLocks | undefined,
+    private readonly now: () => number = Date.now,
   ) {}
+
+  /** The KOS this surface is with: what is kept for any other goes, and what was for one of them under an older name is under its new one. The boxes of this page renamed so. */
+  only(kos: readonly KeptFor[]): [from: string, to: string][] {
+    this.kos = kos;
+    const moved: [string, string][] = [];
+    for (const [id, m] of this.messages) {
+      const now = this.theirs(m);
+      if (now) this.messages.set(id, now);
+      else this.messages.delete(id);
+    }
+    for (const [chat, b] of [...this.boxes]) {
+      const now = this.theirs(b);
+      if (now?.chat === chat) continue;
+      this.boxes.delete(chat);
+      if (!now) continue;
+      this.boxes.set(now.chat, now);
+      moved.push([chat, now.chat]);
+    }
+    this.write();
+    return moved;
+  }
 
   /** A message on its way; none, once KOS has it or its words stand elsewhere. */
   message(id: string, message: KeptMessage | undefined): void {
-    this.change((kept) => {
-      delete kept.messages[id];
-      if (message && message.words.trim() && !secretsIn(message.words).length) kept.messages[id] = { ...message, page: this.page };
-      for (const old of Object.keys(kept.messages).slice(0, -MESSAGES_MAX)) delete kept.messages[old];
-    });
+    if (message) this.messages.set(id, message);
+    else this.messages.delete(id);
+    this.write([id]);
   }
 
-  /** A chat's box with words given back in it, as it stands. */
-  box(chat: string, { words, mark, byHand }: Words): void {
-    this.change((kept) => {
-      const at = `${this.page}/${chat}`;
-      delete kept.boxes[at];
-      if (words.trim() && !secretsIn(words).length) kept.boxes[at] = { page: this.page, chat, words, ...(mark ? { mark } : {}), ...(byHand ? { byHand } : {}) };
-    });
+  /** A chat's box with words given back in it, as it stands; `typed`, as the owner types in it: written once they pause. */
+  box(chat: string, { words, mark, byHand }: Words, typed = false): void {
+    if (this.boxes.get(chat)?.words === words && typed) return;
+    clearTimeout(this.pause);
+    if (words.trim()) this.boxes.set(chat, { chat, words, at: this.now(), ...(mark ? { mark } : {}), ...(byHand ? { byHand } : {}), ...(typed ? { typed: true as const } : {}) });
+    else this.boxes.delete(chat);
+    if (typed && words.trim() && mayKeep(words)) this.pause = setTimeout(() => this.write(), TYPED_MS);
+    else this.write();
+  }
+
+  /** The owner has left: nothing of theirs stays, of any page. */
+  clear(): void {
+    clearTimeout(this.pause);
+    this.messages.clear();
+    this.boxes.clear();
+    this.put({ messages: {}, boxes: {} });
   }
 
   /** What pages closed since left here: this page's from now on, asked for once. Another that is open keeps its own. */
@@ -87,17 +143,23 @@ export class KeptWords {
     void this.locks?.request(this.page, () => new Promise(() => undefined)).catch(() => undefined);
     const take = async (): Promise<LeftWords> => {
       const open = new Set((await this.locks?.query().catch(() => undefined))?.held?.map((l) => l.name));
-      const { messages, boxes } = this.read();
-      const theirs = <T extends { page: string }>(all: Record<string, T>): [string, T][] => Object.entries(all).filter(([, x]) => x.page !== this.page && !open.has(x.page));
-      const left: LeftWords = {
-        messages: theirs(messages).map(([id, { page: _was, ...m }]) => [id, m]),
-        boxes: theirs(boxes).map(([, { page: _was, chat, ...words }]) => [chat, words]),
-      };
-      this.change((kept) => {
-        for (const [at] of theirs(kept.boxes)) delete kept.boxes[at];
-      });
-      for (const [id, m] of left.messages) this.message(id, m);
-      for (const [chat, words] of left.boxes) this.box(chat, words);
+      const kept = this.read();
+      const gone = (x: { page: string }): boolean => x.page !== this.page && !open.has(x.page);
+      const left: LeftWords = { messages: [], boxes: [] };
+      for (const [id, { page, ...m }] of Object.entries(kept.messages)) {
+        if (!gone({ page })) continue;
+        this.messages.set(id, m);
+        delete kept.messages[id];
+        left.messages.push([id, m]);
+      }
+      for (const [at, { page, ...b }] of Object.entries(kept.boxes)) {
+        if (!gone({ page })) continue;
+        const had = this.boxes.get(b.chat);
+        this.boxes.set(b.chat, had ? { ...b, ...had, words: `${b.words}\n${had.words}` } : b);
+        delete kept.boxes[at];
+        left.boxes.push([b.chat, b]);
+      }
+      this.put(this.withMine(kept));
       return left;
     };
     // One page at a time, or two that open at once would both take them.
@@ -106,33 +168,92 @@ export class KeptWords {
     return left ?? take();
   }
 
-  /** Read afresh each time: another page keeps its own words here too. */
+  /** One of the KOS this surface is with, by its name now; none, of another. */
+  private theirs<T extends { chat: string; kos?: string }>(x: T): T | undefined {
+    if (!this.kos || x.kos === undefined) return x;
+    const kos = this.kos.find((k) => k.id === x.kos || k.was?.includes(x.kos!));
+    if (!kos || kos.id === x.kos) return kos && x;
+    return { ...x, kos: kos.id, chat: x.chat.startsWith(`${x.kos}/`) ? kos.id + x.chat.slice(x.kos.length) : x.chat };
+  }
+
+  private lasts(x: { at: number }): boolean {
+    return this.now() - x.at < KEPT_MS;
+  }
+
+  private write(over: readonly string[] = []): void {
+    const kept = this.read();
+    // Another page may have had it: it is over for them all.
+    for (const id of over) delete kept.messages[id];
+    this.put(this.withMine(kept));
+  }
+
+  /** What is kept, with this page's as it may be written now. */
+  private withMine(kept: Kept): Kept {
+    const others = <T extends { page: string }>(all: Record<string, T>): Record<string, T> => Object.fromEntries(Object.entries(all).filter(([, x]) => x.page !== this.page));
+    const next: Kept = { messages: others(kept.messages), boxes: others(kept.boxes) };
+    for (const [id, m] of this.messages) {
+      const kos = (m.kos ??= this.ownerOf(m.chat));
+      if (kos !== undefined && this.lasts(m) && m.words.trim() && mayKeep(m.words)) next.messages[id] = { ...m, kos, page: this.page };
+    }
+    for (const [chat, b] of this.boxes) {
+      const kos = (b.kos ??= this.ownerOf(chat));
+      const at = `${this.page}/${chat}`;
+      if (kos === undefined || !this.lasts(b) || !mayKeep(b.words)) continue;
+      const { typed, ...box } = b;
+      // The start of a card or a key, it may be: what was there before it stays till that is known.
+      const was = kept.boxes[at];
+      if (!typed || !mayBeginSecret(b.words)) next.boxes[at] = { ...box, kos, page: this.page };
+      else if (was) next.boxes[at] = was;
+    }
+    return next;
+  }
+
+  /** Read afresh each time: another page keeps its own words here too. None too old, nor of a KOS this surface is not with. */
   private read(): Kept {
-    const empty = { messages: {}, boxes: {} };
     try {
       const raw = JSON.parse(this.store?.getItem(this.key) ?? "null") as { messages?: unknown; boxes?: unknown } | null;
-      return raw ? { messages: valid(raw.messages, isMessage), boxes: valid(raw.boxes, isBox) } : empty;
+      const mine = <T extends Stored<KeptBox>>(all: Record<string, T>): Record<string, T> =>
+        Object.fromEntries(Object.entries(all).flatMap(([at, x]) => (this.lasts(x) ? [this.theirs(x)].flatMap((now) => (now ? [[at, now] as const] : [])) : [])));
+      return { messages: mine(valid(raw?.messages, isMessage)), boxes: mine(valid(raw?.boxes, isBox)) };
     } catch {
-      return empty;
+      return { messages: {}, boxes: {} };
     }
   }
 
-  private change(how: (kept: Kept) => void): void {
-    const kept = this.read();
-    how(kept);
+  /** Written, as much of it as may be; where it cannot be, what was there before does not stay. */
+  private put(kept: Kept): void {
+    const all = capped(kept);
+    const empty = !Object.keys(all.messages).length && !Object.keys(all.boxes).length;
     try {
-      this.store?.setItem(this.key, JSON.stringify(kept));
+      if (!empty) return this.store?.setItem(this.key, JSON.stringify(all));
     } catch {
-      // A full or shut store: the words live as long as the page, as before.
+      // Full or shut: the words live as long as the page.
+    }
+    try {
+      this.store?.removeItem(this.key);
+    } catch {
+      // Shut: there is nothing in it either.
     }
   }
+}
+
+/** The newest, no more of them than are kept. */
+function capped({ messages, boxes }: Kept): Kept {
+  let left = CHARS_MAX;
+  const newest = <T extends { at: number; words: string }>(all: Record<string, T>, most: number): Record<string, T> =>
+    Object.fromEntries(
+      Object.entries(all)
+        .sort(([, a], [, b]) => b.at - a.at)
+        .slice(0, most)
+        .filter(([, x]) => (left -= x.words.length) >= 0),
+    );
+  return { messages: newest(messages, MESSAGES_MAX), boxes: newest(boxes, BOXES_MAX) };
 }
 
 const isRecord = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
 const isMark = (x: unknown): x is HeardMark => isRecord(x) && typeof x["duringSession"] === "boolean" && Array.isArray(x["at"]);
 const isWords = (x: unknown): x is Words => isRecord(x) && typeof x["words"] === "string" && (x["mark"] === undefined || isMark(x["mark"]));
-const isPaged = (x: unknown): x is Paged<Words> => isWords(x) && "page" in x && typeof x.page === "string";
-const isBox = (x: unknown): x is Kept["boxes"][string] => isPaged(x) && "chat" in x && typeof x.chat === "string";
-const isMessage = (x: unknown): x is Paged<KeptMessage> => isPaged(x) && "at" in x && typeof x.at === "number" && "chat" in x && typeof x.chat === "string";
+const isBox = (x: unknown): x is Stored<KeptBox> => isWords(x) && ["page", "kos", "chat"].every((of) => typeof (x as unknown as Record<string, unknown>)[of] === "string") && "at" in x && typeof x.at === "number";
+const isMessage = (x: unknown): x is Stored<KeptMessage> => isBox(x);
 type Check<T> = (x: unknown) => x is T;
 const valid = <T>(given: unknown, is: Check<T>): Record<string, T> => Object.fromEntries(Object.entries(isRecord(given) ? given : {}).filter((e): e is [string, T] => is(e[1])));

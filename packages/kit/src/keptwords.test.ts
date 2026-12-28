@@ -1,10 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { KeptWords, type KeptStore, type PageLocks } from "./keptwords.js";
+import { KEPT_MS, KeptWords, TYPED_MS, type KeptStore, type PageLocks } from "./keptwords.js";
 
-const storeOf = (): KeptStore & { raw: Map<string, string> } => {
+const storeOf = (): KeptStore & { raw: Map<string, string>; all: () => string } => {
   const raw = new Map<string, string>();
-  return { raw, getItem: (k) => raw.get(k) ?? null, setItem: (k, v) => void raw.set(k, v) };
+  return { raw, all: () => [...raw.values()].join(""), getItem: (k) => raw.get(k) ?? null, setItem: (k, v) => void raw.set(k, v), removeItem: (k) => void raw.delete(k) };
 };
 
 /** The browser's locks, each held until its work is over. */
@@ -17,46 +17,130 @@ const locksOf = (): PageLocks & { held: Set<string> } => {
   };
 };
 
+/** A page whose chats are named by their KOS, as Chrome's are. */
+const pageOf = (store: KeptStore, locks?: PageLocks, now?: () => number): KeptWords => new KeptWords("k", (chat) => chat.split("/")[0], store, locks, now);
+const wordsOf = async (page: KeptWords): Promise<string[]> => {
+  const left = await page.left();
+  return [...left.messages, ...left.boxes].map(([, { words }]) => words);
+};
+
+beforeEach(() => void vi.useFakeTimers());
+afterEach(() => void vi.useRealTimers());
+
 describe("the words KOS may not have, kept on the device", () => {
-  it("are there for the next page, and gone once sent or cleared", async () => {
+  it("are there for the next page, and gone once sent or cleared, their place in the storage with them", async () => {
     const store = storeOf();
-    const next = (): KeptWords => new KeptWords("k", store, undefined);
-    const first = next();
-    first.message("m1", { chat: "c1", words: "yes", at: 5 });
-    first.box("c1", { words: "no", mark: { duringSession: true, at: [3] } });
-    const second = next();
-    expect(await second.left()).toEqual({ messages: [["m1", { chat: "c1", words: "yes", at: 5 }]], boxes: [["c1", { words: "no", mark: { duringSession: true, at: [3] } }]] });
+    const first = pageOf(store);
+    first.message("m1", { chat: "k1/c1", words: "yes", at: Date.now() });
+    first.box("k1/c1", { words: "no", mark: { duringSession: true, at: [3] } });
+    const second = pageOf(store);
+    expect(await second.left()).toMatchObject({ messages: [["m1", { chat: "k1/c1", kos: "k1", words: "yes" }]], boxes: [["k1/c1", { words: "no", kos: "k1", mark: { duringSession: true, at: [3] } }]] });
     second.message("m1", undefined);
-    second.box("c1", { words: " " });
-    expect(await next().left()).toEqual({ messages: [], boxes: [] });
+    second.box("k1/c1", { words: " " });
+    expect(store.raw.size).toBe(0);
   });
 
   it("stay with the page they are on while it is open, and go to one of those that open after it", async () => {
     const [store, locks] = [storeOf(), locksOf()];
-    const first = new KeptWords("k", store, locks);
+    const first = pageOf(store, locks);
     await first.left();
-    first.box("c1", { words: "no" });
-    expect((await new KeptWords("k", store, locks).left()).boxes).toEqual([]);
+    first.box("k1/c1", { words: "no" });
+    expect(await wordsOf(pageOf(store, locks))).toEqual([]);
     locks.held.clear();
-    const both = await Promise.all([new KeptWords("k", store, locks).left(), new KeptWords("k", store, locks).left()]);
-    expect(both.flatMap((l) => l.boxes)).toEqual([["c1", { words: "no" }]]);
+    const both = await Promise.all([wordsOf(pageOf(store, locks)), wordsOf(pageOf(store, locks))]);
+    expect(both.flat()).toEqual(["no"]);
   });
 
   it("never include what looks like a secret, nor leave the words it was typed into", async () => {
     const store = storeOf();
-    const kept = new KeptWords("k", store, undefined);
-    kept.box("c1", { words: "log in" });
-    kept.box("c1", { words: "log in, password: hunter2" });
-    kept.message("m1", { chat: "c1", words: "the card is 4242 4242 4242 4242", at: 1 });
-    expect([await new KeptWords("k", store, undefined).left(), [...store.raw.values()].join("").includes("hunter2")]).toEqual([{ messages: [], boxes: [] }, false]);
+    const kept = pageOf(store);
+    kept.box("k1/c1", { words: "log in" });
+    kept.box("k1/c1", { words: "log in, password: hunter2" }, true);
+    kept.message("m1", { chat: "k1/c1", words: "the card is 4242 4242 4242 4242 12/28 123", at: Date.now() });
+    expect(store.raw.size).toBe(0);
   });
 
-  it("read nothing out of a store that holds something else, or none", async () => {
+  it("are written as the owner pauses, never while they end in the start of a card or a key", () => {
+    const store = storeOf();
+    const kept = pageOf(store);
+    kept.box("k1/c1", { words: "pay" });
+    kept.box("k1/c1", { words: "pay Ana" }, true);
+    expect(store.all()).not.toContain("pay Ana");
+    vi.advanceTimersByTime(TYPED_MS);
+    expect(store.all()).toContain("pay Ana");
+    for (const more of ["pay Ana 4242 42", "pay Ana 4242 4242 4242"]) {
+      kept.box("k1/c1", { words: more }, true);
+      vi.advanceTimersByTime(TYPED_MS);
+      expect(store.all()).toContain('"pay Ana"');
+    }
+    // It is one: nothing of the box stays.
+    kept.box("k1/c1", { words: "pay Ana 4242 4242 4242 4242" }, true);
+    expect(store.raw.size).toBe(0);
+  });
+
+  it("are for the KOS they were written to: another's go, and one paired again has them under its new name", async () => {
+    const store = storeOf();
+    const first = pageOf(store);
+    for (const kos of ["k1", "k2"]) {
+      first.message(`m-${kos}`, { chat: `${kos}/c1`, words: `sent to ${kos}`, at: Date.now() });
+      first.box(`${kos}/new`, { words: `typed to ${kos}` });
+    }
+    const second = pageOf(store);
+    second.only([{ id: "k3", was: ["k1"] }]);
+    const left = await second.left();
+    expect(left.messages).toMatchObject([["m-k1", { chat: "k3/c1", kos: "k3" }]]);
+    expect(left.boxes).toMatchObject([["k3/new", { words: "typed to k1", kos: "k3" }]]);
+    expect(store.all()).not.toContain("k2");
+    // Unpaired while the panel is open, and then the owner's gone: nothing stays.
+    expect(second.only([{ id: "k4", was: ["k1", "k3"] }])).toEqual([["k3/new", "k4/new"]]);
+    second.only([]);
+    expect(store.raw.size).toBe(0);
+  });
+
+  it("wait to be written until it is known whose they are, and are cleared as the owner leaves", () => {
+    const store = storeOf();
+    let kos: string | undefined;
+    const kept = new KeptWords("k", () => kos, store, undefined);
+    kept.box("c1", { words: "no" });
+    expect(store.raw.size).toBe(0);
+    kos = "k1";
+    kept.only([{ id: "k1" }]);
+    expect(store.all()).toContain('"kos":"k1"');
+    kept.clear();
+    kept.only([{ id: "k1" }]);
+    expect(store.raw.size).toBe(0);
+  });
+
+  it("end: after a week, and past so many, the oldest first", async () => {
+    const store = storeOf();
+    const start = Date.now();
+    const first = pageOf(store);
+    for (let n = 0; n < 60; n++) first.message(`m${n}`, { chat: "k1/c1", words: `n${n}.`, at: start + n });
+    const words = await wordsOf(pageOf(store));
+    expect(words).toHaveLength(50);
+    expect(words).not.toContain("n9.");
+    first.box("k1/big", { words: "a ".repeat(110_000) });
+    expect(store.all().length).toBeLessThan(200_000);
+    expect(await wordsOf(pageOf(store, undefined, () => start + KEPT_MS + 100))).toEqual([]);
+    expect(store.raw.size).toBe(0);
+  });
+
+  it("leave no old copy where the storage takes no new one", () => {
+    const store = storeOf();
+    const kept = pageOf(store);
+    kept.box("k1/c1", { words: "one" });
+    store.setItem = () => {
+      throw new Error("full");
+    };
+    kept.box("k1/c1", { words: "two" });
+    expect(store.raw.size).toBe(0);
+  });
+
+  it("read nothing out of a store that holds something else", async () => {
     const store = storeOf();
     for (const raw of ["{", "7", "[]", '{"messages":{"a":1,"b":{"words":"x","page":"p"}},"boxes":{"c":{"words":2}}}']) {
       store.raw.set("k", raw);
-      expect(await new KeptWords("k", store, undefined).left()).toEqual({ messages: [], boxes: [] });
+      expect(await pageOf(store).left()).toEqual({ messages: [], boxes: [] });
     }
-    new KeptWords("k", { getItem: () => null, setItem: () => { throw new Error("full"); } }, undefined).box("c", { words: "x" });
   });
 });

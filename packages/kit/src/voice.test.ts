@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 
 import { BrowserRecognizer, micAccess, type BrowserSpeech, type BrowserSpeechMaker } from "./speech.js";
-import { AGAIN_MS, FIRST_WORD_MS, isStop, keptInChat, LIMIT_NOTE, OFFLINE_NOTE, plain, RECORDING_DROPPED, RETRY_MS, Utterance, VOICE_WORDS, VoiceMachine, type Recognizer, type SpeechAccess, type Unsent, type VoiceDrop } from "./voice.js";
+import { AGAIN_MS, FIRST_WORD_MS, isStop, keptInChat, LIMIT_NOTE, NOT_KEPT, OFFLINE_NOTE, plain, RECORDING_DROPPED, RETRY_MS, Utterance, VOICE_WORDS, VoiceMachine, type Recognizer, type SpeechAccess, type Unsent, type VoiceDrop } from "./voice.js";
 
 /** A recognizer played by the test: it says what the test says, when the test says it. */
 class FakeSpeech implements Recognizer {
@@ -72,6 +72,8 @@ function voice(speech = new FakeSpeech()) {
   const byHand: boolean[] = [];
   const dropped: [string, VoiceDrop][] = [];
   const unsent: Unsent[] = [];
+  /** What the panel says of words handed back: whether its box took them. */
+  const box = { takes: true };
 
   /** Each `speaking` told, and each send, in the order they came. */
   const order: string[] = [];
@@ -85,13 +87,14 @@ function voice(speech = new FakeSpeech()) {
     dropped: (u) => {
       dropped.push([u.words, u.why]);
       unsent.push(u);
+      return box.takes;
     },
     speaking: (on) => void order.push(on ? "speaking" : "done"),
     changed: () => undefined,
     timers,
   });
   const state = (): string => machine.view().state.kind;
-  return { machine, speech, timers, sent, during, byHand, dropped, unsent, order, state };
+  return { machine, speech, timers, sent, during, byHand, dropped, unsent, box, order, state };
 }
 
 describe("the microphone button's machine", () => {
@@ -438,6 +441,16 @@ describe("the microphone button's machine", () => {
     machine.drop();
     expect(unsent).toEqual([{ words: "and forward the invoice", why: "stopped", duringSession: true, byHand: false }]);
     expect(machine.view().note).toBe(VOICE_WORDS.stopped);
+  });
+
+  it("says so when the box did not take what was heard", async () => {
+    const { machine, speech, box } = voice();
+    box.takes = false;
+    machine.setHandsFree(true);
+    await settle();
+    speech.say("and forward the invoice");
+    machine.drop();
+    expect(machine.view().note).toBe(`${VOICE_WORDS.stopped} ${NOT_KEPT}`);
   });
 
   it("hands-free, turned on under a press, goes on with the same listening: the box free to type in, no wait for a first word", async () => {
@@ -914,6 +927,7 @@ describe("what the owner said", () => {
     const desk = /static let desk = VoiceWords\(([\s\S]*?)\)\n/.exec(swift)?.[1] ?? "";
     // Said in `desk` itself, or as the default every device's wording takes.
     for (const [key, words] of Object.entries(VOICE_WORDS)) expect(desk.includes(`${key}: "${words}"`) || swift.includes(`${key}: String = "${words}"`), key).toBe(true);
+    expect(swift).toContain(`static let notKept = "${NOT_KEPT}"`);
     const quoted = (list: string | undefined): string[] => [...(list ?? "").matchAll(/"([^"]+)"/g)].map((m) => m[1]!);
     const stops = quoted(/static let stops: Set<String> = \[([\s\S]*?)\]/.exec(swift)?.[1]);
     const fillers = quoted(/static let fillers: Set<String> = \[([\s\S]*?)\]/.exec(swift)?.[1]);

@@ -92,8 +92,9 @@ function put(d: Draft, text: string, added: Words[]): Draft {
 }
 
 /**
- * The box with words heard and not sent; undefined where a press took over from
- * them. Under the owner's press or hold they were speaking on purpose, and,
+ * The box with words heard and not sent; undefined where it does not take them: a
+ * press took over from them, or hands-free takes only Stop, and what it heard is
+ * the room's for an empty box alone. Under the owner's press or hold they were speaking on purpose, and,
  * stopped, muted or cut off, the words follow what is there, as they do words a mute held.
  * What hands-free heard while KOS worked may be the room's, and like all that
  * could not be sent never runs on from what is there: it stands on a line of its own, ahead of
@@ -105,7 +106,7 @@ export function keptIn(d: Draft, unsent: Pick<Unsent, "words" | "duringSession" 
   const act = why === "stopped" || why === "muted";
   const heardOnly = d.mark !== undefined && d.byHand !== true;
   const follows = byHand || (why !== "working" && (d.muted === true || (!duringSession && (act || heardOnly))));
-  if (why === "tookOver") return undefined;
+  if (why === "tookOver" || (why === "working" && d.text.trim())) return undefined;
   const heard = { words, mark: { duringSession, at: [now] } };
   if (d.text.trim() && !follows) {
     const ahead = d.heardAhead !== undefined && d.text.startsWith(`${d.heardAhead}\n`) ? d.heardAhead : "";

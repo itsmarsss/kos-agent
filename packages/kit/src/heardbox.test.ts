@@ -38,13 +38,16 @@ describe("the side panel's box", () => {
   it("stands what may be the room's on a line of its own, ahead of the owner's, and their own press after what is there", () => {
     const mine = typed("email Sam the total");
     const cut = { words: "and pay", why: "stopped" as const };
-    for (const why of ["stopped", "working", "muted"] as const) expect(keptIn(mine, { ...cut, why, duringSession: true, byHand: false }, 100), why).toMatchObject({ text: "and pay\nemail Sam the total", mark, byHand: true });
+    for (const why of ["stopped", "muted", "offline"] as const) expect(keptIn(mine, { ...cut, why, duringSession: true, byHand: false }, 100), why).toMatchObject({ text: "and pay\nemail Sam the total", mark, byHand: true });
     // The next goes under the last, typed on or not, and never after what the owner writes.
     const two = keptIn(changed(keptIn(mine, { words: "and pay", duringSession: false, byHand: false })!, "and pay\nemail Sam the total!"), { words: "skip the ad", duringSession: true, byHand: false })!;
     expect(two.text).toBe("and pay\nskip the ad\nemail Sam the total!");
     expect(two.muted).toBeUndefined();
     // Heard words alone are gone on from in the order they were said.
-    expect(keptIn(heard("make the chart"), { words: "and the key", why: "working", duringSession: true, byHand: false })?.text).toBe("make the chart\nand the key");
+    expect(keptIn(heard("make the chart"), { words: "and the key", why: "stopped", duringSession: true, byHand: false })?.text).toBe("make the chart\nand the key");
+    // Heard where hands-free takes only Stop, they go in an empty box alone: a typed draft gets neither them nor their mark.
+    expect(keptIn(mine, { ...cut, why: "working", duringSession: true, byHand: false })).toBeUndefined();
+    expect(keptIn(EMPTY_DRAFT, { ...cut, why: "working", duringSession: true, byHand: false }, 100)).toMatchObject({ text: "and pay", mark });
     expect(keptIn(EMPTY_DRAFT, { ...cut, why: "tookOver", duringSession: false, byHand: false })).toBeUndefined();
     expect(keptIn(mine, { ...cut, duringSession: true, byHand: true }, 100)).toMatchObject({ text: "email Sam the total and pay", mark });
     expect(keptIn(mine, { ...cut, duringSession: false, byHand: false }, 100)).toMatchObject({ text: "email Sam the total and pay", mark: { duringSession: false, at: [100] } });

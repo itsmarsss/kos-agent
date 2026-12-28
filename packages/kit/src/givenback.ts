@@ -37,7 +37,7 @@ export class GivenBack {
 
   /** The box in sight changed: one with words given back is kept as it stands, until it is sent or cleared. */
   follow(box: HeardBox): void {
-    if (this.kept.has(box.chat)) this.write(box, box.chat);
+    if (this.kept.has(box.chat)) this.write(box, box.chat, true);
   }
 
   /** One given back, into the box named; "" is the one in sight, whatever its chat is called by now. */
@@ -93,11 +93,11 @@ export class GivenBack {
     this.write(box, at);
   }
 
-  private write(box: HeardBox, at: string): void {
+  private write(box: HeardBox, at: string, typed = false): void {
     const { text, mark, byHand } = box.now(at);
     if (text.trim()) this.kept.add(at);
     else this.kept.delete(at);
-    this.store?.box(at, { words: text, ...(mark ? { mark } : {}), ...(byHand ? { byHand } : {}) });
+    this.store?.box(at, { words: text, ...(mark ? { mark } : {}), ...(byHand ? { byHand } : {}) }, typed);
   }
 
   /** A box with no name yet has the chat's once that is shown, as the box itself does. */

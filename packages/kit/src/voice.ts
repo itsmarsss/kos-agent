@@ -101,7 +101,8 @@ export const OFFLINE_NOTE = "Not sent: KOS is not connected.";
 /** A Stop, or the line going, ended a recording KOS had not turned to words. */
 export const RECORDING_DROPPED = "Recording dropped.";
 
-
+/** After why words were not sent, where the box had text and did not take them (Voice.swift's notKept). */
+export const NOT_KEPT = "Not kept: the box has text.";
 /** How a note begins of words that never went and wait in another chat's box. */
 export const KEPT_IN = "Not sent: kept in ";
 /** Words kept in the box of a chat not in sight, by its title, after what became of them where that is known (Voice.swift's moved). */
@@ -222,7 +223,7 @@ export interface VoiceOptions {
   /** `byHand`: the owner's press or hold was behind the words; hands-free, no hand was, and they hand no paused session back. */
   send: (words: string, duringSession: boolean, byHand: boolean) => void;
   /** Words the owner watched being heard were not sent on purpose, and why: the panel keeps them for the owner, or says false when its box does not take them. */
-  dropped?: (unsent: Unsent) => void;
+  dropped?: (unsent: Unsent) => boolean;
   /** Stop, said whole and then cut off by an error: true when there was something to stop, and it was. Else it is a word like any other. */
   stopped?: () => boolean;
   /** True once the owner is speaking to KOS (at the press; hands-free, at their first word), false once those words have gone or were dropped. */
@@ -791,8 +792,9 @@ export class VoiceMachine {
   private keep(said: string, why: VoiceDrop): void {
     // The Stop they said and the one they pressed are one.
     if (why === "stopped" && isStop(said)) return;
-    this.hooks.dropped?.({ words: said, why, duringSession: this.during, byHand: this.byHand });
-    this.note = why === "offline" ? OFFLINE_NOTE : VOICE_WORDS[why];
+    const kept = this.hooks.dropped?.({ words: said, why, duringSession: this.during, byHand: this.byHand });
+    const note = why === "offline" ? OFFLINE_NOTE : VOICE_WORDS[why];
+    this.note = kept === false ? `${note.replace(/\.?$/, ".")} ${NOT_KEPT}` : note;
   }
 
   /** The owner's choice of Stop alone, and hands-free while KOS works here or with words heard while it did: Stop or nothing, and it pauses nothing. */

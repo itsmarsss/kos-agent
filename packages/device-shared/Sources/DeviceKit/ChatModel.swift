@@ -614,11 +614,11 @@ public final class ChatModel: ObservableObject {
   }
 
   /// Words heard and not sent: why is said, and they wait in the box as it takes them (HeardBox), for the owner to
-  /// send by hand, or, `byMute`, for hands-free to go on from.
+  /// send by hand, or, `byMute`, for hands-free to go on from. What the box does not take is said too.
   public func keep(_ words: String, duringSession: Bool, box: HeardBox, why: String, byMute: Bool = false, at: Date = Date()) {
-    put(words, HeardMark(duringSession: duringSession, at: [at]), as: box, byMute: byMute)
-    error = why
-    kept = box == .leave ? nil : why
+    let taken = put(words, HeardMark(duringSession: duringSession, at: [at]), as: box, byMute: byMute)
+    error = taken || box == .leave ? why : "\(why)\(why.hasSuffix(".") ? "" : ".") \(VoiceWords.notKept)"
+    kept = taken ? why : nil
   }
 
   /// What is in the box, sent by the owner's hand with the names of the files that go with it, the box empty after.
@@ -820,7 +820,7 @@ public final class ChatModel: ObservableObject {
     settle = { [weak voice] in voice?.settleNow() }
     leaving = { [weak self, weak voice] in
       guard let self, let heard = voice?.leaveChat(begun.isEmpty && conversation != nil ? title : nil) else { return }
-      put(heard)
+      if !put(heard) { error = VoiceWords.notKept }
     }
   }
 
@@ -883,14 +883,14 @@ public final class ChatModel: ObservableObject {
     return box
   }
 
-  private func put(_ heard: Unsent) { put(heard.words, HeardMark(duringSession: heard.duringSession), as: heard.box, byMute: heard.why == .muted) }
+  private func put(_ heard: Unsent) -> Bool { heard.why == .tookOver || put(heard.words, HeardMark(duringSession: heard.duringSession), as: heard.box, byMute: heard.why == .muted) }
 
   /// The lines of heard words the box begins with, over what the owner typed.
   private var heardAhead = ""
 
-  /// Heard words into the box, marked.
-  private func put(_ words: String, _ mark: HeardMark, as box: HeardBox, byMute: Bool) {
-    guard box != .leave else { return }
+  /// Heard words into the box, marked, if it takes them.
+  private func put(_ words: String, _ mark: HeardMark, as box: HeardBox, byMute: Bool) -> Bool {
+    guard box != .leave, box != .ifEmpty || draft.allSatisfy(\.isWhitespace) else { return false }
     let follows = box == .append || (box == .afterHeard && onlyHeard) || (box == .afterMuted && carries)
     let next = (follows ? .append : box).draft(draft, adding: words, under: onlyHeard ? draft : heardAhead)
     if !follows, next != words {
@@ -903,6 +903,7 @@ public final class ChatModel: ObservableObject {
     putting = false
     heldByMute = byMute && alone
     heardInBox.add(words, mark)
+    return true
   }
 
   /// The box for the owner to type in, whatever the microphone is doing: typed over what is being heard, that joins the
@@ -933,7 +934,7 @@ public final class ChatModel: ObservableObject {
     guard let heard else { return draft = text }
     let after = text.hasPrefix(draft) ? String(text.dropFirst(draft.count)) : nil
     if after == nil { draft = text }
-    put(heard)
+    if !put(heard) { error = VoiceWords.notKept }
     if let after { draft += after }
   }
 

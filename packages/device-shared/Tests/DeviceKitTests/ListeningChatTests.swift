@@ -235,7 +235,7 @@ struct ListeningChatTests {
     let ways: [Way] = [
       (cut, { _, _ in }),
       ("a Stop", { _, voice in voice.drop() }),
-      ("KOS working", { chat, _ in chat.keep("old words", duringSession: true, box: .ownLine, why: "why") }),
+      ("KOS working", { chat, _ in chat.keep("old words", duringSession: true, box: .ifEmpty, why: "why") }),
       ("not connected", { chat, _ in chat.keep("old words", duringSession: false, box: .afterHeard, why: "why") }),
       ("dictated on", { chat, voice in mute(chat, voice); chat.join("more", duringSession: false) }),
       ("typed on", { chat, voice in mute(chat, voice); chat.box(with: voice).wrappedValue += "!" }),
@@ -243,7 +243,7 @@ struct ListeningChatTests {
       ("a file beside", { chat, voice in mute(chat, voice); chat.withFiles = { true } }),
       ("a Stop after a mute", { chat, voice in mute(chat, voice); chat.keep("and more", duringSession: false, box: .append, why: "why") }),
       ("a mute after a Stop", { chat, voice in
-        chat.keep("old words", duringSession: true, box: .ownLine, why: "why")
+        chat.keep("old words", duringSession: true, box: .ifEmpty, why: "why")
         chat.keep("and more", duringSession: true, box: .afterMuted, why: "why", byMute: true)
       }),
       ("a file beside and taken away", { chat, voice in mute(chat, voice); chat.letGo() }),
