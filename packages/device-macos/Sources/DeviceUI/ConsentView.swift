@@ -114,9 +114,8 @@ public struct ConsentView: View {
       }
 
       Card(tone: Theme.accent, wash: true, padding: EdgeInsets(top: 12, leading: 12, bottom: 12, trailing: 12)) {
-        MoreBelow(most: KOSType.dense.scaled * 1.25 * 7.5) {
+        MoreBelow(most: KOSType.dense.scaled * 1.25 * 7.75, font: .kos(.dense)) {
           Text(verbatim: model.task)
-            .font(.kos(.dense))
             .foregroundStyle(Theme.text)
             .multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)

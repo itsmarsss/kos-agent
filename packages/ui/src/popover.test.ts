@@ -43,6 +43,17 @@ describe("placing a dropdown", () => {
     expect(at.top).toBe(186);
   });
 
+  it("goes over the control, up to the window's height, rather than be cut beside it", () => {
+    viewport(1200, 600);
+    // 254 under and 294 over: 280 fits over it, 500 on neither side, 900 not in the window.
+    const control = rect({ top: 308, bottom: 332, left: 40 });
+    expect(place(control, 200)).toMatchObject({ top: 338, maxHeight: 254 });
+    expect(place(control, 280)).toMatchObject({ bottom: 298, maxHeight: 294 });
+    expect(place(control, 500)).toMatchObject({ bottom: 92, maxHeight: 584 });
+    expect(place(control, 900)).toMatchObject({ bottom: 8, maxHeight: 584 });
+    expect(place(rect({ top: 100, bottom: 124 }), 500)).toMatchObject({ top: 92, maxHeight: 584 });
+  });
+
   it("never runs off the right edge", () => {
     viewport(600, 800);
     // A control near the right of a narrow window: left-aligning the menu to

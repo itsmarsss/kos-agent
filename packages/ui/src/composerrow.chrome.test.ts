@@ -394,12 +394,12 @@ describe.skipIf(!CHROME)("the message box in a real Chrome", () => {
       await show(surface, width, surface === "dash" && width < 1280);
       await raw("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: surface === "dash" && width < 1280 });
       await drawn({ dash: surface === "dash", auto: true, oneLine: width === 380 && surface === "dash", working: true, models });
-      const m = await value<{ top: number; bottom: number; left: number; right: number; stop: number; scrolls: boolean; thumb: boolean; edges: number[]; sizes: string[] }>(`(async () => {
+      const m = await value<{ top: number; bottom: number; left: number; right: number; stop: number; scrolls: boolean; more: boolean; edges: number[]; sizes: string[] }>(`(async () => {
         document.querySelector(".composer-left > .composer-chip").click();
         await new Promise((r) => setTimeout(r, 250));
         const menu = document.querySelector(".box-menu"), body = menu.querySelector(".box-menu-body"), r = menu.getBoundingClientRect();
         const words = [...menu.querySelectorAll(".box-menu-switch > span:first-child, .box-menu-link, .box-menu-rows span, .box-menu-short > span"), ...menu.querySelectorAll(".box-menu-chips")];
-        return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, stop: document.querySelector(".send--stop").getBoundingClientRect().top, scrolls: body.scrollHeight > body.clientHeight + 1, thumb: menu.querySelector(".kos-thumb")?.dataset.shown === "",
+        return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, stop: document.querySelector(".send--stop").getBoundingClientRect().top, scrolls: body.scrollHeight > body.clientHeight + 1, more: !menu.querySelector(".menu-more[data-way=down]").hidden,
           edges: [...new Set(words.map((w) => Math.round(w.getBoundingClientRect().left)))], sizes: [...new Set(words.map((w) => getComputedStyle(w).fontSize))] };
       })()`);
       expect(m.top, what).toBeGreaterThanOrEqual(0);
@@ -407,7 +407,7 @@ describe.skipIf(!CHROME)("the message box in a real Chrome", () => {
       expect(m.right, what).toBeLessThanOrEqual(width);
       expect(m.bottom, `${what}: Stop`).toBeLessThanOrEqual(m.stop + 1);
       expect([m.edges.length, m.sizes.length], `${what}: ${m.edges.join()} ${m.sizes.join()}`).toEqual([1, 1]);
-      expect([m.scrolls, m.thumb], what).toEqual([models > 2, models > 2]);
+      expect([m.scrolls, m.more], what).toEqual([models > 2, models > 2]);
     }
   });
 });

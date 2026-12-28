@@ -1,114 +1,106 @@
 import SwiftUI
 
-/// A box that scrolls only when what it holds is taller than its room, and then says so: "More below" stands under it
-/// from the first drawing until its end has been in sight, since a line cut short, or a bar that shows on a scroll,
-/// can be missed. Pressed, it goes on by what shows. For words read before a yes, where what the sign alone hides is no
-/// reason for it: they come into sight as it goes. A menu's lines are looked through, not read: there it says for as
-/// long as it is so which way the rest is, "More below" or "More above".
+/// Words that scroll only when they are taller than their room, and then say so: "More below" stands under them from
+/// the first drawing until their end has been in sight, since a line cut short, or a bar that shows on a scroll, can
+/// be missed. Pressed, it goes on by what shows. For words read before a yes, where what the sign alone hides is no
+/// reason for it: they come into sight as it goes. The box is whole lines tall, and scrolled between two, the line
+/// going out at an edge fades (`RowFade`): none is cut. A menu's lines are looked through, not read: `MenuScroll`.
 public struct MoreBelow<Content: View>: View {
   private let most: CGFloat
-  private let menu: Bool
-  private let edge: CGFloat
+  private let font: Font
   private let content: Content
   @State private var space = UUID()
-  /// Where the content is in the box, and the box.
+  /// Where the words are in their box, and the box.
   @State private var page = Measured()
   @State private var box = Measured()
   /// The box and the sign's place under it.
   @State private var room = Measured()
+  @State private var lines = TextLines()
   /// The end has been in sight.
   @State private var read = false
 
-  /// At most `most` tall, a height its row never squeezes; left out, as tall as it is given.
-  public init(most: CGFloat = .infinity, @ViewBuilder content: () -> Content) {
+  /// At most `most` tall, a height its row never squeezes; left out, as tall as it is given. `font` is the words'.
+  public init(most: CGFloat = .infinity, font: Font, @ViewBuilder content: () -> Content) {
     self.most = most
-    menu = false
-    edge = 0
+    self.font = font
     self.content = content()
   }
 
-  /// A menu's, as tall as it is given, `edge` of its content blank at the top and at the foot: that alone out of sight
-  /// is no more to see. The sign never takes the keyboard, which is the menu's.
-  public init(menu edge: CGFloat, @ViewBuilder content: () -> Content) {
-    most = .infinity
-    menu = true
-    self.edge = edge
-    self.content = content()
-  }
-
-  /// Marks to scroll to stand this far apart: two are what shows, less a little to read on from.
-  private var half: CGFloat { max(8, (box.height - min(24, box.height / 4)) / 2) }
-  private var atEnd: Bool {
-    let shows = menu ? box.height : room.height
-    return page.height > 0 && shows > 0 && shows - page.top >= page.height - blank
-  }
-  private var below: Bool { menu ? !atEnd : !read }
-  private var above: Bool { menu && -page.top > blank }
-  /// How much may be out of sight with nothing to see in it: in a menu its edge and the air in a line round its words.
-  private var blank: CGFloat { menu ? edge + 8 : 1 }
+  private var offset: CGFloat { -page.top }
+  /// With the sign gone the box has its room, in whole lines.
+  private var atEnd: Bool { page.height > 0 && lines.more > 0 && lines.whole(room.height) + offset >= page.height - 1 }
 
   public var body: some View {
     NoTaller(than: most) {
-      // Chosen by what fits, not by a measure that comes a pass later: the sign is there when the content first is.
+      // Chosen by what fits, not by a measure that comes a pass later: the sign is there when the words first are.
       ViewThatFits(in: .vertical) {
         content
-        if menu { content.padding(.bottom, -edge) }
         ScrollViewReader { scroller in
           VStack(alignment: .leading, spacing: 8) {
-            scrolled
-            if below || above {
-              HStack(spacing: 4) {
-                if below { more("below", scroller) }
-                if above { more("above", scroller) }
-              }
-              .padding(.bottom, edge)
+            WholeLines {
+              scrolled
+              Text(verbatim: "A").hidden().accessibilityHidden(true)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { lines.one = $0 }
+              Text(verbatim: "A\nA").fixedSize().hidden().accessibilityHidden(true)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { lines.two = $0 }
             }
+            if !read { more(scroller) }
           }
           .onGeometryChange(for: Measured.self) { Measured(height: $0.size.height) } action: { room = $0 }
         }
         .onChange(of: atEnd, initial: true) { _, now in if now { read = true } }
       }
     }
+    .font(font)
   }
 
   private var scrolled: some View {
-    PlainScroll {
+    let above = RowFade.above(offset: offset, page: page.height, row: lines.more, strip: 0)
+    let below = RowFade.below(offset: offset, box: box.height, page: page.height, row: lines.more, strip: 0)
+    return PlainScroll {
       content
-        .background(alignment: .top) {
-          VStack(spacing: 0) {
-            ForEach(0..<max(1, Int((page.height / half).rounded(.up))), id: \.self) { n in Color.clear.frame(height: half).id(n) }
-          }
-          .frame(height: 0, alignment: .top)
-          .accessibilityHidden(true)
-        }
+        .id(space)
         .onGeometryChange(for: Measured.self) { Measured(top: $0.frame(in: .named(space)).minY, height: $0.size.height) } action: { page = $0 }
     }
     .coordinateSpace(.named(space))
     .onGeometryChange(for: Measured.self) { Measured(height: $0.size.height) } action: { box = $0 }
+    .mask { RowFade.mask(above: above, below: below, box: box.height) }
   }
 
-  /// Both ways at once, the way back is its arrow alone.
-  @ViewBuilder
-  private func more(_ way: String, _ scroller: ScrollViewProxy) -> some View {
-    let up = way == "above", mark = -page.top / half
-    let button = Button {
-      let next = up ? Int((mark - 0.01).rounded(.up)) - 2 : Int(mark + 0.01) + 2, last = Int((page.height / half).rounded(.up)) - 1
-      scroller.scrollTo(max(0, min(next, last)), anchor: .top)
+  private func more(_ scroller: ScrollViewProxy) -> some View {
+    Button {
+      // By what shows less a line to read on from, a whole number of lines from the top.
+      let most = page.height - box.height
+      guard most > 0, lines.more > 0 else { return }
+      let shows = (box.height / lines.more).rounded(.down)
+      let next = ((offset / lines.more + 0.01).rounded(.down) + max(1, shows - 1)) * lines.more
+      scroller.scrollTo(space, anchor: UnitPoint(x: 0, y: min(1, next / most)))
     } label: {
-      if up && below {
-        Image(systemName: "chevron.up")
-      } else {
-        Label("More \(way)", systemImage: up ? "chevron.up" : "chevron.down")
-      }
+      Label("More below", systemImage: "chevron.down")
     }
     .buttonStyle(KOSButtonStyle(.secondary, small: true))
-    .accessibilityLabel("More \(way)")
+    .accessibilityLabel("More below")
     #if os(iOS)
     .frame(minHeight: 44)
     .contentShape(Rectangle())
     #endif
-    // Said only for a menu: elsewhere whether the keyboard goes to buttons is the Mac's setting to say.
-    if menu { button.focusable(false) } else { button }
+  }
+}
+
+/// Its first view as tall as the whole lines it has room for, by its other two: a line of the text and two of them.
+private struct WholeLines: Layout {
+  private func height(_ room: CGFloat?, _ subviews: Subviews) -> CGFloat? {
+    let lines = TextLines(one: subviews[1].sizeThatFits(.unspecified).height, two: subviews[2].sizeThatFits(.unspecified).height)
+    return room.map { $0.isFinite ? lines.whole($0) : $0 }
+  }
+
+  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    subviews[0].sizeThatFits(ProposedViewSize(width: proposal.width, height: height(proposal.height, subviews)))
+  }
+
+  func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+    subviews[0].place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+    for probe in subviews.dropFirst() { probe.place(at: bounds.origin, proposal: .unspecified) }
   }
 }
 
