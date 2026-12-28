@@ -92,6 +92,9 @@ public final class Connection: NSObject {
   private var proving = false
   /// Its hello went to a host that has not turned out to be another: KOS may have put it in place of another line.
   public private(set) var reached = false
+  public private(set) var greeted = false
+  /// Calls that came on a line still on trial, for when it is that KOS's own (`adopt`); none on any other line.
+  private var untaken: [Call]?
   /// Asked as the hello is about to go (ProvingLine).
   public var mayGreet: (() -> Bool)?
   /// Until when the line, put out by another of this device's, dials once more by itself (`backOn`).
@@ -138,6 +141,7 @@ public final class Connection: NSObject {
   public func start(proving pairing: Pairing) async -> Status {
     let told = onStatus
     proving = true
+    untaken = []
     var end: Status = await withTaskCancellationHandler {
       await withCheckedContinuation { ended in
         onStatus = { [weak self] status in
@@ -219,8 +223,20 @@ public final class Connection: NSObject {
   /// Dials again after a trial at another address reached KOS (ProvingLine). Once more after that and no further: with
   /// another copy of this device in earnest, the two would put each other out in turn.
   public func backOn() {
-    onceMore = Date().addingTimeInterval(Self.lateHello)
+    onGuard()
     redialNow()
+  }
+
+  /// As backOn, without dialling now: the trial was turned away, and may have been passed on to KOS all the same.
+  public func onGuard() {
+    onceMore = Date().addingTimeInterval(Self.lateHello)
+  }
+
+  /// The trial is over and the line is that KOS's: what it called for meanwhile is answered.
+  public func adopt() {
+    let calls = untaken ?? []
+    untaken = nil
+    calls.forEach(take)
   }
 
   /// Sends a message on a proven line; a message with no line to go on is dropped, as a session ends with it.
@@ -381,6 +397,7 @@ public final class Connection: NSObject {
         device: pairing.deviceId, nonce: deviceNonce, signature: signature, app: app, build: build,
         here: here?(nonce, pairing.deviceId), state: state())
       reached = true
+      greeted = true
       if let hello { task.send(.string(String(decoding: hello, as: UTF8.self))) { _ in } }
 
     case .welcome(let name, let signature, let hereProof):
@@ -417,10 +434,14 @@ public final class Connection: NSObject {
 
     case .call(let call):
       guard proven else { return }
-      Task { [weak self] in
-        guard let self, let reply = await self.onCall?(call) else { return }
-        self.send(reply)
-      }
+      if untaken != nil { untaken?.append(call) } else { take(call) }
+    }
+  }
+
+  private func take(_ call: Call) {
+    Task { [weak self] in
+      guard let self, let reply = await self.onCall?(call) else { return }
+      self.send(reply)
     }
   }
 

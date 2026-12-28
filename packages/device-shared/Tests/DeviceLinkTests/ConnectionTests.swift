@@ -19,6 +19,10 @@ final class Answering: @unchecked Sendable {
     case removes(DeviceKey)
     /// Proves itself, then puts the line out as KOS does when another of the same device comes.
     case replaces(DeviceKey)
+    /// Proves itself, and calls at once.
+    case calls(DeviceKey)
+    /// Proves itself, then puts the line out as KOS does for another of the device's, after a while.
+    case replacesLater(DeviceKey)
     /// Lets the device in or not, never says who it is: closes as KOS does for a device it does not know, or with `reason`.
     case turnsAway(reason: String = "unknown device: KOS has no device by this id; pair again")
   }
@@ -47,6 +51,8 @@ final class Answering: @unchecked Sendable {
       case .silent: break
       case .kos(let key): Self.kos(line, key)
       case .replaces(let key): Self.kos(line, key) { Self.close(line, 4009) }
+      case .calls(let key): Self.kos(line, key) { Self.say(line, #"{"t":"call","id":1,"method":"chat.show","params":{}}"#) }
+      case .replacesLater(let key): Self.kos(line, key) { self.queue.asyncAfter(deadline: .now() + 1) { Self.close(line, 4009) } }
       case .removes(let key): Self.kos(line, key) { Self.close(line, 4003) }
       case .turnsAway(let reason):
         Self.say(line, #"{"t":"challenge","protocol":1,"nonce":"\#(Handshake.makeNonce())"}"#)
@@ -195,6 +201,7 @@ struct ConnectionTests {
     for (kind, reached) in [(Answering.Kind.kos(kos), true), (.turnsAway(), false), (.kos(DeviceKey()), false)] {
       let (_, line) = try await tried(kind)
       #expect(line.reached == reached, "\(kind)")
+      #expect(line.greeted, "\(kind)")
       line.stop()
     }
   }
@@ -217,6 +224,49 @@ struct ConnectionTests {
     line.backOn()
     try await settled(at: 3)
     line.stop()
+  }
+
+  /// A relay that passed a trial's hello on and turned the trial away: the line it puts out comes back by itself, once.
+  @Test func aLineOnGuardComesBackOnceWithoutBeingDialledBefore() async throws {
+    let there = try Answering(.replacesLater(kos))
+    let address = try await there.start()
+    defer { there.stop() }
+    let line = Connection(log: Logger(subsystem: "test", category: "line"), app: AppInfo(version: "1", platform: "macos", os: "test"))
+    line.start(pairing(address))
+    let end = ContinuousClock.now + .seconds(20)
+    while !line.isProven, ContinuousClock.now < end { try await Task.sleep(for: .milliseconds(20)) }
+    line.onGuard()
+    #expect(line.isProven && there.came == 1)
+    while there.came < 2, ContinuousClock.now < end { try await Task.sleep(for: .milliseconds(20)) }
+    try await Task.sleep(for: .seconds(5))
+    #expect(there.came == 2 && line.status == .replaced)
+    line.stop()
+  }
+
+  /// A trial's line is nobody's until it is taken: what KOS calls for on it waits, and is answered once.
+  @Test func noCallIsTakenOnATrialUntilItIsAdopted() async throws {
+    let there = try Answering(.calls(kos))
+    let address = try await there.start()
+    defer { there.stop() }
+    let line = Connection(log: Logger(subsystem: "test", category: "line"), app: AppInfo(version: "1", platform: "macos", os: "test"))
+    var called: [String] = []
+    line.onCall = { called.append($0.method); return nil }
+    #expect(await line.start(proving: pairing(address)) == .connected(name: "Studio"))
+    try await Task.sleep(for: .milliseconds(500))
+    #expect(called.isEmpty)
+    line.adopt()
+    let end = ContinuousClock.now + .seconds(10)
+    while called.isEmpty, ContinuousClock.now < end { try await Task.sleep(for: .milliseconds(20)) }
+    #expect(called == ["chat.show"])
+    line.stop()
+    // Given up instead, what waited is nobody's. An ordinary line answers at once.
+    let gone = Connection(log: Logger(subsystem: "test", category: "line"), app: AppInfo(version: "1", platform: "macos", os: "test"))
+    var heard = 0
+    gone.onCall = { _ in heard += 1; return nil }
+    gone.start(pairing(address))
+    while heard == 0, ContinuousClock.now < end { try await Task.sleep(for: .milliseconds(20)) }
+    #expect(heard == 1)
+    gone.stop()
   }
 
   @Test func theLocalNetworksListenerSaysItTakesPhonesOnly() async throws {

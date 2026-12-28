@@ -215,8 +215,11 @@ public final class Phone: ObservableObject {
     if let refused { return refused }
     line?.stop()
     line = trial
+    trial.adopt()
     status(.connecting)
     status(trial.status)
+    // Held off with the old line while the app was off screen (`decide`), and shown again since.
+    if onScreen, trial.status == .disconnected { trial.redialNow() }
     return nil
   }
 

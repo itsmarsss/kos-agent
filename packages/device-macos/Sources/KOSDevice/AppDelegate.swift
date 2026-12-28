@@ -433,6 +433,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     lines[id]?.stop()
     lines[id] = trial
     trial.onDrop = onDrop
+    trial.adopt()
+    // What changed since its hello, as a pause does, went to the old line alone.
+    if let message = try? Outbound.state(currentState(for: id)) { trial.send(message) }
     Log.pairing.notice("\(Self.name(old), privacy: .public) is at \(self.pairing(id)?.shownAddress ?? "", privacy: .public) now")
     trial.onStatus?(trial.status)
     return nil
