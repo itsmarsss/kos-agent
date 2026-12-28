@@ -18,7 +18,7 @@ describe("readAttachments", () => {
     const pdf = toPdf([{ item: "kettle", price: "42" }], "Shopping").toString("base64");
     const picture = { name: "a.png", mediaType: "image/png", data: PICTURES["image/png"] };
     const out = await readAttachments([{ name: "bill.pdf", mediaType: "application/pdf", data: pdf }, picture, { name: "scan.PDF", mediaType: "", data: pdf }]);
-    expect(out[1]).toEqual(picture);
+    expect(out[1]).toEqual({ ...picture, sentAs: "image/png" });
     expect(out[0]).toMatchObject({ name: "bill.pdf", mediaType: "text/plain" });
     const text = Buffer.from(out[0]!.data, "base64").toString("utf8");
     expect(text.startsWith("[bill.pdf: 1 page]\n")).toBe(true);
@@ -96,7 +96,7 @@ describe("pictures at the door", () => {
       { name: "IMG_1.heic", mediaType: "image/heic", data: PICTURES["image/png"] },
       { name: "scan", mediaType: "application/octet-stream", data: PICTURES["image/tiff"] },
     ]);
-    expect(fake).toEqual({ name: "IMG_1.heic", mediaType: "image/png", data: PICTURES["image/png"] });
+    expect(fake).toEqual({ name: "IMG_1.heic", mediaType: "image/png", data: PICTURES["image/png"], sentAs: "image/heic" });
     expect(untyped!.mediaType === "image/png" || untyped!.mediaType === "image/jpeg").toBe(true);
   });
 
