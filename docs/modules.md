@@ -250,9 +250,19 @@ A command runs in the sandbox, on a Mac and in the container. It may use
 the network, the workspace but for KOS's own files, `.env`, and (to write)
 `skills`, `modules` and `node_modules`, and whatever its entry names by a
 whole path: a folder to read and write, a file too, a program with its
-package to read. An entry that names your home, or a folder that holds it,
-does not start. Its home is `~/.kos/server-folders/<server>-home`, its own,
-with what `npx` and `uvx` fetch and any sign-in; no other server reads it.
+package to read, a script in no package alone. A named folder may hold the
+workspace: KOS's own files in it stay shut. An entry that names your home, a
+folder that holds it, `~/.claude` or `~/.kos` does not start. Its home is
+`~/.kos/server-folders/<server>-home`, its own, with what `npx` and `uvx`
+fetch and any sign-in; no other server reads it. It is emptied when you
+remove the server and when its command or arguments change, a version among
+them, so data worth keeping belongs in a folder the entry names.
+
+In the container two things differ. It reaches KOS's own ports, as Landlock
+knows no address. And it writes in the folders that were at the workspace's
+top when it started, not at the top itself: turn it off and on for a new one.
+A server by address is held by no sandbox: it runs elsewhere, and gets what
+its tools are given.
 
 One that needs more, an app on a Mac, Docker, a file beside the one it
 names, says what it was refused on its row or in the tool's

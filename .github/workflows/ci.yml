@@ -234,6 +234,8 @@ jobs:
             packages/harness/src/tools/python.test.ts
             packages/harness/src/tools/tex.test.ts
             packages/harness/src/tools/home.test.ts
+            packages/harness/src/tools/mcpwall.test.ts
+            packages/computer/src/leaks.test.ts
             packages/harness/src/files/images.test.ts
             packages/device-macos/scripts/install.test.ts
           )
@@ -268,7 +270,7 @@ jobs:
       - run: pnpm exec tsc -b --noCheck
 
       - name: Jail and tool tests under bubblewrap
-        run: pnpm exec vitest run packages/harness/src/sandbox packages/harness/src/tools
+        run: pnpm exec vitest run packages/harness/src/sandbox packages/harness/src/tools packages/computer/src/leaks.test.ts
         env:
           KOS_EXPECT_BWRAP: "1"
           KOS_EXPECT_LANDLOCK: "6"
