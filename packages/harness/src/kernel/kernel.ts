@@ -8,7 +8,7 @@ import { afterLive, CHAT_LIVE_KEY, LIVE_SETTINGS_KEY, liveAgentResult, parseLive
 import { GiveBacks } from "./givebacks.js";
 import { literal } from "../channels/mentions.js";
 import { PressRoutes } from "../channels/presses.js";
-import { BindingGoneError, StoppedUnreadError, LATE_RUN_MS, OWNER_THREAD_PREFIX, channelName, roomConversationId, roomPlaceOf, type Asker, type ConversationSeed, type Guest, type OutboundMessage, type RoomSeed, type Sender } from "../channels/types.js";
+import { BindingGoneError, RefusedError, StoppedUnreadError, type SentAgain, LATE_RUN_MS, OWNER_THREAD_PREFIX, channelName, roomConversationId, roomPlaceOf, type Asker, type ConversationSeed, type Guest, type OutboundMessage, type RoomSeed, type Sender } from "../channels/types.js";
 import { DaemonStore } from "../daemons/store.js";
 import type { HeldPrograms } from "./hostfacts.js";
 import { DaemonSupervisor } from "../daemons/supervisor.js";
@@ -611,10 +611,26 @@ export interface RewindOptions extends Omit<OwnerLine, "index"> {
   owner?: boolean;
   /** Drop from there and ask nothing again (an undone turn's words). */
   cut?: boolean;
+  /** The door it came through now, as handleMessage takes it; a copy is then that surface's. */
+  sent?: SentFrom;
+}
+
+/** What a surface sends one of the chat's messages again with. */
+interface SentFrom {
+  channel: string;
+  /** Its new id, under who sent it. */
+  mid?: string;
+  context?: string;
+  contextRides?: boolean;
+  contextTaint?: TaintSource;
+  takesBack?: boolean;
 }
 
 /** Why a run open when this process stopped never finished. */
 export const SHUT_DOWN = "KOS stopped while it was running.";
+
+/** Why a message is not sent again while the kill switch is on. */
+const HALTED_NOW = "KOS is halted: resume it, then try again.";
 
 const PICTURES_PER_QUERY = Number(process.env["KOS_PICTURES_PER_QUERY"] ?? 8);
 
@@ -635,11 +651,11 @@ function anchorOf(history: ModelMessage[], line: OwnerLine): number {
   const anchors = ownerAnchors(history);
   const at = anchors[line.index];
   const named = line.mid !== undefined || line.at !== undefined;
-  if (at === undefined && !named) throw new Error(`no message #${line.index} to rewind to`);
+  if (at === undefined && !named) throw new RefusedError(`no message #${line.index} to rewind to`);
   // One message may hold several lines, each heard at the same step.
   const said = at === undefined ? undefined : conversationEvents([history[at]!]).filter((e) => e.kind === "message" && e.role === "you")[line.index - anchors.indexOf(at)];
   const seen = said?.kind === "message" && (line.mid !== undefined ? said.mid === line.mid : line.at === undefined || said.at === line.at);
-  if (at === undefined || (named && !seen)) throw new Error("This chat has changed since you opened it, and that message has moved: look again, then try again.");
+  if (at === undefined || (named && !seen)) throw new RefusedError("This chat has changed since you opened it, and that message has moved: look again, then try again.");
   return at;
 }
 
@@ -1444,6 +1460,8 @@ export class Kernel {
       taint?: Taint;
       /** What the turn this carries on had read that the owner did not write: a decision's resume starts tainted with it. */
       tainted?: readonly TaintSource[];
+      /** One of the chat's messages sent again: whoever shows the chat is told once it stands in its place. */
+      rewound?: boolean;
       /** The comment on an artifact this turn was sent from: the one thread it may reply in (artifacts.note). */
       replyNote?: { artifact: string; note: number };
       /** Run this turn as a live session where one can be held (kernel/liveturn.ts); stepwise, and said so, where not. */
@@ -1650,6 +1668,7 @@ export class Kernel {
       pendingId?: number;
       /** The id these words were sent with, under who sent them. */
       mid?: string;
+      rewound?: boolean;
       /** The taint of the turn passing this work on, shared. */
       taint?: Taint;
       /** What the turn this carries on had read that the owner did not write. */
@@ -2011,6 +2030,7 @@ export class Kernel {
             ...this.sessions.get(sessionId),
             { role: "user", content: userContent, ...(origin ? { origin } : {}), ...byId },
           ]).at(-1)?.at;
+          if (opts.rewound) this.progress.emit({ kind: "rewound", conversationId: sessionId, ...byId });
           if (openedAt !== undefined) this.openings.set(sessionId, (this.openings.get(sessionId) ?? new Map<string, number>()).set(turnId, openedAt));
           this.conversations.touch(
             sessionId,
@@ -7676,7 +7696,7 @@ export class Kernel {
    * to run from the cut.
    */
   private heldFromCut(id: string, asks: boolean): string | undefined {
-    if (asks && this.killSwitch.halted) return "KOS is halted: resume it, then try again.";
+    if (asks && this.killSwitch.halted) return HALTED_NOW;
     if (this.approvals.pending().some((a) => a.conversationId === id)) return "This chat waits on your decision: decide it, then try again.";
     if (this.atWork(id)) return "This chat is working: stop it or wait, then try again.";
     if (this.queue.depthOf(id) > 0 || this.unread.has(id) || this.pending.forConversation(id).length > 0) return "A message is waiting in this chat: let it run or drop it, then try again.";
@@ -7794,6 +7814,24 @@ export class Kernel {
     return this.startRewind(sessionId, userTurnIndex, opts);
   }
 
+  /** One of a surface's own chat's messages sent again from there: the owner's, by their own hand. */
+  rewindFrom({ conversationId, rewind: { line, retry, copy }, text, ...sent }: { conversationId: string; rewind: SentAgain; text: string } & SentFrom): Promise<HandleResult & { conversationId: string; isCommand: boolean; from?: Sender }> {
+    const { index, ...seen } = line;
+    return this.startRewind(this.ownConversation(conversationId, sent.channel).id, index, { ...seen, owner: true, ...(retry ? {} : { text }), ...(copy ? { forkTitle: "" } : {}), sent }).then((res) => ({ ...res, isCommand: false }));
+  }
+
+  /**
+   * A message that waits taken back by who sent it, by its id: its words as
+   * they stand now, and it does not run. Undefined once it is not waiting,
+   * and where files came with it, which its sender no longer has.
+   */
+  takeBack(conversationId: string, mid: string): string | undefined {
+    const row = this.pending.forConversation(conversationId).find((r) => r.flags?.mid === mid && !r.attachments.length);
+    if (!row || !this.pending.remove(row.id)) return undefined;
+    this.sent.stands(mid, "dropped");
+    return row.text;
+  }
+
   /** The same, for a caller that does not wait for the turn: what refuses it throws here, before anything is cut. */
   private startRewind(sessionId: string, userTurnIndex: number, opts: RewindOptions): Promise<HandleResult & { conversationId: string }> {
     const source = this.conversations.get(sessionId);
@@ -7803,8 +7841,8 @@ export class Kernel {
     const at = anchorOf(history, { ...opts, index: userTurnIndex });
 
     // A copy leaves this chat as it is. In place, nothing is awaited from here until the history is cut and the turn is in its lane.
-    const held = opts.cut || opts.forkTitle === undefined ? this.heldFromCut(sessionId, !opts.cut) : undefined;
-    if (held) throw new Error(held);
+    const held = opts.cut || opts.forkTitle === undefined ? this.heldFromCut(sessionId, !opts.cut) : opts.text !== undefined && this.killSwitch.halted ? HALTED_NOW : undefined;
+    if (held) throw new RefusedError(held);
 
     if (opts.cut) {
       this.sessions.set(sessionId, history.slice(0, at));
@@ -7823,7 +7861,7 @@ export class Kernel {
     // Anything the original message carried travels with it, so a retry of a
     // message with a picture is still about the picture.
     const carried = (original?.content ?? []).filter((b) => b.type === "image" || b.type === "file");
-    if (!said.trim() && !carried.length) throw new Error("nothing to send");
+    if (!said.trim() && !carried.length) throw new RefusedError("nothing to send");
 
     // A fork is a copy, not a rerun: the answer already exists, so producing
     // it again costs a model call and can come back different, which is not
@@ -7837,7 +7875,7 @@ export class Kernel {
 
     let target = sessionId;
     if (opts.forkTitle !== undefined) {
-      target = this.forkOf(source, opts.forkTitle || `${source.title} (fork)`).id;
+      target = this.forkOf(source, opts.forkTitle || `${source.title} (fork)`, opts.sent?.channel).id;
     }
     const before = history.slice(0, at);
     this.sessions.set(target, target === sessionId ? before : this.forCopy(sessionId, before));
@@ -7856,6 +7894,8 @@ export class Kernel {
       sessionId: target,
       userId: source.userId,
       ...(plain ? {} : this.threadReach(target)),
+      ...opts.sent,
+      rewound: true,
       ...passedOn,
       ...(guested ? { guested } : {}),
       // Asked again as they were heard, and over a device at work if they were.

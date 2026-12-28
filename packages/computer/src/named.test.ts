@@ -59,6 +59,9 @@ async function rig({ on, place, platform }: (typeof PLACES)[number], chats = tru
       kernel.conversations.setActive(on, owner, id);
       return true;
     },
+    chats: () => kernel.conversations.list(owner).filter((c) => c.channel === on).map((c) => ({ id: c.id, title: kernel.titleOf(c.id), updatedAt: c.updatedAt })),
+    standing: (mid, as) => kernel.sent.get(mid, as),
+    takeBack: (id, mid) => kernel.takeBack(id, mid),
     titleOf: (id) => kernel.titleOf(id),
     waiting: (id) => waits.filter((w) => w.asker?.conversationId === id),
     mode: (id) => kernel.chatMode(id),
@@ -73,7 +76,7 @@ async function rig({ on, place, platform }: (typeof PLACES)[number], chats = tru
   const pair = (): FakeDevice => {
     const fake = new FakeDevice();
     fake.id = hub.pair({ code: hub.issueCode().code, name: "Studio", platform, publicKey: fake.publicKey }).device;
-    for (const m of ["chat.show", "chat.ask", "chat.chats", "chat.models"]) fake.answers.set(m, () => ({ ok: true, result: {} }));
+    for (const m of ["chat.show", "chat.ask", "chat.chats", "chat.models", "chat.standing", "chat.unqueued"]) fake.answers.set(m, () => ({ ok: true, result: {} }));
     hub.accept(fake.socket);
     hello(fake);
     return fake;
@@ -582,6 +585,138 @@ for (const surface of PLACES) {
       other.event("chat.mode", { chat: b, mode: "auto" });
       await vi.waitFor(() => expect(other.calls.at(-1)?.method).toBe("chat.show"));
       expect(gone()).toEqual([b, b]);
+    });
+  });
+
+  describe(`an earlier message said again on the ${surface.on} panel`, () => {
+    const WORKING = "This chat is working: stop it or wait, then try again.";
+    type Line = { role: string; text?: string; line?: number; at?: number; mid?: string };
+    const id = (n: number): string => `message-${n}`;
+    const shows = (d: FakeDevice): { chat: string; messages: Line[]; rewind: boolean }[] => d.calls.filter((c) => c.method === "chat.show").map((c) => c.params as never);
+    /** A chat with two answered messages, sent from the device; a turn whose words hold a key of `hold` waits for it. */
+    const begun = async () => {
+      const hold = new Map<string, Promise<void>>();
+      const r = await rig(surface, true, async (_task, req) => {
+        const last = JSON.stringify(req.messages.at(-1));
+        for (const [text, until] of hold) if (last.includes(text)) await until;
+        return REPLY;
+      });
+      r.caughtUp();
+      r.device.event("chat.send", { chat: r.a, text: "plant basil", mid: id(1) });
+      await vi.waitFor(() => expect(r.kernel.sent.get(`${surface.on}:${r.device.id}:${id(1)}`)?.standing).toBe("answered"), { timeout: 5_000 });
+      r.device.event("chat.send", { chat: r.a, text: "and mint", mid: id(2) });
+      const standing = (n: number) => r.kernel.sent.get(`${surface.on}:${r.device.id}:${id(n)}`)?.standing;
+      await vi.waitFor(() => expect(standing(2)).toBe("answered"), { timeout: 5_000 });
+      await vi.waitFor(() => expect(shows(r.device).at(-1)?.messages.filter((m) => m.role === "you").map((m) => m.text)).toEqual(["plant basil", "and mint"]));
+      const mine = shows(r.device).at(-1)!.messages.filter((m) => m.role === "you");
+      return { ...r, hold, standing, mine, name: (n: number) => ({ chat: r.a, line: mine[n]!.line, at: mine[n]!.at, seen: mine[n]!.mid }) };
+    };
+
+    it("is named by its number, and takes the place of the last exchange, once however often it is sent", async () => {
+      const { device, said, name, standing, mine, a } = await begun();
+      expect(mine.map((m) => [m.line, m.mid])).toEqual([[0, id(1)], [1, id(2)]]);
+      expect(shows(device).at(-1)!.rewind).toBe(true);
+      const drawn = shows(device).length;
+      const edit = { ...name(1), text: "and dill", mid: id(3) };
+      device.event("chat.rewind", edit);
+      device.event("chat.rewind", edit);
+      await vi.waitFor(() => expect(standing(3)).toBe("answered"), { timeout: 5_000 });
+      device.event("chat.rewind", edit);
+      await vi.waitFor(() => expect(device.calls.filter((c) => c.method === "chat.standing")).toHaveLength(2));
+      expect(said(a)).toEqual(["plant basil", "and dill"]);
+      // Never drawn with the old words gone and the new nowhere.
+      expect(shows(device).slice(drawn).map((s) => s.messages.filter((m) => m.role === "you").map((m) => [m.text, m.mid]))).toSatisfy((all: unknown[]) => all.length > 0 && all.every((s) => JSON.stringify(s) === JSON.stringify([["plant basil", id(1)], ["and dill", id(3)]])));
+    });
+
+    it("as it was, says its own words, though another device sent them", async () => {
+      const { device, pair, caughtUp, said, name, standing, kernel, a } = await begun();
+      const other = pair();
+      caughtUp(other);
+      const { chat, line, at } = name(1);
+      other.event("chat.rewind", { chat, line, at, mid: id(4) });
+      await vi.waitFor(() => expect(kernel.sent.get(`${surface.on}:${other.id}:${id(4)}`)?.standing).toBe("answered"), { timeout: 5_000 });
+      expect(said(a)).toEqual(["plant basil", "and mint"]);
+      expect(standing(4)).toBeUndefined();
+      expect(shows(device).at(-1)!.messages.filter((m) => m.role === "you").map((m) => m.mid)).toEqual([id(1), undefined]);
+    });
+
+    it("in a new chat leaves this one whole and takes the device there, unless its owner has left", async () => {
+      const { device, said, name, standing, kernel, a, b } = await begun();
+      const made = () => kernel.conversations.list(kernel.profile.ownerId).filter((c) => c.channel === surface.on && ![a, b].includes(c.id)).map((c) => c.id);
+      device.event("chat.rewind", { ...name(0), text: "plant dill", new: true, mid: id(3) });
+      await vi.waitFor(() => expect(standing(3)).toBe("answered"), { timeout: 5_000 });
+      const [copy] = made();
+      expect([said(a), said(copy!)]).toEqual([["plant basil", "and mint"], ["plant dill"]]);
+      expect(kernel.sent.get(`${surface.on}:${device.id}:${id(3)}`)?.chat).toBe(copy);
+      await vi.waitFor(() => expect(shows(device).at(-1)).toMatchObject({ chat: copy, messages: [{ role: "you", text: "plant dill", mid: id(3), line: 0 }, { role: "kos" }] }));
+      // Gone on to a third chat before its turn begins, the owner stays there.
+      device.event("chat.rewind", { ...name(0), text: "plant sage", new: true, mid: id(5) });
+      device.event("chat.switch", { conversation: b });
+      await vi.waitFor(() => expect(standing(5)).toBe("answered"), { timeout: 5_000 });
+      expect(shows(device).at(-1)!.chat).toBe(b);
+      expect(made().map(said)).toContainEqual(["plant sage"]);
+    });
+
+    it("is words, never a command", async () => {
+      const { device, said, name, standing, current, a } = await begun();
+      device.event("chat.rewind", { ...name(1), text: "/new", mid: id(3) });
+      await vi.waitFor(() => expect(standing(3)).toBe("answered"), { timeout: 5_000 });
+      expect([said(a), current()]).toEqual([["plant basil", "/new"], a]);
+    });
+
+    it("is refused with why, nothing cut and the typed words given back, while the chat works, is halted, or has moved", async () => {
+      const { device, said, name, standing, kernel, hold, a, elsewhere } = await begun();
+      const errors = () => device.calls.filter((c) => c.method === "chat.status" && c.params["error"] !== undefined).map((c) => [c.params["mid"], c.params["said"], c.params["error"], c.params["back"] !== undefined]);
+      let go = (): void => undefined;
+      hold.set("and thyme", new Promise((r) => (go = r)));
+      device.event("chat.send", { chat: a, text: "and thyme", mid: id(3) });
+      await vi.waitFor(() => expect(standing(3)).toBe("running"), { timeout: 5_000 });
+      device.event("chat.rewind", { ...name(1), text: "and dill", mid: id(4) });
+      device.event("chat.rewind", { ...name(1), mid: id(5) });
+      await vi.waitFor(() => expect(errors()).toHaveLength(2));
+      expect(errors()).toEqual(expect.arrayContaining([[id(4), "and dill", WORKING, true], [id(5), undefined, WORKING, false]]));
+      expect([standing(4), standing(5)]).toEqual(["notrun", "notrun"]);
+      go();
+      await vi.waitFor(() => expect(standing(3)).toBe("answered"), { timeout: 5_000 });
+      // Another message stands where it was seen.
+      device.event("chat.rewind", { ...name(1), seen: undefined, line: 2, text: "and dill", mid: id(6) });
+      await vi.waitFor(() => expect(errors()).toHaveLength(3));
+      expect(errors()[2]![2]).toContain("that message has moved");
+      kernel.killSwitch.halt();
+      for (const [n, copy] of [[7, false], [8, true]] as const) device.event("chat.rewind", { ...name(1), text: "and dill", new: copy, mid: id(n) });
+      await vi.waitFor(() => expect(errors()).toHaveLength(5));
+      expect(errors().slice(3).map((e) => e[2])).toEqual(Array(2).fill("KOS is halted: resume it, then try again."));
+      kernel.killSwitch.resume();
+      // Nor does it reach a chat that is not the panel's.
+      device.event("chat.rewind", { ...name(1), chat: elsewhere, text: "and dill", mid: id(9) });
+      await vi.waitFor(() => expect(errors()).toHaveLength(6));
+      expect(errors()[5]).toEqual([id(9), "and dill", GONE, true]);
+      expect(said(a)).toEqual(["plant basil", "and mint", "and thyme"]);
+      expect(kernel.conversations.list(kernel.profile.ownerId).filter((c) => c.channel === surface.on)).toHaveLength(2);
+    });
+
+    it("one that waits is taken back once, and one KOS took in is not", async () => {
+      const { device, said, standing, kernel, hold, a } = await begun();
+      const answers = () => device.calls.filter((c) => c.method === "chat.unqueued").map((c) => c.params);
+      let go = (): void => undefined;
+      hold.set("and thyme", new Promise((r) => (go = r)));
+      device.event("chat.send", { chat: a, text: "and thyme", mid: id(3) });
+      await vi.waitFor(() => expect(standing(3)).toBe("running"), { timeout: 5_000 });
+      device.event("chat.send", { chat: a, text: "and sage", mid: id(4) });
+      await vi.waitFor(() => expect(kernel.pending.forConversation(a)).toHaveLength(1), { timeout: 5_000 });
+      kernel.pending.edit(kernel.pending.forConversation(a)[0]!.id, "and red sage");
+      for (const n of [4, 4, 3]) device.event("chat.unqueue", { chat: a, mid: id(n) });
+      await vi.waitFor(() => expect(answers()).toHaveLength(3));
+      expect(answers()).toEqual([
+        { chat: a, mid: id(4), taken: true, text: "and red sage" },
+        { chat: a, mid: id(4), taken: true },
+        { chat: a, mid: id(3), taken: false, standing: "running" },
+      ]);
+      go();
+      await vi.waitFor(() => expect(standing(3)).toBe("answered"), { timeout: 5_000 });
+      await vi.waitFor(() => expect(kernel.laneDepth(a)).toBe(0));
+      expect([said(a), standing(4)]).toEqual([["plant basil", "and mint", "and thyme"], "dropped"]);
+      expect(device.calls.some((c) => c.params["story"] === "-# dropped")).toBe(false);
     });
   });
 }

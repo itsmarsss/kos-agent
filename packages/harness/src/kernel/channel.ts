@@ -98,7 +98,18 @@ export function connectChannel(
     handleTurn: async (ctx) => {
       // The kernel owns conversation resolution and the /new, /chats, /switch
       // verbs, so every adapter behaves the same without implementing any of it.
-      const turn = (): ReturnType<Kernel["handleChannelTurn"]> => kernel.handleChannelTurn({
+      const { rewind, conversationId } = ctx;
+      const turn = (): ReturnType<Kernel["handleChannelTurn"]> => rewind && conversationId !== undefined ? kernel.rewindFrom({
+        conversationId,
+        channel: ctx.channel,
+        rewind,
+        text: ctx.text,
+        ...(ctx.context ? { context: ctx.context } : {}),
+        ...(ctx.contextRides ? { contextRides: true } : {}),
+        ...(ctx.contextTaint ? { contextTaint: ctx.contextTaint } : {}),
+        ...(ctx.mid !== undefined ? { mid: ctx.mid } : {}),
+        ...(adapter.takesBack ? { takesBack: true } : {}),
+      }) : kernel.handleChannelTurn({
         text: ctx.text,
         userId: ctx.userId,
         channel: ctx.channel,

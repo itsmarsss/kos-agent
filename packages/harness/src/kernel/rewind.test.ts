@@ -283,6 +283,22 @@ describe.each(["api", "sdk"] as const)("a chat's history changed, on the %s engi
     expect(spoken()).toEqual([SUMMARY, "and chives", "answer 5"]);
   });
 
+  it("says a command as words, in place and in a copy, and makes no copy while KOS is halted", async () => {
+    await say("plant basil");
+    const chats = (): number => kernel.conversations.list(kernel.profile.ownerId).length;
+    const made = chats();
+    const rewind = (body: object): Promise<ApiResponse> => handleApiRequest(kernel, { method: "POST", path: "/api/conversations/rewind", body: { sessionId: chat, index: 0, ...body } });
+    for (const text of ["/clear", "/new"]) {
+      expect(await rewind({ text })).toMatchObject({ status: 200, body: { conversationId: chat } });
+      expect([spoken()[0], sent.at(-1)!.words.includes(text), chats()]).toEqual([text, true, made]);
+    }
+    const copy = (await rewind({ text: "/stop", forkTitle: "" })).body as { conversationId: string };
+    expect([spoken(copy.conversationId)[0], spoken()[0], chats()]).toEqual(["/stop", "/new", made + 1]);
+    kernel.killSwitch.halt();
+    expect(await rewind({ text: "plant dill", forkTitle: "" })).toMatchObject({ status: 400, body: { error: "KOS is halted: resume it, then try again." } });
+    expect(chats()).toBe(made + 1);
+  });
+
   it("carries on after a decision nobody waited for with the tools of the turn that asked", async () => {
     const ownerId = kernel.profile.ownerId;
     const decide = async (asks: object[], how: "approve" | "deny"): Promise<string[]> => {

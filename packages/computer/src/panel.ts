@@ -18,7 +18,7 @@ import {
   type TurnPresence,
   type UserMapping,
 } from "@kos/harness";
-import { ASK, askView, MESSAGE_WORDS, messageIdOf, messageKey, OTHER_WORDS, ownMessageId, parseChatMode, pickLabel, runningTail, stepAsked, stepEnd, stepMechanics, summarizeAction, TRUSTED_AGAIN, usesSecret, type ChatMode, type EngineChoice, type ModelPick, type HadMessage, type TaintSource } from "@kos/shared";
+import { ASK, askView, MESSAGE_WORDS, messageIdOf, messageKey, OTHER_WORDS, ownMessageId, parseChatMode, pickLabel, runningTail, stepAsked, stepEnd, stepMechanics, summarizeAction, TRUSTED_AGAIN, usesSecret, ownWords, type ChatMode, type OwnerLine, type EngineChoice, type ModelPick, type HadMessage, type TaintSource } from "@kos/shared";
 
 import { ArtifactReader, type PanelArtifacts } from "./artifacts.js";
 import { DashboardRelay, type PanelDashboard, type RelayScope } from "./dashboard.js";
@@ -110,6 +110,8 @@ export function enginePanelModels(choice: EngineChoice & { pick?: ModelPick }): 
 export interface PanelDeps {
   /** How a message KOS has stands, by the id it was sent with under who sent it; `as`, what is sent under it now, to tell whether it is the same. */
   standing?(mid: string, as?: SentAs): HadMessage | undefined;
+  /** Takes a waiting message back, by its id under who sent it: its words as they stand, or undefined where it does not wait any more, or had files. */
+  takeBack?(conversation: string, mid: string): string | undefined;
   /** The surface's current chat, without making one: what a device that has opened none yet is shown. */
   current(): PanelChat | undefined;
   /** That chat, made now if there is none yet: for a setting the owner gives before their first words. */
@@ -155,8 +157,11 @@ export interface PanelDeps {
   log?(line: string): void;
 }
 
-/** Whether the owner's words ask for a new chat: said aloud, they are words. */
-const startsNew = (msg: InboundMessage): boolean => !msg.spoken && parseChatCommand(msg.text)?.kind === "new";
+/** The command the owner's words are, if they are one: said aloud, or said again in an earlier message's place, they are words. */
+const commandIn = (msg: InboundMessage): ReturnType<typeof parseChatCommand> => (msg.spoken || msg.rewind ? null : parseChatCommand(msg.text));
+
+/** Whether the owner's words ask for a new chat. */
+const startsNew = (msg: InboundMessage): boolean => commandIn(msg)?.kind === "new";
 
 /** Why words, or a mode, are refused that name a chat this panel may not write to: never done in the chat shown instead. */
 const NO_SUCH_CHAT = "That chat is not here any more. Your words were not sent.";
@@ -185,6 +190,14 @@ const ARTIFACT_TIMEOUT_MS = 30_000;
  * end, and is forgotten as if it had ended.
  */
 const TURN_KEPT_MS = 25 * 60 * 60_000;
+
+/** The message a device names to have it said again: its number as chat.show gave it, and the time or the device's own id it was seen with, without which it may be another by now. */
+function namedLine(data: Record<string, unknown>, sender: string): OwnerLine | undefined {
+  const { line, at } = data;
+  const seen = messageIdOf(data["seen"]);
+  if (typeof line !== "number" || !Number.isInteger(line) || line < 0 || (typeof at !== "number" && seen === undefined)) return undefined;
+  return { index: line, ...(seen !== undefined ? { mid: messageKey(sender, seen) } : { at: at as number }) };
+}
 
 /** A turn running in the panel's chat, as the devices are told it. */
 interface Running {
@@ -262,6 +275,10 @@ export class DevicePanel implements ChannelAdapter {
   private readonly begun = new Map<string, string | Promise<string | undefined>>();
   /** Told what a /new made, by its message. */
   private readonly making = new WeakMap<InboundMessage, (chat: string | undefined) => void>();
+  /** Messages said again in a copy of their chat, by their ids: the device that asked, and the chat it left for it. */
+  private readonly copying = new Map<string, { device: string; from: string }>();
+  /** Messages a device took back while they waited: their end is told it already. */
+  private readonly takenBack = new Set<string>();
   /** The chat a /new made, by device, until that device has answered that it is shown. */
   private readonly unseen = new Map<string, string>();
   /** The words being given back on each device: the next wait for them, so they come in the order they were refused. */
@@ -530,12 +547,12 @@ export class DevicePanel implements ChannelAdapter {
     this.took(device, msg.id);
     let chat = msg.conversationId;
     const chatOf = (): string | undefined => (chat ??= this.on(device)?.id);
-    const named = msg.id !== undefined ? { mid: msg.id } : {};
+    // An earlier message said again as it was has no words of its own.
+    const named = { ...(msg.rewind?.retry ? {} : { said: msg.text }), ...(msg.id !== undefined ? { mid: msg.id } : {}) };
     // Each says which of the owner's messages it is about: two can be on the go at once, one running and one said meanwhile.
-    const status = (params: Record<string, unknown>): Promise<boolean> => this.tell(device, "chat.status", this.statusOf(chatOf(), { said: msg.text, ...named, ...params }));
+    const status = (params: Record<string, unknown>): Promise<boolean> => this.tell(device, "chat.status", this.statusOf(chatOf(), { ...named, ...params }));
     // Taken: the panel stops waiting to hear that anyone has its words. A command is never in the chat's words, and says so.
-    // Words a device heard are never a command, whatever they begin with.
-    const command = !msg.spoken && Boolean(parseChatCommand(msg.text));
+    const command = commandIn(msg) !== null;
     await status({ taken: true, command });
     // A command's answer is shown in the chat the device is in once it has run: /new and /switch move it, and the chat
     // they were said in is the one left. A turn's answer is its own chat's, never drawn over one the owner moved to.
@@ -550,10 +567,11 @@ export class DevicePanel implements ChannelAdapter {
     return {
       live: true,
       update: async (story, extra) => {
+        if (msg.id !== undefined && this.takenBack.delete(messageKey(this.keyOf(device), msg.id))) return;
         const from = extra?.from ? { from: extra.from } : {};
         // A device from before stories had names would draw another's words as KOS's: it waits for the answer, which is named.
         if (extra?.from && !this.hub?.takesStoryPieces(device)) return;
-        this.teller.tell(device, sent, () => story, (told) => this.tell(device, "chat.status", this.statusOf(chatOf(), { said: msg.text, ...named, ...from, ...told })), extra?.now === true);
+        this.teller.tell(device, sent, () => story, (told) => this.tell(device, "chat.status", this.statusOf(chatOf(), { ...named, ...from, ...told })), extra?.now === true);
       },
       close: () => {
         over();
@@ -569,6 +587,7 @@ export class DevicePanel implements ChannelAdapter {
           return this.stand(device, { [msg.id!]: had });
         }
         const to = reply.conversationId ?? this.deps.current()?.id;
+        if (msg.rewind?.copy) chat = to;
         const moved = command && to !== undefined && to !== from;
         if (moved) {
           this.move(device, to);
@@ -587,8 +606,11 @@ export class DevicePanel implements ChannelAdapter {
       // Their chat gone, the one the device goes to is shown first, for the words to come back to its box.
       fail: async (message, unread, gone) => {
         over();
+        const had = msg.id === undefined ? undefined : this.standingOf(device, msg.id);
+        if (msg.rewind && !gone && unread === undefined && had?.standing === "notrun") return this.refuse(device, msg, message);
+        if (msg.rewind?.copy) chat = had?.chat ?? chat;
         if (gone || unread !== undefined) {
-          return this.giveBack(device, { chat: chatOf() ?? null, said: msg.text, ...named, error: gone ? message : MESSAGE_WORDS.unsent, ...(unread === undefined || (gone && unread === msg.text) ? {} : { unread }), ...(gone ? { gone } : {}) });
+          return this.giveBack(device, { chat: chatOf() ?? null, said: msg.text, ...(msg.id !== undefined ? { mid: msg.id } : {}), error: gone ? message : MESSAGE_WORDS.unsent, ...(unread === undefined || (gone && unread === msg.text) ? {} : { unread }), ...(gone ? { gone } : {}) });
         }
         await status({ story: null, error: message });
         await this.showFor(ended(), device);
@@ -608,6 +630,7 @@ export class DevicePanel implements ChannelAdapter {
     const id = event.conversationId;
     if (event.kind === "turn-end") return this.turnEnded(id);
     if (event.kind === "renamed") return this.renamed(id);
+    if (event.kind === "rewound") return void this.wentBack(id, event.mid);
     const there = this.showing(id);
     if (event.kind === "turn-start") {
       this.forgetLost();
@@ -617,7 +640,7 @@ export class DevicePanel implements ChannelAdapter {
       if (!there.length && !(this.deps.chats?.() ?? []).some((c) => c.id === id)) return;
       // KOS's own words to itself (a repair it asked for) are never drawn as the owner's.
       const said = event.origin?.from?.kind === "kos" ? undefined : event.said;
-      const running: Running = { conversation: id, narrator: new TurnNarrator(), since: event.at ?? Date.now(), frames: [], ...(said ? { said } : {}), ...(event.mid !== undefined ? { mid: event.mid } : {}), ...(speaker ? { speaker } : {}) };
+      const running: Running = { conversation: id, narrator: new TurnNarrator(), since: event.at ?? Date.now(), frames: [], ...(said ? { said } : {}), ...(event.mid !== undefined ? { mid: event.mid } : {}), ...(speaker && !this.copying.has(event.mid ?? "") ? { speaker } : {}) };
       this.runs.set(id, running);
       if (!there.length) return;
       // The first chat, made for these words: shown as its turn starts, so what the turn asks for is asked where they were said.
@@ -637,6 +660,38 @@ export class DevicePanel implements ChannelAdapter {
       return;
     }
     if (running.narrator.take(event) && there.length) this.narrate(running, event.kind !== "delta");
+  }
+
+  /**
+   * A chat that went back to an earlier message, now said again there: shown
+   * so to every device in it, its turn's story after. A copy is shown to the
+   * device that asked for it, if the owner has not left for a third chat.
+   */
+  private async wentBack(id: string, mid: string | undefined): Promise<void> {
+    const copy = mid === undefined ? undefined : this.copying.get(mid);
+    if (!copy) return void (await Promise.all(this.showing(id).map((d) => this.redraw(d))));
+    this.copying.delete(mid!);
+    const chats = this.deps.chats?.() ?? [];
+    if (this.on(copy.device)?.id === copy.from) {
+      this.move(copy.device, id);
+      await this.opened(copy.device);
+    }
+    for (const d of this.online()) void this.tell(d, "chat.chats", { chats, current: this.on(d)?.id ?? null });
+  }
+
+  /** The chat a device shows as it stands, and the turn running in it. */
+  private async redraw(device: string): Promise<void> {
+    await this.show(device);
+    await this.soFar(device);
+  }
+
+  /** Said again it was not to be: the chat as it stands, then why, with the words the owner typed for it given back. One said again as it was has none: they are in the chat. */
+  private async refuse(device: string, msg: InboundMessage, why: string, gone = false): Promise<boolean> {
+    const chat = msg.conversationId ?? null;
+    const mid = msg.id!;
+    if (!gone && this.on(device)?.id === chat) await this.redraw(device);
+    if (!msg.rewind?.retry) return this.giveBack(device, { chat, said: msg.text, mid, error: why, ...(gone ? { gone } : {}) });
+    return this.tell(device, "chat.status", gone ? { chat, conversation: chat, held: false, gone, mid, error: why } : this.statusOf(chat ?? undefined, { mid, error: why }));
   }
 
   /** Who a device's messages are kept under, by their ids. */
@@ -833,6 +888,8 @@ export class DevicePanel implements ChannelAdapter {
       takesChat: true,
       // A message a device sends with an id is known by it from here on, and asked after with it.
       ids: true,
+      // One of the owner's messages may be said again (chat.rewind), and one that waits taken back (chat.unqueue).
+      rewind: true,
       mode: chat ? this.modeOf(chat.id) : ASK,
       // What a device from before modes reads.
       auto: chat ? this.modeOf(chat.id).mode === "auto" : false,
@@ -941,12 +998,9 @@ export class DevicePanel implements ChannelAdapter {
         const id = messageIdOf(data["mid"]);
         // Sent again, and KOS has it: said how it stands, its files not looked for, and nothing runs.
         const as: SentAs = { print: printOf(text, Array.isArray(data["files"]) ? data["files"] : []), ...(typeof data["chat"] === "string" ? { chat: data["chat"] } : {}) };
-        const had = id === undefined ? undefined : this.standingOf(device, id, as);
-        if (had?.other) return void this.giveBack(device, { chat: as.chat ?? null, said: text, mid: id!, error: OTHER_WORDS });
         // One that did not run runs when the owner sends it again themselves.
         const again = data["again"] === true;
-        if (had && !(again && had.standing === "notrun")) return void this.stand(device, { [id!]: had });
-        if (id !== undefined) this.taking.set(messageKey(this.keyOf(device), id), as);
+        if (id !== undefined && this.hadBefore(device, id, as, text, again)) return;
         const taken = this.inbox.take(device, data["files"]);
         const files = "refused" in taken ? [] : taken.files;
         if (!text && !files.length && !("refused" in taken)) return this.took(device, id);
@@ -995,6 +1049,12 @@ export class DevicePanel implements ChannelAdapter {
         else this.forChat(device, data["chat"], go);
         return;
       }
+      case "chat.rewind":
+        this.sayAgain(device, data);
+        return;
+      case "chat.unqueue":
+        this.unqueue(device, data);
+        return;
       case "chat.stop": {
         this.stops.set(device, (this.stops.get(device) ?? 0) + 1);
         // One it is still to be shown has nothing yet but what the owner said after New chat: that is stopped too.
@@ -1095,6 +1155,81 @@ export class DevicePanel implements ChannelAdapter {
       default:
         return;
     }
+  }
+
+  /** Whether KOS has a message by its id already: the device is told how it stands, and nothing runs. Else it is on its way from here on. */
+  private hadBefore(device: string, id: string, as: SentAs, said: string, again: boolean): boolean {
+    const had = this.standingOf(device, id, as);
+    if (had?.other) void this.giveBack(device, { chat: as.chat ?? null, said, mid: id, error: OTHER_WORDS });
+    else if (had && !(again && had.standing === "notrun")) this.stand(device, { [id]: had });
+    else {
+      this.taking.set(messageKey(this.keyOf(device), id), as);
+      return false;
+    }
+    return true;
+  }
+
+  /**
+   * The owner sends one of their messages again: other words in its place,
+   * the same, or either in a copy of the chat. It is a message like any,
+   * with an id of its own; the chat goes back as its turn begins, or is left
+   * as it is with why. What names no message, or has no id, asks nothing.
+   */
+  private sayAgain(device: string, data: Record<string, unknown>): void {
+    const id = messageIdOf(data["mid"]);
+    const line = namedLine(data, this.keyOf(device));
+    const chat = data["chat"];
+    if (id === undefined || !line || typeof chat !== "string") return;
+    const retry = typeof data["text"] !== "string";
+    const text = retry ? "" : (data["text"] as string).trim().slice(0, MAX_TEXT);
+    const copy = data["new"] === true;
+    const again = data["again"] === true;
+    const as: SentAs = { print: printOf(text, ["rewind", line.index, retry, copy]), chat };
+    if (this.hadBefore(device, id, as, text, again)) return;
+    const named = this.hub?.list().find((d) => d.id === device)?.name ?? device;
+    const taint = besideTaint(data["beside"]);
+    const msg: InboundMessage = {
+      channel: this.name,
+      senderId: device,
+      id,
+      print: as.print,
+      ...(again ? { again } : {}),
+      conversationId: chat,
+      text,
+      rewind: { line, ...(retry ? { retry } : {}), ...(copy ? { copy } : {}) },
+      context: this.place.beside(data["beside"], named),
+      contextRides: true,
+      ...(taint ? { contextTaint: taint } : {}),
+    };
+    this.pin(device, chat);
+    const there = this.chat(chat) !== undefined;
+    this.said(device, `chat.rewind of chat ${loggable(chat)}${there ? "" : ", refused"}: message ${line.index}, ${retry ? "as it was" : `${text.length} chars`}${copy ? ", in a copy" : ""}`);
+    if (!there) {
+      this.took(device, id);
+      return void this.refuse(device, msg, NO_SUCH_CHAT, true);
+    }
+    this.last = device;
+    this.lastBeside = data["beside"];
+    const key = messageKey(this.keyOf(device), id);
+    if (copy) this.copying.set(key, { device, from: chat });
+    void Promise.resolve(this.messages?.(msg)).finally(() => {
+      this.took(device, id);
+      this.copying.delete(key);
+    });
+  }
+
+  /** The owner takes back a message of theirs that waits: answered with its words, or that it is KOS's by now. One KOS never had, or dropped, is back already. */
+  private unqueue(device: string, data: Record<string, unknown>): void {
+    const mid = messageIdOf(data["mid"]);
+    const chat = data["chat"];
+    if (mid === undefined || typeof chat !== "string") return;
+    const key = messageKey(this.keyOf(device), mid);
+    const text = this.chat(chat) ? this.deps.takeBack?.(chat, key) : undefined;
+    if (text !== undefined) this.takenBack.add(key);
+    const standing = text === undefined ? this.standingOf(device, mid)?.standing : undefined;
+    const taken = standing === undefined || standing === "dropped";
+    this.said(device, `chat.unqueue in chat ${loggable(chat)}: ${taken ? "taken back" : standing}`);
+    void this.tell(device, "chat.unqueued", { chat, mid, taken, ...(text !== undefined ? { text } : {}), ...(taken ? {} : { standing }) });
   }
 
   /**
@@ -1262,6 +1397,7 @@ export class DevicePanel implements ChannelAdapter {
  */
 export function panelLines(events: ChatEvent[], max = SHOWN, sender = ""): PanelMessage[] {
   const out: PanelMessage[] = [];
+  let line = -1;
   for (const event of events) {
     switch (event.kind) {
       case "message": {
@@ -1274,9 +1410,11 @@ export function panelLines(events: ChatEvent[], max = SHOWN, sender = ""): Panel
           if (event.text) out.push({ role: "kos", text: event.text, ...at });
           break;
         }
+        line += 1;
         const files = event.attachments?.map((a) => a.name) ?? [];
+        const again = event.at !== undefined && ownWords(event.origin?.from) ? { line } : {};
         const mid = ownMessageId(sender, event.mid);
-        if (event.text || files.length) out.push({ role: "you", text: event.text, ...(mid !== undefined ? { mid } : {}), ...(files.length ? { files } : {}), ...(event.quote ? { quote: event.quote } : {}), ...at });
+        if (event.text || files.length) out.push({ role: "you", text: event.text, ...again, ...(mid !== undefined ? { mid } : {}), ...(files.length ? { files } : {}), ...(event.quote ? { quote: event.quote } : {}), ...at });
         break;
       }
       case "tool": {

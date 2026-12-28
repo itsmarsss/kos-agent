@@ -1,4 +1,4 @@
-import type { ActionHome, AskDetached, AskSecret, AskTargets, HadMessage, TaintSource } from "@kos/shared";
+import type { ActionHome, AskDetached, AskSecret, AskTargets, HadMessage, OwnerLine, TaintSource } from "@kos/shared";
 
 import type { Attachment } from "../kernel/attachments.js";
 import type { MessageRoom, Quote } from "../models/types.js";
@@ -63,6 +63,19 @@ export class StoppedUnreadError extends Error {
   ) {
     super(shut ? "Not sent: KOS was shut off before it read this." : "Not sent: Stop was pressed before KOS read this.");
   }
+}
+
+/** What was asked cannot be done now, and none of it was: its message says why to the owner who asked, as it stands. */
+export class RefusedError extends Error {
+  override name = "RefusedError";
+}
+
+/** One of the owner's messages sent again from a surface: the message's `text` in its place, or, with `retry`, its own words. */
+export interface SentAgain {
+  line: OwnerLine;
+  retry?: true;
+  /** Into a copy of the chat, which stays as it is. */
+  copy?: true;
 }
 
 /** A channel's name for a title, the way the layout names one: "My Garden" is my-garden. */
@@ -175,6 +188,8 @@ export interface InboundMessage {
   print?: string;
   /** The owner sent it again themselves: it runs if KOS has it as not run. */
   again?: boolean;
+  /** Not a new message but one of the chat's sent again: its words are words, never a command. */
+  rewind?: SentAgain;
   /** When it was sent, in ms: a late message older than LATE_RUN_MS is not run. */
   sentAt?: number;
   /** Read on return and too old to run: what each said, for one note to list. The rest of the message is the newest of them. */
