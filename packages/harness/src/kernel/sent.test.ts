@@ -9,6 +9,7 @@ import { InMemoryAdapter } from "../channels/memory.js";
 import type { ModelResponse } from "../models/types.js";
 import { openDatabase } from "../store/db.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
+import { ChatTaints } from "./chattaint.js";
 import { Kernel, RESTARTED } from "./kernel.js";
 import { printOf, SentMessages } from "./sent.js";
 import { handleApiRequest } from "./server.js";
@@ -256,8 +257,11 @@ describe("a message sent twice", () => {
     const first = send("first", A);
     await running();
     const [C, D] = ["cccccccc-0003", "dddddddd-0004"];
-    const more = [send("second", B), send("third", C), send("fourth", D)];
-    await expect.poll(() => kernel.pending.forConversation(chat).length).toBe(3);
+    const more: ReturnType<typeof send>[] = [];
+    for (const [text, id, how] of [["second", B, {}], ["third", C, { voice: true, duringSession: true }], ["fourth", D, {}]] as const) {
+      more.push(send(text, id, how));
+      await expect.poll(() => kernel.pending.forConversation(chat).length).toBe(more.length);
+    }
     const append = kernel.sessions.append.bind(kernel.sessions);
     let n = 0;
     const spy = vi.spyOn(kernel.sessions, "append").mockImplementation((...given) => {
@@ -271,6 +275,8 @@ describe("a message sent twice", () => {
     expect(asked[1]).not.toMatch(/third|"isError":true/);
     expect(kernel.pending.forConversation(chat).map((m) => m.text)).toEqual(["third", "fourth"]);
     expect(await standings(B, C, D)).toMatchObject({ [B]: { standing: "heard" }, [C]: { standing: "waiting" }, [D]: { standing: "waiting" } });
+    // Marked for them already, a step early.
+    expect(new ChatTaints(kernel.workspace.db).of(chat)).toMatchObject([{ kind: "speech" }]);
     steps = true;
     next();
     await running(3);
@@ -280,6 +286,33 @@ describe("a message sent twice", () => {
     next();
     await Promise.all([first, ...more]);
     expect(mine().map((e) => (e.kind === "message" ? e.text : ""))).toEqual(["first", "second", "third", "fourth"]);
+  });
+
+  it("lets a step stand where what taints the chat cannot be kept, and keeps those words waiting", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    steps = true;
+    const first = send("first", A);
+    await running();
+    const second = send("second", B, { voice: true, duringSession: true });
+    await expect.poll(() => kernel.pending.forConversation(chat).length).toBe(1);
+    const spy = vi.spyOn(ChatTaints.prototype, "add").mockImplementationOnce(() => {
+      throw new Error("database or disk is full");
+    });
+    steps = true;
+    next();
+    await running(2);
+    expect(asked[1]).not.toMatch(/second|"isError":true/);
+    expect(kernel.pending.forConversation(chat).map((m) => m.text)).toEqual(["second"]);
+    expect(mine()).toHaveLength(1);
+    next();
+    await running(3);
+    expect(asked[2]).toContain("second");
+    expect(new ChatTaints(kernel.workspace.db).of(chat)).toMatchObject([{ kind: "speech" }]);
+    spy.mockRestore();
+    steps = false;
+    next();
+    await Promise.all([first, second]);
+    expect(mine().map((e) => (e.kind === "message" ? e.text : ""))).toEqual(["first", "second"]);
   });
 
   it("keeps words a turn heard in the chat when that turn then fails", async () => {
