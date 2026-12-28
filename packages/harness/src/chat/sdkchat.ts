@@ -1,3 +1,4 @@
+import type { CallFate } from "@kos/shared";
 import { randomUUID } from "node:crypto";
 
 import {
@@ -77,6 +78,9 @@ export interface SdkToolCall {
   at?: number;
   /** What the model said before making it: narration, kept with the step rather than in the reply. */
   said?: string;
+  /** What the guard knew became of it, and the ask it left in the Inbox. */
+  fate?: CallFate;
+  pendingId?: number;
 }
 
 /** A call as the transcript stores it, in the shape the other engine writes: its use, then its result. */
@@ -99,6 +103,8 @@ export function sdkCallMessages(c: SdkToolCall): ModelMessage[] {
           content: c.result,
           ...(c.isError ? { isError: true } : {}),
           ...(c.heard ? { heard: c.heard } : {}),
+          ...(c.fate ? { fate: c.fate } : {}),
+          ...(c.pendingId !== undefined ? { pendingId: c.pendingId } : {}),
         },
       ],
     },
@@ -463,6 +469,8 @@ function serverFor(
           result: result.content,
           isError: result.isError === true,
           ...(result.heard ? { heard: result.heard } : {}),
+          ...(result.fate ? { fate: result.fate } : {}),
+          ...(result.pendingId !== undefined ? { pendingId: result.pendingId } : {}),
           ...(said ? { said } : {}),
         }, result.images ?? []);
         return {
@@ -870,7 +878,7 @@ async function runQueries(options: SdkChatOptions): Promise<SdkChatResult> {
       // What was said, and what was under way: the half a reply the owner
       // watched arrive, and each call still running, as stopped.
       words.say(streamed);
-      for (const [id, call] of running) calls.push({ id, ...call, result: STOPPED_RESULT, isError: true, at: Date.now() });
+      for (const [id, call] of running) calls.push({ id, ...call, result: STOPPED_RESULT, isError: true, fate: "ran", at: Date.now() });
       break;
     }
     if (!full || stopped) break;

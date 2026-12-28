@@ -2079,6 +2079,8 @@ export interface DecidedAction extends Omit<PendingAction, "args" | "summary"> {
   decidedVia?: string | null;
   /** The paired device it was pressed on, by id. */
   decidedDevice?: string | null;
+  /** Said yes to, and refused before its call ran. */
+  unrun?: true;
   asker?: string;
 }
 

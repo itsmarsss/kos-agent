@@ -343,6 +343,8 @@ export function parseQueuedApproval(result: string): string | null {
 /** How far one call got: `shown`, a reader sees its step; `ran`, it reached its tool; `taken`, the host was told what it came to; `fate`, why it did not run, when its ask says. */
 interface CallState {
   fate?: "asked" | "denied" | "lapsed";
+  /** The ask the owner said yes to for it. */
+  approved?: number;
   ran: boolean;
   shown?: boolean;
   taken?: boolean;
@@ -611,6 +613,8 @@ export class GuardedTools implements ToolBox {
 
   private async call(name: string, asked: Record<string, unknown>, started: CallState): Promise<ToolExecution> {
     const result: ToolExecution = { ...(await this.judged(name, asked, started)), fate: this.fateOf(started) };
+    // Said yes to, and stopped or refused short of its tool: on record so, or the yes would read as a run.
+    if (started.approved !== undefined && !started.ran) this.deps.approvals.markUnrun(started.approved);
     if (started.shown && !started.taken) keepSafely(`${name} did not run, and its step was not told`, () => this.deps.onNotRun?.(name, result));
     if (started.ran) this.noteOutcome(name, this.deps.registry.shaped(name, asked), result);
     return result;
@@ -1079,6 +1083,7 @@ export class GuardedTools implements ToolBox {
         const why = via === "changed" ? "its server changed the tool" : via === "off" ? "the owner turned the tool off" : undefined;
         return { content: why ? `${undone} It lapsed as ${why} while it waited: say so.` : undone, isError: false };
       }
+      started.approved = action.id;
       // Another call of this turn read outside text while the ask waited: judged again, as an ask no turn waits on is (decisions.ts).
       const refusedNow = taint.tainted && !taintedBefore ? await within(async () => registry.refusal(name, input)) : undefined;
       if (refusedNow) return refuse(refusedNow, input);

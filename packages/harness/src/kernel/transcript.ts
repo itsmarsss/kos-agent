@@ -302,31 +302,74 @@ export interface AskBecame {
   outcome: CallOutcome;
   /** What it answered, once it ran, and whether it failed. */
   run?: { result: string; isError: boolean };
+  /** Only that KOS went down before the run was on record: what the chat itself says of it is surer. */
+  lost?: true;
 }
 
-/** An ask, by its record and the audit of its run: nothing for one undecided, or approved and not known to have run. */
-export function askBecame(ask: Pick<PendingAction, "status" | "unrun">, run: AskBecame["run"]): AskBecame | "unknown" {
-  if (ask.status === "denied") return { outcome: "denied" };
-  if (ask.status === "expired") return { outcome: "lapsed" };
-  if (ask.status === "pending" || !run) return "unknown";
-  return { outcome: ask.unrun ? "not run" : "approved", run };
+/** Looks an ask up by its id and tool: "unknown" for one undecided or not known to have run, nothing for one not on record as this chat's. */
+export type AskRecords = (id: number, tool: string) => AskBecame | "unknown" | undefined;
+
+/** Said of a call the owner approved whose run KOS went down in. */
+export const LOST_RUN = "KOS stopped as this was to run, and how it ended is not known: it may have run. Look before asking for it again.";
+
+/** An ask, by its record and the audit of its run, which is read only where it says something: one said yes to that was not refused. */
+export function askBecame(ask: Pick<PendingAction, "status" | "unrun" | "decidedAt">, runOf: () => AskBecame["run"], bootedAt: number): AskBecame | "unknown" {
+  if (ask.status === "pending") return "unknown";
+  if (ask.status !== "approved") return { outcome: ask.status === "denied" ? "denied" : "lapsed" };
+  if (ask.unrun) return { outcome: "not run" };
+  const run = runOf();
+  if (run) return { outcome: "approved", run };
+  // Said yes to since KOS started: it runs now.
+  return (ask.decidedAt ?? 0) >= bootedAt ? "unknown" : { outcome: "approved", run: { result: LOST_RUN, isError: true }, lost: true };
 }
 
 /**
  * Each call left as an ask, told by that ask's record: the chat's own words
  * say it only once its last ask is decided, and never after a clear. An ask no
- * longer on record is what the chat says of it.
+ * longer on record is what the chat says of it. A yes runs one call, so where
+ * two were left as one ask ("Already queued"), the first alone ran.
  */
-export function withAsks(events: ChatEvent[], recordOf: (id: number, tool: string) => AskBecame | "unknown" | undefined): ChatEvent[] {
+export function withAsks(events: ChatEvent[], recordOf: AskRecords): ChatEvent[] {
+  const ran = new Set<string>();
   return events.map((e) => {
     if (e.kind !== "tool" || e.pendingId === undefined) return e;
+    const { outcome: said, isError: _failed, ...asked } = e;
     const became = recordOf(Number(e.pendingId), e.name);
-    if (!became) return e;
-    const { outcome: _said, isError: _failed, ...asked } = e;
     if (became === "unknown") return asked;
-    const { outcome, run } = became;
-    return { ...asked, outcome, ...(run ? { result: run.result.slice(0, MAX_RESULT), ...(run.isError ? { isError: true } : {}) } : {}) };
+    const outcome = became && !(became.lost && said) ? became.outcome : said;
+    if (outcome === "approved") {
+      if (ran.has(e.pendingId)) return asked;
+      ran.add(e.pendingId);
+    }
+    if (!became || (became.lost && said)) return e;
+    const { run } = became;
+    return { ...asked, outcome: became.outcome, ...(run ? { result: run.result.slice(0, MAX_RESULT), ...(run.isError ? { isError: true } : {}) } : {}) };
   });
+}
+
+/**
+ * Messages whose calls left as asks say themselves what became of each, for a
+ * copy of the chat, whose asks they are not. Its result's words stay as the
+ * model was given them; one still unknown stays asked for.
+ */
+export function withEnds(messages: ModelMessage[], recordOf: AskRecords): ModelMessage[] {
+  const tools = new Map<string, string>();
+  const ran = new Set<number>();
+  return messages.map((m) => ({
+    ...m,
+    content: m.content.map((b) => {
+      if (b.type === "tool_use") tools.set(b.id, b.name);
+      if (b.type !== "tool_result") return b;
+      const id = b.pendingId ?? (b.fate === undefined ? Number(parseQueuedApproval(typeof b.content === "string" ? b.content : "") ?? NaN) : NaN);
+      const became = Number.isNaN(id) ? undefined : recordOf(id, tools.get(b.toolUseId) ?? "");
+      if (!became || became === "unknown") return b;
+      const { pendingId: _theirs, isError: _asked, ...kept } = b;
+      if (became.outcome !== "approved") return { ...kept, fate: became.outcome };
+      if (ran.has(id)) return b;
+      ran.add(id);
+      return { ...kept, fate: "ran" as const, ...(became.run?.isError ? { isError: true } : {}) };
+    }),
+  }));
 }
 
 /**
