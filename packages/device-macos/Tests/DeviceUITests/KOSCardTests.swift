@@ -109,11 +109,13 @@ struct KOSCardTests {
       await withTaskCancellationHandler { await withCheckedContinuation { ended = $0 } } onCancel: { Task { @MainActor in cancelled = true } }
       return "No answer."
     }
-    let drawn = window(model, open: ["d1": .address], menu: "d1")
+    let drawn = window(model, open: ["d1": .address])
     try await settle()
     #expect(try #require(drawn.element("Change")).press())
     try await settle()
     #expect(ended != nil)
+    #expect(try #require(drawn.element("\(Self.host)'s actions")).press())
+    try await settle()
     #expect(try #require(drawn.element("Unpair")).press())
     try await settle()
     #expect(drawn.element(ConfirmWords.unpair(Self.host).words) != nil && drawn.element("KOS address") != nil)
