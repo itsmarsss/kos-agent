@@ -200,7 +200,7 @@ describe("runChatCommand", () => {
     expect(made).toMatchObject({ title: "Tiles", projectSlug: "kitchen" });
     // Untitled is named by its first message, like any chat.
     const bare = runChatCommand({ kind: "agent" }, ctx(orchestrator.id));
-    expect(conversations.get(bare.switchedTo!)?.title).toBe("New conversation");
+    expect(conversations.get(bare.switchedTo!)?.title).toBe("New chat");
 
     const loose = conversations.create({ userId: "owner", title: "Main" });
     const refused = runChatCommand({ kind: "agent" }, ctx(loose.id));

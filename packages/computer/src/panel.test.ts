@@ -846,9 +846,9 @@ describe("a Chrome's side panel", () => {
     await flush();
     // /new, said in a chat that has had a turn: KOS makes another, and the panel is shown that one with the command's answer.
     const made = await panel.acknowledge({ channel: "chrome", senderId: chrome.id, text: "/new" });
-    setChat({ id: "c2:owner", title: "New conversation" }, []);
-    await made.complete({ text: "Started 'New conversation'" });
-    expect(chrome.calls.at(-1)).toMatchObject({ method: "chat.show", params: { conversation: "c2:owner", title: "New conversation", messages: [], notice: { text: "Started 'New conversation'", said: "/new" } } });
+    setChat({ id: "c2:owner", title: "New chat" }, []);
+    await made.complete({ text: "Started 'New chat'" });
+    expect(chrome.calls.at(-1)).toMatchObject({ method: "chat.show", params: { conversation: "c2:owner", title: "New chat", messages: [], notice: { text: "Started 'New chat'", said: "/new" } } });
     // A turn that ends in the chat the owner left is not drawn over the one they are in.
     const turn = await panel.acknowledge({ channel: "chrome", senderId: chrome.id, text: "compare these" });
     setChat({ id: "c3:owner", title: "Another" }, []);

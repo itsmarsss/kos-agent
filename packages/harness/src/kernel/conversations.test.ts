@@ -22,11 +22,11 @@ describe("titleFromText", () => {
 
   it("never holds a key or an address, since a title goes everywhere", () => {
     expect(titleFromText("email jane@example.com my password is hunter2 please")).toBe("email my please");
-    expect(titleFromText("sk-ant-api03-abcdefghijklmnop")).toBe("New conversation");
+    expect(titleFromText("sk-ant-api03-abcdefghijklmnop")).toBe("New chat");
   });
 
   it("falls back for empty input", () => {
-    expect(titleFromText("   ")).toBe("New conversation");
+    expect(titleFromText("   ")).toBe("New chat");
   });
 });
 
@@ -85,6 +85,18 @@ describe("ConversationStore", () => {
     ws.db.exec(`ALTER TABLE conversations DROP COLUMN read_at`);
     const upgraded = new ConversationStore(ws.db, () => clock);
     expect(upgraded.get(made.id)?.readAt).toBe(made.updatedAt);
+  });
+
+  it("calls a chat with no name yet New chat, one from before that included, until its first words, and never renames one the owner called that", () => {
+    const old = store.create({ userId: "owner", title: "New conversation" });
+    const called = store.create({ userId: "owner" });
+    store.rename(called.id, "New conversation");
+    const named = store.create({ userId: "owner", title: "Garden" });
+    const upgraded = new ConversationStore(ws.db, () => clock);
+    expect([old, called, named].map((c) => upgraded.get(c.id)?.title)).toEqual(["New chat", "New conversation", "Garden"]);
+    upgraded.rename(called.id, "New chat");
+    for (const c of [old, called, named]) upgraded.touch(c.id, "plan the trip");
+    expect([old, called, named].map((c) => upgraded.get(c.id)?.title)).toEqual(["plan the trip", "New chat", "Garden"]);
   });
 
   it("gives a workspace from before settings had a version the column, every chat at 0, its rows kept", () => {

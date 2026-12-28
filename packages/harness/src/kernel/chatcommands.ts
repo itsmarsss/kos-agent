@@ -347,7 +347,7 @@ export function runChatCommand(
       const remaining = conversations.list(userId).filter((c) => ctx.within?.(c) ?? true);
       const next =
         remaining[0] ??
-        conversations.create({ userId, channel, title: "New conversation" });
+        conversations.create({ userId, channel });
       conversations.setActive(channel, userId, next.id);
       return {
         reply: `Archived “${current.title}”. Now on “${next.title}”.`,
