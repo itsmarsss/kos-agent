@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, ease, EmptyState, ExternalIcon, IconButton, itemClass, pageMove, spring, WeekStrip } from "@kos/kit";
+import { ChevronLeft, ChevronRight, Collapse, ease, EmptyState, ExternalIcon, IconButton, itemClass, pageMove, spring, WeekStrip } from "@kos/kit";
 import { addDays, agendaEntries, clampDay, clockOf, daysBetween, daysOf, dayWords, foldWords, isFold, itemsByDay, shownRuns, titleWords, todayIn, weekStart, type AgendaEntry, type CalendarFeed, type CalendarItem, type Day } from "@kos/shared/calendar";
 import { m } from "motion/react";
 import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
@@ -26,8 +26,18 @@ interface Read {
 }
 /** Each KOS's last answer, shown at once when its calendar is opened again. */
 const last = new Map<string, Read>();
+/** Only these KOS's are kept: an unpaired one's events go with it. */
+export function keepCalendars(ids: readonly string[]): void {
+  for (const id of last.keys()) if (!ids.includes(id)) last.delete(id);
+}
 
-export function Calendar({ kos, online, waiting, back }: { kos: KosState; online: boolean; waiting: boolean; back: () => void }): ReactElement {
+/** What is going on under the calendar that Stop ends: a session in this Chrome, or a microphone left open. */
+export interface AtWork {
+  words: string;
+  stop: () => void;
+}
+
+export function Calendar({ kos, online, waiting, atWork, back }: { kos: KosState; online: boolean; waiting: boolean; atWork: AtWork | undefined; back: () => void }): ReactElement {
   const [read, setRead] = useState(() => last.get(kos.id));
   const [failed, setFailed] = useState("");
   const [tries, setTries] = useState(0);
@@ -133,6 +143,14 @@ export function Calendar({ kos, online, waiting, back }: { kos: KosState; online
           <ChevronRight size={14} title="" />
         </button>
       )}
+      <Collapse open={atWork !== undefined}>
+        <div className="cal-pane-work" role="status">
+          <span>{atWork?.words}</span>
+          <button type="button" className="btn btn--sm btn--danger" onClick={() => atWork?.stop()}>
+            Stop
+          </button>
+        </div>
+      </Collapse>
     </m.section>
   );
 }

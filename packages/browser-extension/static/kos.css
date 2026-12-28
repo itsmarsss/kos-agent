@@ -285,6 +285,7 @@ body.side { width: auto; height: 100vh; padding: 0; overflow: hidden; }
 .cal-pane .cal-week-day[aria-pressed="true"] { color: var(--text); }
 .cal-pane .cal-week-day.is-today .cal-week-day-num { color: var(--accent); }
 .cal-pane-list { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 16px 16px; }
+.cal-pane-list > .empty-line { margin-top: 12px; }
 .cal-pane-note { display: flex; align-items: center; gap: 10px; margin: 10px 0 0; color: var(--warn); font-size: 12px; line-height: 1.45; }
 .cal-pane-note p { flex: 1; min-width: 0; margin: 0; overflow-wrap: anywhere; }
 .cal-pane-note .btn { flex: none; }
@@ -302,6 +303,7 @@ body.side { width: auto; height: 100vh; padding: 0; overflow: hidden; }
 .cal-pane-meta { color: var(--muted); font-size: 12px; line-height: 18px; }
 .cal-pane-more { padding: 2px 0 2px 68px; }
 .cal-pane-waiting { all: unset; display: flex; align-items: center; justify-content: center; gap: 4px; flex: none; box-sizing: border-box; min-height: 44px; border-top: 1px solid var(--line); background: var(--warn-dim); color: var(--warn); font-size: var(--text-base); font-weight: 600; cursor: pointer; }
+.cal-pane-work { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex: none; min-height: 44px; padding: 0 12px 0 16px; border-top: 1px solid var(--line); font-size: var(--text-base); }
 .cal-pane-waiting:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .switcher { position: absolute; z-index: 5; top: calc(100% - 4px); left: 12px; right: 12px; max-height: min(60vh, 420px); display: flex; flex-direction: column; padding: 3px; border-radius: var(--r-md); border: 1px solid var(--line-strong); background: var(--panel); box-shadow: var(--float); transform-origin: top center; }
 .switcher-list { overflow-y: auto; display: flex; flex-direction: column; }

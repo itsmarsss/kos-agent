@@ -1965,6 +1965,7 @@ async function pair(given: Pairing, name: string): Promise<void> {
   await Promise.all([savePairings(), saveSettings(), saveHeld()]);
   note(`paired with ${hostOf(next)}${replaced.length ? ", in place of the old pairing" : ""}`);
   await connect(next);
+  rechoose();
 }
 
 /** How long the KOS at an address just typed has to prove itself. */
@@ -2086,6 +2087,7 @@ async function unpair(id: string): Promise<void> {
   // Its key goes with it; the one key an older version shared goes once no pairing is left to use it.
   await forgetKeys(id, !pairings.length);
   note(`unpaired from ${p ? hostOf(p) : id}`);
+  rechoose();
   await badge();
 }
 
@@ -2272,6 +2274,11 @@ function choose(panel: Panel, id: string, conversation = ""): void {
   panel.port.postMessage({ type: "kos", id: panel.kos ?? null });
   tellEnded(panel);
   if (panel.kos) links.get(panel.kos)?.event("chat.open", {});
+}
+
+/** A panel whose KOS is paired here no more, or that had none, is given one there is. */
+function rechoose(): void {
+  for (const panel of panels) if (!(panel.kos && pairingOf(panel.kos))) choose(panel, "");
 }
 
 async function fromPanel(panel: Panel, message: Record<string, unknown>): Promise<void> {

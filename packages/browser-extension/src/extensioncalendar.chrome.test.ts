@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { addDays, instantOf, todayIn, weekStart, type CalendarItem } from "@kos/shared/calendar";
 
-import { READY, call, devtools, events, openPage, popup, startExtension, stopExtension, until } from "../test/extensionrig.js";
+import { READY, base, call, devtools, events, openPage, popup, startExtension, stopExtension, until } from "../test/extensionrig.js";
 
 /**
  * The calendar in the side panel, in a real Chrome against a KOS played
@@ -45,7 +45,7 @@ describe.skipIf(!READY)("the calendar in the side panel", () => {
       seen = await devtools.evaluate(page, `!!(${js})`).catch(() => false);
       if (!seen) await until(() => false, 50);
     }
-    expect(seen, js).toBe(true);
+    expect(seen, `${js}\n${String(await devtools.evaluate(page, "document.body.innerText").catch(() => ""))}`).toBe(true);
   };
   const press = (page: string, label: string): Promise<unknown> => devtools.evaluate(page, `void [...document.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") ?? b.innerText.trim()) === ${JSON.stringify(label)}).click()`);
   /** Pressed with the mouse itself, as the owner does: a press by script reads to Chrome as the keyboard's. */
@@ -154,5 +154,84 @@ describe.skipIf(!READY)("the calendar in the side panel", () => {
     await sees(panel, "document.querySelectorAll('.cal-pane-day').length === 3");
     expect(await ringed(panel)).toEqual(["Back to the chat", true]);
     await until(() => asks().length > before);
+  }, 40_000);
+
+  /** The calendar's own Stop: the box under it has one of its own, out of reach. */
+  const stop = (page: string): Promise<unknown> => devtools.evaluate(page, "void document.querySelector('.cal-pane-work button').click()");
+  const says = (message: Record<string, unknown>): Promise<unknown> => devtools.evaluate(popup, `chrome.runtime.sendMessage(${JSON.stringify(message)})`);
+
+  it("lets an unpaired KOS's events go, and draws none of one KOS's as another's", async () => {
+    const panel = await opened();
+    await answer(0, { status: 200, body: feed() });
+    await sees(panel, "document.querySelectorAll('.cal-pane-day').length === 3");
+    // Another KOS beside it, chosen with the calendar open: its own calendar, with nothing of the first's.
+    await says({ type: "pair", link: `kos-device://pair?url=${encodeURIComponent(base.replace("127.0.0.1", "localhost"))}&code=test-two`, name: "Test Chrome" });
+    await sees(panel, "document.querySelector('.kos-picker select')?.options.length === 2");
+    await devtools.evaluate(panel, "void (() => { const s = document.querySelector('.kos-picker select'); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(s, 'dev_two'); s.dispatchEvent(new Event('change', { bubbles: true })); })()");
+    await sees(panel, "!document.querySelector('.cal-pane') && !document.querySelector('.panel-chat').inert");
+    await press(panel, "Calendar");
+    await sees(panel, "document.querySelector('.cal-pane-host')?.innerText.startsWith('localhost')");
+    expect(await text(panel, ".cal-pane")).not.toContain("Dentist");
+    await says({ type: "unpair", id: "dev_two" });
+    await sees(panel, "!document.querySelector('.cal-pane') && !document.querySelector('.panel-chat').inert && !document.querySelector('.kos-picker')");
+    await call("chat.show", { conversation: "chrome:owner", title: "Trip plans", messages: [] });
+    await until(() => false, 500);
+
+    await press(panel, "Calendar");
+    await sees(panel, "document.querySelectorAll('.cal-pane-day').length === 3");
+    await says({ type: "unpair", id: "dev_test" });
+    await sees(panel, "!document.querySelector('.cal-pane') && !document.querySelector('.panel-chat').inert");
+    // Paired again, by the same id here: it is asked, and until it answers there is nothing to show.
+    await says({ type: "pair", link: `kos-device://pair?url=${encodeURIComponent(base)}&code=test-code`, name: "Test Chrome" });
+    await sees(panel, "[...document.querySelectorAll('button')].some((b) => b.getAttribute('aria-label') === 'Calendar' && !b.disabled)");
+    await press(panel, "Calendar");
+    await sees(panel, "document.querySelector('.cal-pane')");
+    expect(await text(panel, ".cal-pane-list")).not.toContain("Dentist");
+  }, 40_000);
+
+  it("keeps Stop a press away while KOS works this Chrome, whichever chat it is for, or the microphone is on", async () => {
+    const panel = await opened();
+    await answer(0, { status: 200, body: feed() });
+    expect(await devtools.evaluate(panel, "document.querySelector('.cal-pane-work')")).toBeNull();
+    await says({ type: "askFirst", id: "dev_test", on: false });
+    expect(await call("session.begin", { session: "s1", conversation: "another", task: "Compare the three quotes", requester: "Trips", minutes: 5 })).toMatchObject({ result: { granted: true } });
+    await sees(panel, "document.querySelector('.cal-pane-work span')?.innerText === 'KOS is using this Chrome'");
+    await until(() => false, 400);
+    await shoot(panel, "calendar-session");
+    await stop(panel);
+    await until(() => events.some((e) => e.name === "session.ended"));
+    expect(events.find((e) => e.name === "session.ended")?.data).toMatchObject({ session: "s1", reason: "owner" });
+    await sees(panel, "!document.querySelector('.cal-pane-work')");
+
+    // A recognizer and a microphone played in the panel, so the test needs no real one.
+    await press(panel, "Back to the chat");
+    await says({ type: "settings", patch: { chromeSpeech: true } });
+    await devtools.evaluate(panel, "void ((window.__speech = []), (window.webkitSpeechRecognition = class { constructor() { __speech.push(this); } start() {} stop() { this.onend?.(); } abort() { this.onend?.(); } }), (navigator.permissions.query = async () => ({ state: 'granted' })))");
+    for (const transcribe of [true, false]) {
+      expect(await call("chat.voice", { transcribe })).toMatchObject({ ok: true });
+      await until(() => false, 250);
+    }
+    await sees(panel, "!document.querySelector('.cal-pane') && document.querySelector('.composer-right > .send[data-main]')");
+    for (const handsFree of [true, false]) {
+      if (!handsFree) await press(panel, "Back to the chat");
+      await sees(panel, "!document.querySelector('.cal-pane')");
+      await devtools.evaluate(panel, "document.querySelector('.composer-right > .send[data-main]').click()");
+      if (handsFree) {
+        await sees(panel, "document.querySelector('.composer-right button[aria-label=Hands-free]')");
+        await press(panel, "Hands-free");
+      }
+      await sees(popup, "chrome.action.getBadgeText({}).then((t) => t === 'MIC')");
+      await press(panel, "Calendar");
+      // It is the chat's still, and goes on hearing: said here, and turned off here, with nothing sent.
+      await sees(panel, "document.querySelector('.cal-pane-work span')?.innerText === 'The microphone is on'");
+      expect(await devtools.evaluate(popup, "chrome.action.getBadgeText({})")).toBe("MIC");
+      await until(() => false, 400);
+      await shoot(panel, "calendar-mic");
+      if (!handsFree) await devtools.evaluate(panel, `void __speech.at(-1)?.onresult?.({ results: [[{ transcript: "book the hut" }]] })`);
+      await stop(panel);
+      await sees(popup, "chrome.action.getBadgeText({}).then((t) => t !== 'MIC')");
+      await sees(panel, "!document.querySelector('.cal-pane-work')");
+      expect(events.filter((e) => e.name === "chat.send")).toEqual([]);
+    }
   }, 40_000);
 });
