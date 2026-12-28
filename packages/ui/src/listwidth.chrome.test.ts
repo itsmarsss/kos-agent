@@ -2,8 +2,8 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { CHROME, underWay } from "./chromepage.js";
-import { type Box, GUTTER, ROOM, SHOTS, boxes, during, nameOf, near, open, page, press, rowTop, shoot, still } from "./listwidth.fixture.js";
+import { CHROME, leap } from "./chromepage.js";
+import { type Box, GUTTER, ROOM, SHOTS, boxes, nameOf, near, open, page, press, rowTop, shoot, still } from "./listwidth.fixture.js";
 
 /**
  * How wide a list page is, in a real Chrome: the dashboard as main.tsx draws
@@ -17,7 +17,7 @@ import { type Box, GUTTER, ROOM, SHOTS, boxes, during, nameOf, near, open, page,
  */
 
 
-const { raw, value, pass, until } = page;
+const { raw, value, pass, during, until } = page;
 
 /** Every page on the ListLayout: its name, its address, and how a row of it is opened (`n` from the top); Usage opens its rates, and a schedule a drawer. */
 const row = (n: number): string => `document.querySelectorAll(".list-col [data-row-main]")[${n}]`;
@@ -97,14 +97,13 @@ describe.skipIf(!CHROME)("How wide a list page is, in a real Chrome", () => {
       const at = p.name === "projects" ? 9 : 6;
       const id = await nameOf(p.opens!(at));
       const from = await rowTop(id);
-      const read = `[document.querySelector(".list-col").getBoundingClientRect().width, document.querySelector('.list-col [data-row-id=${JSON.stringify(id)}]').getBoundingClientRect().top, performance.now()]`;
-      const frames = await during<[number, number, number]>(`${p.opens!(at)}.click()`, read);
+      const read = `[document.querySelector(".list-col").getBoundingClientRect().width, document.querySelector('.list-col [data-row-id=${JSON.stringify(id)}]').getBoundingClientRect().top]`;
+      const frames = await during<[number, number]>(`${p.opens!(at)}.click()`, read);
       const widths = frames.map(([w]) => Math.round(w));
-      expect(new Set(widths).size, `${p.name}'s list moves`).toBeGreaterThan(3);
-      expect(underWay(frames.map(([w, , when]) => [w, when])), `how long ${p.name}'s list was on its way`).toBeGreaterThanOrEqual(50);
+      expect(leap(widths), `${p.name}'s list's longest step: ${widths.join()}`).toBeLessThan(0.25);
       expect([...widths].sort((a, b) => b - a), `${p.name}'s list only narrows`).toEqual(widths);
       for (const [, top] of frames) expect(Math.abs(top - from), `${p.name}'s row moved to ${top} from ${from}`).toBeLessThanOrEqual(1.5);
-      const other = await during<[number, number, number]>(`${p.opens!(at + 1)}.click()`, read);
+      const other = await during<[number, number]>(`${p.opens!(at + 1)}.click()`, read);
       expect(new Set(other.map(([w]) => Math.round(w))).size, `${p.name}'s list at a swap`).toBe(1);
       expect(new Set(other.map(([, top]) => Math.round(top))).size, `${p.name}'s row at a swap`).toBe(1);
     }
@@ -115,9 +114,9 @@ describe.skipIf(!CHROME)("How wide a list page is, in a real Chrome", () => {
     try {
       await open(1512, "/runs");
       const width = `Math.round(document.querySelector(".list-col").getBoundingClientRect().width)`;
-      expect(new Set(await during<number>(`${row(2)}.click()`, width))).toEqual(new Set([880]));
+      expect(new Set((await during<number>(`${row(2)}.click()`, width)).slice(1))).toEqual(new Set([880]));
       const shut = await during<[number, number]>(`document.querySelector(".pane-head-close").click()`, `[${width}, document.querySelectorAll(".list-pane").length]`);
-      expect(new Set(shut.map(String))).toEqual(new Set(["1280,0"]));
+      expect(new Set(shut.slice(1).map(String))).toEqual(new Set(["1280,0"]));
     } finally {
       await raw("Emulation.setEmulatedMedia", { features: [] });
     }
@@ -294,20 +293,18 @@ describe.skipIf(!CHROME)("How wide a list page is, in a real Chrome", () => {
   it("keeps the pane until its room has shut, the toasts moving with it, never over it", async () => {
     await open(1512, "/runs");
     await value(`(() => { const t = document.querySelector(".kos-toasts") ?? document.body.appendChild(Object.assign(document.createElement("div"), { className: "kos-toasts" })); window.TOASTS = t; return true; })()`);
-    const read = `[Math.round(document.querySelector(".list-aside").getBoundingClientRect().width), document.querySelectorAll(".list-pane").length, TOASTS.getBoundingClientRect().right, document.querySelector(".list-aside").getBoundingClientRect().left, performance.now()]`;
+    const read = `[Math.round(document.querySelector(".list-aside").getBoundingClientRect().width), document.querySelectorAll(".list-pane").length, TOASTS.getBoundingClientRect().right, document.querySelector(".list-aside").getBoundingClientRect().left]`;
     const moves = { open: `${row(2)}.click()`, shut: `document.querySelector(".pane-head-close").click()` };
     for (const [name, act] of Object.entries(moves)) {
       const frames = await during<number[]>(act, read);
       const partly = frames.filter(([w]) => w! > 0 && w! < 400);
-      expect(partly.length, `${name}: the room by degrees`).toBeGreaterThan(3);
-      expect(partly.at(-1)![4]! - partly[0]![4]!, `${name}: how long the room took`).toBeGreaterThanOrEqual(50);
+      expect(leap(frames.map(([w]) => w!)), `${name}: the room's longest step: ${frames.map(([w]) => w).join()}`).toBeLessThan(0.25);
       for (const [w, panes, toast, room] of partly) {
         expect(panes, `${name}: the pane while its room is ${w}`).toBe(1);
         expect(toast! - room!, `${name}: the toasts over the pane's room at ${w}`).toBeLessThanOrEqual(24);
       }
       const rights = frames.map(([, , right]) => right!);
-      const steps = rights.slice(1).map((r, i) => Math.abs(r - rights[i]!));
-      expect(Math.max(...steps), `${name}: the toasts' longest step of ${Math.abs(rights.at(-1)! - rights[0]!)}`).toBeLessThan(200);
+      expect(leap(rights), `${name}: the toasts' longest step: ${rights.map(Math.round).join()}`).toBeLessThan(0.25);
       if (name === "open") expect(rights.at(-1)!).toBeLessThanOrEqual((await boxes()).pane!.left);
       else expect(frames.at(-1)!.slice(0, 2)).toEqual([0, 0]);
     }

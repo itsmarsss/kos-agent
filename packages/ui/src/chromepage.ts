@@ -22,14 +22,12 @@ const LOOK_MS = 10;
 export const pause = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
 /**
- * How long a move was seen under way, in ms, of what was read of it, each as
- * [where, when]: from the first to the last that is neither where it began
- * nor where it ended. Frames come as fast as they are drawn here, so how many
- * there were says nothing of how long it took.
+ * The longest step of a move, as a part of its whole way: 1 where it jumped,
+ * or went nowhere. Read of what `during` saw, whose steps are 10 ms each.
  */
-export function underWay(read: readonly (readonly [number, number])[]): number {
-  const between = read.filter(([where]) => Math.abs(where - read[0]![0]) > 0.5 && Math.abs(where - read.at(-1)![0]) > 0.5);
-  return between.length ? between.at(-1)![1] - between[0]![1] : 0;
+export function leap(way: readonly number[]): number {
+  const whole = Math.abs(way.at(-1)! - way[0]!);
+  return whole < 1 ? 1 : Math.max(...way.slice(1).map((at, i) => Math.abs(at - way[i]!))) / whole;
 }
 
 /** A stylesheet or SVG imported `?raw` is its text, as Vite gives it. */
@@ -69,6 +67,8 @@ export interface ChromePage {
   value<T>(expression: string): Promise<T>;
   /** At least `ms` of the page's own time gone by, and the page at rest after it: never for "soon after" (chrometime.ts). */
   pass(ms: number): Promise<void>;
+  /** What an expression is before `act` runs in the page, and at each 10 ms of what comes of it, to its end (chrometime.ts); `begun`, once that has started, if `act` alone does not say so. */
+  during<T>(act: string, expression: string, begun?: string): Promise<T[]>;
   /** Until an expression is true in the page; one that throws is not yet. */
   until(expression: string, what?: string): Promise<void>;
 }
@@ -96,6 +96,7 @@ export function chromePage(plan: PagePlan): ChromePage {
     raw,
     value,
     pass: (ms) => value(`window.__pass(${ms})`),
+    during: (act, expression, begun) => value(`window.__watch(() => { ${act}; }, () => (${expression})${begun ? `, () => !!(${begun})` : ""})`),
     base: () => `http://127.0.0.1:${(host!.address() as AddressInfo).port}`,
     async until(expression, what = expression) {
       for (const end = Date.now() + BOUND_MS; !(await value<boolean>(expression).catch(() => false)); await pause(LOOK_MS)) if (Date.now() >= end) throw new Error(`${what} did not happen`);

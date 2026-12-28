@@ -8,7 +8,11 @@
  * something still moves takes the clock 100 ms further. So it is right for
  * "has ended" and for "never comes", and wrong for what is done soon after
  * something, within a limit or while it moves, and for what the browser times
- * itself (its long press, its own Back): those wait in real time. Outside of it transitions and frames come as they really
+ * itself (its long press, its own Back): those wait in real time.
+ *
+ * A move itself is watched with `__watch(act, read)`: the clock stands still
+ * but for the 10 ms each frame takes it on, and what is animated with it, so
+ * what is read at each step is the same however late a frame is. Outside of it transitions and frames come as they really
  * do, so a test that watches a move sees it as it is.
  * Test-only: nothing in the dashboard imports it.
  */
@@ -18,11 +22,20 @@ function standInTime(at: number | null, alive: string): void {
   const REST_WITHIN_MS = 10_000;
   /** How far a frame on the way to rest takes what moves. */
   const STEP_MS = 100;
+  /** How far a frame takes a move that is watched, and how long nothing must be on its way for it to be over. */
+  const WATCH_MS = 10;
+  const OVER_MS = 400;
   const Real = Date;
   const real = { set: setTimeout.bind(window), clear: clearTimeout.bind(window), now: performance.now.bind(performance), frame: requestAnimationFrame.bind(window) };
   const opened = (at ?? Real.now()) - real.now();
   let ahead = 0;
-  const now = (): number => opened + real.now() + ahead;
+  /** The time a watched move is at. */
+  let stopped: number | null = null;
+  const now = (): number => stopped ?? opened + real.now() + ahead;
+  const advance = (ms: number): void => {
+    if (stopped === null) ahead += ms;
+    else stopped += ms;
+  };
   class Moved extends Real {
     constructor(...args: []) {
       if (args.length) super(...args);
@@ -35,7 +48,7 @@ function standInTime(at: number | null, alive: string): void {
   const waiting = new Map<number, { due: number; run: () => void; timer: number }>();
   let ids = 1_000_000_000;
   const arm = (id: number, due: number, run: () => void): void => {
-    waiting.set(id, { due, run, timer: Number(real.set(() => (waiting.delete(id), run()), Math.max(0, due - now()))) });
+    waiting.set(id, { due, run, timer: Number(real.set(() => stopped === null && (waiting.delete(id), run()), Math.max(0, due - now()))) });
   };
   const clear = (id?: number): void => {
     real.clear(waiting.get(Number(id))?.timer ?? id);
@@ -67,18 +80,22 @@ function standInTime(at: number | null, alive: string): void {
     if (one) moved = `${one.type} ${one.attributeName ?? ""} on ${root(one.target)}`;
   }).observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
   for (const name of ["scroll", "resize"]) addEventListener(name, (e) => (moved = `${name} of ${root(e.target as Node)}`), { capture: true, passive: true });
-  /** The animations under way that end, each run on by as much as the page's clock is. */
+  /** The animations under way that end. */
+  const going = (): Animation[] => document.getAnimations().filter((a) => (a.playState === "running" || a.pending) && a.effect?.getComputedTiming().endTime !== Infinity && !lives((a.effect as KeyframeEffect).target));
+  /** Each of them run on by as much as the page's clock is. */
   const animated = (): string => {
-    const all = document.getAnimations().filter((a) => (a.playState === "running" || a.pending) && a.effect?.getComputedTiming().endTime !== Infinity && !lives((a.effect as KeyframeEffect).target));
+    const all = going();
     for (const a of all) if (a.currentTime !== null) a.currentTime = Number(a.currentTime) + STEP_MS;
     return all[0] ? `an animation on ${root((all[0].effect as KeyframeEffect).target)}` : "";
   };
+  /** The next frame, drawn. */
+  const painted = (): Promise<void> => new Promise((r) => real.frame(() => real.set(() => r(undefined), 0)));
   /** Until nothing has moved for this many frames running. */
   const rest = async (frames: number): Promise<void> => {
     const end = real.now() + REST_WITHIN_MS;
     for (let still = 0; still < frames; ) {
       moved = "";
-      await new Promise((r) => real.frame(() => real.set(() => r(undefined), 0)));
+      await painted();
       const why = moved || animated() || (document.readyState === "complete" ? "" : "the page loading");
       still = why ? 0 : still + 1;
       if (why) ahead += STEP_MS;
@@ -92,14 +109,69 @@ function standInTime(at: number | null, alive: string): void {
       if (!next) break;
       const [id, { due, run }] = next;
       clear(id);
-      ahead += Math.max(0, due - now());
+      advance(Math.max(0, due - now()));
       run();
       // What it leads to is done, and drawn, before the next.
       await new Promise((r) => real.set(() => r(undefined), 0));
     }
-    ahead += Math.max(0, to - now());
+    advance(Math.max(0, to - now()));
   };
-  performance.now = () => real.now() + ahead;
+  /** What waits still goes off by the clock as it is now. */
+  const rearm = (): void => {
+    for (const [id, w] of [...waiting]) {
+      real.clear(w.timer);
+      arm(id, w.due, w.run);
+    }
+  };
+  /**
+   * What `read` gives before `act`, and in each frame of what comes of it,
+   * WATCH_MS apart by the page's clock, to where nothing is on its way any
+   * more. What does not come of `act` at once has `begun`: until then, or
+   * till something moves, the clock runs as it does.
+   */
+  const watch = async <T>(act: () => void, read: () => T, begun?: () => boolean): Promise<T[]> => {
+    await rest(2);
+    const seen = [read()];
+    const end = real.now() + REST_WITHIN_MS;
+    const at = new Map<Animation, number>();
+    if (!begun) stopped = now();
+    try {
+      act();
+      for (let still = 0; still < OVER_MS; ) {
+        await painted();
+        const all = going();
+        if (all.length || begun?.()) stopped ??= now();
+        for (const a of all) {
+          if (at.has(a)) continue;
+          // Taken on by hand from its start, and running all the while to who asks.
+          a.playbackRate = 0;
+          a.currentTime = 0;
+          at.set(a, 0);
+        }
+        seen.push(read());
+        for (const a of all) {
+          const next = at.get(a)! + WATCH_MS;
+          at.set(a, next);
+          if (next < Number(a.effect!.getComputedTiming().endTime)) a.currentTime = next;
+          else {
+            a.playbackRate = 1;
+            a.finish();
+          }
+        }
+        if (stopped !== null) {
+          await forward(WATCH_MS);
+          still = all.length ? 0 : still + WATCH_MS;
+        }
+        if (real.now() > end) throw new Error("what was watched did not come to an end");
+      }
+    } finally {
+      if (stopped !== null) ahead = stopped - opened - real.now();
+      stopped = null;
+      rearm();
+    }
+    return seen;
+  };
+  performance.now = () => now() - opened;
   // An animation is started at a time of performance.now's, and runs by the browser's own.
   const start = Object.getOwnPropertyDescriptor(Animation.prototype, "startTime")!;
   Object.defineProperty(Animation.prototype, "startTime", {
@@ -113,7 +185,7 @@ function standInTime(at: number | null, alive: string): void {
     },
   });
   Object.assign(window, {
-    requestAnimationFrame: (run: FrameRequestCallback) => real.frame((t) => run(t + ahead)),
+    requestAnimationFrame: (run: FrameRequestCallback) => real.frame((t) => run(stopped === null ? t + ahead : now() - opened)),
     Date: Moved,
     setTimeout: set,
     clearTimeout: clear,
@@ -124,13 +196,10 @@ function standInTime(at: number | null, alive: string): void {
       await rest(2);
       await forward(ms);
       await rest(3);
-      // What waits still goes off by the clock as it is now.
-      for (const [id, w] of [...waiting]) {
-        real.clear(w.timer);
-        arm(id, w.due, w.run);
-      }
+      rearm();
       return true;
     },
+    __watch: watch,
   });
 }
 
