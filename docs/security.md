@@ -1350,6 +1350,7 @@ The dashboard installed on a phone (docs/pwa.md), and what it adds:
 | Dec 28 | `/clear` while a turn works | M | It dropped the chat's marks, and the turn then wrote what it had read into the cleared chat, unmarked. | Refused while the chat works, waits on the owner or has a message waiting. Tested. |
 | Dec 28 | heard words asked again | M | Words heard while KOS worked a device were asked again as plain spoken ones: in a chat trusted again they read as the owner's own. | They go as they were heard, and mark the turn. Tested. |
 | Dec 28 | a quote asked again | L | The passage was left out, and with it its taint. | It goes along and marks the turn as at first. Tested. |
+| Dec 28 | a retry in KOS's own thread | M | It ran without that thread's scope: with the tools of a plain chat, more than twice as many, and without its own. The same in a project's. | A message asked again there is run with what a first one is; a guest's or a schedule's gets none of it. Tested. |
 
 ## The Secrets page
 
