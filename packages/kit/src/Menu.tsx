@@ -42,6 +42,8 @@ export interface MenuProps {
   clear?: RefObject<HTMLElement | null>;
   /** Or a point (a right click, a selected row): the menu's corner goes there. */
   at?: { x: number; y: number };
+  /** With a point, the box that was pressed there: the menu hangs from that as it stood, and a press on it shuts the menu as one anywhere else does. */
+  over?: DOMRect;
   side?: MenuSide;
   /** Which edges line up: the anchor's start with the menu's, or its end with the menu's. */
   align?: "start" | "end";
@@ -131,11 +133,11 @@ export function menuPlace(box: { width: number; height: number }, anchor: DOMRec
  * hangs by (any, at a point) or a resize shuts it.
  * Taller than the window, it is as tall as the window and scrolls (`MenuMore`).
  */
-export function Menu({ open, onClose, label, anchor, clear, at, side = "below", align = "end", head, items = [], children, className }: MenuProps): ReactElement {
+export function Menu({ open, onClose, label, anchor, clear, at, over, side = "below", align = "end", head, items = [], children, className }: MenuProps): ReactElement {
   return createPortal(
     <AnimatePresence>
       {open && (
-        <MenuBox onClose={onClose} label={label} anchor={anchor} clear={clear} at={at} side={side} align={align} head={head} items={items} className={className}>
+        <MenuBox onClose={onClose} label={label} anchor={anchor} clear={clear} at={at} over={over} side={side} align={align} head={head} items={items} className={className}>
           {children}
         </MenuBox>
       )}
@@ -144,7 +146,7 @@ export function Menu({ open, onClose, label, anchor, clear, at, side = "below", 
   );
 }
 
-function MenuBox({ onClose, label, anchor, clear, at, side, align, head, items, children, className }: Required<Pick<MenuProps, "onClose" | "label" | "side" | "align" | "items">> & Pick<MenuProps, "anchor" | "clear" | "at" | "head" | "children" | "className">): ReactElement {
+function MenuBox({ onClose, label, anchor, clear, at, over, side, align, head, items, children, className }: Required<Pick<MenuProps, "onClose" | "label" | "side" | "align" | "items">> & Pick<MenuProps, "anchor" | "clear" | "at" | "over" | "head" | "children" | "className">): ReactElement {
   const box = useRef<HTMLDivElement>(null);
   const [spot, setSpot] = useState<{ left: number; top: number; origin: string } | null>(null);
   /** The presses down as it opened at a point: the long press that drew it under a finger, and any finger beside it. */
@@ -190,7 +192,7 @@ function MenuBox({ onClose, label, anchor, clear, at, side, align, head, items, 
     if (!el) return;
     const by = anchor?.current?.getBoundingClientRect() ?? null;
     const off = clear?.current?.getBoundingClientRect();
-    setSpot(menuPlace({ width: el.offsetWidth, height: el.offsetHeight }, by && (off ?? by), at, side, align));
+    setSpot(menuPlace({ width: el.offsetWidth, height: el.offsetHeight }, over ?? (by && (off ?? by)), at, side, align));
   }, [at?.x, at?.y]);
   // Once placed (hidden until then, and a hidden row takes no focus), the focus goes to its first row.
   const placed = spot !== null;

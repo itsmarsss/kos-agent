@@ -38,6 +38,8 @@ export function useAttachments(chat: string, all: ChatFiles): {
   add: (list: FileList | null) => Promise<void>;
   remove: (index: number) => void;
   clear: () => void;
+  /** These, in place of what is there. */
+  put: (files: Attachment[], to?: string) => void;
   /** Put back what a send that failed carried, in the chat it was for, unless something new is in its box by then. */
   restore: (sent: Attachment[], to?: string) => void;
   /** Take those out again: KOS had them after all. */
@@ -59,6 +61,7 @@ export function useAttachments(chat: string, all: ChatFiles): {
     },
     remove: (index) => setFiles((f) => f.filter((_, i) => i !== index)),
     clear: () => setFiles(() => []),
+    put: (files, to) => setFiles(() => files, to),
     restore: (sent, to) => setFiles((f) => (f.length ? f : sent), to),
     withdraw: (sent, from) => setFiles((f) => f.filter((file) => !sent.includes(file)), from),
   };

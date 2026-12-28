@@ -5,7 +5,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 
 import { api, HttpError, UnreadError, type AgentInfo, type ChatEvent, type Conversation } from "./api.js";
 import { chatHand, chatKept } from "./chatkept.js";
-import { chatDrafts, chatFiles, lapse, chatLapsed, chatPage, chatRewords, chatRowWords, chatSecrets, ChatsPage, chatUnsent } from "./ChatsPage.js";
+import { chatDrafts, chatFiles, lapse, chatLapsed, chatEdits, chatPage, chatRowWords, chatSecrets, ChatsPage, chatUnsent } from "./ChatsPage.js";
 import { clearToasts, ToastHost } from "@kos/kit";
 import { type HadMessage, MESSAGE_WORDS } from "@kos/shared";
 import { clearProgress, seedProgress, type ProgressEvent } from "./progress.js";
@@ -59,7 +59,7 @@ afterEach(() => {
   chatSecrets.clear();
   chatUnsent.clear();
   chatLapsed.clear();
-  chatRewords.clear();
+  chatEdits.clear();
   chatKept.clear();
   resetReach();
   vi.restoreAllMocks();
@@ -87,6 +87,18 @@ function pageOf(activeId: string | null = "c1", conversations: Conversation[] = 
   );
 }
 
+/** A message's menu, opened from the mark beside it, and one of its entries pressed. */
+async function menuOf(words: string): Promise<HTMLElement> {
+  fireEvent.click((await screen.findAllByRole("button", { name: new RegExp(`^More for your message “${words}`) }))[0]!);
+  return screen.findByRole("menu", { name: /^More for / });
+}
+async function press(words: string, entry: string): Promise<void> {
+  fireEvent.click(within(await menuOf(words)).getByRole("menuitem", { name: entry }));
+}
+const theBox = (chat = "Garden"): HTMLTextAreaElement => screen.getByRole("textbox", { name: `Message ${chat}` }) as HTMLTextAreaElement;
+const typeOver = (words: string): boolean => fireEvent.change(theBox(), { target: { value: words } });
+const enter = (): Promise<void> => act(async () => void fireEvent.keyDown(theBox(), { key: "Enter" }));
+
 function page(activeId: string | null = "c1", conversations: Conversation[] = [chat]): ReturnType<typeof render> {
   return render(pageOf(activeId, conversations));
 }
@@ -100,7 +112,7 @@ describe("the chat, heard", () => {
     await within(log).findByText("Here is a plan.");
     const yours = within(log).getByRole("article", { name: /^You said, / });
     const reply = within(log).getByRole("article", { name: /^KOS said, / });
-    expect(within(yours).getByRole("button", { name: /^Edit your message “Plan the weekend”, / })).toBeTruthy();
+    expect(within(yours).getByRole("button", { name: /^More for your message “Plan the weekend”, / })).toBeTruthy();
     expect(within(reply).getByRole("button", { name: /^Copy KOS's reply “Here is a plan.”, / })).toBeTruthy();
     expect(within(reply).queryByRole("button", { name: /^Copy$/ })).toBeNull();
   });
@@ -130,7 +142,7 @@ describe("a long chat", () => {
     serve(() => ({ events: [you("Message 9", 3), kos("New.", 4)], earlier: 6, ownerAbove: 3 }));
     const rewind = vi.spyOn(api, "rewind").mockResolvedValue({ reply: "", conversationId: "c1" });
     page();
-    fireEvent.click(await screen.findByRole("button", { name: /^Retry your message “[^”]+”, / }));
+    await press("Message 9", "Retry");
     await waitFor(() => expect(rewind).toHaveBeenCalledWith("c1", { index: 3, at: at(3) }, {}));
   });
 
@@ -141,8 +153,9 @@ describe("a long chat", () => {
     const log = await screen.findByRole("log");
     await within(log).findByText("New words");
     const old = within(log).getAllByRole("article", { name: /^You said/ })[0]!;
-    expect(within(old).queryByRole("button", { name: /^Retry/ })).toBeNull();
-    fireEvent.click(within(log).getByRole("button", { name: /^Retry your message “[^”]+”, / }));
+    expect(within(old).queryByRole("button", { name: /^More/ })).toBeNull();
+    expect(within(old).getByRole("button", { name: /^Copy/ })).toBeTruthy();
+    await press("New words", "Retry");
     await waitFor(() => expect(rewind).toHaveBeenCalledWith("c1", { index: 0, at: at(4) }, {}));
   });
 });
@@ -151,14 +164,21 @@ describe("a message changed or asked again", () => {
   const WORKING = "This chat is working: stop it or wait, then try again.";
   const asked = [you("Plan the weekend", 1), kos("Here is a plan.", 2), you("And Monday", 3), kos("Rest.", 4)];
 
-  it("is not offered while the chat works or waits on the owner; a copy is", async () => {
+  it("is offered on the last as it stands, on an earlier one in a new chat, and not at all while the chat works or waits on the owner", async () => {
     serve(() => ({ events: asked }));
+    const items = (menu: HTMLElement): (string | null)[] => within(menu).getAllByRole("menuitem").map((i) => i.textContent);
+    page();
+    expect(items(await menuOf("And Monday"))).toEqual(["Copy", "Edit", "Retry"]);
+    cleanup();
+    page();
+    expect(items(await menuOf("Plan the weekend"))).toEqual(["Copy", "Edit in new chat"]);
+    cleanup();
     for (const activity of ["working", "needs-you"] as const) {
       page("c1", [{ ...chat, activity }]);
       const log = await screen.findByRole("log");
       await within(log).findByText("Rest.");
-      expect(within(log).queryAllByRole("button", { name: /^(Edit|Retry) your message/ })).toEqual([]);
-      expect(within(log).getAllByRole("button", { name: /^Fork from your message/ })).toHaveLength(2);
+      expect(within(log).queryAllByRole("button", { name: /^More/ })).toEqual([]);
+      expect(within(log).getAllByRole("button", { name: /^Copy your message/ })).toHaveLength(2);
       cleanup();
     }
   });
@@ -167,11 +187,89 @@ describe("a message changed or asked again", () => {
     serve(() => ({ events: asked }));
     vi.spyOn(api, "rewind").mockRejectedValue(new Error(WORKING));
     page();
-    fireEvent.click((await screen.findAllByRole("button", { name: /^Retry your message/ }))[0]!);
+    await press("And Monday", "Retry");
     const said = await screen.findByText(WORKING);
     const log = screen.getByRole("log");
     expect(log.contains(said)).toBe(false);
     await waitFor(() => expect(within(log).getAllByRole("article")).toHaveLength(4));
+  });
+
+  it("is edited in the box, the draft there kept and given back once it is sent or let go", async () => {
+    serve(() => ({ events: asked }));
+    const rewind = vi.spyOn(api, "rewind").mockResolvedValue({ reply: "", conversationId: "c1" });
+    page();
+    await screen.findByText("Rest.");
+    typeOver("half a thought");
+    await press("And Monday", "Edit");
+    expect(theBox().value).toBe("And Monday");
+    expect(screen.getByRole("status", { name: "" }).textContent).toBe("Editing");
+    // What sending replaces is dimmed, from that message on.
+    expect(document.querySelectorAll(".edit-from")).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Stop editing" }));
+    expect(theBox().value).toBe("half a thought");
+    expect(document.querySelector(".edit-from")).toBeNull();
+    await press("And Monday", "Edit");
+    typeOver("And Tuesday");
+    await enter();
+    await waitFor(() => expect(rewind).toHaveBeenCalledWith("c1", { index: 1, at: at(3) }, { text: "And Tuesday" }));
+    expect(theBox().value).toBe("half a thought");
+    expect(chatEdits.size).toBe(0);
+  });
+
+  it("says a command as words, runs none of the page's, and sends nothing empty", async () => {
+    serve(() => ({ events: asked }));
+    const rewind = vi.spyOn(api, "rewind").mockResolvedValue({ reply: "", conversationId: "c1" });
+    const message = vi.spyOn(api, "message");
+    page();
+    await press("And Monday", "Edit");
+    typeOver("  ");
+    await enter();
+    expect(rewind).not.toHaveBeenCalled();
+    typeOver("/clear");
+    await enter();
+    await waitFor(() => expect(rewind).toHaveBeenCalledWith("c1", { index: 1, at: at(3) }, { text: "/clear" }));
+    expect(message).not.toHaveBeenCalled();
+  });
+
+  it("goes with its own files, shown by name, and takes no others", async () => {
+    serve(() => ({ events: [{ ...you("Look at this", 1), attachments: [{ name: "bed.png" }] } as ChatEvent, kos("A bed.", 2)] }));
+    page();
+    await screen.findByText("A bed.");
+    chatFiles.set("c1", [{ name: "seeds.txt", mediaType: "text/plain", data: "" }]);
+    await press("Look at this", "Edit");
+    const box = document.querySelector<HTMLElement>(".chats-composer")!;
+    expect([...box.querySelectorAll("[data-name]")].map((el) => el.getAttribute("data-name"))).toEqual(["bed.png"]);
+    expect(within(box).queryByRole("button", { name: /^Remove/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Stop editing" }));
+    expect([...box.querySelectorAll("[data-name]")].map((el) => el.getAttribute("data-name"))).toEqual(["seeds.txt"]);
+  });
+
+  it("an earlier one goes to a new chat, which opens, and nothing here is cut or dimmed", async () => {
+    serve(() => ({ events: asked }));
+    const rewind = vi.spyOn(api, "rewind").mockResolvedValue({ reply: "", conversationId: "c9" });
+    const opened = vi.fn();
+    const drawn = pageOf();
+    render({ ...drawn, props: { ...(drawn.props as object), onOpen: opened } } as typeof drawn);
+    await press("Plan the weekend", "Edit in new chat");
+    expect(screen.getByText("Editing in a new chat")).toBeTruthy();
+    expect(document.querySelector(".edit-from")).toBeNull();
+    typeOver("Plan the week");
+    await enter();
+    await waitFor(() => expect(opened).toHaveBeenCalledWith("c9"));
+    expect(rewind).toHaveBeenCalledWith("c1", { index: 0, at: at(1) }, { text: "Plan the week", forkTitle: "" });
+    expect(screen.getByText("Rest.")).toBeTruthy();
+  });
+
+  it("the last, edited while another came after it, goes to a new chat rather than drop that", async () => {
+    let events: ChatEvent[] = asked.slice(0, 2);
+    serve(() => ({ events }));
+    const view = page();
+    await press("Plan the weekend", "Edit");
+    expect(screen.getByText("Editing")).toBeTruthy();
+    events = asked;
+    view.rerender(pageOf("c1", [{ ...chat, updatedAt: 9 }]));
+    expect(await screen.findByText("Editing in a new chat")).toBeTruthy();
+    expect(document.querySelector(".edit-from")).toBeNull();
   });
 
   it("refused, keeps the words it was changed to, even with KOS gone since", async () => {
@@ -185,12 +283,27 @@ describe("a message changed or asked again", () => {
       throw new Error(WORKING);
     });
     page();
-    fireEvent.click((await screen.findAllByRole("button", { name: /^Edit your message/ }))[0]!);
-    fireEvent.change(screen.getByDisplayValue("Plan the weekend"), { target: { value: "Plan the week" } });
-    fireEvent.click(within(screen.getByRole("log")).getByRole("button", { name: "Send" }));
+    await press("And Monday", "Edit");
+    typeOver("And Tuesday");
+    await enter();
     await screen.findByText(WORKING);
-    expect(await screen.findByDisplayValue("Plan the week")).toBeTruthy();
+    await waitFor(() => expect(theBox().value).toBe("And Tuesday"));
+    expect(screen.getByText("Editing")).toBeTruthy();
     expect(screen.getByText("Rest.")).toBeTruthy();
+  });
+
+  it("refused with something typed since, stands over that as words of its own", async () => {
+    serve(() => ({ events: asked }));
+    let refuse = (_: Error): void => undefined;
+    vi.spyOn(api, "rewind").mockImplementation(() => new Promise((_, reject) => (refuse = reject)));
+    page();
+    await press("And Monday", "Edit");
+    typeOver("And Tuesday");
+    await enter();
+    typeOver("milk");
+    await act(async () => refuse(new Error(WORKING)));
+    await waitFor(() => expect(theBox().value).toBe("And Tuesday\nmilk"));
+    expect(screen.queryByText("Editing")).toBeNull();
   });
 });
 
@@ -201,17 +314,18 @@ describe("an edit KOS refused", () => {
     vi.spyOn(api, "rewind").mockImplementation(() => new Promise((_, reject) => (refuse = reject)));
     const chats = [chat, { ...chat, id: "c2", title: "Kitchen" }];
     const view = page("c1", chats);
-    fireEvent.click((await screen.findAllByRole("button", { name: /^Edit your message/ }))[0]!);
-    fireEvent.change(screen.getByDisplayValue("Plan the weekend"), { target: { value: "And Monday" } });
-    fireEvent.click(within(screen.getByRole("log")).getByRole("button", { name: "Send" }));
+    await press("And Monday", "Edit");
+    typeOver("Plan the weekend");
+    await enter();
     view.rerender(pageOf("c2", chats));
     await screen.findByRole("log", { name: "Messages with Kitchen" });
     await act(async () => refuse(new Error("This chat is working: stop it or wait, then try again.")));
-    expect(screen.queryByDisplayValue("And Monday")).toBeNull();
+    expect(theBox("Kitchen").value).toBe("");
     view.rerender(pageOf("c1", chats));
-    expect(await screen.findByDisplayValue("And Monday")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    expect(chatRewords.size).toBe(0);
+    await waitFor(() => expect(theBox().value).toBe("Plan the weekend"));
+    fireEvent.click(screen.getByRole("button", { name: "Stop editing" }));
+    expect(chatEdits.size).toBe(0);
+    expect(theBox().value).toBe("");
   });
 });
 
@@ -220,10 +334,9 @@ describe("a message being changed as its chat moves on", () => {
   const line: ChatEvent = { kind: "divider", at: at(5), text: "Past chat memory: what is above is kept for you, not for KOS" };
   const later = (n: number): Conversation => ({ ...chat, updatedAt: chat.updatedAt + n });
   const edit = async (name: string, words: string): Promise<void> => {
-    fireEvent.click((await screen.findAllByRole("button", { name: /^Edit your message/ })).find((b) => b.getAttribute("aria-label")!.includes(name))!);
-    fireEvent.change(screen.getByDisplayValue(name), { target: { value: words } });
+    await press(name, name === "And Monday" ? "Edit" : "Edit in new chat");
+    typeOver(words);
   };
-  const inBox = async (): Promise<string> => ((await screen.findByRole("textbox", { name: "Message Garden" })) as HTMLTextAreaElement).value;
 
   it("stays on that message where it has moved up, and names it so", async () => {
     let events: ChatEvent[] = before;
@@ -234,21 +347,23 @@ describe("a message being changed as its chat moves on", () => {
     events = [...before.slice(0, 2), line, ...before.slice(2)];
     view.rerender(pageOf("c1", [later(1)]));
     await screen.findByText(line.text);
-    fireEvent.click(within(screen.getByRole("log")).getByRole("button", { name: "Send" }));
+    await enter();
     await waitFor(() => expect(rewind).toHaveBeenCalledWith("c1", { index: 0, at: at(3) }, { text: "And Tuesday" }));
   });
 
-  it("goes into the box once that message is folded away, never onto the one in its place", async () => {
+  it("is the box's own words once that message is folded away, never said over the one in its place", async () => {
     let events: ChatEvent[] = before;
     serve(() => ({ events }));
     const view = page();
+    await screen.findByText("Rest.");
+    typeOver("milk");
     await edit("Plan the weekend", "Plan the week");
     events = [...before.slice(0, 2), line, ...before.slice(2)];
     view.rerender(pageOf("c1", [later(1)]));
     await screen.findByText(line.text);
-    await waitFor(async () => expect(await inBox()).toBe("Plan the week"));
-    expect(within(screen.getByRole("log")).queryByRole("textbox")).toBeNull();
-    expect(chatRewords.size).toBe(0);
+    await waitFor(() => expect(theBox().value).toBe("Plan the week\nmilk"));
+    expect(screen.queryByText(/^Editing/)).toBeNull();
+    expect(chatEdits.size).toBe(0);
   });
 
   it("refused as the chat changed under the page, goes into the box, with the chat as KOS has it", async () => {
@@ -261,10 +376,65 @@ describe("a message being changed as its chat moves on", () => {
     });
     page();
     await edit("Plan the weekend", "Plan the week");
-    fireEvent.click(within(screen.getByRole("log")).getByRole("button", { name: "Send" }));
+    await enter();
     await screen.findByText(MOVED);
-    await waitFor(async () => expect(await inBox()).toBe("Plan the week"));
+    await waitFor(() => expect(theBox().value).toBe("Plan the week"));
+    await waitFor(() => expect(screen.queryByText(/^Editing/)).toBeNull());
     expect(within(screen.getByRole("log")).getByText("And Monday")).toBeTruthy();
+  });
+});
+
+describe("a message that waits", () => {
+  const row = { id: 7, text: "Order flour", attachments: [{ name: "list.txt" }], own: true as const, mid: "m7" };
+  const file = { name: "list.txt", mediaType: "text/plain", data: "ZmxvdXI=" };
+  const waits = (): void => void vi.spyOn(api, "conversation").mockImplementation(async (id: string) => ({ id, messages: [], events: [you("Plan the weekend", 1)], pending: [row] }));
+
+  it("comes back to the box with its files, and what was there comes back once it is sent", async () => {
+    waits();
+    const take = vi.spyOn(api, "takePending").mockResolvedValue({ text: row.text, attachments: [file], heard: { duringSession: true }, pending: [] });
+    const message = vi.spyOn(api, "message").mockResolvedValue({ reply: "" });
+    page();
+    await screen.findByText("Order flour");
+    typeOver("half a thought");
+    await press("Order flour", "Edit");
+    await waitFor(() => expect(theBox().value).toBe("Order flour"));
+    expect(take).toHaveBeenCalledWith(7, "c1");
+    expect(chatFiles.get("c1")).toEqual([file]);
+    typeOver("Order rye flour");
+    await enter();
+    // Heard over KOS's work, it goes as that still.
+    await waitFor(() => expect(message).toHaveBeenCalledWith("Order rye flour", "c1", [file], { duringSession: true, at: [expect.any(Number)] }, expect.anything()));
+    expect(theBox().value).toBe("half a thought");
+  });
+
+  it("let go, goes back to wait as it was; emptied first, it is dropped", async () => {
+    waits();
+    vi.spyOn(api, "takePending").mockResolvedValue({ text: row.text, attachments: [file], pending: [] });
+    const message = vi.spyOn(api, "message").mockResolvedValue({ reply: "" });
+    page();
+    await press("Order flour", "Edit");
+    await waitFor(() => expect(theBox().value).toBe("Order flour"));
+    typeOver("Order");
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Stop editing" })));
+    await waitFor(() => expect(message).toHaveBeenCalledWith("Order flour", "c1", [file], undefined, expect.anything()));
+    cleanup();
+    message.mockClear();
+    page();
+    await press("Order flour", "Edit");
+    await waitFor(() => expect(theBox().value).toBe("Order flour"));
+    typeOver("");
+    fireEvent.click(screen.getByRole("button", { name: "Remove list.txt" }));
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Stop editing" })));
+    expect(message).not.toHaveBeenCalled();
+  });
+
+  it("stays where it is where KOS will not give it back, and that is said by the box", async () => {
+    waits();
+    vi.spyOn(api, "takePending").mockRejectedValue(new Error("that message has already started running"));
+    page();
+    await press("Order flour", "Edit");
+    expect(await screen.findByText("that message has already started running")).toBeTruthy();
+    expect(theBox().value).toBe("");
   });
 });
 
@@ -292,9 +462,8 @@ describe("a message that did not reach KOS", () => {
     const order = ["New.", "Water the basil", "Not sent", "Feed the cat", "Fed."].map((words) => log.textContent!.indexOf(words));
     expect(order).toEqual([...order].sort((a, b) => a - b));
     // KOS's own turns keep their numbers, and the one it never had has none.
-    const ways = within(log).getAllByRole("button", { name: /^Retry your message / });
-    expect(ways).toHaveLength(2);
-    fireEvent.click(ways[1]!);
+    expect(within(log).getAllByRole("button", { name: /^More for your message / })).toHaveLength(3);
+    await press("Feed the cat", "Retry");
     await waitFor(() => expect(rewind).toHaveBeenCalledWith("c1", { index: 4, at: now }, {}));
   }, 20_000);
 });

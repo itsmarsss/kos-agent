@@ -14,11 +14,11 @@ import {
 import { createPortal } from "react-dom";
 
 import { AnimatePresence, LayoutGroup, m } from "motion/react";
-import { CHAT_HEAD_WORDS, DASHBOARD_SENDER, fileRef, type HadMessage, MESSAGE_WORDS, OTHER_WORDS, messageKey, newMessageId, type OwnerLine, ownMessageId, runningTail, secretsIn, stepMechanics, summarizeAction, timeMarks, TRUSTED_AGAIN, type UndoTurn, CHAT_ASKS, startsChat, CHAT_COMMANDS, chatAgeSaid } from "@kos/shared";
-import { announce, backIn, GivenBack, BoxLine, BrowserRecognizer, dictated, browserSpeech, ChatFlags, ChatHeadButton, COMPOSER_ROWS, type Crumb, fromFoot, GrowMore, heldItems, HEARD_MARK_ID, type HeardMark, HoldMore, keptInChat, saidOfChat, KosLink, Menu, MenuFacts, type MenuItem, MessageBox, MessageWord, micAccess, NavIcon, NotFound, type OverflowItem, PageBar, type PageStatus, rise, showAt, showWaiting, toast, TranscriptLoading, Unconfirmed, type Recognizer, useAutoGrow, useBoxVoice, useGrowing, useHeardBox, wordsIn, newDrafts, useHeldMenu, VoiceNote, useSheetDrag, useSheetMode, useStopping, Waiting } from "@kos/kit";
+import { CHAT_HEAD_WORDS, DASHBOARD_SENDER, fileRef, type HadMessage, MESSAGE_MENU_WORDS, MESSAGE_WORDS, type MessageMenuEntry, type MessageMenuFor, ownLineState, ownWords, OTHER_WORDS, messageKey, newMessageId, type OwnerLine, ownMessageId, runningTail, secretsIn, stepMechanics, summarizeAction, timeMarks, TRUSTED_AGAIN, type UndoTurn, CHAT_ASKS, startsChat, CHAT_COMMANDS, chatAgeSaid } from "@kos/shared";
+import { announce, backIn, type Draft, type Edit, type Edited, EMPTY_DRAFT, GivenBack, BoxLine, EditingLine, BrowserRecognizer, dictated, browserSpeech, ChatFlags, ChatHeadButton, COMPOSER_ROWS, type Crumb, fromFoot, GrowMore, heldItems, HEARD_MARK_ID, type HeardMark, HoldMore, keptInChat, saidOfChat, KosLink, Menu, MenuFacts, type MenuItem, MessageBox, MessageMark, MessageWord, type MenuMessage, micAccess, NavIcon, NotFound, type OverflowItem, PageBar, type PageStatus, rise, showAt, showWaiting, toast, TranscriptLoading, Unconfirmed, type Recognizer, useAutoGrow, useBoxVoice, useEditing, useGrowing, useHeardBox, useMessageMenu, wordsIn, newDrafts, useHeldMenu, VoiceNote, useSheetDrag, useSheetMode, useStopping, Waiting } from "@kos/kit";
 import { keep, peek } from "./resource.js";
 import { voiceConsent } from "./voiceconsent.js";
-import { ArchiveIcon, type BlockActions, Chips, Field, MessageTime, SearchField, SheetFoot, When, Timed, TimeLine, card, ChevronLeft, CloseIcon, ComposeIcon, CopyIcon, Count, ease, EditIcon, EmptyChat, EmptyState, Face, faceLookOf, ForkIcon, HashIcon, IconButton, KOS_SEED, listItem, Markdown, MentionNames, moodOf, MoreIcon, PanelIcon, RefChip, spring, stagger, StatusDot, StepPicture, useFocusTrap, useKosLook, useOverlayScroll, WrenchIcon } from "@kos/kit";
+import { ArchiveIcon, type BlockActions, Chips, Field, MessageTime, SearchField, SheetFoot, When, Timed, TimeLine, card, ChevronLeft, CloseIcon, ComposeIcon, Count, ease, EmptyChat, EmptyState, Face, faceLookOf, HashIcon, IconButton, KOS_SEED, listItem, Markdown, MentionNames, moodOf, MoreIcon, PanelIcon, RefChip, spring, stagger, StatusDot, StepPicture, useFocusTrap, useKosLook, useOverlayScroll, WrenchIcon } from "@kos/kit";
 
 import { PictureGallery } from "./Lightbox.js";
 import { PendingAsk } from "./PendingAsk.js";
@@ -59,7 +59,7 @@ import {
 import { answeredAside, retireAsides, waitingAsides, waitingRows, type Aside } from "./asides.js";
 import { tabName } from "./address.js";
 import { useAttachments, useDropZone, useFilePicker, type ChatFiles } from "./Attachments.js";
-import { AttachmentStrip } from "./AttachmentStrip.js";
+import { AttachmentStrip, type StripItem } from "./AttachmentStrip.js";
 import { AWAY_ID } from "./HostBanner.js";
 import { OriginLine, surfaceName } from "./OriginLine.js";
 import { MODELS_HREF, useChatModel } from "./chatmodel.js";
@@ -73,8 +73,7 @@ import {
   type Suggestion,
   type Trigger,
 } from "./Autocomplete.js";
-import { MessageEditor } from "./MessageActions.js";
-import { MessageTurn, type TurnAction } from "./MessageTurn.js";
+import { MessageTurn, turnWords } from "./MessageTurn.js";
 import { UndoSheet } from "./UndoSheet.js";
 import { undoAnchors } from "./undoAnchors.js";
 import { EarlierButton, JumpToLatest, useAwayFromLatest } from "./ThreadEnds.js";
@@ -217,8 +216,15 @@ export const chatFiles: ChatFiles = new Map();
 export const chatSecrets: Offers = new Map();
 /** Those given back into a box as KOS never had them, which it may have yet: the box of each, and its place, with its files. */
 export const chatLapsed = new Map<string, Lapsed>();
-/** A message being changed, by its chat, and its words so far: in the editor whenever the chat is open, until sent or let go; in the box once that message is gone. */
-export const chatRewords = new Map<string, { line: OwnerLine; text: string }>();
+/** The message edited in each chat's box: until it is sent or let go, whatever is open meanwhile; words of the box's own once that message is gone. */
+export const chatEdits = new Map<string, Edit<Reword>>();
+/**
+ * What is edited, and the `files` the box held, given back with its draft: a
+ * message KOS has, by its line, said again there or `anew` in a copy of the
+ * chat, the files it `carried` going along; or one that waited, `queued`, out
+ * of its queue as it was sent.
+ */
+type Reword = { files: Attachment[] } & ({ line: OwnerLine; anew: boolean; carried: StripItem[] } | { queued: Given & { files: Attachment[] } });
 interface Lapsed {
   chat: string;
   n: number;
@@ -241,7 +247,7 @@ function holdUnsent(chat: string, mid: string, unsent: Unsent | undefined): void
 /** What New chat's page sent into the chat it opened, until KOS has answered it: that chat's first read may come before the words are in it. */
 const chatOpenings = new Map<string, Bubble>();
 
-chatHand.typing = () => [...chatDrafts.boxes.values()].some((d) => d.text.trim()) || [...chatFiles.values()].some((files) => files.length > 0) || chatRewords.size > 0;
+chatHand.typing = () => [...chatDrafts.boxes.values()].some((d) => d.text.trim()) || [...chatFiles.values()].some((files) => files.length > 0) || chatEdits.size > 0;
 
 /** The words that opened a chat, while its events do not hold them yet. */
 function openingOf(id: string, events: ChatEvent[]): ChatEvent[] {
@@ -268,6 +274,8 @@ function landed(id: string, has: readonly { mid?: string }[]): void {
   }
 }
 const timeOf = (e: ChatEvent): number => (e.kind === "message" ? (e.at ?? 0) : 0);
+/** What the menus know the words by that opened a turn running here, said somewhere else. */
+const LIVE_SAID = "live-said";
 /** Whether KOS has it: its place in the chat, and the owner's turns, are counted by those alone. */
 const reached = (e: ChatEvent): boolean => e.kind !== "message" || e.unsent === undefined;
 /** Whether it is one of the owner's turns, as rewind counts them. */
@@ -467,6 +475,7 @@ export function ChatsPage({
   const [editing, setEditing] = useState<{ id: string; open: boolean } | null>(null);
   const box = useHeardBox(activeId ?? "", undefined, chatDrafts);
   const { setText: setDraft } = box;
+  const edits = useEditing(box, chatEdits);
   const draft = box.draft.text;
   const secrets = useSecretGate(activeId ?? "", chatSecrets);
   /** The landing's own field is no chat's. */
@@ -520,11 +529,19 @@ export function ChatsPage({
     if (id === activeIdRef.current) setPending(rows);
     setAsides((a) => retireAsides(a, id, rows));
   };
-  /** The queued message being rewritten, if any. */
-  const [editingQueued, setEditingQueued] = useState<{ id: number; text: string } | null>(
-    null,
-  );
   const attachments = useAttachments(activeId ?? "", chatFiles);
+  /** The files of a message given back, with its words: under an edit, where those go too. */
+  const filesBack = (files: Attachment[], to = activeId ?? ""): void => {
+    const edit = chatEdits.get(to);
+    if (!edit) attachments.restore(files, to);
+    else if (!edit.of.files.length) edit.of.files = files;
+  };
+  /** Ends an edit, and gives the box back what it held. */
+  const takeEdit = (chat: string): Edited<Reword> | undefined => {
+    const was = edits.stop(chat);
+    if (was) attachments.put(was.of.files, chat);
+    return was;
+  };
   const progress = useProgress();
   /** Threads with an approval waiting, from the same list the inbox shows. */
   const waitingOn = useMemo(
@@ -654,9 +671,9 @@ export function ChatsPage({
   useEffect(() => {
     if (!listOpen) setMenuFor(null);
   }, [listOpen]);
-  /** The owner's turn being changed. */
-  const [rewording, setRewording] = useState<OwnerLine | null>(null);
   const [rewinding, setRewinding] = useState(false);
+  /** A message's menu is open: the thread keeps still under it. */
+  const [menuOpen, setMenuOpen] = useState(false);
   /** The open chat's turns with something to undo, and the one whose sheet is open. */
   const [undoTurns, setUndoTurns] = useState<UndoTurn[]>([]);
   const [undoing, setUndoing] = useState<{ turn: string; rewind?: OwnerLine } | null>(null);
@@ -671,8 +688,12 @@ export function ChatsPage({
       .then((all) => setArchived(all.filter((c) => c.archived)))
       .catch(() => setArchived([]));
   }, [showArchived, conversations]);
-  const drop = useDropZone((l) => void attachments.add(l));
-  const picker = useFilePicker((l) => void attachments.add(l));
+  /** The message KOS has that is edited in the box. */
+  const rewording = edits.now && "line" in edits.now.of ? edits.now.of : undefined;
+  // Its own files go along with it, and no others.
+  const addFiles = (list: FileList | null): void => void (rewording || attachments.add(list));
+  const drop = useDropZone(addFiles);
+  const picker = useFilePicker(addFiles);
   const live = activeId ? progress[activeId] : undefined;
   /**
    * A message the server was given directly, shown until the transcript
@@ -733,8 +754,10 @@ export function ChatsPage({
       const back = chatLapsed.get(mid);
       if (!back) continue;
       chatLapsed.delete(mid);
-      const inHand = chatGivenBack.take(box, back.chat, back.n);
-      if (!inHand) attachments.withdraw(back.files, back.chat);
+      const inHand = chatGivenBack.take(edits.under, back.chat, back.n);
+      const edit = chatEdits.get(back.chat);
+      if (!inHand && edit) edit.of.files = edit.of.files.filter((f) => !back.files.includes(f));
+      else if (!inHand) attachments.withdraw(back.files, back.chat);
       setBoxLine(inHand ? MESSAGE_WORDS.took : undefined, back.chat);
     }
     setEvents(got.events);
@@ -898,15 +921,21 @@ export function ChatsPage({
       if (at) undoAt.set(i, { turn: at.turn, ...(owner && i > lastLine && !at.turn.startsWith("approval-") ? { rewind: owner } : {}) });
     });
   }
-  const reworded = rewording ? lineIn(lines, rewording) : undefined;
-  // The message changed or cut under its editor: what was typed goes into the box, never over another message.
+  const lineAt = new Map(lines.map((l) => [l.i, l]));
+  const edited = rewording && lineIn(lines, rewording.line);
+  /** Said again in a copy of the chat: only the last of the owner's messages is changed where it is. */
+  const anew = rewording !== undefined && (rewording.anew || edited !== lines.at(-1));
+  // The message changed or cut under its edit: what was typed is the box's own, never said over another message.
+  const lineGone = rewording !== undefined && !edited && rewording.line.index >= cut.ownerAbove;
   useEffect(() => {
-    if (!activeId || !rewording || reworded || rewinding || loadedFor?.id !== activeId || Number.isNaN(loadedFor.stamp)) return;
-    const kept = chatRewords.get(activeId);
-    chatRewords.delete(activeId);
-    setRewording(null);
-    if (kept?.text.trim()) chatGivenBack.put(box, activeId, ++chatSends, { words: kept.text, byHand: true });
-  }, [activeId, rewording, reworded === undefined, rewinding, loadedFor]);
+    if (!activeId || !lineGone || rewinding || loadedFor?.id !== activeId || Number.isNaN(loadedFor.stamp)) return;
+    loosen(activeId, takeEdit(activeId));
+  }, [activeId, lineGone, rewinding, loadedFor]);
+  /** What an edit had come to, as words given back at the head of the box. */
+  const loosen = (chat: string, was: Edited<Reword> | undefined): void => {
+    const { text = "", mark } = was?.draft ?? {};
+    if (text.trim()) chatGivenBack.put(edits.under, chat, ++chatSends, { words: text, ...(mark ? { mark } : {}), byHand: true });
+  };
   const stretches = stretchesOf(visible, activeId ?? "", cut.ownerAbove);
   /** The owner's words a running turn is for, said somewhere else and not yet in the transcript. */
   const liveSaid = live?.said && !visible.some((e) => e.kind === "message" && e.role !== "kos" && (live.mid !== undefined && e.mid !== undefined ? e.mid === live.mid : e.text === live.said)) ? live.said : undefined;
@@ -997,7 +1026,6 @@ export function ChatsPage({
     openedAt.current = performance.now();
     setCut({ earlier: 0, ownerAbove: 0 });
     setEvents([]);
-    setRewording(chatRewords.get(activeId)?.line ?? null);
     setUnread(null);
     // A chat read before is drawn from what was kept, and read again behind it (its stamp matches nothing, so the
     // read below still runs). As a transition: the head and the row's selection are on screen first, and drawing a
@@ -1126,7 +1154,7 @@ export function ChatsPage({
 
   // The live turn grows as it streams, so it is part of what pins the scroll.
   // Back to a thread read part way (from an artifact it made, say) opens where it was left.
-  useStickToBottom(boxRef, [events, sendingIn, activeId, live?.steps.length, live?.text, asides.length, pending.length], `${activeId}:${sendingIn === activeId}`, activeId ? `thread:${activeId}` : undefined);
+  useStickToBottom(boxRef, [events, sendingIn, activeId, live?.steps.length, live?.text, asides.length, pending.length], `${activeId}:${sendingIn === activeId}`, activeId ? `thread:${activeId}` : undefined, menuOpen);
 
   // The orchestrator lives above the list: it is how work gets routed, not one
   // of the threads the routing produces.
@@ -1413,6 +1441,7 @@ export function ChatsPage({
    */
   async function send(given?: Given, to?: string): Promise<void> {
     const composed = given === undefined;
+    if (composed && rewording) return sendEdit();
     const target = to ?? activeId;
     const turnThere = to === undefined ? live : progress[to];
     const busyThere = to === undefined ? running : turnThere !== undefined && !turnThere.ended;
@@ -1426,15 +1455,17 @@ export function ChatsPage({
     if (reach.down) return;
     if (composed && !heard && runLocally(text)) {
       setDraft("");
+      takeEdit(target);
       return;
     }
     // What looks like a secret waits in the box under the offer to keep it, whichever way it came to be sent.
     if (composed ? secrets.holds(now.text) : !given.again && !given.offered && secretsIn(text).length > 0) {
       if (composed) return;
-      const next = heard ? dictated(now, text, heard.duringSession, heard.at[0]) : backIn(now, [{ words: text }]);
-      box.put(typedOn ? { ...next, byHand: true } : next, target);
-      attachments.restore(files, target);
-      if (target === activeIdRef.current) secrets.holds(next.text);
+      const under = edits.under.now(target);
+      const next = heard ? dictated(under, text, heard.duringSession, heard.at[0]) : backIn(under, [{ words: text }]);
+      edits.under.put(typedOn ? { ...next, byHand: true } : next, target);
+      filesBack(files, target);
+      if (target === activeIdRef.current && !chatEdits.has(target)) secrets.holds(next.text);
       return;
     }
     // The message is sent the moment Send is pressed, so it should read that
@@ -1487,6 +1518,7 @@ export function ChatsPage({
     if (composed) {
       setDraft("");
       attachments.clear();
+      takeEdit(target);
     }
 
     const out: Out = { chat: target, command: looksLikeCommand, midTurn: aside !== null, ...(to !== undefined ? { opening: true as const } : {}), bubble, given: { text, files, ...(heard ? { heard } : {}), ...(typedOn ? { byHand: true } : {}), again: { id, n: place } } };
@@ -1500,19 +1532,7 @@ export function ChatsPage({
       else setSendingIn((was) => (was === target ? null : was));
     };
     try {
-      // Asked for fresh: a tab out of sight has not heard of a session begun since, and what cannot be asked is taken as over one.
-      let duringSession = heard?.duringSession === true;
-      if (heard || asking.current) {
-        const late = new Promise<true>((r) => setTimeout(r, WORK_ASKED_MS, true));
-        const overWork = heard && !duringSession ? Promise.race([api.status().then((s) => s.overWork === true, () => true), late]) : duringSession;
-        const asked = Promise.all([overWork, asking.current]);
-        const mine = asked.then(() => {
-          if (asking.current === mine) asking.current = undefined;
-        });
-        asking.current = mine;
-        [duringSession] = await asked;
-      }
-      const res = await api.message(text, target, files, heard && { ...heard, duringSession }, { mid: id, ...(given?.again ? { again: true } : {}) });
+      const res = await api.message(text, target, files, await heardNow(heard), { mid: id, ...(given?.again ? { again: true } : {}) });
       // Answered, and not run: as an error is, the words are the owner's still.
       if (res.halted || res.repeat?.standing === "notrun") throw new Error(res.repeat?.why ?? (res.reply || MESSAGE_WORDS.unsent));
       chatKept.message(id, undefined);
@@ -1573,6 +1593,21 @@ export function ChatsPage({
     } finally {
       over();
     }
+  }
+
+  /** The mark heard words go with, KOS's work on a device asked for fresh: a tab out of sight has not heard of a session begun since, and what cannot be asked is taken as over one. */
+  async function heardNow(heard: HeardMark | undefined): Promise<HeardMark | undefined> {
+    if (!heard && !asking.current) return undefined;
+    let duringSession = heard?.duringSession === true;
+    const late = new Promise<true>((r) => setTimeout(r, WORK_ASKED_MS, true));
+    const overWork = heard && !duringSession ? Promise.race([api.status().then((s) => s.overWork === true, () => true), late]) : duringSession;
+    const asked = Promise.all([overWork, asking.current]);
+    const mine = asked.then(() => {
+      if (asking.current === mine) asking.current = undefined;
+    });
+    asking.current = mine;
+    [duringSession] = await asked;
+    return heard && { ...heard, duringSession };
   }
 
   /** What KOS answered says by itself that the words are the owner's: given back, or not run as another went under their id. */
@@ -1638,8 +1673,8 @@ export function ChatsPage({
     // Taken by a Stop while it waited: back as it stood, an edit made to its row kept.
     const words = back?.words ?? given.text;
     const to = title !== undefined || seen ? target : (activeIdRef.current ?? target);
-    chatGivenBack.put(box, to, n, { words, ...(given.heard ? { mark: given.heard } : {}), ...(given.byHand || words !== given.text ? { byHand: true } : {}) });
-    attachments.restore(given.files ?? [], to);
+    if (words.trim()) chatGivenBack.put(edits.under, to, n, { words, ...(given.heard ? { mark: given.heard } : {}), ...(given.byHand || words !== given.text ? { byHand: true } : {}) });
+    filesBack(given.files ?? [], to);
     chatKept.message(id, undefined);
     if (!back) lapse(out.bubble.mid!, { chat: to, n, files: given.files ?? [] });
     if (back?.back) void api.tookBack(back.back).catch(() => undefined);
@@ -1648,8 +1683,8 @@ export function ChatsPage({
   // Another KOS answers here: nothing said to the first is drawn, or sent again.
   useEffect(() => {
     chatHand.drop = () => {
-      for (const held of [chatUnsent, chatOpenings, chatLapsed, chatRewords]) held.clear();
-      setRewording(null);
+      for (const held of [chatUnsent, chatOpenings, chatLapsed]) held.clear();
+      for (const chat of [...chatEdits.keys()]) takeEdit(chat);
       setEvents((all) => [...all]);
     };
   }, []);
@@ -1660,7 +1695,7 @@ export function ChatsPage({
     if (chatPage.began || !conversations.length) return;
     chatPage.began = true;
     void leftHere().then(({ messages, boxes }) => {
-      chatGivenBack.restore(box, boxes);
+      chatGivenBack.restore(edits.under, boxes);
       for (const [id, { chat, words, at, files, mark, byHand }] of messages) {
         const given = { text: words, ...(files ? {} : { files: [] }), ...(mark ? { heard: mark } : {}), ...(byHand ? { byHand } : {}), again: { id, n: ++chatSends } };
         const out: Out = { chat, command: !mark && isCommand(words), midTurn: files === true, bubble: { kind: "message", role: "you", text: words, mid: messageKey(DASHBOARD_SENDER, id), at }, given };
@@ -1670,18 +1705,7 @@ export function ChatsPage({
     });
   }, [conversations.length > 0]);
   // Words given back are kept as the owner changes them, until they are sent or cleared.
-  useEffect(() => chatGivenBack.follow(box), [box.draft.text, activeId]);
-
-  /*
-   * Managing what is still waiting. All three refuse once the turn has
-   * started, because by then the message has been asked and changing it would
-   * rewrite the record of a question that was already answered.
-   */
-  const queuedError = (err: unknown): void => {
-    const msg = err instanceof Error ? err.message : String(err);
-    setBoxLine(msg);
-    if (activeIdRef.current) void reloadPending(activeIdRef.current);
-  };
+  useEffect(() => chatGivenBack.follow(edits.under), [edits.under.draft.text, activeId]);
 
   const reloadPending = async (id: string): Promise<void> => {
     try {
@@ -1692,37 +1716,44 @@ export function ChatsPage({
     }
   };
 
-  const saveQueued = async (id: number): Promise<void> => {
-    const draftText = editingQueued?.text.trim();
-    if (!draftText || !activeId) return;
-    try {
-      const { pending: waiting } = await api.editPending(id, draftText, activeId);
-      showPending(activeId, waiting);
-      setEditingQueued(null);
-    } catch (err) {
-      queuedError(err);
-      setEditingQueued(null);
-    }
+  /** A message in the box, the cursor after it: what was there comes back once it is sent or let go. */
+  const startEdit = (chat: string, of: Omit<Extract<Reword, { line: OwnerLine }>, "files"> | Omit<Extract<Reword, { queued: Given }>, "files">, words: Draft, files: Attachment[]): void => {
+    stopEdit(chat);
+    edits.start(chat, { ...of, files: chatFiles.get(chat) ?? [] }, words);
+    attachments.put(files, chat);
+    if (chat !== activeIdRef.current) return;
+    setBoxLine(undefined);
+    inputRef.current?.focus();
+    requestAnimationFrame(() => inputRef.current?.setSelectionRange(words.text.length, words.text.length));
   };
 
-  const dropQueued = async (id: number): Promise<void> => {
-    if (!activeId) return;
-    try {
-      const { pending: waiting } = await api.deletePending(id, activeId);
-      showPending(activeId, waiting);
-    } catch (err) {
-      queuedError(err);
-    }
+  /** The × over an edit: everything as it was. One that waited goes back to wait, unless the owner emptied the box of it. */
+  const stopEdit = (chat: string): void => {
+    const empty = !box.now(chat).text.trim() && !chatFiles.get(chat)?.length;
+    const was = takeEdit(chat);
+    if (was && "queued" in was.of && !empty) void send(was.of.queued, chat === activeIdRef.current ? undefined : chat);
   };
 
-  const forkQueued = async (id: number): Promise<void> => {
+  /** The edit in the box, sent: as words, whatever they are, never as a command. */
+  const sendEdit = (): void => {
+    if (!activeId || !rewording || reach.down) return;
+    const { text } = box.now(activeId);
+    if (!text.trim() || secrets.holds(text)) return;
+    rewind(rewording.line, takeEdit(activeId), anew);
+  };
+
+  /** A message that waits, out of its queue and into the box. Its turn begun meanwhile, or a file of it gone, KOS leaves it there and says so. */
+  const takeQueued = async (id: number): Promise<void> => {
+    const chat = activeId;
+    if (!chat) return;
     try {
-      const { conversationId } = await api.forkPending(id);
-      if (activeIdRef.current) await reloadPending(activeIdRef.current);
-      onChanged();
-      onOpen(conversationId);
+      const { text, attachments: files, heard, pending: waiting } = await api.takePending(id, chat);
+      showPending(chat, waiting);
+      const mark = heard && { duringSession: heard.duringSession === true, at: [Date.now()] };
+      startEdit(chat, { queued: { text, files, offered: true, ...(mark ? { heard: mark } : {}) } }, { ...EMPTY_DRAFT, text, ...(mark ? { mark } : {}) }, files);
     } catch (err) {
-      queuedError(err);
+      setBoxLine(err instanceof Error ? err.message : String(err), chat);
+      void reloadPending(chat);
     }
   };
 
@@ -1774,16 +1805,17 @@ export function ChatsPage({
     stoppable: running,
     stopSaid: stop,
     stopping: stopping !== undefined,
-    send: (text, { duringSession }) => void send({ text, heard: { duringSession, at: [Date.now()] } }),
+    // Heard into an edit whose words were cleared, they are what it says.
+    send: (text, { duringSession }) => (edits.now ? box.put(dictated(box.now(), text, duringSession)) : void send({ text, heard: { duringSession, at: [Date.now()] } })),
     go: () => void send(),
     away: (text, { duringSession, at = [Date.now()], edited }, whole) => {
-      if (reach.down) return false;
+      if (reach.down || edits.now) return false;
       const files = whole ? attachments.files : [];
       if (files.length) attachments.clear();
       void send({ text, files, heard: { duringSession, at }, ...(edited ? { byHand: edited } : {}) });
       return true;
     },
-    added: attachments.files.length > 0 || secrets.asks(box.draft.text),
+    added: attachments.files.length > 0 || edits.now !== undefined || secrets.asks(box.draft.text),
   });
   // The tab says so for as long as the microphone is open: out of sight too, where hands-free stays the owner's to end.
   useEffect(() => {
@@ -1820,49 +1852,37 @@ export function ChatsPage({
   });
 
 
-  const rewind = (
-    index: number,
-    opts: { text?: string; forkTitle?: string } = {},
-  ): void => {
+  /**
+   * A message of the owner's asked again from where it is, as `said` once
+   * edited: here, dropping what answered it, or `anew`, in a copy of the chat
+   * that opens in this one's place, this one whole.
+   */
+  const rewind = (line: OwnerLine, said?: Edited<Reword>, anew = false): void => {
     if (!activeId) return;
     const target = activeId;
-    const pressed = lines.find((l) => l.line.index === index);
-    const line = pressed?.line ?? { index };
-    setRewinding(true);
-    chatRewords.delete(target);
-    setRewording(null);
-    /*
-     * A rewind runs a whole turn, so it holds the view the way sending does.
-     *
-     * Without this the turn was running while the transcript effect was still
-     * free to refetch on every stamp: the cut-back thread was replaced by the
-     * server's copy mid-turn, so the edited message vanished and came back,
-     * and the reply that was streaming underneath was rebuilt from scratch
-     * each time -- which is what "it gets removed live" was.
-     */
-    setSendingIn(target);
-    // Cut the thread back now. Waiting for the reply left the old answer on
-    // screen while a new one was being written for a question it no longer
-    // matched.
-    if (opts.forkTitle === undefined) {
-      const upTo = pressed ? events.indexOf(visible[pressed.i]!) : -1;
-      if (upTo >= 0) {
-        setEvents(
-          opts.text === undefined
-            ? events.slice(0, upTo + 1)
-            : [
-                ...events.slice(0, upTo),
-                { kind: "message", role: "you", text: opts.text },
-              ],
-        );
+    const text = said?.draft.text.trim();
+    const was = events;
+    // Where KOS is to refuse it the chat stays as it is drawn, and as held as it was.
+    const here = !anew && settledHere;
+    if (here) {
+      // It runs a whole turn, so it holds the view the way sending does: read again on every stamp, the edited message
+      // vanished and came back, and the reply streaming under it was rebuilt each time.
+      setRewinding(true);
+      setSendingIn(target);
+      // Cut now: the old answer stayed on screen while a new one was written to a question it no longer matched.
+      const pressed = lineIn(lines, line);
+      const old = pressed && visible[pressed.i];
+      const upTo = old ? events.indexOf(old) : -1;
+      if (upTo >= 0 && old?.kind === "message") {
+        setEvents([...events.slice(0, upTo), text === undefined ? old : { kind: "message", role: "you", text, at: Date.now(), ...(old.attachments ? { attachments: old.attachments } : {}) }]);
       }
     }
-    void api
-      .rewind(target, line, opts)
+    void heardNow(said?.draft.mark)
+      .then((heard) => api.rewind(target, line, { ...(text !== undefined ? { text, heard } : {}), ...(anew ? { forkTitle: "" } : {}) }))
       .then(async (r) => {
         onChanged();
         if (r.conversationId !== target) {
-          onOpen(r.conversationId);
+          if (target === activeIdRef.current) onOpen(r.conversationId);
           return;
         }
         // The turn is over, so the transcript is the authority again.
@@ -1874,14 +1894,17 @@ export function ChatsPage({
       })
       .catch(async (err: unknown) => {
         const why = err instanceof Error ? err.message : String(err);
-        const { text } = opts;
         setBoxLine(why, target);
         // Refused, nothing was cut; failed on the way, it was: the chat is drawn as KOS has it, or as it was.
         const got = await readChat(target).catch(() => undefined);
         const now = got && ownerLines(got.events, got.ownerAbove ?? 0);
-        const said = now && !lineIn(now, line) && now.some((l) => l.line.index === index && l.text === text);
-        const lost = text !== undefined && opts.forkTitle === undefined && !said ? { line, text } : undefined;
-        if (lost) chatRewords.set(target, lost);
+        const landed = !anew && now && !lineIn(now, line) && now.some((l) => l.line.index === line.index && l.text === text);
+        const lost = said && !landed ? said : undefined;
+        // In the box as it was, the edit under its line again; with something typed there since, its words over that.
+        if (lost) {
+          if (edits.again(target, { ...lost, of: { ...lost.of, files: chatFiles.get(target) ?? [] } })) attachments.put([], target);
+          else loosen(target, lost);
+        }
         if (target !== activeIdRef.current) {
           const title = chatsRef.current.find((c) => c.id === target)?.title;
           return onNotice(lost && title !== undefined ? keptInChat(title, why) : saidOfChat(title, why));
@@ -1889,10 +1912,10 @@ export function ChatsPage({
         if (got) {
           showPending(target, got.pending);
           showChat(target, got);
-        } else setEvents(events);
-        if (lost) setRewording(line);
+        } else if (here) setEvents(was);
       })
       .finally(() => {
+        if (!here) return;
         setRewinding(false);
         setSendingIn((id) => (id === target ? null : id));
       });
@@ -1913,12 +1936,6 @@ export function ChatsPage({
   const blockActions: BlockActions = useMemo(() => ({ tools: toolNames, ask }), [toolNames, ask]);
   // A new identity when the rooms it links to are known, so a message drawn before the channels loaded gains its link.
   const linkFor = useCallback(roomLink, [discordBase, channels]); // the room link reads nothing else
-  /** What the owner does to one of their turns: one handler for every message, so a message redraws only when it changes. */
-  const onTurn = useStable((what: TurnAction, turn: number) => {
-    if (what === "edit") setRewording(lines.find((l) => l.line.index === turn)?.line ?? null);
-    else rewind(turn, what === "fork" ? { forkTitle: "" } : {});
-  });
-
   /** Opens a turn's undo sheet, with where the chat can go back to before it. */
   const openUndo = useStable((turn: string) => {
     const at = [...undoAt.values()].find((u) => u.turn === turn);
@@ -1965,7 +1982,65 @@ export function ChatsPage({
   /** Nothing said here can be changed or asked again while a turn, a decision or a message waits on what was said. */
   const settledHere = !running && active?.activity !== "working" && active?.activity !== "needs-you" && !(activeId && waitingOn.has(activeId)) && pending.length === 0;
 
-  const renderEvent = (e: Exclude<ChatEvent, { kind: "tool" | "reasoning" }>, i: number, turn: number, lastAt?: number, found = false): ReactElement => {
+  /** A message that did not go, sent again from its bubble, which the send draws anew; the box is left as it is. */
+  const sendAgain = (e: Bubble): void => {
+    const was = takeUnsent(e);
+    if (was) void send(was);
+  };
+  /** The same, back in the box to change, among what else was given back there: sent from there it is another message. */
+  const changeUnsent = (e: Bubble): void => {
+    const was = takeUnsent(e);
+    if (!was) return;
+    const chat = activeId ?? "";
+    stopEdit(chat);
+    if (was.text.trim()) chatGivenBack.put(box, chat, was.again.n, { words: was.text, ...(was.heard ? { mark: was.heard } : {}), ...(was.byHand ? { byHand: true } : {}) });
+    chatKept.message(was.again.id, undefined);
+    lapse(e.mid ?? "", { chat, n: was.again.n, files: was.files ?? [] });
+    attachments.restore(was.files ?? []);
+    inputRef.current?.focus();
+  };
+
+  /** What a message's menu knows it by: its id, or its place in the chat and when it was said. */
+  const idOf = (e: Bubble, i: number): string => (e.role === "you" && e.mid !== undefined ? e.mid : `${e.role}:${cut.earlier - seeded.length + i}:${e.at ?? ""}`);
+  /** What its menu holds. */
+  const standsAs = (e: Bubble, i: number): Omit<MessageMenuFor, "finger"> => {
+    if (e.role === "kos") return { state: "kos", own: false, changed: undoAt.has(i) };
+    const line = lineAt.get(i);
+    const state = e.unsent === "unsent" ? "unsent" : e.unsent ? "working" : ownLineState({ later: line !== lines.at(-1), busy: !settledHere || rewinding });
+    return { state, own: line !== undefined && ownWords(e.origin?.from), changed: false };
+  };
+  const messageOf = (id: string): MenuMessage | undefined => {
+    const waits = pending.find((p) => `queued:${p.id}` === id);
+    if (waits) return { state: "queued", own: waits.own === true, changed: false, words: waits.text, of: turnWords("you", undefined, waits.text).of };
+    const words = asides.find((a) => a.mid === id)?.text ?? (id === LIVE_SAID ? liveSaid : undefined);
+    if (words !== undefined) return { state: "working", own: false, changed: false, words, of: turnWords("you", undefined, words).of };
+    const i = visible.findIndex((e, at) => e.kind === "message" && idOf(e, at) === id);
+    const e = visible[i];
+    return e?.kind === "message" ? { ...standsAs(e, i), words: e.text, of: turnWords(e.role, e.at, e.text).of, ...(e.at ? { at: e.at } : {}), down: reach.down } : undefined;
+  };
+  const act = (id: string, entry: Exclude<MessageMenuEntry, "copy" | "select">): void => {
+    const waits = pending.find((p) => `queued:${p.id}` === id);
+    if (waits) return void takeQueued(waits.id);
+    const i = visible.findIndex((e, at) => e.kind === "message" && idOf(e, at) === id);
+    const e = visible[i];
+    if (!activeId || e?.kind !== "message") return;
+    if (e.unsent) return entry === "retry" ? sendAgain(e) : changeUnsent(e);
+    const undoable = undoAt.get(i);
+    if (entry === "undo") return undoable && openUndo(undoable.turn);
+    const line = lineAt.get(i)?.line;
+    if (!line) return;
+    if (entry === "retry") return rewind(line);
+    startEdit(activeId, { line, anew: entry === "editNew", carried: e.attachments ?? [] }, { ...EMPTY_DRAFT, text: e.text }, []);
+  };
+  const menus = useMessageMenu({
+    of: messageOf,
+    act,
+    copied: (done) => (done ? toast(MESSAGE_MENU_WORDS.copied) : toast.error("Could not copy", { description: "This browser did not allow it" })),
+  });
+  const menuIsOpen = menus.held !== null || menus.opened !== null;
+  useEffect(() => setMenuOpen(menuIsOpen), [menuIsOpen]);
+
+  const renderEvent = (e: Exclude<ChatEvent, { kind: "tool" | "reasoning" }>, i: number, lastAt?: number, found = false): ReactElement => {
     // Where the chat was cleared or compacted: a line, so what is above reads
     // as kept for the owner and not as what KOS still has in mind.
     if (e.kind === "divider") {
@@ -1976,45 +2051,43 @@ export function ChatsPage({
       );
     }
 
-    if (reworded?.i === i) {
-      return (
-        <MessageEditor
-          key={i}
-          initial={chatRewords.get(activeId ?? "")?.text ?? e.text}
-          onText={(text) => void chatRewords.set(activeId ?? "", { line: reworded.line, text })}
-          onCancel={() => {
-            chatRewords.delete(activeId ?? "");
-            setRewording(null);
-          }}
-          onSubmit={(text) => rewind(turn, { text })}
-        />
-      );
-    }
+    const word = e.kind === "message" && e.unsent === "unsent" ? <MessageWord state="unsent" down={reach.down} onRetry={() => sendAgain(e)} onEdit={() => changeUnsent(e)} /> : undefined;
+    const id = idOf(e, i);
+    return (
+      <MessageTurn
+        key={i}
+        event={e}
+        id={id}
+        {...standsAs(e, i)}
+        held={menus.held === id}
+        opened={menus.opened === id}
+        ways={menus.ways}
+        actions={blockActions}
+        linkFor={linkFor}
+        found={found}
+        {...(lastAt !== undefined ? { lateAfter: lastAt } : {})}
+        {...(word ? { word } : {})}
+      />
+    );
+  };
 
-    const undoable = undoAt.get(i);
-    const word =
-      e.kind === "message" && e.unsent === "unsent" ? (
-        <MessageWord
-          state="unsent"
-          down={reach.down}
-          onRetry={() => {
-            // Sent again from the bubble, which the send draws anew; the composer is left as it is.
-            const was = takeUnsent(e);
-            if (was) void send(was);
-          }}
-          onEdit={() => {
-            // Back in the composer to change, among what else was given back there, and gone from the thread, so it is in one place only. Sent from there it is another message.
-            const was = takeUnsent(e);
-            if (!was) return;
-            chatGivenBack.put(box, activeId ?? "", was.again.n, { words: was.text, ...(was.heard ? { mark: was.heard } : {}), ...(was.byHand ? { byHand: true } : {}) });
-            chatKept.message(was.again.id, undefined);
-            lapse(e.mid ?? "", { chat: activeId ?? "", n: was.again.n, files: was.files ?? [] });
-            attachments.restore(was.files ?? []);
-            inputRef.current?.focus();
-          }}
-        />
-      ) : undefined;
-    return <MessageTurn key={i} event={e} turn={turn} actions={blockActions} linkFor={linkFor} busy={rewinding} changeable={settledHere} onTurn={onTurn} found={found} {...(lastAt !== undefined ? { lateAfter: lastAt } : {})} {...(undoable ? { undoTurn: undoable.turn, onUndo: openUndo } : {})} {...(word ? { word } : {})} />;
+  /** A message that waits, as its turn will read, with what stands under it. */
+  const waitingTurn = (id: string, under: ReactNode): ReactElement | null => {
+    const message = messageOf(id);
+    if (!message) return null;
+    return (
+      <Timed className="turn turn--you" label={turnWords("you").label}>
+        <div className="turn-said">
+          <div className="bubble bubble--you msg-waits" data-hold-id={id} data-hold-hang="end" {...(menus.held === id ? { "data-held": "" } : {})}>
+            {message.words}
+          </div>
+          <div className="turn-side">
+            <MessageMark id={id} message={message} opened={menus.opened === id} ways={menus.ways} />
+          </div>
+        </div>
+        {under}
+      </Timed>
+    );
   };
 
   /** A chat carried on elsewhere, from its row and from its head. */
@@ -2968,7 +3041,7 @@ export function ChatsPage({
               {/* Its step pictures open in the Lightbox, the turn's others a step away. */}
               <PictureGallery>
               <KosLink.Provider value={reach.down ? "away" : "on"}>
-              <div className="chats-thread" ref={threadScroll} role="log" aria-live="polite" aria-relevant="additions" aria-busy={live !== undefined || sendingIn === activeId} aria-label={`Messages with ${threadWho}`}>
+              <div className="chats-thread" ref={threadScroll} role="log" aria-live="polite" aria-relevant="additions" aria-busy={live !== undefined || sendingIn === activeId} aria-label={`Messages with ${threadWho}`} {...menus.area}>
                 {cut.earlier > 0 && <EarlierButton count={cut.earlier} scroller={boxRef} onShow={showEarlier} />}
                 {/* Being read: where its messages will be, never a blank pane and never "empty" before the first answer. */}
                 {visible.length === 0 && active && loadedFor?.id !== active.id && !live && (
@@ -2992,16 +3065,6 @@ export function ChatsPage({
                   )}
                 </AnimatePresence>
                 {(() => {
-                  // Owner turns are numbered in order, because rewind addresses
-                  // them by position rather than by any id a transcript keeps;
-                  // counted as KOS holds them, from the last line the chat was
-                  // set aside under. Those above it are kept for the owner to
-                  // read, not to change.
-                  let lastLine = -1;
-                  visible.forEach((e, i) => {
-                    if (e.kind === "divider") lastLine = i;
-                  });
-                  let owner = lastLine >= 0 ? -1 : cut.ownerAbove - 1;
                   // The latest time said so far, to tell a message sent before the ones above it.
                   let lastAt: number | undefined;
                   let place = cut.earlier - seeded.length;
@@ -3014,20 +3077,19 @@ export function ChatsPage({
                     }
                     const at = place;
                     if (reached(e)) place += 1;
-                    const turn = isTurn(e) && i > lastLine ? ++owner : -1;
                     const mark = marks[i];
                     const before = lastAt;
                     if (e.kind === "message" && e.at) lastAt = Math.max(lastAt ?? 0, e.at);
                     return (
                       <Fragment key={i}>
                         {/* Where this message starts, by its place in the transcript: what Back to the thread finds it again by (scrollmemory.ts). */}
-                        <span className="thread-anchor" data-anchor={i < seeded.length ? `seed:${i}` : `${at}${reached(e) ? "" : "+"}`} aria-hidden="true" />
+                        <span className={`thread-anchor${edited?.i === i && !anew ? " edit-from" : ""}`} data-anchor={i < seeded.length ? `seed:${i}` : `${at}${reached(e) ? "" : "+"}`} aria-hidden="true" />
                         {mark && <TimeLine mark={mark} />}
                         {stretch ? (
                           // Read before the live view has the turn's steps, the newest of them are at work.
                           <TurnSteps items={stretch.items} place={stretch.place} runs={running && !liveHasSteps && i + stretch.items.length === visible.length} />
                         ) : (
-                          !isTurnItem(e) && renderEvent(e, i, turn, before, reached(e) && at - cut.earlier === foundAt)
+                          !isTurnItem(e) && renderEvent(e, i, before, reached(e) && at - cut.earlier === foundAt)
                         )}
                       </Fragment>
                     );
@@ -3042,12 +3104,18 @@ export function ChatsPage({
                     {liveMark && <TimeLine mark={liveMark} />}
                     <Timed className={`turn turn--${liveRole}`}>
                       <div className="turn-said">
-                        {/* A turn found running when the page loaded began at a time this page never saw. */}
-                        {live.resumed || liveRole === "system" ? null : <MessageTime at={live.since} />}
-                        <div className={`bubble bubble--${liveRole}`}>
+                        <div className={`bubble bubble--${liveRole}`} {...(liveRole === "you" ? { "data-hold-id": LIVE_SAID, "data-hold-hang": "end", ...(menus.held === LIVE_SAID ? { "data-held": "" } : {}) } : {})}>
                           <Markdown text={liveSaid} />
                         </div>
-                        {liveRole === "system" && !live.resumed ? <MessageTime at={live.since} /> : null}
+                        {/* A turn found running when the page loaded began at a time this page never saw. */}
+                        {liveRole === "you" ? (
+                          <div className="turn-side">
+                            {live.resumed ? null : <MessageTime at={live.since} />}
+                            <MessageMark id={LIVE_SAID} message={messageOf(LIVE_SAID)!} opened={false} ways={menus.ways} />
+                          </div>
+                        ) : (
+                          !live.resumed && <MessageTime at={live.since} />
+                        )}
                       </div>
                       {live.origin ? <OriginLine origin={live.origin} linkFor={roomLink} /> : live.from && live.from !== "dashboard" && <span className="turn-via">via {live.from}</span>}
                       {live.files && live.files.length > 0 && <AttachmentStrip items={live.files} />}
@@ -3148,76 +3216,16 @@ export function ChatsPage({
                     exit="exit"
                     transition={ease}
                   >
-                    {editingQueued?.id === p.id ? (
-                      <div className="queued-edit">
-                        <textarea
-                          className="kos-input"
-                          rows={3}
-                          value={editingQueued.text}
-                          autoFocus
-                          onChange={(e) =>
-                            setEditingQueued({ id: p.id, text: e.target.value })
-                          }
-                        />
-                        <div className="queued-actions">
-                          <button
-                            type="button"
-                            className="btn btn--primary"
-                            onClick={() => void saveQueued(p.id)}
-                          >
-                            Save
-                          </button>
-                          <button
-                            type="button"
-                            className="btn"
-                            onClick={() => setEditingQueued(null)}
-                          >
-                            Cancel
-                          </button>
-                        </div>
-                      </div>
-                    ) : (
+                    {waitingTurn(
+                      `queued:${p.id}`,
                       <>
-                        <div className="bubble bubble--you msg-waits">{p.text}</div>
                         {/* Where it came from, as it will read once sent: a
                             message waiting from Discord is one here too. */}
                         {p.origin && <OriginLine origin={p.origin} linkFor={roomLink} />}
                         {/* What came with it, by name: the files are kept when the turn runs. */}
                         {p.attachments.length > 0 && <AttachmentStrip items={p.attachments} />}
-                        <MessageWord state="queued">
-                          <IconButton
-
-                            label="Edit before it runs"
-                            onClick={() => setEditingQueued({ id: p.id, text: p.text })}
-                          >
-                            <EditIcon />
-                          </IconButton>
-                          <IconButton
-
-                            label="Copy"
-                            onClick={() => void navigator.clipboard.writeText(p.text)}
-                          >
-                            <CopyIcon />
-                          </IconButton>
-                          <IconButton
-
-                            label="Ask this in a copy of the chat instead"
-                            onClick={() => void forkQueued(p.id)}
-                          >
-                            <ForkIcon />
-                          </IconButton>
-                          <IconButton tone="danger"
-
-                            label="Drop it before it runs"
-                            onClick={() => void dropQueued(p.id)}
-                          >
-                            {/* Drawn like the others. A text cross sat on a
-                                different baseline and at a different weight
-                                from the icons beside it. */}
-                            <CloseIcon size={15} title="" />
-                          </IconButton>
-                        </MessageWord>
-                      </>
+                        <MessageWord state="queued" />
+                      </>,
                     )}
                   </m.div>
                 ))}
@@ -3226,9 +3234,13 @@ export function ChatsPage({
                 {activeId !== undefined &&
                   waitingAsides(asides, activeId, live).map((a) => (
                     <m.div className="queued" key={a.mid} layout variants={listItem} initial="hidden" animate="show" exit="exit" transition={ease}>
-                      <div className="bubble bubble--you msg-waits">{a.text}</div>
-                      {a.attachments.length > 0 && <AttachmentStrip items={a.attachments} />}
-                      <MessageWord state={a.asking ? "going" : "queued"} />
+                      {waitingTurn(
+                        a.mid,
+                        <>
+                          {a.attachments.length > 0 && <AttachmentStrip items={a.attachments} />}
+                          <MessageWord state={a.asking ? "going" : "queued"} />
+                        </>,
+                      )}
                     </m.div>
                   ))}
                 </AnimatePresence>
@@ -3268,6 +3280,7 @@ export function ChatsPage({
               </KosLink.Provider>
               </PictureGallery>
               </MentionNames>
+              {menus.menu}
               {/* Outside the log, so showing it is not read as a new message. */}
               {away && <JumpToLatest scroller={boxRef} onJumped={() => inputRef.current?.focus({ preventScroll: true })} />}
 
@@ -3276,10 +3289,12 @@ export function ChatsPage({
                 {...drop.handlers}
               >
                 {boxLine?.chat === active.id && <BoxLine>{boxLine.text}</BoxLine>}
+                {edits.now && <EditingLine anew={anew} onStop={() => (stopEdit(active.id), inputRef.current?.focus())} />}
                 <MessageBox
                   list={<AutocompleteMenu suggestions={mic.covers ? [] : suggestions} cursor={acCursor} onPick={choose} />}
                   over={
                     <>
+                      {rewording && <AttachmentStrip items={rewording.carried} />}
                       <AttachmentStrip
                         items={attachments.files.map((f) => ({ name: f.name, ...(f.mediaType.startsWith("image/") ? { src: `data:${f.mediaType};base64,${f.data}` } : {}) }))}
                         onRemove={attachments.remove}
@@ -3306,7 +3321,7 @@ export function ChatsPage({
                   onMode={setChatMode}
                   model={modelNow?.model}
                   plus={[
-                    { label: "Attach files", act: picker.pick },
+                    ...(rewording ? [] : [{ label: "Attach files", act: picker.pick }]),
                     { label: "Commands", keys: "/", disabled: draft.trim() !== "", act: () => typeIn("/") },
                     { label: "Mention", keys: "@", act: () => typeIn("@") },
                     ...memory.items,
@@ -3373,6 +3388,10 @@ export function ChatsPage({
                             setTrigger(null);
                             return;
                           }
+                        }
+                        if (e.key === "Escape" && edits.now && !e.nativeEvent.isComposing) {
+                          e.preventDefault();
+                          return stopEdit(active.id);
                         }
                         composerKeyDown(e, () => void send());
                       }}

@@ -67,7 +67,11 @@ export function useStickToBottom<T extends HTMLElement>(
    * kept per entry, and Back or Forward to it opens there, not at the newest.
    */
   memory?: string,
+  /** Held where it is while this is so: a menu open over it hangs from words that would move. */
+  still = false,
 ): void {
+  const held = useRef(still);
+  held.current = still;
   const stick = useRef(true);
   /** The arrival a place was last put back for: once per Back, not again when a message goes out. */
   const putBack = useRef(-1);
@@ -130,7 +134,8 @@ export function useStickToBottom<T extends HTMLElement>(
     let reveal = 0;
     const onOpen = (e: MouseEvent): void => {
       const toggle = e.target instanceof Element ? e.target.closest("[aria-expanded]") : null;
-      if (!toggle) return;
+      // A menu floats over the thread, and opens nothing in it.
+      if (!toggle || toggle.getAttribute("aria-haspopup") === "menu") return;
       stick.current = false;
       let row: Element | null = toggle;
       while (row && row.parentElement !== el) row = row.parentElement;
@@ -157,7 +162,7 @@ export function useStickToBottom<T extends HTMLElement>(
 
     const follow = (): void => {
       // To its very end: short of it, the working line and a waiting message's word were behind the box.
-      if (restoring.current || !stick.current || above() < 1) return;
+      if (restoring.current || held.current || !stick.current || above() < 1) return;
       snapping = true;
       el.scrollTop = el.scrollHeight;
     };

@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { clockWords, timeCard } from "@kos/shared";
 
-import { MessageTime, TAPPED_MS, TimeLine, Timed } from "./ChatTime.js";
+import { MessageTime, TimeLine, Timed } from "./ChatTime.js";
 
 const AT = Date.UTC(2026, 10, 18, 14, 41);
 const spaced = (s: string | null | undefined): string => (s ?? "").replace(/\s/g, " ");
@@ -54,36 +54,11 @@ describe("a message's own time", () => {
     expect(turn.classList.contains("is-timed")).toBe(false);
   });
 
-  it("shows on a tap where nothing hovers, until the next, but not for a tap on a link or button or a mouse's press", () => {
+  it("is not a tap's to show: a finger finds it at the head of the message's menu", () => {
     const turn = message();
-    fireEvent.pointerUp(screen.getByText("Ready when you are."), { pointerType: "touch" });
-    expect(turn.classList.contains("is-timed")).toBe(true);
-    fireEvent.pointerUp(screen.getByRole("button", { name: "Copy" }), { pointerType: "touch" });
-    fireEvent.pointerUp(screen.getByRole("link"), { pointerType: "touch" });
-    expect(turn.classList.contains("is-timed")).toBe(true);
+    fireEvent.pointerEnter(turn, { pointerType: "touch" });
     fireEvent.pointerUp(turn, { pointerType: "touch" });
     expect(turn.classList.contains("is-timed")).toBe(false);
-    fireEvent.pointerUp(turn, { pointerType: "mouse" });
-    expect(turn.classList.contains("is-timed")).toBe(false);
-  });
-
-  it("hides a tapped time again after a few seconds, or at a press anywhere else", () => {
-    vi.useFakeTimers();
-    try {
-      const turn = message();
-      fireEvent.pointerUp(turn, { pointerType: "touch" });
-      act(() => vi.advanceTimersByTime(TAPPED_MS - 100));
-      expect(turn.classList.contains("is-timed")).toBe(true);
-      act(() => vi.advanceTimersByTime(200));
-      expect(turn.classList.contains("is-timed")).toBe(false);
-      fireEvent.pointerUp(turn, { pointerType: "touch" });
-      fireEvent.pointerDown(screen.getByText("Ready when you are."));
-      expect(turn.classList.contains("is-timed")).toBe(true);
-      fireEvent.pointerDown(document.body);
-      expect(turn.classList.contains("is-timed")).toBe(false);
-    } finally {
-      vi.useRealTimers();
-    }
   });
 });
 

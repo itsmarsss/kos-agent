@@ -17,6 +17,8 @@ import { Menu, type MenuItem } from "./Menu.js";
 /** A held row's menu: what a screen reader calls it, and its items in the rule's order. */
 export interface HeldMenuOf {
   label: string;
+  /** A quiet line over the items: when a message was said. */
+  head?: string;
   items: readonly MenuItem[];
   /** Rows of its own after the items: a destructive verb that asks once (a confirm), each a `.kos-menu-row` with a menu role. */
   rows?: ReactNode;
@@ -33,6 +35,9 @@ export interface HeldMenu {
    * spread on what holds them, each marked `data-hold-id`. A finger's long
    * press on one, or at a phone's width a right click, opens its menu; one
    * marked `data-hold-under` too has it under itself, not over what was held.
+   * One marked `data-hold-hang` is a chat's words: the menu hangs from them,
+   * by their "start" or their "end", or is at the finger where they are too
+   * tall for that, and what they hold keeps its own presses (`OWN_PRESS`).
    */
   area: {
     onPointerDown: (e: ReactPointerEvent) => void;
@@ -60,8 +65,19 @@ export function heldItems(verbs: readonly (MenuItem | false | null | undefined)[
   return out;
 }
 
+/** What in a chat's words is pressed for itself: a link, a picture, a file, code. */
+const OWN_PRESS = "a, button, input, textarea, select, summary, img, video, audio, pre, [role='button'], [data-selecting]";
+/** Words over this much of the window are held at the finger: hung from their box, the menu would be far from it. */
+const TALL = 0.5;
+
+interface Held {
+  id: string;
+  at: { x: number; y: number };
+  hang?: { over: DOMRect; align: "start" | "end" };
+}
+
 export function useHeldMenu(of: (id: string) => HeldMenuOf | undefined): HeldMenu {
-  const [held, setHeld] = useState<{ id: string; at: { x: number; y: number } } | null>(null);
+  const [held, setHeld] = useState<Held | null>(null);
   const build = useRef(of);
   build.current = of;
   const shown = held ? of(held.id) : undefined;
@@ -69,12 +85,12 @@ export function useHeldMenu(of: (id: string) => HeldMenuOf | undefined): HeldMen
   const open = some(shown);
   /** What had the focus when the menu opened (the row, or its More): the focus goes back there as the menu shuts. */
   const opener = useRef<HTMLElement | null>(null);
-  const onHold = useCallback((id: string, at: { x: number; y: number }): void => {
+  const onHold = useCallback((id: string, at: Held["at"], hang?: Held["hang"]): void => {
     const m = build.current(id);
     if (m === undefined || (m.items.length === 0 && !m.rows)) return;
     const active = document.activeElement;
     opener.current = active instanceof HTMLElement && active !== document.body ? active : null;
-    setHeld({ id, at });
+    setHeld({ id, at, ...(hang ? { hang } : {}) });
   }, []);
   const close = useCallback(() => {
     setHeld(null);
@@ -98,7 +114,18 @@ export function useHeldMenu(of: (id: string) => HeldMenuOf | undefined): HeldMen
     window.clearTimeout(press.current?.timer);
     press.current = null;
   };
-  const idAt = (target: EventTarget | null): string | undefined => (target instanceof Element ? target.closest<HTMLElement>("[data-hold-id]")?.dataset["holdId"] : undefined);
+  const idAt = (target: EventTarget | null): string | undefined => {
+    const row = target instanceof Element ? target.closest<HTMLElement>("[data-hold-id]") : null;
+    if (!row || (row.dataset["holdHang"] !== undefined && row.contains((target as Element).closest(OWN_PRESS)))) return undefined;
+    return row.dataset["holdId"];
+  };
+  const wordsAt = (target: EventTarget | null): HTMLElement | null => (target instanceof Element ? target.closest<HTMLElement>("[data-hold-hang]") : null);
+  const hangOf = (target: EventTarget | null): Held["hang"] => {
+    const row = wordsAt(target);
+    if (!row) return undefined;
+    const over = row.getBoundingClientRect();
+    return over.height > window.innerHeight * TALL ? undefined : { over, align: row.dataset["holdHang"] === "end" ? "end" : "start" };
+  };
   const placeOf = (target: EventTarget | null, finger: { x: number; y: number }): { x: number; y: number } => {
     const box = target instanceof Element ? target.closest("[data-hold-id][data-hold-under]")?.getBoundingClientRect() : undefined;
     return box ? { x: box.left, y: box.bottom } : finger;
@@ -115,7 +142,7 @@ export function useHeldMenu(of: (id: string) => HeldMenuOf | undefined): HeldMen
       const timer = window.setTimeout(() => {
         press.current = null;
         fired.current = true;
-        onHold(id, place);
+        onHold(id, place, hangOf(e.target));
       }, LONG_PRESS_MS);
       press.current = { timer, ...at };
     },
@@ -135,7 +162,7 @@ export function useHeldMenu(of: (id: string) => HeldMenuOf | undefined): HeldMen
     onContextMenu: (e) => {
       if (press.current || fired.current) return void e.preventDefault();
       const id = idAt(e.target);
-      if (e.defaultPrevented || id === undefined || touched.current || !window.matchMedia?.(PHONE_WIDTH).matches) return;
+      if (e.defaultPrevented || id === undefined || touched.current || wordsAt(e.target) || !window.matchMedia?.(PHONE_WIDTH).matches) return;
       if (!some(build.current(id))) return;
       e.preventDefault();
       onHold(id, placeOf(e.target, { x: e.clientX, y: e.clientY }));
@@ -143,7 +170,7 @@ export function useHeldMenu(of: (id: string) => HeldMenuOf | undefined): HeldMen
   };
 
   const menu = (
-    <Menu open={open} onClose={close} label={shown?.label ?? "More"} {...(held ? { at: held.at } : {})} items={open ? [...shown.items] : []} className="kos-menu--held">
+    <Menu open={open} onClose={close} label={shown?.label ?? "More"} {...(held ? { at: held.at } : {})} {...held?.hang} {...(shown?.head ? { head: shown.head } : {})} items={open ? [...shown.items] : []} className="kos-menu--held">
       {open ? shown.rows : null}
     </Menu>
   );

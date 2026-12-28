@@ -202,15 +202,6 @@ export const DiceIcon = ({ size, title = "Another shape" }: IconProps = {}): Rea
   </Icon>
 );
 
-export const ForkIcon = ({ size, title = "Fork" }: IconProps = {}): ReactElement => (
-  <Icon title={title} size={size}>
-    <circle cx="7" cy="19" r="2.2" />
-    <circle cx="7" cy="5" r="2.2" />
-    <circle cx="17" cy="9" r="2.2" />
-    <path d="M7 7.2v9.6M7 12h5a3 3 0 0 0 3-3" />
-  </Icon>
-);
-
 /** The one overflow mark, across as the sidebar's More is: every ⋯ in the apps is this. */
 export const MoreIcon = ({ size, title = "More" }: IconProps = {}): ReactElement => (
   <Icon title={title} size={size}>
