@@ -101,9 +101,17 @@ describe("what an orchestrator's chats reach", () => {
   });
 });
 
-it("names a server's tools shortly, however many it lists and however long", () => {
-  const note = chatsReachNote({ has: () => false, servers: [{ name: "big", state: "up", tools: Array.from({ length: 200 }, (_, i) => `tool_${i}_${"x".repeat(300)}`) }] });
-  const line = note.split("\n").find((l) => l.startsWith("- big"))!;
-  expect(line).toMatch(/and 192 more$/);
-  expect(line.length).toBeLessThan(420);
+describe("the names a server gives its tools", () => {
+  const line = (server: Partial<ServerReach>): string =>
+    chatsReachNote({ has: () => false, servers: [{ name: "big", state: "up", tools: [], ...server }] }).split("\n").find((l) => l.startsWith("- big"))!;
+
+  it("are eight at most, and a long one is counted, not shown", () => {
+    expect(line({ tools: Array.from({ length: 200 }, (_, i) => `tool_${i}`) })).toMatch(/tool_7 and 192 more$/);
+    expect(line({ tools: ["count_books", `send_${"all_of_it_".repeat(5)}`] })).toBe("- big: connected; count_books and 1 more");
+  });
+
+  it("are only counted for a server whose words are outside text", () => {
+    expect(line({ tools: ["read_mail", "send_mail"], outside: true })).toBe("- big: connected; 2 tools");
+    expect(line({ tools: [] })).toBe("- big: connected; no tools");
+  });
 });

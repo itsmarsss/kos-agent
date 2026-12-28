@@ -228,11 +228,11 @@ been done; its error says so.
 
 KOS at the root and a project's orchestrator hold no server's tools; the
 chats they start do. Each turn they are told which servers those chats reach:
-by name, with its tools' names, or that it is down, waits for the vault or
-for your yes (`kernel/reach.ts`). One that is off is not named, and a project
+by name, with its tools' names (only their number for an `untrusted` one), or
+that it is down, waits for the vault or for your yes (`kernel/reach.ts`). One that is off is not named, and a project
 is told only of its own. A question goes to a chat and its answer comes back
 in the same turn, for a minute at most (`quick`, on `chats.create` and
-`chats.dispatch`); after that, or when it asks you something, it lands in the
+`chats.dispatch`), and Stop in that minute stops the chat's work too; after that, or when it asks you something, it lands in the
 chat you asked in as any handed-over work does.
 
 ### A server that says to wait

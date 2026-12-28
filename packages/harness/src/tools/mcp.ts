@@ -496,6 +496,8 @@ export interface ServerReach {
   state: "up" | "starting" | "down" | "locked" | "asking";
   tools: string[];
   projects?: string[];
+  /** What it returns is outside text (`untrusted`). */
+  outside?: boolean;
 }
 
 /** The MCP module, which can also be told that the set of servers changed. */
@@ -866,6 +868,7 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
           state: slot.link ? "up" : locked() && hasSecretRef(slot.server) ? "locked" : status[name]?.error ? "down" : "starting",
           tools: slot.registered.map((tool) => tool.slice(mcpToolName(name, "").length)),
           ...(slot.server.projects?.length ? { projects: slot.server.projects } : {}),
+          ...(slot.server.untrusted ? { outside: true } : {}),
         })),
     ready,
     absent: () =>

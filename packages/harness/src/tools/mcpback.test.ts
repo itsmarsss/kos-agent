@@ -44,12 +44,12 @@ describe("a server that does not stay as it was", () => {
   });
 
   it("says what a chat can use of each server: up, down, kept to a project, and none that is off or KOS's own", async () => {
-    await start({ projects: ["garden"] });
+    await start({ projects: ["garden"], untrusted: true });
     await up();
     servers = { ...servers, gone: { url: "http://127.0.0.1:9/mcp" }, off: { url: mail.url, enabled: false }, own: { url: mail.url, headers: { Authorization: "Bearer k" }, hidden: true } };
     await module.reload();
     expect(module.reach()).toEqual([
-      { name: "mail", state: "up", tools: ["search_mail", "send_mail"], projects: ["garden"] },
+      { name: "mail", state: "up", tools: ["search_mail", "send_mail"], projects: ["garden"], outside: true },
       { name: "gone", state: "down", tools: [] },
     ]);
   });

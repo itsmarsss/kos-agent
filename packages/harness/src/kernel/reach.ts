@@ -7,6 +7,9 @@ import type { ServerReach } from "../tools/mcp.js";
  * owner had connected, the root said it had no way to reach it.
  *
  * KOS's own words and the names of tools: never what a server says of itself.
+ * A server picks its tools' names, though, and this note taints no turn. They
+ * come in letters, digits and _ alone (mcpToolName); a long one is only
+ * counted, and so are all of a server whose words are outside text.
  */
 
 /** What a tool of KOS's own lets a chat do, in the owner's words. */
@@ -18,7 +21,7 @@ const OWN: readonly (readonly [tool: string, does: string])[] = [
   ["skills.run", "the skills listed"],
 ];
 
-/** The tools named for a server, at most, and the most of a name shown: enough to say what it is for. */
+/** The tools named for a server, at most, and the longest name shown: enough to say what it is for. */
 const TOOLS_NAMED = 8;
 const NAME_MAX = 40;
 
@@ -27,9 +30,10 @@ const SERVERS = "Settings > Extensions > MCP servers";
 function standing(server: ServerReach): string {
   switch (server.state) {
     case "up": {
-      const named = server.tools.slice(0, TOOLS_NAMED).map((t) => t.slice(0, NAME_MAX));
-      const more = server.tools.length - named.length;
-      return `connected; ${named.join(", ") || "no tools"}${more > 0 ? ` and ${more} more` : ""}`;
+      const count = server.tools.length;
+      const named = server.outside ? [] : server.tools.filter((t) => t.length <= NAME_MAX).slice(0, TOOLS_NAMED);
+      if (!named.length) return `connected; ${count || "no"} tool${count === 1 ? "" : "s"}`;
+      return `connected; ${named.join(", ")}${count > named.length ? ` and ${count - named.length} more` : ""}`;
     }
     case "starting":
       return "starting; try it";
