@@ -277,7 +277,7 @@ struct RenderTests {
     let model = ChatModel()
     var sent: [String] = []
     var quoted = false
-    model.send = { text, quote, _ in
+    model.send = { text, quote, _, _ in
       sent.append(text)
       quoted = quote != nil
     }
@@ -420,7 +420,7 @@ struct RenderTests {
     model.show(conversation: "mac:owner", title: "Q3 review", lines: [.you("Tidy the title slide", files: []), .kos("Done: the title is centred.")])
     let words = "Make the chart on slide three a bar chart, then match its colours to the title slide's"
     model.sayHeard(words)
-    model.giveBack("The line to KOS dropped. Your words are back in the box.")
+    model.giveBack()
     #expect(model.draftHeard)
     let voice = VoiceModel(recognizer: RenderSpeech())
     _ = try render("chat-voice-heard", ChatView(model: model, voice: voice), height: ChatView.size.height, width: ChatView.size.width)
@@ -505,7 +505,7 @@ struct RenderTests {
         try draw("working-words", working)
         let heard = chat(mode)
         heard.sayHeard("Make the chart on slide three a bar chart")
-        heard.giveBack("The line to KOS dropped. Your words are back in the box.")
+        heard.giveBack()
         try draw("heard", heard)
         work(heard)
         let voice = VoiceModel(recognizer: RenderSpeech(), sleep: { _ in try? await Task.sleep(nanoseconds: 3_600_000_000_000) })

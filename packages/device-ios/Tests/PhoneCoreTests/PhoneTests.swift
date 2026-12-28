@@ -149,7 +149,54 @@ struct PhoneTests {
     try await until("the wait for KOS to take the words") { rig.sleeps.pending == [.seconds(12)] }
     rig.sleeps.fire()
     try await until("the words given back") { rig.phone.chat.draft == "hello?" }
-    #expect(rig.phone.chat.error?.contains("did not take") == true)
+    #expect(rig.phone.chat.error == MessageSaid.Words.unsent)
+  }
+
+  /// A KOS that knows messages by their ids is asked what became of one, again until it says, and never sent it twice.
+  @Test func aMessageKOSDoesNotAnswerForIsAskedAbout() async throws {
+    let rig = try await Rig.online()
+    _ = try await rig.line.call("chat.show", #"{"chat":"phone:owner","title":"T","messages":[],"ids":true}"#)
+    rig.phone.tray.addFile(Data("milk".utf8), name: "list.txt")
+    rig.phone.chat.say("", files: ["list.txt"])
+    let id = try #require(rig.line.last("chat.send")?["mid"] as? String)
+    for ask in 1...2 {
+      try await until("the wait for KOS to take the words") { rig.sleeps.pending == [.seconds(12)] }
+      rig.sleeps.fire()
+      try await until("KOS asked") { rig.line.events.filter { $0 == "chat.standing" }.count == ask }
+      #expect(rig.line.last("chat.standing")?["mids"] as? [String] == [id])
+    }
+    #expect(rig.phone.chat.error == nil && rig.phone.tray.files.isEmpty)
+    // The line cut and back: no verdict while it is out, then asked once what was on its way has had time to arrive.
+    let line = rig.line
+    line.onStatus?(.offline("KOS is not answering."))
+    #expect(rig.phone.chat.sending == [""] && rig.phone.chat.error == nil && rig.phone.tray.files.isEmpty)
+    line.onStatus?(.connected(name: "iPhone"))
+    try await until("the wait before it is asked") { rig.sleeps.pending.contains(ChatModel.askAfter) }
+    rig.sleeps.fire()
+    try await until("KOS asked") { rig.line.events.filter { $0 == "chat.standing" }.count >= 3 }
+    _ = try await line.call("chat.standing", #"{"asked":["\#(id)"],"standings":{}}"#)
+    #expect(rig.phone.chat.error == MessageSaid.Words.unsent && rig.phone.chat.sending.isEmpty)
+    #expect(rig.phone.tray.files.map(\.name) == ["list.txt"])
+    #expect(rig.line.events.filter { $0 == "chat.send" }.count == 1)
+  }
+
+  /// Closed with words KOS may not have, the app asks after them when it is back, and their owner has them if it did not.
+  @Test func wordsOutliveTheApp() async throws {
+    let kept = WordStore.memory()
+    let rig = Rig(paired: Rig.pairing, words: kept)
+    rig.phone.start()
+    rig.phone.chat.show(conversation: "phone:owner", title: "T", lines: [], ids: true)
+    rig.phone.chat.say("water the basil")
+    let next = Rig(paired: Rig.pairing, words: kept)
+    let id = try #require(next.phone.chat.toAsk.first)
+    next.phone.chat.show(conversation: "phone:owner", title: "T", lines: [], ids: true)
+    #expect(next.phone.chat.sending == ["water the basil"])
+    #expect(id == rig.line.last("chat.send")?["mid"] as? String)
+    // Opened with no KOS paired any more, it has none of them, nor does a later one.
+    let none = Rig(words: kept)
+    none.phone.start()
+    #expect(none.phone.chat.toAsk.isEmpty)
+    #expect(Rig(paired: Rig.pairing, words: kept).phone.chat.toAsk.isEmpty)
   }
 
   @Test func wordsKOSTakesStayAndTheTurnStreamsToItsAnswer() async throws {
@@ -175,7 +222,7 @@ struct PhoneTests {
     rig.phone.chat.stop()
     // Said under the thread in the press, before KOS answers.
     #expect(rig.phone.chat.foot == "Stopping")
-    #expect(!rig.phone.chat.footLive)
+    #expect(rig.phone.chat.footLine == .words)
     #expect(rig.line.events.last == "chat.stop")
     #expect(rig.speaker.stops >= 1)
   }
@@ -446,14 +493,24 @@ struct PhoneTests {
     #expect(rig.phone.chat.sending == ["forward the invoice"])
     rig.line.onStatus?(.offline("KOS is not answering."))
     #expect(rig.phone.chat.draft.isEmpty && rig.phone.chat.sending.isEmpty)
-    #expect(rig.phone.chat.error == "The line to KOS dropped.")
+    #expect(rig.phone.chat.error == nil)
   }
 
-  @Test func aStoreThatRefusesIsSaid() {
-    let rig = Rig()
+  /// The pairing read once it can be, and the words kept for it: neither is taken for gone while it cannot.
+  @Test func aStoreThatRefusesIsSaidAndReadAgain() {
+    let kept = WordStore.memory()
+    let last = Rig(paired: Rig.pairing, words: kept)
+    last.phone.start()
+    last.phone.chat.show(conversation: "phone:owner", title: "T", lines: [], ids: true)
+    last.phone.chat.say("water the basil")
+    let rig = Rig(paired: Rig.pairing, words: kept)
     rig.vault.refuses = true
     rig.phone.start()
-    #expect(rig.phone.problem == "The store refused.")
+    #expect(rig.phone.problem == "The store refused." && rig.phone.paired == nil)
+    #expect(rig.phone.chat.toAsk.count == 1)
+    rig.vault.refuses = false
+    rig.phone.foreground()
+    #expect(rig.phone.problem == nil && rig.phone.paired == Rig.pairing && rig.phone.chat.toAsk.count == 1)
   }
 
   @Test func voiceGoesToKOSAsTheOwnersWords() async throws {

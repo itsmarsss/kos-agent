@@ -3,7 +3,8 @@
  * packages/shared/fixtures/chatpieces.json is the contract, read by the
  * TypeScript tests and by Swift's (`ChatPieces` in DeviceCore). The message
  * box has a table of its own (composerbox.ts). Here: a chat in the list of
- * them, the empty chat, and the chat's header.
+ * them, the empty chat, the chat's header, what is said of a message the
+ * owner sent, and the line of a turn that runs.
  */
 
 /** Where the line to KOS stands. `off`: the owner disconnected it. `elsewhere`: what answers at its address is not KOS. `refused`: something answers that KOS cannot talk to (another version, a pairing gone, not the owner's KOS). `silent`: a KOS that never answers a chat here. */
@@ -153,4 +154,59 @@ export function chatHead({ link, working, waiting, held, outside }: ChatHeadStat
     hand: on ? waiting : 0,
     globe: on && outside,
   };
+}
+
+/**
+ * Where a message the owner sent stands. `going`: on its way. `queued`: KOS
+ * has it, behind the turn that runs. `sent`: KOS has it. `unsent`: KOS has
+ * not, and the words stay in the thread.
+ */
+export type MessageState = "going" | "queued" | "sent" | "unsent";
+export const MESSAGE_STATES: readonly MessageState[] = ["going", "queued", "sent", "unsent"];
+
+export interface MessageRow {
+  /** The one word under the bubble; null says nothing. */
+  word: string | null;
+  /** The bubble is drawn faint: KOS has yet to read it. */
+  dim: boolean;
+  /** Edit and Retry stand beside the word. */
+  again: boolean;
+}
+
+export const MESSAGE_WORDS = { queued: "Queued", unsent: "Not sent", edit: "Edit", retry: "Retry", took: "KOS took that after all.", files: "Not sent. Attach the files again" } as const;
+
+/** CSS px or points at the standard text size: the word (size over line height), the gap to the bubble, what a finger presses, and how faint a waiting bubble is. */
+export const MESSAGE_LOOK = { size: 12, height: 16, gap: 4, tap: 44, dim: 0.6 } as const;
+
+const MESSAGE_ROWS: Record<MessageState, MessageRow> = {
+  going: { word: null, dim: false, again: false },
+  queued: { word: MESSAGE_WORDS.queued, dim: true, again: false },
+  sent: { word: null, dim: false, again: false },
+  unsent: { word: MESSAGE_WORDS.unsent, dim: false, again: true },
+};
+
+/** What is said and shown of a message in each state. Where its words are back in the box there is no bubble, and `MESSAGE_WORDS.unsent` is the line over the box until the owner types. */
+export const messageRow = (state: MessageState): MessageRow => MESSAGE_ROWS[state];
+
+/** What the turn's story is to a message that waits behind another: a surface that draws the thread says `queued` for it, and draws no story. */
+export const QUEUED_STORY = "-# KOS is mid-turn and will take this in";
+
+/** What stands at the end of a chat, from the top down: the running turn, the messages that wait behind it, the working line, and what it asks the owner, just over the box. The working line keeps its place there as the thread grows. */
+export const CHAT_END = ["story", "queued", "working", "asks"] as const;
+
+/** The working line: it `runs`, its dots moving and its clock counting; it stands `still` as it was, KOS out of reach and nobody knowing; or it is its `words` alone. */
+export type WorkingLine = "runs" | "still" | "words";
+
+export interface WorkingState {
+  link: ChatLink;
+  /** The turn waits on the owner: the time is theirs. */
+  waiting: boolean;
+  /** Stop was pressed. */
+  stopping: boolean;
+}
+
+/** How a running turn's line stands. Out of reach it goes on, or gives way, once KOS answers again. */
+export function workingLine({ link, waiting, stopping }: WorkingState): WorkingLine {
+  if (waiting || stopping) return "words";
+  return link === "on" ? "runs" : "still";
 }

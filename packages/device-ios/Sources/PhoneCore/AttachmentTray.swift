@@ -53,16 +53,16 @@ public final class AttachmentTray: ObservableObject {
   private var others: [String: [File]] = [:]
   /// Said once over the box: why a file was not taken.
   @Published public var note: String?
-  /// What went with one message: its words and the files.
+  /// What went with one message: what the chat tells it by (`ChatModel.sentKeys`) and the files.
   struct Sent {
-    let words: String
+    let key: String
     let files: [File]
   }
   /// Sent, oldest first, until the chat shows the words: they may still come back, and these with them.
   private(set) var sent: [Sent] = []
   /// How many messages' files are held for that.
   private static let sentMost = 8
-  /// What came back to a box, by the words it went with, the files under the ids they have there.
+  /// What came back to a box, by the message it went with, the files under the ids they have there.
   private var returned: [Sent] = []
 
   public init() {}
@@ -92,19 +92,19 @@ public final class AttachmentTray: ObservableObject {
     note = nil
   }
 
-  /// What goes with `words` now: taken out of the box, and held aside until the chat has them.
-  public func take(with words: String) -> [File] {
+  /// What goes with a message now: taken out of the box, and held aside until the chat has them.
+  public func take(with key: String) -> [File] {
     let taken = files
-    if !taken.isEmpty { sent = (sent + [Sent(words: words, files: taken)]).suffix(Self.sentMost) }
+    if !taken.isEmpty { sent = (sent + [Sent(key: key, files: taken)]).suffix(Self.sentMost) }
     returned.removeAll { back in back.files.contains { taken.contains($0) } }
     files = []
     note = nil
     return taken
   }
 
-  /// The chat as KOS shows it: what went with words no longer on their way, `onWay`, is done with.
+  /// The chat as KOS shows it: what went with a message no longer on its way, `onWay`, is done with.
   public func shown(onWay: [String]) {
-    sent.removeAll { !onWay.contains($0.words) }
+    sent.removeAll { !onWay.contains($0.key) }
   }
 
   /// The files go where the words of their box do. Back with words that did not go, they are ahead of anything picked
@@ -118,13 +118,15 @@ public final class AttachmentTray: ObservableObject {
       if let waiting = others.removeValue(forKey: place) { files = join(waiting, files) }
     case .moved(let from, let to):
       if let waiting = others.removeValue(forKey: from) { others[to] = join(others[to], waiting) }
-    case .wentBack(let words, let place):
-      guard let at = sent.lastIndex(where: { $0.words == words }) else { return }
+    case .wentBack(let key, let place):
+      guard let at = sent.lastIndex(where: { $0.key == key }) else { return }
       let back = sent.remove(at: at).files.map(\.renewed)
-      returned = (returned + [Sent(words: words, files: back)]).suffix(Self.sentMost)
+      returned = (returned + [Sent(key: key, files: back)]).suffix(Self.sentMost)
       if let place { others[place] = join(back, others[place]) } else { files = join(back, files) }
-    case .tookAfterAll(let words):
-      guard let at = returned.lastIndex(where: { $0.words == words }) else { return }
+    case .unnamed(let id, let words):
+      sent = sent.map { $0.key == id ? Sent(key: words, files: $0.files) : $0 }
+    case .tookAfterAll(let key):
+      guard let at = returned.lastIndex(where: { $0.key == key }) else { return }
       let back = returned.remove(at: at)
       let theirs = { (file: File) in back.files.contains { $0.id == file.id } }
       files.removeAll(where: theirs)

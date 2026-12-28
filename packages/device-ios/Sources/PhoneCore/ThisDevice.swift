@@ -23,7 +23,7 @@ extension Phone {
     #if os(iOS)
     return Phone(
       vault: KeychainVault(service: "KOS for iPhone"), pairer: NetworkPairer(), recognizer: SystemSpeechRecognizer(words: .phone, servers: { UserDefaults.standard.value(Bool.self, Phone.speechServersKey) ?? false }), speaker: SystemSpeaker(),
-      haptics: SystemHaptics(), preferences: UserDefaults.standard, line: { Connection(log: log, app: app, build: build) }, notifier: SystemNotifier())
+      haptics: SystemHaptics(), preferences: UserDefaults.standard, words: .file(), line: { Connection(log: log, app: app, build: build) }, notifier: SystemNotifier())
     #else
     return Phone(
       vault: MemoryVault(), pairer: NetworkPairer(), recognizer: NoSpeech.phone, speaker: SystemSpeaker(), haptics: SystemHaptics(),

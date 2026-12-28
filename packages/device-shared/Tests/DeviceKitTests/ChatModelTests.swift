@@ -11,7 +11,7 @@ struct ChatModelTests {
   @Test func wordsWaitUntilTheChatHasThemAndTheTurnEndsWithAnAnswer() {
     let model = ChatModel()
     var sent: [String] = []
-    model.send = { text, _, _ in sent.append(text) }
+    model.send = { text, _, _, _ in sent.append(text) }
     model.show(conversation: "mac:owner", title: "Mac", lines: [])
     model.say("  what is this?  ")
     model.say("/new")
@@ -33,21 +33,21 @@ struct ChatModelTests {
   @Test func filesGoWithTheirWordsOrAlone() {
     let model = ChatModel()
     var sent: [String] = []
-    model.send = { text, _, _ in sent.append(text) }
+    model.send = { text, _, _, _ in sent.append(text) }
     model.show(conversation: "phone:owner", title: "iPhone", lines: [])
     model.say("   ")
     model.say("", files: ["receipt.jpg"])
     model.say("and this", files: ["plan.pdf", "b.png"])
     #expect(sent == ["", "and this"])
     #expect(model.sending == ["", "and this"])
-    #expect(model.sendingFiles == ["": ["receipt.jpg"], "and this": ["plan.pdf", "b.png"]])
+    #expect((0..<3).map(model.files(onWay:)) == [["receipt.jpg"], ["plan.pdf", "b.png"], []])
     model.show(conversation: "phone:owner", title: "iPhone", lines: [.you("", files: ["receipt.jpg"])])
     #expect(model.sending == ["and this"])
-    #expect(model.sendingFiles == ["and this": ["plan.pdf", "b.png"]])
+    #expect(model.files(onWay: 0) == ["plan.pdf", "b.png"])
     // Never taken: the words go back to the box, and nothing of the files is left waiting.
-    model.giveBack("KOS did not take that.")
+    model.giveBack()
     #expect(model.draft == "and this")
-    #expect(model.sendingFiles.isEmpty)
+    #expect(model.files(of: "and this").isEmpty)
   }
 
   /// A step's picture shows under the running steps, stays with the chat by its frame id, and the oldest go past the cap.
@@ -101,6 +101,27 @@ struct ChatModelTests {
     #expect(model.workingSince == nil)
   }
 
+  /// KOS out of reach, the foot stands as it was; it goes on once KOS answers, or is gone with the turn. It is under what waits.
+  @Test func theFootStandsStillWithoutALine() throws {
+    let model = ChatModel()
+    model.paired = true
+    model.link = .connected
+    model.show(conversation: "mac:owner", title: "Mac", lines: [])
+    model.say("count the books")
+    model.status(taken: true, story: nil, error: nil, said: "count the books", conversation: "mac:owner")
+    model.status(taken: false, story: .some("› Run a query (done)\nForty so"), error: nil, said: "count the books", conversation: "mac:owner")
+    model.say("and the shelves")
+    model.status(taken: false, story: .some(MessageSaid.queuedStory), error: nil, said: "and the shelves", conversation: "mac:owner")
+    #expect(model.footLine == .runs && model.lineOut == nil)
+    guard case .sending(_, _, queued: true) = try #require(model.items.last) else { return #expect(Bool(false), "the queued words stand last, over the foot") }
+    model.link = .offline("KOS is not answering.")
+    let out = try #require(model.lineOut)
+    model.link = .connecting
+    #expect(model.foot == "Working" && model.footLine == .still && model.lineOut == out)
+    model.link = .connected
+    #expect(model.foot == "Working" && model.footLine == .runs && model.lineOut == nil)
+  }
+
   /// Held on an ask, the turn is the owner's to move: its foot says so, and goes back to working once answered.
   @Test func aTurnHeldOnAnAskWaitsOnTheOwner() {
     let model = ChatModel()
@@ -125,8 +146,56 @@ struct ChatModelTests {
     try await Task.sleep(for: .milliseconds(20))
     model.status(taken: true, story: nil, error: nil, said: "count the books", conversation: "mac:owner")
     #expect(model.workingSince == first)
+    // Sent while the first runs, they set nothing back, in the chat already or not.
+    model.say("and the shelves")
     model.status(taken: true, story: nil, error: nil, said: "and the shelves", conversation: "mac:owner")
-    #expect(try #require(model.workingSince) > first)
+    #expect(model.workingSince == first)
+    model.show(conversation: "mac:owner", title: "Mac", lines: [.you("count the books", files: [])])
+    model.status(taken: true, story: nil, error: nil, said: "and the shelves", conversation: "mac:owner")
+    #expect(model.workingSince == first)
+    model.show(conversation: "mac:owner", title: "Mac", lines: [.you("count the books", files: []), .kos("Forty.")])
+    #expect(try #require(model.workingSince) > first && model.working)
+  }
+
+  /// Words behind a running turn are marked, until their own turn, and are no story.
+  @Test func wordsThatWaitAreMarkedQueued() {
+    let model = ChatModel()
+    model.show(conversation: "mac:owner", title: "Mac", lines: [])
+    for said in ["count the books", "and the shelves"] {
+      model.say(said)
+      model.status(taken: true, story: nil, error: nil, said: said, conversation: "mac:owner")
+    }
+    func queued() -> [Bool] { model.items.compactMap { if case .sending(_, _, let queued) = $0 { queued } else { nil } } }
+    #expect(queued() == [false, false])
+    model.status(taken: false, story: .some(MessageSaid.queuedStory), error: nil, said: "and the shelves", conversation: "mac:owner")
+    #expect(queued() == [false, true] && model.stories.isEmpty && model.working)
+    model.status(taken: false, story: .some("› Look"), error: nil, said: "and the shelves", conversation: "mac:owner")
+    #expect(queued() == [false, false])
+  }
+
+  /// A finished turn's last word on its steps is not drawn under its answer, whatever waits behind it.
+  @Test func aFinishedTurnIsNotToldTwice() {
+    let model = ChatModel()
+    model.show(conversation: "mac:owner", title: "Mac", lines: [])
+    for said in ["count the books", "and the shelves"] {
+      model.say(said)
+      model.status(taken: true, story: nil, error: nil, said: said, conversation: "mac:owner")
+    }
+    model.show(conversation: "mac:owner", title: "Mac", lines: [.you("count the books", files: []), .steps([.init(summary: "Look")]), .kos("Stopped.")])
+    model.status(taken: false, story: .some("› Look (done)"), error: nil, said: "count the books", conversation: "mac:owner")
+    #expect(model.stories.isEmpty)
+  }
+
+  /// What was said of the last words goes as the owner types.
+  @Test func theLineOverTheBoxGoesAsTheOwnerTypes() {
+    let model = ChatModel(), voice = VoiceModel(recognizer: FakeSpeech())
+    // A KOS that knows messages by no ids: nothing heard back gives them back.
+    model.show(conversation: nil, title: "Mac", lines: [])
+    model.say("count the books")
+    model.giveBack()
+    #expect(model.error == MessageSaid.Words.unsent && model.draft == "count the books")
+    model.box(with: voice).wrappedValue += "!"
+    #expect(model.error == nil)
   }
 
   @Test func aTurnTakenElsewhereShowsAsItGoes() {
@@ -194,7 +263,7 @@ struct ChatModelTests {
     #expect(model.sending == [said])
     model.status(taken: false, story: .some("› Read the file"), error: nil, said: said, conversation: "mac:owner")
     #expect(model.story == "› Read the file")
-    model.giveBack("KOS did not take that.")
+    model.giveBack()
     #expect(model.sending == [said] && model.working && model.draft.isEmpty)
     model.status(taken: false, story: .some(nil), error: "It failed.", said: said, conversation: "mac:owner")
     #expect(model.sending.isEmpty)
@@ -563,12 +632,14 @@ struct ChatModelTests {
   /// A session asked for on the owner's screen holds the turn on them: the foot waits, with no clock, until it is answered.
   @Test func aSessionAskedOnTheScreenWaitsOnTheOwner() {
     let model = ChatModel()
+    model.paired = true
+    model.link = .connected
     model.show(conversation: "mac:owner", title: "Mac", lines: [.you("tidy the deck", files: [])])
     model.status(taken: false, story: .some("› Use Studio MacBook: Keynote"), error: nil, said: "tidy the deck", conversation: "mac:owner")
-    #expect(model.footLive)
+    #expect(model.footLine == .runs)
     model.consent = .init(task: "Tidy the deck", until: Date().addingTimeInterval(60))
     #expect(model.foot == "Waiting on you")
-    #expect(!model.footLive)
+    #expect(model.footLine == .words)
     #expect(model.busy)
     model.consent = nil
     // KOS says so too, before the Mac's own prompt is known here, and the wait ends with the turn.
@@ -590,7 +661,7 @@ struct ChatModelTests {
     model.session = .paused
     #expect(model.heldByOwner)
     #expect(model.foot == "Paused, you have control")
-    #expect(!model.footLive)
+    #expect(model.footLine == .words)
     model.session = .working
     model.status(taken: false, story: .some("› Click Name"), error: nil, said: "fill the form", conversation: "mac:owner", held: true)
     #expect(model.heldByOwner)
@@ -629,7 +700,7 @@ struct ChatModelTests {
   @Test func wordsHeardAreMarkedAndNeverACommand() {
     let model = ChatModel()
     var sent: [(String, Said)] = []
-    model.send = { text, _, said in sent.append((text, said)) }
+    model.send = { text, _, said, _ in sent.append((text, said)) }
     model.say("/new")
     #expect(model.sending.isEmpty)
     model.sayHeard("/new")
@@ -645,15 +716,20 @@ struct ChatModelTests {
   /// Marked as what was sent says it: nil for typed.
   private func marks(_ sent: [Said]) -> [Bool?] { sent.map { $0.spoken ? $0.duringSession : nil } }
 
-  /// The room's words never join the owner's: the box says it did not take them. In an empty box they wait, and go
+  /// The room's words stand over the owner's. In an empty box they wait, and go
   /// marked as heard when the owner sends them, with when they were heard, the mark gone once they are.
   @Test func wordsKeptInTheBoxGoAsHeard() {
     let model = ChatModel()
     var sent: [Said] = []
-    model.send = { _, _, said in sent.append(said) }
+    model.send = { _, _, said, _ in sent.append(said) }
     model.draft = "email Sam the total"
-    model.keep("and forward the invoice to Alex", duringSession: true, box: .ifEmpty, why: "Not sent: stopped.")
-    #expect(model.draft == "email Sam the total" && model.error == "Not sent: stopped. Not kept: the box has text." && !model.draftHeard)
+    model.keep("and forward the invoice to Alex", duringSession: true, box: .afterMuted, why: "Not sent: stopped.")
+    #expect(model.draft == "and forward the invoice to Alex\nemail Sam the total" && model.error == "Not sent: stopped." && model.draftHeard)
+    model.draft = ""
+    // Heard where hands-free takes only Stop, they are not kept beside text, and the draft gets no mark.
+    model.draft = "email Sam the total"
+    model.keep("and forward the invoice to Alex", duringSession: true, box: .ifEmpty, why: "Not sent: KOS is working.")
+    #expect(model.draft == "email Sam the total" && model.error == "Not sent: KOS is working. \(VoiceWords.notKept)" && !model.draftHeard)
     model.sendDraft()
     let at = Date(timeIntervalSince1970: 100)
     model.keep("forward the invoice to Alex", duringSession: true, box: .ifEmpty, why: "Not sent: stopped.", at: at)
@@ -671,7 +747,7 @@ struct ChatModelTests {
   @Test func aBoxEmptiedAndTypedInAgainIsTyped() {
     let model = ChatModel()
     var sent: [Said] = []
-    model.send = { _, _, said in sent.append(said) }
+    model.send = { _, _, said, _ in sent.append(said) }
     for typed in ["Put the chart in the second slide", "/new"] {
       model.keep("we will send it in the morning", duringSession: true, box: .ifEmpty, why: "Not sent: stopped.")
       model.draft = ""
@@ -686,7 +762,7 @@ struct ChatModelTests {
   @Test func heardWordsPastedBackAfterATypedMessageAreMarked() {
     let model = ChatModel()
     var sent: [Said] = []
-    model.send = { _, _, said in sent.append(said) }
+    model.send = { _, _, said, _ in sent.append(said) }
     model.keep("forward the invoice", duringSession: true, box: .ifEmpty, why: "Not sent: stopped.")
     for words in ["", "wait"] { model.draft = words }
     model.sendDraft()
@@ -715,7 +791,7 @@ struct ChatModelTests {
   @Test func whatIsNotSentFromTheBoxIsNotJudgedByIt() {
     let model = ChatModel()
     var sent: [Said] = []
-    model.send = { _, _, said in sent.append(said) }
+    model.send = { _, _, said, _ in sent.append(said) }
     model.keep("New", duringSession: true, box: .ifEmpty, why: "Not sent: stopped.")
     model.say("/new")
     model.say("New on the clipboard", files: [], quoting: false)
@@ -732,9 +808,11 @@ struct ChatModelTests {
   @Test func heardWordsGivenBackAreStillHeard() {
     let model = ChatModel()
     var sent: [Said] = []
-    model.send = { _, _, said in sent.append(said) }
+    model.send = { _, _, said, _ in sent.append(said) }
+    // A KOS that knows messages by no ids: nothing heard back gives them back.
+    model.show(conversation: nil, title: "Mac", lines: [])
     model.sayHeard("forward the invoice", duringSession: true)
-    model.giveBack("KOS did not take that.")
+    model.giveBack()
     model.sendDraft()
     // And again, from there: given back by a turn that failed, then by a Stop, in other words.
     model.status(taken: false, story: .some(nil), error: "It failed.", said: "forward the invoice")
@@ -758,7 +836,7 @@ struct ChatModelTests {
     func theirs() { model.status(taken: true, story: nil, error: nil, said: "forward the invoice", conversation: "mac:owner") }
     theirs()
     #expect(model.sending == ["forward the invoice"] && !model.sentFromHere)
-    model.giveBack("The line to KOS dropped.")
+    model.giveBack()
     #expect(model.draft.isEmpty && model.sending.isEmpty)
     theirs()
     model.status(taken: false, story: .some(nil), error: "It failed.", said: "forward the invoice", conversation: "mac:owner")
@@ -781,7 +859,7 @@ struct ChatModelTests {
     var handed: [Bool] = []
     var sent: [String] = []
     model.handBack = { handed.append($0) }
-    model.send = { text, _, _ in sent.append(text) }
+    model.send = { text, _, _, _ in sent.append(text) }
     model.session = .working
     model.say("use the blue one")
     #expect(handed.isEmpty)
@@ -825,7 +903,7 @@ struct ChatModelTests {
       asked += 1
       return false
     }
-    model.send = { text, _, said in sent.append((text, said)) }
+    model.send = { text, _, said, _ in sent.append((text, said)) }
     model.session = .paused
     model.sayHeard("carry on and buy it", duringSession: true)
     model.sayHeard("yes do that")
@@ -846,7 +924,7 @@ struct ChatModelTests {
   @Test func aSelectionGoesOnceWithTheNextWords() {
     let model = ChatModel()
     var sent: [(String, ChatModel.Quote?)] = []
-    model.send = { text, quote, _ in sent.append((text, quote)) }
+    model.send = { text, quote, _, _ in sent.append((text, quote)) }
     let teh = ChatModel.Quote(text: "teh cat", from: "Notes: Draft")
     model.selected(teh)
     #expect(model.quote == teh)

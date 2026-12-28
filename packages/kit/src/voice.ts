@@ -101,9 +101,8 @@ export const OFFLINE_NOTE = "Not sent: KOS is not connected.";
 /** A Stop, or the line going, ended a recording KOS had not turned to words. */
 export const RECORDING_DROPPED = "Recording dropped.";
 
-/** After why words were not sent, where the box had words of the owner's own and did not take them (Voice.swift's notKept). */
+/** After why words were not sent, where the box had text and did not take them (Voice.swift's notKept). */
 export const NOT_KEPT = "Not kept: the box has text.";
-
 /** How a note begins of words that never went and wait in another chat's box. */
 export const KEPT_IN = "Not sent: kept in ";
 /** Words kept in the box of a chat not in sight, by its title, after what became of them where that is known (Voice.swift's moved). */
@@ -111,6 +110,9 @@ export function keptInChat(title: string | undefined, why?: string): string {
   const chat = title || "its chat";
   return why ? `${/[.?!]$/.test(why) ? why : `${why}.`} Kept in ${chat}.` : `${KEPT_IN}${chat}.`;
 }
+
+/** What became of a turn in a chat not in sight, by its title. */
+export const saidOfChat = (title: string | undefined, why: string): string => `${title || "A chat"}: ${why}`;
 
 /** Words heard and not sent on purpose, with what the message they would have been was to say of them (Voice.swift's Unsent). */
 export interface Unsent {

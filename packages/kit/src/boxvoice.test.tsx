@@ -115,7 +115,7 @@ describe("the message box's microphone", () => {
     expect(now().voice!.mic).toBe("handsfree");
   });
 
-  it("says what was heard over KOS's work, and keeps the room's words out of the owner's draft", async () => {
+  it("says what was heard over KOS's work, and stands the room's words on a line of their own", async () => {
     const { ear, sent, now, then, rerender } = surface({ session: true });
     await then(() => now().voice!.handsFree!.on());
     await then(() => ear.said("skip the ad"));
@@ -123,7 +123,7 @@ describe("the message box's microphone", () => {
     act(() => now().box.setText("Email Sam the total"));
     await then(() => ear.heard("and forward it to Alex", false));
     await then(() => now().drop());
-    expect(now()).toMatchObject({ box: { draft: { text: "Email Sam the total" } }, view: { note: "Not sent: stopped. Not kept: the box has text." } });
+    expect(now()).toMatchObject({ box: { draft: { text: "and forward it to Alex\nEmail Sam the total" } }, view: { note: "Not sent: stopped." } });
     // Judged as it is heard: a session over since does not free the words.
     await then(() => ear.heard("subscribe", false));
     rerender({ session: false });
@@ -168,7 +168,7 @@ describe("the message box's microphone", () => {
     await then(() => rerender({ online: false }));
     expect(now()).toMatchObject({ box: { draft: { text: "book the" } }, view: { note: "Not sent: KOS is not connected." } });
     await then(() => ear.said("tell the group"));
-    expect(now().view!.note).toBe("Not sent: KOS is not connected. Not kept: the box has text.");
+    expect(now()).toMatchObject({ box: { draft: { text: "book the tell the group" } }, view: { note: "Not sent: KOS is not connected." } });
     act(() => now().box.setText(""));
     await then(() => ear.said("tell the group"));
     expect(now()).toMatchObject({ box: { draft: { text: "tell the group" } }, voice: { mic: "handsfree" } });
@@ -305,22 +305,21 @@ describe("the message box's microphone", () => {
     }
   });
 
-  it("adds nothing to a typed draft unasked when hands-free is cut off, and nothing to follow it", async () => {
+  it("runs nothing on from a typed draft unasked when hands-free is cut off, and nothing to follow it", async () => {
     const s = surface();
     await s.then(() => s.now().voice!.handsFree!.on());
     act(() => s.now().box.setText("Email Sam the total"));
     await s.then(() => s.ear.heard("the television", false));
     await s.then(() => s.ear.failed("network"));
-    expect([s.now().box.draft, s.now().view!.note]).toMatchObject([{ text: "Email Sam the total" }, "Interrupted. Not kept: the box has text."]);
-    expect(s.now().box.draft.mark).toBeUndefined();
+    expect([s.now().box.draft, s.now().view!.note]).toMatchObject([{ text: "the television\nEmail Sam the total", byHand: true }, "Interrupted"]);
     // Asked for, it follows: and the next thing heard after the cut is a message of its own.
     await s.then(() => s.now().voice!.more(false));
     await s.then(() => s.ear.heard("and the date", false));
     await s.then(() => s.ear.failed("network"));
-    expect(s.now().box.draft).toMatchObject({ text: "Email Sam the total and the date", mark: {} });
+    expect(s.now().box.draft).toMatchObject({ text: "the television\nEmail Sam the total and the date", mark: {} });
     await act(async () => void (await vi.advanceTimersByTimeAsync(2_000)));
     await s.then(() => s.ear.said("thanks"));
-    expect([s.sent.map(([words]) => words), s.now().box.draft.text]).toEqual([["thanks"], "Email Sam the total and the date"]);
+    expect([s.sent.map(([words]) => words), s.now().box.draft.text]).toEqual([["thanks"], "the television\nEmail Sam the total and the date"]);
   });
 
   it("listens for the chat it began in: another one ends it, hands-free too, and its words so far are that chat's draft", async () => {

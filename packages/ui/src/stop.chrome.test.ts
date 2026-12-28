@@ -259,6 +259,8 @@ describe.skipIf(!CHROME)("Stop on the dashboard's chat, in a real Chrome", () =>
     await raw("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
     await raw("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
     await until(`window.kos.queued === 1 && ${box}.value === ""`);
+    // The working line keeps its place under what waits, as CHAT_END has it.
+    expect(await value<boolean>(`document.querySelector(".bubble.live").getBoundingClientRect().top >= document.querySelector(".chats-thread .queued").getBoundingClientRect().bottom`)).toBe(true);
     // A third message, half typed when Stop is pressed.
     await value(`${box}.focus()`);
     await raw("Input.insertText", { text: "and a window" });
@@ -271,5 +273,6 @@ describe.skipIf(!CHROME)("Stop on the dashboard's chat, in a real Chrome", () =>
     // One turn, the stopped one: the queued words began none, and nothing was sent for them again.
     expect(await value<{ turns: number; queued: number }>(`({ turns: window.kos.turns, queued: window.kos.queued })`)).toEqual({ turns: 1, queued: 1 });
     expect(await value<string>(`${box}.value`)).toBe("use the Visa\nand a window");
+    expect(await value<string[]>(`[...document.querySelectorAll(".box-line")].map((e) => e.textContent)`)).toEqual(["Not sent"]);
   }, 60_000);
 });

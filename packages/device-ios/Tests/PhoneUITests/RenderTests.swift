@@ -205,7 +205,7 @@ struct RenderTests {
     conversation(phone)
     for (name, words) in [("one", "Forward the invoice"), ("lines", "Remind me to call the bike shop at nine and move the service to Sunday morning")] {
       phone.chat.sayHeard(words)
-      phone.chat.giveBack("The line to KOS dropped. Your words are back in the box.")
+      phone.chat.giveBack()
       #expect(phone.chat.draftHeard)
       try render("chat-heard-draft-\(name)") { Tabbed { ChatScreen(phone: phone) } }
       phone.chat.draft = ""

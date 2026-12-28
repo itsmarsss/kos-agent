@@ -1,4 +1,4 @@
-import { ASK, CHAT_COMMANDS, parseChatMode, startsChat, type AskView, type ChatMode } from "@kos/shared";
+import { ASK, CHAT_COMMANDS, parseChatMode, QUEUED_STORY, type AskView, type ChatMode, startsChat } from "@kos/shared";
 
 import type { HeardMark, Words } from "@kos/kit";
 import { keep, frameOf, picturesOf, type Pictured } from "./frames.js";
@@ -17,9 +17,12 @@ export interface Quote {
   from: string;
 }
 
+/** One of the owner's messages, as everything here tells it apart: the id it went with, or its words, from a KOS that knows no ids. */
+export type Key = string;
+
 /** A line of the chat as KOS shows it; `at` is when a line of words was said, epoch ms, absent for one kept before lines kept their time. */
 export type Line =
-  | { role: "you"; text: string; files?: string[]; quote?: Quote; at?: number }
+  | { role: "you"; text: string; mid?: string; files?: string[]; quote?: Quote; at?: number }
   | { role: "kos"; text: string; at?: number }
   | { role: "note"; text: string; at?: number }
   | { role: "steps"; steps: Step[] };
@@ -57,8 +60,8 @@ export interface Approval extends Partial<Omit<AskView, "title">> {
 export interface Extra {
   after: number;
   text: string;
-  /** The owner's words it is about, when KOS says: it goes under them, wherever they are. */
-  said?: string;
+  /** The owner's message it is about, when KOS says: it goes under it, wherever that is. */
+  said?: Key;
   from?: string;
   /** A turn held on the owner: true until the chat moves on. */
   waiting?: true;
@@ -71,9 +74,13 @@ export interface Chat {
   title: string;
   lines: Line[];
   /** The owner's words on their way, until the chat has them. */
-  sending: string[];
+  sending: Key[];
+  /** The words of those with an id. */
+  texts: Record<Key, string>;
+  /** Which of them wait behind the turn that runs, as KOS says. */
+  queued: Key[];
   /** Which of them were sent from this panel, and how: only these are given back here, and heard ones as heard. */
-  own: Words[];
+  own: Mine[];
   /** While none is shown, the chat the first status about words on their way named: the one they are on their way to. */
   upcoming?: string;
   /** Words went since a chat was last shown: the next one shown from none is theirs, unless a status named another. */
@@ -83,8 +90,8 @@ export interface Chat {
   working: boolean;
   /** KOS showed the chat with a turn running in it, told right after: nothing is offered to ask until it ends. */
   running?: true;
-  /** The words of the turn KOS last took, and when: a turn queued behind another starts its own clock. */
-  taken?: { said: string; at: number };
+  /** The words of the turn on the go, and when KOS took them: a turn queued behind another starts its own clock once that is over. */
+  taken?: { said: Key; at: number };
   extras: Extra[];
   asks: Approval[];
   consent?: ConsentRequest;
@@ -95,7 +102,7 @@ export interface Chat {
   /** The steps' pictures, by frame id: sent as each step ran, and with the chat as it stands. */
   pictures: Map<number, Pictured>;
   /** The pictures of each turn on the go, by the owner's words it is about. */
-  live: { said?: string; frames: number[] }[];
+  live: { said?: Key; frames: number[] }[];
   /** What KOS says the chat waits on: the owner allowing a session, or deciding an approval. */
   waiting?: "consent" | "approval";
   /** The owner has control of the chat's session: KOS waits for them to hand it back. */
@@ -104,7 +111,14 @@ export interface Chat {
   outside: boolean;
 }
 
-export const EMPTY: Chat = { conversation: null, seat: 0, title: "Chrome", lines: [], sending: [], own: [], working: false, extras: [], stories: [], asks: [], mode: ASK, pictures: new Map(), live: [], held: false, outside: false };
+/** Words sent from this panel, and the id they went with. */
+export type Mine = Words & { id?: string };
+export const mineKey = (o: Mine): Key => o.id ?? o.words;
+const lineKey = (l: { text: string; mid?: string }): Key => l.mid ?? l.text;
+/** What a message on its way says. */
+export const wordsOf = (c: Pick<Chat, "texts">, key: Key): string => c.texts[key] ?? key;
+
+export const EMPTY: Chat = { conversation: null, seat: 0, title: "Chrome", lines: [], sending: [], texts: {}, queued: [], own: [], working: false, extras: [], stories: [], asks: [], mode: ASK, pictures: new Map(), live: [], held: false, outside: false };
 export const STEP = "› ";
 /** How a story's step line ends once it finished, or failed (TurnNarrator's marks). */
 export const DONE = " (done)";
@@ -145,7 +159,7 @@ export const PANEL_COMMANDS = CHAT_COMMANDS.filter((c) => c.where !== "dashboard
 /** Whether the owner's words name one of the panel's commands; anything else, "/etc/hosts" too, is a message. */
 export function isCommand(said: string): boolean {
   const word = /^\/(\S+)/.exec(said.trim())?.[1]?.toLowerCase();
-  return word !== undefined && PANEL_COMMANDS.some((c) => c.name === word);
+  return startsChat(said) || (word !== undefined && PANEL_COMMANDS.some((c) => c.name === word));
 }
 
 /** Whether words typed to a KOS lift a Stop pressed on it: all but /trust, in any case, as KOS reads it, which loosens one thing, not two. */
@@ -157,11 +171,17 @@ export function liftsStop(said: string): boolean {
  * The owner's words, sent. A command (/new, /switch) is never in the chat's
  * words, so it waits for nothing but its answer. The turn already running
  * keeps its story: these words go to it at its next step, or run after it.
- * `mark`: they were heard, and are never a command; `byHand`, and typed on.
+ * `mark`: they were heard, and are never a command; `byHand`, and typed on. `id`: what they went with.
  */
-export function sent(c: Chat, said: string, mark?: HeardMark, byHand?: boolean): Chat {
+export function sent(c: Chat, said: string, mark?: HeardMark, byHand?: boolean, id?: string): Chat {
   if (!mark && isCommand(said)) return { ...c, working: true, unsent: undefined };
-  return { ...c, sending: [...c.sending, said], own: [...c.own, { words: said, ...(mark ? { mark } : {}), ...(mark && byHand ? { byHand: true } : {}) }], unshown: true, working: true, unsent: undefined };
+  return { ...c, sending: [...c.sending, id ?? said], ...(id !== undefined ? { texts: { ...c.texts, [id]: said } } : {}), own: [...c.own, { words: said, ...(id !== undefined ? { id } : {}), ...(mark ? { mark } : {}), ...(mark && byHand ? { byHand: true } : {}) }], unshown: true, working: true, unsent: undefined };
+}
+
+/** The chat of a KOS that knows messages by no ids: those sent before it said so go by their words. */
+export function withoutIds(c: Chat): Chat {
+  if (!c.own.some((o) => o.id !== undefined)) return c;
+  return { ...c, sending: c.sending.map((key) => wordsOf(c, key)), queued: c.queued.map((key) => wordsOf(c, key)), texts: {}, own: c.own.map(({ id: _id, ...o }) => o) };
 }
 
 /** What a status may say beyond the chat's state: one with none of these says the state alone. */
@@ -174,6 +194,14 @@ const STATUS_WORDS = ["said", "taken", "story", "more", "error", "frame"];
  */
 export function statused(c: Chat, message: Record<string, unknown>): Chat {
   if (!isShown(c, message)) return c;
+  const { mid, said } = message;
+  if (typeof mid !== "string") return folded(c, message);
+  // By its id from here on, its words beside it.
+  return folded(typeof said === "string" ? { ...c, texts: { ...c.texts, [mid]: said } } : c, { ...message, said: mid });
+}
+
+/** `said` is the message's key. */
+function folded(c: Chat, message: Record<string, unknown>): Chat {
   const s = stated(noted(c, message), message);
   // A step's picture, on its own: the story it belongs to is told apart.
   if (message["frame"] !== undefined) return framed(s, message);
@@ -218,21 +246,24 @@ export function shown(c: Chat, message: Record<string, unknown>): Chat {
   const lines = (message["messages"] as Line[]) ?? [];
   const fresh = conversation !== c.conversation;
   const elsewhere = fresh && !(c.conversation === null && (c.upcoming !== undefined ? c.upcoming === conversation : c.unshown === true));
-  const said = lines.filter((l): l is Extract<Line, { role: "you" }> => l.role === "you").map((l) => l.text);
+  const said = lines.filter((l): l is Extract<Line, { role: "you" }> => l.role === "you").map(lineKey);
   // Words sent while no chat was shown are on their way to the chat they went in: still waiting until it has them.
   const sending = elsewhere ? [] : c.sending.filter((t) => !said.includes(t));
-  const notice = message["notice"] as { text: string; from?: string; waiting?: true; said?: string } | undefined;
+  const notice = message["notice"] as { text: string; from?: string; waiting?: true; said?: string; mid?: string } | undefined;
+  const about = notice?.mid ?? notice?.said;
   // A wait said before is over once the chat is shown again: decided, or still asked in its own card.
   const kept = fresh ? [] : c.extras.filter((x) => !x.waiting);
   const extras = [
     ...kept,
     // A new chat is its own answer: empty, with the things to ask.
-    ...(notice && !startsChat(notice.said ?? "") ? [{ after: yours(lines), text: notice.text, ...(notice.said ? { said: notice.said } : {}), ...(notice.from ? { from: notice.from } : {}), ...(notice.waiting ? { waiting: true as const } : {}) }] : []),
+    ...(notice && !startsChat(notice.said ?? "") ? [{ after: yours(lines), text: notice.text, ...(about ? { said: about } : {}), ...(notice.from ? { from: notice.from } : {}), ...(notice.waiting ? { waiting: true as const } : {}) }] : []),
   ];
   // Answered by KOS's words after the owner's, or by an answer outside them; a wait on the owner or words the turn heard leave it running.
   const owed = pending(sending, extras);
-  const answered = !owed.length && ((notice !== undefined && !notice.waiting) || lines.at(-1)?.role === "kos");
-  return {
+  // A KOS that knows ids says when a turn runs in the chat it shows: with none, and nothing owed or asked, it ended, though nothing came of it here.
+  const ended = message["ids"] === true && message["running"] !== true && !notice?.waiting && !c.asks.length && c.waiting === undefined;
+  const answered = !owed.length && (ended || (notice !== undefined && !notice.waiting) || lines.at(-1)?.role === "kos");
+  return nextUp({
     ...c,
     // Shown none again, the words still wait for the first chat.
     ...(conversation !== null ? { upcoming: undefined, unshown: undefined } : {}),
@@ -245,16 +276,30 @@ export function shown(c: Chat, message: Record<string, unknown>): Chat {
     mode: parseChatMode(message["mode"]) ?? (message["auto"] === true ? { mode: "auto" } : ASK),
     lines,
     sending,
-    own: c.own.filter((o) => sending.includes(o.words)),
+    texts: Object.fromEntries(Object.entries(c.texts).filter(([key]) => sending.includes(key))),
+    queued: c.queued.filter((t) => sending.includes(t)),
+    own: c.own.filter((o) => sending.includes(mineKey(o))),
     extras,
     working: owed.length > 0 || (c.working && !answered && !elsewhere),
     // A turn of the chat left is not this one's; one this chat shows answered has its words there, never twice.
     // One a notice answers (a blob's, whose words this chat never holds) is said there, under its name.
-    stories: c.stories.filter((x) => !elsewhere && !(x.said !== undefined && ((notice !== undefined && !notice.waiting && notice.said === x.said) || answerIn(lines, x.said)))),
+    stories: c.stories.filter((x) => !elsewhere && !(x.said !== undefined && ((notice !== undefined && !notice.waiting && about === x.said) || answerIn(lines, x.said)))),
     pictures: keep(fresh ? new Map() : c.pictures, picturesOf(message)),
     ...(answered || elsewhere ? { stories: [], live: [] } : {}),
     ...(fresh ? { asks: c.asks.filter((a) => a.chat !== undefined && a.chat === conversation) } : {}),
-  };
+  });
+}
+
+/** Whether the turn on these words may still run: its story stands, or nothing in the chat answers them. */
+const onTheGo = (c: Chat, said: string): boolean => c.stories.some((x) => x.said === said) || c.sending.includes(said) || awaiting(c.lines, said);
+
+/** The turn on the go and when it began: one that runs keeps its clock, whatever is said behind it. */
+const clockOf = (c: Chat, said: string, since = Date.now()): { said: string; at: number } => (c.taken && c.working && (c.taken.said === said || onTheGo(c, c.taken.said)) ? c.taken : { said, at: since });
+
+/** The turn that ran is over and words wait behind it: theirs is next, on a clock of its own. */
+function nextUp(c: Chat): Chat {
+  const next = pending(c.sending, c.extras)[0];
+  return c.taken && c.working && next !== undefined && !onTheGo(c, c.taken.said) ? { ...c, taken: { said: next, at: Date.now() } } : c;
 }
 
 /** An approval to decide here, kept with the chat it is asked in; one asked in another chat than the one shown is not this one's. */
@@ -274,13 +319,13 @@ export function asked(c: Chat, message: Record<string, unknown>): Chat {
  */
 function took(c: Chat, message: Record<string, unknown>): Chat {
   const said = typeof message["said"] === "string" ? message["said"] : undefined;
-  if (said !== undefined && tookAsCommand(message, said)) return { ...c, sending: c.sending.filter((t) => t !== said), own: c.own.filter((o) => o.words !== said) };
+  if (said !== undefined && tookAsCommand(message, said)) return { ...c, sending: c.sending.filter((t) => t !== said), queued: c.queued.filter((t) => t !== said), own: c.own.filter((o) => mineKey(o) !== said) };
   if (!said || message["conversation"] !== c.conversation) return c;
-  const shown = c.sending.includes(said) || awaiting(c.lines, said);
+  const byId = message["mid"] !== undefined && c.lines.some((l) => l.role === "you" && l.mid === said);
+  const shown = c.sending.includes(said) || byId || awaiting(c.lines, said);
   // When the turn began, as KOS says: a panel opened or found again mid-turn keeps its clock.
   const since = typeof message["since"] === "number" ? message["since"] : undefined;
-  const taken = c.taken?.said === said ? c.taken : { said, at: since ?? Date.now() };
-  return { ...c, sending: shown ? c.sending : [...c.sending, said], working: true, taken };
+  return { ...c, sending: shown ? c.sending : [...c.sending, said], working: true, taken: clockOf(c, said, since) };
 }
 
 /** Whether KOS took the words as a command, as it says; a KOS from before it said so took any words starting with "/" as one. */
@@ -290,7 +335,7 @@ function tookAsCommand(message: Record<string, unknown>, said: string): boolean 
 
 /** The owner's words are the chat's latest and not yet answered: the turn on them is in the chat already. */
 function awaiting(lines: Line[], said: string): boolean {
-  const words = lines.flatMap((l) => (l.role === "you" ? [l.text] : []));
+  const words = lines.flatMap((l) => (l.role === "you" ? [lineKey(l)] : []));
   return words.at(-1) === said && answeredWith(lines, words.length) < 0;
 }
 
@@ -312,8 +357,10 @@ function storied(c: Chat, message: Record<string, unknown>): Chat {
       const elsewhere = message["elsewhere"] === true;
       // Another panel of this Chrome's takes them (the worker says which). The same words from here are another message,
       // still on their way.
-      if (elsewhere && c.own.some((o) => o.words === said)) return c;
-      const { chat, own } = without(c, said);
+      if (elsewhere && c.own.some((o) => mineKey(o) === said)) return c;
+      const { chat: rest, own } = without(c, said);
+      // The turn that was stopped may be over already, these words then all there was to wait for.
+      const chat = { ...rest, working: c.working && (rest.stories.length > 0 || pending(rest.sending, rest.extras).length > 0 || (c.taken !== undefined && onTheGo(rest, c.taken.said))) };
       if (elsewhere) return chat;
       // Not sent from here, their panel closed since or this one opened again, how they were said is not known: they
       // are taken for heard.
@@ -335,17 +382,20 @@ function storied(c: Chat, message: Record<string, unknown>): Chat {
     c = { ...c, running: undefined };
     if (said === undefined) return { ...c, working: false, stories: [] };
     const stories = c.stories.filter((x) => x.said !== said);
-    return { ...c, working: stories.length > 0 || pending(c.sending, c.extras).some((t) => t !== said), stories };
+    const next = pending(c.sending, c.extras).find((t) => t !== said);
+    return { ...c, working: stories.length > 0 || next !== undefined, stories, queued: c.queued.filter((t) => t !== said), ...(c.taken?.said === said && next !== undefined ? { taken: { said: next, at: Date.now() } } : {}) };
   }
   if (typeof story !== "string") return { ...c, working: false };
+  // Behind the turn that runs, told in words older apps draw: said under the message, and no story of its own.
+  if (said !== undefined && story === QUEUED_STORY) return { ...c, working: true, queued: [...c.queued.filter((t) => t !== said), said] };
   const after = anchorOf(c, said);
   // The steps a finished turn already shows, told once more as it closed: nothing new. A turn on no words of the owner's
   // (one KOS started, told to a panel that opened meanwhile) is never one that closed: its story is of a turn running now.
-  if (said !== undefined && !c.sending.length && answeredWith(c.lines, after) >= stepsIn(story)) return c;
+  if (said !== undefined && !c.sending.includes(said) && answeredWith(c.lines, after) >= stepsIn(story)) return c;
   const from = typeof message["from"] === "string" ? message["from"] : undefined;
   const next: Extra = { after, text: story, ...(said !== undefined ? { said } : {}), ...(from !== undefined ? { from } : {}) };
   const others = c.stories.filter((x) => (said !== undefined ? x.said !== said : x.after !== after));
-  return { ...c, working: true, stories: [...others, next] };
+  return { ...c, working: true, stories: [...others, next], queued: c.queued.filter((t) => t !== said), ...(said !== undefined ? { taken: clockOf(c, said) } : {}) };
 }
 
 /** A step's picture as the turn takes it: kept, and shown with the story of the words it is about. */
@@ -360,14 +410,14 @@ function framed(c: Chat, message: Record<string, unknown>): Chat {
 }
 
 /** The chat with these words of the owner's no longer on their way, and nothing working on them. */
-export function notSent(c: Chat, said: string): Chat {
+export function notSent(c: Chat, said: Key): Chat {
   const { chat } = without(c, said);
   return { ...chat, working: chat.sending.length > 0 || chat.stories.length > 0 };
 }
 
 /** Words that went from this panel and were never taken, back in the box for the owner to send again; nothing works on them. Another device's are that device's to give back. */
 export function givenBack(c: Chat): Chat {
-  return { ...c, working: false, stories: [], live: [], sending: [], own: [], ...(c.own.length ? { unsent: [...(c.unsent ?? []), ...c.own] } : {}) };
+  return { ...c, working: false, stories: [], live: [], sending: [], queued: [], own: [], ...(c.own.length ? { unsent: [...(c.unsent ?? []), ...c.own] } : {}) };
 }
 
 /**
@@ -378,9 +428,9 @@ export function givenBack(c: Chat): Chat {
 function without(c: Chat, said: string | undefined): { chat: Chat; own?: Words } {
   const at = said === undefined ? -1 : c.sending.lastIndexOf(said);
   if (at < 0) return { chat: c };
-  const ours = c.own.filter((o) => o.words === said);
+  const ours = c.own.filter((o) => mineKey(o) === said);
   const own = ours.filter((o) => o.mark).at(-1) ?? ours.at(-1);
-  return { chat: { ...c, sending: c.sending.filter((_, i) => i !== at), own: c.own.filter((o) => o !== own) }, ...(own ? { own } : {}) };
+  return { chat: { ...c, sending: c.sending.filter((_, i) => i !== at), queued: c.queued.filter((t) => t !== said), own: c.own.filter((o) => o !== own) }, ...(own ? { own } : {}) };
 }
 
 /** The words on their way that nothing has answered: a blob's answer is a notice, and the words it answers never come to the chat. */
@@ -400,8 +450,8 @@ export function unsentTaken(c: Chat): Chat {
   return rest;
 }
 
-/** The owner's words in order, said and on their way: what a story or a notice is placed under. */
-export const yourWords = (c: Pick<Chat, "lines" | "sending">): string[] => [...c.lines.flatMap((l) => (l.role === "you" ? [l.text] : [])), ...c.sending];
+/** The owner's messages in order, said and on their way: what a story or a notice is placed under. */
+export const yourWords = (c: Pick<Chat, "lines" | "sending">): Key[] => [...c.lines.flatMap((l) => (l.role === "you" ? [lineKey(l)] : [])), ...c.sending];
 
 /** The exchange the owner's words began, counted from one; the latest exchange when they are not there. */
 function anchorOf(c: Pick<Chat, "lines" | "sending">, said: string | undefined): number {
@@ -412,7 +462,7 @@ function anchorOf(c: Pick<Chat, "lines" | "sending">, said: string | undefined):
 
 /** The owner's latest such words have KOS's answer somewhere under them. */
 function answerIn(lines: Line[], said: string): boolean {
-  const at = lines.map((l) => l.role === "you" && l.text === said).lastIndexOf(true);
+  const at = lines.map((l) => l.role === "you" && lineKey(l) === said).lastIndexOf(true);
   return at >= 0 && lines.slice(at + 1).some((l) => l.role === "kos");
 }
 

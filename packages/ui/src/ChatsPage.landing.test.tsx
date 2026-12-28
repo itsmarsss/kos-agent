@@ -2,7 +2,7 @@
 import { CHAT_ASKS } from "@kos/shared";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { clearToasts, ToastHost } from "@kos/kit";
 
@@ -15,6 +15,11 @@ afterEach(() => {
   chatDrafts.boxes.clear();
   chatUnsent.clear();
   vi.restoreAllMocks();
+});
+
+/** The chat a send opened is read again once it is answered: what is not served here goes on asking under the tests after it. */
+beforeEach(() => {
+  vi.spyOn(api, "conversation").mockImplementation(async (id: string) => ({ id, messages: [], pending: [], events: [] }) as never);
 });
 
 const noop = (): void => {};
@@ -102,7 +107,6 @@ describe("what New chat's page sends", () => {
     vi.stubGlobal("ResizeObserver", class { observe(): void {} unobserve(): void {} disconnect(): void {} });
     Element.prototype.scrollTo = vi.fn() as never;
     vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("{}", { status: 404 }));
-    vi.spyOn(api, "conversation").mockImplementation(async (id: string) => ({ id, messages: [], pending: [], events: [] }) as never);
     render(<Stage composing={composing} {...(moves ? { moves } : {})} />);
   };
   const said = async (): Promise<number> => within(await screen.findByRole("log")).queryAllByText(ASK).length;
@@ -127,7 +131,9 @@ describe("what New chat's page sends", () => {
       vi.spyOn(api, "message").mockRejectedValue(new Error("KOS is halted"));
       stage(composing);
       fireEvent.click(screen.getByRole("button", { name: ASK }));
-      expect(await screen.findByText(/Not sent\. KOS is halted/, undefined, { timeout: 4000 })).toBeTruthy();
+      expect(await screen.findByText("Not sent", undefined, { timeout: 4000 })).toBeTruthy();
+      // Why, once, over the box.
+      expect(await screen.findAllByText("KOS is halted")).toHaveLength(1);
       expect(await said()).toBe(1);
       expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
     });
@@ -173,7 +179,7 @@ describe("what New chat's page sends", () => {
     fireEvent.click(screen.getByRole("link", { name: /^Watering, / }));
     await screen.findByRole("log", { name: "Messages with Watering" });
     await act(async () => fail(new Error("KOS is halted")));
-    await waitFor(() => expect([...(chatUnsent.get("c-new")?.values() ?? [])].map((w) => w.text)).toEqual([ASK]));
+    await waitFor(() => expect([...(chatUnsent.get("c-new")?.values() ?? [])].map((w) => w.given.text)).toEqual([ASK]));
     expect(screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Message Watering" }).value).toBe("");
   });
 

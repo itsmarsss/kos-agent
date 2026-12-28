@@ -6,6 +6,8 @@
  * masking anything at all with the vault shut.
  */
 
+import { KEY_SHAPES } from "@kos/shared";
+
 import type { Sighting } from "./sight.js";
 
 /**
@@ -127,23 +129,7 @@ function cardAmong(run: string): boolean {
 }
 
 /** Keys by the prefixes their issuers give them, with enough after to be a key and not the word. */
-const KEY = new RegExp(
-  [
-    "sk_live_[A-Za-z0-9]{8,}",
-    "sk_test_[A-Za-z0-9]{8,}",
-    "sk-[A-Za-z0-9_-]{16,}",
-    "ghp_[A-Za-z0-9]{20,}",
-    "gho_[A-Za-z0-9]{20,}",
-    "github_pat_[A-Za-z0-9_]{20,}",
-    "xox[a-z]-[A-Za-z0-9-]{10,}",
-    "AKIA[0-9A-Z]{16}",
-    "AIza[0-9A-Za-z_-]{35}",
-    "glpat-[A-Za-z0-9_-]{20,}",
-  ]
-    .map((p) => `(?<![A-Za-z0-9_-])${p}`)
-    .join("|"),
-  "g",
-);
+const KEY = new RegExp(KEY_SHAPES.map((p) => `(?<![A-Za-z0-9_-])${p}`).join("|"), "g");
 
 /** The longest a card's span runs: 19 digits, three separators of up to six characters between each two. */
 const CARD_REACH = 19 + 18 * 18;

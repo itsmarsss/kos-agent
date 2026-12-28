@@ -1,7 +1,7 @@
 import { AnimatePresence, m, useReducedMotionConfig, type HTMLMotionProps, type Transition } from "motion/react";
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type HTMLAttributes, type ReactElement, type ReactNode } from "react";
 
-import { formatDuration, STATE_WORDS, VOICE_BARS, VoiceBars, type State } from "@kos/shared";
+import { type ChatLink, formatDuration, STATE_WORDS, VOICE_BARS, VoiceBars, type State } from "@kos/shared";
 
 import { ChevronDown, CloseIcon, QuoteIcon } from "./icons.js";
 import { hover, inPlace, listItem, spring } from "./motion.js";
@@ -255,10 +255,25 @@ export function IconLink({ label, href, title, target, rel, children }: { label:
   );
 }
 
-/** KOS at work before it has a step to show: three dots, one after another. */
-export function WorkingDots(): ReactElement {
+/** The line to the KOS whose turn is drawn: out of its reach, what runs there neither moves nor counts, as nobody knows (`workingLine`). */
+export const KosLink = createContext<ChatLink>("on");
+
+/** The time now, told each second; not `on`, the last one told. */
+function useNow(on: boolean): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!on) return undefined;
+    setNow(Date.now());
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [on]);
+  return now;
+}
+
+/** KOS at work before it has a step to show: three dots, one after another; `still`, standing. */
+export function WorkingDots({ still = false }: { still?: boolean }): ReactElement {
   return (
-    <span className="live-dots" aria-hidden="true">
+    <span className="live-dots" data-still={still || undefined} aria-hidden="true">
       <i />
       <i />
       <i />
@@ -277,13 +292,9 @@ export function formatElapsed(ms: number): string {
   return `${hours}h ${minutes % 60}m`;
 }
 
-/** How long KOS has been at it, since a moment in ms, ticking each second. */
-export function Elapsed({ since }: { since: number }): ReactElement {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(t);
-  }, []);
+/** How long KOS has been at it, since a moment in ms, ticking each second; `still`, where it stood. */
+export function Elapsed({ since, still = false }: { since: number; still?: boolean }): ReactElement {
+  const now = useNow(!still);
   return <span className="live-elapsed">{formatElapsed(now - since)}</span>;
 }
 
@@ -293,11 +304,7 @@ export function Elapsed({ since }: { since: number }): ReactElement {
  * session asks of both device chats show it on the card.
  */
 export function Countdown({ until, lead = "expires in" }: { until: number; lead?: string }): ReactElement {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(t);
-  }, []);
+  const now = useNow(true);
   const left = until - now;
   return <span className="countdown" data-soon={left < 15_000 || undefined}>{left > 0 ? `${lead} ${formatElapsed(left)}` : "expiring"}</span>;
 }
@@ -309,16 +316,12 @@ export function Countdown({ until, lead = "expires in" }: { until: number; lead?
  * steps were timed, rather than a wrong time.
  */
 export function StepTime({ running, startedAt, ms }: { running: boolean; startedAt?: number | undefined; ms?: number | undefined }): ReactElement | null {
-  const [now, setNow] = useState(() => Date.now());
   const live = running && startedAt !== undefined;
-  useEffect(() => {
-    if (!live) return undefined;
-    const t = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(t);
-  }, [live]);
+  const still = useContext(KosLink) !== "on";
+  const now = useNow(live && !still);
   if (live) {
     return (
-      <span className="step-time step-time--live" aria-label={`running ${formatDuration(now - startedAt, true)}`}>
+      <span className="step-time step-time--live" data-still={still || undefined} aria-label={`running ${formatDuration(now - startedAt, true)}`}>
         <i aria-hidden="true" />
         {formatDuration(now - startedAt, true)}
       </span>

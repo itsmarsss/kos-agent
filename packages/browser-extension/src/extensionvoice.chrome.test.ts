@@ -235,7 +235,7 @@ describe.skipIf(!READY)("the side panel's voice", () => {
     // Said where "Not sent" is said, under the box: a notice, not an error.
     await shown(".voice-note");
     expect(await devtools.evaluate(panel, "document.querySelector('.voice-note').innerText.trim()")).toBe("Heard. Hand back to continue.");
-    expect(await devtools.evaluate(panel, "document.querySelector('.panel-error')?.innerText ?? ''")).toBe("");
+    expect(await devtools.evaluate(panel, "document.querySelector('.panel-line')?.innerText ?? ''")).toBe("");
     await shoot("heard-held");
     await until(() => false, 600);
     expect(count("session.resumed")).toBe(back);

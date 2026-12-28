@@ -258,6 +258,27 @@ describe("how long Stop takes", () => {
       expect(lines()).toContain("> and email it to Sam");
     });
 
+    it("writes nothing in the chat for words that are back in a box, and does once their sender says nothing, or KOS stops", async () => {
+      const { chat, first, lines } = await underway();
+      const send = (text: string) => kernel.handleMessage(text, { sessionId: chat, owner: true, takesBack: true }).catch((err: unknown) => err as InstanceType<typeof StoppedUnreadError>);
+      const back = send("and email it to Sam");
+      const gone = send("and call Ann");
+      await sleep(10);
+      kernel.stop(chat);
+      const { back: id, words } = (await back) as InstanceType<typeof StoppedUnreadError>;
+      expect(words).toBe("and email it to Sam");
+      kernel.tookBack(id!);
+      await gone;
+      await first;
+      await sleep(20);
+      expect(lines()).not.toContain("before you stopped KOS");
+      // The other's page never said it has them: KOS stopping, the longest wait is over.
+      const noted: string[] = [];
+      kernel.progress.subscribe((e) => void (e.kind === "note" && noted.push(e.text)));
+      kernel.close();
+      expect(noted).toEqual(["Sent before you stopped KOS, and not run:\n> and call Ann"]);
+    });
+
     it("gives back a waiting message as the owner last edited it, and nothing of one they dropped", async () => {
       const { chat, first, lines } = await underway();
       const edited = kernel.handleMessage("book the 9am", { sessionId: chat, owner: true }).catch((err: unknown) => err);

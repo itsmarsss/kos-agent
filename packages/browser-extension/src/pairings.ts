@@ -18,6 +18,8 @@ export interface Paired {
   hostKey: string;
   /** What this Chrome is called there. */
   name: string;
+  /** The device ids this Chrome had in it before it was paired again: what it wrote for the KOS is under them. */
+  was?: string[];
   /** That KOS's face, as it last sent it. */
   face?: FaceDrawing;
   /** That KOS's dashboard theme and the palette it was drawn in, as it last sent them. */
@@ -41,10 +43,11 @@ export function kosOf(p: Pick<Paired, "url">): string {
 
 /** A stored pairing with its face and theme read, or without either that does not read. */
 function withLook(p: Paired): Paired {
-  const { face: keptFace, theme: keptTheme, ...rest } = p;
+  const { face: keptFace, theme: keptTheme, was: keptWas, ...rest } = p;
+  const was = Array.isArray(keptWas) ? keptWas.filter((id) => typeof id === "string") : [];
   const face = readDrawing(keptFace);
   const theme = readDashboardTheme(keptTheme);
-  return { ...rest, ...(face ? { face } : {}), ...(theme ? { theme } : {}) };
+  return { ...rest, ...(was.length ? { was } : {}), ...(face ? { face } : {}), ...(theme ? { theme } : {}) };
 }
 
 /** The pairings stored: the list, or the one pairing an older version kept. */
@@ -58,6 +61,16 @@ export function replacedBy(next: Paired, list: readonly Paired[]): Paired[] {
   return list.filter((p) => kosOf(p) === kosOf(next) || p.device === next.device);
 }
 
+const WAS_MAX = 10;
+/** Those of `replaced` that are the same KOS as `next`, by its key: another key at the same address is another KOS, or whatever answers there. */
+const sameKos = (next: Paired, replaced: readonly Paired[]): Paired[] => replaced.filter((p) => p.hostKey !== "" && p.hostKey === next.hostKey);
+
+/** `next` with the ids it had, where it takes the place of the same KOS: the owner's words for it are its own still. */
+export function withWas(next: Paired, replaced: readonly Paired[]): Paired {
+  const was = sameKos(next, replaced).flatMap((p) => [...(p.was ?? []), p.device]).filter((id) => id !== next.device);
+  return was.length ? { ...next, was: [...new Set(was)].slice(-WAS_MAX) } : next;
+}
+
 /**
  * Whether sessions through `next` ask here first, by what the owner chose
  * (`asks`, by device id) for the pairings it replaces: only for one with the
@@ -65,7 +78,7 @@ export function replacedBy(next: Paired, list: readonly Paired[]): Paired[] {
  * whatever answers there, and stands as a first pairing does (`first`).
  */
 export function asksAfter(next: Paired, replaced: readonly Paired[], asks: (device: string) => boolean, first = true): boolean {
-  const same = replaced.filter((p) => p.hostKey !== "" && p.hostKey === next.hostKey);
+  const same = sameKos(next, replaced);
   return same.length ? same.some((p) => asks(p.device)) : first;
 }
 

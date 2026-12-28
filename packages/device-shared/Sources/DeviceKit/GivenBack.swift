@@ -15,6 +15,8 @@ struct GivenBack {
     case notThere
   }
 
+  var isEmpty: Bool { given.isEmpty }
+
   func holds(_ n: Int) -> Bool { given.contains { $0.n == n } }
 
   /// One more given back, into the box that reads `now`: the box with it.

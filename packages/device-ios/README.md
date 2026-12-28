@@ -78,6 +78,7 @@ Each is a small protocol in `PhoneCore`, with the iPhone's own behind
 | `Haptics` | `SystemHaptics` (UIKit feedback generators) | nothing |
 | `PairingVault` | `KeychainVault`, after first unlock, this device only | `MemoryVault` |
 | `Preferences` | `UserDefaults` | `MemoryPreferences` |
+| `WordStore` | a file, readable while the phone is unlocked, in no backup | in memory |
 | `ArtifactFrame` | `WKWebView` (UIKit) | the same `WKWebView` (AppKit), tested and drawn |
 | `Picking` | `PhotosPicker` and the file importer, a file read under its grant | the same pickers |
 | `AskKOS` | an App Intent and its App Shortcut | none |

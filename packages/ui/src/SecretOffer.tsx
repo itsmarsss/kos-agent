@@ -4,7 +4,7 @@ import { createPortal } from "react-dom";
 
 import { CloseIcon, IconButton } from "@kos/kit";
 
-import { secretsIn, withoutSecret, type FoundSecret } from "./composer.js";
+import { secretsIn, withoutSecret, type FoundSecret } from "@kos/shared";
 import { NewSecret } from "./NewSecret.js";
 import { secretsApi } from "./secrets.js";
 import type { SecretSeed } from "./SecretSheet.js";

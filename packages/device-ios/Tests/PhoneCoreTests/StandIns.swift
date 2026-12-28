@@ -272,7 +272,7 @@ struct Rig {
     var latest: FakeLine { made.last! }
   }
 
-  init(paired: Pairing? = nil, preferences: MemoryPreferences = MemoryPreferences(), notifier: FakeNotifier? = nil) {
+  init(paired: Pairing? = nil, preferences: MemoryPreferences = MemoryPreferences(), words: WordStore = .memory(), notifier: FakeNotifier? = nil) {
     vault = MemoryVault(paired.map { [$0] } ?? [])
     pairer = FakePairer()
     speech = ScriptedSpeech()
@@ -285,7 +285,7 @@ struct Rig {
     let lines = Lines()
     self.lines = lines
     phone = Phone(
-      vault: vault, pairer: pairer, recognizer: speech, speaker: speaker, haptics: haptics, preferences: preferences,
+      vault: vault, pairer: pairer, recognizer: speech, speaker: speaker, haptics: haptics, preferences: preferences, words: words,
       line: {
         let line = FakeLine()
         line.proves = lines.proves

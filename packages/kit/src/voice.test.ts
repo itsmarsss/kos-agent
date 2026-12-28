@@ -406,15 +406,14 @@ describe("the microphone button's machine", () => {
 
   it("says KOS is not connected, not that anyone stopped, when its line goes under what is being heard", async () => {
     for (const handsFree of [true, false]) {
-      const { machine, speech, unsent, box } = voice();
-      box.takes = !handsFree;
+      const { machine, speech, unsent } = voice();
       if (handsFree) machine.setHandsFree(true);
       else machine.press();
       await settle();
       speech.say("and forward the invoice");
       machine.drop("offline");
       expect(unsent).toMatchObject([{ words: "and forward the invoice", why: "offline", byHand: !handsFree }]);
-      expect(machine.view()).toMatchObject({ handsFree, note: handsFree ? `${OFFLINE_NOTE} ${NOT_KEPT}` : OFFLINE_NOTE });
+      expect(machine.view()).toMatchObject({ handsFree, note: OFFLINE_NOTE });
     }
   });
 
@@ -431,9 +430,8 @@ describe("the microphone button's machine", () => {
     }
   });
 
-  it("says so when the box did not take what was heard, and whose hand was behind it", async () => {
-    const { machine, speech, unsent, box } = voice();
-    box.takes = false;
+  it("hands on what was heard with whose hand was behind it, and over a session since ended", async () => {
+    const { machine, speech, unsent } = voice();
     machine.setSession(true);
     machine.setHandsFree(true);
     await settle();
@@ -442,6 +440,16 @@ describe("the microphone button's machine", () => {
     machine.setSession(false);
     machine.drop();
     expect(unsent).toEqual([{ words: "and forward the invoice", why: "stopped", duringSession: true, byHand: false }]);
+    expect(machine.view().note).toBe(VOICE_WORDS.stopped);
+  });
+
+  it("says so when the box did not take what was heard", async () => {
+    const { machine, speech, box } = voice();
+    box.takes = false;
+    machine.setHandsFree(true);
+    await settle();
+    speech.say("and forward the invoice");
+    machine.drop();
     expect(machine.view().note).toBe(`${VOICE_WORDS.stopped} ${NOT_KEPT}`);
   });
 

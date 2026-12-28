@@ -733,6 +733,9 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
   // KOS's own address, however it is reached.
   const ownHosts = (): string[] => ownHostsOf(options.host, options.port);
   const computer = createComputerUse({
+    wordsLost: ({ chat, unread, gone }) => {
+      if (chat !== null && unread !== undefined && !gone) boot.when((k) => k.noteUnread(chat, unread));
+    },
     // No secret is typed on its dashboard.
     ownHosts,
     hostKeyPath: process.env.KOS_DEVICE_KEY_FILE?.trim() || join(homedir(), ".kos", "device-host.key"),

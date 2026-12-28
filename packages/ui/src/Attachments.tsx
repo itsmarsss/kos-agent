@@ -40,6 +40,8 @@ export function useAttachments(chat: string, all: ChatFiles): {
   clear: () => void;
   /** Put back what a send that failed carried, in the chat it was for, unless something new is in its box by then. */
   restore: (sent: Attachment[], to?: string) => void;
+  /** Take those out again: KOS had them after all. */
+  withdraw: (sent: Attachment[], from: string) => void;
 } {
   const [, draw] = useReducer((n: number) => n + 1, 0);
   const setFiles = (next: (was: Attachment[]) => Attachment[], of = chat): void => {
@@ -58,6 +60,7 @@ export function useAttachments(chat: string, all: ChatFiles): {
     remove: (index) => setFiles((f) => f.filter((_, i) => i !== index)),
     clear: () => setFiles(() => []),
     restore: (sent, to) => setFiles((f) => (f.length ? f : sent), to),
+    withdraw: (sent, from) => setFiles((f) => f.filter((file) => !sent.includes(file)), from),
   };
 }
 

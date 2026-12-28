@@ -227,13 +227,16 @@ struct VoiceRulesTests {
     #expect(TalkKey.Binding(combo: TalkKey.standard, held: true).problem == nil && TalkKey.Binding.none.problem == nil)
   }
 
-  /// The owner's own go after what is in the box; what may be the room's takes an empty box alone.
+  /// The owner's own go after what is in the box; what may be the room's a line of its own, ahead of theirs.
   @Test func wordsKeptNeverReplaceWhatIsInTheBox() {
     #expect(HeardBox.append.draft("", adding: "open the rep") == "open the rep")
     #expect(HeardBox.append.draft("open the rep", adding: "and then") == "open the rep and then")
     #expect(HeardBox.append.draft("Notes:\n", adding: "and then") == "Notes:\nand then")
     #expect(HeardBox.ifEmpty.draft(" ", adding: "the room") == "the room")
     #expect(HeardBox.ifEmpty.draft("mine", adding: "the room") == "mine")
+    #expect(HeardBox.afterMuted.draft("mine", adding: "the room") == "the room\nmine")
+    #expect(HeardBox.afterMuted.draft("the room\nmine", adding: "again", under: "the room") == "the room\nagain\nmine")
+    #expect(HeardBox.afterMuted.draft("the room", adding: "again", under: "the room") == "the room\nagain")
     #expect(HeardBox.leave.draft("", adding: "earlier") == "")
     func box(_ why: VoiceDrop, during: Bool, byHand: Bool) -> HeardBox { Unsent(words: "w", why: why, duringSession: during, byHand: byHand).box }
     for why in [VoiceDrop.stopped, .muted, .away] {
@@ -242,6 +245,14 @@ struct VoiceRulesTests {
     }
     #expect([true, false].map { box(.interrupted, during: $0, byHand: false) } == [.afterMuted, .afterHeard] && box(.interrupted, during: true, byHand: true) == .append)
     #expect(box(.working, during: true, byHand: false) == .ifEmpty && box(.tookOver, during: true, byHand: false) == .leave)
+  }
+
+  /// Where hands-free takes only Stop, whatever cut it off, the room's words mark no draft of the owner's.
+  @Test func whatOnlyStopHandsFreeHeardTakesAnEmptyBoxAlone() {
+    for why in [VoiceDrop.stopped, .muted, .away, .interrupted, .working] {
+      #expect(Unsent(words: "w", why: why, duringSession: true, byHand: false, onlyStop: true).box == .ifEmpty, "\(why)")
+    }
+    #expect(Unsent(words: "w", why: .tookOver, duringSession: true, byHand: false, onlyStop: true).box == .leave)
   }
 
   private let during = HeardMark(duringSession: true, at: [Date(timeIntervalSince1970: 100)])

@@ -134,6 +134,7 @@ html, body { overscroll-behavior-y: none; }
   0%, 60%, 100% { opacity: 0.25; }
   30% { opacity: 1; }
 }
+.live-dots[data-still] i { animation: none; opacity: 0.7; }
 @media (prefers-reduced-motion: reduce) {
   .live-dots i { animation: none; opacity: 0.7; }
 }
@@ -142,6 +143,7 @@ html, body { overscroll-behavior-y: none; }
 .step-time { display: inline-flex; align-items: center; gap: 5px; color: var(--faint); font-size: var(--text-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .step-time--live i { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); animation: step-pulse 1.4s ease-in-out infinite; }
 @keyframes step-pulse { 50% { opacity: 0.3; transform: scale(0.8); } }
+.step-time--live[data-still] i { animation: none; }
 @media (prefers-reduced-motion: reduce) { .step-time--live i { animation: none; } }
 .countdown { color: var(--faint); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
 .countdown[data-soon] { color: var(--warn); }
@@ -1466,6 +1468,18 @@ button.status-chip:focus-visible { outline: 2px solid var(--accent); outline-off
 .status-chip--working { color: var(--accent); }
 .status-chip--needs, .status-chip--warn { color: var(--warn); }
 .status-chip--failed { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 30%, transparent); }
+
+/* —— what is said of a message the owner sent (MessageSaid): sizes held to MESSAGE_LOOK (shared chatpieces.ts) by MessageSaid.test.tsx ——
+   One word under the bubble, at its right edge. Edit and Retry take a finger's 44 to the left and up and down of small words. */
+.msg-word { display: flex; align-items: center; justify-content: flex-end; min-height: 16px; margin-top: 4px; color: var(--muted); font-size: var(--text-sm); line-height: 16px; }
+.msg-word-btn { all: unset; position: relative; min-width: 44px; text-align: right; color: var(--text); font-weight: 500; cursor: pointer; transition: opacity var(--hover); }
+.msg-word-btn::after { content: ""; position: absolute; inset: -14px 0; }
+.msg-word-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--r-xs); }
+.msg-word-btn:disabled { color: var(--faint); cursor: default; }
+/* A message KOS has yet to read, its word at full strength under it. */
+.msg-waits { opacity: 0.6; }
+/* One quiet line over the box, where the words typed start. */
+.box-line { margin: 0 0 6px; padding-inline: 13px; color: var(--muted); font-size: var(--text-sm); line-height: 16px; overflow-wrap: anywhere; }
 
 /* —— a chat with nothing in it (EmptyChat): sizes held to CHAT_EMPTY_LOOK (shared chatpieces.ts) by EmptyChat.test.tsx —— */
 .chat-empty { position: relative; display: flex; flex-direction: column; align-items: center; gap: 20px; margin: auto; padding: 24px 16px; max-width: 100%; box-sizing: border-box; }

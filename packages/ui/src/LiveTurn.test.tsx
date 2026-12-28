@@ -1,11 +1,22 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { formatElapsed } from "@kos/kit";
+import { formatElapsed, KosLink } from "@kos/kit";
 
-import { congregationHead, LiveTurn } from "./LiveTurn.js";
 import type { CongregationMember, Live } from "./progress.js";
+import { congregationHead, LiveFoot, LiveTurn as Steps } from "./LiveTurn.js";
+
+/** A turn as the chat draws it: its steps and words, and the working line until it ends. */
+function LiveTurn({ live, ...foot }: Parameters<typeof LiveFoot>[0] & { live: Live }) {
+  return (
+    <>
+      <Steps live={live} />
+      {!live.ended && <LiveFoot live={live} {...foot} />}
+    </>
+  );
+}
+
 
 const base: Live = { steps: [], text: "", since: Date.now() };
 
@@ -15,6 +26,29 @@ describe("LiveTurn states", () => {
   it("says it is thinking when nothing else is happening", () => {
     render(<LiveTurn live={base} />);
     expect(screen.getByText("Thinking")).toBeTruthy();
+  });
+
+  it("stands still out of KOS's reach, and goes on once it answers again", () => {
+    vi.useFakeTimers();
+    try {
+      const live: Live = { ...base, text: "On it", since: Date.now() - 36_000 };
+      const at = (link: "on" | "away") => (
+        <KosLink.Provider value={link}>
+          <LiveTurn live={live} />
+        </KosLink.Provider>
+      );
+      const { container, rerender } = render(at("on"));
+      const now = (): (string | undefined)[] => [container.querySelector(".live-what")?.textContent ?? "", container.querySelector(".live-elapsed")?.textContent ?? "", container.querySelector<HTMLElement>(".live-dots")?.dataset.still];
+      expect(now()).toEqual(["Working", "36s", undefined]);
+      rerender(at("away"));
+      act(() => void vi.advanceTimersByTime(20_000));
+      expect(now()).toEqual(["Working", "36s", "true"]);
+      rerender(at("on"));
+      act(() => void vi.advanceTimersByTime(1_000));
+      expect(now()).toEqual(["Working", "57s", undefined]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("names the tool while one is running, rather than saying thinking", () => {

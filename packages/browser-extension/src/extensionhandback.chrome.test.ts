@@ -85,7 +85,7 @@ describe.skipIf(!READY)("words that hand the session back", () => {
       await seen(".working--held");
       await tell("__tabs.hold");
       await type(words);
-      for (let i = 0; i < 100 && !(await devtools.evaluate(panel, `[...document.querySelectorAll(".msg--you[data-pending]")].some((m) => m.innerText.includes(${JSON.stringify(words)}))`)); i++) await until(() => false, 50);
+      for (let i = 0; i < 100 && !(await devtools.evaluate(panel, `[...document.querySelectorAll(".msg--you")].some((m) => m.innerText.includes(${JSON.stringify(words)}))`)); i++) await until(() => false, 50);
       // The panel says Hand back in the same breath as the words.
       await until(() => false, 200);
       expect(names().slice(from)).toEqual(["session.paused"]);
@@ -159,7 +159,7 @@ describe.skipIf(!READY)("words that hand the session back", () => {
     for (let i = 0; i < 100 && !(await devtools.evaluate(panel, "!!document.querySelector('.working--held')")); i++) await until(() => false, 50);
     await tell("__tabs.hold");
     await type("the mug on the left");
-    const said = (): Promise<unknown> => devtools.evaluate(panel, "document.querySelector('.panel-error')?.innerText ?? ''");
+    const said = (): Promise<unknown> => devtools.evaluate(panel, "document.querySelector('.panel-line')?.innerText ?? ''");
     for (let i = 0; i < 100 && !(await said()); i++) await until(() => false, 50);
     expect(await said()).toBe("Your words have not gone yet, so KOS is still paused. Hand back to go on without them.");
     expect(names().slice(from)).toEqual(["session.paused"]);

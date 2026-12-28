@@ -833,7 +833,7 @@ describe("a Chrome's side panel", () => {
     const state = { chat: "chrome:owner", conversation: "chrome:owner", waiting: "approval", held: false };
     // The model chip goes beside these, in its own time.
     expect(chrome.calls.filter((c) => c.method !== "chat.models").slice(-3)).toEqual([
-      { method: "chat.show", params: { chat: "chrome:owner", conversation: "chrome:owner", title: "Chrome", messages: [{ role: "you", text: "hi" }, { role: "kos", text: "Hello." }], takesChat: true, mode: ASK, auto: false } },
+      { method: "chat.show", params: { chat: "chrome:owner", conversation: "chrome:owner", title: "Chrome", messages: [{ role: "you", text: "hi" }, { role: "kos", text: "Hello." }], takesChat: true, ids: true, mode: ASK, auto: false } },
       // What the chat is still waiting on, for a panel opened after it was asked.
       { method: "chat.ask", params: { chat: "chrome:owner", approval: { id: "3", tool: "files.write", why: "Saving the list." } } },
       // And its state: the foot says it waits on the owner.
@@ -913,7 +913,7 @@ describe("a Chrome's side panel", () => {
     await flush();
     // The chat as the turn left it, then the story's end: the finished reply is there as the live one goes.
     expect(chrome.calls.slice(-2)).toEqual([
-      { method: "chat.show", params: { chat: "chrome:owner", conversation: "chrome:owner", title: "Mug check", messages: [{ role: "you", text: "compare these mugs" }, { role: "kos", text: "The 12 oz." }], takesChat: true, mode: ASK, auto: false } },
+      { method: "chat.show", params: { chat: "chrome:owner", conversation: "chrome:owner", title: "Mug check", messages: [{ role: "you", text: "compare these mugs" }, { role: "kos", text: "The 12 oz." }], takesChat: true, ids: true, mode: ASK, auto: false } },
       { method: "chat.status", params: { ...state, said: "compare these mugs", story: null } },
     ]);
   });
@@ -1066,7 +1066,7 @@ describe("a Chrome's side panel", () => {
     await presence.fail("Not sent: Stop was pressed before KOS read this.", "use the Visa on file");
     const told = chrome.calls.slice(before);
     expect(told.map((c) => c.method)).toEqual(["chat.status"]);
-    expect(told[0]!.params).toMatchObject({ chat: "chrome:owner", said: "use the Visa", unread: "use the Visa on file", error: "Not sent: Stop was pressed before KOS read this." });
+    expect(told[0]!.params).toMatchObject({ chat: "chrome:owner", said: "use the Visa", unread: "use the Visa on file", error: "Not sent" });
     // No `story: null`: the turn that was stopped says its own end.
     expect(told[0]!.params).not.toHaveProperty("story");
     // A turn that failed is another thing: ended, and the chat shown as it stands.
@@ -1680,6 +1680,17 @@ describe("messages by their ids", () => {
     await flush();
     expect(ids(one, "chat.standing").at(-1)).toEqual({ asked: [A, B], standings: { [A]: { standing: "running" } } });
     expect(ids(two, "chat.standing").at(-1)).toEqual({ asked: [A], standings: { [A]: { standing: "waiting" } } });
+  });
+
+  it("says of words the kill switch kept from running that they are the owner's again, not that they were answered", async () => {
+    const { panel, pair, setChat } = setup({ standing: () => ({ standing: "notrun", why: "KOS is halted." }) });
+    const chrome = pair();
+    setChat({ id: "chrome:owner", title: "Chrome" }, []);
+    const presence = await panel.acknowledge({ channel: "chrome", senderId: chrome.id, id: A, text: "hi" });
+    await presence.complete({ text: "KOS is halted. Use the dashboard to resume." });
+    await flush();
+    expect(ids(chrome, "chat.standing")).toEqual([{ asked: [A], standings: { [A]: { standing: "notrun", why: "KOS is halted." } } }]);
+    expect(ids(chrome, "chat.show").at(-1)!["notice"]).toBeUndefined();
   });
 
   it("tells a turn on the words of the device that sent them by id, two of the same text apart", async () => {

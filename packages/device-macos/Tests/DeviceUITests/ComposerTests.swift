@@ -28,7 +28,7 @@ struct ComposerTests {
       first(chat)
       drawn = Drawn(ChatView(model: chat, voice: voice, opened: opened), size: ChatView.size)
       drawn.window.orderFront(nil)
-      chat.send = { [unowned self] words, _, _ in sent.append(words) }
+      chat.send = { [unowned self] words, _, _, _ in sent.append(words) }
       chat.setMode = { [unowned self] in modes.append($0) }
       voice.join = { [unowned self] words, duringSession, thenSend in
         chat.join(words, duringSession: duringSession)

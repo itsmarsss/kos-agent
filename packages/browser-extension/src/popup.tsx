@@ -10,6 +10,7 @@ import { CHOICES, isHidden, siteOf, type Pace, type Takeover, type ThemeChoice }
 import { asksWords, cureOf, linkWords } from "./linkwords.js";
 import { ask, minutesLeft, minutesWords } from "./pages.js";
 import { SameCode } from "./samecode.js";
+import { keepWords } from "./panelkept.js";
 import type { KosState, PopupState } from "./worker.js";
 
 /**
@@ -59,6 +60,8 @@ function usePopup(): { state: PopupState | undefined; tab: chrome.tabs.Tab | und
     }
   }, []);
   const dismiss = useCallback(() => setError(""), []);
+  // One unpaired here takes the owner's words for it with it, a side panel open or not.
+  useEffect(() => void (state && keepWords(state.kos)), [state]);
   return { state, tab, error, dismiss, act };
 }
 

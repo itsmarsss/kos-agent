@@ -10,6 +10,7 @@ interface Sent<P> {
   kos: string;
   /** The chat it was sent in; none while the panel showed none yet. */
   chat?: string;
+  /** The message's id, or its words where it has none. */
   words: string;
 }
 

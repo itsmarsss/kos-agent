@@ -15,7 +15,7 @@ import { CURSOR } from "./cursorlook.js";
 import { installOverlay, type OverlayState, type PointHow } from "./overlay.js";
 import { readPage } from "./page.js";
 import { aimOf, middleOf } from "./pointer.js";
-import { adding, asksAfter, movedTo, readPairings, removing, replacedBy, shownOf, type Paired } from "./pairings.js";
+import { adding, asksAfter, movedTo, readPairings, removing, replacedBy, withWas, shownOf, type Paired } from "./pairings.js";
 import { CallError, PROTOCOL, fromBase64, toBase64 } from "./protocol.js";
 import { changesPage, checkCommand, checkFrameCommand, forwarded, isInput, isKosPage, isWebPage, isWebUrl, OVERLAY_WORLD as WORLD, withoutFieldText, Worlds, releaseOf } from "./relay.js";
 import { HandFrames } from "./handframes.js";
@@ -68,6 +68,8 @@ export interface KosState {
   askFirst: boolean;
   /** The owner disconnected it: no line until Connect. */
   held: boolean;
+  /** Its ids from before it was paired again. */
+  was?: string[];
   /** Its face, as it last sent it. */
   face?: FaceDrawing;
 }
@@ -141,9 +143,9 @@ const WHOLE_BATCH = new Set(["paused", "no_session", "tab"]);
 const SELECTION_SCRIPT = "kos-selection";
 /** As much of a page's text as the panel's chat reads in one go. */
 const PAGE_TEXT = 60_000;
-const PANEL_CALLS = new Set(["chat.show", "chat.status", "chat.ask", "chat.settled", "chat.chats", "chat.models", "chat.mentions", "chat.voice", "chat.heard"]);
+const PANEL_CALLS = new Set(["chat.show", "chat.status", "chat.ask", "chat.settled", "chat.standing", "chat.chats", "chat.models", "chat.mentions", "chat.voice", "chat.heard"]);
 /** What a panel asks its KOS for, passed on as it is: the chats to switch to, a switch, the models, a model. */
-const PANEL_ASKS: Record<string, string> = { list: "chat.list", switch: "chat.switch", models: "chat.models", model: "chat.model", mode: "chat.mode", trust: "chat.trust", mentions: "chat.mentions", voice: "voice.ask" };
+const PANEL_ASKS: Record<string, string> = { list: "chat.list", switch: "chat.switch", models: "chat.models", model: "chat.model", mode: "chat.mode", trust: "chat.trust", standing: "chat.standing", mentions: "chat.mentions", voice: "voice.ask" };
 /** How long a KOS has to answer for its calendar, and what is said past it: one from before Chrome could ask never answers. */
 const CALENDAR_WAITS_MS = 15_000;
 const CALENDAR_SILENT = "KOS did not answer. An older one has no calendar here.";
@@ -1938,6 +1940,7 @@ function popupState(): PopupState {
         ...(line.detail ? { detail: line.detail } : {}),
         askFirst: asksFirst(settings, p.device),
         held: held.has(p.device),
+        ...(p.was ? { was: p.was } : {}),
         ...(p.face ? { face: p.face } : {}),
       };
     }),
@@ -1981,8 +1984,9 @@ async function pair(given: Pairing, name: string): Promise<void> {
   const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
   if (!res.ok) throw new Error(typeof body["error"] === "string" ? body["error"] : `KOS answered ${res.status}`);
   if (body["protocol"] !== PROTOCOL || typeof body["device"] !== "string" || typeof body["hostKey"] !== "string") throw new Error("KOS answered in a way this extension does not understand; update it");
-  const next: Paired = { url, device: body["device"], hostKey: body["hostKey"], name };
-  const replaced = replacedBy(next, pairings);
+  const made: Paired = { url, device: body["device"], hostKey: body["hostKey"], name };
+  const replaced = replacedBy(made, pairings);
+  const next = withWas(made, replaced);
   // Nobody sits at the cloud browser's screen to answer an ask there, and its address is KOS's own forward: a KOS new to it leaves sessions to KOS's approvals.
   const keep = asksAfter(next, replaced, (id) => asksFirst(settings, id), !cloud);
   // That KOS made a new device for this pairing; the old one goes from its list, and its key with it, before the new key is kept:
@@ -2291,7 +2295,7 @@ function takerOf(params: Record<string, unknown>, origin: string): Panel | undef
   const on = [...panels].filter((p) => p.kos === origin);
   const showing = on.filter((p) => chat === undefined || p.conversation === undefined || p.conversation === chat);
   const among = showing.length ? showing : on;
-  return sentFrom.take(origin, chat, str(params["said"]), among) ?? among[0];
+  return sentFrom.take(origin, chat, str(params["mid"] ?? params["said"]), among) ?? among[0];
 }
 
 /**
@@ -2301,17 +2305,18 @@ function takerOf(params: Record<string, unknown>, origin: string): Panel | undef
  */
 function toPanels(method: string, params: Record<string, unknown>, origin: string): void {
   const shown = method === "chat.show" && typeof params["conversation"] === "string" ? params["conversation"] : undefined;
-  if (shown !== undefined && Array.isArray(params["messages"])) sentFrom.show(origin, shown, params["messages"].map(record).flatMap((m) => (m["role"] === "you" ? [str(m["text"])] : [])));
+  if (shown !== undefined && Array.isArray(params["messages"])) sentFrom.show(origin, shown, params["messages"].map(record).flatMap((m) => (m["role"] === "you" ? [str(m["mid"] ?? m["text"])] : [])));
   // Words given back are one message's, so they go in one panel's box.
   const back = givesBack(method, params);
   const taker = back ? takerOf(params, origin) : undefined;
   // Nobody to put them in a box: KOS keeps them, and says them again as a panel opens on it.
   if (back && !taker) throw new CallError("no_panel", "no side panel shows this KOS");
+  const lineSince = links.get(origin)?.onlineSince ?? 0;
   for (const panel of panels) {
     if (panel.kos !== origin) continue;
     const moved = shown !== undefined && shown !== panel.conversation;
     if (shown !== undefined) panel.conversation = shown;
-    panel.port.postMessage({ type: method, ...params, ...(taker && taker !== panel ? { elsewhere: true } : {}) });
+    panel.port.postMessage({ type: method, ...params, lineSince, ...(taker && taker !== panel ? { elsewhere: true } : {}) });
     if (moved) tellEnded(panel);
   }
 }
@@ -2371,7 +2376,7 @@ async function fromPanel(panel: Panel, message: Record<string, unknown>): Promis
       // The chat the panel showed when Send was pressed, null for none: another may be shown by now, here or at KOS.
       const named = message["chat"] === null || typeof message["chat"] === "string" ? { chat: message["chat"] } : {};
       const chat = "chat" in named ? (named.chat ?? undefined) : to === panel.kos ? panel.conversation : undefined;
-      if (to) sentFrom.went(panel, to, chat, text);
+      if (to) sentFrom.went(panel, to, chat, str(message["mid"]) || text);
       panel.spoke = Date.now();
       // The session is paused for these very words, so they were heard during it, whether or not the panel knew of it yet.
       const during = message["duringSession"] === true || (worksFor(panel) && voiceHold.holding);
@@ -2409,7 +2414,7 @@ async function fromPanel(panel: Panel, message: Record<string, unknown>): Promis
       const spoken = message["voice"] === true ? { voice: true, ...(during ? { duringSession: true } : {}), ...(heardAt ? { heardAgo: heardAt.map((at) => Math.max(0, now - Number(at))) } : {}) } : {};
       // Paused here, the words go alone: KOS is not told of the page in front, nor what is selected on it, until the owner ends it.
       const page = pausedHere ? { beside: { kind: "paused" } } : { ...(where ? { beside: where } : {}), ...(quoted ? { quote: { text: quoted, from: url } } : {}) };
-      link.event("chat.send", { text, ...named, ...page, ...spoken });
+      link.event("chat.send", { text, ...(typeof message["mid"] === "string" ? { mid: message["mid"] } : {}), ...named, ...page, ...spoken });
       // Heard hands-free while the owner's hand holds the session: the words went, and the pause stays theirs to end.
       if (message["voice"] === true && message["hand"] !== true && worksFor(panel) && session!.paused && !voiceHold.holding) panel.port.postMessage({ type: "chat.held" });
       return;
@@ -2434,6 +2439,7 @@ async function fromPanel(panel: Panel, message: Record<string, unknown>): Promis
     case "voice":
     case "mode":
     case "trust":
+    case "standing":
     case "mentions":
     case "list":
     case "switch":
@@ -2695,7 +2701,7 @@ chrome.runtime.onConnect.addListener((port) => {
   port.onMessage.addListener((message: Record<string, unknown>) => {
     const done = ready.then(() => fromPanel(panel, message));
     if (message["type"] === "send") panel.sending = done.catch(() => undefined);
-    void done.catch((err: unknown) => port.postMessage({ type: "error", message: err instanceof Error ? err.message : String(err), ...(message["type"] === "send" ? { said: message["text"], chat: message["chat"], kos: message["kos"] } : {}) }));
+    void done.catch((err: unknown) => port.postMessage({ type: "error", message: err instanceof Error ? err.message : String(err), ...(message["type"] === "send" ? { said: message["text"], mid: message["mid"], chat: message["chat"], kos: message["kos"] } : {}) }));
   });
   port.onDisconnect.addListener(() => {
     panels.delete(panel);

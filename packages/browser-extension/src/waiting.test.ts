@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { CODE_UNSENT, STOP_LAPSES_MS, due, lapsed, queued, readWaiting, stopWith, withCode, type WaitingEvent } from "./waiting.js";
+import { CODE_UNSENT, STOP_LAPSES_MS, due, kept, lapsed, queued, readWaiting, stopWith, withCode, type WaitingEvent } from "./waiting.js";
+import { TAKE_MS } from "./went.js";
 
 const stop = (kos: string, at: number, chat?: string): WaitingEvent => ({ kos, name: "chat.stop", data: chat ? { chat } : {}, at });
 
@@ -26,6 +27,11 @@ describe("what waits for a line", () => {
     expect(lapsed(true, 0, STOP_LAPSES_MS - 1)).toBe(false);
     expect(lapsed(false, 0, 10 * STOP_LAPSES_MS)).toBe(false);
     expect(stopWith({ chat: "c1" }, 10, 5)).toEqual({ chat: "c1", waited: 0 });
+  });
+
+  it("gives old words back to the owner rather than send them by itself", () => {
+    expect([kept("send", 0, TAKE_MS - 1), kept("send", 0, TAKE_MS)]).toEqual(["goes", "given back"]);
+    expect([kept("stop", 0, TAKE_MS), kept("stop", 0, STOP_LAPSES_MS), kept("decide", 0, 10 * STOP_LAPSES_MS)]).toEqual(["goes", "lapses", "goes"]);
   });
 
   it("reads back only what it kept", () => {

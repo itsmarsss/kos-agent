@@ -86,6 +86,7 @@ export function connectChannel(
     },
     // A turn running or queued where the message is going: the surface says "queued".
     claim: ({ mid, as, again }) => kernel.sent.claim(mid, as, again),
+    tookBack: (id) => kernel.tookBack(id),
     isBusy: (ctx) => kernel.laneDepth(conversationOf(ctx)) > 0,
     // A chat in Auto says so on its story too, as its answer does.
     isAuto: (ctx) => kernel.chatMode(conversationOf(ctx)).mode === "auto",
@@ -120,6 +121,7 @@ export function connectChannel(
         ...(ctx.missed?.length ? { missed: ctx.missed } : {}),
         ...(ctx.mid !== undefined ? { mid: ctx.mid } : {}),
         ...(adapter.contained ? { contained: true } : {}),
+        ...(adapter.takesBack ? { takesBack: true } : {}),
       });
       const res = await (ctx.mid !== undefined ? kernel.sent.through(ctx.mid, turn) : turn());
       // The owner asked from this surface and the answer lands on it, so

@@ -27,9 +27,7 @@ struct Thread: View {
           ForEach(chat.items) { item in
             ItemView(item: item, pictures: chat.pictures(for: item), files: Self.files(of: item, in: chat)).equatable()
           }
-          if let foot = chat.foot {
-            Working(what: foot, since: chat.workingSince ?? Date(), live: chat.footLive)
-          }
+          Working(in: chat)
           ForEach(chat.asks) { ask in AskLine(ask: ask, review: review) }
           Color.clear.frame(height: 1).id("end")
         }
@@ -74,7 +72,7 @@ struct Thread: View {
 
   /// The files that go with words on their way, for the item that is those words.
   private static func files(of item: ChatModel.Item, in chat: ChatModel) -> [String] {
-    if case .sending(_, let text) = item { return chat.sendingFiles[text] ?? [] }
+    if case .sending(let at, _, _) = item { return chat.files(onWay: at) }
     return []
   }
 
@@ -105,8 +103,8 @@ private struct ItemView: View, Equatable {
         if let from = notice.from { Text(from).font(.kos(.tiny, .semibold)).foregroundStyle(Theme.violet) }
         ChatMarkdown(notice.text)
       }
-    case .sending(_, let text):
-      Bubble(text: text, files: files).opacity(0.6).accessibilityLabel("Sending: \(text)")
+    case .sending(_, let text, let queued):
+      SentBubble(text: text, files: files, queued: queued)
     case .story(_, let story):
       // A turn on the go: its steps so far, live, and what KOS is saying after them, streamed.
       let told = ChatModel.read(story.text)

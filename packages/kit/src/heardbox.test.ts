@@ -35,18 +35,24 @@ describe("the side panel's box", () => {
     expect(changed(one, "Continue").mark).toBeUndefined();
   });
 
-  it("takes what may be the room's only when it is empty, and the owner's own press after what is there", () => {
+  it("stands what may be the room's on a line of its own, ahead of the owner's, and their own press after what is there", () => {
     const mine = typed("email Sam the total");
     const cut = { words: "and pay", why: "stopped" as const };
-    expect(keptIn(mine, { ...cut, duringSession: true, byHand: false })).toBeUndefined();
+    for (const why of ["stopped", "muted", "offline"] as const) expect(keptIn(mine, { ...cut, why, duringSession: true, byHand: false }, 100), why).toMatchObject({ text: "and pay\nemail Sam the total", mark, byHand: true });
+    // The next goes under the last, typed on or not, and never after what the owner writes.
+    const two = keptIn(changed(keptIn(mine, { words: "and pay", duringSession: false, byHand: false })!, "and pay\nemail Sam the total!"), { words: "skip the ad", duringSession: true, byHand: false })!;
+    expect(two.text).toBe("and pay\nskip the ad\nemail Sam the total!");
+    expect(two.muted).toBeUndefined();
+    // Heard words alone are gone on from in the order they were said.
+    expect(keptIn(heard("make the chart"), { words: "and the key", why: "stopped", duringSession: true, byHand: false })?.text).toBe("make the chart\nand the key");
+    // Heard where hands-free takes only Stop, they go in an empty box alone: a typed draft gets neither them nor their mark.
     expect(keptIn(mine, { ...cut, why: "working", duringSession: true, byHand: false })).toBeUndefined();
-    expect(keptIn(mine, { words: "and pay", duringSession: false, byHand: true })).toBeUndefined();
+    expect(keptIn(EMPTY_DRAFT, { ...cut, why: "working", duringSession: true, byHand: false }, 100)).toMatchObject({ text: "and pay", mark });
     expect(keptIn(EMPTY_DRAFT, { ...cut, why: "tookOver", duringSession: false, byHand: false })).toBeUndefined();
     expect(keptIn(mine, { ...cut, duringSession: true, byHand: true }, 100)).toMatchObject({ text: "email Sam the total and pay", mark });
     expect(keptIn(mine, { ...cut, duringSession: false, byHand: false }, 100)).toMatchObject({ text: "email Sam the total and pay", mark: { duringSession: false, at: [100] } });
     expect(keptIn(typed("Notes:\n"), { ...cut, duringSession: false, byHand: true })?.text).toBe("Notes:\nand pay");
     // A mute under it is the owner's own hand, as a Stop is.
-    expect(keptIn(mine, { ...cut, why: "muted", duringSession: true, byHand: false })).toBeUndefined();
     expect(keptIn(mine, { ...cut, why: "muted", duringSession: false, byHand: false })?.text).toBe("email Sam the total and pay");
   });
 

@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { QUEUED_STORY } from "@kos/shared";
+import { describe, expect, it, vi } from "vitest";
 
-import { asked, EMPTY, givenBack, givenBackAsk, isCommand, liftsStop, sent, shown, statused, storyParts, storyStep } from "./chat.js";
+import { asked, EMPTY, withoutIds, givenBack, givenBackAsk, isCommand, liftsStop, sent, shown, statused, storyParts, storyStep, wordsOf } from "./chat.js";
 
 /** KOS's acknowledgement of words, as the host sends it: a chat not yet made is null, and it says whether they were a command. */
 const taken = (said: string, conversation: string | null): Record<string, unknown> => ({ chat: conversation, conversation, held: false, said, taken: true, command: isCommand(said) });
@@ -126,6 +127,29 @@ describe("the side panel's chat", () => {
     expect(shown(EMPTY, at()).running).toBeUndefined();
   });
 
+  it("ends the foot of a turn that is over though nothing came of it, as KOS shows the chat with none running", () => {
+    const at = (m: Record<string, unknown> = {}) => ({ conversation: "c1", title: "Trip", messages: [{ role: "you", text: "go", mid: "m1" }], ids: true, ...m });
+    let c = sent(shown(EMPTY, { ...at(), messages: [] }), "go", undefined, undefined, "m1");
+    c = statused(c, { chat: "c1", conversation: "c1", held: false, said: "go", mid: "m1", taken: true, command: false });
+    expect(shown(c, at({ running: true })).working).toBe(true);
+    expect(shown(c, at())).toMatchObject({ working: false, stories: [] });
+    // Waiting on the owner it is not over, nor where KOS is from before it said so, nor with another still on its way.
+    expect(shown(statused(c, { chat: "c1", conversation: "c1", held: false, waiting: "approval" }), at()).working).toBe(true);
+    expect(shown(c, at({ ids: undefined })).working).toBe(true);
+    expect(shown(sent(c, "and this", undefined, undefined, "m2"), at()).working).toBe(true);
+  });
+
+  it("draws a message its chat has once, however late KOS says it took it", () => {
+    const lines = [{ role: "you", text: "go", mid: "m1" }, kos("Done."), you("next")];
+    const c = shown(EMPTY, { conversation: "c1", title: "Trip", messages: lines, ids: true });
+    expect(statused(c, { chat: "c1", conversation: "c1", held: false, said: "go", mid: "m1", taken: true, command: false }).sending).toEqual([]);
+  });
+
+  it("goes by the words with a KOS that knows no ids, for those sent before it was known", () => {
+    const c = withoutIds(sent(EMPTY, "go", undefined, undefined, "m1"));
+    expect([c.sending, c.own, wordsOf(c, "go")]).toEqual([["go"], [{ words: "go" }], "go"]);
+  });
+
   it("takes the chat's mode as KOS shows it, and a KOS from before modes by its auto", () => {
     const at = (m: Record<string, unknown>) => shown(EMPTY, { conversation: "c1", title: "Chrome", messages: [], ...m }).mode;
     expect(at({ mode: { mode: "auto", until: "task", sessions: true }, auto: true })).toEqual({ mode: "auto", until: "task", sessions: true });
@@ -193,7 +217,7 @@ describe("the side panel's chat", () => {
   });
 
   it("knows a command by its name", () => {
-    expect(["/new", "  /switch 2", "/Stop"].every(isCommand)).toBe(true);
+    expect(["/new", "/n Groceries", "  /switch 2", "/Stop"].every(isCommand)).toBe(true);
     expect(["/etc/hosts is broken", "/", "new"].some(isCommand)).toBe(false);
   });
 
@@ -341,12 +365,66 @@ describe("a running reply in the side panel", () => {
   it("gives its place to the finished reply, with words waiting behind it too, and is never drawn twice", () => {
     let c = statused(running(), { ...about, story: "Once upon a time" });
     c = statused(sent(c, "and another"), taken("and another", "c1"));
-    c = statused(c, { ...about, said: "and another", story: "-# KOS is mid-turn and will take this in" });
+    c = statused(c, { ...about, said: "and another", story: QUEUED_STORY });
     c = shown(c, { conversation: "c1", title: "T", messages: [you("a story"), kos("Once upon a time.")] });
-    expect(c.stories.map((x) => x.said)).toEqual(["and another"]);
-    expect(c.working).toBe(true);
+    expect(c).toMatchObject({ stories: [], queued: ["and another"], working: true });
     c = statused(c, { ...about, story: null });
-    expect(c.stories.map((x) => x.said)).toEqual(["and another"]);
+    expect(c).toMatchObject({ stories: [], queued: ["and another"], working: true });
+  });
+
+  it("is not drawn again under its own answer by a last word on it, whatever waits behind it", () => {
+    let c = statused(running(), { ...about, story: "› Look at the page" });
+    c = statused(sent(c, "and another"), taken("and another", "c1"));
+    c = shown(c, { conversation: "c1", title: "T", messages: [you("a story"), { role: "steps", steps: [{ summary: "Look at the page" }] }, kos("Stopped.")] });
+    c = statused(c, { ...about, story: "› Look at the page (done)" });
+    expect(c.stories).toEqual([]);
+  });
+
+  it("marks words that wait behind it, until their own turn, and never as a story", () => {
+    const wait = { ...about, said: "and another", story: QUEUED_STORY };
+    let c = statused(sent(running(), "and another"), taken("and another", "c1"));
+    expect(c.queued).toEqual([]);
+    c = statused(statused(c, wait), wait);
+    expect(c).toMatchObject({ queued: ["and another"], stories: [], working: true });
+    expect(statused(c, { ...about, said: "and another", story: "Here" }).queued).toEqual([]);
+    expect(statused(c, { ...about, said: "and another", error: "Not sent", unread: "and another" })).toMatchObject({ queued: [], unsent: [{ words: "and another" }] });
+    expect(shown(c, { conversation: "c1", title: "T", messages: [you("a story"), you("and another")] }).queued).toEqual([]);
+    expect(givenBack(c).queued).toEqual([]);
+  });
+
+  it("is done once a Stop has ended the turn and given back all that waited behind it, in whichever order that is said", () => {
+    const about = { chat: "c1", conversation: "c1" };
+    let c = statused(sent(shown(EMPTY, { conversation: "c1", messages: [] }), "run it"), taken("run it", "c1"));
+    c = statused(c, { ...about, said: "run it", story: "› Looking" });
+    for (const words of ["and then", "and last"]) c = statused(sent(c, words), taken(words, "c1"));
+    const chat = { conversation: "c1", messages: [you("run it"), kos("The first run")] };
+    const over = { ...about, said: "run it", story: null };
+    const [one, two] = ["and then", "and last"].map((words) => ({ ...about, said: words, error: "Not sent", unread: words }));
+    const after = (...said: Record<string, unknown>[]): boolean[] => said.map((s) => (c = statused(c, s)).working);
+    const before = c;
+    c = shown(c, chat);
+    expect(after(over, one!, two!)).toEqual([true, true, false]);
+    // Its own turn is still being stopped.
+    c = before;
+    expect(after(one!, two!)).toEqual([true, true]);
+    expect(shown(c, chat).working).toBe(false);
+  });
+
+  it("keeps its clock when a second message comes, and starts another for that message's own turn", () => {
+    vi.useFakeTimers({ now: 1_000 });
+    try {
+      let c = running();
+      vi.setSystemTime(9_000);
+      c = statused(sent(c, "and another"), taken("and another", "c1"));
+      expect(c.taken).toEqual({ said: "a story", at: 1_000 });
+      const inChat = shown(c, { conversation: "c1", title: "T", messages: [you("a story")] });
+      expect(statused(inChat, taken("and another", "c1")).taken?.at).toBe(1_000);
+      vi.setSystemTime(12_000);
+      expect(shown(c, { conversation: "c1", title: "T", messages: [you("a story"), kos("Once.")] }).taken).toEqual({ said: "and another", at: 12_000 });
+      expect(statused(c, { ...about, story: null }).taken).toEqual({ said: "and another", at: 12_000 });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("stays behind when the panel moves to another chat", () => {
@@ -388,5 +466,28 @@ describe("a running reply in the side panel", () => {
     expect(c.working).toBe(true);
     // An end that names no words is everything's.
     expect(statused(c, { ...about, said: undefined, story: null }).working).toBe(false);
+  });
+});
+
+describe("messages with ids", () => {
+  const at = { chat: "c1", conversation: "c1", held: false };
+  const twice = () => sent(sent({ ...EMPTY, conversation: "c1" }, "yes", undefined, undefined, "id-1"), "yes", undefined, undefined, "id-2");
+
+  it("are told apart though they read the same", () => {
+    let c = statused(statused(twice(), { ...at, said: "yes", mid: "id-1", taken: true, command: false }), { ...at, said: "yes", mid: "id-2", story: QUEUED_STORY });
+    expect([c.sending, c.queued]).toEqual([["id-1", "id-2"], ["id-2"]]);
+    c = statused(c, { ...at, said: "yes", mid: "id-1", story: "› Look" });
+    c = shown(c, { conversation: "c1", messages: [{ ...you("yes"), mid: "id-1" }], ids: true });
+    expect([c.sending.map((k) => wordsOf(c, k)), c.sending, c.stories.map((x) => x.said)]).toEqual([["yes"], ["id-2"], ["id-1"]]);
+    // A Stop takes the second alone, back to the panel it went from: another of this Chrome's draws it no more, and keeps its own.
+    expect(statused(c, { ...at, said: "yes", mid: "id-2", error: "Not sent", unread: "yes" }).unsent).toMatchObject([{ words: "yes" }]);
+    const other = statused(sent({ ...EMPTY, conversation: "c1" }, "yes", undefined, undefined, "id-9"), { ...at, said: "yes", mid: "id-2", error: "Not sent", unread: "yes", elsewhere: true });
+    expect([other.sending, other.unsent]).toEqual([["id-9"], undefined]);
+  });
+
+  it("show another panel's under its words, until the chat has them", () => {
+    const c = statused({ ...EMPTY, conversation: "c1" }, { ...at, said: "yes", mid: "id-7", taken: true, command: false });
+    expect(c.sending.map((k) => wordsOf(c, k))).toEqual(["yes"]);
+    expect(shown(c, { conversation: "c1", messages: [{ ...you("yes"), mid: "id-7" }] })).toMatchObject({ sending: [], texts: {} });
   });
 });

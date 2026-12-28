@@ -14,7 +14,7 @@ import { asksWords, cureOf, linkWords, type LineOf } from "./linkwords.js";
 import { CURSOR } from "./cursorlook.js";
 import { installOverlay } from "./overlay.js";
 import { aimOf, middleOf } from "./pointer.js";
-import { adding, asksAfter, movedTo, readPairings, removing, replacedBy, shownOf, type Paired } from "./pairings.js";
+import { adding, asksAfter, movedTo, readPairings, removing, replacedBy, shownOf, withWas, type Paired } from "./pairings.js";
 import { checkCommand, checkFrameCommand, forwarded, isKosPage, isWebPage, isWebUrl, releaseOf, Worlds } from "./relay.js";
 import { GRACE_MS, Session } from "./session.js";
 import { DEFAULTS, DEFAULT_HIDDEN, TAKEOVERS, asksFirst, isHidden, readSettings, siteOf, themeOf, travelOf } from "./settings.js";
@@ -562,6 +562,19 @@ describe("the KOS this Chrome is paired with", () => {
     // The cloud browser has nobody at its screen: a KOS new to it leaves sessions to KOS's approvals.
     expect(asksAfter(other, [home], () => true, false)).toBe(false);
     expect(asksAfter(again, [home], () => true, false)).toBe(true);
+  });
+});
+
+describe("what was written for a KOS paired again", () => {
+  const home: Paired = { url: "https://kos.example.ts.net", device: "d1", hostKey: "k", name: "Chrome" };
+
+  it("is still its own under the same key, through every pairing, and no other's at its address", () => {
+    const again = withWas({ ...home, device: "d2" }, [home]);
+    expect(again.was).toEqual(["d1"]);
+    expect(withWas({ ...home, device: "d3" }, [again]).was).toEqual(["d1", "d2"]);
+    expect(readPairings([again], undefined)).toEqual([again]);
+    expect(withWas({ ...home, device: "d2", hostKey: "another" }, [home]).was).toBeUndefined();
+    expect(withWas({ ...home, device: "d2", hostKey: "" }, [{ ...home, hostKey: "" }]).was).toBeUndefined();
   });
 });
 

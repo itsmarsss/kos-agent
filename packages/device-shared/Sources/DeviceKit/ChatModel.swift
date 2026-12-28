@@ -57,7 +57,11 @@ public final class ChatModel: ObservableObject {
   /// The KOS this chat's pictures come from, by its pairing's device id: their frame ids are that KOS's.
   public var source = "" {
     // What was typed to this KOS with no chat shown is in sight again with it.
-    didSet { if source != oldValue, conversation == nil { takeOut() } }
+    didSet {
+      guard source != oldValue else { return }
+      lineUp = Date()
+      if conversation == nil { takeOut() }
+    }
   }
 
   /// How many step pictures the window keeps; the oldest go first.
@@ -253,14 +257,18 @@ public final class ChatModel: ObservableObject {
   /// A turn's steps so far, "› " before each, and the owner's words it is about, when KOS said.
   public struct Story: Equatable, Sendable {
     public let said: String?
+    /// The id of the message it is about, for one sent from here.
+    var mid: String?
     public let text: String
     /// Whose words it is, when not KOS's own: a blob asked by name.
     public let from: String?
+    /// What tells its message from the others: its id, or its words where it has none.
+    public var key: String? { mid ?? said }
   }
 
-  /// The frame ids a turn on the go saw, oldest first, by the words it is about.
+  /// The frame ids a turn on the go saw, oldest first, by the message it is about (Story.key).
   public struct Live: Equatable, Sendable {
-    public let said: String?
+    let key: String?
     public var frames: [Int]
   }
 
@@ -271,8 +279,10 @@ public final class ChatModel: ObservableObject {
     public let from: String?
     /// A turn waiting on the owner: gone once the chat is shown again.
     public let waiting: Bool
-    /// Which of the owner's words it answers, when KOS says.
+    /// Which of the owner's words it answers, when KOS says, and the id of that message, for one sent from here.
     public let said: String?
+    var mid: String?
+    var key: String? { mid ?? said }
   }
 
   @Published public private(set) var conversation: String?
@@ -280,11 +290,17 @@ public final class ChatModel: ObservableObject {
   @Published public private(set) var lines: [Line] = []
   /// When each line was said, by its place in `lines`; nil for steps and for a line kept before lines kept their time.
   @Published public private(set) var times: [Date?] = []
+  /// The id each of the owner's lines was sent with, by its place in `lines`; nil for one not sent from here.
+  private var mids: [String?] = []
   /// The owner's words sent, and not yet in the chat.
   public var sending: [String] { onWay.map(\.words) }
   /// Words on their way, from any of the owner's devices.
   private struct OnWay {
     let words: String
+    /// The id it went with, to a KOS that knows messages by them: asked what became of it, nothing is said of it till then.
+    var id: String?
+    /// The names of the files with it.
+    var files: [String] = []
     /// Sent from here: only these are given back here.
     var mine = false
     /// Heard: given back, they are heard words still.
@@ -295,13 +311,24 @@ public final class ChatModel: ObservableObject {
     var ahead = 0
     /// KOS said it has them.
     var taken = false
+    /// They wait behind the turn that runs, as KOS says.
+    var queued = false
+    /// When it was sent, and when KOS last said how it stands: what happened to it over a line since cut is asked.
+    var at = Date()
+    var known = Date()
+    /// Files went with it and were not kept as the app closed.
+    var filesLost = false
     /// Its place among the messages that went, for those given back to stand in the order they were sent.
     var n = 0
+    /// What tells it from the others: its id, or its words where it has none.
+    var key: String { id ?? words }
   }
   /// One of the owner's messages as a chat shows it, and when it was said; nil for a line kept before lines kept that.
   private struct HadLine {
     let words: String
+    let id: String?
     let at: Date?
+    var key: String { id ?? words }
   }
   /// The owner's messages in each chat shown, as it was last, by place, and the latest any was said, whether it still
   /// stands there or not: what a chat had before a message went is not that message, though the words are the same.
@@ -317,21 +344,32 @@ public final class ChatModel: ObservableObject {
   /// Why they were given back, while it is said.
   private var lapsedWhy: String?
   /// Words sent from here to a chat since left, by its place, the newest few: KOS may still give them back.
-  private var left: [(place: String, sent: OnWay)] = []
+  private var left: [(place: String, sent: OnWay)] = [] { didSet { save() } }
   private static let leftKept = 20
   /// Words KOS may still refuse: on their way here, or to a chat since left.
-  public var unsettled: [String] { sending + left.filter { !$0.sent.taken }.map(\.sent.words) }
+  public var unsettled: [String] { sending + left.filter { !$0.sent.taken && isHere($0.place) }.map(\.sent.words) }
   /// Words sent to chats since left, taken or not.
   public var sentElsewhere: [String] { left.map(\.sent.words) }
-  @Published private var onWay: [OnWay] = [] {
-    didSet { sendingFiles = sendingFiles.filter { sending.contains($0.key) } }
-  }
+  /// All sent from here that may yet come back, by what tells each from the others: its id, or its words where it has none.
+  public var sentKeys: [String] { (onWay + left.map(\.sent)).map(\.key) }
+  func knows(_ key: String?) -> Bool { sentKeys.contains { $0 == key } }
+  @Published private var onWay: [OnWay] = [] { didSet { save() } }
+  /// The names of the files with a message on its way, by its key.
+  public func files(of key: String) -> [String] { onWay.last { $0.key == key }?.files ?? [] }
+  /// The names of the files with the message on its way at `at`, as `items` has them.
+  public func files(onWay at: Int) -> [String] { onWay.indices.contains(at) ? onWay[at].files : [] }
+  /// Whether this KOS knows messages by the ids they are sent with; nil until it has shown a chat.
+  private var knowsIds: Bool?
+  /// When the line to this KOS last came up.
+  private var lineUp = Date.distantPast
+  /// Messages their chat has that went before the line last came up, until KOS says what became of their turns.
+  private var landed: [(place: String, id: String)] = []
   /// The words on their way that nothing has answered: a blob's answer is a notice, and the words it answers never come
   /// to the chat.
   private var owed: [String] {
-    var owed = sending
+    var owed = onWay.map(\.key)
     for notice in notices where !notice.waiting {
-      if let said = notice.said, let at = owed.firstIndex(of: said) { owed.remove(at: at) }
+      if let key = notice.key, let at = owed.firstIndex(of: key) { owed.remove(at: at) }
     }
     return owed
   }
@@ -345,9 +383,11 @@ public final class ChatModel: ObservableObject {
     case takenOut(String)
     /// What waited at the first place waits at the second.
     case moved(String, String)
-    /// Words sent from here, as they were sent, are back: in the box in sight, or, given one, at a place.
+    /// A message sent from here, by its key (`sentKeys`), is back: in the box in sight, or, given one, at a place.
     case wentBack(String, String?)
-    /// KOS had these words after all: what came back with them is out of the box they came back to.
+    /// The message of this id goes by its words from here on: its KOS knows no ids.
+    case unnamed(String, String)
+    /// KOS had this one after all: what came back with them is out of the box they came back to.
     case tookAfterAll(String)
   }
   public var boxMoved: (BoxMove) -> Void = { _ in }
@@ -355,7 +395,7 @@ public final class ChatModel: ObservableObject {
   private var takesChat = false
   /// Each /new said here, until the chat it makes is shown or KOS says it made none. Each has a box of its own from
   /// the press, which is that chat's once it is shown.
-  private var begun: [(words: String, box: Int)] = []
+  private var begun: [(words: String, id: String?, box: Int)] = []
   private var newBoxes = 0
   /// The chat what the owner says or sets now is for, as KOS is told it: nil names none, before a KOS that takes names
   /// has shown a chat.
@@ -369,9 +409,9 @@ public final class ChatModel: ObservableObject {
   /// Whether files wait beside the box's words, which are the owner's own hand in it.
   public var withFiles: () -> Bool = { false }
   /// What was given back into the box in sight.
-  private var givenBack = GivenBack()
+  private var givenBack = GivenBack() { didSet { save() } }
   /// The boxes of the chats not shown, by chat.
-  private var boxes: [String: Box] = [:]
+  private var boxes: [String: Box] = [:] { didSet { save() } }
   /// The titles of the chats shown so far, by place.
   private var titles: [String: String] = [:]
   /// Why the words heard and kept in the box were not sent, while it is said.
@@ -386,8 +426,6 @@ public final class ChatModel: ObservableObject {
   @Published private var heardInBox = HeardInBox()
   /// The box holds heard words: sent, they go as heard, and are no command.
   public var draftHeard: Bool { heardInBox.mark != nil }
-  /// The names of the files that go with words on their way, by the words.
-  @Published public private(set) var sendingFiles: [String: [String]] = [:]
   @Published public private(set) var notices: [Notice] = []
   @Published public private(set) var working = false {
     didSet {
@@ -406,8 +444,8 @@ public final class ChatModel: ObservableObject {
   private var stopWait: Task<Void, Never>?
   /// When the running turn began, as this window saw it: what the foot counts from.
   @Published public private(set) var workingSince: Date?
-  /// The words of the turn KOS last took: a turn queued behind another starts its own clock.
-  private var takenWords: String?
+  /// The message of the turn on the go: one queued behind it starts its own clock once that is over.
+  private var takenKey: String?
   /// The chat a turn is in while the window shows none: the one KOS is about to show, its first turn told as it goes.
   private var upcoming: String?
   /// Words went since a chat was last shown: the next one shown from none is theirs, unless a status named another.
@@ -448,7 +486,7 @@ public final class ChatModel: ObservableObject {
       heardInBox.changed(from: oldValue, to: draft)
       draftTyped = !draft.allSatisfy(\.isWhitespace) && (draftTyped || !putting)
       heldByMute = heldByMute && putting && !draft.isEmpty
-      if draft.isEmpty { givenBack = GivenBack() }
+      if draft.isEmpty { givenBack = GivenBack() } else if !givenBack.isEmpty { save(typing: !putting) }
       // Why words wait in the box goes when they do.
       if draft.isEmpty, let why = kept {
         kept = nil
@@ -494,7 +532,14 @@ public final class ChatModel: ObservableObject {
   /// Whether this Mac is paired with any KOS at all.
   @Published public var paired = false
   /// The line to the KOS this window talks to; none while nothing is paired.
-  @Published public var link: LinkState?
+  @Published public var link: LinkState? {
+    didSet {
+      lineOut = online ? nil : lineOut ?? Date()
+      if online, oldValue != .connected { lineUp = Date() }
+    }
+  }
+  /// When KOS went out of reach, for as long as it is: where the foot's clock stands.
+  public private(set) var lineOut: Date?
   /// "Pause KOS on this Mac" is on: nothing heard goes and no session starts until the owner ends it, here or in the menu bar.
   @Published public var pausedHere = false {
     didSet { if !pausedHere, error?.hasPrefix(VoiceCommand.pausedWords) == true { error = nil } }
@@ -502,7 +547,9 @@ public final class ChatModel: ObservableObject {
   /// The owner's press on this Mac that ends the pause.
   public var endPause: () -> Void = {}
   /// The KOS is on and never showed the chat: one from before this window, that cannot talk here.
-  @Published public var silent = false
+  @Published public var silent = false {
+    didSet { if silent, knowsIds == nil { noIds() } }
+  }
   /// Which KOS this is, when the Mac is paired with more than one.
   @Published public var kosName: String?
   /// Every KOS this Mac is paired with, to choose which one the window talks to; one is no choice.
@@ -510,8 +557,10 @@ public final class ChatModel: ObservableObject {
   /// The face of the KOS this window talks to.
   @Published public var face: FaceLook = .kos
 
-  /// What the owner does, for the app to send on.
-  public var send: (_ text: String, _ quote: Quote?, _ said: Said) -> Void = { _, _, _ in }
+  /// What the owner does, for the app to send on. `id`: the message's, to a KOS that knows them by it.
+  public var send: (_ text: String, _ quote: Quote?, _ said: Said, _ id: String?) -> Void = { _, _, _, _ in }
+  /// Asks KOS how these messages stand, by their ids.
+  public var askStanding: ([String]) -> Void = { _ in }
   /// The box has the owner's attention: what they selected in the app in front is read afresh.
   public var readSelection: () -> Void = {}
   /// What the owner copied, read once as they asked and sent as their message.
@@ -593,7 +642,7 @@ public final class ChatModel: ObservableObject {
   }
 
   /// Words heard and not sent: why is said, and they wait in the box as it takes them (HeardBox), for the owner to
-  /// send by hand, or, `byMute`, for hands-free to go on from. What the box does not take is said too, never lost without a word.
+  /// send by hand, or, `byMute`, for hands-free to go on from. What the box does not take is said too.
   public func keep(_ words: String, duringSession: Bool, box: HeardBox, why: String, byMute: Bool = false, at: Date = Date()) {
     let taken = put(words, HeardMark(duringSession: duringSession, at: [at]), as: box, byMute: byMute)
     error = taken || box == .leave ? why : "\(why)\(why.hasSuffix(".") ? "" : ".") \(VoiceWords.notKept)"
@@ -622,10 +671,11 @@ public final class ChatModel: ObservableObject {
     let another = command && ChatEmpty.starts(said)
     if another { leaveForAnother() }
     let quoted = command || !quoting ? nil : quote
+    // Before this KOS has shown a chat it is not known whether it reads ids: one that does not leaves it be.
+    let id = knowsIds == false ? nil : UUID().uuidString.lowercased()
     if !command {
-      if !files.isEmpty { sendingFiles[said] = files }
       let mark = how.mark ?? (how.spoken ? HeardMark(duringSession: how.duringSession) : nil)
-      onWay.append(OnWay(words: said, mine: true, mark: mark, edited: edited, ahead: begun.count, n: nextPlace()))
+      onWay.append(OnWay(words: said, id: id, files: files, mine: true, mark: mark, edited: edited, ahead: begun.count, n: nextPlace()))
       unshown = true
     }
     if let quoted {
@@ -633,11 +683,11 @@ public final class ChatModel: ObservableObject {
       quote = nil
     }
     working = true
-    send(said, quoted, how)
+    send(said, quoted, how, id)
     if another {
       putAway()
       newBoxes += 1
-      begun.append((said, newBoxes))
+      begun.append((said, id, newBoxes))
     }
     // Words to a chat whose session the owner holds hand it back with them, when their hand sent them: typed, or
     // heard under their press or their key (or the pause was only the voice's own). KOS takes them at its next
@@ -683,10 +733,12 @@ public final class ChatModel: ObservableObject {
   /// to the first: the chat a status named them in, or, before any did, the first one shown. An ask made in the chat now
   /// shown stays, though it came
   /// before it was: the first chat's first turn can ask while the window still shows none.
-  public func show(conversation: String?, title: String, lines: [Line], times: [Date?] = [], notice: (text: String, from: String?, waiting: Bool)? = nil, answering: String? = nil, mode: ChatMode = .ask, takesChat: Bool = false, running: Bool = false, pictures: [Int: String] = [:]) {
+  public func show(conversation: String?, title: String, lines: [Line], times: [Date?] = [], mids: [String?] = [], notice: (text: String, from: String?, waiting: Bool)? = nil, answering: String? = nil, answeringId: String? = nil, mode: ChatMode = .ask, takesChat: Bool = false, ids: Bool = false, running: Bool = false, pictures: [Int: String] = [:]) {
+    if ids { knowsIds = true } else { noIds() }
     let fresh = conversation != self.conversation
     // The box in sight since a New chat was asked for, and a listening in it, are the chat's now shown.
-    let made = answering.flatMap { said in begun.firstIndex { $0.words == said } }
+    let answering = (said: answering, key: answeringId ?? answering)
+    let made = answering.key.flatMap { key in begun.firstIndex { ($0.id ?? $0.words) == key } }
     if fresh, made == nil, self.conversation != nil || !begun.isEmpty {
       leaving()
       if begun.isEmpty { putAway() }
@@ -716,10 +768,10 @@ public final class ChatModel: ObservableObject {
     }
     for (id, image) in pictures.sorted(by: { $0.key < $1.key }) { keepPicture(id, image) }
     let messages = lines.enumerated().compactMap { at, line -> HadLine? in
-      if case .you(let text, _, _) = line { return HadLine(words: text, at: times.indices.contains(at) ? times[at] : nil) }
+      if case .you(let text, _, _) = line { return HadLine(words: text, id: mids.indices.contains(at) ? mids[at] : nil, at: times.indices.contains(at) ? times[at] : nil) }
       return nil
     }
-    let said = messages.map(\.words)
+    let said = messages.map(\.key)
     let there = place(of: conversation)
     // Back in a chat left with words not taken yet: they are on their way here again.
     if fresh { onItsWayAgain { $0.place == there && !$0.sent.taken } }
@@ -730,16 +782,16 @@ public final class ChatModel: ObservableObject {
     arrived(at: there, messages, since: before)
     had[there] = (messages, ([before?.newest ?? .distantPast] + messages.compactMap(\.at)).max() ?? .distantPast)
     // Words said elsewhere are told again to a device back mid-turn, their line here already. They are never given back.
-    onWay.removeAll { !$0.mine && said.contains($0.words) }
+    onWay.removeAll { !$0.mine && said.contains($0.key) }
     var kept = fresh ? [] : notices.filter { !$0.waiting }
     // A new chat is its own answer: empty, with the things to ask.
-    if let notice, !(answering.map(ChatEmpty.starts) ?? false) { kept.append(Notice(after: said.count, text: notice.text, from: notice.from, waiting: notice.waiting, said: answering)) }
+    if let notice, !(answering.said.map(ChatEmpty.starts) ?? false) { kept.append(Notice(after: said.count, text: notice.text, from: notice.from, waiting: notice.waiting, said: answering.said, mid: answeringId)) }
     notices = kept
     // A turn of the chat left is not this one's; one this chat shows answered has its words there, never twice.
     let elsewhere = fresh && !theirs
     // One a notice answers (a blob's, whose words this chat never holds) is said there, under its name.
-    let noticed = notice?.waiting == false ? answering : nil
-    stories.removeAll { story in elsewhere || (story.said.map { $0 == noticed || Self.answer(to: $0, in: lines) } ?? false) }
+    let noticed = notice?.waiting == false ? answering.key : nil
+    stories.removeAll { story in elsewhere || (story.key.map { $0 == noticed || Self.answer(to: $0, in: lines, mids) } ?? false) }
     if elsewhere {
       live = []
       working = false
@@ -751,8 +803,9 @@ public final class ChatModel: ObservableObject {
     // Answered by KOS's words after the owner's, or by an answer outside them; a wait on the owner or words the turn
     // heard leave the turn running, its story and pictures with it.
     let answered = owed.isEmpty && ((notice.map { !$0.waiting } ?? false) || lastIsKOS)
-    // KOS said a turn ran here and does not now: it is over, though nothing came of it, as when KOS starts again mid-turn.
-    let over = toldRunning && !running && owed.isEmpty
+    // KOS says none runs here, where it said one did or would: it is over, though nothing came of it, as when KOS starts
+    // again mid-turn. A turn that waits on the owner is not.
+    let over = (toldRunning || (ids && waiting == nil && notice?.waiting != true)) && !running && owed.isEmpty
     toldRunning = running
     working = running || !owed.isEmpty || (working && !answered && !over)
     if answered || over {
@@ -763,6 +816,7 @@ public final class ChatModel: ObservableObject {
     read = true
     if made != nil { madeHere = conversation }
     self.conversation = conversation
+    defer { if working, let on = takenKey, !onTheGo(on), let next = owed.first { nextUp(next) } }
     // Shown none again, the words still wait for the first chat.
     if conversation != nil {
       upcoming = nil
@@ -771,6 +825,7 @@ public final class ChatModel: ObservableObject {
     self.title = title
     self.lines = lines
     self.times = lines.indices.map { times.indices.contains($0) ? times[$0] : nil }
+    self.mids = lines.indices.map { mids.indices.contains($0) ? mids[$0] : nil }
     self.mode = mode
     if conversation != nil { titles[place(of: conversation)] = title }
     if begun.isEmpty {
@@ -815,6 +870,7 @@ public final class ChatModel: ObservableObject {
 
   /// Whose the box in sight is, on its KOS: the chat shown's, or that of the New chat last asked for.
   private var place: String { begun.last.map { place(ofNew: $0.box) } ?? place(of: conversation) }
+  private func isHere(_ place: String) -> Bool { place.hasPrefix("\(source) ") }
   private func place(of chat: String?) -> String { "\(source) \(chat ?? "")" }
   private func place(ofNew box: Int) -> String { "\(source) new \(box)" }
   private func title(of chat: String) -> String? { titles[place(of: chat)] ?? chats.first { $0.id == chat }?.title }
@@ -863,13 +919,20 @@ public final class ChatModel: ObservableObject {
     return box
   }
 
-  private func put(_ heard: Unsent) -> Bool { put(heard.words, HeardMark(duringSession: heard.duringSession), as: heard.box, byMute: heard.why == .muted) }
+  private func put(_ heard: Unsent) -> Bool { heard.why == .tookOver || put(heard.words, HeardMark(duringSession: heard.duringSession), as: heard.box, byMute: heard.why == .muted) }
 
-  /// Heard words into the box, marked, where it takes them.
+  /// The lines of heard words the box begins with, over what the owner typed.
+  private var heardAhead = ""
+
+  /// Heard words into the box, marked, if it takes them.
   private func put(_ words: String, _ mark: HeardMark, as box: HeardBox, byMute: Bool) -> Bool {
-    let follows = (box == .afterHeard && onlyHeard) || (box == .afterMuted && carries)
-    let next = (follows ? .append : box).draft(draft, adding: words)
-    guard next != draft else { return false }
+    guard box != .leave, box != .ifEmpty || draft.allSatisfy(\.isWhitespace) else { return false }
+    let follows = box == .append || (box == .afterHeard && onlyHeard) || (box == .afterMuted && carries)
+    let next = (follows ? .append : box).draft(draft, adding: words, under: onlyHeard ? draft : heardAhead)
+    if !follows, next != words {
+      let under = onlyHeard ? draft : draft.hasPrefix("\(heardAhead)\n") ? heardAhead : ""
+      heardAhead = under.isEmpty ? words : "\(under)\n\(words)"
+    }
     let alone = heldByMute || draft.allSatisfy(\.isWhitespace)
     putting = true
     draft = next
@@ -885,6 +948,8 @@ public final class ChatModel: ObservableObject {
     Binding(get: { self.draft }, set: {
       guard $0 != self.draft else { return }
       voice.dismiss()
+      // Typed on, what was said of the last words is over.
+      self.error = nil
       self.typed($0, over: voice.takeWords())
     })
   }
@@ -901,7 +966,6 @@ public final class ChatModel: ObservableObject {
     return true
   }
 
-  /// Never lost: what the box does not take is said.
   func typed(_ text: String, over heard: Unsent?) {
     guard let heard else { return draft = text }
     let after = text.hasPrefix(draft) ? String(text.dropFirst(draft.count)) : nil
@@ -910,8 +974,121 @@ public final class ChatModel: ObservableObject {
     if let after { draft += after }
   }
 
+  // MARK: Kept on this device
+
+  private var store: WordStore?
+  private var written: KeptWords?
+  /// What was kept cannot be read yet: nothing is written over it.
+  public private(set) var unread = false
+  /// When the words of each box that is kept last changed.
+  private var changed: [String: (words: String, at: Date)] = [:]
+  /// Set while the owner types in a box that is kept: it is written once they pause.
+  private var pausing: Task<Void, Never>?
+  var typingPause: Duration = .milliseconds(700)
+
+  /// Keeps in `store` the words KOS may not have, and has those of an app closed since: boxes as they were, and messages
+  /// KOS never answered for, to ask it about.
+  public func keepWords(in store: WordStore) {
+    self.store = store
+    unread = true
+    readWords()
+  }
+
+  /// Those of the app closed since, if they could not be read before, as on an iPhone still locked.
+  public func readWords() {
+    guard unread, let store, let data = try? (store.read() ?? Data()) else { return }
+    written = try? JSONDecoder().decode(KeptWords.self, from: data)
+    let kept = (written ?? KeptWords()).written(over: written, now: Date())
+    for box in kept.boxes {
+      var given = GivenBack()
+      let draft = given.put(box.words, nextPlace(), in: "")
+      boxes[box.place] = joined(boxes[box.place], Box(draft: draft, mark: box.mark, typed: box.typed, given: given))
+    }
+    for box in kept.boxes { changed[box.place] = (box.words, box.at) }
+    left += kept.messages.map { ($0.place, OnWay(words: $0.words, id: $0.id, mine: true, mark: $0.mark, edited: $0.edited, at: $0.at, known: $0.at, filesLost: $0.files, n: nextPlace())) }
+    takeOut()
+    unread = false
+    saveWords()
+  }
+
+  /// Paired with `new` in place of `old`: the owner's words for the same KOS, by its key, wait for it still. Another key
+  /// at the same address is another KOS, or whatever answers there, and gets none of them.
+  public func paired(with new: Pairing, replacing old: [Pairing]) {
+    let same = Pairings.sameKOS(as: new, in: old).map(\.deviceId)
+    for id in old.map(\.deviceId) {
+      if !same.contains(id) { forgetWords(for: id) } else if id != new.deviceId { moveWords(from: id, to: new.deviceId) }
+    }
+  }
+
+  /// This device is paired with these alone: what waits for any other KOS goes.
+  public func keepWords(onlyFor kos: [String]) {
+    let all = Set((Array(boxes.keys) + left.map(\.place)).map { String($0.prefix { $0 != " " }) })
+    for id in all where !id.isEmpty && !kos.contains(id) { forgetWords(for: id) }
+  }
+
+  /// The owner has parted with a KOS: nothing they wrote for it stays here.
+  public func forgetWords(for kos: String) { wordsMoved(from: kos, to: nil) }
+
+  /// What waits for a KOS under one pairing waits for it under the one that took its place.
+  public func moveWords(from kos: String, to next: String) { wordsMoved(from: kos, to: next) }
+
+  private func wordsMoved(from kos: String, to next: String?) {
+    let theirs = "\(kos) "
+    let moved = { (place: String) in "\(next ?? "") \(place.dropFirst(theirs.count))" }
+    for (place, box) in boxes where place.hasPrefix(theirs) {
+      boxes[place] = nil
+      if next != nil { boxes[moved(place)] = joined(boxes[moved(place)], box) }
+    }
+    left = left.compactMap { !$0.place.hasPrefix(theirs) ? $0 : next == nil ? nil : (moved($0.place), $0.sent) }
+    lapsed.removeAll { $0.place.hasPrefix(theirs) }
+    landed.removeAll { $0.place.hasPrefix(theirs) }
+  }
+
+  private func save(typing: Bool = false) {
+    guard store != nil else { return }
+    pausing?.cancel()
+    pausing = nil
+    guard typing, SecretWords.mayKeep(draft) else { return saveWords() }
+    let pause = typingPause
+    pausing = Task { [weak self] in
+      try? await Task.sleep(for: pause)
+      if !Task.isCancelled { self?.saveWords() }
+    }
+  }
+
+  /// Written now, typing or not: the app is about to be closed.
+  public func saveWords() {
+    guard let store, !unread else { return }
+    // A New chat not made yet has no place after a relaunch: what was for it is for the one shown then.
+    let lasting = { (place: String) in place.firstRange(of: " new ").map { "\(place[..<$0.lowerBound]) " } ?? place }
+    let sent = left + onWay.filter(\.mine).map { (place(of: $0.ahead == 0 ? conversation : nil), $0) }
+    var kept = KeptWords()
+    kept.messages = sent.compactMap { place, sent in
+      sent.taken ? nil : sent.id.map { .init(place: place, id: $0, words: sent.words, mark: sent.mark, edited: sent.edited, at: sent.at, files: !sent.files.isEmpty || sent.filesLost) }
+    }
+    let inSight = givenBack.isEmpty ? [] : [(place, Box(draft: draft, mark: heardInBox.mark, typed: draftTyped))]
+    let now = Date()
+    kept.boxes = (boxes.filter { !$0.value.given.isEmpty }.sorted { $0.key < $1.key }.map { ($0.key, $0.value) } + inSight).map { place, box in
+      let place = lasting(place)
+      return .init(place: place, words: box.draft, mark: box.mark, typed: box.typed, at: changed[place].flatMap { $0.words == box.draft ? $0.at : nil } ?? now)
+    }
+    changed = Dictionary(kept.boxes.map { ($0.place, ($0.words, $0.at)) }, uniquingKeysWith: { $1 })
+    kept = kept.written(over: written, now: now)
+    guard kept != written else { return }
+    do {
+      try store.write(kept == KeptWords() ? nil : JSONEncoder().encode(kept))
+      written = kept
+    } catch {
+      // A disk that is full: what was there before does not stay, and the words live as long as the app.
+      try? store.write(nil)
+      written = nil
+    }
+  }
+
   /// Every chat's box is emptied: their KOS is forgotten.
   public func forgetBoxes() {
+    unread = false
+    landed = []
     boxes = [:]
     titles = [:]
     left = []
@@ -936,20 +1113,21 @@ public final class ChatModel: ObservableObject {
   /// words `said` before KOS read them, and these are the words as they stood. `since`, with `taken`: when the turn on
   /// them began.
   public func status(
-    taken: Bool, story: String??, from: String? = nil, error: String?, said: String? = nil, conversation: String? = nil, waiting: Wait? = nil, held: Bool = false,
-    command: Bool? = nil, unread: String? = nil, gone: Bool = false, since: Date? = nil
+    taken: Bool, story: String??, from: String? = nil, error: String?, said: String? = nil, mid: String? = nil, conversation: String? = nil, waiting: Wait? = nil, held: Bool = false,
+    command: Bool? = nil, unread: String? = nil, gone: Bool = false, back: Bool = false, since: Date? = nil
   ) {
+    // It names words that went with an id without it: it knows none.
+    if knowsIds == nil, mid == nil, let said, onWay.contains(where: { $0.id != nil && $0.words == said }) || begun.contains(where: { $0.id != nil && $0.words == said }) { noIds() }
+    let key = mid ?? said
+    let isIt = { (sent: OnWay) in sent.key == key }
     // The running turn's words, told again as the line is back, and in the chat already: no other message with the same
     // words, on its way or given back, is KOS's for it.
-    let again = taken && since.map { since in had[place(of: conversation ?? self.conversation)]?.said.contains { $0.words == said && ($0.at ?? .distantPast) >= since } ?? false } ?? false
-    if error != nil, let at = begun.firstIndex(where: { $0.words == said }) {
-      let box = begun.remove(at: at).box
-      for i in onWay.indices where onWay[i].ahead > at + 1 { onWay[i].ahead -= 1 }
-      takeOut([box])
-    }
+    let again = taken && since.map { since in had[place(of: conversation ?? self.conversation)]?.said.contains { $0.key == key && (mid != nil || ($0.at ?? .distantPast) >= since) } ?? false } ?? false
+    if error != nil, let at = begun.firstIndex(where: { ($0.id ?? $0.words) == key }) { noNew(at) }
+    if let error, let mid, !back, unread == nil, !gone { return over(mid, in: conversation, why: error) }
     // Of the same words twice, KOS is taken to mean the ones still on their way.
-    let waited = (onWay.filter(\.mine) + left.map(\.sent)).contains { $0.words == said && (error != nil || !$0.taken) }
-    if !waited, !again, let said, taken || error != nil, let sent = noLonger(lapsedWhere: { ofChat($0, conversation) && $1.words == said }, atMost: 1).first {
+    let waited = (onWay.filter(\.mine) + left.map(\.sent)).contains { isIt($0) && (error != nil || !$0.taken) }
+    if !waited, !again, said != nil, taken || error != nil, let sent = noLonger(lapsedWhere: { ofChat($0, conversation) && isIt($1) }, atMost: 1).first {
       if let error {
         // Not taken after all, and in the box already.
         if gone, let conversation { bringBack(from: conversation) }
@@ -960,11 +1138,11 @@ public final class ChatModel: ObservableObject {
         if let conversation, self.conversation != nil, conversation != self.conversation { left.append((place(of: conversation), sent)) } else { onWay.append(sent) }
       }
     }
-    if gone, let error { return ofGone(conversation, why: error, said: said, unread: unread) }
-    if let conversation, self.conversation != nil, conversation != self.conversation { return ofLeft(conversation, taken: taken, error: error, said: said, unread: unread) }
-    guard isAbout(conversation, said: said, taken: taken) else { return }
+    if gone, let error { return ofGone(conversation, why: error, said: said, key: key, unread: unread) }
+    if let conversation, self.conversation != nil, conversation != self.conversation { return ofLeft(conversation, taken: taken, error: error, key: key, unread: unread) }
+    guard isAbout(conversation, key: key, taken: taken) else { return }
     // Refused once this chat is back in sight, having been left with them.
-    if error != nil, let said, !sending.contains(said), let sent = left.last(where: { $0.place == place(of: self.conversation) && $0.sent.words == said })?.sent {
+    if error != nil, key != nil, !onWay.contains(where: isIt), let sent = left.last(where: { $0.place == place(of: self.conversation) && isIt($0.sent) })?.sent {
       onItsWayAgain { $0.sent.n == sent.n }
     }
     if let error, let unread {
@@ -973,8 +1151,10 @@ public final class ChatModel: ObservableObject {
       self.error = error
       // KOS gives back only to the device they came from. Not known here any more, as after a relaunch, how they
       // were said is not known either: they are taken for heard.
-      let sent = noLongerSending(said)
-      comeBack([OnWay(words: unread, mark: sent?.mine == true ? sent?.mark : HeardMark(duringSession: true), edited: sent?.edited == true, ahead: sent?.ahead ?? 0, n: sent?.n ?? nextPlace())], sentAs: said)
+      let sent = noLongerSending(key)
+      comeBack([OnWay(words: unread, mark: sent?.mine == true ? sent?.mark : HeardMark(duringSession: true), edited: sent?.edited == true, ahead: sent?.ahead ?? 0, n: sent?.n ?? nextPlace())], sentAs: key)
+      // That turn may be over already, these words then all there was to wait for.
+      if stories.isEmpty, owed.isEmpty, takenKey.map(onTheGo) != true { working = false }
       return
     }
     self.waiting = error == nil && story != .some(nil) ? waiting : nil
@@ -982,9 +1162,9 @@ public final class ChatModel: ObservableObject {
     if let error {
       self.error = error
       // A turn on words the chat has already: what else is on its way is not in it.
-      if let said, !sending.contains(said), had[place(of: self.conversation)]?.said.contains(where: { $0.words == said }) == true {
-        stories.removeAll { $0.said == said }
-        live.removeAll { $0.said == said }
+      if key != nil, !onWay.contains(where: isIt), had[place(of: self.conversation)]?.said.contains(where: { $0.key == key }) == true {
+        stories.removeAll { $0.key == key }
+        live.removeAll { $0.key == key }
         working = !stories.isEmpty || !owed.isEmpty
         return
       }
@@ -993,8 +1173,8 @@ public final class ChatModel: ObservableObject {
       live = []
       // The words the failed turn was on go back to the owner; what waits behind it is still KOS's to run. A KOS
       // that names none gives back all that was on its way.
-      if let said, sending.contains(said) {
-        comeBack([noLongerSending(said)].compactMap { $0 }.filter(\.mine))
+      if onWay.contains(where: isIt) {
+        comeBack([noLongerSending(key)].compactMap { $0 }.filter(\.mine))
       } else {
         comeBack(onWay.filter(\.mine))
         onWay = []
@@ -1002,35 +1182,47 @@ public final class ChatModel: ObservableObject {
       return
     }
     if taken {
-      if !again, let at = onWay.firstIndex(where: { $0.words == said && $0.mine && !$0.taken }) { onWay[at].taken = true }
+      if !again, let at = onWay.firstIndex(where: { isIt($0) && $0.mine && !$0.taken }) { onWay[at].taken = true }
       // Words said somewhere else (on the dashboard, in a Chrome) show here on their way, as if typed here.
       // What KOS took as a command (/stop) is never in the chat's words, so it is never on its way to them.
       if let said, command ?? said.hasPrefix("/") {
-        onWay.removeAll { $0.words == said }
+        onWay.removeAll(where: isIt)
         return
       }
-      guard let said, conversation != nil else { return }
-      if !again && !sending.contains(said) && !awaiting(said) { onWay.append(OnWay(words: said, taken: true, n: nextPlace())) }
+      guard let said, let key, conversation != nil else { return }
+      if !again && !onWay.contains(where: isIt) && !awaiting(key) { onWay.append(OnWay(words: said, id: mid, taken: true, n: nextPlace())) }
+      // Words behind a turn that runs set nothing back: it keeps its clock.
+      let running = working && takenKey.map(onTheGo) == true
       working = true
-      if said != takenWords {
-        takenWords = said
+      if key != takenKey, !running {
+        takenKey = key
         workingSince = Date()
       }
       return
     }
     switch story {
     case .some(.some(let steps)):
+      // Behind the turn that runs, told in words older apps draw: said under the message, and no story of its own.
+      if key != nil, steps == MessageSaid.queuedStory {
+        if let at = onWay.lastIndex(where: isIt) { onWay[at].queued = true }
+        working = true
+        return
+      }
       // The steps of a turn the chat already shows answered, told once more as it closed: nothing new.
-      if sending.isEmpty, let said, answered(said) { return }
+      if let key, !onWay.contains(where: isIt), answered(key) { return }
+      for at in onWay.indices where isIt(onWay[at]) { onWay[at].queued = false }
       // Each turn keeps its own: one said meanwhile does not overwrite the one running.
-      let next = Story(said: said, text: steps, from: from)
-      if let at = stories.firstIndex(where: { $0.said == said }) { stories[at] = next } else { stories.append(next) }
+      let next = Story(said: said, mid: mid, text: steps, from: from)
+      if let at = stories.firstIndex(where: { $0.key == key }) { stories[at] = next } else { stories.append(next) }
       working = true
     case .some(.none):
       // That turn is done; one still going, or words still waiting, keep the foot. One that names no words ends them all.
-      stories.removeAll { said == nil || $0.said == said }
-      live.removeAll { said == nil || $0.said == said }
-      working = !stories.isEmpty || (said != nil && owed.contains { $0 != said })
+      stories.removeAll { key == nil || $0.key == key }
+      live.removeAll { key == nil || $0.key == key }
+      for at in onWay.indices where isIt(onWay[at]) { onWay[at].queued = false }
+      let next = owed.first { $0 != key }
+      working = !stories.isEmpty || (key != nil && next != nil)
+      if let key, key == takenKey, let next { nextUp(next) }
     case .none:
       break
     }
@@ -1038,14 +1230,14 @@ public final class ChatModel: ObservableObject {
 
   /// The chat words named is not there, nil one that was never made: they come back to the box in sight, taken or not,
   /// and so does what waited in that chat's own, which nobody can open again.
-  private func ofGone(_ chat: String?, why: String, said: String?, unread: String?) {
-    let at = left.lastIndex { $0.sent.words == said && (chat == nil || $0.place == place(of: chat)) }
-    let sent = at.map { left.remove(at: $0).sent } ?? noLongerSending(said)
+  private func ofGone(_ chat: String?, why: String, said: String?, key: String?, unread: String?) {
+    let at = left.lastIndex { $0.sent.key == key && (chat == nil || $0.place == place(of: chat)) }
+    let sent = at.map { left.remove(at: $0).sent } ?? noLongerSending(key)
     if chat == nil, begun.count == 1 { takeOut([begun.removeLast().box]) }
     if let chat { bringBack(from: chat) }
     // As they stood: changed on the dashboard while they waited, or not.
     if let sent, sent.mine {
-      backInBox([OnWay(words: unread ?? sent.words, mark: sent.mark, edited: sent.edited || unread != nil, n: sent.n)], sentAs: said)
+      backInBox([OnWay(words: unread ?? sent.words, mark: sent.mark, edited: sent.edited || unread != nil, n: sent.n)], sentAs: key)
     } else if let said, !ChatMenus.isCommand(said) {
       backInBox([OnWay(words: unread ?? said, mark: HeardMark(duringSession: true), n: nextPlace())])
     }
@@ -1060,21 +1252,21 @@ public final class ChatModel: ObservableObject {
 
   /// What KOS says of words sent to a chat since left. Given back, they wait in its box; ones KOS had begun on are in
   /// the chat already.
-  private func ofLeft(_ chat: String, taken: Bool, error: String?, said: String?, unread: String?) {
-    if taken, let at = left.firstIndex(where: { $0.place == place(of: chat) && $0.sent.words == said && !$0.sent.taken }) { left[at].sent.taken = true }
+  private func ofLeft(_ chat: String, taken: Bool, error: String?, key: String?, unread: String?) {
+    if taken, let at = left.firstIndex(where: { $0.place == place(of: chat) && $0.sent.key == key && !$0.sent.taken }) { left[at].sent.taken = true }
     guard let error else { return }
-    let at = left.lastIndex { $0.place == place(of: chat) && $0.sent.words == said }
+    let at = left.lastIndex { $0.place == place(of: chat) && $0.sent.key == key }
     let sent = at.map { left.remove(at: $0).sent }
     guard unread != nil || sent?.taken == false else { return }
     // How words not known here any more were said is not known either: they are taken for heard.
     let back = OnWay(words: unread ?? sent?.words ?? "", mark: sent == nil ? HeardMark(duringSession: true) : sent?.mark, edited: sent?.edited == true, n: sent?.n ?? nextPlace())
     self.error = VoiceWords.moved(title(of: chat), why: error)
-    keep(back, in: place(of: chat), sentAs: said)
+    keep(back, in: place(of: chat), sentAs: key)
   }
 
   /// Words given back to the box of a chat not in sight, ahead of what was typed there.
   private func keep(_ back: OnWay, in place: String, sentAs: String? = nil) {
-    boxMoved(.wentBack(sentAs ?? back.words, place))
+    boxMoved(.wentBack(sentAs ?? back.key, place))
     guard !back.words.isEmpty else { return }
     var box = boxes[place] ?? Box()
     box.draft = box.given.put(back.words, back.n, in: box.draft)
@@ -1106,7 +1298,7 @@ public final class ChatModel: ObservableObject {
       var given = givenBack
       switch given.take(sent.n, from: draft) {
       case .inHand:
-        error = Self.tookAfterAll
+        error = MessageSaid.Words.took
         return true
       case .out(let rest):
         putting = true
@@ -1118,7 +1310,7 @@ public final class ChatModel: ObservableObject {
     } else if let key = boxes.first(where: { $0.value.given.holds(sent.n) })?.key, var box = boxes[key] {
       switch box.given.take(sent.n, from: box.draft) {
       case .inHand:
-        error = Self.tookAfterAll
+        error = MessageSaid.Words.took
         return true
       case .out(let rest):
         box.draft = rest
@@ -1126,12 +1318,10 @@ public final class ChatModel: ObservableObject {
       case .notThere: break
       }
     }
-    boxMoved(.tookAfterAll(sent.words))
+    boxMoved(.tookAfterAll(sent.key))
     if error == lapsedWhy { error = nil }
     return false
   }
-
-  private static let tookAfterAll = "KOS took that after all."
 
   private func onItsWayAgain(_ these: ((place: String, sent: OnWay)) -> Bool) {
     let back = left.filter(these).map(\.sent)
@@ -1146,12 +1336,17 @@ public final class ChatModel: ObservableObject {
   /// only as the chat's latest.
   private func arrived(at there: String, _ now: [HadLine], since before: (said: [HadLine], newest: Date)?) {
     let elsewhere = (left + lapsed).filter { $0.place == there }.map(\.sent)
-    let waiting = (onWay.filter { $0.ahead == 0 } + elsewhere).sorted { $0.n < $1.n }
-    var arrived: Set<Int> = []
+    let all = (onWay.filter { $0.ahead == 0 } + elsewhere).sorted { $0.n < $1.n }
+    // Known by its id wherever it was sent, where it has one.
+    let ids = Set(now.compactMap(\.id))
+    var arrived = Set((onWay + (left + lapsed).map(\.sent)).filter { $0.id.map(ids.contains) == true }.map(\.n))
+    let since = onWay.filter(\.mine) + left.map(\.sent)
+    landed = (landed + since.compactMap { sent in sent.id.flatMap { ids.contains($0) && sent.known < lineUp ? (there, $0) : nil } }).suffix(Self.leftKept)
+    let waiting = all.filter { $0.id == nil }, now = now.filter { $0.id == nil }
     if let before {
       for words in Set(waiting.map(\.words)) {
         let later = now.filter { $0.words == words && ($0.at ?? .distantPast) > before.newest }.count
-        let untimed = [now, before.said].map { said in said.filter { $0.words == words && $0.at == nil }.count }
+        let untimed = [now, before.said].map { said in said.filter { $0.words == words && $0.id == nil && $0.at == nil }.count }
         arrived.formUnion(waiting.filter { $0.words == words }.prefix(later + max(0, untimed[0] - untimed[1])).map(\.n))
       }
     } else if let latest = waiting.first(where: { $0.taken && $0.words == now.last?.words }) {
@@ -1165,31 +1360,32 @@ public final class ChatModel: ObservableObject {
 
   /// Whether a turn in `chat` is this window's: the chat shown, or, while none is, the one about to be, as KOS took the
   /// owner's words there or tells the turn on words on their way from here.
-  private func isAbout(_ chat: String?, said: String?, taken: Bool) -> Bool {
+  private func isAbout(_ chat: String?, key: String?, taken: Bool) -> Bool {
     guard let chat, chat != conversation else { return true }
     guard conversation == nil else { return false }
-    if upcoming == nil, taken || said.map(sending.contains) == true { upcoming = chat }
+    if upcoming == nil, taken || onWay.contains(where: { $0.key == key }) { upcoming = chat }
     return chat == upcoming
   }
 
   /// A step's picture as the turn on `said` takes it, in `conversation`: kept, and shown under its steps. While the window
   /// shows none, the first turn's pictures show as its story does.
-  public func frame(_ id: Int, image: String, said: String? = nil, conversation: String? = nil) {
-    let about = conversation == self.conversation || (conversation != nil && isAbout(conversation, said: said, taken: false))
+  public func frame(_ id: Int, image: String, said: String? = nil, mid: String? = nil, conversation: String? = nil) {
+    let key = mid ?? said
+    let about = conversation == self.conversation || (conversation != nil && isAbout(conversation, key: key, taken: false))
     guard about, keepPicture(id, image) else { return }
-    if let at = live.firstIndex(where: { $0.said == said }) {
+    if let at = live.firstIndex(where: { $0.key == key }) {
       live[at].frames = live[at].frames.filter { $0 != id } + [id]
     } else {
-      live.append(Live(said: said, frames: [id]))
+      live.append(Live(key: key, frames: [id]))
     }
   }
 
   /// What every turn on the go saw, oldest first.
   public var liveFrames: [Int] { live.flatMap(\.frames) }
 
-  /// What the turn on `said` saw.
-  public func liveFrames(of said: String?) -> [Int] {
-    live.first { $0.said == said }?.frames ?? []
+  /// What the turn on a message saw, by its key.
+  public func liveFrames(of key: String?) -> [Int] {
+    live.first { $0.key == key }?.frames ?? []
   }
 
   /// What an item's steps saw, the pictures the window has of them: a finished turn's by its steps, a running one's
@@ -1197,7 +1393,7 @@ public final class ChatModel: ObservableObject {
   public func pictures(for item: Item) -> [Picture] {
     switch item {
     case .line(_, .steps(let steps), _): return picturesOf(steps.map(\.frame))
-    case .story(_, let story): return picturesOf(liveFrames(of: story.said))
+    case .story(_, let story): return picturesOf(liveFrames(of: story.key))
     default: return []
     }
   }
@@ -1220,35 +1416,49 @@ public final class ChatModel: ObservableObject {
   }
 
   /// The owner's latest words, and the lines after them.
-  private func after(_ said: String) -> ArraySlice<Line>? {
-    guard let at = lines.lastIndex(where: { if case .you = $0 { return true } else { return false } }),
-      case .you(let text, _, _) = lines[at], text == said
+  private func after(_ key: String) -> ArraySlice<Line>? {
+    guard let at = lines.lastIndex(where: { if case .you = $0 { return true } else { return false } }), Self.key(at, in: lines, mids) == key
     else { return nil }
     return lines[(at + 1)...]
   }
 
+  /// What tells the owner's message at `at` from the others; nil for a line that is not theirs.
+  private static func key(_ at: Int, in lines: [Line], _ mids: [String?]) -> String? {
+    guard case .you(let text, _, _) = lines[at] else { return nil }
+    return (mids.indices.contains(at) ? mids[at] : nil) ?? text
+  }
+
   /// The latest such words of the owner's have KOS's answer somewhere under them.
-  private static func answer(to said: String, in lines: [Line]) -> Bool {
-    guard let at = lines.lastIndex(where: { if case .you(let text, _, _) = $0 { return text == said } else { return false } }) else { return false }
+  private static func answer(to key: String, in lines: [Line], _ mids: [String?]) -> Bool {
+    guard let at = lines.indices.last(where: { self.key($0, in: lines, mids) == key }) else { return false }
     return lines[(at + 1)...].contains { if case .kos = $0 { return true } else { return false } }
   }
 
-  /// A story told in pieces, whole again: the first `keep` characters of the one on the turn for `said`, and what
+  /// A story told in pieces, whole again: the first `keep` characters of the one on the turn for `key`, and what
   /// follows them. Nil when this window does not have that much of it.
-  public func pieced(_ said: String?, keep: Int, more: String) -> String? {
-    let has = (stories.first { $0.said == said }?.text ?? "").unicodeScalars
+  public func pieced(_ key: String?, keep: Int, more: String) -> String? {
+    let has = (stories.first { $0.key == key }?.text ?? "").unicodeScalars
     guard keep >= 0, let end = has.index(has.startIndex, offsetBy: keep, limitedBy: has.endIndex) else { return nil }
     return String(String.UnicodeScalarView(has[..<end])) + more
   }
 
   /// The owner's words are the chat's latest and not yet answered: the turn on them is in the chat already.
-  private func awaiting(_ said: String) -> Bool {
-    after(said)?.allSatisfy { if case .steps = $0 { return true } else { return false } } ?? false
+  private func awaiting(_ key: String) -> Bool {
+    after(key)?.allSatisfy { if case .steps = $0 { return true } else { return false } } ?? false
+  }
+
+  /// Whether the turn on these words may still run: its story stands, or nothing in the chat answers them.
+  private func onTheGo(_ key: String) -> Bool { stories.contains { $0.key == key } || onWay.contains { $0.key == key } || awaiting(key) }
+
+  /// The turn that ran is over and these words waited behind it: theirs is next, on a clock of its own.
+  private func nextUp(_ key: String) {
+    takenKey = key
+    workingSince = Date()
   }
 
   /// The owner's latest words have KOS's answer under them.
-  private func answered(_ said: String) -> Bool {
-    after(said)?.contains { if case .kos = $0 { return true } else { return false } } ?? false
+  private func answered(_ key: String) -> Bool {
+    after(key)?.contains { if case .kos = $0 { return true } else { return false } } ?? false
   }
 
   // MARK: The / and @ menus
@@ -1375,8 +1585,16 @@ public final class ChatModel: ObservableObject {
   /// Another KOS: nothing of the last one's chat stays, its pictures included.
   public func reset() {
     if conversation != nil { leaving() }
-    // What it never said it has waits for its owner in the box it was sent from, as when the line drops.
-    giveBack("")
+    // What it never said it has waits for its owner in the box it was sent from, as when the line drops; with an id,
+    // until this KOS is back and says.
+    left = (left + onWay.filter { $0.mine && !unasked($0) }.map { (place(of: $0.ahead == 0 ? conversation : nil), $0) }).suffix(Self.leftKept)
+    onWay.removeAll { !unasked($0) }
+    giveBack()
+    knowsIds = nil
+    // The box of a New chat not made yet is the last chat's again: that chat is not coming to one who has left.
+    let news = begun.map(\.box)
+    begun = []
+    if !news.isEmpty { takeOut(news) }
     putAway()
     takesChat = false
     Thumbnails.shared.clear()
@@ -1387,8 +1605,9 @@ public final class ChatModel: ObservableObject {
     title = "KOS"
     lines = []
     times = []
+    mids = []
     onWay = []
-    left = []
+    left.removeAll { unasked($0.sent) }
     notices = []
     working = false
     stories = []
@@ -1409,26 +1628,162 @@ public final class ChatModel: ObservableObject {
     error = nil
   }
 
-  /// Nothing heard back: the words sent from here go back in the box, and the window says why. Those KOS said it has
-  /// are its own to run, and another device's are that device's to give back.
-  public func giveBack(_ why: String) {
-    error = why
-    lapsedWhy = why
-    let news = begun.map(\.box)
-    begun = []
+  /// Nothing heard back: the words sent from here go back in the box, and that is said once. Those KOS said it has
+  /// are its own to run, and another device's are that device's to give back. Of one with an id nothing is said until
+  /// KOS says how it stands: the ids to ask about.
+  @discardableResult
+  public func giveBack() -> [String] {
+    let news = begun.filter { $0.id == nil || knowsIds == false }.map(\.box)
+    let gone = left.filter { !$0.sent.taken && unasked($0.sent) }
+    if !news.isEmpty || !gone.isEmpty || onWay.contains(where: { unasked($0) && !($0.mine && $0.taken) }) { lapse(news, gone) }
+    return waited.filter { !$0.taken }.map(\.id)
+  }
+
+  /// The messages with ids that KOS may be asked about, those of New chats not made with them.
+  private var waited: [(id: String, taken: Bool)] {
+    guard knowsIds != false else { return [] }
+    return begun.compactMap { new in new.id.map { ($0, false) } }
+      + (onWay.filter(\.mine) + left.filter { isHere($0.place) }.map(\.sent)).compactMap { sent in sent.id.map { ($0, sent.taken) } }
+  }
+
+  /// Nothing more is waited to be heard of: KOS has said it has all those with ids.
+  public var waitOver: Bool { waited.allSatisfy(\.taken) }
+
+  /// How long after the line is back KOS is asked about what went before: some of it may be on its way in there still.
+  public static let askAfter: Duration = .seconds(2)
+
+  /// All of them, to ask about once the line is back: one KOS had may be lost since.
+  public var toAsk: [String] { waited.map(\.id) + landed.filter { isHere($0.place) }.map(\.id) }
+
+  /// Given back with no word from KOS: it knows messages by no ids.
+  private func unasked(_ sent: OnWay) -> Bool { sent.id == nil || knowsIds == false }
+
+  /// This KOS knows messages by no ids: those sent before it was known go by their words.
+  private func noIds() {
+    knowsIds = false
+    let unnamed = { (sent: inout OnWay) in
+      guard let id = sent.id else { return }
+      sent.id = nil
+      if self.takenKey == id { self.takenKey = sent.words }
+      self.boxMoved(.unnamed(id, sent.words))
+    }
+    if onWay.contains(where: { $0.id != nil }) {
+      var all = onWay
+      for at in all.indices { unnamed(&all[at]) }
+      onWay = all
+    }
+    if left.contains(where: { isHere($0.place) && $0.sent.id != nil }) {
+      var all = left
+      for at in all.indices where isHere(all[at].place) { unnamed(&all[at].sent) }
+      left = all
+    }
+    for at in begun.indices { begun[at].id = nil }
+    landed.removeAll { isHere($0.place) }
+  }
+
+  private func lapse(_ news: [Int], _ gone: [(place: String, sent: OnWay)]) {
+    begun.removeAll { news.contains($0.box) }
     if !news.isEmpty { takeOut(news) }
-    let back = onWay.filter { $0.mine && !$0.taken }
-    onWay.removeAll { !$0.mine || !$0.taken }
+    let back = onWay.filter { $0.mine && !$0.taken && unasked($0) }
+    onWay.removeAll { unasked($0) && !($0.mine && $0.taken) }
     working = !onWay.isEmpty
     if !working {
       stories = []
       live = []
     }
     backInBox(back)
-    let gone = left.filter { !$0.sent.taken }
     for (place, sent) in gone { keep(sent, in: place) }
-    left.removeAll { !$0.sent.taken }
+    left.removeAll { !$0.sent.taken && unasked($0.sent) }
+    let unsent = MessageSaid.Words.unsent
+    if let why = !back.isEmpty || !news.isEmpty ? unsent : gone.last.map({ VoiceWords.moved(titles[$0.place], why: unsent) }) {
+      error = why
+      lapsedWhy = why
+    }
     lapsed = (lapsed + gone + back.map { (place(of: $0.ahead == 0 ? conversation : nil), $0) }).suffix(Self.leftKept)
+  }
+
+  /// The turn on a message is over with why. Whether KOS has the message, or it is the owner's again, it is asked.
+  private func over(_ id: String, in chat: String?, why: String) {
+    if isAbout(chat, key: id, taken: false) {
+      error = why
+      waiting = nil
+      held = false
+      stories.removeAll { $0.key == id }
+      live.removeAll { $0.key == id }
+      if takenKey == id { toldRunning = false }
+      // Another KOS says is running is not put out with it.
+      working = toldRunning || !stories.isEmpty || owed.contains { $0 != id }
+    } else {
+      // Said now, as a message its chat was drawn with is held here no more.
+      error = MessageSaid.of(chat: chat.flatMap { title(of: $0) }, why)
+    }
+    if waited.contains(where: { $0.id == id }) { askStanding([id]) }
+  }
+
+  /// A New chat KOS did not make: what waited for it is in the box in sight.
+  private func noNew(_ at: Int) {
+    let box = begun.remove(at: at).box
+    for i in onWay.indices where onWay[i].ahead > at + 1 { onWay[i].ahead -= 1 }
+    takeOut([box])
+  }
+
+  /// How messages of this device's stand, of the `asked` ones: one KOS has not told of never reached it.
+  func stand(_ asked: [String], _ standings: [String: ChatStanding]) {
+    for id in asked {
+      let there = landed.first { $0.id == id }?.place
+      landed.removeAll { $0.id == id }
+      guard let had = standings[id], had.ran else {
+        // In its chat, KOS has it, whatever its list has let go of since.
+        if there == nil { notHad(id, why: standings[id]?.why ?? MessageSaid.Words.unsent) }
+        continue
+      }
+      if let at = begun.firstIndex(where: { $0.id == id }), had.failed || had.standing == "answered" { noNew(at) }
+      if let at = onWay.firstIndex(where: { $0.id == id && $0.mine }) { (onWay[at].taken, onWay[at].known) = (true, Date()) }
+      if let at = left.firstIndex(where: { $0.sent.id == id }) {
+        (left[at].sent.taken, left[at].sent.known) = (true, Date())
+        if left[at].place == place(of: nil), let chat = had.chat { left[at].place = place(of: chat) }
+      }
+      guard had.failed else { continue }
+      if let why = had.why, let place = there ?? left.first(where: { $0.sent.id == id })?.place ?? (onWay.contains { $0.id == id } ? place(of: conversation) : nil) { failed(why, in: place) }
+      left.removeAll { $0.sent.id == id }
+      onWay.removeAll { $0.id == id }
+    }
+    if !toldRunning, stories.isEmpty, owed.isEmpty, takenKey.map(onTheGo) != true { working = false }
+  }
+
+  /// Why a turn failed: with its chat's name where that is not in sight, and not again where the chat says it.
+  private func failed(_ why: String, in place: String) {
+    guard place == self.place(of: conversation) else { return error = MessageSaid.of(chat: titles[place], why) }
+    let said = lines.suffix(3).contains { line in
+      switch line {
+      case .kos(let text), .note(let text): text.contains(why)
+      default: false
+      }
+    }
+    if !said { error = why }
+  }
+
+  /// KOS did not run this one: the owner's again, in the box it was sent from.
+  private func notHad(_ id: String, why: String) {
+    let sent = onWay.first { $0.id == id } ?? left.first { $0.sent.id == id }?.sent
+    let why = sent?.filesLost == true ? MessageSaid.Words.files : why
+    if let at = begun.firstIndex(where: { $0.id == id }) {
+      noNew(at)
+      error = why
+    } else if let at = onWay.firstIndex(where: { $0.id == id && $0.mine }) {
+      let sent = onWay.remove(at: at)
+      lapsed = (lapsed + [(place(of: sent.ahead == 0 ? conversation : nil), sent)]).suffix(Self.leftKept)
+      error = why
+      comeBack([sent])
+      lapsedWhy = error
+    } else if let at = left.firstIndex(where: { $0.sent.id == id }) {
+      let (was, sent) = left.remove(at: at)
+      lapsed = (lapsed + [(was, sent)]).suffix(Self.leftKept)
+      let here = was == place || was == place(of: nil)
+      error = here ? why : VoiceWords.moved(titles[was], why: why)
+      lapsedWhy = error
+      if here { backInBox([sent]) } else { keep(sent, in: was) }
+    }
   }
 
   /// Words KOS did not run, back in the box of the chat shown, or, said since a New chat was asked for, in that one's.
@@ -1441,7 +1796,7 @@ public final class ChatModel: ObservableObject {
 
   /// Words KOS did not run, back in the box in sight: ahead of what the owner has typed since, never in place of it.
   private func backInBox(_ sent: [OnWay], sentAs: String? = nil) {
-    for sent in sent.reversed() { boxMoved(.wentBack(sentAs ?? sent.words, nil)) }
+    for sent in sent.reversed() { boxMoved(.wentBack(sentAs ?? sent.key, nil)) }
     for sent in sent where !sent.words.isEmpty {
       var given = givenBack
       putting = sent.mark != nil && !sent.edited
@@ -1456,8 +1811,8 @@ public final class ChatModel: ObservableObject {
   /// One message is no longer on its way: the latest of those words, where they were said twice; one from here before
   /// another device's, and a heard one before a typed one, so that none given back loses its mark.
   @discardableResult
-  private func noLongerSending(_ said: String?) -> OnWay? {
-    let those = onWay.indices.filter { onWay[$0].words == said }
+  private func noLongerSending(_ key: String?) -> OnWay? {
+    let those = onWay.indices.filter { onWay[$0].key == key }
     guard let at = those.last(where: { onWay[$0].mine && onWay[$0].mark != nil }) ?? those.last(where: { onWay[$0].mine }) ?? those.last else { return nil }
     return onWay.remove(at: at)
   }
@@ -1484,7 +1839,7 @@ public final class ChatModel: ObservableObject {
   /// Before KOS has shown the chat it is not known to be empty; paused on this Mac, KOS sees no window to be asked about.
   public var asksOffered: Bool {
     let withKOS = chats.first { $0.id == conversation }.map { ($0.place ?? .kos) == .kos } ?? (conversation == nil || conversation == madeHere)
-    return blank && read && !pausedHere && withKOS && ChatEmpty.row(headState.link).asks
+    return blank && unsettled.isEmpty && read && !pausedHere && withKOS && ChatEmpty.row(headState.link).asks
   }
 
   /// The latest turn's story, as the thread draws it: the steps so far, and what KOS is saying after them.
@@ -1551,8 +1906,8 @@ public final class ChatModel: ObservableObject {
     }
   }
 
-  /// The foot counts the turn's time: it is not waiting on the owner, and the owner has not stopped it.
-  public var footLive: Bool { !waitingOnOwner && !heldByOwner && !stopping }
+  /// How the foot stands: it counts the turn's time, or is its words alone, waiting on the owner or stopped by them, or stands still, KOS out of reach.
+  public var footLine: WorkingLine.State { WorkingLine.state(link: headLink, waiting: waitingOnOwner || heldByOwner, stopping: stopping) }
 
   /// What the running turn's foot says it is at, for as long as it runs, whatever came last; nil once it ends.
   /// Paused while the owner has the Mac, waiting on you while an ask is up, thinking before it has shown anything and
@@ -1579,7 +1934,7 @@ public final class ChatModel: ObservableObject {
     case line(Int, Line, Date?)
     case mark(Int, ChatTimes.Mark)
     case notice(Int, Notice)
-    case sending(Int, String)
+    case sending(Int, String, queued: Bool)
     case story(Int, Story)
 
     public var id: String {
@@ -1587,7 +1942,7 @@ public final class ChatModel: ObservableObject {
       case .line(let i, _, _): return "l\(i)"
       case .mark(let i, _): return "m\(i)"
       case .notice(let i, _): return "n\(i)"
-      case .sending(let i, _): return "s\(i)"
+      case .sending(let i, _, _): return "s\(i)"
       case .story(let i, _): return "t\(i)"
       }
     }
@@ -1599,12 +1954,9 @@ public final class ChatModel: ObservableObject {
     var yours = 0
     var placed = Set<Int>()
     var told = Set<Int>()
-    let words = lines.compactMap { line -> String? in
-      if case .you(let text, _, _) = line { return text }
-      return nil
-    } + sending
+    let words = lines.indices.compactMap { Self.key($0, in: lines, mids) } + onWay.map(\.key)
     // A story goes after the exchange its words began, or after the latest when they are not there.
-    let anchors = stories.map { story in story.said.flatMap { words.lastIndex(of: $0) }.map { $0 + 1 } ?? words.count }
+    let anchors = stories.map { story in story.key.flatMap { words.lastIndex(of: $0) }.map { $0 + 1 } ?? words.count }
     let place = { (upTo: Int) in
       for (i, story) in self.stories.enumerated() where anchors[i] <= upTo && !told.contains(i) {
         out.append(.story(i, story))
@@ -1624,10 +1976,10 @@ public final class ChatModel: ObservableObject {
       if let mark = marks[i] { out.append(.mark(i, mark)) }
       out.append(.line(i, line, times[i]))
     }
-    for (i, text) in sending.enumerated() {
+    for (i, sent) in onWay.enumerated() {
       place(yours)
       yours += 1
-      out.append(.sending(i, text))
+      out.append(.sending(i, sent.words, queued: sent.queued))
     }
     place(Int.max)
     return out

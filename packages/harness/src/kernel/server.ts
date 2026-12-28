@@ -8,6 +8,7 @@ import { basename, extname, join, normalize, relative, resolve, sep } from "node
 
 import { parseHomeLayout,
   CHAT_COMMANDS,
+  DASHBOARD_SENDER,
   messageIdOf,
   OTHER_WORDS,
   messageKey,
@@ -776,8 +777,6 @@ function heardIn(kernel: Kernel, body: Record<string, unknown>): HeardHow | unde
   return { spoken: true, ...(body["duringSession"] === true || kernel.heardOverWork(body["heardAgo"]) ? { duringSession: true } : {}) };
 }
 
-/** Who a message sent from the dashboard is kept under, by its id. */
-const DASHBOARD_SENDER = "dashboard";
 /** The most messages one ask may be about. */
 const STANDINGS_MAX = 50;
 
@@ -786,9 +785,9 @@ const STANDINGS_MAX = 50;
  * root, or any other (a blob's, a chat's). Only the owner holds the API, from
  * the dashboard, the extension or a device, so these are their own words.
  */
-async function ownerTurn(kernel: Kernel, sessionId: string, text: string, { userId = kernel.profile.ownerId, attachments, tainted, replyNote, live, heard, mid }: { userId?: string; attachments?: ReturnType<typeof parseAttachments>; tainted?: TaintSource[]; replyNote?: { artifact: string; note: number }; live?: boolean; heard?: HeardHow | undefined; mid?: string | undefined } = {}): ReturnType<Kernel["handleMessage"]> {
+async function ownerTurn(kernel: Kernel, sessionId: string, text: string, { userId = kernel.profile.ownerId, attachments, tainted, replyNote, live, heard, mid, takesBack }: { userId?: string; attachments?: ReturnType<typeof parseAttachments>; tainted?: TaintSource[]; replyNote?: { artifact: string; note: number }; live?: boolean; heard?: HeardHow | undefined; mid?: string | undefined; takesBack?: boolean } = {}): ReturnType<Kernel["handleMessage"]> {
   // Asked to be live, a thread still goes through its own door: a project's and KOS's own are run as theirs, never as a plain chat.
-  const extra = { ...(attachments ? { attachments } : {}), ...(tainted?.length ? { tainted } : {}), ...(replyNote ? { replyNote } : {}), ...(live ? { live: true } : {}), ...(mid !== undefined ? { mid } : {}), ...heard };
+  const extra = { ...(attachments ? { attachments } : {}), ...(tainted?.length ? { tainted } : {}), ...(replyNote ? { replyNote } : {}), ...(live ? { live: true } : {}), ...(takesBack ? { takesBack: true } : {}), ...(mid !== undefined ? { mid } : {}), ...heard };
   if (sessionId.startsWith("project:")) return kernel.handleProjectTurn(sessionId.slice("project:".length), text, { channel: "dashboard", ...extra, owner: true });
   if (sessionId === orchestratorId(kernel.profile.ownerId)) return kernel.handleOrchestratorTurn(text, { channel: "dashboard", ...extra, owner: true });
   return kernel.handleMessage(text, { sessionId, userId, ...extra, owner: true });
@@ -1035,6 +1034,8 @@ export async function handleApiRequest(
     const claudeCode = options.claudeCode?.();
     const serviceTurnedOff = options.serviceTurnedOff?.();
     return ok({
+      // Which KOS this is, whatever address it answers at: a browser keeps the owner's unsent words for that one alone.
+      id: kernel.id,
       halted: kernel.killSwitch.halted,
       queueDepth: kernel.queue.depth,
       crons: kernel.crons.list().length,
@@ -2440,7 +2441,7 @@ export async function handleApiRequest(
       // Words a microphone heard are never one, whatever they begin with.
       const heard = heardIn(kernel, body);
       const command = heard ? null : await kernel.runCommandIn(sessionId, userId, text, "dashboard", mid);
-      return command ?? ownerTurn(kernel, sessionId, text, { userId, attachments, heard, mid, ...(body.live === true ? { live: true } : {}) });
+      return command ?? ownerTurn(kernel, sessionId, text, { userId, attachments, heard, mid, ...(body.live === true ? { live: true } : {}), takesBack: body.takesBack === true });
     };
     try {
       return ok(await (mid === undefined ? say() : kernel.sent.through(mid, say)));
@@ -2450,9 +2451,15 @@ export async function handleApiRequest(
       return {
         status: 400,
         // Words a Stop took before they were read, or whose chat was deleted, go back as they stood, edited while they waited or not.
-        body: { error: err instanceof Error ? err.message : String(err), ...((err instanceof StoppedUnreadError || err instanceof BindingGoneError) && err.words !== undefined ? { unread: err.words } : {}) },
+        body: { error: err instanceof Error ? err.message : String(err), ...((err instanceof StoppedUnreadError || err instanceof BindingGoneError) && err.words !== undefined ? { unread: err.words } : {}), ...(err instanceof StoppedUnreadError && err.back ? { back: err.back } : {}), ...(err instanceof BindingGoneError ? { gone: true } : {}) },
       };
     }
+  }
+
+  // The page has the words of a Stop in its box again, so the chat needs no note of them.
+  if (method === "POST" && path === "/api/message/back") {
+    if (typeof body.back === "string") kernel.tookBack(body.back);
+    return ok({ ok: true });
   }
 
   // How messages this dashboard sent stand, by their ids: one that is left out never reached KOS.

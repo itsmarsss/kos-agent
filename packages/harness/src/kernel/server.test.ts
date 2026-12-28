@@ -9,7 +9,7 @@ import type { Inference } from "../agent/loop.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
 import { Verifiers } from "../secrets/verifiers.js";
 import { DRAWN_KEY, GUEST_TOOLS, Kernel, orchestratorId } from "./kernel.js";
-import { roomConversationId } from "../channels/types.js";
+import { roomConversationId, StoppedUnreadError } from "../channels/types.js";
 import { PersistentKillSwitch } from "../ops/killswitch.js";
 import type { DiscordServices, ServerPlace } from "../tools/discord.js";
 import { RATES_KEY, slicesQuery } from "../ops/spend.js";
@@ -689,6 +689,12 @@ describe("handleApiRequest", () => {
     expect(kernel.dashboardTheme()).toEqual({ mode: "system" });
   });
 
+  it("says which KOS it is, the same each time it is asked", async () => {
+    const id = async (): Promise<unknown> => ((await handleApiRequest(kernel, { method: "GET", path: "/api/status" })).body as { id: string }).id;
+    const first = await id();
+    expect([typeof first, await id()]).toEqual(["string", first]);
+  });
+
   it("keeps the palette a dashboard last reported however long none reports, until one reports another", async () => {
     vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
     try {
@@ -1325,6 +1331,17 @@ describe("handleApiRequest", () => {
     await handleApiRequest(kernel, { method: "POST", path: "/api/message", body: { text: "hello", sessionId: chat, live: true } });
     expect(asChat.mock.calls.at(-1)).toEqual(["hello", expect.objectContaining({ sessionId: chat, live: true, owner: true })]);
     expect(asProject).toHaveBeenCalledTimes(1);
+    vi.restoreAllMocks();
+  });
+
+  it("gives back words a Stop took to the page that said it can take them, and hears that they are back", async () => {
+    const turn = vi.spyOn(kernel, "handleMessage").mockRejectedValue(new StoppedUnreadError("use the Visa", false, "b1"));
+    const sent = await handleApiRequest(kernel, { method: "POST", path: "/api/message", body: { text: "use the Visa", takesBack: true } });
+    expect(sent).toEqual({ status: 400, body: { error: "Not sent: Stop was pressed before KOS read this.", unread: "use the Visa", back: "b1" } });
+    expect(turn.mock.calls[0]).toContainEqual(expect.objectContaining({ takesBack: true }));
+    const tookBack = vi.spyOn(kernel, "tookBack");
+    expect((await handleApiRequest(kernel, { method: "POST", path: "/api/message/back", body: { back: "b1" } })).status).toBe(200);
+    expect(tookBack).toHaveBeenCalledWith("b1");
     vi.restoreAllMocks();
   });
 

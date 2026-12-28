@@ -1,7 +1,7 @@
 /** Typed client for the KOS dashboard API. */
 
 import type { HeardMark } from "@kos/kit";
-import type { AskBar, AskSecret, AskTargets, BrowsingGrant, CallOutcome, ChatMode, ClaudeCodeStatus, ChatSetBy, ChatSettings, ChatSettingsChange, ChatSettingsRefusal, DrawnTheme, EngineChoice, ModelPick, ExportFormat, HtmlPage, NameProblem, OfficeView, PartAnchor, SearchKind, SearchResults, ThemeMode as Theme, UndoChoice, UndoOutcome, UndoSheet, UndoTurn } from "@kos/shared";
+import type { AskBar, AskSecret, AskTargets, BrowsingGrant, CallOutcome, ChatMode, ClaudeCodeStatus, ChatSetBy, ChatSettings, ChatSettingsChange, ChatSettingsRefusal, DrawnTheme, EngineChoice, HadMessage, ModelPick, ExportFormat, HtmlPage, NameProblem, OfficeView, PartAnchor, SearchKind, SearchResults, ThemeMode as Theme, UndoChoice, UndoOutcome, UndoSheet, UndoTurn } from "@kos/shared";
 import type { AccountColor, AccountProvider, CalendarAccountStatus, CalendarFeed, CalendarItem, CalendarRunState, CalendarSource } from "@kos/shared/calendar";
 
 import { missed, reached, StalePage, Unreached, wentStale } from "./reach.js";
@@ -71,6 +71,8 @@ export interface HostFacts {
 }
 
 export interface Status {
+  /** Which KOS this is, whatever address it is at; absent from an older host. */
+  id?: string;
   halted: boolean;
   /** Where KOS runs; absent from an older host. */
   host?: HostFacts;
@@ -1117,8 +1119,10 @@ export type ChatEvent =
       quote?: { text: string; from: string };
       /** When it was written to the chat, epoch milliseconds; absent for one kept before messages kept their time. */
       at?: number;
-      /** This tab's own: the owner's message did not reach KOS, and why. Never from the server. */
-      unsent?: string;
+      /** This tab's own: the owner's message did not reach KOS, or, `asking`, nobody knows until KOS answers again. Never from the server. */
+      unsent?: "asking" | "unsent";
+      /** The id it was sent with, under who sent it. */
+      mid?: string;
     }
   | {
       kind: "tool";
@@ -1316,6 +1320,8 @@ export interface PendingMessage {
   attachments: { name: string }[];
   /** Where it came from, when not typed here: shown under the bubble as it will be once sent. */
   origin?: MessageOrigin;
+  /** The id it was sent with, under who sent it. */
+  mid?: string;
 }
 
 /** How KOS behaves when nobody is telling it what to do. */
@@ -1679,25 +1685,30 @@ export function fieldErrorOf(err: unknown, field: string): string | null {
   return err instanceof FieldError && err.field === field ? err.message : null;
 }
 
-/** Words a Stop took before KOS read them: `words` are the message as it stood, edited while it waited or not. */
+/** Words a Stop took before KOS read them: `words` are the message as it stood, edited while it waited or not; `back`, what KOS is told once they are in a box again. */
 export class UnreadError extends Error {
   constructor(
     message: string,
     readonly words: string,
+    readonly back?: string,
+    /** Its chat is gone, rather than its turn stopped. */
+    readonly gone = false,
   ) {
     super(message);
     this.name = "UnreadError";
   }
 }
 
-export async function readRefusal(res: Response, path: string): Promise<{ message: string; field?: string; problem?: NameProblem; unread?: string; retryMs?: number; vault?: string }> {
+export async function readRefusal(res: Response, path: string): Promise<{ message: string; field?: string; problem?: NameProblem; unread?: string; back?: string; gone?: boolean; retryMs?: number; vault?: string }> {
   const text = await res.text();
   try {
-    const body = JSON.parse(text) as { error?: unknown; field?: unknown; problem?: unknown; unread?: unknown; retryMs?: unknown; vault?: unknown };
+    const body = JSON.parse(text) as { error?: unknown; field?: unknown; problem?: unknown; unread?: unknown; back?: unknown; gone?: unknown; retryMs?: unknown; vault?: unknown };
     if (typeof body.error === "string" && body.error.trim()) {
       return {
         message: body.error,
         ...(typeof body.unread === "string" ? { unread: body.unread } : {}),
+        ...(typeof body.back === "string" ? { back: body.back } : {}),
+        ...(body.gone === true ? { gone: true } : {}),
         ...(typeof body.retryMs === "number" ? { retryMs: body.retryMs } : {}),
         ...(typeof body.vault === "string" ? { vault: body.vault } : {}),
         ...(typeof body.field === "string" ? { field: body.field } : {}),
@@ -1764,8 +1775,8 @@ export function onUnauthorized(listener: () => void): () => void {
 /**
  * Every request the dashboard makes: with the token this tab holds, and a
  * 401 told to the token prompt. Each one tells `reach` whether KOS answered,
- * and one that never arrived throws `Unreached` rather than the browser's
- * "Failed to fetch". A change refused for an old write key (KOS restarted
+ * and one that never arrived, a proxy answering in KOS's place included,
+ * throws `Unreached` rather than the browser's "Failed to fetch". A change refused for an old write key (KOS restarted
  * under this tab), or for none at all (a page that came without KOS's meta),
  * fetches the key from the page KOS serves now and goes again, once; past
  * that the page is stale and says so.
@@ -1775,6 +1786,7 @@ export async function kosFetch(path: string, init: RequestInit = {}): Promise<Re
   const send = async (headers: Record<string, string> | undefined): Promise<Response> => {
     try {
       const res = await fetch(path, { ...init, headers: { ...tokenHeaders(), ...headers } });
+      if (await answeredFor(res)) throw new Error("not KOS's answer");
       reached();
       return res;
     } catch (err) {
@@ -1812,6 +1824,17 @@ export async function kosFetch(path: string, init: RequestInit = {}): Promise<Re
     if (res.ok) changed();
   }
   return res;
+}
+
+/** Whether a proxy answered for a KOS that did not, or KOS as it starts. KOS's own 502 and 503 say what failed. */
+async function answeredFor(res: Response): Promise<boolean> {
+  if (![502, 503, 504].includes(res.status)) return false;
+  try {
+    const { ok, error } = (await res.clone().json()) as { ok?: unknown; error?: unknown };
+    return ok === false || typeof error !== "string";
+  } catch {
+    return true;
+  }
 }
 
 const WRITE_HEADER = "x-kos-write";
@@ -2017,7 +2040,7 @@ async function post<T>(path: string, body: unknown = {}): Promise<T> {
     // body meant a chat showed `/api/message: 400 {"error":"..."}` instead.
     const refused = await readRefusal(res, path);
     if (refused.field && refused.problem) throw new FieldError(refused.message, refused.field, refused.problem);
-    if (refused.unread !== undefined) throw new UnreadError(refused.message, refused.unread);
+    if (refused.unread !== undefined) throw new UnreadError(refused.message, refused.unread, refused.back, refused.gone);
     if (refused.vault !== undefined) throw new VaultShutError(refused.message);
     throw new Error(refused.message);
   }
@@ -2742,10 +2765,12 @@ export const api = {
   deny: (id: number) =>
     post<{ ok: boolean; message: string; reply?: string; resumed?: false; resumeError?: string }>("/api/deny", { id }),
   setKill: (halted: boolean) => post<Status>("/api/kill", { halted }),
-  /** `heard`, words a microphone heard rather than the owner typed: whether over KOS's work, and when, for KOS to look back at its own record. */
-  message: (text: string, sessionId?: string, attachments?: Attachment[], heard?: HeardMark) =>
+  /** `sent`: the id it goes by, and `again` when the owner themselves sends it once more. `heard`, words a microphone heard rather than the owner typed: whether over KOS's work, and when, for KOS to look back at its own record. */
+  message: (text: string, sessionId?: string, attachments?: Attachment[], heard?: HeardMark, sent?: { mid: string; again?: boolean }) =>
     post<{
       reply: string;
+      /** KOS is halted, and ran nothing. */
+      halted?: boolean;
       isCommand?: boolean;
       switchedTo?: string;
       opens?: "tools";
@@ -2753,12 +2778,20 @@ export const api = {
       steered?: boolean;
       /** Dropped while it waited: it does not run. */
       dropped?: boolean;
+      /** KOS had it already, by its id: how it stands, and nothing ran again. */
+      repeat?: HadMessage;
     }>("/api/message", {
       text,
+      takesBack: true,
+      ...sent,
       ...(sessionId ? { sessionId } : {}),
       ...(attachments?.length ? { attachments } : {}),
       ...(heard ? { voice: true, ...(heard.duringSession ? { duringSession: true } : {}), heardAgo: heard.at.map((at) => Math.max(0, Date.now() - at)) } : {}),
     }),
+  /** How messages sent from the dashboard stand, by their ids; one left out never reached KOS. */
+  standings: (mids: string[]) => get<{ standings: Record<string, HadMessage> }>(`/api/message/standing?${mids.map((mid) => `mid=${encodeURIComponent(mid)}`).join("&")}`),
+  /** Words a Stop took are in the box again: the chat needs no note of them. */
+  tookBack: (back: string) => post<{ ok: true }>("/api/message/back", { back }),
   snapshot: (message?: string) =>
     post<{ sha: string | null; excluded: string[] }>(
       "/api/snapshot",

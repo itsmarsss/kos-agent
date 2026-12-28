@@ -9,7 +9,7 @@ extension ChatModel {
       held: heldByOwner, outside: outside, pausedHere: pausedHere)
   }
 
-  private var headLink: ChatHead.Link {
+  var headLink: ChatHead.Link {
     guard paired else { return .unpaired }
     switch link {
     case .connected: return silent ? .silent : .on

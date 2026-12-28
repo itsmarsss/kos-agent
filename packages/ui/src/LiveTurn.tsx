@@ -1,7 +1,8 @@
-import type { ReactElement } from "react";
+import { type ReactElement, useContext } from "react";
 import { AnimatePresence, m } from "motion/react";
 
-import { Elapsed, listItem, Markdown, Pill, stoppingWords, type Stopping, WorkingDots } from "@kos/kit";
+import { workingLine } from "@kos/shared";
+import { Elapsed, KosLink, listItem, Markdown, Pill, stoppingWords, type Stopping, WorkingDots } from "@kos/kit";
 import { OriginLine } from "./OriginLine.js";
 import { hrefFor } from "./routes.js";
 import { Thinking } from "./Thinking.js";
@@ -48,37 +49,11 @@ function Congregation({ members }: { members: CongregationMember[] }): ReactElem
   );
 }
 
-export function LiveTurn({
-  live,
-  waiting = false,
-  stopping,
-}: {
-  live: Live;
-  /** The turn is held on the owner: an approval or a question is up. */
-  waiting?: boolean;
-  /** Stop was pressed here: said at once, with no dots and no clock, until the turn ends. */
-  stopping?: Stopping;
-}): ReactElement {
-  const running = live.steps.find(
-    (s): s is Extract<LiveStep, { kind: "tool" }> => s.kind === "tool" && !s.done,
-  );
+/** The reply as it streams: words of a turn joined midway are a fragment, and not drawn as one. */
+const answeringNow = (live: Live): boolean => live.text !== "" && !live.resumed;
 
-  /*
-   * The reply streams in under the steps, and the foot stays under all of it
-   * until the turn ends. Taken away as soon as words arrived, a turn that said
-   * "checking now" and went on working looked finished for as long as the
-   * work took. The label only says thinking before anything has been shown:
-   * under streaming prose it would say something untrue.
-   */
-  const answering = live.text !== "" && !live.resumed;
-  const what = running
-    ? `Running ${running.summary}`
-    : answering
-      ? "Working"
-      : live.resumed
-        ? "Still working"
-        : "Thinking";
-
+export function LiveTurn({ live }: { live: Live }): ReactElement {
+  const answering = answeringNow(live);
   return (
     <>
       <AnimatePresence initial={false}>
@@ -147,35 +122,47 @@ export function LiveTurn({
       {answering && (
         // The reply as it is written, in the shape it will keep once it lands. Muted until the turn ends: words
         // a step follows are that step's narration, and move up to the steps rather than stay the reply.
-        <div className={`bubble bubble--kos${live.ended ? "" : " bubble--unsettled"}`}>
+        <div className="bubble bubble--kos">
           <Markdown text={live.text} />
         </div>
       )}
-
-      {/* A turn that has ended stays on screen, holding its steps until the
-          transcript that contains them arrives. It must not keep saying it is
-          working: the work is over, only the handover is not. */}
-      {!live.ended && (
-        <div className="bubble bubble--kos live">
-          {/* Held on the owner, it is not running: no dots, no clock counting
-              time that is the owner's, not KOS's. */}
-          {stopping ? (
-            <div className="live-head" data-stopping={stopping}>
-              <span className="live-what">{stoppingWords(stopping)}</span>
-            </div>
-          ) : waiting ? (
-            <div className="live-head">
-              <span className="live-what">Waiting on you</span>
-            </div>
-          ) : (
-            <div className="live-head">
-              <WorkingDots />
-              <span className="live-what">{what}</span>
-              <Elapsed since={live.since} />
-            </div>
-          )}
-        </div>
-      )}
     </>
+  );
+}
+
+/** What a running turn is at. "Thinking" only before anything has been shown: under streaming prose it would say something untrue. */
+function atNow(live: Live): string {
+  const running = live.steps.find((s): s is Extract<LiveStep, { kind: "tool" }> => s.kind === "tool" && !s.done);
+  if (running) return `Running ${running.summary}`;
+  return answeringNow(live) ? "Working" : live.resumed ? "Still working" : "Thinking";
+}
+
+/**
+ * The working line: what the turn is at and for how long, until it ends.
+ * Taken away as soon as words arrived, a turn that said "checking now" and
+ * went on working looked finished for as long as the work took. In a chat it
+ * stands under the messages that wait, just over the box (`CHAT_END`), and
+ * how it stands is `workingLine`'s. With no turn yet, the words are on their way.
+ */
+export function LiveFoot({
+  live,
+  waiting = false,
+  stopping,
+}: {
+  live?: Live | undefined;
+  /** The turn is held on the owner: an approval or a question is up. */
+  waiting?: boolean;
+  /** Stop was pressed here: said at once, until the turn ends. */
+  stopping?: Stopping | undefined;
+}): ReactElement {
+  const line = workingLine({ link: useContext(KosLink), waiting, stopping: stopping !== undefined });
+  return (
+    <div className="bubble bubble--kos live">
+      <div className="live-head" data-stopping={stopping}>
+        {line !== "words" && <WorkingDots still={line === "still"} />}
+        <span className="live-what">{stopping ? stoppingWords(stopping) : waiting ? "Waiting on you" : live ? atNow(live) : "Sending"}</span>
+        {line !== "words" && live && <Elapsed since={live.since} still={line === "still"} />}
+      </div>
+    </div>
   );
 }

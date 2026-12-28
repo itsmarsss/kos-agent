@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { MESSAGE_LOOK, QUEUED_STORY } from "@kos/shared";
 import { READY, call, devtools, events, popup, site, startExtension, stopExtension, until, workerTarget } from "../test/extensionrig.js";
 import { chatting, extensionPage, toFront } from "../test/panelrig.js";
 
@@ -99,12 +100,22 @@ describe.skipIf(!READY)("the side panel and the popup", () => {
     expect(await call("chat.status", { chat: "chrome:owner", conversation: "chrome:owner", held: false })).toMatchObject({ ok: true });
     for (let i = 0; i < 50 && !(await devtools.evaluate(panel, `!!${foot}?.querySelector('.live-dots')`)); i++) await until(() => false, 100);
     expect(await devtools.evaluate(panel, `${foot}?.innerText ?? ''`)).toMatch(/^Working\s*\d+s$/);
-    // Words queued behind it, taken once it is done: the next turn counts from its own start.
+    // Words queued behind it leave its clock alone; the next turn counts from its own start.
     const elapsed = async (): Promise<number> => Number(/(\d+)s$/.exec(String(await devtools.evaluate(panel, `${foot}?.innerText ?? ''`)))?.[1] ?? -1);
     for (let i = 0; i < 50 && (await elapsed()) < 2; i++) await until(() => false, 100);
     expect(await elapsed()).toBeGreaterThanOrEqual(2);
     expect(await call("chat.status", { conversation: "chrome:owner", taken: true, said: "And the shipping?" })).toMatchObject({ ok: true });
     await until(() => false, 200);
+    expect(await elapsed()).toBeGreaterThanOrEqual(2);
+    // Said under them, dim only while they wait.
+    const queued = (): Promise<unknown> => devtools.evaluate(panel, "(() => { const b = [...document.querySelectorAll('.msg--you')].at(-1); return [b.nextElementSibling?.textContent ?? '', Number(getComputedStyle(b).opacity)]; })()");
+    expect(await queued()).toEqual(["", 1]);
+    expect(await call("chat.status", { conversation: "chrome:owner", said: "And the shipping?", story: QUEUED_STORY })).toMatchObject({ ok: true });
+    for (let i = 0; i < 50 && (await queued() as string[])[0] === ""; i++) await until(() => false, 50);
+    expect(await queued()).toEqual(["Queued", MESSAGE_LOOK.dim]);
+    expect(await text()).not.toContain("mid-turn");
+    expect(await call("chat.status", { conversation: "chrome:owner", said: "Summarize this page", story: null })).toMatchObject({ ok: true });
+    for (let i = 0; i < 50 && (await elapsed()) >= 2; i++) await until(() => false, 50);
     expect(await elapsed()).toBeLessThan(2);
     expect(await call("chat.status", { conversation: "chrome:owner", story: null })).toMatchObject({ ok: true });
     for (let i = 0; i < 50 && (await devtools.evaluate(panel, `!!${foot}`)); i++) await until(() => false, 100);

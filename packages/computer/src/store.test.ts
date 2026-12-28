@@ -61,4 +61,23 @@ describe("the device store", () => {
     expect(store.owed(c)).toEqual([]);
     expect(db.prepare("SELECT * FROM device_owed").all()).toEqual([]);
   });
+
+  it("tells of words it lets go of, for their chat to say: the oldest past fifty, a day old, or of a device removed", () => {
+    const lost: string[] = [];
+    let now = 1_000;
+    const store = new DeviceStore(openDatabase(":memory:"), () => now, (w) => lost.push(w.said));
+    const { id } = store.add({ name: "a", platform: "chrome", publicKey: "a" });
+    const owe = (said: string) => store.owe(id, { chat: "c1", said, error: "Not sent." });
+    expect(store.owe("dev_nobody", { chat: null, said: "none", error: "Not sent." })).toBe(false);
+    expect([owe("one"), owe("two")]).toEqual([true, true]);
+    store.settle(store.owed(id)[0]!.id);
+    expect(lost).toEqual([]);
+    for (let i = 0; i < 50; i++) owe(String(i));
+    expect(lost).toEqual(["two"]);
+    now += 24 * 60 * 60_000 + 1;
+    owe("late");
+    expect(lost).toHaveLength(51);
+    store.remove(id);
+    expect(lost.at(-1)).toBe("late");
+  });
 });

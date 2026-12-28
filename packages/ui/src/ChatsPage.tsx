@@ -14,11 +14,11 @@ import {
 import { createPortal } from "react-dom";
 
 import { AnimatePresence, LayoutGroup, m } from "motion/react";
-import { CHAT_ASKS, CHAT_COMMANDS, CHAT_HEAD_WORDS, chatAgeSaid, fileRef, runningTail, startsChat, stepMechanics, summarizeAction, timeMarks, TRUSTED_AGAIN, type UndoTurn } from "@kos/shared";
-import { announce, backIn, BrowserRecognizer, dictated, browserSpeech, ChatFlags, ChatHeadButton, COMPOSER_ROWS, type Crumb, fromFoot, GrowMore, heldItems, HEARD_MARK_ID, type HeardMark, HoldMore, keptInChat, Menu, MenuFacts, type MenuItem, MessageBox, micAccess, NavIcon, NotFound, type OverflowItem, PageBar, type PageStatus, rise, showAt, showWaiting, stoppingWords, toast, TranscriptLoading, Unconfirmed, type Recognizer, useAutoGrow, useBoxVoice, useGrowing, useHeardBox, wordsIn, newDrafts, useHeldMenu, VoiceNote, useSheetDrag, useSheetMode, useStopping, Waiting } from "@kos/kit";
+import { CHAT_HEAD_WORDS, DASHBOARD_SENDER, fileRef, type HadMessage, MESSAGE_WORDS, OTHER_WORDS, messageKey, newMessageId, ownMessageId, runningTail, secretsIn, stepMechanics, summarizeAction, timeMarks, TRUSTED_AGAIN, type UndoTurn, CHAT_ASKS, startsChat, CHAT_COMMANDS, chatAgeSaid } from "@kos/shared";
+import { announce, backIn, GivenBack, BoxLine, BrowserRecognizer, dictated, browserSpeech, ChatFlags, ChatHeadButton, COMPOSER_ROWS, type Crumb, fromFoot, GrowMore, heldItems, HEARD_MARK_ID, type HeardMark, HoldMore, keptInChat, saidOfChat, KosLink, Menu, MenuFacts, type MenuItem, MessageBox, MessageWord, micAccess, NavIcon, NotFound, type OverflowItem, PageBar, type PageStatus, rise, showAt, showWaiting, toast, TranscriptLoading, Unconfirmed, type Recognizer, useAutoGrow, useBoxVoice, useGrowing, useHeardBox, wordsIn, newDrafts, useHeldMenu, VoiceNote, useSheetDrag, useSheetMode, useStopping, Waiting } from "@kos/kit";
 import { keep, peek } from "./resource.js";
 import { voiceConsent } from "./voiceconsent.js";
-import { ArchiveIcon, type BlockActions, Chips, Field, MessageTime, SearchField, SheetFoot, When, Timed, TimeLine, card, ChevronLeft, CloseIcon, ComposeIcon, CopyIcon, Count, ease, EditIcon, EmptyChat, EmptyState, Face, faceLookOf, ForkIcon, HashIcon, IconButton, KOS_SEED, listItem, Markdown, MentionNames, moodOf, MoreIcon, PanelIcon, RefChip, spring, stagger, StatusDot, useFocusTrap, useKosLook, useOverlayScroll, WorkingDots, WrenchIcon } from "@kos/kit";
+import { ArchiveIcon, type BlockActions, Chips, Field, MessageTime, SearchField, SheetFoot, When, Timed, TimeLine, card, ChevronLeft, CloseIcon, ComposeIcon, CopyIcon, Count, ease, EditIcon, EmptyChat, EmptyState, Face, faceLookOf, ForkIcon, HashIcon, IconButton, KOS_SEED, listItem, Markdown, MentionNames, moodOf, MoreIcon, PanelIcon, RefChip, spring, stagger, StatusDot, useFocusTrap, useKosLook, useOverlayScroll, WrenchIcon } from "@kos/kit";
 
 import { PictureGallery } from "./Lightbox.js";
 import { PendingAsk } from "./PendingAsk.js";
@@ -42,6 +42,7 @@ import { ArtifactOpen, type ArtifactOpeners } from "./ArtifactStep.js";
 import { RailGroup, useRailFolds } from "./RailGroup.js";
 import {
   api,
+  HttpError,
   UnreadError,
   type CronJob,
   type Attachment,
@@ -55,7 +56,7 @@ import {
   type Project,
   type DiscordChannel,
 } from "./api.js";
-import { answeredAside, queuedAnyway, retireAsides, waitingAsides, waitingRows, type Aside } from "./asides.js";
+import { answeredAside, retireAsides, waitingAsides, waitingRows, type Aside } from "./asides.js";
 import { tabName } from "./address.js";
 import { useAttachments, useDropZone, useFilePicker, type ChatFiles } from "./Attachments.js";
 import { AttachmentStrip } from "./AttachmentStrip.js";
@@ -77,13 +78,13 @@ import { MessageEditor } from "./MessageActions.js";
 import { MessageTurn, type TurnAction } from "./MessageTurn.js";
 import { UndoSheet } from "./UndoSheet.js";
 import { undoAnchors } from "./undoAnchors.js";
-import { UnsentNote } from "./UnsentNote.js";
 import { EarlierButton, JumpToLatest, useAwayFromLatest } from "./ThreadEnds.js";
 import { useBackCloses } from "./backcloses.js";
 import { useKeptScroll } from "./scrollmemory.js";
 import { usePhoneStack } from "./phonestack.js";
-import { useReach } from "./reach.js";
+import { answering, pause, Unreached, useReach } from "./reach.js";
 import { useStable } from "./stable.js";
+import { chatKept, leftHere } from "./chatkept.js";
 
 import {
   clearProgress,
@@ -95,7 +96,7 @@ import {
   onRenamed,
   type Live,
 } from "./progress.js";
-import { LiveTurn } from "./LiveTurn.js";
+import { LiveFoot, LiveTurn } from "./LiveTurn.js";
 import { ActivityDot, buildDot, QueuedMark } from "./StatusDot.js";
 import { ToolCall } from "./ToolCall.js";
 import { ChatConfig } from "./ChatConfig.js";
@@ -105,7 +106,7 @@ import { useFound } from "./found.js";
 import { goUp } from "./navhistory.js";
 import { hrefFor, parseRoute } from "./routes.js";
 import { useHashParam } from "./hashparams.js";
-import { composerKeyDown, secretsIn, unsentHome, useStickToBottom } from "./composer.js";
+import { composerKeyDown, unsentHome, useStickToBottom } from "./composer.js";
 
 /**
  * The chats page: a list that stays usable at fifty conversations, and the
@@ -208,35 +209,50 @@ export interface ChatsPageProps {
 /** A desk's bar while KOS cannot be reached. */
 const AWAY: PageStatus = { tone: "warn", word: CHAT_HEAD_WORDS.away };
 
-/** Each chat's unsent words, kept while another page of the dashboard is open. In memory alone: a draft may hold a secret. */
+/** Each chat's box, kept while another page of the dashboard is open. In memory alone, but for words given back into one (`chatKept`): a draft may hold a secret. */
 export const chatDrafts = newDrafts();
+/** What was given back into them, and the place of each message among those that went: several given back stand in the order they were said. */
+const chatGivenBack = new GivenBack(chatKept);
+let chatSends = 0;
 /** The files beside them, and what became of a secret in them. */
 export const chatFiles: ChatFiles = new Map();
 export const chatSecrets: Offers = new Map();
-/** Each message that did not reach KOS, by the bubble that says so in its chat, for its Retry and Edit. */
-export const chatUnsent = new Map<string, Map<ChatEvent, Given>>();
+/** Those given back into a box as KOS never had them, which it may have yet: the box of each, and its place, with its files. */
+export const chatLapsed = new Map<string, { chat: string; n: number; files: Attachment[] }>();
+/** Each message that did not reach KOS, or that nobody knows of yet, by its id and with the bubble that stands for it in its chat, for its Retry and Edit. */
+export const chatUnsent = new Map<string, Map<string, Unsent>>();
+function holdUnsent(chat: string, mid: string, unsent: Unsent | undefined): void {
+  const rest = new Map(chatUnsent.get(chat));
+  rest.delete(mid);
+  chatUnsent.set(chat, unsent ? rest.set(mid, unsent) : rest);
+}
 
 /** What New chat's page sent into the chat it opened, until KOS has answered it: that chat's first read may come before the words are in it. */
-const chatOpenings = new Map<string, ChatEvent>();
-/** How far this clock and KOS's may be apart. */
-const CLOCK_SLACK_MS = 60_000;
+const chatOpenings = new Map<string, Bubble>();
 
 /** The words that opened a chat, while its events do not hold them yet. */
 function openingOf(id: string, events: ChatEvent[]): ChatEvent[] {
   const words = chatOpenings.get(id);
-  if (words?.kind !== "message") return [];
-  return events.some((e) => e.kind === "message" && e.role === "you" && e.text === words.text && timeOf(e) > timeOf(words) - CLOCK_SLACK_MS) ? [] : [words];
+  return !words || events.some((e) => e.kind === "message" && e.mid === words.mid) ? [] : [words];
 }
 
 /** A chat's events as KOS has them, with the owner's messages it does not have among them, each where it was sent: those that did not reach it, and the one that opened it. */
 function withUnsent(id: string, events: ChatEvent[]): ChatEvent[] {
   const all = [...events];
-  for (const e of [...(chatUnsent.get(id)?.keys() ?? []), ...openingOf(id, events)]) {
+  for (const e of [...[...(chatUnsent.get(id)?.values() ?? [])].map((u) => u.bubble), ...openingOf(id, events)]) {
     const sent = timeOf(e);
     const next = all.findIndex((x) => timeOf(x) > sent);
     all.splice(next < 0 ? all.length : next, 0, e);
   }
   return all;
+}
+/** Those KOS has after all stand in the chat, or among what waits there, as it has them: said once. */
+function landed(id: string, has: readonly { mid?: string }[]): void {
+  for (const { mid } of has) {
+    if (mid === undefined || !chatUnsent.get(id)?.has(mid)) continue;
+    holdUnsent(id, mid, undefined);
+    chatKept.message(ownMessageId(DASHBOARD_SENDER, mid) ?? mid, undefined);
+  }
 }
 const timeOf = (e: ChatEvent): number => (e.kind === "message" ? (e.at ?? 0) : 0);
 /** Whether KOS has it: its place in the chat, and the owner's turns, are counted by those alone. */
@@ -260,8 +276,55 @@ interface Given {
   heard?: HeardMark;
   /** Heard, and typed on. */
   byHand?: true;
-  /** Sent once already by the owner, or let past the offer over the box it was typed in. */
-  again?: true;
+  /** Sent once already, by the owner: under this id, so that KOS runs it once. */
+  again?: { id: string; n: number };
+  /** Let past the offer over the box it was typed in. */
+  offered?: true;
+}
+
+type Bubble = ChatEvent & { kind: "message" };
+
+/** A message in the thread that KOS may not have, its place among those that went, and what is sent again. */
+interface Unsent {
+  bubble: Bubble;
+  given: Given & { again: { id: string; n: number } };
+}
+
+/** A message as it went: what is needed to say what became of it. */
+interface Out extends Unsent {
+  chat: string;
+  command: boolean;
+  midTurn: boolean;
+  /** For a chat being opened: on its way into sight while none is. */
+  opening?: true;
+}
+
+/** Whether the words an earlier page left were taken up yet: once for each page. */
+export const chatPage = { began: false };
+/** Said where the words of a chat that is gone went to. */
+const CHAT_GONE = "That chat is gone";
+
+/**
+ * How a message stands with KOS, as soon as it says; undefined where it never
+ * had it. Only its own list says that, or a KOS from before there was one
+ * (404). Any other answer is none: a KOS that starts, a proxy in front of it,
+ * a sign-in that lapsed. It is asked again, or a message that waits in there
+ * would run beside its copy.
+ */
+async function standingOf(id: string): Promise<HadMessage | undefined> {
+  for (let time = 0; ; time++) {
+    try {
+      const { standings } = await api.standings([id]);
+      if (standings) return standings[id];
+    } catch (err) {
+      if (err instanceof HttpError && err.status === 404) return undefined;
+      if (err instanceof Unreached) {
+        await answering();
+        continue;
+      }
+    }
+    await pause(time);
+  }
 }
 
 /** What listens on this page: the browser's own recognizer, where it has one. */
@@ -415,6 +478,10 @@ export function ChatsPage({
   // therefore thrown away by the reload after sending: /help printed nothing
   // at all, and /clear emptied the chat without saying it had.
   const [notes, setNotes] = useState<{ id: number; text: string }[]>([]);
+  /** The one line over the box, until the owner types, sends or leaves the chat. */
+  const [boxLine, setLine] = useState<{ chat: string | undefined; text: string }>();
+  /** Said over a chat's box; the open one's, where none is named. */
+  const setBoxLine = (text: string | undefined, chat = activeIdRef.current): void => setLine(text === undefined ? undefined : { chat, text });
   const [pending, setPending] = useState<PendingMessage[]>([]);
   /**
    * Sent while a turn was running here, until the server answers for it. The
@@ -422,7 +489,6 @@ export function ChatsPage({
    * under the running turn, never above the steps and words already shown.
    */
   const [asides, setAsides] = useState<Aside[]>([]);
-  const asideKeys = useRef(0);
   /** A chat's waiting rows as fetched: each new row is an aside sent here, which it then stands for. */
   const showPending = (id: string, rows: PendingMessage[]): void => {
     if (id === activeIdRef.current) setPending(rows);
@@ -539,7 +605,7 @@ export function ChatsPage({
       onChanged();
       onOpen(id, made);
       // The chat it asks for is its whole answer.
-      if (!startsChat(text)) void send({ text, again: true }, id);
+      if (!startsChat(text)) void send({ text, offered: true }, id);
     } catch (err) {
       // No chat was made: what was typed is still in the field.
       toast.error(err);
@@ -622,7 +688,28 @@ export function ChatsPage({
       return got;
     });
   };
+  /** The same once a turn has ended there, waited for while KOS cannot be reached. */
+  const readAnswered = async (id: string): ReturnType<typeof api.conversation> => {
+    for (;;) {
+      try {
+        return await readChat(id);
+      } catch (err) {
+        if (!(err instanceof Unreached)) throw err;
+        await answering();
+      }
+    }
+  };
   const showChat = (id: string, got: Awaited<ReturnType<typeof api.conversation>>): void => {
+    const has = [...got.events.filter((e) => e.kind === "message"), ...got.pending];
+    landed(id, has);
+    for (const { mid = "" } of has) {
+      const back = chatLapsed.get(mid);
+      if (!back) continue;
+      chatLapsed.delete(mid);
+      const inHand = chatGivenBack.take(box, back.chat, back.n);
+      if (!inHand) attachments.withdraw(back.files, back.chat);
+      setBoxLine(inHand ? MESSAGE_WORDS.took : undefined, back.chat);
+    }
     setEvents(got.events);
     const next = { earlier: got.earlier ?? 0, ownerAbove: got.ownerAbove ?? 0 };
     setCut((now) => (now.earlier === next.earlier && now.ownerAbove === next.ownerAbove ? now : next));
@@ -783,7 +870,7 @@ export function ChatsPage({
     });
   }
   /** The owner's words a running turn is for, said somewhere else and not yet in the transcript. */
-  const liveSaid = live?.said && !visible.some((e) => e.kind === "message" && e.role !== "kos" && e.text === live.said) ? live.said : undefined;
+  const liveSaid = live?.said && !visible.some((e) => e.kind === "message" && e.role !== "kos" && (live.mid !== undefined && e.mid !== undefined ? e.mid === live.mid : e.text === live.said)) ? live.said : undefined;
   /** Those words are KOS's own (a repair it asked of itself): drawn as its note, never as the owner's. */
   const liveRole = live?.origin?.from?.kind === "kos" ? "system" : "you";
   /** The day and pause lines over the messages, and over those words, from when each was said. */
@@ -846,7 +933,10 @@ export function ChatsPage({
   const justEnded = Boolean(live?.ended);
 
   // Notes belong to the conversation that produced them.
-  useEffect(() => setNotes([]), [activeId]);
+  useEffect(() => {
+    setNotes([]);
+    setLine((was) => (was?.chat === activeId ? was : undefined));
+  }, [activeId]);
 
   // Work that outlives the turn that started it: a dispatched agent
   // finishing, say. Shown where a command's answer is shown rather than
@@ -997,7 +1087,7 @@ export function ChatsPage({
 
   // The live turn grows as it streams, so it is part of what pins the scroll.
   // Back to a thread read part way (from an artifact it made, say) opens where it was left.
-  useStickToBottom(boxRef, [events, sendingIn, activeId, live?.steps.length, live?.text, asides.length], `${activeId}:${sendingIn === activeId}`, activeId ? `thread:${activeId}` : undefined);
+  useStickToBottom(boxRef, [events, sendingIn, activeId, live?.steps.length, live?.text, asides.length, pending.length], `${activeId}:${sendingIn === activeId}`, activeId ? `thread:${activeId}` : undefined);
 
   // The orchestrator lives above the list: it is how work gets routed, not one
   // of the threads the routing produces.
@@ -1300,7 +1390,7 @@ export function ChatsPage({
       return;
     }
     // What looks like a secret waits in the box under the offer to keep it, whichever way it came to be sent.
-    if (composed ? secrets.holds(now.text) : !given.again && secretsIn(text).length > 0) {
+    if (composed ? secrets.holds(now.text) : !given.again && !given.offered && secretsIn(text).length > 0) {
       if (composed) return;
       const next = heard ? dictated(now, text, heard.duringSession, heard.at[0]) : backIn(now, [{ words: text }]);
       box.put(typedOn ? { ...next, byHand: true } : next, target);
@@ -1314,6 +1404,7 @@ export function ChatsPage({
     // looking unsent, until the answer came back.
     // A command is not part of the conversation, so it gets no bubble: one
     // appeared and was taken away again by the reload a moment later.
+    setBoxLine(undefined);
     const looksLikeCommand = !heard && /^\/\S/.test(text) && files.length === 0;
     /*
      * Not blocked while a turn runs: the turn hears it at its next step, or
@@ -1321,29 +1412,25 @@ export function ChatsPage({
      * running turn's steps and words, so it waits under the turn instead,
      * and the live view puts it where the turn took it in.
      */
-    // The rows waiting now: none of them is this message.
-    const waitingThere = to === undefined ? pending : busyThere ? await api.conversation(to, CHAT_WINDOW).then((r) => r.pending, () => []) : [];
-    const before = waitingThere.map((p) => p.id);
+    const id = given?.again?.id ?? newMessageId();
+    const mid = messageKey(DASHBOARD_SENDER, id);
     const aside: Aside | null =
       busyThere && !looksLikeCommand
         ? {
-            key: ++asideKeys.current,
+            mid,
             conversationId: target,
             text,
             attachments: files.map((f) => ({ name: f.name })),
-            at: Date.now(),
-            before,
-            ...(turnThere ? { turn: turnThere.since } : {}),
-            steps: turnThere?.steps.length ?? 0,
           }
         : null;
     if (aside) setAsides((a) => [...a, aside]);
     else setSendingIn(target);
-    // Kept by reference, so a send that fails takes back just this bubble.
-    const bubble: ChatEvent = {
+    const place = given?.again?.n ?? ++chatSends;
+    const bubble: Bubble = {
       kind: "message",
       role: "you",
       text,
+      mid,
       at: Date.now(),
       ...(files.length
         ? {
@@ -1363,20 +1450,33 @@ export function ChatsPage({
       attachments.clear();
     }
 
+    const out: Out = { chat: target, command: looksLikeCommand, midTurn: aside !== null, ...(to !== undefined ? { opening: true as const } : {}), bubble, given: { text, files, ...(heard ? { heard } : {}), ...(typedOn ? { byHand: true } : {}), again: { id, n: place } } };
+    chatKept.message(id, { chat: target, words: text, at: Date.now(), ...(files.length ? { files: true } : {}), ...(heard ? { mark: heard } : {}), ...(typedOn ? { byHand: true } : {}) });
+    let ended = false;
+    const over = (): void => {
+      if (ended) return;
+      ended = true;
+      if (chatOpenings.get(target) === bubble) chatOpenings.delete(target);
+      if (aside) setAsides((a) => a.filter((x) => x.mid !== mid));
+      else setSendingIn((was) => (was === target ? null : was));
+    };
     try {
       // Asked for fresh: a tab out of sight has not heard of a session begun since, and what cannot be asked is taken as over one.
       let duringSession = heard?.duringSession === true;
       if (heard || asking.current) {
         const late = new Promise<true>((r) => setTimeout(r, WORK_ASKED_MS, true));
-        const over = heard && !duringSession ? Promise.race([api.status().then((s) => s.overWork === true, () => true), late]) : duringSession;
-        const asked = Promise.all([over, asking.current]);
+        const overWork = heard && !duringSession ? Promise.race([api.status().then((s) => s.overWork === true, () => true), late]) : duringSession;
+        const asked = Promise.all([overWork, asking.current]);
         const mine = asked.then(() => {
           if (asking.current === mine) asking.current = undefined;
         });
         asking.current = mine;
         [duringSession] = await asked;
       }
-      const res = await api.message(text, target, files, heard && { ...heard, duringSession });
+      const res = await api.message(text, target, files, heard && { ...heard, duringSession }, { mid: id, ...(given?.again ? { again: true } : {}) });
+      // Answered, and not run: as an error is, the words are the owner's still.
+      if (res.halted || res.repeat?.standing === "notrun") throw new Error(res.repeat?.why ?? (res.reply || MESSAGE_WORDS.unsent));
+      chatKept.message(id, undefined);
       if (aside) setAsides((a) => answeredAside(a, aside, res));
       // A command writes nothing to the transcript, so the reload below would
       // drop its reply on the floor. It is kept as a note instead: for /help
@@ -1408,8 +1508,10 @@ export function ChatsPage({
       // Reload rather than appending the reply: the turn may have made tool
       // calls, and those belong in the transcript too. A turn suspended on an
       // approval answers here too, and the reload is what puts its approval
-      // card on screen.
-      const got = await readChat(target);
+      // card on screen. It was answered: where the reload fails, that says
+      // nothing of the message, which is never "Not sent" then.
+      const got = await readAnswered(target).catch((err: unknown) => void setBoxLine(err instanceof Error ? err.message : String(err), target));
+      if (!got) return onChanged();
       if (target === activeIdRef.current) showChat(target, got);
       showPending(target, got.pending);
       // Every path that replaces the transcript is a handover: leaving the
@@ -1417,47 +1519,109 @@ export function ChatsPage({
       // else happens to clear them.
       settleProgress(target);
       onChanged();
+      // Sent again, and KOS had it: what became of it then is said now.
+      if (res.repeat?.standing === "failed" && target === activeIdRef.current) setBoxLine(res.repeat.why);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      /*
-       * Back in the composer only when it is not waiting on the server: an
-       * answer lost on the way back can follow a message that was queued all
-       * the same, and that one shows as its row. Put back as well, it would
-       * be sent twice.
-       */
-      const waiting = await readChat(target).then((r) => r.pending).catch(() => undefined);
-      if (waiting) showPending(target, waiting);
-      const unsent = !waiting || !queuedAnyway(waiting, before, text);
-      // The owner's own bubble stays, marked as not sent and why, where KOS's reply would have gone before.
-      // Never the browser's words in KOS's slot: that read as KOS answering "Error: Failed to fetch".
-      // Its words and files are kept with it, for Retry or Edit, and not put back in the composer as well:
-      // in both places, Send and Retry sent it twice. With another chat in sight there is no bubble to see: they are in
-      // their chat's box, or in this one's where theirs is gone, and the page says so.
-      // One being opened from the landing is on its way into sight; left for another chat since, its words are still its own.
-      const seen = target === activeIdRef.current || (to !== undefined && !activeIdRef.current);
-      const home = unsentHome({ reached: !unsent, command: looksLikeCommand, midTurn: aside !== null, seen: seen || to !== undefined });
-      if (home === "bubble") {
-        const kept: ChatEvent = { ...bubble, unsent: msg };
-        chatUnsent.set(target, new Map([...(chatUnsent.get(target) ?? []), [kept, { text, files, ...(heard ? { heard } : {}), ...(typedOn ? { byHand: true } : {}) }]]));
-      }
-      setEvents((e) => e.filter((x) => x !== bubble));
-      // A command or an aside has no bubble to hold why it did not go: a note in the thread, kept until put away.
-      if (seen && (looksLikeCommand || aside)) setNotes((n) => [...n, { id: Date.now(), text: msg }]);
-      const theirs = chatsRef.current.find((c) => c.id === target);
-      if (home === "composer") {
-        // Taken by a Stop while it waited: back as it stood, an edit made to its row kept.
-        const words = err instanceof UnreadError ? err.words : text;
-        const into = theirs || seen || to !== undefined ? target : (activeIdRef.current ?? target);
-        box.put(backIn(box.now(into), [{ words, ...(heard ? { mark: heard } : {}), ...(typedOn || words !== text ? { byHand: true } : {}) }]), into);
-        attachments.restore(files, into);
-      }
-      if (home !== "none" && !seen) onNotice(theirs || to !== undefined ? keptInChat(theirs?.title ?? CHAT_HEAD_WORDS.newChat, msg) : msg);
+      const lost = err instanceof Unreached;
+      const why = lost ? undefined : err instanceof Error ? err : new Error(String(err));
+      if (saidAlready(why)) return await verdict(out, why);
+      // Nobody knows whether KOS has it, and nothing is said of it: it stands where it was until KOS says.
+      if (aside) setAsides((a) => a.map((x) => (x.mid === mid ? { ...x, asking: true } : x)));
+      else over();
+      hold(out, "asking");
+      await verdict(out, why);
     } finally {
-      if (to !== undefined && chatOpenings.get(to) === bubble) chatOpenings.delete(to);
-      if (aside) setAsides((a) => a.filter((x) => x !== aside));
-      else setSendingIn((id) => (id === target ? null : id));
+      over();
     }
   }
+
+  /** What KOS answered says by itself that the words are the owner's: given back, or not run as another went under their id. */
+  function saidAlready(err: Error | undefined): boolean {
+    return err instanceof UnreadError || err?.message === OTHER_WORDS;
+  }
+
+  /** The message in its chat's thread, as this page's own until KOS has it. */
+  function hold({ chat, command, midTurn, bubble, given }: Out, unsent: "asking" | "unsent" | undefined): void {
+    if (unsent && !command && !midTurn) holdUnsent(chat, bubble.mid!, { bubble: { ...bubble, unsent }, given });
+    else holdUnsent(chat, bubble.mid!, undefined);
+    if (chatOpenings.get(chat) === bubble) chatOpenings.delete(chat);
+    setEvents((all) => all.filter((e) => e.kind !== "message" || e.mid !== bubble.mid || e.at !== bubble.at));
+  }
+
+  /**
+   * What became of a message whose send did not answer as it should, once KOS
+   * can say: it has it, and the chat shows it as KOS does; or it has not, and
+   * it says "Not sent" in the thread or stands in the box again. `err` is what
+   * KOS answered, none where the line was lost.
+   */
+  async function verdict(out: Out, err?: Error): Promise<void> {
+    const { chat: target, command, midTurn, opening, given } = out;
+    const { id, n } = given.again;
+    // Words a Stop took, or whose chat was deleted, are given back, whether a turn was seen to run or not.
+    const back = err instanceof UnreadError ? err : undefined;
+    const stands = saidAlready(err) ? undefined : await standingOf(id);
+    // One that did not run is the owner's to send again, or not.
+    const had = stands?.standing === "notrun" ? undefined : stands;
+    const seen = target === activeIdRef.current || (opening === true && !activeIdRef.current);
+    if (had) {
+      chatKept.message(id, undefined);
+      hold(out, undefined);
+      const got = await readChat(target).catch(() => undefined);
+      const why = err?.message ?? had.why;
+      // A turn a restart cut says so in the chat itself.
+      const told = !err && why !== undefined && got?.events.slice(-3).some((e) => "text" in e && typeof e.text === "string" && e.text.includes(why));
+      if (had.standing === "failed" && why && !told) {
+        if (seen) setBoxLine(why, target);
+        else onNotice(saidOfChat(chatsRef.current.find((c) => c.id === target)?.title, why));
+      }
+      if (got) {
+        if (target === activeIdRef.current) showChat(target, got);
+        showPending(target, got.pending);
+      }
+      return onChanged();
+    }
+    // Said once: under the bubble, or over the box where the words are back in it. KOS's own words of an error are said there too, as the owner may mend it.
+    const home = unsentHome({ reached: false, command, midTurn: midTurn || back !== undefined || given.files === undefined, seen: seen || opening === true });
+    const why = back !== undefined && !back.gone ? undefined : (err?.message ?? stands?.why);
+    const line = why ?? (given.files === undefined ? MESSAGE_WORDS.files : MESSAGE_WORDS.unsent);
+    hold(out, home === "bubble" ? "unsent" : undefined);
+    // One opened from the landing may not be listed yet, and is there all the same.
+    const title = back?.gone ? undefined : (chatsRef.current.find((c) => c.id === target)?.title ?? (opening ? CHAT_HEAD_WORDS.newChat : undefined));
+    if (home === "bubble") {
+      if (!seen) onNotice(keptInChat(title ?? CHAT_HEAD_WORDS.newChat, line));
+      else if (why !== undefined) setBoxLine(line, target);
+      return;
+    }
+    if (seen) setBoxLine(line, target);
+    // With another chat in sight they are in their own chat's box, or in this one's where theirs is gone, and the page says so.
+    else onNotice(title !== undefined ? keptInChat(title, line) : CHAT_GONE);
+    // Taken by a Stop while it waited: back as it stood, an edit made to its row kept.
+    const words = back?.words ?? given.text;
+    const to = title !== undefined || seen ? target : (activeIdRef.current ?? target);
+    chatGivenBack.put(box, to, n, { words, ...(given.heard ? { mark: given.heard } : {}), ...(given.byHand || words !== given.text ? { byHand: true } : {}) });
+    attachments.restore(given.files ?? [], to);
+    chatKept.message(id, undefined);
+    if (!back) chatLapsed.set(out.bubble.mid!, { chat: to, n, files: given.files ?? [] });
+    if (back?.back) void api.tookBack(back.back).catch(() => undefined);
+  }
+
+  // What an earlier page of this browser left: the boxes with words given back in them, and each message it had no answer for.
+  useEffect(() => {
+    // The chats are read first: which chat a message was for, and whether it is there still, is known by them.
+    if (chatPage.began || !conversations.length) return;
+    chatPage.began = true;
+    void leftHere().then(({ messages, boxes }) => {
+      chatGivenBack.restore(box, boxes);
+      for (const [id, { chat, words, at, files, mark, byHand }] of messages) {
+        const given = { text: words, ...(files ? {} : { files: [] }), ...(mark ? { heard: mark } : {}), ...(byHand ? { byHand } : {}), again: { id, n: ++chatSends } };
+        const out: Out = { chat, command: !mark && isCommand(words), midTurn: files === true, bubble: { kind: "message", role: "you", text: words, mid: messageKey(DASHBOARD_SENDER, id), at }, given };
+        hold(out, "asking");
+        void verdict(out);
+      }
+    });
+  }, [conversations.length > 0]);
+  // Words given back are kept as the owner changes them, until they are sent or cleared.
+  useEffect(() => chatGivenBack.follow(box), [box.draft.text, activeId]);
 
   /*
    * Managing what is still waiting. All three refuse once the turn has
@@ -1466,7 +1630,7 @@ export function ChatsPage({
    */
   const queuedError = (err: unknown): void => {
     const msg = err instanceof Error ? err.message : String(err);
-    setNotes((n) => [...n, { id: Date.now(), text: msg }]);
+    setBoxLine(msg);
     if (activeIdRef.current) void reloadPending(activeIdRef.current);
   };
 
@@ -1562,7 +1726,7 @@ export function ChatsPage({
     if (!activeId || !stopFlag.press()) return;
     const failed = (text: string): void => {
       stopFlag.clear();
-      setNotes((n) => [...n, { id: Date.now(), text }]);
+      setBoxLine(text);
     };
     void api
       .stopConversation(activeId)
@@ -1754,10 +1918,9 @@ export function ChatsPage({
   const threadWho = active ? (active.kind === "orchestrator" ? "KOS" : active.title) : "KOS";
 
   /** A message that did not reach KOS, out of its thread to be sent or changed: it is in one place only. */
-  const takeUnsent = (e: ChatEvent & { text: string }): Given => {
-    const here = chatUnsent.get(activeId ?? "");
-    const was = here?.get(e) ?? { text: e.text };
-    here?.delete(e);
+  const takeUnsent = (e: Bubble): Unsent["given"] | undefined => {
+    const was = chatUnsent.get(activeId ?? "")?.get(e.mid ?? "")?.given;
+    holdUnsent(activeId ?? "", e.mid ?? "", undefined);
     // Not among what KOS has: only drawn anew.
     setEvents((all) => [...all]);
     return was;
@@ -1799,29 +1962,29 @@ export function ChatsPage({
     }
 
     const undoable = undoAt.get(i);
-    const said = <MessageTurn key={i} event={e} turn={turn} actions={blockActions} linkFor={linkFor} busy={rewinding} onTurn={onTurn} found={found} {...(lastAt !== undefined ? { lateAfter: lastAt } : {})} {...(undoable ? { undoTurn: undoable.turn, onUndo: openUndo } : {})} />;
-    if (e.kind !== "message" || e.unsent === undefined) return said;
-    return (
-      <Fragment key={i}>
-        {said}
-        <UnsentNote
-          reason={e.unsent}
+    const word =
+      e.kind === "message" && e.unsent === "unsent" ? (
+        <MessageWord
+          state="unsent"
           down={reach.down}
           onRetry={() => {
             // Sent again from the bubble, which the send draws anew; the composer is left as it is.
             const was = takeUnsent(e);
-            void send({ ...was, again: true });
+            if (was) void send(was);
           }}
           onEdit={() => {
-            // Back in the composer to change, and gone from the thread, so it is in one place only.
+            // Back in the composer to change, among what else was given back there, and gone from the thread, so it is in one place only. Sent from there it is another message.
             const was = takeUnsent(e);
-            box.put(backIn(box.now(), [{ words: was.text, ...(was.heard ? { mark: was.heard } : {}), ...(was.byHand ? { byHand: true } : {}) }]));
+            if (!was) return;
+            chatGivenBack.put(box, activeId ?? "", was.again.n, { words: was.text, ...(was.heard ? { mark: was.heard } : {}), ...(was.byHand ? { byHand: true } : {}) });
+            chatKept.message(was.again.id, undefined);
+            chatLapsed.set(e.mid ?? "", { chat: activeId ?? "", n: was.again.n, files: was.files ?? [] });
             attachments.restore(was.files ?? []);
             inputRef.current?.focus();
           }}
         />
-      </Fragment>
-    );
+      ) : undefined;
+    return <MessageTurn key={i} event={e} turn={turn} actions={blockActions} linkFor={linkFor} busy={rewinding} onTurn={onTurn} found={found} {...(lastAt !== undefined ? { lateAfter: lastAt } : {})} {...(undoable ? { undoTurn: undoable.turn, onUndo: openUndo } : {})} {...(word ? { word } : {})} />;
   };
 
   /** A chat carried on elsewhere, from its row and from its head. */
@@ -2774,6 +2937,7 @@ export function ChatsPage({
               <MentionNames resolve={nameFor} hrefOf={channelHref}>
               {/* Its step pictures open in the Lightbox, the turn's others a step away. */}
               <PictureGallery>
+              <KosLink.Provider value={reach.down ? "away" : "on"}>
               <div className="chats-thread" ref={threadScroll} role="log" aria-live="polite" aria-relevant="additions" aria-busy={live !== undefined || sendingIn === activeId} aria-label={`Messages with ${threadWho}`}>
                 {cut.earlier > 0 && <EarlierButton count={cut.earlier} scroller={boxRef} onShow={showEarlier} />}
                 {/* Being read: where its messages will be, never a blank pane and never "empty" before the first answer. */}
@@ -2851,25 +3015,7 @@ export function ChatsPage({
                 )}
                 {/* No BlockActions round a running turn: its steps carry the owner's own words too, and
                     KOS's blocks offer Send once the reply is in the thread. */}
-                {live ? (
-                  <LiveTurn
-                    live={live}
-                    waiting={activeId !== undefined && (waitingOn.has(activeId) || active?.activity === "needs-you")}
-                    {...(stopping ? { stopping } : {})}
-                  />
-                ) : (
-                  sendingIn === activeId && (
-                    // The same markup a running turn uses, not a lookalike:
-                    // built separately it picked up the bubble's font size and
-                    // colour and read as a different kind of thing.
-                    <div className="bubble bubble--kos live">
-                      <div className="live-head">
-                        {!stopping && <WorkingDots />}
-                        <span className="live-what">{stopping ? stoppingWords(stopping) : "Sending"}</span>
-                      </div>
-                    </div>
-                  )
-                )}
+                {live && <LiveTurn live={live} />}
 
                 {/* A build this conversation started. It runs somewhere else and
                     for minutes, so the chat says it exists and links to it
@@ -2890,28 +3036,6 @@ export function ChatsPage({
                     <span className="chat-agent-go">Open log →</span>
                   </button>
                 ))}
-
-                {/* Waiting on a decision, and not attached to any tool call in
-                    this transcript. A build's requests arrive this way: the
-                    chat showed "I'll continue once the result comes through"
-                    and then nothing, because the thing waiting on the owner was
-                    invisible from here. */}
-                <AnimatePresence initial={false}>
-                {loose.map((a) => (
-                  <m.div
-                    className="loose-approval"
-                    key={a.id}
-                    layout="position"
-                    variants={rise}
-                    initial="hidden"
-                    animate="show"
-                    exit="exit"
-                    transition={ease}
-                  >
-                    <PendingAsk ask={a} deciding={deciding} onDecide={(id, ok, remember, code) => (code !== undefined ? onDecide(String(id), ok, false, code) : remember ? onDecide(String(id), ok, true) : onDecide(String(id), ok))} />
-                  </m.div>
-                ))}
-                </AnimatePresence>
 
                 {notes.map((n) => (
                   <m.div
@@ -2957,9 +3081,6 @@ export function ChatsPage({
                     the running turn, not on any one of them. */}
                 {pending.length > 0 && running && (
                   <div className="queued-head">
-                    <span>
-                      {pending.length} waiting on the turn in progress
-                    </span>
                     <button
                       type="button"
                       className="btn btn--sm"
@@ -3016,16 +3137,13 @@ export function ChatsPage({
                       </div>
                     ) : (
                       <>
-                        <div className="bubble bubble--you is-queued">
-                          {p.text}
-                          <span className="label queued-mark">queued</span>
-                        </div>
+                        <div className="bubble bubble--you msg-waits">{p.text}</div>
                         {/* Where it came from, as it will read once sent: a
                             message waiting from Discord is one here too. */}
                         {p.origin && <OriginLine origin={p.origin} linkFor={roomLink} />}
                         {/* What came with it, by name: the files are kept when the turn runs. */}
                         {p.attachments.length > 0 && <AttachmentStrip items={p.attachments} />}
-                        <div className="queued-actions">
+                        <MessageWord state="queued">
                           <IconButton
 
                             label="Edit before it runs"
@@ -3057,7 +3175,7 @@ export function ChatsPage({
                                 from the icons beside it. */}
                             <CloseIcon size={15} title="" />
                           </IconButton>
-                        </div>
+                        </MessageWord>
                       </>
                     )}
                   </m.div>
@@ -3066,12 +3184,10 @@ export function ChatsPage({
                     turn, waiting, until the turn takes it in. */}
                 {activeId !== undefined &&
                   waitingAsides(asides, activeId, live).map((a) => (
-                    <m.div className="queued" key={`aside-${a.key}`} layout variants={listItem} initial="hidden" animate="show" exit="exit" transition={ease}>
-                      <div className="bubble bubble--you is-queued">
-                        {a.text}
-                        <span className="label queued-mark">queued</span>
-                      </div>
+                    <m.div className="queued" key={a.mid} layout variants={listItem} initial="hidden" animate="show" exit="exit" transition={ease}>
+                      <div className="bubble bubble--you msg-waits">{a.text}</div>
                       {a.attachments.length > 0 && <AttachmentStrip items={a.attachments} />}
+                      <MessageWord state={a.asking ? "going" : "queued"} />
                     </m.div>
                   ))}
                 </AnimatePresence>
@@ -3081,7 +3197,35 @@ export function ChatsPage({
                     {null}
                   </Unconfirmed>
                 )}
+                {/* The working line keeps this place as the thread grows. A turn that has ended holds its steps
+                    until the transcript with them arrives, and no longer says it works. */}
+                {running && (
+                  <LiveFoot live={working ? live : undefined} waiting={activeId !== undefined && (waitingOn.has(activeId) || active?.activity === "needs-you")} stopping={stopping} />
+                )}
+
+                {/* Waiting on a decision, and not attached to any tool call in
+                    this transcript. A build's requests arrive this way: the
+                    chat showed "I'll continue once the result comes through"
+                    and then nothing, because the thing waiting on the owner was
+                    invisible from here. */}
+                <AnimatePresence initial={false}>
+                {loose.map((a) => (
+                  <m.div
+                    className="loose-approval"
+                    key={a.id}
+                    layout="position"
+                    variants={rise}
+                    initial="hidden"
+                    animate="show"
+                    exit="exit"
+                    transition={ease}
+                  >
+                    <PendingAsk ask={a} deciding={deciding} onDecide={(id, ok, remember, code) => (code !== undefined ? onDecide(String(id), ok, false, code) : remember ? onDecide(String(id), ok, true) : onDecide(String(id), ok))} />
+                  </m.div>
+                ))}
+                </AnimatePresence>
               </div>
+              </KosLink.Provider>
               </PictureGallery>
               </MentionNames>
               {/* Outside the log, so showing it is not read as a new message. */}
@@ -3091,6 +3235,7 @@ export function ChatsPage({
                 className={`chats-composer composer ${drop.over ? "is-over" : ""}`}
                 {...drop.handlers}
               >
+                {boxLine?.chat === active.id && <BoxLine>{boxLine.text}</BoxLine>}
                 <MessageBox
                   list={<AutocompleteMenu suggestions={mic.covers ? [] : suggestions} cursor={acCursor} onPick={choose} />}
                   over={
@@ -3145,6 +3290,7 @@ export function ChatsPage({
                       placeholder={hint}
                       onChange={(e) => {
                         mic.machine?.clearNote();
+                        setBoxLine(undefined);
                         setDraft(e.target.value);
                         syncTrigger();
                       }}

@@ -1,4 +1,5 @@
-import { backIn, changed, EMPTY_DRAFT, type HeardBox, type Words } from "@kos/kit";
+import { backIn, becomes, changed, EMPTY_DRAFT, type HeardBox, type Words } from "./heardbox.js";
+import type { KeptWords, LeftWords } from "./keptwords.js";
 
 /**
  * The words given back that stand in each chat's box, at its head: in the
@@ -21,6 +22,24 @@ interface Held {
 
 export class GivenBack {
   private readonly held = new Map<string, Held>();
+  /** The boxes with words given back in them still, by chat. */
+  private readonly kept = new Set<string>();
+
+  constructor(private readonly store?: KeptWords) {}
+
+  /** The boxes an earlier page left, each into its chat's unless something is there by now. */
+  restore(box: HeardBox, left: LeftWords["boxes"]): void {
+    for (const [chat, words] of left) {
+      box.put(backIn(box.now(chat), [words]), chat);
+      this.write(box, chat);
+    }
+  }
+
+  /** The box in sight changed: one with words given back is kept as it stands, until it is sent or cleared. */
+  follow(box: HeardBox): void {
+    this.named(box);
+    if (this.kept.has(box.chat)) this.write(box, box.chat, true);
+  }
 
   /** One given back, into the box named; "" is the one in sight, whatever its chat is called by now. */
   put(box: HeardBox, name: string, n: number, words: Words): void {
@@ -37,6 +56,7 @@ export class GivenBack {
     const { given, typed } = this.standing(box, from);
     const { mark, byHand } = box.now(from);
     box.put(EMPTY_DRAFT, from);
+    this.write(box, from);
     this.held.delete(from);
     for (const { n, words } of given) this.put(box, at, n, words);
     if (!typed.trim()) return;
@@ -71,14 +91,26 @@ export class GivenBack {
 
   private keep(box: HeardBox, at: string, given: Given[]): void {
     this.held.set(at, { given, text: box.now(at).text });
+    this.write(box, at);
   }
 
-  /** A box with no name yet has the chat's once that is shown, as the box itself does. */
+  private write(box: HeardBox, at: string, typed = false): void {
+    const { text, mark, byHand } = box.now(at);
+    if (text.trim()) this.kept.add(at);
+    else this.kept.delete(at);
+    this.store?.box(at, { words: text, ...(mark ? { mark } : {}), ...(byHand ? { byHand } : {}) }, typed);
+  }
+
+  /** The box of no chat yet is the chat's once that is shown, as the box itself is. */
   private named(box: HeardBox): void {
-    const held = this.held.get("");
-    if (!held || box.chat === "") return;
-    this.held.delete("");
-    this.held.set(box.chat, held);
+    for (const [was, held] of this.held) {
+      if (!becomes(was, box.chat)) continue;
+      this.held.delete(was);
+      this.held.set(box.chat, held);
+      this.store?.box(was, { words: "" });
+      this.kept.delete(was);
+      this.write(box, box.chat);
+    }
   }
 }
 

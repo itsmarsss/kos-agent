@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElemen
 
 import { changed, dictated, keptIn, waiting, type HeardBox } from "./heardbox.js";
 import type { BoxVoice } from "./MessageBox.js";
-import { isStop, NOT_KEPT, OFFLINE_NOTE, VoiceMachine, type Recognizer, type VoiceView } from "./voice.js";
+import { isStop, OFFLINE_NOTE, VoiceMachine, type Recognizer, type VoiceView } from "./voice.js";
 
 /**
  * The message box's microphone, on the dashboard and in KOS for Chrome: the
@@ -99,9 +99,11 @@ function useMachine(recognizer: Recognizer | undefined, use: Omit<BoxVoiceUse, "
       // Not sent on purpose: the machine's note says why, and the words wait in the box, unless a press took over.
       dropped: (unsent) => {
         const { box, onlyStop, asked } = latest.current;
-        const kept = keptIn(box.now(home.chat), unsent.why === "interrupted" && asked() ? { ...unsent, byHand: true } : unsent);
-        // Where hands-free takes only Stop, what it heard is not sent by it later either.
-        if (kept) box.put(onlyStop && unsent.duringSession ? waiting(kept) : kept, home.chat);
+        const mine = unsent.why === "interrupted" && asked();
+        // Where hands-free takes only Stop, whatever ended it, what it heard is the room's, and is not sent by it later either.
+        const rooms = onlyStop && unsent.duringSession && !unsent.byHand && !mine && unsent.why !== "tookOver";
+        const kept = keptIn(box.now(home.chat), { ...unsent, ...(mine ? { byHand: true } : {}), ...(rooms ? { why: "working" as const } : {}) });
+        if (kept) box.put(rooms ? waiting(kept) : kept, home.chat);
         return kept !== undefined || unsent.why === "tookOver";
       },
       stopped: () => {
@@ -205,7 +207,7 @@ export function useBoxVoice({ recognizer, go, away, ...use }: BoxVoiceUse): BoxV
       // Hands-free stays on while KOS's line is down; what it hears then has nowhere to go.
       const kept = keptIn(box.now(), { words, ...how });
       if (kept) box.put(kept);
-      machineNow.current?.tell(kept ? OFFLINE_NOTE : `${OFFLINE_NOTE} ${NOT_KEPT}`);
+      machineNow.current?.tell(OFFLINE_NOTE);
     },
   });
   machineNow.current = mic?.machine;

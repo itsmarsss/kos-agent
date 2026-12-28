@@ -3,10 +3,13 @@ import { CHAT_ASKS } from "@kos/shared";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { api, UnreadError, type AgentInfo, type ChatEvent, type Conversation } from "./api.js";
-import { chatDrafts, chatFiles, chatRowWords, chatSecrets, ChatsPage, chatUnsent } from "./ChatsPage.js";
+import { api, HttpError, UnreadError, type AgentInfo, type ChatEvent, type Conversation } from "./api.js";
+import { chatKept } from "./chatkept.js";
+import { chatDrafts, chatFiles, chatLapsed, chatPage, chatRowWords, chatSecrets, ChatsPage, chatUnsent } from "./ChatsPage.js";
 import { clearToasts, ToastHost } from "@kos/kit";
+import { type HadMessage, MESSAGE_WORDS } from "@kos/shared";
 import { clearProgress, seedProgress, type ProgressEvent } from "./progress.js";
+import { resetReach, Unreached } from "./reach.js";
 import { secretsApi } from "./secrets.js";
 import { socket } from "./socket.js";
 
@@ -41,6 +44,7 @@ function serve(pages: (last: number | undefined) => { events: ChatEvent[]; earli
 beforeEach(() => {
   // KOS is there, with nothing for the reads no test is about: unanswered for 1.5 s it would count as gone, which ends a listening and holds a send.
   vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("{}", { status: 404 }));
+  vi.spyOn(api, "status").mockResolvedValue({ id: "kos-1" } as never);
   // Whatever else the page asks for on its way up answers empty.
   for (const key of ["tools", "chatMode", "channels", "discordInfo", "artifacts", "models"] as const) {
     if (key in api) vi.spyOn(api as never, key as never).mockResolvedValue([] as never);
@@ -54,6 +58,9 @@ afterEach(() => {
   chatFiles.clear();
   chatSecrets.clear();
   chatUnsent.clear();
+  chatLapsed.clear();
+  chatKept.clear();
+  resetReach();
   vi.restoreAllMocks();
 });
 
@@ -155,13 +162,13 @@ describe("a message that did not reach KOS", () => {
       await act(async () => void fireEvent.keyDown(box, { key: "Enter" }));
     };
     await say("Water the basil");
-    await within(log).findByText(/Failed to fetch/);
+    await within(log).findByText("Not sent");
     const now = Date.now() + 60_000;
     events = [...events, { kind: "message", role: "you", text: "Feed the cat", at: now }, { kind: "message", role: "kos", text: "Fed.", at: now + 1 }];
     message.mockResolvedValue({ reply: "Fed.", conversationId: "c1" } as never);
     await say("Feed the cat");
     await within(log).findByText("Fed.");
-    const order = ["New.", "Water the basil", "Failed to fetch", "Feed the cat", "Fed."].map((words) => log.textContent!.indexOf(words));
+    const order = ["New.", "Water the basil", "Not sent", "Feed the cat", "Fed."].map((words) => log.textContent!.indexOf(words));
     expect(order).toEqual([...order].sort((a, b) => a - b));
     // KOS's own turns keep their numbers, and the one it never had has none.
     const ways = within(log).getAllByRole("button", { name: /^Retry your message / });
@@ -412,9 +419,283 @@ describe("words the owner said or typed", () => {
   });
 });
 
+describe("a message whose answer the line lost", () => {
+  /** What KOS has: how each id stands, and whether it answers at all. */
+  let has: Record<string, HadMessage>;
+  let down: boolean;
+  let went: { text: string; mid: string; again?: boolean; files: number }[];
+  /** Ends each send in turn, in the order they went. */
+  let ends: ((err: Error) => void)[];
+  let events: ChatEvent[];
+
+  beforeEach(() => {
+    [has, down, went, ends, events] = [{}, false, [], [], []];
+    serve(() => ({ events }));
+    vi.spyOn(api, "message").mockImplementation((text, _to, files, _heard, sent) => {
+      went.push({ text, ...sent!, files: files?.length ?? 0 });
+      return new Promise((_, no) => ends.push(no));
+    });
+    vi.spyOn(api, "standings").mockImplementation(async (mids) => {
+      if (down) throw new Unreached();
+      return { standings: Object.fromEntries(mids.flatMap((m) => (has[m] ? [[m, has[m]]] : []))) };
+    });
+  });
+  const box = () => screen.findByRole<HTMLTextAreaElement>("textbox", { name: /Message Garden/ });
+  async function say(words: string): Promise<void> {
+    fireEvent.change(await box(), { target: { value: words } });
+    await act(async () => void fireEvent.keyDown(await box(), { key: "Enter" }));
+  }
+  /** The page is read anew: what lived in memory is gone, and it is another page to what is kept. */
+  let pages = 0;
+  const reload = async (): Promise<void> => {
+    cleanup();
+    chatDrafts.boxes.clear();
+    chatUnsent.clear();
+    chatPage.began = false;
+    Object.assign(chatKept, { page: `page-${++pages}`, messages: new Map(), boxes: new Map() });
+    page();
+    await box();
+    await act(async () => new Promise((done) => setTimeout(done, 20)));
+  };
+  const lose = (n = 0) => act(async () => ends[n]!(new Unreached()));
+  const press = async (name: string) => act(async () => void fireEvent.click(await screen.findByRole("button", { name })));
+  const kept = (text: string, mid: string): ChatEvent => ({ kind: "message", role: "you", text, at: Date.now(), mid: `dashboard:${mid}` });
+  const threadHas = (words: string) => within(screen.getByRole("log")).queryAllByText(words).length;
+
+  it.each([["the line is out", new Unreached()], ["KOS cannot read it", new Error("The disk is full.")]])("was answered, and is never said not to be sent, where the chat is not read after it as %s", async (_, why) => {
+    const out = why.name === "Unreached";
+    page();
+    vi.spyOn(api, "message").mockResolvedValue({} as never);
+    // A KOS from before standings: it can say nothing of the message.
+    const asked = vi.spyOn(api, "standings").mockRejectedValue(new HttpError(404, "not found"));
+    await box();
+    const read = vi.spyOn(api, "conversation").mockRejectedValue(why);
+    await say("water the beds");
+    await vi.waitFor(() => expect(read).toHaveBeenCalled());
+    if (out) {
+      await act(async () => new Promise((done) => setTimeout(done, 50)));
+      expect(screen.queryByText(why.message)).toBeNull();
+    } else await screen.findByText(why.message);
+    expect([asked.mock.calls.length, chatUnsent.get("c1")?.size ?? 0, screen.queryByText("Not sent"), screen.queryByRole("button", { name: "Retry" })]).toEqual([0, 0, null, null]);
+    expect(threadHas("water the beds")).toBe(1);
+    // Read once KOS can be reached, with what it answered.
+    read.mockResolvedValue({ id: "c1", messages: [], pending: [], events: [{ kind: "message", role: "you", text: "water the beds", at: 1 }, { kind: "message", role: "kos", text: "Watered.", at: 2 }], earlier: 0, ownerAbove: 0 } as never);
+    if (out) await screen.findByText("Watered.", undefined, { timeout: 5_000 });
+    expect(threadHas("water the beds")).toBe(1);
+  });
+
+  it("is given no verdict until KOS answers again, and then stands as sent where it has it", async () => {
+    page();
+    await say("water the beds");
+    down = true;
+    await lose();
+    expect(threadHas("water the beds")).toBe(1);
+    expect(screen.queryByText("Not sent")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    has = { [went[0]!.mid]: { standing: "answered" } };
+    events = [kept("water the beds", went[0]!.mid)];
+    down = false;
+    await waitFor(() => expect(chatUnsent.get("c1")?.size).toBe(0), { timeout: 5_000 });
+    expect([threadHas("water the beds"), screen.queryByText("Not sent"), (await box()).value]).toEqual([1, null, ""]);
+  });
+
+  it("says Not sent where KOS never had it: Retry is the same message, Edit another", async () => {
+    page();
+    await say("water the beds");
+    await lose();
+    await press("Retry");
+    expect(went.map((w) => [w.mid, w.again])).toEqual([[went[0]!.mid, undefined], [went[0]!.mid, true]]);
+    await lose(1);
+    await press("Edit");
+    expect([threadHas("water the beds"), (await box()).value]).toEqual([0, "water the beds"]);
+    await say("water the beds twice");
+    expect(went[2]!.mid).not.toBe(went[0]!.mid);
+  });
+
+  it("keeps the bubble as sent and says KOS's words where its turn began and failed", async () => {
+    page();
+    await say("water the beds");
+    has = { [went[0]!.mid]: { standing: "failed", why: "The model is down." } };
+    events = [kept("water the beds", went[0]!.mid)];
+    await act(async () => ends[0]!(new Error("The model is down.")));
+    expect(await screen.findByText("The model is down.")).toBeTruthy();
+    expect([threadHas("water the beds"), screen.queryByText("Not sent"), (await box()).value]).toEqual([1, null, ""]);
+  });
+
+  it("says once that a restart cut the turn, where the chat does", async () => {
+    page();
+    await say("water the beds");
+    const why = "KOS restarted while it was running.";
+    has = { [went[0]!.mid]: { standing: "failed", why } };
+    events = [kept("water the beds", went[0]!.mid), { kind: "message", role: "kos", text: `Stopped before it finished: ${why}`, at: Date.now() }];
+    await lose();
+    expect([screen.getAllByText(new RegExp(why)).length, threadHas("water the beds")]).toEqual([1, 1]);
+  });
+
+  it("says Not sent of words KOS has and did not run, and why, the owner's to send again", async () => {
+    page();
+    await say("water the beds");
+    has = { [went[0]!.mid]: { standing: "notrun", why: "KOS is halted." } };
+    await act(async () => ends[0]!(new Error("KOS is halted.")));
+    expect([threadHas("water the beds"), !!screen.queryByText("Not sent"), !!screen.queryByText("KOS is halted.")]).toEqual([1, true, true]);
+    await press("Retry");
+    expect(went[1]).toMatchObject({ mid: went[0]!.mid, again: true });
+  });
+
+  it("gives back what a Stop took, a turn seen to run or not", async () => {
+    page();
+    await say("water the beds");
+    has = { [went[0]!.mid]: { standing: "running" } };
+    await act(async () => ends[0]!(new UnreadError("Not sent: Stop was pressed before KOS read this.", "water the beds")));
+    expect([threadHas("water the beds"), (await box()).value]).toEqual([0, "water the beds"]);
+  });
+
+  it("is told from another of the same words, and from another photo, by its id alone", async () => {
+    page();
+    await say("yes");
+    await lose();
+    await say("yes");
+    await lose(1);
+    expect(screen.getAllByText("Not sent")).toHaveLength(2);
+    events = [kept("yes", went[1]!.mid)];
+    has = { [went[1]!.mid]: { standing: "answered" } };
+    // The second lands late: the chat, read again, shows it once, and the first still waits to be sent.
+    cleanup();
+    page();
+    await waitFor(() => expect([threadHas("yes"), screen.getAllByText("Not sent").length]).toEqual([2, 1]));
+  });
+
+  it("clears no other photo's bubble, though neither has words", async () => {
+    const photo = (mid: string, unsent?: "unsent") => ({ kind: "message" as const, role: "you" as const, text: "", at: Date.now(), mid: `dashboard:${mid}`, attachments: [{ name: `${mid}.png` }], ...(unsent ? { unsent } : {}) });
+    chatUnsent.set("c1", new Map(["photo-one", "photo-two"].map((mid, n) => [`dashboard:${mid}`, { bubble: photo(mid, "unsent"), given: { text: "", files: [], again: { id: mid, n } } }])));
+    events = [photo("photo-two"), kos("Nice.", 1)];
+    page();
+    await screen.findByText("Nice.");
+    await waitFor(() => expect(screen.getAllByText("Not sent")).toHaveLength(1));
+    expect([...chatUnsent.get("c1")!.keys()]).toEqual(["dashboard:photo-one"]);
+    expect(screen.getAllByText(/photo-two\.png/)).toHaveLength(1);
+  });
+
+  it("is still here after a reload, and so are words given back into a box, until sent or cleared", async () => {
+    page();
+    await say("water the beds");
+    down = true;
+    await lose();
+    await reload();
+    down = false;
+    await screen.findByText("Not sent", undefined, { timeout: 5_000 });
+    await press("Edit");
+    await act(async () => void fireEvent.change(await box(), { target: { value: "water the beds at noon" } }));
+    await waitFor(() => expect(localStorage.getItem("kos.unsent")).toContain("at noon"), { timeout: 2_000 });
+    await reload();
+    expect((await box()).value).toBe("water the beds at noon");
+    await act(async () => void fireEvent.change(await box(), { target: { value: "" } }));
+    await reload();
+    expect((await box()).value).toBe("");
+    expect(localStorage.getItem("kos.unsent")).toBeNull();
+  });
+
+  it("is not another KOS's at the same address, and a message whose files are not kept says so", async () => {
+    const opened = async (): Promise<void> => {
+      page();
+      await waitFor(() => expect(chatPage.began).toBe(true));
+      await act(async () => undefined);
+    };
+    chatPage.began = false;
+    await opened();
+    const id = "photo-message-0001";
+    chatKept.message(id, { chat: "c1", words: "how is this one", at: Date.now(), files: true });
+    const written = localStorage.getItem("kos.unsent")!;
+    await reload();
+    expect((await box()).value).toBe("how is this one");
+    expect(screen.getByText(MESSAGE_WORDS.files)).toBeTruthy();
+    chatKept.clear();
+    localStorage.setItem("kos.unsent", written);
+    vi.spyOn(api, "status").mockResolvedValue({ id: "kos-2" } as never);
+    await reload();
+    expect([(await box()).value, localStorage.getItem("kos.unsent")]).toEqual(["", null]);
+  });
+
+  it("is asked for again, as long as it takes, where KOS answers but does not say: a queued message runs once", async () => {
+    page();
+    await say("water the beds");
+    // Starting: its port answers 503, for the send and for the question after it.
+    const starting = new HttpError(503, "KOS is starting.");
+    const asked = vi.spyOn(api, "standings").mockRejectedValue(starting);
+    await act(async () => ends[0]!(starting));
+    expect([threadHas("water the beds"), screen.queryByText("Not sent"), screen.queryByText("KOS is starting."), (await box()).value]).toEqual([1, null, null, ""]);
+    await new Promise((done) => setTimeout(done, 300));
+    // The wake of KOS answering anything does not have it asked again and again.
+    expect(asked.mock.calls.length).toBeLessThan(3);
+    asked.mockRejectedValueOnce(new HttpError(401, "unauthorized")).mockResolvedValue({ standings: { [went[0]!.mid]: { standing: "waiting" } } });
+    events = [kept("water the beds", went[0]!.mid)];
+    await waitFor(() => expect(chatUnsent.get("c1")?.size).toBe(0), { timeout: 9_000 });
+    expect([threadHas("water the beds"), screen.queryByText("Not sent"), (await box()).value, went.length]).toEqual([1, null, "", 1]);
+  }, 15_000);
+
+  it("was never had where KOS is from before it could say", async () => {
+    page();
+    await say("water the beds");
+    vi.spyOn(api, "standings").mockRejectedValue(new HttpError(404, "not found"));
+    await lose();
+    expect(await screen.findByText("Not sent")).toBeTruthy();
+  });
+
+  it("leaves the box where KOS had it after all, unless the owner has touched it since: then it is said", async () => {
+    for (const touched of [false, true]) {
+      events = [];
+      const { unmount } = page();
+      await say("water the beds");
+      await lose(went.length - 1);
+      await press("Edit");
+      if (touched) await act(async () => void fireEvent.change(await box(), { target: { value: "water the beds at noon" } }));
+      const sent = went.at(-1)!.mid;
+      // The next look at the chat has it.
+      events = [kept("water the beds", sent)];
+      vi.spyOn(api, "standings").mockResolvedValue({ standings: { other: { standing: "answered" } } });
+      unmount();
+      page();
+      await waitFor(() => expect(threadHas("water the beds")).toBe(1));
+      expect([(await box()).value, screen.queryByText(MESSAGE_WORDS.took) !== null]).toEqual(touched ? ["water the beds at noon", true] : ["", false]);
+      cleanup();
+      chatDrafts.boxes.clear();
+    }
+  });
+
+  it("says so where its chat is gone, the words in the box in sight", async () => {
+    const other: Conversation = { ...chat, id: "c2", title: "Kitchen" };
+    const notice = vi.fn();
+    const at = (id: string, list: Conversation[]) => <ChatsPage {...(pageOf(id, list) as React.ReactElement<React.ComponentProps<typeof ChatsPage>>).props} onNotice={notice} />;
+    const { rerender } = render(at("c1", [chat, other]));
+    await say("water the beds");
+    await act(async () => rerender(at("c2", [other])));
+    await lose();
+    expect(notice).toHaveBeenCalledWith("That chat is gone");
+    expect((await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Message Kitchen" })).value).toBe("water the beds");
+  });
+});
+
 describe("words a Stop took before KOS read them", () => {
+  it("come back in the order they were said, two of them as one", async () => {
+    serve(() => ({ events: [] }));
+    vi.spyOn(api, "tookBack").mockResolvedValue({ ok: true });
+    const backs: ((err: Error) => void)[] = [];
+    const sent = vi.spyOn(api, "message").mockImplementation(() => new Promise((_, reject) => backs.push(reject)));
+    page();
+    const box = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: /Message Garden/ });
+    for (const [i, words] of ["book the flight", "use the Visa", "take the train"].entries()) {
+      fireEvent.change(box, { target: { value: words } });
+      fireEvent.keyDown(box, { key: "Enter" });
+      await waitFor(() => expect(sent).toHaveBeenCalledTimes(i + 1));
+    }
+    fireEvent.change(box, { target: { value: "and a window" } });
+    for (const [i, words] of [[1, "use the Visa"], [2, "take the train"]] as const) await act(async () => backs[i]!(new UnreadError("Not sent: Stop was pressed before KOS read this.", words, `b${i}`)));
+    await waitFor(() => expect(box.value).toBe("use the Visa\ntake the train\nand a window"));
+  });
+
   it("come back to the box as they stood, ahead of what was typed since, never dropped", async () => {
     serve(() => ({ events: [] }));
+    const told = vi.spyOn(api, "tookBack").mockResolvedValue({ ok: true });
     let takeBack: (err: Error) => void = () => undefined;
     const sent = vi
       .spyOn(api, "message")
@@ -433,9 +714,14 @@ describe("words a Stop took before KOS read them", () => {
     await waitFor(() => expect(sent).toHaveBeenCalledTimes(2));
     say("and a window", false);
     // Stop: KOS hands the waiting words back, as edited in their row while they waited.
-    await act(async () => takeBack(new UnreadError("Not sent: Stop was pressed before KOS read this.", "use the Visa on file")));
+    await act(async () => takeBack(new UnreadError("Not sent: Stop was pressed before KOS read this.", "use the Visa on file", "b1")));
     await waitFor(() => expect(box.value).toBe("use the Visa on file\nand a window"));
     expect(sent).toHaveBeenCalledTimes(2);
+    // KOS hears they are in the box, so it writes no note of them. Said once, until the owner types.
+    expect(told).toHaveBeenCalledWith("b1");
+    expect(screen.getAllByText(/Not sent/).map((e) => [e.className, e.textContent])).toEqual([["box-line", "Not sent"]]);
+    say(`${box.value} seat`, false);
+    expect(screen.queryByText("Not sent")).toBeNull();
   });
 
   it("come back to the box when they were sent by Retry, which has no bubble under a running turn", async () => {
