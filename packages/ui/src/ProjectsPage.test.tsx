@@ -267,7 +267,7 @@ describe("the Projects page", () => {
   });
 
   it("says plainly when there are none, with the way to make one", () => {
-    show({ projects: [], onCreate: () => Promise.resolve() });
+    show({ projects: [], onCreate: () => Promise.resolve({ name: "Garden", slug: "garden" }) });
     expect(screen.getByText("No projects yet")).toBeTruthy();
     expect(screen.getByRole("button", { name: "New project" })).toBeTruthy();
   });
