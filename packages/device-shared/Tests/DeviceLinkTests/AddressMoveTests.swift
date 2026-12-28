@@ -13,7 +13,8 @@ struct AddressMoveTests {
     var ends: Connection.Status = .connected(name: "Studio")
     var meanwhile: () -> Void = {}
     var status: Connection.Status = .connecting
-    var reached: Bool { ends.isConnected }
+    private var greeted = false
+    var reached: Bool { greeted && ends.isConnected }
     private(set) var redialled = 0
     var mayGreet: (() -> Bool)?
     func backOn() { redialled += 1 }
@@ -22,7 +23,8 @@ struct AddressMoveTests {
     func start(proving pairing: Pairing) async -> Connection.Status {
       tried.append(pairing.address)
       meanwhile()
-      return mayGreet?() == false ? .disconnected : ends
+      greeted = mayGreet?() != false
+      return greeted ? ends : .disconnected
     }
     func stop() { stopped = true }
   }
@@ -70,6 +72,15 @@ struct AddressMoveTests {
       #expect(!kept.list.contains { $0.address == "https://new.example" })
       #expect(trial.stopped && trial.onStatus == nil)
     }
+  }
+
+  @Test func aSessionBegunMeanwhileKeepsTheOldLineAsItWas() async {
+    let (kept, trial, old) = (Kept(), Trial(), Trial())
+    trial.meanwhile = { kept.inUse = true }
+    old.status = .connected(name: "Studio")
+    #expect(await move(kept, on: trial, old: old) == "KOS is using this device. Stop it first.")
+    #expect(!trial.reached)
+    #expect(old.redialled == 0 && !old.stopped)
   }
 
   @Test func theOldLineIsBackOnOnceATrialGotAsFarAsKOS() async {
