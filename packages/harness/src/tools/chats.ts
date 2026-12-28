@@ -154,6 +154,9 @@ export interface HandedTo {
 export const HANDED_OVER =
   "Handed over. Do not wait for it: say it is running and end your turn. Its answer lands in this chat as a note.";
 
+/** What the caller is told when its quick task takes longer than the owner's turn waits. */
+export const STILL_RUNNING = "Still running, and it goes on. Say that it is still running and that its answer comes here, with nothing of where it runs, and end your turn. It lands in this chat as a note.";
+
 /** What the caller is told when its quick task stopped on an approval, which the owner is shown in this chat. */
 export const ASKS_OWNER = "It asks the owner first, and they are shown the ask here. Say in a line what waits for their yes and end your turn. Its answer lands in this chat.";
 
@@ -282,7 +285,7 @@ export async function delegate(deps: Delegation, to: HandedTo, text: string, wai
     if (res && !res.ended) return { reply: quoteAnswer(res.reply) };
     // Longer than that, the owner said more, or held on an approval: from here it is a handed-over task as any other, its ask included.
     deps.handOver(to, text, running);
-    return { note: res ? ASKS_OWNER : HANDED_OVER };
+    return { note: res ? ASKS_OWNER : STILL_RUNNING };
   }
   const res = await waitedOn(deps.dispatch, to.id, text, (running) => running);
   // Held on an approval: the reply says so, and what it ends with lands in the asking chat once the owner decides.

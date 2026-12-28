@@ -23,7 +23,7 @@ const { Kernel } = await import("./kernel.js");
 const { SecretsRegistry } = await import("../secrets/secrets.js");
 const { BEHAVIOUR_KEY } = await import("./behaviour.js");
 const { ANSWER_VIA } = await import("./answers.js");
-const { ASKS_OWNER, HANDED_OVER, delegate, handOver } = await import("../tools/chats.js");
+const { ASKS_OWNER, HANDED_OVER, STILL_RUNNING, delegate, handOver } = await import("../tools/chats.js");
 const { turnStop } = await import("./caller.js");
 
 const SECRET = "sk-live-0123456789abcdef0123";
@@ -191,7 +191,7 @@ describe("handing work to another chat", () => {
     const landed: string[] = [];
     const to = { id: "c", title: "Cram Sheet" };
     const got = await delegate({ dispatch, ownerWaiting: () => true, handOver: (_to, _text, running) => void running!.then((r) => landed.push(r.reply)) }, to, "count", 10);
-    expect(got).toEqual({ note: HANDED_OVER });
+    expect(got).toEqual({ note: STILL_RUNNING });
     release("Four.");
     await vi.waitFor(() => expect(landed).toEqual(["Four."]));
     expect(dispatch).toHaveBeenCalledOnce();
@@ -205,7 +205,7 @@ describe("handing work to another chat", () => {
       const settled: unknown[] = [];
       const dispatch = (): Promise<never> => new Promise((_r, reject) => (fail = reject));
       const got = await delegate({ dispatch, ownerWaiting: () => true, handOver: (to, text, running) => handOver(() => running!, to.id, text, (o) => settled.push(o)) }, { id: "c", title: "Cram Sheet" }, "count", 10);
-      expect(got).toEqual({ note: HANDED_OVER });
+      expect(got).toEqual({ note: STILL_RUNNING });
       fail(new Error("the model is away"));
       await vi.waitFor(() => expect(settled).toEqual([{ error: "the model is away" }]));
       await new Promise((r) => setTimeout(r, 20));
@@ -263,7 +263,7 @@ describe("handing work to another chat", () => {
     await vi.waitFor(() => expect(kernel.busyConversations()).toContain(child()));
     const second = kernel.handleOrchestratorTurn("and add one on pricing", { owner: true });
     await first;
-    expect(JSON.parse(got)).toMatchObject({ note: HANDED_OVER });
+    expect(JSON.parse(got)).toMatchObject({ note: STILL_RUNNING });
     await second;
     release();
     await vi.waitFor(() => expect(answers(kernel.sessions.get(ROOT))[0]).toContain("Four."));
