@@ -294,6 +294,32 @@ describe.skipIf(!READY)("a session let go of", () => {
     expect(await call("tabs.list", { session: "s2" })).toMatchObject({ ok: true });
   }, 60_000);
 
+  it("tells KOS when a stuck page does not take a press, and presses once", async () => {
+    const page = await begin("s1");
+    const tab = String((await says({ type: "state" })).value.handed[0]);
+    // Busy past the wait, once.
+    await devtools.evaluate(page, "void addEventListener('mousedown', () => { window.presses = (window.presses ?? 0) + 1; for (const t = Date.now(); Date.now() - t < 12_000; ); })");
+    const press = (type: string) => ({ method: "Input.dispatchMouseEvent", params: { type, x: 60, y: 300, button: "left", clickCount: 1 } });
+    const done = await call("cdp.batch", { session: "s1", tab, calls: [press("mousePressed"), press("mouseReleased")] });
+    expect(done).toMatchObject({ result: { results: [{ error: { code: "cdp", message: expect.stringContaining("not responding") } }] } });
+    await until(() => false, 3_500);
+    expect(await devtools.evaluate(page, "window.presses")).toBe(1);
+  }, 60_000);
+
+  it("is over though Chrome never lets go of its tab, and a Stop meanwhile holds for the start that waits on it", async () => {
+    await begin("s1");
+    const worker = await workerSession();
+    await devtools.evaluate(worker, "void (() => { const d = chrome.debugger; globalThis.__off = d.detach.bind(d); d.detach = () => new Promise(() => undefined); })()");
+    const stopped = says({ type: "stop" });
+    await until(() => events.some((e) => e.name === "session.ended"));
+    const next = start("s2");
+    await until(() => false, 300);
+    await says({ type: "stop" });
+    expect(await next).toMatchObject({ result: { granted: false, reason: "withdrawn" } });
+    await stopped;
+    expect(await live()).toBeNull();
+  }, 60_000);
+
   it("never starts once Stop is pressed in the start's last wait", async () => {
     await begin("s0");
     await says({ type: "stop" });

@@ -28,7 +28,13 @@ export function drawnFeed(feed: CalendarFeed): CalendarFeed {
     timezone: feed.timezone,
     items: shownRuns(feed.items).map((item, i) => drawnItem(item, i, jobOf)),
     sources: {},
-    accounts: Object.fromEntries(Object.values(feed.accounts ?? {}).map(({ ok, signIn, provider, label, color }, i) => [String(i), { ok, ...(signIn ? { signIn } : {}), provider, label, color }])),
+    // How each account stands, so days never read are not drawn as empty ones: when they were read is KOS's to know.
+    accounts: Object.fromEntries(
+      Object.values(feed.accounts ?? {}).map(({ ok, stale, fetchedAt, signIn, provider, label, color }, i) => [
+        String(i),
+        { ok, ...(stale ? { stale } : {}), ...(fetchedAt === null ? { fetchedAt } : {}), ...(signIn ? { signIn } : {}), provider, label, color },
+      ]),
+    ),
   };
 }
 

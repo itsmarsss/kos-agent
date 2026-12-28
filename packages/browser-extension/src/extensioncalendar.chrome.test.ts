@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { addDays, instantOf, todayIn, weekStart, type CalendarItem } from "@kos/shared/calendar";
 
-import { READY, base, call, devtools, events, openPage, popup, startExtension, stopExtension, until } from "../test/extensionrig.js";
+import { READY, base, call, devtools, events, openPage, popup, startExtension, stopExtension, until, forgotten, lines } from "../test/extensionrig.js";
 
 /**
  * The calendar in the side panel, in a real Chrome against a KOS played
@@ -53,6 +53,7 @@ describe.skipIf(!READY)("the calendar in the side panel", () => {
     const at = (await devtools.evaluate(page, `(() => { const r = document.querySelector('[aria-label=${JSON.stringify(label)}]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`)) as { x: number; y: number };
     for (const type of ["mousePressed", "mouseReleased"]) await devtools.send("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount: 1 }, page);
   };
+  const says = (message: Record<string, unknown>): Promise<unknown> => devtools.evaluate(popup, `chrome.runtime.sendMessage(${JSON.stringify(message)})`);
   const ringed = (page: string): Promise<unknown> => devtools.evaluate(page, "[document.activeElement.getAttribute('aria-label'), document.activeElement.matches(':focus-visible')]");
   const opened = async (): Promise<string> => {
     const panel = await openPage(String(await devtools.evaluate(popup, "location.href")).replace("popup.html", "panel.html"));
@@ -118,15 +119,61 @@ describe.skipIf(!READY)("the calendar in the side panel", () => {
     await sees(panel, `document.querySelector('.cal-pane-head a').href.endsWith('date=${theirs}') && document.querySelector('.cal-pane-day')`);
   }, 40_000);
 
-  it("says why there is no calendar, and which account did not answer", async () => {
+  it("says why there is no calendar, and which account needs signing in", async () => {
     const panel = await opened();
     await answer(0, { status: 409, body: { error: "the calendar is switched off (Settings > Modules)" } });
     await sees(panel, "document.querySelector('.cal-pane-note')?.innerText.includes('The calendar is off in this KOS.')");
     await shoot(panel, "calendar-off");
     await press(panel, "Try again");
     await answer(1, { status: 200, body: feed({ accounts: { ...ACCOUNTS, acc_9876543210: { ok: false, signIn: true, provider: "microsoft", label: "School", color: "purple" } } }) });
-    await sees(panel, "document.querySelector('.cal-pane-note')?.innerText === 'School needs signing in again.'");
+    await sees(panel, "document.querySelector('.cal-pane-note')?.innerText === 'School · Sign in again'");
     expect(await text(panel, ".cal-pane-day")).toContain("Design review");
+    await shoot(panel, "calendar-signin");
+  }, 40_000);
+
+  it("says days may be out of date or are not read yet, never that they are empty, and asks again by itself", async () => {
+    const panel = await opened();
+    const school = (over: Record<string, unknown>) => ({ ...ACCOUNTS, acc_9876543210: { ok: true, stale: true, provider: "microsoft", label: "School", color: "purple", ...over } });
+    // The wait before it asks again, made short.
+    await devtools.evaluate(panel, "void (() => { const t = window.setTimeout.bind(window); window.setTimeout = (f, ms) => t(f, ms === 20000 ? 1500 : ms); })()");
+    await answer(0, { status: 200, body: feed({ items: [], accounts: school({ fetchedAt: null }) }) });
+    await sees(panel, "document.querySelector('.cal-pane-note')?.innerText === 'School · Not read yet'");
+    expect(await text(panel, ".cal-pane-list")).not.toContain("Nothing");
+    await answer(1, { status: 200, body: feed({ accounts: school({ fetchedAt: iso(today, 0) }) }) });
+    await sees(panel, "document.querySelector('.cal-pane-note')?.innerText === 'School · May be out of date'");
+    expect(await text(panel, ".cal-pane-day")).toContain("Design review");
+    await shoot(panel, "calendar-stale");
+  }, 40_000);
+
+  it("asks for the week settled on, not for each one gone past", async () => {
+    const panel = await opened();
+    await answer(0, { status: 200, body: feed() });
+    await sees(panel, "document.querySelectorAll('.cal-pane-day').length === 3");
+    for (let i = 0; i < 4; i++) await press(panel, "The week after");
+    const next = await answer(1, { status: 200, body: feed({ items: [] }) });
+    expect(next["query"]).toEqual({ from: weekStart(addDays(today, 28)), to: addDays(today, 42) });
+    await until(() => false, 600);
+    expect(asks()).toHaveLength(2);
+  }, 40_000);
+
+  it("goes from an open panel with the KOS that removed this Chrome", async () => {
+    const panel = await opened();
+    await answer(0, { status: 200, body: feed() });
+    await sees(panel, "document.querySelectorAll('.cal-pane-day').length === 3");
+    forgotten.add("dev_test");
+    lines.get("dev_test")!.close(4003, "removed: this device was removed from KOS");
+    await sees(panel, "!document.querySelector('.cal-pane') && !document.querySelector('.panel-chat').inert");
+    expect(await devtools.evaluate(panel, "[...document.querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === 'Calendar').disabled")).toBe(true);
+  }, 40_000);
+
+  it("stays on a KOS paired again, with another beside it", async () => {
+    const panel = await opened();
+    await says({ type: "pair", link: `kos-device://pair?url=${encodeURIComponent(base.replace("127.0.0.1", "localhost"))}&code=test-two`, name: "Test Chrome" });
+    await sees(panel, "document.querySelector('.kos-picker select')?.options.length === 2");
+    await says({ type: "pair", link: `kos-device://pair?url=${encodeURIComponent(base)}&code=test-again`, name: "Test Chrome" });
+    await until(() => lines.has("dev_again"));
+    await until(() => false, 500);
+    expect(await devtools.evaluate(panel, "document.querySelector('.kos-picker select').value")).toBe("dev_again");
   }, 40_000);
 
   it("keeps the chat under it out of reach, says when KOS waits there, and gives it back", async () => {
@@ -158,7 +205,6 @@ describe.skipIf(!READY)("the calendar in the side panel", () => {
 
   /** The calendar's own Stop: the box under it has one of its own, out of reach. */
   const stop = (page: string): Promise<unknown> => devtools.evaluate(page, "void document.querySelector('.cal-pane-work button').click()");
-  const says = (message: Record<string, unknown>): Promise<unknown> => devtools.evaluate(popup, `chrome.runtime.sendMessage(${JSON.stringify(message)})`);
 
   it("lets an unpaired KOS's events go, and draws none of one KOS's as another's", async () => {
     const panel = await opened();

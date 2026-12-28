@@ -769,22 +769,27 @@ interface Start {
   conversation: string;
   stopped: boolean;
 }
-let starting: Start | undefined;
+/** Every start under way, one still waiting for the last session's end included: a Stop counts for all it is for. */
+const starts = new Set<Start>();
+/** The start `owner` was set for, until it is over. */
+let holding: Start | undefined;
 
 async function begin(params: Record<string, unknown>, origin: string): Promise<Record<string, unknown>> {
   const id = str(params["session"]);
   if (!id) throw new CallError("bad_request", "session required");
   refusePaused();
-  await ending;
-  refusePaused();
-  if (session || owner) throw new CallError("busy", owner === origin ? "KOS is already working in this Chrome" : "another KOS is using this Chrome");
-  owner = origin;
   const conversation = str(params["conversation"]);
   const start: Start = { origin, conversation, stopped: false };
-  starting = start;
-  // Asked by the chat in a side panel: asked there, and worked in the tab beside it.
-  const panel = panelOf(origin, conversation);
+  starts.add(start);
   try {
+    await ending;
+    refusePaused();
+    if (start.stopped) return { granted: false, reason: "withdrawn" };
+    if (session || owner) throw new CallError("busy", owner === origin ? "KOS is already working in this Chrome" : "another KOS is using this Chrome");
+    owner = origin;
+    holding = start;
+    // Asked by the chat in a side panel: asked there, and worked in the tab beside it.
+    const panel = panelOf(origin, conversation);
     const asked = Math.min(settings.longestMinutes, Math.max(1, Math.round(Number(params["minutes"]) || 15)));
     // Asked in the panel beside a web page: that page's site may be let act without asking.
     const front = panel ? await besideTab(panel) : undefined;
@@ -880,8 +885,9 @@ async function begin(params: Record<string, unknown>, origin: string): Promise<R
     return { granted: true, until: mine.info.until, ...(alone ? { auto: { site: alone } } : {}) };
   } finally {
     // Stopped as it was kept, this Chrome may be another start's by now.
-    if (starting === start) {
-      starting = undefined;
+    starts.delete(start);
+    if (holding === start) {
+      holding = undefined;
       if (!session) {
         owner = undefined;
         void maybeReload();
@@ -1001,6 +1007,15 @@ async function eachOf(steps: Record<string, () => unknown>): Promise<void> {
   );
 }
 
+/** How long the end of a session waits for Chrome to let go of a tab or to write what is kept: the next start waits for it. */
+const END_WAITS_MS = 3_000;
+/** `work`, or the failure `late` says once `ms` have gone by: what Chrome never answers is not waited on for ever. */
+function within<T>(ms: number, work: Promise<T>, late: () => Error): Promise<T> {
+  let timer: ReturnType<typeof setTimeout>;
+  return Promise.race([work, new Promise<never>((_, failed) => (timer = setTimeout(() => failed(late()), ms)))]).finally(() => clearTimeout(timer));
+}
+const soonDone = <T>(work: Promise<T>): Promise<T> => within(END_WAITS_MS, work, () => new Error("Chrome did not answer"));
+
 async function end(reason: EndReason): Promise<void> {
   const ended = session;
   if (!ended) return;
@@ -1016,13 +1031,13 @@ async function end(reason: EndReason): Promise<void> {
       "the clock": () => clearInterval(ticker),
       // Told before anything is waited for: a command held until now answers that there is no session, which KOS would take for the end.
       "KOS's word": () => tell("session.ended", { session: ended.info.id, reason }),
-      "what is kept": () => keepSession(heard || !owner ? undefined : { id: ended.info.id, kos: owner, tabs: [], ended: reason, ...(ended.info.conversation ? { conversation: ended.info.conversation } : {}) }),
+      "what is kept": () => soonDone(keepSession(heard || !owner ? undefined : { id: ended.info.id, kos: owner, tabs: [], ended: reason, ...(ended.info.conversation ? { conversation: ended.info.conversation } : {}) })),
       // Every tab let go of together: the overlay off each frame, then the debugger, whatever the overlay did.
       "the tabs": () =>
         Promise.all(
           [...attached].map(async (tab) => {
             await toOverlays(tab, "window.__kos && window.__kos.remove()").catch((err: unknown) => note(`the overlay was not taken down: ${err instanceof Error ? err.message : String(err)}`));
-            await chrome.debugger.detach({ tabId: tab }).catch(() => undefined);
+            await soonDone(chrome.debugger.detach({ tabId: tab })).catch(() => undefined);
             handFrames.forget(tab);
           }),
         ),
@@ -1040,7 +1055,7 @@ async function end(reason: EndReason): Promise<void> {
     over();
   }
   note(`ended: ${reason}${heard ? "" : "; its KOS hears it when back on its line"}`);
-  if (ended.info.conversation) await sayEnded({ conversation: ended.info.conversation, reason, at: Date.now() });
+  if (ended.info.conversation) await soonDone(sayEnded({ conversation: ended.info.conversation, reason, at: Date.now() })).catch(() => undefined);
   await badge();
   await maybeReload();
 }
@@ -1325,6 +1340,10 @@ async function tabOrigins(params: Record<string, unknown>, origin: string): Prom
   return { origins: [...new Set([...map.frames.values()].map((f) => f.origin).filter((o) => /^https?:\/\//.test(o) && !offLimits(o)))] };
 }
 
+/** How long a page has to take a click or a key: Chrome answers once the page has, which one that is stuck or not drawn never does. */
+const INPUT_WAITS_MS = 10_000;
+const INPUT_UNANSWERED = "the page is not responding, so the click or key may or may not have reached it. Look at the page before doing it again";
+
 async function relayOne(s: Session, tab: number, method: string, args: Record<string, unknown>, frame?: string): Promise<Record<string, unknown>> {
   checkCommand(method, args);
   if (frame !== undefined) checkFrameCommand(method);
@@ -1365,7 +1384,11 @@ async function relayOne(s: Session, tab: number, method: string, args: Record<st
   let answer: Record<string, unknown>;
   try {
     if (method === "Page.captureScreenshot") answer = await picture(tab, args);
-    else answer = ((await chrome.debugger.sendCommand({ tabId: tab, ...(sessionId ? { sessionId } : {}) }, method, args)) as Record<string, unknown> | undefined) ?? {};
+    else {
+      const sent = chrome.debugger.sendCommand({ tabId: tab, ...(sessionId ? { sessionId } : {}) }, method, args);
+      // Sent once and never again: Chrome holds it for a page that is stuck, which may still take it.
+      answer = ((await (isInput(method) ? within(INPUT_WAITS_MS, sent, () => new CallError("cdp", INPUT_UNANSWERED)) : sent)) as Record<string, unknown> | undefined) ?? {};
+    }
     // A navigation answers before its page is in; the next command waits for it, so it is checked against where the tab went.
     if (method === "Page.navigate" && typeof answer["loaderId"] === "string" && !answer["errorText"]) await committed(tab, answer["loaderId"]);
   } catch (err) {
@@ -1778,7 +1801,7 @@ async function stopByOwner(): Promise<void> {
   if (owner !== undefined) {
     stops = { ...stops, stoppedAt: { ...stops.stoppedAt, [owner]: Date.now() } };
   }
-  if (starting) starting.stopped = true;
+  for (const start of starts) start.stopped = true;
   const chat = session?.info.conversation;
   if (chat) tell("chat.stop", { chat });
   // Ended without waiting on storage, which may be slow or full.
@@ -1966,8 +1989,8 @@ async function pair(given: Pairing, name: string): Promise<void> {
   settings.askFirst[next.device] = keep;
   await Promise.all([savePairings(), saveSettings(), saveHeld()]);
   note(`paired with ${hostOf(next)}${replaced.length ? ", in place of the old pairing" : ""}`);
+  rechoose(next, replaced);
   await connect(next);
-  rechoose();
 }
 
 /** How long the KOS at an address just typed has to prove itself. */
@@ -2055,14 +2078,14 @@ function proved(p: Paired, keys: CryptoKeyPair, signal: AbortSignal, made: (link
 /** A KOS's standing grants were given to it, and go with it. */
 const dropGrants = (id: string): void => chooseSettings({}, withoutGrant(settings.grantedSites, id));
 
-/** A KOS's line ends for good; with `tell`, that KOS hears this Chrome is unpaired and forgets it. */
 /** What a KOS has under way in this Chrome, ended by the owner while its line can still say so: its asks, a start and its session. */
 async function endFor(id: string): Promise<void> {
   for (const asked of [...consents.values()]) if (asked.origin === id) asked.answer({ allowed: false, minutes: 0, why: "withdrawn" });
-  if (starting?.origin === id) starting.stopped = true;
+  for (const start of starts) if (start.origin === id) start.stopped = true;
   if (owner === id) await end("owner");
 }
 
+/** A KOS's line ends for good; with `say`, that KOS hears this Chrome is unpaired and forgets it. */
 async function forgetLine(id: string, say: boolean): Promise<void> {
   await endFor(id);
   const link = links.get(id);
@@ -2278,9 +2301,9 @@ function choose(panel: Panel, id: string, conversation = ""): void {
   if (panel.kos) links.get(panel.kos)?.event("chat.open", {});
 }
 
-/** A panel whose KOS is paired here no more, or that had none, is given one there is. */
-function rechoose(): void {
-  for (const panel of panels) if (!(panel.kos && pairingOf(panel.kos))) choose(panel, "");
+/** A panel whose KOS is paired here no more, or that had none, is given one there is: the pairing in its place, else as any panel is. */
+function rechoose(next?: Paired, replaced: readonly Paired[] = []): void {
+  for (const panel of panels) if (!(panel.kos && pairingOf(panel.kos))) choose(panel, replaced.some((p) => p.device === panel.kos) ? next!.device : "");
 }
 
 async function fromPanel(panel: Panel, message: Record<string, unknown>): Promise<void> {
@@ -2397,7 +2420,7 @@ async function fromPanel(panel: Panel, message: Record<string, unknown>): Promis
       if (panel.kos) fromOwner(panel.kos, "chat.stop", panel.conversation ? { chat: panel.conversation } : {}, pressedAt(message["at"]));
       // Said to KOS first, so the ask it takes back is not read as a no; then the prompt comes down here at once.
       for (const asked of consents.values()) if (asked.panel === panel) asked.answer({ allowed: false, minutes: 0, why: "withdrawn" });
-      if (starting && starting.origin === panel.kos && starting.conversation === panel.conversation) starting.stopped = true;
+      for (const start of starts) if (start.origin === panel.kos && start.conversation === panel.conversation) start.stopped = true;
       if (session && owner === panel.kos && session.info.conversation === panel.conversation) await end("owner");
       return;
     }

@@ -74,7 +74,7 @@ describe("the calendar KOS for Chrome is given", () => {
       { ...run, id: "cron:71@2", title: "blob.watch", start: "2026-12-22T02:00:00.000Z", blob: "watch", jobId: 71, runId: 9002, state: "ok" },
     ],
     sources: { google: { ok: false, error: "SECRET" } },
-    accounts: { acc_0123456789: { ok: false, signIn: true, error: "SECRET", fetchedAt: "SECRET", provider: "google", label: "Work", color: "blue" } },
+    accounts: { acc_0123456789: { ok: false, signIn: true, error: "SECRET", fetchedAt: "SECRET", provider: "google", label: "Work", color: "blue" }, acc_9876543210: { ok: true, stale: true, fetchedAt: null, error: "SECRET", provider: "microsoft", label: "School", color: "purple" } },
   };
 
   it("holds what the panel draws, and no notes, links, error texts or ids", async () => {
@@ -91,7 +91,7 @@ describe("the calendar KOS for Chrome is given", () => {
             { ...run, id: "1", title: "watch's schedule", start: "2026-12-22T01:00:00.000Z", state: "error", jobId: 0 },
           ],
           sources: {},
-          accounts: { 0: { ok: false, signIn: true, provider: "google", label: "Work", color: "blue" } },
+          accounts: { 0: { ok: false, signIn: true, provider: "google", label: "Work", color: "blue" }, 1: { ok: true, stale: true, fetchedAt: null, provider: "microsoft", label: "School", color: "purple" } },
         },
       },
     ]);

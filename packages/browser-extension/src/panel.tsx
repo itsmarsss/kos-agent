@@ -656,9 +656,10 @@ function Panel(): ReactElement {
   const [switching, setSwitching] = useState(false);
   /** The calendar is open over the chat; the talk shortcut, pressed to talk, shuts it. */
   const [calendar, setCalendar] = useState(false);
-  useEffect(() => setCalendar(false), [kosId, talks, !k]);
-  // An unpaired KOS's events go with it.
-  useEffect(() => state && keepCalendars(state.kos.map((x) => x.id)), [state]);
+  /** The KOS whose calendar may be drawn: none it unpaired from, whose events go with it. */
+  const calendarOf = k?.link === "unpaired" ? undefined : k;
+  useEffect(() => setCalendar(false), [kosId, talks, !calendarOf]);
+  useEffect(() => state && keepCalendars(state.kos.filter((x) => x.link !== "unpaired").map((x) => x.id)), [state]);
   const calendarButton = useRef<HTMLButtonElement>(null);
   const shutCalendar = (): void => {
     flushSync(() => setCalendar(false));
@@ -708,7 +709,7 @@ function Panel(): ReactElement {
   const several = state !== undefined && state.kos.length > 1;
   return (
     <div className="panel">
-      <div className="panel-chat" inert={calendar && !!k}>
+      <div className="panel-chat" inert={calendar && !!calendarOf}>
       <ChatHead
         state={{ link: !state ? "connecting" : !state.kos.length ? "unpaired" : silent && online ? "silent" : chatLink(k), working: chat.working, waiting, held, outside: chat.outside }}
         name={chat.conversation ? chat.title : CHAT_HEAD_WORDS.newChat}
@@ -799,7 +800,7 @@ function Panel(): ReactElement {
         </>
       )}
       </div>
-      <AnimatePresence>{calendar && k && <Calendar key={k.id} kos={k} online={online} waiting={waiting > 0} atWork={atWork} back={shutCalendar} />}</AnimatePresence>
+      <AnimatePresence>{calendar && calendarOf && <Calendar key={calendarOf.id} kos={calendarOf} online={online} waiting={waiting > 0} atWork={atWork} back={shutCalendar} />}</AnimatePresence>
     </div>
   );
 }

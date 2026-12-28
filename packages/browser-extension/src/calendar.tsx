@@ -1,5 +1,5 @@
 import { ChevronLeft, ChevronRight, Collapse, ease, EmptyState, ExternalIcon, IconButton, itemClass, pageMove, spring, WeekStrip } from "@kos/kit";
-import { addDays, agendaEntries, clampDay, clockOf, daysBetween, daysOf, dayWords, foldWords, isFold, itemsByDay, shownRuns, titleWords, todayIn, weekStart, type AgendaEntry, type CalendarFeed, type CalendarItem, type Day } from "@kos/shared/calendar";
+import { addDays, agendaEntries, clampDay, clockOf, daysBetween, daysOf, dayWords, foldWords, isFold, itemsByDay, shownRuns, titleWords, todayIn, weekStart, type AgendaEntry, type CalendarAccountStatus, type CalendarFeed, type CalendarItem, type Day } from "@kos/shared/calendar";
 import { m } from "motion/react";
 import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 
@@ -17,6 +17,10 @@ import type { KosState } from "./worker.js";
 const DAYS = 14;
 /** How often an open calendar is read again. */
 const AGAIN_MS = 5 * 60_000;
+/** How soon after an answer that was not whole, twice as long each time it still is not. */
+const SOON_MS = 20_000;
+/** How long a week stays picked before it is asked for: one gone past is not. */
+const PICKED_MS = 300;
 
 /** What KOS answered, and the days it was asked for. */
 interface Read {
@@ -30,6 +34,16 @@ const last = new Map<string, Read>();
 export function keepCalendars(ids: readonly string[]): void {
   for (const id of last.keys()) if (!ids.includes(id)) last.delete(id);
 }
+
+/** What there is to say of an account whose days may not be as listed; nothing of one just read. */
+function standing(a: CalendarAccountStatus): string {
+  if (a.signIn) return "Sign in again";
+  if (!a.ok) return "Not connected";
+  if (a.fetchedAt === null) return "Not read yet";
+  return a.stale ? "May be out of date" : "";
+}
+/** Whether KOS has read an account's days, however long ago: none listed of one it has not does not mean there are none. */
+const wasRead = (a: CalendarAccountStatus): boolean => a.ok && a.fetchedAt !== null;
 
 /** What is going on under the calendar that Stop ends: a session in this Chrome, or a microphone left open. */
 export interface AtWork {
@@ -51,19 +65,33 @@ export function Calendar({ kos, online, waiting, atWork, back }: { kos: KosState
   const top = useRef<HTMLButtonElement>(null);
   useEffect(() => top.current?.focus({ preventScroll: true }), []);
 
+  /** The days last asked for, and how many answers since were not whole. */
+  const asked = useRef({ from, to, short: 0 });
   useEffect(() => {
     if (!online) return;
     let dropped = false;
-    ask<CalendarFeed>({ type: "calendar", id: kos.id, from, to }).then(
-      (feed) => {
-        if (dropped) return;
-        last.set(kos.id, { from, to, feed });
-        setRead({ from, to, feed });
-        setFailed("");
-      },
-      (err: unknown) => dropped || setFailed(err instanceof Error ? err.message : String(err)),
-    );
-    return () => void (dropped = true);
+    let again: ReturnType<typeof setTimeout>;
+    const moved = asked.current.from !== from || asked.current.to !== to;
+    if (moved) asked.current = { from, to, short: 0 };
+    const soon = (): void => void (again = setTimeout(() => setTries((n) => n + 1), Math.min(AGAIN_MS, SOON_MS * 2 ** asked.current.short++)));
+    const read = (): void =>
+      void ask<CalendarFeed>({ type: "calendar", id: kos.id, from, to }).then(
+        (feed) => {
+          if (dropped) return;
+          last.set(kos.id, { from, to, feed });
+          setRead({ from, to, feed });
+          setFailed("");
+          if (Object.values(feed.accounts ?? {}).some((a) => standing(a) && !a.signIn)) soon();
+          else asked.current.short = 0;
+        },
+        (err: unknown) => {
+          if (dropped) return;
+          setFailed(err instanceof Error ? err.message : String(err));
+          soon();
+        },
+      );
+    const wait = setTimeout(read, moved ? PICKED_MS : 0);
+    return () => ((dropped = true), clearTimeout(wait), clearTimeout(again));
   }, [kos.id, online, from, to, tries]);
   useEffect(() => {
     const again = (): void => void (document.visibilityState === "visible" && setTries((n) => n + 1));
@@ -79,8 +107,7 @@ export function Calendar({ kos, online, waiting, atWork, back }: { kos: KosState
     const on = all.filter((d) => byDay.get(d)!.length > 0);
     return { busy: new Set(on), days: on.filter((d) => d >= at).map((day) => ({ day, entries: agendaEntries(byDay.get(day)!, day) })) };
   }, [read, from, to, at, zone]);
-  // An account that did not answer: what is listed is without it, or as it was.
-  const missing = Object.values(read?.feed.accounts ?? {}).filter((a) => !a.ok);
+  const accounts = Object.values(read?.feed.accounts ?? {});
   const go = (day: Day): void => setPicked(clampDay(day));
   const why = !online ? "KOS is not connected." : failed;
 
@@ -122,13 +149,16 @@ export function Calendar({ kos, online, waiting, atWork, back }: { kos: KosState
             )}
           </div>
         )}
-        {missing.map((a) => (
-          <p key={a.label} className="cal-pane-note" role="status">
-            {a.signIn ? `${a.label} needs signing in again.` : `${a.label} did not answer.`}
-          </p>
-        ))}
+        {covered &&
+          accounts.map((a, i) =>
+            standing(a) ? (
+              <p key={i} className="cal-pane-note" role="status">
+                {a.label} · {standing(a)}
+              </p>
+            ) : null,
+          )}
         {!covered && !why && <EmptyState loading variant="inline" />}
-        {covered && days.length === 0 && <EmptyState variant="inline">Nothing on these days.</EmptyState>}
+        {covered && days.length === 0 && accounts.every(wasRead) && <EmptyState variant="inline">Nothing on these days.</EmptyState>}
         {(covered || why) && (
           <m.div key={at} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={ease}>
             {days.map(({ day, entries }) => (
