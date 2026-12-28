@@ -107,7 +107,9 @@ A tab's `Page` (`page.ts`) does what an agent asks of it:
   KOS's own world of the field's frame. `press` takes
   `{key, times}` (100 at most) to press a key several times in one step:
   one press at a time, each only while the tab still holds the document
-  the step began on and is not loading another, with what holds the run
+  the step began on and is not loading another (asked of the page after
+  each press, since Chrome may say a key was taken before it says what the
+  page did with it), with what holds the run
   (its site, its grant, the pages KOS keeps off) asked again before each;
   a key that activates what has the keyboard (Enter, Return, Space, alone
   or with others held), or a shortcut (a letter or digit with Alt, Control
