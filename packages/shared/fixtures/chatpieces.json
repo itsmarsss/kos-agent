@@ -1,5 +1,5 @@
 {
-  "//": "The pieces every surface draws a chat with; read by the TypeScript and Swift tests so all agree, as composer.json is for the message box. head: the chat's header, one bar on a phone, in KOS for Chrome, KOS for Mac and KOS for iPhone (a desk's dashboard keeps its page bar, with the same words). words: every word it says. look: its sizes, CSS px or points at the standard text size; tap is what a finger presses however small it is drawn. rows: for each state, line one and its tone (text, warn or muted), KOS's face, hand, the count beside the amber hand (0 draws none), globe, the amber globe, and under, line two where there is no chat to name (null is the chat's name). link: on; connecting; away, no answer; off, the owner disconnected it; refused, something answers that cannot be talked to; unpaired; silent, a KOS that answers no chat here. waiting: asks in this chat. held: the owner has the session, with nothing to decide. outside: the chat read text the owner did not write. A state out of KOS's reach shows no mark: what waited or was read may not be so any more.",
+  "//": "The pieces every surface draws a chat with; read by the TypeScript and Swift tests so all agree, as composer.json is for the message box. head: the chat's header, one bar on a phone, in KOS for Chrome, KOS for Mac and KOS for iPhone (a desk's dashboard keeps its page bar, with the same words). words: every word it says. look: its sizes, CSS px or points at the standard text size; tap is what a finger presses however small it is drawn. rows: for each state, line one and its tone (text, warn or muted), KOS's face, hand, the count beside the amber hand (0 draws none), globe, the amber globe, and under, line two where there is no chat to name (null is the chat's name). link: on; connecting; away, no answer; off, the owner disconnected it; refused, something answers that cannot be talked to; unpaired; silent, a KOS that answers no chat here. waiting: asks in this chat. held: the owner has the session, with nothing to decide. outside: the chat read text the owner did not write. A state out of KOS's reach shows no mark: what waited or was read may not be so any more. message: the one word under a message the owner sent, on every surface: going, on its way; queued, KOS has it behind the turn that runs; sent; unsent, KOS has it not and the words stay in the thread. word: what is said, null for nothing. dim: the bubble is faint. again: Edit and Retry beside the word. Words back in the box have no bubble: words.unsent is then the one line over the box, and it goes as the owner types. queuedStory: what a waiting message's turn is sent as a story, drawn as Queued and never as a story.",
   "head": {
     "words": {"kos": "KOS", "away": "Can't reach KOS", "connecting": "Connecting", "elsewhere": "Wrong address", "off": "Disconnected", "refused": "Not connected", "unpaired": "Not paired yet", "silent": "Cannot talk here yet", "newChat": "New chat", "outside": "Read outside text", "waiting": "waiting on you", "trust": "Trust this chat again", "noChats": "None yet", "loadingChats": "Loading your chats"},
     "look": {"height": 56, "face": 32, "gap": 10, "line": {"size": 15, "height": 20}, "name": {"size": 13, "height": 18}, "mark": 14, "count": 13, "chevron": 13, "tap": 44, "menu": {"size": 13, "row": 30, "pad": 3, "inset": 9, "head": 6, "corner": 10}},
@@ -42,6 +42,17 @@
       {"link":"unpaired","working":true,"waiting":2,"held":true,"outside":true,"line":"KOS","tone":"text","face":"asleep","hand":0,"globe":false,"under":"Not paired yet"},
       {"link":"silent","working":false,"waiting":0,"held":false,"outside":false,"line":"KOS","tone":"text","face":"asleep","hand":0,"globe":false,"under":"Cannot talk here yet"},
       {"link":"silent","working":true,"waiting":2,"held":true,"outside":true,"line":"KOS","tone":"text","face":"asleep","hand":0,"globe":false,"under":"Cannot talk here yet"}
+    ]
+  },
+  "message": {
+    "words": {"queued": "Queued", "unsent": "Not sent", "edit": "Edit", "retry": "Retry"},
+    "look": {"size": 12, "height": 16, "gap": 4, "tap": 44, "dim": 0.6},
+    "queuedStory": "-# KOS is mid-turn and will take this in",
+    "rows": [
+      {"state":"going","word":null,"dim":false,"again":false},
+      {"state":"queued","word":"Queued","dim":true,"again":false},
+      {"state":"sent","word":null,"dim":false,"again":false},
+      {"state":"unsent","word":"Not sent","dim":false,"again":true}
     ]
   }
 }

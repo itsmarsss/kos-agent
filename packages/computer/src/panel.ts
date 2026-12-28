@@ -16,7 +16,7 @@ import {
   type TurnPresence,
   type UserMapping,
 } from "@kos/harness";
-import { ASK, askView, parseChatMode, pickLabel, runningTail, stepMechanics, summarizeAction, TRUSTED_AGAIN, usesSecret, type ChatMode, type EngineChoice, type ModelPick, type TaintSource } from "@kos/shared";
+import { ASK, askView, MESSAGE_WORDS, parseChatMode, pickLabel, runningTail, stepMechanics, summarizeAction, TRUSTED_AGAIN, usesSecret, type ChatMode, type EngineChoice, type ModelPick, type TaintSource } from "@kos/shared";
 
 import { ArtifactReader, type PanelArtifacts } from "./artifacts.js";
 import { DashboardRelay, type PanelDashboard } from "./dashboard.js";
@@ -204,6 +204,10 @@ export class DevicePanel implements ChannelAdapter {
   readonly name: string;
   /** A place of its own: its chats are the ones made here, and it moves among those alone. */
   readonly contained = true;
+  /** What a device is owed is kept until it has it. */
+  get takesBack(): boolean {
+    return this.debts !== undefined;
+  }
   private hub: DeviceHub | undefined;
   private unsubscribe: (() => void) | undefined;
   private messages: MessageHandler | undefined;
@@ -532,7 +536,7 @@ export class DevicePanel implements ChannelAdapter {
       fail: async (message, unread, gone) => {
         over();
         if (gone || unread !== undefined) {
-          return this.giveBack(device, { chat: chatOf() ?? null, said: msg.text, error: message, ...(unread === undefined || (gone && unread === msg.text) ? {} : { unread }), ...(gone ? { gone } : {}) });
+          return this.giveBack(device, { chat: chatOf() ?? null, said: msg.text, error: gone ? message : MESSAGE_WORDS.unsent, ...(unread === undefined || (gone && unread === msg.text) ? {} : { unread }), ...(gone ? { gone } : {}) });
         }
         await status({ story: null, error: message });
         await this.showFor(ended(), device);
@@ -887,7 +891,7 @@ export class DevicePanel implements ChannelAdapter {
         const go = (chat: string | undefined, gone?: string): void => {
           // Stop was pressed while they waited on a /new.
           const stopped = stops !== this.stops.get(device) ? new StoppedUnreadError(text) : undefined;
-          const refused = gone ?? stopped?.message;
+          const refused = gone ?? (stopped && MESSAGE_WORDS.unsent);
           const why = refused ?? ("refused" in taken ? taken.refused : undefined);
           this.said(device, `chat.send to ${refused ? `chat ${loggable(String(data["chat"]))}, refused` : `chat ${chat ?? "none yet"}`}: ${what}`);
           // Files that cannot go stop the words too: the owner's words are given back with why, rather than sent without them.

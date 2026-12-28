@@ -265,7 +265,7 @@ final class ChatController {
     taking?.invalidate()
     taking = Timer.scheduledTimer(withTimeInterval: Self.takeWithin, repeats: false) { [weak self] _ in
       MainActor.assumeIsolated {
-        self?.model.giveBack("KOS did not take that. It may be a KOS without the Mac window, or not reachable now; your words are back in the box.")
+        self?.model.giveBack()
       }
     }
   }

@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { QUEUED_STORY } from "@kos/shared";
+import { describe, expect, it, vi } from "vitest";
 
 import { asked, EMPTY, givenBack, givenBackAsk, isCommand, liftsStop, sent, shown, statused, storyParts, storyStep } from "./chat.js";
 
@@ -318,12 +319,48 @@ describe("a running reply in the side panel", () => {
   it("gives its place to the finished reply, with words waiting behind it too, and is never drawn twice", () => {
     let c = statused(running(), { ...about, story: "Once upon a time" });
     c = statused(sent(c, "and another"), taken("and another", "c1"));
-    c = statused(c, { ...about, said: "and another", story: "-# KOS is mid-turn and will take this in" });
+    c = statused(c, { ...about, said: "and another", story: QUEUED_STORY });
     c = shown(c, { conversation: "c1", title: "T", messages: [you("a story"), kos("Once upon a time.")] });
-    expect(c.stories.map((x) => x.said)).toEqual(["and another"]);
-    expect(c.working).toBe(true);
+    expect(c).toMatchObject({ stories: [], queued: ["and another"], working: true });
     c = statused(c, { ...about, story: null });
-    expect(c.stories.map((x) => x.said)).toEqual(["and another"]);
+    expect(c).toMatchObject({ stories: [], queued: ["and another"], working: true });
+  });
+
+  it("is not drawn again under its own answer by a last word on it, whatever waits behind it", () => {
+    let c = statused(running(), { ...about, story: "› Look at the page" });
+    c = statused(sent(c, "and another"), taken("and another", "c1"));
+    c = shown(c, { conversation: "c1", title: "T", messages: [you("a story"), { role: "steps", steps: [{ summary: "Look at the page" }] }, kos("Stopped.")] });
+    c = statused(c, { ...about, story: "› Look at the page (done)" });
+    expect(c.stories).toEqual([]);
+  });
+
+  it("marks words that wait behind it, until their own turn, and never as a story", () => {
+    const wait = { ...about, said: "and another", story: QUEUED_STORY };
+    let c = statused(sent(running(), "and another"), taken("and another", "c1"));
+    expect(c.queued).toEqual([]);
+    c = statused(statused(c, wait), wait);
+    expect(c).toMatchObject({ queued: ["and another"], stories: [], working: true });
+    expect(statused(c, { ...about, said: "and another", story: "Here" }).queued).toEqual([]);
+    expect(statused(c, { ...about, said: "and another", error: "Not sent", unread: "and another" })).toMatchObject({ queued: [], unsent: [{ words: "and another" }] });
+    expect(shown(c, { conversation: "c1", title: "T", messages: [you("a story"), you("and another")] }).queued).toEqual([]);
+    expect(givenBack(c).queued).toEqual([]);
+  });
+
+  it("keeps its clock when a second message comes, and starts another for that message's own turn", () => {
+    vi.useFakeTimers({ now: 1_000 });
+    try {
+      let c = running();
+      vi.setSystemTime(9_000);
+      c = statused(sent(c, "and another"), taken("and another", "c1"));
+      expect(c.taken).toEqual({ said: "a story", at: 1_000 });
+      const inChat = shown(c, { conversation: "c1", title: "T", messages: [you("a story")] });
+      expect(statused(inChat, taken("and another", "c1")).taken?.at).toBe(1_000);
+      vi.setSystemTime(12_000);
+      expect(shown(c, { conversation: "c1", title: "T", messages: [you("a story"), kos("Once.")] }).taken).toEqual({ said: "and another", at: 12_000 });
+      expect(statused(c, { ...about, story: null }).taken).toEqual({ said: "and another", at: 12_000 });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("stays behind when the panel moves to another chat", () => {

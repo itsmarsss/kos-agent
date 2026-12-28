@@ -153,7 +153,7 @@ extension RenderTests {
   @Test func theBoxWithHeardWords() throws {
     let phone = chatting()
     phone.chat.sayHeard(Self.four)
-    phone.chat.giveBack("The line to KOS dropped. Your words are back in the box.")
+    phone.chat.giveBack()
     try render("box-heard") { Tabbed { ChatScreen(phone: phone) } }
     // Auto counting down leaves the mark the waveform alone.
     phone.chat.show(
@@ -192,7 +192,7 @@ extension RenderTests {
     let phone = chatting()
     phone.chat.draft = Self.one
     phone.chat.link = .offline("KOS is not answering.")
-    phone.chat.giveBack("The line to KOS dropped. Your words are back in the box.")
+    phone.chat.giveBack()
     try render("box-offline") { Tabbed { ChatScreen(phone: phone) } }
     let empty = chatting()
     empty.voice.note = "Heard nothing."
@@ -203,7 +203,7 @@ extension RenderTests {
     defer { KOSType.scale = nil }
     let phone = chatting()
     phone.chat.sayHeard("Remind me to call the bike shop")
-    phone.chat.giveBack("Your words are back in the box.")
+    phone.chat.giveBack()
     let empty = chatting()
     for (name, scale) in [("large", 1.35), ("largest", 2.35)] {
       KOSType.scale = scale

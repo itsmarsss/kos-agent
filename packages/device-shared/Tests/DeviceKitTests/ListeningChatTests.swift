@@ -257,7 +257,7 @@ struct ListeningChatTests {
         chat.show(conversation: "a", title: "a", lines: [])
         voice.startHandsFree()
       }),
-      ("a send that failed", { chat, voice in chat.sayHeard("old words"); chat.giveBack("why") }),
+      ("a send that failed", { chat, voice in chat.sayHeard("old words"); chat.giveBack() }),
     ]
     for (name, set) in ways {
       let chat = ChatModel(), speech = FakeSpeech(), voice = VoiceModel(recognizer: speech, sleep: { _ in await Task.yield() })
@@ -323,7 +323,7 @@ struct ListeningChatTests {
       chat.join("make the chart", duringSession: false)
       if edited { chat.draft += " blue" }
       chat.sendDraft()
-      chat.giveBack("why")
+      chat.giveBack()
       #expect(chat.draftHeard && chat.draftTyped == edited)
     }
   }

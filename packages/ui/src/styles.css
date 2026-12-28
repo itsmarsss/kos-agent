@@ -2000,25 +2000,6 @@ body:has(.modal-wrap, .pal-wrap, .preview-wrap) .kos-toasts {
 }
 /* The owner's words in a tinted bubble with its corner toward them; KOS's
    as prose on the page, as the side panel draws them (docs/design.md, Chat). */
-/* The owner's message that never reached KOS: under its bubble, in the
-   danger tone, with Retry. */
-.chat-unsent {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 0.4rem;
-  margin: 0.3rem 0 0;
-  color: var(--danger);
-  font-size: var(--text-md);
-}
-.chat-unsent-mark { display: grid; place-items: center; flex: none; width: 1.1rem; height: 1.1rem; border-radius: 50%; background: var(--danger-dim); }
-/* Narrow, the words take the line and Edit and Retry go under them, at the right. */
-.chat-unsent { flex-wrap: wrap; }
-.chat-unsent-text { min-width: 0; flex: 0 1 auto; }
-@media (max-width: 640px) {
-  .chat-unsent-text { flex: 1 1 calc(100% - 1.6rem); }
-}
-
 .bubble--you {
   align-self: flex-end;
   background: color-mix(in srgb, var(--accent) 18%, var(--panel-2));
@@ -2026,8 +2007,6 @@ body:has(.modal-wrap, .pal-wrap, .preview-wrap) .kos-toasts {
   border-radius: var(--r-lg) var(--r-lg) var(--r-xs) var(--r-lg);
 }
 .bubble--kos { align-self: flex-start; padding: 0.1rem 0.15rem; background: none; }
-/* A reply still streaming may yet turn out to be a step's narration. */
-.bubble--kos.bubble--unsettled { color: var(--muted); }
 :root[data-theme="light"] .bubble--you { background: color-mix(in srgb, var(--accent) 9%, var(--panel)); }
 /* Kept darker than the token: the danger word on its 14% tint would fall under 4.5:1 on white. */
 :root[data-theme="light"] .btn--danger { color: color-mix(in srgb, var(--danger) 80%, black); }
@@ -3768,15 +3747,6 @@ li:hover .chats-more,
   color: var(--accent);
 }
 
-/* A message sent while a turn was running: taken, not yet answered. */
-/* Dimmed, because it has not been said yet, but not so far down that it
-   cannot be read. */
-.bubble.is-queued { opacity: 0.72; }
-.queued-mark {
-  display: block;
-  margin-top: 0.2rem;
-}
-
 /* Project drawer: what is in it, before what it is called. */
 
 .insp-table { width: 100%; border-collapse: collapse; font-size: var(--text-base); }
@@ -4625,12 +4595,9 @@ button.panel-row:hover .panel-row-main { color: var(--accent); }
 .queued-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
+  justify-content: flex-end;
   align-self: stretch;
   padding: 0.4rem 0.1rem 0.2rem;
-  color: var(--faint);
-  font-size: var(--text-sm);
 }
 
 /* A panel's foot is on the panel's own edges, as its rows, its strip and its head are: no inset of its own. */

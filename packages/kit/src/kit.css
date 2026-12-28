@@ -1462,6 +1462,19 @@ button.status-chip:focus-visible { outline: 2px solid var(--accent); outline-off
 .status-chip--needs, .status-chip--warn { color: var(--warn); }
 .status-chip--failed { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 30%, transparent); }
 
+/* —— what is said of a message the owner sent (MessageSaid): sizes held to MESSAGE_LOOK (shared chatpieces.ts) by MessageSaid.test.tsx ——
+   One word under the bubble, at its right edge. Edit and Retry take a finger's 44 to the left and up and down of small words. */
+.msg-word { display: flex; align-items: center; justify-content: flex-end; min-height: 16px; margin-top: 4px; color: var(--muted); font-size: var(--text-sm); line-height: 16px; }
+.msg-word-btn { all: unset; position: relative; min-width: 44px; text-align: right; color: var(--text); font-weight: 500; cursor: pointer; transition: opacity var(--hover); }
+.msg-word-btn::after { content: ""; position: absolute; inset: -14px 0; }
+.msg-word-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--r-xs); }
+.msg-word-btn:disabled { color: var(--faint); cursor: default; }
+/* A message KOS has yet to read, its word at full strength under it. */
+.msg-waits { opacity: 0.6; }
+/* One quiet line over the box, where the words typed start. */
+.box-line { margin: 0 0 6px; padding-inline: 13px; color: var(--muted); font-size: var(--text-sm); line-height: 16px; overflow-wrap: anywhere; }
+.box-line[data-lost] { color: var(--danger); }
+
 /* —— a chat's header (ChatHead): sizes held to CHAT_HEAD_LOOK (shared chatpieces.ts) by ChatHead.test.tsx —— */
 .chat-head { position: relative; z-index: 6; display: flex; align-items: center; flex: none; box-sizing: border-box; min-width: 0; height: 56px; padding: 0 4px 0 16px; border-bottom: 1px solid var(--line); background: var(--bg); }
 /* A menu or a back before the face stands where a button at the other end does. */

@@ -88,17 +88,17 @@ struct OnePlaceTests {
       ("refused, unnamed", { $0.send(); $0.model.status(taken: false, story: nil, error: "why") }, "a", "a"),
       ("failed", { $0.send(); $0.taken(); $0.refuse("a") }, "a", "a"),
       ("stopped unread", { $0.send(); $0.taken(); $0.refuse("a", unread: true) }, "a", "a"),
-      ("line dropped", { $0.send(); $0.model.giveBack("why") }, "a", "a"),
-      ("line dropped once taken", { $0.send(); $0.taken(); $0.model.giveBack("why") }, "way", "a"),
-      ("line dropped, taken late", { $0.send(); $0.model.giveBack("why"); $0.taken() }, "way", "a"),
-      ("line dropped, taken late and failed", { $0.send(); $0.model.giveBack("why"); $0.taken(); $0.refuse("a") }, "a", "a"),
-      ("line dropped, refused late", { $0.send(); $0.model.giveBack("why"); $0.refuse("a") }, "a", "a"),
-      ("line dropped, chat left, taken late", { $0.send(); $0.model.giveBack("why"); $0.show("b"); $0.taken("a") }, "way", "a"),
-      ("line dropped, gone late", { $0.send(); $0.model.giveBack("why"); $0.show("b"); $0.refuse("a", gone: true) }, "b", "b"),
+      ("line dropped", { $0.send(); $0.model.giveBack() }, "a", "a"),
+      ("line dropped once taken", { $0.send(); $0.taken(); $0.model.giveBack() }, "way", "a"),
+      ("line dropped, taken late", { $0.send(); $0.model.giveBack(); $0.taken() }, "way", "a"),
+      ("line dropped, taken late and failed", { $0.send(); $0.model.giveBack(); $0.taken(); $0.refuse("a") }, "a", "a"),
+      ("line dropped, refused late", { $0.send(); $0.model.giveBack(); $0.refuse("a") }, "a", "a"),
+      ("line dropped, chat left, taken late", { $0.send(); $0.model.giveBack(); $0.show("b"); $0.taken("a") }, "way", "a"),
+      ("line dropped, gone late", { $0.send(); $0.model.giveBack(); $0.show("b"); $0.refuse("a", gone: true) }, "b", "b"),
       ("chat left", { $0.send(); $0.show("b") }, "way", "a"),
       ("chat left, refused", { $0.send(); $0.show("b"); $0.refuse("a") }, "a", "a"),
       ("chat left, stopped unread", { $0.send(); $0.taken(); $0.show("b"); $0.refuse("a", unread: true) }, "a", "a"),
-      ("chat left, line dropped", { $0.send(); $0.show("b"); $0.model.giveBack("why") }, "a", "a"),
+      ("chat left, line dropped", { $0.send(); $0.show("b"); $0.model.giveBack() }, "a", "a"),
       ("chat gone", { $0.send(); $0.show("b"); $0.refuse("a", gone: true) }, "b", "b"),
       ("chat gone once taken", { $0.send(); $0.taken(); $0.show("b"); $0.refuse("a", gone: true) }, "b", "b"),
       ("chat gone, none shown", { $0.send(); $0.show(nil); $0.refuse("a", gone: true) }, "none", "none"),
@@ -117,7 +117,7 @@ struct OnePlaceTests {
       ("New chat, line dropped", { bench in
         bench.model.draft = Self.words
         bench.newChat()
-        bench.model.giveBack("why")
+        bench.model.giveBack()
       }, "a", "a"),
       ("New chat, another KOS", { bench in
         bench.model.draft = Self.words
@@ -188,7 +188,7 @@ struct OnePlaceTests {
       ("the last on its way as the line drops", { bench in
         bench.taken("a", Self.three[order[0]])
         bench.taken("a", Self.three[order[1]])
-        bench.model.giveBack("why")
+        bench.model.giveBack()
         bench.refuse("a", Self.three[order[0]])
         bench.refuse("a", Self.three[order[1]], unread: true)
       }, "\(given)\nMine"),
@@ -242,7 +242,7 @@ struct OnePlaceTests {
       bench.model.say("one")
       bench.model.say("two")
       bench.model.draft = "Mine"
-      bench.model.giveBack("late")
+      bench.model.giveBack()
       #expect(bench.model.draft == "one\ntwo\nMine")
       way.walk(bench)
       #expect(bench.model.draft == way.box && bench.model.sending + bench.model.sentElsewhere == way.way, "\(way.name)")
@@ -251,7 +251,7 @@ struct OnePlaceTests {
     // Heard words that leave take their mark with them.
     let bench = Bench()
     bench.model.sayHeard("one")
-    bench.model.giveBack("late")
+    bench.model.giveBack()
     #expect(bench.model.draftHeard && bench.model.draft == "one")
     bench.taken("a", "one")
     #expect(bench.model.draft.isEmpty && !bench.model.draftHeard && !bench.model.draftTyped)
@@ -261,10 +261,10 @@ struct OnePlaceTests {
   @Test func theSameWordsAgainAreAnotherMessage() {
     let ways: [(name: String, walk: (Bench) -> Void, box: String, way: [String])] = [
       ("the chat drawn again", { $0.model.say("yes"); $0.show("a", said: ["yes"]) }, "", ["yes"]),
-      ("and the line dropped", { $0.model.say("yes"); $0.show("a", said: ["yes"]); $0.model.giveBack("why") }, "yes", []),
+      ("and the line dropped", { $0.model.say("yes"); $0.show("a", said: ["yes"]); $0.model.giveBack() }, "yes", []),
       ("and refused once taken", { $0.model.say("yes"); $0.taken("a", "yes"); $0.show("a", said: ["yes"]); $0.refuse("a", "yes") }, "yes", []),
-      ("there", { $0.model.say("yes"); $0.show("a", said: ["yes", "yes"]); $0.model.giveBack("why") }, "", []),
-      ("two, one of them there", { $0.model.say("yes"); $0.model.say("yes"); $0.show("a", said: ["yes", "yes"]); $0.model.giveBack("why") }, "yes", []),
+      ("there", { $0.model.say("yes"); $0.show("a", said: ["yes", "yes"]); $0.model.giveBack() }, "", []),
+      ("two, one of them there", { $0.model.say("yes"); $0.model.say("yes"); $0.show("a", said: ["yes", "yes"]); $0.model.giveBack() }, "yes", []),
       ("two, and drawn again with one there", { bench in
         for _ in 0..<2 { bench.model.say("yes") }
         for _ in 0..<2 { bench.show("a", said: ["yes", "yes"]) }
@@ -272,9 +272,9 @@ struct OnePlaceTests {
       ("two, both taken", { bench in
         for _ in 0..<2 { bench.model.say("yes") }
         for _ in 0..<2 { bench.taken("a", "yes") }
-        bench.model.giveBack("why")
+        bench.model.giveBack()
       }, "", ["yes", "yes"]),
-      ("the chat left and back", { $0.model.say("yes"); $0.show("b", said: ["yes"]); $0.show("a", said: ["yes"]); $0.model.giveBack("why") }, "yes", []),
+      ("the chat left and back", { $0.model.say("yes"); $0.show("b", said: ["yes"]); $0.show("a", said: ["yes"]); $0.model.giveBack() }, "yes", []),
       ("the chat left and back, refused once taken", { bench in
         bench.model.say("yes")
         bench.taken("a", "yes")
@@ -282,14 +282,14 @@ struct OnePlaceTests {
         bench.show("a", said: ["yes"])
         bench.refuse("a", "yes")
       }, "yes", []),
-      ("there once the chat was left", { $0.model.say("yes"); $0.show("b"); $0.show("a", said: ["yes", "yes"]); $0.model.giveBack("why") }, "", []),
-      ("given back, the chat drawn again", { $0.model.say("yes"); $0.model.giveBack("why"); $0.show("a", said: ["yes"]) }, "yes", []),
-      ("given back, and there after all", { $0.model.say("yes"); $0.model.giveBack("why"); $0.show("a", said: ["yes", "yes"]) }, "", []),
+      ("there once the chat was left", { $0.model.say("yes"); $0.show("b"); $0.show("a", said: ["yes", "yes"]); $0.model.giveBack() }, "", []),
+      ("given back, the chat drawn again", { $0.model.say("yes"); $0.model.giveBack(); $0.show("a", said: ["yes"]) }, "yes", []),
+      ("given back, and there after all", { $0.model.say("yes"); $0.model.giveBack(); $0.show("a", said: ["yes", "yes"]) }, "", []),
       ("the older line gone from sight since", { bench in
         bench.model.say("yes")
         bench.show("a")
         bench.show("a", said: ["yes"])
-        bench.model.giveBack("why")
+        bench.model.giveBack()
       }, "", []),
     ]
     for way in ways {
@@ -310,7 +310,7 @@ struct OnePlaceTests {
       model.say("yes")
       if taken { model.status(taken: true, story: nil, error: nil, said: "yes", conversation: "a") }
       model.show(conversation: "a", title: "T", lines: [.you("yes", files: [])], takesChat: true)
-      model.giveBack("why")
+      model.giveBack()
       #expect(model.draft == (taken ? "" : "yes") && model.sending.isEmpty)
     }
   }
@@ -341,11 +341,11 @@ struct OnePlaceTests {
       let model = ChatModel()
       show(model, [("yes", 5)], answered: false)
       model.say("yes")
-      if givenBack { model.giveBack("why") }
+      if givenBack { model.giveBack() }
       show(model, [("yes", 5)], answered: false)
       try tell(model, since: 4000)
       #expect(model.working)
-      if !givenBack { model.giveBack("why") }
+      if !givenBack { model.giveBack() }
       #expect(model.draft == "yes" && model.sending.isEmpty)
       // A turn begun after that line is on another, which may be this one.
       try tell(model, since: 6000)
@@ -358,7 +358,7 @@ struct OnePlaceTests {
     let model = ChatModel()
     show(model, [("yes", 5)], answered: false)
     model.say("yes")
-    model.giveBack("why")
+    model.giveBack()
     model.status(taken: false, story: .some(nil), error: nil, said: "yes", conversation: "a")
     #expect(model.draft == "yes" && model.sending.isEmpty)
     show(model, [("yes", 5)])

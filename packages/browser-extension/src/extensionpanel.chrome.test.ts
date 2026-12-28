@@ -2,6 +2,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { MESSAGE_LOOK, QUEUED_STORY } from "@kos/shared";
 import { READY, base, call, devtools, events, forgotten, hostRaw, keys, lines, openPage, popup, rawKey, site, startExtension, stopExtension, unpaired, until, workerSession, workerTarget } from "../test/extensionrig.js";
 
 /**
@@ -152,12 +153,22 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
     expect(await call("chat.status", { chat: "chrome:owner", conversation: "chrome:owner", held: false })).toMatchObject({ ok: true });
     for (let i = 0; i < 50 && !(await devtools.evaluate(panel, `!!${foot}?.querySelector('.live-dots')`)); i++) await until(() => false, 100);
     expect(await devtools.evaluate(panel, `${foot}?.innerText ?? ''`)).toMatch(/^Working\s*\d+s$/);
-    // Words queued behind it, taken once it is done: the next turn counts from its own start.
+    // Words queued behind it leave its clock alone; the next turn counts from its own start.
     const elapsed = async (): Promise<number> => Number(/(\d+)s$/.exec(String(await devtools.evaluate(panel, `${foot}?.innerText ?? ''`)))?.[1] ?? -1);
     for (let i = 0; i < 50 && (await elapsed()) < 2; i++) await until(() => false, 100);
     expect(await elapsed()).toBeGreaterThanOrEqual(2);
     expect(await call("chat.status", { conversation: "chrome:owner", taken: true, said: "And the shipping?" })).toMatchObject({ ok: true });
     await until(() => false, 200);
+    expect(await elapsed()).toBeGreaterThanOrEqual(2);
+    // Said under them, dim only while they wait.
+    const queued = (): Promise<unknown> => devtools.evaluate(panel, "(() => { const b = [...document.querySelectorAll('.msg--you')].at(-1); return [b.nextElementSibling?.textContent ?? '', Number(getComputedStyle(b).opacity)]; })()");
+    expect(await queued()).toEqual(["", 1]);
+    expect(await call("chat.status", { conversation: "chrome:owner", said: "And the shipping?", story: QUEUED_STORY })).toMatchObject({ ok: true });
+    for (let i = 0; i < 50 && (await queued() as string[])[0] === ""; i++) await until(() => false, 50);
+    expect(await queued()).toEqual(["Queued", MESSAGE_LOOK.dim]);
+    expect(await text()).not.toContain("mid-turn");
+    expect(await call("chat.status", { conversation: "chrome:owner", said: "Summarize this page", story: null })).toMatchObject({ ok: true });
+    for (let i = 0; i < 50 && (await elapsed()) >= 2; i++) await until(() => false, 50);
     expect(await elapsed()).toBeLessThan(2);
     expect(await call("chat.status", { conversation: "chrome:owner", story: null })).toMatchObject({ ok: true });
     for (let i = 0; i < 50 && (await devtools.evaluate(panel, `!!${foot}`)); i++) await until(() => false, 100);
@@ -388,7 +399,7 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
     // Said where "Not sent" is said, under the box: a notice, not an error.
     await shown(".voice-note");
     expect(await devtools.evaluate(panel, "document.querySelector('.voice-note').innerText.trim()")).toBe("Heard. Hand back to continue.");
-    expect(await devtools.evaluate(panel, "document.querySelector('.panel-error')?.innerText ?? ''")).toBe("");
+    expect(await devtools.evaluate(panel, "document.querySelector('.panel-line')?.innerText ?? ''")).toBe("");
     await shoot("heard-held");
     await until(() => false, 600);
     expect(count("session.resumed")).toBe(back);
@@ -940,7 +951,7 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
     await status({ chat: "garden", said: "water the plants", taken: true });
     await show("kitchen");
     await status({ chat: "garden", said: "water the plants", error: "The model failed." });
-    const NOTE = "document.querySelector('.panel-error')";
+    const NOTE = "document.querySelector('.panel-line')";
     await settles(`${NOTE}?.innerText`, "The model failed. Kept in The garden's watering and planting plan for spring.", "why and where");
     await shooting(panel)("kept-in-320", 320);
     await devtools.send("Emulation.setDeviceMetricsOverride", { width: 320, height: 520, deviceScaleFactor: 1, mobile: false }, panel);
@@ -1326,7 +1337,7 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
     for (let i = 0; i < 100 && !(await devtools.evaluate(panel, "!!document.querySelector('.working--held')")); i++) await until(() => false, 50);
     await tell("__tabs.hold");
     await type("the mug on the left");
-    const said = (): Promise<unknown> => devtools.evaluate(panel, "document.querySelector('.panel-error')?.innerText ?? ''");
+    const said = (): Promise<unknown> => devtools.evaluate(panel, "document.querySelector('.panel-line')?.innerText ?? ''");
     for (let i = 0; i < 100 && !(await said()); i++) await until(() => false, 50);
     expect(await said()).toBe("Your words have not gone yet, so KOS is still paused. Hand back to go on without them.");
     expect(names().slice(from)).toEqual(["session.paused"]);
@@ -1349,7 +1360,7 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
     );
     await until(() => events.some((e) => e.name === "chat.send" && e.data["text"] === "are you there"));
     await until(() => false, 13_000);
-    expect(await devtools.evaluate(first, "document.querySelector('.panel-error')?.innerText ?? ''")).toContain("KOS did not take that");
+    expect(await devtools.evaluate(first, "document.querySelector('.panel-line')?.innerText ?? ''")).toBe("Not sent");
     expect(await devtools.evaluate(first, "document.querySelector('textarea').value")).toBe("are you there");
     expect(await devtools.evaluate(second, "document.body.innerText")).toContain("This KOS cannot talk here yet");
   }, 40_000);

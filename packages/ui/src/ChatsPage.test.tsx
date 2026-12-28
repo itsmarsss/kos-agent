@@ -413,6 +413,7 @@ describe("words the owner said or typed", () => {
 describe("words a Stop took before KOS read them", () => {
   it("come back to the box as they stood, ahead of what was typed since, never dropped", async () => {
     serve(() => ({ events: [] }));
+    const told = vi.spyOn(api, "tookBack").mockResolvedValue({ ok: true });
     let takeBack: (err: Error) => void = () => undefined;
     const sent = vi
       .spyOn(api, "message")
@@ -431,9 +432,14 @@ describe("words a Stop took before KOS read them", () => {
     await waitFor(() => expect(sent).toHaveBeenCalledTimes(2));
     say("and a window", false);
     // Stop: KOS hands the waiting words back, as edited in their row while they waited.
-    await act(async () => takeBack(new UnreadError("Not sent: Stop was pressed before KOS read this.", "use the Visa on file")));
+    await act(async () => takeBack(new UnreadError("Not sent: Stop was pressed before KOS read this.", "use the Visa on file", "b1")));
     await waitFor(() => expect(box.value).toBe("use the Visa on file\nand a window"));
     expect(sent).toHaveBeenCalledTimes(2);
+    // KOS hears they are in the box, so it writes no note of them. Said once, until the owner types.
+    expect(told).toHaveBeenCalledWith("b1");
+    expect(screen.getAllByText(/Not sent/).map((e) => [e.className, e.textContent])).toEqual([["box-line", "Not sent"]]);
+    say(`${box.value} seat`, false);
+    expect(screen.queryByText("Not sent")).toBeNull();
   });
 
   it("come back to the box when they were sent by Retry, which has no bubble under a running turn", async () => {

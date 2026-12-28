@@ -430,6 +430,21 @@ describe("telling the turn's story on a surface with a presence", () => {
     expect(adapter.completed).toEqual([{ text: "failed: Not sent: Stop was pressed before KOS read this." }]);
   });
 
+  it("says those words are back only once their surface has them", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const tookBack = vi.fn();
+    const adapter = new InMemoryAdapter();
+    adapter.withPresence = true;
+    const runtime = new ChannelRuntime({ adapter, tookBack, handleTurn: async () => { throw new StoppedUnreadError("and another thing", false, "b1"); } });
+    await runtime.start();
+    const acknowledge = adapter.acknowledge.bind(adapter);
+    vi.spyOn(adapter, "acknowledge").mockImplementationOnce(async () => ({ ...(await acknowledge())!, fail: async () => { throw new Error("the line is down"); } }));
+    await adapter.receive({ channel: "memory", senderId: "u1", text: "and another thing" });
+    expect(tookBack).not.toHaveBeenCalled();
+    await adapter.receive({ channel: "memory", senderId: "u1", text: "and another thing" });
+    expect(tookBack).toHaveBeenCalledWith("b1");
+  });
+
   it("shows nothing for a turn that takes no step", async () => {
     const adapter = new InMemoryAdapter();
     adapter.withPresence = true;

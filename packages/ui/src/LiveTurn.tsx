@@ -147,7 +147,7 @@ export function LiveTurn({
       {answering && (
         // The reply as it is written, in the shape it will keep once it lands. Muted until the turn ends: words
         // a step follows are that step's narration, and move up to the steps rather than stay the reply.
-        <div className={`bubble bubble--kos${live.ended ? "" : " bubble--unsettled"}`}>
+        <div className="bubble bubble--kos">
           <Markdown text={live.text} />
         </div>
       )}

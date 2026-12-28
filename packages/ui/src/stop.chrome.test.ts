@@ -271,5 +271,6 @@ describe.skipIf(!CHROME)("Stop on the dashboard's chat, in a real Chrome", () =>
     // One turn, the stopped one: the queued words began none, and nothing was sent for them again.
     expect(await value<{ turns: number; queued: number }>(`({ turns: window.kos.turns, queued: window.kos.queued })`)).toEqual({ turns: 1, queued: 1 });
     expect(await value<string>(`${box}.value`)).toBe("use the Visa\nand a window");
+    expect(await value<string[]>(`[...document.querySelectorAll(".box-line")].map((e) => e.textContent)`)).toEqual(["Not sent"]);
   }, 60_000);
 });

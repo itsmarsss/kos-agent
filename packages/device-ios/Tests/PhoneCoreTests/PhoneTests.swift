@@ -136,7 +136,7 @@ struct PhoneTests {
     try await until("the wait for KOS to take the words") { rig.sleeps.pending == [.seconds(12)] }
     rig.sleeps.fire()
     try await until("the words given back") { rig.phone.chat.draft == "hello?" }
-    #expect(rig.phone.chat.error?.contains("did not take") == true)
+    #expect(rig.phone.chat.error == MessageSaid.Words.unsent)
   }
 
   @Test func wordsKOSTakesStayAndTheTurnStreamsToItsAnswer() async throws {
@@ -433,7 +433,7 @@ struct PhoneTests {
     #expect(rig.phone.chat.sending == ["forward the invoice"])
     rig.line.onStatus?(.offline("KOS is not answering."))
     #expect(rig.phone.chat.draft.isEmpty && rig.phone.chat.sending.isEmpty)
-    #expect(rig.phone.chat.error == "The line to KOS dropped.")
+    #expect(rig.phone.chat.error == nil)
   }
 
   @Test func aStoreThatRefusesIsSaid() {

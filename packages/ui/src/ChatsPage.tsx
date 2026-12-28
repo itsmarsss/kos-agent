@@ -14,8 +14,8 @@ import {
 import { createPortal } from "react-dom";
 
 import { AnimatePresence, LayoutGroup, m } from "motion/react";
-import { CHAT_HEAD_WORDS, fileRef, runningTail, timeWords, stepMechanics, summarizeAction, timeMarks, TRUSTED_AGAIN, type UndoTurn } from "@kos/shared";
-import { announce, backIn, BrowserRecognizer, dictated, browserSpeech, ChatFlags, ChatHeadButton, COMPOSER_ROWS, type Crumb, fromFoot, GrowMore, heldItems, HEARD_MARK_ID, type HeardMark, HoldMore, keptInChat, Menu, MenuFacts, type MenuItem, MessageBox, micAccess, NavIcon, NotFound, type OverflowItem, PageBar, type PageStatus, rise, showAt, showWaiting, stoppingWords, toast, TranscriptLoading, Unconfirmed, type Recognizer, useAutoGrow, useBoxVoice, useGrowing, useHeardBox, wordsIn, newDrafts, useHeldMenu, VoiceNote, useSheetDrag, useSheetMode, useStopping, Waiting } from "@kos/kit";
+import { CHAT_HEAD_WORDS, fileRef, MESSAGE_WORDS, runningTail, timeWords, stepMechanics, summarizeAction, timeMarks, TRUSTED_AGAIN, type UndoTurn } from "@kos/shared";
+import { announce, backIn, BoxLine, BrowserRecognizer, dictated, browserSpeech, ChatFlags, ChatHeadButton, COMPOSER_ROWS, type Crumb, fromFoot, GrowMore, heldItems, HEARD_MARK_ID, type HeardMark, HoldMore, keptInChat, Menu, MenuFacts, type MenuItem, MessageBox, MessageWord, micAccess, NavIcon, NotFound, type OverflowItem, PageBar, type PageStatus, rise, showAt, showWaiting, stoppingWords, toast, TranscriptLoading, Unconfirmed, type Recognizer, useAutoGrow, useBoxVoice, useGrowing, useHeardBox, wordsIn, newDrafts, useHeldMenu, VoiceNote, useSheetDrag, useSheetMode, useStopping, Waiting } from "@kos/kit";
 import { keep, peek } from "./resource.js";
 import { voiceConsent } from "./voiceconsent.js";
 import { ArchiveIcon, type BlockActions, Chips, Field, MessageTime, SearchField, SheetFoot, When, Timed, TimeLine, card, ChevronLeft, CloseIcon, ComposeIcon, CopyIcon, Count, ease, EditIcon, EmptyState, Face, faceLookOf, ForkIcon, HashIcon, IconButton, KOS_SEED, listItem, Markdown, MentionNames, moodOf, MoreIcon, PanelIcon, RefChip, spring, stagger, StatusDot, useFocusTrap, useKosLook, useOverlayScroll, WorkingDots, WrenchIcon } from "@kos/kit";
@@ -76,12 +76,11 @@ import { MessageEditor } from "./MessageActions.js";
 import { MessageTurn, type TurnAction } from "./MessageTurn.js";
 import { UndoSheet } from "./UndoSheet.js";
 import { undoAnchors } from "./undoAnchors.js";
-import { UnsentNote } from "./UnsentNote.js";
 import { EarlierButton, JumpToLatest, useAwayFromLatest } from "./ThreadEnds.js";
 import { useBackCloses } from "./backcloses.js";
 import { useKeptScroll } from "./scrollmemory.js";
 import { usePhoneStack } from "./phonestack.js";
-import { useReach } from "./reach.js";
+import { Unreached, useReach } from "./reach.js";
 import { useStable } from "./stable.js";
 
 import {
@@ -402,6 +401,8 @@ export function ChatsPage({
   // therefore thrown away by the reload after sending: /help printed nothing
   // at all, and /clear emptied the chat without saying it had.
   const [notes, setNotes] = useState<{ id: number; text: string }[]>([]);
+  /** The one line over the box, until the owner types, sends or leaves the chat. */
+  const [boxLine, setBoxLine] = useState<string>();
   const [pending, setPending] = useState<PendingMessage[]>([]);
   /**
    * Sent while a turn was running here, until the server answers for it. The
@@ -820,7 +821,10 @@ export function ChatsPage({
   const justEnded = Boolean(live?.ended);
 
   // Notes belong to the conversation that produced them.
-  useEffect(() => setNotes([]), [activeId]);
+  useEffect(() => {
+    setNotes([]);
+    setBoxLine(undefined);
+  }, [activeId]);
 
   // Work that outlives the turn that started it: a dispatched agent
   // finishing, say. Shown where a command's answer is shown rather than
@@ -1282,6 +1286,7 @@ export function ChatsPage({
     // looking unsent, until the answer came back.
     // A command is not part of the conversation, so it gets no bubble: one
     // appeared and was taken away again by the reload a moment later.
+    setBoxLine(undefined);
     const looksLikeCommand = !heard && /^\/\S/.test(text) && files.length === 0;
     /*
      * Not blocked while a turn runs: the turn hears it at its next step, or
@@ -1394,23 +1399,28 @@ export function ChatsPage({
       // Its words and files are kept with it, for Retry or Edit, and not put back in the composer as well:
       // in both places, Send and Retry sent it twice. With another chat in sight there is no bubble to see: they are in
       // their chat's box, or in this one's where theirs is gone, and the page says so.
+      // Words a Stop took are not sent as they were: they are in the box, whether a turn was seen to run or not.
       const seen = target === activeIdRef.current;
-      const home = unsentHome({ reached: !unsent, command: looksLikeCommand, midTurn: aside !== null, seen });
+      const stopped = err instanceof UnreadError;
+      const home = unsentHome({ reached: !unsent, command: looksLikeCommand, midTurn: aside !== null || stopped, seen });
       if (home === "bubble") {
-        const kept: ChatEvent = { ...bubble, unsent: msg };
+        const kept: ChatEvent = { ...bubble, unsent: true };
         chatUnsent.set(target, new Map([...(chatUnsent.get(target) ?? []), [kept, { text, files, ...(heard ? { heard } : {}), ...(typedOn ? { byHand: true } : {}) }]]));
       }
       setEvents((e) => e.filter((x) => x !== bubble));
-      // A command or an aside has no bubble to hold why it did not go: a note in the thread, kept until put away.
-      if (seen && (looksLikeCommand || aside)) setNotes((n) => [...n, { id: Date.now(), text: msg }]);
+      // Once: under the bubble, or over the box where the words are back in it. KOS's own words of an error are said there too, as the owner may mend it.
+      const quiet = stopped || err instanceof Unreached;
+      const line = quiet ? MESSAGE_WORDS.unsent : msg;
+      if (seen && unsent && !(quiet && home === "bubble")) setBoxLine(line);
       if (home === "composer") {
         // Taken by a Stop while it waited: back as it stood, an edit made to its row kept.
-        const words = err instanceof UnreadError ? err.words : text;
+        const words = stopped ? err.words : text;
         const theirs = chatsRef.current.find((c) => c.id === target);
         const to = theirs || seen ? target : (activeIdRef.current ?? target);
         box.put(backIn(box.now(to), [{ words, ...(heard ? { mark: heard } : {}), ...(typedOn || words !== text ? { byHand: true } : {}) }]), to);
         attachments.restore(files, to);
-        if (!seen) onNotice(theirs ? keptInChat(theirs.title, msg) : msg);
+        if (stopped && err.back) void api.tookBack(err.back).catch(() => undefined);
+        if (!seen) onNotice(theirs ? keptInChat(theirs.title, line) : line);
       }
     } finally {
       if (aside) setAsides((a) => a.filter((x) => x !== aside));
@@ -1425,7 +1435,7 @@ export function ChatsPage({
    */
   const queuedError = (err: unknown): void => {
     const msg = err instanceof Error ? err.message : String(err);
-    setNotes((n) => [...n, { id: Date.now(), text: msg }]);
+    setBoxLine(msg);
     if (activeIdRef.current) void reloadPending(activeIdRef.current);
   };
 
@@ -1521,7 +1531,7 @@ export function ChatsPage({
     if (!activeId || !stopFlag.press()) return;
     const failed = (text: string): void => {
       stopFlag.clear();
-      setNotes((n) => [...n, { id: Date.now(), text }]);
+      setBoxLine(text);
     };
     void api
       .stopConversation(activeId)
@@ -1753,8 +1763,8 @@ export function ChatsPage({
     return (
       <Fragment key={i}>
         {said}
-        <UnsentNote
-          reason={e.unsent}
+        <MessageWord
+          state="unsent"
           down={reach.down}
           onRetry={() => {
             // Sent again from the bubble, which the send draws anew; the composer is left as it is.
@@ -2903,9 +2913,6 @@ export function ChatsPage({
                     the running turn, not on any one of them. */}
                 {pending.length > 0 && running && (
                   <div className="queued-head">
-                    <span>
-                      {pending.length} waiting on the turn in progress
-                    </span>
                     <button
                       type="button"
                       className="btn btn--sm"
@@ -2962,16 +2969,13 @@ export function ChatsPage({
                       </div>
                     ) : (
                       <>
-                        <div className="bubble bubble--you is-queued">
-                          {p.text}
-                          <span className="label queued-mark">queued</span>
-                        </div>
+                        <div className="bubble bubble--you msg-waits">{p.text}</div>
                         {/* Where it came from, as it will read once sent: a
                             message waiting from Discord is one here too. */}
                         {p.origin && <OriginLine origin={p.origin} linkFor={roomLink} />}
                         {/* What came with it, by name: the files are kept when the turn runs. */}
                         {p.attachments.length > 0 && <AttachmentStrip items={p.attachments} />}
-                        <div className="queued-actions">
+                        <MessageWord state="queued">
                           <IconButton
 
                             label="Edit before it runs"
@@ -3003,7 +3007,7 @@ export function ChatsPage({
                                 from the icons beside it. */}
                             <CloseIcon size={15} title="" />
                           </IconButton>
-                        </div>
+                        </MessageWord>
                       </>
                     )}
                   </m.div>
@@ -3013,11 +3017,9 @@ export function ChatsPage({
                 {activeId !== undefined &&
                   waitingAsides(asides, activeId, live).map((a) => (
                     <m.div className="queued" key={`aside-${a.key}`} layout variants={listItem} initial="hidden" animate="show" exit="exit" transition={ease}>
-                      <div className="bubble bubble--you is-queued">
-                        {a.text}
-                        <span className="label queued-mark">queued</span>
-                      </div>
+                      <div className="bubble bubble--you msg-waits">{a.text}</div>
                       {a.attachments.length > 0 && <AttachmentStrip items={a.attachments} />}
+                      <MessageWord state="queued" />
                     </m.div>
                   ))}
                 </AnimatePresence>
@@ -3037,6 +3039,7 @@ export function ChatsPage({
                 className={`chats-composer composer ${drop.over ? "is-over" : ""}`}
                 {...drop.handlers}
               >
+                {boxLine && <BoxLine>{boxLine}</BoxLine>}
                 <MessageBox
                   list={<AutocompleteMenu suggestions={mic.covers ? [] : suggestions} cursor={acCursor} onPick={choose} />}
                   over={
@@ -3091,6 +3094,7 @@ export function ChatsPage({
                       placeholder={hint}
                       onChange={(e) => {
                         mic.machine?.clearNote();
+                        setBoxLine(undefined);
                         setDraft(e.target.value);
                         syncTrigger();
                       }}

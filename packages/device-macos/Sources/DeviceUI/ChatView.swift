@@ -60,7 +60,7 @@ public struct ChatView: View {
       }
       thread
       if let error = model.error, !refusedForPause {
-        Text(error).font(.kos(.detail)).foregroundStyle(Theme.danger)
+        BoxLine(error, lost: model.wordsLost)
           .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.bottom, 6)
       }
       if model.pausedHere { pausedLine }
@@ -621,8 +621,8 @@ private struct ItemView: View, Equatable {
         if let from = notice.from { Text(from).font(.kos(.tiny, .semibold)).foregroundStyle(Theme.violet) }
         ChatMarkdown(notice.text)
       }
-    case .sending(_, let text):
-      Bubble(text: text, files: []).opacity(0.6)
+    case .sending(_, let text, let queued):
+      SentBubble(text: text, queued: queued)
     case .story(_, let story):
       // A turn on the go: its steps so far, live, and what KOS is saying after them.
       let told = ChatModel.read(story.text)

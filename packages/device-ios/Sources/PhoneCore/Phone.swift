@@ -253,9 +253,7 @@ public final class Phone: ObservableObject {
     if online && !wasOnline { opened() }
     // Words on their way when the line dropped were never taken: they go back to the owner.
     if !online && wasOnline { board.dashboard.reset() }
-    if !online && wasOnline && !chat.unsettled.isEmpty {
-      chat.giveBack(chat.sentFromHere ? "The line to KOS dropped. Your words are back in the box." : "The line to KOS dropped.")
-    }
+    if !online && wasOnline && !chat.unsettled.isEmpty { chat.giveBack() }
   }
 
   /// Shown the chat, the chats and the glance, and told when KOS does not show it.
@@ -568,7 +566,7 @@ public final class Phone: ObservableObject {
     taking = Task { [weak self] in
       await sleep(within)
       guard !Task.isCancelled else { return }
-      self?.chat.giveBack("KOS did not take that. It may not be reachable now; your words are back in the box.")
+      self?.chat.giveBack()
     }
   }
 

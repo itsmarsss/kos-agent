@@ -1,4 +1,4 @@
-import type { TaintSource } from "@kos/shared";
+import { QUEUED_STORY, type TaintSource } from "@kos/shared";
 
 import { runAgent, type Inference } from "../agent/loop.js";
 import type { MessageRoom, Quote } from "../models/types.js";
@@ -162,6 +162,8 @@ export interface ChannelRuntimeOptions {
   pictureOf?: (frameId: number) => string | undefined;
   /** Whether a turn is already running or queued where this message is going, so the surface can say "queued". */
   isBusy?: (ctx: TurnWatch) => boolean;
+  /** Told that words a Stop took are kept for the box they came from. */
+  tookBack?: (id: string) => void;
   /**
    * Secret values out of text, both ways: what a sender pasted, before the
    * turn or the story matches on it, and every word sent back to the surface.
@@ -210,6 +212,7 @@ export class ChannelRuntime {
   private readonly watchTurn: ChannelRuntimeOptions["watchTurn"];
   private readonly narrateEveryMs: number;
   private readonly isBusy: ChannelRuntimeOptions["isBusy"];
+  private readonly tookBack: ChannelRuntimeOptions["tookBack"];
   private readonly tickEveryMs: number;
   private readonly isAuto: ChannelRuntimeOptions["isAuto"];
   private readonly answeredBy: ChannelRuntimeOptions["answeredBy"];
@@ -230,6 +233,7 @@ export class ChannelRuntime {
     this.watchTurn = options.watchTurn;
     this.narrateEveryMs = options.narrateEveryMs ?? NARRATE_EVERY_MS;
     this.isBusy = options.isBusy;
+    this.tookBack = options.tookBack;
     this.tickEveryMs = options.tickEveryMs ?? TICK_EVERY_MS;
     this.isAuto = options.isAuto;
     this.answeredBy = options.answeredBy;
@@ -443,7 +447,7 @@ export class ChannelRuntime {
     // waits is not a message that was missed.
     const queued = !!presence && (this.isBusy?.(watch) ?? false);
     if (presence && queued) {
-      await presence.update("-# KOS is mid-turn and will take this in").catch(() => undefined);
+      await presence.update(QUEUED_STORY).catch(() => undefined);
     }
     const story = presence ? this.narrate(presence, watch, queued) : undefined;
     const guest = msg.guest ? { guest: msg.guest } : {};
@@ -522,6 +526,7 @@ export class ChannelRuntime {
           // Words a Stop took, or a chat deleted under them, go back as they stood, for a surface with a box to put them in.
           const words = err instanceof StoppedUnreadError || err instanceof BindingGoneError ? err.words : undefined;
           await presence.fail(this.scrub(said), words === undefined ? undefined : this.scrub(words), err instanceof BindingGoneError);
+          if (err instanceof StoppedUnreadError && err.back) this.tookBack?.(err.back);
         } else {
           await this.adapter.send(msg.senderId, { text: this.scrub(said) });
         }

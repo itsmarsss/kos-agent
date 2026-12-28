@@ -1021,7 +1021,7 @@ describe("a Chrome's side panel", () => {
     await presence.fail("Not sent: Stop was pressed before KOS read this.", "use the Visa on file");
     const told = chrome.calls.slice(before);
     expect(told.map((c) => c.method)).toEqual(["chat.status"]);
-    expect(told[0]!.params).toMatchObject({ chat: "chrome:owner", said: "use the Visa", unread: "use the Visa on file", error: "Not sent: Stop was pressed before KOS read this." });
+    expect(told[0]!.params).toMatchObject({ chat: "chrome:owner", said: "use the Visa", unread: "use the Visa on file", error: "Not sent" });
     // No `story: null`: the turn that was stopped says its own end.
     expect(told[0]!.params).not.toHaveProperty("story");
     // A turn that failed is another thing: ended, and the chat shown as it stands.

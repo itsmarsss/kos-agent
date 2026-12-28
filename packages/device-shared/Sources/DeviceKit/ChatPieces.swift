@@ -57,6 +57,48 @@ public struct Bubble: View {
   }
 }
 
+/// Words of the owner's on their way: as they will stand, and, while they wait behind a running turn, dim with the one
+/// word under them, as `MessageWord` draws it on the web.
+public struct SentBubble: View {
+  let text: String
+  let files: [String]
+  let row: MessageSaid.Row
+
+  public init(text: String, files: [String] = [], queued: Bool) {
+    self.text = text
+    self.files = files
+    row = MessageSaid.row(queued ? .queued : .going)
+  }
+
+  public var body: some View {
+    VStack(alignment: .trailing, spacing: MessageSaid.Look.gap) {
+      Bubble(text: text, files: files).opacity(row.dim ? MessageSaid.Look.dim : 1)
+      if let word = row.word {
+        Text(word).font(.kos(.detail)).foregroundStyle(Theme.muted).frame(minHeight: MessageSaid.Look.height)
+      }
+    }
+  }
+}
+
+/// One quiet line over the box, gone as the owner types: that the words are back in it, or what KOS said of an error.
+/// In the danger tone only where words are gone.
+public struct BoxLine: View {
+  let words: String
+  let lost: Bool
+
+  public init(_ words: String, lost: Bool = false) {
+    self.words = words
+    self.lost = lost
+  }
+
+  public var body: some View {
+    Text(words)
+      .font(.kos(.detail))
+      .foregroundStyle(lost ? Theme.danger : Theme.muted)
+      .fixedSize(horizontal: false, vertical: true)
+  }
+}
+
 /// A turn's tool calls, folded to one chip that opens to them; live, the step it is on, in the accent.
 /// Under it, what the steps saw, as the dashboard and the side panel show it.
 public struct Steps: View {

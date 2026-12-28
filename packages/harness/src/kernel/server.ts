@@ -777,9 +777,9 @@ function heardIn(kernel: Kernel, body: Record<string, unknown>): HeardHow | unde
  * root, or any other (a blob's, a chat's). Only the owner holds the API, from
  * the dashboard, the extension or a device, so these are their own words.
  */
-async function ownerTurn(kernel: Kernel, sessionId: string, text: string, { userId = kernel.profile.ownerId, attachments, tainted, replyNote, live, heard }: { userId?: string; attachments?: ReturnType<typeof parseAttachments>; tainted?: TaintSource[]; replyNote?: { artifact: string; note: number }; live?: boolean; heard?: HeardHow | undefined } = {}): ReturnType<Kernel["handleMessage"]> {
+async function ownerTurn(kernel: Kernel, sessionId: string, text: string, { userId = kernel.profile.ownerId, attachments, tainted, replyNote, live, heard, takesBack }: { userId?: string; attachments?: ReturnType<typeof parseAttachments>; tainted?: TaintSource[]; replyNote?: { artifact: string; note: number }; live?: boolean; heard?: HeardHow | undefined; takesBack?: boolean } = {}): ReturnType<Kernel["handleMessage"]> {
   // Asked to be live, a thread still goes through its own door: a project's and KOS's own are run as theirs, never as a plain chat.
-  const extra = { ...(attachments ? { attachments } : {}), ...(tainted?.length ? { tainted } : {}), ...(replyNote ? { replyNote } : {}), ...(live ? { live: true } : {}), ...heard };
+  const extra = { ...(attachments ? { attachments } : {}), ...(tainted?.length ? { tainted } : {}), ...(replyNote ? { replyNote } : {}), ...(live ? { live: true } : {}), ...(takesBack ? { takesBack: true } : {}), ...heard };
   if (sessionId.startsWith("project:")) return kernel.handleProjectTurn(sessionId.slice("project:".length), text, { channel: "dashboard", ...extra, owner: true });
   if (sessionId === orchestratorId(kernel.profile.ownerId)) return kernel.handleOrchestratorTurn(text, { channel: "dashboard", ...extra, owner: true });
   return kernel.handleMessage(text, { sessionId, userId, ...extra, owner: true });
@@ -2425,16 +2425,22 @@ export async function handleApiRequest(
       const heard = heardIn(kernel, body);
       const command = heard ? null : await kernel.runCommandIn(sessionId, userId, text);
       if (command) return ok(command);
-      return ok(await ownerTurn(kernel, sessionId, text, { userId, attachments, heard, ...(body.live === true ? { live: true } : {}) }));
+      return ok(await ownerTurn(kernel, sessionId, text, { userId, attachments, heard, ...(body.live === true ? { live: true } : {}), takesBack: body.takesBack === true }));
     } catch (err) {
       // An attachment we cannot send is the caller's problem to fix, not a
       // server fault, and they need to be told which file and why.
       return {
         status: 400,
         // Words a Stop took before they were read, or whose chat was deleted, go back as they stood, edited while they waited or not.
-        body: { error: err instanceof Error ? err.message : String(err), ...((err instanceof StoppedUnreadError || err instanceof BindingGoneError) && err.words !== undefined ? { unread: err.words } : {}) },
+        body: { error: err instanceof Error ? err.message : String(err), ...((err instanceof StoppedUnreadError || err instanceof BindingGoneError) && err.words !== undefined ? { unread: err.words } : {}), ...(err instanceof StoppedUnreadError && err.back ? { back: err.back } : {}) },
       };
     }
+  }
+
+  // The page has the words of a Stop in its box again, so the chat needs no note of them.
+  if (method === "POST" && path === "/api/message/back") {
+    if (typeof body.back === "string") kernel.tookBack(body.back);
+    return ok({ ok: true });
   }
 
   if (method === "POST" && path === "/api/orchestrator") {

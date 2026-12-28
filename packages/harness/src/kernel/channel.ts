@@ -85,6 +85,7 @@ export function connectChannel(
       });
     },
     // A turn running or queued where the message is going: the surface says "queued".
+    tookBack: (id) => kernel.tookBack(id),
     isBusy: (ctx) => kernel.laneDepth(conversationOf(ctx)) > 0,
     // A chat in Auto says so on its story too, as its answer does.
     isAuto: (ctx) => kernel.chatMode(conversationOf(ctx)).mode === "auto",
@@ -118,6 +119,7 @@ export function connectChannel(
         ...(ctx.sentAt !== undefined ? { sentAt: ctx.sentAt } : {}),
         ...(ctx.missed?.length ? { missed: ctx.missed } : {}),
         ...(adapter.contained ? { contained: true } : {}),
+        ...(adapter.takesBack ? { takesBack: true } : {}),
       });
       // The owner asked from this surface and the answer lands on it, so
       // the thread is read as far as they are concerned.

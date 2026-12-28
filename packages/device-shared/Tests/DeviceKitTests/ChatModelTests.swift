@@ -45,7 +45,7 @@ struct ChatModelTests {
     #expect(model.sending == ["and this"])
     #expect(model.sendingFiles == ["and this": ["plan.pdf", "b.png"]])
     // Never taken: the words go back to the box, and nothing of the files is left waiting.
-    model.giveBack("KOS did not take that.")
+    model.giveBack()
     #expect(model.draft == "and this")
     #expect(model.sendingFiles.isEmpty)
   }
@@ -125,8 +125,57 @@ struct ChatModelTests {
     try await Task.sleep(for: .milliseconds(20))
     model.status(taken: true, story: nil, error: nil, said: "count the books", conversation: "mac:owner")
     #expect(model.workingSince == first)
+    // Sent while the first runs, they set nothing back, in the chat already or not.
+    model.say("and the shelves")
     model.status(taken: true, story: nil, error: nil, said: "and the shelves", conversation: "mac:owner")
-    #expect(try #require(model.workingSince) > first)
+    #expect(model.workingSince == first)
+    model.show(conversation: "mac:owner", title: "Mac", lines: [.you("count the books", files: [])])
+    model.status(taken: true, story: nil, error: nil, said: "and the shelves", conversation: "mac:owner")
+    #expect(model.workingSince == first)
+    model.show(conversation: "mac:owner", title: "Mac", lines: [.you("count the books", files: []), .kos("Forty.")])
+    #expect(try #require(model.workingSince) > first && model.working)
+  }
+
+  /// Words behind a running turn are marked, until their own turn, and are no story.
+  @Test func wordsThatWaitAreMarkedQueued() {
+    let model = ChatModel()
+    model.show(conversation: "mac:owner", title: "Mac", lines: [])
+    for said in ["count the books", "and the shelves"] {
+      model.say(said)
+      model.status(taken: true, story: nil, error: nil, said: said, conversation: "mac:owner")
+    }
+    func queued() -> [Bool] { model.items.compactMap { if case .sending(_, _, let queued) = $0 { queued } else { nil } } }
+    #expect(queued() == [false, false])
+    model.status(taken: false, story: .some(MessageSaid.queuedStory), error: nil, said: "and the shelves", conversation: "mac:owner")
+    #expect(queued() == [false, true] && model.stories.isEmpty && model.working)
+    model.status(taken: false, story: .some("› Look"), error: nil, said: "and the shelves", conversation: "mac:owner")
+    #expect(queued() == [false, false])
+  }
+
+  /// A finished turn's last word on its steps is not drawn under its answer, whatever waits behind it.
+  @Test func aFinishedTurnIsNotToldTwice() {
+    let model = ChatModel()
+    model.show(conversation: "mac:owner", title: "Mac", lines: [])
+    for said in ["count the books", "and the shelves"] {
+      model.say(said)
+      model.status(taken: true, story: nil, error: nil, said: said, conversation: "mac:owner")
+    }
+    model.show(conversation: "mac:owner", title: "Mac", lines: [.you("count the books", files: []), .steps([.init(summary: "Look")]), .kos("Stopped.")])
+    model.status(taken: false, story: .some("› Look (done)"), error: nil, said: "count the books", conversation: "mac:owner")
+    #expect(model.stories.isEmpty)
+  }
+
+  /// What was said of the last words goes as the owner types; that words are gone stands.
+  @Test func theLineOverTheBoxGoesAsTheOwnerTypes() {
+    let model = ChatModel(), voice = VoiceModel(recognizer: FakeSpeech())
+    model.say("count the books")
+    model.giveBack()
+    #expect(model.error == MessageSaid.Words.unsent && !model.wordsLost && model.draft == "count the books")
+    model.box(with: voice).wrappedValue += "!"
+    #expect(model.error == nil)
+    model.error = VoiceWords.notKept
+    model.box(with: voice).wrappedValue += "!"
+    #expect(model.error == VoiceWords.notKept && model.wordsLost)
   }
 
   @Test func aTurnTakenElsewhereShowsAsItGoes() {
@@ -194,7 +243,7 @@ struct ChatModelTests {
     #expect(model.sending == [said])
     model.status(taken: false, story: .some("› Read the file"), error: nil, said: said, conversation: "mac:owner")
     #expect(model.story == "› Read the file")
-    model.giveBack("KOS did not take that.")
+    model.giveBack()
     #expect(model.sending == [said] && model.working && model.draft.isEmpty)
     model.status(taken: false, story: .some(nil), error: "It failed.", said: said, conversation: "mac:owner")
     #expect(model.sending.isEmpty)
@@ -734,7 +783,7 @@ struct ChatModelTests {
     var sent: [Said] = []
     model.send = { _, _, said in sent.append(said) }
     model.sayHeard("forward the invoice", duringSession: true)
-    model.giveBack("KOS did not take that.")
+    model.giveBack()
     model.sendDraft()
     // And again, from there: given back by a turn that failed, then by a Stop, in other words.
     model.status(taken: false, story: .some(nil), error: "It failed.", said: "forward the invoice")
@@ -758,7 +807,7 @@ struct ChatModelTests {
     func theirs() { model.status(taken: true, story: nil, error: nil, said: "forward the invoice", conversation: "mac:owner") }
     theirs()
     #expect(model.sending == ["forward the invoice"] && !model.sentFromHere)
-    model.giveBack("The line to KOS dropped.")
+    model.giveBack()
     #expect(model.draft.isEmpty && model.sending.isEmpty)
     theirs()
     model.status(taken: false, story: .some(nil), error: "It failed.", said: "forward the invoice", conversation: "mac:owner")

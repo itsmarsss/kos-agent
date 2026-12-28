@@ -64,6 +64,7 @@ export { KEPT_IN, keptInChat, VOICE_WORDS, type Recognizer, type SpeechAccess } 
 export { HEARD_MARK_ID, MessageBox, type BoxVoice, type MessageBoxProps } from "./MessageBox.js";
 export { type BoxChoices, type BoxModel } from "./BoxMenu.js";
 export { ChatFlags, type ChatFlagsProps } from "./ChatFlags.js";
+export { BoxLine, MessageWord, type MessageWordProps } from "./MessageSaid.js";
 export { ChatHead, ChatHeadButton, showWaiting, type ChatHeadProps } from "./ChatHead.js";
 export { announce, ANNOUNCE_GAP_MS, Announcer, type Politeness } from "./Announcer.js";
 export { clearToasts, toast, TOAST_ACTION_MS, toastDuration, TOAST_MS, ToastHost, toastWords, type ToastAction, type ToastHandle, type ToastLink, type ToastOptions, type ToastVariant } from "./Toast.js";

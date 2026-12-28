@@ -376,7 +376,7 @@ struct ChatCallsTests {
     try show(model, "c")
     model.say("one")
     try show(model, "d")
-    model.giveBack("why")
+    model.giveBack()
     #expect(model.draft.isEmpty && model.unsettled.isEmpty)
     try show(model, "c")
     #expect(model.draft == "one")

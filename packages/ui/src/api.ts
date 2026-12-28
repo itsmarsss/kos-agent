@@ -1208,8 +1208,8 @@ export type ChatEvent =
       quote?: { text: string; from: string };
       /** When it was written to the chat, epoch milliseconds; absent for one kept before messages kept their time. */
       at?: number;
-      /** This tab's own: the owner's message did not reach KOS, and why. Never from the server. */
-      unsent?: string;
+      /** This tab's own: the owner's message did not reach KOS. Never from the server. */
+      unsent?: true;
     }
   | {
       kind: "tool";
@@ -1769,25 +1769,27 @@ export function fieldErrorOf(err: unknown, field: string): string | null {
   return err instanceof FieldError && err.field === field ? err.message : null;
 }
 
-/** Words a Stop took before KOS read them: `words` are the message as it stood, edited while it waited or not. */
+/** Words a Stop took before KOS read them: `words` are the message as it stood, edited while it waited or not; `back`, what KOS is told once they are in a box again. */
 export class UnreadError extends Error {
   constructor(
     message: string,
     readonly words: string,
+    readonly back?: string,
   ) {
     super(message);
     this.name = "UnreadError";
   }
 }
 
-export async function readRefusal(res: Response, path: string): Promise<{ message: string; field?: string; problem?: NameProblem; unread?: string; retryMs?: number; vault?: string }> {
+export async function readRefusal(res: Response, path: string): Promise<{ message: string; field?: string; problem?: NameProblem; unread?: string; back?: string; retryMs?: number; vault?: string }> {
   const text = await res.text();
   try {
-    const body = JSON.parse(text) as { error?: unknown; field?: unknown; problem?: unknown; unread?: unknown; retryMs?: unknown; vault?: unknown };
+    const body = JSON.parse(text) as { error?: unknown; field?: unknown; problem?: unknown; unread?: unknown; back?: unknown; retryMs?: unknown; vault?: unknown };
     if (typeof body.error === "string" && body.error.trim()) {
       return {
         message: body.error,
         ...(typeof body.unread === "string" ? { unread: body.unread } : {}),
+        ...(typeof body.back === "string" ? { back: body.back } : {}),
         ...(typeof body.retryMs === "number" ? { retryMs: body.retryMs } : {}),
         ...(typeof body.vault === "string" ? { vault: body.vault } : {}),
         ...(typeof body.field === "string" ? { field: body.field } : {}),
@@ -2107,7 +2109,7 @@ async function post<T>(path: string, body: unknown = {}): Promise<T> {
     // body meant a chat showed `/api/message: 400 {"error":"..."}` instead.
     const refused = await readRefusal(res, path);
     if (refused.field && refused.problem) throw new FieldError(refused.message, refused.field, refused.problem);
-    if (refused.unread !== undefined) throw new UnreadError(refused.message, refused.unread);
+    if (refused.unread !== undefined) throw new UnreadError(refused.message, refused.unread, refused.back);
     if (refused.vault !== undefined) throw new VaultShutError(refused.message);
     throw new Error(refused.message);
   }
@@ -2850,10 +2852,13 @@ export const api = {
       dropped?: boolean;
     }>("/api/message", {
       text,
+      takesBack: true,
       ...(sessionId ? { sessionId } : {}),
       ...(attachments?.length ? { attachments } : {}),
       ...(heard ? { voice: true, ...(heard.duringSession ? { duringSession: true } : {}), heardAgo: heard.at.map((at) => Math.max(0, Date.now() - at)) } : {}),
     }),
+  /** Words a Stop took are in the box again: the chat needs no note of them. */
+  tookBack: (back: string) => post<{ ok: true }>("/api/message/back", { back }),
   snapshot: (message?: string) =>
     post<{ sha: string | null; excluded: string[] }>(
       "/api/snapshot",

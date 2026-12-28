@@ -295,6 +295,8 @@ public final class ChatModel: ObservableObject {
     var ahead = 0
     /// KOS said it has them.
     var taken = false
+    /// They wait behind the turn that runs, as KOS says.
+    var queued = false
     /// Its place among the messages that went, for those given back to stand in the order they were sent.
     var n = 0
   }
@@ -406,7 +408,7 @@ public final class ChatModel: ObservableObject {
   private var stopWait: Task<Void, Never>?
   /// When the running turn began, as this window saw it: what the foot counts from.
   @Published public private(set) var workingSince: Date?
-  /// The words of the turn KOS last took: a turn queued behind another starts its own clock.
+  /// The words of the turn on the go: one queued behind it starts its own clock once that is over.
   private var takenWords: String?
   /// The chat a turn is in while the window shows none: the one KOS is about to show, its first turn told as it goes.
   private var upcoming: String?
@@ -435,6 +437,8 @@ public final class ChatModel: ObservableObject {
   }
   private var modeEnd: Task<Void, Never>?
   @Published public var error: String?
+  /// `error` says that words are gone, which nothing else here does.
+  public var wordsLost: Bool { error?.hasSuffix(VoiceWords.notKept) == true }
   /// What the box holds: typed, or words KOS never took, given back.
   @Published public var draft = "" {
     didSet {
@@ -749,6 +753,7 @@ public final class ChatModel: ObservableObject {
     }
     if fresh { asks = asks.filter { $0.chat != nil && $0.chat == conversation } }
     self.conversation = conversation
+    defer { if working, let on = takenWords, !onTheGo(on), let next = owed.first { nextUp(next) } }
     // Shown none again, the words still wait for the first chat.
     if conversation != nil {
       upcoming = nil
@@ -871,6 +876,8 @@ public final class ChatModel: ObservableObject {
     Binding(get: { self.draft }, set: {
       guard $0 != self.draft else { return }
       voice.dismiss()
+      // Typed on, what was said of the last words is over; that some were lost stands until the next go.
+      if !self.wordsLost { self.error = nil }
       self.typed($0, over: voice.takeWords())
     })
   }
@@ -997,8 +1004,10 @@ public final class ChatModel: ObservableObject {
       }
       guard let said, conversation != nil else { return }
       if !again && !sending.contains(said) && !awaiting(said) { onWay.append(OnWay(words: said, taken: true, n: nextPlace())) }
+      // Words behind a turn that runs set nothing back: it keeps its clock.
+      let running = working && takenWords.map(onTheGo) == true
       working = true
-      if said != takenWords {
+      if said != takenWords, !running {
         takenWords = said
         workingSince = Date()
       }
@@ -1006,8 +1015,15 @@ public final class ChatModel: ObservableObject {
     }
     switch story {
     case .some(.some(let steps)):
+      // Behind the turn that runs, told in words older apps draw: said under the message, and no story of its own.
+      if let said, steps == MessageSaid.queuedStory {
+        if let at = onWay.lastIndex(where: { $0.words == said }) { onWay[at].queued = true }
+        working = true
+        return
+      }
       // The steps of a turn the chat already shows answered, told once more as it closed: nothing new.
-      if sending.isEmpty, let said, answered(said) { return }
+      if let said, !sending.contains(said), answered(said) { return }
+      for at in onWay.indices where onWay[at].words == said { onWay[at].queued = false }
       // Each turn keeps its own: one said meanwhile does not overwrite the one running.
       let next = Story(said: said, text: steps, from: from)
       if let at = stories.firstIndex(where: { $0.said == said }) { stories[at] = next } else { stories.append(next) }
@@ -1016,7 +1032,10 @@ public final class ChatModel: ObservableObject {
       // That turn is done; one still going, or words still waiting, keep the foot. One that names no words ends them all.
       stories.removeAll { said == nil || $0.said == said }
       live.removeAll { said == nil || $0.said == said }
-      working = !stories.isEmpty || (said != nil && owed.contains { $0 != said })
+      for at in onWay.indices where onWay[at].words == said { onWay[at].queued = false }
+      let next = owed.first { $0 != said }
+      working = !stories.isEmpty || (said != nil && next != nil)
+      if let said, said == takenWords, let next { nextUp(next) }
     case .none:
       break
     }
@@ -1232,6 +1251,15 @@ public final class ChatModel: ObservableObject {
     after(said)?.allSatisfy { if case .steps = $0 { return true } else { return false } } ?? false
   }
 
+  /// Whether the turn on these words may still run: its story stands, or nothing in the chat answers them.
+  private func onTheGo(_ said: String) -> Bool { stories.contains { $0.said == said } || sending.contains(said) || awaiting(said) }
+
+  /// The turn that ran is over and these words waited behind it: theirs is next, on a clock of its own.
+  private func nextUp(_ said: String) {
+    takenWords = said
+    workingSince = Date()
+  }
+
   /// The owner's latest words have KOS's answer under them.
   private func answered(_ said: String) -> Bool {
     after(said)?.contains { if case .kos = $0 { return true } else { return false } } ?? false
@@ -1362,7 +1390,7 @@ public final class ChatModel: ObservableObject {
   public func reset() {
     if conversation != nil { leaving() }
     // What it never said it has waits for its owner in the box it was sent from, as when the line drops.
-    giveBack("")
+    giveBack()
     putAway()
     takesChat = false
     Thumbnails.shared.clear()
@@ -1392,11 +1420,9 @@ public final class ChatModel: ObservableObject {
     error = nil
   }
 
-  /// Nothing heard back: the words sent from here go back in the box, and the window says why. Those KOS said it has
+  /// Nothing heard back: the words sent from here go back in the box, and that is said once. Those KOS said it has
   /// are its own to run, and another device's are that device's to give back.
-  public func giveBack(_ why: String) {
-    error = why
-    lapsedWhy = why
+  public func giveBack() {
     let news = begun.map(\.box)
     begun = []
     if !news.isEmpty { takeOut(news) }
@@ -1411,6 +1437,11 @@ public final class ChatModel: ObservableObject {
     let gone = left.filter { !$0.sent.taken }
     for (place, sent) in gone { keep(sent, in: place) }
     left.removeAll { !$0.sent.taken }
+    let unsent = MessageSaid.Words.unsent
+    if let why = !back.isEmpty || !news.isEmpty ? unsent : gone.last.map({ VoiceWords.moved(titles[$0.place], why: unsent) }) {
+      error = why
+      lapsedWhy = why
+    }
     lapsed = (lapsed + gone + back.map { (place(of: $0.ahead == 0 ? conversation : nil), $0) }).suffix(Self.leftKept)
   }
 
@@ -1551,7 +1582,7 @@ public final class ChatModel: ObservableObject {
     case line(Int, Line, Date?)
     case mark(Int, ChatTimes.Mark)
     case notice(Int, Notice)
-    case sending(Int, String)
+    case sending(Int, String, queued: Bool)
     case story(Int, Story)
 
     public var id: String {
@@ -1559,7 +1590,7 @@ public final class ChatModel: ObservableObject {
       case .line(let i, _, _): return "l\(i)"
       case .mark(let i, _): return "m\(i)"
       case .notice(let i, _): return "n\(i)"
-      case .sending(let i, _): return "s\(i)"
+      case .sending(let i, _, _): return "s\(i)"
       case .story(let i, _): return "t\(i)"
       }
     }
@@ -1596,10 +1627,10 @@ public final class ChatModel: ObservableObject {
       if let mark = marks[i] { out.append(.mark(i, mark)) }
       out.append(.line(i, line, times[i]))
     }
-    for (i, text) in sending.enumerated() {
+    for (i, sent) in onWay.enumerated() {
       place(yours)
       yours += 1
-      out.append(.sending(i, text))
+      out.append(.sending(i, sent.words, queued: sent.queued))
     }
     place(Int.max)
     return out

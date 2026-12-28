@@ -1,5 +1,5 @@
-import { askRisk, briefModel, CHAT_HEAD_WORDS, KOS_SEED, timeMarks, writeRef, type AskView, type ChatMode } from "@kos/shared";
-import { AskCard, type BoxModel, BrowserRecognizer, browserSpeech, ChatHead, ChatHeadButton, ChevronDown, Chips, Collapse, ComposeIcon, COMPOSER_ROWS, Countdown, ease, Elapsed, Face, GlobeIcon, HandIcon, HEARD_MARK_ID, type HeardHow, KEPT_IN, keptInChat, Markdown, MessageBox, MessageTime, PageIcon, Pill, pointerMoved, QuoteLine, type Recognizer, showWaiting, spring, StepPicture, StepsIcon, StepTime, type Stopping, stoppingWords, TimeLine, type Tone, useAutoGrow, useBoxVoice, useDismiss, useHeardBox, useOverlayScroll, useStopping, useTimeReveal, wordsIn, VOICE_WORDS, VoiceNote, type Words, WorkingDots } from "@kos/kit";
+import { askRisk, briefModel, CHAT_HEAD_WORDS, KOS_SEED, MESSAGE_WORDS, timeMarks, writeRef, type AskView, type ChatMode } from "@kos/shared";
+import { AskCard, BoxLine, type BoxModel, BrowserRecognizer, browserSpeech, ChatHead, ChatHeadButton, ChevronDown, Chips, Collapse, ComposeIcon, COMPOSER_ROWS, Countdown, ease, Elapsed, Face, GlobeIcon, HandIcon, HEARD_MARK_ID, type HeardHow, KEPT_IN, keptInChat, Markdown, MessageBox, MessageTime, MessageWord, PageIcon, Pill, pointerMoved, QuoteLine, type Recognizer, showWaiting, spring, StepPicture, StepsIcon, StepTime, type Stopping, stoppingWords, TimeLine, type Tone, useAutoGrow, useBoxVoice, useDismiss, useHeardBox, useOverlayScroll, useStopping, useTimeReveal, wordsIn, VOICE_WORDS, VoiceNote, type Words, WorkingDots } from "@kos/kit";
 import { AnimatePresence, LazyMotion, MotionConfig, domMax, m } from "motion/react";
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode, type RefObject } from "react";
 import { flushSync } from "react-dom";
@@ -73,7 +73,8 @@ const boxOf = (kos: string | null, chat: string | null): string => `${kos ?? ""}
  */
 type BoxTurn = { box: string } & ({ words: Words; n: number } | { gone: string } | { had: number });
 
-const NOT_TAKEN = "KOS did not take that. It may be an older KOS without the side panel, or not reachable now; your words are back in the box.";
+/** KOS did not answer for them, and they are back in the box. */
+const NOT_TAKEN = MESSAGE_WORDS.unsent;
 
 const NEW = /^\/new\b/;
 /** The chat's commands that show another chat. */
@@ -731,9 +732,9 @@ function Panel(): ReactElement {
           <AnimatePresence>
             {pausedHere && <PausedHere key="paused" notSent={error === PAUSED_NOT_SENT} />}
             {error && !(pausedHere && error === PAUSED_NOT_SENT) && (
-              <m.p key="error" className="error panel-error" initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={ease}>
-                {error}
-              </m.p>
+              <m.div key="error" className="panel-line" initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={ease}>
+                <BoxLine>{error}</BoxLine>
+              </m.div>
             )}
           </AnimatePresence>
           <Composer
@@ -1034,7 +1035,7 @@ function Thread({
     after(seen);
     seen++;
     const quoted = quotes.get(quoteKey(chat.conversation, text));
-    items.push(<LineView key={`s${i}-${text.slice(0, 16)}`} line={{ role: "you", text, ...(quoted ? { quote: quoted } : {}) }} pending />);
+    items.push(<LineView key={`s${i}-${text.slice(0, 16)}`} line={{ role: "you", text, ...(quoted ? { quote: quoted } : {}) }} waits={chat.queued.includes(text)} />);
   });
   after(seen);
   return (
@@ -1092,16 +1093,16 @@ const enter = { initial: { opacity: 0, y: 8 }, animate: { opacity: 1, y: 0 }, ex
  * changes: a reply tells its words several times a second, and the lines
  * above it have not moved.
  */
-const LineView = memo(function LineView({ line, pending }: { line: Line; pending?: boolean }): ReactElement {
+const LineView = memo(function LineView({ line, waits }: { line: Line; waits?: boolean }): ReactElement {
   const reveal = useTimeReveal();
-  const at = line.role !== "steps" && line.at && !pending ? line.at : undefined;
+  const at = line.role !== "steps" && line.at ? line.at : undefined;
   const timed = reveal.shown ? " is-timed" : "";
   switch (line.role) {
     case "you":
       return (
         <m.div className={`said${timed}`} layout="position" {...enter} {...reveal.props}>
           {at && <MessageTime at={at} />}
-          <div className="msg msg--you" data-pending={pending || undefined}>
+          <div className={`msg msg--you${waits ? " msg-waits" : ""}`}>
             {line.quote && <QuoteLine text={line.quote.text} from={line.quote.from} />}
             {line.text && <Markdown text={line.text} />}
             {line.files?.length ? (
@@ -1115,6 +1116,7 @@ const LineView = memo(function LineView({ line, pending }: { line: Line; pending
               </div>
             ) : null}
           </div>
+          {waits && <MessageWord state="queued" />}
         </m.div>
       );
     case "kos":
@@ -1637,6 +1639,7 @@ function Composer({
           onChange={(e) => {
             mic.machine?.clearNote();
             setReturned("");
+            warn("");
             setText(e.target.value);
             setCaret(e.target.selectionStart ?? e.target.value.length);
             setClosedAt(undefined);
