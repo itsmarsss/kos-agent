@@ -392,7 +392,8 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
         expect(await value<number>(`document.querySelectorAll(".list-row.is-chosen").length`)).toBe(0);
         return;
       }
-      // Its menu put away, on the same page: a tap on the same row opens it.
+      // Its menu put away by the key it has the focus for once the finger is up, on the same page: a tap on the same row opens it.
+      await pass(500);
       await raw("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
       await raw("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
       await pass(500);

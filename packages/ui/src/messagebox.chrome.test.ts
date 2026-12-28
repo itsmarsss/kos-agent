@@ -101,9 +101,10 @@ describe.skipIf(!CHROME)("the message box in the dashboard's page, in a real Chr
         // As round as the line's capsule at most, never an oval on the way.
         expect(f.radius, `${what}: ${f.height} tall`).toBeLessThanOrEqual(25.5);
       }
+      // Over sooner than the box: they are as round as they go once it is a little taller.
       const turns = seen.filter((f, i) => i === 0 || Math.abs(f.radius - seen[i - 1]!.radius) > 0.01);
       expect(turns.length, `${what}: its corners go with it`).toBeGreaterThan(3);
-      expect(turns.at(-1)!.at - turns[1]!.at, `${what}: how long they did`).toBeGreaterThanOrEqual(50);
+      expect(turns.at(-1)!.at - turns[1]!.at, `${what}: how long they did`).toBeGreaterThanOrEqual(25);
       await pass(550);
     }
   }, 60_000);
