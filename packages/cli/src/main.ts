@@ -52,7 +52,6 @@ import {
   parseModuleSettings,
   repinModule,
   tokenOf,
-  upsertMcpServers,
   withSkillEnabled,
   type McpServerConfig,
   readWriteKey,
@@ -622,7 +621,6 @@ async function cmdMcp(rootDir: string, rest: string[], flags: Record<string, str
       ({ servers } = kept);
       try {
         approveServers(rootDir, servers);
-        upsertMcpServers(rootDir, servers);
       } catch (err) {
         kept.undo();
         throw err;
