@@ -394,10 +394,11 @@ export class ConversationStore {
   create(input: CreateConversationInput): Conversation {
     const ts = this.now();
     const id = input.id ?? this.nextId(input.userId);
+    const given = input.title?.trim();
     const row: Conversation = {
       id,
       userId: input.userId,
-      title: input.title?.trim() || UNNAMED,
+      title: given || UNNAMED,
       channel: input.channel ?? null,
       createdAt: ts,
       updatedAt: ts,
@@ -407,15 +408,16 @@ export class ConversationStore {
       projectSlug: input.projectSlug ?? null,
       role: input.role ?? null,
       readAt: null,
-      titledBy: null,
+      // Called that on purpose, it is a name like any other.
+      titledBy: given === UNNAMED ? "owner" : null,
       settingsVersion: 0,
       quick: input.quick ?? false,
     };
-    const { readAt: _unread, titledBy: _untitled, settingsVersion: _unwritten, ...columns } = row;
+    const { readAt: _unread, settingsVersion: _unwritten, ...columns } = row;
     const inserted = this.db
       .prepare(
-        `INSERT INTO conversations (id, user_id, title, channel, created_at, updated_at, archived, brief, tool_allow, project_slug, role, quick)
-         VALUES (@id, @userId, @title, @channel, @createdAt, @updatedAt, 0, @brief, @toolAllow, @projectSlug, @role, @quick)
+        `INSERT INTO conversations (id, user_id, title, channel, created_at, updated_at, archived, brief, tool_allow, project_slug, role, quick, titled_by)
+         VALUES (@id, @userId, @title, @channel, @createdAt, @updatedAt, 0, @brief, @toolAllow, @projectSlug, @role, @quick, @titledBy)
          ON CONFLICT(id) DO NOTHING`,
       )
       .run({

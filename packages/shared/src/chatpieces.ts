@@ -34,6 +34,12 @@ export function chatAge(at: number, now = Date.now()): string {
   return unit ? `${Math.floor(age / unit[1])}${unit[0]}` : "now";
 }
 
+/** The same age as a screen reader hears it: the number drawn, in words that stand without the row ("5m ago", "just now"). */
+export function chatAgeSaid(at: number, now = Date.now()): string {
+  const age = chatAge(at, now);
+  return age === "now" ? "just now" : `${age} ago`;
+}
+
 /** The things to ask an empty chat, by where it is: about the day, or what the owner has in front of them. Each is sent as it reads. */
 export const CHAT_ASKS = {
   dashboard: ["What needs me today?", "What ran overnight?", "Plan my week"],

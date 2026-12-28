@@ -5,6 +5,9 @@ import { CHAT_HEAD_WORDS } from "@kos/shared";
 
 import type { Reach } from "./reach.js";
 
+/** The line that says KOS is away, for a message box to be described by while it is. */
+export const AWAY_ID = "kos-away";
+
 /**
  * One pill over the top of the page when KOS is not there for this tab: not
  * answering (the dashboard keeps asking, and the line goes when KOS is back),
@@ -28,7 +31,7 @@ export function HostBanner({ reach }: { reach: Reach }): ReactElement | null {
   }
   if (!reach.down) return null;
   return (
-    <div className="host-banner host-banner--away" role="status">
+    <div id={AWAY_ID} className="host-banner host-banner--away" role="status">
       <span className="host-banner-mark" aria-hidden="true">
         <AlertIcon size={12} />
       </span>
