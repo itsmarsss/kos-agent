@@ -6,8 +6,7 @@ thing: **this tree passed**. GitHub's rules for `main` and the VM's updater
 
 GitHub's protection of `main` asks for jobs by name, a list only the owner
 changes (the repository's Settings, Branches): `check`, `check-macos`,
-`device-ios`, `device-macos`, `device-shared`, `docker`, `linux-jail` on
-December 28. A job on it that is renamed or joined into another never reports,
+`device-ios`, `device-macos`, `docker` and `linux-jail`. A job on it that is renamed or joined into another never reports,
 and no pull request can merge: the owner takes its name off the list first.
 `check` alone would do. It waits for every job, runs whatever became of them,
 and fails unless each did as planned; the others named add nothing to it.
