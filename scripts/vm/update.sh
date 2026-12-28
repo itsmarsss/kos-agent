@@ -80,6 +80,8 @@ CONFIG_MAX=1024
 STATUS_MAX=65536
 # How long KOS gets to answer its health check once started on the new image.
 HEALTH_WAIT="${KOS_UPDATE_HEALTH_WAIT:-180}"
+# How long the KOS running now gets to answer, before the image it runs is taken for no way back.
+KEEP_WAIT=$((HEALTH_WAIT < 30 ? HEALTH_WAIT : 30))
 # The throwaway container an image is started in before KOS is moved to it: a name of
 # its own and a label, removed by that name before and after, and only while it carries
 # the label; how long the image gets to answer there, and how long it must then stay up.
@@ -634,11 +636,30 @@ container_runs() {
   [[ -n "$rev" && "$rev" == "$(image_revision "$1")" ]]
 }
 
-# kos_get path: a loopback route of KOS's, the token sent in curl's config on stdin, never in argv.
+# What kos_get runs in KOS's container. The KOS there proves itself first
+# (packages/harness/src/kernel/hostproof.ts), by its own image's code: an
+# image from before the proof has none, and is asked all the same, so an
+# older KOS, and one rolled back to, is still heard.
+KOS_ASK='
+import { existsSync } from "node:fs";
+const kos = "http://127.0.0.1:4317", proof = "/app/packages/harness/dist/kernel/hostproof.js";
+const at = existsSync(proof) ? await (await import(proof)).provenAt(kos, 5000) : kos;
+if (!at) process.exit(1);
+const res = await fetch(at + process.argv[1], { headers: { authorization: `Bearer ${process.env.KOS_DASHBOARD_TOKEN ?? ""}` }, redirect: "error", signal: AbortSignal.timeout(8000) });
+if (!res.ok) process.exit(1);
+process.stdout.write(await res.text());
+'
+
+# kos_get path: a route of KOS's, asked from inside its container with the
+# token already there: none crosses a port of the VM's, which another
+# account could hold while KOS is down.
 kos_get() {
-  local token
-  token="$({ sed -n 's/^KOS_DASHBOARD_TOKEN=//p' "$ENV_FILE" 2>/dev/null || true; } | head -n 1 | tr -d '"'"'")"
-  printf 'header = "Authorization: Bearer %s"\n' "$token" | curl -sS -f -m 10 --max-filesize "$STATUS_MAX" -K - "$API$1" 2>/dev/null | head -c "$STATUS_MAX"
+  ${LIMIT[@]+"${LIMIT[@]}"} docker exec kos node --input-type=module -e "$KOS_ASK" "$1" 2>/dev/null | head -c "$STATUS_MAX"
+}
+
+# kos_healthy: KOS is well, and its port on this machine answers: any answer, asked without the token (a 401 then).
+kos_healthy() {
+  kos_get /api/health >/dev/null && curl -sS -m 10 -o /dev/null "$API/api/health" 2>/dev/null
 }
 
 # kos_idle: KOS_NOW is idle, busy (BUSY_COUNT chats and builds mid-turn), or down when KOS does not answer.
@@ -657,16 +678,17 @@ kos_idle() {
   fi
 }
 
+# wait_healthy [seconds]: whether KOS is well within that long, asked every 5 s.
 wait_healthy() {
-  local waited=0
-  while [[ "$waited" -lt "$HEALTH_WAIT" ]]; do
-    if kos_get /api/health >/dev/null; then
+  local waited=0 within="${1:-$HEALTH_WAIT}"
+  while [[ "$waited" -lt "$within" ]]; do
+    if kos_healthy; then
       return 0
     fi
     sleep 5
     waited=$((waited + 5))
   done
-  kos_get /api/health >/dev/null
+  kos_healthy
 }
 
 # ---------------------------------------------------------------------------
@@ -921,6 +943,23 @@ name_held() {
   docker image rm "$HOLD_TAG" >/dev/null
 }
 
+# keep_running: the image KOS runs, held as kos:in-use, becomes kos:previous,
+# the way back (docs/vm.md, Updates), once KOS answers on it. One missed
+# answer is asked again; one never given leaves both as they are. Never the
+# image of a commit that failed, which KOS may be left on when it was not
+# rolled back.
+keep_running() {
+  local running before failed
+  failed="$(state_get failed_sha)"
+  [[ -z "$failed" || "$failed" != "$(image_revision "$IN_USE_TAG")" ]] || return 0
+  container_runs "$IN_USE_TAG" && wait_healthy "$KEEP_WAIT" || return 0
+  running="$(docker image inspect -f '{{.Id}}' "$IN_USE_TAG" 2>/dev/null || true)"
+  before="$(docker image inspect -f '{{.Id}}' kos:previous 2>/dev/null || true)"
+  docker tag "$IN_USE_TAG" kos:previous
+  docker image rm "$IN_USE_TAG" >/dev/null
+  [[ -z "$before" || "$before" == "$running" ]] || state_set prune_image "$before"
+}
+
 # remove_untagged id: removes an image no tag names (the classic store keeps
 # those; the containerd store has dropped it already). Never one a tag names:
 # rm by id would take its one tag with it. Docker refuses one in use.
@@ -939,14 +978,12 @@ put_local_back() {
 }
 
 # local_starts: kos:local starts (boot_check's answer), tried once an image
-# and kept by its id. CHECKED says a check ran, which takes a while.
-CHECKED=0
+# and kept by its id.
 local_starts() {
   local id rc=0
   id="$(docker image inspect -f '{{.Id}}' kos:local 2>/dev/null || true)"
   [[ -z "$id" || "$(state_get boot_ok)" != "$id" ]] || return 0
   STEP="checking that the new build starts"
-  CHECKED=1
   boot_check kos:local || rc=$?
   if [[ "$rc" -eq 0 ]]; then
     state_set boot_ok "$id"
@@ -1054,7 +1091,7 @@ kos_ready() {
 }
 
 update() {
-  local target head built running before old_previous used ran local_rev was_image was_rev why checked
+  local target head built running before used local_rev was_image was_rev why checked
   STARTED_AT="$NOW"
   inspect_checkout
   if [[ -n "$PROBLEM" ]]; then
@@ -1135,17 +1172,8 @@ update() {
       log "an update that did not end left $HOLD_TAG; kos:local is back on that image"
     fi
     before="$(docker image inspect -f '{{.Id}}' kos:local 2>/dev/null || true)"
-    old_previous="$(docker image inspect -f '{{.Id}}' kos:previous 2>/dev/null || true)"
-    # Only an image KOS runs and answers on is a way back: not one built
-    # and never started, nor one it does not answer on.
     used=0
-    ran=0
-    if container_runs kos:local; then
-      used=1
-      if kos_get /api/health >/dev/null; then
-        ran=1
-      fi
-    fi
+    ! container_runs kos:local || used=1
     [[ -z "$before" ]] || docker tag kos:local "$HOLD_TAG"
     STEP="building"
     if ! run_logged "kosc build" "$KOSC" build; then
@@ -1168,29 +1196,27 @@ update() {
       return
     fi
     STEP="keeping the image before"
-    if [[ "$ran" -eq 1 ]]; then
-      # The image KOS runs stays as kos:previous, the way back (docs/vm.md, Updates).
-      name_held kos:previous
-      [[ -z "$old_previous" || "$old_previous" == "$before" ]] || state_set prune_image "$old_previous"
-    elif [[ "$used" -eq 1 ]]; then
-      # KOS's container is on it (stopped by hand, or not answering): Docker
-      # refuses to take the last name of an image a container uses, so it
-      # keeps one until the container has left it (prune_images).
+    if [[ "$used" -eq 1 ]]; then
+      # KOS's container is on it: Docker refuses to take the last name of an
+      # image a container uses, so it keeps one until the container has left
+      # it (prune_images), or until KOS answers on it (keep_running).
       name_held "$IN_USE_TAG"
+      keep_running
     elif [[ -n "$before" ]]; then
       # Built and never started: nothing uses it, so it goes with its last name.
       docker image rm "$HOLD_TAG" >/dev/null
       remove_untagged "$before" || true
     fi
     printf '%s\n' "$head" >"$BUILT_MARK"
-    state_set failed_sha ""
+    # Another commit's failure stands until an update is through: KOS may still be on its image (keep_running).
+    [[ "$(state_get failed_sha)" != "$head" ]] || state_set failed_sha ""
   fi
 
   STEP="restarting KOS"
   if container_runs kos:local; then
     set_available "$target" "$head"
     # KOS answering on the image built ends a run of failures; a container a failed kosc up -d left does not.
-    ! kos_get /api/health >/dev/null || forget_failures
+    ! kos_healthy || forget_failures
     prune_images
     end_window
     log "up to date ($(short "$head"))"
@@ -1206,7 +1232,6 @@ update() {
     finish refused "$head" "$(short "$head") failed to build or to start before; Update now tries it again"
     return
   fi
-  CHECKED=0
   checked=0
   local_starts || checked=$?
   if [[ "$checked" -ne 0 ]]; then
@@ -1214,10 +1239,10 @@ update() {
     return
   fi
   STEP="restarting KOS"
-  # The check took a while: a chat may have begun, or a network KOS joins gone.
-  if [[ "$CHECKED" -eq 1 ]]; then
-    kos_ready "$head" && compose_ok "$head" || return 0
-  fi
+  # An image KOS missed its answers on after the build is asked for again, now that KOS has just answered.
+  keep_running
+  # That and the check took a while: a chat may have begun, or a network KOS joins gone.
+  kos_ready "$head" && compose_ok "$head" || return 0
   # Said before the restart, so the KOS that starts reads that it was updated and tells the owner.
   state_set last_result updated
   state_set last_from "$FROM"

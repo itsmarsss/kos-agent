@@ -24,8 +24,10 @@ const ROWS = [
   [/^packages\/device-ios\/.+\.swift$/, ["unit", "device-ios", "device-ios-app"]],
   // The packages the jails' suites are in, and those they are built on.
   [/^packages\/(harness|browser|shared)\//, [...PACKAGES, ...JAILS]],
+  // The macOS suite of how KOS takes its port is in cli, which is built on these; no jail suite is.
+  [/^packages\/(client|cli|computer)\//, [...PACKAGES, "check-macos"]],
   // The packages no jail suite imports.
-  [/^packages\/(ui|browser-extension|kit|client|cli|computer)\//, PACKAGES],
+  [/^packages\/(ui|browser-extension|kit)\//, PACKAGES],
 ];
 
 /** What decides how a run is planned and judged: a change here runs every job, and no earlier run's word is taken. */

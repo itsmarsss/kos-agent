@@ -728,6 +728,10 @@ could have triggered.
 | Dec 27 | the owner's rules missing | L | A Mac paired before its rules were kept in the Keychain came up paused at every start and said so only when something was refused. A stop between keeping the first pairing and its rules left a Mac the same way. | The pause stays: missing rules on a paired Mac may have been taken away. It is shown where the owner is, with End pause, which keeps the rules; they are kept before the first pairing is. Tested (`HiddenAppsTests`, `PausedHereTests`). |
 | Dec 27 | security audit, own browser | H | KOS reached its own browser by a port, which says nothing of who answers it. | A pipe to the process KOS started, never a port: nothing else can be at the other end, or drive that browser. With no Chrome here the browser is refused, with why, and nothing is asked. No running Chrome is adopted: one an older KOS left on the profile is closed and replaced, one somebody else runs there is left and named. Tested, and on a real Chrome. |
 | Dec 27 | security audit, the CLI | M | The `kos` command sent the dashboard token before it knew what answered for KOS. | The host proves itself first, by a key it makes as it takes its port; what cannot is sent nothing, and no redirect is followed. Tested. A KOS from before has no key, and is taken as it was until the first start after the update. |
+| Dec 27 | security audit, `memory-mcp` and the VM's updater | M | Both sent a token to KOS's port before they knew what answered for KOS; so did the wait after `kos start` and `kos service install` under launchd. | A KOS on this machine proves itself before each request of `kos memory-mcp`, and before the wait asks it anything. The updater asks from inside KOS's container, by the same proof, and sends no token over a port of the VM's. Tested, and the updater against the image, with an image from before the proof and a key a newer one left. |
+| Dec 27 | who proves itself, audit | M | A KOS told to listen on every address did not hold loopback by itself, and `kos memory-mcp` asked no proof of a name for this machine. | KOS holds loopback too, and does not start when another program has it (on Linux no other can). A name that resolves to this machine is asked for the proof. Tested. |
+| Dec 27 | who proves itself, review | L | A request whose address does not parse got no answer and held its connection: from the dashboard since the proof, from the sites' port for a broken escape. | Neither parses it as a URL first; both answer. Tested. |
+| Dec 27 | audit of the host's proof | M | The proof said nothing of the address it was asked at, so with KOS on every address of a Mac, what answered at one could have KOS prove itself at another. | The proof is for the one address the question came in on, and what follows goes to that address. Tested. |
 
 ## Connected accounts
 
@@ -1141,9 +1145,20 @@ are first, or are sent nothing worth having:
 - KOS's own Chrome, the checks' and the exports': a pipe each was started
   with, and no port ([browser.md](browser.md)).
 - KOS itself, from the `kos` command: a key the host makes as it takes its
-  port, kept in `~/.kos/run` (`hostproof.ts`). The token follows only then.
+  port, kept in `~/.kos/run` (`hostproof.ts`). The token follows only then, to
+  the very address that proved itself. The key is found by the account's home
+  folder: a `kos` run with another `HOME` finds none, and takes the host at
+  its word. Told `0.0.0.0`, KOS holds `127.0.0.1` by itself as well, and told
+  `::` that and `::1`, so no other program is dialled there in its place; it
+  does not start when one has it. No other address is held: ask KOS on this
+  machine at loopback.
 - KOS itself, from a paired device: KOS signs each connection
   ([computer.md](computer.md)).
+- KOS itself, from `kos memory-mcp` on the same machine: the same proof,
+  before each request. A name counts as this machine when it resolves to it;
+  a KOS asked over `https` is known by its certificate.
+- KOS itself, from the VM's updater: asked inside its own container, by the
+  same proof; no token crosses a port of the VM's.
 - KOS itself, from its container's health check: asked without the token.
 - The Google sign-in's callback: the code is of no use without the verifier
   the sign-in's own server holds.

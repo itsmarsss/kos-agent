@@ -1,6 +1,7 @@
 import type { ChildProcess } from "node:child_process";
 import { createServer } from "node:net";
 
+import { loopbacksUnder } from "./bind.js";
 import { baseUrlOf, readHealth } from "./state.js";
 
 /** A start refused because something else holds the port. */
@@ -23,12 +24,19 @@ export async function portTakenMessage(host: string, port: number, token?: strin
   return takenBy(port, await kosAt(host, port, token));
 }
 
-/** Whether this process could listen on host:port right now. */
-export function portFree(host: string, port: number): Promise<boolean> {
+/** Whether this process could listen on host:port right now, and on loopback under an any-address. */
+export async function portFree(host: string, port: number): Promise<boolean> {
+  for (const address of [host, ...loopbacksUnder(host)]) if (!(await addressFree(address, port))) return false;
+  return true;
+}
+
+function addressFree(host: string, port: number): Promise<boolean> {
   return new Promise((resolve, reject) => {
     const probe = createServer();
     probe.once("error", (err: NodeJS.ErrnoException) => {
       if (err.code === "EADDRINUSE") resolve(false);
+      // An address this machine has not (::1 with IPv6 off) is held by nobody.
+      else if (err.code === "EADDRNOTAVAIL") resolve(true);
       else reject(err);
     });
     probe.listen({ host, port, exclusive: true }, () => probe.close(() => resolve(true)));
