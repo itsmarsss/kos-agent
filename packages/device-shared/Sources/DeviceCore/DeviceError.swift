@@ -51,6 +51,9 @@ public struct DeviceError: Error, Equatable, Sendable {
     self.logged = logged ?? message
   }
 
+  /// "Pause KOS on this Mac", as every refusal it makes says it.
+  public static let pausedHere = DeviceError(.pausedHere, "KOS is paused on this Mac. The owner turns it back on in KOS for Mac.")
+
   public static func badRequest(_ message: String) -> DeviceError {
     DeviceError(.badRequest, message)
   }

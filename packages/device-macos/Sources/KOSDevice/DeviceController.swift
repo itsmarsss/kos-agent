@@ -191,7 +191,7 @@ final class DeviceController {
 
   /// "Pause KOS on this Mac" refuses everything KOS asks of this Mac, in a session or out of one.
   private func refuseWhilePaused() throws {
-    if settings.pausedHere { throw DeviceError(.pausedHere, "KOS is paused on this Mac. The owner turns it back on in KOS for Mac.") }
+    if settings.pausedHere { throw DeviceError.pausedHere }
   }
 
   /// The lock ended what was live (`ownerLeft`); a standing grant does not start it again behind the lock.
@@ -367,7 +367,7 @@ final class DeviceController {
       case .withdrawn:
         Log.session.notice("withdrawn before an answer")
         // Taken down by the lock, not by KOS: said as that.
-        if sessions.leftBehind(params.session) { try sessions.standing(params.session) }
+        if sessions.leftBehind(params.session) { try sessions.standing(params.session, paused: settings.pausedHere) }
         sessions.deny(params.session)
         // Or by the owner's pause: said as that too.
         try refuseWhilePaused()
@@ -397,11 +397,11 @@ final class DeviceController {
         var found: WindowCatalog.Entry?
         for _ in 0..<Self.windowChecks where found == nil {
           try await Task.sleep(nanoseconds: 250_000_000)
-          try sessions.standing(params.session)
+          try sessions.standing(params.session, paused: settings.pausedHere)
           windows = await WindowCatalog.windows(hiding: settings)
           found = windows.first { $0.bundle == app.bundle }
         }
-        try sessions.standing(params.session)
+        try sessions.standing(params.session, paused: settings.pausedHere)
         guard let found else { throw AskedScope.noWindow }
         picked = String(found.id)
         suggested = found
@@ -436,7 +436,7 @@ final class DeviceController {
     let space = Space(display: Rect(frame), maxEdge: edge)
     sessions.idleLimit = TimeInterval(settings.idleMinutes * 60)
     kosHosts = params.kosHosts ?? []
-    try sessions.standing(params.session)
+    try sessions.standing(params.session, paused: settings.pausedHere)
     let session = try sessions.grant(
       params.session, task: task, requester: params.requester, conversation: params.conversation, minutes: minutes,
       target: target, space: space, now: Date())
@@ -459,7 +459,7 @@ final class DeviceController {
     // works in, once their hands are off the keys; if they keep typing it stays theirs, and the first key step asks again.
     if ownKeyboard.held, !ownKeyboard.alert, (try? await waitForOwnerTyping()) != nil { await handKeys(to: session) }
     // Raising the window and the owner's typing take a while: a lock or a Stop meanwhile ended it, and it does not begin.
-    try sessions.standing(params.session)
+    try sessions.standing(params.session, paused: settings.pausedHere)
     owner.start(grace: Self.handOverGrace, takeover: settings.takeover)
     awayLooks = AwayLooks()
     ticker = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
