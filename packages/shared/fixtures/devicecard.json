@@ -1,0 +1,62 @@
+{
+  "//": "A KOS's card and the device's settings in KOS for Chrome and KOS for Mac, in one set of words; read by both apps' tests, as chatpieces.json is. here: what {this}, {on}, {app} and {speech} stand for in each; {host} is the KOS's address and {name} the device's name there. states: for each line, the pill's word and tone, why (none where the word says it all) and the one button that puts it right (none where only another build is the cure); only: the one app that has it. menu: the ⋯ menu under its head, a rule before the ones in ruled, the last in danger's colour; an ask is checked while the KOS asks first; held is there while the line is Disconnected, up while it is not. confirm: asked in the card before a thing is turned off or let go. pair: the pairing form's title and hint. settings: the sections in order, their rows in order, a row's detail and choices where it has them; only: a section or row for one app alone.",
+  "here": {
+    "chrome": { "this": "this Chrome", "on": "in this Chrome", "app": "KOS for Chrome", "speech": "Google" },
+    "mac": { "this": "this Mac", "on": "on this Mac", "app": "KOS for Mac", "speech": "Apple" }
+  },
+  "asks": { "first": "Asks first", "kos": "Its approvals decide" },
+  "states": {
+    "connected": { "word": "Connected", "tone": "ok" },
+    "connecting": { "word": "Connecting", "tone": "accent" },
+    "offline": { "word": "Can't reach KOS", "tone": "warn", "why": "No answer. Trying again.", "button": "Try now" },
+    "notThere": { "word": "Wrong address", "tone": "warn", "why": "{host} answers, but KOS is not there.", "button": "Change address" },
+    "untrusted": { "word": "Not KOS", "tone": "danger", "why": "Not the KOS you paired with. Nothing it says is acted on.", "button": "Pair again" },
+    "addressRefused": { "word": "Refused", "tone": "danger", "why": "Its saved address is not allowed.", "button": "Pair again", "only": "mac" },
+    "removed": { "word": "Not paired", "tone": "danger", "why": "KOS removed {this}.", "button": "Pair again" },
+    "replaced": { "word": "Elsewhere", "tone": "warn", "why": "Another copy of {app} took the line.", "button": "Try now" },
+    "outdated": { "word": "Update", "tone": "warn", "why": "KOS speaks a newer protocol. Update {app}." },
+    "disconnected": { "word": "Disconnected", "tone": "muted", "why": "KOS can't reach {this}.", "button": "Connect" }
+  },
+  "menu": {
+    "head": "As {name}",
+    "up": ["Ask before each session", "Dashboard", "Change address", "Disconnect", "Unpair"],
+    "held": ["Ask before each session", "Dashboard", "Change address", "Connect", "Unpair"],
+    "ruled": ["Dashboard", "Unpair"]
+  },
+  "confirm": {
+    "stopAsking": { "words": "Sessions from this KOS start without asking here. Its approvals decide.", "keep": "Keep asking", "go": "Stop asking" },
+    "unpair": { "words": "{host} forgets {this}. Reaching it again takes a new code.", "keep": "Cancel", "go": "Unpair" }
+  },
+  "pair": {
+    "first": { "title": "Pair with your KOS", "hint": "From KOS: Settings, Devices, Add a device. Paste its link here." },
+    "another": { "title": "Pair with another KOS", "hint": "From that KOS: Settings, Devices, Add a device. Pairing one already here replaces it." },
+    "again": { "title": "Pair again with {host}", "hint": "From that KOS: Settings, Devices, Add a device. Paste its link or its code here; this pairing takes the old one's place." }
+  },
+  "settings": [
+    {
+      "section": "Sessions",
+      "rows": [
+        { "name": "Longest session", "choices": ["15 min", "30 min", "1 h", "2 h", "4 h", "8 h"] },
+        { "name": "Wait for an answer", "detail": "Then it is a no.", "choices": ["30 s", "1 min", "2 min", "5 min"] },
+        { "name": "End when idle for", "choices": ["1 min", "3 min", "5 min", "10 min", "15 min"] }
+      ]
+    },
+    { "section": "Always allowed", "rows": [{ "name": "Remove all" }] },
+    {
+      "section": "While KOS works",
+      "rows": [
+        { "name": "What pauses KOS", "choices": ["Any move", "A real move", "Clicks and keys"] },
+        { "name": "KOS's pointer", "choices": ["Show each move", "Quick"] }
+      ]
+    },
+    { "section": "Shortcuts", "rows": [{ "name": "Talk to KOS" }, { "name": "Chat with KOS" }, { "name": "Stop KOS" }] },
+    {
+      "section": "Voice",
+      "rows": [{ "name": "Online speech recognition", "detail": "On, your voice goes to {speech}." }, { "name": "During a session, hear only Stop" }]
+    },
+    { "section": "Appearance", "rows": [{ "name": "Theme", "choices": ["Same as dashboard", "Light", "Dark", "System"] }] },
+    { "section": "App", "rows": [{ "name": "Connect when opened" }, { "name": "Sounds" }, { "name": "Show time left" }] },
+    { "section": "Diagnostics", "rows": [{ "name": "Log", "detail": "Tasks are kept out." }] },
+    { "section": "Only {on}", "rows": [{ "name": "Full bar on the page", "only": "chrome" }, { "name": "Open at login", "only": "mac" }] }
+  ]
+}
