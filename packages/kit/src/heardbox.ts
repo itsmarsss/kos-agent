@@ -156,9 +156,14 @@ export interface Drafts {
 }
 export const newDrafts = (): Drafts => ({ boxes: new Map(), phrases: [] });
 
+/** Whether a box is of no chat made or shown yet: "", or, where several KOS are talked to, one of them alone ("id/"). */
+const isNext = (chat: string): boolean => chat === "" || chat.endsWith("/");
+/** Whether the box of no chat yet is that of `chat`, now that it is shown: one of its own KOS's. */
+export const becomes = (was: string, chat: string): boolean => was !== chat && isNext(was) && chat.startsWith(was);
+
 /**
  * A draft for each chat, so what was typed or heard in one never stands in
- * another's box. With no chat shown yet ("") it is the next one's.
+ * another's box. With no chat shown yet it is the next one's.
  */
 export function useHeardBox(chat = "", seat = chat, kept?: Drafts): HeardBox {
   const [drafts] = useState(() => kept ?? newDrafts());
@@ -167,7 +172,7 @@ export function useHeardBox(chat = "", seat = chat, kept?: Drafts): HeardBox {
   const was = at.current;
   if (was.chat !== chat) {
     const left = drafts.boxes.get(was.chat);
-    if (left && (was.chat === "" || was.seat === seat)) {
+    if (left && (becomes(was.chat, chat) || was.seat === seat)) {
       drafts.boxes.delete(was.chat);
       const { text, mark, byHand } = left;
       const has = drafts.boxes.get(chat);

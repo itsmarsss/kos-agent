@@ -62,7 +62,7 @@ export { backIn, changed, dictated, EMPTY_DRAFT, newDrafts, useHeardBox, wordsIn
 export { KEPT_MS, KeptWords, type KeptFor, type KeptMessage, type KeptStore, type LeftWords, type PageLocks } from "./keptwords.js";
 export { micMeter, type MicMeter } from "./micmeter.js";
 export { BrowserRecognizer, browserSpeech, micAccess, type VoiceConsent } from "./speech.js";
-export { KEPT_IN, keptInChat, VOICE_WORDS, type Recognizer, type SpeechAccess } from "./voice.js";
+export { KEPT_IN, keptInChat, saidOfChat, VOICE_WORDS, type Recognizer, type SpeechAccess } from "./voice.js";
 export { HEARD_MARK_ID, MessageBox, type BoxVoice, type MessageBoxProps } from "./MessageBox.js";
 export { type BoxChoices, type BoxModel } from "./BoxMenu.js";
 export { ChatFlags, type ChatFlagsProps } from "./ChatFlags.js";

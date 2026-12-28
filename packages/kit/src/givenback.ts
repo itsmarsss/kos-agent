@@ -1,4 +1,4 @@
-import { backIn, changed, EMPTY_DRAFT, type HeardBox, type Words } from "./heardbox.js";
+import { backIn, becomes, changed, EMPTY_DRAFT, type HeardBox, type Words } from "./heardbox.js";
 import type { KeptWords, LeftWords } from "./keptwords.js";
 
 /**
@@ -100,14 +100,16 @@ export class GivenBack {
     this.store?.box(at, { words: text, ...(mark ? { mark } : {}), ...(byHand ? { byHand } : {}) }, typed);
   }
 
-  /** A box with no name yet has the chat's once that is shown, as the box itself does. */
+  /** The box of no chat yet is the chat's once that is shown, as the box itself is. */
   private named(box: HeardBox): void {
-    const held = this.held.get("");
-    if (!held || box.chat === "") return;
-    this.held.delete("");
-    this.held.set(box.chat, held);
-    this.write(box, "");
-    this.write(box, box.chat);
+    for (const [was, held] of this.held) {
+      if (!becomes(was, box.chat)) continue;
+      this.held.delete(was);
+      this.held.set(box.chat, held);
+      this.store?.box(was, { words: "" });
+      this.kept.delete(was);
+      this.write(box, box.chat);
+    }
   }
 }
 

@@ -178,6 +178,12 @@ export function sent(c: Chat, said: string, mark?: HeardMark, byHand?: boolean, 
   return { ...c, sending: [...c.sending, id ?? said], ...(id !== undefined ? { texts: { ...c.texts, [id]: said } } : {}), own: [...c.own, { words: said, ...(id !== undefined ? { id } : {}), ...(mark ? { mark } : {}), ...(mark && byHand ? { byHand: true } : {}) }], unshown: true, working: true, unsent: undefined };
 }
 
+/** The chat of a KOS that knows messages by no ids: those sent before it said so go by their words. */
+export function withoutIds(c: Chat): Chat {
+  if (!c.own.some((o) => o.id !== undefined)) return c;
+  return { ...c, sending: c.sending.map((key) => wordsOf(c, key)), queued: c.queued.map((key) => wordsOf(c, key)), texts: {}, own: c.own.map(({ id: _id, ...o }) => o) };
+}
+
 /** What a status may say beyond the chat's state: one with none of these says the state alone. */
 const STATUS_WORDS = ["said", "taken", "story", "more", "error", "frame"];
 
@@ -254,7 +260,9 @@ export function shown(c: Chat, message: Record<string, unknown>): Chat {
   ];
   // Answered by KOS's words after the owner's, or by an answer outside them; a wait on the owner or words the turn heard leave it running.
   const owed = pending(sending, extras);
-  const answered = !owed.length && ((notice !== undefined && !notice.waiting) || lines.at(-1)?.role === "kos");
+  // A KOS that knows ids says when a turn runs in the chat it shows: with none, and nothing owed or asked, it ended, though nothing came of it here.
+  const ended = message["ids"] === true && message["running"] !== true && !notice?.waiting && !c.asks.length && c.waiting === undefined;
+  const answered = !owed.length && (ended || (notice !== undefined && !notice.waiting) || lines.at(-1)?.role === "kos");
   return nextUp({
     ...c,
     // Shown none again, the words still wait for the first chat.
@@ -313,7 +321,8 @@ function took(c: Chat, message: Record<string, unknown>): Chat {
   const said = typeof message["said"] === "string" ? message["said"] : undefined;
   if (said !== undefined && tookAsCommand(message, said)) return { ...c, sending: c.sending.filter((t) => t !== said), queued: c.queued.filter((t) => t !== said), own: c.own.filter((o) => mineKey(o) !== said) };
   if (!said || message["conversation"] !== c.conversation) return c;
-  const shown = c.sending.includes(said) || awaiting(c.lines, said);
+  const byId = message["mid"] !== undefined && c.lines.some((l) => l.role === "you" && l.mid === said);
+  const shown = c.sending.includes(said) || byId || awaiting(c.lines, said);
   // When the turn began, as KOS says: a panel opened or found again mid-turn keeps its clock.
   const since = typeof message["since"] === "number" ? message["since"] : undefined;
   return { ...c, sending: shown ? c.sending : [...c.sending, said], working: true, taken: clockOf(c, said, since) };

@@ -14,6 +14,8 @@ const ASK_MS = 2_000;
 /** The most of a message's words KOS keeps, and says back. */
 const KOS_KEEPS = 20_000;
 const KEPT = 50;
+/** Counted for the panel, not each KOS: what went to one under two ids stands in the order it was said. */
+let count = 0;
 
 export interface Went {
   /** The chat it was said in; none for one still being made, or before any was shown. */
@@ -27,6 +29,8 @@ export interface Went {
   at: number;
   /** KOS said it has it. */
   taken: boolean;
+  /** Its chat has it: only what became of its turn is asked, where the line was out since. */
+  there?: true;
   /** Its place among all that went, for those given back to stand in the order they were said. */
   n: number;
 }
@@ -47,7 +51,6 @@ export class Wents {
   private readonly lines = new Map<string, Said[]>();
   /** The latest any of them was said, by chat, whether it still stands there or not. */
   private readonly newest = new Map<string, number>();
-  private count = 0;
   /** The words KOS gave back here, by its id for them, the latest last. */
   private backs: string[] = [];
 
@@ -57,7 +60,7 @@ export class Wents {
 
   /** The place of one that went from elsewhere: after all that did from here. */
   place(): number {
-    return (this.count += 1);
+    return (count += 1);
   }
 
   /**
@@ -116,7 +119,8 @@ export class Wents {
   private landed(there: Set<Went>): Went[] {
     const has = (w: Went): boolean => there.has(w);
     const late = this.lapsed.filter(has);
-    this.all = this.all.filter((w) => !has(w));
+    this.all = this.all.filter((w) => !has(w) || asks(w));
+    for (const w of this.all) if (has(w)) Object.assign(w, { taken: true, there: true });
     this.lapsed = this.lapsed.filter((w) => !late.includes(w));
     return late;
   }
@@ -161,6 +165,23 @@ export class Wents {
     return due.map((w) => w.id!);
   }
 
+  /** What went to this KOS under the id it had before. */
+  join(was: Wents): void {
+    this.all = [...was.all, ...this.all].slice(-KEPT);
+    this.lapsed = [...was.lapsed, ...this.lapsed].slice(-KEPT);
+  }
+
+  /** This KOS knows none by the ids they went with before it said so: they are their words alone. */
+  noIds(): void {
+    for (const w of this.all) delete w.id;
+  }
+
+  /** KOS said how one stands, and it is not over: asked no more. One its chat has is done with. */
+  stands(mine: Went, chat?: string): void {
+    Object.assign(mine, { taken: true, ask: false }, mine.chat === null && chat ? { chat } : {});
+    if (mine.there) this.forget(mine.n);
+  }
+
   /** One that went, by its id; given back already or settled, none. */
   byId(id: string): Went | undefined {
     return this.all.find((w) => w.id === id);
@@ -190,6 +211,8 @@ export class Wents {
   }
 }
 
+/** Whether KOS is to be asked of it though it may have it. */
+const asks = (w: Went): boolean => w.id !== undefined && w.ask === true;
 /** Whether KOS is still to say something of it. */
 const waited = (w: Went): boolean => !w.taken || w.ask === true;
 

@@ -1480,7 +1480,6 @@ button.status-chip:focus-visible { outline: 2px solid var(--accent); outline-off
 .msg-waits { opacity: 0.6; }
 /* One quiet line over the box, where the words typed start. */
 .box-line { margin: 0 0 6px; padding-inline: 13px; color: var(--muted); font-size: var(--text-sm); line-height: 16px; overflow-wrap: anywhere; }
-.box-line[data-lost] { color: var(--danger); }
 
 /* —— a chat with nothing in it (EmptyChat): sizes held to CHAT_EMPTY_LOOK (shared chatpieces.ts) by EmptyChat.test.tsx —— */
 .chat-empty { position: relative; display: flex; flex-direction: column; align-items: center; gap: 20px; margin: auto; padding: 24px 16px; max-width: 100%; box-sizing: border-box; }

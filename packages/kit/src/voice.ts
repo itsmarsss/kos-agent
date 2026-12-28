@@ -111,6 +111,9 @@ export function keptInChat(title: string | undefined, why?: string): string {
   return why ? `${/[.?!]$/.test(why) ? why : `${why}.`} Kept in ${chat}.` : `${KEPT_IN}${chat}.`;
 }
 
+/** What became of a turn in a chat not in sight, by its title. */
+export const saidOfChat = (title: string | undefined, why: string): string => `${title || "A chat"}: ${why}`;
+
 /** Words heard and not sent on purpose, with what the message they would have been was to say of them (Voice.swift's Unsent). */
 export interface Unsent {
   words: string;
