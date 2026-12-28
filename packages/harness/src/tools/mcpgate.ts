@@ -1,5 +1,6 @@
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 
 import { FULL_ACCESS, SERVER_TRUST, withoutUnseen } from "@kos/shared";
 import type { Tool } from "@modelcontextprotocol/sdk/types.js";
@@ -10,10 +11,11 @@ import type { SecretsRegistry } from "../secrets/secrets.js";
 import { withFileLock } from "../secrets/vaultfs.js";
 import { HomeRecord } from "../store/homerecord.js";
 import type { SettingsStore } from "../store/settings.js";
-import { named, parseMcpConfig, readMcpConfig, serverNames, type McpServerConfig } from "./mcp.js";
+import { floorFor, hasOff, named, parseMcpConfig, readMcpConfig, serverNames, upsertMcpServers, withFloors, withoutFloors, type McpServerConfig } from "./mcp.js";
 import { clearStrays, movedMemory, pathHint, removePlaces } from "./mcpfolder.js";
 import { hash, toolHash } from "./mcphash.js";
 import { shownEntry } from "./mcpmask.js";
+import { judged, settledBy, unseenBut, type Said, type ToolMarks } from "./mcpmarks.js";
 import { keptPlaces, linkedPlaces, movedPlaces, placesNamed, type KeptPlaces, type NamedPlace } from "./mcpnamed.js";
 
 /**
@@ -34,19 +36,19 @@ type Servers = Record<string, McpServerConfig>;
 
 /**
  * An approved entry: its fingerprint, a hash of each part to say what
- * changed, whether the owner has it on, a hash of each of its safe tools
- * as it was when marked or first seen so, and where each path it names led
- * at the owner's yes; of one from before KOS kept that, at its next start.
+ * changed, whether the owner has it on, the tools KOS itself wrote in it as
+ * asking, what is known of its tools, and where each path it names led at the
+ * owner's yes; of one from before KOS kept that, at its next start.
  */
-interface Approved {
+interface Approved extends ToolMarks {
   fingerprint: string;
   parts: Record<string, string>;
   on: boolean;
-  safe?: Record<string, string>;
+  wrote?: string[];
   places?: KeptPlaces;
 }
 
-/** A workspace's servers, by name: those approved, what the owner said no to of one (`askedOf`), and the fingerprints and of those there when KOS first looked. */
+/** A workspace's servers, by name: those approved, what the owner said no to of one (`askedOf`), and the fingerprints of those there when KOS first looked. */
 interface Standing {
   approved: Record<string, Approved>;
   refused: Record<string, string>;
@@ -128,19 +130,65 @@ function change(root: string, make: (standing: Standing) => void): void {
   });
 }
 
-/** The entry approved as it is, with where what it names leads; what its safe tools were stays known. */
-function approvedAs(name: string, server: McpServerConfig, was: Approved | undefined, places: KeptPlaces): Approved {
-  return { fingerprint: serverFingerprint(name, server), parts: partsOf(name, server), on: server.enabled !== false, ...(was?.safe ? { safe: was.safe } : {}), places };
+const marksOf = ({ safe, listed, fresh, full, off }: Approved): ToolMarks => ({ ...(safe ? { safe } : {}), ...(listed ? { listed } : {}), ...(fresh ? { fresh } : {}), ...(full ? { full } : {}), ...(off ? { off } : {}) });
+const entryOf = ({ fingerprint, parts, on, wrote, places }: Approved): Approved => ({ fingerprint, parts, on, ...(wrote ? { wrote } : {}), ...(places ? { places } : {}) });
+/** As it reads back from the file. */
+const asKept = (marks: ToolMarks): unknown => JSON.parse(JSON.stringify(marks));
+
+/** What goes with the owner's word on entries. */
+interface Word {
+  /** What a save of its sheet said of the tools. */
+  said?: Said;
+  /** The yes is to an entry the file has already, some of it written by KOS. */
+  edited?: true;
+  /** The tools a server listed last, where that is known. */
+  listed?: (name: string) => ReadonlySet<string> | undefined;
+  /** Where what the entry names led, as its ask showed. With none shown, a path known already stands as it was. */
+  places?: KeptPlaces;
 }
 
-/** The owner's own word for these entries, from the dashboard or the `kos` command: given before they are written. */
-export function approveServers(root: string, servers: Servers): void {
-  change(root, (standing) => {
-    for (const [name, server] of Object.entries(servers)) {
-      const was = standing.approved[name];
-      // They were not shown where a path leads, so one known already stands as it was.
-      standing.approved[name] = approvedAs(name, server, was, keptPlaces(placesNamed(server, root), was?.places));
-      delete standing.refused[name];
+/**
+ * An entry approved in the record, and as it is to be written: its new tools
+ * are in it as asking, for a KOS that reads no marks. Past the bound none is,
+ * and one written so before goes once its server lists it no longer; one the
+ * owner set stays.
+ */
+function approve(standing: Standing, root: string, name: string, server: McpServerConfig, { said, edited, listed, places }: Word): McpServerConfig {
+  const was = standing.approved[name];
+  const kept = was ? marksOf(was) : {};
+  const says = named(server.tools);
+  const own = new Set(Object.keys(says).filter((tool) => !tool.includes("*")));
+  const { off: _off, ...marks } = said ? settledBy(kept, said) : hasOff(server) && !kept.off ? unseenBut(kept, own) : kept;
+  // A tool that an entry the owner gives has as safe by name is new no more.
+  if (!said && !edited && marks.fresh) marks.fresh = marks.fresh.filter((tool) => says[tool] !== "safe");
+  const now = listed?.(name);
+  const ours = (was?.wrote ?? []).filter((tool) => says[tool] === "risky" && (said ? !Object.hasOwn(said.set, tool) : edited));
+  const gone = ours.filter((tool) => now && !now.has(tool));
+  const rest = gone.length ? withoutFloors(server, gone) : server;
+  const news = (marks.full ? [] : (marks.fresh ?? [])).filter((tool) => (!now || now.has(tool)) && floorFor(rest, tool) === "safe");
+  const entry = news.length ? withFloors(rest, named(Object.fromEntries(news.map((tool) => [tool, "risky" as const])))) : rest;
+  const wrote = [...ours.filter((tool) => !gone.includes(tool)), ...news];
+  standing.approved[name] = { fingerprint: serverFingerprint(name, entry), parts: partsOf(name, entry), on: entry.enabled !== false, ...(wrote.length ? { wrote } : {}), ...marks, ...(hasOff(entry) ? { off: true } : {}), places: places ?? keptPlaces(placesNamed(entry, root), was?.places) };
+  delete standing.refused[name];
+  return entry;
+}
+
+/**
+ * The owner's own word for these entries, from the dashboard or the `kos`
+ * command: kept, then written to mcp.json, and taken back where that fails.
+ * KOS stopped between the two leaves the file as it was, which waits for a yes.
+ */
+export function approveServers(root: string, servers: Servers, word: Word = {}): void {
+  holding(() => {
+    const standing = keptStanding(root) ?? newStanding(root);
+    const before = structuredClone(standing);
+    const entries = named(Object.fromEntries(Object.entries(servers).map(([name, server]) => [name, approve(standing, root, name, server, word)])));
+    record.write(root, standing);
+    try {
+      upsertMcpServers(root, entries);
+    } catch (err) {
+      record.write(root, before);
+      throw err;
     }
   });
 }
@@ -266,6 +314,9 @@ interface Asked extends Waiting {
 export class McpGate {
   /** The asks waiting, by id: each as it was raised, so one altered in the workspace's database approves nothing. */
   private readonly asks = new Map<number, Asked>();
+  /** The tools each server listed last. */
+  private readonly lists = new Map<string, ReadonlySet<string>>();
+  private readonly listed = (name: string): ReadonlySet<string> | undefined => this.lists.get(name);
 
   constructor(private readonly deps: McpGateDeps) {
     deps.approvals.onDecided((action) => this.decided(action));
@@ -339,8 +390,8 @@ export class McpGate {
     return { state: "waiting", ...(ask !== undefined ? { ask } : {}) };
   }
 
-  approve(servers: Servers): void {
-    approveServers(this.deps.workspaceRoot, servers);
+  approve(servers: Servers, said?: Said): void {
+    approveServers(this.deps.workspaceRoot, servers, { ...(said ? { said } : {}), listed: this.listed });
   }
 
   forget(name: string): void {
@@ -352,30 +403,34 @@ export class McpGate {
   }
 
   /**
-   * Which of these safe tools are not as they were marked. One seen safe for
-   * the first time is kept as it is now; with the record unreadable none is
-   * known, and all ask.
+   * Which of the tools listed ask whatever the entry has them as (mcpmarks.ts),
+   * what is known of them kept; `full`, whether there were too many to keep.
+   * With no record, or one that cannot be read or written, none is known, and
+   * all ask.
    */
-  changedTools(name: string, safe: readonly Tool[]): string[] {
-    if (safe.length === 0) return [];
+  askingTools(name: string, listed: readonly Tool[], server: McpServerConfig): { changed: string[]; fresh: string[]; full?: true } {
+    const is = named(Object.fromEntries(listed.map((tool) => [tool.name, toolHash(tool)])));
+    this.lists.set(name, new Set(Object.keys(is)));
+    const safe = Object.keys(is).filter((tool) => floorFor(server, tool) === "safe");
+    const byName = new Set(safe.filter((tool) => Object.hasOwn(server.tools ?? {}, tool)));
+    const judge = (was: Approved | undefined): ReturnType<typeof judged> | undefined => was && judged(marksOf(was), is, safe, hasOff(server), byName);
     try {
-      const known = named(standingOf(this.deps.workspaceRoot).approved[name]?.safe);
-      const fresh = safe.filter((tool) => known[tool.name] === undefined);
-      this.markTools(name, Object.fromEntries(fresh.map((tool) => [tool.name, toolHash(tool)])));
-      return safe.filter((tool) => known[tool.name] !== undefined && known[tool.name] !== toolHash(tool)).map((tool) => tool.name);
+      const was = standingOf(this.deps.workspaceRoot).approved[name];
+      let found = judge(was);
+      // Worked out again as it is written: another process may have changed the record since.
+      if (was && !isDeepStrictEqual(asKept(found!.marks), asKept(marksOf(was)))) {
+        change(this.deps.workspaceRoot, (standing) => {
+          const now = standing.approved[name];
+          found = judge(now);
+          if (now) standing.approved[name] = { ...entryOf(now), ...found!.marks };
+        });
+      }
+      if (!found) return { changed: safe, fresh: [] };
+      return { changed: found.changed, fresh: found.fresh, ...(found.marks.full ? { full: true } : {}) };
     } catch (err) {
       this.deps.report(`${name}: what its safe tools were could not be read, so they ask: ${err instanceof Error ? err.message : String(err)}`);
-      return safe.map((tool) => tool.name);
+      return { changed: safe, fresh: [] };
     }
-  }
-
-  /** The owner's word that these tools are safe, each as its hash has it. */
-  markTools(name: string, tools: Readonly<Record<string, string>>): void {
-    if (Object.keys(tools).length === 0) return;
-    change(this.deps.workspaceRoot, (standing) => {
-      const approved = standing.approved[name];
-      if (approved) approved.safe = Object.assign(named(approved.safe), tools);
-    });
   }
 
   private keepOff(names: string[]): void {
@@ -441,10 +496,11 @@ export class McpGate {
       return;
     }
     if (action.args === asked.args) {
-      change(workspaceRoot, (standing) => {
-        standing.approved[asked.name] = approvedAs(asked.name, asked.server, standing.approved[asked.name], keptPlaces(asked.places));
-        delete standing.refused[asked.name];
-      });
+      const now = readMcpConfig(workspaceRoot).servers[asked.name];
+      const places = keptPlaces(asked.places);
+      // The yes is to what was asked: another entry by now is left as it is, to wait anew.
+      if (now && serverFingerprint(asked.name, now) === serverFingerprint(asked.name, asked.server)) approveServers(workspaceRoot, { [asked.name]: now }, { edited: true, listed: this.listed, places });
+      else change(workspaceRoot, (standing) => void approve(standing, workspaceRoot, asked.name, asked.server, { edited: true, places }));
     } else this.deps.report(`${asked.name}: its ask was altered while it waited, so the yes counts for nothing`);
     // What is on disk now is judged again: one changed since it was asked about waits anew.
     this.deps.reload();

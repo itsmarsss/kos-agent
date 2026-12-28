@@ -49,7 +49,7 @@ import { PageStore } from "../systems/pages.js";
 import { ArtifactNotes } from "../systems/artifactnotes.js";
 import { AskTurns } from "../systems/artifactask.js";
 import { createHttpModule } from "../tools/http.js";
-import { createMcpModule, readMcpConfig } from "../tools/mcp.js";
+import { createMcpModule, readMcpConfig, TOOL_OFF } from "../tools/mcp.js";
 import { removeSharedCache } from "../tools/mcpfolder.js";
 import { clearStrayServers, McpGate, tellServersWalled } from "../tools/mcpgate.js";
 import { createGoogleProvider } from "../google/connection.js";
@@ -296,6 +296,8 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
     workspaceRoot: workspace.root,
     secrets,
     gate,
+    // An Always for a tool goes as the owner turns it off: turned to Asks later, it asks.
+    turnedOff: (tools) => permissions.forgetTools(tools),
     config: () => {
       // Only as the owner approved each: a command may write the file, and what it names starts with KOS.
       const servers = gate.sift(readMcpConfig(workspace.root).servers);
@@ -309,6 +311,7 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
       return { servers };
     },
   });
+  registry.offBy((name) => (mcp.off(name) ? TOOL_OFF : undefined));
   // A sign-in, a switch or a removal brings the live set in line, as an edit of mcp.json does.
   connections.onChange(() => mcp.reload().catch((err: unknown) => console.error(`[connections] ${err instanceof Error ? err.message : String(err)}`)));
   const supervisor = new DaemonSupervisor({
