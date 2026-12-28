@@ -2,6 +2,15 @@ import AppKit
 import DeviceCore
 import DeviceUI
 
+/// What a start reads of the Mac before the owner is asked: macOS's own word, or a test's.
+@MainActor
+struct MacReach {
+  var permissions: () -> Permissions = SystemPermissions.current
+  /// The windows open now, but the hidden apps'.
+  var windows: (Settings) async -> [WindowCatalog.Entry] = { await WindowCatalog.windows(hiding: $0) }
+  var away = OwnerAway.system
+}
+
 /// What a call from KOS does on this Mac, and the session around it.
 ///
 /// Calls come from any KOS this Mac is paired with, each named by its
@@ -51,7 +60,7 @@ final class DeviceController {
   /// Every address of a KOS's dashboard known here.
   private var ownHosts: [String] { dashboards() + kosHosts }
 
-  private var sessions = Sessions() { didSet { displayAwake.follow(sessions.live) } }
+  private var sessions: Sessions { didSet { displayAwake.follow(sessions.live) } }
   private let displayAwake = DisplayAwake()
   private var display: CGDirectDisplayID?
   private var maxEdge = Limits.defaultMaxEdge
@@ -60,7 +69,8 @@ final class DeviceController {
   private let injector = InputInjector()
   private let capturer = ScreenCapturer()
   private let owner = OwnerInputMonitor()
-  private let consent = ConsentPrompt()
+  private let consent: any Consenting
+  private let mac: MacReach
   private let fields = FocusedFields()
   /// The secrets typed this session (keys.secret): the fields they went into, blacked out and guarded.
   private lazy var secrets = SecretDesk(fields)
@@ -95,9 +105,12 @@ final class DeviceController {
   /// Pointer calls passing through KOS for Mac's own windows now.
   private var passingThrough = 0
 
-  init(settings: Settings, overlay: OverlayController) {
+  init(settings: Settings, overlay: OverlayController, consent: (any Consenting)? = nil, mac: MacReach? = nil, sessions: Sessions = Sessions()) {
     self.settings = settings
     self.overlay = overlay
+    self.consent = consent ?? ConsentPrompt()
+    self.mac = mac ?? MacReach()
+    self.sessions = sessions
     injector.onPointer = { [weak overlay] point in overlay?.pointer(at: point) }
     injector.onKeys = { [weak overlay] in overlay?.typing() }
     injector.quick = { [weak settings] in settings?.pace == .quick }
@@ -129,7 +142,7 @@ final class DeviceController {
     overlay.onResume = { [weak self] in self?.resume() }
     overlay.onStop = { [weak self] in self?.stop() }
     overlay.onExtend = { [weak self] in self?.extend() }
-    OwnerAway.system.whenAway { [weak self] _ in self?.ownerLeft() }
+    self.mac.away.whenAway { [weak self] _ in self?.ownerLeft() }
   }
 
   /// A session asked for on the owner's screen: by which KOS, for which chat, what for, and when it says no by itself.
@@ -200,7 +213,7 @@ final class DeviceController {
 
   /// The lock ended what was live (`ownerLeft`); a standing grant does not start it again behind the lock.
   private func refuseWhileAway() throws {
-    if OwnerAway.system.isAwayNow { throw DeviceError(.away, "This Mac is locked, its display is off or its screen saver is up, or another user is in front, so no session started. Tell the owner what you needed it for.") }
+    if mac.away.isAwayNow { throw DeviceError(.away, "This Mac is locked, its display is off or its screen saver is up, or another user is in front, so no session started. Tell the owner what you needed it for.") }
   }
 
   /// Refused unless `origin` is the KOS running on this Mac.
@@ -246,7 +259,7 @@ final class DeviceController {
     try refuseWhilePaused()
     try refuseWhileAway()
     try sessions.ask(params.session, from: origin)
-    if let missing = SystemPermissions.missing(SystemPermissions.current()) {
+    if let missing = SystemPermissions.missing(mac.permissions()) {
       sessions.deny(params.session)
       throw DeviceError(.permission, missing)
     }
@@ -255,7 +268,7 @@ final class DeviceController {
     var picked: String
     let longest = settings.longestMinutes
     // What KOS may work in: the screen, or one of the windows open now. KOS's suggestion, if it made one, comes first.
-    var windows = await WindowCatalog.windows(hiding: settings)
+    var windows = await mac.windows(settings)
     let hidden: (String) -> Bool = { [settings] in settings.isHidden($0) }
     // What is asked for (AskedScope): the app KOS named, exactly (its name as the Mac shows it, or its bundle id),
     // whether or not it is open; the whole screen only when no app is named. Never the screen for want of a window.
@@ -404,7 +417,7 @@ final class DeviceController {
         for _ in 0..<Self.windowChecks where found == nil {
           try await Task.sleep(nanoseconds: 250_000_000)
           try sessions.standing(params.session, paused: settings.pausedHere)
-          windows = await WindowCatalog.windows(hiding: settings)
+          windows = await mac.windows(settings)
           found = windows.first { $0.bundle == app.bundle }
         }
         try sessions.standing(params.session, paused: settings.pausedHere)
@@ -619,7 +632,7 @@ final class DeviceController {
 
   private func tick() {
     // A notice missed ends it, and the listening with it, two seconds late rather than never.
-    if awayLooks.saw(away: OwnerAway.system.isAwayNow) { return OwnerAway.system.leftUnsaid() }
+    if awayLooks.saw(away: mac.away.isAwayNow) { return mac.away.leftUnsaid() }
     if let reason = sessions.due(Date()) { end(reason) }
   }
 
@@ -1273,7 +1286,7 @@ final class DeviceController {
       throw DeviceError(.noSession, "The session is over.")
     }
     let session = try sessions.authorize(id, from: origin, now: Date())
-    if let away = OwnerAway.system.stepRefusal { throw away }
+    if let away = mac.away.stepRefusal { throw away }
     guard SystemPermissions.isGranted(permission) else {
       throw DeviceError(.permission, "\(permission.title) is not granted on this Mac.")
     }
@@ -1285,7 +1298,7 @@ final class DeviceController {
   private func interruption(for id: String) -> DeviceError? {
     guard let session = sessions.live, session.id == id else { return DeviceError(.noSession, "The session ended.") }
     if session.paused { return DeviceError(.paused, "The owner took over. Wait for them to hand it back on this Mac.") }
-    return OwnerAway.system.stepRefusal
+    return mac.away.stepRefusal
   }
 
   private func globalPoint(_ x: Double, _ y: Double, in session: LiveSession) throws -> CGPoint {
