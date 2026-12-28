@@ -159,6 +159,7 @@ import { WorkQueue } from "../ops/queue.js";
 import { WorkspaceBackup } from "../ops/backup.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
 import { scrubShapes } from "../secrets/shapes.js";
+import { cutLine, sweepTables, type CutRun } from "../skills/tables.js";
 import { SkillPromoter, type PromoteInput, type PromoteOutcome } from "../skills/promote.js";
 import { DB_FILENAME, Workspace } from "../store/workspace.js";
 import { InstanceConfig } from "../systems/config.js";
@@ -1243,7 +1244,7 @@ export class Kernel {
     this.killSwitch.onChange((halted) => {
       if (!halted) return;
       // The turns first: nothing that follows, the modes' own bookkeeping least of all, stands between a halt and what is running.
-      for (const id of [...this.stops.keys()]) this.stop(id, KILL_SWITCH_STOP);
+      for (const id of new Set([...this.stops.keys(), ...this.approvedRuns.keys()])) this.stop(id, KILL_SWITCH_STOP);
       for (const id of this.modes.clear()) this.bus.emit({ kind: "chat:mode", conversationId: id, mode: ASK });
     });
     this.memoryWriter = args.memoryWriter;
@@ -3007,6 +3008,7 @@ export class Kernel {
     );
     this.settings.set(HELD_NOTES_KEY, unwritten);
     for (const id of open) this.noteIn(id, `${STOPPED_BEFORE} ${RESTARTED}`);
+    this.tellCutSkills(recent);
     // A task handed on whose answer never came: the chat that asked hears it was cut short, once.
     const handed = this.settings.get<Record<string, OpenHandOver>>(HANDED_KEY) ?? {};
     this.settings.set(HANDED_KEY, {});
@@ -3014,6 +3016,25 @@ export class Kernel {
     // No turn outlives its process: what they waited on lapses, or stays to run detached.
     this.releaseOrphans(this.approvals.orphaned(), "restart");
     return open;
+  }
+
+  /** Skills the last process was running as it stopped: whether what each wrote to its tables is in, on its run and in its chat. */
+  private tellCutSkills(recent: number): void {
+    let cut: CutRun[];
+    try {
+      cut = sweepTables(this.workspace);
+    } catch (err) {
+      console.warn(`[skills] could not remove the copies a stop left: ${err instanceof Error ? err.message : String(err)}`);
+      return;
+    }
+    for (const skill of cut) {
+      const line = cutLine(skill);
+      console.log(`[skills] ${line}`);
+      const run = skill.run === undefined ? undefined : this.runs.get(skill.run);
+      if (!run) continue;
+      this.runs.finish(run.id, "interrupted", [run.error, line].filter(Boolean).join(" "));
+      if (run.kind === "chat" && run.ref && run.startedAt >= recent) this.noteIn(run.ref, line);
+    }
   }
 
   /**
@@ -6950,9 +6971,10 @@ export class Kernel {
    * live too: it is the turn the owner most often wants gone.
    */
   stop(sessionId: string, why?: typeof KILL_SWITCH_STOP): boolean {
-    const stops = this.stops.get(sessionId);
-    if (!stops?.size) return false;
-    for (const stop of stops.values()) stop.abort(why);
+    // A call the owner approved and no turn waits on runs in no turn: a Stop ends that too.
+    const stops = [...(this.stops.get(sessionId)?.values() ?? []), ...(this.approvedRuns.get(sessionId) ?? [])];
+    if (!stops.length) return false;
+    for (const stop of stops) stop.abort(why);
     // Words said before the press and not yet heard are not a turn the owner asked for after it: given back, not run.
     const how: Unread = why === KILL_SWITCH_STOP ? "shut" : "stopped";
     for (const mine of this.unread.get(sessionId) ?? []) if (mine.owners) mine.how ??= how;
@@ -6994,7 +7016,6 @@ export class Kernel {
     for (const w of steered) w.taken(this.pending.get(w.id) ? "gone" : "dropped");
     for (const row of this.pending.forConversation(id)) this.pending.remove(row.id);
     this.stop(id);
-    for (const stop of this.approvedRuns.get(id) ?? []) stop.abort();
   }
 
   /** Whether a chat is there: its row is, or it is the one that goes by no chat. A sessionless kernel keeps none to ask after. */

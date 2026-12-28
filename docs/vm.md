@@ -208,13 +208,22 @@ one that kept a sign-in in the workspace's top asks again, or move its folder
 there. Its row in Settings says so. KOS moves none: every module and command
 shared that home.
 
+**The update of Dec 2026 that keeps skills from KOS's database.** A script
+skill now runs on a copy of the project tables and is kept from KOS's keys.
+One that used KOS's own tables does not run: its row in Settings,
+Extensions, Skills names them. Its changes are kept only when it ends well,
+and it makes no new file or folder at the workspace's top
+([modules.md](modules.md)). Its copy is in KOS's home
+(`/srv/kos/home/.kos-skills`) while it runs: leave that out of a backup.
+
 **The update of Dec 2026 that holds servers.** A command in `mcp.json` now
 runs in the sandbox, kept from KOS's keys ([modules.md](modules.md)). Each
 downloads once more, as its home moved to its own folder, so have the
-network up. One that kept a sign-in in the workspace's top asks again. One
-that kept its data beside its program (the `memory` pick without a
-`MEMORY_FILE_PATH`) starts empty: the old file is under
-`/srv/kos/home/.kos/server-cache`, which KOS no longer uses nor removes.
+network up; the old shared caches (`/srv/kos/home/.kos/server-cache`) are
+removed. One that kept a sign-in in the workspace's top asks again. One
+that kept its data beside its program there starts empty. The `memory`
+pick's is kept, as `memory-server-...` in `/srv/kos/home/.kos`: put it in a
+folder of yours and name it in the entry's `MEMORY_FILE_PATH`.
 Nothing asks anew unless you let one outside.
 
 By hand: run the script again with the new `--ref` (it moves the checkout

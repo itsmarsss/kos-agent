@@ -55,8 +55,8 @@ export interface JailOptions {
   contained?: boolean;
   /**
    * True for a program the container alone does not hold: Landlock narrows it
-   * there, as far as the kernel's can (landlock.ts). Every kind but a skill
-   * and a build, which run as the container lets them. `readyJail` is
+   * there, as far as the kernel's can (landlock.ts). Every kind but a
+   * build, which runs as the container lets it. `readyJail` is
    * awaited before such a run; where the kernel has none, `bare` says so.
    */
   landlock?: boolean;

@@ -114,6 +114,18 @@ describe("approving", () => {
     expect(r).toMatchObject({ ok: true, message: "removed", isError: false, reply: "carried on" });
   });
 
+  it("runs an orphaned action in its turn, what it could change looked at inside, and none halted as it waited", async () => {
+    let halted = false;
+    const { d, log } = deps(pending(), false, { halted: () => halted, undo: () => (log.push("looks"), () => undefined) });
+    d.registry.inTurn = async (_tool, _input, work) => (log.push("turn"), work().finally(() => log.push("over")));
+    await new Decisions(d).approve(5, undefined, { surface: "dashboard" });
+    expect(log.slice(3, 7)).toEqual(["turn", "looks", "run:files.rm", "over"]);
+    log.length = 0;
+    d.registry.inTurn = async (_tool, _input, work) => ((halted = true), work());
+    expect(await new Decisions(d).approve(5, undefined, { surface: "dashboard" })).toMatchObject({ message: expect.stringContaining("KOS is halted"), isError: true });
+    expect(log).not.toContain("run:files.rm");
+  });
+
   it("carries the asking turn's taint into the turn it resumes, with what the approved call itself read", async () => {
     const seen: unknown[] = [];
     const resume = { handleMessage: async (_text: string, opts: { taint: Taint }) => { seen.push(opts.taint.sources); return { reply: "ok" }; } };
