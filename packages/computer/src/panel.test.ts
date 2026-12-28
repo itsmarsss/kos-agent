@@ -2,7 +2,7 @@ import { generateKeyPairSync } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 
 import { attendance, openDatabase, printOf, type ApiRequest, type AuditEntry, type ChatEvent, type InboundMessage, type ModuleContext } from "@kos/harness";
-import { ASK, OTHER_WORDS, TRUSTED_AGAIN, type ChatMode, type HadMessage } from "@kos/shared";
+import { ASK, DENIED_PREFIX, LAPSED_PREFIX, OTHER_WORDS, TRUSTED_AGAIN, type ChatMode, type HadMessage } from "@kos/shared";
 
 import { OwnerChrome } from "./chrome.js";
 import { FakeDevice } from "./device.fixture.js";
@@ -724,12 +724,19 @@ describe("the panel's chat as it draws it", () => {
     expect(panelLines(events)).toEqual([
       { role: "you", text: "what is this page", files: ["receipt.png"] },
       // How long a timed step took goes with it; an older one says none.
-      { role: "steps", steps: [{ summary: "Read the page", ms: 840 }, { summary: "Clicked Buy", failed: true }] },
+      { role: "steps", steps: [{ summary: "Read the page", ms: 840 }, { summary: "Clicked Buy", end: "failed", failed: true }] },
       { role: "kos", text: "A shop." },
       { role: "note", text: "Approved #4 · chrome.start ran" },
       { role: "note", text: "Cleared" },
     ]);
     expect(panelLines(events, 2)).toHaveLength(2);
+  });
+
+  it("says how a step that did not run ended, and to an app from before the word only what it knew", () => {
+    const step = (over: object): ChatEvent => ({ kind: "tool", name: "shell.run", summary: "Run c", args: {}, ...over });
+    expect(panelLines([step({ result: `${DENIED_PREFIX}Run c.` }), step({ result: `${LAPSED_PREFIX}Run c.` }), step({ result: "Queued for approval (#4). Nothing was done." }), step({ isError: true }), step({ result: "ok" })])).toEqual([
+      { role: "steps", steps: [{ summary: "Run c", end: "denied" }, { summary: "Run c", end: "lapsed" }, { summary: "Run c", end: "not run" }, { summary: "Run c", end: "failed", failed: true }, { summary: "Run c" }] },
+    ]);
   });
 
   it("says when each line of words was written, and nothing for one kept before lines kept their time", () => {
