@@ -769,7 +769,7 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
       ownerId: profile.ownerId,
       standing: () => kernelRef!.standing,
       // Bound late: the kernel does not exist yet while modules are built.
-      dispatch: (id, text) => kernelRef!.dispatchTo(id, text),
+      dispatch: (id, text, wait) => kernelRef!.dispatchTo(id, text, undefined, undefined, wait),
       currentConversationId: () => kernelRef?.callerConversationId,
       // Which project the caller belongs to, so a project orchestrator sees
       // its own project and nothing else.
@@ -779,7 +779,8 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
       },
       // Handed over only while the owner waits on the caller; the answer lands in the chat that asked (Kernel.handOver).
       ownerWaiting: () => kernelRef?.ownerWaiting() ?? false,
-      handOver: (to, text, asker) => kernelRef!.handOver(to, text, asker),
+      heard: (then) => kernelRef!.onOwnerWords(then),
+      handOver: (to, text, asker, running) => kernelRef!.handOver(to, text, asker, running ? { dispatch: () => running } : {}),
       followUp: (to, ended, asker) => kernelRef!.followUp(to, ended, asker),
       // The roster of a fan-out, shown in the chat that asked while it waits.
       onCongregation: (from, members) => {
@@ -814,7 +815,7 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
       timezone: () => kernelRef!.profile.timezone,
       jobOf: (name) => kernelRef!.agentJob(name),
       setJobEnabled: (name, enabled) => kernelRef!.setAgentJobEnabled(name, enabled),
-      dispatch: (id, text) => kernelRef!.dispatchTo(id, text),
+      dispatch: (id, text, wait) => kernelRef!.dispatchTo(id, text, undefined, undefined, wait),
       ownerWaiting: () => kernelRef?.ownerWaiting() ?? false,
       // The blob's answer lands as its card in the chat that asked, as every handed-over answer lands.
       handOver: (to, text, asker, task) => kernelRef!.handOver(to, text, asker, { card: (outcome) => answerCard(to.title, to.id, task, outcome) }),

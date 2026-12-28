@@ -15,10 +15,11 @@ import { ToolRegistry, type ToolExecution } from "../agent/registry.js";
 import { type CronActionResult, cronOutcome, runCronJob, selfPromptResult, thrownTurn, writtenAs, type CronExecResult, type JobTurn } from "../cron/executor.js";
 import { parsePostTemplate } from "../cron/posttemplate.js";
 import { CronStore } from "../cron/store.js";
-import { mcpToolName, serversAbsentNote, type McpModule } from "../tools/mcp.js";
+import { mcpToolName, readMcpConfig, serversAbsentNote, type McpModule, type ServerReach } from "../tools/mcp.js";
 import type { Connections, ConnectionsOptions } from "../connections/manager.js";
 import { ACCOUNTS_GATE_TOOL, CONNECTIONS_FAMILY } from "../connections/module.js";
 import { connectionsNote } from "../connections/reach.js";
+import { chatsReachNote } from "./reach.js";
 import { type Calendar, CALENDAR_FAMILY, CALENDAR_READ_TOOL, reachFilter, scheduleNote } from "../calendar/index.js";
 import type { PermissionContext } from "../ops/permissions.js";
 import { FrameStore } from "../ops/frames.js";
@@ -183,7 +184,7 @@ import { registeredTables } from "../systems/registered.js";
 import { PermissionStore, actsInYourChrome } from "../ops/permissions.js";
 import { offeredSkills, readSkills, skillHashNow } from "../skills/manifest.js";
 import { SKILLS_KEY, parseSkillSettings } from "../skills/settings.js";
-import { CHAT_TOOLS, dispatchAsker, followEnd, handOver, readsAnswerIn, type Dispatch, type DispatchAsker, type HandedTo, type HandOverOutcome } from "../tools/chats.js";
+import { CHAT_TOOLS, dispatchAsker, followEnd, handOver, readsAnswerIn, type Dispatch, type DispatchAsker, type DispatchWait, type HandedTo, type HandOverOutcome } from "../tools/chats.js";
 import { answerNote, ANSWER_VIA, quoteAnswers, restartLine } from "./answers.js";
 import { databaseKeptFrom } from "../tools/shell.js";
 import { STATUS_TOOL } from "../tools/status.js";
@@ -1564,6 +1565,8 @@ export class Kernel {
       guestFiles?: string[];
       /** The guest's room behind work a guest's turn passed on; a guest's own turn finds its room here. */
       guested?: GuestOrigin;
+      /** The turn that waits on this one, stopped: this one stops too. */
+      stopWith?: AbortSignal;
       maxIterations?: number;
       /** Which model class answers; the reasoning route unless a job says cheap. */
       task?: Task;
@@ -1619,6 +1622,13 @@ export class Kernel {
       // What it reads stays in this chat's history, and so with the chat (chattaint.ts); an aside records nothing.
       const unheard = opts.noSession ? undefined : taint.onMark((source) => this.chatTaints.add(sessionId, [source]));
       const stop = this.stopFor(sessionId, turnId);
+      const stopToo = (): void => {
+        stop.abort(opts.stopWith?.reason);
+        // Heard by the chat as a whole: another turn there, waiting on the owner, or an approved call keeps what it holds.
+        if (this.stops.get(sessionId)?.size === 1 && !this.approvedRuns.get(sessionId)?.size) this.bus.emit({ kind: "turn:stop", conversationId: sessionId });
+      };
+      if (opts.stopWith?.aborted) stopToo();
+      else opts.stopWith?.addEventListener("abort", stopToo, { once: true });
       const previousConversation = this.currentConversationId;
       this.currentConversationId = sessionId;
       this.working.add(sessionId);
@@ -1800,11 +1810,13 @@ export class Kernel {
         const absentNote = scheduledId !== undefined && !guest ? serversAbsentNote(this.mcp.absent().filter(({ name }) => allowsTool(allow, mcpToolName(name, "any")))) : undefined;
         // How the owner's accounts stand, for a turn that may read them: only where the owner alone reads, and not when its scope leaves them out.
         const accountsNote = ownersAlone && allowsTool(allow, ACCOUNTS_GATE_TOOL) ? this.connectionsNow() : undefined;
+        // An orchestrator holds few tools of its own: what the chats it starts can use, it learns here, where the owner alone reads.
+        const reachNote = ownersAlone && allow !== undefined && opts.grant?.includes("chats.create") ? chatsReachNote({ has: (tool) => this.registry.has(tool), servers: this.serversReach(), ...(conversation?.projectSlug ? { project: conversation.projectSlug } : {}) }) : undefined;
         // The owner's day, from the cache, where the calendar may be read: account events only where the accounts may be.
         // Its tasks as the tasks tools fence them: a project's chat sees its own project's lists.
         const calendarReach = reachFilter({ project: conversation?.projectSlug ?? undefined, ...(conversation?.role ? { blob: { name: conversation.role, id: "" } } : {}), projects: [] });
         const scheduleText = ownersAlone && this.calendar && allowsTool(allow, CALENDAR_READ_TOOL) ? await untilAborted(scheduleNote(this.calendar, { now: Date.now(), accounts: allowsTool(allow, ACCOUNTS_GATE_TOOL), ...(calendarReach ? { reach: calendarReach } : {}) }), stop.signal) : undefined;
-        const pulled = [opts.context, mentioned, keptNote, guestNote, membersNote, hearingNote, maskedNote, devicesNote, ownBrowserNote, accountsNote, absentNote, scheduleText, quietNote, fixedNote].filter((part): part is string => Boolean(part)).join("\n\n");
+        const pulled = [opts.context, mentioned, keptNote, guestNote, membersNote, hearingNote, maskedNote, devicesNote, ownBrowserNote, accountsNote, reachNote, absentNote, scheduleText, quietNote, fixedNote].filter((part): part is string => Boolean(part)).join("\n\n");
         const formatting = channelGuidance(opts.channel, this.surfaceStyle(opts.channel, conversation?.projectSlug ?? undefined));
         // Say when the toolkit has been narrowed. Withheld tools are simply
         // absent, so a scoped agent asked for something outside its reach does
@@ -4088,6 +4100,8 @@ export class Kernel {
      * waiting on its reply too.
      */
     as: { attended: boolean; owner: boolean; guest?: GuestOrigin; taint?: Taint } = { attended: isAttended(), owner: isOwnerTurn(), guest: guestOrigin(), taint: turnTaint() },
+    /** The one waiting on it: what it stops is this turn alone, never the chat's other work. */
+    wait?: DispatchWait,
   ): Promise<{ reply: string; conversationId: string; ended?: Promise<TurnEnd> }> {
     const conversation = this.conversations.get(conversationId);
     if (!conversation) throw new Error(`no such conversation: ${conversationId}`);
@@ -4108,8 +4122,11 @@ export class Kernel {
     const turn = async (): Promise<HandleResult> => {
       mine.over();
       if (mine.how) throw this.unreadBy(conversation.id, text, mine.how);
+      if (wait?.stop.aborted) throw new Error("stopped before it started, with the turn that waited on it");
+      wait?.started?.();
       return this.runTurn(text, conversation.userId, conversation.id, {
         channel: "dispatch",
+        ...(wait ? { stopWith: wait.stop } : {}),
         attended: as.attended,
         owner: as.owner,
         ...(as.guest ? { guested: as.guest } : {}),
@@ -4822,6 +4839,17 @@ export class Kernel {
       return connectionsNote(this.connections.list(this.mcp.status()), this.connections.vaultProblem());
     } catch {
       return undefined;
+    }
+  }
+
+  /** The servers the owner's chats can use, or could: those of the live set, and those in mcp.json that wait for the owner's yes. */
+  private serversReach(): ServerReach[] {
+    const live = this.mcp.reach();
+    try {
+      const asking = Object.entries(readMcpConfig(this.workspace.root).servers).filter(([name, server]) => server.enabled !== false && !live.some((s) => s.name === name) && this.mcp.gate?.standing(name, server).state === "waiting");
+      return [...live, ...asking.map(([name, { projects }]): ServerReach => ({ name, state: "asking", tools: [], ...(projects?.length ? { projects } : {}) }))];
+    } catch {
+      return live;
     }
   }
 
@@ -7048,7 +7076,23 @@ export class Kernel {
       },
     };
     waiting.add(mine);
+    if (mine.owners) for (const then of this.awaitingWords.get(sessionId) ?? []) then();
     return mine;
+  }
+
+  /** What waits, in a chat, for the owner to say more. */
+  private readonly awaitingWords = new Map<string, Set<() => void>>();
+
+  /** Calls back once the owner says more in the calling chat; answers with what takes that back. */
+  onOwnerWords(then: () => void): () => void {
+    const id = this.callerConversationId;
+    if (id === undefined) return () => undefined;
+    const all = this.awaitingWords.get(id) ?? new Set();
+    this.awaitingWords.set(id, all.add(then));
+    return () => {
+      all.delete(then);
+      if (!all.size && this.awaitingWords.get(id) === all) this.awaitingWords.delete(id);
+    };
   }
 
   /**

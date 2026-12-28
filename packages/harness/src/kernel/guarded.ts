@@ -565,9 +565,9 @@ export class GuardedTools implements ToolBox {
      */
     const called = signal ? await untilAborted(calling, signal) : await calling;
     if (!called) {
-      // Only a call that reached its tool has an outcome worth telling; an ask that lapsed did nothing.
+      // Only a call that reached its tool has an outcome worth telling: an ask that lapsed did nothing, and what the Stop ended too is over.
       const tell = (result: ToolExecution): void => {
-        if (started.ran) this.deps.onFinishedAfterStop?.(name, result);
+        if (started.ran && !result.stopped) this.deps.onFinishedAfterStop?.(name, result);
       };
       calling.then(tell, (err: unknown) => tell({ content: this.deps.secrets.scrub(err instanceof Error ? err.message : String(err)), isError: true }));
       return { content: STOPPED_RESULT, isError: true };

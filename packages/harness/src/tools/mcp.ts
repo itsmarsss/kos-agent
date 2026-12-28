@@ -622,6 +622,16 @@ export interface McpOffer {
  */
 export type McpStatus = Record<string, { connected: boolean; tools: string[]; offers?: McpOffer[]; changed?: string[]; fresh?: string[]; full?: true; error?: string; retryAt?: number; note?: string }>;
 
+/** How a server stands for a chat's use: its tools by its own part of their names, the projects it is kept to. `asking`: it waits for the owner's yes. */
+export interface ServerReach {
+  name: string;
+  state: "up" | "starting" | "down" | "locked" | "asking";
+  tools: string[];
+  projects?: string[];
+  /** What it returns is outside text (`untrusted`). */
+  outside?: boolean;
+}
+
 /** The MCP module, which can also be told that the set of servers changed. */
 export interface McpModule extends KosModule {
   /** The live set brought in line with the config; `again` names those to start over though their entries stand (a tool marked again). */
@@ -633,6 +643,8 @@ export interface McpModule extends KosModule {
   ready(): Promise<void>;
   /** The servers that are wanted and have no tools here, as they never were up: by name, and whether for the vault. KOS's own are not among them. */
   absent(): { name: string; locked: boolean }[];
+  /** The servers a chat may use, or could were they up; none that is off, nor one KOS reads for its own tools. */
+  reach(): ServerReach[];
   /** The owner's word on each entry of mcp.json; none for a module made without one. */
   readonly gate?: McpGate;
   /** Whether a tool, by its registered name, is one the owner turned off, its server up or not. */
@@ -1031,6 +1043,16 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
     reload: match,
     status: standing,
     printed: (name) => (status[name]?.connected === false ? prints.get(name)?.() : undefined),
+    reach: () =>
+      [...slots]
+        .filter(([, slot]) => !slot.server.hidden)
+        .map(([name, slot]) => ({
+          name,
+          state: slot.link ? "up" : locked() && hasSecretRef(slot.server) ? "locked" : status[name]?.error ? "down" : "starting",
+          tools: slot.registered.map((tool) => tool.slice(mcpToolName(name, "").length)),
+          ...(slot.server.projects?.length ? { projects: slot.server.projects } : {}),
+          ...(slot.server.untrusted ? { outside: true } : {}),
+        })),
     ready,
     absent: () =>
       [...slots]
