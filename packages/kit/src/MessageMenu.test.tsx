@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { clockWords, MESSAGE_MENU_LOOK } from "@kos/shared";
 
-import { MessageMark, useMessageMenu, type MenuMessage } from "./MessageMenu.js";
+import { holdWords, MessageMark, useMessageMenu, type MenuMessage } from "./MessageMenu.js";
 
 const AT = Date.UTC(2026, 10, 18, 14, 41);
 const spaced = (s: string | null | undefined): string => (s ?? "").replace(/\s/g, " ");
@@ -22,19 +22,21 @@ const copied = vi.fn();
 function Thread({ messages = MESSAGES }: { messages?: Record<string, MenuMessage> }): ReactElement {
   const menus = useMessageMenu({ of: (id) => messages[id], act: does, copied });
   return (
-    <div {...menus.area}>
-      {Object.entries(messages).map(([id, message]) => (
-        <div key={id} data-testid={id}>
-          <div data-hold-id={id} data-hold-hang={message.state === "kos" ? "start" : "end"} {...(menus.held === id ? { "data-held": "" } : {})}>
-            <p>{message.words}</p>
-            <a href="#there">a link</a>
-            <pre>code</pre>
+    <>
+      <div {...menus.area}>
+        {Object.entries(messages).map(([id, message]) => (
+          <div key={id} data-testid={id}>
+            <div {...holdWords(id, message.state === "kos" ? "kos" : "owner", menus.held === id)}>
+              <p>{message.words}</p>
+              <a href="#there">a link</a>
+              <pre>code</pre>
+            </div>
+            <MessageMark id={id} message={message} opened={menus.opened === id} ways={menus.ways} />
           </div>
-          <MessageMark id={id} message={message} opened={menus.opened === id} ways={menus.ways} />
-        </div>
-      ))}
+        ))}
+      </div>
       {menus.menu}
-    </div>
+    </>
   );
 }
 
@@ -109,7 +111,7 @@ describe("a finger's hold on a message", () => {
     const words = document.querySelector<HTMLElement>('[data-hold-id="last"]')!;
     hold(screen.getByText("Compare these mugs"));
     fireEvent.click(screen.getByRole("menuitem", { name: "Select text" }));
-    expect(getSelection()?.toString()).toContain("Compare these mugs");
+    expect([getSelection()?.anchorNode, getSelection()?.isCollapsed]).toEqual([words, false]);
     expect(words.dataset["selecting"]).toBe("");
     getSelection()?.removeAllRanges();
     fireEvent(document, new Event("selectionchange"));

@@ -66,7 +66,7 @@ export function heldItems(verbs: readonly (MenuItem | false | null | undefined)[
 }
 
 /** What in a chat's words is pressed for itself: a link, a picture, a file, code. */
-const OWN_PRESS = "a, button, input, textarea, select, summary, img, video, audio, pre, [role='button'], [data-selecting]";
+const OWN_PRESS = ["a", "button", "input", "textarea", "select", "summary", "img", "video", "audio", "pre", "[role='button']", "[data-selecting]"].join();
 /** Words over this much of the window are held at the finger: hung from their box, the menu would be far from it. */
 const TALL = 0.5;
 

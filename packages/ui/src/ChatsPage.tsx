@@ -15,7 +15,7 @@ import { createPortal } from "react-dom";
 
 import { AnimatePresence, LayoutGroup, m } from "motion/react";
 import { CHAT_HEAD_WORDS, DASHBOARD_SENDER, fileRef, type HadMessage, MESSAGE_MENU_WORDS, MESSAGE_WORDS, type MessageMenuEntry, type MessageMenuFor, ownLineState, ownWords, OTHER_WORDS, messageKey, newMessageId, type OwnerLine, ownMessageId, runningTail, secretsIn, stepMechanics, summarizeAction, timeMarks, TRUSTED_AGAIN, type UndoTurn, CHAT_ASKS, startsChat, CHAT_COMMANDS, chatAgeSaid } from "@kos/shared";
-import { announce, backIn, type Draft, type Edit, type Edited, EMPTY_DRAFT, GivenBack, BoxLine, EditingLine, BrowserRecognizer, dictated, browserSpeech, ChatFlags, ChatHeadButton, COMPOSER_ROWS, type Crumb, fromFoot, GrowMore, heldItems, HEARD_MARK_ID, type HeardMark, HoldMore, keptInChat, saidOfChat, KosLink, Menu, MenuFacts, type MenuItem, MessageBox, MessageMark, MessageWord, type MenuMessage, micAccess, NavIcon, NotFound, type OverflowItem, PageBar, type PageStatus, rise, showAt, showWaiting, toast, TranscriptLoading, Unconfirmed, type Recognizer, useAutoGrow, useBoxVoice, useEditing, useGrowing, useHeardBox, useMessageMenu, wordsIn, newDrafts, useHeldMenu, VoiceNote, useSheetDrag, useSheetMode, useStopping, Waiting } from "@kos/kit";
+import { announce, backIn, type Draft, type Edit, type Edited, EMPTY_DRAFT, GivenBack, BoxLine, EditingLine, BrowserRecognizer, dictated, browserSpeech, ChatFlags, ChatHeadButton, COMPOSER_ROWS, type Crumb, fromFoot, GrowMore, heldItems, holdWords, HEARD_MARK_ID, type HeardMark, HoldMore, keptInChat, saidOfChat, KosLink, Menu, MenuFacts, type MenuItem, MessageBox, MessageMark, MessageWord, type MenuMessage, micAccess, NavIcon, NotFound, type OverflowItem, PageBar, type PageStatus, rise, showAt, showWaiting, toast, TranscriptLoading, Unconfirmed, type Recognizer, useAutoGrow, useBoxVoice, useEditing, useGrowing, useHeardBox, useMessageMenu, wordsIn, newDrafts, useHeldMenu, VoiceNote, useSheetDrag, useSheetMode, useStopping, Waiting } from "@kos/kit";
 import { keep, peek } from "./resource.js";
 import { voiceConsent } from "./voiceconsent.js";
 import { ArchiveIcon, type BlockActions, Chips, Field, MessageTime, SearchField, SheetFoot, When, Timed, TimeLine, card, ChevronLeft, CloseIcon, ComposeIcon, Count, ease, EmptyChat, EmptyState, Face, faceLookOf, HashIcon, IconButton, KOS_SEED, listItem, Markdown, MentionNames, moodOf, MoreIcon, PanelIcon, RefChip, spring, stagger, StatusDot, StepPicture, useFocusTrap, useKosLook, useOverlayScroll, WrenchIcon } from "@kos/kit";
@@ -1739,7 +1739,8 @@ export function ChatsPage({
     if (!activeId || !rewording || reach.down) return;
     const { text } = box.now(activeId);
     if (!text.trim() || secrets.holds(text)) return;
-    rewind(rewording.line, takeEdit(activeId), anew);
+    // Named where it stands by now.
+    rewind(edited?.line ?? rewording.line, takeEdit(activeId), anew);
   };
 
   /** A message that waits, out of its queue and into the box. Its turn begun meanwhile, or a file of it gone, KOS leaves it there and says so. */
@@ -2035,7 +2036,7 @@ export function ChatsPage({
   const menus = useMessageMenu({
     of: messageOf,
     act,
-    copied: (done) => (done ? toast(MESSAGE_MENU_WORDS.copied) : toast.error("Could not copy", { description: "This browser did not allow it" })),
+    copied: (done) => (done ? toast(MESSAGE_MENU_WORDS.copied) : toast.error("Could not copy")),
   });
   const menuIsOpen = menus.held !== null || menus.opened !== null;
   useEffect(() => setMenuOpen(menuIsOpen), [menuIsOpen]);
@@ -2078,7 +2079,7 @@ export function ChatsPage({
     return (
       <Timed className="turn turn--you" label={turnWords("you").label}>
         <div className="turn-said">
-          <div className="bubble bubble--you msg-waits" data-hold-id={id} data-hold-hang="end" {...(menus.held === id ? { "data-held": "" } : {})}>
+          <div className="bubble bubble--you msg-waits" {...holdWords(id, "owner", menus.held === id)}>
             {message.words}
           </div>
           <div className="turn-side">
@@ -3104,7 +3105,7 @@ export function ChatsPage({
                     {liveMark && <TimeLine mark={liveMark} />}
                     <Timed className={`turn turn--${liveRole}`}>
                       <div className="turn-said">
-                        <div className={`bubble bubble--${liveRole}`} {...(liveRole === "you" ? { "data-hold-id": LIVE_SAID, "data-hold-hang": "end", ...(menus.held === LIVE_SAID ? { "data-held": "" } : {}) } : {})}>
+                        <div className={`bubble bubble--${liveRole}`} {...(liveRole === "you" ? holdWords(LIVE_SAID, "owner", menus.held === LIVE_SAID) : {})}>
                           <Markdown text={liveSaid} />
                         </div>
                         {/* A turn found running when the page loaded began at a time this page never saw. */}

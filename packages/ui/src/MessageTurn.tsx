@@ -1,7 +1,7 @@
 import { memo, useEffect, useState, useSyncExternalStore, type ReactElement } from "react";
 
 import { clockWords, type MessageMenuState } from "@kos/shared";
-import { type BlockActions, Fold, type FoldRule, MessageMark, type MessageMenuWays, MessageTime, QuoteLine, Timed } from "@kos/kit";
+import { type BlockActions, Fold, type FoldRule, holdWords, MessageMark, type MessageMenuWays, MessageTime, QuoteLine, Timed } from "@kos/kit";
 
 import type { ChatEvent } from "./api.js";
 import { AttachmentStrip } from "./AttachmentStrip.js";
@@ -136,7 +136,7 @@ export const MessageTurn = memo(function MessageTurn({
 }): ReactElement {
   const words = turnWords(e.role, e.at, e.text);
   const bubble = e.text && (
-    <div className={`bubble bubble--${e.role}${found ? " is-found" : ""}`} {...(e.role === "system" ? {} : { "data-hold-id": id, "data-hold-hang": e.role === "you" ? "end" : "start", ...(held ? { "data-held": "" } : {}) })}>
+    <div className={`bubble bubble--${e.role}${found ? " is-found" : ""}`} {...(e.role === "system" ? {} : holdWords(id, e.role === "you" ? "owner" : "kos", held))}>
       {e.quote && <QuoteLine text={e.quote.text} from={e.quote.from} />}
       {e.role === "you" ? (
         <OwnerWords text={e.text} {...(e.at ? { at: e.at } : {})} found={found}>

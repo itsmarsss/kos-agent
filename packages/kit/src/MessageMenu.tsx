@@ -15,8 +15,7 @@ import { useSheetMode } from "./sheetDrag.js";
  * the menu holds is `messageMenu`'s, held to
  * packages/shared/fixtures/chatpieces.json.
  *
- * The words carry `data-hold-id` and `data-hold-hang`, and the thread
- * `area`; `MessageMark` stands inside the message, hidden until it is hovered
+ * The words carry `holdWords`, and the thread `area`; `MessageMark` stands inside the message, hidden until it is hovered
  * or the focus is on it.
  */
 
@@ -55,6 +54,11 @@ export interface MessageMenuUse {
   act: (id: string, entry: Exclude<MessageMenuEntry, "copy" | "select">) => void;
   /** Its words were copied, or the browser did not allow it. */
   copied?: (done: boolean) => void;
+}
+
+/** What a message's words carry for a finger's hold: `whose` side the menu lines up with, and whether it is open. */
+export function holdWords(id: string, whose: "owner" | "kos", held: boolean): Record<string, string> {
+  return { "data-hold-id": id, "data-hold-hang": whose === "owner" ? "end" : "start", ...(held ? { "data-held": "" } : {}) };
 }
 
 const wordsOf = (id: string): HTMLElement | undefined => [...document.querySelectorAll<HTMLElement>("[data-hold-id]")].find((el) => el.dataset["holdId"] === id);
