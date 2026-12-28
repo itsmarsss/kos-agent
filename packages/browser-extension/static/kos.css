@@ -311,15 +311,16 @@ body.side { width: auto; height: 100vh; padding: 0; overflow: hidden; }
 .cal-pane-work { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex: none; min-height: 44px; padding: 0 12px 0 16px; border-top: 1px solid var(--line); font-size: var(--text-base); }
 .cal-pane-waiting:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .switcher { position: absolute; z-index: 5; top: calc(100% - 4px); left: 12px; right: 12px; max-height: min(60vh, 420px); display: flex; flex-direction: column; padding: 3px; border-radius: var(--r-md); border: 1px solid var(--line-strong); background: var(--panel); box-shadow: var(--float); transform-origin: top center; }
+/* A chat's row: sizes held to CHAT_ROW_LOOK (shared chatpieces.ts) by extensionhead.chrome.test.ts. */
 .switcher-list { overflow-y: auto; display: flex; flex-direction: column; }
-.switcher-row { appearance: none; display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 9px; border: 0; border-radius: var(--r-sm); background: none; color: var(--text); font: inherit; font-size: 12.5px; text-align: left; cursor: pointer; }
+.switcher-row { appearance: none; display: flex; align-items: center; gap: 8px; flex: none; box-sizing: border-box; width: 100%; height: 36px; padding: 0 9px; border: 0; border-radius: var(--r-sm); background: none; color: var(--text); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
 .switcher-row:hover { background: var(--panel-2); }
 .switcher-row[aria-current] { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); }
 .switcher-new { color: var(--accent); font-weight: 600; border-bottom: 1px solid var(--line); border-radius: var(--r-sm) var(--r-sm) 0 0; margin-bottom: 3px; }
 .switcher-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.switcher-when { flex: none; color: var(--faint); font-size: 11px; font-variant-numeric: tabular-nums; }
+.switcher-when { flex: none; color: var(--faint); font-size: 12px; font-variant-numeric: tabular-nums; }
 .switcher-find { margin: 0 0 3px; padding: 6px 9px; font-size: 12px; }
-.switcher-empty { padding: 8px; }
+.switcher-empty { padding: 0 9px; line-height: 36px; }
 .kos-picker { position: relative; display: inline-flex; align-items: center; gap: 4px; min-width: 0; pointer-events: auto; }
 .kos-picker > span { overflow: hidden; text-overflow: ellipsis; }
 .kos-picker > svg { flex: none; color: var(--muted); }
@@ -387,7 +388,6 @@ body.side { width: auto; height: 100vh; padding: 0; overflow: hidden; }
 .empty-state { margin: auto; padding: 24px; max-width: 300px; display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; }
 /* A page beside a worker of another build (samecode.tsx): only the way on, in the middle of whichever page it is. */
 .reload { position: fixed; inset: 0; display: flex; }
-.suggest { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
 
 /* The kit's message box (docs/components.md) round the panel's field. */
 .composer { position: relative; margin: 8px 12px 12px; }

@@ -1,3 +1,5 @@
+import { CHAT_HEAD_WORDS } from "@kos/shared";
+
 import type { Db } from "../store/db.js";
 import { withoutPrivate } from "./private.js";
 
@@ -158,6 +160,9 @@ function parseAllow(raw: string | null): string[] | null {
 
 const MAX_TITLE = 60;
 
+/** What a chat is called until its first words name it, on every surface. */
+export const UNNAMED = CHAT_HEAD_WORDS.newChat;
+
 /**
  * A title from the opening message, shown until KOS names the chat
  * (naming.ts) a moment later. Deterministic and free, and without any key or
@@ -165,7 +170,7 @@ const MAX_TITLE = 60;
  */
 export function titleFromText(text: string): string {
   const line = withoutPrivate(text).replace(/\s+/g, " ").trim();
-  if (line === "") return "New conversation";
+  if (line === "") return UNNAMED;
   if (line.length <= MAX_TITLE) return line;
   const cut = line.slice(0, MAX_TITLE);
   const lastSpace = cut.lastIndexOf(" ");
@@ -349,6 +354,8 @@ export class ConversationStore {
     }
     if (!has("role")) this.db.exec(`ALTER TABLE conversations ADD COLUMN role TEXT`);
     if (!has("titled_by")) this.db.exec(`ALTER TABLE conversations ADD COLUMN titled_by TEXT`);
+    // What an unnamed chat was called before; a chat the owner called that keeps it.
+    this.db.prepare(`UPDATE conversations SET title = ? WHERE title = 'New conversation' AND titled_by IS NOT 'owner'`).run(UNNAMED);
     // Every chat starts at 0: nothing was written over a count before there was one.
     if (!has("settings_version")) this.db.exec(`ALTER TABLE conversations ADD COLUMN settings_version INTEGER NOT NULL DEFAULT 0`);
     // A chat from before the mark is never taken for one of KOS's own quick ones.
@@ -387,10 +394,11 @@ export class ConversationStore {
   create(input: CreateConversationInput): Conversation {
     const ts = this.now();
     const id = input.id ?? this.nextId(input.userId);
+    const given = input.title?.trim();
     const row: Conversation = {
       id,
       userId: input.userId,
-      title: input.title?.trim() || "New conversation",
+      title: given || UNNAMED,
       channel: input.channel ?? null,
       createdAt: ts,
       updatedAt: ts,
@@ -400,15 +408,16 @@ export class ConversationStore {
       projectSlug: input.projectSlug ?? null,
       role: input.role ?? null,
       readAt: null,
-      titledBy: null,
+      // Called that on purpose, it is a name like any other.
+      titledBy: given === UNNAMED ? "owner" : null,
       settingsVersion: 0,
       quick: input.quick ?? false,
     };
-    const { readAt: _unread, titledBy: _untitled, settingsVersion: _unwritten, ...columns } = row;
+    const { readAt: _unread, settingsVersion: _unwritten, ...columns } = row;
     const inserted = this.db
       .prepare(
-        `INSERT INTO conversations (id, user_id, title, channel, created_at, updated_at, archived, brief, tool_allow, project_slug, role, quick)
-         VALUES (@id, @userId, @title, @channel, @createdAt, @updatedAt, 0, @brief, @toolAllow, @projectSlug, @role, @quick)
+        `INSERT INTO conversations (id, user_id, title, channel, created_at, updated_at, archived, brief, tool_allow, project_slug, role, quick, titled_by)
+         VALUES (@id, @userId, @title, @channel, @createdAt, @updatedAt, 0, @brief, @toolAllow, @projectSlug, @role, @quick, @titledBy)
          ON CONFLICT(id) DO NOTHING`,
       )
       .run({
@@ -468,7 +477,7 @@ export class ConversationStore {
     const current = this.get(id);
     if (!current) return;
     const title =
-      current.title === "New conversation" && firstText
+      current.title === UNNAMED && current.titledBy !== "owner" && firstText
         ? titleFromText(firstText)
         : current.title;
     // A title adopted from the first message is a write to it, as a rename is.

@@ -33,6 +33,9 @@ export interface ChatHeadProps {
   children?: ReactNode;
 }
 
+/** The header's first line, for what it says to describe: the message box, while KOS cannot be reached. */
+export const CHAT_LINE_ID = "kos-chat-line";
+
 /** A button at the header's end: a finger's box round a small mark. */
 export const ChatHeadButton = ({ className, ...rest }: IconButtonProps): ReactElement => <IconButton {...rest} className={["chat-head-btn", className].filter(Boolean).join(" ")} />;
 
@@ -80,7 +83,7 @@ export function ChatHead({ state, name, seed, face, lead, who, chats, onWaiting,
         {opens && <button ref={chats.ref} type="button" className="chat-head-open" aria-label={`Chats, ${under}`} aria-expanded={chats.open} onClick={chats.toggle} />}
         <Face seed={seed ?? KOS_SEED} size={CHAT_HEAD_LOOK.face} mood={row.face} {...face} label="" bang={row.hand === 0} />
         <div className="chat-head-words">
-          <div className="chat-head-line">
+          <div id={CHAT_LINE_ID} className="chat-head-line">
             {who ? (
               who(row.line, row.tone)
             ) : (
