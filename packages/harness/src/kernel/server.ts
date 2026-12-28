@@ -776,6 +776,11 @@ function heardIn(kernel: Kernel, body: Record<string, unknown>): HeardHow | unde
   return { spoken: true, ...(body["duringSession"] === true || kernel.heardOverWork(body["heardAgo"]) ? { duringSession: true } : {}) };
 }
 
+/** What a page saw one of the owner's messages with; a page from before it sent that sends none. */
+function seenAs(body: Record<string, unknown>): { at?: number; mid?: string } {
+  return { ...(typeof body.at === "number" ? { at: body.at } : {}), ...(typeof body.mid === "string" ? { mid: body.mid } : {}) };
+}
+
 /** The most messages one ask may be about. */
 const STANDINGS_MAX = 50;
 
@@ -3479,6 +3484,7 @@ export async function handleApiRequest(
           ...(typeof body.text === "string" ? { text: body.text } : {}),
           ...(typeof body.forkTitle === "string" ? { forkTitle: body.forkTitle } : {}),
           ...(body.cut === true ? { cut: true } : {}),
+          ...seenAs(body),
         }),
       );
     } catch (err) {
@@ -3509,8 +3515,10 @@ export async function handleApiRequest(
   }
   if (method === "POST" && path === "/api/undo/apply") {
     if (typeof body.turn !== "string" || !body.turn) return { status: 400, body: { error: "turn required" } };
-    const chat = body.cut === true ? kernel.undo.sheet(body.turn)?.conversationId : undefined;
-    const held = chat ? kernel.heldFromCut(chat, false) : undefined;
+    const line = typeof body.cut === "object" && body.cut !== null ? (body.cut as Record<string, unknown>) : undefined;
+    const cut = line && Number.isInteger(line["index"]) ? { index: Number(line["index"]), ...seenAs(line) } : undefined;
+    const chat = cut && kernel.undo.sheet(body.turn)?.conversationId;
+    const held = chat ? kernel.cutRefused(chat, cut) : undefined;
     if (held) return { status: 409, body: { error: held } };
     const ids = (v: unknown): number[] => (Array.isArray(v) ? v.filter((n): n is number => Number.isInteger(n)) : []);
     try {

@@ -66,6 +66,13 @@ export interface UndoTurn {
   undone: boolean;
 }
 
+/** One of the owner's messages in a chat: its number as KOS counts them, and the id or the time it was seen with, by which KOS knows it is still that one. */
+export interface OwnerLine {
+  index: number;
+  at?: number;
+  mid?: string;
+}
+
 /** What the owner chose on the sheet: items left as they are, and conflicts to put back anyway. */
 export interface UndoChoice {
   turn: string;
@@ -74,7 +81,7 @@ export interface UndoChoice {
   /** Each forced item's `seen`, by id. */
   seen?: Record<string, string>;
   /** The chat is to go back to before the turn after it: refused whole, before anything is put back, while it cannot. */
-  cut?: true;
+  cut?: OwnerLine;
 }
 
 /** What an undo did. */

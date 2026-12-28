@@ -398,7 +398,7 @@ export { messageKeysIn, quietReason, quietWords } from "./quiet.js";
 export { errorWords, isTransient } from "./errorwords.js";
 export { ADMIN_CONSENT_REDIRECT, ADMIN_CONSENT_SCOPES, adminConsentUrl, deviceLoginUrl, googleSignInUrl, outlookEventUrl, signInUrlOf, terminalLine } from "./accountlinks.js";
 
-export type { UndoChoice, UndoItem, UndoKind, UndoOutcome, UndoSheet, UndoState, UndoTurn } from "./undo.js";
+export type { OwnerLine, UndoChoice, UndoItem, UndoKind, UndoOutcome, UndoSheet, UndoState, UndoTurn } from "./undo.js";
 export {
   approvedSearch,
   BROWSE_GRANT_TOOL,

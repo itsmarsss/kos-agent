@@ -131,7 +131,7 @@ describe("a long chat", () => {
     const rewind = vi.spyOn(api, "rewind").mockResolvedValue({ reply: "", conversationId: "c1" });
     page();
     fireEvent.click(await screen.findByRole("button", { name: /^Retry your message “[^”]+”, / }));
-    await waitFor(() => expect(rewind).toHaveBeenCalledWith("c1", 3, {}));
+    await waitFor(() => expect(rewind).toHaveBeenCalledWith("c1", { index: 3, at: at(3) }, {}));
   });
 
   it("offers no change to a message above the line a chat was set aside under", async () => {
@@ -143,7 +143,7 @@ describe("a long chat", () => {
     const old = within(log).getAllByRole("article", { name: /^You said/ })[0]!;
     expect(within(old).queryByRole("button", { name: /^Retry/ })).toBeNull();
     fireEvent.click(within(log).getByRole("button", { name: /^Retry your message “[^”]+”, / }));
-    await waitFor(() => expect(rewind).toHaveBeenCalledWith("c1", 0, {}));
+    await waitFor(() => expect(rewind).toHaveBeenCalledWith("c1", { index: 0, at: at(4) }, {}));
   });
 });
 
@@ -212,6 +212,59 @@ describe("an edit KOS refused", () => {
     expect(await screen.findByDisplayValue("And Monday")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(chatRewords.size).toBe(0);
+  });
+});
+
+describe("a message being changed as its chat moves on", () => {
+  const before = [you("Plan the weekend", 1), kos("Here is a plan.", 2), you("And Monday", 3), kos("Rest.", 4)];
+  const line: ChatEvent = { kind: "divider", at: at(5), text: "Past chat memory: what is above is kept for you, not for KOS" };
+  const later = (n: number): Conversation => ({ ...chat, updatedAt: chat.updatedAt + n });
+  const edit = async (name: string, words: string): Promise<void> => {
+    fireEvent.click((await screen.findAllByRole("button", { name: /^Edit your message/ })).find((b) => b.getAttribute("aria-label")!.includes(name))!);
+    fireEvent.change(screen.getByDisplayValue(name), { target: { value: words } });
+  };
+  const inBox = async (): Promise<string> => ((await screen.findByRole("textbox", { name: "Message Garden" })) as HTMLTextAreaElement).value;
+
+  it("stays on that message where it has moved up, and names it so", async () => {
+    let events: ChatEvent[] = before;
+    serve(() => ({ events }));
+    const rewind = vi.spyOn(api, "rewind").mockResolvedValue({ reply: "", conversationId: "c1" });
+    const view = page();
+    await edit("And Monday", "And Tuesday");
+    events = [...before.slice(0, 2), line, ...before.slice(2)];
+    view.rerender(pageOf("c1", [later(1)]));
+    await screen.findByText(line.text);
+    fireEvent.click(within(screen.getByRole("log")).getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(rewind).toHaveBeenCalledWith("c1", { index: 0, at: at(3) }, { text: "And Tuesday" }));
+  });
+
+  it("goes into the box once that message is folded away, never onto the one in its place", async () => {
+    let events: ChatEvent[] = before;
+    serve(() => ({ events }));
+    const view = page();
+    await edit("Plan the weekend", "Plan the week");
+    events = [...before.slice(0, 2), line, ...before.slice(2)];
+    view.rerender(pageOf("c1", [later(1)]));
+    await screen.findByText(line.text);
+    await waitFor(async () => expect(await inBox()).toBe("Plan the week"));
+    expect(within(screen.getByRole("log")).queryByRole("textbox")).toBeNull();
+    expect(chatRewords.size).toBe(0);
+  });
+
+  it("refused as the chat changed under the page, goes into the box, with the chat as KOS has it", async () => {
+    let events: ChatEvent[] = before;
+    serve(() => ({ events }));
+    const MOVED = "This chat has changed since you opened it, and that message has moved: look again, then try again.";
+    vi.spyOn(api, "rewind").mockImplementation(async () => {
+      events = [...before.slice(0, 2), line, ...before.slice(2)];
+      throw new Error(MOVED);
+    });
+    page();
+    await edit("Plan the weekend", "Plan the week");
+    fireEvent.click(within(screen.getByRole("log")).getByRole("button", { name: "Send" }));
+    await screen.findByText(MOVED);
+    await waitFor(async () => expect(await inBox()).toBe("Plan the week"));
+    expect(within(screen.getByRole("log")).getByText("And Monday")).toBeTruthy();
   });
 });
 

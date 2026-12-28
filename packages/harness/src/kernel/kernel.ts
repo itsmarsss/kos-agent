@@ -210,7 +210,7 @@ import { listed, withListed } from "../risk/outsidefiles.js";
 import { keepSafely, watchCall, type AfterCallDeps } from "./aftercall.js";
 import { CallHealth } from "./callhealth.js";
 import { OutsideRows } from "./outsiderows.js";
-import { askAgainRefusal, CONTROL_SURFACES, controlElsewhere, Decisions, orphanFate, type DecisionOptions, type DecisionPlace, type DecisionResult } from "./decisions.js";
+import { askAgainRefusal, CONTROL_SURFACES, controlElsewhere, Decisions, orphanFate, type DecisionOptions, type DecisionPlace, type DecisionResult, type ResumeOptions } from "./decisions.js";
 import { assembleSystemPrompt, withoutTurnContext, channelGuidance } from "./context.js";
 import { GuardedTools, KILL_SWITCH_STOP, finishedAfterStop, untilAborted } from "./guarded.js";
 import { ProgressBus } from "./progress.js";
@@ -221,7 +221,7 @@ import { heardMessage, OVERHEARD_BLOCK, OVERHEARD_SHORT, withoutHeard, type Hear
 import { replyLine } from "./voice.js";
 import { noOwnBrowserNote, pairedNote } from "./where.js";
 import { keepFile, readFile as readWorkspaceFile } from "./files.js";
-import { ASK, MODE_WORDS, UNCHANGED, liveMode, modeLabel, bodyHexOf, channelNamesIn, drawingOf, faceSvg, fileRef, pathsIn, isDrawnTheme, isThemeMode, KOS_SEED, lookOf, summarizeAction, tokenRule, type ArtifactEdit, type ChatMode, type DashboardTheme, type DrawnTheme, type FaceDrawing, type FaceSpec, type ActionHome, type FileHome, type HtmlPage, type TaintSource, type ThemeMode, taintLine, type BrowsingGrant, effectivePick, isModelId, parseModelPick, type EngineChoice, type ModelPick, type HadMessage } from "@kos/shared";
+import { ASK, MODE_WORDS, UNCHANGED, liveMode, modeLabel, bodyHexOf, channelNamesIn, drawingOf, faceSvg, fileRef, pathsIn, isDrawnTheme, isThemeMode, KOS_SEED, lookOf, summarizeAction, tokenRule, type ArtifactEdit, type ChatMode, type DashboardTheme, type DrawnTheme, type FaceDrawing, type FaceSpec, type ActionHome, type FileHome, type HtmlPage, type TaintSource, type ThemeMode, taintLine, type BrowsingGrant, effectivePick, isModelId, parseModelPick, type EngineChoice, type ModelPick, type HadMessage, type OwnerLine } from "@kos/shared";
 import { facePng } from "../files/facepng.js";
 import { assertFits, attachmentBlocks, readAttachments, type Attachment, type KeptFile } from "./attachments.js";
 import { type Profile } from "./profile.js";
@@ -601,8 +601,8 @@ export const RESTARTED = "KOS restarted while it was running.";
 /** How recent a cut run is for its chat to be told at boot. */
 const CUT_TOLD_WITHIN_MS = 24 * 60 * 60_000;
 
-/** How a chat goes back to one of the owner's messages. */
-export interface RewindOptions {
+/** How a chat goes back to one of the owner's messages; with the `at` or `mid` it was seen with, refused where another stands in its place. */
+export interface RewindOptions extends Omit<OwnerLine, "index"> {
   /** Said instead of the message's own words. */
   text?: string;
   /** Into a copy of this name, the chat left as it is. */
@@ -628,6 +628,19 @@ const STEP_TIMES = process.env["KOS_STEP_TIMES"] === "1";
  */
 function ownerAnchors(history: ModelMessage[]): number[] {
   return history.flatMap((m, i) => Array.from({ length: ownerLinesIn(m) }, () => i));
+}
+
+/** Where in a history the owner's line `line` is, if it is the one its presser saw there; one named by its number alone is taken at that. */
+function anchorOf(history: ModelMessage[], line: OwnerLine): number {
+  const anchors = ownerAnchors(history);
+  const at = anchors[line.index];
+  const named = line.mid !== undefined || line.at !== undefined;
+  if (at === undefined && !named) throw new Error(`no message #${line.index} to rewind to`);
+  // One message may hold several lines, each heard at the same step.
+  const said = at === undefined ? undefined : conversationEvents([history[at]!]).filter((e) => e.kind === "message" && e.role === "you")[line.index - anchors.indexOf(at)];
+  const seen = said?.kind === "message" && (line.mid !== undefined ? said.mid === line.mid : line.at === undefined || said.at === line.at);
+  if (at === undefined || (named && !seen)) throw new Error("This chat has changed since you opened it, and that message has moved: look again, then try again.");
+  return at;
 }
 
 function sameWords(a: ModelMessage, b: ModelMessage): boolean {
@@ -2472,12 +2485,13 @@ export class Kernel {
    * held action's own, never read from the thread: a guest's turn or a
    * handoff held in a job's thread is no run of that job.
    */
-  private async resumeDecided(text: string, opts: { sessionId: string; userId: string; origin: "system"; unattended?: boolean; taint: Taint; job?: number }): Promise<HandleResult> {
-    const { unattended, job: jobId, ...rest } = opts;
+  private async resumeDecided(text: string, opts: ResumeOptions): Promise<HandleResult> {
+    const { unattended, job: jobId, guest, ...rest } = opts;
     // The taint itself, and its sources by name for a resume that waits and outlives this process.
-    const resume = { ...rest, ...(rest.taint.tainted ? { tainted: rest.taint.sources } : {}) };
+    const resume = { ...rest, ...(rest.taint.tainted ? { tainted: rest.taint.sources } : {}), ...(guest ? { guested: guest } : {}) };
     const job = unattended && jobId !== undefined ? this.crons.get(jobId) : undefined;
-    if (!job) return this.handleMessage(text, resume);
+    // With what the turn that asked had: a guest's its room's tools, one in KOS's own thread or a project's what a first message there has.
+    if (!job) return this.handleMessage(text, { ...resume, ...(guest ? {} : this.threadReach(opts.sessionId)) });
     const mark = this.audit.lastId();
     const since = Date.now();
     const res = await this.handleMessage(text, { ...resume, via: "schedule", from: { kind: "schedule", name: job.name, id: String(job.id) } });
@@ -7661,7 +7675,7 @@ export class Kernel {
    * and a decided ask acts and tells the chat of it. `asks` when a turn is
    * to run from the cut.
    */
-  heldFromCut(id: string, asks: boolean): string | undefined {
+  private heldFromCut(id: string, asks: boolean): string | undefined {
     if (asks && this.killSwitch.halted) return "KOS is halted: resume it, then try again.";
     if (this.approvals.pending().some((a) => a.conversationId === id)) return "This chat waits on your decision: decide it, then try again.";
     if (this.atWork(id)) return "This chat is working: stop it or wait, then try again.";
@@ -7766,6 +7780,16 @@ export class Kernel {
     return fork.id;
   }
 
+  /** Why the chat cannot go back to before that message now, if it cannot. */
+  cutRefused(sessionId: string, line: OwnerLine): string | undefined {
+    try {
+      anchorOf(this.sessions.get(sessionId), line);
+    } catch (err) {
+      return err instanceof Error ? err.message : String(err);
+    }
+    return this.heldFromCut(sessionId, false);
+  }
+
   async rewind(sessionId: string, userTurnIndex: number, opts: RewindOptions = {}): Promise<HandleResult & { conversationId: string }> {
     return this.startRewind(sessionId, userTurnIndex, opts);
   }
@@ -7776,8 +7800,7 @@ export class Kernel {
     if (!source) throw new Error(`no such conversation: ${sessionId}`);
 
     const history = this.sessions.get(sessionId);
-    const at = ownerAnchors(history)[userTurnIndex];
-    if (at === undefined) throw new Error(`no message #${userTurnIndex} to rewind to`);
+    const at = anchorOf(history, { ...opts, index: userTurnIndex });
 
     // A copy leaves this chat as it is. In place, nothing is awaited from here until the history is cut and the turn is in its lane.
     const held = opts.cut || opts.forkTitle === undefined ? this.heldFromCut(sessionId, !opts.cut) : undefined;

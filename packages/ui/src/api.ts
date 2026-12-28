@@ -2,7 +2,7 @@
 
 import type { HeardMark } from "@kos/kit";
 import { KOS_HEADER } from "@kos/shared";
-import type { AskBar, AskSecret, AskTargets, BrowsingGrant, CallOutcome, ChatMode, ClaudeCodeStatus, ChatSetBy, ChatSettings, ChatSettingsChange, ChatSettingsRefusal, DrawnTheme, EngineChoice, HadMessage, ModelPick, ExportFormat, HtmlPage, NameProblem, OfficeView, PartAnchor, SearchKind, SearchResults, ThemeMode as Theme, UndoChoice, UndoOutcome, UndoSheet, UndoTurn } from "@kos/shared";
+import type { AskBar, AskSecret, AskTargets, BrowsingGrant, CallOutcome, ChatMode, ClaudeCodeStatus, ChatSetBy, ChatSettings, ChatSettingsChange, ChatSettingsRefusal, DrawnTheme, EngineChoice, HadMessage, ModelPick, ExportFormat, HtmlPage, NameProblem, OfficeView, OwnerLine, PartAnchor, SearchKind, SearchResults, ThemeMode as Theme, UndoChoice, UndoOutcome, UndoSheet, UndoTurn } from "@kos/shared";
 import type { AccountColor, AccountProvider, CalendarAccountStatus, CalendarFeed, CalendarItem, CalendarRunState, CalendarSource } from "@kos/shared/calendar";
 
 import { missed, reached, StalePage, Unreached, wentStale } from "./reach.js";
@@ -2651,12 +2651,12 @@ export const api = {
   /** Retry, edit and fork: rewind to an owner message and run from there; `cut` drops it and what followed, asking nothing again. */
   rewind: (
     sessionId: string,
-    index: number,
+    line: OwnerLine,
     opts: { text?: string; forkTitle?: string; cut?: true } = {},
   ) =>
     post<{ reply: string; conversationId: string }>("/api/conversations/rewind", {
       sessionId,
-      index,
+      ...line,
       ...opts,
     }),
   /** A chat's turns with something to undo. */

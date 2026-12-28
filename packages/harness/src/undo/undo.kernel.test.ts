@@ -137,11 +137,13 @@ describe.each(["api", "sdk"] as const)("undoing a turn on the %s engine", (engin
     await kernel.handleChannelTurn({ text: "plan my week", userId: kernel.profile.ownerId, channel: "dashboard", conversationId: chat });
     const turn = kernel.undo.turns(chat)[0]!.turn;
     const waiting = kernel.pending.add(chat, "and then", []);
-    const apply = (): ReturnType<typeof handleApiRequest> => handleApiRequest(kernel, { method: "POST", path: "/api/undo/apply", body: { turn, cut: true } });
+    const apply = (seen: object = {}): ReturnType<typeof handleApiRequest> => handleApiRequest(kernel, { method: "POST", path: "/api/undo/apply", body: { turn, cut: { index: 0, ...seen } } });
     expect(await apply()).toMatchObject({ status: 409, body: { error: "A message is waiting in this chat: let it run or drop it, then try again." } });
     expect(existsSync(join(kernel.workspace.root, "notes/plan.md"))).toBe(true);
     kernel.pending.remove(waiting);
-    expect(await apply()).toMatchObject({ status: 200 });
+    expect(await apply({ at: 1 })).toMatchObject({ status: 409, body: { error: expect.stringContaining("that message has moved") } });
+    expect(existsSync(join(kernel.workspace.root, "notes/plan.md"))).toBe(true);
+    expect(await apply({ at: kernel.sessions.get(chat)[0]!.at })).toMatchObject({ status: 200 });
     expect(existsSync(join(kernel.workspace.root, "notes/plan.md"))).toBe(false);
   });
 

@@ -1351,6 +1351,9 @@ The dashboard installed on a phone (docs/pwa.md), and what it adds:
 | Dec 28 | heard words asked again | M | Words heard while KOS worked a device were asked again as plain spoken ones: in a chat trusted again they read as the owner's own. | They go as they were heard, and mark the turn. Tested. |
 | Dec 28 | a quote asked again | L | The passage was left out, and with it its taint. | It goes along and marks the turn as at first. Tested. |
 | Dec 28 | a retry in KOS's own thread | M | It ran without that thread's scope: with the tools of a plain chat, more than twice as many, and without its own. The same in a project's. | A message asked again there is run with what a first one is; a guest's or a schedule's gets none of it. Tested. |
+| Dec 28 | a guest's ask decided after its turn was gone | M | After a restart the turn it resumed was nobody's: with a plain chat's tools, not the guest's few. | It goes on under the guest's room, with the tools they had; so does one that also takes up the owner's own ask. Tested. |
+| Dec 28 | an ask of KOS's own thread decided after its turn was gone | M | It resumed without that thread's scope, as a retry did. The same in a project's. | It has what a first message there has; a schedule's, what its run had. Tested. |
+| Dec 28 | an edit from a page left open | L | It named the message by its number alone, so in a chat folded or cut since it cut from another. | It names it by its id or time too, and KOS refuses where another stands there. Tested. |
 
 ## The Secrets page
 

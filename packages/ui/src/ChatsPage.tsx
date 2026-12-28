@@ -14,7 +14,7 @@ import {
 import { createPortal } from "react-dom";
 
 import { AnimatePresence, LayoutGroup, m } from "motion/react";
-import { CHAT_HEAD_WORDS, DASHBOARD_SENDER, fileRef, type HadMessage, MESSAGE_WORDS, OTHER_WORDS, messageKey, newMessageId, ownMessageId, runningTail, secretsIn, stepMechanics, summarizeAction, timeMarks, TRUSTED_AGAIN, type UndoTurn, CHAT_ASKS, startsChat, CHAT_COMMANDS, chatAgeSaid } from "@kos/shared";
+import { CHAT_HEAD_WORDS, DASHBOARD_SENDER, fileRef, type HadMessage, MESSAGE_WORDS, OTHER_WORDS, messageKey, newMessageId, type OwnerLine, ownMessageId, runningTail, secretsIn, stepMechanics, summarizeAction, timeMarks, TRUSTED_AGAIN, type UndoTurn, CHAT_ASKS, startsChat, CHAT_COMMANDS, chatAgeSaid } from "@kos/shared";
 import { announce, backIn, GivenBack, BoxLine, BrowserRecognizer, dictated, browserSpeech, ChatFlags, ChatHeadButton, COMPOSER_ROWS, type Crumb, fromFoot, GrowMore, heldItems, HEARD_MARK_ID, type HeardMark, HoldMore, keptInChat, saidOfChat, KosLink, Menu, MenuFacts, type MenuItem, MessageBox, MessageWord, micAccess, NavIcon, NotFound, type OverflowItem, PageBar, type PageStatus, rise, showAt, showWaiting, toast, TranscriptLoading, Unconfirmed, type Recognizer, useAutoGrow, useBoxVoice, useGrowing, useHeardBox, wordsIn, newDrafts, useHeldMenu, VoiceNote, useSheetDrag, useSheetMode, useStopping, Waiting } from "@kos/kit";
 import { keep, peek } from "./resource.js";
 import { voiceConsent } from "./voiceconsent.js";
@@ -217,8 +217,8 @@ export const chatFiles: ChatFiles = new Map();
 export const chatSecrets: Offers = new Map();
 /** Those given back into a box as KOS never had them, which it may have yet: the box of each, and its place, with its files. */
 export const chatLapsed = new Map<string, Lapsed>();
-/** An edit KOS refused, by its chat: which of the owner's turns, and the words it was changed to. Back in the editor whenever the chat is open, until sent or let go. */
-export const chatRewords = new Map<string, { turn: number; text: string }>();
+/** A message being changed, by its chat, and its words so far: in the editor whenever the chat is open, until sent or let go; in the box once that message is gone. */
+export const chatRewords = new Map<string, { line: OwnerLine; text: string }>();
 interface Lapsed {
   chat: string;
   n: number;
@@ -241,7 +241,7 @@ function holdUnsent(chat: string, mid: string, unsent: Unsent | undefined): void
 /** What New chat's page sent into the chat it opened, until KOS has answered it: that chat's first read may come before the words are in it. */
 const chatOpenings = new Map<string, Bubble>();
 
-chatHand.typing = () => [...chatDrafts.boxes.values()].some((d) => d.text.trim()) || [...chatFiles.values()].some((files) => files.length > 0);
+chatHand.typing = () => [...chatDrafts.boxes.values()].some((d) => d.text.trim()) || [...chatFiles.values()].some((files) => files.length > 0) || chatRewords.size > 0;
 
 /** The words that opened a chat, while its events do not hold them yet. */
 function openingOf(id: string, events: ChatEvent[]): ChatEvent[] {
@@ -273,11 +273,18 @@ const reached = (e: ChatEvent): boolean => e.kind !== "message" || e.unsent === 
 /** Whether it is one of the owner's turns, as rewind counts them. */
 const isTurn = (e: ChatEvent): boolean => e.kind === "message" && e.role === "you" && reached(e);
 
-/** The owner's words of one of their turns, by its number as rewind counts them. */
-function wordsAt(events: ChatEvent[], ownerAbove: number, turn: number): string | undefined {
-  const line = events.map((e) => e.kind).lastIndexOf("divider");
-  const e = events.slice(line + 1).filter(isTurn)[line < 0 ? turn - ownerAbove : turn];
-  return e?.kind === "message" ? e.text : undefined;
+/** The owner's turns KOS still holds, below the last divider: each as rewind names it, its words and its place among the events. */
+function ownerLines(events: ChatEvent[], ownerAbove: number): { line: OwnerLine; text: string; i: number }[] {
+  const divider = events.map((e) => e.kind).lastIndexOf("divider");
+  let index = divider < 0 ? ownerAbove : 0;
+  return events.flatMap((e, i) =>
+    i > divider && isTurn(e) && e.kind === "message" ? [{ line: { index: index++, ...(e.mid !== undefined ? { mid: e.mid } : e.at !== undefined ? { at: e.at } : {}) }, text: e.text, i }] : [],
+  );
+}
+/** The one a line names, wherever it stands by now. */
+function lineIn(lines: ReturnType<typeof ownerLines>, line: OwnerLine): (typeof lines)[number] | undefined {
+  const same = lines.filter((l) => (line.mid !== undefined ? l.line.mid === line.mid : line.at !== undefined ? l.line.at === line.at : l.line.index === line.index));
+  return same.find((l) => l.line.index === line.index) ?? same[0];
 }
 
 /** How long a heard message waits to hear whether KOS works a device of the owner's: past it, it is taken as heard over that work. */
@@ -647,12 +654,12 @@ export function ChatsPage({
   useEffect(() => {
     if (!listOpen) setMenuFor(null);
   }, [listOpen]);
-  /** The owner's turn being changed, and the words it was changed to when they did not get through. */
-  const [rewording, setRewording] = useState<{ turn: number; text?: string } | null>(null);
+  /** The owner's turn being changed. */
+  const [rewording, setRewording] = useState<OwnerLine | null>(null);
   const [rewinding, setRewinding] = useState(false);
   /** The open chat's turns with something to undo, and the one whose sheet is open. */
   const [undoTurns, setUndoTurns] = useState<UndoTurn[]>([]);
-  const [undoing, setUndoing] = useState<{ turn: string; rewind?: number } | null>(null);
+  const [undoing, setUndoing] = useState<{ turn: string; rewind?: OwnerLine } | null>(null);
   const [archived, setArchived] = useState<Conversation[]>([]);
 
   // Fetched only when asked for: an archived chat is something you go looking
@@ -874,21 +881,32 @@ export function ChatsPage({
    * answered, with that message's place for taking the chat back to before
    * it, numbered as rewind counts them (below the last divider only).
    */
-  const undoAt = new Map<number, { turn: string; rewind?: number }>();
+  const undoAt = new Map<number, { turn: string; rewind?: OwnerLine }>();
+  const lines = ownerLines(visible, cut.ownerAbove);
   {
     const anchors = undoAnchors(visible, undoTurns);
     let lastLine = -1;
     visible.forEach((e, i) => {
       if (e.kind === "divider") lastLine = i;
     });
-    let owner = lastLine >= 0 ? -1 : cut.ownerAbove - 1;
-    visible.forEach((e, i) => {
-      if (isTurn(e) && i > lastLine) owner++;
+    let owner: OwnerLine | undefined = lastLine < 0 && cut.ownerAbove > 0 ? { index: cut.ownerAbove - 1 } : undefined;
+    const byPlace = new Map(lines.map((l) => [l.i, l.line]));
+    visible.forEach((_, i) => {
+      owner = byPlace.get(i) ?? owner;
       const at = anchors.get(i);
       // A yes that ran after its turn ended answered no message of the owner's: nothing to go back to.
-      if (at) undoAt.set(i, { turn: at.turn, ...(owner >= 0 && i > lastLine && !at.turn.startsWith("approval-") ? { rewind: owner } : {}) });
+      if (at) undoAt.set(i, { turn: at.turn, ...(owner && i > lastLine && !at.turn.startsWith("approval-") ? { rewind: owner } : {}) });
     });
   }
+  const reworded = rewording ? lineIn(lines, rewording) : undefined;
+  // The message changed or cut under its editor: what was typed goes into the box, never over another message.
+  useEffect(() => {
+    if (!activeId || !rewording || reworded || rewinding || loadedFor?.id !== activeId || Number.isNaN(loadedFor.stamp)) return;
+    const kept = chatRewords.get(activeId);
+    chatRewords.delete(activeId);
+    setRewording(null);
+    if (kept?.text.trim()) chatGivenBack.put(box, activeId, ++chatSends, { words: kept.text, byHand: true });
+  }, [activeId, rewording, reworded === undefined, rewinding, loadedFor]);
   const stretches = stretchesOf(visible, activeId ?? "", cut.ownerAbove);
   /** The owner's words a running turn is for, said somewhere else and not yet in the transcript. */
   const liveSaid = live?.said && !visible.some((e) => e.kind === "message" && e.role !== "kos" && (live.mid !== undefined && e.mid !== undefined ? e.mid === live.mid : e.text === live.said)) ? live.said : undefined;
@@ -979,7 +997,7 @@ export function ChatsPage({
     openedAt.current = performance.now();
     setCut({ earlier: 0, ownerAbove: 0 });
     setEvents([]);
-    setRewording(chatRewords.get(activeId) ?? null);
+    setRewording(chatRewords.get(activeId)?.line ?? null);
     setUnread(null);
     // A chat read before is drawn from what was kept, and read again behind it (its stamp matches nothing, so the
     // read below still runs). As a transition: the head and the row's selection are on screen first, and drawing a
@@ -1630,7 +1648,8 @@ export function ChatsPage({
   // Another KOS answers here: nothing said to the first is drawn, or sent again.
   useEffect(() => {
     chatHand.drop = () => {
-      for (const held of [chatUnsent, chatOpenings, chatLapsed]) held.clear();
+      for (const held of [chatUnsent, chatOpenings, chatLapsed, chatRewords]) held.clear();
+      setRewording(null);
       setEvents((all) => [...all]);
     };
   }, []);
@@ -1807,6 +1826,8 @@ export function ChatsPage({
   ): void => {
     if (!activeId) return;
     const target = activeId;
+    const pressed = lines.find((l) => l.line.index === index);
+    const line = pressed?.line ?? { index };
     setRewinding(true);
     chatRewords.delete(target);
     setRewording(null);
@@ -1824,11 +1845,7 @@ export function ChatsPage({
     // screen while a new one was being written for a question it no longer
     // matched.
     if (opts.forkTitle === undefined) {
-      let owner = -1;
-      const upTo = events.findIndex((e) => {
-        if (e.kind !== "message" || e.role !== "you") return false;
-        return ++owner === index;
-      });
+      const upTo = pressed ? events.indexOf(visible[pressed.i]!) : -1;
       if (upTo >= 0) {
         setEvents(
           opts.text === undefined
@@ -1841,7 +1858,7 @@ export function ChatsPage({
       }
     }
     void api
-      .rewind(target, index, opts)
+      .rewind(target, line, opts)
       .then(async (r) => {
         onChanged();
         if (r.conversationId !== target) {
@@ -1861,7 +1878,9 @@ export function ChatsPage({
         setBoxLine(why, target);
         // Refused, nothing was cut; failed on the way, it was: the chat is drawn as KOS has it, or as it was.
         const got = await readChat(target).catch(() => undefined);
-        const lost = text !== undefined && opts.forkTitle === undefined && (!got || wordsAt(got.events, got.ownerAbove ?? 0, index) !== text) ? { turn: index, text } : undefined;
+        const now = got && ownerLines(got.events, got.ownerAbove ?? 0);
+        const said = now && !lineIn(now, line) && now.some((l) => l.line.index === index && l.text === text);
+        const lost = text !== undefined && opts.forkTitle === undefined && !said ? { line, text } : undefined;
         if (lost) chatRewords.set(target, lost);
         if (target !== activeIdRef.current) {
           const title = chatsRef.current.find((c) => c.id === target)?.title;
@@ -1871,7 +1890,7 @@ export function ChatsPage({
           showPending(target, got.pending);
           showChat(target, got);
         } else setEvents(events);
-        if (lost) setRewording(lost);
+        if (lost) setRewording(line);
       })
       .finally(() => {
         setRewinding(false);
@@ -1896,7 +1915,7 @@ export function ChatsPage({
   const linkFor = useCallback(roomLink, [discordBase, channels]); // the room link reads nothing else
   /** What the owner does to one of their turns: one handler for every message, so a message redraws only when it changes. */
   const onTurn = useStable((what: TurnAction, turn: number) => {
-    if (what === "edit") setRewording({ turn });
+    if (what === "edit") setRewording(lines.find((l) => l.line.index === turn)?.line ?? null);
     else rewind(turn, what === "fork" ? { forkTitle: "" } : {});
   });
 
@@ -1957,11 +1976,12 @@ export function ChatsPage({
       );
     }
 
-    if (rewording?.turn === turn && turn >= 0) {
+    if (reworded?.i === i) {
       return (
         <MessageEditor
           key={i}
-          initial={rewording.text ?? e.text}
+          initial={chatRewords.get(activeId ?? "")?.text ?? e.text}
+          onText={(text) => void chatRewords.set(activeId ?? "", { line: reworded.line, text })}
           onCancel={() => {
             chatRewords.delete(activeId ?? "");
             setRewording(null);
@@ -2003,7 +2023,7 @@ export function ChatsPage({
                 label: "Duplicate",
                 act: () =>
                   void api
-                    .rewind(c.id, 0, { forkTitle: `${c.title} copy` })
+                    .rewind(c.id, { index: 0 }, { forkTitle: `${c.title} copy` })
                     .then((r) => {
                       onChanged();
                       onOpen(r.conversationId);
@@ -2914,7 +2934,7 @@ export function ChatsPage({
               <UndoSheet
                 turn={undoing?.turn ?? null}
                 conversationId={active.id}
-                {...(undoing?.rewind !== undefined ? { rewindIndex: undoing.rewind } : {})}
+                {...(undoing?.rewind !== undefined ? { rewindTo: undoing.rewind } : {})}
                 onClose={() => setUndoing(null)}
                 onDone={() => {
                   refreshUndo();

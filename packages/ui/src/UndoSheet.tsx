@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactElement } from "react";
 
-import type { UndoItem, UndoSheet as Sheet } from "@kos/shared";
+import type { OwnerLine, UndoItem, UndoSheet as Sheet } from "@kos/shared";
 import { EmptyState, GroupHead, Pill, SheetFoot, Tag, toast } from "@kos/kit";
 
 import { api } from "./api.js";
@@ -74,15 +74,15 @@ function Row({ item, ticked, onTick, busy }: { item: UndoItem; ticked: boolean; 
 export function UndoSheet({
   turn,
   conversationId,
-  rewindIndex,
+  rewindTo,
   onClose,
   onDone,
 }: {
   /** The turn whose sheet is open, or null when it is shut. */
   turn: string | null;
   conversationId: string;
-  /** The owner's message the turn answered, by position, when the chat can go back to before it. */
-  rewindIndex?: number;
+  /** The owner's message the turn answered, when the chat can go back to before it. */
+  rewindTo?: OwnerLine;
   onClose: () => void;
   /** Told after an undo, so the chat and its turns are read again. */
   onDone: () => void;
@@ -117,7 +117,7 @@ export function UndoSheet({
    * The chat goes back only when the turn's changes all can: none that
    * stays, and nothing a program may have written where KOS could not look.
    */
-  const canCut = rewindIndex !== undefined && sheet !== null && !sheet.uncertain && !changes.some((i) => i.state === "kept");
+  const canCut = rewindTo !== undefined && sheet !== null && !sheet.uncertain && !changes.some((i) => i.state === "kept");
   const outside = sheet?.items.filter((i) => i.kind === "outside") ?? [];
   const tick = (id: number, on: boolean): void =>
     setChosen((was) => {
@@ -138,11 +138,11 @@ export function UndoSheet({
       const seen = Object.fromEntries(forced.flatMap((i) => (i.seen ? [[String(i.id), i.seen]] : [])));
       // The chat goes back only when every change did: words cut from under changes still in place would mislead.
       const cutting = rewind && canCut && changes.every((i) => i.state === "undone" || chosen.has(i.id));
-      const out = chosen.size ? await api.undoTurn({ turn: sheet.turn, skip, force, seen, ...(cutting ? { cut: true } : {}) }) : { undone: [], left: [] };
+      const out = chosen.size ? await api.undoTurn({ turn: sheet.turn, skip, force, seen, ...(cutting ? { cut: rewindTo! } : {}) }) : { undone: [], left: [] };
       const cut = cutting && out.left.length === 0;
       const back = `Put back ${out.undone.length} change${out.undone.length === 1 ? "" : "s"}`;
       // Refused by now, the changes are back all the same.
-      const kept = cut && (await api.rewind(conversationId, rewindIndex!, { cut: true }).then(() => undefined, (err: unknown) => {
+      const kept = cut && (await api.rewind(conversationId, rewindTo!, { cut: true }).then(() => undefined, (err: unknown) => {
         if (!chosen.size) throw err;
         return err instanceof Error ? err.message : String(err);
       }));

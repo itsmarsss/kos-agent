@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { SdkChatOptions, SdkChatResult, SdkToolCall } from "../chat/sdkchat.js";
 import type { GenerateRequest, ModelMessage, ModelResponse } from "../models/types.js";
+import type { ApiResponse } from "./server.js";
 
 /** Both engines played by the test: the SDK, and the loop's model. */
 const sdk = vi.hoisted(() => ({ run: undefined as ((o: SdkChatOptions) => Promise<SdkChatResult>) | undefined }));
@@ -16,6 +17,7 @@ vi.mock("../chat/sdkchat.js", async (actual) => ({
 const { Kernel, orchestratorId } = await import("./kernel.js");
 const { SecretsRegistry } = await import("../secrets/secrets.js");
 const { BEHAVIOUR_KEY } = await import("./behaviour.js");
+const { handleApiRequest } = await import("./server.js");
 
 const usage = { inputTokens: 0, outputTokens: 0 };
 const WORKING = "This chat is working: stop it or wait, then try again.";
@@ -258,6 +260,66 @@ describe.each(["api", "sdk"] as const)("a chat's history changed, on the %s engi
     const at = kernel.sessions.get(chat).flatMap((m) => (m.role === "user" && !says(m).startsWith("tool_") ? [says(m)] : [])).indexOf("and thyme");
     await kernel.rewind(chat, at, { owner: true, text: "and chives" });
     expect(spoken()).toEqual([SUMMARY, "and chives", "answer 6"]);
+  });
+
+  it("goes back to a message only while it is the one that was seen there", async () => {
+    await say("plant basil", { mid: "d:1" });
+    await say("and mint");
+    await say("and dill");
+    const [, , mint] = kernel.sessions.get(chat).filter((m) => !says(m).startsWith("tool_"));
+    const MOVED = "that message has moved";
+    const rewind = (body: object): Promise<ApiResponse> => handleApiRequest(kernel, { method: "POST", path: "/api/conversations/rewind", body: { sessionId: chat, ...body } });
+    // The page read the chat before its first exchange was folded away.
+    expect(kernel.sessions.fold(chat, kernel.sessions.get(chat).slice(0, kernel.sessions.get(chat).findIndex((m) => says(m) === "and mint")), [{ role: "assistant", content: [{ type: "text", text: SUMMARY }] }])).toBe(true);
+    const stood = kernel.sessions.get(chat);
+    for (const line of [{ index: 0, mid: "d:1" }, { index: 1, at: mint!.at }, { index: 2, at: stood.at(-1)!.at }]) {
+      for (const how of [{}, { text: "and sage" }, { cut: true }, { forkTitle: "Copy" }]) expect(await rewind({ ...line, ...how })).toMatchObject({ status: 400, body: { error: expect.stringContaining(MOVED) } });
+    }
+    expect(kernel.sessions.get(chat)).toEqual(stood);
+    expect(await rewind({ index: 0, at: mint!.at, text: "and sage" })).toMatchObject({ status: 200 });
+    expect(spoken()).toEqual([SUMMARY, "and sage", "answer 4"]);
+    // An older page names it by its number alone.
+    expect(await rewind({ index: 0, text: "and chives" })).toMatchObject({ status: 200 });
+    expect(spoken()).toEqual([SUMMARY, "and chives", "answer 5"]);
+  });
+
+  it("carries on after a decision nobody waited for with the tools of the turn that asked", async () => {
+    const ownerId = kernel.profile.ownerId;
+    const decide = async (asks: object[], how: "approve" | "deny"): Promise<string[]> => {
+      const n = sent.length;
+      const ids = asks.map((a) => kernel.approvals.enqueue({ tool: "danger.run", args: {}, riskTier: "risky", ...a }).id);
+      for (const id of ids) await kernel[how](id, undefined, { surface: "dashboard" });
+      expect(sent).toHaveLength(n + 1);
+      return sent.at(-1)!.tools;
+    };
+    const { slug } = kernel.standUpProject({ name: "Bakery", type: "project" });
+    const project = `project:${slug}`;
+    const mine = { owner: true, attended: true };
+    for (const [id, first] of [[orchestratorId(ownerId), () => kernel.handleOrchestratorTurn("plan it", { owner: true })], [project, () => kernel.handleProjectTurn(slug, "plan it", { owner: true })]] as const) {
+      await first();
+      const had = sent.at(-1)!.tools;
+      expect(had).toContain("chats.create");
+      for (const how of ["approve", "deny"] as const) expect(await decide([{ conversationId: id, ...mine }], how)).toEqual(had);
+      // Work a schedule's turn passed on: there as here.
+      await kernel.dispatchTo(id, "look round", chat, { attended: false, owner: false });
+      expect(await decide([{ conversationId: id, owner: false, attended: false }], "approve")).toEqual(sent.at(-2)!.tools);
+    }
+
+    // A guest's: their room's tools, though the owner's own ask is decided last.
+    await kernel.handleProjectTurn(slug, "plan it", { guest: { id: "g1", name: "Sam" } });
+    const theirs = sent.at(-1)!.tools;
+    expect(theirs).not.toContain("files.write");
+    const guest = { conversationId: project, owner: false, attended: false, guest: { project: slug, chat: project } };
+    for (const how of ["approve", "deny"] as const) expect(await decide([guest], how)).toEqual(theirs);
+    expect(await decide([guest, { conversationId: project, ...mine }], "approve")).toEqual(theirs);
+
+    // A schedule's: what its run had.
+    const job = kernel.crons.create({ name: "nightly", schedule: "0 3 * * *", type: "self_prompt", prompt: "tidy", enabled: true, toolAllow: ["files.read", "danger.run"] });
+    await (kernel as unknown as { runJobTurn: (p: string, j: typeof job) => Promise<unknown> }).runJobTurn("tidy", job);
+    const run = sent.at(-1)!.tools;
+    expect(run).toContain("danger.run");
+    expect(run).not.toContain("chats.create");
+    expect(await decide([{ conversationId: `cron:${job.id}`, owner: false, attended: false, job: job.id }], "approve")).toEqual(run);
   });
 
   it("names a file it came with as kept only while it is", async () => {
