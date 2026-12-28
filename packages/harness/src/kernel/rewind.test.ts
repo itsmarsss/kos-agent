@@ -34,9 +34,9 @@ describe.each(["api", "sdk"] as const)("a message asked again, on the %s engine"
 
   /** One turn of either engine: said, held if the test says so, answered. */
   const turn = async (words: string, pictures: string[]): Promise<string> => {
-    sent.push({ words, pictures });
+    const n = sent.push({ words, pictures });
     for (const [text, until] of hold) if (words.includes(text)) await until;
-    return `answer ${sent.length}`;
+    return `answer ${n}`;
   };
 
   beforeEach(async () => {

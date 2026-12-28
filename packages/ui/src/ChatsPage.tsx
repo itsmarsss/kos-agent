@@ -639,7 +639,7 @@ export function ChatsPage({
     if (!listOpen) setMenuFor(null);
   }, [listOpen]);
   /** The owner's turn being changed, and the words it was changed to when they did not get through. */
-  const [editing, setEditing] = useState<{ turn: number; text?: string } | null>(null);
+  const [rewording, setRewording] = useState<{ turn: number; text?: string } | null>(null);
   const [rewinding, setRewinding] = useState(false);
   /** The open chat's turns with something to undo, and the one whose sheet is open. */
   const [undoTurns, setUndoTurns] = useState<UndoTurn[]>([]);
@@ -970,7 +970,7 @@ export function ChatsPage({
     openedAt.current = performance.now();
     setCut({ earlier: 0, ownerAbove: 0 });
     setEvents([]);
-    setEditing(null);
+    setRewording(null);
     setUnread(null);
     // A chat read before is drawn from what was kept, and read again behind it (its stamp matches nothing, so the
     // read below still runs). As a transition: the head and the row's selection are on screen first, and drawing a
@@ -1799,7 +1799,7 @@ export function ChatsPage({
     if (!activeId) return;
     const target = activeId;
     setRewinding(true);
-    setEditing(null);
+    setRewording(null);
     /*
      * A rewind runs a whole turn, so it holds the view the way sending does.
      *
@@ -1855,7 +1855,7 @@ export function ChatsPage({
           showChat(target, got);
         } else setEvents(events);
         const { text } = opts;
-        if (text !== undefined && opts.forkTitle === undefined && !got?.events.some((e) => e.kind === "message" && e.role === "you" && e.text === text)) setEditing({ turn: index, text });
+        if (text !== undefined && opts.forkTitle === undefined && !got?.events.some((e) => e.kind === "message" && e.role === "you" && e.text === text)) setRewording({ turn: index, text });
       })
       .finally(() => {
         setRewinding(false);
@@ -1880,7 +1880,7 @@ export function ChatsPage({
   const linkFor = useCallback(roomLink, [discordBase, channels]); // the room link reads nothing else
   /** What the owner does to one of their turns: one handler for every message, so a message redraws only when it changes. */
   const onTurn = useStable((what: TurnAction, turn: number) => {
-    if (what === "edit") setEditing({ turn });
+    if (what === "edit") setRewording({ turn });
     else rewind(turn, what === "fork" ? { forkTitle: "" } : {});
   });
 
@@ -1941,12 +1941,12 @@ export function ChatsPage({
       );
     }
 
-    if (editing?.turn === turn && turn >= 0) {
+    if (rewording?.turn === turn && turn >= 0) {
       return (
         <MessageEditor
           key={i}
-          initial={editing.text ?? e.text}
-          onCancel={() => setEditing(null)}
+          initial={rewording.text ?? e.text}
+          onCancel={() => setRewording(null)}
           onSubmit={(text) => rewind(turn, { text })}
         />
       );
