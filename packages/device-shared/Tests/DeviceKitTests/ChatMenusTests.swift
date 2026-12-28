@@ -8,7 +8,8 @@ import Testing
 @Suite("Chat menus")
 struct ChatMenusTests {
   @Test func knowsACommandByItsName() {
-    #expect(ChatMenus.isCommand("/new"))
+    #expect(ChatMenus.isCommand("/new") && ChatMenus.isCommand("/n") && ChatMenus.isCommand("/N Trip"))
+    #expect(!ChatMenus.isCommand("/notes are here"))
     #expect(ChatMenus.isCommand("  /switch 2"))
     #expect(ChatMenus.isCommand("/Stop"))
     #expect(!ChatMenus.isCommand("/etc/hosts is broken"))

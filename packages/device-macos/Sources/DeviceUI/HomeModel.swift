@@ -342,6 +342,12 @@ public final class HomeModel: ObservableObject {
     showPairing = true
   }
 
+  /// To the form from elsewhere, as the unpaired chat's Pair: what is typed in it stays.
+  public func toPairing() {
+    page = .home
+    showPairing = true
+  }
+
   /// The form in that KOS's own card, with what is known of it filled in.
   func pairAgain(_ entry: KOSEntry) {
     guard !busy else { return }

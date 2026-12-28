@@ -78,10 +78,11 @@ public struct KOSFace: View {
         }
       }
     }
-    // Over the face, unmoved by the body: the "!" while it needs you, the "z" while asleep, the dashboard's at its places.
+    // Over the face, unmoved by the body: the "!" while it needs you, the "z" while asleep, the dashboard's at its places. The
+    // "z" stands off the body, on what is behind the face: in that theme's text colour, not the face's own ink.
     switch mood {
     case .needsYou where bang: mark(Text("!").font(.system(size: 20 * size / 100, weight: .heavy)).foregroundColor(Color(hex: 0xF5A524)), at: CGPoint(x: 80, y: 22), frame, in: &canvas, size: size)
-    case .asleep: mark(Text("z").font(.system(size: 16 * size / 100, weight: .bold)).foregroundColor(ink), at: CGPoint(x: 74, y: 24), frame, in: &canvas, size: size)
+    case .asleep: mark(Text("z").font(.system(size: 16 * size / 100, weight: .bold)).foregroundColor(Theme.text), at: CGPoint(x: 74, y: 24), frame, in: &canvas, size: size)
     default: break
     }
   }

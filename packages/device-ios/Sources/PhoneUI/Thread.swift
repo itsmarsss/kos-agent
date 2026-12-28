@@ -23,9 +23,6 @@ struct Thread: View {
     ScrollViewReader { reader in
       ScrollView {
         VStack(alignment: .leading, spacing: Self.gap) {
-          if chat.lines.isEmpty && chat.sending.isEmpty && chat.notices.isEmpty {
-            EmptyThread(online: chat.usable) { chat.say($0) }
-          }
           // Each item from its own values: a step told elsewhere in the turn never redraws the rest of the thread.
           ForEach(chat.items) { item in
             ItemView(item: item, pictures: chat.pictures(for: item), files: Self.files(of: item, in: chat)).equatable()
@@ -72,6 +69,7 @@ struct Thread: View {
         end(reader)
       }
     }
+    .emptyChat(chat, asks: ChatEmpty.Asks.iphone, finger: true)
   }
 
   /// The files that go with words on their way, for the item that is those words.
@@ -141,39 +139,5 @@ private struct AskLine: View {
     .buttonStyle(.plain)
     .accessibilityLabel("\(ask.asker ?? "KOS") asks: \(ask.heading). \(ask.place ?? ask.why ?? ask.reason ?? "")")
     .accessibilityHint("Opens it to approve or deny")
-  }
-}
-
-/// Nothing said yet: KOS's face, what to do, and a few things to ask.
-private struct EmptyThread: View {
-  let online: Bool
-  let ask: (String) -> Void
-
-  static let suggestions = ["What's on today?", "What are you working on?", "Remind me at 5 to call Sam"]
-
-  var body: some View {
-    VStack(spacing: 12) {
-      KOSFace(size: 72, mood: online ? .idle : .asleep)
-        .padding(.top, 40)
-      Text("Ask KOS anything").font(.kos(.title, .semibold))
-      Text("Press the microphone and speak, or type.")
-        .font(.kos(.dense))
-        .foregroundStyle(Theme.muted)
-        .multilineTextAlignment(.center)
-      if online {
-        // Each a thumb's height to press, so the rows need no gap of their own.
-        VStack(spacing: 0) {
-          ForEach(Self.suggestions, id: \.self) { words in
-            Button(words) { ask(words) }
-              .buttonStyle(KOSButtonStyle(.secondary, capsule: true))
-              .frame(minHeight: 44)
-              .contentShape(Rectangle())
-          }
-        }
-        .padding(.top, 6)
-      }
-    }
-    .frame(maxWidth: .infinity)
-    .padding(.horizontal, 24)
   }
 }

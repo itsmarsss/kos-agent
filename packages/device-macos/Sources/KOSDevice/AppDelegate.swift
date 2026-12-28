@@ -165,6 +165,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     chat.going = { [unowned self] in controller.live != nil || controller.asking != nil || chat.model.busy }
     chat.stopSaid = { [unowned self] in ownerStop.everything() }
     chat.pausedHere = { [unowned self] in settings.pausedHere }
+    chat.model.pair = { [unowned self] in
+      home.show()
+      home.model.toPairing()
+    }
     chat.model.endPause = { [unowned self] in
       setPausedHere(false)
       if let problem = home.model.pauseProblem { chat.model.error = problem }

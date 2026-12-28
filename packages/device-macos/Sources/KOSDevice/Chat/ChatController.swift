@@ -193,6 +193,8 @@ final class ChatController {
     wasOnline = model.online
     if isOpen, model.online, asking || cameOn {
       tell(.open)
+      // Where the chat lives is in the list: the empty chat goes by it.
+      tell(.list)
       tell(.models)
       waitForShow()
     }
