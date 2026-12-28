@@ -139,12 +139,6 @@ html, body { overscroll-behavior-y: none; }
   .live-dots i { animation: none; opacity: 0.7; }
 }
 .live-elapsed { color: var(--faint); font-variant-numeric: tabular-nums; }
-/* How long a step takes (StepTime): a soft pulse while it runs, then how long it took. */
-.step-time { display: inline-flex; align-items: center; gap: 5px; color: var(--faint); font-size: var(--text-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.step-time--live i { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); animation: step-pulse 1.4s ease-in-out infinite; }
-@keyframes step-pulse { 50% { opacity: 0.3; transform: scale(0.8); } }
-.step-time--live[data-still] i { animation: none; }
-@media (prefers-reduced-motion: reduce) { .step-time--live i { animation: none; } }
 .countdown { color: var(--faint); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
 .countdown[data-soon] { color: var(--warn); }
 
@@ -726,6 +720,42 @@ mark.marked { background: none; color: var(--accent); font-weight: 600; }
 /* Room for a field's focus ring at the fold's edge. */
 .howto > .collapse { margin-inline: -4px; padding-inline: 4px; }
 :is(.setting-text, .settings-card-words, .howto) > .collapse > .collapse-body { gap: 0; padding-top: 0; }
+
+/* —— a turn's steps: one capsule chip, and the rows it opens to (Steps.tsx; `steps` in shared's chatpieces.json) ——
+   12 over the chip and 6 to its rows. Under a pointer 24 high and 12 type; under a finger 28 and 13, and 44 to press. The type is the scale's steps nearest the table's. */
+.steps { align-self: stretch; min-width: 0; margin-top: calc(12px - var(--steps-over, 0px)); }
+.steps-chip { appearance: none; position: relative; box-sizing: border-box; display: flex; width: fit-content; align-items: center; gap: 6px; max-width: 100%; height: 24px; padding: 0 10px; border: 0; background: var(--panel-2); color: var(--muted); font: inherit; font-size: var(--text-sm); line-height: 20px; white-space: nowrap; cursor: pointer; transition: color var(--hover), background var(--hover); }
+.steps-chip:hover { color: var(--text); background: var(--line); }
+.steps-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.steps-icon { flex: none; display: grid; }
+.steps-says { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.steps [data-tone="danger"] { color: var(--danger); }
+.steps-chip [data-tone="text"] { color: var(--text); }
+/* At work: the step it is on, in the accent. */
+.steps-chip[data-lit] { color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.steps-chip[data-lit] > .steps-icon:first-child { animation: steps-beat 1.2s ease-in-out infinite; }
+@keyframes steps-beat { 50% { opacity: 0.45; } }
+@media (prefers-reduced-motion: reduce) { .steps-chip[data-lit] > .steps-icon:first-child { animation: none; } }
+.steps .collapse { margin-top: 0; }
+.steps .collapse-body { gap: 0; padding-top: 0; }
+.steps-rows { list-style: none; margin: 6px 0 0; padding: 0; }
+.steps-rows > li + li { border-top: 1px solid var(--line); }
+.steps-row { display: flex; align-items: center; gap: 10px; box-sizing: border-box; width: 100%; min-height: 32px; padding: 6px 0; border: 0; background: none; color: var(--muted); font: inherit; font-size: var(--text-base); line-height: 20px; text-align: start; }
+.steps-row-words { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.steps-row-time { flex: none; color: var(--faint); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+.steps-row-end { flex: none; font-size: var(--text-sm); font-weight: 500; }
+.steps-row > .steps-icon { color: var(--faint); }
+.steps-row[data-thought] { color: var(--faint); }
+.steps-row[data-running] :is(.steps-row-words, .steps-row-time) { color: var(--accent); }
+/* One that opens is one line, its words cut: all of it is under it. */
+button.steps-row { padding-block: 0; cursor: pointer; }
+button.steps-row > .steps-row-words { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+button.steps-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--r-xs); }
+@media (pointer: coarse) {
+  .steps-chip { height: 28px; padding-inline: 12px; font-size: var(--text-base); }
+  .steps-chip::after { content: ""; position: absolute; top: 50%; left: 0; width: 100%; height: var(--tap, 44px); transform: translateY(-50%); }
+  button.steps-row { min-height: var(--tap, 44px); }
+}
 
 /* —— an on/off switch in KOS's colours —— */
 .switch {

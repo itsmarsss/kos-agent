@@ -2,7 +2,7 @@
 import { CHAT_ASKS } from "@kos/shared";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { clearToasts, ToastHost } from "@kos/kit";
 
@@ -15,6 +15,11 @@ afterEach(() => {
   chatDrafts.boxes.clear();
   chatUnsent.clear();
   vi.restoreAllMocks();
+});
+
+/** The chat a send opened is read again once it is answered: what is not served here goes on asking under the tests after it. */
+beforeEach(() => {
+  vi.spyOn(api, "conversation").mockImplementation(async (id: string) => ({ id, messages: [], pending: [], events: [] }) as never);
 });
 
 const noop = (): void => {};
@@ -102,7 +107,6 @@ describe("what New chat's page sends", () => {
     vi.stubGlobal("ResizeObserver", class { observe(): void {} unobserve(): void {} disconnect(): void {} });
     Element.prototype.scrollTo = vi.fn() as never;
     vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("{}", { status: 404 }));
-    vi.spyOn(api, "conversation").mockImplementation(async (id: string) => ({ id, messages: [], pending: [], events: [] }) as never);
     render(<Stage composing={composing} {...(moves ? { moves } : {})} />);
   };
   const said = async (): Promise<number> => within(await screen.findByRole("log")).queryAllByText(ASK).length;

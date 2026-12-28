@@ -328,7 +328,7 @@ export function QuickAsk({
                 </div>
               ) : pending && live && !live.ended ? (
                 <div className="quickask-turn turn turn--kos quickask-turn--live">
-                  <LiveTurn live={live} />
+                  <LiveTurn live={live} placeOf={(said) => `quick:${progressKey}:${i + said}`} />
                   <LiveFoot live={live} />
                 </div>
               ) : pending ? (

@@ -26,7 +26,7 @@ describe("who a block's Send is offered to", () => {
 
   it("is never a running turn's, where the owner's own words are a step too", () => {
     const live: Live = { since: Date.now(), steps: [{ kind: "said", text: DRAFT }], text: DRAFT };
-    render(<LiveTurn live={live} />);
+    render(<LiveTurn live={live} placeOf={String} />);
     expect(screen.getAllByRole("button", { name: "Copy" }).length).toBeGreaterThan(0);
     expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
   });

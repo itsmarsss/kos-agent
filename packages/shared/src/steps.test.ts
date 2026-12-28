@@ -30,6 +30,7 @@ describe("a turn's steps", () => {
       const { what, end = null, running = false, held = false, time = null } = readStepLine(line);
       expect({ what, end, running, held, time }, line).toEqual(says);
     }
+    expect([readStepLine("› Run c · 9.4s so far").soFar, readStepLine("› Run c · 1h 02m so far").soFar]).toEqual([9_400, 3_720_000]);
     for (const { says, ...state } of steps.foot) expect(turnFoot(state), JSON.stringify(state)).toBe(says);
   });
 

@@ -1,7 +1,7 @@
 import { AnimatePresence, m, useReducedMotionConfig, type HTMLMotionProps, type Transition } from "motion/react";
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type HTMLAttributes, type ReactElement, type ReactNode } from "react";
 
-import { type ChatLink, formatDuration, STATE_WORDS, VOICE_BARS, VoiceBars, type State } from "@kos/shared";
+import { type ChatLink, STATE_WORDS, VOICE_BARS, VoiceBars, type State } from "@kos/shared";
 
 import { ChevronDown, CloseIcon, QuoteIcon } from "./icons.js";
 import { hover, inPlace, listItem, spring } from "./motion.js";
@@ -259,7 +259,7 @@ export function IconLink({ label, href, title, target, rel, children }: { label:
 export const KosLink = createContext<ChatLink>("on");
 
 /** The time now, told each second; not `on`, the last one told. */
-function useNow(on: boolean): number {
+export function useNow(on: boolean): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!on) return undefined;
@@ -307,27 +307,6 @@ export function Countdown({ until, lead = "expires in" }: { until: number; lead?
   const now = useNow(true);
   const left = until - now;
   return <span className="countdown" data-soon={left < 15_000 || undefined}>{left > 0 ? `${lead} ${formatElapsed(left)}` : "expiring"}</span>;
-}
-
-/**
- * How long a step takes: counting each second while it runs, in whole
- * seconds and tabular digits so it does not jitter, beside a soft pulse;
- * how long it took once it has ("2.4s"). Nothing for a step kept before
- * steps were timed, rather than a wrong time.
- */
-export function StepTime({ running, startedAt, ms }: { running: boolean; startedAt?: number | undefined; ms?: number | undefined }): ReactElement | null {
-  const live = running && startedAt !== undefined;
-  const still = useContext(KosLink) !== "on";
-  const now = useNow(live && !still);
-  if (live) {
-    return (
-      <span className="step-time step-time--live" data-still={still || undefined} aria-label={`running ${formatDuration(now - startedAt, true)}`}>
-        <i aria-hidden="true" />
-        {formatDuration(now - startedAt, true)}
-      </span>
-    );
-  }
-  return !running && ms !== undefined ? <span className="step-time">{formatDuration(ms)}</span> : null;
 }
 
 /** A small uppercase head over what it labels, with an action at its right. */
