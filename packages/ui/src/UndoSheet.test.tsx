@@ -75,7 +75,7 @@ describe("the undo sheet", () => {
     fireEvent.click(screen.getByRole("checkbox", { name: "Also take the chat back to before this turn" }));
     fireEvent.click(screen.getByRole("button", { name: "Undo 2 changes" }));
     await waitFor(() => expect(done).toHaveBeenCalled());
-    expect(warned).toHaveBeenCalledWith("Put back 2 changes", { description: "The chat was not taken back. This chat is working: stop it or wait, then try again." });
+    expect(warned).toHaveBeenCalledWith("Put back 2 changes, but not the chat", { description: "This chat is working: stop it or wait, then try again." });
   });
 
   it("leaves a change made since out by the owner's choice, not as one that failed", async () => {

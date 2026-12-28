@@ -146,7 +146,7 @@ export function UndoSheet({
         if (!chosen.size) throw err;
         return err instanceof Error ? err.message : String(err);
       }));
-      if (kept) toast.warning(back, { description: `The chat was not taken back. ${kept}` });
+      if (kept) toast.warning(`${back}, but not the chat`, { description: kept });
       else if (out.left.length) toast.warning(back, { description: `${out.left.length} left as ${out.left.length === 1 ? "it is" : "they are"}: ${out.left[0]!.why}` });
       else toast.success(cut ? `${back} and took the chat back to before the turn` : back);
       onDone();
