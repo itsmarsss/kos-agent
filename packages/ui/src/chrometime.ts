@@ -9,7 +9,7 @@
  */
 
 /** Run in the page before any script of its, so it is whole in itself. */
-function standInTime(at: number | null, alive: string | null): void {
+function standInTime(at: number | null, alive: string): void {
   const REST_WITHIN_MS = 10_000;
   const Real = Date;
   const real = { set: setTimeout.bind(window), clear: clearTimeout.bind(window), now: performance.now.bind(performance), frame: requestAnimationFrame.bind(window) };
@@ -54,7 +54,7 @@ function standInTime(at: number | null, alive: string | null): void {
   // What moved: anything drawn anew, scrolled or resized.
   let moved = "";
   const root = (n: Node | null): string => (n instanceof Element ? `${n.tagName}.${n.getAttribute("class") ?? ""}` : (n?.nodeName ?? ""));
-  const lives = (n: Node | null): boolean => alive !== null && !!(n instanceof Element ? n : n?.parentElement)?.closest(alive);
+  const lives = (n: Node | null): boolean => !!(n instanceof Element ? n : n?.parentElement)?.closest(alive);
   new MutationObserver((all) => {
     const one = all.find((m) => !lives(m.target));
     if (one) moved = `${one.type} ${one.attributeName ?? ""} on ${root(one.target)}`;
@@ -126,9 +126,9 @@ function standInTime(at: number | null, alive: string | null): void {
 export interface PageTime {
   /** The time the page is opened at; the real one unless said. */
   at?: string;
-  /** What never rests (bars that follow a voice), by selector: the page is at rest whatever it does. */
+  /** What never rests beside a face (bars that follow a voice), by selector: the page is at rest whatever it does. */
   alive?: string;
 }
 
-/** The page's clock, as a script for Page.addScriptToEvaluateOnNewDocument. */
-export const pageTime = ({ at, alive }: PageTime = {}): string => `(${standInTime.toString()})(${at === undefined ? "null" : Date.parse(at)}, ${JSON.stringify(alive ?? null)})`;
+/** The page's clock (a face blinks and breathes for ever, so none is waited for), as a script for Page.addScriptToEvaluateOnNewDocument. */
+export const pageTime = ({ at, alive }: PageTime = {}): string => `(${standInTime.toString()})(${at === undefined ? "null" : Date.parse(at)}, ${JSON.stringify([".blob", ...(alive ? [alive] : [])].join())})`;
