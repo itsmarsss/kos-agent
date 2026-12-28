@@ -858,13 +858,13 @@ steps.
   is "Wrong address" and names the address. The Mac and the iPhone read the HTTP
   status that turned the socket down (a 5xx, a 408 or a 429 is no answer: KOS
   is full or starting); a browser hides it, so KOS for Chrome asks beside the
-  socket (`whoanswers.ts`), and says so only after a minute of tries, since a
+  socket (`whoanswers.ts`), and says so only after a minute and several tries, since a
   proxy in front of a KOS that restarts reads the same. No redirect is
   followed: one is another place. Change address, on the KOS's card or in the
   iPhone's Settings, keeps the pairing: same id, keys, grants and rules. The
   address is the owner's to type, never a link's or an answer's, and is taken
   only once the host there signs with the key kept at pairing; else, or
-  cancelled, the old one stays. It waits while a session of that KOS runs. A
+  with its form left, the old one stays. It waits while a session of that KOS runs. A
   certificate pinned for the local network is held to on it alone, and kept
   for the way back.
   A pairing link for a KOS already here is still a new pairing.
