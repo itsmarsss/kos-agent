@@ -3,14 +3,17 @@
  * intervals the dashboard sets, and what its Date says, go by this clock,
  * which runs as the real one does and can be put forward: `__pass(ms)` lets
  * `ms` go by at once, each timer due by then going off at its own time and in
- * order, and then waits until the page is at rest. Transitions and frames
- * come as they really do, so a test that watches a move sees it as it is.
+ * order, and then waits until the page is at rest, what is on its way there
+ * run on to its end. Outside of it transitions and frames come as they really
+ * do, so a test that watches a move sees it as it is.
  * Test-only: nothing in the dashboard imports it.
  */
 
 /** Run in the page before any script of its, so it is whole in itself. */
 function standInTime(at: number | null, alive: string): void {
   const REST_WITHIN_MS = 10_000;
+  /** How far a frame on the way to rest takes what moves. */
+  const STEP_MS = 100;
   const Real = Date;
   const real = { set: setTimeout.bind(window), clear: clearTimeout.bind(window), now: performance.now.bind(performance), frame: requestAnimationFrame.bind(window) };
   const opened = (at ?? Real.now()) - real.now();
@@ -60,9 +63,11 @@ function standInTime(at: number | null, alive: string): void {
     if (one) moved = `${one.type} ${one.attributeName ?? ""} on ${root(one.target)}`;
   }).observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
   for (const name of ["scroll", "resize"]) addEventListener(name, (e) => (moved = `${name} of ${root(e.target as Node)}`), { capture: true, passive: true });
+  /** The animations under way that end, each run on by as much as the page's clock is. */
   const animated = (): string => {
-    const one = document.getAnimations().find((a) => (a.playState === "running" || a.pending) && a.effect?.getComputedTiming().endTime !== Infinity && !lives((a.effect as KeyframeEffect).target));
-    return one ? `an animation on ${root((one.effect as KeyframeEffect).target)}` : "";
+    const all = document.getAnimations().filter((a) => (a.playState === "running" || a.pending) && a.effect?.getComputedTiming().endTime !== Infinity && !lives((a.effect as KeyframeEffect).target));
+    for (const a of all) if (a.currentTime !== null) a.currentTime = Number(a.currentTime) + STEP_MS;
+    return all[0] ? `an animation on ${root((all[0].effect as KeyframeEffect).target)}` : "";
   };
   /** Until nothing has moved for this many frames running. */
   const rest = async (frames: number): Promise<void> => {
@@ -72,6 +77,7 @@ function standInTime(at: number | null, alive: string): void {
       await new Promise((r) => real.frame(() => real.set(() => r(undefined), 0)));
       const why = moved || animated() || (document.readyState === "complete" ? "" : "the page loading");
       still = why ? 0 : still + 1;
+      if (why) ahead += STEP_MS;
       if (real.now() > end) throw new Error(`the page did not come to rest: ${why}`);
     }
   };
@@ -88,10 +94,6 @@ function standInTime(at: number | null, alive: string): void {
       await new Promise((r) => real.set(() => r(undefined), 0));
     }
     ahead += Math.max(0, to - now());
-    for (const [id, w] of [...waiting]) {
-      real.clear(w.timer);
-      arm(id, w.due, w.run);
-    }
   };
   performance.now = () => real.now() + ahead;
   // An animation is started at a time of performance.now's, and runs by the browser's own.
@@ -118,6 +120,11 @@ function standInTime(at: number | null, alive: string): void {
       await rest(2);
       await forward(ms);
       await rest(3);
+      // What waits still goes off by the clock as it is now.
+      for (const [id, w] of [...waiting]) {
+        real.clear(w.timer);
+        arm(id, w.due, w.run);
+      }
       return true;
     },
   });
@@ -132,3 +139,6 @@ export interface PageTime {
 
 /** The page's clock (a face blinks and breathes for ever, so none is waited for), as a script for Page.addScriptToEvaluateOnNewDocument. */
 export const pageTime = ({ at, alive }: PageTime = {}): string => `(${standInTime.toString()})(${at === undefined ? "null" : Date.parse(at)}, ${JSON.stringify([".blob", ...(alive ? [alive] : [])].join())})`;
+
+/** For the Chrome these run in: it draws the next frame once the last is drawn, not at a screen's pace. */
+export const FREE_FRAMES = ["--disable-frame-rate-limit", "--disable-gpu-vsync"];

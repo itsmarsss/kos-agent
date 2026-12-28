@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { launchChrome, type TestChrome } from "./chrometest.js";
-import { pageTime } from "./chrometime.js";
+import { FREE_FRAMES, pageTime } from "./chrometime.js";
 
 /**
  * The one message box in a real Chrome, under the dashboard's sheets and
@@ -171,7 +171,7 @@ describe.skipIf(!CHROME)("the message box in a real Chrome", () => {
     });
     await new Promise<void>((r) => host.listen(0, "127.0.0.1", r));
     base = `http://127.0.0.1:${(host.address() as { port: number }).port}`;
-    chrome = await launchChrome(CHROME!, { prefix: "kos-message-box-chrome-", args: ["--hide-scrollbars"] });
+    chrome = await launchChrome(CHROME!, { prefix: "kos-message-box-chrome-", args: ["--hide-scrollbars", ...FREE_FRAMES] });
     ws = new WebSocket(chrome.wsUrl);
     await new Promise((r) => (ws.onopen = r));
     ws.onmessage = (e) => {

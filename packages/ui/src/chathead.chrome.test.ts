@@ -5,7 +5,7 @@ import type { Plugin } from "esbuild";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { launchChrome, type TestChrome } from "./chrometest.js";
-import { pageTime } from "./chrometime.js";
+import { FREE_FRAMES, pageTime } from "./chrometime.js";
 
 /**
  * A chat's header on the dashboard, in a real Chrome: the phone's own (kit
@@ -177,7 +177,7 @@ describe.skipIf(!CHROME)("a chat's header on the dashboard, in a real Chrome", (
     });
     await new Promise<void>((r) => host.listen(0, "127.0.0.1", r));
     base = `http://127.0.0.1:${(host.address() as { port: number }).port}`;
-    chrome = await launchChrome(CHROME!, { prefix: "kos-chathead-chrome-", args: ["--window-size=1300,900", "--hide-scrollbars"] });
+    chrome = await launchChrome(CHROME!, { prefix: "kos-chathead-chrome-", args: ["--window-size=1300,900", "--hide-scrollbars", ...FREE_FRAMES] });
     ws = new WebSocket(chrome.wsUrl);
     await new Promise((r) => (ws.onopen = r));
     ws.onmessage = (e) => {

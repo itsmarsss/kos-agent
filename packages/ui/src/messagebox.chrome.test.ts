@@ -5,7 +5,7 @@ import type { Plugin } from "esbuild";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { launchChrome, type TestChrome } from "./chrometest.js";
-import { pageTime } from "./chrometime.js";
+import { FREE_FRAMES, pageTime } from "./chrometime.js";
 
 /**
  * The message box where the owner uses it: the dashboard's own page in a
@@ -177,7 +177,7 @@ describe.skipIf(!CHROME)("the message box in the dashboard's page, in a real Chr
     });
     await new Promise<void>((r) => host.listen(0, "127.0.0.1", r));
     base = `http://127.0.0.1:${(host.address() as { port: number }).port}`;
-    chrome = await launchChrome(CHROME!, { prefix: "kos-messagebox-chrome-", args: ["--hide-scrollbars"] });
+    chrome = await launchChrome(CHROME!, { prefix: "kos-messagebox-chrome-", args: ["--hide-scrollbars", ...FREE_FRAMES] });
     ws = new WebSocket(chrome.wsUrl);
     await new Promise((r) => (ws.onopen = r));
     ws.onmessage = (e) => {

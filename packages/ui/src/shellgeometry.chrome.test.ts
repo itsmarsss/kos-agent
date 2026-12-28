@@ -5,7 +5,7 @@ import type { Plugin } from "esbuild";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { launchChrome, type TestChrome } from "./chrometest.js";
-import { pageTime } from "./chrometime.js";
+import { FREE_FRAMES, pageTime } from "./chrometime.js";
 
 /**
  * Where the dashboard's own frame puts things, read from the page in a real
@@ -228,7 +228,7 @@ describe.skipIf(!CHROME)("the dashboard's frame, in a real Chrome", () => {
     });
     await new Promise<void>((r) => host.listen(0, "127.0.0.1", r));
     base = `http://127.0.0.1:${(host.address() as { port: number }).port}`;
-    chrome = await launchChrome(CHROME!, { prefix: "kos-shellgeometry-chrome-", args: ["--window-size=1280,900", "--hide-scrollbars"] });
+    chrome = await launchChrome(CHROME!, { prefix: "kos-shellgeometry-chrome-", args: ["--window-size=1280,900", "--hide-scrollbars", ...FREE_FRAMES] });
     ws = new WebSocket(chrome.wsUrl);
     await new Promise((r) => (ws.onopen = r));
     ws.onmessage = (e) => {

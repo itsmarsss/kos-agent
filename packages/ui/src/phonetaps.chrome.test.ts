@@ -7,7 +7,7 @@ import type { Plugin } from "esbuild";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { stopChrome } from "./chrometest.js";
-import { pageTime } from "./chrometime.js";
+import { FREE_FRAMES, pageTime } from "./chrometime.js";
 
 /**
  * The dashboard under a finger on a 390 px phone, in a real Chrome, page by
@@ -433,7 +433,7 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
     base = `http://127.0.0.1:${(host.address() as { port: number }).port}`;
     profile = mkdtempSync(join(tmpdir(), "kos-phonetaps-chrome-"));
     const port = 9800 + Math.floor(Math.random() * 150);
-    chrome = spawn(CHROME!, ["--headless=new", `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, "--window-size=500,900", "--no-first-run", "--use-mock-keychain", "--hide-scrollbars", "about:blank"], { stdio: "ignore", detached: true });
+    chrome = spawn(CHROME!, ["--headless=new", `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, "--window-size=500,900", "--no-first-run", "--use-mock-keychain", "--hide-scrollbars", ...FREE_FRAMES, "about:blank"], { stdio: "ignore", detached: true });
     let version: { webSocketDebuggerUrl: string } | undefined;
     for (let i = 0; i < 300 && !version; i++) {
       version = await fetch(`http://127.0.0.1:${port}/json/version`).then((r) => r.json() as Promise<{ webSocketDebuggerUrl: string }>).catch(() => undefined);
@@ -478,27 +478,19 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
   for (const [what, route, press] of ROUTES) {
     it(`${what}: no wider than the window, every control a 44 px box of its own, no two boxes overlapping`, async () => {
       await raw("Page.navigate", { url: `${base}/?n=${Math.random()}#${route}` });
-      if (press) {
-        for (const end = Date.now() + BOUND_MS; !(await value<boolean>(`!!document.querySelector(".page-bar, .chat-head")`)) && Date.now() < end; await pause(LOOK_MS));
-        await pass(600);
-        // A press that takes several steps is waited for, so what is measured is where it ends.
-        await value(`Promise.resolve(${press}).then(() => true)`);
-      }
-      let m: Taps | undefined;
-      // Drawn once its reads are in: the same controls twice running.
-      for (let last = -1, end = Date.now() + BOUND_MS; Date.now() < end; await pass(300)) {
-        m = await value<Taps>(MEASURE).catch(() => undefined);
-        if (m && m.controls > 0 && m.controls === last) break;
-        last = m?.controls ?? -1;
-      }
-      expect(m).toBeDefined();
-      expect(m!.wide).toBe(0);
-      expect(m!.small).toEqual([]);
-      expect(m!.over).toEqual([]);
-      expect(m!.loose).toEqual([]);
-      expect(m!.boxed).toEqual([]);
-      expect(m!.flush).toEqual([]);
-      expect(m!.steal).toEqual([]);
+      for (const end = Date.now() + BOUND_MS; !(await value<boolean>(`!!document.querySelector(".page-bar, .chat-head")`)) && Date.now() < end; await pause(LOOK_MS));
+      await pass(600);
+      // A press that takes several steps is waited for, so what is measured is where it ends.
+      if (press) await value(`Promise.resolve(${press}).then(() => window.__pass(300))`);
+      const m = await value<Taps>(MEASURE);
+      expect(m.controls).toBeGreaterThan(0);
+      expect(m.wide).toBe(0);
+      expect(m.small).toEqual([]);
+      expect(m.over).toEqual([]);
+      expect(m.loose).toEqual([]);
+      expect(m.boxed).toEqual([]);
+      expect(m.flush).toEqual([]);
+      expect(m.steal).toEqual([]);
       // One scroller to a screen, seen in a window short enough that whatever can scroll does: from any row up to the root at
       // most one thing scrolls, the document counted, and under a page the window's height the document is not it.
       await raw("Emulation.setDeviceMetricsOverride", { width: 390, height: 420, deviceScaleFactor: 1, mobile: true });
@@ -584,12 +576,9 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
   const show = async (route: string, width = 390): Promise<void> => {
     await raw("Emulation.setDeviceMetricsOverride", { width, height: 844, deviceScaleFactor: 1, mobile: true });
     await raw("Page.navigate", { url: `${base}/?n=${Math.random()}#${route}` });
-    for (let last = -1, end = Date.now() + BOUND_MS; Date.now() < end; await pass(300)) {
-      const rows = await value<number>(`document.querySelectorAll(".list-row, .tile, .chats-row, .setting-row").length`).catch(() => -1);
-      if (rows > 0 && rows === last) break;
-      last = rows;
-    }
-    await pass(400);
+    const rows = `document.querySelectorAll(".list-row, .tile, .chats-row, .setting-row").length`;
+    for (const end = Date.now() + BOUND_MS; !(await value<number>(rows)) && Date.now() < end; await pause(LOOK_MS));
+    await pass(700);
   };
   const touch = async (type: string, x: number, y: number): Promise<void> => void (await raw("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] }));
   const middle = (selector: string): Promise<{ x: number; y: number } | null> =>
