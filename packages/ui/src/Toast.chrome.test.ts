@@ -307,6 +307,19 @@ describe.skipIf(!CHROME)("the toasts over an open sheet, in a real Chrome", () =
         expect([m.right, m.top]).toEqual([corner.right, corner.top]);
       }, 30_000);
 
+      it("stays clear of a drawer on its way out, which keeps its taps", async () => {
+        await shown("closing");
+        const leaving = await value<{ left: boolean; taps: string; still: boolean }>(`(async () => {
+          const edge = () => Math.round(document.querySelector(".kos-toasts").getBoundingClientRect().right);
+          const before = edge();
+          shut();
+          for (let i = 0; i < 30 && !document.querySelector("[data-leaving]"); i++) await new Promise(requestAnimationFrame);
+          const away = document.querySelector(".drawer-backdrop[data-leaving]");
+          return { left: !!away, taps: away && getComputedStyle(away).pointerEvents, still: edge() === before };
+        })()`);
+        expect(leaving).toEqual({ left: true, taps: "auto", still: true });
+      }, 30_000);
+
       const SHEETS = [
         ["drawer", "a drawer"],
         ["wide", "a wide drawer"],
