@@ -1,4 +1,4 @@
-import type { CalendarItem, CalendarRunState, CalendarRunTally } from "../api.js";
+import type { CalendarItem, CalendarRunState, CalendarRunTally } from "./item.js";
 
 /**
  * How schedules' runs are drawn, so a job that runs every hour does not

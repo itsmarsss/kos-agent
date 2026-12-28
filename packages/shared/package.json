@@ -18,6 +18,10 @@
       "types": "./dist/blobmotion.d.ts",
       "default": "./dist/blobmotion.js"
     },
+    "./calendar": {
+      "types": "./dist/calendar/index.d.ts",
+      "default": "./dist/calendar/index.js"
+    },
     "./design": {
       "types": "./dist/design.d.ts",
       "default": "./dist/design.js"

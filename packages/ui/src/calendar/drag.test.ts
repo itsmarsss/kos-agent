@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
+import type { CalendarItem } from "@kos/shared/calendar";
 
-import type { CalendarItem } from "../api.js";
 import { canDrag, canResize, clickRange, daySpan, dueOf, movedItem, sweepRange, timesWords } from "./drag.js";
 import { timesOf } from "./edit.js";
 

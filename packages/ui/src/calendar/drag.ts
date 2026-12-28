@@ -1,6 +1,6 @@
-import type { CalendarItem } from "../api.js";
+import { addDays, clockOf, DAY_MINUTES, daysBetween, dayWords, instantOf, wallText, type CalendarItem, type Day } from "@kos/shared/calendar";
+
 import { isoOf, type Times } from "./edit.js";
-import { addDays, clockOf, DAY_MINUTES, daysBetween, dayWords, instantOf, wallText, type Day } from "./time.js";
 
 /**
  * The arithmetic of dragging on the calendar, apart from the page so it is

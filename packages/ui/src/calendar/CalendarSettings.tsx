@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
-import { type InstantControl, SettingRow, SettingsCard, Switch, Tag, toast, type ToastHandle, useInstantSetting } from "@kos/kit";
+import { SettingRow, SettingsCard, Switch, Tag, toast, useInstantSetting, SourceDot, type InstantControl, type ToastHandle } from "@kos/kit";
 
 import { api, HttpError, type AccountView, type CalendarSettings } from "../api.js";
 import { hrefFor } from "../routes.js";
 import { NumberRow, Row } from "../settings/rows.js";
-import { SourceDot } from "./bits.js";
 import { noteCalendarOn } from "./enabled.js";
 import { PROVIDER_CALENDAR } from "./items.js";
 import { ReminderList } from "./ReminderList.js";

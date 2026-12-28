@@ -1,4 +1,4 @@
-import type { CalendarItem } from "../api.js";
+import type { CalendarItem } from "./item.js";
 import { isFold } from "./runs.js";
 
 /**

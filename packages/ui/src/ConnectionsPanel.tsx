@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { Chips, Field, HowTo, IconButton, Menu, type MenuItem, MoreIcon, Pill, SettingRow, SettingsCard, SettingsLoading, Switch, Tag, toast, type Tone, useSheetMode } from "@kos/kit";
 import { adminConsentUrl, errorWords, googleSignInUrl, providerWord, signInUrlOf } from "@kos/shared";
+import { ACCOUNT_COLORS, type AccountColor, type AccountProvider } from "@kos/shared/calendar";
 
-import { ACCOUNT_COLORS, api, type AccountCapability, type AccountColor, type AccountPatch, type AccountProvider, type AccountRemoved, type AccountView, type ConnectionsView } from "./api.js";
+import { api, type AccountCapability, type AccountPatch, type AccountRemoved, type AccountView, type ConnectionsView } from "./api.js";
 import { FitName } from "./finder/names.js";
 import { CommandLine } from "./kit.js";
 import { socket } from "./socket.js";

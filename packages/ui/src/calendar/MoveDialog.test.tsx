@@ -2,8 +2,8 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { domMax, LazyMotion } from "motion/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { CalendarItem } from "@kos/shared/calendar";
 
-import type { CalendarItem } from "../api.js";
 import { MoveDialog, type PendingMove } from "./MoveDialog.js";
 
 const standup: CalendarItem = { id: "local:evt_000000000002@2026-12-03", source: "local", kind: "event", title: "Standup", start: "2026-12-03T14:30:00Z", end: "2026-12-03T14:45:00Z", allDay: false, trust: "owner", editable: true, eventId: "evt_000000000002", occurrence: "2026-12-03", recurrence: "FREQ=DAILY" };
