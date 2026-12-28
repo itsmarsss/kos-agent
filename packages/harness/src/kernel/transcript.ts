@@ -50,6 +50,8 @@ export type ChatEvent =
       at?: number;
       /** The id it was sent with, under who sent it. */
       mid?: string;
+      /** Said while a turn ran, and heard by it. */
+      heard?: true;
     }
   | {
       kind: "tool";
@@ -244,6 +246,7 @@ export function conversationEvents(messages: ModelMessage[], where?: ActionHome)
                   text,
                   ...(message.role === "user" && message.origin ? { origin: message.origin } : {}),
                   ...(message.role === "user" && message.mid ? { mid: message.mid } : {}),
+                  ...(message.heard ? { heard: true as const } : {}),
                   ...at,
                 },
           );

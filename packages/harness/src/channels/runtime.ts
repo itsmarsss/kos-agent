@@ -10,6 +10,7 @@ import { SingleOwnerMapping, type UserMapping } from "./identity.js";
 import { TurnNarrator } from "./narrate.js";
 import { BindingGoneError, StoppedUnreadError } from "./types.js";
 import { surfaceQuote } from "../kernel/origin.js";
+import { printOf, type SentAs } from "../kernel/sent.js";
 import type {
   ApprovalDecided,
   ApprovalDecision,
@@ -163,7 +164,7 @@ export interface ChannelRuntimeOptions {
   /** A step's picture by frame id, base64 JPEG, for the story to show the newest. */
   pictureOf?: (frameId: number) => string | undefined;
   /** Takes a message in by its id, or says how it stands where KOS has it: it runs nothing then. */
-  claim?: (ctx: { mid: string }) => HadMessage | undefined;
+  claim?: (ctx: { mid: string; as: SentAs; again?: boolean }) => HadMessage | undefined;
   /** Whether a turn is already running or queued where this message is going, so the surface can say "queued". */
   isBusy?: (ctx: TurnWatch) => boolean;
   /**
@@ -432,7 +433,8 @@ export class ChannelRuntime {
       return;
     }
     const mid = msg.id !== undefined ? messageKey(`${msg.channel}:${msg.senderId}`, msg.id) : undefined;
-    const had = mid !== undefined ? this.claim?.({ mid }) : undefined;
+    const as = { print: msg.print ?? printOf(msg.text, msg.attachments), ...(msg.conversationId !== undefined ? { chat: msg.conversationId } : {}) };
+    const had = mid !== undefined ? this.claim?.({ mid, as, ...(msg.again ? { again: true } : {}) }) : undefined;
     if (had) return void (await this.adapter.repeated?.(msg, had).catch(() => undefined));
     let presence: TurnPresence | undefined;
     try {

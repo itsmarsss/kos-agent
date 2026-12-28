@@ -448,7 +448,9 @@ and its line on Discord says "dropped".
 
 Every message is kept by the id its surface gave it, under who sent it, and
 an id runs once: one that comes again, from a surface that lost its line or
-says it twice, runs nothing.
+says it twice, runs nothing. Words a running turn takes in are in the chat
+before the turn acts on them, so a restart neither loses them nor runs them
+twice.
 
 ## Where a message goes
 

@@ -6,16 +6,21 @@
  * ask, and send again, without the words running twice.
  */
 
-/** What KOS did with a message it has: it waits its turn, runs, was taken in by a turn already running, was answered, failed, or was dropped by the owner while it waited. */
-export type MessageStanding = "waiting" | "running" | "heard" | "answered" | "failed" | "dropped";
+/** What KOS did with a message it has: it waits its turn, runs, was taken in by a turn already running, was answered, failed, was dropped by the owner while it waited, or was not run (it waited too long, KOS was halted, a Stop came first) and runs only when the owner sends it again themselves. */
+export type MessageStanding = "waiting" | "running" | "heard" | "answered" | "failed" | "dropped" | "notrun";
 
 export interface HadMessage {
   standing: MessageStanding;
   /** The chat it went to. */
   chat?: string;
-  /** Why it failed, in KOS's words. */
+  /** Why it failed or was not run, in KOS's words. */
   why?: string;
+  /** KOS has the id, but for other words, files or another chat: these are not had, and did not run. */
+  other?: true;
 }
+
+/** Said of words sent with the id of others. */
+export const OTHER_WORDS = "KOS has other words by this message's id, so these did not run. Send them again.";
 
 const FORM = /^[A-Za-z0-9_-]{8,80}$/;
 

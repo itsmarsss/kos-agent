@@ -28,6 +28,9 @@ separate audit before it merges; each finding lands here.
    anything that imitates a turn or the owner defused.
 6. **Who is speaking.** Only the owner's own turns carry owner reach; guests,
    schedules, blobs and KOS's maintenance each have their own sender kind.
+   A message's id is kept under its sender, which KOS sets from the door it
+   came by and never reads from the message, so none can claim, ask after or
+   cancel another's; it runs once; and its table is out of sql's reach.
 7. **Taint the turn and the chat.** A turn that has read text the owner did
    not write stops being covered by Auto, bursts, saved Always rules, job
    consent, site sessions and secret grants for anything that reaches
@@ -1315,6 +1318,9 @@ The dashboard installed on a phone (docs/pwa.md), and what it adds:
 | Dec 27 | pause on the Mac, second audit | L | A pause pressed as a start brought an app up, or raised its window, was told to KOS as the owner's no. | Each wait in a start asks whether it still stands with the pause in hand (`Sessions.standing`). Tested in DeviceCore. |
 | Dec 27 | asked at the root, audit | L, injection | The root is told which servers its chats reach in a note that taints no turn, and a server picks its tools' names: up to eight, each up to 40 letters, digits and `_`. | A longer name is only counted, and so are all of a server marked `untrusted`; a server's name is cut to 40 letters, digits and `.`, `_`, `-` on one line, 20 servers at most; a project that is no slug is only counted; one the owner has not said yes to is only counted (`kernel/reach.ts`). Accepted: a short name of joined words still shows, as in the chats' own tool lists. Tested. |
 | Dec 27 | asked at the root, audit | M | Stopping a task a chat had been given ended the computer session of another turn waiting there on the owner. Found before merge. | The chat is told of the Stop only when that turn is its only live one, and a session the stopped turn opened itself ends with it. Tested with a session and an ask. |
+| Dec 27 | message ids, audit (MM1, MM2) | M | On the engines that keep a turn's steps in memory, words the running turn had taken in stood nowhere until its end: KOS killed after acting on them forgot their id, the app sent them again, and they ran twice. A turn that failed lost them and said they were heard. | Heard words go to the chat, off the queue and to `heard` in one write before the turn has them (`Kernel.hear`), on every engine; the turn's own record takes their place at its end. Tested on a copy of the workspace taken mid-turn, as a kill leaves it, and on a turn that fails (`sent.test.ts`). |
+| Dec 27 | message ids, audit (MM3, MM4) | L | A message a Stop, a halt or a long wait kept from running was forgotten, so an app's own retry could run it hours later; and other words by an id KOS had were answered as if they had run. | They stand `notrun` and run only on the owner's own press (`again`). Other words, files or another chat by an id is refused and the words given back. What is kept to tell them apart is 18 bits of a hash, too few to find a password from. |
+| Dec 27 | message ids, audit (MM6, MM7) | L | Why a message failed was kept beside its id as the provider or program said it, whole and unscrubbed, and stayed after its chat was deleted. | Scrubbed, one line, 300 characters; a deleted chat takes it, the chat's id and the hash along, and leaves the message's id alone, which still runs nothing. |
 
 ## The Secrets page
 

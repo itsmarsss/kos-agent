@@ -170,6 +170,10 @@ export interface InboundMessage {
   late?: boolean;
   /** The surface's own id for it, one for each message (`messageIdOf`): KOS runs it once, however often it comes. */
   id?: string;
+  /** Its words and files as a hash, where the surface has its own; else KOS makes one. */
+  print?: string;
+  /** The owner sent it again themselves: it runs if KOS has it as not run. */
+  again?: boolean;
   /** When it was sent, in ms: a late message older than LATE_RUN_MS is not run. */
   sentAt?: number;
   /** Read on return and too old to run: what each said, for one note to list. The rest of the message is the newest of them. */

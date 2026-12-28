@@ -215,7 +215,7 @@ import { ProgressBus } from "./progress.js";
 import { BEHAVIOUR_KEY, parseBehaviour, type Behaviour } from "./behaviour.js";
 import { parseMentions, writeMention, type ParsedMention } from "./mentions.js";
 import { GO_AHEAD, OWNER_IN_ROOM, originOf, quoteText, SCHEDULE_FIRED } from "./origin.js";
-import { OVERHEARD_BLOCK, OVERHEARD_SHORT, type HeardWords, type OwnerWords } from "../models/heard.js";
+import { heardMessage, OVERHEARD_BLOCK, OVERHEARD_SHORT, withoutHeard, type HeardWords, type OwnerWords } from "../models/heard.js";
 import { replyLine } from "./voice.js";
 import { noOwnBrowserNote, pairedNote } from "./where.js";
 import { keepFile, readFile as readWorkspaceFile } from "./files.js";
@@ -296,6 +296,8 @@ export interface HandleResult {
   turnId?: string;
   /** KOS had this message already, by its id: how it stands, and nothing was run. */
   repeat?: HadMessage;
+  /** Too old to run when KOS read it: the reply says so. */
+  notRun?: true;
 }
 
 /** How a turn that answered "waiting on you" ended: with its reply, or stopped short of it, and why. */
@@ -1927,6 +1929,8 @@ export class Kernel {
         // When this turn's opening words were stored, to find them again at its end.
         let openedAt: number | undefined;
         const byId = opts.mid !== undefined ? { mid: opts.mid } : {};
+        // Had whatever comes: a restart from here on never has it sent again.
+        if (opts.mid !== undefined) this.sent.stands(opts.mid, "running");
         if (useSession) {
           const prior = this.sessions.historyForPrompt(sessionId);
           before = prior.length;
@@ -1943,8 +1947,6 @@ export class Kernel {
             ...prior,
             { role: "user", content: userContent, ...(origin ? { origin } : {}), ...byId },
           ]).at(-1)?.at;
-          // In the chat, it is had whatever comes: a restart from here on never has it sent again.
-          if (opts.mid !== undefined) this.sent.stands(opts.mid, "running");
           this.conversations.touch(
             sessionId,
             ...(opts.origin === "system" ? [] : [text]),
@@ -1972,6 +1974,7 @@ export class Kernel {
          */
         const settleCtx = {
           sessionId,
+          mark,
           userId,
           text,
           ...(opts.origin ? { origin: opts.origin } : {}),
@@ -2008,7 +2011,7 @@ export class Kernel {
           this.progress.emit({ kind: "delta", conversationId: sessionId, of: "text", text: `${stepwiseLine(outcome.why)}\n\n` });
           // What it did stays in the turn: sent to the model that carries on, and kept with the chat.
           if (this.behaviour().engine === "sdk") {
-            if (useSession && outcome.messages.length) this.sessions.append(sessionId, this.wordsMasked(outcome.messages));
+            if (useSession && outcome.messages.length) this.sessions.append(sessionId, this.wordsMasked(outcome.messages), mark);
           } else input = afterLive(input, outcome.messages, liveNote);
           liveWhy = outcome.why;
           return undefined;
@@ -2097,7 +2100,7 @@ export class Kernel {
               ? {
                   onCall: (call: SdkToolCall) => {
                     told.add(call.id);
-                    this.sessions.append(sessionId, this.wordsMasked(sdkCallMessages(call)));
+                    this.sessions.append(sessionId, this.wordsMasked(sdkCallMessages(call)), mark);
                   },
                 }
               : {}),
@@ -2900,7 +2903,9 @@ export class Kernel {
    * turn's mark; each told it was heard. Read from its waiting row, so an
    * edit counts and one dropped meanwhile is not heard at all. What came
    * with the words that the owner did not write taints the turn from here
-   * on, as it would have tainted a turn of their own.
+   * on, as it would have tainted a turn of their own. In the chat before the
+   * turn acts on them, in one write with leaving the queue: a process killed
+   * after it has them kept, and one killed before runs them from the queue.
    */
   private hear(sessionId: string, mark: string, taint: Taint): HeardWords | undefined {
     const waiting = this.steered.get(sessionId);
@@ -2913,7 +2918,6 @@ export class Kernel {
         w.taken("dropped");
         continue;
       }
-      this.pending.take(w.id);
       const overheard = row.flags?.spoken === true && row.flags.duringSession === true;
       if (row.flags?.contextTaint) taint.mark(row.flags.contextTaint);
       if (overheard) taint.mark(SPOKEN_OVER_SESSION);
@@ -2921,8 +2925,13 @@ export class Kernel {
       const where = row.flags?.contextRides ? row.flags.context : undefined;
       // The surface rides too, so the chat says where they were said, live and once kept.
       const via = w.channel && w.channel !== "dashboard" ? w.channel : undefined;
-      words.push({ text: row.text, ...(where ? { where } : {}), ...(via ? { via } : {}), ...(overheard ? { overheard: true } : {}), ...(row.flags?.mid ? { mid: row.flags.mid } : {}) });
-      if (row.flags?.mid) this.sent.stands(row.flags.mid, "hearing");
+      const heard: OwnerWords = { text: row.text, ...(where ? { where } : {}), ...(via ? { via } : {}), ...(overheard ? { overheard: true } : {}), ...(row.flags?.mid ? { mid: row.flags.mid } : {}) };
+      this.workspace.db.transaction(() => {
+        this.sessions.append(sessionId, [heardMessage(mark, heard)]);
+        this.pending.take(w.id);
+        if (heard.mid) this.sent.stands(heard.mid, "heard");
+      })();
+      words.push(heard);
       w.taken("heard");
       // Shown where the chat is mirrored, as the owner's, where the turn heard them.
       this.progress.emit({ kind: "heard", conversationId: sessionId, said: row.text, pendingId: w.id, ...(row.flags?.mid ? { mid: row.flags.mid } : {}), ...(w.channel ? { from: w.channel } : {}) });
@@ -2975,7 +2984,6 @@ export class Kernel {
     }
     this.trails.delete(sessionId);
     this.ownerSaid.delete(sessionId);
-    if (!this.closed) this.sent.heardIn(sessionId);
     this.progress.emit({ kind: "turn-end", conversationId: sessionId });
     this.bus.emit({ kind: "turn:end", conversationId: sessionId, projectSlug: this.projectOf(sessionId) });
     // News that arrived while the transcript was being written goes in now, once no turn there is still writing it.
@@ -3117,7 +3125,9 @@ export class Kernel {
         const mid = f?.mid;
         const lost = (): void => {
           notRun.push(row.text);
-          if (mid !== undefined) this.sent.forget(mid);
+          if (mid === undefined) return;
+          this.sent.went(mid, conversationId);
+          this.sent.stands(mid, "notrun");
         };
         if ((f?.sentAt ?? row.createdAt) < lateBy) {
           lost();
@@ -4669,6 +4679,13 @@ export class Kernel {
     return true;
   }
 
+  /** A command does what it does at once, and no turn or transcript tells it was done: a restart part way has it failed, never run again. */
+  private commandBegins(mid: string | undefined, chat: string): void {
+    if (mid === undefined) return;
+    this.sent.went(mid, chat);
+    this.sent.stands(mid, "running");
+  }
+
   /**
    * Run a slash command against a conversation named outright, as the
    * dashboard names it, rather than resolved from a channel and a sender.
@@ -4684,12 +4701,14 @@ export class Kernel {
     userId: string,
     text: string,
     channel = "dashboard",
+    mid?: string,
   ): Promise<
     | (HandleResult & { isCommand: true; switchedTo?: string; opens?: "tools" })
     | null
   > {
     const command = parseChatCommand(text);
     if (!command) return null;
+    this.commandBegins(mid, conversationId);
 
     const result = needsKernel(command)
       ? await this.runKernelCommand(command, conversationId, userId, channel, true)
@@ -5380,7 +5399,7 @@ export class Kernel {
     if (input.late && input.sentAt !== undefined && Date.now() - input.sentAt > LATE_RUN_MS) {
       const note = notRunNote(input.missed?.length ? input.missed : [input.text]);
       this.noteIn(conversation.id, note);
-      return { reply: note, halted: false, conversationId: conversation.id, isCommand: false };
+      return { reply: note, halted: false, notRun: true, conversationId: conversation.id, isCommand: false };
     }
 
     // The commands act on the owner's chat and what it runs, so a guest has
@@ -5389,6 +5408,7 @@ export class Kernel {
     const parsed = input.spoken ? null : parseChatCommand(input.text);
     const command = parsed && (!input.guest || parsed.kind === "help") ? parsed : null;
     if (command) {
+      this.commandBegins(input.mid, conversation.id);
       // Commands are bookkeeping: no model call, no queue, no transcript entry.
       // A surface that keeps to its own chats cannot be moved onto a project's.
       const result: CommandResult = input.contained && command.kind === "project"
@@ -5743,6 +5763,8 @@ export class Kernel {
       /** The words came in a direct message, where an answer after an approval goes back. */
       dm?: boolean;
       runId: number;
+      /** The turn's own mark, under which words it heard were kept. */
+      mark: string;
       useSession: boolean;
       /** How long the history was when the turn began; what follows is the turn's own. */
       before?: number;
@@ -5800,7 +5822,8 @@ export class Kernel {
        * messages go on the end, where they belong by the time they ended.
        */
       const mine = this.wordsMasked(whole.slice(ctx.before ?? 0));
-      const current = this.sessions.get(sessionId);
+      // Kept in messages of their own as they were heard; now they stand with the step that took them in.
+      const current = withoutHeard(this.sessions.get(sessionId), ctx.mark, mine);
       const opening = mine[0];
       // Found by when it was stored, not where: a trim at the turn's start (or
       // by a turn that ran while this one waited) moves it below `before`, and
@@ -7072,6 +7095,7 @@ export class Kernel {
   chatDeleted(id: string): void {
     this.deleted.add(id);
     this.rememberGone(id);
+    this.sent.chatGone(id);
     for (const mine of this.unread.get(id) ?? []) {
       const row = mine.row === undefined ? undefined : this.pending.get(mine.row);
       // Dropped by the owner while it waited: not sent at all.
@@ -7504,8 +7528,12 @@ export class Kernel {
     const from = waiting.origin?.from;
     const guest: Guest | undefined = from?.kind === "guest" ? { id: from.id ?? "", name: from.name } : undefined;
     const guested = waiting.origin?.guested;
-    void this.handleMessage(withoutGuestName(waiting.text, guest), {
+    // Its id goes with it: what it comes to in the copy is how it stands.
+    const mid = waiting.flags?.mid;
+    if (mid !== undefined) this.sent.went(mid, fork.id);
+    const run = (): Promise<HandleResult> => this.handleMessage(withoutGuestName(waiting.text, guest), {
       sessionId: fork.id,
+      ...(mid !== undefined ? { mid } : {}),
       userId: source.userId,
       // Asked on the dashboard; the words are the owner's unless a guest or a chat sent them.
       ...(guest ? { guest } : guested ? { guested } : { owner: !from || from.owner === true }),
@@ -7518,6 +7546,7 @@ export class Kernel {
       ...(waiting.flags?.spoken ? { spoken: true } : {}),
       ...(waiting.flags?.spoken && waiting.flags.duringSession ? { duringSession: true } : {}),
     });
+    void (mid !== undefined ? this.sent.through(mid, run) : run());
     return fork.id;
   }
 

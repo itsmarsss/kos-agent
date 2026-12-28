@@ -1,6 +1,7 @@
 import type { Db } from "../store/db.js";
 import type { ContentBlock, ModelMessage } from "../models/types.js";
 import { withoutPictures } from "../agent/pictures.js";
+import { withoutHeard } from "../models/heard.js";
 
 /**
  * Durable multi-turn chat sessions. Each channel/user pair has a session id;
@@ -413,11 +414,14 @@ export class SessionStore {
    * result capped as a record caps it, and nothing trimmed. Trimming the whole
    * history on every step measured it all each time and could tell the owner
    * it was trimmed once a step; the turn's own record at its end trims once.
+   * Words the turn heard, by its mark, stand once: with the step that took
+   * them in, in place of the message they were kept in till then.
    */
-  append(sessionId: string, messages: ModelMessage[]): void {
+  append(sessionId: string, messages: ModelMessage[], mark?: string): void {
     const added = withoutPictures(this.stamped(messages));
     const capped = this.autoTrim && this.maxToolResultChars ? added.map((m) => capMessage(m, this.maxToolResultChars)) : added;
-    this.write(sessionId, [...this.get(sessionId), ...capped]);
+    const had = this.get(sessionId);
+    this.write(sessionId, [...(mark === undefined ? had : withoutHeard(had, mark, messages)), ...capped]);
   }
 
   /** History to feed the model: prior turns only (caller adds the new user msg). */

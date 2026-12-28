@@ -425,5 +425,5 @@ export {
 export { NO_PROJECT, placeRun, RUN_KIND_WORDS, runHasWords, runPasses, type ChatLike, type JobLike, type RunFilter, type RunKind, type RunLike, type RunLookup, type RunPlace } from "./runplace.js";
 export { VOICE_BARS, VoiceBars } from "./voicebars.js";
 export { BOX_MICS, BOX_SETTLE_MS, BOX_WIDTHS, BOX_WORDS, boxChipWords, boxNewcomers, boxRow, possibleBox, type BoxControl, type BoxLeft, type BoxMic, type BoxRight, type BoxRow, type BoxState, type BoxWidth, type BoxWords } from "./composerbox.js";
-export { messageIdOf, messageKey, ownMessageId, type MessageStanding, type HadMessage } from "./messageid.js";
+export { messageIdOf, messageKey, ownMessageId, type MessageStanding, type HadMessage, OTHER_WORDS } from "./messageid.js";
 export { CHAT_HEAD_LOOK, CHAT_HEAD_WORDS, CHAT_LINKS, chatHead, type ChatHeadFace, type ChatHeadRow, type ChatHeadState, type ChatHeadTone, type ChatLink } from "./chatpieces.js";
