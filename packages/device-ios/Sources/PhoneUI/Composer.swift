@@ -81,7 +81,9 @@ struct Composer: View {
     let shape = RoundedRectangle(cornerRadius: Self.radius, style: .circular)
     return VStack(alignment: .leading, spacing: 0) {
       EditingLine(chat: chat, reach: RoundFace.reach)
-        .padding(.horizontal, Self.inset)
+        // On the words' own edge, 2 in from the field's.
+        .padding(.leading, Self.inset + 2)
+        .padding(.trailing, Self.inset)
         .padding(.top, 10)
         // The words' own air is over them already.
         .padding(.bottom, chat.editing == nil ? 0 : -6)

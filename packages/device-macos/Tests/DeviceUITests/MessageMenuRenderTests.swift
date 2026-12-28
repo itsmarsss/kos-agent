@@ -107,8 +107,12 @@ struct MessageMenuRenderTests {
       NSEvent.keyEvent(
         with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: drawn.window.windowNumber, context: nil, characters: "\u{1b}",
         charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53))
-    drawn.window.sendEvent(escape)
-    await drawn.until { model.editing == nil }
+    // Again on each try: tests at the same main actor share one editor, and another's can take the keys.
+    for _ in 0..<20 where model.editing != nil {
+      drawn.window.makeFirstResponder(try #require(drawn.fields.first { $0.isEditable }))
+      if !drawn.window.performKeyEquivalent(with: escape) { drawn.window.sendEvent(escape) }
+      await drawn.until(turns: 10) { model.editing == nil }
+    }
     #expect(model.editing == nil && model.draft == "Water the basil")
   }
 }
