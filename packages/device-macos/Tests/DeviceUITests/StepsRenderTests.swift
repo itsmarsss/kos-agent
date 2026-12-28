@@ -20,7 +20,7 @@ extension RenderTests {
     { $0.show(conversation: "c", title: "Friday launch checklist", lines: [.you(asked, files: [])] + lines, times: [Date()] + lines.map { _ in nil }) }
   }
 
-  private static func going(_ story: String, _ said: String = asked) -> @MainActor (ChatModel) -> Void {
+  private static func going(_ story: String, _ said: String) -> @MainActor (ChatModel) -> Void {
     { chat in
       chat.show(conversation: "c", title: "Friday launch checklist", lines: [.you(said, files: [])], times: [Date()])
       chat.status(taken: true, story: nil, error: nil, said: said, conversation: "c")
@@ -28,7 +28,7 @@ extension RenderTests {
     }
   }
 
-  private static let runs = going("› Read notes/plan.md (done)\n› List notes (done)\n› Run the release checks · 9s so far")
+  private static let atWork = going("› Read notes/plan.md (done)\n› List notes (done)\n› Run the release checks · 9s so far", asked)
   private static let done = over(steps(time: "41s"), open)
   private static let failed = over(steps(.failed, time: "12s"), .kos("The checks stopped: there is no box named spare."))
   private static let denied = over(
@@ -46,7 +46,7 @@ extension RenderTests {
     ]), .kos("Only the first check ran."))
 
   private static let stepStates: [(name: String, open: Bool, put: @MainActor (ChatModel) -> Void)] = [
-    ("runs", false, runs), ("runs-open", true, runs), ("done", false, done), ("done-open", true, done), ("failed", false, failed), ("failed-open", true, failed),
+    ("runs", false, atWork), ("runs-open", true, atWork), ("done", false, done), ("done-open", true, done), ("failed", false, failed), ("failed-open", true, failed),
     ("denied", false, denied), ("denied-open", true, denied), ("ask", false, waits), ("long-open", true, long),
   ]
 
