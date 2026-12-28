@@ -52,6 +52,8 @@ export interface ToolMeta {
   secretSlots?: SecretSlots;
   /** What the tool is, as a hash, for one somebody else can change while KOS is up: a yes to it is a yes to it as it was. */
   is?: string;
+  /** Its server says that it changes nothing: a server's word, which lets nothing by itself. */
+  readOnly?: boolean;
 }
 
 export interface RegisteredTool {
@@ -62,6 +64,7 @@ export interface RegisteredTool {
   restricted: boolean;
   secretSlots?: SecretSlots;
   is?: string;
+  readOnly: boolean;
 }
 
 export interface ToolExecution {
@@ -121,6 +124,7 @@ export class ToolRegistry {
       restricted: meta.restricted === true,
       ...(meta.secretSlots ? { secretSlots: meta.secretSlots } : {}),
       ...(meta.is !== undefined ? { is: meta.is } : {}),
+      readOnly: meta.readOnly === true,
     });
   }
 
@@ -218,6 +222,11 @@ export class ToolRegistry {
   /** Where a tool's arguments may carry a secret reference; undefined for a tool that takes none. */
   secretSlots(name: string): SecretSlots | undefined {
     return this.tools.get(name)?.secretSlots;
+  }
+
+  /** Whether a server's tool is said by it to change nothing (ToolMeta.readOnly); false for one not here. */
+  saysReadOnly(name: string): boolean {
+    return this.tools.get(name)?.readOnly === true;
   }
 
   /** What a tool is now (ToolMeta.is); undefined for KOS's own, and for one not here. */
