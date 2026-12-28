@@ -1,4 +1,4 @@
-import type { ModelMessage } from "../models/types.js";
+import type { ModelMessage, ToolResultBlock } from "../models/types.js";
 
 /** How long one call took: its own run, and the wait for the owner's yes when it asked. */
 export interface CallTook {
@@ -24,6 +24,7 @@ interface Asked {
 export class CallTimer {
   private readonly running = new Map<string, { started: number; asked?: number }>();
   private readonly took = new Map<string, CallTook>();
+  private readonly fates = new Map<string, Pick<ToolResultBlock, "fate" | "pendingId">>();
 
   constructor(private readonly now: () => number = Date.now) {}
 
@@ -53,29 +54,34 @@ export class CallTimer {
     return took;
   }
 
+  /** What became of the call, as the guard knows it: kept onto its result with its time. */
+  became(id: string | undefined, { fate, pendingId }: Pick<ToolResultBlock, "fate" | "pendingId">): void {
+    if (id && fate) this.fates.set(id, { fate, ...(pendingId !== undefined ? { pendingId } : {}) });
+  }
+
   /** Calls started and not yet ended or let go: none once their turns are kept. */
   get open(): number {
-    return this.running.size + this.took.size;
+    return this.running.size + this.took.size + this.fates.size;
   }
 
   /**
-   * The turn's messages with each timed call's result saying how long it
-   * took. Every call of the turn is then let go, timed or not, so a call
-   * that never ended leaves nothing behind.
+   * The turn's messages with each call's result saying how long it took and
+   * what became of it. Every call of the turn is then let go, timed or not, so
+   * a call that never ended leaves nothing behind.
    */
   stamp(messages: ModelMessage[]): ModelMessage[] {
     for (const m of messages) for (const b of m.content) if (b.type === "tool_use") this.running.delete(b.id);
-    if (this.took.size === 0) return messages;
+    if (this.took.size === 0 && this.fates.size === 0) return messages;
     return messages.map((m) => {
-      if (!m.content.some((b) => b.type === "tool_result" && this.took.has(b.toolUseId))) return m;
+      if (!m.content.some((b) => b.type === "tool_result" && (this.took.has(b.toolUseId) || this.fates.has(b.toolUseId)))) return m;
       return {
         ...m,
         content: m.content.map((b) => {
           if (b.type !== "tool_result") return b;
-          const took = this.took.get(b.toolUseId);
-          if (!took) return b;
+          const kept = { ...b, ...this.took.get(b.toolUseId), ...this.fates.get(b.toolUseId) };
           this.took.delete(b.toolUseId);
-          return { ...b, ...took };
+          this.fates.delete(b.toolUseId);
+          return kept;
         }),
       };
     });

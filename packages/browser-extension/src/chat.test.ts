@@ -1,7 +1,7 @@
 import { QUEUED_STORY } from "@kos/shared";
 import { describe, expect, it, vi } from "vitest";
 
-import { asked, EMPTY, withoutIds, givenBack, givenBackAsk, isCommand, liftsStop, sent, shown, statused, storyParts, storyStep, wordsOf } from "./chat.js";
+import { asked, EMPTY, withoutIds, givenBack, givenBackAsk, isCommand, liftsStop, sent, settled, shown, statused, storyParts, toldNow, wordsOf, type Chat } from "./chat.js";
 
 /** KOS's acknowledgement of words, as the host sends it: a chat not yet made is null, and it says whether they were a command. */
 const taken = (said: string, conversation: string | null): Record<string, unknown> => ({ chat: conversation, conversation, held: false, said, taken: true, command: isCommand(said) });
@@ -205,10 +205,11 @@ describe("the side panel's chat", () => {
     expect(c).toMatchObject({ working: false, stories: [], live: [] });
   });
 
-  it("reads a story's step as it ended", () => {
-    expect(storyStep("› Open the cart (done)")).toEqual({ summary: "Open the cart" });
-    expect(storyStep("› Pay (failed)")).toEqual({ summary: "Pay", failed: true });
-    expect(storyStep("› Looking again")).toEqual({ summary: "Looking again" });
+  it("lets what said it waited go once the owner has decided", () => {
+    const held = statused({ ...EMPTY, conversation: "c1" }, { chat: "c1", conversation: "c1", held: false, waiting: "approval" });
+    const c = shown(held, { conversation: "c1", title: "Mugs", messages: [you("Buy it")], notice: { text: "Waiting on you: browser.act needs approval.", waiting: true } });
+    expect(c.extras).toHaveLength(1);
+    expect(statused(c, { chat: "c1", conversation: "c1", held: false }).extras).toEqual([]);
   });
 
   it("gives words that name no command back to the box when KOS never takes them", () => {
@@ -435,7 +436,7 @@ describe("a running reply in the side panel", () => {
 
   it("reads as it will once finished: its paragraphs, and what follows a step apart from what came before", () => {
     expect(storyParts("One.\n\nTwo.\n- a\n- b")).toEqual({ steps: [], words: "One.\n\nTwo.\n- a\n- b" });
-    expect(storyParts("Let me look.\n› List x (done)\nThree files.")).toEqual({ steps: [{ summary: "List x" }], words: "Let me look.\n\nThree files." });
+    expect(storyParts("Let me look.\n› List x (done)\nThree files.")).toEqual({ steps: [{ what: "List x" }], words: "Let me look.\n\nThree files." });
     // The end of a long story from a KOS that sends no pieces: a line cut in the middle goes, but not all there is.
     expect(storyParts("…f a line\nNext.").words).toBe("Next.");
     expect(storyParts("…one long paragraph").words).toBe("…one long paragraph");
@@ -489,5 +490,41 @@ describe("messages with ids", () => {
     const c = statused({ ...EMPTY, conversation: "c1" }, { ...at, said: "yes", mid: "id-7", taken: true, command: false });
     expect(c.sending.map((k) => wordsOf(c, k))).toEqual(["yes"]);
     expect(shown(c, { conversation: "c1", messages: [{ ...you("yes"), mid: "id-7" }] })).toMatchObject({ sending: [], texts: {} });
+  });
+});
+
+describe("an ask that leaves undone", () => {
+  it("ends its step in the story of a KOS that goes on telling it as at work, and in no other", () => {
+    const you = { role: "you", text: "go" };
+    const story = (c: Chat, text: string): Chat => statused(c, { conversation: "c1", said: "go", story: text });
+    let c = shown(EMPTY, { conversation: "c1", title: "Mugs", messages: [you] });
+    c = story(c, "› Read a (done)\n› Run c · waiting on you");
+    c = asked(c, { chat: "c1", approval: { id: "a1", tool: "shell.run", summary: "Run c" } });
+    const approved = settled(c, { approval: "a1", outcome: "approved" });
+    expect([approved.asks, approved.stepAsks]).toEqual([[], []]);
+    // Denied here: the press took its card down before KOS said so.
+    c = { ...c, asks: [] };
+    c = settled(c, { approval: "a1", outcome: "denied" });
+    c = story(c, "› Read a (done)\n› Run c · 12s so far\n› Read b");
+    expect(toldNow(c, c.stories[0]!).steps.map((s) => [s.what, s.end, s.running])).toEqual([["Read a", undefined, undefined], ["Run c", "denied", undefined], ["Read b", undefined, true]]);
+    // The next turn's story is its own.
+    c = shown(c, { conversation: "c1", title: "Mugs", messages: [you, { role: "kos", text: "Left." }] });
+    expect(c.stories).toEqual([]);
+    c = statused(c, { conversation: "c1", said: "more", story: "› Run c" });
+    expect(c.stepAsks).toEqual([]);
+    expect(toldNow(c, c.stories[0]!).steps[0]).toMatchObject({ what: "Run c", running: true });
+  });
+
+  it("never takes the step of an ask pressed here for another's, until KOS settles it", () => {
+    const tell = (c: Chat, text: string): Chat => statused(c, { conversation: "c1", said: "go", story: text });
+    const both = (["a1", "a2"] as const).reduce((c, id) => asked(c, { chat: "c1", approval: { id, tool: "shell.run", summary: "Run c" } }), shown(EMPTY, { conversation: "c1", title: "Mugs", messages: [{ role: "you", text: "go" }] }));
+    let c = tell(both, "› Run c · waiting on you");
+    // Yes on the first: its card goes at once, and the story is told again before KOS has it.
+    c = tell({ ...c, asks: c.asks.filter((a) => a.id !== "a1") }, "› Run c · waiting on you");
+    expect(c.stepAsks.map((a) => [a.id, a.step])).toEqual([["a1", undefined], ["a2", undefined]]);
+    c = settled(c, { approval: "a2", outcome: "denied" });
+    expect(toldNow(c, c.stories[0]!).steps[0]!.end).toBeUndefined();
+    // Never settled, it goes with its turn.
+    expect(statused(c, { conversation: "c1", said: "go", story: null }).stepAsks).toEqual([]);
   });
 });

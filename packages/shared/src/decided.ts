@@ -74,6 +74,8 @@ export interface DecidedFacts {
   decidedVia: string | null;
   decidedAt: number | null;
   requestedAt: number;
+  /** Said yes to, and refused before its call ran. */
+  unrun?: boolean;
 }
 
 /**
@@ -91,6 +93,7 @@ export function decidedWords(a: DecidedFacts, now = Date.now()): string {
     if (via && via in LAPSE_WORDS) return `Lapsed: ${LAPSE_WORDS[via as keyof typeof LAPSE_WORDS]}`;
     return `Lapsed${at}; why is unknown`;
   }
-  if (!a.decidedVia) return `${word}${at}; where is unknown`;
-  return `${word} ${placeWords(a.decidedVia)}${at}`;
+  const unrun = a.status === "approved" && a.unrun ? "; it did not run" : "";
+  if (!a.decidedVia) return `${word}${at}; where is unknown${unrun}`;
+  return `${word} ${placeWords(a.decidedVia)}${at}${unrun}`;
 }

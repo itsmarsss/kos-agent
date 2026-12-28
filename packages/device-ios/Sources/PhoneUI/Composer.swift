@@ -53,7 +53,7 @@ struct Composer: View {
     }
     .padding(.horizontal, Self.gutter)
     .padding(.top, notice == nil ? 0 : 4)
-    .padding(.bottom, 8)
+    .padding(.bottom, TabBar.air)
     .background(Theme.bg)
     .overlay(alignment: .top) {
       LinearGradient(colors: [Theme.bg.opacity(0), Theme.bg], startPoint: .top, endPoint: .bottom)

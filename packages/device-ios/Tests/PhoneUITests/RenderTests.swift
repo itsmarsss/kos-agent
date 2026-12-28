@@ -30,8 +30,8 @@ struct RenderTests {
   }
 
   /// Draws the view once, in one phone and theme.
-  func draw<V: View>(_ name: String, phone: (name: String, size: CGSize), theme: String, landscape: Bool = false, _ view: @escaping () -> V) throws {
-    let host = NSHostingView(rootView: PhoneFrame(size: phone.size, landscape: landscape) { view() })
+  func draw<V: View>(_ name: String, phone: (name: String, size: CGSize), theme: String, landscape: Bool = false, homeBar: Bool = true, _ view: @escaping () -> V) throws {
+    let host = NSHostingView(rootView: PhoneFrame(size: phone.size, landscape: landscape, homeBar: homeBar) { view() })
     host.frame = CGRect(origin: .zero, size: phone.size)
     let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
     window.appearance = NSAppearance(named: theme == "dark" ? .darkAqua : .aqua)
@@ -62,7 +62,7 @@ struct RenderTests {
         .steps([.init(summary: "Read the calendar"), .init(summary: "Check the weather")]),
         .kos("Saturday is clear until **4 pm**, then dinner with Sam at Lucia's.\n\n- Sunny, 21° in the afternoon\n- The bike is booked for a service at 10\n\nWant me to move the service so you can ride?"),
         .you("Yes, push it to Sunday morning", files: []),
-        .steps([.init(summary: "Open the bike shop's booking page"), .init(summary: "Choose Sunday 9:00"), .init(summary: "Confirm the booking", failed: true)]),
+        .steps([.init(summary: "Open the bike shop's booking page"), .init(summary: "Choose Sunday 9:00"), .init(summary: "Confirm the booking", end: .failed)]),
         .kos("I couldn't confirm it: the shop's page asks for a card again. I left it at **Sunday 9:00**, ready for you to finish."),
       ])
   }
@@ -89,6 +89,26 @@ struct RenderTests {
 
   @Test func pairing() throws {
     try render("pairing") { PairingScreen(flow: PairingFlow(pairer: NetworkPairer()), problem: nil) }
+  }
+
+  /// The tabs over a home bar, and on a phone with a home button, at the screen's very end.
+  @Test func theTabs() throws {
+    let phone = Phone.preview()
+    conversation(phone)
+    try render("tabs", only: ["390"]) { Tabbed(badges: [.inbox: 2]) { ChatScreen(phone: phone) } }
+    for theme in ["dark", "light"] {
+      try draw("tabs-home-button", phone: ("375", CGSize(width: 375, height: 667)), theme: theme, homeBar: false) { Tabbed(badges: [.inbox: 2]) { ChatScreen(phone: phone) } }
+    }
+  }
+
+  /// What the owner did, said under the head: the chat's name and New chat stay in reach.
+  @Test func aToastUnderTheHead() throws {
+    #expect(NSHostingView(rootView: PageHead(title: "Inbox")).fittingSize.height + 1 < ToastLine.top)
+    let phone = Phone.preview()
+    conversation(phone)
+    #expect(NSHostingView(rootView: ChatHeadBar(phone.chat, open: false, chats: {}, waiting: {}) { EmptyView() }).fittingSize.height + 1 < ToastLine.top)
+    phone.board.toasts.say(.init("Couldn't approve email.send. KOS didn't answer in time. Try again.", tone: .warn))
+    try render("toast", only: ["390"]) { Tabbed { ChatScreen(phone: phone).overlay(alignment: .top) { ToastLine(toasts: phone.board.toasts) } } }
   }
 
   @Test func pairingFilledWithAnError() async throws {
@@ -340,9 +360,12 @@ struct PhoneFrame<Content: View>: View {
   let size: CGSize
   /// On its side: no status bar, the island's side kept clear, the home indicator lower, and iPhone's compact height.
   var landscape = false
+  /// Not on a phone with a home button, which has no island either.
+  var homeBar = true
   @ViewBuilder let content: () -> Content
 
   static var top: CGFloat { 59 }
+  static var plainTop: CGFloat { 20 }
   static var bottom: CGFloat { 34 }
   static var side: CGFloat { 59 }
   static var low: CGFloat { 21 }
@@ -351,12 +374,13 @@ struct PhoneFrame<Content: View>: View {
     content()
       .frame(maxWidth: .infinity, maxHeight: .infinity)
       .environment(\.verticalSizeClass, landscape ? .compact : .regular)
-      .padding(.top, landscape ? 0 : Self.top)
-      .padding(.bottom, landscape ? Self.low : Self.bottom)
+      .padding(.top, landscape ? 0 : homeBar ? Self.top : Self.plainTop)
+      // The home bar's room as the system keeps it: a page that stands in it does so by the app's own rule.
+      .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: !homeBar ? 0 : landscape ? Self.low : Self.bottom) }
       .padding(.horizontal, landscape ? Self.side : 0)
-      .overlay(alignment: .top) { if !landscape { StatusBar().frame(height: Self.top) } }
+      .overlay(alignment: .top) { if !landscape { StatusBar(island: homeBar).frame(height: homeBar ? Self.top : Self.plainTop) } }
       .overlay(alignment: .bottom) {
-        Capsule().fill(Theme.text).frame(width: landscape ? 210 : 134, height: 5).padding(.bottom, 8)
+        if homeBar { Capsule().fill(Theme.text).frame(width: landscape ? 210 : 134, height: 5).padding(.bottom, 8) }
       }
       .frame(width: size.width, height: size.height)
       .background(Theme.bg)
@@ -367,23 +391,25 @@ struct PhoneFrame<Content: View>: View {
   }
 
   private struct StatusBar: View {
+    let island: Bool
+
     var body: some View {
       ZStack {
-        Capsule().fill(.black).frame(width: 125, height: 37).offset(y: -1)
+        if island { Capsule().fill(.black).frame(width: 125, height: 37).offset(y: -1) }
         HStack {
-          Text("9:41").font(.system(size: 17, weight: .semibold)).frame(width: 100)
+          Text("9:41").font(.system(size: island ? 17 : 12, weight: .semibold)).frame(width: 100)
           Spacer()
           HStack(spacing: 6) {
             Image(systemName: "cellularbars")
             Image(systemName: "wifi")
             Image(systemName: "battery.100")
           }
-          .font(.system(size: 15, weight: .semibold))
+          .font(.system(size: island ? 15 : 11, weight: .semibold))
           .frame(width: 100)
         }
         .padding(.horizontal, 12)
       }
-      .padding(.top, 6)
+      .padding(.top, island ? 6 : 0)
       .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
   }
@@ -396,10 +422,7 @@ struct Tabbed<Content: View>: View {
   @ViewBuilder let content: () -> Content
 
   var body: some View {
-    VStack(spacing: 0) {
-      content().frame(maxHeight: .infinity)
-      TabBar(selected: tab, badges: badges) { _ in }
-    }
+    OverTabs(bar: TabBar(selected: tab, badges: badges) { _ in }) { content() }
   }
 }
 

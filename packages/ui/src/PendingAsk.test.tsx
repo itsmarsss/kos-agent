@@ -10,7 +10,6 @@ import { Panel } from "./HomePanels.js";
 import { InboxPage } from "./InboxPage.js";
 import { PendingAsk, pendingView } from "./PendingAsk.js";
 import { secretsApi } from "./secrets.js";
-import { ToolCall } from "./ToolCall.js";
 
 /**
  * Every place the owner says yes shows what the yes is for, on one card. A
@@ -113,26 +112,6 @@ describe("an ask's card", () => {
     render(<AgentTerminal id={3} onClose={() => {}} onDecide={() => {}} deciding={new Set()} />);
     await screen.findByText(/Note: just closing the popup/);
     cardShown();
-  });
-
-  it("is a tool call's in a chat, while it waits, and decides by the pending id", () => {
-    const onDecide = vi.fn();
-    const event = { kind: "tool" as const, name: "computer.act", summary: "Note: just closing the popup", args: JSON.parse(args) as Record<string, unknown>, pendingId: "7", result: "queued" };
-    render(<ToolCall event={event} waiting ask={ask} onDecide={onDecide} />);
-    settle();
-    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
-    expect(onDecide).toHaveBeenCalledWith("7", true);
-    cleanup();
-    // Decided: no card, whatever the page still holds.
-    render(<ToolCall event={event} ask={ask} onDecide={onDecide} />);
-    expect(document.querySelector(".kos-ask")).toBeNull();
-  });
-
-  it("is read for a tool call still waiting whose ask the page does not have yet", async () => {
-    vi.spyOn(api, "approvals").mockResolvedValue([ask]);
-    const event = { kind: "tool" as const, name: "computer.act", summary: "Note: just closing the popup", args: JSON.parse(args) as Record<string, unknown>, pendingId: "7", result: "queued" };
-    render(<ToolCall event={event} waiting onDecide={() => {}} />);
-    expect(await screen.findByRole("button", { name: "Approve" })).toBeTruthy();
   });
 
   it("offers no Always for an ask the host says always asks", () => {

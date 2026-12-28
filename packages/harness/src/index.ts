@@ -67,7 +67,7 @@ export { SettingsStore } from "./store/settings.js";
 // Live turn narration and the progress stream, so a surface outside the
 // kernel (the host's Discord thread mirror) can tell a turn's story as it
 // runs and post the incoming message and reply around it.
-export { TurnNarrator, STEP_MARK, storyTail } from "./channels/narrate.js";
+export { TurnNarrator, storyTail } from "./channels/narrate.js";
 export type { ProgressEvent, ProgressListener } from "./kernel/progress.js";
 export { printOf, type SentAs } from "./kernel/sent.js";
 export { StoppedUnreadError, type Sender } from "./channels/types.js";

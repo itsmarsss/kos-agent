@@ -1132,9 +1132,9 @@ export type ChatEvent =
       args: Record<string, unknown>;
       result?: string;
       isError?: boolean;
-      /** Set when the call is waiting on approval rather than having run. */
+      /** Set when the call was left as an ask rather than having run. */
       pendingId?: string;
-      /** How a held call ended (denied, lapsed, approved), from its result or the decision that followed; absent while undecided. */
+      /** How a call that asked or never ran ended, as KOS knows it; absent while it is not known to have run. */
       outcome?: CallOutcome;
       /** A picture of what this step saw (a browser tab, a computer's screen), at /api/frames/:id. */
       frameId?: number;
@@ -2079,6 +2079,8 @@ export interface DecidedAction extends Omit<PendingAction, "args" | "summary"> {
   decidedVia?: string | null;
   /** The paired device it was pressed on, by id. */
   decidedDevice?: string | null;
+  /** Said yes to, and refused before its call ran. */
+  unrun?: true;
   asker?: string;
 }
 
@@ -2741,7 +2743,7 @@ export const api = {
   restoreMemory: (hold: number) => post<{ hold: number; restored: number; kept: string[]; moved: { scope: string; to: string }[]; newerHeld?: string[] }>("/api/memory/restore", { hold }),
   /** Approve; with remember, the same shape stops asking; with code, the one-time code typed on the card; `keyed` when a key gave the yes, which the host judges again. */
   approve: (id: number, remember = false, code?: string, keyed = false) =>
-    post<{ ok: boolean; message: string; reply?: string; remembered?: boolean; resumed?: false; resumeError?: string }>("/api/approve", {
+    post<{ ok: boolean; message: string; reply?: string; remembered?: boolean; resumed?: false; resumeError?: string; waiting?: number[] }>("/api/approve", {
       id,
       ...(remember ? { remember: true } : {}),
       ...(code !== undefined ? { code } : {}),
@@ -2771,7 +2773,7 @@ export const api = {
   permissions: () => get<{ rules: PermissionRule[] }>("/api/permissions"),
   revokePermission: (id: number) => post<{ id: number; revoked: boolean }>("/api/permissions/revoke", { id }),
   deny: (id: number) =>
-    post<{ ok: boolean; message: string; reply?: string; resumed?: false; resumeError?: string }>("/api/deny", { id }),
+    post<{ ok: boolean; message: string; reply?: string; resumed?: false; resumeError?: string; waiting?: number[] }>("/api/deny", { id }),
   setKill: (halted: boolean) => post<Status>("/api/kill", { halted }),
   /** `sent`: the id it goes by, and `again` when the owner themselves sends it once more. `heard`, words a microphone heard rather than the owner typed: whether over KOS's work, and when, for KOS to look back at its own record. */
   message: (text: string, sessionId?: string, attachments?: Attachment[], heard?: HeardMark, sent?: { mid: string; again?: boolean }) =>

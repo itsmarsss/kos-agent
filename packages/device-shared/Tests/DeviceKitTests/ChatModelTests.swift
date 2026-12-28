@@ -41,6 +41,8 @@ struct ChatModelTests {
     #expect(sent == ["", "and this"])
     #expect(model.sending == ["", "and this"])
     #expect((0..<3).map(model.files(onWay:)) == [["receipt.jpg"], ["plan.pdf", "b.png"], []])
+    // Each is drawn with its own, on both devices.
+    #expect(model.items.map { ThreadItem($0, in: model, gap: 10).files } == [["receipt.jpg"], ["plan.pdf", "b.png"]])
     model.show(conversation: "phone:owner", title: "iPhone", lines: [.you("", files: ["receipt.jpg"])])
     #expect(model.sending == ["and this"])
     #expect(model.files(onWay: 0) == ["plan.pdf", "b.png"])
@@ -88,11 +90,11 @@ struct ChatModelTests {
     #expect(model.foot == "Thinking")
     #expect(model.workingSince != nil)
     model.status(taken: false, story: .some("› Run a query"), error: nil)
-    #expect(model.foot == "Run a query")
+    #expect(model.foot == "Working" && model.stepAtWork == "Run a query")
     // A step that finished is not one at work: KOS is thinking about the next.
     model.status(taken: false, story: .some("› Run a query (done)"), error: nil)
-    #expect(model.foot == "Thinking")
-    #expect(model.running.steps == [ChatModel.Step(summary: "Run a query")])
+    #expect(model.foot == "Thinking" && model.stepAtWork == nil)
+    #expect(model.stories.map(\.steps) == [[TurnStep(summary: "Run a query")]])
     model.status(taken: false, story: .some("› Run a query (done)\nData check first: 17 books. Building page 1 now."), error: nil)
     #expect(model.working)
     #expect(model.foot == "Working")
@@ -130,10 +132,11 @@ struct ChatModelTests {
     model.status(taken: false, story: .some("› Run rm build"), error: nil)
     model.ask(ChatModel.Ask(id: "a1", tool: "shell.run"))
     #expect(model.waitingOnOwner)
-    #expect(model.foot == "Waiting on you")
+    // Its card says it.
+    #expect(model.foot == nil)
     model.answer("a1", approved: true)
     #expect(!model.waitingOnOwner)
-    #expect(model.foot == "Run rm build")
+    #expect(model.foot == "Working")
   }
 
   /// Words queued behind a turn, taken once it is done: the next turn counts from its own start.
@@ -462,11 +465,11 @@ struct ChatModelTests {
 
   @Test func readsARunningTurnsStoryIntoItsStepsAndWords() {
     let model = ChatModel()
-    #expect(model.running.steps.isEmpty && model.running.words.isEmpty)
     model.say("tidy the deck")
     model.status(taken: false, story: .some("…half a line\n› Look at the screen\n› Click Format (failed)\n\nTrying the menu instead"), error: nil)
-    #expect(model.running.steps == [.init(summary: "Look at the screen"), .init(summary: "Click Format", failed: true)])
-    #expect(model.running.words == "Trying the menu instead")
+    let story = model.stories.last
+    #expect(story?.steps.map(\.summary) == ["Look at the screen", "Click Format"] && story?.steps.map(\.end) == [nil, .failed])
+    #expect(story?.words == "Trying the menu instead")
   }
 
   /// A reply still arriving reads as it will once finished: its paragraphs kept, and what follows a step its own.
@@ -638,7 +641,7 @@ struct ChatModelTests {
     model.status(taken: false, story: .some("› Use Studio MacBook: Keynote"), error: nil, said: "tidy the deck", conversation: "mac:owner")
     #expect(model.footLine == .runs)
     model.consent = .init(task: "Tidy the deck", until: Date().addingTimeInterval(60))
-    #expect(model.foot == "Waiting on you")
+    #expect(model.foot == nil)
     #expect(model.footLine == .words)
     #expect(model.busy)
     model.consent = nil

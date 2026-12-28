@@ -2,8 +2,8 @@ import DeviceCore
 import SwiftUI
 
 /// The pieces a device's chat is drawn from, the Mac's window and the phone
-/// alike (docs/components.md, The chat): the owner's bubble, a turn's steps
-/// folded to a chip with what they saw, and the foot of a running turn.
+/// alike (docs/components.md, The chat): the owner's bubble, what the
+/// steps saw, and the foot of a running turn.
 
 /// The owner's words: on the right, the accent's tint over panel-2, the corner by the edge tucked in.
 /// In light, the dashboard's lighter tint over the white panel, which panel-2's grey made dull.
@@ -94,65 +94,8 @@ public struct BoxLine: View {
   }
 }
 
-/// A turn's tool calls, folded to one chip that opens to them; live, the step it is on, in the accent.
-/// Under it, what the steps saw, as the dashboard and the side panel show it.
-public struct Steps: View {
-  let steps: [ChatModel.Step]
-  let live: Bool
-  let pictures: [ChatModel.Picture]
-  @State private var open = false
-  @Environment(\.accessibilityReduceMotion) private var still
-
-  public init(steps: [ChatModel.Step], live: Bool = false, pictures: [ChatModel.Picture] = []) {
-    self.steps = steps
-    self.live = live
-    self.pictures = pictures
-  }
-
-  private var label: String {
-    let failed = steps.filter(\.failed).count
-    let said = live
-      ? "\(steps.count > 1 ? "\(steps.count). " : "")\(steps.last?.summary ?? "Working")"
-      : "\(steps.count) step\(steps.count == 1 ? "" : "s")"
-    return failed > 0 ? "\(said) · \(failed) failed" : said
-  }
-
-  public var body: some View {
-    VStack(alignment: .leading, spacing: 6) {
-      Button {
-        guard !live else { return }
-        withAnimation(still ? nil : Theme.spring) { open.toggle() }
-      } label: {
-        Chip(label, symbol: "checklist", lit: live, pressable: !live, opens: live ? nil : open)
-      }
-      .buttonStyle(.plain)
-      .accessibilityLabel(live ? "Working: \(steps.last?.summary ?? "a step")" : "\(label). \(open ? "Hide" : "Show") the steps")
-      if open && !live {
-        VStack(alignment: .leading, spacing: 3) {
-          ForEach(Array(steps.enumerated()), id: \.offset) { i, step in
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-              Text(verbatim: "\(i + 1).").monospacedDigit().frame(minWidth: 14, alignment: .trailing)
-              Text(step.summary)
-              if let ms = step.ms {
-                Text(durationWords(ms)).monospacedDigit().foregroundStyle(Theme.faint).font(.kos(.small))
-              }
-            }
-            .font(.kos(.dense))
-            .foregroundStyle(step.failed ? Theme.danger : Theme.muted)
-          }
-        }
-        .padding(.leading, 6)
-        .transition(.opacity.combined(with: .move(edge: .top)))
-      }
-      if !pictures.isEmpty {
-        FlowPictures(pictures: pictures)
-      }
-    }
-  }
-}
-
 /// The steps' pictures in rows that wrap, the newest last; the one pressed opens full width under them.
-private struct FlowPictures: View {
+struct FlowPictures: View {
   let pictures: [ChatModel.Picture]
   @State private var open: Int?
 
@@ -309,23 +252,21 @@ extension View {
   }
 }
 
-/// One line of the chat as both devices draw it: the owner's bubble, KOS's words, a note, or a turn's steps. A line
+/// One line of the chat as both devices draw it: the owner's bubble, KOS's words, or a note. A line
 /// with a time shows it on hover on a Mac, or from a tap on the phone: the owner's left of their bubble, KOS's under
 /// its words, a note's after it, each keeping its room while hidden.
 public struct ChatLine: View {
   let line: ChatModel.Line
   let time: Date?
-  let pictures: [ChatModel.Picture]
   @State private var hovered = false
   /// Every line's time at once, while the thread asks: the phone's swipe to the left.
   @Environment(\.chatTimesShown) private var allShown
 
   private var timeShown: Bool { hovered || allShown }
 
-  public init(_ line: ChatModel.Line, time: Date?, pictures: [ChatModel.Picture]) {
+  public init(_ line: ChatModel.Line, time: Date?) {
     self.line = line
     self.time = time
-    self.pictures = pictures
   }
 
   public var body: some View {
@@ -360,8 +301,9 @@ public struct ChatLine: View {
       }
       .frame(maxWidth: .infinity)
       .timeReveal($hovered)
-    case .steps(let steps):
-      Steps(steps: steps, pictures: pictures)
+    case .steps:
+      // `ThreadItem` draws them, by the turn they are of.
+      EmptyView()
     }
   }
 }

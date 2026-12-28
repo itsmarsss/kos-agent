@@ -341,7 +341,7 @@ body.side { width: auto; height: 100vh; padding: 0; overflow: hidden; }
 .msg { max-width: 100%; font-size: 15px; line-height: 1.45; overflow-wrap: anywhere; }
 .msg--you { align-self: flex-end; max-width: 88%; padding: 9px 12px; border-radius: var(--r-lg) var(--r-lg) var(--r-xs) var(--r-lg); background: color-mix(in srgb, var(--accent) 18%, var(--panel-2)); white-space: pre-wrap; }
 :root[data-theme="light"] .msg--you { background: color-mix(in srgb, var(--accent) 9%, var(--panel)); }
-.msg--kos { align-self: flex-start; padding: 0 2px; }
+.msg--kos { align-self: flex-start; }
 .from { font-size: 11px; font-weight: 600; color: var(--violet); margin-bottom: 2px; }
 .note { align-self: center; color: var(--faint); font-size: 11px; text-align: center; }
 /* When a line was said (kit.css .msg-time): the owner's left of their bubble and a note's after it, hung outside them
@@ -357,22 +357,11 @@ body.side { width: auto; height: 100vh; padding: 0; overflow: hidden; }
 .files { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
 .file-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 999px; background: color-mix(in srgb, var(--bg) 45%, transparent); font-size: 11px; }
 
-/* A turn's steps, folded to a line; the running one says what it is doing. */
-.steps { align-self: flex-start; max-width: 100%; }
-/* Folded in a narrow column, the steps are one chip, drawn as the composer's are. */
-/* —— a capsule chip: the steps of a turn, as the message box's —— */
-.steps-head { appearance: none; position: relative; display: inline-flex; align-items: center; gap: 4px; min-width: 0; padding: 3px 10px; border: 0; border-radius: 999px; background: var(--panel-2); color: var(--muted); font: inherit; font-size: 12px; line-height: 1.45; cursor: pointer; transition: color 140ms ease, background 140ms ease; }
-.steps-head:hover { color: var(--text); background: var(--line); }
-.steps-head { gap: 6px; max-width: 100%; }
-.steps-head > span:not(.chev) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.steps[data-live] .steps-head { color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); cursor: default; }
-.steps[data-live] .steps-head > svg { animation: beat 1.2s ease-in-out infinite; }
-.steps-list { margin: 6px 0 0; padding: 0 0 0 24px; color: var(--muted); font-size: 13px; display: flex; flex-direction: column; gap: 3px; }
-.steps-list li[data-failed] { color: var(--danger); }
-.steps-list .step-time { margin-left: 6px; font-size: 11.5px; vertical-align: 0.5px; }
+/* A turn's steps: the kit's chip and rows, flush in the narrow column. */
+.turn-steps { align-self: stretch; min-width: 0; --steps-over: 10px; }
 
 /* At work before there is a step to show: the dashboard's dots and the word, as its live line has them. */
-.working { align-self: flex-start; display: flex; align-items: center; gap: 8px; max-width: 100%; padding: 4px 2px; color: var(--muted); font-size: var(--text-base); }
+.working { align-self: flex-start; display: flex; align-items: center; gap: 8px; max-width: 100%; padding: 4px 0; color: var(--muted); font-size: var(--text-base); }
 .working-what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .working--held { flex-wrap: wrap; color: var(--warn); }
 .working--held .btn { margin-left: 2px; }

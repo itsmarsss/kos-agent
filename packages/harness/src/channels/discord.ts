@@ -24,7 +24,7 @@ import {
 } from "discord.js";
 import { randomBytes } from "node:crypto";
 
-import { blocksToText, CHANNEL_TOKEN, mentionIdOf, mentionSource, sendRequestOf, withUnixTimes, type KosBlock, type TaintSource } from "@kos/shared";
+import { blocksToText, CHANNEL_TOKEN, mentionIdOf, mentionSource, sendRequestOf, STEP_MARK, withUnixTimes, type KosBlock, type TaintSource } from "@kos/shared";
 
 import { FILE_MAX_BYTES, isAudio, isReadable, megabytes, type Attachment } from "../kernel/attachments.js";
 import type { Access, Audience, ChannelMessage, ChannelRef, Listen, MakePlace, MemberInfo, NamedMember, Reaction, ServerPlace, ServerRole } from "../tools/discord.js";
@@ -33,7 +33,7 @@ import { INTERRUPTED_LINE, LATE_RUN_MS, OWNER_ONLY, OWNER_THREAD_PREFIX, channel
 import { approvalCompletions, commandCard, commandText, completions, jobCompletions, jobNamed, slashCommands, surfaceCommand, type SlashContext } from "./commands.js";
 import { linkMentions, linkPaths, literalWords, outsideCode, plainMentions, type LabelOf } from "./mentions.js";
 import { tablesToCode } from "./tables.js";
-import { shortStory, STEP_MARK } from "./narrate.js";
+import { shortStory } from "./narrate.js";
 import { MESSAGE_LIMITS } from "./types.js";
 import { DownLog } from "./downlog.js";
 import { LiveStory, type StoryPayload, type StoryPost } from "./discordstory.js";

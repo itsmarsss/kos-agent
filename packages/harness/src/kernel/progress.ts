@@ -1,3 +1,5 @@
+import type { CallOutcome } from "@kos/shared";
+
 import type { MessageOrigin } from "../models/types.js";
 import { scrubDeep } from "../secrets/scrub.js";
 
@@ -57,6 +59,16 @@ export type ProgressEvent =
       yours?: true;
       /** When it began, epoch ms, so a surface can count how long it runs. */
       at?: number;
+      /** The model's id for the call: which of two of one tool, side by side, an end or a wait is about. */
+      toolUseId?: string;
+    }
+  | {
+      /** A call waits on the owner's yes, or no longer does: until it is decided it is no step of the turn's, and its card says it. */
+      kind: "tool-held";
+      conversationId: string;
+      tool: string;
+      held: boolean;
+      toolUseId?: string;
     }
   | {
       kind: "tool-end";
@@ -69,6 +81,11 @@ export type ProgressEvent =
       ms?: number;
       /** How long it waited on the owner's yes, ms, when it asked. */
       waitedMs?: number;
+      /** How it ended when it never reached its tool, as the guard knows it. */
+      outcome?: CallOutcome;
+      /** The ask it left in the Inbox, undecided as this is told. */
+      pendingId?: string;
+      toolUseId?: string;
     }
   | {
       /** A piece of the answer, or of the model's own account of its thinking. */

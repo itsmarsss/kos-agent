@@ -18,6 +18,10 @@ describe("decidedWords", () => {
     expect(decidedWords({ status: "approved", decidedVia: "rule", decidedAt: AT, requestedAt: AT }, NOW)).toBe(`Approved by a remembered rule, ${clockWords(AT)}`);
   });
 
+  it("says a yes whose call was refused before it ran did not run", () => {
+    expect(decidedWords({ status: "approved", decidedVia: "dashboard", decidedAt: AT, requestedAt: asked, unrun: true }, NOW)).toBe(`Approved on the dashboard, ${clockWords(AT)}; it did not run`);
+  });
+
   it("says why an ask lapsed, and how long nobody decided", () => {
     expect(decidedWords({ status: "expired", decidedVia: "timeout", decidedAt: AT, requestedAt: asked }, NOW)).toBe("Lapsed: nobody decided in 30 minutes");
     expect(decidedWords({ status: "expired", decidedVia: "timeout", decidedAt: AT, requestedAt: AT - 24 * 3_600_000 }, NOW)).toBe("Lapsed: nobody decided in 24 hours");

@@ -306,10 +306,6 @@
     position: relative;
     min-height: var(--tap);
   }
-  /* A tool call's head and a fold's line are rows: a finger's height. */
-  .toolcall-head {
-    min-height: var(--tap);
-  }
   /* The map's nodes are 18 px and 22 apart at a phone's width: no finger's box fits between them, so they are a picture there, and the panel's All goes to Projects. */
   .map .map-node {
     pointer-events: none;
