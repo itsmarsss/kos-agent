@@ -35,9 +35,9 @@ public enum ChatEmpty {
     Row(face: ChatHead.row(.init(link: link)).face, asks: link == .on)
   }
 
-  /// Whether words are the command that starts a new chat. Its answer is that chat, empty: what KOS says beside it is not
+  /// Whether words are the command that starts a new chat, its short form too and in any case, as KOS reads it. Its answer is that chat, empty: what KOS says beside it is not
   /// drawn there.
   public static func starts(_ words: String) -> Bool {
-    words.split(maxSplits: 1, whereSeparator: \.isWhitespace).first == "/new"
+    ["/new", "/n"].contains(words.split(maxSplits: 1, whereSeparator: \.isWhitespace).first?.lowercased())
   }
 }
