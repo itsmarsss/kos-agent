@@ -33,8 +33,9 @@ describe.skipIf(!CHROME)("the message box in the dashboard's page, in a real Chr
     await until("document.querySelector('.composer-heard')?.innerText === 'water the plants'");
     await key("Escape");
     expect([await text(), await focused()]).toEqual(["water the plants", "field"]);
+    // Not now, nor after the 1.6 s that send what is said hands-free.
+    await pass(3_000);
     expect(await value("window.posted.some(([path]) => path === '/api/message')")).toBe(false);
-    await pass(550);
     await press("#composer-mark");
     await until("!!document.querySelector('.composer-heard')");
     expect(await focused()).toBe("field");
@@ -193,6 +194,7 @@ describe.skipIf(!CHROME)("the message box in the dashboard's page, in a real Chr
       await types("a");
       await until(`!${note}`);
     }
+    await pass(3_000);
     expect(await value("window.speech.length")).toBe(0);
   }, 60_000);
 });
