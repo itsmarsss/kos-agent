@@ -197,7 +197,7 @@ export const messageRow = (state: MessageState): MessageRow => MESSAGE_ROWS[stat
  */
 export type MessageMenuState = "last" | "earlier" | "working" | "queued" | "unsent" | "kos";
 export const MESSAGE_MENU_STATES: readonly MessageMenuState[] = ["last", "earlier", "working", "queued", "unsent", "kos"];
-export type MessageMenuEntry = "copy" | "select" | "edit" | "editNew" | "retry" | "undo";
+export type MessageMenuEntry = "copy" | "select" | "edit" | "editNew" | "retry" | "drop" | "undo";
 
 export interface MessageMenuFor {
   state: MessageMenuState;
@@ -207,6 +207,8 @@ export interface MessageMenuFor {
   own: boolean;
   /** A reply's turn changed something that can be put back, and this surface has the sheet for it. */
   changed: boolean;
+  /** This surface can take a message that waits, and is not the owner's own, out of its queue: the dashboard. */
+  drops?: boolean;
 }
 
 /** The words of a message's menu, by entry; then the line over the box while one is edited, its ×, the ⋯ beside a message, and Copy once pressed. */
@@ -216,6 +218,7 @@ export const MESSAGE_MENU_WORDS = {
   edit: "Edit",
   editNew: "Edit in new chat",
   retry: "Retry",
+  drop: "Drop",
   undo: "Undo changes…",
   editing: "Editing",
   editingNew: "Editing in a new chat",
@@ -231,14 +234,14 @@ const MESSAGE_MENUS: Record<MessageMenuState, readonly MessageMenuEntry[]> = {
   last: ["copy", "edit", "retry"],
   earlier: ["copy", "editNew"],
   working: ["copy"],
-  queued: ["copy", "edit"],
+  queued: ["copy", "edit", "drop"],
   unsent: ["copy", "edit", "retry"],
   kos: ["copy", "undo"],
 };
 
 /** What a message's menu holds, in order. Copy alone, under a pointer, is a button that copies and no menu. */
-export function messageMenu({ state, finger, own, changed }: MessageMenuFor): MessageMenuEntry[] {
-  const held = MESSAGE_MENUS[state].filter((entry) => entry === "copy" || (entry === "undo" ? changed : own || state === "unsent"));
+export function messageMenu({ state, finger, own, changed, drops = false }: MessageMenuFor): MessageMenuEntry[] {
+  const held = MESSAGE_MENUS[state].filter((entry) => entry === "copy" || (entry === "undo" ? changed : entry === "drop" ? drops && !own : own || state === "unsent"));
   return finger ? held.flatMap((entry) => (entry === "copy" ? [entry, "select" as const] : [entry])) : held;
 }
 
