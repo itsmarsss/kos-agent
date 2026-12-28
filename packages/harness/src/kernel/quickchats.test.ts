@@ -91,20 +91,18 @@ describe("a chat KOS makes for a quick question", () => {
 
   it("is found and brought back by the next question on the same thing, whose answer starts the day over", async () => {
     const id = await quick();
-    later(id);
+    // Two days go by.
+    kernel.workspace.db.prepare("UPDATE conversations SET updated_at = updated_at - ? WHERE id = ?").run(2 * QUICK_CHAT_MS, id);
+    expect(kernel.sweepQuickChats()).toEqual([id]);
     expect((await list()).find((c) => c.id === id)).toMatchObject({ archived: true });
     expect(JSON.parse((await asks([["chats.search", { query: "pantry" }]]))[0]!)).toMatchObject([{ id }]);
-    vi.useFakeTimers({ toFake: ["Date"], now: chat(id).updatedAt + 2 * QUICK_CHAT_MS });
-    try {
-      const [again] = await asks([["chats.dispatch", { id, message: "And now?", quick: true }]]);
-      expect(JSON.parse(again!).reply).toContain("Four.");
-      expect(chat(id).archived).toBe(false);
-      expect((await list()).find((c) => c.id === id)!.archived).toBeUndefined();
-      expect(kernel.sweepQuickChats()).toEqual([]);
-      expect(later(id)).toEqual([id]);
-    } finally {
-      vi.useRealTimers();
-    }
+
+    const [again] = await asks([["chats.dispatch", { id, message: "And now?", quick: true }]]);
+    expect(JSON.parse(again!).reply).toContain("Four.");
+    expect(chat(id).archived).toBe(false);
+    expect((await list()).find((c) => c.id === id)!.archived).toBeUndefined();
+    expect(kernel.sweepQuickChats()).toEqual([]);
+    expect(later(id)).toEqual([id]);
   });
 
   it("works the same for a project's orchestrator, in its own project alone", async () => {
