@@ -378,6 +378,10 @@ describe("memory tools: the project fence", () => {
     expect((await root("memory.observe", { id: "chat:b", note: "mid-turn" })).isError).toBe(true);
     busy = [];
     expect((await root("memory.observe", { id: "chat:b", note: "after" })).isError).toBe(false);
+    // What it covers is still there for the owner to read.
+    const aside = sessions.earlier("chat:b");
+    expect(aside.map((e) => e.why)).toEqual(["compacted"]);
+    expect(aside[0]!.messages.length + sessions.get("chat:b").length - 1).toBe(16);
     expect((await root("memory.unread")).isError).toBe(false);
   });
 

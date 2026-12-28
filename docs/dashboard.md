@@ -178,6 +178,8 @@ In a chat:
   `/compact`, `/clear`, `/tools`, `/help`. `/clear` and `/compact` take the
   chat out of KOS's context without taking it off your screen: what was
   said stays above a dashed line saying so, and KOS starts afresh below it.
+  What is said while `/compact` writes its summary stays below it; `/clear`
+  waits for a chat that is working, as Edit and Retry do.
   A chat deleted outright takes that with it.
 - A reply renders as markdown: emphasis, code, lists, quotes, tables, and
   two things Discord has that a chat wants too: a line starting with

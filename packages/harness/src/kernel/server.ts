@@ -3439,7 +3439,11 @@ export async function handleApiRequest(
       typeof body.sessionId === "string" && body.sessionId.length > 0
         ? body.sessionId
         : primarySessionId(kernel.profile.ownerId);
-    kernel.clearSession(sessionId);
+    try {
+      kernel.clearSession(sessionId);
+    } catch (err) {
+      return { status: 409, body: { error: err instanceof Error ? err.message : String(err) } };
+    }
     return ok({ cleared: sessionId });
   }
 
@@ -3505,6 +3509,9 @@ export async function handleApiRequest(
   }
   if (method === "POST" && path === "/api/undo/apply") {
     if (typeof body.turn !== "string" || !body.turn) return { status: 400, body: { error: "turn required" } };
+    const chat = body.cut === true ? kernel.undo.sheet(body.turn)?.conversationId : undefined;
+    const held = chat ? kernel.heldFromCut(chat, false) : undefined;
+    if (held) return { status: 409, body: { error: held } };
     const ids = (v: unknown): number[] => (Array.isArray(v) ? v.filter((n): n is number => Number.isInteger(n)) : []);
     try {
       const seen = typeof body.seen === "object" && body.seen !== null ? Object.fromEntries(Object.entries(body.seen as Record<string, unknown>).filter((e): e is [string, string] => typeof e[1] === "string")) : {};

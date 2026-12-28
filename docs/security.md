@@ -1347,6 +1347,9 @@ The dashboard installed on a phone (docs/pwa.md), and what it adds:
 | Dec 28 | message states, third audit (RR6) | L | Any page that emptied the store made the others drop their own words, kept for no less reason. | Signing out writes a marker of its own, and only that clears the other pages. |
 | Dec 28 | message states, third audit (404) | M | A tunnel with nothing behind it answers 404, read as "this KOS cannot say": a message still waiting in KOS was offered again and could run twice. Cloudflare's 520 to 530 read as answers. | KOS sets `x-kos` on every answer: a 502 to 504, or a 404 about a message, counts only under it (an older KOS's 404 by its exact words); 520 to 530 are a line that is out. |
 | Dec 28 | a message asked again | L | Its files were put back after the turn had run, so in a chat trusted again (`/trust`) neither that turn nor the chat was marked as having read them. | They go with the turn and mark it, as when first sent. Tested. |
+| Dec 28 | `/clear` while a turn works | M | It dropped the chat's marks, and the turn then wrote what it had read into the cleared chat, unmarked. | Refused while the chat works, waits on the owner or has a message waiting. Tested. |
+| Dec 28 | heard words asked again | M | Words heard while KOS worked a device were asked again as plain spoken ones: in a chat trusted again they read as the owner's own. | They go as they were heard, and mark the turn. Tested. |
+| Dec 28 | a quote asked again | L | The passage was left out, and with it its taint. | It goes along and marks the turn as at first. Tested. |
 
 ## The Secrets page
 

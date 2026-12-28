@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -13,7 +13,7 @@ vi.mock("../chat/sdkchat.js", async (actual) => ({
   runSdkChat: (o: SdkChatOptions) => sdk.run!(o),
 }));
 
-const { Kernel } = await import("./kernel.js");
+const { Kernel, orchestratorId } = await import("./kernel.js");
 const { SecretsRegistry } = await import("../secrets/secrets.js");
 const { BEHAVIOUR_KEY } = await import("./behaviour.js");
 
@@ -22,19 +22,21 @@ const WORKING = "This chat is working: stop it or wait, then try again.";
 const picture = { type: "image" as const, name: "cat.png", mediaType: "image/png", data: "aGk=" };
 const says = (m: ModelMessage): string => m.content.map((b) => (b.type === "text" ? b.text : b.type)).join("+");
 
-/** Edit, retry and copy while a chat is at work, and a message sent again with its files. */
-describe.each(["api", "sdk"] as const)("a message asked again, on the %s engine", (engine) => {
+/** A chat cut, copied, cleared or folded into a summary while it is at work, and a message sent again with what it came with. */
+describe.each(["api", "sdk"] as const)("a chat's history changed, on the %s engine", (engine) => {
   let root: string;
   let kernel: InstanceType<typeof Kernel>;
   let chat: string;
   /** What the engine was sent, a turn each: its words and its pictures. */
-  let sent: { words: string; pictures: string[] }[];
+  let sent: { words: string; pictures: string[]; tools: string[] }[];
   /** Holds the turn whose words these are until let go; it takes a step first where the engine writes them as they land. */
   let hold: Map<string, Promise<void>>;
+  /** What happens in the chat while a summary of it is being written. */
+  let meanwhile: () => Promise<unknown> | void;
 
   /** One turn of either engine: said, held if the test says so, answered. */
-  const turn = async (words: string, pictures: string[]): Promise<string> => {
-    const n = sent.push({ words, pictures });
+  const turn = async (words: string, pictures: string[], tools: { name: string }[]): Promise<string> => {
+    const n = sent.push({ words, pictures, tools: tools.map((t) => t.name).sort() });
     for (const [text, until] of hold) if (words.includes(text)) await until;
     return `answer ${n}`;
   };
@@ -42,19 +44,25 @@ describe.each(["api", "sdk"] as const)("a message asked again, on the %s engine"
   beforeEach(async () => {
     sent = [];
     hold = new Map();
+    meanwhile = () => undefined;
     root = mkdtempSync(join(tmpdir(), "kos-rewind-"));
     const api = {
       async generate(_task: unknown, req: GenerateRequest): Promise<ModelResponse> {
         const last = req.messages.at(-1)!;
+        if (req.system?.startsWith("Summarise this conversation")) {
+          summarised = says(last);
+          await meanwhile();
+          return { content: [{ type: "text", text: "They grow herbs." }], stopReason: "end_turn", usage, model: "stub" };
+        }
         if (says(last).includes("run the risky one")) return { content: [{ type: "tool_use", id: "t1", name: "danger.run", input: {} }], stopReason: "tool_use", usage, model: "stub" };
-        const text = await turn(says(last), last.content.flatMap((b) => (b.type === "image" ? [b.data] : [])));
+        const text = await turn(says(last), last.content.flatMap((b) => (b.type === "image" ? [b.data] : [])), req.tools ?? []);
         return { content: [{ type: "text", text }], stopReason: "end_turn", usage, model: "stub" };
       },
     };
     sdk.run = async (o) => {
       const made: SdkToolCall[] = [{ id: `s${sent.length}`, name: "files.read", input: { path: "a.md" }, result: "read", isError: false }];
       for (const call of made) o.onCall?.(call);
-      const text = await turn(o.prompt, (o.attachments ?? []).map((a) => a.data));
+      const text = await turn(o.prompt, (o.attachments ?? []).map((a) => a.data), o.tools.defs());
       return { text, calls: made, usage, models: [], costUSD: 0, stopped: false };
     };
     kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference: api, chrome: { exists: () => false } });
@@ -67,6 +75,11 @@ describe.each(["api", "sdk"] as const)("a message asked again, on the %s engine"
     kernel.close();
     rmSync(root, { recursive: true, force: true });
   });
+
+  let summarised = "";
+  const command = (text: string): Promise<string> => kernel.runCommandIn(chat, kernel.profile.ownerId, text).then((r) => r!.reply);
+  const SUMMARY = "[Earlier in this conversation]\n\nThey grow herbs.";
+  const aside = (): string[] => kernel.sessions.earlier(chat).flatMap((e) => e.messages.map(says).filter((s) => !s.startsWith("tool_")));
 
   const say = (text: string, extra: object = {}): ReturnType<typeof kernel.handleMessage> => kernel.handleMessage(text, { sessionId: chat, userId: kernel.profile.ownerId, owner: true, ...extra });
   const spoken = (id = chat): string[] => kernel.sessions.get(id).map(says).filter((s) => !s.startsWith("tool_"));
@@ -150,6 +163,130 @@ describe.each(["api", "sdk"] as const)("a message asked again, on the %s engine"
     expect(kernel["chatTaints"].of(chat)).toEqual(expect.arrayContaining([{ kind: "file", where: "cat.png" }, { kind: "file", where: "notes.txt" }]));
   });
 
+  it("takes the passage quoted with it along, and the taint that had", async () => {
+    const quote = { text: "Basil likes sun.", from: "https://herbs.example/basil" };
+    await say("is this so", { quote });
+    for (const opts of [{}, { text: "is that true" }]) {
+      kernel.trustChat(chat, "test");
+      await kernel.rewind(chat, 0, { owner: true, ...opts });
+      expect(sent.at(-1)!.words).toContain("Basil likes sun.");
+      expect(kernel.sessions.get(chat)[0]!.content).toContainEqual(expect.objectContaining({ quote }));
+      expect(kernel.chatTaint(chat)).toEqual([{ kind: "page", where: "herbs.example" }]);
+    }
+  });
+
+  it("is still heard over a device at work when asked again, not the owner's typing", async () => {
+    await say("buy it", { spoken: true, duringSession: true });
+    kernel.trustChat(chat, "test");
+    await kernel.rewind(chat, 0, { owner: true });
+    expect(kernel.chatTaint(chat)).toEqual([{ kind: "speech" }]);
+  });
+
+  it("folds what stood when /compact was asked, and keeps what was said meanwhile after it", async () => {
+    for (const text of ["plant basil", "and mint"]) await say(text);
+    meanwhile = () => say("and dill");
+    expect(await command("/compact")).toContain("Compacted");
+    expect(summarised).not.toContain("and dill");
+    expect(spoken()).toEqual([SUMMARY, "and dill", "answer 3"]);
+    expect(aside()).toEqual(["plant basil", "answer 1", "and mint", "answer 2"]);
+  });
+
+  it("folds up to a turn at work, which then ends in its place, said once", async () => {
+    for (const text of ["plant basil", "and mint"]) await say(text);
+    const { done, go } = await atWork("and dill");
+    meanwhile = async () => {
+      go();
+      await done;
+    };
+    await command("/compact");
+    expect(summarised).not.toContain("and dill");
+    expect(spoken()).toEqual([SUMMARY, "and dill", "answer 3"]);
+    expect(kernel.sessions.get(chat).filter((m) => says(m).startsWith("tool_"))).toHaveLength(engine === "sdk" ? 2 : 0);
+
+    // Folded while the turn is still at work, it ends the same.
+    meanwhile = () => undefined;
+    await say("and thyme");
+    const next = await atWork("and sage");
+    await command("/compact");
+    next.go();
+    await next.done;
+    expect(spoken()).toEqual([SUMMARY, "and sage", "answer 5"]);
+  });
+
+  it("drops the summary and says so when what it was made of was cut or cleared meanwhile", async () => {
+    for (const change of [() => kernel.rewind(chat, 1, { owner: true, cut: true }), () => command("/clear")]) {
+      await command("/clear");
+      for (const text of ["plant basil", "and mint"]) await say(text);
+      meanwhile = change;
+      expect(await command("/compact")).toBe("This chat changed while I summarised it, so I dropped the summary and left the chat as it is.");
+      expect(spoken().filter((s) => s.startsWith("[Earlier"))).toEqual([]);
+    }
+  });
+
+  it("refuses /clear while the chat works, and clears it after", async () => {
+    await say("plant basil");
+    const { done, go } = await atWork("and mint");
+    expect(await command("/clear")).toBe(WORKING);
+    expect(() => kernel.clearSession(chat)).toThrow(WORKING);
+    go();
+    await done;
+    expect(spoken()).toHaveLength(4);
+    expect(await command("/clear")).toContain("Set aside");
+    expect(spoken()).toEqual([]);
+  });
+
+  it("drops the summary when a message was changed meanwhile, its turn at work or answered", async () => {
+    for (const text of ["plant basil", "and mint"]) await say(text);
+    let go = (): void => undefined;
+    hold.set("and dill", new Promise((r) => (go = r)));
+    let edit: Promise<unknown> | undefined;
+    meanwhile = async () => {
+      edit = kernel.rewind(chat, 1, { owner: true, text: "and dill" });
+      await vi.waitFor(() => expect(sent.at(-1)!.words).toContain("and dill"));
+    };
+    expect(await command("/compact")).toContain("dropped the summary");
+    go();
+    await edit;
+    expect(spoken()).toEqual(["plant basil", "answer 1", "and dill", "answer 3"]);
+    meanwhile = () => kernel.rewind(chat, 1, { owner: true, text: "and sage" });
+    expect(await command("/compact")).toContain("dropped the summary");
+    expect(spoken()).toEqual(["plant basil", "answer 1", "and sage", "answer 4"]);
+    // The other way round, the edit stands on the summary.
+    meanwhile = () => undefined;
+    await command("/compact");
+    await say("and thyme");
+    const at = kernel.sessions.get(chat).flatMap((m) => (m.role === "user" && !says(m).startsWith("tool_") ? [says(m)] : [])).indexOf("and thyme");
+    await kernel.rewind(chat, at, { owner: true, text: "and chives" });
+    expect(spoken()).toEqual([SUMMARY, "and chives", "answer 6"]);
+  });
+
+  it("names a file it came with as kept only while it is", async () => {
+    mkdirSync(join(kernel.workspace.root, "uploads"), { recursive: true });
+    writeFileSync(join(kernel.workspace.root, "uploads/cat.png"), "x");
+    kernel.sessions.set(chat, [{ role: "user", content: [{ type: "text", text: "what is this" }, { ...picture, path: "uploads/cat.png" }] }]);
+    await kernel.rewind(chat, 0, { owner: true });
+    expect(sent.at(-1)!.words).toContain("uploads/cat.png");
+    rmSync(join(kernel.workspace.root, "uploads/cat.png"));
+    await kernel.rewind(chat, 0, { owner: true });
+    expect(sent.at(-1)!.words).not.toContain("uploads/cat.png");
+  });
+
+  it("has the tools a first message has in KOS's own thread and a project's, and a schedule's words no more than they had", async () => {
+    const { slug } = kernel.standUpProject({ name: "Bakery", type: "project" });
+    for (const [first, id] of [[() => kernel.handleOrchestratorTurn("plan it", { owner: true }), orchestratorId(kernel.profile.ownerId)], [() => kernel.handleProjectTurn(slug, "plan it", { owner: true }), `project:${slug}`]] as const) {
+      await first();
+      const had = sent.at(-1)!.tools;
+      expect(had).toContain("chats.create");
+      await kernel.rewind(id, 0, { owner: true });
+      expect(sent.at(-1)!.tools).toEqual(had);
+      await kernel.rewind(id, 0, { owner: true, text: "plan it well" });
+      expect(sent.at(-1)!.tools).toEqual(had);
+      kernel.sessions.set(id, [{ role: "user", content: [{ type: "text", text: "look round" }], origin: { via: "schedule", from: { kind: "schedule", name: "Rounds", id: "1" } } }]);
+      await kernel.rewind(id, 0, { owner: true });
+      expect(sent.at(-1)!.tools).not.toContain("chats.create");
+    }
+  });
+
   it("asks a picture sent alone again", async () => {
     kernel.sessions.set(chat, [
       { role: "user", content: [{ type: "text", text: "" }, picture] },
@@ -173,6 +310,27 @@ describe.each(["api", "sdk"] as const)("a message asked again, on the %s engine"
       expect(spoken().slice(0, 3)).toEqual(["plant basil", "answer 1", "run the risky one"]);
       await kernel.rewind(chat, 0, { owner: true });
       expect(spoken()[0]).toBe("plant basil");
+    });
+
+  if (engine === "api")
+    it("is taken again once a message said meanwhile was dropped and the turn ended without hearing it", async () => {
+      const asked = await say("run the risky one");
+      let go = (): void => undefined;
+      hold.set("tool_result", new Promise((r) => (go = r)));
+      void kernel.approve(kernel.approvals.pending()[0]!.id, undefined, { surface: "dashboard" });
+      await vi.waitFor(() => expect(sent.at(-1)?.words).toContain("tool_result"));
+      const typed = say("wait, not that one");
+      const [row] = await vi.waitFor(() => {
+        const rows = kernel.pending.forConversation(chat);
+        expect(rows).toHaveLength(1);
+        return rows;
+      });
+      kernel.pending.remove(row!.id);
+      go();
+      await asked.ended;
+      expect((await typed).dropped).toBe(true);
+      await kernel.rewind(chat, 0, { owner: true, text: "plant basil" });
+      expect(spoken()).toEqual(["plant basil", "answer 2"]);
     });
 
   it("counts /retry's message as the page does, past an approval's resume", async () => {
