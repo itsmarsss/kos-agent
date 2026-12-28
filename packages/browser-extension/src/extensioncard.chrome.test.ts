@@ -201,34 +201,90 @@ describe.skipIf(!READY)("a KOS's card in the popup", () => {
     await shoot("settings", height);
   }, 120_000);
 
-  it("tries an address only while its form is there", async () => {
-    await fresh();
-    // Takes the line and says nothing: a trial there lasts until it is let go of.
+  /** An address that takes the line and says nothing, typed on the card's form and tried: a trial there lasts until it is let go of. */
+  const tryingSilent = async (): Promise<{ trying: Set<Socket>; shut: () => void }> => {
     const trying = new Set<Socket>();
     const silent = createServer((s) => void trying.add(s.on("error", () => undefined).on("close", () => trying.delete(s)).resume()));
     await new Promise<void>((r) => silent.listen(0, "127.0.0.1", r));
     const at = `http://127.0.0.1:${(silent.address() as AddressInfo).port}`;
+    await devtools.evaluate(popup, "document.querySelector('.kos-more').click()");
+    await press(".kos-menu-row", "Change address");
+    await sees("document.querySelector('.kos-card input')");
+    await typed(".kos-card input", at);
+    await sees("!document.querySelector('.kos-card .btn--primary').disabled");
+    await devtools.evaluate(popup, "document.querySelector('.kos-card .btn--primary').click()");
+    await until(() => trying.size > 0);
+    expect(trying.size).toBeGreaterThan(0);
+    return { trying, shut: () => (silent.close(), trying.forEach((s) => s.destroy())) };
+  };
+  const typed = (selector: string, text: string): Promise<unknown> =>
+    devtools.evaluate(popup, `(() => { const i = document.querySelector(${JSON.stringify(selector)}); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, ${JSON.stringify(text)}); i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  const asks = async (row: string): Promise<void> => {
+    await sees("!document.querySelector('.kos-menu-row')");
+    await devtools.evaluate(popup, "document.querySelector('.kos-more').click()");
+    await press(".kos-menu-row", row);
+    await sees("document.querySelector('.confirm')");
+  };
+
+  it("tries an address through a question asked meanwhile, and no longer than its form is there", async () => {
+    await fresh();
+    const { trying, shut } = await tryingSilent();
     try {
-      for (const leave of [() => press(".kos-card .btn", "Cancel"), () => devtools.evaluate(popup, "document.querySelector('.kos-more').click()").then(() => press(".kos-menu-row", "Unpair"))]) {
-        await devtools.evaluate(popup, "document.querySelector('.kos-more').click()");
-        await press(".kos-menu-row", "Change address");
-        await sees("document.querySelector('.kos-card input')");
-        await devtools.evaluate(popup, `(() => { const i = document.querySelector('.kos-card input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, ${JSON.stringify(at)}); i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
-        await sees("!document.querySelector('.kos-card .btn--primary').disabled");
-        await devtools.evaluate(popup, "document.querySelector('.kos-card .btn--primary').click()");
-        await until(() => trying.size > 0);
-        expect(trying.size).toBeGreaterThan(0);
-        await leave();
-        await sees("!document.querySelector('.kos-card input')");
-        // Well before a trial gives up by itself.
-        await until(() => trying.size === 0, 2_000);
-        expect(trying.size).toBe(0);
-        expect((await says({ type: "state" })).value.kos).toEqual([expect.objectContaining({ url: base, link: "online" })]);
+      for (const [row, keep] of [["Unpair", "Cancel"], ["Ask before each session", "Keep asking"]] as const) {
+        await asks(row);
+        await press(".confirm .btn", keep);
+        await sees("!document.querySelector('.confirm')");
       }
+      expect(trying.size).toBeGreaterThan(0);
+      expect(await words(".kos-card .btn")).toEqual(["Cancel", "Change"]);
+      await press(".kos-card .btn", "Cancel");
+      await sees("!document.querySelector('.kos-card input')");
+      // Well before a trial gives up by itself.
+      await until(() => trying.size === 0, 2_000);
+      expect(trying.size).toBe(0);
+      expect((await says({ type: "state" })).value.kos).toEqual([expect.objectContaining({ url: base, link: "online" })]);
     } finally {
-      silent.close();
-      for (const s of trying) s.destroy();
+      shut();
     }
+  }, 60_000);
+
+  it("unpairs a KOS whose address is being tried, and says no more of it", async () => {
+    await fresh();
+    const { trying, shut } = await tryingSilent();
+    try {
+      await asks("Unpair");
+      await press(".confirm .btn", "Unpair");
+      await sees("!document.querySelector('.kos-card')");
+      await until(() => trying.size === 0, 2_000);
+      expect(trying.size).toBe(0);
+      expect(unpaired.has("dev_test")).toBe(true);
+      await until(() => false, 300);
+      expect(await devtools.evaluate(popup, "document.body.innerText.includes('Unpaired meanwhile')")).toBe(false);
+    } finally {
+      shut();
+    }
+  }, 60_000);
+
+  it("pairs again at its own address alone, asking first where another KOS answers there", async () => {
+    await says({ type: "askFirst", id: "dev_test", on: false });
+    await fresh();
+    lines.get("dev_test")!.close(4003, "unknown device: KOS has no device by this id; pair again");
+    await press(".kos-reason .btn", "Pair again");
+    await sees("document.querySelector('.pair-form input')");
+    expect(await devtools.evaluate(popup, "[...document.querySelectorAll('.pair-form input')].map((i) => [i.value, i.disabled])")).toEqual([[base, true], ["", false], ["Test Chrome", false]]);
+    // That KOS's link goes in with the code; another's does not.
+    const code = ".pair-form .pair-fields input";
+    await typed(code, "kos-device://pair?url=https%3A%2F%2Fwork.example.ts.net&code=AAAA-BBBB");
+    await sees("document.querySelector('.pair-note.error')?.textContent === 'That link is for work.example.ts.net.'");
+    expect(await devtools.evaluate(popup, `[document.querySelector('.pair-form input').value, document.querySelector(${JSON.stringify(code)}).value]`)).toEqual([base, ""]);
+    await typed(code, `kos-device://pair?url=${encodeURIComponent(base)}&code=TEST-AGAIN`);
+    await sees(`document.querySelector(${JSON.stringify(code)}).value === 'TEST-AGAIN'`);
+    await shoot("card-pair-again");
+    await press(".pair-form .btn", "Pair");
+    await sees("!document.querySelector('.pair-form')");
+    expect((await says({ type: "state" })).value.kos).toEqual([expect.objectContaining({ id: "dev_again", askFirst: false })]);
+    await says({ type: "pair", url: base, code: "TEST-OTHER", name: "Test Chrome" });
+    expect((await says({ type: "state" })).value.kos).toEqual([expect.objectContaining({ id: "dev_other", askFirst: true })]);
   }, 60_000);
 });
 

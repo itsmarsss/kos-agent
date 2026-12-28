@@ -52,6 +52,8 @@ function usePopup(): { state: PopupState | undefined; tab: chrome.tabs.Tab | und
     setError("");
     try {
       setState(await by(message));
+      // An address given up for an Unpair says so just before that is done.
+      setError("");
       return true;
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -293,20 +295,22 @@ function KosSection({ state, act }: { state: PopupState; act: Act }): ReactEleme
   );
 }
 
-/** What a KOS's card has open under its line, one at a time. */
-type CardOpen = "stopAsking" | "unpair" | "pair" | "address";
+/** What a KOS's card has open under its line, a form and a question over it: a question leaves the form, and an address being tried in it, as they are. */
+type CardForm = "pair" | "address";
+type CardQuestion = "stopAsking" | "unpair";
 
 /** A KOS on a line, where it stands and what may be done with it at the right; under it why it is not connected and the one thing that puts that right, or what the owner chose to do. */
 function KosCard({ k, act }: { k: KosState; act: Act }): ReactElement {
   const [menu, setMenu] = useState(false);
   const more = useRef<HTMLButtonElement>(null);
-  const [open, setOpen] = useState<CardOpen>();
-  const shut = (): void => setOpen(undefined);
+  const [form, setForm] = useState<CardForm>();
+  const [question, setQuestion] = useState<CardQuestion>();
+  const shut = (): void => setForm(undefined);
+  const answered = (): void => setQuestion(undefined);
   const link = linkWords(k);
   const cure = cureOf(k);
   // On, or on its way: whatever was wrong is not any more, and a form to put it right has nothing to do.
   const well = !k.held && (k.link === "online" || k.link === "connecting");
-  const form = open === "pair" || open === "address";
   return (
     <div className="card kos-card">
       <div className="line">
@@ -329,33 +333,33 @@ function KosCard({ k, act }: { k: KosState; act: Act }): ReactElement {
         label={`${k.host}'s actions`}
         head={`As ${k.name}`}
         items={[
-          { label: "Ask before each session", checked: k.askFirst, toggle: true, act: () => (k.askFirst ? setOpen("stopAsking") : void act({ type: "askFirst", id: k.id, on: true })) },
+          { label: "Ask before each session", checked: k.askFirst, toggle: true, act: () => (k.askFirst ? setQuestion("stopAsking") : void act({ type: "askFirst", id: k.id, on: true })) },
           { label: "Dashboard", divided: true, act: () => void chrome.tabs.create({ url: k.url }) },
-          { label: "Change address", act: () => setOpen("address") },
+          { label: "Change address", act: () => setForm("address") },
           k.held ? { label: "Connect", act: () => void act({ type: "connect", id: k.id }) } : { label: "Disconnect", act: () => void act({ type: "disconnect", id: k.id }) },
-          { label: "Unpair", danger: true, divided: true, act: () => setOpen("unpair") },
+          { label: "Unpair", danger: true, divided: true, act: () => setQuestion("unpair") },
         ].map((item) => ({ ...item, act: () => (setMenu(false), item.act()) }))}
       />
       <Collapse open={!well && !form && link.detail !== undefined}>
         <div className="kos-reason">
           <p title={link.detail}>{link.detail}</p>
           {cure && (
-            <button type="button" className={cure.words === "Try now" ? "btn btn--sm" : "btn btn--primary btn--sm"} onClick={() => (cure.does === "connect" ? void act({ type: "connect", id: k.id }) : setOpen(cure.does))}>
+            <button type="button" className={cure.words === "Try now" ? "btn btn--sm" : "btn btn--primary btn--sm"} onClick={() => (cure.does === "connect" ? void act({ type: "connect", id: k.id }) : setForm(cure.does))}>
               {cure.words}
             </button>
           )}
         </div>
       </Collapse>
-      <Collapse open={open === "stopAsking"}>
-        <Confirm words="Sessions from this KOS start without asking here. Its approvals decide." keep="Keep asking" go="Stop asking" cancel={shut} act={() => void act({ type: "askFirst", id: k.id, on: false }).then(shut)} />
+      <Collapse open={question === "stopAsking"}>
+        <Confirm words="Sessions from this KOS start without asking here. Its approvals decide." keep="Keep asking" go="Stop asking" cancel={answered} act={() => void act({ type: "askFirst", id: k.id, on: false }).then(answered)} />
       </Collapse>
-      <Collapse open={open === "unpair"}>
-        <Confirm words={`${k.host} forgets this Chrome. Reaching it again takes a new code.`} keep="Cancel" go="Unpair" danger cancel={shut} act={() => void act({ type: "unpair", id: k.id }).then((gone) => gone || shut())} />
+      <Collapse open={question === "unpair"}>
+        <Confirm words={`${k.host} forgets this Chrome. Reaching it again takes a new code.`} keep="Cancel" go="Unpair" danger cancel={answered} act={() => void act({ type: "unpair", id: k.id }).then((gone) => gone || answered())} />
       </Collapse>
-      <Collapse open={open === "pair" && !well}>
+      <Collapse open={form === "pair" && !well}>
         <PairForm again={k} cancel={shut} act={act} />
       </Collapse>
-      <Collapse open={open === "address"}>
+      <Collapse open={form === "address"}>
         <AddressForm k={k} done={shut} act={act} />
       </Collapse>
     </div>
@@ -430,8 +434,9 @@ function AddressForm({ k, done, act }: { k: KosState; done: () => void; act: Act
  * Pairing, as KOS for Mac asks for it: the KOS's address and its code, or the
  * pairing link pasted whole, which fills both in; this Chrome's name beside
  * the code; a line saying how it is going beside the buttons. `again` is a
- * pairing KOS no longer takes, paired anew in its own card: its address and
- * name filled in, and the new pairing in its place.
+ * pairing KOS no longer takes, paired anew in its own card: its name filled in,
+ * its address kept to (another is Change address's, or another KOS), and the
+ * new pairing in its place.
  */
 function PairForm({ first = false, again, cancel, act }: { first?: boolean; again?: KosState; cancel: () => void; act: Act }): ReactElement {
   const platform = (navigator as Navigator & { userAgentData?: { platform?: string } }).userAgentData?.platform ?? "";
@@ -453,6 +458,7 @@ function PairForm({ first = false, again, cancel, act }: { first?: boolean; agai
     if (text.trim().startsWith("kos-device:")) {
       try {
         const link = parsePairing(text);
+        if (again && link.url !== again.url) return setNote({ text: `That link is for ${new URL(link.url).host}.`, failed: true });
         setAddress(link.url);
         setCode(link.code);
         return setNote({ text: "Check this is your KOS, then press Pair." });
@@ -504,7 +510,7 @@ function PairForm({ first = false, again, cancel, act }: { first?: boolean; agai
         )}
       </div>
       <Field label="KOS address or pairing link">
-        <input className="mono" type="text" placeholder="https://kos.example.ts.net" spellCheck={false} autoComplete="off" value={address} onChange={(e) => read(e.target.value, setAddress)} />
+        <input className="mono" type="text" placeholder="https://kos.example.ts.net" spellCheck={false} autoComplete="off" disabled={again !== undefined} value={address} onChange={(e) => read(e.target.value, setAddress)} />
       </Field>
       <div className="pair-fields">
         <Field label="Code">
