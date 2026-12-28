@@ -137,7 +137,7 @@ public struct ChatView: View {
         VStack(alignment: .leading, spacing: Self.threadGap) {
           // Each item from its own values: a step told elsewhere in the turn never redraws the rest of the thread.
           ForEach(model.items) { item in
-            ItemView(item: item, pictures: model.pictures(for: item)).equatable()
+            ThreadItem(item, in: model, gap: Self.threadGap).equatable()
           }
           // At the foot for as long as the turn runs: words after the steps are not the end of the work.
           // The owner holding the Mac, it is theirs to hand back or stop, here as on the bar.
@@ -547,38 +547,6 @@ private struct AppCard: View {
     case .working: return Pill("KOS is working", tone: .accent)
     case .paused: return Pill("You have it", tone: .warn)
     case nil: return Pill("Asks first", tone: .muted)
-    }
-  }
-}
-
-/// One thing in the thread, drawn from its own values alone, so it is redrawn only when they change.
-private struct ItemView: View, Equatable {
-  let item: ChatModel.Item
-  let pictures: [ChatModel.Picture]
-
-  var body: some View {
-    switch item {
-    case .line(_, let line, let time):
-      ChatLine(line, time: time, pictures: pictures)
-    case .mark(_, let mark):
-      TimeMarkLine(mark)
-    case .notice(_, let notice):
-      VStack(alignment: .leading, spacing: 2) {
-        // Who answered, when it was not KOS itself, in the violet a passed-on sender is named in.
-        if let from = notice.from { Text(from).font(.kos(.tiny, .semibold)).foregroundStyle(Theme.violet) }
-        ChatMarkdown(notice.text)
-      }
-    case .sending(_, let text, let queued):
-      SentBubble(text: text, queued: queued)
-    case .story(_, let story):
-      // A turn on the go: its steps so far, live, and what KOS is saying after them.
-      let told = ChatModel.read(story.text)
-      // Placed as the thread places the lines they become, so nothing moves as the turn ends.
-      VStack(alignment: .leading, spacing: ChatView.threadGap) {
-        if let from = story.from { Text(from).font(.kos(.tiny, .semibold)).foregroundStyle(Theme.violet) }
-        if !told.steps.isEmpty { Steps(steps: told.steps, live: true, pictures: pictures) }
-        if !told.words.isEmpty { ChatMarkdown(told.words) }
-      }
     }
   }
 }

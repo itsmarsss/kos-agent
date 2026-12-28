@@ -41,6 +41,8 @@ struct ChatModelTests {
     #expect(sent == ["", "and this"])
     #expect(model.sending == ["", "and this"])
     #expect((0..<3).map(model.files(onWay:)) == [["receipt.jpg"], ["plan.pdf", "b.png"], []])
+    // Each is drawn with its own, on both devices.
+    #expect(model.items.map { ThreadItem($0, in: model, gap: 10).files } == [["receipt.jpg"], ["plan.pdf", "b.png"]])
     model.show(conversation: "phone:owner", title: "iPhone", lines: [.you("", files: ["receipt.jpg"])])
     #expect(model.sending == ["and this"])
     #expect(model.files(onWay: 0) == ["plan.pdf", "b.png"])
