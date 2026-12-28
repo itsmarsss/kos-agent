@@ -1,5 +1,5 @@
 import { IconButton, InfoIcon, Menu, MoreIcon, Pill, ScopePill, SettingRow, Switch, useSheetMode, type InstantControl, type SettingRowProps } from "@kos/kit";
-import { useRef, useState, type ReactElement, type ReactNode } from "react";
+import { useRef, useState, type FormEvent, type ReactElement, type ReactNode } from "react";
 
 import type { RowScope } from "../settingsindex.js";
 import { useScope } from "./data.js";
@@ -120,6 +120,30 @@ export function TextRow({ control, label, placeholder, mono = false, ...rest }: 
   );
 }
 
+/**
+ * Fields and the buttons that send them, on one line: where it is too short
+ * the fields go under one another, and the buttons stay together after them.
+ */
+export function FieldLine({ acts, problem, onSubmit, children }: { acts: ReactNode; problem?: string | null; onSubmit: (form: HTMLFormElement) => void; children: ReactNode }): ReactElement {
+  return (
+    <form
+      className="setting-line"
+      onSubmit={(e: FormEvent<HTMLFormElement>) => {
+        e.preventDefault();
+        onSubmit(e.currentTarget);
+      }}
+    >
+      {children}
+      <span className="setting-line-acts">{acts}</span>
+      {problem && (
+        <span className="field-error" role="alert">
+          {problem}
+        </span>
+      )}
+    </form>
+  );
+}
+
 /** A key's state in its pill: its last four, or Not set. */
 export function KeyPill({ masked }: { masked: string | null | undefined }): ReactElement {
   return masked ? <Pill tone="ok">{masked}</Pill> : <Pill>Not set</Pill>;
@@ -144,11 +168,10 @@ export function SecretRow({ label, masked, description, about, save, clear, plac
       wide={open}
       below={
         open ? (
-          <form
-            className="setting-secret"
-            onSubmit={(e) => {
-              e.preventDefault();
-              const input = e.currentTarget.elements.namedItem("value") as HTMLInputElement;
+          <FieldLine
+            problem={problem}
+            onSubmit={(form) => {
+              const input = form.elements.namedItem("value") as HTMLInputElement;
               const value = input.value.trim();
               if (!value) return;
               setBusy(true);
@@ -161,20 +184,19 @@ export function SecretRow({ label, masked, description, about, save, clear, plac
                 (err: unknown) => setProblem(err instanceof Error ? err.message : String(err)),
               ).finally(() => setBusy(false));
             }}
+            acts={
+              <>
+                <button type="button" className="btn btn--sm btn--ghost" onClick={() => setOpen(false)}>
+                  Cancel
+                </button>
+                <button type="submit" className="btn btn--sm btn--primary" disabled={busy}>
+                  {busy ? "Saving…" : "Save"}
+                </button>
+              </>
+            }
           >
             <input name="value" className="kos-input" type="password" autoComplete="new-password" spellCheck={false} aria-label={`New ${label}`} placeholder={placeholder ?? "Paste it here"} autoFocus />
-            <button type="button" className="btn btn--sm btn--ghost" onClick={() => setOpen(false)}>
-              Cancel
-            </button>
-            <button type="submit" className="btn btn--sm btn--primary" disabled={busy}>
-              {busy ? "Saving…" : "Save"}
-            </button>
-            {problem && (
-              <span className="field-error" role="alert">
-                {problem}
-              </span>
-            )}
-          </form>
+          </FieldLine>
         ) : undefined
       }
     >
