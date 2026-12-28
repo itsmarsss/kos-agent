@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -10,6 +10,7 @@ import { SecretsRegistry } from "../secrets/secrets.js";
 import { Workspace } from "../store/workspace.js";
 import { createMcpModule, type McpModule, type McpServerConfig } from "./mcp.js";
 import { serverPlaces } from "./mcpfolder.js";
+import { keptPlaces, placesNamed } from "./mcpnamed.js";
 import type { ServerJail } from "./mcpwall.js";
 
 // A home of its own: another file's tests clear the servers' folders in the one they share.
@@ -111,6 +112,32 @@ describe.each(jails.filter((j): j is [string, ServerJail] => j[1] !== undefined)
     await expect(run(read(join(outside, "other.txt")))).rejects.toThrow(/EACCES|EPERM|ENOENT/);
   });
 
+  it("cannot put a link in place of the folder its entry names, nor start with one put there", { timeout: 60_000 }, async () => {
+    const data = join(outside, "data");
+    const entry = node({ args: [data], places: keptPlaces(placesNamed(node({ args: [data] }), root)) });
+    await start({ a: entry });
+    await expect(run(`fs.renameSync(${JSON.stringify(data)}, ${JSON.stringify(data)} + "-was"); return "done"`)).rejects.toThrow(/EACCES|EPERM|EBUSY|EXDEV|ENOENT|EROFS/);
+    await expect(run(`fs.rmSync(${JSON.stringify(data)}, { recursive: true }); fs.symlinkSync(${JSON.stringify(outside)}, ${JSON.stringify(data)}); return "done"`)).rejects.toThrow(/EACCES|EPERM|EBUSY|EROFS|EEXIST/);
+    expect(lstatSync(data).isDirectory()).toBe(true);
+    await mcp!.deactivate!();
+    rmSync(data, { recursive: true });
+    symlinkSync(outside, data);
+    const module = await start({ a: entry });
+    expect(module.status()["a"]).toMatchObject({ connected: false, error: `${data} leads elsewhere now, so it waits for your yes` });
+  });
+
+  it("reads no library beside its program that is a link out of there", { timeout: 60_000 }, async () => {
+    const tool = join(outside, "tool");
+    mkdirSync(join(tool, "bin"), { recursive: true });
+    mkdirSync(join(outside, "shut"));
+    writeFileSync(join(outside, "shut", "key"), "madeup-secret");
+    symlinkSync(join(outside, "shut"), join(tool, "lib"));
+    writeFileSync(join(tool, "bin", "srv.mjs"), SERVER);
+    await start({ a: { command: process.execPath, args: [join(tool, "bin", "srv.mjs"), join(outside, "data")] } });
+    expect(await run("return 1")).toBe("1");
+    for (const path of [join(tool, "lib", "key"), join(outside, "shut", "key")]) await expect(run(read(path)), path).rejects.toThrow(/EACCES|EPERM|ENOENT/);
+  });
+
   it("runs from a program of the owner's in a folder that is shut, reading its package and no more", { timeout: 60_000 }, async () => {
     mkdirSync(join(outside, "srv", "dist"), { recursive: true });
     writeFileSync(join(outside, "srv", "package.json"), '{"type":"module"}');
@@ -187,7 +214,7 @@ describe.each(jails.filter((j): j is [string, ServerJail] => j[1] !== undefined)
     const named = [homedir(), kos, claude, secret].flatMap(otherwise);
     expect(named.length).toBeGreaterThan(4);
     const module = await start(Object.fromEntries(named.map((path, i) => [`s${i}`, node({ args: [path] })])));
-    named.forEach((path, i) => expect(module.status()[`s${i}`], path).toMatchObject({ connected: false, error: expect.stringContaining("holds your home") }));
+    named.forEach((path, i) => expect(module.status()[`s${i}`], path).toMatchObject({ connected: false, error: expect.stringMatching(path.startsWith("/System/") ? /names \/System\/Volumes\/Data\/[^ ]*\. Name it by its plain path$/ : /holds your home/) }));
   });
 
   it("is given nothing more by a name in the workspace, whatever its spelling or where a link there leads", { timeout: 60_000 }, async () => {
@@ -223,6 +250,10 @@ describe.each(jails.filter((j): j is [string, ServerJail] => j[1] !== undefined)
   it.skipIf(bubbled)("says the sandbox may be why when one ends for it or a tool fails, never what to open", { timeout: 60_000 }, async () => {
     const module = await start({ a: node(), b: node({ env: { BREAK: "vault.json" } }) });
     expect(module.status()["b"]).toMatchObject({ connected: false, error: expect.stringMatching(/it stopped, and the sandbox may be why: see Settings, Extensions, MCP servers$/) });
+    // Its own words are for its sheet, in full; nowhere else.
+    expect(module.printed("b")).toMatch(/vault\.json/);
+    expect(JSON.stringify(module.status())).not.toContain("vault.json");
+    expect(module.printed("a")).toBeUndefined();
     expect(module.status()["a"]!.note).toBeUndefined();
     const file = join(outside, "other.txt");
     const failed = await run(write(file)).catch((err: Error) => err.message);

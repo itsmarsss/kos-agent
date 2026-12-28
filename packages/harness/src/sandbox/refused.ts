@@ -40,12 +40,16 @@ export class Refusals {
     return DENIED.test(this.text);
   }
 
+  /** Why KOS's launcher did not run it, given what it ended with. */
+  notRun(code: number | null): string | undefined {
+    return code === NOT_RUN_CODE ? this.text.split("\n").map((line) => NOT_RUN.exec(line)?.[1]).find(Boolean)?.slice(0, LONGEST) : undefined;
+  }
+
   /** What it says it was refused, for the owner, given what it ended with; nothing when it named no refusal. */
   said(code: number | null): string | undefined {
-    const lines = this.text.split("\n");
-    const failed = code === NOT_RUN_CODE && lines.map((line) => NOT_RUN.exec(line)?.[1]).find(Boolean);
+    const failed = this.notRun(code);
     if (failed) return failed;
-    const denied = lines.filter((line) => DENIED.test(line));
+    const denied = this.text.split("\n").filter((line) => DENIED.test(line));
     if (!denied.length) return undefined;
     const paths = [...new Set(this.paths().map((path) => resolve(this.cwd, path)))].slice(0, 3);
     return `it says it was refused ${paths.join(", ").slice(0, LONGEST) || "something it does not name"}`;

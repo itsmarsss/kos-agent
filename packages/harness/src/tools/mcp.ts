@@ -13,8 +13,11 @@ import type { KosModule, ModuleContext } from "../modules/loader.js";
 import { resolvePath } from "../jail/resolvePath.js";
 import { HeldServer } from "./heldserver.js";
 import { earlierCopy, readyPlaces, serverEnv, serverPlaces, startFolder } from "./mcpfolder.js";
+import { PlaceMoved, type KeptPlaces } from "./mcpnamed.js";
+import { Printed } from "./printed.js";
 import type { McpGate } from "./mcpgate.js";
 import { toolHash } from "./mcphash.js";
+import { isKeyName } from "./mcpmask.js";
 import { NoSecret, patientFetch, TooManyRequests, whyNot } from "./mcphttp.js";
 import { walledServer, type ServerJail } from "./mcpwall.js";
 import { callOn, closeLink, comesBack, isGone, listAgain, lostSession, mayBeDone, openLink, sameTool, sessionGone, ToolChanged, waitBefore, WAITS, type Link, type Waits } from "./mcplink.js";
@@ -119,6 +122,8 @@ export interface McpServerConfig {
   held?: boolean;
   /** The owner's, from mcp.json: it has a home of its own, and the sandbox around it unless `outside`. Set by the gate alone, never read from the file. */
   own?: boolean;
+  /** Where what its entry names led at the owner's yes: it does not start where one leads elsewhere. Set by the gate alone. */
+  places?: KeptPlaces | undefined;
   /** Brought by a module or an account rather than mcp.json: a vault secret bound to a server of that file by this name is not its. Code only. */
   module?: boolean;
   /** Undoes what jailing the server put in place: called once it is dropped, or at once when this config is not the one brought up. */
@@ -519,6 +524,8 @@ export interface McpModule extends KosModule {
   /** The live set brought in line with the config; `again` names those to start over though their entries stand (a tool marked again). */
   reload(again?: readonly string[]): Promise<McpStatus>;
   status(): McpStatus;
+  /** The last lines one that is not connected printed, for the owner's eyes in its sheet: its own words, never for the model, a log or an error. */
+  printed(name: string): string | undefined;
   /** The owner's word that these tools of a server are safe, each as they saw it (`saw`, its hash), else as it was last listed, up or not. */
   mark(server: string, tools: readonly string[], saw?: Readonly<Record<string, string>>): void;
   /** No server is connecting, and the vault their tokens are in is not locked; a minute at most. */
@@ -545,11 +552,24 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
   const say = options.report ?? ((m: string) => console.error(`[mcp] ${m}`));
   // A server's own words can carry a sign-in address, with the app's client id and the owner's address in its query, or the token it was sent.
   const report = (m: string): void => say(options.secrets.scrub(withoutQueries(m)));
+  /** What each last started printed, for its sheet. */
+  const prints = new Map<string, () => string | undefined>();
+  const heard = (name: string, server: McpServerConfig, transport: StdioClientTransport): Transport => {
+    const printed = new Printed();
+    const keys = Object.entries(server.env ?? {}).flatMap(([setting, value]) => (isKeyName(setting) && value.length > 5 ? [value] : []));
+    const scrub = (text: string): string => options.secrets.scrub(withoutQueries(keys.reduce((left, key) => left.replaceAll(key, "[hidden]"), text)));
+    transport.stderr!.on("data", (chunk: Buffer) => printed.hear(chunk));
+    prints.set(name, () => (transport instanceof HeldServer && transport.notRun ? undefined : printed.last(scrub)));
+    return transport;
+  };
   const transportFor = (name: string, server: McpServerConfig): Transport => {
     const supplied = options.transportFor?.(name, server);
     if (supplied) return supplied;
     const { env, headers, url, holdsSecret } = mcpSettings(name, server, options.secrets);
     if (server.command) {
+      const places = serverPlaces(name, options.workspaceRoot);
+      // First, as what comes back to its folder is for the start to look through.
+      if (server.own) readyPlaces(places, server, options.workspaceRoot);
       const cwd = startFolder(name, server, options.workspaceRoot, (note) => notes.set(name, note));
       // Else the system says the program is missing, whichever of the two is.
       if (!existsSync(cwd)) throw new Error(`the folder it starts in, ${server.cwd}, is not here`);
@@ -558,18 +578,16 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
       // settings on top, secrets already substituted.
       const base = childEnv({ home: options.workspaceRoot }, server.own ? {} : env);
       if (!server.own) return new (server.held ? HeldServer : StdioClientTransport)({ command: server.command, args: server.args ?? [], env: base, cwd, stderr: "ignore" });
-      const places = serverPlaces(name, options.workspaceRoot);
-      readyPlaces(places, server, options.workspaceRoot);
       const earlier = earlierCopy(places);
       kept.set(name, earlier && `an earlier copy of its data is in ${earlier}`);
       // Outside, the system's own temp: a browser's socket has no room for a longer path.
       const temp: Record<string, string> = server.outside ? {} : { TMPDIR: places.tmp, TEMP: places.tmp, TMP: places.tmp };
       const own = serverEnv(name, server, options.workspaceRoot, { ...base, HOME: places.home, USERPROFILE: places.home, ...temp, ...env });
-      if (server.outside) return new StdioClientTransport({ command: server.command, args: server.args ?? [], env: own, cwd, stderr: "ignore" });
+      if (server.outside) return heard(name, server, new StdioClientTransport({ command: server.command, args: server.args ?? [], env: own, cwd, stderr: "pipe" }));
       const run = walledServer(server, places, { workspaceRoot: options.workspaceRoot, path: own.PATH ?? "", ...(options.jail ? { jail: options.jail } : {}) });
       refused.delete(name);
       held.set(name, run.bare === undefined ? undefined : `only the container holds it: ${run.bare}`);
-      return new (run.walled ? HeldServer : StdioClientTransport)({ command: run.file, args: run.args, env: own, cwd, stderr: "ignore" }, run.release, `it stopped, and the sandbox may be why: ${SERVER_SETTINGS}`);
+      return heard(name, server, new (run.walled ? HeldServer : StdioClientTransport)({ command: run.file, args: run.args, env: own, cwd, stderr: "pipe" }, run.release, `it stopped, and the sandbox may be why: ${SERVER_SETTINGS}`));
     }
     return new StreamableHTTPClientTransport(new URL(url!), {
       requestInit: Object.keys(headers).length ? { headers } : {},
@@ -645,7 +663,9 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
       offer(name, slot, link);
       return link;
     } catch (err) {
+      if (!made) prints.delete(name);
       if (!slot.end.signal.aborted) down(name, slot, slot.link, err, err instanceof WallUnsure || (made && comesBack(err)));
+      if (err instanceof PlaceMoved) options.gate?.again();
       throw err;
     }
   }
@@ -790,6 +810,7 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
   /** Close a server and take its tools back. Done once it is closed. */
   function drop(name: string, slot: Slot, now = false): Promise<void> {
     slots.delete(name);
+    prints.delete(name);
     slot.end.abort();
     clearTimeout(slot.retry);
     takeBack(slot);
@@ -898,6 +919,7 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
     ...(options.gate ? { gate: options.gate } : {}),
     reload: match,
     status: standing,
+    printed: (name) => (status[name]?.connected === false ? prints.get(name)?.() : undefined),
     ready,
     absent: () =>
       [...slots]

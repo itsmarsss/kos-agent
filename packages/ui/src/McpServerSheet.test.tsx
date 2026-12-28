@@ -22,6 +22,14 @@ it("marks a tool Safe as it was drawn when pressed, not as it is by Save", async
   await waitFor(() => expect(change).toHaveBeenCalledWith({ name: "mail", untrusted: false, tools: { read_mail: "safe" }, saw: { read_mail: "one" } }));
 });
 
+it("shows what one that will not start printed, as plain text", () => {
+  const { rerender } = render(sheet("one"));
+  expect(screen.queryByText("What it printed")).toBeNull();
+  rerender(<McpServerSheet server={{ ...server("one"), connected: false, error: "Connection closed", printed: "<b>no</b>\nlast" }} state="" onClose={() => undefined} onSaved={() => undefined} />);
+  const heading = screen.getByRole("heading", { name: "What it printed" });
+  expect(heading.closest("section")!.querySelector("pre")!.textContent).toBe("<b>no</b>\nlast");
+});
+
 it("opens the whole of what a server says a tool does", () => {
   render(sheet("one"));
   const about = screen.getByRole("button", { name: "Reads one message." });

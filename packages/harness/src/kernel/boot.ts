@@ -286,7 +286,10 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
     reload: () => void mcp.reload().catch((err: unknown) => console.error(`[mcp] ${err instanceof Error ? err.message : String(err)}`)),
     report: (message) => console.warn(`[mcp] ${message}`),
   });
-  void removeSharedCache().catch((err: unknown) => console.warn(`[mcp] the servers' old caches are not all removed: ${err instanceof Error ? err.message : String(err)}`));
+  const cacheGone = removeSharedCache().then(
+    () => true,
+    (err: unknown) => console.warn(`[mcp] the servers' old caches are not all removed: ${err instanceof Error ? err.message : String(err)}`),
+  );
   clearStrayServers(workspace.root);
   const modulesAgain = lookAgain(() => void mcp.reload().catch((err: unknown) => console.error(`[mcp] ${err instanceof Error ? err.message : String(err)}`)));
   const mcp = createMcpModule({
@@ -350,7 +353,8 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
   const roles = new RoleStore(workspace);
   for (const name of roles.reconcile()) console.log(`[blobs] ${name}: its file went while KOS was away, so its id is retired; a blob made under the name is a new one`);
   const suggestions = new SuggestionStore(workspace.db);
-  tellServersWalled(workspace.root, settings, suggestions);
+  // Told once the old caches are gone, with where the data in them went; else at a later start.
+  void cacheGone.then((gone) => gone && tellServersWalled(workspace.root, settings, suggestions)).catch((err: unknown) => console.warn(`[mcp] what changed for the servers was not told: ${err instanceof Error ? err.message : String(err)}`));
   const observations = new ObservationStore(workspace.db);
   const callers = new CallerStore(workspace.db);
   const secretUses = new SecretUses(workspace.db);

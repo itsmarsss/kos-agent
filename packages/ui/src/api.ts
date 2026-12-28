@@ -388,6 +388,8 @@ export interface McpServerInfo {
   retryAt?: number;
   /** What its last start set aside. */
   note?: string;
+  /** The last lines one that is not connected printed, plain text of its own. */
+  printed?: string;
 }
 
 /** Where a calendar item comes from (docs/calendar.md, Sources). */

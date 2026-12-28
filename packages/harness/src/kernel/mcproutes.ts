@@ -72,6 +72,7 @@ function list(kernel: Kernel): unknown[] {
     const token = tokenOf(s);
     const at = s.url ? addressOf(s.url) : undefined;
     const { offers, changed, ...up } = status[name] ?? {};
+    const printed = kernel.mcp.printed(name);
     return {
       name,
       transport: s.command ? "stdio" : "http",
@@ -88,6 +89,7 @@ function list(kernel: Kernel): unknown[] {
       ...(token ? { token: { ...token, own: vault ? ownSecrets(vault, name, s).length > 0 : false } } : {}),
       ...(kernel.mcp.gate ? { approval: kernel.mcp.gate.standing(name, s) } : {}),
       ...up,
+      ...(printed ? { printed } : {}),
       ...(offers ? { offers: offers.map(({ name: tool, is, description }) => ({ name: tool, is, ...(description ? { about: about(description, kernel) } : {}), ...(changed?.includes(tool) ? { floor: "risky", changed: true } : { floor: floorFor(s, tool) }) })) } : {}),
     };
   });

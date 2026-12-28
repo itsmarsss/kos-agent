@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -66,11 +66,131 @@ describe("which servers of mcp.json may start", () => {
     tellServersWalled(root, settings, suggestions);
     expect(suggestions.pending()).toEqual([]);
     plant({ files: A, mail: { command: "mail" }, far: { url: "https://example.com/mcp" }, out: { command: "o", outside: true }, off: { command: "f", enabled: false } });
+    approveAll();
+    // One not approved never ran, so there is nothing to sign in to again.
+    plant({ ...readMcpConfig(root).servers, planted: PLANTED });
     tellServersWalled(root, settings, suggestions);
     expect(suggestions.pending()).toMatchObject([{ kind: "news", title: "Your servers now run in the sandbox", detail: "Some may ask you to sign in again: files, mail." }]);
     suggestions.resolve(1, "dismissed");
     tellServersWalled(root, settings, suggestions);
     expect(suggestions.pending()).toEqual([]);
+  });
+
+  it("names few servers there, each cut and with nothing unseen in it", () => {
+    const suggestions = new SuggestionStore(ws.db);
+    plant({ ["ma\u202eil" + "x".repeat(60)]: A, ...Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`s${i}`, { command: "s", args: [String(i)] }])) });
+    approveAll();
+    tellServersWalled(root, new SettingsStore(ws.db), suggestions);
+    expect(suggestions.pending()[0]!.detail).toBe(`Some may ask you to sign in again: mail${"x".repeat(35)}…, s0, s1, s2, s3, s4, s5, s6 and 2 more.`);
+  });
+
+  describe("naming a path outside the workspace", () => {
+    let out: string;
+    let notes: string;
+    let shut: string;
+    beforeEach(() => {
+      out = realpathSync(mkdtempSync(join(tmpdir(), "kos-named-")));
+      [notes, shut] = [join(out, "notes"), join(out, "shut")];
+      for (const dir of [notes, shut]) mkdirSync(dir);
+      writeFileSync(join(notes, "a.txt"), "");
+      writeFileSync(join(shut, "key"), "");
+    });
+    afterEach(() => rmSync(out, { recursive: true, force: true }));
+    /** Its ask once the place is swapped: it does not start, the card says where the name leads, and Settings that it waits. */
+    const waitsFor = (word: string, real: string): void => {
+      expect(starts()).toEqual([]);
+      const [ask] = asked();
+      const view = askView({ tool: ask!.tool, args: ask!.args, reason: ask!.reason, fullAccess: true });
+      expect(JSON.stringify(view)).toContain(`${word} leads to ${real}`);
+      expect(JSON.stringify(view)).toContain(`Changed: where ${word} leads`);
+      expect(gate.standing("a", readMcpConfig(root).servers.a!)).toEqual({ state: "waiting", ask: ask!.id });
+    };
+
+    it("does not start once a folder it named was swapped for a link, and asks with where that leads", () => {
+      plant({ a: { command: "npx", args: ["a", `--root=${notes}`] } });
+      approveAll();
+      expect(starts()).toEqual(["a"]);
+      renameSync(notes, join(out, "was"));
+      symlinkSync(shut, notes);
+      waitsFor(notes, shut);
+      // The ask stands over a restart; a no holds for that place alone.
+      const id = asked()[0]!.id;
+      gate = make();
+      starts();
+      expect(asked().map((a) => a.id)).toEqual([id]);
+      approvals.deny(id, "owner", { via: "dashboard" });
+      expect([starts(), asked().length]).toEqual([[], 0]);
+      rmSync(notes);
+      symlinkSync(out, notes);
+      waitsFor(notes, out);
+      // Back as it was, it is what the owner said yes to.
+      rmSync(notes);
+      renameSync(join(out, "was"), notes);
+      expect(starts()).toEqual(["a"]);
+      expect(asked()).toEqual([]);
+    });
+
+    it("does not start once a file it named in a folder it named was swapped, and starts on a yes to the new place", () => {
+      const file = join(notes, "a.txt");
+      plant({ a: { command: "npx", args: [notes], env: { FILE: file } } });
+      approveServers(root, readMcpConfig(root).servers);
+      expect(starts()).toEqual(["a"]);
+      rmSync(file);
+      symlinkSync(join(shut, "key"), file);
+      waitsFor(file, join(shut, "key"));
+      // Saved by the owner with no word on the place, it still waits.
+      approveServers(root, readMcpConfig(root).servers);
+      expect(starts()).toEqual([]);
+      approveAll();
+      expect(starts()).toEqual(["a"]);
+      expect(readFileSync(serverRecordFile(), "utf8")).not.toContain(shut);
+    });
+
+    it("asks when a name that was not there at the yes appears as a link, not as a plain folder", () => {
+      const [later, plain] = [join(out, "later"), join(out, "plain")];
+      plant({ a: { command: "npx", args: [later, plain] } });
+      approveAll();
+      mkdirSync(plain);
+      expect(starts()).toEqual(["a"]);
+      symlinkSync(shut, later);
+      waitsFor(later, shut);
+    });
+
+    it("holds one to its own program too, where that is in a folder it named", () => {
+      const program = join(notes, "run");
+      writeFileSync(program, "");
+      plant({ a: { command: program, args: [notes] }, b: { command: join(shut, "key"), args: [notes] } });
+      approveAll();
+      for (const path of [program, join(shut, "key")]) {
+        rmSync(path);
+        symlinkSync(join(notes, "a.txt"), path);
+      }
+      expect(starts()).toEqual(["b"]);
+    });
+
+    it("keeps where the names of one approved before lead, at its next start", () => {
+      plant({ a: { command: "npx", args: [notes] } });
+      approveAll();
+      const text = JSON.parse(readFileSync(serverRecordFile(), "utf8")) as { workspaces: Record<string, { approved: { a: { places?: unknown } } }> };
+      for (const standing of Object.values(text.workspaces)) delete standing.approved.a.places;
+      writeFileSync(serverRecordFile(), JSON.stringify(text));
+      expect(starts()).toEqual(["a"]);
+      renameSync(notes, join(out, "was"));
+      symlinkSync(shut, notes);
+      waitsFor(notes, shut);
+    });
+
+    it("asks of one swapped while it runs, at the start again after it stops", async () => {
+      plant({ a: { command: process.execPath, args: ["-e", "process.exit(1)", notes] } });
+      approveAll();
+      const before = reloads;
+      const mcp = createMcpModule({ workspaceRoot: root, secrets: new SecretsRegistry(), gate, config: () => ({ servers: gate.sift(readMcpConfig(root).servers) }), report: () => undefined, waits: { first: 1, most: 1 } as never });
+      await mcp.activate({ registerTool: () => undefined, unregisterTool: () => undefined } as never);
+      renameSync(notes, join(out, "was"));
+      symlinkSync(shut, notes);
+      await vi.waitFor(() => expect(reloads).toBeGreaterThan(before), 20_000);
+      await mcp.deactivate?.();
+    }, 30_000);
   });
 
   it("lets no server's folder go while mcp.json is not there, cannot be read or lists none", () => {

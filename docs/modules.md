@@ -257,10 +257,18 @@ folder that holds it, `~/.claude` or `~/.kos` does not start. Its home is
 fetch and any sign-in; no other server reads it. When its command or
 arguments change, a version among them, it starts with an empty one, and what
 was there is kept in `<server>-was`, the last such copy alone; its row says
-so. A server gone from `mcp.json` by hand leaves the same copy at the next
-start, removed at one a week later or more. Removing it in Settings or with
+so. Put back as it was, it has that again, and the other is the copy. `env`
+alone changed keeps the home it has. A server gone from `mcp.json` by hand
+leaves the same copy at KOS's next start, removed a week or more after. Removing it in Settings or with
 `kos mcp remove` removes all at once. Data worth keeping belongs in a folder
 the entry names. KOS's own program is read-only to every server.
+
+KOS keeps where each path an entry names led when you approved it. One that
+leads elsewhere later, or that was not there and appears as a link, asks
+before the server starts again, with the new place on the card. A path
+through a link that an update moves asks too: name the place itself.
+
+When a server will not start, its sheet has the last lines it printed.
 
 In the container two things differ. It reaches KOS's own ports, as Landlock
 knows no address. And it writes in the folders that were at the workspace's

@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 
-import { FULL_ACCESS, SERVER_TRUST } from "@kos/shared";
+import { FULL_ACCESS, SERVER_TRUST, withoutUnseen } from "@kos/shared";
 import type { Tool } from "@modelcontextprotocol/sdk/types.js";
 
 import type { SuggestionStore } from "../improve/store.js";
@@ -14,6 +14,7 @@ import { named, parseMcpConfig, readMcpConfig, serverNames, type McpServerConfig
 import { clearStrays, movedMemory, pathHint, removePlaces } from "./mcpfolder.js";
 import { hash, toolHash } from "./mcphash.js";
 import { shownEntry } from "./mcpmask.js";
+import { keptPlaces, linkedPlaces, movedPlaces, placesNamed, type KeptPlaces, type NamedPlace } from "./mcpnamed.js";
 
 /**
  * Which servers of mcp.json may start: those the owner approved, or added
@@ -24,7 +25,8 @@ import { shownEntry } from "./mcpmask.js";
  * sandbox (mcpwall.ts) unless the entry says outside. So KOS keeps a record of each entry in its own home, out of every
  * held program's reach: hashes, never a value. An entry with no record, or
  * changed, or turned on by another hand, does not start: it waits on one
- * ask, and a no leaves it off. Nothing is approved by default, a workspace
+ * ask, and a no leaves it off. So does one that names a folder or file
+ * which leads elsewhere than at the owner's yes. Nothing is approved by default, a workspace
  * KOS has no record for included.
  */
 
@@ -32,17 +34,19 @@ type Servers = Record<string, McpServerConfig>;
 
 /**
  * An approved entry: its fingerprint, a hash of each part to say what
- * changed, whether the owner has it on, and a hash of each of its safe tools
- * as it was when marked or first seen so.
+ * changed, whether the owner has it on, a hash of each of its safe tools
+ * as it was when marked or first seen so, and where each path it names led
+ * at the owner's yes; of one from before KOS kept that, at its next start.
  */
 interface Approved {
   fingerprint: string;
   parts: Record<string, string>;
   on: boolean;
   safe?: Record<string, string>;
+  places?: KeptPlaces;
 }
 
-/** A workspace's servers, by name: those approved, the fingerprint of one the owner said no to, and of those there when KOS first looked. */
+/** A workspace's servers, by name: those approved, what the owner said no to of one (`askedOf`), and the fingerprints and of those there when KOS first looked. */
 interface Standing {
   approved: Record<string, Approved>;
   refused: Record<string, string>;
@@ -124,16 +128,18 @@ function change(root: string, make: (standing: Standing) => void): void {
   });
 }
 
-/** The entry approved as it is; what its safe tools were stays known. */
-function approvedAs(name: string, server: McpServerConfig, was: Approved | undefined): Approved {
-  return { fingerprint: serverFingerprint(name, server), parts: partsOf(name, server), on: server.enabled !== false, ...(was?.safe ? { safe: was.safe } : {}) };
+/** The entry approved as it is, with where what it names leads; what its safe tools were stays known. */
+function approvedAs(name: string, server: McpServerConfig, was: Approved | undefined, places: KeptPlaces): Approved {
+  return { fingerprint: serverFingerprint(name, server), parts: partsOf(name, server), on: server.enabled !== false, ...(was?.safe ? { safe: was.safe } : {}), places };
 }
 
 /** The owner's own word for these entries, from the dashboard or the `kos` command: given before they are written. */
 export function approveServers(root: string, servers: Servers): void {
   change(root, (standing) => {
     for (const [name, server] of Object.entries(servers)) {
-      standing.approved[name] = approvedAs(name, server, standing.approved[name]);
+      const was = standing.approved[name];
+      // They were not shown where a path leads, so one known already stands as it was.
+      standing.approved[name] = approvedAs(name, server, was, keptPlaces(placesNamed(server, root), was?.places));
       delete standing.refused[name];
     }
   });
@@ -173,18 +179,27 @@ export function clearStrayServers(root: string): void {
 /** Set once the owner was told, or had nothing to be told. */
 const WALL_TOLD = "serversWalledTold";
 
-/** Said once, at the update that put them there: the servers in the sandbox by now, each with a home that has no sign-in yet, and where the memory server's data went. */
+/** Most servers it names, and most of a name. */
+const NAMES_MOST = 8;
+const NAME_LONGEST = 40;
+function shortName(name: string): string {
+  const seen = [...withoutUnseen(name)];
+  return seen.length > NAME_LONGEST ? `${seen.slice(0, NAME_LONGEST - 1).join("")}…` : seen.join("");
+}
+
+/** Said once, at the update that put them there: the approved servers in the sandbox by now, each with a home that has no sign-in yet, and where the memory server's data went. */
 export function tellServersWalled(root: string, settings: Pick<SettingsStore, "get" | "set">, suggestions: Pick<SuggestionStore, "add">): void {
   if (settings.get(WALL_TOLD)) return;
   let names: string[];
   try {
-    names = Object.entries(readMcpConfig(root).servers).filter(([, server]) => server.command && server.enabled !== false && !server.outside).map(([name]) => name);
+    const { approved } = standingOf(root);
+    names = Object.entries(readMcpConfig(root).servers).filter(([name, server]) => server.command && server.enabled !== false && !server.outside && approved[name]?.on && approved[name].fingerprint === serverFingerprint(name, server)).map(([name]) => shortName(name));
   } catch {
-    // Told once the file can be read.
+    // Told once the file and the record can be read.
     return;
   }
   const memory = movedMemory();
-  const said = [...(names.length ? [`Some may ask you to sign in again: ${names.join(", ")}.`] : []), ...(memory.length ? [`The memory server's file is ${memory.join(", ")}.`] : [])];
+  const said = [...(names.length ? [`Some may ask you to sign in again: ${names.slice(0, NAMES_MOST).join(", ")}${names.length > NAMES_MOST ? ` and ${names.length - NAMES_MOST} more` : ""}.`] : []), ...(memory.length ? [`The memory server's file is ${memory.join(", ")}.`] : [])];
   if (said.length) suggestions.add("news", "Your servers now run in the sandbox", said.join(" "));
   settings.set(WALL_TOLD, true);
 }
@@ -199,14 +214,26 @@ export function turnOnServer(root: string, name: string): void {
   });
 }
 
+/** An entry that waits: what it names, and which of that leads elsewhere than at the owner's yes. */
+interface Waiting {
+  server: McpServerConfig;
+  places: NamedPlace[];
+  moved: NamedPlace[];
+}
+
+/** What a no is to: the entry, and where what moved leads. */
+const askedOf = (name: string, { server, moved }: Pick<Waiting, "server" | "moved">): string => (moved.length ? hash([serverFingerprint(name, server), moved.map(({ word, real }) => [word, real])]) : serverFingerprint(name, server));
+
 /** What the ask keeps: all that decides what would run and what its tools may do unasked, its keys hidden by name. */
-function askArgs(name: string, server: McpServerConfig, standing: Standing): Record<string, unknown> {
+function askArgs(name: string, { server, places, moved }: Waiting, standing: Standing): Record<string, unknown> {
   const fingerprint = serverFingerprint(name, server);
   const was = standing.approved[name];
+  const leads = places.filter((place) => moved.includes(place) || linkedPlaces([place]).length);
   return {
     server: name,
-    ...(was ? { changed: was.fingerprint === fingerprint ? ["turned on"] : changesOf(was, partsOf(name, server)) } : standing.first[name] === fingerprint ? { first: true } : {}),
+    ...(was ? { changed: was.fingerprint === fingerprint ? (moved.length ? moved.map(({ word }) => `where ${word} leads`) : ["turned on"]) : changesOf(was, partsOf(name, server)) } : standing.first[name] === fingerprint ? { first: true } : {}),
     ...shownEntry(server),
+    ...(leads.length ? { leads: Object.fromEntries(leads.map(({ word, real }) => [word, real])) } : {}),
     fingerprint,
   };
 }
@@ -230,10 +257,15 @@ export interface McpGateDeps {
   report: (message: string) => void;
 }
 
+interface Asked extends Waiting {
+  name: string;
+  args: string;
+}
+
 /** The gate the host's servers go through, and the asks it raises. */
 export class McpGate {
   /** The asks waiting, by id: each as it was raised, so one altered in the workspace's database approves nothing. */
-  private readonly asks = new Map<number, { name: string; server: McpServerConfig; args: string }>();
+  private readonly asks = new Map<number, Asked>();
 
   constructor(private readonly deps: McpGateDeps) {
     deps.approvals.onDecided((action) => this.decided(action));
@@ -243,7 +275,7 @@ export class McpGate {
   sift(servers: Servers): Servers {
     let standing: Standing;
     try {
-      standing = standingOf(this.deps.workspaceRoot);
+      standing = this.placed(servers);
     } catch (err) {
       // Without the record nothing is known to be approved: none starts, and none is asked about, as no yes could be kept.
       this.deps.report(`no server in mcp.json was started: ${err instanceof Error ? err.message : String(err)}`);
@@ -251,21 +283,43 @@ export class McpGate {
     }
     const out: Servers = named();
     const turnedOff: string[] = [];
-    const waiting = new Map<string, McpServerConfig>();
+    const waiting = new Map<string, Waiting>();
     for (const [name, server] of Object.entries(servers)) {
       const fingerprint = serverFingerprint(name, server);
       const approved = standing.approved[name];
       const same = approved?.fingerprint === fingerprint;
+      const places = server.enabled === false ? [] : placesNamed(server, this.deps.workspaceRoot);
+      const moved = same && approved.on ? movedPlaces(places, approved.places ?? {}) : [];
       if (server.enabled === false) {
         // Off by any hand is off until the owner turns it on.
         if (same && approved.on) turnedOff.push(name);
         if (same) out[name] = server;
-      } else if (same && approved.on) out[name] = { ...server, ...(server.command ? { own: true } : {}), ...(server.command && !server.cwd ? { results: pathHint(name, this.deps.workspaceRoot) } : {}) };
-      else if (standing.refused[name] !== fingerprint) waiting.set(name, server);
+      } else if (same && approved.on && !moved.length) out[name] = { ...server, ...(server.command ? { own: true, places: approved.places } : {}), ...(server.command && !server.cwd ? { results: pathHint(name, this.deps.workspaceRoot) } : {}) };
+      else if (standing.refused[name] !== askedOf(name, { server, moved })) waiting.set(name, { server, places, moved });
     }
     if (turnedOff.length) this.keepOff(turnedOff);
     this.ask(waiting, standing);
     return out;
+  }
+
+  /** The record, with where what each approved entry names leads now kept for one from before KOS kept it. */
+  private placed(servers: Servers): Standing {
+    const root = this.deps.workspaceRoot;
+    const standing = standingOf(root);
+    const due = Object.entries(servers).filter(([name, server]) => {
+      const approved = standing.approved[name];
+      return approved && !approved.places && approved.on && server.enabled !== false && approved.fingerprint === serverFingerprint(name, server);
+    });
+    if (!due.length) return standing;
+    change(root, ({ approved }) => {
+      for (const [name, server] of due) if (approved[name] && !approved[name].places) approved[name].places = keptPlaces(placesNamed(server, root));
+    });
+    return standingOf(root);
+  }
+
+  /** What mcp.json holds judged again, as a start found one that names a place which moved. */
+  again(): void {
+    this.deps.reload();
   }
 
   /** How an entry stands, for Settings. */
@@ -274,8 +328,10 @@ export class McpGate {
     try {
       const standing = standingOf(this.deps.workspaceRoot);
       const approved = standing.approved[name];
-      if (approved?.fingerprint === fingerprint && (approved.on || server.enabled === false)) return { state: "approved" };
-      if (standing.refused[name] === fingerprint) return { state: "refused" };
+      const same = approved?.fingerprint === fingerprint;
+      const moved = same && approved.places && server.enabled !== false ? movedPlaces(placesNamed(server, this.deps.workspaceRoot), approved.places) : [];
+      if (same && ((approved.on && !moved.length) || server.enabled === false)) return { state: "approved" };
+      if (standing.refused[name] === askedOf(name, { server, moved })) return { state: "refused" };
     } catch {
       return { state: "unreadable" };
     }
@@ -332,11 +388,11 @@ export class McpGate {
     }
   }
 
-  private ask(waiting: Map<string, McpServerConfig>, standing: Standing): void {
+  private ask(waiting: Map<string, Waiting>, standing: Standing): void {
     const { approvals, secrets, ownerId } = this.deps;
-    const wanted = new Map([...waiting].map(([name, server]) => {
-      const args = askArgs(name, server, standing);
-      return [name, { args, server, stored: secrets.redact(JSON.stringify(args)) }] as const;
+    const wanted = new Map([...waiting].map(([name, entry]) => {
+      const args = askArgs(name, entry, standing);
+      return [name, { ...entry, args, stored: secrets.redact(JSON.stringify(args)) }] as const;
     }));
     // One waiting from before, a restart included, stands while it says what would run now; any other is over.
     this.asks.clear();
@@ -347,11 +403,11 @@ export class McpGate {
         approvals.lapse(action.id, "changed");
         continue;
       }
-      const [name, { server, stored }] = same;
-      this.asks.set(action.id, { name, server, args: stored });
+      const [name, { args: _, stored, ...entry }] = same;
+      this.asks.set(action.id, { ...entry, name, args: stored });
       wanted.delete(name);
     }
-    for (const [name, { args, server }] of wanted) {
+    for (const [name, { args, stored: _, ...entry }] of wanted) {
       const action = approvals.enqueue({
         tool: SERVER_TRUST,
         args,
@@ -359,9 +415,9 @@ export class McpGate {
         userId: ownerId,
         owner: true,
         fullAccess: true,
-        reason: askReason(server, args),
+        reason: askReason(entry.server, args),
       });
-      this.asks.set(action.id, { name, server, args: action.args });
+      this.asks.set(action.id, { ...entry, name, args: action.args });
       this.deps.report(`${name} in mcp.json waits for the owner's yes (#${action.id})`);
     }
   }
@@ -378,15 +434,15 @@ export class McpGate {
     }
   }
 
-  private keep(action: PendingAction, asked: { name: string; server: McpServerConfig; args: string }): void {
+  private keep(action: PendingAction, asked: Asked): void {
     const { workspaceRoot } = this.deps;
     if (action.status === "denied") {
-      change(workspaceRoot, (standing) => void (standing.refused[asked.name] = serverFingerprint(asked.name, asked.server)));
+      change(workspaceRoot, (standing) => void (standing.refused[asked.name] = askedOf(asked.name, asked)));
       return;
     }
     if (action.args === asked.args) {
       change(workspaceRoot, (standing) => {
-        standing.approved[asked.name] = approvedAs(asked.name, asked.server, standing.approved[asked.name]);
+        standing.approved[asked.name] = approvedAs(asked.name, asked.server, standing.approved[asked.name], keptPlaces(asked.places));
         delete standing.refused[asked.name];
       });
     } else this.deps.report(`${asked.name}: its ask was altered while it waited, so the yes counts for nothing`);

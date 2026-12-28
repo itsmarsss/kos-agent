@@ -11,7 +11,7 @@ type Floor = "safe" | "risky";
 
 const FORM_ID = "mcp-server-form";
 
-/** One MCP server's settings: its token, whether what it says is outside text, whether it runs outside the sandbox, and which of its tools run without asking. */
+/** One MCP server's settings: its token, whether what it says is outside text, whether it runs outside the sandbox, what it printed when it will not start, and which of its tools run without asking. */
 export function McpServerSheet({ server, state, onClose, onSaved }: { server: McpServerInfo | undefined; state: string; onClose: () => void; onSaved: () => void }): ReactElement {
   // The one it was open on is drawn while it slides away.
   const last = useRef<McpServerInfo | undefined>(server);
@@ -117,6 +117,12 @@ function ServerForm({ server, onBusy, onDone }: { server: McpServerInfo; onBusy:
         <SwitchLine label="Treat what it says as outside text" on={untrusted} disabled={false} onChange={setUntrusted} />
         {server.transport === "stdio" && <SwitchLine label="Run outside the sandbox" on={outside} disabled={false} onChange={setOutside} />}
         {server.transport === "stdio" && outside && <p className="secret-warn" role="note">KOS's keys are in its reach.</p>}
+        {server.printed && (
+          <section className="section sheet-group">
+            <GroupHead as="h3" title="What it printed" />
+            <pre className="mcp-printed">{server.printed}</pre>
+          </section>
+        )}
         {tools.length > 0 && (
           <section className="section sheet-group">
             <GroupHead

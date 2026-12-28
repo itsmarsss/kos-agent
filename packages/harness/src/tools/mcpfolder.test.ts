@@ -1,6 +1,7 @@
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { SecretsRegistry } from "../secrets/secrets.js";
@@ -40,6 +41,7 @@ describe("the folder a server of mcp.json starts in", () => {
     expect(readFileSync(join(places.folder, "package.json"), "utf8")).toBe('{"private":true}');
     // Cut short by a crash with the home moved and the folder not: both are in the copy after.
     renameSync(was, `${places.folder}-next`);
+    writeFileSync(join(`${places.folder}-next`, "for"), (JSON.parse(readFileSync(`${places.folder}-for`, "utf8")) as { entry: string }).entry);
     writeFileSync(join(places.folder, "notes.db"), "later");
     start({ command: "npx", args: ["five"] });
     expect([readFileSync(join(was, "home", "token"), "utf8"), readFileSync(join(was, "folder", "notes.db"), "utf8")]).toEqual(["later", "later"]);
@@ -79,14 +81,101 @@ describe("the folder a server of mcp.json starts in", () => {
     expect([at("gone").folder, at("gone").home, at("old").folder].some((path) => existsSync(path))).toBe(false);
     clearStrays(root, ["stays"], true, Date.now() + 6 * day);
     expect(earlierCopy(at("gone"))).toBeDefined();
-    // Back in the file, its copy is its own again, however old.
-    utimesSync(earlierCopy(at("old"))!, 1, 1);
-    clearStrays(root, ["stays", "old"], true);
+    // Back in the file and gone again, its week starts anew.
+    clearStrays(root, ["stays", "old"], true, Date.now() + 6 * day);
+    clearStrays(root, ["stays"], true, Date.now() + 12 * day);
     expect(earlierCopy(at("old"))).toBeDefined();
-    clearStrays(root, ["stays"], true, Date.now() + 8 * day);
+    expect(earlierCopy(at("gone"))).toBeUndefined();
+    clearStrays(root, ["stays"], true, Date.now() + 20 * day);
     expect(readdirSync(join(homedir(), ".kos", "server-folders")).filter((name) => /^(?:gone|old)-/.test(name))).toEqual([]);
     expect(readFileSync(join(at("theirs", other).home, "token"), "utf8")).toBe("theirs");
     rmSync(other, { recursive: true, force: true });
+  });
+
+  it("brings back what a server had when its entry is put back as it was, or it returns to mcp.json", () => {
+    const places = serverPlaces("a", root);
+    const start = (arg: string): void => readyPlaces(places, { command: "npx", args: [arg] }, root);
+    const token = (): string | undefined => (existsSync(join(places.home, "token")) ? readFileSync(join(places.home, "token"), "utf8") : undefined);
+    start("one");
+    writeFileSync(join(places.home, "token"), "of one");
+    writeFileSync(join(places.folder, "notes.db"), "of one");
+    start("two");
+    expect(token()).toBeUndefined();
+    start("one");
+    expect([token(), readFileSync(join(places.folder, "notes.db"), "utf8"), earlierCopy(places)]).toEqual(["of one", "of one", undefined]);
+    start("two");
+    writeFileSync(join(places.home, "token"), "of two");
+    start("one");
+    expect(token()).toBe("of one");
+    start("two");
+    expect(token()).toBe("of two");
+    clearStrays(root, [], true);
+    expect(existsSync(places.home)).toBe(false);
+    start("two");
+    expect(token()).toBe("of two");
+  });
+
+  it("loses nothing to a crash in the middle of a change and its undo", () => {
+    const places = serverPlaces("a", root);
+    const all = dirname(places.folder);
+    const entry = (arg: string): string => createHash("sha256").update(JSON.stringify(["npx", [arg]])).digest("hex");
+    const start = (arg: string): void => readyPlaces(places, { command: "npx", args: [arg] }, root);
+    const has = (path: string): string | undefined => (existsSync(join(path, "token")) ? readFileSync(join(path, "token"), "utf8") : undefined);
+    const copy = (part: string, arg: string, what: Record<string, string>): void => {
+      mkdirSync(places.folder + part, { recursive: true });
+      writeFileSync(join(places.folder + part, "for"), entry(arg));
+      for (const [name, text] of Object.entries(what)) {
+        mkdirSync(join(places.folder + part, name), { recursive: true });
+        writeFileSync(join(places.folder + part, name, "token"), text);
+      }
+    };
+    const live = (arg: string, what: Record<string, string>): void => {
+      mkdirSync(all, { recursive: true });
+      writeFileSync(`${places.folder}-for`, JSON.stringify({ entry: arg && entry(arg), root: realpathSync.native(root) }));
+      for (const [name, text] of Object.entries(what)) {
+        const at = name === "home" ? places.home : places.folder;
+        mkdirSync(at, { recursive: true });
+        writeFileSync(join(at, "token"), text);
+      }
+    };
+    // Each as a change from "two" back to "one" leaves it when cut short there.
+    const cut: [string, () => void][] = [
+      ["the copy set aside", () => (live("two", { home: "2", folder: "2" }), copy("-back", "one", { home: "1", folder: "1" }))],
+      ["half gathered", () => (live("two", { folder: "2" }), copy("-back", "one", { home: "1", folder: "1" }), copy("-next", "two", { home: "2" }))],
+      ["gathered", () => (live("", {}), copy("-back", "one", { home: "1", folder: "1" }), copy("-next", "two", { home: "2", folder: "2" }))],
+      ["kept", () => (live("one", {}), copy("-back", "one", { home: "1", folder: "1" }), copy("-was", "two", { home: "2", folder: "2" }))],
+      ["half brought back", () => (live("one", { home: "1" }), copy("-back", "one", { folder: "1" }), copy("-was", "two", { home: "2", folder: "2" }))],
+    ];
+    for (const [at, make] of cut) {
+      for (const [arg, mine, other] of [["one", "1", "2"], ["two", "2", "1"]] as const) {
+        make();
+        start(arg);
+        const was = earlierCopy(places)!;
+        expect([has(places.home), has(places.folder), has(join(was, "home")), has(join(was, "folder"))], `${at}, then ${arg}`).toEqual([mine, mine, other, other]);
+        expect(readdirSync(all).filter((name) => /-(?:next|back)$/.test(name))).toEqual([]);
+        rmSync(all, { recursive: true });
+      }
+    }
+  });
+
+  it("goes on with the folders named by the workspace as it was spelled", () => {
+    const link = `${root}-link`;
+    symlinkSync(root, link);
+    try {
+      const old = join(homedir(), ".kos", "server-folders", `a-${createHash("sha256").update(JSON.stringify([link, "a"])).digest("hex").slice(0, 10)}`);
+      for (const part of ["", "-aside"]) {
+        mkdirSync(old + part, { recursive: true });
+        writeFileSync(join(old + part, "login"), "made-up");
+      }
+      clearStrays(link, ["a"], true);
+      const { folder, ...rest } = serverPlaces("a", link);
+      expect([folder, `${folder}-aside`].map((path) => readFileSync(join(path, "login"), "utf8"))).toEqual(["made-up", "made-up"]);
+      expect(existsSync(old)).toBe(false);
+      readyPlaces({ folder, ...rest }, { command: "a" }, link);
+      expect(readFileSync(join(folder, "login"), "utf8")).toBe("made-up");
+    } finally {
+      rmSync(link);
+    }
   });
 
   it("removes the caches all servers shared, never through a link, and keeps the memory server's data", async () => {
