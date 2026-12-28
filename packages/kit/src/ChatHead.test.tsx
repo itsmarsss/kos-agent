@@ -83,7 +83,7 @@ describe("a chat's header", () => {
     // A step of the scale, at its size at a desk (ui/src/styles.css, browser-extension/static/kos.css).
     const STEPS = { "--text-base": 13, "--text-lg": 15 } as const;
     const size = (selector: string): number => STEPS[/font-size: var\((--text-\w+)\)/.exec(rule(selector))![1] as keyof typeof STEPS];
-    const MENUS = ".kos-menu, .sel-menu, .box-menu, .artifact-view-menu";
+    const MENUS = ".kos-menu, .sel-menu, .box-menu";
     expect(px(".chat-head", "height")).toBe(LOOK.height);
     expect(px(".chat-head-who", "gap")).toBe(LOOK.gap);
     expect(px(".chat-head-who", "height")).toBe(LOOK.tap);

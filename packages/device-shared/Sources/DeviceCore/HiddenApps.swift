@@ -25,6 +25,12 @@ public enum HiddenApps {
   }
 }
 
+/// What holds a device's standing grants, told by a line to drop its KOS's.
+@MainActor
+public protocol GrantKeeping: AnyObject {
+  func dropGrants(of kos: String)
+}
+
 /// The owner's rules in hand, over the store they are kept in: read once, and changed only when the store keeps the
 /// change. Moves the hidden list out of preferences, where it was kept once, the first time it reads rules without one.
 public struct RulesKeeper {
@@ -55,7 +61,7 @@ public struct RulesKeeper {
   /// The store would not give the rules up: what is in hand stands in for them, and no change is kept until it does.
   public private(set) var refused: Bool
   /// The owner's last change was read right and not taken.
-  private var unkept = false
+  private var unkept: String?
   private let load: () -> Loaded
   private let save: (OwnerRules) -> Bool
   private let oldHidden: () -> [String]
@@ -96,12 +102,12 @@ public struct RulesKeeper {
 
   /// The same, or that their last change was not kept: said where the rules are changed.
   public var problem: String? {
-    refused ? Self.refusal : unkept ? "The Keychain would not keep your last change. Allow KOS for Mac its Keychain item, then try again." : nil
+    refused ? Self.refusal : unkept
   }
 
   /// The owner has read it: a change that was not kept is not said again.
   public mutating func read() {
-    unkept = false
+    unkept = nil
   }
 
   /// The owner's change, kept or not made: true when the rules in hand are others now, by the change or by the store
@@ -112,8 +118,15 @@ public struct RulesKeeper {
     askAgain()
     var next = rules
     edit(&next)
-    unkept = next != rules && !write(next)
+    unkept = next == rules || write(next) ? nil : "The Keychain would not keep your last change. Allow KOS for Mac its Keychain item, then try again."
     return rules != before
+  }
+
+  /// A KOS that removed this device, or was unpaired here: its grants go. False when the store would not let go of them.
+  public mutating func dropGrants(of kos: String) -> Bool {
+    _ = change { $0.grants.forget(kos: kos) }
+    if unkept != nil { unkept = "The Keychain would not drop a removed KOS's grants. Allow KOS for Mac its Keychain item, then remove them." }
+    return !refused && unkept == nil
   }
 
   /// The rules written to the store as they stand.

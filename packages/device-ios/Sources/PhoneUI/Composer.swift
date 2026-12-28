@@ -302,20 +302,22 @@ struct ComposerLayout: Layout {
   }
 }
 
-/// The one chip's sheet: the shared menu under a head, as tall as it needs, as RowSheet stops at its content.
+/// The one chip's sheet: the shared menu under a head, as tall as it needs, as RowSheet stops at its content. Taller
+/// than the screen, it scrolls as a menu does.
 struct MenuSheet: View {
   @ObservedObject var chat: ChatModel
   @Environment(\.dismiss) private var dismiss
   @State private var fit: CGFloat = 0
 
   var body: some View {
-    ScrollView {
+    MenuScroll(row: RoundFace.reach + 1, edge: 25) {
       VStack(alignment: .leading, spacing: 0) {
         HStack {
           Text("Mode and model").font(.kos(.title, .semibold)).foregroundStyle(Theme.text)
           Spacer()
           Button("Done") { dismiss() }.buttonStyle(.plain).font(.kos(.body, .semibold)).foregroundStyle(Theme.accent)
         }
+        .fadesWhole()
         .padding(.top, 20)
         .padding(.bottom, 12)
         // Its lines' own insets stand on the head's edge.
@@ -326,7 +328,6 @@ struct MenuSheet: View {
       .padding(.horizontal, Theme.gutter)
       .background(GeometryReader { box in Color.clear.preference(key: FitHeight.self, value: box.size.height) })
     }
-    .scrollBounceBehavior(.basedOnSize)
     .background(Theme.bg)
     .onPreferenceChange(FitHeight.self) { fit = $0 }
     .presentationDetents(fit > 0 ? [.height(fit), .large] : [.medium, .large])

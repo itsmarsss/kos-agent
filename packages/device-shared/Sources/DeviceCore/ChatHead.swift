@@ -5,7 +5,7 @@ import Foundation
 public enum ChatHead {
   /// Where the line to KOS stands. `off`: the owner disconnected it. `refused`: something answers that cannot be
   /// talked to. `silent`: a KOS that never answers a chat here.
-  public enum Link: String, CaseIterable, Codable, Sendable { case on, connecting, away, off, refused, unpaired, silent }
+  public enum Link: String, CaseIterable, Codable, Sendable { case on, connecting, away, elsewhere, off, refused, unpaired, silent }
   public enum Tone: String, Codable, Sendable { case text, warn, muted }
   public enum Face: String, Codable, Sendable {
     case idle, working
@@ -23,13 +23,16 @@ public enum ChatHead {
     public var held: Bool
     /// The chat read text the owner did not write.
     public var outside: Bool
+    /// "Pause KOS on this Mac" is on. KOS for Mac's alone, so the table shared with the web has no row for it.
+    public var pausedHere: Bool
 
-    public init(link: Link = .on, working: Bool = false, waiting: Int = 0, held: Bool = false, outside: Bool = false) {
+    public init(link: Link = .on, working: Bool = false, waiting: Int = 0, held: Bool = false, outside: Bool = false, pausedHere: Bool = false) {
       self.link = link
       self.working = working
       self.waiting = waiting
       self.held = held
       self.outside = outside
+      self.pausedHere = pausedHere
     }
   }
 
@@ -48,10 +51,12 @@ public enum ChatHead {
 
   public enum Words {
     public static let kos = "KOS"
+    public static let paused = "Paused on this Mac"
     public static let away = "Can't reach KOS"
     public static let connecting = "Connecting"
     public static let off = "Disconnected"
     public static let refused = "Not connected"
+    public static let elsewhere = "Wrong address"
     public static let unpaired = "Not paired yet"
     public static let silent = "Cannot talk here yet"
     public static let newChat = "New chat"
@@ -85,7 +90,7 @@ public enum ChatHead {
   /// Out of KOS's reach it says that alone: what waited or was read may not be so any more.
   public static func row(_ state: State) -> Row {
     let on = state.link == .on
-    let said = line(state.link)
+    let said = on && state.pausedHere ? (line: Words.paused, tone: .warn, under: nil) : line(state.link)
     return Row(
       line: said.line, tone: said.tone, face: !on ? .asleep : state.waiting > 0 || state.held ? .needsYou : state.working ? .working : .idle,
       hand: on ? state.waiting : 0, globe: on && state.outside, under: said.under)
@@ -96,6 +101,7 @@ public enum ChatHead {
     case .on: (Words.kos, .text, nil)
     case .connecting: (Words.connecting, .muted, nil)
     case .away: (Words.away, .warn, nil)
+    case .elsewhere: (Words.elsewhere, .warn, nil)
     case .off: (Words.off, .muted, nil)
     case .refused: (Words.refused, .warn, nil)
     case .unpaired: (Words.kos, .text, Words.unpaired)

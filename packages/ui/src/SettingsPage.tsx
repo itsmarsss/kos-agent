@@ -1,6 +1,6 @@
 import { m } from "motion/react";
 import { marksOfLetters } from "@kos/shared";
-import { ChevronRight, Count, ease, EmptyState, Marked, NavIcon, pageArrive, PageBar, SearchField, SettingsLoading, Unconfirmed, useOverlayScroll } from "@kos/kit";
+import { ChevronRight, Count, ease, EmptyState, Marked, NavIcon, pageArrive, PageBar, pointerMoved, SearchField, SettingsLoading, Unconfirmed, useOverlayScroll } from "@kos/kit";
 import { useEffect, useRef, useState, type ReactElement } from "react";
 
 import { useHashParam } from "./hashparams.js";
@@ -177,7 +177,7 @@ function SettingsShell({ data, error, stale = false, failed = false, onRetry, ta
           role="option"
           aria-selected={i === picked}
           className={`set-rail-item set-result ${i === picked ? "is-on" : ""}`}
-          onMouseEnter={() => setPicked(i)}
+          onPointerMove={() => pointerMoved() && setPicked(i)}
           onClick={() => jump(hit)}
         >
           <span className="set-rail-label">

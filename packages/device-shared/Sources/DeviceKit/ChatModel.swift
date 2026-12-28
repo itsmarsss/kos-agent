@@ -489,6 +489,12 @@ public final class ChatModel: ObservableObject {
   @Published public var paired = false
   /// The line to the KOS this window talks to; none while nothing is paired.
   @Published public var link: LinkState?
+  /// "Pause KOS on this Mac" is on: nothing heard goes and no session starts until the owner ends it, here or in the menu bar.
+  @Published public var pausedHere = false {
+    didSet { if !pausedHere, error?.hasPrefix(VoiceCommand.pausedWords) == true { error = nil } }
+  }
+  /// The owner's press on this Mac that ends the pause.
+  public var endPause: () -> Void = {}
   /// The KOS is on and never showed the chat: one from before this window, that cannot talk here.
   @Published public var silent = false
   /// Which KOS this is, when the Mac is paired with more than one.

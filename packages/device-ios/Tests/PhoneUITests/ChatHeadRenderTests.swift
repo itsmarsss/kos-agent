@@ -17,6 +17,8 @@ extension RenderTests {
     ("both", { $0.ask(headAsk); $0.readOutside(true) }),
     ("away", { $0.link = .offline("KOS is not answering.") }),
     ("connecting", { $0.link = .connecting }),
+    ("not-there", { $0.link = .notThere }),
+    ("removed", { $0.link = .removed }),
     ("refused", { $0.link = .addressRefused }),
     ("off", { $0.link = .disconnected }),
     ("new", { $0.show(conversation: nil, title: "KOS", lines: []) }),
@@ -25,8 +27,12 @@ extension RenderTests {
 
   private static let headAsk = ChatModel.Ask(id: "7", tool: "exec", title: "Run: ./rollback.sh --box spare --release v2.3", steps: [[.text("./rollback.sh --box spare --release v2.3")]], notice: "A command that may write", warns: true, always: "Always allow rollback.sh", expires: Date().addingTimeInterval(1800), chat: "c")
 
+  static func pairedAt(_ address: String) -> Pairing {
+    Pairing(deviceId: "d1", address: address, hostKey: "", deviceKey: Data(), name: "iPhone")
+  }
+
   static func headPhone() -> Phone {
-    let phone = Phone.preview()
+    let phone = Phone.preview(paired: Self.pairedAt("https://kos.example.ts.net"))
     let model = phone.chat
     model.paired = true
     model.link = .connected
@@ -43,13 +49,14 @@ extension RenderTests {
     let chat = Self.headPhone().chat
     for (link, said, pairs) in [
       (LinkState.addressRefused, "The saved address is not allowed.", true), (.untrusted, "Something answered that is not your KOS. Nothing was sent to it.", true),
-      (.outdated, "KOS speaks another version of the device protocol. Update this app or KOS.", false),
+      (.removed, "KOS removed this iPhone.", true),
+      (.notThere, "kos.example answers, but KOS is not there.", false), (.outdated, "KOS speaks another version of the device protocol. Update this app or KOS.", false),
     ] {
       chat.link = link
-      #expect(LineBanner.words(chat) == said && LineBanner.pairs(link) == pairs)
+      #expect(LineBanner.words(chat, at: "kos.example") == said && LineBanner.pairs(link) == pairs)
     }
     chat.link = .offline("KOS is not answering.")
-    #expect(LineBanner.words(chat) == nil)
+    #expect(LineBanner.words(chat, at: "kos.example") == nil)
   }
 
   @Test func theChatsHeader() throws {

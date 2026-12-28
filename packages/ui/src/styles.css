@@ -2357,11 +2357,10 @@ a.turn-via:hover { text-decoration: underline; color: var(--muted); }
 
 /* The one menu's geometry (kit.css .kos-menu), fixed and placed from script:
    as an absolutely positioned child it was clipped by any scrolling ancestor
-   and stacked below anything higher up the tree. A list, so it scrolls. */
+   and stacked below anything higher up the tree. */
 .sel-menu {
   z-index: 120;
   max-width: none;
-  overflow-y: auto;
   list-style: none;
   margin: 0;
 }
@@ -6842,8 +6841,6 @@ html.has-presenter { overflow: hidden; }
 .page-bar[data-narrow] .artifact-view-deck { gap: 0; margin-right: 0; }
 .page-bar[data-narrow] .artifact-view-count { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .artifact-view-menu-wrap { flex: none; }
-.artifact-view-menu { z-index: 60; transform-origin: top right; }
-.artifact-view-menu [role="menu"] { display: flex; flex-direction: column; }
 .artifact-view-loading { display: flex; flex-direction: column; gap: 10px; }
 /* The artifact and, while open, its notes beside it (ArtifactNotes.tsx); on a narrow view the notes come up from the foot instead. */
 .artifact-view-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; align-items: start; }
@@ -7357,7 +7354,7 @@ button.finder-col-label:focus-visible { outline: 2px solid var(--accent); outlin
 .finder-fileview-body .preview-frame { height: 100%; }
 
 /* The menu, in the chat list's menu look. */
-.finder-menu { z-index: 80; min-width: 13.5rem; max-height: calc(100vh - 1rem); overflow-y: auto; }
+.finder-menu { z-index: 80; min-width: 13.5rem; }
 
 /* The trash: the kit's rows, flush as the files are; its verbs take the time's place under the pointer. */
 .finder-trash { display: flex; flex-direction: column; min-height: 0; }

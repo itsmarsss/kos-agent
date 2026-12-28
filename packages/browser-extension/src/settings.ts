@@ -99,6 +99,15 @@ export const DEFAULTS: ExtensionSettings = {
   theme: "dashboard",
 };
 
+/** Where the owner's pause of KOS in this Chrome is kept: apart from the settings, so no change to those is a way round it. */
+export const PAUSED_KEY = "pausedHere";
+
+/** Whether KOS is paused in this Chrome, from what was stored: never kept (a fresh install, or one from before the pause) or turned off is not; anything that cannot be read as off is. */
+export const readPaused = (stored: unknown): boolean => stored !== undefined && stored !== false;
+
+/** What the side panel says when words heard while paused did not go. */
+export const PAUSED_NOT_SENT = "KOS is paused in this Chrome, so that was not sent.";
+
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const oneOf = (choices: readonly number[], v: unknown, fallback: number): number => (typeof v === "number" && choices.includes(v) ? v : fallback);
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULTS, afterAllowed, afterEndSaid, asksAfterStop, readStops, grantCovers, originOf, readChosen, readSettings, storedOf, withGrant, withoutGrant } from "./settings.js";
+import { DEFAULTS, afterAllowed, afterEndSaid, asksAfterStop, readStops, grantCovers, originOf, readChosen, readPaused, readSettings, storedOf, withGrant, withoutGrant } from "./settings.js";
 
 describe("settings defaults and what is stored", () => {
   it("gives an owner who never chose the shared defaults", () => {
@@ -123,5 +123,16 @@ describe("standing grants for sites", () => {
     expect(readStops({ stoppedAt: { dev_a: 10, dev_b: "soon", dev_c: Number.NaN }, saidAt: { dev_a: 4 }, more: 1 })).toEqual({ stoppedAt: { dev_a: 10 }, saidAt: { dev_a: 4 } });
     expect(readStops(undefined)).toEqual({ stoppedAt: {}, saidAt: {} });
     expect(readStops([1])).toEqual({ stoppedAt: {}, saidAt: {} });
+  });
+});
+
+describe("the pause in this Chrome", () => {
+  it("is off in a Chrome that never had it, and once it is ended", () => {
+    expect(readPaused(undefined)).toBe(false);
+    expect(readPaused(false)).toBe(false);
+  });
+
+  it("is on when stored so, and when what is stored cannot be read", () => {
+    for (const stored of [true, null, 0, "", "false", {}, []]) expect(readPaused(stored)).toBe(true);
   });
 });

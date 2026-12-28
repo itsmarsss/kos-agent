@@ -152,6 +152,22 @@ struct HiddenAppsTests {
     #expect(keeper.problem == nil)
   }
 
+  @Test("a removed KOS's grants go, and the owner is told when the store will not let go of them")
+  func dropsGrants() {
+    let kept = Kept()
+    kept.item = Self.before
+    var keeper = kept.keeper()
+    #expect(!keeper.rules.grants.grants.isEmpty)
+    kept.refuses = true
+    var dropped = keeper.dropGrants(of: "dev_home")
+    #expect(!dropped && !keeper.rules.grants.grants.isEmpty)
+    #expect(keeper.problem?.contains("removed KOS's grants") == true)
+    kept.refuses = false
+    dropped = keeper.dropGrants(of: "dev_home")
+    #expect(dropped && keeper.rules.grants.grants.isEmpty && keeper.problem == nil)
+    #expect(OwnerRules.read(kept.item).grants.grants.isEmpty)
+  }
+
   @Test("a store that refuses to be read is never written, though it would take a write")
   func neverOverRefused() {
     var saved = 0
@@ -171,6 +187,28 @@ struct HiddenAppsTests {
     keeper.keep()
     #expect(kept.item != nil && kept.preference == nil)
     #expect(kept.keeper().hiddenApps == HiddenApps.standard + ["com.apple.mail"])
+  }
+
+  @Test("a paired Mac with no rules comes up paused at every launch until the owner ends it, and then no more")
+  func missingRules() {
+    let kept = Kept()
+    #expect(kept.keeper().rules.paused)
+    #expect(kept.keeper().rules.paused && kept.saves == 0)
+    var keeper = kept.keeper()
+    let ended = keeper.change { $0.paused = false }
+    #expect(ended && !keeper.rules.paused)
+    for _ in 0..<3 { #expect(!kept.keeper().rules.paused) }
+    // Taken away after all that, they pause it again.
+    kept.item = nil
+    #expect(kept.keeper().rules.paused)
+  }
+
+  @Test("rules written before the first pairing is kept are there at the next launch, not paused")
+  func beforeTheFirstPairing() {
+    let kept = Kept()
+    var keeper = kept.keeper(paired: false)
+    keeper.keep()
+    #expect(!kept.keeper(paired: true).rules.paused)
   }
 
   @Test("compare whatever the case, and are listed once")

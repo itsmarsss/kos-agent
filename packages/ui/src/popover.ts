@@ -20,12 +20,17 @@ export interface Placement {
 
 /**
  * Put the menu under its button, or above it when there is more room there.
+ * `wanted` is how tall it would be: with that much on neither side, it goes
+ * over the button, up to the window's own height, rather than scroll sooner.
  * Measured against the viewport because the menu is positioned fixed.
  */
-export function place(button: DOMRect): Placement {
+export function place(button: DOMRect, wanted = 0): Placement {
   const below = window.innerHeight - button.bottom - MARGIN;
   const above = button.top - MARGIN;
-  const openUp = below < 180 && above > below;
+  const openUp = (below < 180 || wanted > below - 6) && above > below;
+  const room = Math.max(140, (openUp ? above : below) - 6);
+  const most = window.innerHeight - 2 * MARGIN;
+  const over = wanted > room ? window.innerHeight - MARGIN - Math.min(wanted, most) : undefined;
   const left = Math.max(
     MARGIN,
     Math.min(button.left, window.innerWidth - button.width - MARGIN),
@@ -33,10 +38,10 @@ export function place(button: DOMRect): Placement {
   return {
     left,
     ...(openUp
-      ? { bottom: window.innerHeight - button.top + 6 }
-      : { top: button.bottom + 6 }),
+      ? { bottom: over ?? window.innerHeight - button.top + 6 }
+      : { top: over ?? button.bottom + 6 }),
     minWidth: button.width,
-    maxHeight: Math.max(140, (openUp ? above : below) - 6),
+    maxHeight: over === undefined ? room : most,
   };
 }
 
