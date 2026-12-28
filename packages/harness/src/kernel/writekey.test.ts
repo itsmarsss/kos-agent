@@ -140,6 +140,11 @@ describe("this boot's write key", () => {
     expect((await setAuto({ "x-kos-token": "secret" }, chat.id)).status).toBe(200);
   });
 
+  it("signs every answer as KOS's, which no gateway in front of it does", async () => {
+    await start();
+    for (const path of ["/api/status", "/api/none", "/none", "/api/message/standing?mid=m1"]) expect((await fetch(`${base}${path}`)).headers.get("x-kos"), path).toBe("1");
+  });
+
   it("answers only to its own names and to addresses, on every route", async () => {
     await start(undefined, { hostNames: ["kos.example.com"] });
     const as = (host: string): Promise<number> =>

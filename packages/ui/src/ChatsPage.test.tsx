@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api, HttpError, UnreadError, type AgentInfo, type ChatEvent, type Conversation } from "./api.js";
-import { chatKept } from "./chatkept.js";
+import { chatHand, chatKept } from "./chatkept.js";
 import { chatDrafts, chatFiles, lapse, chatLapsed, chatPage, chatRowWords, chatSecrets, ChatsPage, chatUnsent } from "./ChatsPage.js";
 import { clearToasts, ToastHost } from "@kos/kit";
 import { type HadMessage, MESSAGE_WORDS } from "@kos/shared";
@@ -484,6 +484,27 @@ describe("a message whose answer the line lost", () => {
     expect(threadHas("water the beds")).toBe(1);
   });
 
+  it("goes from the thread where another KOS answers, and what is being typed stays", async () => {
+    page();
+    await say("water the beds");
+    await lose();
+    expect([await screen.findByText("Not sent"), chatHand.typing()]).toEqual([expect.anything(), false]);
+    fireEvent.change(await box(), { target: { value: "feed the cat" } });
+    act(() => chatHand.drop());
+    expect([threadHas("water the beds"), screen.queryByRole("button", { name: "Retry" }), (await box()).value, chatHand.typing()]).toEqual([0, null, "feed the cat", true]);
+  });
+
+  it("says how it failed when it was sent again, not that the chat was not read after", async () => {
+    page();
+    await say("water the beds");
+    await lose();
+    vi.spyOn(api, "message").mockResolvedValue({ repeat: { standing: "failed", why: "The model is down." } } as never);
+    vi.spyOn(api, "conversation").mockRejectedValue(new Error("The disk is full."));
+    await press("Retry");
+    expect(await screen.findByText("The model is down.")).toBeTruthy();
+    expect(screen.queryByText("The disk is full.")).toBeNull();
+  });
+
   it("is given no verdict until KOS answers again, and then stands as sent where it has it", async () => {
     page();
     await say("water the beds");
@@ -613,7 +634,9 @@ describe("a message whose answer the line lost", () => {
     localStorage.setItem("kos.unsent", written);
     vi.spyOn(api, "status").mockResolvedValue({ id: "kos-2" } as never);
     await reload();
-    expect([(await box()).value, localStorage.getItem("kos.unsent")]).toEqual(["", null]);
+    // Its id is asked for twice.
+    await waitFor(() => expect(localStorage.getItem("kos.unsent")).toBeNull(), { timeout: 5_000 });
+    expect((await box()).value).toBe("");
   });
 
   it("is asked for again, as long as it takes, where KOS answers but does not say: a queued message runs once", async () => {

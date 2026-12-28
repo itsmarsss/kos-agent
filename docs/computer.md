@@ -1939,8 +1939,9 @@ message but the header's "Can't reach KOS". The dashboard, KOS for Mac and
 KOS for iPhone dim Stop then, unless a session of KOS's runs on that device,
 which the press ends there; Chrome keeps the press until its line is back.
 A proxy's 502 to 504, Cloudflare's 520 to 530, a tunnel's own 404 or a KOS
-still starting is a line that is out. Then KOS is asked by id, those its chat shows since too: a turn may have failed
-meanwhile. Only KOS's own list is a verdict: an error, a sign-in that ran
+still starting is a line that is out. KOS's own answers carry
+`x-kos`. Then KOS is asked by id, those its chat shows since too: a turn may
+have failed meanwhile. Only KOS's own list is a verdict: an error, a sign-in that ran
 out or a KOS still starting is asked again. One it has goes on; one that
 failed shows KOS's reason, with its chat's name where that is not in sight
 ("Garden: The model failed."); one it never had, or did not run (the kill
