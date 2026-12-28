@@ -91,12 +91,13 @@ struct RenderTests {
     try render("pairing") { PairingScreen(flow: PairingFlow(pairer: NetworkPairer()), problem: nil) }
   }
 
-  /// The tabs on a phone with a home button, at the screen's very end.
-  @Test func tabsOverNoHomeBar() throws {
+  /// The tabs over a home bar, and on a phone with a home button, at the screen's very end.
+  @Test func theTabs() throws {
     let phone = Phone.preview()
     conversation(phone)
+    try render("tabs", only: ["390"]) { Tabbed(badges: [.inbox: 2]) { ChatScreen(phone: phone) } }
     for theme in ["dark", "light"] {
-      try draw("tabs-home-button", phone: ("375", CGSize(width: 375, height: 667)), theme: theme, homeBar: false) { Tabbed { ChatScreen(phone: phone) } }
+      try draw("tabs-home-button", phone: ("375", CGSize(width: 375, height: 667)), theme: theme, homeBar: false) { Tabbed(badges: [.inbox: 2]) { ChatScreen(phone: phone) } }
     }
   }
 

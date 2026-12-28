@@ -52,7 +52,34 @@ struct TabBarTests {
       if inset > 0 { #expect(tab.maxY < Self.size.height - Self.homeBar) }
     }
     // All the rest is the page's.
-    #expect(abs(page - (Self.size.height - foot - 49)) < 0.5)
+    #expect(abs(page - (Self.size.height - foot - TabBar.top - TabBar.tab)) < 0.5)
+  }
+
+  /// How far under the line a tab's drawing begins, with `badges`.
+  private func ink(_ tab: PhoneTab, _ badges: [PhoneTab: Int] = [:]) throws -> CGFloat {
+    let host = NSHostingView(rootView: TabBar(selected: .chat, badges: badges) { _ in }.frame(width: Self.size.width))
+    host.frame = CGRect(origin: .zero, size: host.fittingSize)
+    host.layoutSubtreeIfNeeded()
+    let rep = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+    host.cacheDisplay(in: host.bounds, to: rep)
+    let scale = CGFloat(rep.pixelsWide) / Self.size.width
+    let wide = rep.pixelsWide / PhoneTab.allCases.count
+    let at = try #require(PhoneTab.allCases.firstIndex(of: tab)) * wide
+    let line = Int(scale.rounded(.up))
+    let ground = try #require(rep.colorAt(x: at + wide / 2, y: line + 1))
+    let row = (line..<rep.pixelsHigh).first { y in
+      (at + wide / 6..<at + wide * 5 / 6).contains { x in
+        guard let c = rep.colorAt(x: x, y: y) else { return false }
+        return abs(c.redComponent - ground.redComponent) + abs(c.greenComponent - ground.greenComponent) + abs(c.blueComponent - ground.blueComponent) > 0.15
+      }
+    }
+    return CGFloat(try #require(row) - line) / scale
+  }
+
+  @Test("the tallest symbol is as far under the line as the box is over it, and a count is clear of the line")
+  func theAirOverTheSymbols() throws {
+    #expect(abs(try ink(.chat) - TabBar.air) < 0.5)
+    #expect(try ink(.inbox, [.inbox: 2]) >= 4)
   }
 
   @Test("with no bar, as the keyboard is up, the page ends where the system says")

@@ -222,6 +222,13 @@ struct TabBar: View {
   /// at 13, and all of a tab's press ends 5 over it. The names, centred in the bar, end 10 over it.
   static let clear: CGFloat = 18
 
+  /// What stands between the message box, the line over the tabs, and the tallest symbol, as between the names and the
+  /// home bar.
+  static let air: CGFloat = 10
+  /// Of a tab, from the line down: what brings the tallest symbol `air` under it, and the symbol and name centred below.
+  static let top: CGFloat = 6
+  static let tab: CGFloat = 49
+
   /// The room under the bar, of the `inset` the system keeps: 34 upright and 21 on its side with a home bar, none on a phone with a home button.
   static func foot(of inset: CGFloat) -> CGFloat { min(inset, clear) }
 
@@ -249,7 +256,8 @@ struct TabBar: View {
             Text(tab.title).font(.system(size: 10.5, weight: .medium))
           }
           .foregroundStyle(on ? Theme.accent : Theme.muted)
-          .frame(maxWidth: .infinity, minHeight: 49)
+          .frame(maxWidth: .infinity, minHeight: Self.tab)
+          .padding(.top, Self.top)
           .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
