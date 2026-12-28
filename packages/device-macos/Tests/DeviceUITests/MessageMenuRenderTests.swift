@@ -84,9 +84,8 @@ struct MessageMenuRenderTests {
 
   @Test func nothingUnderAMessageAndTheRoomAfterTheOwnersWords() throws {
     let drawn = Self.drawn(Self.chat())
-    // The owner's words, 9 of the bubble's own air, 12, and the steps under them.
     let words = try #require(drawn.frames["What is still open for Friday?"]), steps = try #require(drawn.elements.first { $0.words.hasPrefix("3 steps") }?.frame)
-    #expect(abs(steps.minY - (words.maxY + 9 + MessageMenu.Look.after)) < 4, "\(words) \(steps)")
+    #expect(abs(steps.minY - words.maxY - MessageMenu.Look.after) < 1, "\(words) \(steps)")
   }
 
   /// VoiceOver has the menu's entries on the message itself.
@@ -95,5 +94,20 @@ struct MessageMenuRenderTests {
     let node = try #require(drawn.element(Self.last)?.node)
     let actions = (node.value(forKey: "accessibilityCustomActions") as? [NSAccessibilityCustomAction] ?? []).map(\.name)
     #expect(actions == ["Copy", "Edit", "Retry"])
+  }
+
+  @Test func escapeStopsAnEditAndGivesTheDraftBack() async throws {
+    let model = Self.chat()
+    model.draft = "Water the basil"
+    let drawn = Self.drawn(model)
+    model.edit(try Self.item(Self.last, model))
+    await drawn.until { drawn.element("Editing") != nil }
+    let escape = try #require(
+      NSEvent.keyEvent(
+        with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: drawn.window.windowNumber, context: nil, characters: "\u{1b}",
+        charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53))
+    drawn.window.sendEvent(escape)
+    await drawn.until { model.editing == nil }
+    #expect(model.editing == nil && model.draft == "Water the basil")
   }
 }

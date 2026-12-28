@@ -73,12 +73,25 @@ extension EnvironmentValues {
   }
 }
 
+/// The menu's entries as VoiceOver's actions, which it names from the last given.
+private struct SpokenActs: ViewModifier {
+  let entries: [MessageMenu.Entry]
+  let take: (MessageMenu.Entry) -> Void
+
+  func body(content: Content) -> some View {
+    content.accessibilityActions { ForEach(entries.reversed(), id: \.self) { entry in Button(entry.word) { take(entry) } } }
+  }
+}
+
 private struct MarkedMenu: ViewModifier {
   let acts: MessageActs
   let side: MenuSide
   @State private var hovered = false
   @State private var open = false
   @State private var copied = false
+  /// What is left of the bubble in the thread, and what the mark takes of it with the time.
+  @State private var room: CGFloat = .infinity
+  @State private var wide: CGFloat = 0
   /// Opened from the keyboard, which goes back to the mark when nothing was taken.
   @State private var keyed = false
   @State private var took = false
@@ -88,11 +101,14 @@ private struct MarkedMenu: ViewModifier {
   private typealias Look = MessageMenu.Look
   private var shown: Bool { hovered || open || focused || copied }
   private var copies: Bool { acts.entries == [.copy] }
+  /// The time is beside Copy, and not in what the mark says of itself.
+  private var fits: Bool { side == .under || room >= wide + Look.Mark.gap + Look.Mark.time }
 
   func body(content: Content) -> some View {
     content
-      .accessibilityActions { ForEach(acts.entries, id: \.self) { entry in Button(entry.word) { acts.take(entry) } } }
+      .modifier(SpokenActs(entries: acts.entries, take: acts.take))
       .overlay(alignment: .bottomLeading) { placed.opacity(shown ? 1 : 0).allowsHitTesting(shown).animation(Theme.hover, value: shown).accessibilityHidden(true) }
+      .onGeometryChange(for: CGFloat.self) { $0.frame(in: .scrollView).minX } action: { room = $0 }
       // The pointer is on the message all the way to its mark.
       .padding(reach)
       .contentShape(Rectangle())
@@ -125,10 +141,11 @@ private struct MarkedMenu: ViewModifier {
     case .beside:
       HStack(spacing: Look.Mark.time) {
         // A menu has the time at its head.
-        if copies { time }
+        if copies { time.opacity(fits ? 1 : 0) }
         mark
       }
       .fixedSize()
+      .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { wide = $0 }
       .frame(width: 0, alignment: .trailing)
       .offset(x: -Look.Mark.gap, y: -5)
     case .under:
@@ -147,7 +164,7 @@ private struct MarkedMenu: ViewModifier {
 
   @ViewBuilder private var mark: some View {
     if copies {
-      IconButton(symbol: copied ? "checkmark" : "doc.on.doc", label: copied ? MessageMenu.Words.copied : MessageMenu.Words.copy) {
+      IconButton(symbol: copied ? "checkmark" : "doc.on.doc", label: copied ? MessageMenu.Words.copied : MessageMenu.Words.copy, help: fits ? nil : acts.clock) {
         acts.take(.copy)
         copied = true
       }
@@ -191,7 +208,7 @@ private struct HeldMenu<S: InsettableShape>: ViewModifier {
           }
         }
       }
-      .accessibilityActions { ForEach(acts.entries, id: \.self) { entry in Button(entry.word) { take(entry) } } }
+      .modifier(SpokenActs(entries: acts.entries, take: take))
       .sheet(isPresented: $selecting) { SelectText(words: acts.words) }
   }
 

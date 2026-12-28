@@ -152,13 +152,13 @@ struct PhoneTests {
     #expect(chat.draft == "water the basil" && rig.phone.tray.files.isEmpty)
     chat.draft = "water the mint"
     chat.sendDraft()
-    let sent = try #require(rig.line.last("chat.rewind"))
+    let sent = try #require(rig.line.last("chat.rewind")), mid = try #require(sent["mid"] as? String)
     #expect(sent["line"] as? Int == 3 && sent["at"] as? Double == 1_795_000_000_000 && sent["text"] as? String == "water the mint" && sent["chat"] as? String == "phone:owner")
     // The draft's own files are back with it, and went nowhere.
     #expect(rig.phone.tray.files.map(\.name) == ["list.txt"] && !rig.line.events.contains("chat.attach"))
     try await until("the wait for KOS to take the words") { rig.sleeps.pending == [.seconds(12)] }
     rig.sleeps.fire()
-    try await until("KOS asked") { rig.line.last("chat.standing")?["mids"] as? [String] == [sent["mid"] as? String] }
+    try await until("KOS asked") { rig.line.last("chat.standing")?["mids"] as? [String] == [mid] }
   }
 
   @Test func wordsKOSNeverTakesComeBackToTheBox() async throws {

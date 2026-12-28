@@ -158,7 +158,8 @@ public struct ChatView: View {
         .padding(.horizontal, 16)
         // Under the app card the card's gap is the thread's; with none, the thread's own top.
         .padding(.top, hasCard ? Self.threadTop - Self.threadGap : Self.threadTop)
-        .padding(.bottom, 8)
+        // The last answer's Copy hangs under it, clear of the box.
+        .padding(.bottom, 14)
         .textSelection(.enabled)
         .tellsPlace(to: end)
       }

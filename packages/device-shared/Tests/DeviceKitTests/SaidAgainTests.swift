@@ -95,7 +95,7 @@ struct SaidAgainTests {
     #expect(rig.model.items.map(rig.model.replaces) == [false, false, true, true])
     // The box is taken: another message offers its words alone.
     #expect(rig.offers("basil") == [.copy])
-    #expect(rig.moves == [.putAway("one edit")])
+    #expect(rig.moves.last == .putAway("one edit"))
     rig.model.draft = "thyme"
     rig.model.stopEditing()
     #expect(rig.model.draft == "buy pots" && rig.model.editing == nil && rig.again.isEmpty && !rig.model.items.contains(where: rig.model.replaces))

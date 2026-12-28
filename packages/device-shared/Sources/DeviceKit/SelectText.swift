@@ -65,7 +65,11 @@ extension ChatBlock {
   static func plain(_ text: String) -> String { blocks(text).map { $0.plain }.joined(separator: "\n\n") }
 
   private var plain: String {
-    let inline = { (text: String) in String(chatInline(text).characters) }
+    // The slivers at the ends of a code chip are drawn, not said.
+    let inline = { (text: String) in
+      let words = chatInline(text)
+      return words.runs.filter { $0.swiftUI.backgroundColor == nil || words[$0.range].characters.elementsEqual("\u{2009}") == false }.map { String(words[$0.range].characters) }.joined()
+    }
     switch self {
     case .paragraph(let text), .heading(_, let text), .small(let text), .quote(let text): return inline(text)
     case .code(let code): return code
