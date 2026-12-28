@@ -120,8 +120,8 @@ public struct RowText: View {
   private let setting: Bool
 
   /// `size` is the title's; `cut` is where a title too long for the row is cut (the middle, for an address).
-  /// `setting` sets a setting's words as the popup's `.setting .line-text--wrap`: the title at the control size,
-  /// both lines on the body's 1.4 leading rather than the system's tighter one.
+  /// `setting` sets a setting's words as the web kit's SettingRow: the title at the control size, regular, as macOS
+  /// thickens its strokes to the web's medium; both lines on the body's 1.4 leading rather than the system's tighter one.
   public init(_ title: String, _ detail: String? = nil, size: KOSType = .dense, titleLines: Int? = nil, detailLines: Int? = nil, cut: Text.TruncationMode = .tail, setting: Bool = false) {
     self.title = title
     self.detail = detail
@@ -134,7 +134,7 @@ public struct RowText: View {
 
   public var body: some View {
     VStack(alignment: .leading, spacing: 2) {
-      Text(title).font(.kos(size, .semibold)).foregroundStyle(Theme.text).lineLimit(titleLines).truncationMode(cut)
+      Text(title).font(.kos(size, setting ? .regular : .semibold)).foregroundStyle(Theme.text).lineLimit(titleLines).truncationMode(cut)
         .modifier(Leading(size: size.rawValue, on: setting))
       if let detail {
         Text(detail).font(.kos(.small)).foregroundStyle(Theme.muted).lineLimit(detailLines)
@@ -156,14 +156,14 @@ public struct RowText: View {
   }
 }
 
-/// A setting that is on or off: what it is, what it does now, and its switch.
+/// A setting that is on or off: what it is, what it does now where the name does not say, and its switch.
 public struct SwitchRow: View {
   private let title: String
-  private let detail: String
+  private let detail: String?
   private let isOn: Bool
   private let set: (Bool) -> Void
 
-  public init(_ title: String, _ detail: String, isOn: Bool, set: @escaping (Bool) -> Void) {
+  public init(_ title: String, _ detail: String? = nil, isOn: Bool, set: @escaping (Bool) -> Void) {
     self.title = title
     self.detail = detail
     self.isOn = isOn
@@ -171,10 +171,10 @@ public struct SwitchRow: View {
   }
 
   public var body: some View {
-    HStack(alignment: .top, spacing: 12) {
+    HStack(spacing: 12) {
       RowText(title, detail, setting: true)
       Spacer(minLength: 8)
-      KOSSwitch(isOn: isOn, set: set)
+      KOSSwitch(isOn: isOn, set: set).accessibilityLabel(title)
     }
   }
 }
@@ -709,7 +709,19 @@ public struct MenuRow<Content: View>: View {
 
 /// A state in a word, coloured by what it means.
 public struct Pill: View {
-  public enum Tone { case ok, warn, danger, accent, muted }
+  public enum Tone: String, Sendable {
+    case ok, warn, danger, accent, muted
+
+    public var colour: Color {
+      switch self {
+      case .ok: Theme.ok
+      case .warn: Theme.warn
+      case .danger: Theme.danger
+      case .accent: Theme.accent
+      case .muted: Theme.muted
+      }
+    }
+  }
 
   private let text: String
   private let tone: Tone
@@ -721,25 +733,15 @@ public struct Pill: View {
     self.dot = dot
   }
 
-  private var colour: Color {
-    switch tone {
-    case .ok: return Theme.ok
-    case .warn: return Theme.warn
-    case .danger: return Theme.danger
-    case .accent: return Theme.accent
-    case .muted: return Theme.muted
-    }
-  }
-
   public var body: some View {
     HStack(spacing: 5) {
-      if dot { Dot(colour) }
+      if dot { Dot(tone.colour) }
       Text(text).font(.kos(.tiny, .medium)).lineLimit(1)
     }
-    .foregroundStyle(colour)
+    .foregroundStyle(tone.colour)
     .padding(.horizontal, 8)
     .padding(.vertical, 3)
-    .background(colour.opacity(Theme.tint), in: Capsule())
+    .background(tone.colour.opacity(Theme.tint), in: Capsule())
     .fixedSize()
   }
 }
@@ -1205,6 +1207,12 @@ public func minutesWords(_ minutes: Int) -> String {
   return rest == 0 ? "\(hours) h" : "\(hours) h \(rest)"
 }
 
+/// The time a session has left, as KOS for Chrome says it: "12 min left".
+public func minutesLeft(until: Date, now: Date) -> String {
+  let minutes = Int((until.timeIntervalSince(now) / 60).rounded(.up))
+  return minutes <= 1 ? "under a minute left" : "\(minutesWords(minutes)) left"
+}
+
 /// How long KOS has been at it, as the web kit's formatElapsed says it: "45s", "3m 20s", "1h 4m".
 public func elapsedWords(_ seconds: TimeInterval) -> String {
   let total = max(0, Int(seconds.rounded()))
@@ -1243,8 +1251,9 @@ public struct KOSField: View {
   private let lines: ClosedRange<Int>?
   private let keys: FocusState<Bool>.Binding?
   @FocusState private var own: Bool
+  @Environment(\.isEnabled) private var enabled
 
-  /// `keys`: whether it has the keys, for one that gives them to it.
+  /// `keys`: whether it has the keys, for one that gives them to it. Disabled, its words are there to read.
   public init(
     _ label: String?, placeholder: String, text: Binding<String>, mono: Bool = false, secure: Bool = false, lines: ClosedRange<Int>? = nil,
     keys: FocusState<Bool>.Binding? = nil
@@ -1274,7 +1283,7 @@ public struct KOSField: View {
         .focused(keys ?? $own)
         .textFieldStyle(.plain)
         .font(.kos(.dense, design: mono ? .monospaced : .default))
-        .foregroundStyle(Theme.text)
+        .foregroundStyle(enabled ? Theme.text : Theme.muted)
         .overlay(alignment: lines == nil ? .leading : .topLeading) {
           if text.isEmpty {
             Text(placeholder).font(.kos(.dense, design: mono ? .monospaced : .default)).foregroundStyle(Theme.faint).allowsHitTesting(false)

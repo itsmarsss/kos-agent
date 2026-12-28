@@ -16,6 +16,8 @@ struct MenuCard: Identifiable {
   let above: Bool
   let width: CGFloat?
   let snug: Bool
+  /// Its trailing edge on the opener's, not its leading one.
+  let trailing: Bool
   let close: () -> Void
   let content: AnyView
 }
@@ -29,27 +31,47 @@ extension View {
   /// A menu opened from this view, `above` it where there is room or else under it; as wide as what it holds unless
   /// told. It shows whole where the window has the height, over this view if it must; past that it is to scroll.
   /// `snug` is a few verbs on one line each, drawn as the dashboard's menus are: as wide as its words, however narrow.
+  /// `trailing` lines it up with this view's trailing edge, for one at the end of a row.
   /// `label` is what VoiceOver calls it.
   public func menuCard<Content: View>(
-    _ label: String, isOpen: Binding<Bool>, above: Bool = false, width: CGFloat? = nil, snug: Bool = false, @ViewBuilder content: () -> Content
+    _ label: String, isOpen: Binding<Bool>, above: Bool = false, width: CGFloat? = nil, snug: Bool = false, trailing: Bool = false,
+    @ViewBuilder content: () -> Content
   ) -> some View {
     let content = AnyView(content())
     return transformAnchorPreference(key: MenuCards.self, value: .bounds) { cards, anchor in
       if isOpen.wrappedValue {
-        cards.append(MenuCard(id: label, anchor: anchor, above: above, width: width, snug: snug, close: { isOpen.wrappedValue = false }, content: content))
+        cards.append(MenuCard(id: label, anchor: anchor, above: above, width: width, snug: snug, trailing: trailing, close: { isOpen.wrappedValue = false }, content: content))
       }
     }
   }
 
   /// One of a list to choose, the chosen one checked, in place of the system's pull-down.
   public func menu<Value: Hashable>(
-    _ label: String, isOpen: Binding<Bool>, above: Bool = false, options: [MenuOption<Value>], selected: Value?, choose: @escaping (Value) -> Void
+    _ label: String, isOpen: Binding<Bool>, above: Bool = false, trailing: Bool = false, options: [MenuOption<Value>], selected: Value?,
+    choose: @escaping (Value) -> Void
   ) -> some View {
-    menuCard(label, isOpen: isOpen, above: above) {
+    menuCard(label, isOpen: isOpen, above: above, trailing: trailing) {
       MenuList(options: options, selected: selected) { value in
         isOpen.wrappedValue = false
         if let value { choose(value) }
       }
+    }
+  }
+
+  /// What may be done with something, from the button at the end of its row, as the web kit's Menu: whose it is over the
+  /// lines, and a check before each that is on.
+  public func actions<Value: Hashable>(
+    _ label: String, isOpen: Binding<Bool>, head: String, options: [MenuOption<Value>], on: Value?, choose: @escaping (Value) -> Void
+  ) -> some View {
+    menuCard(label, isOpen: isOpen, snug: true, trailing: true) {
+      MenuList(options: options, selected: on, does: true) { value in
+        isOpen.wrappedValue = false
+        if let value { choose(value) }
+      } head: {
+        Text(head).font(.kos(.control)).foregroundStyle(Theme.muted).lineLimit(1).truncationMode(.middle)
+          .padding(.horizontal, 8).padding(.vertical, ChatHead.Look.Menu.head)
+      }
+      .frame(maxWidth: 320)
     }
   }
 
@@ -93,7 +115,7 @@ private struct MenuCardHost: ViewModifier {
               .transition(.identity)
           }
           ForEach(cards) { card in
-            MenuCardPlace(anchor: box[card.anchor], above: card.above, width: card.width, narrowest: card.snug ? 0 : MenuCardPlace.narrowest) {
+            MenuCardPlace(anchor: box[card.anchor], above: card.above, width: card.width, trailing: card.trailing, narrowest: card.snug ? 0 : MenuCardPlace.narrowest) {
               Self.chrome(card).modifier(OverOpener(opener: box[card.anchor], in: Self.space))
             }
               // Gone at once: still on its way out, it would be the one a quick press brings back, without the keyboard.
@@ -149,6 +171,7 @@ struct MenuCardPlace: Layout {
   let anchor: CGRect
   let above: Bool
   let width: CGFloat?
+  var trailing = false
   var narrowest = Self.narrowest
 
   /// Between the card and what opened it, and between it and the window's edges.
@@ -158,14 +181,14 @@ struct MenuCardPlace: Layout {
   static let narrowest: CGFloat = 200
 
   /// The card's frame in a window of `size`, for content that would like to be `wanted`.
-  static func frame(_ wanted: CGSize, against anchor: CGRect, above: Bool, in size: CGSize) -> CGRect {
+  static func frame(_ wanted: CGSize, against anchor: CGRect, above: Bool, trailing: Bool = false, in size: CGSize) -> CGRect {
     let over = anchor.minY - gap - margin
     let under = size.height - anchor.maxY - gap - margin
     let first = above ? over : under
     let up = wanted.height <= first || first >= (above ? under : over) ? above : !above
     let height = max(0, min(wanted.height, size.height - margin * 2))
     let width = min(wanted.width, size.width - margin * 2)
-    let x = max(margin, min(anchor.minX, size.width - margin - width))
+    let x = max(margin, min(trailing ? anchor.maxX - width : anchor.minX, size.width - margin - width))
     let y = up ? max(margin, anchor.minY - gap - height) : min(anchor.maxY + gap, size.height - margin - height)
     return CGRect(x: x, y: y, width: width, height: height)
   }
@@ -178,7 +201,7 @@ struct MenuCardPlace: Layout {
     guard let card = subviews.first else { return }
     let wide = min(width ?? max(min(anchor.width, narrowest), card.sizeThatFits(.unspecified).width), bounds.width - Self.margin * 2)
     let wanted = CGSize(width: wide, height: card.sizeThatFits(ProposedViewSize(width: wide, height: nil)).height)
-    let frame = Self.frame(wanted, against: anchor, above: above, in: bounds.size)
+    let frame = Self.frame(wanted, against: anchor, above: above, trailing: trailing, in: bounds.size)
     card.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY), proposal: ProposedViewSize(frame.size))
   }
 }
@@ -191,8 +214,14 @@ public struct MenuOption<Value: Hashable>: Equatable {
   public let note: String?
   /// What types it, at the line's end.
   public let keys: String?
+  /// It takes something away.
+  public let danger: Bool
+  /// A line over it: where one group of lines ends and the next begins.
+  public let divided: Bool
 
-  public init(_ value: Value, _ label: String, note: String? = nil, keys: String? = nil) {
+  public init(_ value: Value, _ label: String, note: String? = nil, keys: String? = nil, danger: Bool = false, divided: Bool = false) {
+    self.danger = danger
+    self.divided = divided
     self.keys = keys
     self.value = value
     self.label = label
@@ -221,6 +250,8 @@ struct MenuList<Value: Hashable, Head: View>: View {
   /// What the lines choose, to VoiceOver, where the head has choices of its own.
   private let named: String?
   private let height: CGFloat
+  /// The lines are things to do, not one to choose: the check leads, and the first is lit.
+  private let does: Bool
   @State private var walk: MenuWalk
   /// When a key last moved the light, for the lines to follow.
   @State private var keyed = Date.distantPast
@@ -229,7 +260,11 @@ struct MenuList<Value: Hashable, Head: View>: View {
   @FocusState private var focused: Bool
   @AccessibilityFocusState private var spoken: Int?
 
-  init(options: [MenuOption<Value>], selected: Value?, named: String? = nil, height: CGFloat = MenuLine.height, scrolls: Bool = true, done: @escaping (Value?) -> Void, @ViewBuilder head: () -> Head) {
+  init(
+    options: [MenuOption<Value>], selected: Value?, named: String? = nil, height: CGFloat = MenuLine.height, scrolls: Bool = true, does: Bool = false,
+    done: @escaping (Value?) -> Void, @ViewBuilder head: () -> Head
+  ) {
+    self.does = does
     self.options = options
     self.selected = selected
     self.done = done
@@ -237,13 +272,13 @@ struct MenuList<Value: Hashable, Head: View>: View {
     self.height = height
     self.scrolls = scrolls
     self.head = head()
-    _walk = State(initialValue: MenuWalk(labels: options.map(\.label), lit: options.firstIndex { $0.value == selected }))
+    _walk = State(initialValue: MenuWalk(labels: options.map(\.label), lit: options.firstIndex { $0.value == selected } ?? (does ? 0 : nil)))
   }
 
   var body: some View {
     ScrollViewReader { reader in
       Group { if scrolls { scrolled } else { lines } }
-      .padding(.horizontal, Self.inset)
+      .padding(.horizontal, inset)
       // The chosen line in the middle, or under a head no further from it than it must be.
       .onAppear { if let lit = walk.lit { reader.scrollTo(Self.id(lit), anchor: Head.self == EmptyView.self ? .center : nil) } }
       // For the keys alone: lit by the pointer, a line is under it already.
@@ -273,8 +308,8 @@ struct MenuList<Value: Hashable, Head: View>: View {
   private var scrolled: some View {
     ViewThatFits(in: .vertical) {
       lines
-      lines.padding(.bottom, -Self.inset)
-      MenuScroll(row: height + Self.gap, edge: Self.inset) { lines }
+      lines.padding(.bottom, -inset)
+      MenuScroll(row: height + Self.gap, edge: inset) { lines }
     }
   }
 
@@ -283,17 +318,20 @@ struct MenuList<Value: Hashable, Head: View>: View {
       head
       if let named { choices.accessibilityElement(children: .contain).accessibilityLabel(named) } else { choices }
     }
-    .padding(.vertical, Self.inset)
+    .padding(.vertical, inset)
   }
 
   private var choices: some View {
     VStack(alignment: .leading, spacing: Self.gap) {
-      ForEach(Array(options.enumerated()), id: \.offset) { i, option in line(i, option) }
+      ForEach(Array(options.enumerated()), id: \.offset) { i, option in
+        if option.divided { Hairline().padding(.horizontal, 6).padding(.vertical, 2).accessibilityHidden(true) }
+        line(i, option)
+      }
     }
   }
 
   /// The air round the lines.
-  private static var inset: CGFloat { 5 }
+  private var inset: CGFloat { does ? ChatHead.Look.Menu.pad : 5 }
   private static var gap: CGFloat { 1 }
 
   /// A line's place to scroll to.
@@ -301,18 +339,18 @@ struct MenuList<Value: Hashable, Head: View>: View {
 
   private func line(_ i: Int, _ option: MenuOption<Value>) -> some View {
     MenuRow(lit: .clear, height: height, action: { done(option.value) }) { _ in
-      HStack(spacing: 12) {
+      HStack(spacing: does ? 8 : 12) {
+        if does { check(option).frame(width: 14) }
         HStack(spacing: 6) {
-          Text(option.label).lineLimit(1).truncationMode(.middle).layoutPriority(1)
+          Text(option.label).foregroundStyle(option.danger ? Theme.danger : Theme.text).lineLimit(1).truncationMode(.middle).layoutPriority(1)
           if let note = option.note { Text(note).foregroundStyle(Theme.muted).lineLimit(1).truncationMode(.middle) }
         }
         .font(.kos(.control))
         Spacer(minLength: 0)
         if let keys = option.keys {
           Text(keys).font(.kos(.control)).foregroundStyle(Theme.muted).accessibilityHidden(true)
-        } else {
-          Image(systemName: "checkmark").font(.kos(.tiny, .semibold)).foregroundStyle(Theme.accent).opacity(option.value == selected ? 1 : 0)
-            .accessibilityHidden(true)
+        } else if !does {
+          check(option)
         }
       }
     }
@@ -327,6 +365,11 @@ struct MenuList<Value: Hashable, Head: View>: View {
     .fadesWhole()
     // Scrolled to with a line's room each side of it, so it comes to rest clear of the fades.
     .background { Color.clear.frame(height: height * 3).id(Self.id(i)) }
+  }
+
+  private func check(_ option: MenuOption<Value>) -> some View {
+    Image(systemName: "checkmark").font(.kos(.tiny, .semibold)).foregroundStyle(Theme.accent).opacity(option.value == selected ? 1 : 0)
+      .accessibilityHidden(true)
   }
 }
 

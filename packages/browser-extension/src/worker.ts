@@ -15,7 +15,7 @@ import { CURSOR } from "./cursorlook.js";
 import { installOverlay, type OverlayState, type PointHow } from "./overlay.js";
 import { readPage } from "./page.js";
 import { aimOf, middleOf } from "./pointer.js";
-import { adding, movedTo, readPairings, removing, replacedBy, shownOf, type Paired } from "./pairings.js";
+import { adding, asksAfter, movedTo, readPairings, removing, replacedBy, shownOf, type Paired } from "./pairings.js";
 import { CallError, PROTOCOL, fromBase64, toBase64 } from "./protocol.js";
 import { changesPage, checkCommand, checkFrameCommand, forwarded, isInput, isKosPage, isWebPage, isWebUrl, OVERLAY_WORLD as WORLD, withoutFieldText, Worlds, releaseOf } from "./relay.js";
 import { HandFrames } from "./handframes.js";
@@ -1983,8 +1983,8 @@ async function pair(given: Pairing, name: string): Promise<void> {
   if (body["protocol"] !== PROTOCOL || typeof body["device"] !== "string" || typeof body["hostKey"] !== "string") throw new Error("KOS answered in a way this extension does not understand; update it");
   const next: Paired = { url, device: body["device"], hostKey: body["hostKey"], name };
   const replaced = replacedBy(next, pairings);
-  // Nobody sits at the cloud browser's screen to answer an ask there, so a first pairing leaves sessions to KOS's approvals.
-  const keep = replaced[0] ? asksFirst(settings, replaced[0].device) : !cloud;
+  // Nobody sits at the cloud browser's screen to answer an ask there, and its address is KOS's own forward: a KOS new to it leaves sessions to KOS's approvals.
+  const keep = asksAfter(next, replaced, (id) => asksFirst(settings, id), !cloud);
   // That KOS made a new device for this pairing; the old one goes from its list, and its key with it, before the new key is kept:
   // a KOS that gave the same id again must not lose the key just kept for it.
   for (const old of replaced) {
@@ -2030,6 +2030,12 @@ async function changeAddress(id: string, address: string, trial: AbortController
   trials.get(id)?.abort("Another address was tried after it.");
   trials.set(id, trial);
   const at = (url: string): void => void (pairings = pairings.map((p) => (p.device === id ? { ...p, url } : p)));
+  /** Unpaired meanwhile: KOS may have let the old line go for the trial's, so it hears it there, once that is proved. */
+  const gone = (): boolean => unpairing.has(id) || !pairingOf(id);
+  const still = (url: string): void => {
+    if (gone()) throw new Error("Unpaired meanwhile.");
+    if (pairingOf(id)?.url !== url) throw new Error("That pairing changed meanwhile.");
+  };
   /** The line it is tried on. */
   const on: { link?: Link } = {};
   try {
@@ -2038,20 +2044,18 @@ async function changeAddress(id: string, address: string, trial: AbortController
     over();
     await proved(next, keys, signal, (link) => void (on.link = link));
     over();
-    if (pairingOf(id)?.url !== from) throw new Error("That pairing changed meanwhile.");
+    still(from);
     at(next.url);
     await savePairings().catch((err: unknown) => {
       at(from);
       throw err;
     });
-    if (pairingOf(id)?.url !== next.url) throw new Error("That pairing changed meanwhile.");
+    still(next.url);
   } catch (err) {
-    // Unpaired while it was tried: KOS may have let the old line go for this one, so it hears it here.
-    const gone = unpairing.has(id) || !pairingOf(id);
-    if (gone) on.link?.unpair();
+    if (gone()) on.link?.unpair();
     else on.link?.stop();
     // KOS lets one line of a device's go for another, and may say so to the old one only later: one that got as far as KOS puts it back on.
-    if (!gone && on.link?.reached && !held.has(id)) links.get(id)?.backOn();
+    if (!gone() && on.link?.reached && !held.has(id)) links.get(id)?.backOn();
     throw err;
   } finally {
     if (trials.get(id) === trial) trials.delete(id);
@@ -2130,7 +2134,6 @@ async function forgetLine(id: string, say: boolean): Promise<void> {
 async function unpair(id: string): Promise<void> {
   const p = pairingOf(id);
   unpairing.add(id);
-  trials.get(id)?.abort("Unpaired meanwhile.");
   try {
     await forgetLine(id, true);
     pairings = removing(id, pairings);
@@ -2665,17 +2668,19 @@ function ownPage(sender: chrome.runtime.MessageSender | undefined): boolean {
   return sender?.id === chrome.runtime.id && (sender.url ?? "").startsWith(chrome.runtime.getURL(""));
 }
 
-/** An address the owner typed in the popup, tried for as long as its form is there: Cancel, or the popup shut, lets go of the port. */
+/** An address the owner typed in the popup, tried for as long as its form is there: Cancel, or the popup shut, lets go of the port. Unpaired, the form goes with its card: that is no Cancel, and the trial goes on, so that KOS can be told on it. */
 function addressFrom(port: chrome.runtime.Port): void {
   const trial = new AbortController();
   let there = true;
+  let id = "";
   port.onDisconnect.addListener(() => {
     there = false;
-    trial.abort("Cancelled.");
+    if (!unpairing.has(id) && pairingOf(id)) trial.abort("Cancelled.");
   });
   port.onMessage.addListener((message: Record<string, unknown>) => {
+    id = str(message["id"]);
     void ready
-      .then(() => changeAddress(str(message["id"]), str(message["address"]), trial))
+      .then(() => changeAddress(id, str(message["address"]), trial))
       .then(() => ({ ok: true, value: popupState() }), (err: unknown) => ({ ok: false, error: err instanceof Error ? err.message : String(err) }))
       .then((answer) => there && port.postMessage(answer));
   });
