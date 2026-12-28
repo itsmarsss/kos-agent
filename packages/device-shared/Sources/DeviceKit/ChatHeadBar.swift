@@ -240,7 +240,9 @@ public struct ChatHeadButton: View {
       Image(systemName: symbol)
         .font(.kos(.title))
         .foregroundStyle(!enabled ? Theme.faint : hovering ? (final ? Theme.danger : Theme.text) : Theme.muted)
-        .frame(width: ChatHead.Look.tap, height: ChatHead.Look.tap)
+        // Grown by large text past what is pressed, it keeps its air, and so the bar's margin.
+        .padding(.horizontal, 12)
+        .frame(minWidth: ChatHead.Look.tap, minHeight: ChatHead.Look.tap)
         .contentShape(Rectangle())
     }
     .buttonStyle(.plain)
