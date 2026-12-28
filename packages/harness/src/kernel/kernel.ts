@@ -20,6 +20,7 @@ import type { Connections, ConnectionsOptions } from "../connections/manager.js"
 import { ACCOUNTS_GATE_TOOL, CONNECTIONS_FAMILY } from "../connections/module.js";
 import { connectionsNote } from "../connections/reach.js";
 import { chatsReachNote } from "./reach.js";
+import { archiveQuickChats } from "./quickchats.js";
 import { type Calendar, CALENDAR_FAMILY, CALENDAR_READ_TOOL, reachFilter, scheduleNote } from "../calendar/index.js";
 import type { PermissionContext } from "../ops/permissions.js";
 import { FrameStore } from "../ops/frames.js";
@@ -976,6 +977,7 @@ export class Kernel {
     this.expirySweep = setInterval(() => {
       this.sweepExpiredApprovals();
       this.sweepUndo();
+      this.sweepQuickChats();
     }, IDLE_SWEEP_MS);
     this.expirySweep.unref?.();
     this.secrets = args.secrets;
@@ -1393,6 +1395,9 @@ export class Kernel {
     const userId = opts.userId ?? this.profile.ownerId;
     const sessionId = opts.sessionId ?? noChatId(userId);
     this.assertChat(sessionId, opts);
+    // Written in, a chat KOS made for a quick question is in the list again: the owner's from here, or after a guest's words still KOS's.
+    if (opts.guest || opts.guested) this.conversations.askQuick(sessionId);
+    else if (!opts.from && opts.origin !== "system") this.takeUpQuick(sessionId);
     /*
      * A secret's value pasted into a message is masked before anything keeps
      * it, sends it to a model or shows it back: the stored words, the model
@@ -3352,6 +3357,8 @@ export class Kernel {
     // Judged here, not in the dispatch, so the refusal is the tool's answer
     // rather than a note that arrives after the turn has moved on.
     this.trailTo(target.id, input.from);
+    // What is handed on is kept there for the owner to pick up.
+    if (!guest) this.takeUpQuick(target.id);
     const source = input.from ? this.conversations.get(input.from) : undefined;
     const ask = input.ask?.trim();
     const text = [
@@ -4078,11 +4085,19 @@ export class Kernel {
 
   /** Carry out the owner's decision on a queued action. Every surface comes through here. */
   async approve(id: number, decidedBy: string | undefined, options: DecisionOptions): Promise<DecisionResult> {
-    return this.decisions.approve(id, decidedBy, options);
+    return this.takenUpBy(id, () => this.decisions.approve(id, decidedBy, options));
   }
 
   async deny(id: number, decidedBy: string | undefined, place: DecisionPlace): Promise<DecisionResult> {
-    return this.decisions.deny(id, decidedBy, place);
+    return this.takenUpBy(id, () => this.decisions.deny(id, decidedBy, place));
+  }
+
+  /** The owner's yes or no to an ask is the owner in the chat that asked, as a press of its buttons is. */
+  private async takenUpBy(id: number, decide: () => Promise<DecisionResult>): Promise<DecisionResult> {
+    const asked = this.approvals.get(id)?.conversationId;
+    const decided = await decide();
+    if (decided.ok && asked) this.takeUpQuick(asked);
+    return decided;
   }
 
   async dispatchTo(
@@ -4111,6 +4126,7 @@ export class Kernel {
     const byOwner = as.attended && as.owner;
     const from: MessageFrom | undefined = sender ? { kind: "chat", id: sender, name: this.nameOf(sender), ...(byOwner ? { owner: true as const } : {}) } : undefined;
     const trail = this.trailTo(conversationId, sender);
+    this.conversations.askQuick(conversationId);
     // A sub-agent is never granted the chats tools, so a dispatched turn
     // cannot dispatch again and there is no recursion to bound. A project's
     // own orchestrator is the exception: handed its goal by KOS it is still
@@ -4455,6 +4471,7 @@ export class Kernel {
         if (!found) return { reply: `No chat matches “${command.target}”. \`/agents\` lists them.` };
         if (found.id === conversationId) return { reply: "That is this chat. Just say it." };
         if (this.killSwitch.halted) return { reply: "KOS is halted; nothing is dispatched until it resumes." };
+        if (owner) this.takeUpQuick(found.id);
         // Attended only when the owner typed it: a guest's dispatch is nobody's to answer for.
         void this.dispatchTo(found.id, command.task, conversationId, { attended: owner, owner }).catch((err: unknown) => {
           console.error(`dispatch to ${found.id}: ${err instanceof Error ? err.message : String(err)}`);
@@ -6109,6 +6126,7 @@ export class Kernel {
         home: this.fileHome(download.conversationId).folder,
       });
       if (download.conversationId) {
+        this.conversations.keep(download.conversationId);
         this.progress.emit({ kind: "note", conversationId: download.conversationId, text: `Downloaded ${fileRef(settled.path)}` });
       }
     } catch (err) {
@@ -6185,6 +6203,27 @@ export class Kernel {
       this.facts.sweep(now - FORGET_HOLD_MS, (evidence) => this.events.redact(evidence));
     } catch (err) {
       console.warn("[kernel] could not sweep held forgets:", err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  /** The owner is in a chat KOS made for a quick question: theirs from here, and out of the archive. */
+  takeUpQuick(id: string): void {
+    if (this.conversations.get(id)?.quick) this.conversations.setArchived(id, false);
+  }
+
+  /** Archive KOS's own quick chats a day after their last answer; see quickchats.ts. */
+  sweepQuickChats(now = Date.now()): string[] {
+    try {
+      const asking = new Set(this.approvals.pending().map((a) => a.conversationId));
+      const busy = (id: string): boolean => this.working.has(id) || this.stops.has(id) || this.approvedRuns.has(id) || asking.has(id) || this.queue.depthOf(id) > 0 || this.pending.forConversation(id).length > 0;
+      const said = (id: string): ModelMessage[] => [...this.sessions.earlier(id).flatMap((e) => e.messages), ...this.sessions.get(id)];
+      const archived = archiveQuickChats({ conversations: this.conversations, audit: this.audit, ownerId: this.profile.ownerId, busy, said, saysReadOnly: (tool) => this.registry.saysReadOnly(tool) }, now);
+      // Whoever shows the list hears that it changed.
+      for (const id of archived) this.progress.emit({ kind: "archived", conversationId: id });
+      return archived;
+    } catch (err) {
+      console.warn("[kernel] could not archive quick chats:", err instanceof Error ? err.message : String(err));
+      return [];
     }
   }
 
@@ -7546,6 +7585,8 @@ export class Kernel {
       target = this.forkOf(source, opts.forkTitle || `${source.title} (fork)`).id;
     }
     this.sessions.set(target, history.slice(0, at));
+    // Asked again by the owner, in a chat that is then theirs.
+    if (opts.owner === true) this.takeUpQuick(target);
 
     // Work a guest's turn passed on stays under their room, whoever sends it again; new words are the sender's own.
     const guested = opts.text === undefined ? original?.origin?.guested : undefined;

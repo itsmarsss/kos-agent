@@ -110,6 +110,16 @@ describe("ConversationStore", () => {
     expect(new ConversationStore(ws.db, () => clock).get(made.id)?.settingsVersion).toBe(1);
   });
 
+  it("gives a workspace from before quick chats were marked the column, and takes none of its chats for one", () => {
+    const made = store.create({ userId: "owner", title: "Old", brief: "Count." });
+    ws.db.exec(`ALTER TABLE conversations DROP COLUMN quick`);
+    const upgraded = new ConversationStore(ws.db, () => clock);
+    expect(upgraded.get(made.id)).toMatchObject({ title: "Old", brief: "Count.", quick: false });
+    expect(upgraded.quickSince("owner", clock)).toEqual([]);
+    const quick = upgraded.create({ userId: "owner", title: "New", quick: true });
+    expect(new ConversationStore(ws.db, () => clock).quickSince("owner", clock).map((c) => c.id)).toEqual([quick.id]);
+  });
+
   it("moves a chat's settings version on every write to its name, brief or scope, and on no other", () => {
     const id = store.create({ userId: "owner" }).id;
     const version = (): number => store.get(id)!.settingsVersion;

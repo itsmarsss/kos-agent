@@ -71,6 +71,12 @@ export interface Conversation {
    * so a sheet left open never writes over what another surface set since.
    */
   settingsVersion: number;
+  /**
+   * Made by KOS itself for a quick question, and taken up by nobody since:
+   * archived a day after its last answer (quickchats.ts), and brought back
+   * when KOS asks it more. Whatever the owner does to it makes it theirs.
+   */
+  quick: boolean;
 }
 
 export type TitledBy = "owner" | "kos";
@@ -113,6 +119,7 @@ interface Row {
   read_at?: number | null;
   titled_by?: string | null;
   settings_version?: number | null;
+  quick?: number | null;
 }
 
 function toConversation(row: Row): Conversation {
@@ -131,6 +138,7 @@ function toConversation(row: Row): Conversation {
     readAt: row.read_at ?? null,
     titledBy: row.titled_by === "owner" || row.titled_by === "kos" ? row.titled_by : null,
     settingsVersion: row.settings_version ?? 0,
+    quick: row.quick === 1,
   };
 }
 
@@ -181,6 +189,8 @@ export interface CreateConversationInput {
   channel?: string;
   /** Explicit id; otherwise one is derived from the clock and a counter. */
   id?: string;
+  /** Made by KOS for a quick question; see Conversation.quick. */
+  quick?: boolean;
 }
 
 /**
@@ -348,11 +358,13 @@ export class ConversationStore {
     this.db.prepare(`UPDATE conversations SET title = ? WHERE title = 'New conversation' AND titled_by IS NOT 'owner'`).run(UNNAMED);
     // Every chat starts at 0: nothing was written over a count before there was one.
     if (!has("settings_version")) this.db.exec(`ALTER TABLE conversations ADD COLUMN settings_version INTEGER NOT NULL DEFAULT 0`);
+    // A chat from before the mark is never taken for one of KOS's own quick ones.
+    if (!has("quick")) this.db.exec(`ALTER TABLE conversations ADD COLUMN quick INTEGER NOT NULL DEFAULT 0`);
   }
 
   /** A setting of the chat kept outside its row (its mode, its model) was written: the count moves as for one kept here. */
   bumpSettings(id: string): void {
-    this.db.prepare(`UPDATE conversations SET settings_version = settings_version + 1 WHERE id = ?`).run(id);
+    this.db.prepare(`UPDATE conversations SET settings_version = settings_version + 1, quick = 0 WHERE id = ?`).run(id);
   }
 
   /** Several writes as one: all of them, or on a throw none. */
@@ -397,16 +409,18 @@ export class ConversationStore {
       readAt: null,
       titledBy: null,
       settingsVersion: 0,
+      quick: input.quick ?? false,
     };
     const { readAt: _unread, titledBy: _untitled, settingsVersion: _unwritten, ...columns } = row;
     const inserted = this.db
       .prepare(
-        `INSERT INTO conversations (id, user_id, title, channel, created_at, updated_at, archived, brief, tool_allow, project_slug, role)
-         VALUES (@id, @userId, @title, @channel, @createdAt, @updatedAt, 0, @brief, @toolAllow, @projectSlug, @role)
+        `INSERT INTO conversations (id, user_id, title, channel, created_at, updated_at, archived, brief, tool_allow, project_slug, role, quick)
+         VALUES (@id, @userId, @title, @channel, @createdAt, @updatedAt, 0, @brief, @toolAllow, @projectSlug, @role, @quick)
          ON CONFLICT(id) DO NOTHING`,
       )
       .run({
         ...columns,
+        quick: row.quick ? 1 : 0,
         toolAllow: row.toolAllow === null ? null : JSON.stringify(row.toolAllow),
       });
     if (inserted.changes > 0) for (const listener of this.createdListeners) listener(id);
@@ -434,7 +448,7 @@ export class ConversationStore {
 
   /** Give a conversation (or replace) its standing brief. */
   setBrief(id: string, brief: string): Conversation | undefined {
-    this.db.prepare(`UPDATE conversations SET brief = ?, updated_at = ?, settings_version = settings_version + 1 WHERE id = ?`).run(brief.trim() || null, this.now(), id);
+    this.db.prepare(`UPDATE conversations SET brief = ?, updated_at = ?, settings_version = settings_version + 1, quick = 0 WHERE id = ?`).run(brief.trim() || null, this.now(), id);
     return this.get(id);
   }
 
@@ -444,8 +458,8 @@ export class ConversationStore {
     if (clean === "") return this.get(id);
     const was = this.get(id)?.title;
     this.db
-      .prepare(`UPDATE conversations SET title = ?, titled_by = ?, updated_at = ?, settings_version = settings_version + 1 WHERE id = ?`)
-      .run(clean, by, this.now(), id);
+      .prepare(`UPDATE conversations SET title = ?, titled_by = ?, updated_at = ?, settings_version = settings_version + 1, quick = quick AND ? WHERE id = ?`)
+      .run(clean, by, this.now(), by === "kos" ? 1 : 0, id);
     const now = this.get(id);
     this.renamed(id, was, now?.title);
     return now;
@@ -485,7 +499,7 @@ export class ConversationStore {
       config.toolAllow === undefined ? current.toolAllow : config.toolAllow;
     this.db
       .prepare(
-        `UPDATE conversations SET brief = ?, tool_allow = ?, updated_at = ?, settings_version = settings_version + 1 WHERE id = ?`,
+        `UPDATE conversations SET brief = ?, tool_allow = ?, updated_at = ?, settings_version = settings_version + 1, quick = 0 WHERE id = ?`,
       )
       .run(brief, allow === null ? null : JSON.stringify(allow), this.now(), id);
     return this.get(id);
@@ -494,16 +508,38 @@ export class ConversationStore {
   /** Put a conversation under a project, or take it out of one. */
   moveToProject(id: string, projectSlug: string | null): Conversation | undefined {
     this.db
-      .prepare(`UPDATE conversations SET project_slug = ?, updated_at = ? WHERE id = ?`)
+      .prepare(`UPDATE conversations SET project_slug = ?, updated_at = ?, quick = 0 WHERE id = ?`)
       .run(projectSlug, this.now(), id);
     return this.get(id);
   }
 
+  /** Archived, or taken out of the archive, by someone's choice: it stays so. */
   setArchived(id: string, archived: boolean): Conversation | undefined {
     this.db
-      .prepare(`UPDATE conversations SET archived = ?, updated_at = ? WHERE id = ?`)
+      .prepare(`UPDATE conversations SET archived = ?, updated_at = ?, quick = 0 WHERE id = ?`)
       .run(archived ? 1 : 0, this.now(), id);
     return this.get(id);
+  }
+
+  /** KOS's own quick chats still in the list and last active by then, oldest first. */
+  quickSince(userId: string, by: number): Conversation[] {
+    const rows = this.db.prepare(`SELECT * FROM conversations WHERE user_id = ? AND quick = 1 AND archived = 0 AND updated_at <= ? ORDER BY updated_at`).all(userId, by) as Row[];
+    return rows.map(toConversation);
+  }
+
+  /** Put one of KOS's quick chats away; when it was last active stays as it was. */
+  archiveQuick(id: string): boolean {
+    return this.db.prepare(`UPDATE conversations SET archived = 1 WHERE id = ? AND quick = 1 AND archived = 0`).run(id).changes > 0;
+  }
+
+  /** One of KOS's quick chats is asked more, by KOS or a guest: in the list again, its day started over. */
+  askQuick(id: string): void {
+    this.db.prepare(`UPDATE conversations SET archived = 0, updated_at = ? WHERE id = ? AND quick = 1`).run(this.now(), id);
+  }
+
+  /** A chat to be kept: no longer one KOS puts away. */
+  keep(id: string): void {
+    this.db.prepare(`UPDATE conversations SET quick = 0 WHERE id = ?`).run(id);
   }
 
   /**
@@ -582,5 +618,7 @@ export class ConversationStore {
          ON CONFLICT(channel, user_id) DO UPDATE SET conversation_id = excluded.conversation_id`,
       )
       .run(channel, userId, conversationId);
+    // A surface pointed at it is somewhere the owner talks.
+    this.keep(conversationId);
   }
 }
