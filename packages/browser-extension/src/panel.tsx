@@ -1282,11 +1282,13 @@ function Thread({
     const i = chat.lines.findIndex((l, at) => (l.role === "you" || l.role === "kos") && idOf(l, at) === id);
     return i < 0 ? undefined : { line: chat.lines[i] as Said, i };
   };
+  /** Where what an edit in the box replaces begins. */
+  const from = replaces ? placeOf(chat.lines, replaces) : -1;
   const menus = useMessageMenu({
     of: (id) => {
       if (chat.sending.includes(id)) return menuOf({ role: "you", text: wordsOf(chat, id) }, waitsAs(id));
       const at = find(id);
-      return at && menuOf(at.line, standsAs(at.line, at.i));
+      return at && menuOf(at.line, { ...standsAs(at.line, at.i), replaced: from >= 0 && at.i >= from });
     },
     act: (id, entry) => {
       if (entry === "undo" || entry === "drop") return;
@@ -1349,7 +1351,6 @@ function Thread({
   // Worked out again only when a time changes, not on every step a turn tells.
   const timesKey = times.join(",");
   const marks = useMemo(() => timeMarks(times), [timesKey]);
-  const from = replaces ? placeOf(chat.lines, replaces) : -1;
   const marked = (id: string): Pick<LineProps, "id" | "ways" | "held" | "opened"> => ({ id, ways: menus.ways, held: menus.held === id, opened: menus.opened === id });
   chat.lines.forEach((line, i) => {
     faint = from >= 0 && i >= from;
@@ -1413,7 +1414,7 @@ function Thread({
 const enter = { initial: { opacity: 0, y: 8 }, animate: { opacity: 1, y: 0 }, exit: { opacity: 0 }, transition: spring };
 
 type Said = Extract<Line, { role: "you" | "kos" }>;
-type Stands = Pick<MenuMessage, "state" | "own">;
+type Stands = Pick<MenuMessage, "state" | "own" | "replaced">;
 const menuOf = ({ role, text, at }: Said, stands: Stands): MenuMessage => ({ ...stands, changed: false, words: text, of: turnWords(role, at, text).of, ...(at ? { at } : {}) });
 const faintAt = (faint: boolean): number => (faint ? MESSAGE_MENU_LOOK.replaced : 1);
 
@@ -1443,7 +1444,7 @@ const LineView = memo(function LineView({ line, waits, faint = false, id, ways, 
   const timed = reveal.shown ? " is-timed" : "";
   const { text } = line;
   const moves = { ...enter, animate: { opacity: faintAt(faint), y: 0 } };
-  const mark = line.role !== "note" && id !== undefined && ways && state && text ? <MessageMark id={id} message={menuOf(line, { state, own })} opened={opened} ways={ways} /> : null;
+  const mark = line.role !== "note" && id !== undefined && ways && state && text ? <MessageMark id={id} message={menuOf(line, { state, own, replaced: faint })} opened={opened} ways={ways} /> : null;
   const holds = line.role !== "note" && id !== undefined ? holdWords(id, line.role === "you" ? "owner" : "kos", held) : {};
   switch (line.role) {
     case "you":

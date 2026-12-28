@@ -69,6 +69,8 @@ export function heldItems(verbs: readonly (MenuItem | false | null | undefined)[
 const OWN_PRESS = ["a", "button", "input", "textarea", "select", "summary", "img", "video", "audio", "pre", "[role='button']", "[data-selecting]"].join();
 /** Words over this much of the window are held at the finger: hung from their box, the menu would be far from it. */
 const TALL = 0.5;
+/** How far the ground under KOS's words, lit while they are held, reaches past them (kit.css): the menu stands clear of that, as of a bubble. */
+const LIT = 7;
 
 interface Held {
   id: string;
@@ -123,8 +125,10 @@ export function useHeldMenu(of: (id: string) => HeldMenuOf | undefined): HeldMen
   const hangOf = (target: EventTarget | null): Held["hang"] => {
     const row = wordsAt(target);
     if (!row) return undefined;
-    const over = row.getBoundingClientRect();
-    return over.height > window.innerHeight * TALL ? undefined : { over, align: row.dataset["holdHang"] === "end" ? "end" : "start" };
+    const words = row.getBoundingClientRect();
+    if (words.height > window.innerHeight * TALL) return undefined;
+    if (row.dataset["holdHang"] === "end") return { over: words, align: "end" };
+    return { over: new DOMRect(words.x, words.y - LIT, words.width, words.height + 2 * LIT), align: "start" };
   };
   const placeOf = (target: EventTarget | null, finger: { x: number; y: number }): { x: number; y: number } => {
     const box = target instanceof Element ? target.closest("[data-hold-id][data-hold-under]")?.getBoundingClientRect() : undefined;

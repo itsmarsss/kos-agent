@@ -38,6 +38,8 @@ describe.skipIf(!READY)("a message's menu in the side panel", () => {
   const enter = (): Promise<unknown> => page(`void ${BOX}.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))`);
   const press = (selector: string): Promise<unknown> => page(`document.querySelector(${JSON.stringify(selector)}).click()`);
   const mark = (words: string): string => `.msg-mark[aria-label*="${words}"]`;
+  /** How far the open menu's nearer edge is from the mark's, and the room between them. */
+  const BY_MARK = (words: string): string => `(() => { const m = document.querySelector('.kos-menu').getBoundingClientRect(), b = document.querySelector(${JSON.stringify(mark(words))}).getBoundingClientRect(); return [Math.round(Math.min(Math.abs(m.right - b.right), Math.abs(m.left - b.left))), Math.round(m.top >= b.bottom ? m.top - b.bottom : b.top - m.bottom)]; })()`;
   const items = "[...document.querySelectorAll('.kos-menu [role=menuitem]')].map((el) => el.textContent)";
   const choose = async (words: string, entry: string): Promise<void> => {
     await press(mark(words));
@@ -80,7 +82,7 @@ describe.skipIf(!READY)("a message's menu in the side panel", () => {
     await press(mark("Which ships"));
     await becomes(items, ["Copy", "Edit", "Retry"]);
     expect(await page("document.querySelector('.kos-menu-head').textContent")).toMatch(/9:42/);
-    expect(await page("(() => { const m = document.querySelector('.kos-menu').getBoundingClientRect(); const b = [...document.querySelectorAll('.msg--you')].at(-1).getBoundingClientRect(); return [Math.round(m.right - b.right), m.top >= b.bottom || m.bottom <= b.top]; })()")).toEqual([0, true]);
+    expect(await page(BY_MARK("Which ships"))).toEqual([0, 6]);
     await shot("last");
     await press(mark("Compare these"));
     await becomes(items, ["Copy", "Edit in new chat"]);
@@ -88,6 +90,16 @@ describe.skipIf(!READY)("a message's menu in the side panel", () => {
     await becomes("!!document.querySelector('.kos-menu')", false);
     // A reply has Copy alone, and that is its mark.
     expect(await page("document.querySelector('.msg--kos .msg-mark').getAttribute('aria-haspopup')")).toBeNull();
+    // A long one's hangs by its mark too.
+    const long = "Which ships sooner, and would it still come in one box with the lid if I add the tray and the two small spoons to the same order today?";
+    await show({ messages: messages.map((m) => (m.line === 1 ? { ...m, text: long } : m)) });
+    await becomes(`!!document.querySelector(${JSON.stringify(mark("Which ships"))})`, true);
+    await press(mark("Which ships"));
+    await becomes(items, ["Copy", "Edit", "Retry"]);
+    await until(() => false, 300);
+    await shot("long");
+    expect(await page(BY_MARK("Which ships"))).toEqual([0, 6]);
+    await page("document.querySelector('.kos-menu').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))");
     // A KOS from before: Copy everywhere.
     await show({ rewind: undefined });
     await becomes("document.querySelectorAll('.msg-mark[aria-haspopup]').length", 0);
@@ -100,6 +112,8 @@ describe.skipIf(!READY)("a message's menu in the side panel", () => {
     await becomes(`${BOX}.value`, "Which ships sooner?");
     expect(await page(LINE)).toBe("Editing");
     await becomes(FAINT, 2);
+    // What is dimmed has no menu.
+    await becomes("document.querySelectorAll('.msg-mark').length", 2);
     await shot("editing");
     await press(".box-line-x");
     await becomes(`${BOX}.value`, "half a thought");

@@ -51,6 +51,9 @@ const choose = async (entry: string): Promise<void> => {
   await pass(300);
 };
 const bubble = (words: string): string => `[...document.querySelectorAll('.chats-thread .bubble')].find((el) => el.textContent.includes(${JSON.stringify(words)}))`;
+/** Where the open menu stands by a box: its near edges' distance and the room between them. */
+const byBox = (box: string, edge: "left" | "right"): Promise<[number, number]> => value(`(() => { const m = ${rect(".kos-menu")}, b = ${box}.getBoundingClientRect(); return [Math.round(m.${edge} - b.${edge}), Math.round(m.top >= b.bottom ? m.top - b.bottom : b.top - m.bottom)]; })()`);
+const markOf = (words: string): string => `document.querySelector(${JSON.stringify(mark(words))})`;
 /** The room between each message and the next. */
 const gaps = (): Promise<number[]> => value("(() => { const all = [...document.querySelectorAll('.chats-thread .turn')].map((el) => el.getBoundingClientRect()); return all.slice(1).map((r, i) => Math.round(r.top - all[i].bottom)); })()");
 
@@ -80,6 +83,7 @@ describe.skipIf(!CHROME)("a message's menu on the dashboard, in a real Chrome", 
     await until("!!document.querySelector('.kos-menu')");
     await pass(300);
     expect(await items()).toEqual(["Copy", "Edit", "Retry"]);
+    expect(await byBox(markOf("Which one would"), "right")).toEqual([0, 6]);
     await shot("last", 1280, 720);
     await key("Escape");
     await until("!document.querySelector('.kos-menu')");
@@ -108,6 +112,8 @@ describe.skipIf(!CHROME)("a message's menu on the dashboard, in a real Chrome", 
     expect([await text(), await value(LINE)]).toEqual(["Which one would you keep?", "Editing"]);
     await pass(300);
     expect(await value("[...document.querySelectorAll('.chats-thread .turn')].map((el) => Number(getComputedStyle(el).opacity))")).toEqual([1, 1, 1, 1, MESSAGE_MENU_LOOK.replaced, MESSAGE_MENU_LOOK.replaced]);
+    // What is dimmed has no menu; the rest keep theirs.
+    expect(await value("[...document.querySelectorAll('.chats-thread .turn')].map((el) => !!el.querySelector('.msg-mark'))")).toEqual([true, true, true, true, false, false]);
     await shot("editing", 1280, 720);
     await key("Escape");
     expect([await text(), await value(LINE)]).toEqual(["half a thought", ""]);
@@ -141,9 +147,36 @@ describe.skipIf(!CHROME)("a message's menu on the dashboard, in a real Chrome", 
     await until(`${LINE} === ''`);
     await hold(bubble("The taller one"));
     expect(await items()).toEqual(["Copy", "Select text"]);
+    // Clear of the ground that is lit under the words, as of a bubble.
+    expect((await byBox(bubble("The taller one"), "left"))[1]).toBe(7 + 6);
     await shot("reply", 390, 844, true);
     await choose("Select text");
     expect(await value("getSelection().toString()")).toContain("The taller one");
+  }, 60_000);
+
+  it("hangs by the mark of a long message, and by its bubble under a finger", async () => {
+    await open(1280, { also: "&menus=long" });
+    await press(mark("Which one would"));
+    await until("!!document.querySelector('.kos-menu')");
+    await pass(300);
+    expect(await byBox(markOf("Which one would"), "right")).toEqual([0, 6]);
+    await shot("long", 1280, 720);
+    await open(390, { height: 844, also: "&menus=long" });
+    await hold(bubble("Which one would"));
+    expect(await byBox(bubble("Which one would"), "right")).toEqual([0, 6]);
+    await shot("long", 390, 844, true);
+  }, 60_000);
+
+  it("drops a guest's message that waits", async () => {
+    await open(1280, { also: "&menus=theirs" });
+    await until(`!!document.querySelector('${mark("Could you order")}')`);
+    await press(mark("Could you order"));
+    await until("!!document.querySelector('.kos-menu')");
+    await pass(300);
+    expect(await items()).toEqual(["Copy", "Drop"]);
+    await shot("drop", 1280, 720);
+    await choose("Drop");
+    await until(`!${bubble("Could you order")}`);
   }, 60_000);
 
   it("takes a message that waits back into the box", async () => {

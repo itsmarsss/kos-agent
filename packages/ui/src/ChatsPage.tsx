@@ -14,7 +14,7 @@ import {
 import { createPortal } from "react-dom";
 
 import { AnimatePresence, LayoutGroup, m } from "motion/react";
-import { CHAT_HEAD_WORDS, DASHBOARD_SENDER, fileRef, type HadMessage, MESSAGE_MENU_WORDS, MESSAGE_WORDS, type MessageMenuEntry, type MessageMenuFor, ownLineState, ownWords, OTHER_WORDS, messageKey, newMessageId, type OwnerLine, ownMessageId, runningTail, secretsIn, stepMechanics, summarizeAction, timeMarks, TRUSTED_AGAIN, type UndoTurn, CHAT_ASKS, startsChat, CHAT_COMMANDS, chatAgeSaid } from "@kos/shared";
+import { CHAT_HEAD_WORDS, DASHBOARD_SENDER, fileRef, type HadMessage, MESSAGE_MENU_WORDS, MESSAGE_WORDS, type MessageMenuEntry, ownLineState, ownWords, OTHER_WORDS, messageKey, newMessageId, type OwnerLine, ownMessageId, runningTail, secretsIn, stepMechanics, summarizeAction, timeMarks, TRUSTED_AGAIN, type UndoTurn, CHAT_ASKS, startsChat, CHAT_COMMANDS, chatAgeSaid } from "@kos/shared";
 import { announce, backIn, type Draft, type Edit, type Edited, EMPTY_DRAFT, GivenBack, BoxLine, EditingLine, BrowserRecognizer, dictated, browserSpeech, ChatFlags, ChatHeadButton, COMPOSER_ROWS, type Crumb, fromFoot, GrowMore, heldItems, holdWords, HEARD_MARK_ID, type HeardMark, HoldMore, keptInChat, saidOfChat, KosLink, Menu, MenuFacts, type MenuItem, MessageBox, MessageMark, MessageWord, type MenuMessage, micAccess, NavIcon, NotFound, type OverflowItem, PageBar, type PageStatus, rise, showAt, showWaiting, toast, TranscriptLoading, Unconfirmed, QuoteLine, type Recognizer, turnWords, useAutoGrow, useBoxVoice, useEditing, useGrowing, useHeardBox, useMessageMenu, wordsIn, newDrafts, useHeldMenu, VoiceNote, useSheetDrag, useSheetMode, useStopping, Waiting } from "@kos/kit";
 import { keep, peek } from "./resource.js";
 import { voiceConsent } from "./voiceconsent.js";
@@ -929,6 +929,8 @@ export function ChatsPage({
   const edited = rewording && lineIn(lines, rewording.line);
   /** Said again in a copy of the chat: only the last of the owner's messages is changed where it is. */
   const anew = rewording !== undefined && (rewording.anew || edited !== lines.at(-1));
+  /** What sending the edit replaces starts here, and is dimmed. */
+  const replacedFrom = anew ? undefined : edited?.i;
   // The message changed or cut under its edit: what was typed is the box's own, never said over another message.
   const lineGone = rewording !== undefined && !edited && rewording.line.index >= cut.ownerAbove;
   useEffect(() => {
@@ -2022,17 +2024,18 @@ export function ChatsPage({
   /** What a message's menu knows it by: its id, or its place in the chat and when it was said. */
   const idOf = (e: Bubble, i: number): string => (e.role === "you" && e.mid !== undefined ? e.mid : `${e.role}:${cut.earlier - seeded.length + i}:${e.at ?? ""}`);
   /** What its menu holds. */
-  const standsAs = (e: Bubble, i: number): Omit<MessageMenuFor, "finger"> => {
-    if (e.role === "kos") return { state: "kos", own: false, changed: undoAt.has(i) };
+  const standsAs = (e: Bubble, i: number): Pick<MenuMessage, "state" | "own" | "changed" | "replaced"> => {
+    const replaced = replacedFrom !== undefined && i >= replacedFrom;
+    if (e.role === "kos") return { state: "kos", own: false, changed: undoAt.has(i), replaced };
     const line = lineAt.get(i);
     const state = e.unsent === "unsent" ? "unsent" : e.unsent ? "working" : ownLineState({ later: line !== lines.at(-1), busy: !settledHere || rewinding });
-    return { state, own: line !== undefined && ownWords(e.origin?.from), changed: false };
+    return { state, own: line !== undefined && ownWords(e.origin?.from), changed: false, replaced };
   };
   const messageOf = (id: string): MenuMessage | undefined => {
     const waits = pending.find((p) => `queued:${p.id}` === id);
     if (waits) return { state: "queued", own: waits.own === true, changed: false, drops: true, words: waits.text, of: turnWords("you", undefined, waits.text).of };
     const words = asides.find((a) => a.mid === id)?.text ?? (id === LIVE_SAID ? liveSaid : undefined);
-    if (words !== undefined) return { state: "working", own: false, changed: false, words, of: turnWords("you", undefined, words).of };
+    if (words !== undefined) return { state: "working", own: false, changed: false, replaced: id === LIVE_SAID && replacedFrom !== undefined, words, of: turnWords("you", undefined, words).of };
     const i = visible.findIndex((e, at) => e.kind === "message" && idOf(e, at) === id);
     const e = visible[i];
     return e?.kind === "message" ? { ...standsAs(e, i), words: e.text, of: turnWords(e.role, e.at, e.text).of, ...(e.at ? { at: e.at } : {}), down: reach.down } : undefined;
@@ -3102,7 +3105,7 @@ export function ChatsPage({
                     return (
                       <Fragment key={i}>
                         {/* Where this message starts, by its place in the transcript: what Back to the thread finds it again by (scrollmemory.ts). */}
-                        <span className={`thread-anchor${edited?.i === i && !anew ? " edit-from" : ""}`} data-anchor={i < seeded.length ? `seed:${i}` : `${at}${reached(e) ? "" : "+"}`} aria-hidden="true" />
+                        <span className={`thread-anchor${replacedFrom === i ? " edit-from" : ""}`} data-anchor={i < seeded.length ? `seed:${i}` : `${at}${reached(e) ? "" : "+"}`} aria-hidden="true" />
                         {mark && <TimeLine mark={mark} />}
                         {stretch ? (
                           // Read before the live view has the turn's steps, the newest of them are at work.

@@ -115,8 +115,10 @@ export function menuPlace(box: { width: number; height: number }, anchor: DOMRec
   const above = anchor.top - GAP - MARGIN;
   const down = side === "below" ? box.height <= below || below >= above : box.height > above && below > above;
   const top = down ? anchor.bottom + GAP : anchor.top - GAP - box.height;
-  const left = align === "end" ? anchor.right - box.width : anchor.left;
-  return { left: clamp(left, box.width, room.width), top: clamp(top, box.height, room.height), origin: `${down ? "top" : "bottom"} ${align === "end" ? "right" : "left"}` };
+  // From its other edge where it would leave the window by this one, and has the room.
+  const byEnd = align === "end" ? anchor.right - box.width >= MARGIN || anchor.left + box.width > room.width - MARGIN : anchor.left + box.width > room.width - MARGIN && anchor.right - box.width >= MARGIN;
+  const left = byEnd ? anchor.right - box.width : anchor.left;
+  return { left: clamp(left, box.width, room.width), top: clamp(top, box.height, room.height), origin: `${down ? "top" : "bottom"} ${byEnd ? "right" : "left"}` };
 }
 
 /**

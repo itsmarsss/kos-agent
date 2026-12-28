@@ -79,6 +79,7 @@ export const MessageTurn = memo(function MessageTurn({
   state,
   own = false,
   changed = false,
+  replaced = false,
   held = false,
   opened = false,
   ways,
@@ -95,6 +96,8 @@ export const MessageTurn = memo(function MessageTurn({
   state: MessageMenuState;
   own?: boolean;
   changed?: boolean;
+  /** An edit in the box stands to replace it. */
+  replaced?: boolean;
   /** A finger holds its menu open; its mark's is open. */
   held?: boolean;
   opened?: boolean;
@@ -123,7 +126,7 @@ export const MessageTurn = memo(function MessageTurn({
     </div>
   );
   const time = e.at ? <MessageTime at={e.at} /> : null;
-  const mark = e.text && e.role !== "system" ? <MessageMark id={id} message={{ state, own, changed, of: words.of }} opened={opened} ways={ways} /> : null;
+  const mark = e.text && e.role !== "system" ? <MessageMark id={id} message={{ state, own, changed, replaced, of: words.of }} opened={opened} ways={ways} /> : null;
   return (
     <Timed className={`turn turn--${e.role}`} label={words.label}>
       {bubble && e.role !== "kos" ? (

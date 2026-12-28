@@ -27,6 +27,8 @@ export interface MenuMessage extends Omit<MessageMenuFor, "finger"> {
   at?: number;
   /** KOS is out of reach: Retry waits for it. */
   down?: boolean;
+  /** An edit in the box stands to replace it: it has no menu meanwhile. */
+  replaced?: boolean;
 }
 
 /** What a mark does; one identity for the thread, so a message is drawn again only when it changes. */
@@ -81,9 +83,12 @@ function select(id: string): void {
 export function useMessageMenu(use: MessageMenuUse): MessageMenu {
   const now = useRef(use);
   now.current = use;
+  const menuOf = (id: string): MenuMessage | undefined => {
+    const message = use.of(id);
+    return message?.replaced ? undefined : message;
+  };
   const [open, setOpen] = useState<{ id: string; ticked: () => void } | null>(null);
   const mark = useRef<HTMLElement | null>(null);
-  const words = useRef<HTMLElement | null>(null);
   const narrow = useSheetMode();
   const ways = useMemo((): MessageMenuWays => {
     return {
@@ -99,7 +104,6 @@ export function useMessageMenu(use: MessageMenuUse): MessageMenu {
       },
       open: (id, el, ticked) => {
         mark.current = el;
-        words.current = wordsOf(id) ?? null;
         setOpen((was) => (was?.id === id ? null : { id, ticked }));
       },
     };
@@ -115,10 +119,10 @@ export function useMessageMenu(use: MessageMenuUse): MessageMenu {
   const headOf = (message: MenuMessage): { head?: string } => (message.at ? { head: clockWords(message.at) } : {});
   const labelOf = (message: MenuMessage): string => `${MESSAGE_MENU_WORDS.more} for ${message.of}`;
   const held = useHeldMenu((id) => {
-    const message = use.of(id);
+    const message = menuOf(id);
     return message && { label: labelOf(message), ...headOf(message), items: itemsOf(id, message, true, () => undefined) };
   });
-  const shown = open ? use.of(open.id) : undefined;
+  const shown = open ? menuOf(open.id) : undefined;
   /** Whose menu is drawn, while it fades too: the next message's is another, by its own words. */
   const whose = useRef<string | undefined>(undefined);
   if (open) whose.current = open.id;
@@ -141,7 +145,6 @@ export function useMessageMenu(use: MessageMenuUse): MessageMenu {
           onClose={() => setOpen(null)}
           label={shown ? labelOf(shown) : MESSAGE_MENU_WORDS.more}
           anchor={mark}
-          {...(kos ? {} : { clear: words })}
           align={kos ? "start" : "end"}
           // Beside KOS's words there is always room for the time; beside the owner's, not in a narrow thread.
           {...(shown && !kos && narrow ? headOf(shown) : {})}
@@ -157,13 +160,14 @@ export function useMessageMenu(use: MessageMenuUse): MessageMenu {
 const COPIED_MS = 1_200;
 
 /** The one mark beside a message under a pointer, and what a keyboard and a screen reader find of its menu. */
-export function MessageMark({ id, message, opened, ways }: { id: string; message: Omit<MenuMessage, "words">; opened: boolean; ways: MessageMenuWays }): ReactElement {
+export function MessageMark({ id, message, opened, ways }: { id: string; message: Omit<MenuMessage, "words">; opened: boolean; ways: MessageMenuWays }): ReactElement | null {
   const [copied, setCopied] = useState(0);
   useEffect(() => {
     if (!copied) return undefined;
     const timer = setTimeout(() => setCopied(0), COPIED_MS);
     return () => clearTimeout(timer);
   }, [copied]);
+  if (message.replaced) return null;
   const ticked = (): void => setCopied((n) => n + 1);
   const alone = messageMenu({ ...message, finger: false }).length === 1;
   const word = copied ? MESSAGE_MENU_WORDS.copied : alone ? MESSAGE_MENU_WORDS.copy : MESSAGE_MENU_WORDS.more;

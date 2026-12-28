@@ -759,6 +759,8 @@ order and sizes held to `menu` in `packages/shared/fixtures/chatpieces.json`.
   presses. Its rows are 44, words only.
 - **A pointer or a keyboard** finds one round ⋯ of 26 beside the message, on
   hover or by Tab: left of the owner's bubble, in the gap under KOS's words.
+  Its menu hangs from the ⋯ itself, edge on edge, 6 off, as a hold's does from
+  the bubble or the ground lit under KOS's words.
   Where Copy is all there is, the mark is Copy itself.
 - **What it holds.** The owner's last: Copy, Edit, Retry. An earlier one:
   Copy, Edit in new chat. Any while KOS works: Copy. Queued: Copy, Edit, or Copy, Drop. Not
@@ -766,7 +768,8 @@ order and sizes held to `menu` in `packages/shared/fixtures/chatpieces.json`.
   changed something, Undo changes…. A finger's has Select text after Copy.
 - **Edit is in the message box**, under one line, "Editing" or "Editing in a
   new chat", whose × (or Escape) puts everything back. The draft and files
-  there come back once it is sent or let go. What sending replaces is at 0.4.
+  there come back once it is sent or let go. What sending replaces is at 0.4
+  and has no menu.
   The message's own files go along, named in the box. A command is words.
 - **Edit and Retry replace the last exchange at most.** Anything earlier goes
   to a copy of the chat, and this one stays whole; so does the last once
