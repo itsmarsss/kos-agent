@@ -1,4 +1,4 @@
-import { useEffect, useRef, useSyncExternalStore, type FocusEvent, type ReactElement } from "react";
+import { useEffect, useLayoutEffect, useRef, useSyncExternalStore, type FocusEvent, type ReactElement } from "react";
 import { createPortal } from "react-dom";
 
 import { AnimatePresence, m, useDragControls, type PanInfo } from "motion/react";
@@ -325,6 +325,8 @@ function Card({ e }: { e: ToastEntry }): ReactElement {
   // Gone from the page, it may have taken the focus with it.
   useEffect(() => lost, []);
   const Mark = MARK[e.variant];
+  // Across a phone's top it slides the little way it stands under the head, as KOS for iPhone's does; in a corner it grows.
+  const away = globalThis.matchMedia?.("(max-width: 40rem)").matches ? { y: -8 } : { scale: 0.96 };
   const settle = (work?: () => void): void => {
     work?.();
     close(e.id, !work);
@@ -349,9 +351,9 @@ function Card({ e }: { e: ToastEntry }): ReactElement {
         ev.stopPropagation();
         settle();
       }}
-      initial={{ opacity: 0, scale: 0.96 }}
-      animate={{ opacity: 1, scale: 1 }}
-      exit={{ opacity: 0, scale: 0.96, transition: { duration: 0.15 } }}
+      initial={{ opacity: 0, ...away }}
+      animate={{ opacity: 1, scale: 1, y: 0 }}
+      exit={{ opacity: 0, ...away, transition: { duration: 0.15 } }}
       transition={spring}
     >
       <span className="kos-toast-mark" aria-hidden="true">
@@ -385,16 +387,20 @@ function Card({ e }: { e: ToastEntry }): ReactElement {
   );
 }
 
+/** The widest gap between a phone's head and a row of controls that belongs to it. */
+const ROW_GAP_PX = 16;
+
 /**
  * The one place toasts are drawn, mounted once by each app: bottom right at
  * a desk, lifted clear of anything matching `avoid` (the composer); full
- * width under the top bar on a phone (kit.css). Newest nearest the corner,
+ * width on a phone, 8 under what heads the page: whatever of `under` stands
+ * at its top, one row after the other (kit.css). Newest nearest the corner,
  * and first in the tab order. F8 takes the focus to the newest and, pressed
  * again, back where it came from, or to the first of `home` that is there
  * when that is gone; Escape puts the focused one away. Heard through the one
  * announcer, an error at once.
  */
-export function ToastHost({ avoid, home = "main" }: { avoid?: string; home?: string }): ReactElement {
+export function ToastHost({ avoid, under, home = "main" }: { avoid?: string; under?: string; home?: string }): ReactElement {
   const list = useSyncExternalStore(subscribe, snapshot, snapshot);
   const shown = list.slice(0, TOAST_MOST);
   const region = useRef<HTMLElement>(null);
@@ -426,6 +432,23 @@ export function ToastHost({ avoid, home = "main" }: { avoid?: string; home?: str
       cameFrom = null;
     };
   }, [home]);
+
+  // Under what heads the page: its head, whatever height that has, then each row of controls that follows it.
+  useLayoutEffect(() => {
+    const box = region.current;
+    if (!under || !any || !box) return;
+    let frame = 0;
+    let top = -1;
+    const look = (): void => {
+      const rows = [...document.querySelectorAll(under)].filter((el) => getComputedStyle(el).visibility !== "hidden").map((el) => el.getBoundingClientRect()).filter((r) => r.width && r.height && r.bottom > 0);
+      let foot = 0;
+      for (const r of rows.sort((a, b) => a.top - b.top)) if (r.top <= foot + ROW_GAP_PX) foot = Math.max(foot, r.bottom);
+      if (foot !== top) box.style.setProperty("--toast-top", `${(top = foot)}px`);
+      frame = requestAnimationFrame(look);
+    };
+    look();
+    return () => cancelAnimationFrame(frame);
+  }, [under, any]);
 
   // Clear of the composer: while toasts show, the stack sits above any `avoid` box under its corner.
   useEffect(() => {

@@ -23,7 +23,7 @@ const ENTRY = `
 import { createElement as h } from "react";
 import { createRoot } from "react-dom/client";
 import { LazyMotion, domMax } from "motion/react";
-import { Row } from "@kos/kit";
+import { clearToasts, Row, toast } from "@kos/kit";
 import { App } from "./App.js";
 import kitCss from "@kos/kit/kit.css";
 import barsCss from "@kos/kit/scrollbars.css";
@@ -45,6 +45,7 @@ window.fetch = async (input, init) => {
   const body = key in answers ? answers[key] : url.pathname in byPath ? byPath[url.pathname] : {};
   return new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
 };
+Object.assign(window, { toast, clearToasts });
 window.EventSource = class { close() {} addEventListener() {} };
 window.WebSocket = class { close() {} addEventListener() {} send() {} };
 createRoot(document.getElementById("root")).render(h(LazyMotion, { features: domMax, strict: true }, h(App)));

@@ -242,6 +242,12 @@ A toast with an action or a link stays at least 10 s. The variant is only an
 accent, the 3 px edge at its left and its mark, never a fill; the body is
 the panel with a strong hairline and the floating shadow, in both themes.
 
+On a phone a toast lies across the top, 8 under what heads the page: its
+bar, whatever height that has, and the row of controls under it (tabs, a
+filter, the bar of what is chosen), so it covers none of them. Over a sheet
+it is on the strip of page above that, and under the head again as the sheet
+starts to go.
+
 **Wording.** A short title in sentence case, a verb first and the thing
 named ("Moved notes.md to the Trash", "Could not export “Q4 brief”"). No
 full stop on a one-line title (the kit drops one), no em dashes, no

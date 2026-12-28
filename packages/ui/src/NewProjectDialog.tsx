@@ -1,10 +1,12 @@
-import { useState, type ReactElement } from "react";
+import { useEffect, useRef, useState, type ReactElement } from "react";
 
-import { checkName, kindWord, NAME_MAX } from "@kos/shared";
-import { Field, SheetFoot } from "@kos/kit";
+import { checkName, errorWords, kindWord, NAME_MAX } from "@kos/shared";
+import { Field, SheetFoot, toast } from "@kos/kit";
 
 import { fieldErrorOf } from "./api.js";
 import { Drawer } from "./Drawer.js";
+import { offOwnLayer } from "./navhistory.js";
+import { hrefFor } from "./routes.js";
 import { Select } from "./Select.js";
 import { isCoarse } from "./touch.js";
 
@@ -15,7 +17,8 @@ import { isCoarse } from "./touch.js";
  * One form for both places a project can be made from, the Projects page
  * and the Chats rail, so the two ask the same two questions and make the
  * same empty thing: a chat of its own, with nothing in it until the owner
- * or KOS puts something there.
+ * or KOS puts something there. It opens once made, unless the form was shut
+ * by then: the owner stays where they are, told of it with the way there.
  */
 
 /** The kinds a project usually is; anything else can be typed. */
@@ -26,7 +29,7 @@ const FORM_ID = "new-project-form";
 export interface NewProjectDialogProps {
   open: boolean;
   onClose: () => void;
-  onCreate: (input: { name: string; type: string }) => Promise<void>;
+  onCreate: (input: { name: string; type: string }) => Promise<{ name: string; slug: string }>;
   /** The projects' names, so a taken one is said as it is typed rather than on Create. */
   taken?: readonly string[];
 }
@@ -39,6 +42,9 @@ export function NewProjectDialog({ open, onClose, onCreate, taken = [] }: NewPro
   const [refused, setRefused] = useState<string | null>(null);
   // An empty name is said only once Create was tried: a fresh form is not an error.
   const [tried, setTried] = useState(false);
+  /** How often it was shut, or left with its page. */
+  const shuts = useRef(0);
+  useEffect(() => (open ? () => void shuts.current++ : undefined), [open]);
   const check = checkName(draft.name, { noun: "project", taken });
   const nameError = refused ?? (check && (check.problem !== "empty" || tried) ? check.message : null);
   const create = (): void => {
@@ -48,13 +54,20 @@ export function NewProjectDialog({ open, onClose, onCreate, taken = [] }: NewPro
     if (check || creating) return;
     setCreating(true);
     setError(null);
+    const then = shuts.current;
     void onCreate({ name, type })
-      .then(() => {
-        onClose();
+      .then((made) => {
         setDraft({ name: "", kind: "project", other: "" });
         setTried(false);
+        const href = hrefFor({ name: "project", slug: made.slug });
+        if (shuts.current !== then) return void toast.success(`Made ${made.name}`, { link: { label: "Open", href } });
+        toast.success(`Made ${made.name}`);
+        onClose();
+        // The form's own entry goes first: a step back off it that landed after the project would leave the project.
+        offOwnLayer(() => (window.location.hash = href));
       })
       .catch((err: unknown) => {
+        if (shuts.current !== then) return void toast.error(`Could not make “${name}”`, { description: errorWords(err) });
         const onName = fieldErrorOf(err, "name");
         if (onName) setRefused(onName);
         else setError(err instanceof Error ? err.message : String(err));

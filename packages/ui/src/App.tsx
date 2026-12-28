@@ -810,12 +810,11 @@ export function App(): React.ReactElement {
     const blob = id ? conversations.find((c) => c.id === id)?.blob : undefined;
     if (id && blob) replaceHash(hrefFor({ name: "blobs", blob, id }));
   }, [route, conversations]);
-  /** An empty project, from the Projects page or the Chats rail; it opens once made. */
-  const createProject = async ({ name, type }: { name: string; type: string }): Promise<void> => {
+  /** An empty project, from the Projects page or the Chats rail. */
+  const createProject = async ({ name, type }: { name: string; type: string }): Promise<{ name: string; slug: string }> => {
     const made = await api.createProject(name, type);
-    toast.success(`Made ${made.name}`);
     await refresh();
-    go({ name: "project", slug: made.slug });
+    return made;
   };
   /** Delete a project wherever it was asked from; a page that was showing it leaves it. */
   const deleteProject = async (slug: string): Promise<void> => {
@@ -879,7 +878,7 @@ export function App(): React.ReactElement {
       <main className="ops" tabIndex={-1} data-focus-home aria-label={pageName(route, named)}>
         <HostBanner reach={reach} />
         <Announcer />
-        <ToastHost avoid=".composer-box" home=".composer-box textarea, main" />
+        <ToastHost avoid=".composer-box" under=".phonebar, .page-bar, .chat-head, .page-tabs, .list-filter-bar, .list-bulk, .pane-head" home=".composer-box textarea, main" />
         {/* Keyed on what it shows, and still keyed on it while it shuts, so
             the drawer leaves with what it held rather than vanishing. */}
           <Inspector

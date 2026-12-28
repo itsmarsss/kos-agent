@@ -30,7 +30,7 @@ import { byAttention, groupChats, isBusy, placeOf, projectSummary } from "./chat
 import { AgentPanel, type BlobControls } from "./AgentPanel.js";
 import { ConfirmButton } from "./kit.js";
 import { Gutter } from "./Gutter.js";
-import { NewProjectDialog } from "./NewProjectDialog.js";
+import { NewProjectDialog, type NewProjectDialogProps } from "./NewProjectDialog.js";
 import { railRowKeys, railSearchKeys } from "./railkeys.js";
 import { ProjectMark } from "./ProjectMark.js";
 import { ProjectPanel } from "./ProjectPanel.js";
@@ -173,7 +173,7 @@ export interface ChatsPageProps {
   /** A project row opens the project's workspace; its chat is one action from there. */
   onOpenProject: (slug: string) => void;
   /** An empty project from the rail's +, the same dialog the Projects page has. */
-  onCreateProject?: (input: { name: string; type: string }) => Promise<void>;
+  onCreateProject?: NewProjectDialogProps["onCreate"];
   /** Delete a project from its row's menu; two presses, like deleting a chat. */
   onDeleteProject?: (slug: string) => Promise<void>;
   /**

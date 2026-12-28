@@ -611,7 +611,7 @@ body:has(:where(.browserwin.is-max, .browserwin.is-fullscreen)) .kos-toasts {
 @media (max-width: 1099px) and (min-width: 641px) {
   body:has(.list-pane--sheet) .kos-toasts { top: 1rem; bottom: auto; left: 1rem; right: auto; width: min(22.5rem, calc(100vw - min(420px, 100vw) - 2rem)); }
 }
-body:has(:where(.drawer)) .kos-toasts {
+body:has(:where(.drawer-backdrop:not([data-leaving]) > .drawer)) .kos-toasts {
   top: auto;
   bottom: calc(var(--kb-inset, 0px) + var(--safe-bottom, 0px) + var(--control-h) + 2rem);
   right: 1rem;
@@ -621,14 +621,14 @@ body:has(:where(.drawer)) .kos-toasts {
 }
 /* Where the window has room beside the drawer: in the bottom corner of the dimmed page, beside it. */
 @media (min-width: 62rem) {
-  body:has(:where(.drawer:not(.drawer--wide))) .kos-toasts {
+  body:has(:where(.drawer-backdrop:not([data-leaving]) > .drawer:not(.drawer--wide))) .kos-toasts {
     bottom: calc(1rem + var(--safe-bottom, 0px));
     right: 41rem;
     width: min(22.5rem, calc(100vw - 42rem));
   }
 }
 @media (min-width: 78rem) {
-  body:has(:where(.drawer--wide)) .kos-toasts {
+  body:has(:where(.drawer-backdrop:not([data-leaving]) > .drawer--wide)) .kos-toasts {
     bottom: calc(1rem + var(--safe-bottom, 0px));
     right: 57rem;
     width: min(22.5rem, calc(100vw - 58rem));
@@ -644,7 +644,7 @@ body:has(.modal-wrap, .pal-wrap, .preview-wrap) .kos-toasts {
 }
 /* A dialog on a phone is nearly the window's height, its foot all buttons: the toasts go over its head instead, as over a drawer's sheet, on the strip of page it leaves. Quick Look keeps the bottom, over the file. */
 @media (max-width: 40rem) {
-  body:has(.modal-wrap, .drawer.kos-sheet) .kos-toasts {
+  body:has(.modal-wrap, .drawer-backdrop:not([data-leaving]) > .drawer.kos-sheet) .kos-toasts {
     top: calc(var(--phonebar-h, 0px) + 0.5rem + env(safe-area-inset-top, 0px));
     bottom: auto;
     right: 0.5rem;
@@ -653,7 +653,7 @@ body:has(.modal-wrap, .pal-wrap, .preview-wrap) .kos-toasts {
     flex-direction: column;
   }
   /* Over the strip of dimmed page a drawer's sheet leaves at the top, whatever bar is under it. */
-  body:has(.drawer.kos-sheet) .kos-toasts { top: calc(0.5rem + env(safe-area-inset-top, 0px)); }
+  body:has(.drawer-backdrop:not([data-leaving]) > .drawer.kos-sheet) .kos-toasts { top: calc(0.5rem + env(safe-area-inset-top, 0px)); }
 }
 
 /* KOS not there for this tab: a pill held at the top of the page, over it
@@ -4695,6 +4695,7 @@ a.health {
   display: flex;
   justify-content: flex-end;
 }
+.drawer-backdrop[data-leaving] { pointer-events: none; }
 /* The dim, a layer of its own under the sheet: what fades it (a pull, its own fade) leaves the sheet whole. */
 .drawer-dim { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.45); }
 .drawer-backdrop > .drawer { position: relative; }
