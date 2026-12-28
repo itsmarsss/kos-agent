@@ -638,7 +638,8 @@ export function ChatsPage({
   useEffect(() => {
     if (!listOpen) setMenuFor(null);
   }, [listOpen]);
-  const [editingIndex, setEditingIndex] = useState<number | null>(null);
+  /** The owner's turn being changed, and the words it was changed to when they did not get through. */
+  const [editing, setEditing] = useState<{ turn: number; text?: string } | null>(null);
   const [rewinding, setRewinding] = useState(false);
   /** The open chat's turns with something to undo, and the one whose sheet is open. */
   const [undoTurns, setUndoTurns] = useState<UndoTurn[]>([]);
@@ -969,7 +970,7 @@ export function ChatsPage({
     openedAt.current = performance.now();
     setCut({ earlier: 0, ownerAbove: 0 });
     setEvents([]);
-    setEditingIndex(null);
+    setEditing(null);
     setUnread(null);
     // A chat read before is drawn from what was kept, and read again behind it (its stamp matches nothing, so the
     // read below still runs). As a transition: the head and the row's selection are on screen first, and drawing a
@@ -1798,7 +1799,7 @@ export function ChatsPage({
     if (!activeId) return;
     const target = activeId;
     setRewinding(true);
-    setEditingIndex(null);
+    setEditing(null);
     /*
      * A rewind runs a whole turn, so it holds the view the way sending does.
      *
@@ -1844,16 +1845,18 @@ export function ChatsPage({
         if (target !== activeIdRef.current) return;
         showChat(target, got);
       })
-      .catch((err: unknown) =>
-        setEvents((e) => [
-          ...e,
-          {
-            kind: "message",
-            role: "kos",
-            text: err instanceof Error ? err.message : String(err),
-          },
-        ]),
-      )
+      .catch(async (err: unknown) => {
+        setBoxLine(err instanceof Error ? err.message : String(err), target);
+        // Refused, nothing was cut; failed on the way, it was: the chat is drawn as KOS has it, or as it was.
+        const got = await readChat(target).catch(() => undefined);
+        if (target !== activeIdRef.current) return;
+        if (got) {
+          showPending(target, got.pending);
+          showChat(target, got);
+        } else setEvents(events);
+        const { text } = opts;
+        if (text !== undefined && opts.forkTitle === undefined && !got?.events.some((e) => e.kind === "message" && e.role === "you" && e.text === text)) setEditing({ turn: index, text });
+      })
       .finally(() => {
         setRewinding(false);
         setSendingIn((id) => (id === target ? null : id));
@@ -1877,7 +1880,7 @@ export function ChatsPage({
   const linkFor = useCallback(roomLink, [discordBase, channels]); // the room link reads nothing else
   /** What the owner does to one of their turns: one handler for every message, so a message redraws only when it changes. */
   const onTurn = useStable((what: TurnAction, turn: number) => {
-    if (what === "edit") setEditingIndex(turn);
+    if (what === "edit") setEditing({ turn });
     else rewind(turn, what === "fork" ? { forkTitle: "" } : {});
   });
 
@@ -1924,6 +1927,9 @@ export function ChatsPage({
     return was;
   };
 
+  /** Nothing said here can be changed or asked again while a turn, a decision or a message waits on what was said. */
+  const settledHere = !running && active?.activity !== "working" && active?.activity !== "needs-you" && !(activeId && waitingOn.has(activeId)) && pending.length === 0;
+
   const renderEvent = (e: Exclude<ChatEvent, { kind: "tool" | "reasoning" }>, i: number, turn: number, lastAt?: number, found = false): ReactElement => {
     // Where the chat was cleared or compacted: a line, so what is above reads
     // as kept for the owner and not as what KOS still has in mind.
@@ -1935,12 +1941,12 @@ export function ChatsPage({
       );
     }
 
-    if (editingIndex === turn && turn >= 0) {
+    if (editing?.turn === turn && turn >= 0) {
       return (
         <MessageEditor
           key={i}
-          initial={e.text}
-          onCancel={() => setEditingIndex(null)}
+          initial={editing.text ?? e.text}
+          onCancel={() => setEditing(null)}
           onSubmit={(text) => rewind(turn, { text })}
         />
       );
@@ -1969,7 +1975,7 @@ export function ChatsPage({
           }}
         />
       ) : undefined;
-    return <MessageTurn key={i} event={e} turn={turn} actions={blockActions} linkFor={linkFor} busy={rewinding} onTurn={onTurn} found={found} {...(lastAt !== undefined ? { lateAfter: lastAt } : {})} {...(undoable ? { undoTurn: undoable.turn, onUndo: openUndo } : {})} {...(word ? { word } : {})} />;
+    return <MessageTurn key={i} event={e} turn={turn} actions={blockActions} linkFor={linkFor} busy={rewinding} changeable={settledHere} onTurn={onTurn} found={found} {...(lastAt !== undefined ? { lateAfter: lastAt } : {})} {...(undoable ? { undoTurn: undoable.turn, onUndo: openUndo } : {})} {...(word ? { word } : {})} />;
   };
 
   /** A chat carried on elsewhere, from its row and from its head. */

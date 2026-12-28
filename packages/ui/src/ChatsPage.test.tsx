@@ -146,6 +146,53 @@ describe("a long chat", () => {
   });
 });
 
+describe("a message changed or asked again", () => {
+  const WORKING = "This chat is working: stop it or wait, then try again.";
+  const asked = [you("Plan the weekend", 1), kos("Here is a plan.", 2), you("And Monday", 3), kos("Rest.", 4)];
+
+  it("is not offered while the chat works or waits on the owner; a copy is", async () => {
+    serve(() => ({ events: asked }));
+    for (const activity of ["working", "needs-you"] as const) {
+      page("c1", [{ ...chat, activity }]);
+      const log = await screen.findByRole("log");
+      await within(log).findByText("Rest.");
+      expect(within(log).queryAllByRole("button", { name: /^(Edit|Retry) your message/ })).toEqual([]);
+      expect(within(log).getAllByRole("button", { name: /^Fork from your message/ })).toHaveLength(2);
+      cleanup();
+    }
+  });
+
+  it("refused, is said by the box and never as KOS's words, with the thread as it was", async () => {
+    serve(() => ({ events: asked }));
+    vi.spyOn(api, "rewind").mockRejectedValue(new Error(WORKING));
+    page();
+    fireEvent.click((await screen.findAllByRole("button", { name: /^Retry your message/ }))[0]!);
+    const said = await screen.findByText(WORKING);
+    const log = screen.getByRole("log");
+    expect(log.contains(said)).toBe(false);
+    await waitFor(() => expect(within(log).getAllByRole("article")).toHaveLength(4));
+  });
+
+  it("refused, keeps the words it was changed to, even with KOS gone since", async () => {
+    let gone = false;
+    serve(() => {
+      if (gone) throw new Error("Failed to fetch");
+      return { events: asked };
+    });
+    vi.spyOn(api, "rewind").mockImplementation(async () => {
+      gone = true;
+      throw new Error(WORKING);
+    });
+    page();
+    fireEvent.click((await screen.findAllByRole("button", { name: /^Edit your message/ }))[0]!);
+    fireEvent.change(screen.getByDisplayValue("Plan the weekend"), { target: { value: "Plan the week" } });
+    fireEvent.click(within(screen.getByRole("log")).getByRole("button", { name: "Send" }));
+    await screen.findByText(WORKING);
+    expect(await screen.findByDisplayValue("Plan the week")).toBeTruthy();
+    expect(screen.getByText("Rest.")).toBeTruthy();
+  });
+});
+
 describe("a message that did not reach KOS", () => {
   it("stands where it was sent, and is counted as none of KOS's", async () => {
     let events = [you("Message 9", 3), kos("New.", 4)];
