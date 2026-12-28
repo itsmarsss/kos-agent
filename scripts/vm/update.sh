@@ -945,9 +945,13 @@ name_held() {
 
 # keep_running: the image KOS runs, held as kos:in-use, becomes kos:previous,
 # the way back (docs/vm.md, Updates), once KOS answers on it. One missed
-# answer is asked again; one never given leaves both as they are.
+# answer is asked again; one never given leaves both as they are. Never the
+# image of a commit that failed, which KOS may be left on when it was not
+# rolled back.
 keep_running() {
-  local running before
+  local running before failed
+  failed="$(state_get failed_sha)"
+  [[ -z "$failed" || "$failed" != "$(image_revision "$IN_USE_TAG")" ]] || return 0
   container_runs "$IN_USE_TAG" && wait_healthy "$KEEP_WAIT" || return 0
   running="$(docker image inspect -f '{{.Id}}' "$IN_USE_TAG" 2>/dev/null || true)"
   before="$(docker image inspect -f '{{.Id}}' kos:previous 2>/dev/null || true)"
@@ -1204,7 +1208,8 @@ update() {
       remove_untagged "$before" || true
     fi
     printf '%s\n' "$head" >"$BUILT_MARK"
-    state_set failed_sha ""
+    # Another commit's failure stands until an update is through: KOS may still be on its image (keep_running).
+    [[ "$(state_get failed_sha)" != "$head" ]] || state_set failed_sha ""
   fi
 
   STEP="restarting KOS"
