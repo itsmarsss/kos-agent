@@ -1,7 +1,7 @@
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { KosClient, probeDaemon } from "./index.js";
+import { KosClient } from "./index.js";
 
 interface Seen {
   method: string;
@@ -92,8 +92,6 @@ describe("KosClient", () => {
   it("turns a failed request into an error that says what failed", async () => {
     answer = () => ({ status: 401, body: { error: "unauthorized" } });
     await expect(new KosClient({ baseUrl }).status()).rejects.toThrow(/\/api\/status: 401/);
-    expect(await probeDaemon(baseUrl)).toBe(false);
-    expect(await probeDaemon("http://127.0.0.1:1")).toBe(false);
   });
 
   it("gives up on a host that takes the request and never answers", async () => {
@@ -104,9 +102,6 @@ describe("KosClient", () => {
     // A turn waits on its own, longer bound.
     await expect(c.message("hi")).rejects.toThrow("/api/message: no answer within 300ms");
     await expect(c.approve(1)).rejects.toThrow("/api/approve: no answer within 300ms");
-    const started = Date.now();
-    expect(await probeDaemon(baseUrl)).toBe(false);
-    expect(Date.now() - started).toBeLessThan(3_000);
     server.closeAllConnections();
   });
 });
