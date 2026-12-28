@@ -226,15 +226,15 @@ it (the sheet then reads "Not listed now", and offers Off and Asks, as nobody
 can say yes to what it is) or lists it again. A server cannot
 say that it renamed one: the new name is a new tool. So while any tool of a
 server is off, by name or glob, one that is new, or is not as it was when the
-first was turned off, or as the sheet you turned it off in showed it, asks until you set it, on a server that is safe whole
-too, and reads New. It stays New when the last Off goes, however that is: from
+first was turned off, or as the sheet you turned it off in showed it, asks
+until you set it, on a server that is safe whole too, and reads New. It stays New when the last Off goes, however that is: from
 the sheet, by adding the server again, or by an edit you approve. On a server
 that asks anyway it shows no New tag; added again as safe, that server runs the
 tools it listed before and asks for the new ones. A server KOS sees for the
 first time has its first list taken as known. KOS keeps 500 tools of a server;
 past that, each it does not know asks and reads New until you set it, and only
-removing the server ends that. So does one with a name over 256 letters. All ask, a safe server and a safe glob
-leave an off tool off; only its own Asks or Safe turns it on. Turning a tool
+removing the server ends that. A tool with a name over 256 letters asks until
+you set it too. All ask, a safe server and a safe glob leave an off tool off; only its own Asks or Safe turns it on. Turning a tool
 off drops its Always, so set to Asks again it asks, and an ask of it is not
 asked again from Runs while it is off.
 
