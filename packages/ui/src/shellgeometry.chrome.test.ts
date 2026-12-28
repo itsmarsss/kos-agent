@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { CHROME, underWay } from "./chromepage.js";
+import { CHROME, leap } from "./chromepage.js";
 import { type Box, DESK, PHONE, SAFE, WIDE, box, frame, open, page, touch } from "./shell.fixture.js";
 
 /**
@@ -33,6 +33,7 @@ import { type Box, DESK, PHONE, SAFE, WIDE, box, frame, open, page, touch } from
 const { value, pass, until } = page;
 
 /** The first card of a Settings tab's pane, where it is drawn. */
+const WAITS = `document.querySelector('.set-pane [role="status"][aria-label="Loading"]')`;
 const FIRST_CARD = `(() => { const r = document.querySelector(".set-pane .settings-card").getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; })()`;
 
 describe.skipIf(!CHROME)("the dashboard's frame, in a real Chrome", () => {
@@ -91,12 +92,8 @@ describe.skipIf(!CHROME)("the dashboard's frame, in a real Chrome", () => {
       const waiting = { bar: await box(".page-bar"), side: await box(".set-side"), strip: await box(".set-pane > .status-strip"), card: await value<Box>(FIRST_CARD), title: await value<string>(`document.querySelector(".page-bar").textContent`) };
       // Nothing that waits is in the rail's column or over the whole window: it is the pane's.
       expect(await value<boolean>(`[...document.querySelectorAll(".skeleton")].every((s) => !!s.closest(".set-pane"))`)).toBe(true);
-      // Where the first card is on each frame from the one the read page is first drawn in.
-      await value(`(window.__way = new Promise((seen) => { const way = []; (function frame() { const card = document.querySelector(".set-pane .settings-card:not([aria-hidden], [role])"); if (card && !document.querySelector('.set-pane [role="status"][aria-label="Loading"]')) way.push([card.getBoundingClientRect().top, performance.now()]); if (way.length && performance.now() - way[0][1] > 600) seen(way); else requestAnimationFrame(frame); })(); }), true)`);
-      await value(`(window.HOLD = null, true)`);
-      await until(`!document.querySelector('.set-pane [role="status"][aria-label="Loading"]') && !!document.querySelector(".set-pane .status-strip")`, "the settings read");
-      // Watched as it comes, before the time is moved on.
-      const way = await value<[number, number][]>("window.__way");
+      // Where the first card is, waiting and read, from the reads' coming to where it rests.
+      const way = await page.during<{ y: number; waits: boolean }>("window.HOLD = null", `{ y: ${FIRST_CARD}.y, waits: !!${WAITS} }`, `!${WAITS} && !!document.querySelector(".set-pane .status-strip")`);
       await pass(900);
       const read = { bar: await box(".page-bar"), side: await box(".set-side"), strip: await box(".set-pane > .status-strip"), card: await value<Box>(FIRST_CARD), title: await value<string>(`document.querySelector(".page-bar").textContent`) };
       expect(waiting.title).toBe(read.title);
@@ -118,9 +115,8 @@ describe.skipIf(!CHROME)("the dashboard's frame, in a real Chrome", () => {
       expect(kept.h).toBeGreaterThan(20);
       expect(kept.y).toBeCloseTo(waiting.card!.y, 0);
       expect(read.card!.y).toBeCloseTo(kept.y + kept.h, 0);
-      expect(way[0]![0], "the card's first frame").toBeLessThan(waiting.card!.y + 8);
-      expect(way.filter(([y]) => y > waiting.card!.y + 2 && y < read.card!.y - 2).length, "frames on the way").toBeGreaterThanOrEqual(2);
-      expect(underWay(way), "how long it was on its way").toBeGreaterThanOrEqual(50);
+      expect(way.find((at) => !at.waits)!.y, "the card's first frame").toBeLessThan(waiting.card!.y + 8);
+      expect(leap(way.map((at) => at.y)), `the card's longest step: ${way.map((at) => Math.round(at.y)).join()}`).toBeLessThan(0.4);
       // Opened again, the page is drawn from what it kept: the strip is there with the first frame, before KOS answers, and nothing moves when it does.
       await value(`(location.hash = "#/chats", true)`);
       await until(`!document.querySelector(".set-pane")`, "Settings left");
