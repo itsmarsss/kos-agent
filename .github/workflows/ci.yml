@@ -160,7 +160,7 @@ jobs:
   # GitHub's rules for main and the VM's updater read it by this name (docs/vm.md, Updates).
   check:
     if: always()
-    needs: [plan, static, unit, chrome, check-macos, linux-jail, docker, device-macos, device-macos-app, device-shared, device-ios, device-ios-app]
+    needs: [plan, static, unit, chrome, check-macos, linux-jail, docker, device-macos, device-ios, device-apps]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -443,11 +443,10 @@ jobs:
           test -n "$files" && test -n "$swift"
           echo "key=$GITHUB_JOB-$ImageOS-$ImageVersion-$(printf '%s\n' "$swift" "$files" | shasum -a 256 | cut -d ' ' -f 1)" >>"$GITHUB_OUTPUT"
 
-      - &swiftbuilt
-        id: built
+      - id: built
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: packages/${{ github.job }}/.build
+          path: packages/device-macos/.build
           key: ${{ steps.build.outputs.key }}
 
       - if: steps.built.outputs.cache-hit != 'true'
@@ -455,72 +454,50 @@ jobs:
 
       - run: node ../../scripts/ci/swiftsuite.mjs swift test --skip-build
 
-  # The app as it is installed: a release build in its bundle.
-  device-macos-app:
-    needs: plan
-    if: contains(fromJSON(needs.plan.outputs.jobs), 'device-macos-app')
-    runs-on: macos-15
-    timeout-minutes: 30
-    defaults:
-      run:
-        working-directory: packages/device-macos
-    steps:
-      - *checkout
-
-      - name: Bundle the app
-        run: ./scripts/bundle.sh
-
-  # What KOS for Mac and KOS for iPhone share: the wire, the kit and the line.
-  device-shared:
-    needs: plan
-    if: contains(fromJSON(needs.plan.outputs.jobs), 'device-shared')
-    runs-on: macos-15
-    timeout-minutes: 30
-    defaults:
-      run:
-        working-directory: packages/device-shared
-    steps:
-      - *checkout
-
-      - *swiftkey
-      - *swiftbuilt
-
-      - if: steps.built.outputs.cache-hit != 'true'
-        run: swift build --build-tests
-
-      - run: node ../../scripts/ci/swiftsuite.mjs swift test --skip-build
-
-  # KOS for iPhone: its models and screens, tested on macOS.
+  # What KOS for Mac and KOS for iPhone share (the wire, the kit and the line), then KOS for iPhone: its models and
+  # screens, tested on macOS. One job, as is device-apps: each job waits for a Mac of its own, and there are five.
   device-ios:
     needs: plan
     if: contains(fromJSON(needs.plan.outputs.jobs), 'device-ios')
     runs-on: macos-15
     timeout-minutes: 30
-    defaults:
-      run:
-        working-directory: packages/device-ios
     steps:
       - *checkout
-
       - *swiftkey
-      - *swiftbuilt
+
+      - id: built
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            packages/device-shared/.build
+            packages/device-ios/.build
+          key: ${{ steps.build.outputs.key }}
 
       - if: steps.built.outputs.cache-hit != 'true'
-        run: swift build --build-tests
+        run: |
+          swift build --build-tests --package-path packages/device-shared
+          swift build --build-tests --package-path packages/device-ios
 
       - run: node ../../scripts/ci/swiftsuite.mjs swift test --skip-build
+        working-directory: packages/device-shared
 
-  # KOS for iPhone built for the iOS simulator, which only a runner with Xcode can.
-  device-ios-app:
+      - run: node ../../scripts/ci/swiftsuite.mjs swift test --skip-build
+        working-directory: packages/device-ios
+
+  # The apps as they are installed: KOS for Mac's release build in its bundle, and KOS for iPhone built for the
+  # iOS simulator, which only a runner with Xcode can.
+  device-apps:
     needs: plan
-    if: contains(fromJSON(needs.plan.outputs.jobs), 'device-ios-app')
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'device-apps')
     runs-on: macos-15
     timeout-minutes: 30
-    defaults:
-      run:
-        working-directory: packages/device-ios
     steps:
       - *checkout
 
-      - name: Build for iOS
+      - name: Bundle KOS for Mac
+        run: ./scripts/bundle.sh
+        working-directory: packages/device-macos
+
+      - name: Build KOS for iPhone
         run: xcodebuild -scheme PhoneUI -destination 'generic/platform=iOS Simulator' -skipPackagePluginValidation build
+        working-directory: packages/device-ios
