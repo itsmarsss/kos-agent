@@ -179,6 +179,7 @@ describe.skipIf(!READY)("KOS paused in this Chrome", () => {
     await post({ type: "transcribe", call: 1, audio: "AAAA", media: "audio/webm" });
     await post({ type: "send", text: "waited in the box", chat: "chrome:owner", voice: true, hand: true, heardAt: [1] });
     await post({ type: "send", text: "typed words", chat: "chrome:owner", typed: true });
+    await until(() => events.some((e) => e.data["text"] === "typed words"));
     await post({ type: "stop", at: Date.now() });
     await until(() => events.some((e) => e.name === "chat.stop"));
     expect(events.filter((e) => e.name.startsWith("chat.send") || e.name === "voice.transcribe").map((e) => e.data["text"])).toEqual(["waited in the box", "typed words"]);
