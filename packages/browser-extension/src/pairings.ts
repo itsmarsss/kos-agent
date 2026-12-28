@@ -58,6 +58,17 @@ export function replacedBy(next: Paired, list: readonly Paired[]): Paired[] {
   return list.filter((p) => kosOf(p) === kosOf(next) || p.device === next.device);
 }
 
+/**
+ * Whether sessions through `next` ask here first, by what the owner chose
+ * (`asks`, by device id) for the pairings it replaces: only for one with the
+ * same host key. Another key, at the same address too, is another KOS, or
+ * whatever answers there, and stands as a first pairing does (`first`).
+ */
+export function asksAfter(next: Paired, replaced: readonly Paired[], asks: (device: string) => boolean, first = true): boolean {
+  const same = replaced.filter((p) => p.hostKey !== "" && p.hostKey === next.hostKey);
+  return same.length ? same.some((p) => asks(p.device)) : first;
+}
+
 /** `list` with `next` in it: in place of the pairing it replaces, else after the rest. */
 export function adding(next: Paired, list: readonly Paired[]): Paired[] {
   const old = new Set(replacedBy(next, list).map((p) => p.device));

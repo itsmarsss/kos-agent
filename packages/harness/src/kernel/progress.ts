@@ -140,6 +140,11 @@ export type ProgressEvent =
       conversationId: string;
       title: string;
     }
+  | {
+      /** KOS put the chat away (quickchats.ts): the list of chats changed. No part of a turn, and never replayed. */
+      kind: "archived";
+      conversationId: string;
+    }
   | { kind: "turn-end"; conversationId: string };
 
 export type ProgressListener = (event: ProgressEvent) => void;
@@ -239,7 +244,7 @@ export class ProgressBus {
   }
 
   private remember(event: ProgressEvent): void {
-    if (event.kind === "renamed") return;
+    if (event.kind === "renamed" || event.kind === "archived") return;
     const id = event.conversationId;
     if (event.kind === "turn-start") {
       this.inFlight.set(id, [event]);

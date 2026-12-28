@@ -12,12 +12,9 @@ public protocol Line: ProvingLine {
   var onUpdate: ((UpdateNotice) -> Void)? { get set }
   var state: () -> DeviceState { get set }
 
-  func start(_ pairing: Pairing)
-  func hold(_ pairing: Pairing)
   func redialNow()
   /// One frame; `done` is told once it went, or could not go.
   func send(_ data: Data, done: (@MainActor () -> Void)?)
-  func unpair(then done: @escaping () -> Void)
 }
 
 extension Connection: Line {}
