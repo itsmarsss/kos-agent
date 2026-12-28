@@ -1,8 +1,15 @@
 # CI
 
-One workflow, `.github/workflows/ci.yml`. Its last job, `check`, means one
+One workflow decides, `.github/workflows/ci.yml`. Its last job, `check`, means one
 thing: **this tree passed**. GitHub's rules for `main` and the VM's updater
 ([vm.md](vm.md), Updates) read it by that name.
+
+GitHub's protection of `main` asks for jobs by name, a list only the owner
+changes (the repository's Settings, Branches): `check`, `check-macos`,
+`device-ios`, `device-macos`, `docker` and `linux-jail`. A job on it that is renamed or joined into another never reports,
+and no pull request can merge: the owner takes its name off the list first.
+`check` alone would do. It waits for every job, runs whatever became of them,
+and fails unless each did as planned; the others named add nothing to it.
 
 ## The plan
 
@@ -42,6 +49,25 @@ KOS for Mac's runs in two programs at once on one Mac, split by one pattern
 that one half takes and the other leaves out. GitHub runs five Macs at once
 for the whole account, so short jobs share one: each would wait longer for a
 Mac than its setup costs.
+
+## Some tests by hand
+
+While building, run only the tests you name, on your branch
+(`.github/workflows/some.yml`), instead of a workflow made for the day:
+
+```
+gh workflow run some.yml --ref my-branch -f tests='packages/ui/src/copy.test.ts packages/shared/src' -f swift='device-macos:ComposerTests'
+```
+
+Commit on the branch first: the VM's updater judges every check run of `main`'s
+newest commit, and a run on that same commit can hold an update back until
+`main` moves. The run is red when a file you gave skipped half its tests or more
+(those for macOS alone, say) or no test has the Swift name, and says what else
+was skipped.
+
+It checks no types and proves nothing for a merge: it refuses `main`, and has
+no job called `check`, which is what GitHub's rules, the plan and the VM's
+updater read (`scripts/ci/some.test.mjs`).
 
 ## What an earlier run must prove
 

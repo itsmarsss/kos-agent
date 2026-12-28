@@ -9,12 +9,12 @@ import type { HtmlPage } from "@kos/shared";
 import Database from "better-sqlite3";
 
 import { ArtifactChecker, reportWords } from "./artifactcheck.js";
-import { PLANTED, RM, checkerOf, expectPlanted, pageLib, scripted } from "./artifactchecktest.js";
+import { PLANTED, PROMPT, RM, checkerOf, expectPlanted, pageLib, scripted } from "./artifactchecktest.js";
 import { PageQueries } from "./pagequeries.js";
 
 /**
  * artifacts.check in a real Chrome, on pages that run scripts of their own,
- * each watched as long as KOS watches: a page written the way the guide
+ * one that draws late watched as long as KOS watches: a page written the way the guide
  * says, which must come back clean, pages planted with one problem each,
  * pages that query, and the check's Chrome itself. Skipped without Chrome.
  */
@@ -37,9 +37,8 @@ describe.skipIf(!chrome)("artifacts.check in Chrome", () => {
 
   beforeAll(() => {
     const pages: Record<string, HtmlPage> = { good: { id: "good", title: "Garden log", html: GOOD } };
-    pages["late"] = { id: "late", title: "Late", html: LATE };
     for (const id of SCRIPTED) pages[id] = { id, title: id, html: PLANTED[id]!.html };
-    ({ checker, done } = checkerOf(pages, { still: false }));
+    ({ checker, done } = checkerOf(pages, PROMPT));
   });
 
   afterAll(() => done?.());
@@ -66,11 +65,13 @@ describe.skipIf(!chrome)("artifacts.check in Chrome", () => {
       if (args[0] === "Emulation.setEmulatedMedia") await new Promise((r) => setTimeout(r, 900));
       return answer;
     } as typeof send);
+    const { checker: patient, done: over } = checkerOf({ late: { id: "late", title: "Late", html: LATE } });
     try {
-      expect((await checker.check("late")).findings.map((f) => f.kind)).toContain("overflow");
+      expect((await patient.check("late")).findings.map((f) => f.kind)).toContain("overflow");
       expect(slow.mock.calls.some(([method]) => method === "Emulation.setEmulatedMedia")).toBe(true);
     } finally {
       slow.mockRestore();
+      await over();
     }
   }, 45_000);
 
@@ -104,6 +105,7 @@ describe.skipIf(!chrome)("artifacts.check over real page queries", () => {
       call: (id, _verb, args) => queries.run(String(args.sql), (args.params as number[] | undefined) ?? [], { key: id }),
       captures: (id) => join(dir, "captures", id),
       pageLib: () => lib,
+      waits: PROMPT,
       tmp: dir,
     });
   });

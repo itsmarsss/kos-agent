@@ -1,0 +1,124 @@
+name: Some tests
+
+# Only the tests named, on any branch but main, for an answer while building (docs/ci.md, Some tests by hand):
+#   gh workflow run some.yml --ref <branch> -f tests='packages/ui/src/copy.test.ts packages/shared/src'
+# It proves nothing for a merge, for main or for the VM: no job here is `check`, and none says a tree passed.
+on:
+  workflow_dispatch:
+    inputs:
+      tests:
+        description: Test files, or folders of them, under packages/ or scripts/
+        type: string
+        default: ""
+      swift:
+        description: "Swift suites or tests: device-macos:ComposerTests device-shared:VoiceModelTests"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: some-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pick:
+    if: github.ref != 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      parts: ${{ steps.pick.outputs.parts }}
+      swift: ${{ steps.pick.outputs.swift }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      # What was typed reaches the script as words of its environment, never as its text.
+      - id: pick
+        run: node scripts/ci/some.mjs pick
+        env:
+          TESTS: ${{ inputs.tests }}
+          SWIFT: ${{ inputs.swift }}
+
+  some:
+    needs: pick
+    if: needs.pick.outputs.parts != '[]'
+    name: some ${{ matrix.part.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.pick.outputs.parts) }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+
+      # No `cache`: it would save one, and ci.yml trusts that key. The packages ci.yml kept are only read.
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+
+      - id: store
+        run: echo "path=$(pnpm store path --silent)" >>"$GITHUB_OUTPUT"
+
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.store.outputs.path }}
+          key: node-cache-${{ runner.os }}-x64-pnpm-${{ hashFiles('pnpm-lock.yaml') }}
+
+      - name: Install ripgrep
+        run: bash scripts/ci/ripgrep.sh
+
+      - run: pnpm install --frozen-lockfile
+
+      # As ci.yml builds them: some suites skip without the extension's or the dashboard's build.
+      - name: Build the packages, KOS for Chrome and the UI assets
+        run: |
+          pnpm exec tsc -b --noCheck
+          pnpm -C packages/browser-extension build
+          pnpm -C packages/ui build
+
+      # As ci.yml's chrome and linux-jail jobs: without them these suites only skip.
+      - name: Chrome present
+        if: matrix.part.kind == 'chrome'
+        run: google-chrome --version
+
+      - name: Install bubblewrap, pasta and slirp4netns
+        if: matrix.part.kind == 'jail'
+        run: |
+          bash scripts/ci/bubblewrap.sh
+          echo "KOS_EXPECT_BWRAP=1" >>"$GITHUB_ENV"
+          echo "KOS_EXPECT_LANDLOCK=6" >>"$GITHUB_ENV"
+
+      - run: node scripts/ci/some.mjs run
+        env:
+          PART: ${{ toJSON(matrix.part) }}
+
+  some-swift:
+    needs: pick
+    if: needs.pick.outputs.swift != '[]'
+    name: some Swift of ${{ matrix.of.package }}
+    runs-on: macos-15
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        of: ${{ fromJSON(needs.pick.outputs.swift) }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      # Each name is looked for in the built tests: beside one that is there, one that is not would only run nothing.
+      - name: Build and test
+        run: |
+          set -o pipefail
+          swift build --build-tests --package-path "packages/$PACKAGE"
+          swift test list --skip-build --package-path "packages/$PACKAGE" >"$RUNNER_TEMP/listed"
+          node scripts/ci/some.mjs listed "$RUNNER_TEMP/listed"
+          node scripts/ci/swiftsuite.mjs swift test --skip-build --package-path "packages/$PACKAGE" --filter "$FILTER" 2>&1 | tee "$RUNNER_TEMP/said"
+          node scripts/ci/some.mjs said "$RUNNER_TEMP/said"
+        env:
+          NAMES: ${{ toJSON(matrix.of.names) }}
+          PACKAGE: ${{ matrix.of.package }}
+          FILTER: ${{ matrix.of.filter }}

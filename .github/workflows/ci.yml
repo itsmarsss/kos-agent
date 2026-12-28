@@ -84,23 +84,9 @@ jobs:
       - *pnpm
       - *node
 
-      # search.grep shells out to ripgrep; without it those tests only skip.
-      # The release from GitHub, pinned by its digest, spares a refresh of
-      # Ubuntu's package lists; Ubuntu's package stands in when it is out of reach.
       - &ripgrep
         name: Install ripgrep
-        run: |
-          v=14.1.1
-          name=ripgrep-$v-x86_64-unknown-linux-musl
-          sha=4cf9f2741e6c465ffdb7c26f38056a59e2a2544b51f7cc128ef28337eeae4d8e
-          if curl -fsSL --retry 3 -o /tmp/rg.tar.gz "https://github.com/BurntSushi/ripgrep/releases/download/$v/$name.tar.gz"; then
-            echo "$sha  /tmp/rg.tar.gz" | sha256sum -c -
-            tar -xzf /tmp/rg.tar.gz -C /tmp
-            sudo install /tmp/$name/rg /usr/local/bin/rg
-          else
-            sudo apt-get update && sudo apt-get install -y --no-install-recommends ripgrep
-          fi
-          rg --version
+        run: bash scripts/ci/ripgrep.sh
 
       - *install
 
@@ -245,8 +231,7 @@ jobs:
           HOME="$home" ./node_modules/.bin/vitest run --testTimeout=30000 "${suites[@]}"
 
   # The jail on bare Linux: bubblewrap, run for real so its tests cannot
-  # only skip. Ubuntu holds unprivileged user namespaces back with AppArmor,
-  # which bwrap needs, so the runner lets them through first.
+  # only skip.
   linux-jail:
     needs: plan
     if: contains(fromJSON(needs.plan.outputs.jobs), 'linux-jail')
@@ -257,13 +242,8 @@ jobs:
       - *pnpm
       - *node
 
-      # bubblewrap, and both NATs a networked run can be given its own network through.
       - name: Install bubblewrap, pasta and slirp4netns
-        run: |
-          for i in 1 2 3; do sudo apt-get update && sudo apt-get install -y --no-install-recommends bubblewrap passt slirp4netns && break; sleep 10; done
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
-          bwrap --version
-          bwrap --unshare-all --die-with-parent --ro-bind /usr /usr --symlink usr/bin /bin --symlink usr/lib /lib --symlink usr/lib64 /lib64 /bin/true
+        run: bash scripts/ci/bubblewrap.sh
 
       - *install
 
@@ -463,8 +443,12 @@ jobs:
           failed=0
           "${suite[@]}" --scratch-path "$RUNNER_TEMP/build" --skip "$long" || failed=1
           wait $! || failed=1
-          cat "$RUNNER_TEMP/long.log"
           exit $failed
+
+      # Apart, so a half that hangs until the job's time is up still leaves its words.
+      - name: What the first half said
+        if: always()
+        run: cat "$RUNNER_TEMP/long.log" || true
 
   # What KOS for Mac and KOS for iPhone share (the wire, the kit and the line), then KOS for iPhone: its models and
   # screens, tested on macOS. One job, as is device-apps: each job waits for a Mac of its own, and there are five.
