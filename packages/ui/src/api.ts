@@ -1775,8 +1775,8 @@ export function onUnauthorized(listener: () => void): () => void {
 /**
  * Every request the dashboard makes: with the token this tab holds, and a
  * 401 told to the token prompt. Each one tells `reach` whether KOS answered,
- * and one that never arrived throws `Unreached` rather than the browser's
- * "Failed to fetch". A change refused for an old write key (KOS restarted
+ * and one that never arrived, a proxy answering in KOS's place included,
+ * throws `Unreached` rather than the browser's "Failed to fetch". A change refused for an old write key (KOS restarted
  * under this tab), or for none at all (a page that came without KOS's meta),
  * fetches the key from the page KOS serves now and goes again, once; past
  * that the page is stale and says so.
@@ -1786,6 +1786,7 @@ export async function kosFetch(path: string, init: RequestInit = {}): Promise<Re
   const send = async (headers: Record<string, string> | undefined): Promise<Response> => {
     try {
       const res = await fetch(path, { ...init, headers: { ...tokenHeaders(), ...headers } });
+      if (await answeredFor(res)) throw new Error("not KOS's answer");
       reached();
       return res;
     } catch (err) {
@@ -1823,6 +1824,17 @@ export async function kosFetch(path: string, init: RequestInit = {}): Promise<Re
     if (res.ok) changed();
   }
   return res;
+}
+
+/** Whether a proxy answered for a KOS that did not, or KOS as it starts. KOS's own 502 and 503 say what failed. */
+async function answeredFor(res: Response): Promise<boolean> {
+  if (![502, 503, 504].includes(res.status)) return false;
+  try {
+    const { ok, error } = (await res.clone().json()) as { ok?: unknown; error?: unknown };
+    return ok === false || typeof error !== "string";
+  } catch {
+    return true;
+  }
 }
 
 const WRITE_HEADER = "x-kos-write";

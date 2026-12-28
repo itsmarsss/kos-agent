@@ -66,18 +66,56 @@ function cardAmong(groups: string[]): boolean {
   });
 }
 
-/** Whether words may be written on the owner's device: nothing in them looks like a secret, however it is written. */
+const cardIn = (text: string): boolean => [...text.replace(/%20|%c2%a0/gi, " ").matchAll(DIGIT_RUN)].some(([run]) => cardAmong(run.match(/[0-9]+/g)!));
+
+const LINK = /[A-Za-z][A-Za-z0-9+.-]*:\/\/[^\s<>"'`]+/g;
+/** What stands after a link and is not of it. */
+const AFTER_LINK = /[.,;:!?)\]}]+$/;
+/** Parts of a path that whoever has the link gets in by. */
+const WAYS_IN = new Set("reset verify confirm activate magic invite join login signin auth oauth callback token tokens hook hooks webhook webhooks share unsubscribe".split(" "));
+const SECRET_NAME = /pass|pwd|token|key|sig|secret|auth|code|otp|session|jwt|cred|invite|hash|ticket/i;
+
+/** Whether a link only says where something is: no name and password in it, no key, and none to a place that lets in whoever has it. */
+function plainLink(link: string): boolean {
+  const [, host, path = "", query = "", fragment = ""] = /^https?:\/\/([^/?#]+)([^?#]*)(?:\?([^#]*))?(?:#([^]*))?$/i.exec(link) ?? [];
+  if (host === undefined || !/^[^:@]+(?::[0-9]{1,5})?$/.test(host) || link.includes("%") || !/^[A-Za-z_-]{0,40}$/.test(fragment)) return false;
+  if (KEY.test(link) || [...link.matchAll(DIGIT_RUN)].some(([run]) => /[^0-9]/.test(run) && cardAmong(run.match(/[0-9]+/g)!))) return false;
+  if (path.split("/").some((part) => WAYS_IN.has(part.toLowerCase()))) return false;
+  if (query.split(/[&;]/).some((pair) => SECRET_NAME.test(pair.split("=")[0]!))) return false;
+  return `${host}/${path}/${query}`.split(/[^A-Za-z0-9]+/).every((piece) => {
+    const [letters, digits] = [/[A-Za-z]/.test(piece), /[0-9]/.test(piece)];
+    return letters && digits ? piece.length <= 11 : letters ? piece.length <= 24 : piece.length < 13 || piece.length > 16;
+  });
+}
+
+/** The longest words that are kept. */
+export const KEEP_MAX_CHARS = 20_000;
+
+/** Whether words may be written on the owner's device: nothing in them looks like a secret, however it is written, a link in them included. */
 export function mayKeep(text: string): boolean {
+  if (text.length > KEEP_MAX_CHARS) return false;
+  let plain = true;
+  const rest = text.replace(LINK, (all) => {
+    const after = AFTER_LINK.exec(all)?.[0] ?? "";
+    plain &&= plainLink(all.slice(0, all.length - after.length));
+    return `link${after}`;
+  });
+  return plain && holdsNone(rest);
+}
+
+function holdsNone(text: string): boolean {
   if (NAMED.test(text) || PRIVATE_KEY.test(text) || KEY.test(text)) return false;
   if (SECRET_VALUES.some((shape) => text.search(shape) >= 0)) return false;
-  for (const [run] of text.replace(/%20|%c2%a0/gi, " ").matchAll(DIGIT_RUN)) if (cardAmong(run.match(/[0-9]+/g)!)) return false;
-  return true;
+  return !cardIn(text);
 }
 
 /** The end of words being typed that a card or a key may begin with: more than a year or a time, or a key's prefix. */
 const BEGUN = /(?:[0-9][^0-9A-Za-z]{0,3}){5,}$|(?<![A-Za-z0-9_-])(?:[spr]k[-_]|gh[pousr]_|github_|xox[a-z]-|AKIA|AIza|glpat-|eyJ)\S*$|-----BEGIN[A-Z ]*$/;
 
+/** How much of the end of words is looked at for the start of one. */
+const BEGUN_CHARS = 200;
+
 /** Whether words being typed end in what may be the start of a secret: they are not written until it is known. */
 export function mayBeginSecret(text: string): boolean {
-  return BEGUN.test(text);
+  return BEGUN.test(text.slice(-BEGUN_CHARS));
 }

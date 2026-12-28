@@ -42,7 +42,13 @@ struct KeptWords: Codable, Equatable {
     var characters = Self.mostCharacters
     func newest<T>(_ all: [T], _ most: Int, _ at: (T) -> Date, _ words: (T) -> String) -> [T] {
       let recent = all.filter { now.timeIntervalSince(at($0)) < Self.keptFor }.sorted { at($0) > at($1) }.prefix(most)
-      return recent.filter { characters -= words($0).count; return characters >= 0 }.reversed()
+      // One that does not fit is left out alone.
+      return recent.filter { one in
+        let size = words(one).count
+        guard size <= characters else { return false }
+        characters -= size
+        return true
+      }.reversed()
     }
     func blank(_ words: String) -> Bool { words.allSatisfy(\.isWhitespace) }
     let messages = messages.filter { ($0.files || !blank($0.words)) && SecretWords.mayKeep($0.words) }

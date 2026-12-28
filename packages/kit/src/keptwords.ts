@@ -90,7 +90,21 @@ export class KeptWords {
     private readonly store: KeptStore | undefined = pageStore(),
     private readonly locks: PageLocks | undefined = globalThis.navigator?.locks as PageLocks | undefined,
     private readonly now: () => number = Date.now,
-  ) {}
+  ) {
+    if (typeof window === "undefined") return;
+    // Taken out by another page, as the owner signed out there or parted with a KOS: this one keeps none of it either.
+    window.addEventListener("storage", (e) => {
+      if ((e.key !== this.key && e.key !== null) || e.newValue !== null) return;
+      clearTimeout(this.pause);
+      this.messages.clear();
+      this.boxes.clear();
+    });
+    // Closed before the pause in typing.
+    window.addEventListener("pagehide", () => {
+      clearTimeout(this.pause);
+      this.write();
+    });
+  }
 
   /** The KOS this surface is with: what is kept for any other goes, and what was for one of them under an older name is under its new one. The boxes of this page renamed so. */
   only(kos: readonly KeptFor[]): [from: string, to: string][] {
@@ -245,7 +259,12 @@ function capped({ messages, boxes }: Kept): Kept {
       Object.entries(all)
         .sort(([, a], [, b]) => b.at - a.at)
         .slice(0, most)
-        .filter(([, x]) => (left -= x.words.length) >= 0),
+        .filter(([, x]) => {
+          // One that does not fit is left out alone.
+          if (x.words.length > left) return false;
+          left -= x.words.length;
+          return true;
+        }),
     );
   return { messages: newest(messages, MESSAGES_MAX), boxes: newest(boxes, BOXES_MAX) };
 }

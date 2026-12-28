@@ -4,14 +4,57 @@ import Foundation
 /// shared/src/secretshapes.ts, held to one table with it): words that only may hold one are not written to disk here,
 /// and live in memory alone.
 public enum SecretWords {
-  /// Whether words may be written on this device.
+  /// The longest words that are kept, in UTF-16 units as the web counts.
+  public static let mostKept = 20_000
+
+  /// Whether words may be written on this device, a link in them included.
   public static func mayKeep(_ text: String) -> Bool {
+    guard text.utf16.count <= mostKept else { return false }
+    var rest = "", from = text.startIndex
+    while let all = text.range(of: link, options: .regularExpression, range: from..<text.endIndex) {
+      let end = text.range(of: afterLink, options: .regularExpression, range: all)?.lowerBound ?? all.upperBound
+      guard isPlain(link: String(text[all.lowerBound..<end])) else { return false }
+      rest += "\(text[from..<all.lowerBound])link\(text[end..<all.upperBound])"
+      from = all.upperBound
+    }
+    return holdsNone(rest + text[from...])
+  }
+
+  private static let link = #"[A-Za-z][A-Za-z0-9+.-]*://[^\s<>"'`]+"#
+  /// What stands after a link and is not of it.
+  private static let afterLink = #"[.,;:!?)\]}]+\z"#
+  /// Parts of a path that whoever has the link gets in by.
+  private static let waysIn: Set = [
+    "reset", "verify", "confirm", "activate", "magic", "invite", "join", "login", "signin", "auth", "oauth", "callback", "token", "tokens", "hook", "hooks",
+    "webhook", "webhooks", "share", "unsubscribe",
+  ]
+  private static let secretName = "(?i)pass|pwd|token|key|sig|secret|auth|code|otp|session|jwt|cred|invite|hash|ticket"
+
+  /// Whether a link only says where something is: no name and password in it, no key, and none to a place that lets in
+  /// whoever has it.
+  private static func isPlain(link: String) -> Bool {
+    func has(_ text: some StringProtocol, _ pattern: String) -> Bool { text.range(of: pattern, options: .regularExpression) != nil }
+    guard let scheme = link.range(of: "^(?i)https?://", options: .regularExpression), !link.contains("%") else { return false }
+    let whole = link[scheme.upperBound...].split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false)
+    guard whole.count == 1 || has(whole[1], #"\A[A-Za-z_-]{0,40}\z"#) else { return false }
+    let asked = whole[0].split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false)
+    let parts = asked[0].split(separator: "/", omittingEmptySubsequences: false)
+    guard has(parts[0], #"\A[^:@]+(?::[0-9]{1,5})?\z"#), !parts.dropFirst().contains(where: { waysIn.contains($0.lowercased()) }) else { return false }
+    let names = asked.dropFirst().flatMap { $0.split { "&;".contains($0) } }.compactMap { $0.split(separator: "=", omittingEmptySubsequences: false).first }
+    guard !names.contains(where: { has($0, secretName) }), !keys.contains(where: { has(link, "(?<![A-Za-z0-9_-])\($0)") }), !cardIn(link, spaced: true) else { return false }
+    return whole[0].split { !($0.isASCII && ($0.isLetter || $0.isNumber)) }.allSatisfy { piece in
+      let letters = piece.contains(where: \.isLetter), digits = piece.contains(where: \.isNumber)
+      return letters && digits ? piece.count <= 11 : letters ? piece.count <= 24 : !(13...16).contains(piece.count)
+    }
+  }
+
+  private static func holdsNone(_ text: String) -> Bool {
     !values.contains { text.range(of: $0, options: .regularExpression) != nil }
       && text.range(of: named, options: [.regularExpression, .caseInsensitive]) == nil && !cardIn(text)
   }
 
   /// Whether words being typed end in what may be the start of a secret: they are not written until it is known.
-  public static func mayBegin(_ text: String) -> Bool { text.range(of: begun, options: .regularExpression) != nil }
+  public static func mayBegin(_ text: String) -> Bool { text.suffix(200).range(of: begun, options: .regularExpression) != nil }
 
   private static let keys = [
     "sk_live_[A-Za-z0-9]{8,}", "sk_test_[A-Za-z0-9]{8,}", "sk-[A-Za-z0-9_-]{16,}", "ghp_[A-Za-z0-9]{20,}", "gho_[A-Za-z0-9]{20,}",
@@ -38,11 +81,13 @@ public enum SecretWords {
   /// How a card's number begins, by its issuer.
   private static let issued = "^(?:4|5[1-5]|2[2-7]|3[04-9]|6)"
 
-  private static func cardIn(_ text: String) -> Bool {
+  /// `spaced`: only one in several groups.
+  private static func cardIn(_ text: String, spaced: Bool = false) -> Bool {
     let text = text.replacingOccurrences(of: "(?i)%20|%c2%a0", with: " ", options: .regularExpression)
     var from = text.startIndex
     while let run = text.range(of: digits, options: .regularExpression, range: from..<text.endIndex) {
-      if cardAmong(text[run].split { !("0"..."9").contains($0) }.map(String.init)) { return true }
+      let groups = text[run].split { !("0"..."9").contains($0) }.map(String.init)
+      if !spaced || groups.count > 1, cardAmong(groups) { return true }
       from = run.upperBound
     }
     return false

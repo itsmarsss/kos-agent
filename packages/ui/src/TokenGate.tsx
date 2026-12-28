@@ -180,8 +180,8 @@ export function TokenGate({ children }: { children: ReactNode }): ReactElement |
     void kosFetch("/api/health").then(
       (res) => {
         if (!live) return;
-        // Signed out since it was last open, from here or by another browser: the words it kept go too.
-        if (res.status === 401 && tries === 0) chatKept.clear();
+        // The token it held is refused: the words kept go with the sign-in. One that held none says nothing of another's.
+        if (res.status === 401 && tries === 0 && dashboardToken() !== undefined) chatKept.clear();
         setGate(res.status === 401 ? "locked" : "open");
       },
       () => live && setGate("open"),

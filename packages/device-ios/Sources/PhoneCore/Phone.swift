@@ -93,6 +93,8 @@ public final class Phone: ObservableObject {
   /// The app is on screen: a line opened to decide from a notification while it is not is closed again after.
   var onScreen = false
   private var loaded = false
+  /// Why the saved pairing could not be read, while it could not.
+  private var unreadable: String?
   /// Asks KOS said were settled since the line came up, for a decision from a notification to hear its own.
   private var settledByKOS: Set<String> = []
   private let waits = Waits()
@@ -127,20 +129,24 @@ public final class Phone: ObservableObject {
   /// On screen: the saved pairing, read, and its line dialled; what the owner allows for notifications, read.
   public func start() {
     onScreen = true
-    chat.readWords()
     load()
     Task { await push.refresh() }
   }
 
-  /// The saved pairing read and dialled, once: from the screen, or from a notification's action with no screen up.
+  /// The saved pairing read and dialled, once it can be: from the screen, or from a notification's action with no screen up.
   private func load() {
+    chat.readWords()
+    // With no KOS paired, words that could be read are nobody's.
+    defer { if loaded, paired == nil, !chat.unread { chat.forgetBoxes() } }
     guard !loaded else { return }
-    loaded = true
     do {
       paired = try vault.load().first
-      if paired == nil { chat.forgetBoxes() }
+      if problem == unreadable { problem = nil }
+      loaded = true
     } catch {
-      problem = (error as? DeviceError)?.message ?? error.localizedDescription
+      unreadable = (error as? DeviceError)?.message ?? error.localizedDescription
+      problem = unreadable
+      return
     }
     chat.paired = paired != nil
     if let paired { dial(paired) }
@@ -149,9 +155,12 @@ public final class Phone: ObservableObject {
   /// Back on screen: a line the system let drop is dialled again, and the chat and glance are asked for afresh.
   public func foreground() {
     onScreen = true
-    chat.readWords()
+    let had = paired != nil
+    load()
     guard paired != nil else { return }
     Task { await push.refresh() }
+    // Dialled just now.
+    guard had else { return }
     if chat.online {
       if listenWhenShown, chat.usable { beginListening() }
       opened()

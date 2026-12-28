@@ -979,7 +979,7 @@ public final class ChatModel: ObservableObject {
   private var store: WordStore?
   private var written: KeptWords?
   /// What was kept cannot be read yet: nothing is written over it.
-  private var unread = false
+  public private(set) var unread = false
   /// When the words of each box that is kept last changed.
   private var changed: [String: (words: String, at: Date)] = [:]
   /// Set while the owner types in a box that is kept: it is written once they pause.
@@ -1713,6 +1713,9 @@ public final class ChatModel: ObservableObject {
       if takenKey == id { toldRunning = false }
       // Another KOS says is running is not put out with it.
       working = toldRunning || !stories.isEmpty || owed.contains { $0 != id }
+    } else {
+      // Said now, as a message its chat was drawn with is held here no more.
+      error = MessageSaid.of(chat: chat.flatMap { title(of: $0) }, why)
     }
     if waited.contains(where: { $0.id == id }) { askStanding([id]) }
   }

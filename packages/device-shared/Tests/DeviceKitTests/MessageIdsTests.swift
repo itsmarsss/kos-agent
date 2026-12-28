@@ -233,7 +233,9 @@ struct MessageIdsTests {
     #expect(written([message("old", week + 1, "a"), message("new", week - 1, "b")]) == ["new"])
     #expect(written((0..<60).map { message("\($0)", Double(100 - $0), "a") }).count == KeptWords.mostMessages)
     let long = String(repeating: "a ", count: KeptWords.mostCharacters / 3)
-    #expect(written([message("first", 2, long), message("last", 1, long)]) == ["last"])
+    #expect(written([message("a", 9, long)]).isEmpty, "longer than words are kept")
+    let most = (0..<12).map { message("\($0)", Double(20 - $0), String(repeating: "a ", count: $0 == 0 ? 10 : 9_500)) }
+    #expect(written(most) == (0..<12).filter { $0 != 1 }.map(String.init), "one that does not fit is left out alone")
     // Past a week they are not there again either.
     let disk = Disk()
     disk.data = try JSONEncoder().encode(KeptWords(messages: [message("old", week + 1, "a")]))
@@ -344,9 +346,15 @@ struct MessageIdsTests {
     rig.status(id, "basil", taken: true)
     rig.show("b")
     rig.status(id, "basil", error: "No credit left.")
-    #expect(rig.asked == [[id]] && rig.model.error == nil)
+    #expect(rig.asked == [[id]] && rig.model.error == "T: No credit left.")
     rig.model.stand([id], [id: .init("failed", chat: "a", why: "No credit left.")])
     #expect(rig.model.error == "T: No credit left." && rig.model.draft.isEmpty)
+    // Drawn once as its turn ran, it is held here no more: why is said all the same.
+    let first = rig.say("mint")
+    rig.show("b", [("mint", first)])
+    rig.show("a")
+    rig.status(first, "mint", error: "It ran out.", chat: "b")
+    #expect(rig.model.error == "T: It ran out.")
   }
 
   /// Nothing is offered to ask over words of the owner's that KOS has not answered for, whichever chat they were for.

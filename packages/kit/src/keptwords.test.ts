@@ -119,9 +119,36 @@ describe("the words KOS may not have, kept on the device", () => {
     const words = await wordsOf(pageOf(store));
     expect(words).toHaveLength(50);
     expect(words).not.toContain("n9.");
-    first.box("k1/big", { words: "a ".repeat(110_000) });
-    expect(store.all().length).toBeLessThan(200_000);
-    expect(await wordsOf(pageOf(store, undefined, () => start + KEPT_MS + 100))).toEqual([]);
+    // One too long is not kept, and one that no longer fits holds nothing older back.
+    first.box("k1/big", { words: "a ".repeat(10_001) });
+    expect(store.all()).not.toContain("k1/big");
+    for (let n = 0; n < 11; n++) {
+      vi.advanceTimersByTime(1_000);
+      first.box(`k1/long${n}`, { words: "a ".repeat(9_500) });
+    }
+    expect(store.all().split("k1/long").length).toBeGreaterThan(10);
+    expect(store.all().length).toBeLessThan(220_000);
+    expect(store.all()).toContain('"n59."');
+    expect(await wordsOf(pageOf(store, undefined, () => start + KEPT_MS + 60_000))).toEqual([]);
+    expect(store.raw.size).toBe(0);
+  });
+
+  it("go from every page as one takes them out, and are written as the page closes, still never the start of a secret", () => {
+    const window = new EventTarget();
+    vi.stubGlobal("window", window);
+    const store = storeOf();
+    const [here, there] = [pageOf(store), pageOf(store)];
+    vi.unstubAllGlobals();
+    here.box("k1/c1", { words: "pay" });
+    here.box("k1/c1", { words: "pay Ana" }, true);
+    window.dispatchEvent(new Event("pagehide"));
+    expect(store.all()).toContain('"pay Ana"');
+    here.box("k1/c1", { words: "pay Ana 4242 42" }, true);
+    window.dispatchEvent(new Event("pagehide"));
+    expect(store.all()).not.toContain("4242");
+    there.clear();
+    window.dispatchEvent(Object.assign(new Event("storage"), { key: "k", newValue: null }));
+    here.only([{ id: "k1" }]);
     expect(store.raw.size).toBe(0);
   });
 

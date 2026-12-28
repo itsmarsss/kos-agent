@@ -620,12 +620,12 @@ describe.skipIf(!READY)("where the owner's words are", () => {
     await show("c1");
     await settles(has("Garden"), true);
 
-    // The line goes with its turn running, which fails meanwhile: Stop would reach nothing, and nothing is Thinking once KOS is back, which says why.
+    // The line goes with its turn running, which fails meanwhile: a press of Stop would wait for it, and nothing is Thinking once KOS is back, which says why.
     const cut = await say("water the beds");
     await call("chat.status", { chat: "c1", conversation: "c1", held: false, said: "water the beds", mid: cut, taken: true, command: false });
     await settles(STOP, "false");
     await tell({ type: "disconnect", id: "dev_test" });
-    await settles(STOP, "true");
+    await settles(STOP, "false");
     const before = lines.get("dev_test");
     await tell({ type: "connect", id: "dev_test" });
     await until(() => lines.get("dev_test") !== undefined && lines.get("dev_test") !== before);
@@ -649,6 +649,16 @@ describe.skipIf(!READY)("where the owner's words are", () => {
     await until(() => all("chat.standing").at(-1)?.["mids"]?.toString() === left);
     await call("chat.standing", { asked: [left], standings: { [left]: { standing: "failed", chat: "c1", why: "The model is down." } } });
     await settles(has("Garden: The model is down."), true);
+
+    // Drawn once as its turn ran, it is held no more: why is said all the same.
+    const first = await say("feed the cat");
+    await show("c2", [{ role: "you", text: "feed the cat", mid: first }]);
+    await show("c1");
+    await settles("document.querySelector('.chat-head').innerText.includes('Garden')", true);
+    await call("chat.status", { chat: "c2", conversation: "c2", held: false, said: "feed the cat", mid: first, story: null, error: "It ran out." });
+    await settles(has("Kitchen: It ran out."), true);
+    await show("c2");
+    await settles("document.querySelector('.chat-head').innerText.includes('Kitchen')", true);
 
     // Given back into the box, the words are kept; their KOS unpaired, they are not.
     const lost = await say("feed the cat");

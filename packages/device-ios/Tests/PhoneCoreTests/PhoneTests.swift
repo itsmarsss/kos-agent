@@ -496,11 +496,21 @@ struct PhoneTests {
     #expect(rig.phone.chat.error == nil)
   }
 
-  @Test func aStoreThatRefusesIsSaid() {
-    let rig = Rig()
+  /// The pairing read once it can be, and the words kept for it: neither is taken for gone while it cannot.
+  @Test func aStoreThatRefusesIsSaidAndReadAgain() {
+    let kept = WordStore.memory()
+    let last = Rig(paired: Rig.pairing, words: kept)
+    last.phone.start()
+    last.phone.chat.show(conversation: "phone:owner", title: "T", lines: [], ids: true)
+    last.phone.chat.say("water the basil")
+    let rig = Rig(paired: Rig.pairing, words: kept)
     rig.vault.refuses = true
     rig.phone.start()
-    #expect(rig.phone.problem == "The store refused.")
+    #expect(rig.phone.problem == "The store refused." && rig.phone.paired == nil)
+    #expect(rig.phone.chat.toAsk.count == 1)
+    rig.vault.refuses = false
+    rig.phone.foreground()
+    #expect(rig.phone.problem == nil && rig.phone.paired == Rig.pairing && rig.phone.chat.toAsk.count == 1)
   }
 
   @Test func voiceGoesToKOSAsTheOwnersWords() async throws {

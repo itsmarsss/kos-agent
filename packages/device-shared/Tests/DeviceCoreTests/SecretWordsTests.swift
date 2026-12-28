@@ -15,5 +15,8 @@ struct SecretWordsTests {
     for text in table.kept { #expect(SecretWords.mayKeep(text), "\(text)") }
     for text in table.begun { #expect(SecretWords.mayBegin(text), "\(text)") }
     for text in table.ended { #expect(!SecretWords.mayBegin(text), "\(text)") }
+    let long = String(repeating: "a ", count: SecretWords.mostKept / 2)
+    #expect(SecretWords.mayKeep(long) && !SecretWords.mayKeep(long + "a"))
+    #expect(SecretWords.mayBegin(long + "4242 4242") && !SecretWords.mayBegin("sk-" + String(repeating: "a", count: 300)))
   }
 }

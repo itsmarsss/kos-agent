@@ -95,11 +95,15 @@ describe("the words kept in a browser", () => {
   const UNSENT = "kos.unsent";
   afterEach(() => localStorage.clear());
 
-  it("go with a sign-in that ended, found refused as the page opens", async () => {
-    localStorage.setItem(UNSENT, "{}");
-    render(<TokenGate><p>the app</p></TokenGate>);
-    await screen.findByText("KOS asks for its token");
-    expect(localStorage.getItem(UNSENT)).toBeNull();
+  it("go with a token that was held and is refused as the page opens, not with a tab that held none", async () => {
+    for (const held of [undefined, "old"]) {
+      if (held) sessionStorage.setItem("kos.dashboardToken", held);
+      localStorage.setItem(UNSENT, "{}");
+      const { unmount } = render(<TokenGate><p>the app</p></TokenGate>);
+      await screen.findByText("KOS asks for its token");
+      expect(localStorage.getItem(UNSENT)).toBe(held ? null : "{}");
+      unmount();
+    }
   });
 
   it("stay while the sign-in does", async () => {

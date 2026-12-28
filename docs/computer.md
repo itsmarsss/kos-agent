@@ -1935,8 +1935,11 @@ its end back.
 goes with an id, and the dashboard, Chrome, KOS for Mac and KOS for iPhone
 tell one from another by it: two that read the same, or two photos with no
 words, are never mixed up. While the line is out nothing is said of a
-message but the header's "Can't reach KOS", and Stop is dimmed, unless a
-session of KOS's runs on that device, which the press ends there. Then KOS
+message but the header's "Can't reach KOS". The dashboard, KOS for Mac and
+KOS for iPhone dim Stop then, unless a session of KOS's runs on that device,
+which the press ends there; Chrome keeps the press until its line is back.
+A proxy's 502, 503 or 504, or a KOS still starting, is a line that is out.
+Then KOS
 is asked by id, those its chat shows since too: a turn may have failed
 meanwhile. Only KOS's own list is a verdict: an error, a sign-in that ran
 out or a KOS still starting is asked again. One it has goes on; one that
@@ -1959,9 +1962,12 @@ they were. Files are not kept: "Not sent. Attach the files again".
 
 What may hold a secret is not written (`mayKeep`, one table:
 `packages/shared/fixtures/secretwords.json`), nor is what is typed that may
-be the start of one (`mayBegin`); a box is written as typing pauses. Words
-are kept 7 days, 50 messages and 20 boxes at most, and a store that is full
-keeps none rather than old ones. Each is one KOS's, by its id: unpairing,
+be the start of one (`mayBegin`); a box is written as typing pauses, or the
+page closes. A link is kept where it only says where something is: http or
+https, with no name, `%`, key or long run of letters and digits in it, to no
+place that lets in whoever has it (a reset, an invite, a webhook, a share).
+Words are kept 7 days, 50 messages and 20 boxes at most, none over 20,000
+characters, and a store that is full keeps none rather than old ones. Each is one KOS's, by its id: unpairing,
 signing out, or starting with no pairing clears them, and a KOS paired again
 has them only with the same host key.
 

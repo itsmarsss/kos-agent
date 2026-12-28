@@ -361,7 +361,7 @@ function useChat(windowId: number | undefined, online: boolean): {
               if (isShown(now.current, message)) {
                 setError(error);
                 setChat((c) => statused(c, { ...message, error: undefined, story: null }));
-              }
+              } else setError(saidOfChat(titles.current.get(boxOf(chosen.current, typeof about === "string" ? about : null)), error));
               if (went.current.byId(mid)) askAbout([mid]);
               return waitOn();
             }
@@ -926,7 +926,6 @@ function Panel(): ReactElement {
             warn={warn}
             // Before any chat was shown, or the new one asked for is, what is typed is for the one that comes.
             chat={boxOf(kos, shownOnce && !newChat.on ? chat.conversation : null)}
-            stopOff={!online && !session}
             seat={`${kos ?? ""}/${chat.seat}/${moves}/${newChat.times}`}
           />
         </>
@@ -1551,7 +1550,6 @@ function Composer({
   warn,
   working,
   onlyStop,
-  stopOff,
   chat,
   seat,
 }: {
@@ -1564,8 +1562,6 @@ function Composer({
   working: boolean;
   /** The owner's choice: hands-free takes only Stop while it does. */
   onlyStop: boolean;
-  /** KOS is out of reach and works nothing here: Stop would reach nothing. */
-  stopOff: boolean;
   stop: () => void;
   /** Stop, heard by the microphone: this chat's turn, and a session at work in this Chrome whichever chat it is for. */
   stopSaid: () => void;
@@ -1788,7 +1784,6 @@ function Composer({
         usable={online}
         working={busy}
         stopDown={stopping === "pressed"}
-        stopOff={stopOff}
         onStop={stopAll}
         onSend={() => go()}
         mode={mode}
