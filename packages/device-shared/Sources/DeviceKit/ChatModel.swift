@@ -426,6 +426,10 @@ public final class ChatModel: ObservableObject {
   @Published public private(set) var chats: [Pick] = []
   /// KOS has said which chats there are: with none, there are none.
   @Published public private(set) var listed = false
+  /// The last chat shown was shown with a turn running in it.
+  private var toldRunning = false
+  /// The chat the last New chat said here made: with KOS, before the list says so.
+  private var madeHere: String?
   /// KOS has shown the chat: before that it is not known to be empty.
   @Published public private(set) var read = false
   /// The chat shown read text the owner did not write.
@@ -747,13 +751,17 @@ public final class ChatModel: ObservableObject {
     // Answered by KOS's words after the owner's, or by an answer outside them; a wait on the owner or words the turn
     // heard leave the turn running, its story and pictures with it.
     let answered = owed.isEmpty && ((notice.map { !$0.waiting } ?? false) || lastIsKOS)
-    working = running || !owed.isEmpty || (working && !answered)
-    if answered {
+    // KOS said a turn ran here and does not now: it is over, though nothing came of it, as when KOS starts again mid-turn.
+    let over = toldRunning && !running && owed.isEmpty
+    toldRunning = running
+    working = running || !owed.isEmpty || (working && !answered && !over)
+    if answered || over {
       stories = []
       live = []
     }
     if fresh { asks = asks.filter { $0.chat != nil && $0.chat == conversation } }
     read = true
+    if made != nil { madeHere = conversation }
     self.conversation = conversation
     // Shown none again, the words still wait for the first chat.
     if conversation != nil {
@@ -1393,6 +1401,8 @@ public final class ChatModel: ObservableObject {
     chats = []
     listed = false
     read = false
+    toldRunning = false
+    madeHere = nil
     outside = false
     models = nil
     mode = .ask
@@ -1470,10 +1480,11 @@ public final class ChatModel: ObservableObject {
   public var blank: Bool { items.isEmpty && foot == nil && asks.isEmpty && consent == nil }
 
   /// The things to ask are offered: KOS can take one now, and this is a chat with KOS, not a project's or a blob's.
+  /// One the list does not hold may be either, unless it was just made here.
   /// Before KOS has shown the chat it is not known to be empty; paused on this Mac, KOS sees no window to be asked about.
   public var asksOffered: Bool {
-    let place = chats.first { $0.id == conversation }?.place ?? .kos
-    return blank && read && !pausedHere && place == .kos && ChatEmpty.row(headState.link).asks
+    let withKOS = chats.first { $0.id == conversation }.map { ($0.place ?? .kos) == .kos } ?? (conversation == nil || conversation == madeHere)
+    return blank && read && !pausedHere && withKOS && ChatEmpty.row(headState.link).asks
   }
 
   /// The latest turn's story, as the thread draws it: the steps so far, and what KOS is saying after them.

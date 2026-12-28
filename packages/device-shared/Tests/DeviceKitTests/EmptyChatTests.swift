@@ -67,6 +67,56 @@ struct EmptyChatTests {
     #expect(!model.asksOffered)
   }
 
+  /// A chat the list does not hold may be a project's or a blob's; one just made here is with KOS.
+  @Test func aChatNotInTheListOffersNothingUnlessItWasJustMade() {
+    let model = ChatModel()
+    model.paired = true
+    model.link = .connected
+    model.show(conversation: "a", title: "New chat", lines: [])
+    #expect(model.blank && !model.asksOffered)
+    model.chats([.init(id: "a", title: "New chat", updated: Date(), place: .kos)])
+    #expect(model.asksOffered)
+    model.say("/n")
+    model.show(conversation: "b", title: "New chat", lines: [], answering: "/n")
+    #expect(model.asksOffered)
+    // The list has the last word.
+    model.chats([.init(id: "b", title: "New chat", updated: Date(), place: .project("Garden"))])
+    #expect(!model.asksOffered)
+  }
+
+  /// "/n" is "/new": what is said next waits for the chat it makes, and does not go to the one left.
+  @Test func theShortFormStartsAChatToo() {
+    for start in ["/new", "/n"] {
+      let model = shown()
+      model.say(start)
+      #expect(model.sending.isEmpty)
+      model.say("find the deck")
+      model.show(conversation: "b", title: "New chat", lines: [], notice: (text: "Started “New chat”.", from: nil, waiting: false), answering: start)
+      #expect(model.sending == ["find the deck"] && model.working && model.notices.isEmpty, "\(start)")
+    }
+  }
+
+  /// A turn KOS showed as running is over once it shows the chat without it, though the owner's words came last.
+  @Test func aTurnShownRunningEndsWithAShowThatHasNone() {
+    let model = shown()
+    let asked: [ChatModel.Line] = [.you("tidy", files: [])]
+    model.show(conversation: "a", title: "Tidy", lines: asked, running: true)
+    model.status(taken: false, story: .some("› Look at the screen"), error: nil, said: "tidy", conversation: "a")
+    #expect(model.working && model.foot != nil)
+    model.show(conversation: "a", title: "Tidy", lines: asked)
+    #expect(!model.working && model.foot == nil && model.stories.isEmpty)
+    // Words still on their way are KOS's to take yet.
+    model.show(conversation: "a", title: "Tidy", lines: asked, running: true)
+    model.say("and the notes")
+    model.show(conversation: "a", title: "Tidy", lines: asked)
+    #expect(model.working && model.sending == ["and the notes"])
+    // An older KOS never says it: what is known of the turn stays.
+    let older = shown()
+    older.status(taken: false, story: .some("› Look at the screen"), error: nil, conversation: "a")
+    older.show(conversation: "a", title: "Tidy", lines: asked)
+    #expect(older.working)
+  }
+
   /// Its first turn runs, begun here or somewhere else: nothing is offered, before a word of it is in the chat.
   @Test func nothingIsOfferedWhileTheFirstTurnRuns() {
     let running = shown(running: true)
@@ -89,5 +139,12 @@ struct EmptyChatTests {
     #expect(!model.asksOffered)
     model.giveBack("KOS did not answer.")
     #expect(model.draft == "What am I looking at?" && model.error == "KOS did not answer.")
+    // Words begun in the box meanwhile stay, after them.
+    let begun = shown()
+    begun.draft = "and the notes"
+    begun.say("What am I looking at?")
+    #expect(begun.draft == "and the notes")
+    begun.giveBack("KOS did not answer.")
+    #expect(begun.draft == "What am I looking at?\nand the notes")
   }
 }

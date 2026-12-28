@@ -106,7 +106,8 @@ private struct EmptyChatOver: ViewModifier {
   private var empty: some View {
     EmptyChat(chat: chat, asks: asks, finger: finger) { words in
       // A second press on what is on its way out asks nothing.
-      if chat.asksOffered { chat.say(words) }
+      // It goes alone: a selection waits for the owner's own words.
+      if chat.asksOffered { chat.say(words, files: [], quoting: false) }
     }
   }
 }

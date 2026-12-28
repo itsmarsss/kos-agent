@@ -123,6 +123,7 @@ struct RenderTests {
   @Test func emptyChat() throws {
     let phone = Phone.preview()
     online(phone)
+    phone.chat.chats([.init(id: "phone:owner", title: "iPhone", updated: Date(), place: .kos)])
     phone.chat.show(conversation: "phone:owner", title: "iPhone", lines: [])
     try render("chat-empty") { Tabbed { ChatScreen(phone: phone) } }
     phone.chat.link = .offline("KOS is not answering.")

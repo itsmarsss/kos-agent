@@ -274,7 +274,12 @@ struct RenderTests {
   @Test func theEmptyChatAsks() async throws {
     let model = ChatModel()
     var sent: [String] = []
-    model.send = { text, _, _ in sent.append(text) }
+    var quoted = false
+    model.send = { text, quote, _ in
+      sent.append(text)
+      quoted = quote != nil
+    }
+    model.selected(.init(text: "Q3 revenue", from: "Keynote"))
     model.paired = true
     model.link = .connected
     let drawn = Drawn(ChatView(model: model), size: ChatView.size)
@@ -304,7 +309,8 @@ struct RenderTests {
     try await Task.sleep(for: .milliseconds(500))
     let ask = try #require(drawn.element(first))
     #expect(ask.press())
-    #expect(sent == [first] && !model.blank)
+    // Alone: the selection waits for the owner's own words.
+    #expect(sent == [first] && !quoted && model.quote != nil && !model.blank)
     try await Task.sleep(for: .milliseconds(500))
     #expect(drawn.element(ChatEmpty.Asks.mac[1]) == nil)
   }
