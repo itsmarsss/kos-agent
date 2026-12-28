@@ -132,7 +132,7 @@ final class ChatController {
     model.sendClipboard = { [weak self] in self?.sendClipboard() }
     model.decide = { [weak self] id, approved, remember, code in self?.tell(.decide(approval: id, approved: approved, remember: remember, code: code)) }
     model.list = { [weak self] in self?.tell(.list) }
-    model.keepWords(in: WordStore(read: { UserDefaults.standard.data(forKey: WordStore.key) }, write: { UserDefaults.standard.set($0, forKey: WordStore.key) }))
+    model.keepWords(in: .file())
     model.hears(by: voice)
     model.switchTo = { [weak self] id in
       if id != self?.model.conversation { self?.model.leaveForAnother() }
@@ -564,8 +564,10 @@ final class ChatController {
     }
   }
 
-  /// KOS for Mac is quitting: a flag an app would not take back after a read is put back before it goes.
+  /// KOS for Mac is quitting: a flag an app would not take back after a read is put back before it goes, and what is
+  /// typed is kept.
   func quitting() {
+    model.saveWords()
     let reader = selection
     selectionQueue.sync { reader.restore() }
   }

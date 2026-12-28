@@ -182,16 +182,21 @@ struct PhoneTests {
 
   /// Closed with words KOS may not have, the app asks after them when it is back, and their owner has them if it did not.
   @Test func wordsOutliveTheApp() async throws {
-    let kept = MemoryPreferences()
-    let rig = Rig(paired: Rig.pairing, preferences: kept)
+    let kept = WordStore.memory()
+    let rig = Rig(paired: Rig.pairing, words: kept)
     rig.phone.start()
     rig.phone.chat.show(conversation: "phone:owner", title: "T", lines: [], ids: true)
     rig.phone.chat.say("water the basil")
-    let next = Rig(paired: Rig.pairing, preferences: kept)
+    let next = Rig(paired: Rig.pairing, words: kept)
     let id = try #require(next.phone.chat.toAsk.first)
     next.phone.chat.show(conversation: "phone:owner", title: "T", lines: [], ids: true)
     #expect(next.phone.chat.sending == ["water the basil"])
     #expect(id == rig.line.last("chat.send")?["mid"] as? String)
+    // Opened with no KOS paired any more, it has none of them, nor does a later one.
+    let none = Rig(words: kept)
+    none.phone.start()
+    #expect(none.phone.chat.toAsk.isEmpty)
+    #expect(Rig(paired: Rig.pairing, words: kept).phone.chat.toAsk.isEmpty)
   }
 
   @Test func wordsKOSTakesStayAndTheTurnStreamsToItsAnswer() async throws {

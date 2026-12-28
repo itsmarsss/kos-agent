@@ -38,6 +38,9 @@ public enum MessageSaid {
   /// The story KOS tells of words that wait behind a running turn, in a sentence apps from before drew as one.
   public static let queuedStory = "-# KOS is mid-turn and will take this in"
 
+  /// What became of a turn in a chat not in sight, by its title.
+  public static func of(chat title: String?, _ why: String) -> String { "\(title.flatMap { $0.isEmpty ? nil : $0 } ?? "A chat"): \(why)" }
+
   public static func row(_ state: State) -> Row {
     switch state {
     case .going, .sent: Row(word: nil, dim: false, again: false)

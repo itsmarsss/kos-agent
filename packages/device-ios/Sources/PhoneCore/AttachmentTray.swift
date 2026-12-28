@@ -123,6 +123,8 @@ public final class AttachmentTray: ObservableObject {
       let back = sent.remove(at: at).files.map(\.renewed)
       returned = (returned + [Sent(key: key, files: back)]).suffix(Self.sentMost)
       if let place { others[place] = join(back, others[place]) } else { files = join(back, files) }
+    case .unnamed(let id, let words):
+      sent = sent.map { $0.key == id ? Sent(key: words, files: $0.files) : $0 }
     case .tookAfterAll(let key):
       guard let at = returned.lastIndex(where: { $0.key == key }) else { return }
       let back = returned.remove(at: at)

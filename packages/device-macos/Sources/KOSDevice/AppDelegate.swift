@@ -324,6 +324,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     do {
       home.model.keychainProblem = nil
       let saved = try PairingStore.load()
+      chat.model.keepWords(onlyFor: saved.map(\.deviceId))
       Log.app.notice("connect when opened: \(self.settings.connectWhenOpened, privacy: .public)")
       for paired in saved where lines[paired.deviceId] == nil {
         pairings.append(paired)
@@ -428,7 +429,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     line.start(paired)
     Log.app.notice("paired with \(paired.kos, privacy: .public)\(replaced.isEmpty ? "" : ", in place of the old pairing", privacy: .public)")
     changed()
-    for old in replaced { chat.model.moveWords(from: old.deviceId, to: paired.deviceId) }
+    chat.model.paired(with: paired, replacing: replaced)
   }
 
   /// That KOS is at another address now, as the owner typed it (AddressMove). Why it was not taken, or nil.

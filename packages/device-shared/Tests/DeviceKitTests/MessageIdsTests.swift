@@ -44,7 +44,12 @@ struct MessageIdsTests {
   @MainActor
   private final class Disk {
     var data: Data?
-    var store: WordStore { WordStore(read: { self.data }, write: { self.data = $0 }) }
+    var locked = false, full = false
+    var store: WordStore {
+      WordStore(
+        read: { if self.locked { throw CocoaError(.fileReadNoPermission) }; return self.data },
+        write: { if self.full, $0 != nil { throw CocoaError(.fileWriteOutOfSpace) }; self.data = $0 })
+    }
     var text: String { data.map { String(decoding: $0, as: UTF8.self) } ?? "" }
   }
 
@@ -172,6 +177,7 @@ struct MessageIdsTests {
     #expect(next.model.draft == "basil" && next.model.error == MessageSaid.Words.unsent)
     // In the box, given back, and typed on: closed again, it is there again.
     next.model.draft = "basil and mint"
+    next.model.saveWords()
     let last = Rig(disk.store)
     last.show()
     #expect(last.model.draft == "basil and mint" && last.model.sending.isEmpty && last.model.toAsk.isEmpty)
@@ -198,6 +204,169 @@ struct MessageIdsTests {
     #expect(disk.data == nil)
     rig.model.stand([id], [:])
     #expect(rig.model.draft == "password: hunter2" && disk.data == nil)
+  }
+
+  @Test func whatIsTypedIsWrittenAtAPauseAndNeverTheStartOfASecret() async throws {
+    let disk = Disk()
+    let rig = Rig(disk.store)
+    rig.model.typingPause = .milliseconds(20)
+    rig.show()
+    rig.model.stand([rig.say("basil")], [:])
+    rig.model.draft = "basil and mint"
+    #expect(!disk.text.contains("mint"))
+    for _ in 0..<200 where !disk.text.contains("mint") { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(disk.text.contains("basil and mint"))
+    rig.model.draft = "basil and mint 4242 4242"
+    rig.model.saveWords()
+    #expect(disk.text.contains("basil and mint") && !disk.text.contains("4242"))
+    rig.model.draft = "basil and mint 4242 4242 4242 4242"
+    #expect(disk.data == nil)
+  }
+
+  @Test func keptWordsEnd() throws {
+    let now = Date()
+    let message = { (id: String, age: TimeInterval, words: String) in
+      KeptWords.Message(place: "one a", id: id, words: words, mark: nil, edited: false, at: now.addingTimeInterval(-age), files: false)
+    }
+    let week = KeptWords.keptFor
+    let written = { (all: [KeptWords.Message]) in KeptWords(messages: all).written(over: nil, now: now).messages.map(\.id) }
+    #expect(written([message("old", week + 1, "a"), message("new", week - 1, "b")]) == ["new"])
+    #expect(written((0..<60).map { message("\($0)", Double(100 - $0), "a") }).count == KeptWords.mostMessages)
+    let long = String(repeating: "a ", count: KeptWords.mostCharacters / 3)
+    #expect(written([message("first", 2, long), message("last", 1, long)]) == ["last"])
+    // Past a week they are not there again either.
+    let disk = Disk()
+    disk.data = try JSONEncoder().encode(KeptWords(messages: [message("old", week + 1, "a")]))
+    #expect(Rig(disk.store).model.toAsk.isEmpty && disk.data == nil)
+  }
+
+  @Test func aStoreThatIsFullOrLockedLosesNoWords() throws {
+    let disk = Disk()
+    let rig = Rig(disk.store)
+    rig.show()
+    let id = rig.say("basil")
+    disk.locked = true
+    let next = Rig(disk.store)
+    next.show()
+    let other = next.say("mint")
+    #expect(next.model.toAsk == [other] && disk.text.contains("basil") && !disk.text.contains("mint"))
+    disk.locked = false
+    next.model.readWords()
+    #expect(Set(next.model.toAsk) == [id, other] && disk.text.contains("basil") && disk.text.contains("mint"))
+    // Full: what was there before does not stay in its place.
+    disk.full = true
+    _ = next.say("thyme")
+    #expect(disk.data == nil)
+    disk.full = false
+    next.model.saveWords()
+    #expect(["basil", "mint", "thyme"].allSatisfy(disk.text.contains))
+  }
+
+  @Test func theFileIsTheOwnersAloneAndInNoBackup() throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let store = WordStore.file(in: folder)
+    #expect(try store.read() == nil)
+    try store.write(nil)
+    try store.write(Data("a".utf8))
+    #expect(try store.read() == Data("a".utf8))
+    #expect(try URL(fileURLWithPath: folder.path).resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
+    #expect(try FileManager.default.attributesOfItem(atPath: folder.path)[.posixPermissions] as? Int == 0o700)
+    try store.write(nil)
+    #expect(try store.read() == nil)
+  }
+
+  @Test func aPhotoNotKeptIsSaid() {
+    let disk = Disk()
+    let rig = Rig(disk.store)
+    rig.show()
+    let id = rig.say("", files: ["a.jpg"])
+    let next = Rig(disk.store)
+    next.show()
+    #expect(next.model.toAsk == [id])
+    next.model.stand([id], [:])
+    #expect(next.model.error == MessageSaid.Words.files)
+  }
+
+  /// The same address answered by another key is another KOS: what was written for the first is not for it.
+  @Test func onlyTheSameKOSPairedAgainHasTheWords() {
+    let pairing = { (id: String, key: String) in Pairing(deviceId: id, address: "https://kos.example.ts.net", hostKey: key, deviceKey: Data(), name: "Mac") }
+    for (was, now, moves) in [("k", "k", true), ("k", "other", false), ("", "", false)] {
+      let disk = Disk()
+      let rig = Rig(disk.store)
+      rig.show()
+      let id = rig.say("basil")
+      rig.model.reset()
+      rig.model.source = "two"
+      rig.model.paired(with: pairing("two", now), replacing: [pairing("one", was)])
+      #expect(rig.model.toAsk == (moves ? [id] : []) && (disk.data != nil) == moves, "\(was) then \(now)")
+      rig.model.keepWords(onlyFor: ["three"])
+      #expect(disk.data == nil)
+    }
+  }
+
+  @Test func aNewChatsBoxIsTheChatsAsAnotherKOSIsChosen() {
+    let rig = Rig()
+    rig.show()
+    rig.model.draft = "first"
+    _ = rig.say("/new")
+    rig.model.draft = "for the new one"
+    rig.model.reset()
+    rig.model.source = "two"
+    rig.show("b")
+    #expect(rig.model.draft.isEmpty)
+    rig.model.reset()
+    rig.model.source = "one"
+    rig.show()
+    #expect(rig.model.draft.contains("first") && rig.model.draft.contains("for the new one"))
+  }
+
+  /// The line out as its turn failed: the chat has the message, and KOS is asked what became of it.
+  @Test func aTurnThatFailedWhileTheLineWasOutIsOverAndSaysWhy() {
+    let rig = Rig()
+    rig.show()
+    let id = rig.say("basil")
+    rig.status(id, "basil", taken: true)
+    rig.status(id, "basil", story: "› Look")
+    rig.model.link = .offline("gone")
+    rig.model.link = .connected
+    rig.show("a", [("basil", id)])
+    #expect(!rig.model.working && rig.model.stories.isEmpty)
+    #expect(rig.model.toAsk == [id])
+    rig.model.stand([id], [id: .init("failed", chat: "a", why: "No credit left.")])
+    #expect(rig.model.error == "No credit left." && rig.model.toAsk.isEmpty && rig.model.draft.isEmpty)
+  }
+
+  @Test func aTurnThatFailedInAChatSinceLeftSaysWhyByItsName() {
+    let rig = Rig()
+    rig.show()
+    let id = rig.say("basil")
+    rig.status(id, "basil", taken: true)
+    rig.show("b")
+    rig.status(id, "basil", error: "No credit left.")
+    #expect(rig.asked == [[id]] && rig.model.error == nil)
+    rig.model.stand([id], [id: .init("failed", chat: "a", why: "No credit left.")])
+    #expect(rig.model.error == "T: No credit left." && rig.model.draft.isEmpty)
+  }
+
+  @Test func aFailureOfOneLeavesTheTurnThatRuns() {
+    let rig = Rig()
+    rig.model.show(conversation: "a", title: "T", lines: [], takesChat: true, ids: true, running: true)
+    let id = rig.say("basil")
+    rig.status(id, "basil", error: "No credit left.")
+    rig.model.stand([id], [id: .init("failed", chat: "a", why: "No credit left.")])
+    #expect(rig.model.working)
+  }
+
+  @Test func beforeAChatIsShownAMessageHasAnIdToo() {
+    let rig = Rig()
+    let id = rig.say("basil", files: ["a.jpg"])
+    #expect(UUID(uuidString: id) != nil && rig.model.toAsk == [id])
+    // This KOS knows none: they go by their words, and what went with them too.
+    rig.show(ids: false)
+    #expect(rig.moves.contains(.unnamed(id, "basil")) && rig.model.sentKeys == ["basil"] && rig.model.toAsk.isEmpty)
+    rig.model.giveBack()
+    #expect(rig.model.draft == "basil")
   }
 
   /// The Mac turned to another KOS and back: each is asked of its own, and nothing is said of the other's meanwhile.

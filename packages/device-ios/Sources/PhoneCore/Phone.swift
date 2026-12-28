@@ -98,7 +98,7 @@ public final class Phone: ObservableObject {
   private let waits = Waits()
 
   public init(
-    vault: PairingVault, pairer: Pairer, recognizer: SpeechRecognizer, speaker: Speaker, haptics: Haptics, preferences: Preferences,
+    vault: PairingVault, pairer: Pairer, recognizer: SpeechRecognizer, speaker: Speaker, haptics: Haptics, preferences: Preferences, words: WordStore = .memory(),
     line: @escaping () -> Line, notifier: Notifier = NoNotifier(), name: String = "iPhone", timing: Timing = .standard
   ) {
     self.vault = vault
@@ -110,7 +110,7 @@ public final class Phone: ObservableObject {
     artifacts = ArtifactShelf(sleep: timing.sleep)
     board = Board(haptics: haptics, sleep: timing.sleep)
     reader = ReplyReader(speaker: speaker, preferences: preferences)
-    chat.keepWords(in: WordStore(read: { preferences.data(forKey: WordStore.key) }, write: { preferences.set($0, forKey: WordStore.key) }))
+    chat.keepWords(in: words)
     pairing = PairingFlow(pairer: pairer, name: name)
     push = PushModel(notifier: notifier)
     theme = preferences.value(KeptTheme.self, Keys.theme)?.theme
@@ -127,6 +127,7 @@ public final class Phone: ObservableObject {
   /// On screen: the saved pairing, read, and its line dialled; what the owner allows for notifications, read.
   public func start() {
     onScreen = true
+    chat.readWords()
     load()
     Task { await push.refresh() }
   }
@@ -137,6 +138,7 @@ public final class Phone: ObservableObject {
     loaded = true
     do {
       paired = try vault.load().first
+      if paired == nil { chat.forgetBoxes() }
     } catch {
       problem = (error as? DeviceError)?.message ?? error.localizedDescription
     }
@@ -147,6 +149,7 @@ public final class Phone: ObservableObject {
   /// Back on screen: a line the system let drop is dialled again, and the chat and glance are asked for afresh.
   public func foreground() {
     onScreen = true
+    chat.readWords()
     guard paired != nil else { return }
     Task { await push.refresh() }
     if chat.online {
@@ -164,6 +167,7 @@ public final class Phone: ObservableObject {
     listenWhenShown = false
     reader.stop()
     voice.leave("background")
+    chat.saveWords()
   }
 
   /// Another tab is shown: that is leaving the chat. Listening ends, and what was being heard is its draft; what the
@@ -498,6 +502,9 @@ public final class Phone: ObservableObject {
       replaced.onUpdate = nil
       replaced.unpair {}
       leave()
+    } else {
+      // What is kept was for a KOS this phone could not read the pairing of.
+      chat.forgetBoxes()
     }
     problem = nil
     paired = pairing
