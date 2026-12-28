@@ -1,7 +1,8 @@
 import { useEffect, useState, type ReactElement } from "react";
 import { Chips, Field, SheetFoot, Switch } from "@kos/kit";
+import { addDays, daysBetween, isDay, type CalendarItem } from "@kos/shared/calendar";
 
-import type { CalendarItem, LocalEventFields } from "../api.js";
+import type { LocalEventFields } from "../api.js";
 import { Drawer } from "../Drawer.js";
 import { ConfirmButton } from "../kit.js";
 import { clockText, minutesOf, sameTimes, timesOf, type EventKind, type Times } from "./edit.js";
@@ -10,7 +11,6 @@ import { isRepeating, itemWork } from "./items.js";
 import { ReminderList } from "./ReminderList.js";
 import { endProblem, repeatDraftOf, ruleFrom, type RepeatDraft } from "./repeat.js";
 import { RepeatFields } from "./RepeatFields.js";
-import { addDays, daysBetween, isDay } from "./time.js";
 import { isCoarse } from "../touch.js";
 
 /**

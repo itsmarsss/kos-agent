@@ -1,13 +1,11 @@
 import { useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactElement } from "react";
+import { itemClass, SourceDot } from "@kos/kit";
+import { clockOf, DAY_MINUTES, daysBetween, dayWords, foldCount, isFold, itemsByDay, wallOf, type CalendarItem, type Day } from "@kos/shared/calendar";
 
-import type { CalendarItem } from "../api.js";
-import { itemClass, ItemTitle, SourceDot } from "./bits.js";
+import { ItemTitle } from "./bits.js";
 import { itemLabel } from "./items.js";
-import { itemsByDay } from "./layout.js";
 import { ItemHover } from "./facts.js";
-import { foldCount, isFold } from "./runs.js";
 import { canDrag, daySpan } from "./drag.js";
-import { clockOf, DAY_MINUTES, daysBetween, dayWords, wallOf, type Day } from "./time.js";
 
 /** How far a press may wander and still be a press. */
 const SLOP_PX = 4;

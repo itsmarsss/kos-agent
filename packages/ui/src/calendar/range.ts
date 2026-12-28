@@ -1,4 +1,4 @@
-import { addDays, addMonths, daysBetween, isDay, monthStart, weekStart, type Day } from "./time.js";
+import { addDays, addMonths, clampDay, daysBetween, isDay, monthStart, weekStart, type Day } from "@kos/shared/calendar";
 
 /** How the calendar is laid out: a day or a week as a time grid, a month as a grid of days, or a list. */
 export type CalView = "day" | "week" | "month" | "agenda";
@@ -13,17 +13,6 @@ export const NARROW_PX = 640;
 
 /** On a phone the week is this many days from the day it is on, as Google Calendar's is: seven columns cannot be read there. */
 export const NARROW_WEEK_DAYS = 3;
-
-/**
- * The days the calendar can be on: KOS takes dates and instants in the years
- * 1900 to 2200, so a view's days are kept inside them, the latest a month
- * before the end so the month's last week and the list's 30 days still fit.
- */
-export const FIRST_DAY: Day = "1900-01-01";
-export const LAST_DAY: Day = "2200-11-30";
-
-/** A day kept to the ones the calendar can be on. */
-export const clampDay = (day: Day): Day => (day < FIRST_DAY ? FIRST_DAY : day > LAST_DAY ? LAST_DAY : day);
 
 export interface ViewRange {
   /** The first day shown and the day after the last, the feed's `from` and `to`. */

@@ -492,7 +492,10 @@ itself: there are no links off an artifact to open. What a device had open
 is forgotten when it leaves its line. Every other device kind's asks go
 unanswered.
 
-**The dashboard's pages.** A phone's pages (Inbox, Projects, Artifacts,
+**The dashboard's pages.** KOS for Chrome's side panel asks `GET
+/api/calendar` this way (`from` and `to`, and only what it draws comes back,
+[calendar.md](calendar.md)) and nothing else of the dashboard, KOS's cloud
+browser nothing at all; KOS for Mac asks the calendar's routes. A phone's pages (Inbox, Projects, Artifacts,
 Blobs, Files, Memory, Runs, Overview) ask the dashboard's own routes, and
 the dashboard's own handler answers, as the owner, with no token (the
 phone is proved on its line) and no Origin. The phone asks with the event
@@ -864,7 +867,11 @@ steps.
   iPhone's Settings, keeps the pairing: same id, keys, grants and rules. The
   address is the owner's to type, never a link's or an answer's, and is taken
   only once the host there signs with the key kept at pairing; else, or
-  with its form left, the old one stays. It waits while a session of that KOS runs. A
+  with its form left, the old one stays. It waits while a session of that KOS runs or
+  is asked for, and one that begins meanwhile ends the trial before its hello.
+  Disconnected in KOS for Chrome while it is tried, the proved address is kept
+  and the line stays off. A line another of the device's put out is dialled
+  once more within 30 s of a trial that failed. A
   certificate pinned for the local network is held to on it alone, and kept
   for the way back.
   A pairing link for a KOS already here is still a new pairing.
