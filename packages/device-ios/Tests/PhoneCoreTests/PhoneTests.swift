@@ -62,6 +62,26 @@ struct PhoneTests {
     #expect(try rig.vault.load() == [Rig.pairing])
   }
 
+  @Test func theOldLineIsLeftAloneWhileAnAddressIsTried() async throws {
+    let rig = Rig(paired: Rig.pairing)
+    rig.phone.start()
+    let old = rig.line
+    old.onStatus?(.offline("KOS is not answering."))
+    rig.lines.meanwhile = { rig.phone.background(); rig.phone.foreground() }
+    #expect(await rig.phone.changeAddress("https://192.168.1.31:4319") == nil)
+    #expect(old.redialled == 0)
+    #expect(rig.phone.paired?.address == "https://192.168.1.31:4319")
+  }
+
+  @Test func aTrialLostToTheUnpairingSaysSo() async throws {
+    let rig = Rig(paired: Rig.pairing)
+    rig.phone.start()
+    rig.lines.meanwhile = { rig.phone.unpair() }
+    #expect(await rig.phone.changeAddress("https://192.168.1.31:4319") == "Your pairings changed meanwhile. Try again.")
+    #expect(rig.phone.paired == nil && rig.line.stopped)
+    #expect(try rig.vault.load().isEmpty)
+  }
+
   @Test func onTheLineItAsksForTheChatTheChatsAndTheGlance() {
     let rig = Rig(paired: Rig.pairing)
     rig.phone.start()

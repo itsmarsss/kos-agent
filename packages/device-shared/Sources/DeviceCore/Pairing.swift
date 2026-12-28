@@ -15,14 +15,19 @@ public struct Pairing: Codable, Equatable, Sendable {
   /// every connection must show that certificate. Nil for a KOS reached over https a certificate authority
   /// vouches for, over a tailnet or on this computer, which is every pairing KOS for Mac makes.
   public let pin: String?
+  /// That pin while the KOS is at an address off the local network, where nothing shows its certificate: for the way back.
+  public let pinAtHome: String?
 
-  public init(deviceId: String, address: String, hostKey: String, deviceKey: Data, name: String, pin: String? = nil) {
+  public init(
+    deviceId: String, address: String, hostKey: String, deviceKey: Data, name: String, pin: String? = nil, pinAtHome: String? = nil
+  ) {
     self.deviceId = deviceId
     self.address = address
     self.hostKey = hostKey
     self.deviceKey = deviceKey
     self.name = name
     self.pin = pin
+    self.pinAtHome = pinAtHome
   }
 
   public func kosAddress() throws -> KOSAddress { try KOSAddress(address) }
@@ -30,11 +35,13 @@ public struct Pairing: Codable, Equatable, Sendable {
   public func pinnedHostKey() throws -> HostKey { try HostKey(base64: hostKey) }
 
   /// The same pairing with its KOS at another address. The certificate pinned is the local network's alone: anywhere
-  /// else the system's own checks decide, and the KOS there still proves its key.
+  /// else the system's own checks decide, the KOS there still proves its key, and the pin waits for the way back.
   public func moved(to address: KOSAddress) -> Pairing {
-    Pairing(
+    let known = pin ?? pinAtHome
+    let home = address.isLocalNetwork
+    return Pairing(
       deviceId: deviceId, address: address.base.absoluteString, hostKey: hostKey, deviceKey: deviceKey, name: name,
-      pin: address.isLocalNetwork ? pin : nil)
+      pin: home ? known : nil, pinAtHome: home ? nil : known)
   }
 
   /// Its KOS's address as the owner reads it.

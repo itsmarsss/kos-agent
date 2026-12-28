@@ -76,7 +76,7 @@ describe("the owner's accounts in the owner's own chats", () => {
         return said("Done.");
       },
     };
-    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference, chrome: { port: 1, exists: () => false }, connections: { dir: join(root, "connections"), install: async () => undefined } });
+    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference, chrome: { exists: () => false }, connections: { dir: join(root, "connections"), install: async () => undefined } });
     accounts = [SCHOOL];
     vault = undefined;
     vi.spyOn(kernel.connections, "list").mockImplementation(() => accounts);

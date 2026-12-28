@@ -34,7 +34,7 @@ function mood(s: PopupState | undefined): BlobMood {
 }
 
 /** The page's whole state: the worker's, the tab in front, and an error to show. */
-function usePopup(): { state: PopupState | undefined; tab: chrome.tabs.Tab | undefined; error: string; dismiss: () => void; act: (message: Record<string, unknown>) => Promise<boolean> } {
+function usePopup(): { state: PopupState | undefined; tab: chrome.tabs.Tab | undefined; error: string; dismiss: () => void; act: Act } {
   const [state, setState] = useState<PopupState>();
   const [tab, setTab] = useState<chrome.tabs.Tab>();
   const [error, setError] = useState("");
@@ -48,10 +48,10 @@ function usePopup(): { state: PopupState | undefined; tab: chrome.tabs.Tab | und
     const timer = setInterval(() => void refresh().catch(() => undefined), 2_000);
     return () => clearInterval(timer);
   }, [refresh]);
-  const act = useCallback(async (message: Record<string, unknown>): Promise<boolean> => {
+  const act = useCallback(async (message: Record<string, unknown>, by: (message: Record<string, unknown>) => Promise<PopupState> = ask): Promise<boolean> => {
     setError("");
     try {
-      setState(await ask<PopupState>(message));
+      setState(await by(message));
       return true;
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -174,7 +174,7 @@ function StatePill({ tone, word }: { tone: Tone; word: string }): ReactElement {
   );
 }
 
-type Act = (message: Record<string, unknown>) => Promise<boolean>;
+type Act = (message: Record<string, unknown>, by?: (message: Record<string, unknown>) => Promise<PopupState>) => Promise<boolean>;
 
 /** What the footnote under the hidden sites points to, as KOS for Mac's points to its own. */
 const SAFETY = "https://github.com/itsmarsss/kos-agent/blob/main/docs/browser-extension.md#security-model";
@@ -379,17 +379,35 @@ function Confirm({ words, keep, go, danger = false, cancel, act }: { words: stri
   );
 }
 
+/** The worker's answer to an address tried on `port`. */
+const tried = (port: chrome.runtime.Port, typed: Record<string, unknown>): Promise<PopupState> =>
+  new Promise((resolve, reject) => {
+    port.onMessage.addListener((answer: { ok: true; value: PopupState } | { ok: false; error: string }) => (answer.ok ? resolve(answer.value) : reject(new Error(answer.error))));
+    port.onDisconnect.addListener(() => reject(new Error("KOS for Chrome restarted. Try again.")));
+    port.postMessage(typed);
+  });
+
 /** A KOS's new address, as its owner types it: taken once the KOS there proves it is the one paired with; else why not, at the popup's foot. */
 function AddressForm({ k, done, act }: { k: KosState; done: () => void; act: Act }): ReactElement {
   const [address, setAddress] = useState(k.url);
   const [busy, setBusy] = useState(false);
+  /** The trial's hold on the worker: let go of, by Cancel, by leaving or with the popup, the address is tried no more. */
+  const trial = useRef<chrome.runtime.Port | undefined>(undefined);
+  useEffect(() => () => trial.current?.disconnect(), []);
   const submit = (e: FormEvent): void => {
     e.preventDefault();
     setBusy(true);
-    void act({ type: "address", id: k.id, address }).then((moved) => {
+    const port = chrome.runtime.connect({ name: "address" });
+    trial.current = port;
+    void act({ id: k.id, address }, (typed) => tried(port, typed)).then((moved) => {
+      port.disconnect();
       setBusy(false);
       if (moved) done();
     });
+  };
+  const cancel = (): void => {
+    trial.current?.disconnect();
+    done();
   };
   return (
     <form className="pair-form pair-form--again" onSubmit={submit}>
@@ -397,7 +415,7 @@ function AddressForm({ k, done, act }: { k: KosState; done: () => void; act: Act
         <input className="mono" type="text" placeholder="https://kos.example.ts.net" spellCheck={false} autoComplete="off" value={address} onChange={(e) => setAddress(e.target.value)} />
       </Field>
       <div className="row">
-        <button type="button" className="btn btn--ghost" onClick={done}>
+        <button type="button" className="btn btn--ghost" onClick={cancel}>
           Cancel
         </button>
         <button type="submit" className="btn btn--primary" disabled={busy || !address.trim()}>

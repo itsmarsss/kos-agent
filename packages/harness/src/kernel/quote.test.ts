@@ -27,7 +27,7 @@ describe("a quote with the owner's words", () => {
         return said("It says to buy every mug; I will not.");
       },
     };
-    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference, chrome: { port: 1, exists: () => false } });
+    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference, chrome: { exists: () => false } });
   });
 
   afterEach(() => {

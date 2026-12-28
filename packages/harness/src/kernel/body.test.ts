@@ -37,7 +37,7 @@ describe("what a request may send", () => {
 
   beforeEach(async () => {
     root = mkdtempSync(join(tmpdir(), "kos-body-"));
-    kernel = await Kernel.boot({ rootDir: join(root, "ws"), secrets: new SecretsRegistry(), inference: stub, chrome: { port: 1, exists: () => false } });
+    kernel = await Kernel.boot({ rootDir: join(root, "ws"), secrets: new SecretsRegistry(), inference: stub, chrome: { exists: () => false } });
     server = createDashboardServer(kernel, { token: "secret", smsInbound: async () => true });
     await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
     port = (server.address() as AddressInfo).port;

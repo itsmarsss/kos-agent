@@ -104,7 +104,7 @@ describe.each(["api", "sdk"] as const)("a browsing grant, on the %s engine", (en
         }
         return { text: "Here are the prices.", calls, usage, models: [], costUSD: 0, stopped: false };
       };
-      kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry({}), inference: model, chrome: { port: 1, exists: () => false } });
+      kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry({}), inference: model, chrome: { exists: () => false } });
       kernel.settings.set(BEHAVIOUR_KEY, { engine });
       // The browser's tools as they are judged, without a Chrome: a visit is safe, a step that touches the page asks.
       const opened = (url: string): string => {

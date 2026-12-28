@@ -1,4 +1,5 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer, type AddressInfo, type Socket } from "node:net";
 import { join } from "node:path";
 
 import { removeTree } from "@kos/browser/testing";
@@ -199,6 +200,36 @@ describe.skipIf(!READY)("a KOS's card in the popup", () => {
     const height = Number(await devtools.evaluate(popup, "document.querySelector('.popup-page').scrollHeight"));
     await shoot("settings", height);
   }, 120_000);
+
+  it("tries an address only while its form is there", async () => {
+    await fresh();
+    // Takes the line and says nothing: a trial there lasts until it is let go of.
+    const trying = new Set<Socket>();
+    const silent = createServer((s) => void trying.add(s.on("error", () => undefined).on("close", () => trying.delete(s)).resume()));
+    await new Promise<void>((r) => silent.listen(0, "127.0.0.1", r));
+    const at = `http://127.0.0.1:${(silent.address() as AddressInfo).port}`;
+    try {
+      for (const leave of [() => press(".kos-card .btn", "Cancel"), () => devtools.evaluate(popup, "document.querySelector('.kos-more').click()").then(() => press(".kos-menu-row", "Unpair"))]) {
+        await devtools.evaluate(popup, "document.querySelector('.kos-more').click()");
+        await press(".kos-menu-row", "Change address");
+        await sees("document.querySelector('.kos-card input')");
+        await devtools.evaluate(popup, `(() => { const i = document.querySelector('.kos-card input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, ${JSON.stringify(at)}); i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+        await sees("!document.querySelector('.kos-card .btn--primary').disabled");
+        await devtools.evaluate(popup, "document.querySelector('.kos-card .btn--primary').click()");
+        await until(() => trying.size > 0);
+        expect(trying.size).toBeGreaterThan(0);
+        await leave();
+        await sees("!document.querySelector('.kos-card input')");
+        // Well before a trial gives up by itself.
+        await until(() => trying.size === 0, 2_000);
+        expect(trying.size).toBe(0);
+        expect((await says({ type: "state" })).value.kos).toEqual([expect.objectContaining({ url: base, link: "online" })]);
+      }
+    } finally {
+      silent.close();
+      for (const s of trying) s.destroy();
+    }
+  }, 60_000);
 });
 
 describe.skipIf(!READY)("the owner's settings at work", () => {

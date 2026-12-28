@@ -220,7 +220,7 @@ describe("/api/status's version", () => {
 
   beforeEach(async () => {
     root = mkdtempSync(join(tmpdir(), "kos-update-ws-"));
-    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference: stub, chrome: { port: 1, exists: () => false } });
+    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference: stub, chrome: { exists: () => false } });
   });
 
   afterEach(() => {
