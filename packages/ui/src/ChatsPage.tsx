@@ -14,11 +14,11 @@ import {
 import { createPortal } from "react-dom";
 
 import { AnimatePresence, LayoutGroup, m } from "motion/react";
-import { CHAT_HEAD_WORDS, DASHBOARD_SENDER, fileRef, type HadMessage, MESSAGE_WORDS, OTHER_WORDS, messageKey, newMessageId, ownMessageId, runningTail, secretsIn, timeWords, stepMechanics, summarizeAction, timeMarks, TRUSTED_AGAIN, type UndoTurn } from "@kos/shared";
+import { CHAT_HEAD_WORDS, DASHBOARD_SENDER, fileRef, type HadMessage, MESSAGE_WORDS, OTHER_WORDS, messageKey, newMessageId, ownMessageId, runningTail, secretsIn, timeWords, stepMechanics, summarizeAction, timeMarks, TRUSTED_AGAIN, type UndoTurn, CHAT_ASKS, startsChat } from "@kos/shared";
 import { announce, backIn, GivenBack, KeptWords, BoxLine, BrowserRecognizer, dictated, browserSpeech, ChatFlags, ChatHeadButton, COMPOSER_ROWS, type Crumb, fromFoot, GrowMore, heldItems, HEARD_MARK_ID, type HeardMark, HoldMore, keptInChat, KosLink, Menu, MenuFacts, type MenuItem, MessageBox, MessageWord, micAccess, NavIcon, NotFound, type OverflowItem, PageBar, type PageStatus, rise, showAt, showWaiting, stoppingWords, toast, TranscriptLoading, Unconfirmed, type Recognizer, useAutoGrow, useBoxVoice, useGrowing, useHeardBox, wordsIn, newDrafts, useHeldMenu, VoiceNote, useSheetDrag, useSheetMode, useStopping, Waiting } from "@kos/kit";
 import { keep, peek } from "./resource.js";
 import { voiceConsent } from "./voiceconsent.js";
-import { ArchiveIcon, type BlockActions, Chips, Field, MessageTime, SearchField, SheetFoot, When, Timed, TimeLine, card, ChevronLeft, CloseIcon, ComposeIcon, CopyIcon, Count, ease, EditIcon, EmptyState, Face, faceLookOf, ForkIcon, HashIcon, IconButton, KOS_SEED, listItem, Markdown, MentionNames, moodOf, MoreIcon, PanelIcon, RefChip, spring, stagger, StatusDot, useFocusTrap, useKosLook, useOverlayScroll, WorkingDots, WrenchIcon } from "@kos/kit";
+import { ArchiveIcon, type BlockActions, Chips, Field, MessageTime, SearchField, SheetFoot, When, Timed, TimeLine, card, ChevronLeft, CloseIcon, ComposeIcon, CopyIcon, Count, ease, EditIcon, EmptyChat, EmptyState, Face, faceLookOf, ForkIcon, HashIcon, IconButton, KOS_SEED, listItem, Markdown, MentionNames, moodOf, MoreIcon, PanelIcon, RefChip, spring, stagger, StatusDot, useFocusTrap, useKosLook, useOverlayScroll, WorkingDots, WrenchIcon } from "@kos/kit";
 
 import { PictureGallery } from "./Lightbox.js";
 import { PendingAsk } from "./PendingAsk.js";
@@ -223,10 +223,19 @@ function holdUnsent(chat: string, mid: string, unsent: Unsent | undefined): void
   chatUnsent.set(chat, unsent ? rest.set(mid, unsent) : rest);
 }
 
-/** A chat's events as KOS has them, with the owner's messages that did not reach it among them, each where it was sent. */
+/** What New chat's page sent into the chat it opened, until KOS has answered it: that chat's first read may come before the words are in it. */
+const chatOpenings = new Map<string, Bubble>();
+
+/** The words that opened a chat, while its events do not hold them yet. */
+function openingOf(id: string, events: ChatEvent[]): ChatEvent[] {
+  const words = chatOpenings.get(id);
+  return !words || events.some((e) => e.kind === "message" && e.mid === words.mid) ? [] : [words];
+}
+
+/** A chat's events as KOS has them, with the owner's messages it does not have among them, each where it was sent: those that did not reach it, and the one that opened it. */
 function withUnsent(id: string, events: ChatEvent[]): ChatEvent[] {
   const all = [...events];
-  for (const { bubble: e } of chatUnsent.get(id)?.values() ?? []) {
+  for (const e of [...[...(chatUnsent.get(id)?.values() ?? [])].map((u) => u.bubble), ...openingOf(id, events)]) {
     const sent = timeOf(e);
     const next = all.findIndex((x) => timeOf(x) > sent);
     all.splice(next < 0 ? all.length : next, 0, e);
@@ -259,6 +268,8 @@ interface Given {
   byHand?: true;
   /** Sent once already, by the owner: under this id, so that KOS runs it once. */
   again?: { id: string; n: number };
+  /** Let past the offer over the box it was typed in. */
+  offered?: true;
 }
 
 type Bubble = ChatEvent & { kind: "message" };
@@ -274,12 +285,14 @@ interface Out extends Unsent {
   chat: string;
   command: boolean;
   midTurn: boolean;
+  /** For a chat being opened: on its way into sight while none is. */
+  opening?: true;
 }
 
 /** Whether the words an earlier page left were taken up yet: once for each page. */
 export const chatPage = { began: false };
 /** Said where the words of a chat that is gone went to. */
-const CHAT_GONE = "That chat is gone. Your words are in the box here.";
+const CHAT_GONE = "That chat is gone";
 
 /** How a message stands with KOS, as soon as it answers; undefined where it never had it. */
 async function standingOf(id: string): Promise<HadMessage | undefined> {
@@ -351,13 +364,6 @@ export type LandingMode = "kos" | "chat" | "project";
 export function landingMode(composing: boolean): LandingMode {
   return composing ? "chat" : "kos";
 }
-
-/** The landing's heading for each choice, so it never promises KOS's routing for a chat of the owner's own. */
-export const LANDING_WORDS: Readonly<Record<LandingMode, { title: string }>> = {
-  kos: { title: "What do you want done?" },
-  chat: { title: "Start a new chat" },
-  project: { title: "Start a project" },
-};
 
 /** What KOS's own chat is for, in place of the prompt it runs on. */
 export const KOS_CHAT_LINE = "Tell KOS what you want done.";
@@ -453,7 +459,9 @@ export function ChatsPage({
   // at all, and /clear emptied the chat without saying it had.
   const [notes, setNotes] = useState<{ id: number; text: string }[]>([]);
   /** The one line over the box, until the owner types, sends or leaves the chat. */
-  const [boxLine, setBoxLine] = useState<string>();
+  const [boxLine, setLine] = useState<{ chat: string | undefined; text: string }>();
+  /** Said over a chat's box; the open one's, where none is named. */
+  const setBoxLine = (text: string | undefined, chat = activeIdRef.current): void => setLine(text === undefined ? undefined : { chat, text });
   const [pending, setPending] = useState<PendingMessage[]>([]);
   /**
    * Sent while a turn was running here, until the server answers for it. The
@@ -550,27 +558,28 @@ export function ChatsPage({
   const [mode, setMode] = useState<LandingMode>(landingMode(composing));
   // New chat means a chat of the owner's own; opening Chats bare means KOS's front door.
   useEffect(() => setMode(landingMode(composing)), [composing]);
-  const startFromLanding = async (): Promise<void> => {
-    const text = opening.trim();
-    if (!text || creating || landingSecrets.holds(opening)) return;
+  /** The chat the landing's words go to: KOS's own thread, or one made for them. */
+  const landingChat = async (text: string): Promise<string> => {
+    if (mode === "project") return (await api.createProject(text.split("\n")[0]!.slice(0, 48) || "New project")).conversationId;
+    if (mode === "chat") return (await api.newConversation()).id;
+    const own = orchestrator ?? (await api.conversations()).find((c) => c.kind === "orchestrator");
+    if (!own) throw new Error("KOS is still starting");
+    return own.id;
+  };
+  /** Opens the chat at once and sends there, where the words are seen, and what became of them. `asked`: one of the things to ask, pressed; else what is typed. */
+  const startFromLanding = async (asked?: string): Promise<void> => {
+    const text = asked ?? opening.trim();
+    if (!text || creating || reach.down || (asked === undefined && landingSecrets.holds(opening))) return;
     setCreating(true);
     try {
-      let id: string;
-      if (mode === "kos") {
-        id = (await api.orchestrator(text)).conversationId;
-      } else if (mode === "project") {
-        const name = text.split("\n")[0]!.slice(0, 48) || "New project";
-        const r = await api.createProject(name);
-        void api.message(text, r.conversationId).catch(() => undefined);
-        id = r.conversationId;
-      } else {
-        const c = await api.newConversation();
-        void api.message(text, c.id).catch(() => undefined);
-        id = c.id;
-      }
-      setOpening("");
+      const id = await landingChat(text);
+      if (asked === undefined) setOpening("");
       onChanged();
       onOpen(id);
+      void send({ text, offered: true }, id);
+    } catch (err) {
+      // No chat was made: what was typed is still in the field.
+      toast.error(err);
     } finally {
       setCreating(false);
     }
@@ -787,7 +796,7 @@ export function ChatsPage({
   const liveHasSteps = live?.steps.some((s) => s.kind === "tool") === true;
   const inChat = liveHasSteps ? events.slice(0, runningTail(events)) : events;
   // Until the chat is read, its placeholder stands alone.
-  const visible = [...seeded, ...(activeId && (loadedFor?.id === activeId || unread === activeId) ? withUnsent(activeId, inChat) : inChat)];
+  const visible = [...seeded, ...(activeId && (loadedFor?.id === activeId || unread === activeId || chatOpenings.has(activeId)) ? withUnsent(activeId, inChat) : inChat)];
   /**
    * Where each turn's Undo shows: KOS's last reply to the owner's message it
    * answered, with that message's place for taking the chat back to before
@@ -874,7 +883,7 @@ export function ChatsPage({
   // Notes belong to the conversation that produced them.
   useEffect(() => {
     setNotes([]);
-    setBoxLine(undefined);
+    setLine((was) => (was?.chat === activeId ? was : undefined));
   }, [activeId]);
 
   // Work that outlives the turn that started it: a dispatched agent
@@ -1148,6 +1157,9 @@ export function ChatsPage({
   const shownSurfaces = surfaces.filter((c) => !q || surfaceName(c.channel ?? c.title).toLowerCase().includes(q));
   const shownKos = orchestrator !== undefined && matches(orchestrator);
   const shownArchived = archived.filter(matches);
+  /** A chat's row as a screen reader hears it, from what this page knows of it. */
+  const rowWords = (c: Conversation, label?: string): string =>
+    chatRowWords(label ?? c.title, c, { waiting: waitingOn.has(c.id), working: Boolean(progress[c.id] && !progress[c.id]!.ended), ...(c.queued ? { queued: c.queued } : {}) });
   /** A stream with something to say: only then does its row carry a dot. */
   const stirring = (c: Conversation): boolean =>
     waitingOn.has(c.id) ||
@@ -1305,11 +1317,14 @@ export function ChatsPage({
    * Sends what the composer holds; or, `given`, that message alone, which
    * leaves whatever the composer holds now alone. Words a microphone heard
    * go marked so, for KOS to take as heard: no command, and tainted where
-   * they were heard over its work (`voice` on the send).
+   * they were heard over its work (`voice` on the send). `to`: the chat it
+   * is for, when that is one being opened rather than the one open.
    */
-  async function send(given?: Given): Promise<void> {
+  async function send(given?: Given, to?: string): Promise<void> {
     const composed = given === undefined;
-    const target = activeId;
+    const target = to ?? activeId;
+    const turnThere = to === undefined ? live : progress[to];
+    const busyThere = to === undefined ? running : turnThere !== undefined && !turnThere.ended;
     const now = box.now(target);
     const text = given ? given.text : now.text.trim();
     const files = given ? (given.files ?? []) : attachments.files;
@@ -1323,7 +1338,7 @@ export function ChatsPage({
       return;
     }
     // What looks like a secret waits in the box under the offer to keep it, whichever way it came to be sent.
-    if (composed ? secrets.holds(now.text) : !given.again && secretsIn(text).length > 0) {
+    if (composed ? secrets.holds(now.text) : !given.again && !given.offered && secretsIn(text).length > 0) {
       if (composed) return;
       const next = heard ? dictated(now, text, heard.duringSession, heard.at[0]) : backIn(now, [{ words: text }]);
       box.put(typedOn ? { ...next, byHand: true } : next, target);
@@ -1348,7 +1363,7 @@ export function ChatsPage({
     const id = given?.again?.id ?? newMessageId();
     const mid = messageKey(DASHBOARD_SENDER, id);
     const aside: Aside | null =
-      running && !looksLikeCommand
+      busyThere && !looksLikeCommand
         ? {
             mid,
             conversationId: target,
@@ -1374,18 +1389,22 @@ export function ChatsPage({
           }
         : {}),
     };
-    if (!looksLikeCommand && !aside) setEvents((e) => [...e, bubble]);
+    if (!looksLikeCommand && !aside) {
+      if (to === undefined) setEvents((e) => [...e, bubble]);
+      else chatOpenings.set(to, bubble);
+    }
     if (composed) {
       setDraft("");
       attachments.clear();
     }
 
-    const out: Out = { chat: target, command: looksLikeCommand, midTurn: aside !== null, bubble, given: { text, files, ...(heard ? { heard } : {}), ...(typedOn ? { byHand: true } : {}), again: { id, n: place } } };
+    const out: Out = { chat: target, command: looksLikeCommand, midTurn: aside !== null, ...(to !== undefined ? { opening: true as const } : {}), bubble, given: { text, files, ...(heard ? { heard } : {}), ...(typedOn ? { byHand: true } : {}), again: { id, n: place } } };
     chatKept.message(id, { chat: target, words: text, at: Date.now(), ...(files.length || looksLikeCommand ? { files: true } : {}), ...(heard ? { mark: heard } : {}), ...(typedOn ? { byHand: true } : {}) });
     let ended = false;
     const over = (): void => {
       if (ended) return;
       ended = true;
+      if (chatOpenings.get(target) === bubble) chatOpenings.delete(target);
       if (aside) setAsides((a) => a.filter((x) => x.mid !== mid));
       else setSendingIn((was) => (was === target ? null : was));
     };
@@ -1417,7 +1436,10 @@ export function ChatsPage({
         // report stays in the thread as a note. A move is told over the page
         // too, since a note would be left behind on the thread being left.
         if (res.reply) {
-          if (res.switchedTo || !res.reply.includes("\n")) onNotice(res.reply);
+          if (res.switchedTo || !res.reply.includes("\n")) {
+            // A new chat is its own answer: empty, with the things to ask.
+            if (!startsChat(text)) onNotice(res.reply);
+          }
           else setNotes((n) => [...n, { id: Date.now(), text: res.reply }]);
         }
         // A command may ask the surface to open something. The kernel has no
@@ -1461,6 +1483,7 @@ export function ChatsPage({
   function hold({ chat, command, midTurn, bubble, given }: Out, unsent: "asking" | "unsent" | undefined): void {
     if (unsent && !command && !midTurn) holdUnsent(chat, bubble.mid!, { bubble: { ...bubble, unsent }, given });
     else holdUnsent(chat, bubble.mid!, undefined);
+    if (chatOpenings.get(chat) === bubble) chatOpenings.delete(chat);
     setEvents((all) => all.filter((e) => e.kind !== "message" || e.mid !== bubble.mid || e.at !== bubble.at));
   }
 
@@ -1471,14 +1494,14 @@ export function ChatsPage({
    * KOS answered, none where the line was lost.
    */
   async function verdict(out: Out, err?: Error): Promise<void> {
-    const { chat: target, command, midTurn, bubble, given } = out;
+    const { chat: target, command, midTurn, opening, given } = out;
     const { id, n } = given.again;
     // Words a Stop took, or whose chat was deleted, are given back, whether a turn was seen to run or not.
     const back = err instanceof UnreadError ? err : undefined;
     const stands = back || err?.message === OTHER_WORDS ? undefined : await standingOf(id);
     // One that did not run is the owner's to send again, or not.
     const had = stands?.standing === "notrun" ? undefined : stands;
-    const seen = target === activeIdRef.current;
+    const seen = target === activeIdRef.current || (opening === true && !activeIdRef.current);
     if (had) {
       chatKept.message(id, undefined);
       hold(out, undefined);
@@ -1486,7 +1509,10 @@ export function ChatsPage({
       const why = err?.message ?? had.why;
       // A turn a restart cut says so in the chat itself.
       const told = !err && why !== undefined && got?.events.slice(-3).some((e) => "text" in e && typeof e.text === "string" && e.text.includes(why));
-      if (had.standing === "failed" && why && !told) (seen ? setBoxLine : onNotice)(why);
+      if (had.standing === "failed" && why && !told) {
+        if (seen) setBoxLine(why, target);
+        else onNotice(why);
+      }
       if (got) {
         if (target === activeIdRef.current) showChat(target, got);
         showPending(target, got.pending);
@@ -1498,9 +1524,9 @@ export function ChatsPage({
     const why = back !== undefined && !back.gone ? undefined : (err?.message ?? stands?.why);
     const line = why ?? MESSAGE_WORDS.unsent;
     hold(out, home === "bubble" ? "unsent" : undefined);
-    if (home === "bubble") return void (why !== undefined && seen && setBoxLine(line));
+    if (home === "bubble") return void (why !== undefined && seen && setBoxLine(line, target));
     const theirs = back?.gone ? undefined : chatsRef.current.find((c) => c.id === target);
-    if (seen) setBoxLine(line);
+    if (seen) setBoxLine(line, target);
     // With another chat in sight they are in their own chat's box, or in this one's where theirs is gone, and the page says so.
     else onNotice(theirs ? keptInChat(theirs.title, line) : CHAT_GONE);
     // Taken by a Stop while it waited: back as it stood, an edit made to its row kept.
@@ -1769,8 +1795,18 @@ export function ChatsPage({
       });
   };
 
+  /** A blob's own face, in its chat; none for everything KOS answers itself. */
+  const blobFace = (active?.kind !== "orchestrator" && active?.role) || undefined;
   // What a typed block in KOS's words may do here: name a tool this KOS has, and say so to KOS in this chat.
   const ask = useStable((text: string) => void send({ text }));
+  /** The things to ask are KOS's own to answer: in its thread and the owner's chats, not a blob's, a project's, a schedule's or a messaging surface's, nor while a turn is at work there. */
+  const asksHere =
+    active !== undefined && (active.kind === "orchestrator" || active.kind === "chat") && !blobFace && !active.projectSlug && active.activity !== "working" && active.activity !== "needs-you";
+  /** One pressed goes as it is, and the cursor to the box, for what comes next; not on a phone, where it would raise the keyboard. */
+  const askFrom = (words: string): void => {
+    ask(words);
+    if (!narrow) inputRef.current?.focus({ preventScroll: true });
+  };
   const blockActions: BlockActions = useMemo(() => ({ tools: toolNames, ask }), [toolNames, ask]);
   // A new identity when the rooms it links to are known, so a message drawn before the channels loaded gains its link.
   const linkFor = useCallback(roomLink, [discordBase, channels]); // the room link reads nothing else
@@ -2031,7 +2067,7 @@ export function ChatsPage({
           className={`chats-item ${c.id === activeId ? "is-active" : ""}`}
           href={hrefOf(c)}
           aria-current={c.id === activeId ? "page" : undefined}
-          aria-label={chatRowWords(label ?? c.title, c, { waiting: waitingOn.has(c.id), working: Boolean(progress[c.id] && !progress[c.id]!.ended), ...(c.queued ? { queued: c.queued } : {}) })}
+          aria-label={rowWords(c, label)}
           onClick={(e) => {
             e.preventDefault();
             onOpen(c.id);
@@ -2051,7 +2087,7 @@ export function ChatsPage({
             {c.role && <Face seed={c.role} size={16} mood={moodOf(c.activity)} />}
             <span className="chats-item-title">{label ?? c.title}</span>
             <QueuedMark n={c.queued} />
-            <span className="chats-item-when"><When at={c.updatedAt} /></span>
+            <span className="chats-item-when"><When at={c.updatedAt} say="age" /></span>
           </span>
           {/* Title and state only. The brief and the tool list made every
               row a paragraph; a chat's details are one click away. */}
@@ -2115,7 +2151,7 @@ export function ChatsPage({
           <button
             type="button"
             className="chats-group-add"
-            aria-label="New chat"
+            aria-label={CHAT_HEAD_WORDS.newChat}
             disabled={creating}
             onClick={() => void startAgent()}
           >
@@ -2129,7 +2165,7 @@ export function ChatsPage({
               {q ? (
                 <EmptyState variant="inline" className="chats-empty" query={{ noun: "chats", onClear: () => setQuery("") }} />
               ) : (
-                <EmptyState variant="inline" loading={loading} className="chats-empty">None yet</EmptyState>
+                <EmptyState variant="inline" loading={loading} className="chats-empty">{CHAT_HEAD_WORDS.noChats}</EmptyState>
               )}
             </li>
           )}
@@ -2148,8 +2184,8 @@ export function ChatsPage({
               took the rail's whole first row to say two words. */}
           <IconButton
             className="chats-compose"
-            label="New chat"
-            title="New chat"
+            label={CHAT_HEAD_WORDS.newChat}
+            title={CHAT_HEAD_WORDS.newChat}
             onClick={newChat}
           >
             <ComposeIcon />
@@ -2214,6 +2250,8 @@ export function ChatsPage({
                         className={`chats-item ${c.id === activeId ? "is-active" : ""}`}
                         href={hrefFor({ name: "chats", id: c.id })}
                         title={`Everything said on ${surfaceName(c.channel ?? c.title)} arrives here`}
+                        aria-current={c.id === activeId ? "page" : undefined}
+                        aria-label={rowWords(c, surfaceName(c.channel ?? c.title))}
                         onClick={(e) => {
                           e.preventDefault();
                           onOpen(c.id);
@@ -2226,7 +2264,7 @@ export function ChatsPage({
                           </span>
                           <span className="chats-item-title">{surfaceName(c.channel ?? c.title)}</span>
                           {stirring(c) && <ThreadDot live={progress[c.id]} chat={c} waiting={waitingOn.has(c.id)} />}
-                          <span className="chats-item-when"><When at={c.updatedAt} /></span>
+                          <span className="chats-item-when"><When at={c.updatedAt} say="age" /></span>
                         </span>
                       </a>
                     </li>
@@ -2267,6 +2305,8 @@ export function ChatsPage({
                         // Keyed apart from the chats' menus: a project's own
                         // thread is a conversation with an id of its own.
                         const menuKey = `proj:${p.slug}`;
+                        // One with no thread yet is never the open chat, not even where none is open.
+                        const here = p.thread !== undefined && p.thread.id === activeId;
                         return (
                           <li key={p.slug}>
                             <div className="chats-row">
@@ -2299,7 +2339,7 @@ export function ChatsPage({
                                 />
                               </Menu>
                               <a
-                                className={`chats-item ${p.thread?.id === activeId ? "is-active" : ""}`}
+                                className={`chats-item ${here ? "is-active" : ""}`}
                                 href={hrefFor({ name: "project", slug: p.slug })}
                                 title={p.type}
                                 aria-label={p.name}
@@ -2308,7 +2348,7 @@ export function ChatsPage({
                                   onOpenProject(p.slug);
                                 }}
                               >
-                                {p.thread?.id === activeId && (
+                                {here && (
                                   <m.span className="chats-active-bar" layoutId="chat-active" transition={spring} />
                                 )}
                                 <span className="chats-item-top">
@@ -2345,6 +2385,8 @@ export function ChatsPage({
                       <li key={c.id}>
                         <a
                           className={`chats-item chats-item--job ${c.id === activeId ? "is-active" : ""}`}
+                          aria-current={c.id === activeId ? "page" : undefined}
+                          aria-label={rowWords(c)}
                           href={hrefFor({ name: "chats", id: c.id })}
                           onClick={(e) => {
                             e.preventDefault();
@@ -2358,7 +2400,7 @@ export function ChatsPage({
                             </span>
                             <span className="chats-item-title">{c.title}</span>
                             <QueuedMark n={c.queued} />
-                            <span className="chats-item-when"><When at={c.updatedAt} /></span>
+                            <span className="chats-item-when"><When at={c.updatedAt} say="age" /></span>
                           </span>
                         </a>
                       </li>
@@ -2378,7 +2420,7 @@ export function ChatsPage({
                     {filtered.slice(0, chatRows.shown).map((c) => renderChat(c, undefined, live))}
                     {chatRows.more && <GrowMore onMore={chatRows.more} />}
                     {filtered.length === 0 && (
-                      <li><EmptyState variant="inline" loading={loading} className="chats-empty">No direct chats</EmptyState></li>
+                      <li><EmptyState variant="inline" loading={loading} className="chats-empty">{CHAT_HEAD_WORDS.noChats}</EmptyState></li>
                     )}
                   </ul>
                 </RailGroup>
@@ -2608,12 +2650,8 @@ export function ChatsPage({
                 initial="hidden"
                 animate="show"
               >
-                <m.span className="chats-welcome-glyph" variants={card}>
-                  <Face seed={KOS_SEED} look={faceLookOf(kos)} size={56} mood={moodOf(orchestrator?.activity)} label="KOS" />
-                </m.span>
-                <m.div className="chats-welcome-head" variants={card}>
-                  <h2 className="chats-welcome-title" tabIndex={-1}>{LANDING_WORDS[mode].title}</h2>
-                </m.div>
+                {/* A project is described, not asked for: its words are its owner's own. */}
+                <EmptyChat link={reach.down ? "away" : "on"} said asks={mode === "project" ? [] : CHAT_ASKS.dashboard} onAsk={(words) => void startFromLanding(words)} face={{ look: faceLookOf(kos) }} mood={moodOf(orchestrator?.activity)} />
                 {/* The question has to be answerable here. A button that leads
                     to an empty chat is a detour; typing is the way in. */}
                 <m.form
@@ -2652,7 +2690,7 @@ export function ChatsPage({
                         selected={mode}
                         options={[
                           ["kos", "Ask KOS", "KOS answers, and starts a chat or a project if it needs one"],
-                          ["chat", "New chat", "Opens a chat of its own with these words"],
+                          ["chat", CHAT_HEAD_WORDS.newChat, "Opens a chat of its own with these words"],
                           ["project", "New project", "Makes a project, and its chat, from this description"],
                         ]}
                         onChoose={setMode}
@@ -2660,7 +2698,7 @@ export function ChatsPage({
                       <button
                         type="submit"
                         className="btn btn--primary btn--capsule"
-                        disabled={creating || !opening.trim()}
+                        disabled={creating || reach.down || !opening.trim()}
                       >
                         {creating
                           ? "Opening…"
@@ -2839,21 +2877,21 @@ export function ChatsPage({
                     <TranscriptLoading />
                   </Waiting>
                 )}
-                {/* Once read and empty: as New chat's landing, a face and a title, no more. */}
-                {visible.length === 0 && active && loadedFor?.id === active.id && (() => {
-                  // A blob's own face; KOS's for everything KOS answers itself.
-                  const own = active.kind !== "orchestrator" ? active.role : undefined;
-                  return (
-                    <m.div className="chats-welcome chats-welcome--thread" variants={stagger} initial="hidden" animate="show">
-                      <m.span className="chats-welcome-glyph" variants={card}>
-                        <Face seed={own || KOS_SEED} {...(own ? {} : { look: faceLookOf(kos) })} size={56} mood={moodOf(active.activity)} label="" />
-                      </m.span>
-                      <m.h2 className="chats-welcome-title" variants={card}>
-                        {active.kind === "orchestrator" ? LANDING_WORDS.kos.title : active.title}
-                      </m.h2>
-                    </m.div>
-                  );
-                })()}
+                {/* Once read and empty, with no turn begun in it from anywhere: the empty chat every surface has. */}
+                <AnimatePresence mode="popLayout">
+                  {visible.length === 0 && !live && loadedFor?.id === active.id && (
+                    <EmptyChat
+                      key={active.id}
+                      link={reach.down ? "away" : "on"}
+                      said
+                      asks={asksHere ? CHAT_ASKS.dashboard : []}
+                      onAsk={askFrom}
+                      seed={blobFace}
+                      {...(blobFace ? {} : { face: { look: faceLookOf(kos) } })}
+                      mood={moodOf(active.activity)}
+                    />
+                  )}
+                </AnimatePresence>
                 {(() => {
                   // Owner turns are numbered in order, because rewind addresses
                   // them by position rather than by any id a transcript keeps;
@@ -3128,7 +3166,7 @@ export function ChatsPage({
                 className={`chats-composer composer ${drop.over ? "is-over" : ""}`}
                 {...drop.handlers}
               >
-                {boxLine && <BoxLine>{boxLine}</BoxLine>}
+                {boxLine?.chat === active.id && <BoxLine>{boxLine.text}</BoxLine>}
                 <MessageBox
                   list={<AutocompleteMenu suggestions={mic.covers ? [] : suggestions} cursor={acCursor} onPick={choose} />}
                   over={
@@ -3167,7 +3205,7 @@ export function ChatsPage({
                   plusNote={memory.note}
                   plusRef={plusRef}
                   voice={mic.voice}
-                  hints={reach.down ? ["Not connected"] : [mic.hint ?? "Message KOS", ...(mic.hint ? [] : ["Message"])]}
+                  hints={[mic.hint ?? "Message KOS", ...(mic.hint ? [] : ["Message"])]}
                 >
                   {(hint) => (
                     <HighlightedInput value={draft} textareaRef={inputRef} channels={channelNames}>

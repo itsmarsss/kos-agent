@@ -69,6 +69,7 @@ export { ChatFlags, type ChatFlagsProps } from "./ChatFlags.js";
 export { BoxLine, MessageWord, type MessageWordProps } from "./MessageSaid.js";
 export { itemClass, SourceDot } from "./CalendarMarks.js";
 export { WeekStrip } from "./WeekStrip.js";
+export { EmptyChat, type EmptyChatProps } from "./EmptyChat.js";
 export { ChatHead, ChatHeadButton, showWaiting, type ChatHeadProps } from "./ChatHead.js";
 export { announce, ANNOUNCE_GAP_MS, Announcer, type Politeness } from "./Announcer.js";
 export { clearToasts, toast, TOAST_ACTION_MS, toastDuration, TOAST_MS, ToastHost, toastWords, type ToastAction, type ToastHandle, type ToastLink, type ToastOptions, type ToastVariant } from "./Toast.js";

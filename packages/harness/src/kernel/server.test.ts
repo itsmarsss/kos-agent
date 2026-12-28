@@ -1449,7 +1449,7 @@ describe("handleApiRequest", () => {
       // Untitled, like a new chat: its first message names it.
       const bare = await handleApiRequest(kernel, { method: "POST", path: `/api/projects/${project.slug}/agents`, body: {} });
       expect(bare.status).toBe(200);
-      expect(bare.body).toMatchObject({ projectSlug: project.slug, title: "New conversation", started: false });
+      expect(bare.body).toMatchObject({ projectSlug: project.slug, title: "New chat", started: false });
       expect((await handleApiRequest(kernel, { method: "POST", path: "/api/projects/nope/agents", body: { title: "x" } })).status).toBe(404);
     });
 

@@ -1,13 +1,36 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { CHAT_END, CHAT_HEAD_LOOK, CHAT_HEAD_WORDS, CHAT_LINKS, chatHead, MESSAGE_LOOK, MESSAGE_STATES, MESSAGE_WORDS, messageRow, QUEUED_STORY, type MessageRow, type MessageState, type ChatHeadRow, type ChatHeadState, workingLine, type WorkingLine, type WorkingState } from "./chatpieces.js";
+import { CHAT_END, CHAT_HEAD_LOOK, CHAT_HEAD_WORDS, CHAT_LINKS, chatHead, MESSAGE_LOOK, MESSAGE_STATES, MESSAGE_WORDS, messageRow, QUEUED_STORY, type MessageRow, type MessageState, type ChatHeadRow, type ChatHeadState, workingLine, type WorkingLine, type WorkingState, CHAT_ASKS, CHAT_EMPTY_LOOK, CHAT_ROW_LOOK, chatAge, chatEmpty, startsChat, type ChatEmptyRow, type ChatLink } from "./chatpieces.js";
 
-const { head, message, working } = JSON.parse(readFileSync(new URL("../fixtures/chatpieces.json", import.meta.url), "utf8")) as {
+const { row, empty, head, message, working } = JSON.parse(readFileSync(new URL("../fixtures/chatpieces.json", import.meta.url), "utf8")) as {
+  row: { look: unknown; ages: { ms: number; age: string }[] };
+  empty: { look: unknown; asks: unknown; rows: (ChatEmptyRow & { link: ChatLink; said: boolean })[]; starts: { words: string; starts: boolean }[] };
   head: { words: Record<string, string>; look: unknown; rows: (ChatHeadState & ChatHeadRow)[] };
   message: { words: unknown; look: unknown; queuedStory: string; rows: (MessageRow & { state: MessageState })[] };
   working: { end: unknown; rows: (WorkingState & { line: WorkingLine })[] };
 };
+
+describe("a chat in the list of them", () => {
+  it("has the contract's sizes, and says its age as the contract does", () => {
+    expect(CHAT_ROW_LOOK).toEqual(row.look);
+    const now = 1_800_000_000_000;
+    for (const { ms, age } of row.ages) expect(chatAge(now - ms, now), String(ms)).toBe(age);
+  });
+});
+
+describe("the empty chat", () => {
+  it("shows what the contract does on every link, and says why once", () => {
+    expect(empty.rows.map((r) => [r.link, r.said])).toEqual(CHAT_LINKS.flatMap((l) => [[l, false], [l, true]]));
+    for (const { link, said, ...shows } of empty.rows) expect(chatEmpty(link, said), `${link}, ${said ? "said" : "not said"} elsewhere`).toEqual(shows);
+  });
+
+  it("has the contract's sizes and things to ask, and knows the words that start one", () => {
+    expect(CHAT_EMPTY_LOOK).toEqual(empty.look);
+    expect(CHAT_ASKS).toEqual(empty.asks);
+    for (const { words, starts } of empty.starts) expect(startsChat(words), words).toBe(starts);
+  });
+});
 
 describe("the chat's header", () => {
   it("says and shows what the contract does in every state of it", () => {

@@ -1,12 +1,19 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { CHAT_ASKS } from "@kos/shared";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { clearToasts, ToastHost } from "@kos/kit";
+
 import { api, type Conversation } from "./api.js";
-import { chatLine, ChatsPage, KOS_CHAT_LINE, landingMode, LANDING_WORDS } from "./ChatsPage.js";
+import { chatDrafts, chatLine, ChatsPage, chatUnsent, KOS_CHAT_LINE, landingMode } from "./ChatsPage.js";
 
 afterEach(() => {
   cleanup();
+  clearToasts();
+  chatDrafts.boxes.clear();
+  chatUnsent.clear();
   vi.restoreAllMocks();
 });
 
@@ -43,15 +50,30 @@ describe("the rail's New chat", () => {
   it("starts a chat of the owner's own, never KOS's shared thread", async () => {
     const made = vi.spyOn(api, "newConversation").mockResolvedValue({ id: "c-new" } as Conversation);
     const sent = vi.spyOn(api, "message").mockResolvedValue({} as Awaited<ReturnType<typeof api.message>>);
-    const routed = vi.spyOn(api, "orchestrator");
     const { opened } = landing(true);
-    expect(screen.getByText(LANDING_WORDS.chat.title)).toBeTruthy();
     fireEvent.change(screen.getByPlaceholderText("Start a chat…"), { target: { value: "never message me after 10pm" } });
     fireEvent.click(screen.getByRole("button", { name: "Start" }));
     await waitFor(() => expect(opened).toEqual(["c-new"]));
     expect(made).toHaveBeenCalledOnce();
-    expect(sent).toHaveBeenCalledWith("never message me after 10pm", "c-new");
-    expect(routed).not.toHaveBeenCalled();
+    expect(sent.mock.calls.map(([words, to]) => [words, to])).toEqual([["never message me after 10pm", "c-new"]]);
+  });
+
+  it("sends a thing to ask as it reads, in the chat it starts, and leaves what was typed", async () => {
+    vi.spyOn(api, "newConversation").mockResolvedValue({ id: "c-new" } as Conversation);
+    const sent = vi.spyOn(api, "message").mockResolvedValue({} as Awaited<ReturnType<typeof api.message>>);
+    const { opened } = landing(true);
+    const field = screen.getByPlaceholderText<HTMLTextAreaElement>("Start a chat…");
+    fireEvent.change(field, { target: { value: "half a thought" } });
+    fireEvent.click(screen.getByRole("button", { name: CHAT_ASKS.dashboard[2] }));
+    await waitFor(() => expect(opened).toEqual(["c-new"]));
+    expect(sent.mock.calls.map(([words, to]) => [words, to])).toEqual([[CHAT_ASKS.dashboard[2], "c-new"]]);
+    expect(field.value).toBe("half a thought");
+  });
+
+  it("offers nothing to ask for a new project", async () => {
+    landing(true);
+    fireEvent.click(within(screen.getByRole("group", { name: "What to create" })).getByRole("button", { name: "New project" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: CHAT_ASKS.dashboard[0] })).toBeNull());
   });
 
   it("leaves Chats opened bare as KOS's front door", () => {
@@ -60,12 +82,79 @@ describe("the rail's New chat", () => {
   });
 });
 
+describe("what New chat's page sends", () => {
+  const ASK = CHAT_ASKS.dashboard[0];
+  const of = (id: string, kind: Conversation["kind"], title: string): Conversation => ({ id, userId: "owner", title, channel: "dashboard", createdAt: 1, updatedAt: 2, archived: false, brief: null, toolAllow: null, projectSlug: null, ...(kind ? { kind } : {}) });
+  const chats = [of("primary:owner", "orchestrator", "Main"), of("c-new", "chat", "New chat")];
+  /** The page as the app holds it: what it opens is then the chat shown. */
+  function Stage({ composing = false }: { composing?: boolean }): React.ReactElement {
+    const [activeId, open] = useState<string>();
+    return (
+      <>
+        <ChatsPage conversations={chats} projects={[{ slug: "garden", name: "Garden", type: "general" }] as never} composing={composing && !activeId} {...(activeId ? { activeId } : {})} pendingApprovals={new Set()} approvals={[]} deciding={new Set()} agents={[]} onOpenAgent={noop} crons={[]} onEditCron={noop} onOpen={open} onOpenProject={noop} onAside={noop} onNotice={noop} onChanged={noop} onDecide={noop} />
+        <ToastHost />
+      </>
+    );
+  }
+  const stage = (composing = false): void => {
+    window.matchMedia ??= ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as never;
+    vi.stubGlobal("ResizeObserver", class { observe(): void {} unobserve(): void {} disconnect(): void {} });
+    Element.prototype.scrollTo = vi.fn() as never;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("{}", { status: 404 }));
+    vi.spyOn(api, "conversation").mockImplementation(async (id: string) => ({ id, messages: [], pending: [], events: [] }) as never);
+    render(<Stage composing={composing} />);
+  };
+  const said = async (): Promise<number> => within(await screen.findByRole("log")).queryAllByText(ASK).length;
+
+  it("opens KOS's thread at once with the words in it and nothing more to ask, the answer still to come, and the cursor in its box", async () => {
+    const sent = vi.spyOn(api, "message").mockReturnValue(new Promise(() => undefined));
+    stage();
+    fireEvent.click(screen.getByRole("button", { name: ASK }));
+    await waitFor(async () => expect(await said()).toBe(1));
+    expect(sent.mock.calls.map(([words, to]) => [words, to])).toEqual([[ASK, "primary:owner"]]);
+    // Its first read is in, and has nothing: the words stay, once.
+    await waitFor(() => expect(api.conversation).toHaveBeenCalled());
+    await act(async () => void (await new Promise((r) => setTimeout(r, 600))));
+    expect(await said()).toBe(1);
+    expect(screen.queryByRole("button", { name: ASK })).toBeNull();
+    expect(document.activeElement?.tagName).toBe("TEXTAREA");
+  });
+
+  for (const composing of [false, true])
+    it(`says a failure in the chat it opened, its words kept there once, ${composing ? "in a chat of its own" : "in KOS's thread"}`, async () => {
+      vi.spyOn(api, "newConversation").mockResolvedValue(chats[1]!);
+      vi.spyOn(api, "message").mockRejectedValue(new Error("KOS is halted"));
+      stage(composing);
+      fireEvent.click(screen.getByRole("button", { name: ASK }));
+      expect(await screen.findByText("Not sent", undefined, { timeout: 4000 })).toBeTruthy();
+      // Why, once, over the box.
+      expect(await screen.findAllByText("KOS is halted")).toHaveLength(1);
+      expect(await said()).toBe(1);
+      expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
+    });
+
+  it("says that no chat could be made, and leaves what was typed in the field", async () => {
+    vi.spyOn(api, "newConversation").mockRejectedValue(new Error("KOS is halted"));
+    stage(true);
+    fireEvent.change(screen.getByPlaceholderText("Start a chat…"), { target: { value: "plan the trip" } });
+    fireEvent.click(screen.getByRole("button", { name: "Start" }));
+    expect(await screen.findByText(/KOS is halted/)).toBeTruthy();
+    expect(screen.getByPlaceholderText<HTMLTextAreaElement>("Start a chat…").value).toBe("plan the trip");
+  });
+
+  it("draws no row as the open chat, a project with no thread of its own neither", () => {
+    stage(true);
+    expect(screen.getByRole("link", { name: "Garden" })).toBeTruthy();
+    expect(document.querySelectorAll(".chats-item.is-active")).toHaveLength(0);
+  });
+});
+
 describe("a link to a chat that is not there", () => {
   it("says so, rather than opening the landing as if it had worked", async () => {
     vi.spyOn(api, "conversations").mockResolvedValue([]);
     landing(false, "nope:owner");
     expect(await screen.findByText("No chat called “nope:owner”")).toBeTruthy();
-    expect(screen.queryByText(LANDING_WORDS.kos.title)).toBeNull();
+    expect(screen.queryByRole("button", { name: CHAT_ASKS.dashboard[0] })).toBeNull();
     expect(screen.getByRole("link", { name: "Back to Chats" }).getAttribute("href")).toBe("#/chats");
   });
 });

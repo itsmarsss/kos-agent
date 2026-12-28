@@ -318,7 +318,7 @@ describe("naming a chat", () => {
     const model = answers("Credentials");
     const id = opened("sk-ant-api03-abcdefghijklmnop jane@example.com");
     const placeholder = store.get(id)!.title;
-    expect(placeholder).toBe("New conversation");
+    expect(placeholder).toBe("New chat");
     await namer(model).nameIfUnnamed(id, "sk-ant-api03-abcdefghijklmnop jane@example.com");
     expect(model.asked).toHaveLength(0);
     expect(store.get(id)).toMatchObject({ title: placeholder, titledBy: "kos" });

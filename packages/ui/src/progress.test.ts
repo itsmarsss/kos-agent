@@ -120,6 +120,7 @@ describe("progress handover", () => {
     deliver({ kind: "tool-start", conversationId: "c9", tool: "skills.run", summary: "Run research_job_scan" });
     expect(result.current.c9!.steps.map((s) => s.kind)).toEqual(["tool"]);
     expect(result.current.c9!.text).toBe("");
+    act(() => clearProgress("c9"));
   });
 
   it("puts words said mid-turn after the step that took them in, as the transcript keeps them", () => {

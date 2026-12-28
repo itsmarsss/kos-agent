@@ -2401,11 +2401,6 @@ export const api = {
       ...(contextId ? { contextId } : {}),
       ...(prior?.length ? { prior } : {}),
     }),
-  orchestrator: (text: string, attachments?: Attachment[]) =>
-    post<{ reply: string; conversationId: string }>("/api/orchestrator", {
-      text,
-      ...(attachments?.length ? { attachments } : {}),
-    }),
   /** A chat's transcript; with `last`, only its newest that many events, cut at a turn's start. */
   conversation: (id: string, last?: number) =>
     get<{

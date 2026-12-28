@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { join } from "node:path";
 import type { Plugin } from "esbuild";
+import { CHAT_ASKS, CHAT_EMPTY_LOOK, CHAT_ROW_LOOK } from "@kos/shared";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { launchChrome, type TestChrome } from "./chrometest.js";
@@ -15,6 +16,8 @@ import { launchChrome, type TestChrome } from "./chrometest.js";
  *   there is room, and what a finger presses is 44 px and not under another.
  * - Out of reach it says so in place of KOS, with the name kept, and the
  *   away pill is heard but not drawn over it.
+ * - An empty chat is the face and the things to ask, and a chat's row its
+ *   name and its age, at the sizes chatpieces.json has.
  * - The amber marks open their card, and the held name its verbs.
  *
  * KOS_SNAPSHOT_DIR writes each as a PNG. Skipped without Chrome.
@@ -68,7 +71,7 @@ const rawText: Plugin = {
   },
 };
 
-type Scene = { chat?: Record<string, unknown>; asks?: number; down?: boolean; route?: string };
+type Scene = { chat?: Record<string, unknown>; asks?: number; down?: boolean; empty?: boolean; route?: string };
 const NAME = "Friday launch checklist";
 const LONG = "Friday launch checklist for the Northwind release";
 const SCENES = {
@@ -82,7 +85,7 @@ const SCENES = {
   long: { chat: { title: LONG, tainted: "After reading: a page on flights.example" }, asks: 2 },
 } satisfies Record<string, Scene>;
 
-function answers({ chat, asks = 0 }: Scene): Record<string, unknown> {
+function answers({ chat, asks = 0, empty = false }: Scene): Record<string, unknown> {
   const base = JSON.parse(readFileSync(join(import.meta.dirname, "phonetaps.fixture.json"), "utf8")) as Record<string, unknown>;
   const now = Date.now();
   const of = (id: string, title: string, ago: number, more: Record<string, unknown> = {}): Record<string, unknown> => ({
@@ -101,7 +104,7 @@ function answers({ chat, asks = 0 }: Scene): Record<string, unknown> {
     ...base,
     "/api/approvals": Array.from({ length: asks }, (_, i) => ask(i)),
     "/api/conversations": [of("primary:owner", "Main", 2, { kind: "orchestrator" }), of("c1", NAME, 6, chat), of("c2", "Watering schedule", 60, { unread: true }), of("c3", "Reading list", 200), of("c4", "Groceries", 2900)],
-    "/api/conversations/c1/messages": { id: "c1", messages: [], events: said, earlier: 0, ownerAbove: 0, pending: [] },
+    "/api/conversations/c1/messages": { id: "c1", messages: [], events: empty ? [] : said, earlier: 0, ownerAbove: 0, pending: [] },
     "/api/undo/turns": { turns: [] },
   };
 }
@@ -132,15 +135,15 @@ describe.skipIf(!CHROME)("a chat's header on the dashboard, in a real Chrome", (
     for (const end = Date.now() + BOUND_MS; Date.now() < end; await pause(80)) if (await value<boolean>(expression).catch(() => false)) return;
     throw new Error(`never: ${expression} (at ${await value<string>(`location.hash + " " + document.querySelector("#root")?.innerText.slice(0, 300).replace(/\\s+/g, " ")`).catch(() => "")})`);
   };
-  const show = async (name: keyof typeof SCENES, width: number, as = "dark"): Promise<void> => {
-    scene = SCENES[name];
+  const show = async (name: keyof typeof SCENES | Scene, width: number, as = "dark"): Promise<void> => {
+    scene = typeof name === "string" ? SCENES[name] : name;
     theme = as;
     const phone = width < 700;
     await raw("Emulation.setDeviceMetricsOverride", { width, height: phone ? 720 : 760, deviceScaleFactor: 2, mobile: phone });
     await raw("Emulation.setTouchEmulationEnabled", { enabled: phone, ...(phone ? { maxTouchPoints: 5 } : {}) });
     await raw("Emulation.setEmulatedMedia", { features: phone ? [{ name: "pointer", value: "coarse" }, { name: "hover", value: "none" }] : [] });
     await raw("Page.navigate", { url: `${base}/?n=${n}#${scene.route ?? "/chats/c1"}` });
-    await until(`!!document.querySelector("${phone ? ".chat-head" : ".chats-view-head"}")${scene.route ? "" : ` && document.querySelectorAll(".chats-thread .bubble").length > 3`}`);
+    await until(`!!document.querySelector("${phone ? ".chat-head" : ".chats-view-head"}")${scene.route || scene.empty ? "" : ` && document.querySelectorAll(".chats-thread .bubble").length > 3`}`);
     if (scene.down) {
       await value(`(window.DOWN = true)`);
       await until(`!!document.querySelector(".host-banner--away")`);
@@ -248,6 +251,69 @@ describe.skipIf(!CHROME)("a chat's header on the dashboard, in a real Chrome", (
       await press(".chat-head-open");
       await shoot(`dash-320-chats-${as}`);
     }
+  }, 120_000);
+
+  it("shows an empty chat as the face and the things to ask, each a finger's, and out of reach the face asleep, why said in the header alone", async () => {
+    const look = CHAT_EMPTY_LOOK;
+    const read = `(() => {
+      const chat = document.querySelector(".chat-empty"), asks = [...chat.querySelectorAll(".chat-empty-ask")], face = chat.querySelector(".blob").getBoundingClientRect();
+      const press = (b) => parseFloat(getComputedStyle(b, "::after").height);
+      const hits = (b) => { const r = b.getBoundingClientRect(), x = r.left + r.width / 2; return [r.top - 5, r.bottom + 5].every((y) => document.elementFromPoint(x, y) === b); };
+      return { words: [...chat.querySelectorAll(".chat-empty-line, .chat-empty-ask")].map((e) => e.textContent), sizes: asks.map((b) => [b.getBoundingClientRect().height, parseFloat(getComputedStyle(b).fontSize), press(b), hits(b)]), face: Math.round(face.width), asleep: !!chat.querySelector(".blob--asleep"), over: document.documentElement.scrollWidth - innerWidth, tops: new Set(asks.map((b) => b.getBoundingClientRect().top)).size };
+    })()`;
+    for (const width of [1280, 380, 320])
+      for (const as of SHOTS ? ["dark", "light"] : ["dark"])
+        for (const [name, route] of [["empty", undefined], ["landing", "/chats/new"]] as const) {
+          const at: Scene = { empty: true, chat: { title: "New chat" }, ...(route ? { route } : {}) };
+          await show(at, width, as);
+          const type = width < 700 ? look.ask.finger : look.ask.size;
+          expect(await value(read), `${name} at ${width}`).toEqual({ words: [...CHAT_ASKS.dashboard], sizes: CHAT_ASKS.dashboard.map(() => [look.ask.height, type, look.ask.tap, true]), face: look.face, asleep: false, over: 0, tops: width < 700 ? 3 : 1 });
+          if (route) {
+            // Start keeps the field's right edge, on the choices' line or under it; and no chat is open, so none is drawn so.
+            expect(await value(`(() => { const r = (s) => document.querySelector(s).getBoundingClientRect(); return Math.round(r(".chats-welcome-field").right - r(".chats-welcome-actions > .btn").right); })()`), `Start at ${width}`).toBe(9);
+            expect(await value(`document.querySelectorAll(".chats-item.is-active").length`)).toBe(0);
+          }
+          await shoot(`dash-${width}-${name}-${as}`);
+          await show({ ...at, down: true }, width, as);
+          expect(await value(read), `${name} at ${width}, out of reach`).toMatchObject({ words: [], sizes: [], face: look.face, asleep: true, over: 0 });
+          expect(await value(`[document.querySelector(${width < 700 ? '".chat-head"' : '".chats-view-head"'}).innerText.includes("Can't reach KOS"), document.querySelector(".chats-view textarea, .chats-composer textarea").placeholder]`)).toEqual([true, route ? "Start a chat…" : "Message KOS"]);
+          await shoot(`dash-${width}-${name}-away-${as}`);
+        }
+    // In a narrow pane they wrap in it, whole: the smallest desk, and one a little wider, the list as it is and as wide as it goes.
+    for (const width of [861, 1000])
+      for (const rail of [240, 420])
+        for (const as of SHOTS ? ["dark", "light"] : ["dark"]) {
+          await value(`(localStorage.setItem("kos.chats.rail", "${rail}"), true)`);
+          await show({ route: "/chats/new" }, width, as);
+          expect(await value(`(() => {
+            const pane = document.querySelector(".chats-placeholder").getBoundingClientRect(), asks = [...document.querySelectorAll(".chat-empty-ask")];
+            const list = document.querySelector(".chats-list").getBoundingClientRect().width;
+            return [Math.round(list), asks.length, asks.every((b) => { const r = b.getBoundingClientRect(), words = document.createRange(); words.selectNodeContents(b); const w = words.getBoundingClientRect(); return r.left >= pane.left && r.right <= pane.right && w.left > r.left && w.right < r.right; }), pane.right <= innerWidth];
+          })()`), `${width}, the list ${rail}`).toEqual([rail, 3, true, true]);
+          await shoot(`dash-${width}-landing-rail${rail}-${as}`);
+        }
+    await value(`(localStorage.removeItem("kos.chats.rail"), true)`);
+    // Pressed, it is the owner's own words, and the empty chat makes room for them.
+    await show({ empty: true }, 380);
+    await press(".chat-empty-ask");
+    expect(await value(`window.posted.filter((p) => p.includes(${JSON.stringify(CHAT_ASKS.dashboard[0])})).length`)).toBe(1);
+  }, 180_000);
+
+  it("draws a chat's row as its name and its age, at the contract's sizes, edge to edge on a phone", async () => {
+    const rows = (within: string): string => `[...document.querySelectorAll("${within} .chats-flat .chats-item")].map((r) => [r.querySelector(".chats-item-when").textContent, r.getBoundingClientRect().height, parseFloat(getComputedStyle(r.querySelector(".chats-item-title")).fontSize), parseFloat(getComputedStyle(r.querySelector(".chats-item-when")).fontSize)])`;
+    const ages = ["6m", "1h", "3h", "2d"];
+    await show("rest", 1280);
+    expect(await value(rows(".chats-list"))).toEqual(ages.map((a) => [a, CHAT_ROW_LOOK.side.height, CHAT_ROW_LOOK.side.name, CHAT_ROW_LOOK.age.size]));
+    for (const width of [380, 320])
+      for (const as of SHOTS ? ["dark", "light"] : ["dark"]) {
+        await show({ route: "/chats" }, width, as);
+        await shoot(`dash-${width}-list-${as}`);
+        await show("rest", width, as);
+        await press(".chat-head-open");
+        expect(await value(rows(".chats-sheet"))).toEqual(ages.map((a) => [a, CHAT_ROW_LOOK.finger.height, CHAT_ROW_LOOK.finger.name, CHAT_ROW_LOOK.age.finger]));
+        // A hairline between two rows, on the words' lines, and none beside the open chat's fill.
+        expect(await value(`[...document.querySelectorAll(".chats-sheet .chats-flat > li")].map((li) => getComputedStyle(li, "::after").content !== "none")`)).toEqual([false, true, true, false]);
+      }
   }, 120_000);
 
   it("says KOS cannot be reached wherever it is so: the sidebar folded to its rail, and typing on a phone on its side", async () => {

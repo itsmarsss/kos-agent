@@ -134,4 +134,5 @@ const isWords = (x: unknown): x is Words => isRecord(x) && typeof x["words"] ===
 const isPaged = (x: unknown): x is Paged<Words> => isWords(x) && "page" in x && typeof x.page === "string";
 const isBox = (x: unknown): x is Kept["boxes"][string] => isPaged(x) && "chat" in x && typeof x.chat === "string";
 const isMessage = (x: unknown): x is Paged<KeptMessage> => isPaged(x) && "at" in x && typeof x.at === "number" && "chat" in x && typeof x.chat === "string";
-const valid = <T>(given: unknown, is: (x: unknown) => x is T): Record<string, T> => Object.fromEntries(Object.entries(isRecord(given) ? given : {}).filter((e): e is [string, T] => is(e[1])));
+type Check<T> = (x: unknown) => x is T;
+const valid = <T>(given: unknown, is: Check<T>): Record<string, T> => Object.fromEntries(Object.entries(isRecord(given) ? given : {}).filter((e): e is [string, T] => is(e[1])));
