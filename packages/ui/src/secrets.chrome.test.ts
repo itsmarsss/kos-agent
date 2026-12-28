@@ -192,7 +192,7 @@ describe.skipIf(!CHROME)("the Secrets page, in a real Chrome", () => {
     await key("j");
     expect(await focusedRow()).toBe("rogers-mill-9xq1");
     await key("Enter");
-    await until(`!!document.querySelector(".list-pane--beside")`, "the pane");
+    await until(`!!document.querySelector(".list-pane--beside") && document.querySelector(".list-aside").offsetWidth === 400`, "the pane");
     expect(Math.round((await rect(".list-pane--beside"))!.width)).toBe(380);
     // Typed into the pane's field, j and x stay there: the list does not move and nothing is chosen.
     await value(`document.querySelector('.list-pane input[aria-label="Add to Sites"]').focus()`);
@@ -217,7 +217,7 @@ describe.skipIf(!CHROME)("the Secrets page, in a real Chrome", () => {
     expect(there, `the press at ${at.x},${at.y} would land on ${there}`).toBe("the row");
     for (const type of ["mousePressed", "mouseReleased"]) await raw("Input.dispatchMouseEvent", { type, x: at.x, y: at.y, button: "left", buttons: type === "mousePressed" ? 1 : 0, clickCount: 1 });
     const before = await value<number>("scrollY");
-    await until(`!!document.querySelector(".list-pane--beside .secret-pane-where")`, "the pane");
+    await until(`!!document.querySelector(".list-pane--beside .secret-pane-where") && document.querySelector(".list-aside").offsetWidth === 400`, "the pane");
     await until(`(() => { const b = document.querySelector(".list-pane-body"); const w = document.querySelector(".secret-pane-where").getBoundingClientRect(); return w.top < b.getBoundingClientRect().top + 60; })()`, "the pane scrolled to where it may be used");
     // Inside the pane alone: the list under it stays where it was.
     expect(await value<number>("scrollY")).toBe(before);
@@ -331,7 +331,7 @@ describe.skipIf(!CHROME)("the Secrets page, in a real Chrome", () => {
     const there = await value<string>(`(() => { const el = document.elementFromPoint(${at.x}, ${at.y}); return el && ${main}.contains(el) ? "the row" : (el ? el.outerHTML.slice(0, 160) : "nothing"); })()`);
     expect(there, `the press would land on ${there}`).toBe("the row");
     for (const type of ["mousePressed", "mouseReleased"]) await raw("Input.dispatchMouseEvent", { type, x: at.x, y: at.y, button: "left", buttons: type === "mousePressed" ? 1 : 0, clickCount: 1 });
-    await until(`!!document.querySelector(".list-pane--beside")`, "the pane");
+    await until(`!!document.querySelector(".list-pane--beside") && document.querySelector(".list-aside").offsetWidth === 400`, "the pane");
     await value(`document.activeElement.blur(), true`);
     await key("Escape");
     await until(`!document.querySelector(".list-pane")`, "the pane shut");

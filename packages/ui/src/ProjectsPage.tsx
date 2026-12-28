@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement } from "react";
 import { EmptyState, GroupHead, heldItems, HoldMore, ListLayout, PageBar, StatusChip, Tile, useHeldMenu, useListKeys, usePaneMode, When, useSheetMode } from "@kos/kit";
 import { kindWord } from "@kos/shared";
 
@@ -15,9 +15,10 @@ import { attentionOf, chatsOf, groupWords, lastMoved, projectGroups, statusChip,
 import { hrefFor } from "./routes.js";
 
 /**
- * Projects as cards, because each has a figure: the mark, the name and its
- * kind, what it is for, the figure a page offers, then one quiet line of
- * what it holds and when it last moved. A card says when it wants the owner
+ * Projects as cards, because each has a figure: the mark, the name over one
+ * line of its kind and what it is for, then the figure a page offers (else
+ * what it holds) and when it last moved, so every card is one height with nothing
+ * hollow in it; the whole of what it is for is in its details. A card says when it wants the owner
  * and is otherwise quiet. Its name, a link over the whole card, opens the
  * project; Details (or Space) opens the kit's pane beside the cards, and
  * the list's keys walk them.
@@ -135,6 +136,8 @@ export function ProjectsPage({ projects, pagesByProject, conversations, crons, o
 
   // Status heads only where the owner's own fall into more than one.
   const several = groups.filter(([group]) => group !== "system").length > 1;
+  /** The most columns the cards take: the largest group's, so it fills its rows and the rest are on its grid. */
+  const grid = { "--cards": Math.max(2, ...groups.map(([, items]) => items.length)) } as CSSProperties;
   const phone = useSheetMode();
   const held = useHeldMenu((slug) => {
     const p = projects.find((each) => each.slug === slug);
@@ -160,8 +163,8 @@ export function ProjectsPage({ projects, pagesByProject, conversations, crons, o
     const headline = live.find((pg) => pg.headline);
     const chip = attentionOf(p.slug, conversations, crons, failing) ?? statusChip(p.status);
     const holds = [many(chatsOf(conversations, p.slug).length, "chat"), many(p.tableCount ?? 0, "table"), many(live.length, "artifact")].filter(Boolean);
+    const why = chip && "why" in chip ? chip.why : undefined;
     if (phone) {
-      const why = chip && "why" in chip ? chip.why : undefined;
       // A state its group's head already says (Paused, Archived) is not said again on each tile.
       const said = chip && (why || !several);
       return (
@@ -208,22 +211,32 @@ export function ProjectsPage({ projects, pagesByProject, conversations, crons, o
             <a className="card-name project-card-link" data-row-main="" tabIndex={keyAt === p.slug ? 0 : -1} href={hrefFor({ name: "project", slug: p.slug })} onFocus={() => setCurrent(p.slug)}>
               {p.name}
             </a>
-            <span className="project-card-sub">{p.module ? `${kindWord(p.type)} · from ${p.module}` : kindWord(p.type)}</span>
+            {/* Why, in words on the card: a title is out of reach of a keyboard and a finger. */}
+            {why ? (
+              <span className="project-card-sub project-card-why">{why}</span>
+            ) : (
+              <span className="project-card-sub">
+                <span>{p.module ? `${kindWord(p.type)} · from ${p.module}` : kindWord(p.type)}</span>
+                {p.description && (
+                  <>
+                    {" · "}
+                    <span className="project-card-desc">{p.description}</span>
+                  </>
+                )}
+              </span>
+            )}
           </div>
           {chip && <StatusChip tone={chip.tone} word={chip.word} quiet />}
         </div>
-        {/* Why, in words on the card: a title is out of reach of a keyboard and a finger. */}
-        {chip && "why" in chip && chip.why && <p className="project-card-why">{chip.why}</p>}
-        {p.description && <p className="project-desc">{p.description}</p>}
-        {headline?.headline && (
-          // The figure a page offers, so the card answers a question before it is opened.
-          <a className="project-headline" href={hrefFor({ name: "page", id: headline.id })}>
-            <span className="project-headline-value">{String(headline.headline.value)}</span>
-            <span className="project-headline-label">{headline.headline.label}</span>
-          </a>
-        )}
         <div className="project-card-foot">
-          <span className="project-card-holds">{holds.length > 0 ? holds.join(" · ") : "Empty"}</span>
+          {headline?.headline ? (
+            // The figure a page offers, so the card answers a question before it is opened.
+            <a className="project-headline" href={hrefFor({ name: "page", id: headline.id })}>
+              <span className="project-headline-value">{String(headline.headline.value)}</span> {headline.headline.label}
+            </a>
+          ) : (
+            <span className="project-card-holds">{holds.length > 0 ? holds.join(" · ") : "Empty"}</span>
+          )}
           <span className="project-card-time">
             <When at={lastMoved(p, conversations)} />
           </span>
@@ -281,7 +294,7 @@ export function ProjectsPage({ projects, pagesByProject, conversations, crons, o
         {groups.map(([group, items]) => (
           <section key={group} className="projects-group" aria-label={group === "system" || several ? groupWords(group) : "Projects"}>
             {(several || group === "system") && <GroupHead title={groupWords(group)} count={items.length} said={items.length === barCount} />}
-            <ul className={`project-grid arrive${phone ? " tiles" : ""}`} {...(phone ? held.area : {})}>
+            <ul className={`project-grid arrive${phone ? " tiles" : ""}`} style={grid} {...(phone ? held.area : {})}>
               {items.map(cardOf)}
             </ul>
           </section>

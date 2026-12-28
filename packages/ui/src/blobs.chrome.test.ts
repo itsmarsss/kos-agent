@@ -142,7 +142,7 @@ describe.skipIf(!CHROME)("the Blobs page, in a real Chrome", () => {
     // A press on the row's words opens it.
     await raw("Input.dispatchMouseEvent", { type: "mousePressed", x: main!.left + 20, y: main!.top + 10, button: "left", buttons: 1, clickCount: 1 });
     await raw("Input.dispatchMouseEvent", { type: "mouseReleased", x: main!.left + 20, y: main!.top + 10, button: "left", buttons: 0, clickCount: 1 });
-    await until(`!!document.querySelector(".list-pane--beside")`, "the pane");
+    await until(`!!document.querySelector(".list-pane--beside") && document.querySelector(".list-aside").offsetWidth === 400`, "the pane");
     await key("Escape");
     await until(`!document.querySelector(".list-pane")`, "the pane shutting");
   });
@@ -155,7 +155,7 @@ describe.skipIf(!CHROME)("the Blobs page, in a real Chrome", () => {
     await key("k");
     expect(await value<string>(`document.activeElement.closest(".list-row")?.dataset.rowId`)).toBe("recap");
     await key("Enter");
-    await until(`!!document.querySelector(".list-pane--beside")`, "the pane");
+    await until(`!!document.querySelector(".list-pane--beside") && document.querySelector(".list-aside").offsetWidth === 400`, "the pane");
     const pane = await rect(".list-pane--beside");
     expect(Math.round(pane!.width)).toBe(380);
     expect(Math.round(pane!.right)).toBeLessThanOrEqual(1280);
