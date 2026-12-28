@@ -451,6 +451,19 @@ describe("a message whose answer the line lost", () => {
     expect(screen.queryByText("Not sent")).toBeNull();
     clearProgress("c1");
   });
+
+  it("nor where its turn was over, and gone from the page, before the line was", async () => {
+    serve(() => ({ events: [] }));
+    const heard: ((message: never) => void)[] = [];
+    vi.spyOn(socket, "watch").mockImplementation(((_kind: string, _args: unknown, on: (message: never) => void) => (heard.push(on), () => undefined)) as never);
+    await lost(() => {
+      heard.forEach((on) => on({ event: { kind: "turn-start", conversationId: "c1", said: "water the beds", from: "dashboard", at: Date.now() } } as never));
+      clearProgress("c1");
+    });
+    expect(screen.getAllByText("water the beds")).toHaveLength(1);
+    expect(screen.queryByText("Not sent")).toBeNull();
+    clearProgress("c1");
+  });
 });
 
 describe("words a Stop took before KOS read them", () => {

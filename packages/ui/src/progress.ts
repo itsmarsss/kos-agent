@@ -315,6 +315,7 @@ class ProgressStore {
         // what turns its dot green, and the next poll was up to five seconds off.
         for (const listener of endListeners) listener(id);
       } else if (event.kind === "turn-start") {
+        for (const listener of startListeners) listener(id, event.said);
         this.map = {
           ...this.map,
           [id]: {
@@ -359,8 +360,15 @@ const store = new ProgressStore();
 /** Tell the store about work the server says is in flight. */
 /** Told when something finishes on its own, after the turn that started it. */
 const noteListeners = new Set<(conversationId: string, text: string) => void>();
+const startListeners = new Set<(conversationId: string, said?: string) => void>();
 const endListeners = new Set<(conversationId: string) => void>();
 const renameListeners = new Set<(conversationId: string, title: string) => void>();
+
+/** Called when any turn starts, with the conversation it is in and the words it is on. */
+export function onTurnStart(listener: (conversationId: string, said?: string) => void): () => void {
+  startListeners.add(listener);
+  return () => startListeners.delete(listener);
+}
 
 /** Called when any turn ends, with the conversation it was in. */
 export function onTurnEnd(listener: (conversationId: string) => void): () => void {

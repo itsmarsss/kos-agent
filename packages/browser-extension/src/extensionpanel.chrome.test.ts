@@ -911,7 +911,8 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
       await settles(`${TITLE}.includes("kitchen")`, true, "moved to kitchen");
     };
     const pause = (ms = 60): Promise<void> => until(() => false, ms);
-    const untaken = (says: string): Promise<void> => settles(`document.body.innerText.includes(${JSON.stringify(says)})`, true, "given back unanswered");
+    const LINE = "document.querySelector('.panel-line')?.innerText ?? ''";
+    const untaken = (says: string): Promise<void> => settles(LINE, says, "given back unanswered");
     // Each way out: what KOS does once the words went from Garden, what is said of it, and where they are then.
     const ways: { name: string; walk: (words: string) => Promise<unknown>; says?: string; garden?: string; kitchen?: string }[] = [
       { name: "sent, the chat left", walk: async (said) => (await status({ chat: "garden", said, taken: true }), await show("kitchen")) },
@@ -936,7 +937,7 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
       await typed(words);
       await enter();
       await walk(words);
-      const said = `document.body.innerText.includes(${JSON.stringify(says ?? "")})`;
+      const said = says === undefined ? "true" : `(${LINE}) === ${JSON.stringify(says)}`;
       for (let j = 0; j < 300 && !(await read(said)); j++) await until(() => false, 50);
       const told = await read(said);
       found.push({ name, told, garden: await inBox("garden"), kitchen: await inBox("kitchen") });
@@ -1263,7 +1264,7 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
       await seen(".working--held");
       await tell("__tabs.hold");
       await type(words);
-      for (let i = 0; i < 100 && !(await devtools.evaluate(panel, `[...document.querySelectorAll(".msg--you[data-pending]")].some((m) => m.innerText.includes(${JSON.stringify(words)}))`)); i++) await until(() => false, 50);
+      for (let i = 0; i < 100 && !(await devtools.evaluate(panel, `[...document.querySelectorAll(".msg--you")].some((m) => m.innerText.includes(${JSON.stringify(words)}))`)); i++) await until(() => false, 50);
       // The panel says Hand back in the same breath as the words.
       await until(() => false, 200);
       expect(names().slice(from)).toEqual(["session.paused"]);
@@ -1460,7 +1461,7 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
       // As typed, and on their way nowhere: neither panel waits on them. In front, since a line leaves a hidden page only once it is seen.
       for (const page of [other, from]) {
         await toFront(page);
-        await reads(page, "!!document.querySelector('.composer-mark') || !!document.querySelector('.msg--you[data-pending]')", false);
+        await reads(page, `!!document.querySelector('.composer-mark') || [...document.querySelectorAll('.msg--you')].some((m) => m.innerText.includes(${JSON.stringify(words)}))`, false);
       }
       expect(await devtools.evaluate(other, BOX)).toBe("");
       await devtools.evaluate(from, `(() => { const ta = document.querySelector('textarea'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(ta, ''); ta.dispatchEvent(new Event('input', { bubbles: true })); })()`);

@@ -90,6 +90,7 @@ import {
   useProgress,
   onNote,
   onTurnEnd,
+  onTurnStart,
   onRenamed,
   type Live,
 } from "./progress.js";
@@ -431,8 +432,6 @@ export function ChatsPage({
   );
   const attachments = useAttachments(activeId ?? "", chatFiles);
   const progress = useProgress();
-  const progressRef = useRef(progress);
-  progressRef.current = progress;
   /** Threads with an approval waiting, from the same list the inbox shows. */
   const waitingOn = useMemo(
     () => new Set(approvals.map((a) => a.conversationId).filter((id): id is string => typeof id === "string")),
@@ -454,9 +453,8 @@ export function ChatsPage({
   // with no words and no streamed text. A fresh entry is given time for the
   // list to catch up.
   useEffect(() => {
-    seedProgress(
-      conversations.filter((c) => c.activity === "working").map((c) => c.id),
-    );
+    // While KOS is not reached the list is an old one: a turn that ended as the line went is not told of as running.
+    if (!reach.down) seedProgress(conversations.filter((c) => c.activity === "working").map((c) => c.id));
     for (const c of conversations) {
       const live = progress[c.id];
       if (!live || c.activity === "working") continue;
@@ -468,7 +466,7 @@ export function ChatsPage({
         clearProgress(c.id);
       }
     }
-  }, [conversations, progress, activeId]);
+  }, [conversations, progress, activeId, reach.down]);
   const [creating, setCreating] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   /*
@@ -987,7 +985,7 @@ export function ChatsPage({
 
   // The live turn grows as it streams, so it is part of what pins the scroll.
   // Back to a thread read part way (from an artifact it made, say) opens where it was left.
-  useStickToBottom(boxRef, [events, sendingIn, activeId, live?.steps.length, live?.text, asides.length], `${activeId}:${sendingIn === activeId}`, activeId ? `thread:${activeId}` : undefined);
+  useStickToBottom(boxRef, [events, sendingIn, activeId, live?.steps.length, live?.text, asides.length, pending.length], `${activeId}:${sendingIn === activeId}`, activeId ? `thread:${activeId}` : undefined);
 
   // The orchestrator lives above the list: it is how work gets routed, not one
   // of the threads the routing produces.
@@ -1344,6 +1342,9 @@ export function ChatsPage({
       attachments.clear();
     }
 
+    // Once its turn was seen to begin KOS has it: a line lost after that leaves the bubble standing as sent.
+    let begun = false;
+    const deaf = onTurnStart((id, said) => (begun ||= id === target && said === text));
     try {
       // Asked for fresh: a tab out of sight has not heard of a session begun since, and what cannot be asked is taken as over one.
       let duringSession = heard?.duringSession === true;
@@ -1405,9 +1406,6 @@ export function ChatsPage({
        */
       const waiting = await readChat(target).then((r) => r.pending).catch(() => undefined);
       if (waiting) showPending(target, waiting);
-      // Its turn was seen to begin before the line went: KOS has it, and the bubble stands as sent.
-      const turn = progressRef.current[target];
-      const begun = turn?.said === text && turn.since >= bubble.at! - CLOCKS_APART_MS;
       const unsent = !begun && (!waiting || !queuedAnyway(waiting, before, text));
       // The owner's own bubble stays, marked as not sent and why, where KOS's reply would have gone before.
       // Never the browser's words in KOS's slot: that read as KOS answering "Error: Failed to fetch".
@@ -1438,6 +1436,7 @@ export function ChatsPage({
         if (!seen) onNotice(theirs ? keptInChat(theirs.title, line) : line);
       }
     } finally {
+      deaf();
       if (aside) setAsides((a) => a.filter((x) => x !== aside));
       else setSendingIn((id) => (id === target ? null : id));
     }
