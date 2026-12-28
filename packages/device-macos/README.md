@@ -66,7 +66,8 @@ its own line, its own keys and its own Ask before each session, in the card's
 menu (⋯) with Dashboard, Change address, Disconnect and Unpair. The Mac has one
 screen, so one session runs at a time: while one KOS has it, another that asks
 hears the Mac is busy, and only the KOS that owns a session can act in it or
-end it. Pairing again with a KOS already here replaces that pairing. A KOS that
+end it. Pairing again with a KOS already here replaces that pairing, and
+keeps its Ask before each session only where that KOS's key is the same. A KOS that
 is served somewhere else now needs no new pairing: Change address in its menu,
 taken once the KOS there proves it is the one paired with.
 
