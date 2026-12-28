@@ -4,7 +4,7 @@ import { findChrome } from "@kos/browser";
 import type { HtmlPage } from "@kos/shared";
 
 import type { ArtifactChecker } from "./artifactcheck.js";
-import { PLANTED, checkerOf, expectPlanted, scripted } from "./artifactchecktest.js";
+import { PLANTED, STILL, checkerOf, expectPlanted, scripted } from "./artifactchecktest.js";
 
 /**
  * artifacts.check in a real Chrome, on pages planted with one problem each:
@@ -30,7 +30,7 @@ describe.skipIf(!findChrome(undefined))("artifacts.check in Chrome", () => {
   beforeAll(() => {
     const pages: Record<string, HtmlPage> = { poster: { id: "poster", title: "Harvest supper", html: POSTER } };
     for (const id of STILL_PAGES) pages[id] = { id, title: id, html: PLANTED[id]!.html };
-    ({ checker, done } = checkerOf(pages, { still: true }));
+    ({ checker, done } = checkerOf(pages, STILL));
   });
 
   afterAll(() => done?.());
