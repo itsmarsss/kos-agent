@@ -856,7 +856,7 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
     const fresh = (asks?.fresh ?? []).filter((tool) => safeAside(server, tool));
     const asking = [...changed, ...fresh];
     options.turnedOff?.(link.tools.filter((t) => floorFor(server, t.name) === "off").map((t) => mcpToolName(name, t.name)));
-    const offered = JSON.stringify([link.tools.map((t) => [t.name, toolHash(t)]), asking]);
+    const offered = JSON.stringify([link.tools.map((t) => [t.name, toolHash(t), t.annotations?.readOnlyHint === true]), asking]);
     if (offered !== slot.offered) {
       takeBack(slot);
       for (const tool of link.tools) if (floorFor(server, tool.name) !== "off") register(name, slot, tool, asking.includes(tool.name));
@@ -888,7 +888,7 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
         },
         server.risks?.(tool.name) ?? { floor: !asks && floorFor(server, tool.name) === "safe" ? "safe" : "risky", beyondAuto: () => beyondAutoByName(tool.name) },
         // KOS's own servers change with KOS; the owner's yes to any other is to the tool as it was.
-        { ...(server.projects?.length ? { tags: server.projects.map((p) => `project:${p}`) } : {}), ...(server.module ? {} : { is: as }) },
+        { ...(server.projects?.length ? { tags: server.projects.map((p) => `project:${p}`) } : {}), ...(server.module ? {} : { is: as }), ...(tool.annotations?.readOnlyHint === true ? { readOnly: true } : {}) },
       );
       slot.registered.push(def.name);
     } catch (err) {

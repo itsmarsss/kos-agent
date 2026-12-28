@@ -238,6 +238,16 @@ describe("hearing a turn end", () => {
     expect(ended).toEqual(["c1"]);
   });
 
+  it("tells whoever keeps a list that KOS archived a chat, and shows it as no turn", () => {
+    const { result } = renderHook(() => useProgress());
+    const told: string[] = [];
+    const stop = onTurnEnd((id) => told.push(id));
+    act(() => deliver({ kind: "archived", conversationId: "c1" }));
+    stop();
+    expect(told).toEqual(["c1"]);
+    expect(result.current).toEqual({});
+  });
+
   it("tells a listener a chat's new name, and leaves the running turn as it was", () => {
     // The list and the header fetch again on this, so a name KOS gives lands within a second of the turn starting.
     const { result } = renderHook(() => useProgress());

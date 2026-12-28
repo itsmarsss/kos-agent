@@ -40,6 +40,7 @@ export type ProgressEvent =
   | { kind: "frame"; conversationId: string; tool: string; frameId: number; toolUseId?: string; site?: string }
   | { kind: "heard"; conversationId: string; said: string; pendingId?: number; mid?: string; from?: string }
   | { kind: "renamed"; conversationId: string; title: string }
+  | { kind: "archived"; conversationId: string }
   | { kind: "turn-end"; conversationId: string };
 
 /** One conversation a turn is waiting on, when it asked several at once. */
@@ -308,6 +309,10 @@ class ProgressStore {
         for (const listener of renameListeners) listener(id, event.title);
         return;
       }
+      if (event.kind === "archived") {
+        for (const listener of endListeners) listener(id);
+        return;
+      }
       if (event.kind === "turn-end") {
         // Marked rather than dropped: whoever is showing it swaps it for the
         // transcript, and clears it then.
@@ -369,7 +374,7 @@ const noteListeners = new Set<(conversationId: string, text: string) => void>();
 const endListeners = new Set<(conversationId: string) => void>();
 const renameListeners = new Set<(conversationId: string, title: string) => void>();
 
-/** Called when any turn ends, with the conversation it was in. */
+/** Called when any turn ends, with the conversation it was in, and when KOS archives a chat: the list is read again. */
 export function onTurnEnd(listener: (conversationId: string) => void): () => void {
   endListeners.add(listener);
   return () => endListeners.delete(listener);

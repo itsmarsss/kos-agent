@@ -457,6 +457,9 @@ function spokenTurns(
 
 const SNIPPET = 160;
 const MAX_HITS = 8;
+/** How many archived quick chats chats.list names and chats.search reads, and how much of each one's brief is shown. */
+const ARCHIVED_SHOWN = 20;
+const ARCHIVED_BRIEF = 120;
 
 function defineChatTools(deps: ChatToolDeps, ctx: ModuleContext): void {
   const { conversations, sessions, ownerId } = deps;
@@ -465,25 +468,28 @@ function defineChatTools(deps: ChatToolDeps, ctx: ModuleContext): void {
   const listed = listedFor(deps);
   const visible = (): ReturnType<ConversationStore["list"]> =>
     conversations.list(ownerId).filter((c) => !hidden.has(c.id) && inScope(c) && listed(c));
+  /** The quick questions' chats KOS put in the archive, newest first: asked more, one comes back. */
+  const putAway = (): ReturnType<ConversationStore["list"]> =>
+    conversations.list(ownerId, { includeArchived: true }).filter((c) => c.archived && c.quick && !hidden.has(c.id) && inScope(c) && listed(c));
 
   ctx.registerTool(
     {
       name: "chats.list",
       description:
-        "List the owner's conversations, newest first, with id, title and when it was last active. Start here to see what already exists.",
+        "List the owner's conversations, newest first, with id, title and when it was last active. Start here to see what already exists. One marked archived answered a quick question before: chats.dispatch brings it back.",
       inputSchema: { type: "object", properties: {} },
     },
-    () =>
-      JSON.stringify(
-        visible().map((c) => ({
-          id: c.id,
-          title: c.title,
-          // ISO, not epoch: handed a bare number the model reads it back to
-          // the owner as a number.
-          lastActive: new Date(c.updatedAt).toISOString(),
-          brief: c.brief,
-        })),
-      ),
+    () => {
+      // ISO, not epoch: handed a bare number the model reads it back to the owner as a number.
+      const line = (c: Conversation, brief: string | null) => ({ id: c.id, title: c.title, lastActive: new Date(c.updatedAt).toISOString(), brief });
+      const away = putAway();
+      const more = away.length - ARCHIVED_SHOWN;
+      return JSON.stringify([
+        ...visible().map((c) => line(c, c.brief)),
+        ...away.slice(0, ARCHIVED_SHOWN).map((c) => ({ ...line(c, c.brief?.slice(0, ARCHIVED_BRIEF) ?? null), archived: true })),
+        ...(more > 0 ? [{ note: `${more} more archived; chats.search finds these by title and brief only` }] : []),
+      ]);
+    },
     { floor: "safe" },
     { restricted: true },
   );
@@ -504,8 +510,11 @@ function defineChatTools(deps: ChatToolDeps, ctx: ModuleContext): void {
       if (terms.length === 0) return JSON.stringify([]);
 
       const hits: Array<{ id: string; title: string; score: number; snippet: string }> = [];
-      for (const c of visible()) {
-        const turns = spokenTurns(sessions, c.id);
+      // Of the archived, the newest are read as the rest are; an older one is found by its title and brief.
+      const away = putAway();
+      const older = new Set(away.slice(ARCHIVED_SHOWN).map((c) => c.id));
+      for (const c of [...visible(), ...away]) {
+        const turns = older.has(c.id) ? [{ text: c.brief ?? "" }] : spokenTurns(sessions, c.id);
         const haystack = `${c.title}\n${turns.map((t) => t.text).join("\n")}`.toLowerCase();
         let score = 0;
         let snippet = "";
@@ -601,6 +610,7 @@ function defineChatTools(deps: ChatToolDeps, ctx: ModuleContext): void {
         title: str(input, "title"),
         brief: str(input, "brief"),
         ...(toolAllow?.length ? { toolAllow } : {}),
+        ...(input.quick === true ? { quick: true } : {}),
       });
 
       const task = typeof input.task === "string" ? input.task.trim() : "";
@@ -669,7 +679,9 @@ function defineChatTools(deps: ChatToolDeps, ctx: ModuleContext): void {
     async (input) => {
       const target = reachable(str(input, "id"), "archived");
       const archived = input.archived !== false;
-      conversations.setArchived(target.id, archived);
+      // One of its own quick chats stays KOS's to find and bring back.
+      if (archived && target.quick) conversations.archiveQuick(target.id);
+      else conversations.setArchived(target.id, archived);
       return JSON.stringify({ id: target.id, title: target.title, archived });
     },
     { floor: "safe" },
@@ -762,6 +774,8 @@ function defineDispatchTool(deps: ChatToolDeps, ctx: ModuleContext): void {
       if (!target || target.userId !== ownerId || !inScope(target)) {
         throw new Error(`no such conversation: ${id}`);
       }
+      // Given work rather than a quick question, it is a chat of its own from here, in the list to stay.
+      if (target.quick && input.quick !== true) conversations.setArchived(id, false);
       // Handed over while the owner waits on this chat, waited on otherwise (delegate).
       const res = await delegate(delegation(deps, asker), { id, title: target.title }, str(input, "message"), input.quick === true ? QUICK_MS : 0);
       return JSON.stringify({ conversationId: id, title: target.title, started: true, ...res });
