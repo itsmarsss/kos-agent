@@ -72,6 +72,14 @@ public enum Pairings {
     list.filter { $0.kos == new.kos || $0.deviceId == new.deviceId }
   }
 
+  /// Whether sessions through `new` ask here first, by what the owner chose (`asks`, by device id) for the pairings it
+  /// replaces: only for one with the same host key. Another key, at the same address too, is another KOS, or whatever
+  /// answers there, and is asked about as any new one is.
+  public static func asksFirst(_ new: Pairing, replacing old: [Pairing], asks: (String) -> Bool) -> Bool {
+    let same = old.filter { !$0.hostKey.isEmpty && $0.hostKey == new.hostKey }
+    return same.isEmpty || same.contains { asks($0.deviceId) }
+  }
+
   /// The pairing `deviceId` as it would be at an address the owner typed; refused where it would be no move.
   public static func moving(_ deviceId: String, to text: String, in list: [Pairing]) throws -> Pairing {
     guard let old = list.first(where: { $0.deviceId == deviceId }) else { throw DeviceError.badRequest("That KOS is not paired here any more.") }
