@@ -15,10 +15,11 @@ import { ToolRegistry, type ToolExecution } from "../agent/registry.js";
 import { type CronActionResult, cronOutcome, runCronJob, selfPromptResult, thrownTurn, writtenAs, type CronExecResult, type JobTurn } from "../cron/executor.js";
 import { parsePostTemplate } from "../cron/posttemplate.js";
 import { CronStore } from "../cron/store.js";
-import { mcpToolName, serversAbsentNote, type McpModule } from "../tools/mcp.js";
+import { mcpToolName, readMcpConfig, serversAbsentNote, type McpModule, type ServerReach } from "../tools/mcp.js";
 import type { Connections, ConnectionsOptions } from "../connections/manager.js";
 import { ACCOUNTS_GATE_TOOL, CONNECTIONS_FAMILY } from "../connections/module.js";
 import { connectionsNote } from "../connections/reach.js";
+import { chatsReachNote } from "./reach.js";
 import { type Calendar, CALENDAR_FAMILY, CALENDAR_READ_TOOL, reachFilter, scheduleNote } from "../calendar/index.js";
 import type { PermissionContext } from "../ops/permissions.js";
 import { FrameStore } from "../ops/frames.js";
@@ -1799,11 +1800,13 @@ export class Kernel {
         const absentNote = scheduledId !== undefined && !guest ? serversAbsentNote(this.mcp.absent().filter(({ name }) => allowsTool(allow, mcpToolName(name, "any")))) : undefined;
         // How the owner's accounts stand, for a turn that may read them: only where the owner alone reads, and not when its scope leaves them out.
         const accountsNote = ownersAlone && allowsTool(allow, ACCOUNTS_GATE_TOOL) ? this.connectionsNow() : undefined;
+        // An orchestrator holds few tools of its own: what the chats it starts can use, it learns here.
+        const reachNote = !guest && allow !== undefined && opts.grant?.includes("chats.create") ? chatsReachNote({ has: (tool) => this.registry.has(tool), servers: this.serversReach(), ...(conversation?.projectSlug ? { project: conversation.projectSlug } : {}) }) : undefined;
         // The owner's day, from the cache, where the calendar may be read: account events only where the accounts may be.
         // Its tasks as the tasks tools fence them: a project's chat sees its own project's lists.
         const calendarReach = reachFilter({ project: conversation?.projectSlug ?? undefined, ...(conversation?.role ? { blob: { name: conversation.role, id: "" } } : {}), projects: [] });
         const scheduleText = ownersAlone && this.calendar && allowsTool(allow, CALENDAR_READ_TOOL) ? await untilAborted(scheduleNote(this.calendar, { now: Date.now(), accounts: allowsTool(allow, ACCOUNTS_GATE_TOOL), ...(calendarReach ? { reach: calendarReach } : {}) }), stop.signal) : undefined;
-        const pulled = [opts.context, mentioned, keptNote, guestNote, membersNote, hearingNote, maskedNote, devicesNote, ownBrowserNote, accountsNote, absentNote, scheduleText, quietNote, fixedNote].filter((part): part is string => Boolean(part)).join("\n\n");
+        const pulled = [opts.context, mentioned, keptNote, guestNote, membersNote, hearingNote, maskedNote, devicesNote, ownBrowserNote, accountsNote, reachNote, absentNote, scheduleText, quietNote, fixedNote].filter((part): part is string => Boolean(part)).join("\n\n");
         const formatting = channelGuidance(opts.channel, this.surfaceStyle(opts.channel, conversation?.projectSlug ?? undefined));
         // Say when the toolkit has been narrowed. Withheld tools are simply
         // absent, so a scoped agent asked for something outside its reach does
@@ -4800,6 +4803,17 @@ export class Kernel {
       return connectionsNote(this.connections.list(this.mcp.status()), this.connections.vaultProblem());
     } catch {
       return undefined;
+    }
+  }
+
+  /** The servers the owner's chats can use, or could: those of the live set, and those in mcp.json that wait for the owner's yes. */
+  private serversReach(): ServerReach[] {
+    const live = this.mcp.reach();
+    try {
+      const asking = Object.entries(readMcpConfig(this.workspace.root).servers).filter(([name, server]) => server.enabled !== false && !live.some((s) => s.name === name) && this.mcp.gate?.standing(name, server).state === "waiting");
+      return [...live, ...asking.map(([name, { projects }]): ServerReach => ({ name, state: "asking", tools: [], ...(projects?.length ? { projects } : {}) }))];
+    } catch {
+      return live;
     }
   }
 

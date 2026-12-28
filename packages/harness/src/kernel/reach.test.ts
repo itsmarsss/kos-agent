@@ -1,0 +1,109 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { Inference } from "../agent/loop.js";
+import type { SdkChatOptions } from "../chat/sdkchat.js";
+import type { GenerateRequest } from "../models/types.js";
+import { SecretsRegistry } from "../secrets/secrets.js";
+import type { ServerReach } from "../tools/mcp.js";
+
+/** An orchestrator is told what the chats it starts can use, on both engines, and holds none of it. */
+
+const sdk = vi.hoisted(() => ({ asked: [] as { tools: string[]; prompt: string }[] }));
+
+vi.mock("../chat/sdkchat.js", async (original) => ({
+  ...(await original<typeof import("../chat/sdkchat.js")>()),
+  runSdkChat: async (options: SdkChatOptions) => {
+    sdk.asked.push({ tools: options.tools.defs().map((d) => d.name), prompt: options.prompt });
+    return { text: "Done.", calls: [], usage: { inputTokens: 0, outputTokens: 0 }, models: [], costUSD: 0, stopped: false };
+  },
+}));
+
+const { Kernel } = await import("./kernel.js");
+const { BEHAVIOUR_KEY } = await import("./behaviour.js");
+const { chatsReachNote } = await import("./reach.js");
+
+const NOTE = "## What you reach through your chats";
+const SERVERS: ServerReach[] = [
+  { name: "library", state: "up", tools: ["count_books", "add_book"] },
+  { name: "mail", state: "down", tools: [] },
+  { name: "bank", state: "locked", tools: [] },
+  { name: "new", state: "asking", tools: [] },
+  { name: "soil", state: "up", tools: ["read_moisture"], projects: ["garden"] },
+];
+
+describe("what an orchestrator's chats reach", () => {
+  let root: string;
+  let kernel: InstanceType<typeof Kernel>;
+  let requests: GenerateRequest[];
+
+  beforeEach(async () => {
+    root = mkdtempSync(join(tmpdir(), "kos-reach-"));
+    requests = [];
+    sdk.asked.length = 0;
+    const inference: Inference = {
+      async generate(_task, req) {
+        if (req.system?.includes("## Voice")) requests.push(req);
+        return { content: [{ type: "text", text: "Done." }], stopReason: "end_turn", usage: { inputTokens: 0, outputTokens: 0 }, model: "stub" };
+      },
+    };
+    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference, chrome: { exists: () => false } });
+    kernel.registry.register({ name: "mcp.library.count_books", description: "", inputSchema: { type: "object" } }, () => "412", { floor: "safe" });
+    vi.spyOn(kernel.mcp, "reach").mockImplementation(() => SERVERS);
+  });
+  afterEach(() => {
+    kernel.close();
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  /** The turn's context, as the model was sent it. */
+  const told = (): string => requests.at(-1)!.messages.at(-1)!.content.map((b) => (b.type === "text" ? b.text : "")).join("\n");
+  const offered = (): string[] => (requests.at(-1)!.tools ?? []).map((t) => t.name);
+
+  it("tells the root each server and how it stands, on the API loop, and offers it none of their tools", async () => {
+    await kernel.handleOrchestratorTurn("can you reach my library?", { owner: true });
+    expect(told()).toContain(NOTE);
+    expect(told()).toContain("- library: connected; count_books, add_book");
+    expect(told()).toContain("- mail: down");
+    expect(told()).toContain("- bank: waiting for the vault");
+    expect(told()).toContain("- new: waiting for the owner's yes");
+    expect(told()).toContain("- soil (only through @project:garden): connected; read_moisture");
+    expect(offered().filter((n) => n.startsWith("mcp."))).toEqual([]);
+  });
+
+  it("does the same on the SDK engine", async () => {
+    kernel.settings.set(BEHAVIOUR_KEY, { engine: "sdk" });
+    await kernel.handleOrchestratorTurn("can you reach my library?", { owner: true });
+    expect(sdk.asked[0]!.prompt).toContain("- library: connected; count_books, add_book");
+    expect(sdk.asked[0]!.tools.filter((n) => n.startsWith("mcp."))).toEqual([]);
+  });
+
+  it("tells a project's orchestrator only what that project's chats reach, live at each turn", async () => {
+    const { slug } = kernel.standUpProject({ name: "School", type: "notes" });
+    await kernel.handleProjectTurn(slug, "how many books?", { owner: true });
+    expect(told()).toContain("- library: connected");
+    expect(told()).not.toContain("soil");
+    vi.spyOn(kernel.mcp, "reach").mockImplementation(() => []);
+    await kernel.handleProjectTurn(slug, "how many books?", { owner: true });
+    expect(told()).toContain("No server is connected.");
+  });
+
+  it("tells neither a guest nor a chat that holds the tools itself", async () => {
+    const { slug } = kernel.standUpProject({ name: "School", type: "notes" });
+    await kernel.handleProjectTurn(slug, "how many books?", { guest: { id: "g1", name: "Sam" }, channel: "discord" });
+    expect(told()).not.toContain(NOTE);
+    const chat = kernel.conversations.create({ userId: kernel.profile.ownerId, title: "Books" }).id;
+    await kernel.handleChannelTurn({ text: "how many books?", userId: kernel.profile.ownerId, channel: "dashboard", conversationId: chat });
+    expect(offered()).toContain("mcp.library.count_books");
+    expect(told()).not.toContain(NOTE);
+  });
+});
+
+it("names a server's tools shortly, however many it lists and however long", () => {
+  const note = chatsReachNote({ has: () => false, servers: [{ name: "big", state: "up", tools: Array.from({ length: 200 }, (_, i) => `tool_${i}_${"x".repeat(300)}`) }] });
+  const line = note.split("\n").find((l) => l.startsWith("- big"))!;
+  expect(line).toMatch(/and 192 more$/);
+  expect(line.length).toBeLessThan(420);
+});
