@@ -87,7 +87,7 @@ export function judge({ files, named }, results) {
     const did = tests.filter(({ status }) => status === "passed" || status === "failed").length;
     ran += did;
     const missed = tests.length - did;
-    if (did === 0 && named.includes(path)) problems.push(`${path} ran no test here, of ${tests.length}: it needs macOS, or a program this runner has not`);
+    if (missed >= did && named.includes(path)) problems.push(`${path} ran ${did} of its ${tests.length} tests here: the others need macOS, or a program this runner has not`);
     else if (missed > 0 || did === 0) skips.push(`${path}: ${missed} of ${tests.length} tests skipped`);
   }
   if (ran === 0 && problems.length === 0) problems.push("No test ran");

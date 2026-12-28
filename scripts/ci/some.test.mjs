@@ -55,14 +55,14 @@ describe("the answer", () => {
   const files = ["packages/a.test.ts", "packages/b.test.ts"];
 
   it("is one when every file ran, and says what was skipped", () => {
-    expect(judge({ files, named: files }, [result(files[0], "passed"), result(files[1], "passed", "pending", "todo")])).toEqual({ problems: [], skips: [`${files[1]}: 2 of 3 tests skipped`] });
+    expect(judge({ files, named: files }, [result(files[0], "passed"), result(files[1], "passed", "passed", "todo")])).toEqual({ problems: [], skips: [`${files[1]}: 1 of 3 tests skipped`] });
   });
 
-  it("is none when a file that was named ran no test, or is not in the report", () => {
-    for (const results of [[result(files[0], "passed"), result(files[1], "skipped", "pending")], [result(files[0], "passed")]]) {
+  it("is none when a file that was named ran no test, or skipped most, or is not in the report", () => {
+    for (const results of [[result(files[0], "passed"), result(files[1], "skipped", "pending")], [result(files[0], "passed"), result(files[1], "passed", "skipped", "skipped")], [result(files[0], "passed")]]) {
       const { problems } = judge({ files, named: files }, results);
       expect(problems).toHaveLength(1);
-      expect(problems[0]).toContain(`${files[1]} ran no test here`);
+      expect(problems[0]).toMatch(/^packages\/b\.test\.ts ran [01] of its [023] tests here/);
     }
   });
 

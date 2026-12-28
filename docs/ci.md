@@ -54,8 +54,9 @@ gh workflow run some.yml --ref my-branch -f tests='packages/ui/src/copy.test.ts 
 
 Commit on the branch first: the VM's updater judges every check run of `main`'s
 newest commit, and a run on that same commit can hold an update back until
-`main` moves. The run is red when a file or a Swift name you gave ran no test
-(one for macOS alone, say), and names what was skipped.
+`main` moves. The run is red when a file you gave skipped half its tests or more
+(those for macOS alone, say) or no test has the Swift name, and says what else
+was skipped.
 
 It checks no types and proves nothing for a merge: it refuses `main`, and has
 no job called `check`, which is what GitHub's rules, the plan and the VM's
