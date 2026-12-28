@@ -70,7 +70,12 @@ struct FileName: View {
   }
 
   var body: some View {
-    Label(name, systemImage: Self.isPicture(name) ? "photo" : "doc").font(.kos(.detail)).foregroundStyle(Theme.muted)
+    HStack(spacing: 6) {
+      // One width for either mark, so names under each other are on one edge.
+      Image(systemName: Self.isPicture(name) ? "photo" : "doc").frame(width: KOSType.detail.scaled * 1.4)
+      Text(name)
+    }
+    .font(.kos(.detail)).foregroundStyle(Theme.muted)
   }
 }
 

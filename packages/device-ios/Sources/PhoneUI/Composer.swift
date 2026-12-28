@@ -83,6 +83,8 @@ struct Composer: View {
       EditingLine(chat: chat, reach: RoundFace.reach)
         .padding(.horizontal, Self.inset)
         .padding(.top, 10)
+        // The words' own air is over them already.
+        .padding(.bottom, chat.editing == nil ? 0 : -6)
       if !tray.files.isEmpty {
         AttachmentStrip(files: tray.files, remove: tray.remove)
           .padding(.horizontal, Self.inset)
