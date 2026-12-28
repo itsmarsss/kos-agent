@@ -21,6 +21,11 @@
   --accent-lit: #9bb4ff;
   --on-accent: #0b0e14;
   --violet: #a57cff;
+  /* The chart slots a calendar's colours are drawn from. */
+  --chart-2: #e76624;
+  --chart-3: #00a888;
+  --chart-4: #d28e05;
+  --chart-5: #e24d8b;
   --ok: #3ecf8e;
   --warn: #e6b84d;
   --danger: #f07178;
@@ -70,6 +75,10 @@
   --accent-lit: #2a47b8;
   --on-accent: #ffffff;
   --violet: #7b4fd6;
+  --chart-2: #f47230;
+  --chart-3: #00b894;
+  --chart-4: #f2a600;
+  --chart-5: #ee7fac;
   --ok: #0f6e45;
   --warn: #7d5400;
   --danger: #cf3b47;

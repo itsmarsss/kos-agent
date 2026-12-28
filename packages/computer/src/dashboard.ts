@@ -159,12 +159,14 @@ export interface DashboardAsk {
 
 /**
  * Which of the routes a device's line may ask: a phone every page it has;
- * KOS for Mac the calendar alone, the one page it draws from the dashboard.
+ * KOS for Mac the calendar alone, the one page it draws from the dashboard;
+ * KOS for Chrome the calendar's feed, to read and nothing more.
  */
-export type RelayScope = "phone" | "calendar";
+export type RelayScope = "phone" | "calendar" | "calendar.read";
 
 /** The calendar's routes: the feed, its settings and an event, refresh, and KOS's own events made, changed and removed. */
 function inScope(route: Route, scope: RelayScope): boolean {
+  if (scope === "calendar.read") return route.path === "/api/calendar";
   return scope === "phone" || route.path === "/api/calendar" || route.path.startsWith("/api/calendar/");
 }
 
