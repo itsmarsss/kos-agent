@@ -1,6 +1,6 @@
 # CI
 
-One workflow, `.github/workflows/ci.yml`. Its last job, `check`, means one
+One workflow decides, `.github/workflows/ci.yml`. Its last job, `check`, means one
 thing: **this tree passed**. GitHub's rules for `main` and the VM's updater
 ([vm.md](vm.md), Updates) read it by that name.
 
@@ -42,6 +42,19 @@ KOS for Mac's runs in two programs at once on one Mac, split by one pattern
 that one half takes and the other leaves out. GitHub runs five Macs at once
 for the whole account, so short jobs share one: each would wait longer for a
 Mac than its setup costs.
+
+## Some tests by hand
+
+While building, run only the tests you name, on your branch
+(`.github/workflows/some.yml`), instead of a workflow made for the day:
+
+```
+gh workflow run some.yml --ref my-branch -f tests='packages/ui/src/copy.test.ts packages/shared/src' -f swift='device-macos:ComposerTests'
+```
+
+It checks no types and proves nothing for a merge: it refuses `main`, and has
+no job called `check`, which is what GitHub's rules, the plan and the VM's
+updater read (`scripts/ci/some.test.mjs`).
 
 ## What an earlier run must prove
 
