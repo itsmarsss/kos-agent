@@ -1,7 +1,10 @@
-import { createHash } from "node:crypto";
+import { createHash, createHmac, randomBytes } from "node:crypto";
+import { existsSync, mkdirSync } from "node:fs";
+import { dirname } from "node:path";
 
 import { oneLine, type HadMessage } from "@kos/shared";
 
+import { readPrivate, writeAtomic } from "../secrets/vaultfs.js";
 import type { Db } from "../store/db.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -9,7 +12,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const KEEP_MS = 30 * DAY_MS;
 const WHY_MAX = 300;
 
-/** `print`, `asked`: what was sent under the id and the chat it named, so other words cannot pass for it. */
+/** `print`, `asked`: what was sent under the id, as `Prints` marks it, and the chat it named, so other words cannot pass for it. */
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS sent_messages (
   mid TEXT PRIMARY KEY,
@@ -32,7 +35,7 @@ interface Row {
   asked: string | null;
 }
 
-/** A message as it was sent: a hash of its words and files, and the chat it named, if it named one. */
+/** A message as it was sent: a hash of its words and files, never written down as it is, and the chat it named, if it named one. */
 export interface SentAs {
   print: string;
   chat?: string;
@@ -48,8 +51,55 @@ export interface Left {
   why: string;
 }
 
-/** A message's words and files as a hash of 18 bits: enough to tell a mistake, too few to find words (a password sent by one) from it. */
-export const printOf = (text: string, files: readonly unknown[] = []): string => createHash("sha256").update(JSON.stringify([text, files])).digest("base64url").slice(0, 3);
+/** A message's words and files as one hash. */
+export const printOf = (text: string, files: readonly unknown[] = []): string => createHash("sha256").update(JSON.stringify([text, files])).digest("base64url");
+
+/**
+ * What is kept of a message's words to know them again: an HMAC under a key
+ * of this host's, kept outside the workspace and its database, for a hash
+ * alone lets a password sent by mistake be guessed. It begins with a name
+ * for the key: one that is new, or missing, knows none of those before, and
+ * then nothing is compared.
+ */
+class Prints {
+  private readonly key: Buffer | undefined;
+  private readonly name: string;
+
+  constructor(path: string | undefined) {
+    this.key = path === undefined ? undefined : keyAt(path);
+    this.name = this.of("name").slice(0, 8);
+  }
+
+  of(text: string): string {
+    return this.key ? createHmac("sha256", this.key).update(text).digest("base64url") : "";
+  }
+
+  mark(mid: string, print: string): string | null {
+    return this.key ? `${this.name}.${this.of(`${mid}|${print}`)}` : null;
+  }
+
+  /** Whether what was marked is known to be other than this. */
+  differs(marked: string | null, mid: string, print: string): boolean {
+    return this.key !== undefined && marked?.startsWith(`${this.name}.`) === true && marked !== this.mark(mid, print);
+  }
+}
+
+/** The key at `path`, made where there is none; undefined where it can be neither read nor kept. */
+function keyAt(path: string): Buffer | undefined {
+  try {
+    if (existsSync(path)) {
+      const kept = Buffer.from(readPrivate(path).trim(), "base64");
+      if (kept.length === 32) return kept;
+    }
+    const fresh = randomBytes(32);
+    mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+    writeAtomic(path, `${fresh.toString("base64")}\n`, dirname(path));
+    return fresh;
+  } catch (err) {
+    console.warn(`[messages] the key at ${path} is not to be had, so a message's words are not compared: ${err instanceof Error ? err.message : String(err)}`);
+    return undefined;
+  }
+}
 
 /**
  * The messages KOS has, by the id each was sent with, and how each stands. An
@@ -59,12 +109,17 @@ export const printOf = (text: string, files: readonly unknown[] = []): string =>
  */
 export class SentMessages {
   private pruned = 0;
+  private readonly prints: Prints;
+  private readonly scrub: (text: string) => string;
+  private readonly now: () => number;
 
   constructor(
     private readonly db: Db,
-    private readonly scrub: (text: string) => string = (text) => text,
-    private readonly now: () => number = Date.now,
+    { keyPath, scrub = (text) => text, now = Date.now }: { keyPath?: string; scrub?: (text: string) => string; now?: () => number } = {},
   ) {
+    this.prints = new Prints(keyPath);
+    this.scrub = scrub;
+    this.now = now;
     this.db.exec(SCHEMA);
     this.prune();
   }
@@ -84,14 +139,14 @@ export class SentMessages {
     if (this.now() - this.pruned > DAY_MS) this.prune();
     const had = this.get(mid, as);
     if (had && !(again && had.standing === "notrun" && !had.other)) return had;
-    this.db.prepare(`INSERT OR REPLACE INTO sent_messages (mid, standing, print, asked, at) VALUES (?, 'waiting', ?, ?, ?)`).run(mid, as.print, as.chat ?? null, this.now());
+    this.db.prepare(`INSERT OR REPLACE INTO sent_messages (mid, standing, print, asked, at) VALUES (?, 'waiting', ?, ?, ?)`).run(mid, this.prints.mark(mid, as.print), as.chat ?? null, this.now());
     return undefined;
   }
 
   get(mid: string, as?: SentAs): HadMessage | undefined {
     const row = this.db.prepare(`SELECT * FROM sent_messages WHERE mid = ?`).get(mid) as Row | undefined;
     if (!row) return undefined;
-    const other = as !== undefined && ((row.print !== null && row.print !== as.print) || (row.asked !== null && as.chat !== undefined && row.asked !== as.chat));
+    const other = as !== undefined && (this.prints.differs(row.print, mid, as.print) || (row.asked !== null && as.chat !== undefined && row.asked !== as.chat));
     return { standing: row.standing, ...(row.chat ? { chat: row.chat } : {}), ...(row.why ? { why: row.why } : {}), ...(other ? { other: true as const } : {}) };
   }
 
@@ -131,9 +186,10 @@ export class SentMessages {
     }
   }
 
+  /** Old ids go, but none of a message that still waits or runs. */
   private prune(): void {
     this.pruned = this.now();
-    this.db.prepare(`DELETE FROM sent_messages WHERE at < ?`).run(this.pruned - KEEP_MS);
+    this.db.prepare(`DELETE FROM sent_messages WHERE at < ? AND standing NOT IN ('waiting', 'running')`).run(this.pruned - KEEP_MS);
   }
 }
 

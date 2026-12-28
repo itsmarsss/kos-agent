@@ -1685,13 +1685,15 @@ describe("messages by their ids", () => {
       mid.endsWith(A) ? { standing: "answered", ...(as && as.print !== printOf("hi", []) ? { other: true as const } : {}) } : { standing: "notrun" };
     const { panel, pair } = setup({ standing: known });
     const chrome = pair();
-    panel.onMessage(async (msg) => void heard.push(msg));
+    panel.onMessage((msg) => (heard.push(msg), new Promise(() => undefined)));
     chrome.event("chat.send", { text: "hi", mid: A });
     chrome.event("chat.send", { text: "something else", mid: A });
     chrome.event("chat.send", { text: "later", mid: B });
     chrome.event("chat.send", { text: "later", mid: B, again: true });
+    // Pressed twice before KOS took the first in: once.
+    chrome.event("chat.send", { text: "later", mid: B, again: true });
     await flush();
-    expect(ids(chrome, "chat.standing").map((p) => p["standings"])).toEqual([{ [A]: { standing: "answered" } }, { [B]: { standing: "notrun" } }]);
+    expect(ids(chrome, "chat.standing").map((p) => p["standings"])).toEqual([{ [A]: { standing: "answered" } }, { [B]: { standing: "notrun" } }, { [B]: { standing: "waiting" } }]);
     expect(ids(chrome, "chat.status").filter((p) => p["error"])).toEqual([expect.objectContaining({ said: "something else", mid: A, error: OTHER_WORDS })]);
     expect(heard.map((m) => [m.text, m.id, m.again])).toEqual([["later", B, true]]);
   });

@@ -495,7 +495,8 @@ export class DevicePanel implements ChannelAdapter {
   private standingOf(device: string, id: string, as?: SentAs): HadMessage | undefined {
     const mid = messageKey(this.keyOf(device), id);
     const taking = this.taking.get(mid);
-    return this.deps.standing?.(mid, as) ?? (taking && { standing: "waiting", ...(as && as.print !== taking.print ? { other: true as const } : {}) });
+    // On its way before what was kept of it: one that did not run, sent again, is not to go twice.
+    return taking ? { standing: "waiting", ...(as && as.print !== taking.print ? { other: true as const } : {}) } : this.deps.standing?.(mid, as);
   }
 
   /** Tells a device how messages of its stand, of the `asked` ones: one asked about and not told of never reached KOS. */

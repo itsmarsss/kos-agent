@@ -835,6 +835,7 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
   });
 
   const kernel = await Kernel.boot({
+    messageKeyPath: join(homedir(), ".kos", "message-ids.key"),
     rootDir: options.rootDir,
     secrets,
     allowedHosts: options.allowedHosts,
