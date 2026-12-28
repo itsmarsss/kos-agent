@@ -271,20 +271,23 @@ struct TabBar: View {
   }
 }
 
-/// What the owner did on a page, said for a moment across the top, clear of the tabs and the composer: a run started,
-/// a restore done, a decision that did not go. The kit's `ToastCard`.
+/// What the owner did on a page, said for a moment under the page's head, whose name and buttons stay in reach, and clear
+/// of the tabs and the composer: a run started, a restore done, a decision that did not go. The kit's `ToastCard`.
 struct ToastLine: View {
   @ObservedObject var toasts: Toasts
   @Environment(\.accessibilityReduceMotion) private var still
+
+  /// The head of every page is as tall as the chat's, a hairline under it.
+  static let top: CGFloat = ChatHead.Look.height + 1 + 8
 
   var body: some View {
     ZStack {
       if let toast = toasts.shown {
         ToastCard(toast.words, variant: toast.tone == .done ? .success : .error) { toasts.dismiss() }
           .padding(.horizontal, 12)
-          .padding(.top, 8)
-          .transition(.move(edge: .top).combined(with: .opacity))
-        .accessibilityAddTraits(.updatesFrequently)
+          .padding(.top, Self.top)
+          .transition(.offset(y: -8).combined(with: .opacity))
+          .accessibilityAddTraits(.updatesFrequently)
       }
     }
     .animation(still ? nil : Theme.spring, value: toasts.shown)

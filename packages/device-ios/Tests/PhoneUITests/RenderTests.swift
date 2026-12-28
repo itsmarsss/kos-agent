@@ -101,6 +101,16 @@ struct RenderTests {
     }
   }
 
+  /// What the owner did, said under the head: the chat's name and New chat stay in reach.
+  @Test func aToastUnderTheHead() throws {
+    #expect(NSHostingView(rootView: PageHead(title: "Inbox")).fittingSize.height + 1 < ToastLine.top)
+    let phone = Phone.preview()
+    conversation(phone)
+    #expect(NSHostingView(rootView: ChatHeadBar(phone.chat, open: false, chats: {}, waiting: {}) { EmptyView() }).fittingSize.height + 1 < ToastLine.top)
+    phone.board.toasts.say(.init("Couldn't approve email.send. KOS didn't answer in time. Try again.", tone: .warn))
+    try render("toast", only: ["390"]) { Tabbed { ChatScreen(phone: phone).overlay(alignment: .top) { ToastLine(toasts: phone.board.toasts) } } }
+  }
+
   @Test func pairingFilledWithAnError() async throws {
     let flow = PairingFlow(pairer: UnreachedPairer())
     flow.address = "192.168.1.20:4319"
