@@ -1935,21 +1935,35 @@ its end back.
 goes with an id, and the dashboard, Chrome, KOS for Mac and KOS for iPhone
 tell one from another by it: two that read the same, or two photos with no
 words, are never mixed up. While the line is out nothing is said of a
-message but the header's "Can't reach KOS". Then KOS is asked by id. One it
-has goes on; one that failed shows KOS's reason; one it never had, or did
-not run, is the owner's again: "Not sent" with Edit and Retry in the
-dashboard's thread, back in the box on the others. Every second send is the
+message but the header's "Can't reach KOS", and Stop is dimmed, unless a
+session of KOS's runs on that device, which the press ends there. Then KOS
+is asked by id, those its chat shows since too: a turn may have failed
+meanwhile. Only KOS's own list is a verdict: an error, a sign-in that ran
+out or a KOS still starting is asked again. One it has goes on; one that
+failed shows KOS's reason, with its chat's name where that is not in sight
+("Garden: The model failed."); one it never had, or did not run (the kill
+switch), is the owner's again: "Not sent" with Edit and Retry in the
+dashboard's thread, back in the box on the others. Shown a chat with no turn
+running, a surface ends its foot. A message sent before any chat was shown
+has an id too, dropped should that KOS know none. Every second send is the
 owner's press: none of the four sends old words by itself, and Chrome gives
 back what waited 12 s for its worker.
 
 Words KOS may not have are kept on the device until they are sent or
 cleared: a message from Send until KOS answers for it, and a box with words
 given back in it. The dashboard and Chrome keep them in the browser's
-storage, the apps in their own defaults (`KeptWords`). Closed and opened
-again, a surface asks KOS about the messages and has the boxes as they
-were. Files are not kept, and a message that looks like it holds a secret
-(`secretsIn`, `SecretWords`, one table: `packages/shared/fixtures/secretwords.json`)
-is not written. Unpairing a KOS clears what the app kept for it.
+storage, the apps in a file of their own that no backup takes, readable on
+an iPhone only while it is unlocked (`KeptWords`, `WordStore`). Closed and
+opened again, a surface asks KOS about the messages and has the boxes as
+they were. Files are not kept: "Not sent. Attach the files again".
+
+What may hold a secret is not written (`mayKeep`, one table:
+`packages/shared/fixtures/secretwords.json`), nor is what is typed that may
+be the start of one (`mayBegin`); a box is written as typing pauses. Words
+are kept 7 days, 50 messages and 20 boxes at most, and a store that is full
+keeps none rather than old ones. Each is one KOS's, by its id: unpairing,
+signing out, or starting with no pairing clears them, and a KOS paired again
+has them only with the same host key.
 
 **When each line was said.** Each `you`, `kos` and `note` line of
 `chat.show` carries `at`, when it was written to the chat, in epoch
@@ -2042,7 +2056,7 @@ and a second press do.
 **A listening is its chat's.** Another chat or KOS opened, or New chat,
 ends it, hands-free and a mute with it. What was being heard waits, unsent,
 in that chat's box ("Not sent: kept in Herbs.", or "in its chat" where it has
-no title; words KOS gives back say why first, "The model failed. Kept in Herbs."; `ChatModel.hears`). From the press on New chat the box is the new
+no title; words KOS gives back say why first, "Not run. Kept in Herbs."; `ChatModel.hears`). From the press on New chat the box is the new
 chat's: what is typed, heard or attached before KOS shows it goes there, and
 the chat left keeps its own draft. Not made, it joins that draft.
 Words typed while no chat is shown are kept for the KOS they were typed to.
@@ -2078,10 +2092,11 @@ sent.") and the words wait in the box, unsent, for the owner to send by
 hand. What a mute or a Stop cut off under a press or a held key, or
 hands-free with no session on, follows what is in the box. What hands-free
 heard while KOS worked may be the room's, so it
-follows only what a mute held. What hands-free heard, with no
+follows only what a mute held, and under "hear only Stop" goes into an empty
+box alone: with text in it, "Not kept: the box has text." What hands-free heard, with no
 session on, before an error or an interruption nobody asked for, or with
 KOS's line down, follows heard words nobody typed on.
-Where the box has other text such words stand on a line of their own, ahead
+Where the box has other text the rest stand on a line of their own, ahead
 of what the owner typed, as words given back do. Hands-free goes on from
 what a mute cut off in this chat, with nothing added since: what is heard
 next is shown after it, and all of it goes as one message (`Said.carried`).
@@ -2105,7 +2120,7 @@ coming back whole in one step, as by an undo or a paste, mark it again. Not
 caught, and so typed: the same words typed again, a phrase corrected before
 it was cut or cleared, part of one, and one word alone (a phrase in a
 language written without spaces counts as one). Each chat has its own box,
-mark, files and all, and it is there when the chat is shown again. Neither is kept across a relaunch.
+mark, files and all, and it is there when the chat is shown again. Over a relaunch only a box with words given back is kept, with its mark.
 A message from a marked box hands a held session back, being sent by hand,
 lifts no Stop and is no command, so the / menu stays shut. What is not sent
 from the box (the clipboard, a suggestion, New chat) is not judged by it

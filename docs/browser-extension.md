@@ -319,7 +319,8 @@ The extension's settings have **During a session, hear only Stop**, off by
 default. On, hands-free takes only Stop while KOS works this Chrome and
 says so ("Say Stop, or hold to talk"): anything else it hears then is not
 sent, even if the session ends before you pause, the note under the box
-says why and the words wait in the box; the button gives KOS anything
+says why and the words wait in the box if that is empty (else "Not kept: the
+box has text."); the button gives KOS anything
 else, from a listening begun afresh. When the session ends hands-free
 listens afresh, for anything again.
 
@@ -368,15 +369,16 @@ pause. Whatever else is in the box (a Stop's words, words given back, words
 you typed on or selected something beside, a mute's after a Stop pressed here) waits for Send, and what is heard
 next is a message of its own. Words KOS did not take
 come back to one panel, the last they were sent from; that one closed or on
-another chat, an open one showing theirs takes them, marked. A failed turn's
-come back only where they were sent from. A KOS that knows messages by
+another chat, an open one showing theirs takes them, marked. A turn that
+failed keeps its message in the chat and says why, with the chat's name
+where another is shown ("Herbs: The model failed."). A KOS that knows messages by
 their ids is asked, 12 s after one it said nothing of and 2 s after a line
 that was out is back: nothing is said of a message until it answers, and one
 it never had, or did not run, comes back ("Whether KOS has a message" in
 [computer.md](computer.md)). With a KOS from before ids, words it never says
 it took come back after 12 s, the line up. They go to the box of the chat they were said in,
-and the panel says "Not sent: kept in" and its title where another is shown (one KOS refused, or a turn that failed, says
-why first: "The model failed. Kept in Herbs."); that chat gone, to
+and the panel says "Not sent: kept in" and its title where another is shown (one KOS refused says
+why first: "Not run. Kept in Herbs."); that chat gone, to
 the box in sight, with what you had typed there since. Several stand in the
 order you said them, ahead of what you typed since. Should KOS say after all that it had one, it leaves a box
 you have not touched since; one you have keeps it, and the panel says "KOS
