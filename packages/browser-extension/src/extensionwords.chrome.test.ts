@@ -444,8 +444,8 @@ describe.skipIf(!READY)("where the owner's words are", () => {
       `(() => { const ta = document.querySelector('textarea'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(ta, 'are you there'); ta.dispatchEvent(new Event('input', { bubbles: true })); setTimeout(() => document.querySelector('.send').click(), 50); })()`,
     );
     await until(() => events.some((e) => e.name === "chat.send" && e.data["text"] === "are you there"));
-    const reads = async (page: string, expression: string, wanted: string): Promise<void> => {
-      for (let i = 0; i < 100 && !String(await devtools.evaluate(page, expression)).includes(wanted); i++) await until(() => false, 50);
+    const reads = async (page: string, expression: string, wanted: string, looks = 100): Promise<void> => {
+      for (let i = 0; i < looks && !String(await devtools.evaluate(page, expression)).includes(wanted); i++) await until(() => false, 50);
       expect(await devtools.evaluate(page, expression)).toContain(wanted);
     };
     const error = "document.querySelector('.panel-error')?.innerText ?? ''";
@@ -465,7 +465,8 @@ describe.skipIf(!READY)("where the owner's words are", () => {
     await until(() => false, 100);
     expect(await devtools.evaluate(second.page, "document.body.innerText")).not.toContain("This KOS cannot talk here yet");
     await second.forward(4_000);
-    await reads(second.page, "document.body.innerText", "This KOS cannot talk here yet");
+    // Looked for a moment only: the look itself goes by the same clock.
+    await reads(second.page, "document.body.innerText", "This KOS cannot talk here yet", 30);
   }, 40_000);
 
   it("gives words back to the panel that sent them after the worker was started anew, whichever panel it finds first", async () => {
