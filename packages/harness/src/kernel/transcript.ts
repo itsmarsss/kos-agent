@@ -48,6 +48,10 @@ export type ChatEvent =
       quote?: Quote;
       /** When it was written to the chat, epoch milliseconds; absent when it was kept before messages kept their time. */
       at?: number;
+      /** The id it was sent with, under who sent it. */
+      mid?: string;
+      /** Said while a turn ran, and heard by it. */
+      heard?: true;
     }
   | {
       kind: "tool";
@@ -202,6 +206,7 @@ export function conversationEvents(messages: ModelMessage[], where?: ActionHome)
             text: "",
             attachments: [attachment],
             ...(message.origin ? { origin: message.origin } : {}),
+            ...(message.mid ? { mid: message.mid } : {}),
             ...at,
           });
         }
@@ -240,6 +245,8 @@ export function conversationEvents(messages: ModelMessage[], where?: ActionHome)
                   role: message.role === "user" ? "you" : "kos",
                   text,
                   ...(message.role === "user" && message.origin ? { origin: message.origin } : {}),
+                  ...(message.role === "user" && message.mid ? { mid: message.mid } : {}),
+                  ...(message.heard ? { heard: true as const } : {}),
                   ...at,
                 },
           );
@@ -280,7 +287,7 @@ export function conversationEvents(messages: ModelMessage[], where?: ActionHome)
           pending.delete(block.toolUseId);
         }
         // What the owner said while the turn ran, where the turn heard it, and when: the step that took it in.
-        for (const w of said) events.push({ kind: "message", role: "you", text: w.text, ...(w.via ? { origin: { via: w.via } } : {}), ...at });
+        for (const w of said) events.push({ kind: "message", role: "you", text: w.text, ...(w.via ? { origin: { via: w.via } } : {}), ...(w.mid ? { mid: w.mid } : {}), ...at });
       }
     }
   }

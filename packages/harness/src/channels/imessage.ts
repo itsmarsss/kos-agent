@@ -406,6 +406,8 @@ export class IMessageAdapter implements ChannelAdapter {
     await this.messageHandler?.({
       channel: this.name,
       senderId: this.handle,
+      // Its row alone may come again in a Messages database made anew.
+      id: `row-${message.rowId}-${Math.round(message.at)}`,
       text: message.text,
     });
   }

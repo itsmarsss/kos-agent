@@ -2,7 +2,7 @@ import { NOT_RUN_PREFIX } from "@kos/shared";
 
 import type { ToolBox } from "../agent/loop.js";
 import { toolUse } from "../kernel/caller.js";
-import { OVERHEARD_BLOCK, type HeardWords, type OwnerWords } from "../models/heard.js";
+import { heardMessage, type HeardWords, type OwnerWords } from "../models/heard.js";
 import type { ContentBlock, ModelMessage, ToolDef } from "../models/types.js";
 import type { LiveScreenEvent, LiveWatch } from "./screens.js";
 import { readLiveOut, type LiveIn, type LiveOpen, type LiveSession } from "./types.js";
@@ -507,7 +507,7 @@ export async function runLive(run: LiveRun): Promise<LiveResult> {
   }
 }
 
-/** The owner's words heard in a session, kept in its transcript beside the last result, as a stepwise turn keeps them; with no act made, as a message of their own. */
+/** The owner's words heard in a session, kept in its transcript beside the last result, as a stepwise turn keeps them; with no act made, as messages of their own. */
 function keepHeard(messages: ModelMessage[], heard: HeardWords | undefined): void {
   if (!heard) return;
   const last = messages.at(-1)?.content[0];
@@ -516,10 +516,5 @@ function keepHeard(messages: ModelMessage[], heard: HeardWords | undefined): voi
     last.heard = { mark: heard.mark, words };
     return;
   }
-  const overheard = heard.words.some((w) => w.overheard);
-  messages.push({
-    role: "user",
-    content: [{ type: "text", text: heard.words.map((w) => w.text).join("\n\n") }, ...(overheard ? [{ type: "text" as const, text: OVERHEARD_BLOCK, overheard: true as const }] : [])],
-    at: Date.now(),
-  });
+  messages.push(...heard.words.map((w) => heardMessage(heard.mark, w, Date.now())));
 }

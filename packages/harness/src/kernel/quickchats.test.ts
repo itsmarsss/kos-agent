@@ -3,6 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { messageKey } from "@kos/shared";
+
 import type { SdkChatOptions, SdkChatResult } from "../chat/sdkchat.js";
 
 /** The SDK played by the test: each chat's turn is answered by the play its system prompt names. */
@@ -19,6 +21,9 @@ vi.mock("../chat/sdkchat.js", async (actual) => ({
 const { Kernel } = await import("./kernel.js");
 const { SecretsRegistry } = await import("../secrets/secrets.js");
 const { BEHAVIOUR_KEY } = await import("./behaviour.js");
+const { handleApiRequest } = await import("./server.js");
+const { printOf } = await import("./sent.js");
+const { heardMessage } = await import("../models/heard.js");
 const { createPressHandler } = await import("./press.js");
 const { QUICK_CHAT_MS, leftSomething } = await import("./quickchats.js");
 
@@ -187,6 +192,24 @@ describe("a chat KOS makes for a quick question", () => {
     kernel.conversations.rename(named, "Jars");
     mark(named);
     expect(later(named)).toEqual([]);
+  });
+
+  it("is not taken up by a message KOS has already, only by a new one", async () => {
+    const id = await quick();
+    const send = async (mid: string) => (await handleApiRequest(kernel, { method: "POST", path: "/api/message", body: { sessionId: id, text: "How many lids?", mid } })).body as { repeat?: { standing: string } };
+    kernel.sent.claim(messageKey("dashboard", "aaaaaaaa-0001"), { print: printOf("How many lids?"), chat: id });
+    expect(later(id)).toEqual([id]);
+    expect((await send("aaaaaaaa-0001")).repeat).toMatchObject({ standing: "waiting" });
+    expect(chat(id)).toMatchObject({ quick: true, archived: true });
+    expect((await send("bbbbbbbb-0002")).repeat).toBeUndefined();
+    expect(chat(id)).toMatchObject({ quick: false, archived: false });
+  });
+
+  it("is found the owner's by words a turn heard, in the chat before that turn is over", async () => {
+    const id = await quick();
+    kernel.sessions.append(id, [heardMessage("m1", { text: "and the lids" })]);
+    expect(later(id)).toEqual([]);
+    expect(chat(id)).toMatchObject({ quick: false, archived: false });
   });
 
   it("stays KOS's when KOS archives it itself, to find and bring back", async () => {
