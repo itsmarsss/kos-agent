@@ -4,7 +4,7 @@ import { tokenize } from "../memory/facts.js";
 import { heardWith, OVERHEARD_SHORT } from "../models/heard.js";
 import { isOverheard, saidText, toolUsesOf } from "../models/types.js";
 import { isAnswer, quoteAnswer } from "../kernel/answers.js";
-import { guestOrigin, isOwnerTurn, turnOrigin } from "../kernel/caller.js";
+import { guestOrigin, isOwnerTurn, turnOrigin, turnStop } from "../kernel/caller.js";
 import { reachesAll } from "../kernel/caretaker.js";
 import { blobOf, standingKind, type Conversation, type ConversationStore, type Standing } from "../kernel/conversations.js";
 import type { CongregationMember } from "../kernel/progress.js";
@@ -154,6 +154,19 @@ export interface HandedTo {
 export const HANDED_OVER =
   "Handed over. Do not wait for it: say it is running and end your turn. Its answer lands in this chat as a note.";
 
+/** What the caller is told when its quick task stopped on an approval, which the owner is shown in this chat. */
+export const ASKS_OWNER = "It asks the owner first, and they are shown the ask here. Say in a line what waits for their yes and end your turn. Its answer lands in this chat.";
+
+/** How long the owner's own turn waits for a quick task before it is handed over. */
+const QUICK_MS = 60_000;
+
+/** The work's end within `ms` and before a stop, else nothing; the work goes on either way. */
+async function soon<T>(work: Promise<T>, ms: number, stop: AbortSignal | undefined): Promise<T | undefined> {
+  const late = AbortSignal.any([AbortSignal.timeout(ms), ...(stop ? [stop] : [])]);
+  if (late.aborted) return undefined;
+  return Promise.race([work, new Promise<undefined>((resolve) => late.addEventListener("abort", () => resolve(undefined), { once: true }))]);
+}
+
 /**
  * Start a turn in another conversation and return before it runs.
  *
@@ -206,11 +219,22 @@ function safely(conversationId: string, settle: (outcome: HandOverOutcome) => vo
  * Any other caller (a project orchestrator working for the root, a blob, a
  * schedule's run, the caretaker) waits for the answer, so it can chain work
  * that depends on it and report what was done rather than that it started.
+ *
+ * `waitMs` is for a question of the owner's, or a small change: the answer
+ * is what they wait for, so their turn waits for it too, that long at most.
  */
-export async function delegate(deps: Delegation, to: HandedTo, text: string): Promise<{ reply: string } | { note: string }> {
+export async function delegate(deps: Delegation, to: HandedTo, text: string, waitMs = 0): Promise<{ reply: string } | { note: string }> {
   if (deps.handOver && deps.ownerWaiting?.()) {
-    deps.handOver(to, text);
-    return { note: HANDED_OVER };
+    if (waitMs === 0) {
+      deps.handOver(to, text);
+      return { note: HANDED_OVER };
+    }
+    const running = deps.dispatch(to.id, text);
+    const res = await soon(running, waitMs, turnStop.getStore());
+    if (res && !res.ended) return { reply: quoteAnswer(res.reply) };
+    // Longer than that, their turn stopped, or held on an approval: from here it is a handed-over task as any other, its ask included.
+    deps.handOver(to, text, running);
+    return { note: res ? ASKS_OWNER : HANDED_OVER };
   }
   const res = await deps.dispatch(to.id, text);
   // Held on an approval: the reply says so, and what it ends with lands in the asking chat once the owner decides.
@@ -222,7 +246,8 @@ export async function delegate(deps: Delegation, to: HandedTo, text: string): Pr
 export interface Delegation {
   dispatch: Dispatch;
   ownerWaiting?: () => boolean;
-  handOver?: (to: HandedTo, text: string) => void;
+  /** `running`: the turn, when it was started already. */
+  handOver?: (to: HandedTo, text: string, running?: Promise<Dispatched>) => void;
   followUp?: (to: HandedTo, ended: Promise<DispatchEnd>) => void;
 }
 
@@ -232,7 +257,7 @@ function delegation(deps: ChatToolDeps, asker: DispatchAsker | undefined): Deleg
   return {
     dispatch: deps.dispatch,
     ...(ownerWaiting ? { ownerWaiting } : {}),
-    ...(hand ? { handOver: (to: HandedTo, text: string) => hand(to, text, asker) } : {}),
+    ...(hand ? { handOver: (to: HandedTo, text: string, running?: Promise<Dispatched>) => hand(to, text, asker, running) } : {}),
     ...(followUp ? { followUp: (to: HandedTo, ended: Promise<DispatchEnd>) => followUp(to, ended, asker) } : {}),
   };
 }
@@ -264,7 +289,7 @@ export interface ChatToolDeps {
    * Start the task in that chat and land its answer in the asking one when
    * it comes, as the kernel reports every handed-over answer.
    */
-  handOver?: (to: HandedTo, text: string, asker: DispatchAsker | undefined) => void;
+  handOver?: (to: HandedTo, text: string, asker: DispatchAsker | undefined, running?: Promise<Dispatched>) => void;
   /** Land what a waited-on turn held on an approval ends with in the asking chat, once the owner decides. */
   followUp?: (to: HandedTo, ended: Promise<DispatchEnd>, asker: DispatchAsker | undefined) => void;
   /** Which conversation is dispatching, for routing the answer back to it. */
@@ -338,6 +363,8 @@ function str(input: Record<string, unknown>, key: string): string {
   if (typeof v !== "string" || v === "") throw new Error(`missing arg: ${key}`);
   return v;
 }
+
+const QUICK = { type: "boolean", description: "true for a question or a small change the owner waits on: its reply comes back to you here, unless it takes over a minute" };
 
 const OVERHEARD_ROLE = `owner (${OVERHEARD_SHORT})`;
 
@@ -468,7 +495,7 @@ function defineChatTools(deps: ChatToolDeps, ctx: ModuleContext): void {
     {
       name: "chats.create",
       description:
-        "Start a conversation for a piece of work and put it to work. The task is delivered as the owner's own message and that conversation runs it immediately. While the owner is talking to you it returns as soon as the work is handed over: say what you started and end your turn, and its answer lands in this chat as a note. Otherwise it waits and returns that conversation's reply. Only call this when you can state a concrete task; if you cannot, ask the owner what is missing instead. It gets the full toolkit by default.",
+        "Start a conversation for a piece of work and put it to work. The task is delivered as the owner's own message and that conversation runs it immediately. While the owner is talking to you it returns as soon as the work is handed over: say what you started and end your turn, and its answer lands in this chat as a note. With quick: true, and when nobody waits on you, it waits and returns that conversation's reply. Only call this when you can state a concrete task; if you cannot, ask the owner what is missing instead. It gets the full toolkit by default.",
       inputSchema: {
         type: "object",
         properties: {
@@ -492,6 +519,7 @@ function defineChatTools(deps: ChatToolDeps, ctx: ModuleContext): void {
             description:
               "The instruction to carry out, written the way the owner would say it TO that chat. It is delivered as the owner's own message, so write 'Create a directory called test-dir', never 'Please tell me which directories you want'. Addressing the owner here produces a chat that asks a question instead of doing the work. Include any context carried over from other conversations.",
           },
+          quick: QUICK,
         },
         required: ["title", "brief", "task"],
       },
@@ -525,7 +553,7 @@ function defineChatTools(deps: ChatToolDeps, ctx: ModuleContext): void {
       // Asked as the owner, then actually run. Seeding a note from KOS instead
       // left a conversation holding a message nobody had asked anything of, so
       // it sat there looking created and doing nothing.
-      const res = await delegate(delegation(deps, asker), { id: created.id, title: created.title }, task);
+      const res = await delegate(delegation(deps, asker), { id: created.id, title: created.title }, task, input.quick === true ? QUICK_MS : 0);
       return JSON.stringify({ id: created.id, title: created.title, started: true, ...res });
     },
     { floor: "safe" },
@@ -637,7 +665,7 @@ function defineDispatchTool(deps: ChatToolDeps, ctx: ModuleContext): void {
     {
       name: "chats.dispatch",
       description:
-        "Give a task to one of the owner's conversations. That conversation runs with its own brief and tools, so use this to actually get work done rather than only creating somewhere for it to happen. While the owner is talking to you it returns as soon as the work is handed over: say what you delegated and end your turn, and its answer lands in this chat as a note. Otherwise it waits and returns that conversation's reply.",
+        "Give a task to one of the owner's conversations. That conversation runs with its own brief and tools, so use this to actually get work done rather than only creating somewhere for it to happen. While the owner is talking to you it returns as soon as the work is handed over: say what you delegated and end your turn, and its answer lands in this chat as a note. With quick: true, and when nobody waits on you, it waits and returns that conversation's reply.",
       inputSchema: {
         type: "object",
         properties: {
@@ -646,6 +674,7 @@ function defineDispatchTool(deps: ChatToolDeps, ctx: ModuleContext): void {
             type: "string",
             description: "what you want that conversation to do",
           },
+          quick: QUICK,
         },
         required: ["id", "message"],
       },
@@ -662,7 +691,7 @@ function defineDispatchTool(deps: ChatToolDeps, ctx: ModuleContext): void {
         throw new Error(`no such conversation: ${id}`);
       }
       // Handed over while the owner waits on this chat, waited on otherwise (delegate).
-      const res = await delegate(delegation(deps, asker), { id, title: target.title }, str(input, "message"));
+      const res = await delegate(delegation(deps, asker), { id, title: target.title }, str(input, "message"), input.quick === true ? QUICK_MS : 0);
       return JSON.stringify({ conversationId: id, title: target.title, started: true, ...res });
     },
     // The dispatched turn is governed by its own conversation's risk tiers, so

@@ -23,6 +23,7 @@ const { Kernel } = await import("./kernel.js");
 const { SecretsRegistry } = await import("../secrets/secrets.js");
 const { BEHAVIOUR_KEY } = await import("./behaviour.js");
 const { ANSWER_VIA } = await import("./answers.js");
+const { ASKS_OWNER, HANDED_OVER, delegate } = await import("../tools/chats.js");
 
 const SECRET = "sk-live-0123456789abcdef0123";
 const ROOT = "orchestrator:owner";
@@ -143,6 +144,56 @@ describe("handing work to another chat", () => {
     expect(answers(kernel.sessions.get(ROOT))[1]).toContain("Removed the old notes.");
     await new Promise((r) => setTimeout(r, 20));
     expect(answers(kernel.sessions.get(ROOT))).toHaveLength(2);
+  });
+
+  /** The same, waited on for a moment. */
+  const quickChild = (o: SdkChatOptions): Promise<string> =>
+    o.tools.execute("chats.create", { title: "Cram Sheet", brief: CHILD, task: "How many cram sheets are there?", quick: true }).then((r) => r.content);
+
+  it("waits for a quick task on the owner's own turn: its reply is the root's to answer with, quoted and scrubbed, and no note lands", async () => {
+    let got = "";
+    const steps: string[] = [];
+    const stop = kernel.progress.subscribe((e) => {
+      if (e.conversationId === ROOT && e.kind.startsWith("tool")) steps.push(e.kind);
+    });
+    // While the chat works, the step that started it is still under way in the owner's chat.
+    let during: string[] = [];
+    sdk.plays.push({ when: CHILD, run: async () => ((during = [...steps]), `Four. The key was ${SECRET}.`) });
+    sdk.plays.push({ when: "root router", run: async (o) => ((got = await quickChild(o)), "You have four.") });
+    expect((await kernel.handleOrchestratorTurn("how many cram sheets?", { owner: true })).reply).toBe("You have four.");
+    expect(JSON.parse(got).reply).toMatch(/Another chat's answer, quoted[\s\S]*Four\./);
+    expect(got).not.toContain(SECRET);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(answers(kernel.sessions.get(ROOT))).toEqual([]);
+    stop();
+    expect(during).toEqual(["tool-start"]);
+    expect(steps).toEqual(["tool-start", "tool-end"]);
+  });
+
+  it("brings a quick task's ask to the owner in the chat they are in, and its answer after", async () => {
+    writeFileSync(join(kernel.workspace.root, "notes.md"), "old");
+    let got = "";
+    sdk.plays.push({ when: CHILD, run: async (o) => (await o.tools.execute("files.rm", { path: "notes.md" }), "Removed the old notes.") });
+    sdk.plays.push({ when: "root router", run: async (o) => ((got = await quickChild(o)), "It waits for your yes.") });
+    await kernel.handleOrchestratorTurn("remove the old notes", { owner: true });
+    expect(JSON.parse(got)).toMatchObject({ note: ASKS_OWNER });
+    await vi.waitFor(() => expect(answers(kernel.sessions.get(ROOT))).toHaveLength(1));
+    const ask = kernel.approvals.pending().find((a) => a.conversationId === child())!;
+    expect(answers(kernel.sessions.get(ROOT))[0]).toContain(`@approval:${ask.id}`);
+    await kernel.approve(ask.id, undefined, { surface: "dashboard" });
+    await vi.waitFor(() => expect(answers(kernel.sessions.get(ROOT))[1]).toContain("Removed the old notes."));
+  });
+
+  it("hands a quick task over when it takes longer, without starting it again", async () => {
+    let release!: (reply: string) => void;
+    const dispatch = vi.fn(() => new Promise<{ reply: string; conversationId: string }>((r) => (release = (reply) => r({ reply, conversationId: "c" }))));
+    const landed: string[] = [];
+    const to = { id: "c", title: "Cram Sheet" };
+    const got = await delegate({ dispatch, ownerWaiting: () => true, handOver: (_to, _text, running) => void running!.then((r) => landed.push(r.reply)) }, to, "count", 10);
+    expect(got).toEqual({ note: HANDED_OVER });
+    release("Four.");
+    await vi.waitFor(() => expect(landed).toEqual(["Four."]));
+    expect(dispatch).toHaveBeenCalledOnce();
   });
 
   it("tells the owner once, for the final answer, when they asked where they will not read it, and never for a handoff", async () => {
