@@ -3505,16 +3505,19 @@ export async function handleApiRequest(
       return { status: 400, body: { error: "sessionId and index required" } };
     }
     try {
-      return ok(
-        await kernel.rewind(id, index, {
+      // In a copy it is answered once the words stand there: the page goes to it, and its turn is watched as any other.
+      let stands = (_conversationId: string): void => undefined;
+      const stood = new Promise<{ conversationId: string }>((resolve) => (stands = (conversationId) => resolve({ conversationId })));
+      const turn = kernel.rewind(id, index, {
           owner: true,
           ...(typeof body.text === "string" ? { text: body.text } : {}),
           ...(typeof body.forkTitle === "string" ? { forkTitle: body.forkTitle } : {}),
           ...(body.cut === true ? { cut: true } : {}),
           ...seenAs(body),
           ...heardIn(kernel, body),
-        }),
-      );
+          stands,
+        });
+      return ok(await (typeof body.forkTitle === "string" ? Promise.race([stood, turn]) : turn));
     } catch (err) {
       return {
         status: 400,

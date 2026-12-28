@@ -421,4 +421,133 @@ describe.each(["api", "sdk"] as const)("a chat's history changed, on the %s engi
     await kernel.handleChannelTurn({ text: "/retry", userId: kernel.profile.ownerId, channel: "discord", conversationId: chat });
     await vi.waitFor(() => expect(spoken()).toEqual(["plant basil", "answer 1"]));
   });
+
+  describe("before the new words are written", () => {
+    /** The next turn held where it gathers what it remembers, before it writes anything, till let go or made to fail. */
+    const gathering = (): { begun: Promise<void>; go: () => void; fail: () => void } => {
+      const memory = (kernel as unknown as { memoryRetriever: { recall: (...a: unknown[]) => Promise<unknown> } }).memoryRetriever;
+      let begin = (): void => undefined;
+      let go = (): void => undefined;
+      let fail = (): void => undefined;
+      const begun = new Promise<void>((r) => (begin = r));
+      const until = new Promise<void>((r, no) => ((go = r), (fail = () => no(new Error("the index is gone")))));
+      vi.spyOn(memory, "recall").mockImplementationOnce(async () => (begin(), await until, { facts: [], events: [] }));
+      return { begun, go: () => go(), fail: () => fail() };
+    };
+    const chats = (): number => kernel.conversations.list(kernel.profile.ownerId).length;
+    /** One said again from a surface, by an id of its own. */
+    const again = (mid: string, rewind: object, text = ""): Promise<unknown> => {
+      kernel.sent.claim(mid, { print: mid, chat });
+      return kernel.sent.through(mid, () => kernel.rewindFrom({ conversationId: chat, channel: "mac", mid, text, takesBack: true, rewind: { line: { index: 1 }, ...rewind } }));
+    };
+
+    beforeEach(async () => {
+      chat = kernel.conversations.create({ userId: kernel.profile.ownerId, title: "Garden", channel: "mac" }).id;
+      for (const text of ["plant basil", "and mint"]) await say(text);
+    });
+
+    it("shows the chat as it was to whoever opens it, and then the words in their place", async () => {
+      const read = async (): Promise<string[]> => ((await handleApiRequest(kernel, { method: "GET", path: `/api/conversations/${chat}` })).body as { messages: { text: string }[] }).messages.map((m) => m.text);
+      const before = await read();
+      expect(before).toHaveLength(4);
+      const { begun, go } = gathering();
+      const edit = kernel.rewind(chat, 1, { owner: true, text: "and dill" });
+      await begun;
+      expect(await read()).toEqual(before);
+      await expect(kernel.rewind(chat, 0, { owner: true })).rejects.toThrow(WORKING);
+      go();
+      await edit;
+      expect(spoken()).toEqual(["plant basil", "answer 1", "and dill", "answer 3"]);
+    });
+
+    it("leaves the chat as it was when it is stopped or fails, and says it did not run", async () => {
+      const before = kernel.sessions.get(chat);
+      for (const [n, [rewind, text]] of ([[{}, "and dill"], [{ retry: true }, ""], [{ copy: true }, "and dill"], [{ copy: true, retry: true }, ""]] as const).entries()) {
+        for (const how of ["stop", "fail"] as const) {
+          const made = chats();
+          const { begun, fail } = gathering();
+          const run = again(`${how}-${n}`, rewind, text);
+          const over = expect(run).rejects.toThrow(how === "stop" ? "Stopped before it began: the chat is as it was." : "the index is gone");
+          await begun;
+          if (how === "fail") fail();
+          else for (const id of kernel.busyConversations()) kernel.stop(id);
+          await over;
+          expect(kernel.sessions.get(chat)).toEqual(before);
+          expect(kernel.sent.get(`${how}-${n}`)).toMatchObject({ standing: "notrun", chat });
+          expect(chats()).toBe(made);
+        }
+      }
+      expect(sent).toHaveLength(2);
+      await again("then", {}, "and dill");
+      expect(spoken()).toEqual(["plant basil", "answer 1", "and dill", "answer 3"]);
+    });
+
+    it("keeps a summary asked for before it or during it from bringing back what it replaced", async () => {
+      const { begun, go } = gathering();
+      let edit: Promise<unknown> | undefined;
+      meanwhile = async () => {
+        edit = kernel.rewind(chat, 1, { owner: true, text: "and dill" });
+        await begun;
+      };
+      expect(await command("/compact")).toContain("dropped the summary");
+      meanwhile = () => undefined;
+      go();
+      await edit;
+      expect(spoken()).toEqual(["plant basil", "answer 1", "and dill", "answer 3"]);
+
+      await say("and thyme");
+      const next = gathering();
+      edit = kernel.rewind(chat, 2, { owner: true, text: "and sage" });
+      await next.begun;
+      meanwhile = async () => {
+        next.go();
+        await edit;
+      };
+      await command("/compact");
+      expect(summarised).not.toContain("and thyme");
+      expect(spoken().filter((s) => s === "and sage" || s === "and thyme")).toEqual(["and sage"]);
+    });
+  });
+
+  it("answers the page with a copy once the words stand there, its turn still at work", async () => {
+    await say("plant basil");
+    let go = (): void => undefined;
+    hold.set("plant dill", new Promise((r) => (go = r)));
+    const { status, body } = await handleApiRequest(kernel, { method: "POST", path: "/api/conversations/rewind", body: { sessionId: chat, index: 0, text: "plant dill", forkTitle: "" } });
+    const { conversationId } = body as { conversationId: string };
+    expect([status, spoken(conversationId), kernel.isWorking(conversationId)]).toEqual([200, ["plant dill"], true]);
+    go();
+    await vi.waitFor(() => expect(spoken(conversationId)).toEqual(["plant dill", "answer 2"]));
+  });
+
+  it("asks a message again in a copy of a surface's chat, and there says again only the owner's own words", async () => {
+    chat = kernel.conversations.create({ userId: kernel.profile.ownerId, title: "Garden", channel: "mac" }).id;
+    await say("plant basil");
+    const from = (index: number, rewind: object) => kernel.rewindFrom({ conversationId: chat, channel: "mac", text: "", rewind: { line: { index }, retry: true, ...rewind } });
+    const { conversationId } = await from(0, { copy: true });
+    expect([spoken(), spoken(conversationId)]).toEqual([["plant basil", "answer 1"], ["plant basil", "answer 2"]]);
+    await say("look round", { from: { kind: "chat", id: "other", name: "Other" } });
+    for (const copy of [{}, { copy: true }]) expect(() => from(1, copy)).toThrow("Only your own words");
+  });
+
+  it("has a surface's own thread's tools when said again there, and none of them for work another chat passed on", async () => {
+    const own = await kernel.handleChannelTurn({ text: "plan it", userId: kernel.profile.ownerId, channel: "mac" });
+    const had = sent.at(-1)!.tools;
+    expect(had).toContain("chats.create");
+    await kernel.rewindFrom({ conversationId: own.conversationId, channel: "mac", text: "plan it well", rewind: { line: { index: 0 } } });
+    expect(sent.at(-1)!.tools).toEqual(had);
+    await kernel.dispatchTo(own.conversationId, "look round");
+    expect(sent.at(-1)!.tools).not.toContain("chats.create");
+    await say("look again", { sessionId: own.conversationId, from: { kind: "chat", id: "other", name: "Other" } });
+    await kernel.rewind(own.conversationId, 2, { owner: true });
+    expect(sent.at(-1)!.words).toContain("look again");
+    expect(sent.at(-1)!.tools).not.toContain("chats.create");
+  });
+
+  it("is marked by what is beside it now and by the log it quotes, both", async () => {
+    chat = kernel.conversations.create({ userId: kernel.profile.ownerId, title: "Garden", channel: "mac" }).id;
+    kernel.sessions.set(chat, [{ role: "user", content: [{ type: "text", text: "fix it" }, { type: "text", text: "> it broke", quote: { text: "it broke", from: "the log", log: true } }] }]);
+    await kernel.rewindFrom({ conversationId: chat, channel: "mac", text: "fix this", contextTaint: { kind: "page", where: "shop.test" }, rewind: { line: { index: 0 } } });
+    expect(kernel.chatTaint(chat).map((t) => t.kind).sort()).toEqual(["log", "page"]);
+  });
 });

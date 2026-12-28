@@ -150,6 +150,11 @@ export class SentMessages {
     return { standing: row.standing, ...(row.chat ? { chat: row.chat } : {}), ...(row.why ? { why: row.why } : {}), ...(other ? { other: true as const } : {}) };
   }
 
+  /** Taken back by its sender before it came: it is not run when it does. */
+  never(mid: string): void {
+    this.db.prepare(`INSERT OR IGNORE INTO sent_messages (mid, standing, at) VALUES (?, 'dropped', ?)`).run(mid, this.now());
+  }
+
   /** The chat it went to. */
   went(mid: string, chat: string): void {
     this.db.prepare(`UPDATE sent_messages SET chat = ? WHERE mid = ?`).run(chat, mid);

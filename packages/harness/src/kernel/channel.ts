@@ -107,6 +107,8 @@ export function connectChannel(
         ...(ctx.context ? { context: ctx.context } : {}),
         ...(ctx.contextRides ? { contextRides: true } : {}),
         ...(ctx.contextTaint ? { contextTaint: ctx.contextTaint } : {}),
+        ...(ctx.spoken ? { spoken: true } : {}),
+        ...(ctx.spoken && ctx.duringSession ? { duringSession: true } : {}),
         ...(ctx.mid !== undefined ? { mid: ctx.mid } : {}),
         ...(adapter.takesBack ? { takesBack: true } : {}),
       }) : kernel.handleChannelTurn({

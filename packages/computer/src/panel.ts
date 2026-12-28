@@ -110,8 +110,8 @@ export function enginePanelModels(choice: EngineChoice & { pick?: ModelPick }): 
 export interface PanelDeps {
   /** How a message KOS has stands, by the id it was sent with under who sent it; `as`, what is sent under it now, to tell whether it is the same. */
   standing?(mid: string, as?: SentAs): HadMessage | undefined;
-  /** Takes a waiting message back, by its id under who sent it: its words as they stand, or undefined where it does not wait any more, or had files. */
-  takeBack?(conversation: string, mid: string): string | undefined;
+  /** Takes a message back, by its id under who sent it: its words as they stand, where KOS had them; or how it stands, where its turn began or `files` came with it. */
+  takeBack?(conversation: string, mid: string, files?: boolean): { taken: true; text?: string } | { taken: false; standing: HadMessage["standing"] };
   /** The surface's current chat, without making one: what a device that has opened none yet is shown. */
   current(): PanelChat | undefined;
   /** That chat, made now if there is none yet: for a setting the owner gives before their first words. */
@@ -277,8 +277,8 @@ export class DevicePanel implements ChannelAdapter {
   private readonly making = new WeakMap<InboundMessage, (chat: string | undefined) => void>();
   /** Messages said again in a copy of their chat, by their ids: the device that asked, and the chat it left for it. */
   private readonly copying = new Map<string, { device: string; from: string }>();
-  /** Messages a device took back while they waited: their end is told it already. */
-  private readonly takenBack = new Set<string>();
+  /** Each device's messages until KOS is done with them, by their ids: whether files came with one, and whether it was taken back, whose end is then told already. */
+  private readonly inHand = new Map<string, { files: boolean; back?: true }>();
   /** The chat a /new made, by device, until that device has answered that it is shown. */
   private readonly unseen = new Map<string, string>();
   /** The words being given back on each device: the next wait for them, so they come in the order they were refused. */
@@ -519,7 +519,7 @@ export class DevicePanel implements ChannelAdapter {
   /** A message a device sent again, which KOS has: said how it stands. */
   async repeated(msg: InboundMessage, standing: HadMessage): Promise<void> {
     if (msg.id === undefined) return;
-    if (standing.other) void this.giveBack(msg.senderId, { chat: msg.conversationId ?? null, said: msg.text, mid: msg.id, error: OTHER_WORDS });
+    if (standing.other) void this.unsaid(msg.senderId, { chat: msg.conversationId ?? null, mid: msg.id, ...(msg.rewind?.retry ? {} : { said: msg.text }) }, OTHER_WORDS);
     else this.stand(msg.senderId, { [msg.id]: standing });
   }
 
@@ -567,7 +567,7 @@ export class DevicePanel implements ChannelAdapter {
     return {
       live: true,
       update: async (story, extra) => {
-        if (msg.id !== undefined && this.takenBack.delete(messageKey(this.keyOf(device), msg.id))) return;
+        if (msg.id !== undefined && this.inHand.get(messageKey(this.keyOf(device), msg.id))?.back) return;
         const from = extra?.from ? { from: extra.from } : {};
         // A device from before stories had names would draw another's words as KOS's: it waits for the answer, which is named.
         if (extra?.from && !this.hub?.takesStoryPieces(device)) return;
@@ -607,7 +607,7 @@ export class DevicePanel implements ChannelAdapter {
       fail: async (message, unread, gone) => {
         over();
         const had = msg.id === undefined ? undefined : this.standingOf(device, msg.id);
-        if (msg.rewind && !gone && unread === undefined && had?.standing === "notrun") return this.refuse(device, msg, message);
+        if (msg.rewind && (gone || unread !== undefined || had?.standing === "notrun")) return this.refuse(device, msg, gone || unread === undefined ? message : MESSAGE_WORDS.unsent, gone === true);
         if (msg.rewind?.copy) chat = had?.chat ?? chat;
         if (gone || unread !== undefined) {
           return this.giveBack(device, { chat: chatOf() ?? null, said: msg.text, ...(msg.id !== undefined ? { mid: msg.id } : {}), error: gone ? message : MESSAGE_WORDS.unsent, ...(unread === undefined || (gone && unread === msg.text) ? {} : { unread }), ...(gone ? { gone } : {}) });
@@ -688,9 +688,14 @@ export class DevicePanel implements ChannelAdapter {
   /** Said again it was not to be: the chat as it stands, then why, with the words the owner typed for it given back. One said again as it was has none: they are in the chat. */
   private async refuse(device: string, msg: InboundMessage, why: string, gone = false): Promise<boolean> {
     const chat = msg.conversationId ?? null;
-    const mid = msg.id!;
     if (!gone && this.on(device)?.id === chat) await this.redraw(device);
-    if (!msg.rewind?.retry) return this.giveBack(device, { chat, said: msg.text, mid, error: why, ...(gone ? { gone } : {}) });
+    return this.unsaid(device, { chat, mid: msg.id!, ...(msg.rewind?.retry ? {} : { said: msg.text }) }, why, gone);
+  }
+
+  /** Why a message is not said, with its words given back: `said`, what the owner typed for it, or none where there is nothing to give. A chat that is gone is left for the one the device goes to first. */
+  private async unsaid(device: string, { chat, mid, said }: { chat: string | null; mid: string; said?: string }, why: string, gone = false): Promise<boolean> {
+    if (said !== undefined) return this.giveBack(device, { chat, said, mid, error: why, ...(gone ? { gone } : {}) });
+    if (gone) await this.show(device);
     return this.tell(device, "chat.status", gone ? { chat, conversation: chat, held: false, gone, mid, error: why } : this.statusOf(chat ?? undefined, { mid, error: why }));
   }
 
@@ -1018,12 +1023,9 @@ export class DevicePanel implements ChannelAdapter {
           ...(besideTaint(data["beside"]) ? { contextTaint: besideTaint(data["beside"])! } : {}),
           ...(quote ? { quote } : {}),
           ...(files.length ? { attachments: files } : {}),
-          // Heard, not typed: KOS reads no command in it, and keeps the mark with the message.
-          ...(data["voice"] === true ? { spoken: true as const } : {}),
-          // Heard while KOS worked a device: they steer, and taint what they steer (a microphone hears the room too).
-          // The device says so, and so does the hub, which knows of a session on another device or one just over.
-          ...(data["voice"] === true && (data["duringSession"] === true || this.hub?.heardOverWork(data["heardAgo"])) ? { duringSession: true as const } : {}),
+          ...this.heardIn(data),
         };
+        if (id !== undefined) this.inHand.set(messageKey(this.keyOf(device), id), { files: files.length > 0 });
         this.pin(device, data["chat"]);
         const stops = this.stops.get(device);
         const go = (chat: string | undefined, gone?: string): void => {
@@ -1034,7 +1036,7 @@ export class DevicePanel implements ChannelAdapter {
           this.said(device, `chat.send to ${refused ? `chat ${loggable(String(data["chat"]))}, refused` : `chat ${chat ?? "none yet"}`}: ${what}`);
           // Files that cannot go stop the words too: the owner's words are given back with why, rather than sent without them.
           if (why) {
-            this.took(device, id);
+            this.done(device, id);
             // Of a chat that is not this panel's, nothing is told but its id, given back.
             void this.giveBack(device, { chat: chat ?? null, said: text, ...(id !== undefined ? { mid: id } : {}), error: why, ...(gone ? { gone: true } : stopped ? { unread: stopped.words } : {}) });
             return;
@@ -1158,15 +1160,25 @@ export class DevicePanel implements ChannelAdapter {
   }
 
   /** Whether KOS has a message by its id already: the device is told how it stands, and nothing runs. Else it is on its way from here on. */
-  private hadBefore(device: string, id: string, as: SentAs, said: string, again: boolean): boolean {
+  private hadBefore(device: string, id: string, as: SentAs, said: string | undefined, again: boolean): boolean {
     const had = this.standingOf(device, id, as);
-    if (had?.other) void this.giveBack(device, { chat: as.chat ?? null, said, mid: id, error: OTHER_WORDS });
+    if (had?.other) void this.unsaid(device, { chat: as.chat ?? null, mid: id, ...(said === undefined ? {} : { said }) }, OTHER_WORDS);
     else if (had && !(again && had.standing === "notrun")) this.stand(device, { [id]: had });
     else {
       this.taking.set(messageKey(this.keyOf(device), id), as);
       return false;
     }
     return true;
+  }
+
+  /**
+   * Heard, not typed: KOS reads no command in it, and keeps the mark with the message. Heard while KOS worked a device,
+   * they steer, and taint what they steer (a microphone hears the room too): the device says so, and so does the hub,
+   * which knows of a session on another device or one just over.
+   */
+  private heardIn(data: Record<string, unknown>): { spoken?: true; duringSession?: true } {
+    if (data["voice"] !== true) return {};
+    return { spoken: true, ...(data["duringSession"] === true || this.hub?.heardOverWork(data["heardAgo"]) ? { duringSession: true } : {}) };
   }
 
   /**
@@ -1185,7 +1197,7 @@ export class DevicePanel implements ChannelAdapter {
     const copy = data["new"] === true;
     const again = data["again"] === true;
     const as: SentAs = { print: printOf(text, ["rewind", line.index, retry, copy]), chat };
-    if (this.hadBefore(device, id, as, text, again)) return;
+    if (this.hadBefore(device, id, as, retry ? undefined : text, again)) return;
     const named = this.hub?.list().find((d) => d.id === device)?.name ?? device;
     const taint = besideTaint(data["beside"]);
     const msg: InboundMessage = {
@@ -1200,6 +1212,7 @@ export class DevicePanel implements ChannelAdapter {
       context: this.place.beside(data["beside"], named),
       contextRides: true,
       ...(taint ? { contextTaint: taint } : {}),
+      ...this.heardIn(data),
     };
     this.pin(device, chat);
     const there = this.chat(chat) !== undefined;
@@ -1218,18 +1231,18 @@ export class DevicePanel implements ChannelAdapter {
     });
   }
 
-  /** The owner takes back a message of theirs that waits: answered with its words, or that it is KOS's by now. One KOS never had, or dropped, is back already. */
+  /** The owner takes back a message of theirs: answered with its words where KOS had them, or how it stands where it is KOS's by now. One still on its way does not run when it comes; one with files goes on, which the device no longer has. */
   private unqueue(device: string, data: Record<string, unknown>): void {
     const mid = messageIdOf(data["mid"]);
     const chat = data["chat"];
     if (mid === undefined || typeof chat !== "string") return;
     const key = messageKey(this.keyOf(device), mid);
-    const text = this.chat(chat) ? this.deps.takeBack?.(chat, key) : undefined;
-    if (text !== undefined) this.takenBack.add(key);
-    const standing = text === undefined ? this.standingOf(device, mid)?.standing : undefined;
-    const taken = standing === undefined || standing === "dropped";
-    this.said(device, `chat.unqueue in chat ${loggable(chat)}: ${taken ? "taken back" : standing}`);
-    void this.tell(device, "chat.unqueued", { chat, mid, taken, ...(text !== undefined ? { text } : {}), ...(taken ? {} : { standing }) });
+    const hand = this.inHand.get(key);
+    const back = this.deps.takeBack?.(chat, key, hand?.files);
+    if (!back) return;
+    if (back.taken && hand) hand.back = true;
+    this.said(device, `chat.unqueue in chat ${loggable(chat)}: ${back.taken ? "taken back" : back.standing}`);
+    void this.tell(device, "chat.unqueued", { chat, mid, ...back });
   }
 
   /**
@@ -1260,7 +1273,7 @@ export class DevicePanel implements ChannelAdapter {
 
   /** The owner's words to the host; a /new is remembered as the chat its device goes to, whose id it learns only once shown it. */
   private hand(device: string, msg: InboundMessage): void {
-    if (!startsNew(msg)) return void Promise.resolve(this.messages?.(msg)).finally(() => this.took(device, msg.id));
+    if (!startsNew(msg)) return void Promise.resolve(this.messages?.(msg)).finally(() => this.done(device, msg.id));
     let made: (chat: string | undefined) => void = () => undefined;
     const making = new Promise<string | undefined>((done) => (made = done));
     this.making.set(msg, made);
@@ -1272,7 +1285,7 @@ export class DevicePanel implements ChannelAdapter {
     });
     // Over with nothing made (it failed, or nobody took it): what waits on it is refused, not left waiting.
     void Promise.resolve(this.messages?.(msg)).finally(() => {
-      this.took(device, msg.id);
+      this.done(device, msg.id);
       made(undefined);
     });
   }
@@ -1280,6 +1293,12 @@ export class DevicePanel implements ChannelAdapter {
   /** A message is no longer on its way: KOS took it in, or it was given back. */
   private took(device: string, id: string | undefined): void {
     if (id !== undefined) this.taking.delete(messageKey(this.keyOf(device), id));
+  }
+
+  /** KOS is done with a message, whatever came of it. */
+  private done(device: string, id: string | undefined): void {
+    this.took(device, id);
+    if (id !== undefined) this.inHand.delete(messageKey(this.keyOf(device), id));
   }
 
   /** One artifact on its way to a device at a time: one asked for meanwhile waits, the latest replacing any before it. */

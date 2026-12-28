@@ -756,7 +756,7 @@ describe("the panel's chat as it draws it", () => {
     ];
     expect(panelLines(events)).toEqual([
       { role: "you", text: "then" },
-      { role: "you", text: "now", at: 1_000 },
+      { role: "you", text: "now", line: 1, at: 1_000 },
       { role: "steps", steps: [{ summary: "Read the page" }] },
       { role: "kos", text: "Done.", at: 2_000 },
       { role: "note", text: "Approved #4", at: 3_000 },
@@ -847,7 +847,7 @@ describe("a Chrome's side panel", () => {
     const state = { chat: "chrome:owner", conversation: "chrome:owner", waiting: "approval", held: false };
     // The model chip goes beside these, in its own time.
     expect(chrome.calls.filter((c) => c.method !== "chat.models").slice(-3)).toEqual([
-      { method: "chat.show", params: { chat: "chrome:owner", conversation: "chrome:owner", title: "Chrome", messages: [{ role: "you", text: "hi" }, { role: "kos", text: "Hello." }], takesChat: true, ids: true, mode: ASK, auto: false } },
+      { method: "chat.show", params: { chat: "chrome:owner", conversation: "chrome:owner", title: "Chrome", messages: [{ role: "you", text: "hi" }, { role: "kos", text: "Hello." }], takesChat: true, ids: true, rewind: true, mode: ASK, auto: false } },
       // What the chat is still waiting on, for a panel opened after it was asked.
       { method: "chat.ask", params: { chat: "chrome:owner", approval: { id: "3", tool: "files.write", why: "Saving the list." } } },
       // And its state: the foot says it waits on the owner.
@@ -927,7 +927,7 @@ describe("a Chrome's side panel", () => {
     await flush();
     // The chat as the turn left it, then the story's end: the finished reply is there as the live one goes.
     expect(chrome.calls.slice(-2)).toEqual([
-      { method: "chat.show", params: { chat: "chrome:owner", conversation: "chrome:owner", title: "Mug check", messages: [{ role: "you", text: "compare these mugs" }, { role: "kos", text: "The 12 oz." }], takesChat: true, ids: true, mode: ASK, auto: false } },
+      { method: "chat.show", params: { chat: "chrome:owner", conversation: "chrome:owner", title: "Mug check", messages: [{ role: "you", text: "compare these mugs" }, { role: "kos", text: "The 12 oz." }], takesChat: true, ids: true, rewind: true, mode: ASK, auto: false } },
       { method: "chat.status", params: { ...state, said: "compare these mugs", story: null } },
     ]);
   });

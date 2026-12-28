@@ -430,6 +430,13 @@ export class SessionStore {
     this.write(sessionId, [...(mark === undefined ? had : withoutHeard(had, mark, messages)), ...capped]);
   }
 
+  /** The history as it stands but for one stretch of it, whatever came after that kept; whole where the stretch is not there. */
+  without(sessionId: string, gone: ModelMessage[]): ModelMessage[] {
+    const now = this.get(sessionId);
+    const from = now.findIndex((_, i) => gone.length > 0 && gone.every((m, j) => now[i + j] !== undefined && sameMessage(m, now[i + j]!)));
+    return from < 0 ? now : [...now.slice(0, from), ...now.slice(from + gone.length)];
+  }
+
   /** History to feed the model: prior turns only (caller adds the new user msg). */
   historyForPrompt(sessionId: string): ModelMessage[] {
     return this.get(sessionId);

@@ -61,7 +61,7 @@ async function rig({ on, place, platform }: (typeof PLACES)[number], chats = tru
     },
     chats: () => kernel.conversations.list(owner).filter((c) => c.channel === on).map((c) => ({ id: c.id, title: kernel.titleOf(c.id), updatedAt: c.updatedAt })),
     standing: (mid, as) => kernel.sent.get(mid, as),
-    takeBack: (id, mid) => kernel.takeBack(id, mid),
+    takeBack: (id, mid, files) => kernel.takeBack(id, mid, files),
     titleOf: (id) => kernel.titleOf(id),
     waiting: (id) => waits.filter((w) => w.asker?.conversationId === id),
     mode: (id) => kernel.chatMode(id),
@@ -693,6 +693,57 @@ for (const surface of PLACES) {
       expect(errors()[5]).toEqual([id(9), "and dill", GONE, true]);
       expect(said(a)).toEqual(["plant basil", "and mint", "and thyme"]);
       expect(kernel.conversations.list(kernel.profile.ownerId).filter((c) => c.channel === surface.on)).toHaveLength(2);
+    });
+
+    it("keeps how it was heard: a microphone's words, and over a session by the device's word or the host's", async () => {
+      const { device, name, standing, kernel, hub, a } = await begun();
+      const marks = () => kernel.sessions.get(a).filter((m) => m.role === "user").at(-1)!;
+      device.event("chat.rewind", { ...name(1), text: "/new", voice: true, mid: id(3) });
+      await vi.waitFor(() => expect(standing(3)).toBe("answered"), { timeout: 5_000 });
+      expect([marks().origin?.spoken, kernel.chatTaint(a)]).toEqual([true, []]);
+      const ages: unknown[] = [];
+      vi.spyOn(hub, "heardOverWork").mockImplementation((ago) => (ages.push(ago), true));
+      device.event("chat.rewind", { ...name(1), seen: id(3), text: "and dill", voice: true, heardAgo: [900], mid: id(4) });
+      await vi.waitFor(() => expect(standing(4)).toBe("answered"), { timeout: 5_000 });
+      expect([ages, kernel.chatTaint(a)]).toEqual([[[900]], [{ kind: "speech" }]]);
+    });
+
+    it("as it was, in a chat that is gone or by an id that had other words, shows the next chat first and gives back no empty words", async () => {
+      const { device, name, kernel, a, b, elsewhere } = await begun();
+      const told = () => device.calls.filter((c) => c.method === "chat.status" && c.params["error"] !== undefined).map((c) => c.params);
+      device.event("chat.rewind", { ...name(1), chat: b, mid: id(2) });
+      await vi.waitFor(() => expect(told()).toHaveLength(1));
+      kernel.conversations.remove(a);
+      const from = device.calls.length;
+      device.event("chat.rewind", { ...name(1), mid: id(4) });
+      device.event("chat.rewind", { ...name(1), chat: elsewhere, mid: id(5) });
+      await vi.waitFor(() => expect(told()).toHaveLength(3));
+      expect(told().map((p) => [p["mid"], p["gone"], "said" in p, "back" in p])).toEqual([[id(2), undefined, false, false], [id(4), true, false, false], [id(5), true, false, false]]);
+      const after = device.calls.slice(from).map((c) => c.method);
+      expect(after.indexOf("chat.show")).toBeGreaterThanOrEqual(0);
+      expect(after.indexOf("chat.show")).toBeLessThan(after.indexOf("chat.status"));
+    });
+
+    it("one taken back before KOS has it queued never runs, and one with files goes on", async () => {
+      const { device, panel, said, standing, kernel, a } = await begun();
+      const answers = () => device.calls.filter((c) => c.method === "chat.unqueued").map((c) => c.params);
+      // The line turned them round: it is taken back before it comes.
+      device.event("chat.unqueue", { chat: a, mid: id(3) });
+      device.event("chat.send", { chat: a, text: "and thyme", mid: id(3) });
+      // Had, and not begun.
+      device.event("chat.send", { chat: a, text: "and sage", mid: id(4) });
+      device.event("chat.unqueue", { chat: a, mid: id(4) });
+      await vi.waitFor(() => expect(answers()).toHaveLength(2));
+      expect(answers()).toEqual([3, 4].map((n) => ({ chat: a, mid: id(n), taken: true })));
+      await vi.waitFor(() => expect(kernel.laneDepth(a)).toBe(0));
+      expect([standing(3), standing(4)]).toEqual(["dropped", "dropped"]);
+      device.event("chat.send", { chat: a, text: "and chives", mid: id(5) });
+      await vi.waitFor(() => expect(standing(5)).toBe("answered"), { timeout: 5_000 });
+      expect(said(a)).toEqual(["plant basil", "and mint", "and chives"]);
+      expect(kernel.takeBack(a, `${surface.on}:${device.id}:${id(6)}`, true)).toEqual({ taken: false, standing: "waiting" });
+      expect(standing(6)).toBeUndefined();
+      // Nothing is kept of a message once it is over.
+      await vi.waitFor(() => expect((panel as unknown as { inHand: Map<string, unknown> }).inHand.size).toBe(0));
     });
 
     it("one that waits is taken back once, and one KOS took in is not", async () => {
