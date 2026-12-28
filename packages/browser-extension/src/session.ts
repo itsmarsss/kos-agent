@@ -42,7 +42,7 @@ interface Dispatched {
  * trackpad. A click or a key is never let pass, as on the Mac.
  */
 export const GRACE_MS = 3_000;
-/** The owner's pointer at rest this long has ended a movement: the next begins from nothing, as on the Mac. */
+/** The longest one movement of the owner's pointer is counted over: past it the count begins again with the last step, and after a rest this long from nothing. */
 const TRAVEL_MS = 500;
 /** How long a point KOS's pointer went to is known for its own: longer than a click, as a busy page reports moves late. */
 const AIMED_MS = 5_000;

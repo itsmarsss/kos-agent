@@ -365,6 +365,7 @@ describe.skipIf(!READY)("KOS paused in this Chrome", () => {
     // Anything else that throws on the way: the start after it is not left waiting.
     await devtools.evaluate(worker, "void (() => { const real = globalThis.clearInterval; globalThis.clearInterval = () => { globalThis.clearInterval = real; throw new Error('no'); }; })()");
     await says({ type: "stop" });
+    expect(await devtools.evaluate(worker, "__off")).toEqual([tab, tab]);
     await start("t3");
   }, 40_000);
 

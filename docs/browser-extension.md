@@ -63,6 +63,11 @@ per build: a reload takes an open panel down under the owner. Settings,
 Devices shows its build and where it stands, with Update now. The rules are
 in [computer.md](computer.md#builds-and-updates).
 
+**Rolled back**, an older build reads what it knows of the same storage. One
+from before the pause does not know it, so KOS may start in that Chrome
+again: Disconnect it first. Settings it does not know go by its own ways, and
+are forgotten once you change one there.
+
 Between a rebuild and that reload the pages Chrome opens are the new build's
 and the worker is the old one's. Each page (popup, side panel, consent window)
 asks the worker for its code's id before it draws, and beside another build's
@@ -181,7 +186,9 @@ it does on the dashboard (the same code, `@kos/shared/blobmotion`):
 - **Several KOS.** Add a KOS pairs another, say one at work beside one at
   home. Each is a line: its address, who decides its sessions ("Asks first",
   "Its approvals decide"), where it stands, and a menu: Ask before each
-  session, Dashboard, Change address, Connect or Disconnect, Unpair. Turning
+  session, Dashboard, Change address, Connect or Disconnect, Unpair.
+  Disconnect and Unpair end that KOS's session first and take its ask down,
+  and it is told so. Turning
   the ask off and unpairing are asked once more in the card. One that is not
   connected says why under the line, with the one button that puts it right:
   Try now (no answer; or "Elsewhere", another copy of this extension took the
@@ -266,7 +273,7 @@ While KOS works in your Chrome:
   look for a debugger), while KOS's own clicks in a frame stay KOS's
   (moving the pointer or scrolling does not, unless you say so in Settings:
   **A real move** is 40 px of the pointer within half a second, **Any move**
-  6 px or a scroll, as on the Mac, and the page's moves are listened to only
+  (called "Clicks, keys, scrolling" before) 6 px or a scroll, as on the Mac, and the page's moves are listened to only
   then; nor does anything in the 3 seconds after you press Allow or Hand
   back): KOS waits up to five minutes
   for you to press **Hand back**, and the idle limit does not run meanwhile;

@@ -216,10 +216,10 @@ function SessionCard({ session, act }: { session: NonNullable<PopupState["sessio
         {session.kos ? ` on ${session.kos}` : ""}
       </p>
       <div className="row">
-        <button type="button" className="btn" onClick={() => void act({ type: session.paused ? "handback" : "take" })}>
+        <button type="button" className="btn" onClick={() => void act({ type: session.paused ? "handback" : "take", session: session.id })}>
           {session.paused ? "Hand back" : "Take over"}
         </button>
-        <button type="button" className="btn btn--danger" onClick={() => void act({ type: "stop" })}>
+        <button type="button" className="btn btn--danger" onClick={() => void act({ type: "stop", session: session.id })}>
           Stop
         </button>
       </div>

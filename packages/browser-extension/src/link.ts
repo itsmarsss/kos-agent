@@ -147,6 +147,8 @@ export class Link {
 
   stop(): void {
     this.stopped = true;
+    this.welcomed = false;
+    clearInterval(this.ping);
     clearTimeout(this.redial);
     this.redial = undefined;
     this.ws?.close(1000, "stopped");

@@ -232,6 +232,104 @@ describe.skipIf(!READY)("a KOS's card in the popup", () => {
   }, 60_000);
 });
 
+describe.skipIf(!READY)("a session let go of", () => {
+  beforeEach(startExtension, 60_000);
+  afterEach(stopExtension);
+
+  const live = async (): Promise<unknown> => (await says({ type: "state" })).value.session;
+  const asking = async (id: string): Promise<void> => {
+    let there: unknown;
+    for (let i = 0; i < 100 && !there; i++) {
+      there = (await says({ type: "consent.request", id })).value;
+      if (!there) await until(() => false, 50);
+    }
+    expect(there).toMatchObject({ id });
+  };
+  const start = (session: string): ReturnType<typeof call> => call("session.begin", { session, task: "Compare the three quotes", requester: "Trip plans", minutes: 5 });
+  /** The worker's writes to `area` that hold `mark`, kept waiting until let go. */
+  const holds = async (area: "local" | "session", mark: string): Promise<{ waited: () => Promise<unknown>; letGo: () => Promise<unknown> }> => {
+    const worker = await workerSession();
+    await devtools.evaluate(worker, `void (() => { const s = chrome.storage.${area}, real = s.set.bind(s); globalThis.__waits = 0; const gate = new Promise((r) => (globalThis.__go = r)); s.set = (v) => (JSON.stringify(v).includes(${JSON.stringify(mark)}) ? (globalThis.__waits++, gate.then(() => real(v))) : real(v)); })()`);
+    return { waited: () => sees("globalThis.__waits > 0", worker), letGo: () => devtools.evaluate(worker, "void globalThis.__go()") };
+  };
+
+  it("ends with its KOS's Disconnect, which that KOS still hears, and takes an open ask down", async () => {
+    const page = await begin("s1");
+    const worker = await workerSession();
+    await devtools.evaluate(worker, "void (() => { const d = chrome.debugger, off = d.detach.bind(d); globalThis.__off = 0; d.detach = (t) => (globalThis.__off++, off(t)); })()");
+    await says({ type: "disconnect", id: "dev_test" });
+    expect(await live()).toBeNull();
+    await until(() => events.some((e) => e.name === "session.ended"));
+    expect(events.find((e) => e.name === "session.ended")?.data).toMatchObject({ session: "s1", reason: "owner" });
+    expect(await devtools.evaluate(worker, "__off")).toBe(1);
+    expect(await devtools.evaluate(page, "document.querySelector('kos-overlay')")).toBeNull();
+
+    await says({ type: "connect", id: "dev_test" });
+    await until(() => false, 2_000);
+    await says({ type: "askFirst", id: "dev_test", on: true });
+    void start("s2").catch(() => undefined);
+    await asking("s2");
+    await says({ type: "disconnect", id: "dev_test" });
+    expect((await says({ type: "consent.request", id: "s2" })).value).toBeNull();
+    // A yes that comes too late starts nothing.
+    await says({ type: "consent.answer", id: "s2", allowed: true, minutes: 5 });
+    await until(() => false, 300);
+    expect(await live()).toBeNull();
+  }, 60_000);
+
+  it("stopped as it starts, takes nothing from the start after it", async () => {
+    await begin("s0");
+    await says({ type: "stop" });
+    const keeping = await holds("session", '"id":"s1"');
+    const first = start("s1");
+    await keeping.waited();
+    await says({ type: "stop" });
+    await says({ type: "askFirst", id: "dev_test", on: true });
+    const next = start("s2");
+    await asking("s2");
+    await keeping.letGo();
+    expect(await first).toMatchObject({ result: { granted: false } });
+    await says({ type: "consent.answer", id: "s2", allowed: true, minutes: 5 });
+    expect(await next).toMatchObject({ result: { granted: true } });
+    expect(await call("tabs.list", { session: "s2" })).toMatchObject({ ok: true });
+  }, 60_000);
+
+  it("never starts once Stop is pressed in the start's last wait", async () => {
+    await begin("s0");
+    await says({ type: "stop" });
+    await says({ type: "askFirst", id: "dev_test", on: true });
+    const saving = await holds("session", "stoppedAt");
+    const started = start("s1");
+    await asking("s1");
+    await says({ type: "consent.answer", id: "s1", allowed: true, minutes: 5 });
+    await saving.waited();
+    const stopped = says({ type: "stop" });
+    await until(() => false, 300);
+    await saving.letGo();
+    await stopped;
+    expect(await started).toMatchObject({ result: { granted: false, reason: "withdrawn" } });
+    expect(await live()).toBeNull();
+  }, 60_000);
+
+  it("is the one the popup drew: an old popup's buttons do nothing to the next", async () => {
+    await begin("s1");
+    await fresh();
+    await sees("document.querySelector('.card--live')");
+    await devtools.evaluate(popup, "void (() => { const real = chrome.runtime.sendMessage.bind(chrome.runtime); window.__live = () => real({ type: 'state' }); chrome.runtime.sendMessage = (m) => (m.type === 'state' ? new Promise(() => undefined) : real(m)); })()");
+    await says({ type: "stop" });
+    expect(await start("s2")).toMatchObject({ result: { granted: true } });
+    const now = (): Promise<unknown> => devtools.evaluate(popup, "window.__live().then((r) => r.value.session)");
+    await press(".card--live .btn", "Take over");
+    await until(() => false, 300);
+    expect(await now()).toMatchObject({ id: "s2", paused: false });
+    // Told what is so, it draws the one there is, and its buttons are that one's.
+    await press(".card--live .btn", "Take over");
+    await sees("document.querySelector('.card--live[data-paused]')");
+    expect(await now()).toMatchObject({ id: "s2", paused: true });
+    for (const type of ["handback", "stop"]) expect(await says({ type, session: "s1" })).toMatchObject({ ok: true, value: { session: { id: "s2", paused: true } } });
+  }, 60_000);
+});
+
 describe.skipIf(!READY)("the owner's settings at work", () => {
   beforeEach(startExtension, 60_000);
   afterEach(stopExtension);
