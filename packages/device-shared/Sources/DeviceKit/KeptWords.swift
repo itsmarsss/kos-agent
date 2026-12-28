@@ -18,6 +18,8 @@ struct KeptWords: Codable, Equatable {
     let files: Bool
     /// The owner took it back as it waited: KOS having dropped it, they are theirs.
     var takenBack: Bool?
+    /// What it was said about.
+    var quote: Quote?
   }
 
   struct Box: Codable, Equatable {
@@ -27,6 +29,7 @@ struct KeptWords: Codable, Equatable {
     let typed: Bool
     /// When its words last changed.
     let at: Date
+    var quote: Quote?
   }
 
   var messages: [Message] = []
@@ -42,20 +45,31 @@ struct KeptWords: Codable, Equatable {
   /// before that.
   func written(now: Date) -> KeptWords {
     var characters = Self.mostCharacters
-    func newest<T>(_ all: [T], _ most: Int, _ at: (T) -> Date, _ words: (T) -> String) -> [T] {
+    func newest<T>(_ all: [T], _ most: Int, _ at: (T) -> Date, _ size: (T) -> Int) -> [T] {
       let recent = all.filter { now.timeIntervalSince(at($0)) < Self.keptFor }.sorted { at($0) > at($1) }.prefix(most)
       // One that does not fit is left out alone.
       return recent.filter { one in
-        let size = words(one).count
+        let size = size(one)
         guard size <= characters else { return false }
         characters -= size
         return true
       }.reversed()
     }
     func blank(_ words: String) -> Bool { words.allSatisfy(\.isWhitespace) }
-    let messages = messages.filter { ($0.files || !blank($0.words)) && SecretWords.mayKeep($0.words) }
-    let boxes = boxes.filter { !blank($0.words) && SecretWords.mayKeep($0.words) && !SecretWords.mayBegin($0.words) }
-    return KeptWords(messages: newest(messages, Self.mostMessages, \.at, \.words), boxes: newest(boxes, Self.mostBoxes, \.at, \.words))
+    // What words were said about may hold one too, and is then left out alone.
+    func quotable(_ quote: Quote?) -> Quote? { quote.flatMap { SecretWords.mayKeep($0.text) && SecretWords.mayKeep($0.from) ? $0 : nil } }
+    let messages = messages.filter { ($0.files || !blank($0.words)) && SecretWords.mayKeep($0.words) }.map { one in
+      var one = one
+      one.quote = quotable(one.quote)
+      return one
+    }
+    let boxes = boxes.filter { !blank($0.words) && SecretWords.mayKeep($0.words) && !SecretWords.mayBegin($0.words) }.map { one in
+      var one = one
+      one.quote = quotable(one.quote)
+      return one
+    }
+    return KeptWords(
+      messages: newest(messages, Self.mostMessages, \.at) { $0.words.count + ($0.quote?.text.count ?? 0) }, boxes: newest(boxes, Self.mostBoxes, \.at) { $0.words.count + ($0.quote?.text.count ?? 0) })
   }
 }
 

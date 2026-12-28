@@ -74,7 +74,7 @@ struct MessageMenuRenderTests {
     let model = Self.chat()
     let drawn = Self.drawn(model, .init(words: Self.last, open: true))
     await drawn.until { drawn.element("Retry") != nil }
-    #expect(drawn.frames["Copy"].map { $0.minY < drawn.frames["Edit"]!.minY && drawn.frames["Edit"]!.minY < drawn.frames["Retry"]!.minY } == true)
+    #expect(drawn.frames["Edit"]!.minY < drawn.frames["Retry"]!.minY)
     #expect(drawn.element("Edit")?.press() == true)
     await drawn.until { drawn.element(MessageMenu.Words.cancel) != nil }
     #expect(model.editing != nil && model.draft == Self.last && drawn.element("Retry") == nil && drawn.element("Editing") != nil)
@@ -95,6 +95,26 @@ struct MessageMenuRenderTests {
     let node = try #require(drawn.element(Self.last)?.node)
     let actions = (node.value(forKey: "accessibilityCustomActions") as? [NSAccessibilityCustomAction] ?? []).map(\.name)
     #expect(actions == ["Copy", "Edit", "Retry"])
+  }
+
+  /// Full Keyboard Access finds the mark of every message with nothing over it.
+  @Test func theMarksAreThereForTheKeyboard() {
+    let drawn = Self.drawn(Self.chat())
+    let marks = drawn.elements.filter { [MessageMenu.Words.more, MessageMenu.Words.copy].contains($0.words) }.map(\.words)
+    #expect(marks.filter { $0 == "More" }.count == 2 && marks.filter { $0 == "Copy" }.count == 2)
+  }
+
+  /// KOS begins the message the menu is open on, and all there is left is Copy: the menu shuts, for good.
+  @Test func theMenuShutsAsWhatItHoldsChanges() async throws {
+    let model = Self.chat()
+    let drawn = Self.drawn(model, .init(words: Self.last, open: true))
+    await drawn.until { drawn.element("Retry") != nil }
+    model.link = .offline("")
+    await drawn.until { drawn.element("Retry") == nil }
+    #expect(drawn.element("Retry") == nil)
+    model.link = .connected
+    await drawn.turns()
+    #expect(drawn.element("Retry") == nil)
   }
 
   @Test func escapeStopsAnEditAndGivesTheDraftBack() async throws {

@@ -4,6 +4,14 @@ import Testing
 
 @testable import DeviceKit
 
+extension ChatModel {
+  /// The names of the files with the message on its way at `at`, as the thread has them.
+  func files(onWay at: Int) -> [String] {
+    let sent = items.filter { if case .sending = $0 { true } else { false } }
+    return sent.indices.contains(at) ? files(of: sent[at]) : []
+  }
+}
+
 /// One of the owner's messages said again, in other words or its own: what is offered, what the box does, what goes to
 /// KOS, and what stands in the thread until it answers.
 @MainActor
@@ -292,6 +300,8 @@ struct SaidAgainTests {
     #expect(rig.backs == [id] && rig.model.sending == ["and sage"] && rig.model.editing == nil)
     // KOS has begun on it.
     rig.model.unqueued(id, in: "a", taken: false, words: nil)
+    #expect(rig.model.error == "KOS already started on this.")
+    rig.model.error = nil
     #expect(rig.model.sending == ["and sage"] && rig.offers("and sage") == [.copy] && rig.model.draft == "buy pots")
     queue()
     // As it was last edited, on the dashboard.
@@ -331,6 +341,123 @@ struct SaidAgainTests {
     rig.model.draft = " "
     rig.model.stopEditing()
     #expect(rig.sent.map(\.words) == ["and sage", "and sage"] && rig.model.draft.isEmpty && rig.model.sending == ["and sage"] && handed == 0)
+  }
+
+  /// A menu is open on the first of two that wait while KOS begins it, or on a line while the chat moves under it.
+  @Test func aHeldItemIsItsOwnMessageOrNone() throws {
+    let rig = Rig()
+    rig.show(running: true)
+    for words in ["and sage", "and dill"] {
+      rig.model.say(words)
+      rig.model.status(taken: false, story: .some(MessageSaid.queuedStory), error: nil, said: words, mid: rig.sent.last?.id, conversation: "a")
+    }
+    let first = rig.item("and sage"), second = rig.item("and dill")
+    #expect(first.id != second.id)
+    rig.show("a", ["basil", "mint", "and sage"], id: rig.sent[0].id, running: true)
+    #expect(rig.model.sending == ["and dill"] && rig.item("and dill").id == second.id && !rig.model.items.map(\.id).contains(first.id))
+    rig.model.drop(first)
+    rig.model.edit(first)
+    rig.model.retry(first)
+    #expect(rig.backs.isEmpty && rig.again.isEmpty && rig.model.editing == nil && MessageActs(first, in: rig.model, finger: true) == nil)
+    rig.model.drop(second)
+    #expect(rig.backs == [rig.sent[1].id])
+  }
+
+  @Test func aHeldLineIsNeverAnotherAtItsPlace() {
+    let rig = Rig()
+    rig.show()
+    let mint = rig.item("mint")
+    // Another took its place, as where KOS said it again on the dashboard.
+    rig.model.show(conversation: "a", title: "T", lines: [.you("basil", files: []), .kos("Done."), .you("sage", files: []), .kos("Done.")], named: [Rig.line(0), nil, Rig.line(9), nil], takesChat: true, ids: true, rewinds: true)
+    rig.model.retry(mint)
+    rig.model.edit(mint)
+    #expect(rig.again.isEmpty && rig.model.editing == nil && MessageActs(mint, in: rig.model, finger: false) == nil)
+    // Folded up, the same one stands elsewhere, and is still itself.
+    rig.show()
+    rig.model.show(conversation: "a", title: "T", lines: [.you("mint", files: []), .kos("Done.")], named: [Rig.line(1), nil], takesChat: true, ids: true, rewinds: true)
+    rig.model.retry(mint)
+    #expect(rig.again.last?.line == Rig.line(1))
+  }
+
+  @Test func anEditWhoseMessageIsFoldedAwayIsPlainWords() {
+    let rig = Rig()
+    rig.show()
+    rig.model.draft = "buy pots"
+    rig.model.edit(rig.item("mint"))
+    rig.show("a", ["basil"])
+    #expect(rig.model.editing == nil && rig.model.draft.contains("mint") && rig.model.draft.contains("buy pots"))
+  }
+
+  @Test func oneTakenBackAsANewChatIsAskedForStaysWithItsOwn() throws {
+    let rig = Rig()
+    let id = try takingBack(rig)
+    rig.model.say("/new")
+    rig.model.draft = "for the new one"
+    rig.model.unqueued(id, in: "a", taken: true, words: nil)
+    #expect(rig.model.draft == "for the new one" && rig.model.editing == nil)
+    rig.show("b", [], id: nil)
+    rig.show()
+    #expect(rig.model.draft.contains("and sage"))
+  }
+
+  /// What a waiting message was said about, `text`, comes with it on every way back.
+  @Test func aQuoteComesBackWithItsWords() throws {
+    let about = ChatModel.Quote(text: "Room 4", from: "Notes")
+    func waiting(_ store: WordStore = .memory()) throws -> (Rig, String) {
+      let rig = Rig()
+      rig.model.keepWords(in: store)
+      rig.model.selected(about)
+      let id = try takingBack(rig)
+      #expect(rig.model.quote == nil)
+      return (rig, id)
+    }
+    // Let go with KOS away: the selection it went with is set aside, and is its own still.
+    var (rig, id) = try waiting()
+    rig.model.unqueued(id, in: "a", taken: true, words: nil)
+    #expect(rig.model.editing?.quote == about)
+    rig.model.link = .offline("")
+    rig.model.stopEditing()
+    #expect(rig.model.quote == about)
+    rig.model.selected(.init(text: "another", from: "Mail"))
+    #expect(rig.model.quote == about)
+    rig.model.draft = ""
+    #expect(rig.model.quote?.text == "another")
+    // Its chat left, and back in it.
+    (rig, id) = try waiting()
+    rig.model.unqueued(id, in: "a", taken: true, words: nil)
+    rig.show("b", ["other"])
+    #expect(rig.model.quote == nil)
+    rig.show()
+    #expect(rig.model.quote == about && rig.model.draft == "and sage")
+    // KOS never had it, or dropped it with the line.
+    (rig, id) = try waiting()
+    rig.model.stand([id], [id: .init("dropped", chat: "a")])
+    #expect(rig.model.quote == about && rig.model.draft == "and sage")
+    // Quit before KOS answers, and after.
+    for answered in [false, true] {
+      let store = WordStore.memory()
+      let (rig, id) = try waiting(store)
+      if answered { rig.model.unqueued(id, in: "a", taken: true, words: nil) }
+      rig.model.saveWords()
+      let next = Rig()
+      next.model.keepWords(in: store)
+      next.show()
+      if !answered { next.model.stand([id], [id: .init("dropped", chat: "a")]) }
+      #expect(next.model.quote == about && next.model.draft == "and sage")
+      next.model.sendDraft()
+      #expect(next.sent.last?.words == "and sage" && next.model.quote == nil)
+    }
+  }
+
+  @Test func aSecondQuoteGoesInTheWords() throws {
+    let rig = Rig()
+    rig.show()
+    for (words, text) in [("sage", "Room 4"), ("dill", "Room 5")] {
+      rig.model.selected(.init(text: text, from: "Notes"))
+      rig.model.say(words)
+    }
+    for sent in rig.sent { rig.model.stand([sent.id!], [:]) }
+    #expect(rig.model.quote?.text == "Room 4" && rig.model.draft == "sage\n> Room 5\n\ndill")
   }
 
   @Test func oneDroppedIsGoneOnceKOSLetsGoOfIt() throws {

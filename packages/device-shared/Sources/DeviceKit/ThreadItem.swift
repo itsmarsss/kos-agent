@@ -29,7 +29,7 @@ public struct ThreadItem: View, Equatable {
     acts = MessageActs(item, in: chat, finger: finger)
     replaced = chat.replaces(item)
     pictures = chat.pictures(for: item)
-    if case .sending(let at, _, _) = item { files = chat.files(onWay: at) } else { files = [] }
+    files = chat.files(of: item)
   }
 
   public var body: some View {
@@ -41,7 +41,7 @@ public struct ThreadItem: View, Equatable {
 
   @ViewBuilder private var drawnItem: some View {
     switch item {
-    case .line(_, let line, let time):
+    case .line(_, let line, let time, _):
       if case .steps(let steps) = line { drawn(steps, live: false) } else { ChatLine(line, time: time, acts: acts).padding(.bottom, line.isOwner ? after : 0) }
     case .mark(_, let mark):
       TimeMarkLine(mark)

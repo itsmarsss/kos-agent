@@ -99,6 +99,7 @@ private struct MarkedMenu: ViewModifier {
   @State private var took = false
   @FocusState private var focused: Bool
   @Environment(\.reachedMessage) private var reached
+  @Environment(\.accessibilityVoiceOverEnabled) private var spoken
 
   private typealias Look = MessageMenu.Look
   private var shown: Bool { !acts.entries.isEmpty && (hovered || open || focused || copied) }
@@ -109,7 +110,11 @@ private struct MarkedMenu: ViewModifier {
   func body(content: Content) -> some View {
     content
       .modifier(SpokenActs(entries: acts.entries, take: acts.take))
-      .overlay(alignment: .bottomLeading) { placed.opacity(shown ? 1 : 0).allowsHitTesting(shown).animation(Theme.hover, value: shown).accessibilityHidden(true).disabled(acts.entries.isEmpty) }
+      .overlay(alignment: .bottomLeading) {
+        placed.opacity(shown ? 1 : Self.unseen).allowsHitTesting(shown).animation(Theme.hover, value: shown)
+          // VoiceOver has the entries on the message itself; Full Keyboard Access comes to the mark.
+          .accessibilityHidden(spoken || acts.entries.isEmpty).disabled(acts.entries.isEmpty)
+      }
       .onGeometryChange(for: CGFloat.self) { $0.frame(in: .scrollView).minX } action: { room = $0 }
       // The pointer is on the message all the way to its mark.
       .padding(reach)
@@ -124,12 +129,17 @@ private struct MarkedMenu: ViewModifier {
       .onChange(of: open) { _, now in
         if now { (keyed, took) = (focused, false) } else if keyed, !took { focused = true } else { acts.focusBox() }
       }
+      // What it held is not what may be done now: it shuts, and never opens again by itself.
+      .onChange(of: acts.entries) { open = false }
       .task(id: copied) {
         guard copied else { return }
         try? await Task.sleep(for: Self.said)
         if !Task.isCancelled { copied = false }
       }
   }
+
+  /// Not there to the eye; at none at all it would be out of the keyboard's reach too.
+  private static let unseen = 0.01
 
   /// How long Copy says that it did.
   private static let said: Duration = .seconds(1.4)
@@ -161,7 +171,7 @@ private struct MarkedMenu: ViewModifier {
   }
 
   @ViewBuilder private var time: some View {
-    if let time = acts.time { MessageTime(time, shown: shown) }
+    if let time = acts.time { MessageTime(time, shown: shown).accessibilityHidden(true) }
   }
 
   @ViewBuilder private var mark: some View {

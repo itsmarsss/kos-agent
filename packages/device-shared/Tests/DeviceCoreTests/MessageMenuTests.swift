@@ -62,7 +62,8 @@ struct MessageMenuTests {
     typealias L = MessageMenu.Look
     let table = try Self.table()
     #expect(
-      table.words == [
+      // Only a browser may refuse to copy.
+      table.words.filter { $0.key != "uncopied" } == [
         "copy": W.copy, "select": W.select, "edit": W.edit, "editNew": W.editNew, "retry": W.retry, "undo": W.undo, "drop": W.drop, "editing": W.editing, "editingNew": W.editingNew, "cancel": W.cancel,
         "more": W.more, "copied": W.copied,
       ])
