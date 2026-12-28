@@ -77,6 +77,8 @@ final class ChatController {
   private var taking: Timer?
   /// Set while the window waits for a KOS that is on to show the chat.
   private var showing: Timer?
+  /// Set while a KOS is to be asked about what went before its line was back.
+  private var askingAfter: Timer?
   /// The app the owner was in, watched from launch so it is known when the window first opens over KOS for Mac's own.
   private var front = FrontTracker<NSRunningApplication> { $0.processIdentifier == ProcessInfo.processInfo.processIdentifier }
   private var frontWatch: NSObjectProtocol?
@@ -124,11 +126,13 @@ final class ChatController {
         self?.mic = now
         self?.onMic?(now)
       }
-    model.send = { [weak self] text, quote, said in self?.say(text, quote: quote, said: said) }
+    model.send = { [weak self] text, quote, said, id in self?.say(text, quote: quote, said: said, id: id) }
+    model.askStanding = { [weak self] ids in self?.ask(ids) }
     model.readSelection = { [weak self] in self?.readSelection() }
     model.sendClipboard = { [weak self] in self?.sendClipboard() }
     model.decide = { [weak self] id, approved, remember, code in self?.tell(.decide(approval: id, approved: approved, remember: remember, code: code)) }
     model.list = { [weak self] in self?.tell(.list) }
+    model.keepWords(in: WordStore(read: { UserDefaults.standard.data(forKey: WordStore.key) }, write: { UserDefaults.standard.set($0, forKey: WordStore.key) }))
     model.hears(by: voice)
     model.switchTo = { [weak self] id in
       if id != self?.model.conversation { self?.model.leaveForAnother() }
@@ -191,6 +195,15 @@ final class ChatController {
     let cameOn = model.online && (!wasOnline || other)
     if !model.online, voice.lostKOS() { model.error = VoiceCommand.offlineWords }
     wasOnline = model.online
+    if cameOn, !model.toAsk.isEmpty {
+      askingAfter?.invalidate()
+      askingAfter = Timer.scheduledTimer(withTimeInterval: ChatModel.askAfter / .seconds(1), repeats: false) { [weak self] _ in
+        MainActor.assumeIsolated {
+          guard let self else { return }
+          self.ask(self.model.toAsk)
+        }
+      }
+    }
     if isOpen, model.online, asking || cameOn {
       tell(.open)
       tell(.models)
@@ -224,7 +237,7 @@ final class ChatController {
         if model.unsettled.isEmpty { heardBack() }
         scope()
       case .status:
-        heardBack()
+        if model.waitOver { heardBack() }
       case .other:
         break
       }
@@ -252,7 +265,7 @@ final class ChatController {
   private(set) var saidAt: [String: Date] = [:]
 
   /// `said` has no default: whoever sends says which it was, so words a microphone heard are never taken for typed.
-  private func say(_ text: String, quote: ChatModel.Quote?, said: Said) {
+  private func say(_ text: String, quote: ChatModel.Quote?, said: Said, id: String?) {
     if VoiceCommand.liftsStop(spoken: said.spoken, words: text), let kos = talkingTo { saidAt[kos] = Date() }
     // A picture from the clipboard goes ahead of the words, in parts, as a phone's files do.
     let files = clipboardPicture.map { [$0] } ?? []
@@ -260,12 +273,24 @@ final class ChatController {
     for file in files {
       for part in AttachmentPart.parts(id: file.id, name: Self.pictureName, mediaType: "image/png", bytes: file.png) { tell(.attach(part)) }
     }
-    tell(.send(text: text, to: model.target, beside: beside(), quote: quote.map { Quote(text: $0.text, from: $0.from) }, files: files.map(\.id), said: said))
+    tell(.send(text: text, to: model.target, beside: beside(), quote: quote.map { Quote(text: $0.text, from: $0.from) }, files: files.map(\.id), said: said, mid: id))
+    waitToBeTaken()
+  }
+
+  /// How messages stand is asked, and asked again until KOS says.
+  private func ask(_ ids: [String]) {
+    guard model.online, !ids.isEmpty else { return }
+    tell(.standing(ids))
+    waitToBeTaken()
+  }
+
+  private func waitToBeTaken() {
     // KOS says it has the words at once; nothing back in a while is a KOS that cannot talk here.
     taking?.invalidate()
     taking = Timer.scheduledTimer(withTimeInterval: Self.takeWithin, repeats: false) { [weak self] _ in
       MainActor.assumeIsolated {
-        self?.model.giveBack()
+        guard let self else { return }
+        self.ask(self.model.giveBack())
       }
     }
   }

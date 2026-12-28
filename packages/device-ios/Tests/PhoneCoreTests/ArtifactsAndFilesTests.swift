@@ -196,7 +196,7 @@ struct AttachmentTests {
     let send = try #require(rig.line.last("chat.send"))
     #expect(send["files"] as? [String] == ids && send["text"] as? String == "what are these?")
     #expect(rig.phone.tray.files.isEmpty)
-    #expect(rig.phone.chat.sendingFiles["what are these?"] == ["notes.txt", "Photo 2.jpg"])
+    #expect(rig.phone.chat.files(of: "what are these?") == ["notes.txt", "Photo 2.jpg"])
     // Shown in the chat, they are done with, and do not come back.
     _ = try await rig.line.call("chat.show", #"{"chat":"phone:owner","title":"T","messages":[{"role":"you","text":"what are these?"}]}"#)
     _ = try await rig.line.call("chat.status", #"{"chat":"phone:owner","said":"what are these?","error":"too late"}"#)

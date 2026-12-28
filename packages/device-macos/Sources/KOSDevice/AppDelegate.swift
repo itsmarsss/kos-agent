@@ -424,6 +424,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     line.start(paired)
     Log.app.notice("paired with \(paired.kos, privacy: .public)\(replaced.isEmpty ? "" : ", in place of the old pairing", privacy: .public)")
     changed()
+    for old in replaced { chat.model.moveWords(from: old.deviceId, to: paired.deviceId) }
   }
 
   /// That KOS is at another address now, as the owner typed it (AddressMove). Why it was not taken, or nil.
@@ -465,6 +466,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     Log.app.notice("unpaired from \(name, privacy: .public)")
     changed()
+    chat.model.forgetWords(for: id)
   }
 
   private func disconnect(_ id: String) {

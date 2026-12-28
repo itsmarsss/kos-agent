@@ -81,6 +81,8 @@ public final class Phone: ObservableObject {
   private var wasOnline = false
   private var taking: Task<Void, Never>?
   private var showing: Task<Void, Never>?
+  /// Set while KOS is to be asked about what went before the line was back.
+  private var asking: Task<Void, Never>?
   /// The press of Stop whose half reply has landed: the replies after it are read aloud, though words still waiting keep the press.
   private var hushed: Date?
   /// The turn that was working, so its end asks for a fresh glance.
@@ -108,6 +110,7 @@ public final class Phone: ObservableObject {
     artifacts = ArtifactShelf(sleep: timing.sleep)
     board = Board(haptics: haptics, sleep: timing.sleep)
     reader = ReplyReader(speaker: speaker, preferences: preferences)
+    chat.keepWords(in: WordStore(read: { preferences.data(forKey: WordStore.key) }, write: { preferences.set($0, forKey: WordStore.key) }))
     pairing = PairingFlow(pairer: pairer, name: name)
     push = PushModel(notifier: notifier)
     theme = preferences.value(KeptTheme.self, Keys.theme)?.theme
@@ -268,6 +271,15 @@ public final class Phone: ObservableObject {
     glance.ask()
     showing?.cancel()
     let sleep = timing.sleep, within = timing.showWithin
+    // What went before the line dropped may still be on its way in there.
+    asking?.cancel()
+    if !chat.toAsk.isEmpty {
+      asking = Task { [weak self] in
+        await sleep(ChatModel.askAfter)
+        guard !Task.isCancelled, let self else { return }
+        ask(chat.toAsk)
+      }
+    }
     showing = Task { [weak self] in
       await sleep(within)
       guard !Task.isCancelled, let self, self.chat.online else { return }
@@ -301,12 +313,12 @@ public final class Phone: ObservableObject {
         showing = nil
         // Words the chat does not have yet are still KOS's to take: the wait on them goes on.
         if chat.unsettled.isEmpty { heardBack() }
-        tray.shown(onWay: chat.sending + chat.sentElsewhere)
+        tray.shown(onWay: chat.sentKeys)
         let landed = reader.shown(conversation: chat.conversation, lines: chat.lines, quiet: stopped || voice.active)
         if stopped && landed { hushed = pressed }
         if listenWhenShown && chat.usable { beginListening() }
       case .status:
-        heardBack()
+        if chat.waitOver { heardBack() }
       case .other:
         if chat.asks.count > asks { haptics.attention() }
         // Decided elsewhere: the glance's row and the Inbox's go as the chat's card does.
@@ -391,7 +403,8 @@ public final class Phone: ObservableObject {
       guard let self, self.chat.online else { return }
       self.tell(.push(token))
     }
-    chat.send = { [weak self] text, _, said in self?.say(text, said: said) }
+    chat.send = { [weak self] text, _, said, id in self?.say(text, said: said, id: id) }
+    chat.askStanding = { [weak self] ids in self?.ask(ids) }
     // Decided in the chat, the glance or the Inbox, by its id each way; the others drop it too.
     chat.decide = { [weak self] id, approved, remember, code in
       self?.glance.settled(id)
@@ -550,17 +563,24 @@ public final class Phone: ObservableObject {
     board.inbox.reveal(id)
   }
 
+  /// How messages stand is asked, and asked again until KOS says.
+  private func ask(_ ids: [String]) {
+    guard chat.online, !ids.isEmpty else { return }
+    tell(.standing(ids))
+    waitToBeTaken()
+  }
+
   /// The owner's words, with the files the box showed going with them sent ahead in parts. Words that named none
   /// (spoken ones, a command) go alone, and the files wait in the box.
-  private func say(_ text: String, said: Said) {
-    let files = (chat.sendingFiles[text] ?? []).isEmpty ? [] : tray.take(with: text)
+  private func say(_ text: String, said: Said, id: String?) {
+    let files = chat.files(of: id ?? text).isEmpty ? [] : tray.take(with: id ?? text)
     for file in files {
       for part in AttachmentPart.parts(id: file.id, name: file.name, mediaType: file.mediaType, bytes: file.bytes) { tell(.attach(part)) }
     }
     taking?.cancel()
     // KOS says it has the words at once, once they are all sent: the wait starts when the last of them has gone, so
     // a slow upload is not taken for a KOS that cannot talk here.
-    tell(.send(text: text, to: chat.target, beside: .none, files: files.map(\.id), said: said)) { [weak self] in self?.waitToBeTaken() }
+    tell(.send(text: text, to: chat.target, beside: .none, files: files.map(\.id), said: said, mid: id)) { [weak self] in self?.waitToBeTaken() }
   }
 
   private func waitToBeTaken() {
@@ -568,8 +588,8 @@ public final class Phone: ObservableObject {
     let sleep = timing.sleep, within = timing.takeWithin
     taking = Task { [weak self] in
       await sleep(within)
-      guard !Task.isCancelled else { return }
-      self?.chat.giveBack()
+      guard !Task.isCancelled, let self else { return }
+      ask(chat.giveBack())
     }
   }
 

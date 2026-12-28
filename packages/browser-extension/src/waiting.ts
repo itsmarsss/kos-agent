@@ -8,6 +8,8 @@
  * it was for by the time it went.
  */
 
+import { TAKE_MS } from "./went.js";
+
 /** How long a Stop still counts once pressed. */
 export const STOP_LAPSES_MS = 60_000;
 
@@ -26,6 +28,12 @@ const WAITING_MAX = 20;
 /** Whether something pressed at `at` is too old to go at `now`: a Stop after a minute; a decision never (KOS knows whether it still waits). */
 export function lapsed(stop: boolean, at: number, now: number): boolean {
   return stop && now - at >= STOP_LAPSES_MS;
+}
+
+/** What becomes of something the panel kept for the worker while it was away: words as old as KOS has to take them are the owner's to send again. */
+export function kept(type: unknown, at: number, now: number): "goes" | "lapses" | "given back" {
+  if (type === "send") return now - at >= TAKE_MS ? "given back" : "goes";
+  return lapsed(type === "stop", at, now) ? "lapses" : "goes";
 }
 
 /** A Stop's words to KOS, with how long ago it was pressed (in ms, so neither clock need agree with the other). */

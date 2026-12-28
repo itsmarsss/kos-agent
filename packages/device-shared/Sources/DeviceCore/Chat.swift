@@ -8,6 +8,7 @@ public enum ChatMethod: String, CaseIterable, Sendable {
   case status = "chat.status"
   case ask = "chat.ask"
   case settled = "chat.settled"
+  case standing = "chat.standing"
   case chats = "chat.chats"
   case models = "chat.models"
   case mentions = "chat.mentions"
@@ -45,14 +46,17 @@ public struct ChatMessage: Decodable, Equatable, Sendable {
   public let quote: Quote?
   /// When a line of words was said, epoch milliseconds; none for one kept before lines kept their time.
   public let at: Double?
+  /// The id it was sent with, for one sent from this device.
+  public let mid: String?
 
-  public init(role: String, text: String? = nil, files: [String]? = nil, steps: [ChatStep]? = nil, quote: Quote? = nil, at: Double? = nil) {
+  public init(role: String, text: String? = nil, files: [String]? = nil, steps: [ChatStep]? = nil, quote: Quote? = nil, at: Double? = nil, mid: String? = nil) {
     self.role = role
     self.text = text
     self.files = files
     self.steps = steps
     self.quote = quote
     self.at = at
+    self.mid = mid
   }
 
   /// When it was said, as a date; none for a line kept before lines kept their time.
@@ -64,8 +68,9 @@ public struct ChatNotice: Decodable, Equatable, Sendable {
   public let text: String
   public let from: String?
   public let waiting: Bool?
-  /// Which of the owner's messages it answers.
+  /// Which of the owner's messages it answers, and its id, for one sent from this device.
   public let said: String?
+  public let mid: String?
 }
 
 /// The chat as it stands.
@@ -82,6 +87,8 @@ public struct ChatShow: Decodable, Equatable, Sendable {
   public let auto: Bool?
   /// Words and a mode may name the chat they are for (`ChatTarget`); nil from a KOS that runs them in the one open then.
   public let takesChat: Bool?
+  /// This KOS knows messages by the ids they are sent with, and says how one stands.
+  public let ids: Bool?
   /// The chat read text the owner did not write.
   public let outside: Bool?
   /// The chat this device showed until now, which is not there any more: what waits in its box comes to this one's.
@@ -105,8 +112,9 @@ public struct ChatStatus: Decodable, Equatable, Sendable {
   public let conversation: String?
   /// The chat the turn is in, by id.
   public let chat: String?
-  /// Which of the owner's messages the turn is for.
+  /// Which of the owner's messages the turn is for, and its id, for one sent from this device.
   public let said: String?
+  public let mid: String?
   public let taken: Bool?
   /// With `taken`: when the turn on the words began, epoch milliseconds; none where KOS only says it has them.
   public let since: Double?
@@ -136,13 +144,14 @@ public struct ChatStatus: Decodable, Equatable, Sendable {
   /// The chat read text the owner did not write.
   public let outside: Bool?
 
-  enum CodingKeys: String, CodingKey { case conversation, chat, said, taken, since, command, error, unread, gone, back, story, keep, more, from, frame, waiting, held, outside }
+  enum CodingKeys: String, CodingKey { case conversation, chat, said, mid, taken, since, command, error, unread, gone, back, story, keep, more, from, frame, waiting, held, outside }
 
   public init(from decoder: Decoder) throws {
     let c = try decoder.container(keyedBy: CodingKeys.self)
     conversation = try c.decodeIfPresent(String.self, forKey: .conversation)
     chat = try c.decodeIfPresent(String.self, forKey: .chat)
     said = try c.decodeIfPresent(String.self, forKey: .said)
+    mid = try c.decodeIfPresent(String.self, forKey: .mid)
     taken = try c.decodeIfPresent(Bool.self, forKey: .taken)
     since = try c.decodeIfPresent(Double.self, forKey: .since)
     command = try c.decodeIfPresent(Bool.self, forKey: .command)
@@ -343,6 +352,31 @@ public struct ChatSettled: Decodable, Equatable, Sendable {
   public let outcome: String
 }
 
+/// How messages of this device stand with KOS, by their ids: one asked about and not told of never reached it.
+public struct ChatStandings: Decodable, Equatable, Sendable {
+  public let asked: [String]
+  public let standings: [String: ChatStanding]
+}
+
+public struct ChatStanding: Decodable, Equatable, Sendable {
+  /// waiting, running, heard, answered, failed, dropped, or notrun.
+  public let standing: String
+  public let chat: String?
+  /// Why it failed, or did not run.
+  public let why: String?
+
+  public init(_ standing: String, chat: String? = nil, why: String? = nil) {
+    self.standing = standing
+    self.chat = chat
+    self.why = why
+  }
+
+  /// KOS had it and never ran it: the owner's to send again.
+  public var ran: Bool { standing != "notrun" }
+  /// It is over, and not in the chat for that.
+  public var failed: Bool { standing == "failed" || standing == "dropped" }
+}
+
 public struct ChatItem: Decodable, Equatable, Sendable {
   public let id: String
   public let title: String
@@ -450,8 +484,10 @@ public enum ChatEvent: Sendable {
   /// heard (`voice`): KOS reads no command in them, and keeps the mark with the message. Heard while KOS worked the
   /// device (`duringSession`), the turn that takes them is tainted as by text off the screen. Sent later from the
   /// box, they say how long ago they were heard (`heardAgo`), for KOS to look back at its sessions then. `to` nil names
-  /// no chat, for a KOS that has said of none that it may be named.
-  case send(text: String, to: ChatTarget?, beside: Beside, quote: Quote? = nil, files: [String] = [], said: Said = .typed)
+  /// no chat, for a KOS that has said of none that it may be named. `mid` is the message's id: KOS runs it once.
+  case send(text: String, to: ChatTarget?, beside: Beside, quote: Quote? = nil, files: [String] = [], said: Said = .typed, mid: String? = nil)
+  /// How do these messages of this device's stand?
+  case standing([String])
   /// One part of a file, ahead of the words it goes with.
   case attach(AttachmentPart)
   /// Stop the chat's turn, its sessions on this Mac and any ask for one; nil, the one KOS has open.
@@ -484,11 +520,12 @@ public enum ChatEvent: Sendable {
   public func frame(now: Date = Date()) throws -> Data {
     switch self {
     case .open: return try Outbound.chatEvent("chat.open", data: Empty())
-    case .send(let text, let chat, let beside, let quote, let files, let said):
+    case .send(let text, let chat, let beside, let quote, let files, let said, let mid):
       return try Outbound.chatEvent(
         "chat.send",
         data: Send(text: text, chat: chat, beside: beside, quote: quote, files: files.isEmpty ? nil : files, voice: said.spoken ? true : nil, duringSession: said.duringSession ? true : nil,
-          heardAgo: said.heardAgo(now)))
+          heardAgo: said.heardAgo(now), mid: mid))
+    case .standing(let mids): return try Outbound.chatEvent("chat.standing", data: Standing(mids: mids))
     case .attach(let part): return try Outbound.chatEvent("chat.attach", data: part)
     case .stop(let chat): return try Outbound.chatEvent("chat.stop", data: Stop(chat: chat))
     case .mentions(let q): return try Outbound.chatEvent("chat.mentions", data: Mentions(q: q))
@@ -535,7 +572,9 @@ public enum ChatEvent: Sendable {
     let voice: Bool?
     let duringSession: Bool?
     let heardAgo: [Int]?
+    let mid: String?
   }
+  private struct Standing: Encodable { let mids: [String] }
   private struct Open: Encodable {
     let id: String
     let theme: String

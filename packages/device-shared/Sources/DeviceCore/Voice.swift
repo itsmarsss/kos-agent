@@ -136,7 +136,7 @@ public struct Unsent: Equatable, Sendable {
 }
 
 /// What a message sent from the box carries of the heard words that were put there.
-public struct HeardMark: Equatable, Sendable {
+public struct HeardMark: Equatable, Codable, Sendable {
   /// Any of them heard while KOS worked the device.
   public var duringSession: Bool
   /// When each thing was heard: KOS judges a session of another device's by it, not by when they are sent.

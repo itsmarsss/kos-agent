@@ -9,7 +9,7 @@ import { Calendar, keepCalendars, type AtWork } from "./calendar.js";
 import { asked, DONE, EMPTY, FAILED, givenBackAsk, isCommand, isShown, notSent, PANEL_COMMANDS, mineKey, sent, shown, statused, STEP, storyParts, unsentTaken, wordsOf, yourWords, type Approval, type Chat, type Extra, type Line, type Quote, type Step } from "./chat.js";
 import { pictureSrc, showable, type Pictured } from "./frames.js";
 import { chatLink, cureOf, linkWords } from "./linkwords.js";
-import { lapsed } from "./waiting.js";
+import { kept } from "./waiting.js";
 import { canRecord, KosRecognizer, micRecording, shutRecognizer, voiceSource, type Recorded } from "./recognizers.js";
 import { isHidden, PAUSED_NOT_SENT } from "./settings.js";
 import { ask, minutesLeft, minutesWords } from "./pages.js";
@@ -263,7 +263,12 @@ function useChat(windowId: number | undefined, online: boolean): {
       p.postMessage({ type: "hello", window: windowId, kos: chosen.current, conversation: now.current.conversation, sent: now.current.own.map(mineKey).filter((key) => !waiting.includes(key)) });
       port.current = p;
       const since = Date.now();
-      for (const { message, at } of outbox.current.splice(0)) if (!lapsed(message["type"] === "stop", at, since)) post(message);
+      for (const { message, at } of outbox.current.splice(0)) {
+        const how = kept(message["type"], at, since);
+        const mine = how === "given back" ? went.current.byId(String(message["mid"])) : undefined;
+        if (mine) stood(mine.id!, undefined);
+        else if (how !== "lapses") post(message);
+      }
     };
     const heard = (message: Record<string, unknown>): void => {
       switch (message["type"]) {

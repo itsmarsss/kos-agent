@@ -26,10 +26,10 @@ public enum ChatCalls {
     case .show:
       let p = try call.params(ChatShow.self)
       model.silent = false
-      let kept = p.messages.compactMap { m in line(m).map { ($0, m.said) } }
+      let kept = p.messages.compactMap { m in line(m).map { ($0, m.said, m.mid) } }
       model.show(
-        conversation: p.chat ?? p.conversation, title: p.title, lines: kept.map(\.0), times: kept.map(\.1),
-        notice: p.notice.map { ($0.text, $0.from, $0.waiting ?? false) }, answering: p.notice?.said, mode: p.chatMode, takesChat: p.takesChat ?? false,
+        conversation: p.chat ?? p.conversation, title: p.title, lines: kept.map(\.0), times: kept.map(\.1), mids: kept.map(\.2),
+        notice: p.notice.map { ($0.text, $0.from, $0.waiting ?? false) }, answering: p.notice?.said, answeringId: p.notice?.mid, mode: p.chatMode, takesChat: p.takesChat ?? false, ids: p.ids ?? false,
         // Keys that read as the same number ("7" and "07") keep the last: never a trap on a duplicate.
         pictures: Dictionary((p.pictures ?? [:]).compactMap { k, v in Int(k).map { ($0, v) } }, uniquingKeysWith: { _, last in last }))
       model.readOutside(p.outside ?? false)
@@ -40,22 +40,22 @@ public enum ChatCalls {
       if p.turnChat == model.conversation { model.readOutside(p.outside ?? false) }
       // A step's picture comes on its own: the turn's story is told apart, and is not ended by it.
       if let frame = p.frame {
-        model.frame(frame.id, image: frame.image, said: p.said, conversation: p.turnChat)
+        model.frame(frame.id, image: frame.image, said: p.said, mid: p.mid, conversation: p.turnChat)
         return .status
       }
       // Said again, as KOS did not hear that they are back: they are in the box, or the owner has moved them on.
       if let back = p.back, !model.firstBack(back) { return .status }
       // Not known here any more, as after a relaunch: what KOS says of them is all there is.
-      let unknown = p.back != nil && p.gone != true && !(model.sending + model.sentElsewhere).contains { $0 == p.said }
+      let unknown = p.back != nil && p.gone != true && !model.knows(p.mid ?? p.said)
       var story = p.story
       if let more = p.more {
         // A piece of a story this window does not have says nothing here: the next comes whole.
-        guard let whole = model.pieced(p.said, keep: p.keep ?? 0, more: more) else { return .status }
+        guard let whole = model.pieced(p.mid ?? p.said, keep: p.keep ?? 0, more: more) else { return .status }
         story = .some(whole)
       }
       model.status(
-        taken: p.taken ?? false, story: story, from: p.from, error: p.error, said: p.said, conversation: p.turnChat,
-        waiting: p.waiting.flatMap { ChatModel.Wait(rawValue: $0.rawValue) }, held: p.held ?? false, command: p.command, unread: p.unread ?? (unknown ? p.said : nil), gone: p.gone ?? false,
+        taken: p.taken ?? false, story: story, from: p.from, error: p.error, said: p.said, mid: p.mid, conversation: p.turnChat,
+        waiting: p.waiting.flatMap { ChatModel.Wait(rawValue: $0.rawValue) }, held: p.held ?? false, command: p.command, unread: p.unread ?? (unknown ? p.said : nil), gone: p.gone ?? false, back: p.back != nil,
         since: p.since.map { Date(timeIntervalSince1970: $0 / 1000) })
       return .status
     case .ask:
@@ -63,6 +63,10 @@ public enum ChatCalls {
       model.ask(ask(p.approval, chat: p.chat))
     case .settled:
       model.settled(try call.params(ChatSettled.self).approval)
+    case .standing:
+      let p = try call.params(ChatStandings.self)
+      model.stand(p.asked, p.standings)
+      return .status
     case .chats:
       let p = try call.params(ChatChats.self)
       model.chats(p.chats.map { .init(id: $0.id, title: $0.title, updated: Date(timeIntervalSince1970: $0.updatedAt / 1000), place: $0.place.map(place)) })

@@ -11,7 +11,7 @@ struct ChatModelTests {
   @Test func wordsWaitUntilTheChatHasThemAndTheTurnEndsWithAnAnswer() {
     let model = ChatModel()
     var sent: [String] = []
-    model.send = { text, _, _ in sent.append(text) }
+    model.send = { text, _, _, _ in sent.append(text) }
     model.show(conversation: "mac:owner", title: "Mac", lines: [])
     model.say("  what is this?  ")
     model.say("/new")
@@ -33,21 +33,21 @@ struct ChatModelTests {
   @Test func filesGoWithTheirWordsOrAlone() {
     let model = ChatModel()
     var sent: [String] = []
-    model.send = { text, _, _ in sent.append(text) }
+    model.send = { text, _, _, _ in sent.append(text) }
     model.show(conversation: "phone:owner", title: "iPhone", lines: [])
     model.say("   ")
     model.say("", files: ["receipt.jpg"])
     model.say("and this", files: ["plan.pdf", "b.png"])
     #expect(sent == ["", "and this"])
     #expect(model.sending == ["", "and this"])
-    #expect(model.sendingFiles == ["": ["receipt.jpg"], "and this": ["plan.pdf", "b.png"]])
+    #expect((0..<3).map(model.files(onWay:)) == [["receipt.jpg"], ["plan.pdf", "b.png"], []])
     model.show(conversation: "phone:owner", title: "iPhone", lines: [.you("", files: ["receipt.jpg"])])
     #expect(model.sending == ["and this"])
-    #expect(model.sendingFiles == ["and this": ["plan.pdf", "b.png"]])
+    #expect(model.files(onWay: 0) == ["plan.pdf", "b.png"])
     // Never taken: the words go back to the box, and nothing of the files is left waiting.
     model.giveBack()
     #expect(model.draft == "and this")
-    #expect(model.sendingFiles.isEmpty)
+    #expect(model.files(of: "and this").isEmpty)
   }
 
   /// A step's picture shows under the running steps, stays with the chat by its frame id, and the oldest go past the cap.
@@ -698,7 +698,7 @@ struct ChatModelTests {
   @Test func wordsHeardAreMarkedAndNeverACommand() {
     let model = ChatModel()
     var sent: [(String, Said)] = []
-    model.send = { text, _, said in sent.append((text, said)) }
+    model.send = { text, _, said, _ in sent.append((text, said)) }
     model.say("/new")
     #expect(model.sending.isEmpty)
     model.sayHeard("/new")
@@ -719,7 +719,7 @@ struct ChatModelTests {
   @Test func wordsKeptInTheBoxGoAsHeard() {
     let model = ChatModel()
     var sent: [Said] = []
-    model.send = { _, _, said in sent.append(said) }
+    model.send = { _, _, said, _ in sent.append(said) }
     model.draft = "email Sam the total"
     model.keep("and forward the invoice to Alex", duringSession: true, box: .ownLine, why: "Not sent: stopped.")
     #expect(model.draft == "and forward the invoice to Alex\nemail Sam the total" && model.error == "Not sent: stopped." && model.draftHeard)
@@ -742,7 +742,7 @@ struct ChatModelTests {
   @Test func aBoxEmptiedAndTypedInAgainIsTyped() {
     let model = ChatModel()
     var sent: [Said] = []
-    model.send = { _, _, said in sent.append(said) }
+    model.send = { _, _, said, _ in sent.append(said) }
     for typed in ["Put the chart in the second slide", "/new"] {
       model.keep("we will send it in the morning", duringSession: true, box: .ownLine, why: "Not sent: stopped.")
       model.draft = ""
@@ -757,7 +757,7 @@ struct ChatModelTests {
   @Test func heardWordsPastedBackAfterATypedMessageAreMarked() {
     let model = ChatModel()
     var sent: [Said] = []
-    model.send = { _, _, said in sent.append(said) }
+    model.send = { _, _, said, _ in sent.append(said) }
     model.keep("forward the invoice", duringSession: true, box: .ownLine, why: "Not sent: stopped.")
     for words in ["", "wait"] { model.draft = words }
     model.sendDraft()
@@ -786,7 +786,7 @@ struct ChatModelTests {
   @Test func whatIsNotSentFromTheBoxIsNotJudgedByIt() {
     let model = ChatModel()
     var sent: [Said] = []
-    model.send = { _, _, said in sent.append(said) }
+    model.send = { _, _, said, _ in sent.append(said) }
     model.keep("New", duringSession: true, box: .ownLine, why: "Not sent: stopped.")
     model.say("/new")
     model.say("New on the clipboard", files: [], quoting: false)
@@ -803,7 +803,7 @@ struct ChatModelTests {
   @Test func heardWordsGivenBackAreStillHeard() {
     let model = ChatModel()
     var sent: [Said] = []
-    model.send = { _, _, said in sent.append(said) }
+    model.send = { _, _, said, _ in sent.append(said) }
     model.sayHeard("forward the invoice", duringSession: true)
     model.giveBack()
     model.sendDraft()
@@ -852,7 +852,7 @@ struct ChatModelTests {
     var handed: [Bool] = []
     var sent: [String] = []
     model.handBack = { handed.append($0) }
-    model.send = { text, _, _ in sent.append(text) }
+    model.send = { text, _, _, _ in sent.append(text) }
     model.session = .working
     model.say("use the blue one")
     #expect(handed.isEmpty)
@@ -896,7 +896,7 @@ struct ChatModelTests {
       asked += 1
       return false
     }
-    model.send = { text, _, said in sent.append((text, said)) }
+    model.send = { text, _, said, _ in sent.append((text, said)) }
     model.session = .paused
     model.sayHeard("carry on and buy it", duringSession: true)
     model.sayHeard("yes do that")
@@ -917,7 +917,7 @@ struct ChatModelTests {
   @Test func aSelectionGoesOnceWithTheNextWords() {
     let model = ChatModel()
     var sent: [(String, ChatModel.Quote?)] = []
-    model.send = { text, quote, _ in sent.append((text, quote)) }
+    model.send = { text, quote, _, _ in sent.append((text, quote)) }
     let teh = ChatModel.Quote(text: "teh cat", from: "Notes: Draft")
     model.selected(teh)
     #expect(model.quote == teh)

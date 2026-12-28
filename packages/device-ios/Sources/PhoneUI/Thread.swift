@@ -74,7 +74,7 @@ struct Thread: View {
 
   /// The files that go with words on their way, for the item that is those words.
   private static func files(of item: ChatModel.Item, in chat: ChatModel) -> [String] {
-    if case .sending(_, let text, _) = item { return chat.sendingFiles[text] ?? [] }
+    if case .sending(let at, _, _) = item { return chat.files(onWay: at) }
     return []
   }
 

@@ -244,7 +244,7 @@ struct ChatCallsTests {
   @Test func wordsNameTheChatTheyWereSaidIn() throws {
     let model = ChatModel()
     var sent: [String] = []
-    model.send = { [weak model] words, _, _ in sent.append("\(words): \(model?.target.map { "\($0)" } ?? "unsaid")") }
+    model.send = { [weak model] words, _, _, _ in sent.append("\(words): \(model?.target.map { "\($0)" } ?? "unsaid")") }
     model.say("before any chat is shown")
     try draw(model, "chat.show", #"{"chat":"c","title":"T","messages":[]}"#)
     model.say("to an older KOS")
