@@ -220,7 +220,7 @@ export function Face({ seed, look: override, drawing, size = 24, mood = "idle", 
           </text>
         )}
         {mood === "asleep" && (
-          <text data-part="mark" x="74" y="24" fontFamily="sans-serif" fontSize="16" fontWeight="700" fill={ink} opacity="0">
+          <text data-part="mark" x="74" y="24" fontFamily="sans-serif" fontSize="16" fontWeight="700" style={{ fill: "var(--text)" }} opacity="0">
             z
           </text>
         )}
