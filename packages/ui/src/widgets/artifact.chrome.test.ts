@@ -594,12 +594,14 @@ describe.skipIf(!CHROME)("a page's frame in a real Chrome", () => {
       ${checks}
       const f = document.getElementById("f");
       let gestureAt = -Infinity, ports = 0;
+      // The press is told over a channel straight from the frame, its focus through the browser: read as the focus comes, whichever was first.
+      const hand = () => { if (ownerIn(f)) document.body.dataset.hand = String(revealAllowed(f, gestureAt)); else setTimeout(hand); };
       addEventListener("message", (e) => {
         const page = f.contentWindow.frames[0], m = e.data || {};
         if (e.source !== page) return;
         if (typeof m.menu === "string") { document.body.dataset.menu = m.menu; return; }
         // The bridge's channel for the owner's presses and keys, taken once as ArtifactPage takes it.
-        if (m.__kos === "gestures") { ports += 1; document.body.dataset.ports = String(ports); if (ports === 1) e.ports[0].onmessage = () => { gestureAt = performance.now(); document.body.dataset.gestures = String(Number(document.body.dataset.gestures || 0) + 1); }; return; }
+        if (m.__kos === "gestures") { ports += 1; document.body.dataset.ports = String(ports); if (ports === 1) e.ports[0].onmessage = () => { gestureAt = performance.now(); document.body.dataset.gestures = String(Number(document.body.dataset.gestures || 0) + 1); if (document.body.dataset.gestures === "1") hand(); }; return; }
         // The viewer's head: Edit once the doc says it can be edited.
         if (m.__kos === "edit" && !m.editing && !document.body.dataset.asked) { document.body.dataset.asked = "1"; page.postMessage({ __kos: "edit-do", action: "edit" }, "*"); }
         if (m.__kos !== "call" || m.method !== "save") return;
@@ -630,14 +632,9 @@ describe.skipIf(!CHROME)("a page's frame in a real Chrome", () => {
     };
     // Into the first line, as the owner would (below the dashboard's own button).
     for (const t of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type: t, x: 200, y: 70, button: "left", clickCount: 1 });
-    // The press is the owner's hand in the frame, and the frame's channel told the dashboard of it, just now:
-    // read all three the moment the stamp lands, since the window for a jump is half a second.
-    let seen: unknown;
-    for (const end = Date.now() + 5_000; !seen && Date.now() < end; ) {
-      seen = await value("Number(document.body.dataset.gestures || 0) > 0 ? [ownerIn(f), revealAllowed(f, gestureAt)] : null");
-      if (!seen) await pause(20);
-    }
-    expect(seen).toEqual([true, true]);
+    // The press is the owner's hand in the frame, and soon enough after its stamp for a jump.
+    await until("document.body.dataset.hand");
+    expect(await value("document.body.dataset.hand")).toBe("true");
     await type("## Water");
     await key("Enter");
     await type("it is **wet** now");
