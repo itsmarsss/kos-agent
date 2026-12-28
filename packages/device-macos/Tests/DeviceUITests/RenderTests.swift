@@ -14,9 +14,10 @@ import Testing
 @MainActor
 @Suite("Windows render")
 struct RenderTests {
-  /// `height`: drawn in a window that tall, as the home window is drawn at its one height.
+  /// `height`: drawn in a window that tall, as the home window is drawn at its one height. `stays`: open for the 0.4 s
+  /// of its passes, so what it does late is run here too.
   @discardableResult
-  func render<V: View>(_ name: String, _ view: V, height: CGFloat? = nil, width: CGFloat = 460, settle: Bool = false) throws -> CGSize {
+  func render<V: View>(_ name: String, _ view: V, height: CGFloat? = nil, width: CGFloat = 460, settle: Bool = false, stays: Bool = false) throws -> CGSize {
     var sizes: [CGSize] = []
     for (theme, appearance) in [("dark", NSAppearance.Name.darkAqua), ("light", .aqua)] {
       let host = NSHostingView(rootView: view)
@@ -28,10 +29,11 @@ struct RenderTests {
       host.layoutSubtreeIfNeeded()
       let pictures = ProcessInfo.processInfo.environment["KOS_SNAPSHOT_DIR"]
       // A menu goes to its choice, and says where the rest is, a pass or two after it opens; the keys come to the box
-      // no sooner. Only a picture waits between the passes, for what fades in: the size is measured already.
+      // no sooner. A picture waits between the passes too, for what fades in: the size is measured already.
+      let pause = stays || pictures != nil ? 0.05 : 0
       if settle {
         for _ in 0..<8 {
-          RunLoop.main.run(until: Date().addingTimeInterval(pictures == nil ? 0 : 0.05))
+          RunLoop.main.run(until: Date().addingTimeInterval(pause))
           host.layoutSubtreeIfNeeded()
         }
       }
@@ -527,7 +529,8 @@ struct RenderTests {
       for (name, set, opened) in BoxCases.all {
         // Each from now: one time on every picture, however long the others took.
         let (chat, voice) = try await BoxCases.chat(set, auto: ChatMode(.auto, until: .at(Date().addingTimeInterval(7 * 3600 + 40 * 60))))
-        #expect(try render("one-\(name)-\(at)", still(ChatView(model: chat, voice: voice, opened: opened)), height: size.height, width: size.width, settle: true) == size)
+        let view = still(ChatView(model: chat, voice: voice, opened: opened))
+        #expect(try render("one-\(name)-\(at)", view, height: size.height, width: size.width, settle: true, stays: name == "09-menu" && at == "380") == size)
       }
     }
   }
