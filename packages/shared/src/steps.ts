@@ -193,28 +193,55 @@ export function readStepLine(line: string): StoryStep {
   };
 }
 
-/** An ask that ended without its call running, by the words of its step in the running story. */
-export interface UndoneAsk {
-  what: string;
-  end: "denied" | "lapsed";
+/** An ask of a running turn's, as a surface that ends its step itself keeps it: a KOS from before a step's end goes on telling a refused one as at work. */
+export interface StepAsk {
+  id: string;
+  /** Its summary, as the card has it. */
+  asked: string;
+  /** The step it is for, once known: by its words, and which of the steps with those words. */
+  step?: { what: string; nth: number };
+  /** It left with its call not run. */
+  end?: "denied" | "lapsed";
 }
 
-/** The step of a running story an ask is for: the first at work by its words, else the only one at work; none when that is not known. */
-export function askedStep(steps: readonly StoryStep[], asked: string): string | undefined {
-  const atWork = steps.filter((s) => s.running);
-  return (atWork.find((s) => stepWords(s.what) === stepWords(asked)) ?? (atWork.length === 1 ? atWork[0] : undefined))?.what;
+/** The steps an ask is known by, each with which it is of those with its words. */
+const placed = (steps: readonly StoryStep[]): (StoryStep & { nth: number })[] => steps.map((s, i) => ({ ...s, nth: steps.slice(0, i).filter((o) => o.what === s.what).length }));
+const isStep = (ask: StepAsk, s: { what: string; nth: number }): boolean => ask.step?.what === s.what && ask.step.nth === s.nth;
+
+/** An ask come in, or back: no longer refused, and of the step it was. */
+export function askCame(asks: readonly StepAsk[], id: string, asked: string): StepAsk[] {
+  const step = asks.find((a) => a.id === id)?.step;
+  return [...asks.filter((a) => a.id !== id), { id, asked, ...(step ? { step } : {}) }];
 }
 
-/** A story's steps, each whose ask was denied or lapsed ended so: a KOS from before a step's end goes on telling it as at work. One that KOS ended itself stands. */
-export function endUndone(steps: readonly StoryStep[], undone: readonly UndoneAsk[]): StoryStep[] {
-  const out = [...steps];
-  const told = new Set<number>();
-  for (const { what, end } of undone) {
-    const said = out.findIndex((s, i) => !told.has(i) && s.what === what && s.end === end);
-    const at = said >= 0 ? said : out.findIndex((s) => s.running && s.what === what);
-    if (at < 0) continue;
-    told.add(at);
-    if (said < 0) out[at] = { what, end };
-  }
-  return out;
+/** An ask that left: its step ended so, or, said yes to or its step never known, forgotten. */
+export function askLeft(asks: readonly StepAsk[], id: string, end?: StepAsk["end"]): StepAsk[] {
+  return asks.flatMap((a) => (a.id !== id ? [a] : end && a.step ? [{ ...a, end }] : []));
+}
+
+/**
+ * Each ask tied to its step while that waits on the owner, and never after:
+ * the one step held by its words, or the only one held when nothing else is
+ * asked. Two alike are not told apart, so neither is tied. A story cut at its
+ * start has lost count of its steps, and ties none.
+ */
+export function tieAsks(steps: readonly StoryStep[], asks: readonly StepAsk[], cut = false): StepAsk[] {
+  if (cut) return asks.map(({ step: _lost, ...a }) => a);
+  const free = placed(steps).filter((s) => s.held && !asks.some((a) => isStep(a, s)));
+  const untied = asks.filter((a) => !a.step);
+  return asks.map((a) => {
+    if (a.step) return a;
+    const like = free.filter((s) => stepWords(s.what) === stepWords(a.asked));
+    const rivals = like.length ? untied.filter((o) => stepWords(o.asked) === stepWords(a.asked)) : untied;
+    const [step, other] = like.length ? like : free;
+    return step && !other && rivals.length === 1 ? { ...a, step: { what: step.what, nth: step.nth } } : a;
+  });
+}
+
+/** A story's steps, each whose ask was refused ended so. One KOS closed itself stands as KOS has it. */
+export function endUndone(steps: readonly StoryStep[], asks: readonly StepAsk[]): StoryStep[] {
+  return placed(steps).map(({ nth, ...s }) => {
+    const end = s.running ? asks.find((a) => isStep(a, { what: s.what, nth }))?.end : undefined;
+    return end ? { what: s.what, end } : s;
+  });
 }

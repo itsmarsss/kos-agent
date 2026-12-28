@@ -6,7 +6,7 @@ import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 
 import { Calendar, keepCalendars, type AtWork } from "./calendar.js";
-import { asked, EMPTY, givenBackAsk, isCommand, isShown, notSent, PANEL_COMMANDS, mineKey, sent, settled, shown, statused, storyParts, unsentTaken, withoutIds, wordsOf, yourWords, type Approval, type Chat, type Extra, type Line, type Quote, type Step } from "./chat.js";
+import { asked, EMPTY, givenBackAsk, isCommand, isShown, notSent, PANEL_COMMANDS, mineKey, sent, settled, shown, statused, storyParts, toldNow, unsentTaken, withoutIds, wordsOf, yourWords, type Approval, type Chat, type Extra, type Line, type Quote, type Step } from "./chat.js";
 import { pictureSrc, showable, type Pictured } from "./frames.js";
 import { chatLink, cureOf, linkWords } from "./linkwords.js";
 import { boxOf, boxParts, keepWords, panelKept } from "./panelkept.js";
@@ -1196,7 +1196,7 @@ function Thread({
   const after = (n: number): void => {
     chat.stories.forEach((x, i) => {
       if (placed(x) !== n) return;
-      const told = storyParts(x);
+      const told = toldNow(chat, x);
       if (x.from) items.push(<p key={`from${i}-${n}`} className="from">{x.from}</p>);
       if (told.steps.length) steps(told.steps.map(storyRow), chat.live.find((l) => l.said === x.said)?.frames ?? [], true);
       if (told.words) items.push(<Saying key={`story${i}-${n}`} words={told.words} />);
@@ -1367,8 +1367,8 @@ function TurnSteps({ rows, frames, runs }: { rows: StepsRow[]; frames: (number |
 
 /** What the running turn is at, from its story: whether a step is at work, or it is saying something after its steps. */
 function atWork(stories: Extra[]): { step: boolean; words: boolean } {
-  const story = stories.at(-1) ?? { text: "" };
-  const last = story.text.split("\n").filter((l) => l.trim()).at(-1);
+  const story = stories.at(-1)?.text ?? "";
+  const last = story.split("\n").filter((l) => l.trim()).at(-1);
   return { step: storyParts(story).steps.some((s) => s.running && !s.held), words: last !== undefined && !last.startsWith(STEP_MARK) };
 }
 
