@@ -1931,6 +1931,26 @@ A reply is drawn as it is said, and the thread follows it down unless the
 owner has scrolled up to read; their own words, an ask or another chat bring
 its end back.
 
+**Whether KOS has a message.** Where `chat.show` says `ids`, each message
+goes with an id, and the dashboard, Chrome, KOS for Mac and KOS for iPhone
+tell one from another by it: two that read the same, or two photos with no
+words, are never mixed up. While the line is out nothing is said of a
+message but the header's "Can't reach KOS". Then KOS is asked by id. One it
+has goes on; one that failed shows KOS's reason; one it never had, or did
+not run, is the owner's again: "Not sent" with Edit and Retry in the
+dashboard's thread, back in the box on the others. Every second send is the
+owner's press: none of the four sends old words by itself, and Chrome gives
+back what waited 12 s for its worker.
+
+Words KOS may not have are kept on the device until they are sent or
+cleared: a message from Send until KOS answers for it, and a box with words
+given back in it. The dashboard and Chrome keep them in the browser's
+storage, the apps in their own defaults (`KeptWords`). Closed and opened
+again, a surface asks KOS about the messages and has the boxes as they
+were. Files are not kept, and a message that looks like it holds a secret
+(`secretsIn`, `SecretWords`, one table: `packages/shared/fixtures/secretwords.json`)
+is not written. Unpairing a KOS clears what the app kept for it.
+
 **When each line was said.** Each `you`, `kos` and `note` line of
 `chat.show` carries `at`, when it was written to the chat, in epoch
 milliseconds; a line kept before lines kept their time has none, and a

@@ -152,6 +152,48 @@ struct PhoneTests {
     #expect(rig.phone.chat.error == MessageSaid.Words.unsent)
   }
 
+  /// A KOS that knows messages by their ids is asked what became of one, again until it says, and never sent it twice.
+  @Test func aMessageKOSDoesNotAnswerForIsAskedAbout() async throws {
+    let rig = try await Rig.online()
+    _ = try await rig.line.call("chat.show", #"{"chat":"phone:owner","title":"T","messages":[],"ids":true}"#)
+    rig.phone.tray.addFile(Data("milk".utf8), name: "list.txt")
+    rig.phone.chat.say("", files: ["list.txt"])
+    let id = try #require(rig.line.last("chat.send")?["mid"] as? String)
+    for ask in 1...2 {
+      try await until("the wait for KOS to take the words") { rig.sleeps.pending == [.seconds(12)] }
+      rig.sleeps.fire()
+      try await until("KOS asked") { rig.line.events.filter { $0 == "chat.standing" }.count == ask }
+      #expect(rig.line.last("chat.standing")?["mids"] as? [String] == [id])
+    }
+    #expect(rig.phone.chat.error == nil && rig.phone.tray.files.isEmpty)
+    // The line cut and back: no verdict while it is out, then asked once what was on its way has had time to arrive.
+    let line = rig.line
+    line.onStatus?(.offline("KOS is not answering."))
+    #expect(rig.phone.chat.sending == [""] && rig.phone.chat.error == nil && rig.phone.tray.files.isEmpty)
+    line.onStatus?(.connected(name: "iPhone"))
+    try await until("the wait before it is asked") { rig.sleeps.pending.contains(ChatModel.askAfter) }
+    rig.sleeps.fire()
+    try await until("KOS asked") { rig.line.events.filter { $0 == "chat.standing" }.count >= 3 }
+    _ = try await line.call("chat.standing", #"{"asked":["\#(id)"],"standings":{}}"#)
+    #expect(rig.phone.chat.error == MessageSaid.Words.unsent && rig.phone.chat.sending.isEmpty)
+    #expect(rig.phone.tray.files.map(\.name) == ["list.txt"])
+    #expect(rig.line.events.filter { $0 == "chat.send" }.count == 1)
+  }
+
+  /// Closed with words KOS may not have, the app asks after them when it is back, and their owner has them if it did not.
+  @Test func wordsOutliveTheApp() async throws {
+    let kept = MemoryPreferences()
+    let rig = Rig(paired: Rig.pairing, preferences: kept)
+    rig.phone.start()
+    rig.phone.chat.show(conversation: "phone:owner", title: "T", lines: [], ids: true)
+    rig.phone.chat.say("water the basil")
+    let next = Rig(paired: Rig.pairing, preferences: kept)
+    let id = try #require(next.phone.chat.toAsk.first)
+    next.phone.chat.show(conversation: "phone:owner", title: "T", lines: [], ids: true)
+    #expect(next.phone.chat.sending == ["water the basil"])
+    #expect(id == rig.line.last("chat.send")?["mid"] as? String)
+  }
+
   @Test func wordsKOSTakesStayAndTheTurnStreamsToItsAnswer() async throws {
     let rig = try await Rig.online()
     rig.phone.chat.say("plan my week")
