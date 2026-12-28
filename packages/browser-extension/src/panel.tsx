@@ -1157,14 +1157,15 @@ function Thread({
     }
     const mark = marks[i];
     if (mark) items.push(<TimeLine key={`m${i}`} mark={mark} />);
-    items.push(<LineView key={`l${i}`} line={line} />);
+    // By its id, it is the bubble that was on its way, in its place: never two while one fades.
+    items.push(<LineView key={line.role === "you" && line.mid !== undefined ? `you-${line.mid}` : `l${i}`} line={line} />);
   });
   chat.sending.forEach((key, i) => {
     const text = wordsOf(chat, key);
     after(seen);
     seen++;
     const quoted = quotes.get(quoteKey(chat.conversation, key));
-    items.push(<LineView key={`s${i}-${text.slice(0, 16)}`} line={{ role: "you", text, ...(quoted ? { quote: quoted } : {}) }} waits={chat.queued.includes(key)} />);
+    items.push(<LineView key={chat.texts[key] !== undefined ? `you-${key}` : `s${i}-${text.slice(0, 16)}`} line={{ role: "you", text, ...(quoted ? { quote: quoted } : {}) }} waits={chat.queued.includes(key)} />);
   });
   after(seen);
   return (
