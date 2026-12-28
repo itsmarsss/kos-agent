@@ -37,6 +37,7 @@ export class GivenBack {
 
   /** The box in sight changed: one with words given back is kept as it stands, until it is sent or cleared. */
   follow(box: HeardBox): void {
+    this.named(box);
     if (this.kept.has(box.chat)) this.write(box, box.chat, true);
   }
 

@@ -1,7 +1,7 @@
 import { QUEUED_STORY } from "@kos/shared";
 import { describe, expect, it, vi } from "vitest";
 
-import { asked, EMPTY, givenBack, givenBackAsk, isCommand, liftsStop, sent, shown, statused, storyParts, storyStep, wordsOf } from "./chat.js";
+import { asked, EMPTY, withoutIds, givenBack, givenBackAsk, isCommand, liftsStop, sent, shown, statused, storyParts, storyStep, wordsOf } from "./chat.js";
 
 /** KOS's acknowledgement of words, as the host sends it: a chat not yet made is null, and it says whether they were a command. */
 const taken = (said: string, conversation: string | null): Record<string, unknown> => ({ chat: conversation, conversation, held: false, said, taken: true, command: isCommand(said) });
@@ -125,6 +125,29 @@ describe("the side panel's chat", () => {
     expect(shown(running, at()).running).toBeUndefined();
     // An older KOS never says so.
     expect(shown(EMPTY, at()).running).toBeUndefined();
+  });
+
+  it("ends the foot of a turn that is over though nothing came of it, as KOS shows the chat with none running", () => {
+    const at = (m: Record<string, unknown> = {}) => ({ conversation: "c1", title: "Trip", messages: [{ role: "you", text: "go", mid: "m1" }], ids: true, ...m });
+    let c = sent(shown(EMPTY, { ...at(), messages: [] }), "go", undefined, undefined, "m1");
+    c = statused(c, { chat: "c1", conversation: "c1", held: false, said: "go", mid: "m1", taken: true, command: false });
+    expect(shown(c, at({ running: true })).working).toBe(true);
+    expect(shown(c, at())).toMatchObject({ working: false, stories: [] });
+    // Waiting on the owner it is not over, nor where KOS is from before it said so, nor with another still on its way.
+    expect(shown(statused(c, { chat: "c1", conversation: "c1", held: false, waiting: "approval" }), at()).working).toBe(true);
+    expect(shown(c, at({ ids: undefined })).working).toBe(true);
+    expect(shown(sent(c, "and this", undefined, undefined, "m2"), at()).working).toBe(true);
+  });
+
+  it("draws a message its chat has once, however late KOS says it took it", () => {
+    const lines = [{ role: "you", text: "go", mid: "m1" }, kos("Done."), you("next")];
+    const c = shown(EMPTY, { conversation: "c1", title: "Trip", messages: lines, ids: true });
+    expect(statused(c, { chat: "c1", conversation: "c1", held: false, said: "go", mid: "m1", taken: true, command: false }).sending).toEqual([]);
+  });
+
+  it("goes by the words with a KOS that knows no ids, for those sent before it was known", () => {
+    const c = withoutIds(sent(EMPTY, "go", undefined, undefined, "m1"));
+    expect([c.sending, c.own, wordsOf(c, "go")]).toEqual([["go"], [{ words: "go" }], "go"]);
   });
 
   it("takes the chat's mode as KOS shows it, and a KOS from before modes by its auto", () => {

@@ -330,10 +330,7 @@ function useChat(windowId: number | undefined, online: boolean): {
           names.current = { taken: message["takesChat"] === true, ids: message["ids"] === true };
           const was = now.current.conversation;
           // The chat being made, shown, is the one the panel has been in since it was asked for.
-          if (!names.current.ids) {
-            went.current.noIds();
-            setChat(withoutIds);
-          }
+          if (!names.current.ids) idless();
           setChat((c) => (making.current ? { ...shown(c, message), seat: c.seat } : shown(c, message)));
           const { conversation, title, lines, sending } = now.current;
           if (conversation !== null) titles.current.set(boxOf(chosen.current, conversation), title);
@@ -354,6 +351,7 @@ function useChat(windowId: number | undefined, online: boolean): {
         }
         case "chat.status": {
           const { chat: about, said, mid, error, back: id } = message;
+          if (!names.current && mid === undefined && went.current.sentWithId(said)) idless();
           let status = message;
           let back: Went[] = [];
           if (typeof error === "string" && typeof mid === "string" && message["elsewhere"] !== true) {
@@ -469,8 +467,7 @@ function useChat(windowId: number | undefined, online: boolean): {
     const timer = setTimeout(() => {
       setSilent(true);
       // It answers for none either: what went is back in its time.
-      went.current.noIds();
-      setChat(withoutIds);
+      idless();
       waitOn();
     }, SHOW_MS);
     return () => clearTimeout(timer);
@@ -580,6 +577,12 @@ function useChat(windowId: number | undefined, online: boolean): {
     [say],
   );
   return { chat, kos, error, shownOnce, silent, chats, models, reads, selection, mentions, quotes, worker, ended, hears, talks, heldHeard, transcribe, warn: setError, say, send, forChat, newChat, chatLeft, turns, turned, answer, answerRead, paired };
+
+  /** This KOS knows messages by no ids: those sent before it was known go by their words. */
+  function idless(): void {
+    went.current.noIds();
+    setChat(withoutIds);
+  }
 
   function turn(next: BoxTurn): void {
     setTurns((all) => [...all, next]);
@@ -1628,7 +1631,7 @@ function Composer({
   useEffect(() => setPicked(0), [token?.raw]);
   const [given] = useState(() => new GivenBack(panelKept));
   // Kept as the owner changes them, until they are sent or cleared.
-  useEffect(() => given.follow(words), [text]);
+  useEffect(() => given.follow(words), [text, chat]);
   useEffect(() => {
     if (!turns.length) return;
     const inHand: number[] = [];

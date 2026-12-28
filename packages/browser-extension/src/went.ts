@@ -171,6 +171,11 @@ export class Wents {
     this.lapsed = [...was.lapsed, ...this.lapsed].slice(-KEPT);
   }
 
+  /** Whether KOS says these words of one that went with an id, without it: it knows none. */
+  sentWithId(said: unknown): boolean {
+    return this.all.some((w) => w.id !== undefined && w.words.words === said);
+  }
+
   /** This KOS knows none by the ids they went with before it said so: they are their words alone. */
   noIds(): void {
     for (const w of this.all) delete w.id;

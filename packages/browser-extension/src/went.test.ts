@@ -169,4 +169,30 @@ describe("messages that went from the panel", () => {
     went.lapse([went.byId("id-three")!]);
     expect(went.shown("a", [{ text: "hi", mid: "id-three" }]).map((w) => w.id)).toEqual(["id-three"]);
   });
+
+  it("asks about one its chat has too, where the line was out since: what became of its turn is not in the chat", () => {
+    const went = new Wents();
+    went.add("a", { words: "yes" }, 0, "id-one-1");
+    went.waitAgain(50_000);
+    expect(went.shown("a", [{ text: "yes", mid: "id-one-1" }])).toEqual([]);
+    // KOS has it: it is not kept for the owner any more.
+    expect(went.open()).toEqual([]);
+    expect(went.toAsk(went.next()!)).toEqual(["id-one-1"]);
+    went.stands(went.byId("id-one-1")!, "a");
+    expect([went.byId("id-one-1"), went.next()]).toEqual([undefined, undefined]);
+    // With the line up throughout, its chat having it is all there is to know.
+    went.add("a", { words: "no" }, 0, "id-two-2");
+    went.shown("a", [{ text: "yes", mid: "id-one-1" }, { text: "no", mid: "id-two-2" }]);
+    expect(went.byId("id-two-2")).toBeUndefined();
+  });
+
+  it("goes by words alone with a KOS that turns out to know no ids, and has what went under the id a KOS had before", () => {
+    const [was, went] = [new Wents(), new Wents()];
+    was.add("a", { words: "one" }, 0, "id-one-1");
+    went.join(was);
+    expect(went.sentWithId("one")).toBe(true);
+    went.noIds();
+    expect(went.sentWithId("one")).toBe(false);
+    expect(words(went.late(TAKE_MS))).toEqual(["one"]);
+  });
 });

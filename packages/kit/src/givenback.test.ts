@@ -75,4 +75,16 @@ describe("words given back to a chat's box", () => {
     given.put(named, "c", 2, { words: "two" });
     expect(named.now("c").text).toBe("one\ntwo");
   });
+
+  it("are one KOS's where several are talked to: the box of no chat yet is its next chat's, and no other's", () => {
+    const given = new GivenBack();
+    given.put(boxes("k1/"), "", 1, { words: "one" });
+    const other = boxes("k2/c");
+    given.put(other, "", 2, { words: "two" });
+    expect(other.now("k2/c").text).toBe("two");
+    const its = boxes("k1/c");
+    its.type("one");
+    given.put(its, "", 3, { words: "three" });
+    expect(its.now("k1/c").text).toBe("one\nthree");
+  });
 });

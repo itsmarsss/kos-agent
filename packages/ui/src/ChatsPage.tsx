@@ -1608,7 +1608,7 @@ export function ChatsPage({
     });
   }, [conversations.length > 0]);
   // Words given back are kept as the owner changes them, until they are sent or cleared.
-  useEffect(() => chatGivenBack.follow(box), [box.draft.text]);
+  useEffect(() => chatGivenBack.follow(box), [box.draft.text, activeId]);
 
   /*
    * Managing what is still waiting. All three refuse once the turn has

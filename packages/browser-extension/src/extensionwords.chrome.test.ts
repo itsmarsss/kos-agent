@@ -593,4 +593,70 @@ describe.skipIf(!READY)("where the owner's words are", () => {
       await settles(BOX, "feed the cat");
     }
   }, 90_000);
+
+  it("says what became of a turn it did not see end, in the chat's name where that is not in sight, and keeps nothing for a KOS unpaired", async () => {
+    const panel = await chatting();
+    await slowed(panel);
+    const forward = await clockIn(panel);
+    await toFront(panel);
+    const read = (expression: string): Promise<unknown> => devtools.evaluate(panel, expression);
+    const settles = async (expression: string, wanted: unknown): Promise<void> => {
+      for (let i = 0; i < 200 && (await read(expression)) !== wanted; i++) await until(() => false, 50);
+      expect(await read(expression), expression).toEqual(wanted);
+    };
+    const tell = (message: Record<string, unknown>): Promise<unknown> => read(`chrome.runtime.sendMessage(${JSON.stringify(message)})`);
+    const has = (words: string): string => `document.body.innerText.includes(${JSON.stringify(words)})`;
+    const all = (name: string): Record<string, unknown>[] => events.filter((e) => e.name === name).map((e) => e.data);
+    const show = (conversation: string, messages: unknown[] = []): Promise<unknown> => call("chat.show", { conversation, title: conversation === "c1" ? "Garden" : "Kitchen", messages, takesChat: true, ids: true });
+    const say = async (text: string): Promise<string> => {
+      const n = all("chat.send").length;
+      await read("document.querySelector('textarea').focus()");
+      await devtools.send("Input.insertText", { text }, panel);
+      await read("void document.querySelector('textarea').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))");
+      await until(() => all("chat.send").length > n);
+      return String(all("chat.send").at(-1)!["mid"]);
+    };
+    const STOP = "document.querySelector('.send--stop')?.getAttribute('aria-disabled')";
+    await show("c1");
+    await settles(has("Garden"), true);
+
+    // The line goes with its turn running, which fails meanwhile: Stop would reach nothing, and nothing is Thinking once KOS is back, which says why.
+    const cut = await say("water the beds");
+    await call("chat.status", { chat: "c1", conversation: "c1", held: false, said: "water the beds", mid: cut, taken: true, command: false });
+    await settles(STOP, "false");
+    await tell({ type: "disconnect", id: "dev_test" });
+    await settles(STOP, "true");
+    const before = lines.get("dev_test");
+    await tell({ type: "connect", id: "dev_test" });
+    await until(() => lines.get("dev_test") !== undefined && lines.get("dev_test") !== before);
+    await show("c1", [{ role: "you", text: "water the beds", mid: cut }]);
+    await settles("document.querySelector('.send--stop') === null", true);
+    await settles("document.querySelector('.chat-head').innerText.includes('Garden')", true);
+    const n = all("chat.standing").length;
+    await until(() => false, 200);
+    await forward(2_100);
+    await until(() => all("chat.standing").length > n);
+    expect(all("chat.standing").at(-1)).toEqual({ mids: [cut] });
+    await call("chat.standing", { asked: [cut], standings: { [cut]: { standing: "failed", chat: "c1", why: "The model is down." } } });
+    await settles(has("The model is down."), true);
+
+    // One in a chat since left, by its chat's name.
+    const left = await say("mow the lawn");
+    await show("c2");
+    await settles("document.querySelector('.chat-head').innerText.includes('Kitchen')", true);
+    await call("chat.status", { chat: "c1", conversation: "c1", held: false, said: "mow the lawn", mid: left, story: null, error: "The model is down." });
+    await until(() => all("chat.standing").at(-1)?.["mids"]?.toString() === left);
+    await call("chat.standing", { asked: [left], standings: { [left]: { standing: "failed", chat: "c1", why: "The model is down." } } });
+    await settles(has("Garden: The model is down."), true);
+
+    // Given back into the box, the words are kept; their KOS unpaired, they are not.
+    const lost = await say("feed the cat");
+    await call("chat.standing", { asked: [lost], standings: { [lost]: { standing: "notrun", chat: "c2", why: "KOS is halted." } } });
+    await settles("document.querySelector('textarea').value", "feed the cat");
+    await settles(has("KOS is halted."), true);
+    await settles("(localStorage.getItem('kos.unsent') ?? '').includes('feed the cat')", true);
+    await tell({ type: "unpair", id: "dev_test" });
+    await forward(2_100);
+    await settles("localStorage.getItem('kos.unsent')", null);
+  }, 90_000);
 });
