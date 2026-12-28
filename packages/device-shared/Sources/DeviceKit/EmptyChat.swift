@@ -2,7 +2,8 @@ import DeviceCore
 import SwiftUI
 
 /// A chat with nothing in it, as the kit's `EmptyChat` draws it on the web: KOS's face and the things to ask, no
-/// sentence; where KOS cannot be asked, the face asleep, and why is the header's to say. What it shows on each link is
+/// sentence; where KOS cannot be asked, the face asleep, and why is the header's to say, with Pair under it where
+/// that is what is missing. What it shows on each link is
 /// `ChatEmpty.row`.
 struct EmptyChat: View {
   @ObservedObject var chat: ChatModel
@@ -19,11 +20,15 @@ struct EmptyChat: View {
     VStack(spacing: Look.gap) {
       KOSFace(size: Look.face, mood: chat.pausedHere ? .asleep : BlobMood(ChatEmpty.row(chat.headState.link).face), look: chat.face)
       if offered { choices.transition(.opacity) }
+      if !chat.paired, let pair = chat.pair {
+        Button("Pair", action: pair).buttonStyle(KOSButtonStyle(.primary, capsule: true)).transition(.opacity)
+      }
     }
     .padding(.horizontal, 16)
     .padding(.vertical, 24)
     .frame(maxWidth: .infinity)
     .animation(still ? nil : Theme.spring, value: offered)
+    .animation(still ? nil : Theme.spring, value: chat.paired)
   }
 
   /// On one line where there is the room, else one under the other. Each is a press of `tap` over a smaller capsule, so

@@ -309,6 +309,20 @@ struct RenderTests {
     #expect(drawn.element(ChatEmpty.Asks.mac[1]) == nil)
   }
 
+  /// Not paired, the one thing to do is there, and gone once it is done.
+  @Test func anUnpairedChatOffersToPair() async throws {
+    let model = ChatModel()
+    var pressed = 0
+    model.pair = { pressed += 1 }
+    let drawn = Drawn(ChatView(model: model), size: ChatView.size)
+    let pair = try #require(drawn.element("Pair"))
+    #expect(pair.press() && pressed == 1)
+    model.paired = true
+    model.link = .offline("KOS is not answering.")
+    try await Task.sleep(for: .milliseconds(500))
+    #expect(drawn.element("Pair") == nil)
+  }
+
   /// A turn going: Stop in the box; asking on the screen; the owner holding the Mac; then a selection on its way, with a menu open.
   @Test func chatWindowStopAskPausedAndSelection() throws {
     let model = ChatModel()
@@ -366,6 +380,7 @@ struct RenderTests {
   @Test func chatWindowUnpairedAndSilent() throws {
     let model = ChatModel()
     model.beside = "Keynote"
+    model.pair = {}
     _ = try render("chat-window-unpaired", ChatView(model: model), height: ChatView.size.height, width: ChatView.size.width)
     model.paired = true
     model.link = .connected

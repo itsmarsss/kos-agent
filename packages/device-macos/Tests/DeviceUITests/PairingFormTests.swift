@@ -44,6 +44,15 @@ struct PairingFormTests {
     #expect(try model.entered() == link)
   }
 
+  /// The unpaired chat's Pair goes to the form, wherever the window was left, and takes nothing typed out of it.
+  @Test func pairInTheChatGoesToTheFormAsItStands() {
+    let model = HomeModel()
+    model.page = .settings
+    model.code = "K7QX-M2PA"
+    model.toPairing()
+    #expect(model.page == .home && model.showPairing && model.code == "K7QX-M2PA")
+  }
+
   @Test func aLinkForAnotherKOSDoesNotTakeAReadyFormsPlace() throws {
     let model = HomeModel()
     model.address = Self.pasted

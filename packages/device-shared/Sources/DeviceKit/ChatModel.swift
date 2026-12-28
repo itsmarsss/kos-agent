@@ -522,6 +522,8 @@ public final class ChatModel: ObservableObject {
   /// The owner trusts the chat again: what it read holds nothing back from here on.
   public var trust: () -> Void = {}
   public var close: () -> Void = {}
+  /// Opens where this device is paired with a KOS; none where its chat is never shown unpaired, as on a phone.
+  public var pair: (() -> Void)?
   public var chooseKOS: (String) -> Void = { _ in }
   /// What an @ may name, by the start of it.
   public var askMentions: (String) -> Void = { _ in }
