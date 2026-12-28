@@ -254,9 +254,9 @@ describe.skipIf(!CHROME)("the list pages on a phone, in a real Chrome", () => {
         await until("window.WATCHING", "the watch");
         await tap(ROWS, 14);
         const way = (await coming).filter((at) => at !== null);
+        expect(way.length, "the page on its way").toBeGreaterThan(3);
         expect(way.every((at) => at.over), "the list under the page").toBe(true);
         expect(way[0]!.x, "where the page comes from").toBeGreaterThan(width / 2);
-        expect(way.length, "the page on its way").toBeGreaterThan(3);
         expect(Math.max(...way.slice(1).map((at, i) => Math.abs(at.x - way[i]!.x))), `its longest step: ${way.map((at) => Math.round(at.x)).join()}`).toBeLessThan(width / 2);
         await arrives(SETTLED_PAGE, "the run's page");
         // At rest it is the window's page, from its top, the list not under it.
