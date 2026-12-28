@@ -396,13 +396,20 @@ function KosCard({ k, open, toggle, act }: { k: KosState; open: boolean; toggle:
 function AddressForm({ k, done, act }: { k: KosState; done: () => void; act: Act }): ReactElement {
   const [address, setAddress] = useState(k.url);
   const [busy, setBusy] = useState(false);
+  const cancelled = useRef(false);
   const submit = (e: FormEvent): void => {
     e.preventDefault();
     setBusy(true);
     void act({ type: "address", id: k.id, address }).then((moved) => {
+      if (cancelled.current) return;
       setBusy(false);
       if (moved) done();
     });
+  };
+  const cancel = (): void => {
+    cancelled.current = true;
+    if (busy) void act({ type: "keepAddress", id: k.id });
+    done();
   };
   return (
     <form className="pair-form pair-form--again" onSubmit={submit}>
@@ -410,7 +417,7 @@ function AddressForm({ k, done, act }: { k: KosState; done: () => void; act: Act
         <input className="mono" type="text" placeholder="https://kos.example.ts.net" spellCheck={false} autoComplete="off" value={address} onChange={(e) => setAddress(e.target.value)} />
       </Field>
       <div className="row">
-        <button type="button" className="btn btn--ghost" onClick={done}>
+        <button type="button" className="btn btn--ghost" onClick={cancel}>
           Cancel
         </button>
         <button type="submit" className="btn btn--primary" disabled={busy || !address.trim()}>
