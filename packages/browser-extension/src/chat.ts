@@ -1,4 +1,4 @@
-import { ASK, askedStep, CHAT_COMMANDS, endUndone, parseChatMode, QUEUED_STORY, readStepLine, STEP_MARK, type AskView, type ChatMode, startsChat, type StoryStep, type UndoneAsk } from "@kos/shared";
+import { ASK, askCame, askLeft, CHAT_COMMANDS, endUndone, parseChatMode, QUEUED_STORY, readStepLine, STEP_MARK, tieAsks, type AskView, type ChatMode, startsChat, type StepAsk, type StoryStep } from "@kos/shared";
 
 import type { HeardMark, Words } from "@kos/kit";
 import { keep, frameOf, picturesOf, type Pictured } from "./frames.js";
@@ -67,8 +67,6 @@ export interface Extra {
   from?: string;
   /** A turn held on the owner: true until the chat moves on. */
   waiting?: true;
-  /** A story's asks that left without their call running. */
-  undone?: UndoneAsk[];
 }
 
 export interface Chat {
@@ -98,6 +96,8 @@ export interface Chat {
   taken?: { said: Key; at: number };
   extras: Extra[];
   asks: Approval[];
+  /** The running turn's asks, each with its step in the story of these words, kept past its card. */
+  stepAsks: (StepAsk & { story?: Key })[];
   consent?: ConsentRequest;
   /** Words KOS did not run (a turn that failed, a Stop that took them first), back for the owner to send again: the box takes them, and says so (unsentTaken). */
   unsent?: Words[];
@@ -122,14 +122,14 @@ const lineKey = (l: { text: string; mid?: string }): Key => l.mid ?? l.text;
 /** What a message on its way says. */
 export const wordsOf = (c: Pick<Chat, "texts">, key: Key): string => c.texts[key] ?? key;
 
-export const EMPTY: Chat = { conversation: null, seat: 0, title: "Chrome", lines: [], sending: [], texts: {}, queued: [], own: [], working: false, extras: [], stories: [], asks: [], mode: ASK, pictures: new Map(), live: [], held: false, outside: false };
+export const EMPTY: Chat = { conversation: null, seat: 0, title: "Chrome", lines: [], sending: [], texts: {}, queued: [], own: [], working: false, extras: [], stories: [], asks: [], stepAsks: [], mode: ASK, pictures: new Map(), live: [], held: false, outside: false };
 
 /**
  * A story as the panel draws it: its steps, and what KOS says, its paragraphs
  * as they were said. A KOS that sends only the end of a long story starts it
  * with "…": its first line is then a fragment, left out where more follows.
  */
-export function storyParts({ text: story, undone = [] }: Pick<Extra, "text" | "undone">): { steps: StoryStep[]; words: string } {
+export function storyParts(story: string, asks: readonly StepAsk[] = []): { steps: StoryStep[]; words: string } {
   const all = story.split("\n");
   const steps: StoryStep[] = [];
   const words: string[] = [];
@@ -142,7 +142,7 @@ export function storyParts({ text: story, undone = [] }: Pick<Extra, "text" | "u
     // What is said after a step is another paragraph than what was said before it.
     words.push("");
   }
-  return { steps: endUndone(steps, undone), words: words.join("\n").trim() };
+  return { steps: endUndone(steps, asks), words: words.join("\n").trim() };
 }
 
 const yours = (lines: Line[]): number => lines.filter((l) => l.role === "you").length;
@@ -303,19 +303,31 @@ export function asked(c: Chat, message: Record<string, unknown>): Chat {
   if (!isShown(c, message)) return c;
   const chat = typeof message["chat"] === "string" ? message["chat"] : undefined;
   const approval: Approval = { ...(message["approval"] as Approval), ...(chat !== undefined ? { chat } : {}) };
-  return { ...c, asks: [...c.asks.filter((a) => a.id !== approval.id), approval] };
+  return cameIn({ ...c, asks: [...c.asks.filter((a) => a.id !== approval.id), approval] }, approval);
 }
 
-/** An ask decided or lapsed: off its card, and a call that will not run is ended in the running story. */
-export function settled(c: Chat, message: Record<string, unknown>): Chat {
-  const ask = c.asks.find((a) => a.id === message["approval"]);
-  if (!ask) return c;
-  const asks = c.asks.filter((a) => a !== ask);
-  const end = message["outcome"] === "denied" ? "denied" : message["outcome"] === "expired" ? "lapsed" : undefined;
+/** An ask's card came, or came back: tied to its step while that waits. */
+const cameIn = (c: Chat, ask: Approval): Chat => tied({ ...c, stepAsks: askCame(c.stepAsks, ask.id, ask.summary ?? ask.title ?? "") });
+
+/** The asks as the latest story stands: each tied to its step, and those whose story is over let go, with those whose card left before their step was known. */
+function tied(c: Chat): Chat {
+  if (!c.stepAsks.length) return c;
   const story = c.stories.at(-1);
-  const what = end && story && askedStep(storyParts(story).steps, ask.summary ?? ask.title ?? "");
-  if (!end || !story || what === undefined) return { ...c, asks };
-  return { ...c, asks, stories: [...c.stories.slice(0, -1), { ...story, undone: [...(story.undone ?? []), { what, end }] }] };
+  const kept = c.stepAsks.filter((a) => (a.step ? c.stories.some((x) => x.said === a.story) : c.asks.some((o) => o.id === a.id)));
+  if (!story) return { ...c, stepAsks: kept };
+  const here = (a: Chat["stepAsks"][number]): boolean => !a.step || a.story === story.said;
+  const now = tieAsks(storyParts(story.text).steps, kept.filter(here), story.text.startsWith("…"));
+  return { ...c, stepAsks: [...kept.filter((a) => !here(a)), ...now.map((a) => (a.step && story.said !== undefined ? { ...a, story: story.said } : a))] };
+}
+
+/** A story's steps and words as they stand, a step whose ask was refused ended. */
+export const toldNow = (c: Pick<Chat, "stepAsks">, story: Extra): ReturnType<typeof storyParts> => storyParts(story.text, c.stepAsks.filter((a) => a.story === story.said));
+
+/** An ask decided or lapsed: off its card, which a press here took down already, and a call that will not run is ended in the running story. */
+export function settled(c: Chat, message: Record<string, unknown>): Chat {
+  const id = String(message["approval"]);
+  const end = message["outcome"] === "denied" ? "denied" : message["outcome"] === "expired" ? "lapsed" : undefined;
+  return { ...c, asks: c.asks.filter((a) => a.id !== id), stepAsks: askLeft(c.stepAsks, id, end) };
 }
 
 /**
@@ -401,10 +413,9 @@ function storied(c: Chat, message: Record<string, unknown>): Chat {
   // (one KOS started, told to a panel that opened meanwhile) is never one that closed: its story is of a turn running now.
   if (said !== undefined && !c.sending.includes(said) && answeredWith(c.lines, after) >= stepsIn(story)) return c;
   const from = typeof message["from"] === "string" ? message["from"] : undefined;
-  const undone = c.stories.find((x) => x.said === said)?.undone;
-  const next: Extra = { after, text: story, ...(undone ? { undone } : {}), ...(said !== undefined ? { said } : {}), ...(from !== undefined ? { from } : {}) };
+  const next: Extra = { after, text: story, ...(said !== undefined ? { said } : {}), ...(from !== undefined ? { from } : {}) };
   const others = c.stories.filter((x) => (said !== undefined ? x.said !== said : x.after !== after));
-  return { ...c, working: true, stories: [...others, next], queued: c.queued.filter((t) => t !== said), ...(said !== undefined ? { taken: clockOf(c, said) } : {}) };
+  return tied({ ...c, working: true, stories: [...others, next], queued: c.queued.filter((t) => t !== said), ...(said !== undefined ? { taken: clockOf(c, said) } : {}) });
 }
 
 /** A step's picture as the turn takes it: kept, and shown with the story of the words it is about. */
@@ -494,5 +505,5 @@ function answeredWith(lines: Line[], n: number): number {
 /** An ask given back to the panel (a yes with a code that could not go): shown again once, nothing running for it. */
 export function givenBackAsk(chat: Chat, ask: Approval | undefined): Chat {
   if (!ask || chat.asks.some((a) => a.id === ask.id)) return chat;
-  return { ...chat, asks: [...chat.asks, ask], working: false };
+  return cameIn({ ...chat, asks: [...chat.asks, ask], working: false }, ask);
 }

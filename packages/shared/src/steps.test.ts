@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import { DENIED_PREFIX, LAPSED_PREFIX, NOT_RUN_PREFIX } from "./calloutcome.js";
-import { askedStep, endUndone, readStepEnd, readStepLine, STEP_TONES, STEP_WORDS, stepAsked, stepEnd, STEPS_LOOK, stepsChip, stepTime, stepWords, turnFoot, type StepSaid, type StepsChip, type TurnFootState } from "./steps.js";
+import { askCame, askLeft, endUndone, readStepEnd, readStepLine, STEP_TONES, STEP_WORDS, stepAsked, stepEnd, STEPS_LOOK, stepsChip, stepTime, stepWords, tieAsks, turnFoot, type StepAsk, type StepSaid, type StepsChip, type TurnFootState } from "./steps.js";
 
 const { steps } = JSON.parse(readFileSync(new URL("../fixtures/chatpieces.json", import.meta.url), "utf8")) as {
   steps: {
@@ -13,7 +13,7 @@ const { steps } = JSON.parse(readFileSync(new URL("../fixtures/chatpieces.json",
     times: { ms: number | null; time: string | null }[];
     kept: { end: string | null; failed: true | null; is: string | null; older: string | null }[];
     lines: { line: string; what: string; end: string | null; running: boolean; held: boolean; time: string | null }[];
-    undone: { story: string[]; asked: string; as: "denied" | "lapsed"; ends: (string | null)[] }[];
+    undone: { tells: { story?: string[]; ask?: string; asked?: string; left?: string; as?: "denied" | "lapsed" | "approved" }[]; ends: (string | null)[] }[];
     foot: (TurnFootState & { says: string | null })[];
   };
 };
@@ -42,11 +42,17 @@ describe("a turn's steps", () => {
   });
 
   it("ends a step whose ask left undone, for a KOS that goes on telling it as at work", () => {
-    for (const { story, asked, as, ends } of steps.undone) {
-      const told = story.map(readStepLine);
-      // As it stood when the ask left, whether or not the story had ended it by then.
-      const what = askedStep(told, asked);
-      expect(endUndone(told, what === undefined ? [] : [{ what, end: as }]).map((s) => s.end ?? null), story.join()).toEqual(ends);
+    for (const { tells, ends } of steps.undone) {
+      let story: string[] = [];
+      let asks: StepAsk[] = [];
+      const read = () => story.filter((l) => l !== "…").map(readStepLine);
+      for (const t of tells) {
+        if (t.story) story = t.story;
+        if (t.ask) asks = askCame(asks, t.ask, t.asked!);
+        if (t.left) asks = askLeft(asks, t.left, t.as === "approved" ? undefined : t.as);
+        asks = tieAsks(read(), asks, story[0] === "…");
+      }
+      expect(endUndone(read(), asks).map((x) => x.end ?? null), JSON.stringify(tells)).toEqual(ends);
     }
   });
 
