@@ -45,6 +45,12 @@ export interface ToolRisk {
    */
   stamp?: (input: Record<string, unknown>) => Record<string, unknown> | Promise<Record<string, unknown>>;
   /**
+   * Waits for this call's turn and runs `work` in it, for a tool whose calls
+   * take turns (skills on the same tables). What the call could change is
+   * looked at inside, so another's changes are never taken for its own.
+   */
+  turn?: <T>(input: Record<string, unknown>, work: () => Promise<T>) => Promise<T>;
+  /**
    * Arguments the harness refuses outright, with the reason the model
    * reads, or false. Checked before the tier, so a refused call never
    * reaches the owner as an ask: the fence around KOS's own tables, met

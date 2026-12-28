@@ -5,7 +5,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { runSandbox, type SandboxResult } from "../sandbox/runner.js";
 import { Workspace } from "../store/workspace.js";
-import { importProblem, MOST_PARSED, nodeTooOld } from "./imports.js";
+import { MOST_PARSED } from "./code.js";
+import { nodeTooOld, skillProblem } from "./imports.js";
 import { readSkills } from "./manifest.js";
 import { runSkillLive } from "./run.js";
 
@@ -25,7 +26,7 @@ describe("what a script skill loads", { timeout: 30_000 }, () => {
   const entry = (): string => readSkills(ws).skills[0]!.file;
   const live = (): Promise<SandboxResult> => runSkillLive({ workspaceRoot: ws.root, entry: entry(), jail });
   const tested = (): Promise<SandboxResult> => runSandbox({ workspaceRoot: ws.root, entry: entry(), jail });
-  const problem = (): string | undefined => importProblem(ws, readSkills(ws).skills[0]!);
+  const problem = (): string | undefined => skillProblem(ws, readSkills(ws).skills[0]!);
 
   beforeEach(() => {
     root = realpathSync(mkdtempSync(join(tmpdir(), "kos-imports-")));

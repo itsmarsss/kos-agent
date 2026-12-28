@@ -1,26 +1,29 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactElement, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 
+import { useEdgeFade } from "./edgefade.js";
 import { sheetOpen } from "./layers.js";
+import { useOverlayScroll } from "./OverlayScroll.js";
 import { PageBar, type OverflowItem, type StatusTone } from "./PageBar.js";
 import { PagePushContext, usePagePush } from "./PagePush.js";
 import { PaneHead } from "./PageParts.js";
+import { usePaneShift } from "./paneShift.js";
 import { useFocusTrap } from "./useFocusTrap.js";
 
 /**
  * What a row opens: one pane, drawn by how much room there is
  * (docs/components.md, Lists).
  *
- * - `beside`: 380 px at the list's right, from 1100 px wide, the list still
- *   there to step through with j and k.
+ * - `beside`: 380 px at the list's right, from 1100 px wide, the list giving
+ *   way (`usePaneShift`) and still there to step through with j and k.
  * - `sheet`: from the right over the list, between 640 and 1100, the focus
  *   held in it and Escape shutting it.
  * - `page`: below 640, the pane is the page: the PageBar's back returns to
  *   the list, and the primary pair sits in a bar at the thumb.
  *
  * Its head is the PaneHead (mark, title over a line, a pill, what it is
- * for), then its sections, then the action row, then the danger line at
- * its foot.
+ * for), then its sections, scrolling between the head's edge and the foot:
+ * the action row, then the danger line.
  */
 export type PaneMode = "beside" | "sheet" | "page";
 
@@ -80,6 +83,7 @@ export function ListLayout({ bar, filter, pane, mode: given, className, children
   const mode = given ?? fromWindow;
   const open = pane !== undefined && pane !== null && pane !== false;
   const push = usePagePush(mode === "page", open, pane);
+  const shift = usePaneShift(mode === "beside", open, pane);
   if (mode === "page") {
     const { stage } = push;
     const moving = stage !== "list" && stage !== "page";
@@ -107,12 +111,16 @@ export function ListLayout({ bar, filter, pane, mode: given, className, children
   }
   const cls = ["list-layout", `list-layout--${mode}`, open && "has-pane", className].filter(Boolean).join(" ");
   return (
-    <div className={cls} ref={push.root}>
+    <div className={cls} ref={shift.root}>
       {bar}
       {filter}
       <div className="list-split">
         <div className="list-col">{children}</div>
-        <PaneModeContext.Provider value={mode}>{open && pane}</PaneModeContext.Provider>
+        <PaneModeContext.Provider value={mode}>
+          <div className="list-aside" {...(open ? {} : { inert: true, "aria-hidden": true })}>
+            {shift.pane}
+          </div>
+        </PaneModeContext.Provider>
       </div>
     </div>
   );
@@ -150,8 +158,11 @@ export function DetailPane(props: DetailPaneProps): ReactElement {
   const fromWindow = usePaneMode();
   const mode = props.mode ?? fromLayout ?? fromWindow;
   const box = useRef<HTMLElement>(null);
-  useFocusTrap(box, mode === "sheet", { onEscape: props.onClose });
+  const sheet = mode === "sheet";
+  useFocusTrap(box, sheet, { onEscape: props.onClose, stays: !sheet });
   const top = usePaneTop(box, mode === "beside");
+  const body = useEdgeFade<HTMLDivElement>(undefined, "y");
+  const scrolls = useOverlayScroll(body);
   usePageEscape(mode === "page", props.onClose);
   // A pull from the window's edge shuts the page as its back does.
   const pushClose = useContext(PagePushContext);
@@ -196,26 +207,66 @@ export function DetailPane(props: DetailPaneProps): ReactElement {
       ref={box}
       className={`list-pane list-pane--${mode}`}
       aria-label={props.title}
-      {...(mode === "sheet" ? { role: "dialog", "aria-modal": "true" as const } : {})}
+      {...(sheet ? { role: "dialog", "aria-modal": "true" as const } : {})}
       {...(top !== null ? { style: { "--pane-top": `${top}px` } as CSSProperties } : {})}
     >
-      <div className="list-pane-body">
+      <div className="list-pane-body" ref={scrolls}>
         {head}
         {props.children}
-        {acts}
       </div>
+      {acts}
       {danger}
     </aside>
   );
-  if (mode === "beside") return pane;
-  return createPortal(
-    <div className="list-pane-backdrop" onClick={props.onClose}>
-      <div className="list-pane-sheet" onClick={(e) => e.stopPropagation()}>
-        {pane}
+  // The same boxes beside the list and as a sheet, unstyled beside it, so a window crossing 1100 px keeps what was typed.
+  return (
+    <Seat over={sheet}>
+      <div className={sheet ? "list-pane-backdrop" : "list-pane-seat"} {...(sheet ? { onClick: props.onClose } : {})}>
+        <div className={sheet ? "list-pane-sheet" : "list-pane-seat"} {...(sheet ? { onClick: (e) => e.stopPropagation() } : {})}>
+          {pane}
+        </div>
       </div>
-    </div>,
-    document.body,
+    </Seat>
   );
+}
+
+/** One place in the tree whose elements sit here, or over the page at the body's end: moved between the two, never made again. */
+function Seat({ over, children }: { over: boolean; children: ReactNode }): ReactElement {
+  const [box] = useState(() => {
+    const el = document.createElement("div");
+    el.className = "list-pane-seat";
+    return el;
+  });
+  return (
+    <>
+      {/* Before the portal, so what is in it is in the document when its own effects run. */}
+      <SeatPlace box={box} over={over} />
+      {createPortal(children, box)}
+    </>
+  );
+}
+
+function SeatPlace({ box, over }: { box: HTMLElement; over: boolean }): ReactElement {
+  const here = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    if (over) moveInto(document.body, box);
+    else if (here.current?.parentElement) moveInto(here.current.parentElement, box, here.current);
+  }, [box, over]);
+  useLayoutEffect(() => () => box.remove(), [box]);
+  return <span ref={here} hidden />;
+}
+
+/** `box` moved into `parent` with its focus, its selection and its scrolling: by `moveBefore` where the browser has it, else by hand. */
+function moveInto(parent: HTMLElement, box: HTMLElement, before: Element | null = null): void {
+  if (!box.isConnected) return void parent.insertBefore(box, before);
+  const mover = parent as HTMLElement & { moveBefore?: (node: Node, child: Node | null) => void };
+  if (mover.moveBefore) return mover.moveBefore(box, before);
+  const at = document.activeElement;
+  const scrolled = [...box.querySelectorAll<HTMLElement>("*")].filter((el) => el.scrollTop > 0).map((el) => [el, el.scrollTop] as const);
+  parent.insertBefore(box, before);
+  for (const [el, top] of scrolled) el.scrollTop = top;
+  // A field keeps its selection while it is out of the focus.
+  if (at instanceof HTMLElement && box.contains(at)) at.focus({ preventScroll: true });
 }
 
 /** As the page, Escape is back to the list, as the sheet's is; not while typing or under a sheet of its own. */
@@ -246,7 +297,7 @@ function usePaneTop(box: RefObject<HTMLElement | null>, on: boolean): number | n
   useLayoutEffect(() => {
     if (!on) return;
     const el = box.current;
-    const split = el?.parentElement;
+    const split = el?.closest(".list-split") ?? el?.parentElement;
     if (!el || !split) return;
     let frame = 0;
     const read = (): void => {

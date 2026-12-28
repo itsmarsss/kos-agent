@@ -76,6 +76,8 @@ public final class Phone: ObservableObject {
   private let preferences: Preferences
   private let timing: Timing
   private var line: Line?
+  /// Addresses being tried now: the line there is stays as it is, as one of the two would put the other out.
+  private var trying = 0
   private var wasOnline = false
   private var taking: Task<Void, Never>?
   private var showing: Task<Void, Never>?
@@ -147,7 +149,7 @@ public final class Phone: ObservableObject {
     if chat.online {
       if listenWhenShown, chat.usable { beginListening() }
       opened()
-    } else {
+    } else if trying == 0 {
       line?.redialNow()
     }
   }
@@ -200,19 +202,41 @@ public final class Phone: ObservableObject {
 
   // MARK: The line
 
+  /// KOS is at another address now, as the owner typed it (AddressMove). Why it was not taken, or nil.
+  public func changeAddress(_ text: String) async -> String? {
+    guard let old = paired else { return "This iPhone is not paired any more." }
+    let trial = newLine()
+    trying += 1
+    let refused = await AddressMove.refused(old.deviceId, to: text, on: trial, old: { line }, in: { paired.map { [$0] } ?? [] }) { next in
+      try vault.save(next)
+      paired = next.first
+    }
+    trying -= 1
+    if let refused { return refused }
+    line?.stop()
+    line = trial
+    status(.connecting)
+    status(trial.status)
+    return nil
+  }
+
   private func dial(_ pairing: Pairing) {
     line?.stop()
+    let line = newLine()
+    self.line = line
+    chat.link = .connecting
+    line.start(pairing)
+  }
+
+  private func newLine() -> Line {
     let line = makeLine()
     line.state = { .phone }
     line.onStatus = { [weak self] status in self?.status(status) }
     line.onCall = { [weak self] call in self?.handle(call) }
-    line.onRemoved = { [weak self] in self?.removed() }
     line.onFace = { [weak self] face in self?.faced(face) }
     line.onTheme = { [weak self] theme in self?.themed(theme) }
     line.onUpdate = { [weak self] notice in self?.update = notice }
-    self.line = line
-    chat.link = .connecting
-    line.start(pairing)
+    return line
   }
 
   private func status(_ status: Connection.Status) {
@@ -321,13 +345,6 @@ public final class Phone: ObservableObject {
     guard theme != self.theme else { return }
     self.theme = theme
     preferences.setValue(KeptTheme(theme), Keys.theme)
-  }
-
-  /// KOS no longer knows this phone: it is unpaired here too, and says so.
-  private func removed() {
-    line = nil
-    forget()
-    pairing.note("KOS no longer knows this iPhone. Pair it again.")
   }
 
   private func forget() {
@@ -462,7 +479,6 @@ public final class Phone: ObservableObject {
       line = nil
       replaced.onStatus = nil
       replaced.onCall = nil
-      replaced.onRemoved = nil
       replaced.onFace = nil
       replaced.onTheme = nil
       replaced.onUpdate = nil
@@ -596,8 +612,11 @@ extension LinkState {
     case .connecting: self = .connecting
     case .connected: self = .connected
     case .offline(let why): self = .offline(why)
+    // Where phones alone are taken is the wrong address for anything else.
+    case .notThere, .phonesOnly: self = .notThere
     case .untrusted: self = .untrusted
     case .addressRefused: self = .addressRefused
+    case .removed: self = .removed
     case .replaced: self = .replaced
     case .outdated: self = .outdated
     case .disconnected: self = .disconnected

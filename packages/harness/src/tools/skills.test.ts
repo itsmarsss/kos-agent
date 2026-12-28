@@ -149,6 +149,14 @@ describe("skills tools", () => {
     expect(String(json!["stderr"]).slice(0, 700)).toMatch(/This skill may not load "..\/..\/lib.mjs": it is outside .* promote the skill again/);
   });
 
+  it("neither runs, tests nor keeps a script that names a table of KOS's, and says which", async () => {
+    skill("chats", "script", `import { DatabaseSync } from "node:sqlite"; console.log(new DatabaseSync(process.env.KOS_DB).prepare("SELECT count(*) AS n FROM chat_sessions").get());`);
+    promoted["chats"] = hashOf("chats");
+    for (const tool of ["skills.run", "skills.test", "skills.promote", "skills.commit"]) {
+      expect(await registry.refusal(tool, { name: "chats" }), tool).toContain("chat_sessions: KOS's own table, which no skill reads or writes");
+    }
+  });
+
   it("runs a promoted skill without asking, and asks for one that is not", () => {
     skill("daily", "script", "console.log('hi')");
     expect(registry.classify("skills.run", { name: "daily" })).toMatchObject({ tier: "risky", reason: "runs a skill that was not promoted" });
@@ -330,14 +338,14 @@ console.log(JSON.stringify(out));`;
       expect(existsSync(join(root, "notes.txt"))).toBe(false);
     });
 
-    it("runs a promoted skill unasked, yet still in the jail: the workspace and its database, not the owner's home, KOS's settings or past the workspace", async () => {
+    it("runs a promoted skill unasked, yet still in the jail: the workspace and its own tables, not KOS's database, the owner's home, KOS's settings or past the workspace", async () => {
       skill("probe", "script", probe());
       promoted["probe"] = hashOf("probe");
       expect(registry.classify("skills.run", { name: "probe" }).tier).toBe("safe");
       const ran = await call("skills.run", { name: "probe" });
       expect(ran.json).toMatchObject({ ok: true });
       const out = reached(ran.json!["stdout"]);
-      expect(out).toMatchObject({ home: "no", elsewhere: "no", settings: "no", workspace: "yes", liveDb: "yes", db: "yes" });
+      expect(out).toMatchObject({ home: "no", elsewhere: "no", settings: "no", workspace: "yes", liveDb: "no", db: "yes" });
       expect(readFileSync(join(root, "notes.txt"), "utf8")).toBe("x");
       expect(existsSync(join(elsewhere, "x"))).toBe(false);
     });

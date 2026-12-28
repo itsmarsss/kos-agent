@@ -24,8 +24,9 @@ import type { KosState, PopupState } from "./worker.js";
 
 const connected = (k: KosState): boolean => k.link === "online" && !k.held;
 
-/** How KOS looks in the head, as on KOS for Mac: at work in a session, at ease while a KOS is connected or on its way, asleep when the owner disconnected each, sagging when none can be reached. */
+/** How KOS looks in the head, as on KOS for Mac: at work in a session, at ease while a KOS is connected or on its way, asleep while the owner has it paused in this Chrome or disconnected each, sagging when none can be reached. */
 function mood(s: PopupState | undefined): BlobMood {
+  if (s?.pausedHere) return "asleep";
   if (!s || !s.kos.length) return "idle";
   if (s.session) return s.session.paused ? "idle" : "working";
   if (s.kos.some((k) => connected(k) || (!k.held && k.link === "connecting"))) return "idle";
@@ -33,7 +34,7 @@ function mood(s: PopupState | undefined): BlobMood {
 }
 
 /** The page's whole state: the worker's, the tab in front, and an error to show. */
-function usePopup(): { state: PopupState | undefined; tab: chrome.tabs.Tab | undefined; error: string; dismiss: () => void; act: (message: Record<string, unknown>) => Promise<boolean> } {
+function usePopup(): { state: PopupState | undefined; tab: chrome.tabs.Tab | undefined; error: string; dismiss: () => void; act: Act } {
   const [state, setState] = useState<PopupState>();
   const [tab, setTab] = useState<chrome.tabs.Tab>();
   const [error, setError] = useState("");
@@ -47,10 +48,10 @@ function usePopup(): { state: PopupState | undefined; tab: chrome.tabs.Tab | und
     const timer = setInterval(() => void refresh().catch(() => undefined), 2_000);
     return () => clearInterval(timer);
   }, [refresh]);
-  const act = useCallback(async (message: Record<string, unknown>): Promise<boolean> => {
+  const act = useCallback(async (message: Record<string, unknown>, by: (message: Record<string, unknown>) => Promise<PopupState> = ask): Promise<boolean> => {
     setError("");
     try {
-      setState(await ask<PopupState>(message));
+      setState(await by(message));
       return true;
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -96,7 +97,7 @@ function Popup(): ReactElement {
           <AnimatePresence initial={false}>
             {page === "home" ? (
               <m.main key="home" ref={pages.home} className="stack page" custom={-1} variants={pageMove} initial="out" animate="in" exit="out">
-                <Head state={state} settings={() => go("settings")} />
+                <Head state={state} act={act} settings={() => go("settings")} />
                 {state && <Home state={state} tab={tab} act={act} />}
               </m.main>
             ) : (
@@ -119,11 +120,11 @@ function Popup(): ReactElement {
 }
 
 /** KOS's face, the name over where it stands (the pill, then which KOS), and chat and the gear at the right. */
-function Head({ state, settings }: { state: PopupState | undefined; settings: () => void }): ReactElement {
+function Head({ state, act, settings }: { state: PopupState | undefined; act: Act; settings: () => void }): ReactElement {
   const live = state?.session && !state.session.paused;
   const best = state?.kos.find(connected) ?? state?.kos[0];
   // The head says what the card of the KOS it shows says, or that a session has this Chrome.
-  const pill: { word: string; tone: Tone } = state?.session ? (live ? { word: "Working", tone: "accent" } : { word: "Paused", tone: "warn" }) : best ? linkWords(best) : { word: "Not paired", tone: "muted" };
+  const pill: { word: string; tone: Tone } = state?.pausedHere ? { word: "Paused", tone: "warn" } : state?.session ? (live ? { word: "Working", tone: "accent" } : { word: "Paused", tone: "warn" }) : best ? linkWords(best) : { word: "Not paired", tone: "muted" };
   return (
     <header className="head">
       <Face seed={KOS_SEED} size={40} mood={mood(state)} drawing={state?.session?.face ?? best?.face} label="KOS" />
@@ -131,11 +132,19 @@ function Head({ state, settings }: { state: PopupState | undefined; settings: ()
         <strong>KOS for Chrome</strong>
         <span className="head-status">
           <StatePill tone={pill.tone} word={pill.word} />
-          {best && (
-            <m.span className="sub" layout="position">
-              {state && state.kos.length > 1 ? `${best.host} and ${state.kos.length - 1} more` : best.host}
-            </m.span>
-          )}
+          <AnimatePresence mode="popLayout" initial={false}>
+            {state?.pausedHere ? (
+              <m.button key="end" type="button" className="btn btn--sm end-pause" layout="position" onClick={() => void act({ type: "pauseHere", on: false })} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={ease}>
+                End pause
+              </m.button>
+            ) : (
+              best && (
+                <m.span key="host" className="sub" layout="position" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={ease}>
+                  {state && state.kos.length > 1 ? `${best.host} and ${state.kos.length - 1} more` : best.host}
+                </m.span>
+              )
+            )}
+          </AnimatePresence>
         </span>
       </div>
       <span className="head-actions">
@@ -165,7 +174,7 @@ function StatePill({ tone, word }: { tone: Tone; word: string }): ReactElement {
   );
 }
 
-type Act = (message: Record<string, unknown>) => Promise<boolean>;
+type Act = (message: Record<string, unknown>, by?: (message: Record<string, unknown>) => Promise<PopupState>) => Promise<boolean>;
 
 /** What the footnote under the hidden sites points to, as KOS for Mac's points to its own. */
 const SAFETY = "https://github.com/itsmarsss/kos-agent/blob/main/docs/browser-extension.md#security-model";
@@ -241,7 +250,7 @@ function ThisTab({ state, tab, act }: { state: PopupState; tab: chrome.tabs.Tab 
             Show this site to KOS
           </button>
         ) : (
-          <button type="button" className={given ? "btn btn--wide" : "btn btn--wide btn--primary"} onClick={() => void act({ type: "hand", tab: tab.id, give: !given })}>
+          <button type="button" className={given || state.pausedHere ? "btn btn--wide" : "btn btn--wide btn--primary"} disabled={state.pausedHere && !given} onClick={() => void act({ type: "hand", tab: tab.id, give: !given })}>
             {given ? "Take this tab back" : "Give this tab to KOS"}
           </button>
         )}
@@ -293,6 +302,7 @@ function KosCard({ k, open, toggle, act }: { k: KosState; open: boolean; toggle:
     return () => clearTimeout(t);
   }, [armed]);
   const [pairing, setPairing] = useState(false);
+  const [moving, setMoving] = useState(false);
   const link = linkWords(k);
   const on = connected(k);
   // Why it is not connected, under the row with what puts it right; nothing while it is on or on its way.
@@ -303,7 +313,7 @@ function KosCard({ k, open, toggle, act }: { k: KosState; open: boolean; toggle:
       {trouble && (
         <div className="kos-reason">
           <p title={link.detail}>{link.detail}</p>
-          {!pairing && (
+          {!pairing && !(moving && k.link === "not-there") && (
             <div className="row row--start">
               {needsPairing(k) ? (
                 <button type="button" className="btn btn--primary btn--sm" onClick={() => setPairing(true)}>
@@ -312,6 +322,10 @@ function KosCard({ k, open, toggle, act }: { k: KosState; open: boolean; toggle:
               ) : k.held ? (
                 <button type="button" className="btn btn--primary btn--sm" onClick={() => void act({ type: "connect", id: k.id })}>
                   Connect
+                </button>
+              ) : k.link === "not-there" ? (
+                <button type="button" className="btn btn--primary btn--sm" onClick={() => setMoving(true)}>
+                  Change address
                 </button>
               ) : (
                 <button type="button" className="btn btn--sm" onClick={() => void act({ type: "connect", id: k.id })}>
@@ -325,11 +339,21 @@ function KosCard({ k, open, toggle, act }: { k: KosState; open: boolean; toggle:
       <Collapse open={pairing}>
         <PairForm again={k} cancel={() => setPairing(false)} act={act} />
       </Collapse>
+      <Collapse open={moving}>
+        <AddressForm k={k} done={() => setMoving(false)} act={act} />
+      </Collapse>
       <Collapse open={open}>
         <hr className="rule" />
         <SettingRow label="Ask before each session" description={k.askFirst ? "This KOS asks here, with the task and how long, every time." : "Off: this KOS's approval queue decides instead. The border and Stop still show."}>
           <Switch on={k.askFirst} label="Ask before each session" onChange={(next) => (next ? void act({ type: "askFirst", id: k.id, on: true }) : setConfirming(true))} />
         </SettingRow>
+        {!moving && (k.held || k.link !== "not-there") && (
+          <SettingRow label="Address" description={k.host}>
+            <button type="button" className="btn btn--sm" aria-label="Change address" onClick={() => setMoving(true)}>
+              Change
+            </button>
+          </SettingRow>
+        )}
         <Collapse open={confirming}>
           <div className="confirm">
             <p className="hint">Let {k.host} start sessions in this Chrome without asking here? Its approval queue decides instead, for when you are away; the border and Stop still show.</p>
@@ -374,6 +398,53 @@ function KosCard({ k, open, toggle, act }: { k: KosState; open: boolean; toggle:
         </div>
       </Collapse>
     </div>
+  );
+}
+
+/** The worker's answer to an address tried on `port`. */
+const tried = (port: chrome.runtime.Port, typed: Record<string, unknown>): Promise<PopupState> =>
+  new Promise((resolve, reject) => {
+    port.onMessage.addListener((answer: { ok: true; value: PopupState } | { ok: false; error: string }) => (answer.ok ? resolve(answer.value) : reject(new Error(answer.error))));
+    port.onDisconnect.addListener(() => reject(new Error("KOS for Chrome restarted. Try again.")));
+    port.postMessage(typed);
+  });
+
+/** A KOS's new address, as its owner types it: taken once the KOS there proves it is the one paired with; else why not, at the popup's foot. */
+function AddressForm({ k, done, act }: { k: KosState; done: () => void; act: Act }): ReactElement {
+  const [address, setAddress] = useState(k.url);
+  const [busy, setBusy] = useState(false);
+  /** The trial's hold on the worker: let go of, by Cancel, by leaving or with the popup, the address is tried no more. */
+  const trial = useRef<chrome.runtime.Port | undefined>(undefined);
+  useEffect(() => () => trial.current?.disconnect(), []);
+  const submit = (e: FormEvent): void => {
+    e.preventDefault();
+    setBusy(true);
+    const port = chrome.runtime.connect({ name: "address" });
+    trial.current = port;
+    void act({ id: k.id, address }, (typed) => tried(port, typed)).then((moved) => {
+      port.disconnect();
+      setBusy(false);
+      if (moved) done();
+    });
+  };
+  const cancel = (): void => {
+    trial.current?.disconnect();
+    done();
+  };
+  return (
+    <form className="pair-form pair-form--again" onSubmit={submit}>
+      <Field label="KOS address">
+        <input className="mono" type="text" placeholder="https://kos.example.ts.net" spellCheck={false} autoComplete="off" value={address} onChange={(e) => setAddress(e.target.value)} />
+      </Field>
+      <div className="row">
+        <button type="button" className="btn btn--ghost" onClick={cancel}>
+          Cancel
+        </button>
+        <button type="submit" className="btn btn--primary" disabled={busy || !address.trim()}>
+          Change
+        </button>
+      </div>
+    </form>
   );
 }
 
@@ -526,6 +597,10 @@ function HiddenSection({ state, tab, act }: { state: PopupState; tab: chrome.tab
   return (
     <Section label="On this Chrome">
       <div className="card">
+        <SettingRow label="Pause KOS in this Chrome" description={state.pausedHere ? "Nothing starts here. Chat still works." : undefined}>
+          <Switch on={state.pausedHere} label="Pause KOS in this Chrome" onChange={(on) => void act({ type: "pauseHere", on })} />
+        </SettingRow>
+        <hr className="rule" />
         <DrawerRow wrap icon={<HiddenIcon />} tone="accent" title="Hidden from KOS" detail={summary} open={open} onToggle={() => setOpen(!open)} />
         <Collapse open={open}>
           <hr className="rule" />

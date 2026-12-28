@@ -55,8 +55,8 @@ export interface JailOptions {
   contained?: boolean;
   /**
    * True for a program the container alone does not hold: Landlock narrows it
-   * there, as far as the kernel's can (landlock.ts). Every kind but a skill
-   * and a build, which run as the container lets them. `readyJail` is
+   * there, as far as the kernel's can (landlock.ts). Every kind but a
+   * build, which runs as the container lets it. `readyJail` is
    * awaited before such a run; where the kernel has none, `bare` says so.
    */
   landlock?: boolean;
@@ -110,6 +110,9 @@ export interface JailOptions {
   secretFiles?: string[];
 }
 
+/** Where the Chrome of a KOS before the pipe listened: one a crash left running still would, signed in, until it is next replaced. */
+const OLD_CHROME_PORT = 9225;
+
 /** Where a Node program sent SIGUSR1 opens its debugger. */
 const NODE_DEBUGGER_PORT = 9229;
 
@@ -122,16 +125,14 @@ function portIn(value: string | undefined, fallback: number): number {
 /**
  * Every port KOS itself listens on, as this host was started: the API, the
  * sites server after it, the Wi-Fi listener for phones (the API's plus two
- * unless KOS_DEVICE_LAN_PORT says), and KOS's own Chrome's debugging port
- * (9225 unless KOS_BROWSER_PORT says), which drives a browser signed in to
- * whatever KOS browses, and the Google sign-in's callback (4327 unless
- * KOS_GOOGLE_PORT says), where a code handed in would sign KOS in. And the
- * port a Node program opens its debugger on: KOS listens there never, and is
- * kept from it (cli's debugger.ts); refused in case.
+ * unless KOS_DEVICE_LAN_PORT says), and the Google sign-in's callback (4327
+ * unless KOS_GOOGLE_PORT says), where a code handed in would sign KOS in. Two
+ * more KOS never listens on, refused in case: where an older KOS's Chrome did,
+ * and where a Node program opens its debugger (cli's debugger.ts).
  */
 export function kosPorts(env: NodeJS.ProcessEnv = process.env): number[] {
   const api = portIn(env.KOS_PORT, 4317);
-  return [...new Set([api, api + 1, portIn(env.KOS_DEVICE_LAN_PORT, api + 2), portIn(env.KOS_BROWSER_PORT, 9225), googlePort(env), NODE_DEBUGGER_PORT])];
+  return [...new Set([api, api + 1, portIn(env.KOS_DEVICE_LAN_PORT, api + 2), OLD_CHROME_PORT, googlePort(env), NODE_DEBUGGER_PORT])];
 }
 
 /**

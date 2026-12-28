@@ -91,11 +91,11 @@ struct RenderTests {
     try render("pairing") { PairingScreen(flow: PairingFlow(pairer: NetworkPairer()), problem: nil) }
   }
 
-  @Test func pairingFilledWithAnError() throws {
-    let flow = PairingFlow(pairer: NetworkPairer())
+  @Test func pairingFilledWithAnError() async throws {
+    let flow = PairingFlow(pairer: UnreachedPairer())
     flow.address = "192.168.1.20:4319"
     flow.code = "K7QX-M2PA"
-    flow.note("Could not reach KOS at 192.168.1.20:4319: the request timed out.")
+    await flow.next()
     try render("pairing-error", only: ["390"]) { PairingScreen(flow: flow, problem: nil) }
   }
 
@@ -312,6 +312,12 @@ final class RenderSpeech: SpeechRecognizer {
   func start(heard: @escaping (String, Bool) -> Void, failed: @escaping (String) -> Void) throws { self.heard = heard }
   func finish() {}
   func cancel() {}
+}
+
+/// A KOS that does not answer.
+struct UnreachedPairer: Pairer {
+  func probe(_ address: KOSAddress) async throws -> String { throw DeviceError.badRequest("Could not reach KOS at \(address.display): the request timed out.") }
+  func pair(_ link: PairingLink, name: String, pin: String?) async throws -> Pairing { throw DeviceError.badRequest("not in a render") }
 }
 
 /// A KOS on the Wi-Fi whose certificate is the test one.

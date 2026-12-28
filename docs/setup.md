@@ -359,7 +359,7 @@ KOS keeps that browser signed in (5d, Signing in); unticked, the tab keeps
 the token until it closes. Check:
 
 ```bash
-docker compose ps        # healthy, once /api/health answers the token
+docker compose ps        # healthy, once KOS is up
 docker compose exec kos node packages/cli/dist/main.js status
 ```
 
@@ -609,7 +609,7 @@ VM: `kosc exec kos node packages/cli/dist/main.js sessions list`, `sessions
 revoke <id>` or `sessions revoke-all`. A new `KOS_DASHBOARD_TOKEN` (in
 `/srv/kos/env`, then `kosc up -d`) signs every browser out. A wrong token
 never gets a cookie. The cookie stands in for the token in that browser
-only: the CLI, scripts, the healthcheck and devices still send the token
+only: the CLI, scripts and devices still send the token
 or their own keys. Untick Remember on a computer that is not the owner's.
 Over plain http on a network name the box is not offered, and the tab
 keeps the token until it closes.
@@ -1108,8 +1108,8 @@ the one after.
 **Chrome not found.** A browser tool fails with "no Chrome found; name its
 path under Settings > Devices > Browser". Install Google Chrome, or name the binary
 in Settings, Devices, Browser or with `KOS_BROWSER_CHROME=/path/to/chrome`, then
-`kos restart`. KOS's Chrome uses DevTools port 9225; a second KOS on one
-machine needs `KOS_BROWSER_PORT`.
+`kos restart`. "another Chrome (pid N) is using KOS's
+browser profile" is one somebody started on `.kos/browser-profile`: quit it.
 
 **"computer use is switched off".** Settings, Extensions, Modules, switch the built-in
 `computer` module on. Pairing and the devices list answer again at once.

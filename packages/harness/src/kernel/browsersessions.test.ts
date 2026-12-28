@@ -135,7 +135,7 @@ describe("a remembered browser's cookie, at the server", () => {
 
   beforeEach(async () => {
     root = mkdtempSync(join(tmpdir(), "kos-sessionsrv-"));
-    kernel = await Kernel.boot({ rootDir: join(root, "ws"), secrets: new SecretsRegistry(), inference: stub, chrome: { port: 1, exists: () => false } });
+    kernel = await Kernel.boot({ rootDir: join(root, "ws"), secrets: new SecretsRegistry(), inference: stub, chrome: { exists: () => false } });
     mkdirSync(join(root, "home"), { recursive: true });
     sessions = new BrowserSessions(TOKEN, join(root, "home", "browser-sessions.json"));
     server = createDashboardServer(kernel, { token: TOKEN, sessions, tokenForWrites: true });

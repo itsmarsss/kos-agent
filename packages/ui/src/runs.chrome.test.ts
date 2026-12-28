@@ -203,7 +203,7 @@ describe.skipIf(!CHROME)("the Runs page, in a real Chrome", () => {
     await key("j");
     expect(await value<string>(`document.activeElement.closest(".list-row")?.dataset.rowId`)).toBe("2");
     await key("Enter");
-    await until(`!!document.querySelector(".list-pane--beside .runs-error")`, "the pane");
+    await until(`!!document.querySelector(".list-pane--beside .runs-error") && document.querySelector(".list-aside").offsetWidth === 400`, "the pane");
     const pane = await rect(".list-pane--beside");
     expect(Math.round(pane!.width)).toBe(380);
     // A card, as the Blobs pane is, ending a gap above the window's foot.

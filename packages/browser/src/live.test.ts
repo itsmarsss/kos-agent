@@ -13,16 +13,14 @@ import { BrowserLive, DEFAULT_CONFIG, inputCommand, launchFor, parseBrowserConfi
 /** A Chrome that answers CDP the way the live view needs, in memory. */
 class FakeChrome implements CdpSocket {
   sent: { id: number; method: string; params: Record<string, unknown>; sessionId?: string }[] = [];
-  closed = false;
+  open = true;
   targets: Record<string, unknown>[] = [];
   nextTarget = 1;
   /** Whether a screenshot comes back: a page that has painted. */
   still = false;
   cookies: Record<string, unknown>[] = [];
-  onopen: ((ev: unknown) => void) | null = null;
-  onmessage: ((ev: { data: unknown }) => void) | null = null;
-  onclose: ((ev: unknown) => void) | null = null;
-  onerror: ((ev: unknown) => void) | null = null;
+  onmessage: ((ev: { data: string }) => void) | null = null;
+  onclose: (() => void) | null = null;
 
   send(data: string): void {
     const m = JSON.parse(data) as { id: number; method: string; params: Record<string, unknown>; sessionId?: string };
@@ -58,7 +56,7 @@ class FakeChrome implements CdpSocket {
         return reply({ currentIndex: 1, entries: [{ id: 10 }, { id: 11 }] });
       case "Browser.close":
         reply({});
-        this.onclose?.({});
+        this.onclose?.();
         return;
       case "Storage.getCookies":
         return reply({ cookies: this.cookies });
@@ -67,7 +65,7 @@ class FakeChrome implements CdpSocket {
     }
   }
   close(): void {
-    this.closed = true;
+    this.open = false;
   }
   event(method: string, params: Record<string, unknown>, sessionId?: string): void {
     this.onmessage?.({ data: JSON.stringify({ method, params, ...(sessionId ? { sessionId } : {}) }) });
@@ -79,11 +77,10 @@ class FakeChrome implements CdpSocket {
 
 type Host = ChromeHost & { exits: (() => void)[]; state: "stopped" | "starting" | "running"; starts: number; stops: number; exited: number };
 
-function fakeHost(): Host {
+function fakeHost(chrome: FakeChrome): Host {
   const exits: (() => void)[] = [];
   const host = {
     state: "stopped" as "stopped" | "starting" | "running",
-    port: 9225,
     exits,
     starts: 0,
     stops: 0,
@@ -95,7 +92,8 @@ function fakeHost(): Host {
     ensure: async () => {
       host.state = "running";
       host.starts++;
-      return "ws://127.0.0.1:9225/devtools/browser/fake";
+      chrome.open = true;
+      return chrome;
     },
     lost: () => {
       host.state = "stopped";
@@ -104,7 +102,6 @@ function fakeHost(): Host {
       host.stops++;
       host.state = "stopped";
     },
-    waitGone: async () => undefined,
     waitExit: async () => {
       host.exited++;
     },
@@ -116,17 +113,13 @@ function fakeHost(): Host {
 function setup(config: Partial<BrowserConfig> = {}) {
   const chrome = new FakeChrome();
   chrome.targets = [{ targetId: "T0", type: "page", title: "", url: "about:blank" }];
-  const host = fakeHost();
+  const host = fakeHost(chrome);
   const reports: string[] = [];
   const downloads: unknown[] = [];
   let clock = 1000;
   const live = new BrowserLive({
     config: () => ({ ...DEFAULT_CONFIG, ...config }),
     chrome: host,
-    connect: () => {
-      queueMicrotask(() => chrome.onopen?.({}));
-      return chrome;
-    },
     maxFps: 10,
     report: (m) => reports.push(m),
     downloadsDir: "/w/.kos/browser-downloads",
@@ -152,6 +145,22 @@ describe("the live view of the one Chrome", () => {
     expect(chrome.calls("Target.setDiscoverTargets")[0]?.params).toEqual({ discover: true });
     chrome.event("Target.targetInfoChanged", { targetInfo: { targetId: "T0", type: "page", title: "Example", url: "https://example.com/" } });
     expect(seen.at(-1)).toEqual({ type: "tabs", tabs: [{ id: "T0", title: "Example", url: "https://example.com/" }] });
+  });
+
+  it("says why the browser is not running, to the watchers and to whoever asked, until it runs", async () => {
+    const { live, host } = setup();
+    const start = host.ensure;
+    host.ensure = async () => {
+      throw new Error("no Chrome found");
+    };
+    const seen: BrowserEvent[] = [];
+    live.subscribe((e) => seen.push(e));
+    await flush();
+    expect(seen.at(-1)).toMatchObject({ type: "status", status: { attached: false, problem: "no Chrome found" } });
+    await expect(live.openTab("https://example.com")).rejects.toThrow("no Chrome found");
+    host.ensure = start;
+    await live.ensure();
+    expect(live.status().problem).toBeUndefined();
   });
 
   it("gives a conversation a tab in its own window, once, and knows whose it is", async () => {
@@ -351,7 +360,7 @@ describe("the live view of the one Chrome", () => {
     live.subscribe((e) => seen.push(e), "T1");
     await flush();
     for (const l of host.exits) l();
-    expect(chrome.closed).toBe(true);
+    expect(chrome.open).toBe(false);
     expect(live.status()).toMatchObject({ attached: false, chrome: "stopped", tabs: [] });
     expect(seen.some((e) => e.type === "gone")).toBe(true);
     expect(live.tabOf("c1")).toBeUndefined();
@@ -550,11 +559,7 @@ describe("the owner taking a tab", () => {
     const chrome = new FakeChrome();
     const live = new BrowserLive({
       config: () => DEFAULT_CONFIG,
-      chrome: fakeHost(),
-      connect: () => {
-        queueMicrotask(() => chrome.onopen?.({}));
-        return chrome;
-      },
+      chrome: fakeHost(chrome),
       holdWaitMs: 20,
     });
     const tab = await live.tabFor("c1");
@@ -639,11 +644,7 @@ describe("clearing credential sites' service workers", () => {
       };
       const live = new BrowserLive({
         config: () => DEFAULT_CONFIG,
-        chrome: fakeHost(),
-        connect: () => {
-          queueMicrotask(() => chrome.onopen?.({}));
-          return chrome;
-        },
+        chrome: fakeHost(chrome),
         report: (m) => reports.push(m),
         workerSites: () => ["shop.example"],
       });

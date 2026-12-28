@@ -40,7 +40,7 @@ describe("a run of browser steps, as the kernel gates it", () => {
         return { content: [{ type: "tool_use", id: "t1", name: "browser.act", input: { actions: ["click @e1", "click @e2"] } }], stopReason: "tool_use", usage, model: "scripted" } satisfies ModelResponse;
       },
     };
-    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry({}), inference: model, chrome: { port: 1, exists: () => false } });
+    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry({}), inference: model, chrome: { exists: () => false } });
     kernel.settings.set(BEHAVIOUR_KEY, { engine: "api" });
     kernel.registry.unregister("browser.act");
     // The run as the hands make it: the gate asked before each step, and the first step sends the tab on.

@@ -208,6 +208,14 @@ one that kept a sign-in in the workspace's top asks again, or move its folder
 there. Its row in Settings says so. KOS moves none: every module and command
 shared that home.
 
+**The update of Dec 2026 that keeps skills from KOS's database.** A script
+skill now runs on a copy of the project tables and is kept from KOS's keys.
+One that used KOS's own tables does not run: its row in Settings,
+Extensions, Skills names them. Its changes are kept only when it ends well,
+and it makes no new file or folder at the workspace's top
+([modules.md](modules.md)). Its copy is in KOS's home
+(`/srv/kos/home/.kos-skills`) while it runs: leave that out of a backup.
+
 By hand: run the script again with the new `--ref` (it moves the checkout
 and rebuilds, keeping the image KOS runs as `kos:previous`), then
 `kosc up -d` when no chat is mid-turn. It builds when `kos:local` is not

@@ -53,6 +53,8 @@ export { ASK_SETTLE_MS, AskCard, AskDetails, AskSecretBlock, AskStepList, type A
 export { useDismiss, type DismissOptions } from "./useDismiss.js";
 export { Tile, type TileProps } from "./Tile.js";
 export { HoldMore, heldItems, useHeldMenu, type HeldMenu, type HeldMenuOf } from "./HeldMenu.js";
+export { MenuMore } from "./MenuMore.js";
+export { pointerMoved } from "./pointer.js";
 export { Menu, MenuFacts, menuPlace, type MenuItem, type MenuProps, type MenuSide } from "./Menu.js";
 export { useBoxVoice, VoiceNote, type HeardHow } from "./boxvoice.js";
 export { backIn, changed, dictated, EMPTY_DRAFT, newDrafts, useHeardBox, wordsIn, type Drafts, type HeardBox, type HeardMark, type Words } from "./heardbox.js";
@@ -72,6 +74,7 @@ export { useSteadyPress } from "./useSteadyPress.js";
 export { STOP_LATE_MS, stoppingWords, useStopping, type Stopping } from "./stopping.js";
 export { COMPOSER_ROWS, grownHeight, useAutoGrow } from "./autogrow.js";
 export { overlayScroll, useOverlayScroll } from "./OverlayScroll.js";
+export { showChosen, useEdgeFade } from "./edgefade.js";
 export { Fold, foldOf, MIN_HIDDEN_LINES, type FoldRule } from "./Fold.js";
 export { DangerZone, HowTo, ScopePill, SCOPE_WORDS, SettingRow, SettingRowsLoading, SettingsCard, SettingsLoading, StatusStrip, type ScopeKind, type SettingRowProps, type SettingsCardProps, type StatusFact } from "./Settings.js";
 export { useInstantSetting, type InstantControl, type InstantSetting } from "./instant.js";

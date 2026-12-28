@@ -53,7 +53,7 @@ describe("the connections routes", () => {
     await vault.init();
     const secrets = new SecretsRegistry();
     secrets.attachVault(vault);
-    kernel = await Kernel.boot({ rootDir: join(root, "ws"), secrets, inference: stub, chrome: { port: 1, exists: () => false }, connections: { dir: join(root, "connections"), install: async () => undefined } });
+    kernel = await Kernel.boot({ rootDir: join(root, "ws"), secrets, inference: stub, chrome: { exists: () => false }, connections: { dir: join(root, "connections"), install: async () => undefined } });
   });
 
   afterEach(() => teardown(kernel, root));
@@ -160,7 +160,7 @@ describe("finishing a Google sign-in from its pasted return address", () => {
       rootDir: join(root, "ws"),
       secrets,
       inference: stub,
-      chrome: { port: 1, exists: () => false },
+      chrome: { exists: () => false },
       connections: {
         dir: join(root, "connections"),
         pollMs: 5,

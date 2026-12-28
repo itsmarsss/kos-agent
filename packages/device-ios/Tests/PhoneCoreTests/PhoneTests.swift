@@ -32,6 +32,56 @@ struct PhoneTests {
     #expect(rig.phone.chat.link == .connecting)
   }
 
+  @Test func aKOSAtAnotherAddressIsTheSamePairingOnceItProvesItself() async throws {
+    let rig = Rig(paired: Rig.pairing)
+    rig.phone.start()
+    let old = rig.line
+    old.onStatus?(.notThere)
+    #expect(rig.phone.chat.link == .notThere)
+    #expect(await rig.phone.changeAddress("https://192.168.1.31:4319") == nil)
+    let kept = try #require(try rig.vault.load().first)
+    #expect((kept.address, kept.deviceId, kept.hostKey, kept.deviceKey, kept.pin) == ("https://192.168.1.31:4319", Rig.pairing.deviceId, Rig.pairing.hostKey, Rig.pairing.deviceKey, Rig.pairing.pin))
+    #expect(rig.phone.paired == kept)
+    #expect(rig.line !== old && old.stopped && !old.unpaired)
+    #expect(rig.phone.chat.online)
+    #expect(rig.line.events.contains("chat.open"))
+  }
+
+  @Test func anAddressWithoutThatKOSLeavesTheOldOne() async throws {
+    let rig = Rig(paired: Rig.pairing)
+    rig.phone.start()
+    let old = rig.line
+    old.onStatus?(.notThere)
+    for (end, said) in [(Connection.Status.untrusted, "a.example is not the KOS you paired with."), (.notThere, "a.example answers, but KOS is not there."), (.offline("KOS is not answering."), "a.example: KOS is not answering.")] {
+      rig.lines.proves = end
+      #expect(await rig.phone.changeAddress("https://a.example") == said)
+      #expect(rig.line.stopped && !old.stopped)
+    }
+    #expect(await rig.phone.changeAddress("kos-device://pair?url=https://a.example&code=K7QX-M2PA") != nil)
+    #expect(rig.phone.paired == Rig.pairing)
+    #expect(try rig.vault.load() == [Rig.pairing])
+  }
+
+  @Test func theOldLineIsLeftAloneWhileAnAddressIsTried() async throws {
+    let rig = Rig(paired: Rig.pairing)
+    rig.phone.start()
+    let old = rig.line
+    old.onStatus?(.offline("KOS is not answering."))
+    rig.lines.meanwhile = { rig.phone.background(); rig.phone.foreground() }
+    #expect(await rig.phone.changeAddress("https://192.168.1.31:4319") == nil)
+    #expect(old.redialled == 0)
+    #expect(rig.phone.paired?.address == "https://192.168.1.31:4319")
+  }
+
+  @Test func aTrialLostToTheUnpairingSaysSo() async throws {
+    let rig = Rig(paired: Rig.pairing)
+    rig.phone.start()
+    rig.lines.meanwhile = { rig.phone.unpair() }
+    #expect(await rig.phone.changeAddress("https://192.168.1.31:4319") == "Your pairings changed meanwhile. Try again.")
+    #expect(rig.phone.paired == nil && rig.line.stopped)
+    #expect(try rig.vault.load().isEmpty)
+  }
+
   @Test func onTheLineItAsksForTheChatTheChatsAndTheGlance() {
     let rig = Rig(paired: Rig.pairing)
     rig.phone.start()
@@ -299,7 +349,6 @@ struct PhoneTests {
     await rig.phone.pairing.confirm()
     // The KOS it replaced is told to forget this phone, and is heard no more.
     #expect(old.unpaired)
-    #expect(old.onRemoved == nil)
     #expect(rig.phone.paired?.address == "https://192.168.1.31:4319")
     #expect(try rig.vault.load().map(\.address) == ["https://192.168.1.31:4319"])
     #expect(rig.lines.made.count == 2)
@@ -323,12 +372,19 @@ struct PhoneTests {
     #expect(rig.phone.glance.waiting == 0)
   }
 
-  @Test func aKOSThatForgotThePhoneSendsItBackToPairing() async throws {
+  /// Whoever answers at KOS's address can say so: the pairing and its key are the owner's to give up.
+  @Test func aPhoneRemovedKeepsItsPairingUntilTheOwnerPairsAgainOrUnpairs() async throws {
     let rig = try await Rig.online()
-    rig.line.onRemoved?()
-    #expect(rig.phone.paired == nil)
+    rig.line.onStatus?(.removed)
+    #expect(rig.phone.chat.link == .removed)
+    #expect(rig.phone.chat.headState.link == .refused)
+    #expect(rig.phone.paired == Rig.pairing)
+    #expect(try rig.vault.load() == [Rig.pairing])
+    // Taken back at once by the KOS it is still paired with.
+    rig.phone.foreground()
+    #expect(rig.line.redialled == 1)
+    rig.phone.unpair()
     #expect(try rig.vault.load().isEmpty)
-    #expect(rig.phone.pairing.error?.contains("Pair it again") == true)
   }
 
   @Test func backOnScreenADroppedLineIsDialledAndAnOpenOneAsksAfresh() async throws {

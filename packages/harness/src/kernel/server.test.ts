@@ -43,7 +43,7 @@ describe("handleApiRequest", () => {
       secrets: new SecretsRegistry(),
       inference: stub,
       // No Chrome here, and none on the port: a test never starts one, or reaches the owner's.
-      chrome: { port: 1, exists: () => false },
+      chrome: { exists: () => false },
     });
   });
 
@@ -444,6 +444,7 @@ describe("handleApiRequest", () => {
     mkdirSync(join(root, "skills", "folder", "x.js"));
     script("host", 'import "file://host/x";');
     script("slash", 'import "file:///a%2Fb";');
+    script("tables", 'db.prepare("SELECT title FROM chat_sessions");');
     script("noentry", "");
     mkdirSync(join(root, "skills", "noentry", "run.mjs"));
     script("deep", `x = ${"[".repeat(50_000)}`);
@@ -466,6 +467,7 @@ describe("handleApiRequest", () => {
       noentry: expect.any(String),
       shut: expect.any(String),
       slash: expect.stringContaining('it loads "file:///a%2Fb"'),
+      tables: expect.stringContaining("chat_sessions: KOS's own table"),
     });
     expect(body.invalid.map((s) => s.name).sort()).toEqual(["Linked Out", "dangling", "loop", "nomanifest"]);
     for (const name of [...body.skills, ...body.invalid].map((s) => s.name)) expect((await handleApiRequest(kernel, { method: "POST", path: "/api/skills/remove", body: { name } })).body).toEqual({ removed: name });
@@ -676,7 +678,7 @@ describe("handleApiRequest", () => {
     kernel.setTheme("system");
     kernel.setDrawnTheme("dark");
     kernel.close();
-    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference: stub, chrome: { port: 1, exists: () => false } });
+    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference: stub, chrome: { exists: () => false } });
     expect(kernel.dashboardTheme()).toEqual({ mode: "system", drawn: "dark" });
     // An older KOS kept when, and let a report go stale after ten minutes: a year-old one still holds.
     kernel.settings.set(DRAWN_KEY, { drawn: "light", at: Date.now() - 365 * 24 * 60 * 60_000 });
@@ -2720,7 +2722,7 @@ describe("handleApiRequest", () => {
     kernel.facts.hold("owner", "dentist", undefined, (events, id) => kernel.events.withhold(events, id));
     kernel.workspace.db.prepare(`UPDATE memory_claims SET forgotten_at = ? WHERE key = 'dentist'`).run(Date.now() - FORGET_HOLD_MS - 1);
     kernel.close();
-    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference: stub, chrome: { port: 1, exists: () => false } });
+    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference: stub, chrome: { exists: () => false } });
     expect(kernel.workspace.db.prepare(`SELECT count(*) AS n FROM memory_claims WHERE key = 'dentist'`).get()).toEqual({ n: 0 });
     expect(kernel.events.get(said)!.text).toBe("[forgotten]");
   });

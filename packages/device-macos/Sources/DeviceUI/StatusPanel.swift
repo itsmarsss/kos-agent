@@ -25,7 +25,7 @@ public struct StatusLine: Equatable, Identifiable {
 /// microphone is on. On, the mark is a microphone, struck through while muted, whatever else KOS is at (the tint and the words beside it
 /// still say that); off, it is the pointer, as ever.
 public enum StatusIcon {
-  public static func symbol(_ turn: MenuTurn.State, connected: Bool, mic: MicState = .off) -> (name: String, says: String) {
+  public static func symbol(_ turn: MenuTurn.State, connected: Bool, mic: MicState = .off, pausedHere: Bool = false) -> (name: String, says: String) {
     let at: String
     switch turn {
     case .idle: at = ""
@@ -34,6 +34,7 @@ public enum StatusIcon {
     case .waiting: at = ", waiting on you"
     }
     if mic != .off { return (mic.symbol, "KOS for Mac, \(mic == .live ? "listening" : "microphone \(mic.says.lowercased())")\(at)") }
+    if turn == .idle, pausedHere { return ("pause.circle", "KOS for Mac, paused on this Mac") }
     if turn == .idle { return (connected ? "cursorarrow" : "cursorarrow.slash", "KOS for Mac") }
     return ("cursorarrow.rays", "KOS for Mac\(at)")
   }

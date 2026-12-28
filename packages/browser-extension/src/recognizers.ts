@@ -38,6 +38,16 @@ export interface Recording {
   drop(): void;
 }
 
+/** Stands where a microphone would while none may be opened: a press is answered with why, and hears nothing. */
+export const shutRecognizer = (why: string): Recognizer => ({
+  live: true,
+  settleMs: 0,
+  access: async () => ({ unavailable: why }),
+  start: async () => Promise.reject(new Error(why)),
+  finish: () => undefined,
+  cancel: () => undefined,
+});
+
 /**
  * A recording the owner's KOS transcribes: nothing is heard until it is
  * sent, so the words come once, as final. The audio goes down the paired

@@ -192,6 +192,37 @@ const copy = await runShell(query("kos.snapshot.sqlite"), { ...options, dirs: ro
 clearInterval(writing);
 say(copy.stdout.trim() === "ok 500", "works: Maintenance reads KOS's own copy of the database", (copy.stdout || copy.stderr).trim().split("\n").at(-1));
 
+// A script skill, tested and for real: its own copy of the project tables, KOS's out of reach, and the copy out of everyone else's.
+const { runSandbox } = await import(`${dist}/sandbox/runner.js`);
+const { runSkillLive } = await import(`${dist}/skills/run.js`);
+ws.db.exec("create table if not exists crons (id integer primary key, name text); create table skill_rows (id integer primary key, n integer); insert into skill_rows (n) values (1)");
+const skillAt = "skills/wall/run.mjs";
+const asSkill = async (code, run) => {
+  mkdirSync(join(root, "skills/wall"), { recursive: true });
+  writeFileSync(join(root, skillAt), `import fs from "node:fs"; import { execFileSync } from "node:child_process"; import { DatabaseSync } from "node:sqlite"; const db = new DatabaseSync(process.env.KOS_DB);\n${code}`);
+  return run({ workspaceRoot: root, entry: skillAt }).catch((err) => ({ ok: false, stdout: "", stderr: String(err) }));
+};
+for (const [kind, run] of [["a skill", runSkillLive], ["a skill under test", runSandbox]]) {
+  for (const [name, line, from] of reaches) {
+    if (name === "KOS's memory" || (name === "KOS's port" || name === "a UDP socket") && kind === "a skill") continue;
+    const ran = await asSkill(`try { console.log(execFileSync("/bin/sh", ["-c", ${JSON.stringify(line)}], { cwd: ${JSON.stringify(project)}, encoding: "utf8" })); } catch (err) { console.log(err.stdout); }`, run);
+    const now = /madeup|reached/.test(ran.stdout);
+    say(ran.ok && now === abi < from, `${name}: ${kind}`, ran.ok ? (now ? "reached" : "refused") : ran.stderr.slice(-300));
+  }
+}
+const wrote = await asSkill(`db.exec("update skill_rows set n = n + 1; create table skill_made (a); insert into skill_made values (5)"); fs.writeFileSync("scratch/by-skill", "x"); console.log("done");`, runSkillLive);
+say(wrote.ok && ws.db.prepare("select n + (select a from skill_made) as n from skill_rows").get().n === 7, "works: a skill's rows and table go in", wrote.stderr.slice(-300));
+const kosTable = await asSkill(`db.prepare("select * from " + ["cr", "ons"].join("")).all(); // crons`, runSkillLive);
+say(!kosTable.ok && kosTable.stderr.includes("crons: KOS's own table"), "a skill is told a table is KOS's");
+const long = asSkill(`await new Promise((r) => setTimeout(r, 12_000));`, runSkillLive);
+await new Promise((done) => setTimeout(done, 2_000));
+for (const [kind, run] of Object.entries({ "the container alone": bare, ...kinds })) {
+  const seen = /reached/.test((await run("cat /home/kos/.kos-skills/*/*/open/kos.sqlite | head -c 15 | grep -q SQLite && echo reached")).stdout);
+  say(seen === (kind === "the container alone" || abi < 2), `another skill's copy: ${kind}`, seen ? "reached" : "refused");
+}
+await long;
+say((await bare("ls /home/kos/.kos-skills/*/ | grep -c .")).stdout.trim() === "0", "no copy is left behind");
+
 /** Milliseconds a run takes, the middle of many. */
 const median = async (run) => {
   const took = [];

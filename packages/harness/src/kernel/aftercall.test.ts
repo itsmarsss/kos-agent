@@ -40,7 +40,7 @@ describe("what a call leaves behind it", () => {
 
   const fresh = async (): Promise<void> => {
     const root = mkdtempSync(join(tmpdir(), "kos-aftercall-"));
-    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference: quiet, chrome: { port: 1, exists: () => false } });
+    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference: quiet, chrome: { exists: () => false } });
     open.push(kernel);
     inside = kernel as unknown as Inside;
     slug = kernel.manifest.createProject({ name: "Reading", type: "notes" }).slug;
@@ -402,7 +402,7 @@ describe("what a call leaves behind it", () => {
       const root = kernel.workspace.root;
       open.splice(open.indexOf(kernel), 1);
       kernel.close();
-      kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference: quiet, chrome: { port: 1, exists: () => false } });
+      kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference: quiet, chrome: { exists: () => false } });
       open.push(kernel);
       inside = kernel as unknown as Inside;
     };

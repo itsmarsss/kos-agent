@@ -57,7 +57,7 @@ describe("a server's trust, after it is given", () => {
     secrets.attachVault(vault);
     said = [];
     for (const level of ["log", "warn", "error"] as const) vi.spyOn(console, level).mockImplementation((...args: unknown[]) => void said.push(args.map(String).join(" ")));
-    kernel = await Kernel.boot({ rootDir: root, secrets, inference: { generate: async () => ({ content: [{ type: "text", text: "hi" }], stopReason: "end_turn", usage: { inputTokens: 0, outputTokens: 0 }, model: "stub" }) }, chrome: { port: 1, exists: () => false } });
+    kernel = await Kernel.boot({ rootDir: root, secrets, inference: { generate: async () => ({ content: [{ type: "text", text: "hi" }], stopReason: "end_turn", usage: { inputTokens: 0, outputTokens: 0 }, model: "stub" }) }, chrome: { exists: () => false } });
     mail = await mailServer({ value: `Bearer ${TOKEN}` });
     await vault.init();
     await post("add", { name: "mail", server: { url: mail.url }, token: TOKEN });

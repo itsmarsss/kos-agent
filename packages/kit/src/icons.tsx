@@ -61,6 +61,12 @@ export const ChevronDown = ({ size = 14, title = "Collapse" }: IconProps = {}): 
   </Icon>
 );
 
+export const ChevronUp = ({ size = 14, title = "Expand" }: IconProps = {}): ReactElement => (
+  <Icon title={title} size={size}>
+    <path d="m6 15 6-6 6 6" />
+  </Icon>
+);
+
 export const ChevronLeft = ({ size = 14, title = "Collapse" }: IconProps = {}): ReactElement => (
   <Icon title={title} size={size}>
     <path d="m15 6-6 6 6 6" />
