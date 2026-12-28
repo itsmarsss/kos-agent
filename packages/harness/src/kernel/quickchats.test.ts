@@ -208,7 +208,7 @@ describe("a chat KOS makes for a quick question", () => {
   it("is listed after the live chats, the newest twenty of them; an older one is found by its title", async () => {
     const live = kernel.conversations.create({ userId: kernel.profile.ownerId, title: "Mine" }).id;
     const away = Array.from({ length: 23 }, (_, i) => {
-      const { id } = kernel.conversations.create({ userId: kernel.profile.ownerId, title: `Jar ${i}`, brief: "b".repeat(500), quick: true });
+      const { id } = kernel.conversations.create({ userId: kernel.profile.ownerId, title: i ? `Jar ${i}` : "Walnut Shelf", brief: "b".repeat(500), quick: true });
       kernel.workspace.db.prepare("UPDATE conversations SET updated_at = ? WHERE id = ?").run(1000 + i, id);
       return id;
     });
@@ -219,7 +219,7 @@ describe("a chat KOS makes for a quick question", () => {
     expect(listed.slice(at).map((c) => c.id ?? c.note)).toEqual([...away.slice(3).reverse(), "3 more archived; use chats.search"]);
     expect(listed[at]!.brief).toHaveLength(120);
     const read = vi.spyOn(kernel.sessions, "get");
-    expect(JSON.parse((await asks([["chats.search", { query: "Jar 0" }]]))[0]!)[0]).toMatchObject({ id: away[0] });
+    expect(JSON.parse((await asks([["chats.search", { query: "walnut" }]]))[0]!)).toMatchObject([{ id: away[0] }]);
     expect(read.mock.calls.map(([id]) => id)).not.toContain(away[0]);
   });
 
