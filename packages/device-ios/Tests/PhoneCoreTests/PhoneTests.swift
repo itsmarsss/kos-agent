@@ -79,10 +79,11 @@ struct PhoneTests {
     let rig = Rig(paired: Rig.pairing)
     rig.phone.start()
     let old = rig.line
+    rig.lines.proves = .notThere
     rig.lines.meanwhile = { old.hold(Rig.pairing) }
-    #expect(await rig.phone.changeAddress("https://192.168.1.31:4319") == nil)
-    #expect(rig.line !== old && rig.line.held == 1 && rig.line.redialled == 1)
-    #expect(rig.phone.paired?.address == "https://192.168.1.31:4319")
+    #expect(await rig.phone.changeAddress("https://192.168.1.31:4319") != nil)
+    #expect(rig.line !== old && rig.line.stopped && old.redialled == 1)
+    #expect(rig.phone.paired == Rig.pairing)
   }
 
   @Test func aTrialLostToTheUnpairingSaysSo() async throws {

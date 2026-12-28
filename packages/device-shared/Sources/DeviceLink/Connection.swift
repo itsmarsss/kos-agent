@@ -296,6 +296,8 @@ public final class Connection: NSObject {
     let wasProven = proven
     proven = false
     isHere = false
+    // What it called for before it is anybody's is asked of nobody now.
+    if untaken != nil { untaken = [] }
     generation += 1
     task?.cancel(with: code, reason: nil)
     task = nil

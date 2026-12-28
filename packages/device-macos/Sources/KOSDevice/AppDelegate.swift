@@ -44,7 +44,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   /// The KOS this Mac is paired with, in the order they were paired.
   private var pairings: [Pairing] = []
   /// The line to each, by its device id.
-  private var lines: [String: Connection] = [:]
+  private let lines = OwnLines<Connection>()
   /// What each KOS was last told about this Mac.
   private var lastState: [String: DeviceState] = [:]
   /// Each KOS's word on this app's build, by its device id.
@@ -71,6 +71,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     terminator?.resume()
 
     controller.send = { [unowned self] origin, message in lines[origin]?.send(message) }
+    lines.ends = { [unowned self] id in controller.lineDropped(from: id) }
     controller.onChange = { [unowned self] in changed() }
     controller.chatLink = { [unowned self] origin, id in try? pairing(origin)?.kosAddress().chat(id) }
     controller.kosName = { [unowned self] origin in pairings.count > 1 ? pairing(origin).map(Self.name) : nil }
@@ -141,13 +142,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     model.actions.copyCommand = { [unowned self] command in copy(command) }
     menu.onExtend = { [unowned self] in controller.extend() }
     menu.onConnect = { [unowned self] in
-      for id in lines.keys where lines[id]?.status == .disconnected { connect(id) }
+      for id in lines.all.keys where lines[id]?.status == .disconnected { connect(id) }
     }
     menu.onDisconnect = { [unowned self] in
-      for id in lines.keys where lines[id]?.status != .disconnected { disconnect(id) }
+      for id in lines.all.keys where lines[id]?.status != .disconnected { disconnect(id) }
     }
     menu.onReconnect = { [unowned self] in
-      for line in lines.values where StatusMenu.redialable(line.status) { line.redialNow() }
+      for line in lines.all.values where StatusMenu.redialable(line.status) { line.redialNow() }
     }
     menu.onOpen = { [unowned self] in home.show() }
     menu.onChat = { [unowned self] in chat.open() }
@@ -298,7 +299,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     Log.app.notice("quitting")
     controller.quitting()
     chat.quitting()
-    lines.values.forEach { $0.stop() }
+    lines.all.values.forEach { $0.stop() }
   }
 
   @objc private func openURL(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {
@@ -324,7 +325,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       for paired in saved where lines[paired.deviceId] == nil {
         pairings.append(paired)
         let line = line(for: paired)
-        lines[paired.deviceId] = line
+        lines.add(line, for: paired.deviceId)
         if settings.connectWhenOpened { line.start(paired) } else { line.hold(paired) }
       }
     } catch let error as DeviceError {
@@ -395,7 +396,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   /// Paired with a KOS: another line beside the rest, or in place of the one
-  /// to the same KOS, which keeps that KOS's rule about asking first.
+  /// to the same KOS, whose rule about asking first it keeps while its key is the same.
   private func adopt(_ paired: Pairing) {
     let replaced = Pairings.replaced(by: paired, in: pairings)
     let next = Pairings.adding(paired, to: pairings)
@@ -408,11 +409,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     } catch {
       return alert("Paired, but not kept.", error.localizedDescription)
     }
-    let askFirst = replaced.first.map { settings.askFirst(for: $0.deviceId) } ?? true
+    let askFirst = Pairings.asksFirst(paired, replacing: replaced) { settings.askFirst(for: $0) }
     for old in replaced {
-      controller.lineDropped(from: old.deviceId)
       // That KOS made a new device for this pairing; the old one goes from its list rather than sitting there offline.
-      lines.removeValue(forKey: old.deviceId)?.unpair {}
+      lines.unpair(old.deviceId)
       lastState[old.deviceId] = nil
       settings.forget(kos: old.deviceId)
       controller.forgot(kos: old.deviceId)
@@ -421,7 +421,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     pairings = next
     settings.setAskFirst(askFirst, for: paired.deviceId)
     let line = line(for: paired)
-    lines[paired.deviceId] = line
+    lines.add(line, for: paired.deviceId)
     line.start(paired)
     Log.app.notice("paired with \(paired.kos, privacy: .public)\(replaced.isEmpty ? "" : ", in place of the old pairing", privacy: .public)")
     changed()
@@ -433,20 +433,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let trial = line(for: old)
     let onDrop = trial.onDrop
     trial.onDrop = nil
-    let refused = await AddressMove.refused(
-      id, to: text, on: trial, old: { lines[id] }, inUse: { [controller] in controller.inUse(by: id) }, in: { pairings }
-    ) { next in
-      try PairingStore.save(next)
-      pairings = next
-    }
+    let refused = await lines.move(
+      id, to: text, on: trial, inUse: { [controller] in controller.inUse(by: id) }, in: { [unowned self] in pairings },
+      keep: { next in
+        try PairingStore.save(next)
+        pairings = next
+      },
+      taken: { trial.onDrop = onDrop })
     if let refused {
       Log.pairing.notice("\(Self.name(old), privacy: .public): stays at its address")
       return refused
     }
-    lines[id]?.stop()
-    lines[id] = trial
-    trial.onDrop = onDrop
-    trial.adopt()
     Log.pairing.notice("\(Self.name(old), privacy: .public) is at \(self.pairing(id)?.shownAddress ?? "", privacy: .public) now")
     trial.onStatus?(trial.status)
     return nil
@@ -455,8 +452,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   /// This Mac and that KOS part, by the owner alone: that KOS is told, so it forgets this Mac too.
   private func forget(_ id: String) {
     guard let name = pairing(id).map(Self.name) else { return }
-    controller.lineDropped(from: id)
-    lines.removeValue(forKey: id)?.unpair {}
+    lines.unpair(id)
     lastState[id] = nil
     updates[id] = nil
     pairings = Pairings.removing(id, from: pairings)
@@ -472,18 +468,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     changed()
   }
 
-  /// That KOS sees this Mac offline until Connect; its session or its ask ends first, the line up or not.
   private func disconnect(_ id: String) {
     guard let paired = pairing(id) else { return }
-    controller.lineDropped(from: id)
-    lines[id]?.hold(paired)
+    lines.disconnect(paired)
     changed()
   }
 
-  /// Only one held off: a line that is on is not hung up to be dialled again.
   private func connect(_ id: String) {
-    guard let paired = pairing(id), lines[id]?.status == .disconnected else { return }
-    lines[id]?.start(paired)
+    guard let paired = pairing(id) else { return }
+    lines.connect(paired)
     changed()
   }
 
@@ -678,7 +671,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   private func reportStateIfChanged() {
-    for (id, line) in lines where line.isProven {
+    for (id, line) in lines.all where line.isProven {
       let now = currentState(for: id)
       guard now != lastState[id], let message = try? Outbound.state(now) else { continue }
       lastState[id] = now

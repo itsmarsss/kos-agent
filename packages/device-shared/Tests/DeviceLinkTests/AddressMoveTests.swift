@@ -12,6 +12,8 @@ struct AddressMoveTests {
     var onStatus: ((Connection.Status) -> Void)? = { _ in }
     var ends: Connection.Status = .connected(name: "Studio")
     var meanwhile: () -> Void = {}
+    /// How long it takes; cancelled, it hangs up.
+    var takes: Duration?
     var status: Connection.Status = .connecting
     private(set) var greeted = false
     var reached: Bool { greeted && ends.isConnected }
@@ -34,9 +36,16 @@ struct AddressMoveTests {
     }
     private(set) var tried: [String] = []
     private(set) var stopped = false
+    private(set) var dialled: [String] = []
+    func start(_ pairing: Pairing) {
+      dialled.append(pairing.address)
+      status = .connecting
+    }
     func start(proving pairing: Pairing) async -> Connection.Status {
       tried.append(pairing.address)
       meanwhile()
+      if let takes { try? await Task.sleep(for: takes) }
+      if Task.isCancelled { status = .disconnected; return status }
       greeted = mayGreet?() != false
       status = greeted ? ends : .disconnected
       return status
@@ -98,24 +107,76 @@ struct AddressMoveTests {
     #expect(old.redialled == 0 && !old.stopped)
   }
 
-  /// Disconnect in the wait wins: the address is kept, proved as it is, and the line stays off until Connect.
-  @Test func disconnectedMeanwhileTheNewAddressIsKeptAndHeld() async {
-    let (kept, trial, old) = (Kept(), Trial(), Trial())
-    old.status = .offline("KOS is not answering.")
-    trial.meanwhile = { old.hold(kept.list[0]) }
-    #expect(await move(kept, on: trial, old: old) == nil)
-    #expect(kept.list[0].address == "https://new.example" && trial.held == ["https://new.example"] && !trial.stopped)
-    // Not proved, the old line stays off too.
-    let (stays, refused, off) = (Kept(), Trial(), Trial())
-    (refused.ends, off.status) = (.notThere, .connected(name: "Studio"))
-    refused.meanwhile = { off.hold(stays.list[0]) }
-    #expect(await move(stays, on: refused, old: off) != nil)
-    #expect(off.redialled == 0 && off.guarded == 0 && refused.stopped)
-    // One that was off before the owner typed its address is connected at the new one, as it always was.
-    let (again, wakes, asleep) = (Kept(), Trial(), Trial())
-    asleep.status = .disconnected
-    #expect(await move(again, on: wakes, old: asleep) == nil)
-    #expect(wakes.held.isEmpty)
+  /// The lines of a device whose first KOS's address is changed while `meanwhile` is pressed, and what KOS had here.
+  private func moved(from status: Connection.Status, proves: Connection.Status = .connected(name: "Studio"), _ meanwhile: @escaping (OwnLines<Trial>, Kept) -> Void) async
+    -> (lines: OwnLines<Trial>, old: Trial, trial: Trial, kept: Kept, ended: [String])
+  {
+    let (lines, old, trial, kept) = (OwnLines<Trial>(), Trial(), Trial(), Kept())
+    var ended: [String] = []
+    lines.ends = { ended.append("\($0) \(old.held.count)") }
+    lines.add(old, for: "d1")
+    (old.status, trial.ends) = (status, proves)
+    trial.meanwhile = { meanwhile(lines, kept) }
+    _ = await lines.move(
+      "d1", to: "https://new.example", on: trial, inUse: { kept.inUse }, in: { kept.list }, keep: { kept.list = $0 },
+      taken: { #expect(!trial.adopted && lines["d1"] === trial) })
+    return (lines, old, trial, kept, ended)
+  }
+
+  /// The last press in the wait counts: off, the proved address is kept and its line held; on, it is that KOS's line.
+  @Test func theOwnersLastPressInTheWaitCounts() async {
+    let presses: [(Connection.Status, String, Bool)] = [
+      (.offline("KOS is not answering."), "", false), (.offline("KOS is not answering."), "d", true),
+      (.offline("KOS is not answering."), "dc", false), (.offline("KOS is not answering."), "dcd", true),
+      // One that was off before its address was typed is connected at the new one, unless put off again.
+      (.disconnected, "", false), (.disconnected, "c", false), (.disconnected, "cd", true),
+    ]
+    for (status, pressed, off) in presses {
+      let it = await moved(from: status) { lines, kept in
+        for press in pressed { if press == "d" { lines.disconnect(kept.list[0]) } else { lines.connect(kept.list[0]) } }
+      }
+      #expect(it.kept.list[0].address == "https://new.example" && it.lines["d1"] === it.trial, "\(pressed)")
+      #expect(it.trial.held == (off ? ["https://new.example"] : []) && it.trial.adopted && !it.trial.stopped && it.old.stopped, "\(pressed)")
+    }
+    // Not proved, the old line stays off as it was put, or is dialled again.
+    let stays = await moved(from: .connected(name: "Studio"), proves: .notThere) { $0.disconnect($1.list[0]) }
+    #expect(stays.old.redialled == 0 && stays.old.guarded == 0 && stays.trial.stopped && stays.lines["d1"] === stays.old)
+    #expect(!stays.trial.adopted && stays.kept.list[0].address == "https://one.example")
+    // What it had here ended before its line was hung up.
+    #expect(stays.ended == ["d1 0"] && stays.old.held.count == 1)
+  }
+
+  /// Disconnect ends what that KOS has here with its line down too; Connect dials only one that is off.
+  @Test func disconnectConnectAndUnpairAreTheirKOSsAlone() {
+    let (lines, one, two, kept) = (OwnLines<Trial>(), Trial(), Trial(), Kept())
+    var ended: [String] = []
+    lines.ends = { ended.append($0) }
+    lines.add(one, for: "d1")
+    lines.add(two, for: "d2")
+    one.status = .offline("KOS is not answering.")
+    lines.connect(kept.list[0])
+    #expect(one.dialled.isEmpty)
+    lines.disconnect(kept.list[0])
+    #expect(ended == ["d1"] && one.status == .disconnected && two.held.isEmpty)
+    lines.connect(kept.list[0])
+    #expect(one.dialled == ["https://one.example"])
+    lines.unpair("d1")
+    #expect(ended == ["d1", "d1"] && one.unpaired && lines["d1"] == nil && lines["d2"] === two && !two.unpaired)
+  }
+
+  /// The form goes with the card of a KOS unpaired from it: the trial goes on, so that KOS hears it. Cancel ends it.
+  @Test func unpairingFromTheCardIsNoCancel() async {
+    for unpairs in [true, false] {
+      let (kept, trial) = (Kept(), Trial())
+      trial.takes = .milliseconds(300)
+      let form = Task { await move(kept, on: trial) }
+      while trial.tried.isEmpty { await Task.yield() }
+      if unpairs { kept.list.removeFirst() }
+      form.cancel()
+      #expect(await form.value != nil)
+      #expect(trial.unpaired == unpairs && trial.stopped != unpairs)
+      #expect(!kept.list.contains { $0.address == "https://new.example" })
+    }
   }
 
   /// Unpaired in the wait, it stays so, and the KOS that let the trial in hears it on the trial's own line.

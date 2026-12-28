@@ -298,7 +298,16 @@ struct ConnectionTests {
     while called.isEmpty, ContinuousClock.now < end { try await Task.sleep(for: .milliseconds(20)) }
     #expect(called == ["chat.show"])
     line.stop()
-    // Given up instead, what waited is nobody's. An ordinary line answers at once.
+    // Held off or dropped before it is anybody's, what it called for is not acted on, adopted or not.
+    let off = Connection(log: Logger(subsystem: "test", category: "line"), app: AppInfo(version: "1", platform: "macos", os: "test"))
+    off.onCall = { _ in Issue.record("a call of a line held off was taken"); return nil }
+    #expect(await off.start(proving: pairing(address)) == .connected(name: "Studio"))
+    try await Task.sleep(for: .milliseconds(500))
+    off.hold(pairing(address))
+    off.adopt()
+    try await Task.sleep(for: .milliseconds(300))
+    off.stop()
+    // An ordinary line answers at once.
     let gone = Connection(log: Logger(subsystem: "test", category: "line"), app: AppInfo(version: "1", platform: "macos", os: "test"))
     var heard = 0
     gone.onCall = { _ in heard += 1; return nil }
