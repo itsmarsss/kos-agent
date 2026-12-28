@@ -318,8 +318,8 @@ async function lostAtStart(found: HeldSession | undefined): Promise<void> {
 /** Why the chat's session ended, to its side panels now, and kept for one opened or found again soon after. */
 async function sayEnded(ended: Ended): Promise<void> {
   lastEnded = ended;
-  await chrome.storage.session.set({ [ENDED_KEY]: ended });
   for (const panel of panels) tellEnded(panel);
+  await best("why the session ended", chrome.storage.session.set({ [ENDED_KEY]: ended }));
 }
 
 function tellEnded(panel: Panel): void {
@@ -327,10 +327,13 @@ function tellEnded(panel: Panel): void {
   if (ended) panel.port.postMessage({ type: "session.ended", conversation: ended.conversation, reason: ended.reason, words: endedWords(ended.reason) });
 }
 
+/** Kept beside memory for the worker after this one: a Chrome that will not keep it is noted, and stops nothing that is ending. */
+const best = (what: string, keeping: Promise<void>): Promise<void> => keeping.catch((err: unknown) => note(`${what} was not kept: ${err instanceof Error ? err.message : String(err)}`));
+
 /** The session as kept beside memory, or none once its KOS knows it is over. */
 async function keepSession(next: HeldSession | undefined): Promise<void> {
   lastSession = next;
-  await (next ? chrome.storage.session.set({ [HELD_KEY]: next }) : chrome.storage.session.remove(HELD_KEY));
+  await best("the session", next ? chrome.storage.session.set({ [HELD_KEY]: next }) : chrome.storage.session.remove(HELD_KEY));
 }
 const ready = load();
 
@@ -811,12 +814,13 @@ async function begin(params: Record<string, unknown>, origin: string): Promise<R
     // The last look before the session is there: nothing waits between the two.
     refusePaused();
     const now = Date.now();
-    session = new Session({ id, task: request.task, requester: request.requester, ...(conversation ? { conversation } : {}), until: now + minutes * 60_000 }, now);
+    const mine = new Session({ id, task: request.task, requester: request.requester, ...(conversation ? { conversation } : {}), until: now + minutes * 60_000 }, now);
+    session = mine;
     grantInUse = standing;
-    for (const tab of handed) session.tabs.add(tab);
+    for (const tab of handed) mine.tabs.add(tab);
     if (there?.id !== undefined) {
       beside = there.id;
-      session.tabs.add(there.id);
+      mine.tabs.add(there.id);
     }
     clearInterval(ticker);
     let beat = 0;
@@ -831,7 +835,10 @@ async function begin(params: Record<string, unknown>, origin: string): Promise<R
     if (!asks) chime("start");
     await keepSession({ id, kos: origin, tabs: [], ...(conversation ? { conversation } : {}) });
     await badge();
-    return { granted: true, until: session.info.until, ...(alone ? { auto: { site: alone } } : {}) };
+    // Ended as it was being kept: by the pause, said as that, or the owner's Stop.
+    refusePaused();
+    if (session !== mine) return { granted: false, reason: "withdrawn" };
+    return { granted: true, until: mine.info.until, ...(alone ? { auto: { site: alone } } : {}) };
   } finally {
     if (!session) {
       owner = undefined;
@@ -1053,6 +1060,11 @@ function attach(tab: number): Promise<void> {
 
 async function attachNow(tab: number): Promise<void> {
   await chrome.debugger.attach({ tabId: tab }, "1.3");
+  // The session gone, or the tab taken back, while the debugger went on: nothing else would take it off.
+  if (!session?.tabs.has(tab)) {
+    await chrome.debugger.detach({ tabId: tab }).catch(() => undefined);
+    throw new CallError("no_session", "no session is live in this Chrome");
+  }
   attached.add(tab);
   if (lastSession && !lastSession.ended) await keepSession({ ...lastSession, tabs: [...attached] });
   const t = await chrome.tabs.get(tab).catch(() => undefined);
@@ -1207,8 +1219,9 @@ async function secretPicture(params: Record<string, unknown>, origin: string): P
   await attach(tab);
   stillIn(s, tab);
   const shot = await picture(tab, params, masks);
-  // As a lone picture is: a page that went to a hidden site meanwhile gives KOS nothing of it.
+  // As a lone picture is: a page that went to a hidden site meanwhile gives KOS nothing of it, nor a session that has gone.
   await refuseHidden(tab);
+  stillIn(s, tab);
   return shot;
 }
 
@@ -1242,6 +1255,7 @@ async function tabOrigins(params: Record<string, unknown>, origin: string): Prom
   await attach(tab);
   stillIn(s, tab);
   const map = await tabMap(reachOf(tab)).catch(() => undefined);
+  stillIn(s, tab);
   if (!map) throw new CallError("cdp", "the tab's frames could not be read");
   return { origins: [...new Set([...map.frames.values()].map((f) => f.origin).filter((o) => /^https?:\/\//.test(o) && !offLimits(o)))] };
 }
@@ -1303,6 +1317,8 @@ async function relayOne(s: Session, tab: number, method: string, args: Record<st
   if (frame !== undefined && handFrames.sessionOf(tab, frame) !== sessionId) throw new CallError("cdp", "that frame is not one KOS reaches: it is gone, on a site you hid, or a challenge's");
   // An element focused to type in, or scrolled to: the cursor to its middle, now that it is in view, before KOS's next command.
   if (aim && "node" in aim) await pointAtNode(tab, aim.node, aim.how);
+  // Nor anything once the session has ended or the tab was taken back: Stop and the pause hold for what was already on its way.
+  stillIn(s, tab);
   if (method === "Page.getNavigationHistory") return withoutHidden(answer);
   // What the browser says a field holds stays here: its own shadow roots, and the tree's value of a field a secret is in.
   return hiddenValues(method, withoutFieldText(method, answer), heldOn(tab), frame ?? "");
@@ -1700,7 +1716,7 @@ async function stopByOwner(): Promise<void> {
   const chat = session?.info.conversation;
   if (chat) tell("chat.stop", { chat });
   // Ended without waiting on storage, which may be slow or full.
-  await Promise.all([end("owner"), saveStops()]);
+  await Promise.all([end("owner"), best("the Stop", saveStops())]);
 }
 
 chrome.debugger.onEvent.addListener((source, method, params) => {
@@ -2188,7 +2204,9 @@ async function fromPanel(panel: Panel, message: Record<string, unknown>): Promis
       const heardAt = Array.isArray(message["heardAt"]) ? message["heardAt"] : undefined;
       const now = Date.now();
       const spoken = message["voice"] === true ? { voice: true, ...(during ? { duringSession: true } : {}), ...(heardAt ? { heardAgo: heardAt.map((at) => Math.max(0, now - Number(at))) } : {}) } : {};
-      link.event("chat.send", { text, ...named, ...(where ? { beside: where } : {}), ...(quoted ? { quote: { text: quoted, from: url } } : {}), ...spoken });
+      // Paused here, the words go alone: KOS is not told of the page in front, nor what is selected on it, until the owner ends it.
+      const page = pausedHere ? {} : { ...(where ? { beside: where } : {}), ...(quoted ? { quote: { text: quoted, from: url } } : {}) };
+      link.event("chat.send", { text, ...named, ...page, ...spoken });
       // Heard hands-free while the owner's hand holds the session: the words went, and the pause stays theirs to end.
       if (message["voice"] === true && message["hand"] !== true && worksFor(panel) && session!.paused && !voiceHold.holding) panel.port.postMessage({ type: "chat.held" });
       return;

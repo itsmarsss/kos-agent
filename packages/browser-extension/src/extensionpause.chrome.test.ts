@@ -217,6 +217,129 @@ describe.skipIf(!READY)("KOS paused in this Chrome", () => {
     expect(events.some((e) => e.name === "chat.send")).toBe(false);
   }, 40_000);
 
+  it("sends what the owner types with no word of the page beside it, neither its address nor what is selected there", async () => {
+    const panel = await chatting();
+    const page = await openPage(`${site}/beside`);
+    await front(page);
+    // Allowed to read pages, and words selected on this one: as the page's own script tells the worker.
+    const worker = await workerSession();
+    await devtools.evaluate(worker, "void ((chrome.permissions.contains = async () => true), chrome.permissions.onAdded.dispatch({}))");
+    const tab = await tabId("/beside");
+    const select = async (): Promise<void> => {
+      await devtools.evaluate(worker, `void chrome.runtime.onMessage.dispatch({ type: "selection", text: "Trail closed" }, { id: chrome.runtime.id, frameId: 0, url: ${JSON.stringify(`${site}/beside`)}, tab: { id: ${tab}, url: ${JSON.stringify(`${site}/beside`)}, active: true, windowId: (${JSON.stringify(await devtools.evaluate(popup, "chrome.windows.getCurrent().then((w) => w.id)"))}) } }, () => undefined)`);
+    };
+    const typed = async (words: string): Promise<Record<string, unknown>> => {
+      await devtools.evaluate(panel, `(() => { const box = document.querySelector('.composer textarea'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(box, ${JSON.stringify(words)}); box.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+      await until(() => false, 150);
+      await devtools.evaluate(panel, "document.querySelector('.composer textarea').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))");
+      await until(() => events.some((e) => e.name === "chat.send" && e.data["text"] === words));
+      return events.find((e) => e.name === "chat.send" && e.data["text"] === words)!.data;
+    };
+    await select();
+    await sees(panel, "!!document.querySelector('.composer-quote')");
+    await paused(true);
+    // What will go is what the panel shows: no selection over the box.
+    await sees(panel, "!document.querySelector('.composer-quote')");
+    const quiet = await typed("is it open?");
+    expect(quiet["beside"]).toBeUndefined();
+    expect(quiet["quote"]).toBeUndefined();
+    await paused(false);
+    await sees(panel, "!!document.querySelector('.composer-quote')");
+    expect(await typed("and now?")).toMatchObject({ beside: { kind: "page", url: `${site}/beside` }, quote: { text: "Trail closed" } });
+  }, 40_000);
+
+  it("never opens the microphone at a press, and says why", async () => {
+    await says({ type: "settings", patch: { chromeSpeech: true } });
+    const panel = await chatting();
+    await devtools.evaluate(panel, `void ((window.__started = 0), (window.webkitSpeechRecognition = class { start() { __started++; } stop() { this.onend?.(); } abort() {} }), (navigator.permissions.query = async () => ({ state: "granted" })))`);
+    for (const transcribe of [true, false]) {
+      expect(await call("chat.voice", { transcribe })).toMatchObject({ ok: true });
+      await until(() => false, 250);
+    }
+    await paused(true);
+    await sees(panel, "!!document.querySelector('.panel-paused') && !!document.querySelector('.composer-right > .send[data-main]')");
+    await until(() => false, 300);
+    await devtools.evaluate(panel, "document.querySelector('.composer-right > .send[data-main]').click()");
+    await until(() => false, 500);
+    expect(await devtools.evaluate(panel, "__started")).toBe(0);
+    expect(await badge()).toBe("II");
+    await sees(panel, "document.querySelector('.composer').innerText.includes('Paused in this Chrome') || document.querySelector('.composer textarea').placeholder.includes('Paused in this Chrome')");
+    await paused(false);
+    await until(() => false, 300);
+    await devtools.evaluate(panel, "document.querySelector('.composer-right > .send[data-main]').click()");
+    await sees(panel, "__started > 0");
+  }, 40_000);
+
+  /** Chrome's own call done, its answer held back from the worker until the test lets it go. */
+  const answered = async (what: string, when = "true"): Promise<{ waited: () => Promise<void>; letGo: () => Promise<unknown> }> => {
+    const worker = await workerSession();
+    const at = what.lastIndexOf(".");
+    await devtools.evaluate(worker, `void (() => { const on = ${what.slice(0, at)}, name = ${JSON.stringify(what.slice(at + 1))}, real = on[name].bind(on); globalThis.__held = { waiting: 0 }; const gate = new Promise((r) => (globalThis.__held.letGo = r)); on[name] = async (...a) => { const r = await real(...a); if (${when}) { globalThis.__held.waiting++; await gate; } return r; }; })()`);
+    return { waited: () => sees(worker, "globalThis.__held.waiting > 0"), letGo: () => devtools.evaluate(worker, "void globalThis.__held.letGo()") };
+  };
+  const given = async (): Promise<number> => {
+    await openPage(`${site}/beside`);
+    const tab = await tabId("/beside");
+    await says({ type: "askFirst", id: "dev_test", on: false });
+    await says({ type: "hand", tab, give: true });
+    return tab;
+  };
+
+  it("gives KOS nothing a command brought back after it, a picture or the page's words, and leaves no debugger on the tab", async () => {
+    const tab = await given();
+    expect(await begin("r1")).toMatchObject({ result: { granted: true } });
+    const send = (session: string, method: string, params: Record<string, unknown> = {}): Promise<Record<string, unknown>> => call("cdp.send", { session, tab: String(tab), method, params });
+    expect(await send("r1", "Page.getLayoutMetrics")).toMatchObject({ ok: true });
+    const held = await answered("chrome.debugger.sendCommand", "a[1] === 'Accessibility.getFullAXTree'");
+    const late = send("r1", "Accessibility.getFullAXTree", { depth: 1 });
+    await held.waited();
+    await paused(true);
+    await held.letGo();
+    expect((await late)["error"]).toMatchObject({ code: "no_session" });
+    await paused(false);
+
+    // A tab whose debugger was still going on as the session went.
+    expect(await begin("r2")).toMatchObject({ result: { granted: true } });
+    const going = await answered("chrome.debugger.attach");
+    // Counted by the extension's own calls: Chrome's word for the tab is true while this test's DevTools is on it.
+    const worker = await workerSession();
+    await devtools.evaluate(worker, "void ((globalThis.__off = []), (() => { const real = chrome.debugger.detach.bind(chrome.debugger); chrome.debugger.detach = (t) => (globalThis.__off.push(t.tabId), real(t)); })())");
+    const origins = call("tab.origins", { session: "r2", tab: String(tab) });
+    await going.waited();
+    await paused(true);
+    await going.letGo();
+    expect((await origins)["error"]).toMatchObject({ code: "no_session" });
+    expect(await devtools.evaluate(worker, "globalThis.__off")).toEqual([tab]);
+  }, 40_000);
+
+  it("ends a session whose start it catches, and is said to KOS as that", async () => {
+    await given();
+    const worker = await workerSession();
+    await devtools.evaluate(worker, "void (() => { const s = chrome.storage.session, real = s.set.bind(s); globalThis.__waits = 0; const gate = new Promise((r) => (globalThis.__go = r)); s.set = (v) => ('session' in v || Object.values(v).some((x) => x?.id === 'b1') ? (globalThis.__waits++, gate.then(() => real(v))) : real(v)); })()");
+    const started = begin("b1");
+    await sees(worker, "globalThis.__waits > 0");
+    const pressed = says({ type: "pauseHere", on: true });
+    await until(() => false, 300);
+    await devtools.evaluate(worker, "void globalThis.__go()");
+    expect(await pressed).toMatchObject({ ok: true, value: { pausedHere: true, session: null } });
+    expect((await started)["error"]).toEqual(REFUSED);
+  }, 40_000);
+
+  it("ends the session, says so on the icon and lets the next start, where Chrome keeps nothing for the session", async () => {
+    await given();
+    expect(await begin("k1", { conversation: "trips" })).toMatchObject({ result: { granted: true } });
+    const worker = await workerSession();
+    await devtools.evaluate(worker, "void ['set', 'remove'].forEach((k) => (chrome.storage.session[k] = async () => { throw new Error('no room'); }))");
+    // The pause itself is kept in the profile, so it is no failure to say.
+    expect(await says({ type: "pauseHere", on: true })).toMatchObject({ ok: true, value: { pausedHere: true, session: null } });
+    expect(await badge()).toBe("II");
+    await until(() => events.some((e) => e.name === "session.ended"));
+    await paused(false);
+    expect(await begin("k2")).toMatchObject({ result: { granted: true } });
+    expect(await says({ type: "stop" })).toMatchObject({ ok: true, value: { session: null } });
+    expect(await badge()).toBe("");
+  }, 40_000);
+
   it("outlasts the worker, reads what it cannot read as on, and stays on when ending it cannot be kept", async () => {
     await says({ type: "askFirst", id: "dev_test", on: false });
     await paused(true);

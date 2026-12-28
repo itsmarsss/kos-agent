@@ -10,7 +10,7 @@ import { pictureSrc, showable, type Pictured } from "./frames.js";
 import { GivenBack } from "./givenback.js";
 import { chatLink, cureOf, linkWords } from "./linkwords.js";
 import { lapsed } from "./waiting.js";
-import { canRecord, KosRecognizer, micRecording, voiceSource, type Recorded } from "./recognizers.js";
+import { canRecord, KosRecognizer, micRecording, shutRecognizer, voiceSource, type Recorded } from "./recognizers.js";
 import { isHidden, PAUSED_NOT_SENT } from "./settings.js";
 import { ask, minutesLeft, minutesWords } from "./pages.js";
 import { SameCode } from "./samecode.js";
@@ -661,14 +661,12 @@ function Panel(): ReactElement {
     if (agreed.current && !chromeSpeech) setWithdrawn((n) => n + 1);
     agreed.current = chromeSpeech;
   }, [chromeSpeech]);
-  // Paused in this Chrome, nothing goes on listening: what was being heard is dropped with the recognizer it had.
+  // Paused in this Chrome, nothing listens: what was being heard is dropped with the recognizer it had, and a press opens no microphone.
   const pausedHere = state?.pausedHere === true;
-  useEffect(() => {
-    if (pausedHere) setWithdrawn((n) => n + 1);
-  }, [pausedHere]);
   const engine = browserSpeech();
   const source = voiceSource({ chromeSpeech, chromeHas: engine !== undefined, kosRoute: hears, recorder: canRecord() });
   const recognizer = useMemo((): Recognizer | undefined => {
+    if (source && pausedHere) return shutRecognizer(PAUSED_HERE);
     if (source === "kos") return new KosRecognizer(micRecording, transcribe);
     if (!source || !engine) return undefined;
     return new BrowserRecognizer(engine, navigator.language, {
@@ -678,7 +676,7 @@ function Panel(): ReactElement {
         void chrome.runtime.sendMessage({ type: "settings", patch: { chromeSpeech: true } });
       },
     });
-  }, [source, engine, transcribe, withdrawn]);
+  }, [source, engine, transcribe, withdrawn, pausedHere]);
   /** What the owner is waited on for: the asks in the thread, or one shown somewhere else. */
   const waiting = Math.max(chat.asks.length + (chat.consent ? 1 : 0) + reads.length, chat.waiting ? 1 : 0);
   const pausedLine = pausedHere && online && !silent;
@@ -754,7 +752,8 @@ function Panel(): ReactElement {
             chooseModel={(model) => say({ type: "model", model })}
             mode={chat.mode}
             setMode={(mode) => say({ type: "mode", ...mode, ...forChat() })}
-            selection={selection}
+            // Nothing of the page goes while paused, so the box shows none going.
+            selection={pausedHere ? NO_QUOTE : selection}
             mentions={mentions}
             askMentions={(q) => say({ type: "mentions", q })}
             recognizer={recognizer}
