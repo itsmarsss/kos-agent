@@ -557,6 +557,12 @@ export class DevicePanel implements ChannelAdapter {
       // A wait on the owner, or words the running turn took in: true until the chat moves on.
       complete: async (reply, how) => {
         over();
+        // Answered, and not run (the kill switch is on): the words are the owner's again, and that with why is all there is to say.
+        const had = msg.id === undefined ? undefined : this.standingOf(device, msg.id);
+        if (had?.standing === "notrun") {
+          await this.showFor(ended(), device);
+          return this.stand(device, { [msg.id!]: had });
+        }
         const to = reply.conversationId ?? this.deps.current()?.id;
         const moved = command && to !== undefined && to !== from;
         if (moved) {

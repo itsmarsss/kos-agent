@@ -1682,6 +1682,17 @@ describe("messages by their ids", () => {
     expect(ids(two, "chat.standing").at(-1)).toEqual({ asked: [A], standings: { [A]: { standing: "waiting" } } });
   });
 
+  it("says of words the kill switch kept from running that they are the owner's again, not that they were answered", async () => {
+    const { panel, pair, setChat } = setup({ standing: () => ({ standing: "notrun", why: "KOS is halted." }) });
+    const chrome = pair();
+    setChat({ id: "chrome:owner", title: "Chrome" }, []);
+    const presence = await panel.acknowledge({ channel: "chrome", senderId: chrome.id, id: A, text: "hi" });
+    await presence.complete({ text: "KOS is halted. Use the dashboard to resume." });
+    await flush();
+    expect(ids(chrome, "chat.standing")).toEqual([{ asked: [A], standings: { [A]: { standing: "notrun", why: "KOS is halted." } } }]);
+    expect(ids(chrome, "chat.show").at(-1)!["notice"]).toBeUndefined();
+  });
+
   it("tells a turn on the words of the device that sent them by id, two of the same text apart", async () => {
     const { panel, pair, setChat } = setup();
     const [one, two] = [pair(), pair()];

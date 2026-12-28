@@ -689,6 +689,12 @@ describe("handleApiRequest", () => {
     expect(kernel.dashboardTheme()).toEqual({ mode: "system" });
   });
 
+  it("says which KOS it is, the same each time it is asked", async () => {
+    const id = async (): Promise<unknown> => ((await handleApiRequest(kernel, { method: "GET", path: "/api/status" })).body as { id: string }).id;
+    const first = await id();
+    expect([typeof first, await id()]).toEqual(["string", first]);
+  });
+
   it("keeps the palette a dashboard last reported however long none reports, until one reports another", async () => {
     vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
     try {
