@@ -30,13 +30,15 @@ struct RenderTests {
   }
 
   /// Draws the view once, in one phone and theme.
-  func draw<V: View>(_ name: String, phone: (name: String, size: CGSize), theme: String, landscape: Bool = false, homeBar: Bool = true, _ view: @escaping () -> V) throws {
+  func draw<V: View>(_ name: String, phone: (name: String, size: CGSize), theme: String, landscape: Bool = false, homeBar: Bool = true, settles: Bool = false, _ view: @escaping () -> V) throws {
     let host = NSHostingView(rootView: PhoneFrame(size: phone.size, landscape: landscape, homeBar: homeBar) { view() })
     host.frame = CGRect(origin: .zero, size: phone.size)
     let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
     window.appearance = NSAppearance(named: theme == "dark" ? .darkAqua : .aqua)
     window.contentView = host
     host.layoutSubtreeIfNeeded()
+    // What stands by where the page's rows are drawn is placed once they are.
+    if settles { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
     if let dir = ProcessInfo.processInfo.environment["KOS_SNAPSHOT_DIR"] {
       let rep = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
       host.cacheDisplay(in: host.bounds, to: rep)
@@ -99,16 +101,6 @@ struct RenderTests {
     for theme in ["dark", "light"] {
       try draw("tabs-home-button", phone: ("375", CGSize(width: 375, height: 667)), theme: theme, homeBar: false) { Tabbed(badges: [.inbox: 2]) { ChatScreen(phone: phone) } }
     }
-  }
-
-  /// What the owner did, said under the head: the chat's name and New chat stay in reach.
-  @Test func aToastUnderTheHead() throws {
-    #expect(NSHostingView(rootView: PageHead(title: "Inbox")).fittingSize.height + 1 < ToastLine.top)
-    let phone = Phone.preview()
-    conversation(phone)
-    #expect(NSHostingView(rootView: ChatHeadBar(phone.chat, open: false, chats: {}, waiting: {}) { EmptyView() }).fittingSize.height + 1 < ToastLine.top)
-    phone.board.toasts.say(.init("Couldn't approve email.send. KOS didn't answer in time. Try again.", tone: .warn))
-    try render("toast", only: ["390"]) { Tabbed { ChatScreen(phone: phone).overlay(alignment: .top) { ToastLine(toasts: phone.board.toasts) } } }
   }
 
   @Test func pairingFilledWithAnError() async throws {

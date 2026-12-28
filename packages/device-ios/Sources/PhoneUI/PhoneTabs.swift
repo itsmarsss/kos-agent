@@ -76,7 +76,6 @@ extension EnvironmentValues {
 struct PhoneHome: View {
   @ObservedObject var phone: Phone
   @ObservedObject private var glance: GlanceModel
-  @ObservedObject private var toasts: Toasts
   @ObservedObject private var inbox: InboxModel
   @ObservedObject private var voice: VoiceModel
   @State private var tab: PhoneTab
@@ -87,7 +86,6 @@ struct PhoneHome: View {
   init(phone: Phone, tab: PhoneTab = .chat) {
     self.phone = phone
     glance = phone.glance
-    toasts = phone.board.toasts
     inbox = phone.board.inbox
     voice = phone.voice
     // Opened by a tap on an ask's notification: the Inbox, which opens it.
@@ -114,10 +112,10 @@ struct PhoneHome: View {
           }
         }
       }
-      .overlay(alignment: .top) { ToastLine(toasts: toasts) }
     }
     .background(Theme.bg.ignoresSafeArea())
     .environment(\.showTab, pick)
+    .environment(\.toasts, phone.board.toasts)
     // Listening asked for from outside (Ask KOS) shows the chat it is for.
     .onChange(of: voice.active) { _, on in if on, tab != .chat { pick(.chat) } }
     .onChange(of: inbox.revealing) { _, id in if id != nil, tab != .inbox { pick(.inbox) } }
@@ -268,28 +266,5 @@ struct TabBar: View {
     .padding(.horizontal, 4)
     .background(Theme.bg.ignoresSafeArea(edges: .bottom))
     .overlay(alignment: .top) { Hairline() }
-  }
-}
-
-/// What the owner did on a page, said for a moment under the page's head, whose name and buttons stay in reach, and clear
-/// of the tabs and the composer: a run started, a restore done, a decision that did not go. The kit's `ToastCard`.
-struct ToastLine: View {
-  @ObservedObject var toasts: Toasts
-  @Environment(\.accessibilityReduceMotion) private var still
-
-  /// The head of every page is as tall as the chat's, a hairline under it.
-  static let top: CGFloat = ChatHead.Look.height + 1 + 8
-
-  var body: some View {
-    ZStack {
-      if let toast = toasts.shown {
-        ToastCard(toast.words, variant: toast.tone == .done ? .success : .error) { toasts.dismiss() }
-          .padding(.horizontal, 12)
-          .padding(.top, Self.top)
-          .transition(.offset(y: -8).combined(with: .opacity))
-          .accessibilityAddTraits(.updatesFrequently)
-      }
-    }
-    .animation(still ? nil : Theme.spring, value: toasts.shown)
   }
 }

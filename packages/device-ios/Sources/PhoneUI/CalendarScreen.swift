@@ -113,6 +113,7 @@ struct CalendarScreen: View {
     .padding(.trailing, 4)
     .frame(height: 52)
     .overlay(alignment: .bottom) { Hairline() }
+    .headsPage()
   }
 
   /// The month's grid, and the picked day's items under it.
