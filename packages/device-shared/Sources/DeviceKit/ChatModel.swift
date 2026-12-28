@@ -280,13 +280,9 @@ public final class ChatModel: ObservableObject {
       self.words = words
     }
 
-    /// The step an ask held left with no yes: the one it names, or else the only one there is.
-    mutating func undo(_ ask: Ask, _ how: TurnStep.End) -> Bool {
-      let open = steps.indices.filter { steps[$0].state != .over }
-      let named = open.filter { steps[$0].summary == ask.title || steps[$0].summary == ask.summary }
-      guard let at = named.last { steps[$0].state == .held } ?? named.last ?? open.last(where: { steps[$0].state == .held }) ?? (open.count == 1 ? open[0] : nil) else { return false }
-      steps[at].undo(how)
-      return true
+    /// Ends the step an ask was for, the ask gone with no yes.
+    mutating func undo(_ ask: Ask, _ how: TurnStep.End) {
+      if let at = TurnSteps.undone(steps, asked: ask.summary ?? ask.title ?? "", as: how) { steps[at].undo(how) }
     }
   }
 
@@ -1571,7 +1567,7 @@ public final class ChatModel: ObservableObject {
   /// The step an ask held is over, though an older KOS never says so of its line.
   private func undo(_ ask: Ask, _ how: TurnStep.End) {
     guard ask.chat == nil || ask.chat == conversation else { return }
-    for at in stories.indices.reversed() where stories[at].undo(ask, how) { return }
+    if let at = stories.indices.last { stories[at].undo(ask, how) }
   }
 
   public func chats(_ list: [Pick]) {

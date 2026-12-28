@@ -219,7 +219,7 @@ struct TabBar: View {
   let pick: (PhoneTab) -> Void
 
   /// What is kept under the bar where there is a home bar: that is drawn 5 high, 8 over the glass's edge, so its top is
-  /// at 13, and the bar and all of a tab's press end 5 over it. The names, centred in the bar, end 8 to 9 over it.
+  /// at 13, and all of a tab's press ends 5 over it. The names, centred in the bar, end 10 over it.
   static let clear: CGFloat = 18
 
   /// The room under the bar, of the `inset` the system keeps: 34 upright and 21 on its side with a home bar, none on a phone with a home button.

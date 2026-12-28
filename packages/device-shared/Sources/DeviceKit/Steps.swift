@@ -64,7 +64,7 @@ struct Steps: View {
   /// What is muted or in the accent takes the chip's own colour.
   private func words(_ chip: TurnSteps.Chip) -> Text {
     chip.parts.dropFirst().reduce(Text(chip.parts.first?.text ?? "")) { said, part in
-      said + Text(" · ") + Text(part.text).foregroundStyle(part.tone == .danger ? Theme.danger : Theme.text)
+      said + Text(" · ") + Text(part.text).foregroundStyle(part.tone.color)
     }
   }
 
@@ -74,6 +74,17 @@ struct Steps: View {
         if at > 0 { Hairline() }
         StepRow(step: step, runs: live && step.state == .running, finger: finger, out: out)
       }
+    }
+  }
+}
+
+extension TurnSteps.Tone {
+  fileprivate var color: Color {
+    switch self {
+    case .accent: Theme.accent
+    case .muted: Theme.muted
+    case .danger: Theme.danger
+    case .text: Theme.text
     }
   }
 }
@@ -100,7 +111,7 @@ private struct StepRow: View {
         } else if let time = step.time {
           Text(time)
         }
-        if let end = step.end { Text(end.word).foregroundStyle(end == .failed ? Theme.danger : Theme.text) }
+        if let end = step.end { Text(end.word).foregroundStyle(end.tone.color) }
       }
       .font(.kos(finger ? .dense : .detail).monospacedDigit())
       .fixedSize()

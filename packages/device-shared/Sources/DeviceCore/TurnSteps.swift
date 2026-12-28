@@ -16,6 +16,9 @@ public struct TurnStep: Equatable, Sendable {
       }
     }
 
+    /// The word's colour, on the chip and on its row alike.
+    public var tone: TurnSteps.Tone { self == .failed ? .danger : .text }
+
     /// A kept step's end as KOS sent it: from an older KOS only that it failed, and from a newer one a word this does not know, which is not a step that simply ran.
     public init?(kept end: String?, failed: Bool?) {
       if let end { self = Self(rawValue: end) ?? .notRun } else if failed == true { self = .failed } else { return nil }
@@ -117,9 +120,19 @@ public enum TurnSteps {
     let ends = TurnStep.End.allCases.compactMap { end -> Part? in
       let n = shown.filter { $0.end == end }.count
       guard n > 0 else { return nil }
-      return Part(text: shown.count == 1 ? end.word : "\(n) \(end.word.lowercased())", tone: end == .failed ? .danger : .text)
+      return Part(text: shown.count == 1 ? end.word : "\(n) \(end.word.lowercased())", tone: end.tone)
     }
     return Chip(lit: false, parts: [Part(text: count, tone: .muted)] + ends)
+  }
+
+  /// The step of a running story that `asked` was for, its ask gone with no yes: the first at work by its words, else the
+  /// only one at work. Nil when that is not known, or KOS has ended it so itself.
+  public static func undone(_ steps: [TurnStep], asked: String, as how: TurnStep.End) -> Int? {
+    let words = { (said: String) in said.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
+    let its = steps.indices.filter { words(steps[$0].summary) == words(asked) }
+    if its.contains(where: { steps[$0].end == how && !steps[$0].undone }) { return nil }
+    let atWork = steps.indices.filter { steps[$0].state != .over }
+    return its.first(where: atWork.contains) ?? (atWork.count == 1 ? atWork[0] : nil)
   }
 
   /// What the running turn's foot says: never the step, which the chip says, nor an ask its card says; nil draws no foot.

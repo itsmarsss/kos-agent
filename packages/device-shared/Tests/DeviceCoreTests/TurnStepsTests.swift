@@ -37,16 +37,22 @@ struct TurnStepsTests {
       let end, time: String?
       let running, held: Bool
     }
+    struct Undone: Decodable {
+      let story: [String]
+      let asked, `as`: String
+      let ends: [String?]
+    }
     struct Foot: Decodable {
       let step, words, waiting, card: Bool
       let says: String?
     }
-    let words: [String: String]
+    let words, tones: [String: String]
     let look: Look
     let chip: [Chip]
     let times: [Time]
     let kept: [Kept]
     let lines: [Line]
+    let undone: [Undone]
     let foot: [Foot]
   }
 
@@ -60,6 +66,7 @@ struct TurnStepsTests {
   func wordsAndLook() throws {
     let table = try Self.table()
     #expect(table.words == Dictionary(uniqueKeysWithValues: TurnStep.End.allCases.map { ($0.rawValue, $0.word) }))
+    #expect(table.tones == Dictionary(uniqueKeysWithValues: TurnStep.End.allCases.map { ($0.rawValue, $0.tone.rawValue) }))
     #expect([table.look.tap, table.look.gap, table.look.row.read] == [TurnSteps.Look.tap, TurnSteps.Look.gap, TurnSteps.Look.row])
   }
 
@@ -94,6 +101,16 @@ struct TurnStepsTests {
       // At work it counts on from what its line had counted.
       step.since = now.addingTimeInterval(-step.soFar)
       #expect((step.state == .running ? step.running(at: now) : step.time) == row.time, "\(row)")
+    }
+  }
+
+  @Test("an ask gone with no yes ends the step the table says, and no other")
+  func undone() throws {
+    for row in try Self.table().undone {
+      var steps = row.story.map(TurnSteps.read(line:))
+      let how = try #require(TurnStep.End(rawValue: row.as))
+      if let at = TurnSteps.undone(steps, asked: row.asked, as: how) { steps[at].undo(how) }
+      #expect(steps.map { $0.end?.rawValue } == row.ends, "\(row)")
     }
   }
 
