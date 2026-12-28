@@ -39,7 +39,7 @@ import { browserLabel, overHttps, sessionCookie, sessionCookiesOf, type BrowserS
 import { signUrl, signedUrlValid, signingTtl } from "./signedurl.js";
 import { MAINTENANCE } from "./caretaker.js";
 import { HOST_KEYS } from "../channels/hostkeys.js";
-import { BindingGoneError, StoppedUnreadError } from "../channels/types.js";
+import { BindingGoneError, RefusedError, StoppedUnreadError } from "../channels/types.js";
 import {
   BEHAVIOUR_DEFAULTS,
   BEHAVIOUR_KEY,
@@ -85,7 +85,7 @@ import { applyResolution, describeReview } from "../memory/resolve.js";
 import type { ReviewItem } from "../memory/review.js";
 import { parseFaceLook, ROLE_NAME, type Role, type RoleRecord } from "../agents/roles.js";
 import type { BlobJob } from "../tools/agents.js";
-import { saidText, type ModelMessage } from "../models/types.js";
+import { saidText, type MessageOrigin, type ModelMessage } from "../models/types.js";
 import { mayRead, oddGrantTags } from "../memory/callers.js";
 import { FORGET_HOLD_MS, GLOBAL_SCOPE, normalizeKey, RenameError, TAG_LONGEST, TAGS_MOST, tagOk, callerScope, type Fact } from "../memory/facts.js";
 import { MODULES_KEY, parseModuleSettings, pinModule, readWorkspaceModules, repinModule, runnableModules, withModuleEnabled, type ModulePin } from "../modules/workspace.js";
@@ -722,6 +722,18 @@ function withKeptPaths(kernel: Kernel, conversationId: string, events: ChatEvent
         }
       : e,
   );
+}
+
+/** What waits in a chat, as a page draws it. `own`: the owner can take it back to their box. */
+function waitingIn(kernel: Kernel, chat: string): { id: number; text: string; attachments: { name: string }[]; origin?: MessageOrigin; mid?: string; own?: true }[] {
+  return kernel.pending.forConversation(chat).map((m) => ({
+    id: m.id,
+    text: m.text,
+    attachments: m.attachments.map((a) => ({ name: a.name })),
+    ...(m.origin ? { origin: m.origin } : {}),
+    ...(m.flags?.mid ? { mid: m.flags.mid } : {}),
+    ...(kernel.isOwnersWait(m) ? { own: true as const } : {}),
+  }));
 }
 
 /** A channel on the server as a thing to name: with whose home it is, in words, and where it opens. */
@@ -2861,6 +2873,21 @@ export async function handleApiRequest(
     return ok({ retention: kernel.sessions.retention() });
   }
 
+  // A waiting message of the owner's goes back to their box, and does not run.
+  if (method === "POST" && path === "/api/pending/take") {
+    const id = Number(body.id);
+    const chat = typeof body.conversationId === "string" ? body.conversationId : "";
+    if (!Number.isInteger(id) || !chat) return { status: 400, body: { error: "id and conversationId required" } };
+    try {
+      const taken = kernel.takeWaiting(chat, id, FILES_BODY_MAX);
+      if (!taken) return { status: 409, body: { error: "that message has already started running" } };
+      return ok({ ...taken, pending: waitingIn(kernel, chat) });
+    } catch (err) {
+      if (!(err instanceof RefusedError)) throw err;
+      return { status: 409, body: { error: err.message } };
+    }
+  }
+
   if (method === "POST" && path === "/api/pending/edit") {
     const id = Number(body.id);
     const text = typeof body.text === "string" ? body.text.trim() : "";
@@ -3485,6 +3512,7 @@ export async function handleApiRequest(
           ...(typeof body.forkTitle === "string" ? { forkTitle: body.forkTitle } : {}),
           ...(body.cut === true ? { cut: true } : {}),
           ...seenAs(body),
+          ...heardIn(kernel, body),
         }),
       );
     } catch (err) {
@@ -3614,13 +3642,7 @@ export async function handleApiRequest(
       ownerAbove,
       // Sent but not yet run. Shown after the transcript because that is where
       // they will land, and separately because they have not happened yet.
-      pending: kernel.pending.forConversation(id).map((m) => ({
-        id: m.id,
-        text: m.text,
-        attachments: m.attachments.map((a) => ({ name: a.name })),
-        ...(m.origin ? { origin: m.origin } : {}),
-        ...(m.flags?.mid ? { mid: m.flags.mid } : {}),
-      })),
+      pending: waitingIn(kernel, id),
     });
   }
 

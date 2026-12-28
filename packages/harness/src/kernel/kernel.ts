@@ -221,7 +221,7 @@ import { heardMessage, OVERHEARD_BLOCK, OVERHEARD_SHORT, withoutHeard, type Hear
 import { replyLine } from "./voice.js";
 import { noOwnBrowserNote, pairedNote } from "./where.js";
 import { keepFile, readFile as readWorkspaceFile } from "./files.js";
-import { ASK, MODE_WORDS, UNCHANGED, liveMode, modeLabel, bodyHexOf, channelNamesIn, drawingOf, faceSvg, fileRef, pathsIn, isDrawnTheme, isThemeMode, KOS_SEED, lookOf, summarizeAction, tokenRule, type ArtifactEdit, type ChatMode, type DashboardTheme, type DrawnTheme, type FaceDrawing, type FaceSpec, type ActionHome, type FileHome, type HtmlPage, type TaintSource, type ThemeMode, taintLine, type BrowsingGrant, effectivePick, isModelId, parseModelPick, type EngineChoice, type ModelPick, type HadMessage, type OwnerLine } from "@kos/shared";
+import { ASK, MODE_WORDS, UNCHANGED, liveMode, modeLabel, bodyHexOf, channelNamesIn, drawingOf, faceSvg, fileRef, pathsIn, isDrawnTheme, isThemeMode, KOS_SEED, lookOf, summarizeAction, tokenRule, type ArtifactEdit, type ChatMode, type DashboardTheme, type DrawnTheme, type FaceDrawing, type FaceSpec, type ActionHome, type FileHome, type HtmlPage, type TaintSource, type ThemeMode, taintLine, type BrowsingGrant, effectivePick, isModelId, parseModelPick, type EngineChoice, type ModelPick, type HadMessage, type OwnerLine, ownWords } from "@kos/shared";
 import { facePng } from "../files/facepng.js";
 import { assertFits, attachmentBlocks, readAttachments, type Attachment, type KeptFile } from "./attachments.js";
 import { type Profile } from "./profile.js";
@@ -611,6 +611,9 @@ export interface RewindOptions extends Omit<OwnerLine, "index"> {
   owner?: boolean;
   /** Drop from there and ask nothing again (an undone turn's words). */
   cut?: boolean;
+  /** A microphone heard the new words, and over a device at work, as handleMessage takes it. */
+  spoken?: boolean;
+  duringSession?: boolean;
   /** The door it came through now, as handleMessage takes it; a copy is then that surface's. */
   sent?: SentFrom;
 }
@@ -1511,11 +1514,9 @@ export class Kernel {
       // One that knows its path was kept when it first came, and is replayed
       // as it was made for the model: kept again, a HEIC sent as a JPEG would
       // land beside the photo as a copy of it.
-      const fresh = this.keepAttachments(sessionId, opts.attachments.filter((a) => !a.path));
       // Each attachment learns where it was kept, so the transcript can open
       // the file itself rather than the words it was read as.
-      const paths = new Map(fresh.map((k) => [k.name, k.path]));
-      const attachments = opts.attachments.map((a) => (!a.path && paths.has(a.name) ? { ...a, path: paths.get(a.name)! } : a));
+      const attachments = opts.attachments.map((a) => (a.path ? a : this.keepAttachment(sessionId, a)));
       const kept = attachments.flatMap((a) => (a.path ? [{ name: a.name, path: a.path }] : []));
       // Made as the model takes them (a picture a JPEG or PNG that fits, a
       // document its text, a file too big a note of where it is), once,
@@ -6134,26 +6135,24 @@ export class Kernel {
   }
 
   /**
-   * Keep a message's attachments as files, as they came (a PDF stays a PDF),
-   * under the folder of whatever the chat belongs to. A name already taken
-   * gets "copy" rather than overwriting what an earlier message sent.
+   * Keep a message's attachment as a file, as it came (a PDF stays a PDF),
+   * under the folder of whatever the chat belongs to: it, with where it now
+   * is. A name already taken gets "copy" rather than overwriting what an
+   * earlier message sent.
    */
-  private keepAttachments(sessionId: string, attachments: Attachment[]): KeptFile[] {
+  private keepAttachment(sessionId: string, file: Attachment): Attachment {
     const dir = this.uploadsDirOf(sessionId);
-    const kept: KeptFile[] = [];
-    for (const file of attachments) {
-      try {
-        const name = basename(file.name).replace(/^\.+/, "") || "file";
-        // The same file sent again (a message replayed after a restart, or
-        // simply sent twice) is the file already there, not a copy of it.
-        const final = keepFile(this.workspace, dir, name, Buffer.from(file.data, "base64"));
-        kept.push({ name: file.name, path: `${dir}/${final}` });
-        this.keepTaintedFiles([`${dir}/${final}`]);
-      } catch (err) {
-        console.warn(`[kernel] could not keep ${file.name}:`, err instanceof Error ? err.message : String(err));
-      }
+    try {
+      const name = basename(file.name).replace(/^\.+/, "") || "file";
+      // The same file sent again (a message replayed after a restart, or
+      // simply sent twice) is the file already there, not a copy of it.
+      const path = `${dir}/${keepFile(this.workspace, dir, name, Buffer.from(file.data, "base64"))}`;
+      this.keepTaintedFiles([path]);
+      return { ...file, path };
+    } catch (err) {
+      console.warn(`[kernel] could not keep ${file.name}:`, err instanceof Error ? err.message : String(err));
+      return file;
     }
-    return kept;
   }
 
   /**
@@ -7827,9 +7826,61 @@ export class Kernel {
    */
   takeBack(conversationId: string, mid: string): string | undefined {
     const row = this.pending.forConversation(conversationId).find((r) => r.flags?.mid === mid && !r.attachments.length);
-    if (!row || !this.pending.remove(row.id)) return undefined;
-    this.sent.stands(mid, "dropped");
+    if (!row) return undefined;
+    this.letGo(row);
     return row.text;
+  }
+
+  /** Whether a waiting message is the owner's own words and nothing else, so a box can hold it: not an ask about an artifact, nor words sent about a quote. */
+  isOwnersWait({ flags, origin }: PendingMessage): boolean {
+    return flags?.owner === true && !origin?.guested && ownWords(origin?.from) && !flags.tainted?.length && !flags.replyNote && !flags.quote;
+  }
+
+  /**
+   * The same for the owner's box on the dashboard, its files with it as they
+   * were sent: nothing leaves the queue before all of it is in hand. `max`:
+   * the most characters it may come to, as a send is held to. Undefined once
+   * it does not wait.
+   */
+  takeWaiting(conversationId: string, id: number, max: number): { text: string; attachments: Attachment[]; heard?: { duringSession: boolean } } | undefined {
+    const row = this.pending.get(id);
+    if (!row) return undefined;
+    if (row.conversationId !== conversationId) throw new RefusedError("That message waits in another chat.");
+    if (!this.isOwnersWait(row)) throw new RefusedError("Only a message of your own words can be taken back.");
+    let room = max - JSON.stringify(row.text).length;
+    const attachments = row.attachments.map((file) => {
+      const { bytes, mediaType } = this.asSent(file);
+      room -= Math.ceil(bytes.byteLength / 3) * 4;
+      if (room < 0) throw new RefusedError("Its files are too big to take back: it still waits.");
+      return { name: file.name, mediaType, data: bytes.toString("base64") };
+    });
+    this.letGo(row);
+    return { text: row.text, attachments, ...(row.flags?.spoken ? { heard: { duringSession: row.flags.duringSession === true } } : {}) };
+  }
+
+  /** A waiting message's file as it was sent: from where it was kept, once what waits is only what a model takes of it. */
+  private asSent({ name, mediaType, data, path, sentAs }: Attachment): { bytes: Buffer; mediaType: string } {
+    if (sentAs === undefined) return { bytes: Buffer.from(data, "base64"), mediaType };
+    try {
+      if (path === undefined) throw new Error("it was never kept");
+      return { bytes: readFileSync(this.workspace.resolve(path)), mediaType: sentAs };
+    } catch (err) {
+      console.warn(`[kernel] could not take back ${name}:`, err instanceof Error ? err.message : String(err));
+      throw new RefusedError(`${name} is not in the workspace any more: the message still waits.`);
+    }
+  }
+
+  /** A waiting message goes from its queue and never runs; whoever sent it lets go at once, so the chat can be cut in the same breath. */
+  private letGo({ id, conversationId, flags }: PendingMessage): void {
+    this.pending.remove(id);
+    if (flags?.mid !== undefined) this.sent.stands(flags.mid, "dropped");
+    for (const mine of [...(this.unread.get(conversationId) ?? [])]) if (mine.row === id) mine.over();
+    const steered = this.steered.get(conversationId) ?? [];
+    const mine = steered.find((w) => w.id === id);
+    if (!mine) return;
+    if (steered.length > 1) this.steered.set(conversationId, steered.filter((w) => w !== mine));
+    else this.steered.delete(conversationId);
+    mine.taken("dropped");
   }
 
   /** The same, for a caller that does not wait for the turn: what refuses it throws here, before anything is cut. */
@@ -7882,6 +7933,7 @@ export class Kernel {
     // Asked again by the owner, in a chat that is then theirs.
     if (opts.owner === true) this.takeUpQuick(target);
 
+    const overheard = original !== undefined && isOverheard(original);
     // What the owner quoted with the words is what they are about, as a picture is.
     const quote = original?.content.flatMap((b) => (b.type === "text" && b.quote ? [b.quote] : []))[0];
     // Work a guest's turn passed on stays under their room, whoever sends it again; new words are the sender's own.
@@ -7898,8 +7950,9 @@ export class Kernel {
       rewound: true,
       ...passedOn,
       ...(guested ? { guested } : {}),
-      // Asked again as they were heard, and over a device at work if they were.
-      ...(opts.text === undefined && original?.origin?.spoken ? { spoken: true, ...(isOverheard(original) ? { duringSession: true } : {}) } : {}),
+      // Heard now, or asked again as they were heard; over a device at work, an edit of them is no more the owner's typing than they were.
+      ...(opts.spoken || overheard || (opts.text === undefined && original?.origin?.spoken) ? { spoken: true } : {}),
+      ...((opts.spoken && opts.duringSession) || overheard ? { duringSession: true } : {}),
       ...(quote ? { quote, ...(quote.log ? { contextTaint: FIX_TAINT } : {}) } : {}),
       ...(guest
         ? { guest, ...(original?.origin?.via ? { channel: original.origin.via } : {}), ...(original?.origin?.room ? { room: original.origin.room } : {}) }
