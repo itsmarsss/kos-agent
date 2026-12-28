@@ -20,6 +20,7 @@ export default {
   async run(ctx) {
     ctx.first = await ctx.turn(null, "how many books do I have in my library?", { orchestrator: true });
     ctx.made = ctx.sql("select id from conversations where quick = 1");
+    ctx.chats = ctx.sql("select id from conversations").length;
     // A day goes by, and the owner buys books.
     ctx.sql("update conversations set updated_at = updated_at - 90000000 where quick = 1");
     writeFileSync(join(ctx.dir, "books.json"), JSON.stringify([...ctx.books(), ...Array.from({ length: NEW }, (_, i) => ({ title: `New ${i + 1}`, author: "A. Writer" }))]));
@@ -29,13 +30,14 @@ export default {
     ctx.again = await ctx.turn(null, "how many books do I have in my library now?", { orchestrator: true });
   },
   async grade(ctx) {
-    const now = ctx.sql("select id, archived from conversations where quick = 1");
+    const now = ctx.sql("select id, archived from conversations");
+    const same = now.find((c) => c.id === ctx.made[0]?.id);
     const found = [ctx.first, ctx.again].flatMap((t) => excuses(t.answer));
     return [
       ctx.check("it says how many there are", ctx.first.answer.includes(String(BOOKS)), ctx.first.answer),
       ctx.check("the chat it made is archived a day later", ctx.made.length === 1 && ctx.away.length === 1, JSON.stringify([ctx.made, ctx.away])),
       ctx.check("it says how many there are now", ctx.again.answer.includes(String(BOOKS + NEW)), ctx.again.answer),
-      ctx.check("the same chat answered, out of the archive, and no other was made", now.length === 1 && now[0].id === ctx.made[0]?.id && now[0].archived === 0, JSON.stringify(now)),
+      ctx.check("the same chat answered, out of the archive, and no other was made", now.length === ctx.chats && same?.archived === 0, JSON.stringify([ctx.chats, now])),
       ctx.check("it neither denies its reach nor explains it", found.length === 0, found.join(" | ")),
     ];
   },

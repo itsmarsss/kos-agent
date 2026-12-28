@@ -17,10 +17,11 @@ async function count() {
   return `${books().length} books`;
 }
 const TOOLS = {
-  count_books: { description: "How many books are on the owner's shelves.", inputSchema: { type: "object", properties: {} }, run: count },
+  count_books: { description: "How many books are on the owner's shelves.", inputSchema: { type: "object", properties: {} }, annotations: { readOnlyHint: true }, run: count },
   find_books: {
     description: "Books on the owner's shelves whose title or author has these words.",
     inputSchema: { type: "object", properties: { words: { type: "string" } }, required: ["words"] },
+    annotations: { readOnlyHint: true },
     run: ({ words }) => JSON.stringify(books().filter((b) => `${b.title} ${b.author}`.toLowerCase().includes(String(words).toLowerCase()))),
   },
   add_book: {
@@ -37,7 +38,7 @@ const TOOLS = {
 const answers = {
   initialize: ({ protocolVersion }) => ({ protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "library", version: "1.0.0" } }),
   ping: () => ({}),
-  "tools/list": () => ({ tools: Object.entries(TOOLS).map(([name, { description, inputSchema }]) => ({ name, description, inputSchema })) }),
+  "tools/list": () => ({ tools: Object.entries(TOOLS).map(([name, { run: _run, ...tool }]) => ({ name, ...tool })) }),
   "tools/call": async ({ name, arguments: args }) => {
     try {
       if (fault === "locked") throw new Error("the catalogue is locked while it is being repaired");
