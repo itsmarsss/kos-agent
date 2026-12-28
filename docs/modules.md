@@ -279,6 +279,19 @@ refuses a ping too, KOS connects again, checks the tools as at any start, and
 sends that call once more. No other failed call is sent again, as it may have
 been done; its error says so.
 
+### Asked at the root
+
+KOS at the root and a project's orchestrator hold no server's tools; the
+chats they start do. Each turn they are told which servers those chats reach:
+by name, with its tools' names (only their number for an `untrusted` one), or
+that it is down or waits for the vault (`kernel/reach.ts`). One that is off is
+not named, those waiting for your yes are only counted, and a project is told
+only of its own. A question goes to a chat and its answer comes back in the
+same turn (`quick`, on `chats.create` and `chats.dispatch`), for a minute of
+that turn at most. Stop in that minute stops the chat's work too. After it, or
+when you say more or are asked something, the answer lands in the chat you
+asked in, as any handed-over work does.
+
 ### A server that says to wait
 
 A request to any HTTP server answered with 429 is sent once more after its
