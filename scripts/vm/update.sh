@@ -80,6 +80,8 @@ CONFIG_MAX=1024
 STATUS_MAX=65536
 # How long KOS gets to answer its health check once started on the new image.
 HEALTH_WAIT="${KOS_UPDATE_HEALTH_WAIT:-180}"
+# How long the KOS running now gets to answer, before the image it runs is taken for no way back.
+KEEP_WAIT=$((HEALTH_WAIT < 30 ? HEALTH_WAIT : 30))
 # The throwaway container an image is started in before KOS is moved to it: a name of
 # its own and a label, removed by that name before and after, and only while it carries
 # the label; how long the image gets to answer there, and how long it must then stay up.
@@ -676,9 +678,10 @@ kos_idle() {
   fi
 }
 
+# wait_healthy [seconds]: whether KOS is well within that long, asked every 5 s.
 wait_healthy() {
-  local waited=0
-  while [[ "$waited" -lt "$HEALTH_WAIT" ]]; do
+  local waited=0 within="${1:-$HEALTH_WAIT}"
+  while [[ "$waited" -lt "$within" ]]; do
     if kos_healthy; then
       return 0
     fi
@@ -940,6 +943,19 @@ name_held() {
   docker image rm "$HOLD_TAG" >/dev/null
 }
 
+# keep_running: the image KOS runs, held as kos:in-use, becomes kos:previous,
+# the way back (docs/vm.md, Updates), once KOS answers on it. One missed
+# answer is asked again; one never given leaves both as they are.
+keep_running() {
+  local running before
+  container_runs "$IN_USE_TAG" && wait_healthy "$KEEP_WAIT" || return 0
+  running="$(docker image inspect -f '{{.Id}}' "$IN_USE_TAG" 2>/dev/null || true)"
+  before="$(docker image inspect -f '{{.Id}}' kos:previous 2>/dev/null || true)"
+  docker tag "$IN_USE_TAG" kos:previous
+  docker image rm "$IN_USE_TAG" >/dev/null
+  [[ -z "$before" || "$before" == "$running" ]] || state_set prune_image "$before"
+}
+
 # remove_untagged id: removes an image no tag names (the classic store keeps
 # those; the containerd store has dropped it already). Never one a tag names:
 # rm by id would take its one tag with it. Docker refuses one in use.
@@ -958,14 +974,12 @@ put_local_back() {
 }
 
 # local_starts: kos:local starts (boot_check's answer), tried once an image
-# and kept by its id. CHECKED says a check ran, which takes a while.
-CHECKED=0
+# and kept by its id.
 local_starts() {
   local id rc=0
   id="$(docker image inspect -f '{{.Id}}' kos:local 2>/dev/null || true)"
   [[ -z "$id" || "$(state_get boot_ok)" != "$id" ]] || return 0
   STEP="checking that the new build starts"
-  CHECKED=1
   boot_check kos:local || rc=$?
   if [[ "$rc" -eq 0 ]]; then
     state_set boot_ok "$id"
@@ -1154,17 +1168,8 @@ update() {
       log "an update that did not end left $HOLD_TAG; kos:local is back on that image"
     fi
     before="$(docker image inspect -f '{{.Id}}' kos:local 2>/dev/null || true)"
-    old_previous="$(docker image inspect -f '{{.Id}}' kos:previous 2>/dev/null || true)"
-    # Only an image KOS runs and answers on is a way back: not one built
-    # and never started, nor one it does not answer on.
     used=0
-    ran=0
-    if container_runs kos:local; then
-      used=1
-      if kos_healthy; then
-        ran=1
-      fi
-    fi
+    ! container_runs kos:local || used=1
     [[ -z "$before" ]] || docker tag kos:local "$HOLD_TAG"
     STEP="building"
     if ! run_logged "kosc build" "$KOSC" build; then
@@ -1187,15 +1192,12 @@ update() {
       return
     fi
     STEP="keeping the image before"
-    if [[ "$ran" -eq 1 ]]; then
-      # The image KOS runs stays as kos:previous, the way back (docs/vm.md, Updates).
-      name_held kos:previous
-      [[ -z "$old_previous" || "$old_previous" == "$before" ]] || state_set prune_image "$old_previous"
-    elif [[ "$used" -eq 1 ]]; then
-      # KOS's container is on it (stopped by hand, or not answering): Docker
-      # refuses to take the last name of an image a container uses, so it
-      # keeps one until the container has left it (prune_images).
+    if [[ "$used" -eq 1 ]]; then
+      # KOS's container is on it: Docker refuses to take the last name of an
+      # image a container uses, so it keeps one until the container has left
+      # it (prune_images), or until KOS answers on it (keep_running).
       name_held "$IN_USE_TAG"
+      keep_running
     elif [[ -n "$before" ]]; then
       # Built and never started: nothing uses it, so it goes with its last name.
       docker image rm "$HOLD_TAG" >/dev/null
@@ -1225,7 +1227,6 @@ update() {
     finish refused "$head" "$(short "$head") failed to build or to start before; Update now tries it again"
     return
   fi
-  CHECKED=0
   checked=0
   local_starts || checked=$?
   if [[ "$checked" -ne 0 ]]; then
@@ -1233,10 +1234,10 @@ update() {
     return
   fi
   STEP="restarting KOS"
-  # The check took a while: a chat may have begun, or a network KOS joins gone.
-  if [[ "$CHECKED" -eq 1 ]]; then
-    kos_ready "$head" && compose_ok "$head" || return 0
-  fi
+  # An image KOS missed its answers on after the build is asked for again, now that KOS has just answered.
+  keep_running
+  # That and the check took a while: a chat may have begun, or a network KOS joins gone.
+  kos_ready "$head" && compose_ok "$head" || return 0
   # Said before the restart, so the KOS that starts reads that it was updated and tells the owner.
   state_set last_result updated
   state_set last_from "$FROM"

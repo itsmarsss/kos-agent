@@ -506,6 +506,21 @@ describe.skipIf(!runnable)("scripts/vm/update.sh", { timeout: 60_000 }, () => {
     expect(existsSync(stub("untagged")) ? readFileSync(stub("untagged"), "utf8") : "").toBe("");
   });
 
+  it("keeps the image KOS runs as the way back when KOS missed an answer after the build", () => {
+    put("tags/previous", "sha256:image-older\n");
+    put("misses-one", "");
+    put("unhealthy", `sha256:image-of-${NEW}\n`);
+    passed(NEW);
+    idle();
+    request();
+    const { code, out } = tick();
+    expect(code, out).toBe(0);
+    expect(existsSync(stub("misses-one"))).toBe(false);
+    expect(status().last.error).toContain("rolled back to the image KOS ran before");
+    expect(tagged("previous")).toBe("sha256:image-of-old");
+    expect(tagged("local")).toBe("sha256:image-of-old");
+  });
+
   it("knows the image KOS runs by its commit when a store names it another way in the container", () => {
     put("other-ids", "");
     put("tags/local", `sha256:image-of-${OLD}\n`);

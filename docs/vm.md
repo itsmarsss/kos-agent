@@ -406,7 +406,8 @@ What it does, each time it runs:
   (Docker's containerd image store drops an image no tag names at once, so
   it is never looked for by id afterwards). Once the build is good it
   becomes `kos:previous` only when KOS's container runs it and KOS answers
-  on it. An image that was built and never started (a chat was mid-turn all
+  on it, asked for up to half a minute, and once more right before the
+  restart. An image that was built and never started (a chat was mid-turn all
   hour, KOS was stopped), or one KOS does not answer on, never becomes
   `kos:previous`: `kos:previous` stays, and that image goes, at once when
   nothing uses it, or kept as `kos:in-use` while KOS's container is still on

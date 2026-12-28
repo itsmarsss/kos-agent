@@ -120,11 +120,11 @@ case "$1 $2" in
     # A stop of the updater while the container is up.
     [ ! -e "$state/boot-kills" ] || kill -TERM "$PPID"
     echo c0ffee ;;
-  # What kos_get asks inside KOS: <state>/kos-status answers /api/status, <state>/kos-healthy /api/health; down without them.
+  # What kos_get asks inside KOS: <state>/kos-status answers /api/status, <state>/kos-healthy /api/health; down without them. <state>/misses-one: one health check gets no answer.
   "exec kos") for a; do path="$a"; done
     case "$path" in
       /api/status) [ -e "$state/kos-status" ] || exit 1; cat "$state/kos-status" ;;
-      /api/health) [ -e "$state/kos-healthy" ] || exit 1; echo '{"ok":true}' ;;
+      /api/health) [ -e "$state/kos-healthy" ] || exit 1; [ ! -e "$state/misses-one" ] || { rm "$state/misses-one"; exit 1; }; echo '{"ok":true}' ;;
       *) exit 1 ;;
     esac ;;
   "exec kos-boot-check") [ -e "$state/boot-up" ] && [ ! -e "$state/boot-silent" ] ;;
