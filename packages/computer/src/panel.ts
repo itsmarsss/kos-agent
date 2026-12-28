@@ -772,6 +772,8 @@ export class DevicePanel implements ChannelAdapter {
       // What a device from before modes reads.
       auto: chat ? this.modeOf(chat.id).mode === "auto" : false,
       ...(chat && this.deps.outside?.(chat.id) ? { outside: true } : {}),
+      // Told of the turn itself only after this: until then, that the chat is not at rest.
+      ...(chat && this.runs.has(chat.id) ? { running: true } : {}),
       ...(notice ? { notice } : {}),
       ...shown,
     };

@@ -637,6 +637,28 @@ describe("a step's pictures on a device's chat", () => {
     expect(said.filter((s) => s !== undefined)).toEqual([]);
   });
 
+  it("says with the chat that a turn runs in it, then tells the turn, and leaves it out once the turn is over", async () => {
+    const { panel, pair, setChat } = setup();
+    setChat({ id: "chrome:owner", title: "Chrome" });
+    const open = async (): Promise<{ method: string; params: Record<string, unknown> }[]> => {
+      const late = pair();
+      late.event("chat.open", {});
+      await flush();
+      await flush();
+      return late.calls.filter((c) => c.method === "chat.show" || c.params["taken"] === true || c.params["story"] !== undefined);
+    };
+    panel.watch({ kind: "turn-start", conversationId: "chrome:owner", said: "fill the form", from: "dashboard" });
+    const [show, turn] = await open();
+    expect(show).toMatchObject({ method: "chat.show", params: { chat: "chrome:owner", running: true } });
+    expect(turn).toMatchObject({ method: "chat.status", params: { said: "fill the form", taken: true } });
+    // Over before its first step.
+    panel.watch({ kind: "turn-end", conversationId: "chrome:owner" });
+    await flush();
+    const after = await open();
+    expect(after.map((c) => c.method)).toEqual(["chat.show"]);
+    expect(after[0]!.params).not.toHaveProperty("running");
+  });
+
   it("shows a panel opened mid-turn what the turn's steps saw so far", async () => {
     const { panel, pair, setChat } = setup({ pictures });
     setChat({ id: "chrome:owner", title: "Chrome" });
