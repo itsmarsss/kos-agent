@@ -1,0 +1,285 @@
+import DeviceCore
+import Foundation
+import Testing
+
+@testable import DeviceKit
+
+/// One of the owner's messages said again, in other words or its own: what is offered, what the box does, what goes to
+/// KOS, and what stands in the thread until it answers.
+@MainActor
+@Suite("A message said again")
+struct SaidAgainTests {
+  @MainActor
+  private final class Rig {
+    let model = ChatModel()
+    var again: [ChatRewind] = []
+    var backs: [String] = []
+    var sent: [(words: String, id: String?)] = []
+    var asked: [[String]] = []
+    var moves: [ChatModel.BoxMove] = []
+
+    init() {
+      model.source = "one"
+      model.link = .connected
+      model.rewind = { [unowned self] in again.append($0) }
+      model.unqueue = { [unowned self] _, id in backs.append(id) }
+      model.send = { [unowned self] words, _, _, id in sent.append((words, id)) }
+      model.askStanding = { [unowned self] in asked.append($0) }
+      model.boxMoved = { [unowned self] in moves.append($0) }
+    }
+
+    static func line(_ n: Int) -> ChatRewind.Line { .init(number: n, at: Double(n) * 1000) }
+
+    /// The owner's words, each answered; the last has `id`.
+    func show(_ chat: String = "a", _ words: [String] = ["basil", "mint"], id: String? = nil, rewinds: Bool = true, named: Bool = true, running: Bool = false, files: [String] = []) {
+      let lines = words.flatMap { [ChatModel.Line.you($0, files: files), .kos("Done: \($0).")] }
+      let lined = running ? Array(lines.dropLast()) : lines
+      model.show(
+        conversation: chat, title: "T", lines: lined, mids: lined.indices.map { $0 == (words.count - 1) * 2 ? id : nil },
+        named: lined.indices.map { named && $0 % 2 == 0 ? Self.line($0 / 2) : nil }, takesChat: true, ids: true, rewinds: rewinds, running: running)
+    }
+
+    func item(_ words: String) -> ChatModel.Item {
+      model.items.first { model.message($0)?.words == words }!
+    }
+
+    func offers(_ words: String, finger: Bool = false) -> [MessageMenu.Entry]? { MessageActs(item(words), in: model, finger: finger)?.entries }
+
+    /// The thread as it reads.
+    var thread: [String] { model.items.compactMap { model.message($0)?.words } }
+  }
+
+  @Test func whatIsOfferedGoesByHowTheMessageStands() {
+    let rig = Rig()
+    rig.show()
+    #expect(rig.offers("mint") == [.copy, .edit, .retry] && rig.offers("basil") == [.copy, .editNew] && rig.offers("Done: mint.") == [.copy])
+    #expect(rig.offers("mint", finger: true) == [.copy, .select, .edit, .retry])
+    // A guest's, or one from before lines kept their time.
+    rig.show(named: false)
+    #expect(rig.offers("mint") == [.copy] && rig.offers("basil") == [.copy])
+    // A KOS from before.
+    rig.show(rewinds: false)
+    #expect(rig.offers("mint") == [.copy] && rig.offers("mint", finger: true) == [.copy, .select])
+    rig.show()
+    rig.model.link = .offline("")
+    #expect(rig.offers("mint") == [.copy])
+    rig.model.link = .connected
+    rig.show(running: true)
+    #expect(rig.offers("mint") == [.copy] && rig.offers("basil") == [.copy])
+    // A decision waits.
+    rig.show()
+    rig.model.ask(.init(id: "7", tool: "exec", chat: "a"))
+    #expect(rig.offers("mint") == [.copy])
+  }
+
+  @Test func filesAloneHaveNoWordsToCopy() {
+    let rig = Rig()
+    rig.show("a", [""], files: ["a.jpg"])
+    #expect(MessageActs(rig.model.items[0], in: rig.model, finger: true)?.entries == [.edit, .retry])
+  }
+
+  @Test func editKeepsTheDraftAndItsFilesAndTheCrossGivesThemBack() {
+    let rig = Rig()
+    rig.show()
+    rig.model.draft = "buy pots"
+    let keys = rig.model.toBox
+    rig.model.edit(rig.item("mint"))
+    #expect(rig.model.draft == "mint" && rig.model.editing != nil && !rig.model.editsInNewChat && rig.model.toBox == keys + 1)
+    #expect(rig.model.items.map(rig.model.replaces) == [false, false, true, true])
+    // The box is taken: another message offers its words alone.
+    #expect(rig.offers("basil") == [.copy])
+    #expect(rig.moves == [.putAway("one edit")])
+    rig.model.draft = "thyme"
+    rig.model.stopEditing()
+    #expect(rig.model.draft == "buy pots" && rig.model.editing == nil && rig.again.isEmpty && !rig.model.items.contains(where: rig.model.replaces))
+    #expect(rig.moves.last == .takenOut("one edit"))
+  }
+
+  @Test func theEditStandsInPlaceOfWhatItReplacesFromThePress() throws {
+    let rig = Rig()
+    rig.show()
+    rig.model.draft = "buy pots"
+    rig.model.edit(rig.item("mint"))
+    rig.model.draft = " thyme\n"
+    rig.model.sendDraft()
+    let again = try #require(rig.again.first)
+    #expect(again.chat == "a" && again.line == Rig.line(1) && again.text == "thyme" && !again.new && again.said == .typed && rig.sent.isEmpty)
+    #expect(rig.thread == ["basil", "Done: basil.", "thyme"] && rig.model.working && rig.model.draft == "buy pots" && rig.model.editing == nil)
+    rig.model.status(taken: true, story: nil, error: nil, said: "thyme", mid: again.mid, conversation: "a", command: false)
+    rig.show("a", ["basil", "thyme"], id: again.mid, running: true)
+    #expect(rig.thread == ["basil", "Done: basil.", "thyme"] && rig.model.sending.isEmpty && rig.model.working)
+  }
+
+  @Test func retrySaysItsOwnWordsAgainAndNeverPutsThemInTheBox() throws {
+    let rig = Rig()
+    rig.show()
+    rig.model.retry(rig.item("mint"))
+    let again = try #require(rig.again.first)
+    #expect(again.text == nil && rig.thread == ["basil", "Done: basil.", "mint"])
+    // KOS names no words of one said again as it was.
+    rig.model.status(taken: true, story: nil, error: nil, mid: again.mid, conversation: "a", command: false)
+    #expect(rig.model.working)
+    rig.show()
+    rig.model.status(taken: false, story: nil, error: "This chat is working: stop it or wait, then try again.", mid: again.mid, conversation: "a")
+    #expect(rig.asked == [[again.mid]])
+    rig.model.stand([again.mid], [again.mid: .init("notrun", chat: "a", why: "This chat is working: stop it or wait, then try again.")])
+    #expect(rig.model.draft.isEmpty && rig.model.error?.hasPrefix("This chat is working") == true && !rig.model.working)
+    #expect(rig.thread == ["basil", "Done: basil.", "mint", "Done: mint."])
+  }
+
+  @Test func aRetryKOSNeverHeardLeavesTheThreadAsItWas() throws {
+    let rig = Rig()
+    rig.show()
+    rig.model.retry(rig.item("mint"))
+    let id = try #require(rig.again.first?.mid)
+    #expect(rig.model.giveBack() == [id])
+    rig.model.stand([id], [:])
+    #expect(rig.model.draft.isEmpty && rig.model.error == MessageSaid.Words.unsent && rig.thread.last == "Done: mint.")
+    // Had after all.
+    rig.model.status(taken: true, story: nil, error: nil, mid: id, conversation: "a", command: false)
+    rig.show("a", ["basil", "mint"], id: id, running: true)
+    #expect(rig.model.draft.isEmpty && rig.thread == ["basil", "Done: basil.", "mint"])
+  }
+
+  @Test func aRefusedEditGivesItsWordsBackAheadOfTheDraft() throws {
+    let rig = Rig()
+    rig.show()
+    rig.model.draft = "buy pots"
+    rig.model.edit(rig.item("mint"))
+    rig.model.draft = "thyme"
+    rig.model.sendDraft()
+    let id = try #require(rig.again.first?.mid)
+    rig.show()
+    rig.model.status(taken: false, story: nil, error: "KOS is halted: resume it, then try again.", said: "thyme", mid: id, conversation: "a", back: true)
+    #expect(rig.model.draft == "thyme\nbuy pots" && rig.model.error == "KOS is halted: resume it, then try again." && !rig.model.working)
+    #expect(rig.thread.last == "Done: mint.")
+  }
+
+  @Test func anEarlierOneGoesToANewChatAndThisOneStaysWhole() throws {
+    let rig = Rig()
+    rig.show()
+    rig.model.edit(rig.item("basil"))
+    #expect(rig.model.editsInNewChat && !rig.model.items.contains(where: rig.model.replaces))
+    rig.model.draft = "parsley"
+    rig.model.sendDraft()
+    let again = try #require(rig.again.first)
+    #expect(again.new && again.line == Rig.line(0) && rig.thread == ["basil", "Done: basil.", "mint", "Done: mint.", "parsley"])
+    rig.model.status(taken: true, story: nil, error: nil, said: "parsley", mid: again.mid, conversation: "a", command: false)
+    rig.show("b", ["parsley"], id: again.mid, running: true)
+    #expect(rig.model.conversation == "b" && rig.thread == ["parsley"] && rig.model.sentKeys.isEmpty && rig.model.working)
+  }
+
+  /// Said on another device meanwhile, it would be dropped with the message the edit was to take the place of.
+  @Test func anEditOvertakenByAnotherMessageDropsNothing() throws {
+    let rig = Rig()
+    rig.show()
+    rig.model.edit(rig.item("mint"))
+    rig.show("a", ["basil", "mint", "sage"])
+    #expect(rig.model.editsInNewChat && rig.model.draft == "mint")
+    rig.model.sendDraft()
+    #expect(rig.again.first?.new == true)
+  }
+
+  @Test func aCommandIsPlainWordsInAnEdit() {
+    let rig = Rig()
+    rig.show()
+    rig.model.edit(rig.item("mint"))
+    rig.model.draft = "/new"
+    #expect(rig.model.menu == nil)
+    rig.model.sendDraft()
+    #expect(rig.again.first?.text == "/new" && rig.sent.isEmpty && rig.model.conversation == "a")
+  }
+
+  @Test func wordsDictatedIntoAnEditGoAsHeard() {
+    let rig = Rig()
+    rig.show()
+    rig.model.edit(rig.item("mint"))
+    rig.model.join("by the door", duringSession: true)
+    rig.model.sendDraft()
+    #expect(rig.again.first?.text == "mint by the door" && rig.again.first?.said.spoken == true && rig.again.first?.said.duringSession == true)
+  }
+
+  @Test func anEditsFilesGoWithItAndNothingElseDoes() {
+    let rig = Rig()
+    rig.show("a", ["look"], files: ["a.jpg"])
+    rig.model.edit(rig.item("look"))
+    #expect(rig.model.editing?.files == ["a.jpg"])
+    rig.model.draft = ""
+    rig.model.sendDraft()
+    #expect(rig.again.first?.text == "" && rig.model.files(onWay: 0) == ["a.jpg"])
+    // With no files an empty box sends nothing.
+    rig.show("b", ["look"])
+    rig.model.edit(rig.item("look"))
+    rig.model.draft = " "
+    rig.model.sendDraft()
+    #expect(rig.again.count == 1 && rig.model.editing != nil)
+  }
+
+  @Test func leavingTheChatKeepsWhatWasChangedAndNothingElse() {
+    let rig = Rig()
+    rig.show()
+    rig.model.draft = "buy pots"
+    rig.model.edit(rig.item("mint"))
+    rig.show("b", ["other"])
+    #expect(rig.model.editing == nil && rig.model.draft.isEmpty)
+    rig.show()
+    #expect(rig.model.draft == "buy pots")
+    rig.model.edit(rig.item("mint"))
+    rig.model.draft = "thyme by the door"
+    rig.show("b", ["other"])
+    rig.show()
+    #expect(rig.model.draft.contains("buy pots") && rig.model.draft.contains("thyme by the door"))
+  }
+
+  @Test func wordsThatComeBackWhileOneIsEditedWaitWithTheDraft() throws {
+    let rig = Rig()
+    rig.show()
+    rig.model.say("sage")
+    let id = try #require(rig.sent.first?.id)
+    rig.show("a", ["basil", "mint", "sage"], id: id)
+    rig.model.say("dill")
+    let lost = try #require(rig.sent.last?.id)
+    rig.model.stand([lost], [lost: .init("failed", chat: "a", why: "x")])
+    rig.model.error = nil
+    rig.model.draft = "buy pots"
+    rig.model.edit(rig.item("sage"))
+    rig.model.status(taken: false, story: nil, error: MessageSaid.Words.unsent, said: "dill", mid: lost, conversation: "a", unread: "dill", back: true)
+    #expect(rig.model.draft == "sage")
+    rig.model.stopEditing()
+    #expect(rig.model.draft == "dill\nbuy pots")
+  }
+
+  @Test func oneThatWaitsIsTakenBackToTheBox() throws {
+    let rig = Rig()
+    rig.show(running: true)
+    rig.model.say("and sage")
+    let id = try #require(rig.sent.first?.id)
+    let queue = { rig.model.status(taken: false, story: .some(MessageSaid.queuedStory), error: nil, said: "and sage", mid: id, conversation: "a") }
+    #expect(rig.offers("and sage") == [.copy])
+    queue()
+    #expect(rig.offers("and sage") == [.copy, .edit] && rig.offers("mint") == [.copy])
+    rig.model.draft = "buy pots"
+    rig.model.edit(rig.item("and sage"))
+    #expect(rig.backs == [id] && rig.model.sending == ["and sage"] && rig.model.editing == nil)
+    // KOS has begun on it.
+    rig.model.unqueued(id, in: "a", taken: false, words: nil)
+    #expect(rig.model.sending == ["and sage"] && rig.offers("and sage") == [.copy] && rig.model.draft == "buy pots")
+    queue()
+    // As it was last edited, on the dashboard.
+    rig.model.unqueued(id, in: "a", taken: true, words: "and sage twice")
+    #expect(rig.model.sending.isEmpty && rig.model.draft == "and sage twice\nbuy pots" && rig.model.working && rig.model.error == nil)
+  }
+
+  @Test func oneThatWaitsWithFilesStays() throws {
+    let rig = Rig()
+    rig.show(running: true)
+    rig.model.say("look", files: ["a.jpg"])
+    let id = try #require(rig.sent.first?.id)
+    rig.model.status(taken: false, story: .some(MessageSaid.queuedStory), error: nil, said: "look", mid: id, conversation: "a")
+    #expect(rig.offers("look") == [.copy])
+  }
+
+  @Test func wordsToSelectReadAsTheThreadShowsThem() {
+    #expect(ChatBlock.plain("Two are **open**:\n\n1. `v2.3`\n2. [Plan](https://example.com)\n\n- a\n- b") == "Two are open:\n\n1. v2.3\n2. Plan\n\n• a\n• b")
+  }
+}

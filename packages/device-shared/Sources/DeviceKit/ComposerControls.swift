@@ -10,11 +10,11 @@ public struct ComposerControls {
   private let files: Bool
   private let width: ComposerBox.Width
 
-  /// `files` go with the words, and are something to send by themselves.
+  /// `files` go with the words, and are something to send by themselves, as those of a message being edited are.
   public init(chat: ChatModel, voice: VoiceModel, files: Bool = false, width: ComposerBox.Width = .wide) {
     self.chat = chat
     self.voice = voice
-    self.files = files
+    self.files = files || chat.editing?.files.isEmpty == false
     self.width = width
   }
 

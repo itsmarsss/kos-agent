@@ -14,22 +14,27 @@ public struct Bubble: View {
   let text: String
   let files: [String]
   let quote: ChatModel.Quote?
-  /// When it was said, drawn on its left while `timeShown`; with none, no room is kept for it.
+  /// When it was said, drawn on its left while the thread shows its times.
   let time: Date?
-  let timeShown: Bool
+  let acts: MessageActs?
+  /// How faint it is, what opens its menu apart.
+  let strength: Double
 
-  public init(text: String, files: [String], quote: ChatModel.Quote? = nil, time: Date? = nil, timeShown: Bool = false) {
+  public init(text: String, files: [String], quote: ChatModel.Quote? = nil, time: Date? = nil) {
+    self.init(text: text, files: files, quote: quote, time: time, acts: nil)
+  }
+
+  init(text: String, files: [String], quote: ChatModel.Quote? = nil, time: Date? = nil, acts: MessageActs?, strength: Double = 1) {
     self.text = text
     self.files = files
     self.quote = quote
     self.time = time
-    self.timeShown = timeShown
+    self.acts = acts
+    self.strength = strength
   }
 
-  /// A file named as a picture is, by its extension.
-  static func isPicture(_ name: String) -> Bool {
-    ["jpg", "jpeg", "png", "gif", "webp", "heic"].contains((name as NSString).pathExtension.lowercased())
-  }
+  private static let shape = UnevenRoundedRectangle(
+    topLeadingRadius: Theme.radiusLg, bottomLeadingRadius: Theme.radiusLg, bottomTrailingRadius: Theme.radiusXs, topTrailingRadius: Theme.radiusLg, style: .continuous)
 
   public var body: some View {
     HStack {
@@ -38,22 +43,34 @@ public struct Bubble: View {
       VStack(alignment: .leading, spacing: 6) {
         if let quote { QuoteCard(text: quote.text, from: quote.from) }
         if !text.isEmpty { ChatMarkdown(text) }
-        ForEach(files, id: \.self) { file in
-          Label(file, systemImage: Self.isPicture(file) ? "photo" : "doc").font(.kos(.detail)).foregroundStyle(Theme.muted)
-        }
+        ForEach(files, id: \.self) { FileName($0) }
       }
       .padding(.horizontal, 12)
       .padding(.vertical, 9)
-      .background(
-        UnevenRoundedRectangle(topLeadingRadius: Theme.radiusLg, bottomLeadingRadius: Theme.radiusLg, bottomTrailingRadius: Theme.radiusXs, topTrailingRadius: Theme.radiusLg, style: .continuous)
-          .fill(Self.fill))
+      .background(Self.shape.fill(Self.fill))
+      .opacity(strength)
+      .messageMenu(acts, preview: Self.shape, .beside)
       // Its time left of it, in the room the spacer keeps: drawn over the row, so the bubble is as wide without one.
       .overlay(alignment: .bottomLeading) {
-        if let time {
-          MessageTime(time, shown: timeShown).frame(width: 0, alignment: .trailing).offset(x: -8, y: -10)
-        }
+        if let time { ThreadTime(time).frame(width: 0, alignment: .trailing).offset(x: -8, y: -10) }
       }
     }
+  }
+}
+
+/// A file that goes with words, by its name.
+struct FileName: View {
+  let name: String
+
+  init(_ name: String) { self.name = name }
+
+  /// A file named as a picture is, by its extension.
+  static func isPicture(_ name: String) -> Bool {
+    ["jpg", "jpeg", "png", "gif", "webp", "heic"].contains((name as NSString).pathExtension.lowercased())
+  }
+
+  var body: some View {
+    Label(name, systemImage: Self.isPicture(name) ? "photo" : "doc").font(.kos(.detail)).foregroundStyle(Theme.muted)
   }
 }
 
@@ -63,16 +80,18 @@ public struct SentBubble: View {
   let text: String
   let files: [String]
   let row: MessageSaid.Row
+  let acts: MessageActs?
 
-  public init(text: String, files: [String] = [], queued: Bool) {
+  init(text: String, files: [String] = [], queued: Bool, acts: MessageActs? = nil) {
     self.text = text
     self.files = files
+    self.acts = acts
     row = MessageSaid.row(queued ? .queued : .going)
   }
 
   public var body: some View {
     VStack(alignment: .trailing, spacing: MessageSaid.Look.gap) {
-      Bubble(text: text, files: files).opacity(row.dim ? MessageSaid.Look.dim : 1)
+      Bubble(text: text, files: files, acts: acts, strength: row.dim ? MessageSaid.Look.dim : 1)
       if let word = row.word {
         Text(word).font(.kos(.detail)).foregroundStyle(Theme.muted).frame(minHeight: MessageSaid.Look.height)
       }
@@ -241,74 +260,66 @@ extension EnvironmentValues {
   }
 }
 
-extension View {
-  /// Shows a message's time while the pointer is over it on a Mac, and from a tap until the next where nothing hovers.
-  public func timeReveal(_ shown: Binding<Bool>) -> some View {
-    #if os(macOS)
-      onHover { shown.wrappedValue = $0 }
-    #else
-      contentShape(Rectangle()).onTapGesture { shown.wrappedValue.toggle() }
-    #endif
+/// A line's time, drawn while the thread shows them all.
+private struct ThreadTime: View {
+  let time: Date
+  @Environment(\.chatTimesShown) private var shown
+
+  init(_ time: Date) { self.time = time }
+
+  var body: some View { MessageTime(time, shown: shown) }
+}
+
+/// KOS's words, with their time and what copies them in a strip that hangs under them and takes no room.
+struct Reply: View {
+  let text: String
+  let time: Date?
+  let acts: MessageActs?
+
+  var body: some View {
+    ChatMarkdown(text)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .messageMenu(acts, preview: RoundedRectangle(cornerRadius: Theme.radiusLg, style: .continuous).inset(by: -8), .under)
+      .overlay(alignment: .bottomLeading) {
+        if let time { ThreadTime(time).frame(height: 0, alignment: .top) }
+      }
   }
 }
 
-/// One line of the chat as both devices draw it: the owner's bubble, KOS's words, or a note. A line
-/// with a time shows it on hover on a Mac, or from a tap on the phone: the owner's left of their bubble, KOS's under
-/// its words, a note's after it, each keeping its room while hidden.
-public struct ChatLine: View {
+/// One line of the chat as both devices draw it: the owner's bubble, KOS's words, or a note. Nothing stands under a
+/// message at rest: its menu has its time, and a pointer over a note shows the note's.
+struct ChatLine: View {
   let line: ChatModel.Line
   let time: Date?
+  let acts: MessageActs?
   @State private var hovered = false
   /// Every line's time at once, while the thread asks: the phone's swipe to the left.
   @Environment(\.chatTimesShown) private var allShown
 
-  private var timeShown: Bool { hovered || allShown }
-
-  public init(_ line: ChatModel.Line, time: Date?) {
+  init(_ line: ChatModel.Line, time: Date?, acts: MessageActs? = nil) {
     self.line = line
     self.time = time
+    self.acts = acts
   }
 
-  public var body: some View {
-    content
-      #if !os(macOS)
-        // A tap shows it for a moment; a pointer over it on a Mac shows it for as long as it stays.
-        .task(id: hovered) {
-          guard hovered else { return }
-          try? await Task.sleep(for: Self.tapped)
-          if !Task.isCancelled { hovered = false }
-        }
-      #endif
-  }
-
-  @ViewBuilder private var content: some View {
+  var body: some View {
     switch line {
     case .you(let text, let files, let quote):
-      Bubble(text: text, files: files, quote: quote, time: time, timeShown: timeShown).timeReveal($hovered)
+      Bubble(text: text, files: files, quote: quote, time: time, acts: acts)
     case .kos(let text):
-      VStack(alignment: .leading, spacing: 3) {
-        ChatMarkdown(text)
-        if let time { MessageTime(time, shown: timeShown) }
-      }
-      .frame(maxWidth: .infinity, alignment: .leading)
-      .timeReveal($hovered)
+      Reply(text: text, time: time, acts: acts)
     case .note(let text):
       // Its time after it, and the same room kept before it, so the note stays centred.
       HStack(alignment: .lastTextBaseline, spacing: 8) {
         if let time { MessageTime(time, shown: false).hidden().accessibilityHidden(true) }
         Text(text).font(.kos(.tiny)).foregroundStyle(Theme.faint).multilineTextAlignment(.center)
-        if let time { MessageTime(time, shown: timeShown) }
+        if let time { MessageTime(time, shown: hovered || allShown) }
       }
       .frame(maxWidth: .infinity)
-      .timeReveal($hovered)
+      .onHover { hovered = $0 }
     case .steps:
       // `ThreadItem` draws them, by the turn they are of.
       EmptyView()
     }
   }
-}
-
-extension ChatLine {
-  /// How long a time a tap showed stays before it hides again, as the dashboard's.
-  static let tapped: Duration = .seconds(4)
 }

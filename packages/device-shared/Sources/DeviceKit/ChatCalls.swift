@@ -26,10 +26,10 @@ public enum ChatCalls {
     case .show:
       let p = try call.params(ChatShow.self)
       model.silent = false
-      let kept = p.messages.compactMap { m in line(m).map { ($0, m.said, m.mid) } }
+      let kept = p.messages.compactMap { m in line(m).map { (line: $0, at: m.said, mid: m.mid, named: m.line.map { ChatRewind.Line(number: $0, at: m.at, seen: m.mid) }) } }
       model.show(
-        conversation: p.chat ?? p.conversation, title: p.title, lines: kept.map(\.0), times: kept.map(\.1), mids: kept.map(\.2),
-        notice: p.notice.map { ($0.text, $0.from, $0.waiting ?? false) }, answering: p.notice?.said, answeringId: p.notice?.mid, mode: p.chatMode, takesChat: p.takesChat ?? false, ids: p.ids ?? false, running: p.running ?? false,
+        conversation: p.chat ?? p.conversation, title: p.title, lines: kept.map(\.line), times: kept.map(\.at), mids: kept.map(\.mid), named: kept.map(\.named),
+        notice: p.notice.map { ($0.text, $0.from, $0.waiting ?? false) }, answering: p.notice?.said, answeringId: p.notice?.mid, mode: p.chatMode, takesChat: p.takesChat ?? false, ids: p.ids ?? false, rewinds: p.rewind ?? false, running: p.running ?? false,
         // Keys that read as the same number ("7" and "07") keep the last: never a trap on a duplicate.
         pictures: Dictionary((p.pictures ?? [:]).compactMap { k, v in Int(k).map { ($0, v) } }, uniquingKeysWith: { _, last in last }))
       model.readOutside(p.outside ?? false)
@@ -67,6 +67,10 @@ public enum ChatCalls {
     case .standing:
       let p = try call.params(ChatStandings.self)
       model.stand(p.asked, p.standings)
+      return .status
+    case .unqueued:
+      let p = try call.params(ChatUnqueued.self)
+      model.unqueued(p.mid, in: p.chat, taken: p.taken, words: p.text)
       return .status
     case .chats:
       let p = try call.params(ChatChats.self)

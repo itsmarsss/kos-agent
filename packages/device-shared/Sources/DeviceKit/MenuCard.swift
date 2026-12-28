@@ -68,8 +68,7 @@ extension View {
         isOpen.wrappedValue = false
         if let value { choose(value) }
       } head: {
-        Text(head).font(.kos(.control)).foregroundStyle(Theme.muted).lineLimit(1).truncationMode(.middle)
-          .padding(.horizontal, 8).padding(.vertical, ChatHead.Look.Menu.head)
+        MenuHead(head)
       }
       .frame(maxWidth: 320)
     }
@@ -229,6 +228,18 @@ public struct MenuOption<Value: Hashable>: Equatable {
   }
 }
 
+/// The quiet line over a menu's: whose it is, or when.
+struct MenuHead: View {
+  let words: String
+
+  init(_ words: String) { self.words = words }
+
+  var body: some View {
+    Text(words).font(.kos(.control)).foregroundStyle(Theme.muted).lineLimit(1).truncationMode(.middle)
+      .padding(.horizontal, 8).padding(.vertical, ChatHead.Look.Menu.head)
+  }
+}
+
 /// How tall a line of a menu is.
 enum MenuLine {
   #if os(macOS)
@@ -252,6 +263,8 @@ struct MenuList<Value: Hashable, Head: View>: View {
   private let height: CGFloat
   /// The lines are things to do, not one to choose: the check leads, and the first is lit.
   private let does: Bool
+  /// Some line may have the check: none has, where nothing is chosen for good.
+  private let checks: Bool
   @State private var walk: MenuWalk
   /// When a key last moved the light, for the lines to follow.
   @State private var keyed = Date.distantPast
@@ -261,10 +274,11 @@ struct MenuList<Value: Hashable, Head: View>: View {
   @AccessibilityFocusState private var spoken: Int?
 
   init(
-    options: [MenuOption<Value>], selected: Value?, named: String? = nil, height: CGFloat = MenuLine.height, scrolls: Bool = true, does: Bool = false,
+    options: [MenuOption<Value>], selected: Value?, named: String? = nil, height: CGFloat = MenuLine.height, scrolls: Bool = true, does: Bool = false, checks: Bool = true,
     done: @escaping (Value?) -> Void, @ViewBuilder head: () -> Head
   ) {
     self.does = does
+    self.checks = checks
     self.options = options
     self.selected = selected
     self.done = done
@@ -340,7 +354,7 @@ struct MenuList<Value: Hashable, Head: View>: View {
   private func line(_ i: Int, _ option: MenuOption<Value>) -> some View {
     MenuRow(lit: .clear, height: height, action: { done(option.value) }) { _ in
       HStack(spacing: does ? 8 : 12) {
-        if does { check(option).frame(width: 14) }
+        if does, checks { check(option).frame(width: 14) }
         HStack(spacing: 6) {
           Text(option.label).foregroundStyle(option.danger ? Theme.danger : Theme.text).lineLimit(1).truncationMode(.middle).layoutPriority(1)
           if let note = option.note { Text(note).foregroundStyle(Theme.muted).lineLimit(1).truncationMode(.middle) }

@@ -418,6 +418,8 @@ public final class Phone: ObservableObject {
       self.tell(.push(token))
     }
     chat.send = { [weak self] text, _, said, id in self?.say(text, said: said, id: id) }
+    chat.rewind = { [weak self] again in self?.tell(.rewind(again, beside: .none)) { [weak self] in self?.waitToBeTaken() } }
+    chat.unqueue = { [weak self] chat, id in self?.tell(.unqueue(chat: chat, mid: id)) }
     chat.askStanding = { [weak self] ids in self?.ask(ids) }
     // Decided in the chat, the glance or the Inbox, by its id each way; the others drop it too.
     chat.decide = { [weak self] id, approved, remember, code in
