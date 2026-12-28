@@ -55,6 +55,8 @@ export interface LinkOptions {
   hello: () => Hello;
   onCall: (method: string, params: Record<string, unknown>) => Promise<Record<string, unknown>>;
   onState: (state: LinkState, detail?: string) => void;
+  /** Asked as the hello is about to go, after which KOS puts the device's other line out: no, and nothing is said. */
+  mayGreet?: () => boolean;
   /** KOS's face, decided there, as it is now and whenever the owner changes it. */
   onFace: (face: FaceDrawing) => void;
   /** The dashboard's theme, as it is now and whenever the owner changes it. */
@@ -74,7 +76,8 @@ const PING_MS = 20_000;
 /** A line KOS has said nothing on for this long is gone, though its socket says open: a laptop slept, or the Wi-Fi changed. */
 const SILENT_MS = 2 * PING_MS + 5_000;
 const RETRY_MAX_MS = 30_000;
-/** KOS's close codes: a bad device or signature, a newer connection of the same device, another protocol version. */
+/** KOS's close codes: a hello it cannot read, a bad device or signature, a newer connection of the same device, another protocol version. */
+const MALFORMED = 4001;
 const UNAUTHORIZED = 4003;
 const REPLACED = 4009;
 const VERSION = 4010;
@@ -145,6 +148,7 @@ export class Link {
 
   stop(): void {
     this.stopped = true;
+    clearInterval(this.ping);
     clearTimeout(this.redial);
     this.redial = undefined;
     this.ws?.close(1000, "stopped");
@@ -200,6 +204,8 @@ export class Link {
     if (this.ws !== ws) return;
     this.ws = null;
     const proved = this.welcomed;
+    // Turned away before the welcome, it was never in another line's place.
+    if (!proved && [MALFORMED, UNAUTHORIZED, VERSION].includes(event.code)) this.greeted = false;
     this.welcomed = false;
     clearInterval(this.ping);
     // Turned away for good: only pairing again, or another version, puts these right, so they are not dialled again at once.
@@ -247,7 +253,8 @@ export class Link {
 
   private async receive(ws: WebSocket, text: string): Promise<void> {
     const frame = readFrame(text);
-    if (!frame) return;
+    // The line may have been stopped, or dialled anew, while the frames before this one were read; the same after each wait here.
+    if (!frame || this.ws !== ws) return;
     this.heard = Date.now();
     this.spoke = true;
     this.elsewhere = false;
@@ -256,13 +263,16 @@ export class Link {
       if (frame.protocol !== PROTOCOL) return ws.close(1002, "protocol");
       this.ours = nonce();
       const signature = await sign(this.options.keys, deviceProof(frame.nonce, this.options.device));
+      if (this.ws !== ws || this.options.mayGreet?.() === false) return;
       this.greeted = true;
       this.send({ t: "hello", protocol: PROTOCOL, device: this.options.device, nonce: this.ours, signature, ...this.options.hello() });
       return;
     }
     if (frame.t === "welcome") {
       // A host that cannot sign our nonce with the key it gave at pairing is not KOS, whatever its address.
-      if (!(await verify(this.options.hostKey, hostProof(this.ours, this.options.device), frame.signature))) {
+      const ours = await verify(this.options.hostKey, hostProof(this.ours, this.options.device), frame.signature);
+      if (this.ws !== ws) return;
+      if (!ours) {
         this.stopped = true;
         this.impostor = true;
         // Let go of before it closes, so its close is not said over this as a line that is only offline.

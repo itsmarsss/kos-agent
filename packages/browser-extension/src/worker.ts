@@ -537,8 +537,9 @@ function backOnLine(id: string): void {
   else tell("session.resumed", { session: session.info.id });
 }
 
-const linkTo = (p: Paired, keys: CryptoKeyPair, onState = (state: LinkState, detail?: string): void => lineState(p, state, detail)): Link =>
+const linkTo = (p: Paired, keys: CryptoKeyPair, onState = (state: LinkState, detail?: string): void => lineState(p, state, detail), mayGreet?: () => boolean): Link =>
   new Link({
+    ...(mayGreet ? { mayGreet } : {}),
     url: p.url,
     device: p.device,
     hostKey: p.hostKey,
@@ -1894,6 +1895,8 @@ async function pair(given: Pairing, name: string): Promise<void> {
 
 /** How long the KOS at an address just typed has to prove itself. */
 const PROVE_WITHIN_MS = 15_000;
+/** Why a KOS's address stays while a session of its runs, or an ask for one is open: a change of line would end either. */
+const inUse = (id: string): string | undefined => (owner === id ? "KOS is using this Chrome. Stop it first." : undefined);
 /** The address being tried for each KOS, to stop it by. */
 const trials = new Map<string, AbortController>();
 
@@ -1906,7 +1909,8 @@ async function changeAddress(id: string, address: string, trial: AbortController
   const { signal } = trial;
   const over = (): void => {
     if (signal.aborted) throw new Error(String(signal.reason));
-    if (session && owner === id) throw new Error("KOS is using this Chrome. Stop it first.");
+    const using = inUse(id);
+    if (using) throw new Error(using);
   };
   if (cloud) throw new Error("The cloud browser's address is KOS's to set.");
   over();
@@ -1965,6 +1969,11 @@ function proved(p: Paired, keys: CryptoKeyPair, signal: AbortSignal, made: (link
       else if (state === "unpaired") end(/^not a phone/i.test(detail ?? "") ? `${host} takes phones only.` : `${host} does not know this Chrome.`);
       else if (state === "refused") end(link.distrusted ? `${host} is not the KOS you paired with.` : detail);
       else if (state === "offline") void whoAnswers(p.url).then((who) => end(who === "other" ? `${host} answers, but KOS is not there.` : `No answer from ${host}.`));
+    }, () => {
+      // One begun since the address was typed: the trial ends here, and the line there is stays.
+      const using = trying ? inUse(p.device) : undefined;
+      if (using) end(using);
+      return !using;
     });
     const late = setTimeout(() => end(`No answer from ${host}.`), PROVE_WITHIN_MS);
     signal.addEventListener("abort", () => end(String(signal.reason)));

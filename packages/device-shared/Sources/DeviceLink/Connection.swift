@@ -92,6 +92,12 @@ public final class Connection: NSObject {
   private var proving = false
   /// Its hello went to a host that has not turned out to be another: KOS may have put it in place of another line.
   public private(set) var reached = false
+  /// Asked as the hello is about to go (ProvingLine).
+  public var mayGreet: (() -> Bool)?
+  /// Until when the line, put out by another of this device's, dials once more by itself (`backOn`).
+  private var onceMore: Date?
+  /// How long the hello of a line given up on may still take to reach KOS.
+  private static let lateHello: TimeInterval = 30
   /// The certificate the far end must show, for a pairing made on the local network.
   private nonisolated let trust = PinBox()
   /// Where the line writes what the owner may need to read afterwards.
@@ -208,6 +214,13 @@ public final class Connection: NSObject {
     heldOff = false
     backoff.reset()
     dial()
+  }
+
+  /// Dials again after a trial at another address reached KOS (ProvingLine). Once more after that and no further: with
+  /// another copy of this device in earnest, the two would put each other out in turn.
+  public func backOn() {
+    onceMore = Date().addingTimeInterval(Self.lateHello)
+    redialNow()
   }
 
   /// Sends a message on a proven line; a message with no line to go on is dropped, as a session ends with it.
@@ -359,6 +372,10 @@ public final class Connection: NSObject {
         lost("KOS sent a challenge this app cannot answer.")
         return
       }
+      if let mayGreet, !mayGreet() {
+        hold(pairing)
+        return
+      }
       deviceNonce = Handshake.makeNonce()
       let hello = try? Outbound.hello(
         device: pairing.deviceId, nonce: deviceNonce, signature: signature, app: app, build: build,
@@ -426,6 +443,8 @@ public final class Connection: NSObject {
   fileprivate func closed(_ task: URLSessionWebSocketTask, code: Int, reason: String) {
     guard task === self.task else { return }
     log.notice("\(self.label, privacy: .public): KOS closed the line with \(code, privacy: .public)")
+    // Turned away before the welcome, it was never in another line's place.
+    if !proven, [Close.malformed, Close.unknownDevice, Close.unsupported].contains(code) { reached = false }
     switch code {
     case Close.unknownDevice where reason.hasPrefix(Self.phonesAlone):
       hangUp(code: .normalClosure)
@@ -438,6 +457,9 @@ public final class Connection: NSObject {
     case Close.replaced:
       hangUp(code: .normalClosure)
       status = .replaced
+      let again = onceMore.map { Date() < $0 } ?? false
+      onceMore = nil
+      if again { scheduleRedial() }
     // A hello KOS cannot read is from an app it is not made for, as a version it does not speak is: waiting mends neither.
     case Close.unsupported, Close.malformed:
       hangUp(code: .normalClosure)
