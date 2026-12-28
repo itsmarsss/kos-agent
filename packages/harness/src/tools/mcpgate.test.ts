@@ -5,12 +5,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { askView, FULL_ACCESS, SERVER_TRUST } from "@kos/shared";
 
+import { SuggestionStore } from "../improve/store.js";
 import { ApprovalQueue } from "../ops/approvals.js";
 import { settled } from "../kernel/mcptestserver.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
+import { SettingsStore } from "../store/settings.js";
 import { Workspace } from "../store/workspace.js";
 import { createMcpModule, readMcpConfig, serversFromJson, upsertMcpServers, type McpServerConfig } from "./mcp.js";
-import { approveServers, forgetServer, McpGate, serverFingerprint, serverRecordFile, turnOnServer } from "./mcpgate.js";
+import { serverPlaces, readyPlaces } from "./mcpfolder.js";
+import { approveServers, clearStrayServers, forgetServer, McpGate, serverFingerprint, serverRecordFile, tellServersWalled, turnOnServer } from "./mcpgate.js";
 
 // A home of its own: another test file's KOS holds the one record there for a moment too.
 await vi.hoisted(async () => {
@@ -55,6 +58,36 @@ describe("which servers of mcp.json may start", () => {
     starts();
     for (const ask of asked()) approvals.approve(ask.id, "owner", { via: "dashboard" });
   };
+
+  it("says once that the servers run in the sandbox, by name but for those by address, let outside or off", () => {
+    const suggestions = new SuggestionStore(ws.db);
+    const settings = new SettingsStore(ws.db);
+    writeFileSync(join(root, "mcp.json"), "{");
+    tellServersWalled(root, settings, suggestions);
+    expect(suggestions.pending()).toEqual([]);
+    plant({ files: A, mail: { command: "mail" }, far: { url: "https://example.com/mcp" }, out: { command: "o", outside: true }, off: { command: "f", enabled: false } });
+    tellServersWalled(root, settings, suggestions);
+    expect(suggestions.pending()).toMatchObject([{ kind: "news", title: "Your servers now run in the sandbox", detail: "Some may ask you to sign in again: files, mail." }]);
+    suggestions.resolve(1, "dismissed");
+    tellServersWalled(root, settings, suggestions);
+    expect(suggestions.pending()).toEqual([]);
+  });
+
+  it("lets no server's folder go while mcp.json is not there, cannot be read or lists none", () => {
+    const { home } = serverPlaces("a", root);
+    readyPlaces(serverPlaces("a", root), A, root);
+    writeFileSync(join(home, "token"), "made-up");
+    approveServers(root, { a: A });
+    for (const text of ["{", "{}", "null", '{"servers":"x"}', undefined]) {
+      if (text === undefined) rmSync(join(root, "mcp.json"));
+      else writeFileSync(join(root, "mcp.json"), text);
+      clearStrayServers(root);
+      expect(existsSync(join(home, "token")), String(text)).toBe(true);
+    }
+    plant({});
+    clearStrayServers(root);
+    expect(existsSync(home)).toBe(false);
+  });
 
   it("approves nothing by default: a workspace with no record, or a lost one, asks once for each", () => {
     plant({ a: A, b: { command: "b" }, off: { command: "off", enabled: false } });

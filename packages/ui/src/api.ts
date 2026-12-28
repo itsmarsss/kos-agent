@@ -1531,7 +1531,8 @@ export interface InboxData {
 /** Something KOS suggested making reusable, waiting on the owner. */
 export interface Suggestion {
   id: number;
-  kind: "skill" | "blueprint" | "other";
+  /** `news`: told once, with nothing to say yes to. */
+  kind: "skill" | "blueprint" | "other" | "news";
   title: string;
   detail: string;
   action: string | null;

@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { SecretsRegistry } from "../secrets/secrets.js";
 import { settled } from "../kernel/mcptestserver.js";
 import { createMcpModule, parseMcpConfig, type McpServerConfig } from "./mcp.js";
-import { pathHint, readyPlaces, removePlaces, removeSharedCache, serverEnv, serverPlaces, startFolder } from "./mcpfolder.js";
+import { clearStrays, earlierCopy, movedMemory, pathHint, readyPlaces, removePlaces, removeSharedCache, serverEnv, serverPlaces, startFolder } from "./mcpfolder.js";
 
 describe("the folder a server of mcp.json starts in", () => {
   let root: string;
@@ -18,24 +18,75 @@ describe("the folder a server of mcp.json starts in", () => {
     rmSync(join(homedir(), ".kos", "server-folders"), { recursive: true, force: true });
   });
 
-  it("starts another command, or a server of a removed one's name, with nothing of what was there", () => {
+  it("starts another command, or a server of a removed one's name, with nothing of what was there, and keeps one earlier copy of a changed one's", () => {
     const places = serverPlaces("a", root);
-    const start = (server: McpServerConfig): void => readyPlaces(places, server);
+    const start = (server: McpServerConfig): void => readyPlaces(places, server, root);
     start({ command: "npx", args: ["one"] });
     writeFileSync(join(places.home, "token"), "made-up");
     writeFileSync(join(places.folder, "notes.db"), "made-up");
     start({ command: "npx", args: ["one"], env: { A: "1" } });
     expect(readFileSync(join(places.home, "token"), "utf8")).toBe("made-up");
+    expect(earlierCopy(places)).toBeUndefined();
     start({ command: "npx", args: ["two"] });
     expect([readdirSync(places.home), existsSync(join(places.folder, "notes.db"))]).toEqual([[], false]);
+    const was = earlierCopy(places)!;
+    expect([readFileSync(join(was, "home", "token"), "utf8"), readFileSync(join(was, "folder", "notes.db"), "utf8")]).toEqual(["made-up", "made-up"]);
+    // Nothing made since is worth the last copy; what was made since takes its place, whole.
+    start({ command: "npx", args: ["three"] });
+    expect(readFileSync(join(was, "home", "token"), "utf8")).toBe("made-up");
+    writeFileSync(join(places.home, "token"), "later");
+    start({ command: "npx", args: ["four"] });
+    expect([readFileSync(join(was, "home", "token"), "utf8"), existsSync(join(was, "folder"))]).toEqual(["later", false]);
+    expect(readFileSync(join(places.folder, "package.json"), "utf8")).toBe('{"private":true}');
+    // Cut short by a crash with the home moved and the folder not: both are in the copy after.
+    renameSync(was, `${places.folder}-next`);
+    writeFileSync(join(places.folder, "notes.db"), "later");
+    start({ command: "npx", args: ["five"] });
+    expect([readFileSync(join(was, "home", "token"), "utf8"), readFileSync(join(was, "folder", "notes.db"), "utf8")]).toEqual(["later", "later"]);
+    // A link the server left there is not written through.
+    writeFileSync(join(root, "theirs.json"), "kept");
+    rmSync(join(places.folder, "package.json"));
+    symlinkSync(join(root, "theirs.json"), join(places.folder, "package.json"));
+    start({ command: "npx", args: ["five"] });
+    expect(readFileSync(join(root, "theirs.json"), "utf8")).toBe("kept");
     writeFileSync(join(places.home, "token"), "made-up");
     // A home that is a link by now: what it leads to is not KOS's to empty.
     rmSync(places.tmp, { recursive: true, force: true });
     writeFileSync(join(root, "mine"), "kept");
     symlinkSync(root, places.tmp);
     removePlaces("a", root);
-    expect([places.folder, places.home, places.tmp].map((path) => lstatSync(path, { throwIfNoEntry: false }))).toEqual([undefined, undefined, undefined]);
+    expect([places.folder, places.home, places.tmp, was].map((path) => lstatSync(path, { throwIfNoEntry: false }))).toEqual([undefined, undefined, undefined, undefined]);
     expect(readFileSync(join(root, "mine"), "utf8")).toBe("kept");
+  });
+
+  it("keeps one copy of what a server gone from mcp.json had, for a week, and touches no other's", () => {
+    const other = mkdtempSync(join(tmpdir(), "kos-folder-"));
+    const at = (name: string, workspace = root): ReturnType<typeof serverPlaces> => serverPlaces(name, workspace);
+    for (const [name, workspace] of [["stays", root], ["gone", root], ["theirs", other]] as const) {
+      readyPlaces(at(name, workspace), { command: name }, workspace);
+      writeFileSync(join(at(name, workspace).home, "token"), name);
+    }
+    // From before KOS wrote whose a folder is.
+    startFolder("old", { command: "old" }, root);
+    writeFileSync(join(at("old").folder, "login"), "old");
+    const day = 24 * 60 * 60_000;
+    clearStrays(root, ["stays"], false);
+    expect(readFileSync(join(at("old").folder, "login"), "utf8")).toBe("old");
+    clearStrays(root, ["stays"], true);
+    for (const [name, workspace] of [["stays", root], ["theirs", other]] as const) expect(readFileSync(join(at(name, workspace).home, "token"), "utf8")).toBe(name);
+    expect(readFileSync(join(earlierCopy(at("gone"))!, "home", "token"), "utf8")).toBe("gone");
+    expect(readFileSync(join(earlierCopy(at("old"))!, "folder", "login"), "utf8")).toBe("old");
+    expect([at("gone").folder, at("gone").home, at("old").folder].some((path) => existsSync(path))).toBe(false);
+    clearStrays(root, ["stays"], true, Date.now() + 6 * day);
+    expect(earlierCopy(at("gone"))).toBeDefined();
+    // Back in the file, its copy is its own again, however old.
+    utimesSync(earlierCopy(at("old"))!, 1, 1);
+    clearStrays(root, ["stays", "old"], true);
+    expect(earlierCopy(at("old"))).toBeDefined();
+    clearStrays(root, ["stays"], true, Date.now() + 8 * day);
+    expect(readdirSync(join(homedir(), ".kos", "server-folders")).filter((name) => /^(?:gone|old)-/.test(name))).toEqual([]);
+    expect(readFileSync(join(at("theirs", other).home, "token"), "utf8")).toBe("theirs");
+    rmSync(other, { recursive: true, force: true });
   });
 
   it("removes the caches all servers shared, never through a link, and keeps the memory server's data", async () => {
@@ -45,11 +96,13 @@ describe("the folder a server of mcp.json starts in", () => {
     mkdirSync(dist, { recursive: true });
     writeFileSync(join(dist, "memory.jsonl"), "made-up");
     writeFileSync(join(kos, "vault.json"), "kept");
+    writeFileSync(join(kos, "memory-server-ab12-memory.jsonl"), "earlier");
     mkdirSync(join(root, "elsewhere"));
     writeFileSync(join(root, "elsewhere", "mine"), "kept");
     symlinkSync(join(root, "elsewhere"), join(old, "uv"));
     await removeSharedCache(kos);
-    expect(readdirSync(kos).sort()).toEqual(["memory-server-ab12-memory.jsonl", "vault.json"]);
+    expect(readdirSync(kos).sort()).toEqual(["memory-server-2-ab12-memory.jsonl", "memory-server-ab12-memory.jsonl", "vault.json"]);
+    expect(movedMemory(kos).map((file) => readFileSync(file, "utf8")).sort()).toEqual(["earlier", "made-up"]);
     symlinkSync(join(root, "elsewhere"), old);
     await removeSharedCache(kos);
     expect(readFileSync(join(root, "elsewhere", "mine"), "utf8")).toBe("kept");

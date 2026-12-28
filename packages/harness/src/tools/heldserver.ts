@@ -15,8 +15,8 @@ export class HeldServer extends StdioClientTransport {
   private child: ChildProcess | undefined;
   private waiting: string | number | undefined;
 
-  /** `release`: undoes what jailing it put in place, once it has ended. */
-  constructor(parameters: StdioServerParameters, private readonly release?: () => unknown) {
+  /** `release`: undoes what jailing it put in place, once it has ended. `why`: what is said of a refusal in place of its own words, for one whose word KOS does not pass on. */
+  constructor(parameters: StdioServerParameters, private readonly release?: () => unknown, private readonly why?: string) {
     // What the SDK adds is the host's own, and is the server's as well.
     super({ ...parameters, env: walledEnv({ ...getDefaultEnvironment(), ...parameters.env }), stderr: "pipe" });
     this.refusals = new Refusals(parameters.cwd ?? process.cwd());
@@ -31,7 +31,8 @@ export class HeldServer extends StdioClientTransport {
       answered?.(message);
     };
     this.onclose = () => {
-      const said = this.refusals.said(this.child?.exitCode ?? null);
+      const own = this.refusals.said(this.child?.exitCode ?? null);
+      const said = own && (this.why ?? own);
       if (this.waiting !== undefined && said) answered?.({ jsonrpc: "2.0", id: this.waiting, error: { code: -32000, message: said } });
       closed?.();
       this.release?.();

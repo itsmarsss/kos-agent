@@ -365,30 +365,36 @@ export function IdeaPane({ w, mode, chip, onClose, onOpenChat, onSettled }: Idea
         if (live.current) busy.current = false;
       });
   };
+  const dismiss = (
+    <button type="button" className="btn btn--ghost" onClick={() => resolve("dismiss")}>
+      Dismiss
+    </button>
+  );
   return (
     <DetailPane
       title={waitTitle(w)}
       mark={<Mark w={w} />}
       sub={
         <>
-          Suggestion · {kindWord(s.kind)} · <When at={s.createdAt} />
+          {s.kind === "news" ? "" : `Suggestion · ${kindWord(s.kind)} · `}
+          <When at={s.createdAt} />
         </>
       }
       {...chipProps(chip)}
       mode={mode}
       backLabel="Inbox"
       onClose={onClose}
-      primary={
-        <button type="button" className="btn btn--primary" onClick={() => resolve("accept")}>
-          Do it
-        </button>
-      }
-      actions={
-        <button type="button" className="btn btn--ghost" onClick={() => resolve("dismiss")}>
-          Dismiss
-        </button>
-      }
-      menu={[{ label: "Dismiss", act: () => resolve("dismiss") }]}
+      {...(s.kind === "news"
+        ? { primary: dismiss }
+        : {
+            primary: (
+              <button type="button" className="btn btn--primary" onClick={() => resolve("accept")}>
+                Do it
+              </button>
+            ),
+            actions: dismiss,
+            menu: [{ label: "Dismiss", act: () => resolve("dismiss") }],
+          })}
     >
       <PaneSection>
         <p className="inbox-pane-text">{capWords(s.detail, 1000)}</p>

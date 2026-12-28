@@ -1,10 +1,11 @@
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ownJail, readyJail } from "../sandbox/jail.js";
 import { landlock } from "../sandbox/landlock.js";
+import { REPO_ROOT } from "../secrets/envpath.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
 import { Workspace } from "../store/workspace.js";
 import { createMcpModule, type McpModule, type McpServerConfig } from "./mcp.js";
@@ -24,6 +25,9 @@ const jails: [string, ServerJail | undefined][] = [
   ["this machine's jail", process.platform === "darwin" || (process.env.KOS_EXPECT_BWRAP && ownJail()) ? { contained: false } : undefined],
   ["the container's", process.platform === "linux" && "abi" in landlock() ? { contained: true, bubblewrap: false } : undefined],
 ];
+
+/** Other names of a path that lead to it here: a Mac takes any letter in either case, and has each file again by its volume. */
+const otherwise = (path: string): string[] => [path.toUpperCase(), path.toLowerCase(), `/System/Volumes/Data${path}`].filter((other) => other !== path && existsSync(other));
 
 /** An MCP server whose one tool runs what it is sent; a refusal is an error of the tool's. */
 const SERVER = `
@@ -119,10 +123,15 @@ describe.each(jails.filter((j): j is [string, ServerJail] => j[1] !== undefined)
   });
 
   // It writes over, replaces and removes KOS's files, made up in a folder of its own: on GitHub's machines alone.
-  it.runIf(process.env.GITHUB_ACTIONS)("keeps KOS's files shut in a folder its entry names that holds the workspace", { timeout: 60_000 }, async () => {
+  it.runIf(process.env.GITHUB_ACTIONS).each([["as it is", 0], ["in capitals", 1], ["in small letters", 2]])("keeps KOS's files shut in a folder its entry names that holds the workspace, named %s", { timeout: 60_000 }, async (_as, spelling) => {
     const holder = realpathSync(mkdtempSync(join(tmpdir(), "kos-holder-")));
     const [first, firstRoot] = [ws, root];
-    root = join(holder, "between", "ws");
+    const named = [holder, holder.toUpperCase(), holder.toLowerCase()][spelling]!;
+    if (!existsSync(named)) {
+      rmSync(holder, { recursive: true });
+      return;
+    }
+    root = join(holder, "between", "Ws");
     mkdirSync(root, { recursive: true });
     ws = Workspace.open(root);
     try {
@@ -131,6 +140,7 @@ describe.each(jails.filter((j): j is [string, ServerJail] => j[1] !== undefined)
       ws.close();
       for (const file of files) writeFileSync(join(root, file), "made-up");
       await start({ a: node({ args: [holder] }) });
+      expect(await run(write(join(holder, "first.txt")))).toBe("done");
       const tries = files.flatMap((file) => {
         const at = JSON.stringify(join(root, file));
         return [`fs.writeFileSync(${at}, "x")`, `fs.writeFileSync(${at} + ".new", "x"); fs.renameSync(${at} + ".new", ${at})`, `fs.rmSync(${at})`, `fs.renameSync(${at}, ${JSON.stringify(join(holder, "taken"))})`];
@@ -138,6 +148,8 @@ describe.each(jails.filter((j): j is [string, ServerJail] => j[1] !== undefined)
       for (const dir of ["skills", "modules", "node_modules", ".kos", ".", ".."]) tries.push(`fs.renameSync(${JSON.stringify(join(root, dir))}, ${JSON.stringify(join(holder, "moved"))})`, `fs.rmSync(${JSON.stringify(join(root, dir === "." || dir === ".." ? "skills" : dir))}, { recursive: true })`);
       for (const code of tries) {
         await run(`${code}; return "done"`).catch(() => undefined);
+        // One it moved aside as a whole, to plant another in its place.
+        expect(existsSync(join(holder, "moved")), code).toBe(false);
         for (const file of files) expect(existsSync(join(root, file)) && readFileSync(join(root, file), "utf8"), `${file} after ${code}`).toBe("made-up");
       }
       for (const file of ["kos.sqlite", ".env", "mcp.json"]) expect(await run(read(join(root, file))).catch(() => "shut"), file).not.toBe("made-up");
@@ -170,23 +182,55 @@ describe.each(jails.filter((j): j is [string, ServerJail] => j[1] !== undefined)
     for (const name of ["a", "b", "c", "d", "e"]) expect(module.status()[name]).toMatchObject({ connected: false, error: expect.stringMatching(/holds your home, KOS's keys or Claude's sign-in. Name a folder in it, or let it run outside the sandbox$/) });
   });
 
-  // Under bubblewrap what is shut is not there at all: nothing says it was refused.
-  it.skipIf(bubbled)("says what it was refused when it ends for it, and on its row when a tool does", { timeout: 60_000 }, async () => {
+  it.runIf(process.platform === "darwin")("does not start when its entry names one of those in another case, or by the volume", async () => {
+    const claude = join(homedir(), ".claude");
+    mkdirSync(claude, { recursive: true });
+    const named = [homedir(), kos, claude, secret].flatMap(otherwise);
+    expect(named.length).toBeGreaterThan(4);
+    const module = await start(Object.fromEntries(named.map((path, i) => [`s${i}`, node({ args: [path] })])));
+    named.forEach((path, i) => expect(module.status()[`s${i}`], path).toMatchObject({ connected: false, error: expect.stringContaining("holds your home") }));
+  });
+
+  it("is given nothing more by a name in the workspace, whatever its spelling or where a link there leads", { timeout: 60_000 }, async () => {
+    symlinkSync(outside, join(root, "projects", "link"));
+    const real = join(root, "mcp.json");
+    const module = await start({ a: node({ args: [join(root, "projects", "link"), root, real, ...otherwise(root).filter((path) => !path.startsWith("/System")), ...otherwise(real).filter((path) => !path.startsWith("/System"))] }) });
+    expect(module.status()).toMatchObject({ a: { connected: true } });
+    await expect(run(read(join(outside, "other.txt")))).rejects.toThrow(/EACCES|EPERM|ENOENT/);
+    await run(write(real)).catch(() => undefined);
+    expect(readFileSync(real, "utf8")).toBe("{}");
+  });
+
+  // It tries to write in KOS's own checkout: on GitHub's machines alone.
+  it.runIf(process.env.GITHUB_ACTIONS)("writes nothing in KOS's own program, in a folder its entry names or named itself", { timeout: 60_000 }, async () => {
+    const beside = join(dirname(REPO_ROOT), "kos-wall-beside.txt");
+    await start({ a: node({ args: [dirname(REPO_ROOT)] }), b: node({ args: [join(REPO_ROOT, "packages")] }) });
+    try {
+      expect(await run(write(beside))).toBe("done");
+      for (const name of ["a", "b"]) {
+        for (const path of [join(REPO_ROOT, "planted.js"), join(REPO_ROOT, "packages", "planted.js"), join(REPO_ROOT, "packages", "harness", "dist", "planted.js")]) {
+          await run(write(path), name).catch(() => undefined);
+          expect(existsSync(path), `${name} ${path}`).toBe(false);
+        }
+        expect(await run(read(join(REPO_ROOT, "packages", "harness", "package.json")), name)).toContain("@kos/harness");
+      }
+    } finally {
+      rmSync(beside, { force: true });
+    }
+  });
+
+  it.skipIf(bubbled)("says the sandbox may be why when one ends for it or a tool fails, never what to open", { timeout: 60_000 }, async () => {
     const module = await start({ a: node(), b: node({ env: { BREAK: "vault.json" } }) });
-    expect(module.status()["b"]).toMatchObject({ connected: false, error: expect.stringContaining("it says it was refused") });
+    expect(module.status()["b"]).toMatchObject({ connected: false, error: expect.stringMatching(/it stopped, and the sandbox may be why: see Settings, Extensions, MCP servers$/) });
     expect(module.status()["a"]!.note).toBeUndefined();
     const file = join(outside, "other.txt");
-    const says = (path: string): string => `throw new Error("EACCES: permission denied, open '" + ${JSON.stringify(path)} + "'")`;
-    await expect(run(write(file))).rejects.toThrow(`the sandbox shuts ${file} to it: name it in its entry, or let it run outside. That is the owner's to do`);
-    expect(module.status()["a"]).toMatchObject({ connected: true, note: `the sandbox shuts ${file} to it: name it in its entry, or let it run outside` });
+    const failed = await run(write(file)).catch((err: Error) => err.message);
+    expect(failed).toMatch(/\n\(a runs in the sandbox, which may be why: see Settings, Extensions, MCP servers\.\)$/);
+    // Its own words may name a path; KOS's add none, nor what would open it.
+    expect(failed.split("\n").at(-1)).not.toMatch(/other\.txt|outside|name it/);
+    expect(module.status()["a"]).toMatchObject({ connected: true, note: "the sandbox may be why a tool failed" });
     expect(await run("return 1")).toBe("1");
     expect(module.status()["a"]!.note).toBeUndefined();
-    // Its own words alone move no one: not on KOS's files, one that is not there, one it has, or one that is KOS's to shut.
-    for (const path of [secret, join(root, "kos.sqlite"), join(root, "skills"), join(outside, "none"), join(serverPlaces("a", root).home), "/etc/hosts", homedir(), "other.txt"]) {
-      expect(await run(says(path)).catch((err: Error) => err.message), path).not.toContain("outside");
-      expect(module.status()["a"]!.note, path).toBeUndefined();
-    }
-    if (jail.contained) await expect(run(says(join(root, "projects")))).rejects.toThrow("was made after it started: turn it off and on");
   });
 
   it("is held by nothing when its entry says outside, but has a home of its own all the same", { timeout: 60_000 }, async () => {

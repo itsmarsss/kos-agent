@@ -48,37 +48,97 @@ export function serverPlaces(name: string, workspaceRoot: string): ServerPlaces 
   return { folder, home: `${folder}-home`, tmp: `${folder}-tmp`, git: `${folder}-git` };
 }
 
+const isFolder = (path: string): boolean => lstatSync(path, { throwIfNoEntry: false })?.isDirectory() === true;
+
+/** The one copy kept of what a server had before its command changed, or it left mcp.json. */
+const earlierOf = (folder: string): string => `${folder}-was`;
+
+/** Where that copy is, for the server's row; nothing where there is none. */
+export const earlierCopy = ({ folder }: ServerPlaces): string | undefined => (isFolder(earlierOf(folder)) ? earlierOf(folder) : undefined);
+
+/** Moves its home and the folder it starts in to that copy, in place of the last one: a sign-in or data may be in either. Gathered beside it first, so one a crash cut short is gone on with. */
+function keepEarlier({ folder, home }: Pick<ServerPlaces, "folder" | "home">): void {
+  const had = [home, folder].filter((path) => isFolder(path) && readdirSync(path).some((name) => name !== "package.json"));
+  const next = `${folder}-next`;
+  if (!had.length && !isFolder(next)) return;
+  folderAt(next);
+  for (const path of had) renameSync(path, join(next, path === home ? "home" : "folder"));
+  rmSync(earlierOf(folder), { recursive: true, force: true, maxRetries: 3 });
+  renameSync(next, earlierOf(folder));
+}
+
+/** What a server's folders were made for, beside them: its command and arguments, and the workspace, which no name of a folder says. */
+interface MadeFor {
+  entry: string;
+  root: string;
+}
+
+function madeFor(folder: string): MadeFor | undefined {
+  try {
+    const made = JSON.parse(readFileSync(`${folder}-for`, "utf8")) as Partial<MadeFor> | null;
+    return typeof made?.entry === "string" && typeof made.root === "string" ? { entry: made.entry, root: made.root } : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Its home, kept from one start to the next, and its temp, which is not.
  * What it fetched and signed in with is for the program the owner approved:
- * another command, or other arguments, starts with none of it.
+ * another command, or other arguments, starts with none of it, and it is
+ * kept aside until the next such change.
  */
-export function readyPlaces({ folder, home, tmp }: ServerPlaces, server: Pick<McpServerConfig, "command" | "args">): void {
-  const made = `${folder}-for`;
-  const now = createHash("sha256").update(JSON.stringify([server.command, server.args ?? []])).digest("hex");
-  const was = existsSync(made) ? readFileSync(made, "utf8") : undefined;
-  if (was !== now) {
-    rmSync(home, { recursive: true, force: true });
+export function readyPlaces({ folder, home, tmp }: ServerPlaces, server: Pick<McpServerConfig, "command" | "args">, workspaceRoot: string): void {
+  const entry = createHash("sha256").update(JSON.stringify([server.command, server.args ?? []])).digest("hex");
+  const was = madeFor(folder);
+  if (was?.entry !== entry) {
     // One from before KOS kept this has its sign-in in the folder it starts in: that program is the approved one.
-    if (was !== undefined) emptied(folder);
-    folderAt(dirname(made));
-    writeFileSync(made, now, { mode: 0o600 });
+    if (was) keepEarlier({ folder, home });
+    folderAt(dirname(folder));
+    writeFileSync(`${folder}-for`, JSON.stringify({ entry, root: realOf(workspaceRoot) } satisfies MadeFor), { mode: 0o600 });
   }
   rmSync(tmp, { recursive: true, force: true });
   for (const path of [folder, home, tmp]) folderAt(path);
+  const own = join(folder, "package.json");
+  if (!lstatSync(own, { throwIfNoEntry: false })) writeFileSync(own, PACKAGE);
+}
+
+/** How long the copy of a server that left mcp.json is kept, for a file put back or an edit undone. */
+const KEPT_MS = 7 * 24 * 60 * 60_000;
+
+/**
+ * As KOS starts, the folders of servers mcp.json no longer has, as a file
+ * edited by hand leaves them: what they had goes to the one earlier copy,
+ * and a start a week later or more removes that. `names`: those it has.
+ * `alone`: no other workspace is known in this home, so folders from before
+ * KOS wrote whose they are are this one's. What was set aside stays, as ever.
+ */
+export function clearStrays(workspaceRoot: string, names: readonly string[], alone: boolean, now = Date.now()): void {
+  const all = dirname(ownFolder("", workspaceRoot));
+  if (!isFolder(all)) return;
+  const kept = new Set(names.map((name) => ownFolder(name, workspaceRoot)));
+  const found = new Set(readdirSync(all).flatMap((name) => /^(.*-[0-9a-f]{10})(?:-(?:home|tmp|git|for|was|next))?$/s.exec(name)?.[1] ?? []).map((name) => join(all, name)));
+  for (const folder of found) {
+    const made = madeFor(folder);
+    if (kept.has(folder) || (made ? made.root !== realOf(workspaceRoot) : !alone)) continue;
+    const old = lstatSync(earlierOf(folder), { throwIfNoEntry: false });
+    keepEarlier({ folder, home: `${folder}-home` });
+    const over = old && now - old.mtimeMs > KEPT_MS && lstatSync(earlierOf(folder)).ino === old.ino;
+    const gone = [folder, ...["home", "tmp", "git", ...(over ? ["was", "for"] : [])].map((part) => `${folder}-${part}`)];
+    for (const path of gone) rmSync(path, { recursive: true, force: true, maxRetries: 3 });
+  }
 }
 
 /** A server the owner removed: nothing it had is left for a next one of its name. What was set aside stays, as ever. */
 export function removePlaces(name: string, workspaceRoot: string): void {
   const { folder, home, tmp, git } = serverPlaces(name, workspaceRoot);
-  for (const path of [folder, home, tmp, git, `${folder}-for`]) rmSync(path, { recursive: true, force: true, maxRetries: 3 });
+  for (const path of [folder, home, tmp, git, earlierOf(folder), `${folder}-next`, `${folder}-for`]) rmSync(path, { recursive: true, force: true, maxRetries: 3 });
 }
 
-/** Takes all out of a folder of KOS's own but the empty package KOS put there. */
-function emptied(folder: string): void {
-  if (!lstatSync(folder, { throwIfNoEntry: false })?.isDirectory()) return;
-  for (const name of readdirSync(folder)) if (name !== "package.json") rmSync(join(folder, name), { recursive: true, force: true });
-}
+const MEMORY = "memory-server-";
+
+/** The memory server's data moved out of the caches all servers shared. */
+export const movedMemory = (kos = join(homedir(), ".kos")): string[] => (isFolder(kos) ? readdirSync(kos).filter((name) => name.startsWith(MEMORY)).map((name) => join(kos, name)) : []);
 
 /**
  * Removes the caches all servers shared before each had its own, once: that
@@ -87,15 +147,19 @@ function emptied(folder: string): void {
  */
 export async function removeSharedCache(kos = join(homedir(), ".kos")): Promise<void> {
   const old = join(kos, "server-cache");
-  if (![kos, old].every((path) => lstatSync(path, { throwIfNoEntry: false })?.isDirectory())) return;
+  if (![kos, old].every(isFolder)) return;
   const runs = join(old, "npm", "_npx");
-  const isFolder = (path: string): boolean => lstatSync(path, { throwIfNoEntry: false })?.isDirectory() === true;
+  // One an earlier run moved out there, or a server's of the same name since, is not written over.
+  const free = (file: string, n = 1): string => {
+    const to = join(kos, `${MEMORY}${n === 1 ? "" : `${n}-`}${file}`);
+    return lstatSync(to, { throwIfNoEntry: false }) ? free(file, n + 1) : to;
+  };
   for (const run of [join(old, "npm"), runs].every(isFolder) ? readdirSync(runs) : []) {
     const steps = [run, "node_modules", "@modelcontextprotocol", "server-memory", "dist"].map((_, i, all) => join(runs, ...all.slice(0, i + 1)));
     if (!steps.every(isFolder)) continue;
     for (const name of ["memory.jsonl", "memory.json"]) {
       const file = join(steps.at(-1)!, name);
-      if (lstatSync(file, { throwIfNoEntry: false })?.isFile()) renameSync(file, join(kos, `memory-server-${run.replace(/\W/g, "")}-${name}`));
+      if (lstatSync(file, { throwIfNoEntry: false })?.isFile()) renameSync(file, free(`${run.replace(/\W/g, "")}-${name}`));
     }
   }
   await rm(old, { recursive: true, force: true, maxRetries: 3 });

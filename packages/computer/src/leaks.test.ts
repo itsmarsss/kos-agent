@@ -557,8 +557,8 @@ describe("the leak suite: no secret or code escapes any surface", { timeout: 90_
     const messages = await Promise.all(Object.values(chats).map((id) => handleApiRequest(kernel, { method: "GET", path: `/api/conversations/${encodeURIComponent(id)}/messages` })));
     const memory = await handleApiRequest(kernel, { method: "GET", path: "/api/memory", url: "/api/memory?limit=500" });
     const settings = await Promise.all(["/api/settings", "/api/settings/models", "/api/status", "/api/mcp"].map((path) => handleApiRequest(kernel, { method: "GET", path })));
-    // Held by the sandbox, one that ends is told of by its own line of refusal, which had the key in it.
-    if (walled) expect(JSON.stringify(settings.at(-1)!.body)).toContain("it says it was refused /made-up/[secret toolkey]");
+    // Held by the sandbox, one that ends is not told of by its own line of refusal, which had the key in it.
+    if (walled) expect(JSON.stringify(settings.at(-1)!.body)).toMatch(/the sandbox may be why(?!.*made-up\/)/);
     const ws = kernel.workspace.root;
     const surfaces: [string, string][] = [
       ["model requests and tool results", JSON.stringify(requests)],

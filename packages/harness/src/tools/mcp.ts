@@ -12,11 +12,11 @@ import type { ToolDef } from "../models/types.js";
 import type { KosModule, ModuleContext } from "../modules/loader.js";
 import { resolvePath } from "../jail/resolvePath.js";
 import { HeldServer } from "./heldserver.js";
-import { readyPlaces, serverEnv, serverPlaces, startFolder } from "./mcpfolder.js";
+import { earlierCopy, readyPlaces, serverEnv, serverPlaces, startFolder } from "./mcpfolder.js";
 import type { McpGate } from "./mcpgate.js";
 import { toolHash } from "./mcphash.js";
 import { NoSecret, patientFetch, TooManyRequests, whyNot } from "./mcphttp.js";
-import { opens, walledServer, type ServerJail } from "./mcpwall.js";
+import { walledServer, type ServerJail } from "./mcpwall.js";
 import { callOn, closeLink, comesBack, isGone, listAgain, lostSession, mayBeDone, openLink, sameTool, sessionGone, ToolChanged, waitBefore, WAITS, type Link, type Waits } from "./mcplink.js";
 import { childEnv } from "../sandbox/env.js";
 import { readyJail, WallUnsure } from "../sandbox/jail.js";
@@ -138,6 +138,15 @@ export function readMcpConfig(workspaceRoot: string): McpConfig {
   if (!existsSync(path)) return { servers: {} };
   const raw = JSON.parse(readFileSync(path, "utf8")) as unknown;
   return parseMcpConfig(raw);
+}
+
+/** The names mcp.json has an entry for; undefined where it does not say, not there or with no list of them. */
+export function serverNames(workspaceRoot: string): string[] | undefined {
+  const path = resolvePath(workspaceRoot, MCP_CONFIG_FILE);
+  if (!existsSync(path)) return undefined;
+  const raw = JSON.parse(readFileSync(path, "utf8")) as { servers?: unknown; mcpServers?: unknown } | null;
+  const servers = raw?.servers ?? raw?.mcpServers;
+  return typeof servers === "object" && servers !== null && !Array.isArray(servers) ? Object.keys(servers) : undefined;
 }
 
 export function parseMcpConfig(raw: unknown): McpConfig {
@@ -459,6 +468,9 @@ const RELIST_MS = 1_000;
 const READY_MS = 60_000;
 const READY_LOOK_MS = 50;
 
+/** Where the owner lets a server out of the sandbox. */
+const SERVER_SETTINGS = "see Settings, Extensions, MCP servers";
+
 /** The entry as a change in it is noticed. */
 const specOf = ({ note: _, ...server }: McpServerConfig): string => JSON.stringify(server);
 
@@ -547,7 +559,9 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
       const base = childEnv({ home: options.workspaceRoot }, server.own ? {} : env);
       if (!server.own) return new (server.held ? HeldServer : StdioClientTransport)({ command: server.command, args: server.args ?? [], env: base, cwd, stderr: "ignore" });
       const places = serverPlaces(name, options.workspaceRoot);
-      readyPlaces(places, server);
+      readyPlaces(places, server, options.workspaceRoot);
+      const earlier = earlierCopy(places);
+      kept.set(name, earlier && `an earlier copy of its data is in ${earlier}`);
       // Outside, the system's own temp: a browser's socket has no room for a longer path.
       const temp: Record<string, string> = server.outside ? {} : { TMPDIR: places.tmp, TEMP: places.tmp, TMP: places.tmp };
       const own = serverEnv(name, server, options.workspaceRoot, { ...base, HOME: places.home, USERPROFILE: places.home, ...temp, ...env });
@@ -555,7 +569,7 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
       const run = walledServer(server, places, { workspaceRoot: options.workspaceRoot, path: own.PATH ?? "", ...(options.jail ? { jail: options.jail } : {}) });
       refused.delete(name);
       held.set(name, run.bare === undefined ? undefined : `only the container holds it: ${run.bare}`);
-      return new (run.walled ? HeldServer : StdioClientTransport)({ command: run.file, args: run.args, env: own, cwd, stderr: "ignore" }, run.release);
+      return new (run.walled ? HeldServer : StdioClientTransport)({ command: run.file, args: run.args, env: own, cwd, stderr: "ignore" }, run.release, `it stopped, and the sandbox may be why: ${SERVER_SETTINGS}`);
     }
     return new StreamableHTTPClientTransport(new URL(url!), {
       requestInit: Object.keys(headers).length ? { headers } : {},
@@ -580,13 +594,15 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
   const leaving = new Map<string, Promise<void>>();
   /** What its last start set aside, of each server. */
   const notes = new Map<string, string | undefined>();
+  /** Where the data of each from before its command changed is. */
+  const kept = new Map<string, string | undefined>();
   /** Why the sandbox does not hold one. */
   const held = new Map<string, string | undefined>();
-  /** What the sandbox shut to a tool of each, until a call works. */
-  const refused = new Map<string, string>();
+  /** Those with a tool the system refused something, until a call works. */
+  const refused = new Set<string>();
   /** What the config says of each, as it was last read. */
   const told = new Map<string, string | undefined>();
-  const noteOf = (name: string): string => [notes.get(name), held.get(name), refused.get(name), told.get(name)].filter(Boolean).join(". ");
+  const noteOf = (name: string): string => [notes.get(name), kept.get(name), held.get(name), refused.has(name) ? "the sandbox may be why a tool failed" : undefined, told.get(name)].filter(Boolean).join(". ");
   const standing = (): McpStatus => named(Object.fromEntries(Object.entries(status).map(([name, s]) => [name, { ...s, ...(noteOf(name) ? { note: noteOf(name) } : {}) }])));
   let context: ModuleContext | undefined;
   let offVault: (() => void) | undefined;
@@ -736,18 +752,14 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
     }
   }
 
-  /** What to add to an error of a tool that says the system refused it: the sandbox may have, and its row says so too. */
+  /** What to add to an error of a tool that says the system refused it: the sandbox may have, and its row says so too. Never what, nor what would open it, as those are the server's own words. */
   function heldBack(name: string, { server }: Slot, text: string): string {
     if (!server.own || server.outside) return "";
     const heard = new Refusals(options.workspaceRoot);
     heard.hear(text);
-    // Its own words are no word on the sandbox: only a path KOS finds shut to it is told of.
-    const found = heard.paths().map((path) => ({ path, does: opens(path, server, serverPlaces(name, options.workspaceRoot), { workspaceRoot: options.workspaceRoot, ...(options.jail ? { jail: options.jail } : {}) }) })).find((p) => p.does);
-    if (!found) return "";
-    const path = options.secrets.scrub(found.path).slice(0, 200);
-    const does = found.does === "restart" ? `${path} was made after it started: turn it off and on to have it` : `the sandbox shuts ${path} to it: name it in its entry, or let it run outside`;
-    refused.set(name, does);
-    return `\n(${name}: ${does}. That is the owner's to do, in Settings, Extensions, MCP servers.)`;
+    if (!heard.any()) return "";
+    refused.add(name);
+    return `\n(${name} runs in the sandbox, which may be why: ${SERVER_SETTINGS}.)`;
   }
 
   /**
@@ -832,7 +844,8 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
       status[name] = { connected: false, tools: [] };
       moves.push(comeUp(name, slot).catch(() => undefined));
     }
-    await Promise.all(moves);
+    // One an earlier look let go may still be closing, with its folders in use.
+    await Promise.all([...moves, ...leaving.values()]);
     return standing();
   }
 

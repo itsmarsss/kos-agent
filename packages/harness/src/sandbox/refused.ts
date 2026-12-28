@@ -35,6 +35,11 @@ export class Refusals {
     return [...new Set(this.text.split("\n").filter((line) => DENIED.test(line)).flatMap((line) => pathIn(line) ?? []))];
   }
 
+  /** Whether it says it was refused anything. */
+  any(): boolean {
+    return DENIED.test(this.text);
+  }
+
   /** What it says it was refused, for the owner, given what it ended with; nothing when it named no refusal. */
   said(code: number | null): string | undefined {
     const lines = this.text.split("\n");

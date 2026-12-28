@@ -4,12 +4,14 @@ import { dirname } from "node:path";
 import { FULL_ACCESS, SERVER_TRUST } from "@kos/shared";
 import type { Tool } from "@modelcontextprotocol/sdk/types.js";
 
+import type { SuggestionStore } from "../improve/store.js";
 import type { ApprovalQueue, PendingAction } from "../ops/approvals.js";
 import type { SecretsRegistry } from "../secrets/secrets.js";
 import { withFileLock } from "../secrets/vaultfs.js";
 import { HomeRecord } from "../store/homerecord.js";
-import { named, parseMcpConfig, readMcpConfig, type McpServerConfig } from "./mcp.js";
-import { pathHint, removePlaces } from "./mcpfolder.js";
+import type { SettingsStore } from "../store/settings.js";
+import { named, parseMcpConfig, readMcpConfig, serverNames, type McpServerConfig } from "./mcp.js";
+import { clearStrays, movedMemory, pathHint, removePlaces } from "./mcpfolder.js";
 import { hash, toolHash } from "./mcphash.js";
 import { shownEntry } from "./mcpmask.js";
 
@@ -156,6 +158,35 @@ export function clearServer(root: string, name: string): void {
   } catch (err) {
     console.warn(`[mcp] ${name}: its folders are not all removed: ${err instanceof Error ? err.message : String(err)}`);
   }
+}
+
+/** As KOS starts: folders of servers no longer in mcp.json are let go. Nothing is while the file, or the record of workspaces, cannot be read. */
+export function clearStrayServers(root: string): void {
+  try {
+    const names = serverNames(root);
+    if (names) clearStrays(root, names, record.alone(root));
+  } catch (err) {
+    console.warn(`[mcp] folders of servers that are gone were not looked for: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
+/** Set once the owner was told, or had nothing to be told. */
+const WALL_TOLD = "serversWalledTold";
+
+/** Said once, at the update that put them there: the servers in the sandbox by now, each with a home that has no sign-in yet, and where the memory server's data went. */
+export function tellServersWalled(root: string, settings: Pick<SettingsStore, "get" | "set">, suggestions: Pick<SuggestionStore, "add">): void {
+  if (settings.get(WALL_TOLD)) return;
+  let names: string[];
+  try {
+    names = Object.entries(readMcpConfig(root).servers).filter(([, server]) => server.command && server.enabled !== false && !server.outside).map(([name]) => name);
+  } catch {
+    // Told once the file can be read.
+    return;
+  }
+  const memory = movedMemory();
+  const said = [...(names.length ? [`Some may ask you to sign in again: ${names.join(", ")}.`] : []), ...(memory.length ? [`The memory server's file is ${memory.join(", ")}.`] : [])];
+  if (said.length) suggestions.add("news", "Your servers now run in the sandbox", said.join(" "));
+  settings.set(WALL_TOLD, true);
 }
 
 /** The owner turned one on: as they approved it, it is on; any other asks again, as a switch shows no command to say yes to. */

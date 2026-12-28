@@ -254,9 +254,13 @@ package to read, a script in no package alone. A named folder may hold the
 workspace: KOS's own files in it stay shut. An entry that names your home, a
 folder that holds it, `~/.claude` or `~/.kos` does not start. Its home is
 `~/.kos/server-folders/<server>-home`, its own, with what `npx` and `uvx`
-fetch and any sign-in; no other server reads it. It is emptied when you
-remove the server and when its command or arguments change, a version among
-them, so data worth keeping belongs in a folder the entry names.
+fetch and any sign-in; no other server reads it. When its command or
+arguments change, a version among them, it starts with an empty one, and what
+was there is kept in `<server>-was`, the last such copy alone; its row says
+so. A server gone from `mcp.json` by hand leaves the same copy at the next
+start, removed at one a week later or more. Removing it in Settings or with
+`kos mcp remove` removes all at once. Data worth keeping belongs in a folder
+the entry names. KOS's own program is read-only to every server.
 
 In the container two things differ. It reaches KOS's own ports, as Landlock
 knows no address. And it writes in the folders that were at the workspace's
@@ -265,8 +269,7 @@ A server by address is held by no sandbox: it runs elsewhere, and gets what
 its tools are given.
 
 One that needs more, an app on a Mac, Docker, a file beside the one it
-names, says what it was refused on its row or in the tool's
-error. Its sheet has "Run outside the sandbox"; `kos mcp add ... --outside`
+names, fails with the system's own words, and KOS says the sandbox may be why. Its sheet has "Run outside the sandbox"; `kos mcp add ... --outside`
 does the same. A headless Playwright server runs inside. Outside, one can read KOS's keys and your files. That is part
 of what you approve: `"outside": true` put in the file by anything else
 asks first, and one in a block you paste is left out. Where there is no

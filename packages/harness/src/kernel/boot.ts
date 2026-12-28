@@ -51,7 +51,7 @@ import { AskTurns } from "../systems/artifactask.js";
 import { createHttpModule } from "../tools/http.js";
 import { createMcpModule, readMcpConfig } from "../tools/mcp.js";
 import { removeSharedCache } from "../tools/mcpfolder.js";
-import { McpGate } from "../tools/mcpgate.js";
+import { clearStrayServers, McpGate, tellServersWalled } from "../tools/mcpgate.js";
 import { createGoogleProvider } from "../google/connection.js";
 import { Connections, serverName } from "../connections/manager.js";
 import { createMicrosoftProvider } from "../connections/microsoft.js";
@@ -287,6 +287,7 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
     report: (message) => console.warn(`[mcp] ${message}`),
   });
   void removeSharedCache().catch((err: unknown) => console.warn(`[mcp] the servers' old caches are not all removed: ${err instanceof Error ? err.message : String(err)}`));
+  clearStrayServers(workspace.root);
   const modulesAgain = lookAgain(() => void mcp.reload().catch((err: unknown) => console.error(`[mcp] ${err instanceof Error ? err.message : String(err)}`)));
   const mcp = createMcpModule({
     workspaceRoot: workspace.root,
@@ -349,6 +350,7 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
   const roles = new RoleStore(workspace);
   for (const name of roles.reconcile()) console.log(`[blobs] ${name}: its file went while KOS was away, so its id is retired; a blob made under the name is a new one`);
   const suggestions = new SuggestionStore(workspace.db);
+  tellServersWalled(workspace.root, settings, suggestions);
   const observations = new ObservationStore(workspace.db);
   const callers = new CallerStore(workspace.db);
   const secretUses = new SecretUses(workspace.db);
