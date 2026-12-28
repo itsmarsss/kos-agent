@@ -1,10 +1,12 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { StreamableHTTPClientTransport, StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
-import { ErrorCode, McpError, ToolListChangedNotificationSchema, type Tool } from "@modelcontextprotocol/sdk/types.js";
+import { McpError, ToolListChangedNotificationSchema, type Tool } from "@modelcontextprotocol/sdk/types.js";
+import type { ChildProcess } from "node:child_process";
 
 import { turnStop } from "../kernel/caller.js";
-import { callTool, inCall, NoSecret, TooManyRequests, unanswered } from "./mcphttp.js";
+import { callTool, inCall, NoSecret, TooManyRequests, unanswered, wasCut } from "./mcphttp.js";
 import { toolHash } from "./mcphash.js";
 
 /** One connection to one MCP server, and what a failure on it means: whether to connect again, and whether the call was done. */
@@ -104,6 +106,18 @@ export function sessionGone(link: Link): Promise<boolean> {
   return link.gone;
 }
 
+/** Reads the code a server's program ended with, once it has; none for one at an address, or one a signal ended. Asked for before it starts. */
+export function exitOf(transport: Transport): () => number | undefined {
+  if (!(transport instanceof StdioClientTransport)) return () => undefined;
+  let child: ChildProcess | undefined;
+  const start = transport.start.bind(transport);
+  transport.start = async () => {
+    await start();
+    child = transport["_process"];
+  };
+  return () => child?.exitCode ?? undefined;
+}
+
 /** Whether the server is gone, rather than failing one call. */
 export function isGone(err: unknown, link: Link): boolean {
   if (link.client.transport === undefined) return true;
@@ -122,8 +136,7 @@ const NOT_BEGUN = new Set([401, 403, 429]);
 
 /** Why a failed call may be done all the same, for the model; undefined when it was not. */
 export function mayBeDone(err: unknown): string | undefined {
-  const cut = err instanceof McpError && err.code === ErrorCode.ConnectionClosed && err.message.endsWith("Connection closed");
-  if (cut || unanswered(err)) return "No answer came, so it may be done. Look before calling it again.";
+  if ((err instanceof McpError && wasCut(err)) || unanswered(err)) return "No answer came, so it may be done. Look before calling it again.";
   const unclear = err instanceof StreamableHTTPError ? !NOT_BEGUN.has(err.code ?? -1) : err instanceof SyntaxError;
   return unclear ? "It may be done all the same. Look before calling it again." : undefined;
 }

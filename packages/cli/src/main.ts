@@ -13,6 +13,7 @@ import {
   Kernel,
   MCP_CONFIG_FILE,
   approveServers,
+  clearServer,
   forgetServer,
   turnOnServer,
   MODULES_DIR,
@@ -586,7 +587,7 @@ async function cmdSkill(rootDir: string, rest: string[], flags: Record<string, s
 async function cmdMcp(rootDir: string, rest: string[], flags: Record<string, string | boolean>): Promise<void> {
   const [sub, arg] = rest;
   const usage =
-    'usage: kos mcp add <name> (--command "<cmd args>" | --url <url> [--token]) [--risk safe] | add --json \'<config>\' | list | enable <name> | disable <name> | remove <name>';
+    'usage: kos mcp add <name> (--command "<cmd args>" [--outside] | --url <url> [--token]) [--risk safe] | add --json \'<config>\' | list | enable <name> | disable <name> | remove <name>';
   const apply = async (): Promise<void> => {
     const live = await resolveLiveClient(rootDir);
     if (!live) {
@@ -612,10 +613,12 @@ async function cmdMcp(rootDir: string, rest: string[], flags: Record<string, str
           entry["args"] = args;
         }
         if (typeof flags.url === "string") entry["url"] = flags.url;
+        if (flags.outside === true && !entry["command"]) throw new Error("--outside is for a server started from a command");
         if (flags.risk === "safe" || flags.risk === "risky") entry["risk"] = flags.risk;
         servers = serversFromJson(entry, arg);
       }
       if (Object.keys(servers).length === 0) throw new Error("no server in that: it needs a name and a command or a url");
+      if (flags.outside === true) for (const server of Object.values(servers)) if (server.command) server.outside = true;
       if (typeof flags.token === "string") throw new Error("a token is typed when asked, or piped: never on the command line, which the shell keeps");
       const kept = await serverTokens(servers, readMcpConfig(rootDir).servers, flags.token === undefined ? undefined : arg, { workspace: rootDir });
       ({ servers } = kept);
@@ -642,6 +645,7 @@ async function cmdMcp(rootDir: string, rest: string[], flags: Record<string, str
       forgetServer(rootDir, arg);
       console.log(`removed ${arg}`);
       await apply();
+      clearServer(rootDir, arg);
       return;
     }
     if (sub === "list" || sub === undefined) {

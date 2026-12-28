@@ -22,6 +22,14 @@ it("marks a tool Safe as it was drawn when pressed, not as it is by Save", async
   await waitFor(() => expect(change).toHaveBeenCalledWith({ name: "mail", untrusted: false, tools: { read_mail: "safe" }, saw: { read_mail: "one" } }));
 });
 
+it("shows what one that will not start printed, as plain text", () => {
+  const { rerender } = render(sheet("one"));
+  expect(screen.queryByText("What it printed")).toBeNull();
+  rerender(<McpServerSheet server={{ ...server("one"), connected: false, error: "Connection closed", printed: "<b>no</b>\nlast" }} state="" onClose={() => undefined} onSaved={() => undefined} />);
+  const heading = screen.getByRole("heading", { name: "What it printed" });
+  expect(heading.closest("section")!.querySelector("pre")!.textContent).toBe("<b>no</b>\nlast");
+});
+
 it("sends each tool as it was when the sheet opened, whatever came since", async () => {
   const change = vi.spyOn(api, "changeMcpServer").mockResolvedValue({ name: "mail" });
   const { rerender } = render(many({ read: "safe", send: "safe" }));
@@ -37,6 +45,19 @@ it("opens the whole of what a server says a tool does", () => {
   expect(about.getAttribute("aria-expanded")).toBe("false");
   fireEvent.click(about);
   expect(about.getAttribute("aria-expanded")).toBe("true");
+});
+
+it("lets a command run outside the sandbox, saying what that opens, and never asks it of a URL", async () => {
+  const change = vi.spyOn(api, "changeMcpServer").mockResolvedValue({ name: "mail" });
+  const { unmount } = render(sheet("one"));
+  expect(screen.queryByRole("switch", { name: "Run outside the sandbox" })).toBeNull();
+  unmount();
+  render(<McpServerSheet server={{ ...server("one"), transport: "stdio", command: "npx a" }} state="" onClose={() => undefined} onSaved={() => undefined} />);
+  expect(screen.queryByRole("note")).toBeNull();
+  fireEvent.click(screen.getByRole("switch", { name: "Run outside the sandbox" }));
+  expect(screen.getByRole("note").textContent).toContain("KOS's keys");
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(change).toHaveBeenCalledWith({ name: "mail", untrusted: false, outside: true, tools: {}, saw: { read_mail: "one" } }));
 });
 
 /** A server of several tools in the sheet; `floors` as each stands. */

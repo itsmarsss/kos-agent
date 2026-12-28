@@ -51,6 +51,7 @@ export function shownEntry(server: McpServerConfig): Record<string, unknown> {
     ...(server.command ? { command: maskText(server.command), args: maskArgs(server.args ?? []), ...(server.cwd ? { cwd: server.cwd } : {}) } : { url: maskText(server.url ?? "") }),
     ...(server.env ? { env: maskValues(server.env) } : {}),
     ...(server.headers ? { headers: maskValues(server.headers) } : {}),
+    ...(server.outside ? { outside: true } : {}),
     ...(server.risk === "safe" ? { risk: "safe" } : {}),
     ...(server.tools ? { tools: server.tools } : {}),
     ...(server.untrusted ? { untrusted: true } : {}),

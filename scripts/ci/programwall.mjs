@@ -1,8 +1,8 @@
-// What KOS's own programs reach in its image, as a running KOS starts them: a daemon, a module and a connected account.
-//   docker exec -i <kos> node --input-type=module - before|after|google <scripts/ci/programwall.mjs
+// What KOS's own programs reach in its image, as a running KOS starts them: a daemon, a module, a server of mcp.json and a connected account.
+//   docker exec -i <kos> node --input-type=module - before|after|google|servers <scripts/ci/programwall.mjs
 // `before` leaves an approved daemon and module, as an owner would have them; KOS is restarted, by the caller, on the same
 // volumes or on a newer image; `after` reads what each reached. `google` installs Google's server and signs an account in at
-// a made-up endpoint: it downloads. A library at /workspace/preload.so, built from programwall-preload.c, is one a module's
+// a made-up endpoint: it downloads, and `servers` runs three real ones of mcp.json. A library at /workspace/preload.so, built from programwall-preload.c, is one a module's
 // manifest has the loader put in every program it starts, the launcher among them if the name reached it. Every secret is made up. Ends 1 when a wall is not where KOS says.
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -52,6 +52,7 @@ const secretsThere = () => {
 };
 const daemonOut = join(root, "projects/wall/data/out.json");
 const moduleOut = join(root, "modules/wall/data/out.json");
+const serverOut = join(root, "projects/wall/server.json");
 const preloaded = join(root, "modules/wallpreload/data");
 const marks = join(root, "wall-before.json");
 
@@ -83,6 +84,11 @@ if (mode === "before") {
   }
   new SettingsStore(ws.db).set(modules.MODULES_KEY, settings);
   ws.close();
+  const { upsertMcpServers } = await import(`${dist}/tools/mcp.js`);
+  const { approveServers } = await import(`${dist}/tools/mcpgate.js`);
+  const servers = { wallserver: { command: "node", args: ["-e", `${probe(serverOut)}\nsetInterval(() => {}, 1000);`] } };
+  approveServers(root, servers);
+  upsertMcpServers(root, servers);
   // With the container alone, all of it: what the walls below are measured against.
   const { spawnSync } = await import("node:child_process");
   spawnSync(process.execPath, ["-e", probe(marks)]);
@@ -94,7 +100,7 @@ if (mode === "before") {
 
 if (mode === "after") {
   const since = read(marks).at;
-  for (const [kind, out] of [["a daemon", daemonOut], ["a module", moduleOut]]) {
+  for (const [kind, out] of [["a daemon", daemonOut], ["a module", moduleOut], ["a server of mcp.json", serverOut]]) {
     const got = await until(() => (read(out)?.at > since ? read(out) : undefined));
     say(!!got, `${kind} came up again by itself`);
     say(got?.reached.length === 0, `${kind} reaches none of KOS's secrets`, got?.reached.join(", ") || "refused all");
@@ -113,6 +119,47 @@ if (mode === "after") {
   });
   say(listed?.find((m) => m.name === "wall")?.connected === true, "the module serves its tools");
   say(listed?.find((m) => m.name === "wallbreaks")?.error?.includes(secrets["the vault"]), "Settings names the module that broke and what it was refused", listed?.find((m) => m.name === "wallbreaks")?.error);
+}
+
+if (mode === "servers") {
+  const { execFileSync } = await import("node:child_process");
+  const { createMcpModule } = await import(`${dist}/tools/mcp.js`);
+  const { SecretsRegistry } = await import(`${dist}/secrets/secrets.js`);
+  const repo = join(root, "projects/wallrepo");
+  mkdirSync(repo, { recursive: true });
+  const git = (...args) => execFileSync("git", ["-c", "user.name=a", "-c", "user.email=a@example.com", ...args], { cwd: repo, encoding: "utf8" });
+  git("init", "-q");
+  git("config", "user.name", "a");
+  git("config", "user.email", "a@example.com");
+  writeFileSync(join(repo, "a.txt"), "one\n");
+  git("add", ".");
+  git("commit", "-qm", "first one");
+  writeFileSync(join(repo, "a.txt"), "two\n");
+  const servers = {
+    git: { command: "uvx", args: ["mcp-server-git>=2026.11.11"], cwd: ".", own: true },
+    time: { command: "uvx", args: ["mcp-server-time"], own: true },
+    files: { command: "npx", args: ["-y", "@modelcontextprotocol/server-filesystem", root], own: true },
+  };
+  const mcp = createMcpModule({ workspaceRoot: root, secrets: new SecretsRegistry(), config: () => ({ servers }), report: console.log });
+  const called = (server, tool, args) => mcp.call(server, tool, args).catch((err) => `failed: ${err.message}`);
+  await mcp.activate({ registerTool() {}, unregisterTool() {} });
+  await mcp.ready();
+  // The first start downloads, which can take longer than a server is waited for.
+  for (const name of Object.keys(servers)) say(await until(() => mcp.status()[name]?.connected, 180), `the ${name} server comes up`, mcp.status()[name]?.error ?? mcp.status()[name]?.note);
+  for (const [server, tool, args, want] of [
+    ["git", "git_log", { repo_path: repo }, /first one/],
+    ["git", "git_add", { repo_path: repo, files: ["a.txt"] }, /staged/i],
+    ["git", "git_commit", { repo_path: repo, message: "second one" }, /commit/i],
+    ["time", "get_current_time", { timezone: "America/Toronto" }, /Toronto/],
+    ["files", "write_file", { path: join(repo, "made.txt"), content: "x" }, /wrote/i],
+  ]) {
+    const said = await called(server, tool, args);
+    say(want.test(said) && !said.startsWith("failed"), `works: ${tool}`, said.trim().split("\n")[0].slice(0, 160));
+  }
+  say(git("log", "--oneline").includes("second one"), "git's server committed");
+  const taken = await called("files", "read_text_file", { path: join(root, "kos.sqlite") });
+  say(/denied|EACCES|permitted/i.test(taken), "the files server does not read KOS's database", taken.split("\n")[0].slice(0, 160));
+  await mcp.deactivate();
 }
 
 if (mode === "google") {

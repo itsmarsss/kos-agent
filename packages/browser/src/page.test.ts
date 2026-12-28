@@ -524,12 +524,15 @@ describe("the time a page is given after a click that asks the server something"
 
 describe("a key pressed several times in one step", () => {
   /** A page that hears each key; `onKey` says what the tab does as the nth goes down. */
-  const keyed = (onKey: (page: Page, n: number) => void): { page: Page; downs: () => number } => {
+  const keyed = (onKey: (page: Page, n: number) => void, onTree: (page: Page, downs: number) => void = () => undefined): { page: Page; downs: () => number } => {
     const made: { page?: Page } = {};
     let downs = 0;
     const quiet = `(${inpage.domQuiet.toString()})(`;
     const { session } = tab({
-      "Page.getFrameTree": () => FRAME,
+      "Page.getFrameTree": () => {
+        if (made.page) onTree(made.page, downs);
+        return FRAME;
+      },
       "Page.getNavigationHistory": () => HISTORY,
       "Page.createIsolatedWorld": () => ({ executionContextId: 9 }),
       "Runtime.evaluate": (p) => (String(p["expression"]).startsWith(quiet) ? { result: { value: true } } : { result: { objectId: "el", value: "complete" } }),
@@ -556,6 +559,18 @@ describe("a key pressed several times in one step", () => {
     const seen = await act({ page, capture: async () => undefined }, stepsOf([{ press: { key: "ArrowDown", times: 5 } }]), "none");
     expect(downs()).toBe(2);
     expect(seen.text).toBe("Done: pressed ArrowDown 2 of 5 times: the page began to load another, so the rest were not pressed.");
+  });
+
+  it("presses no more when Chrome says a key was taken before it says that the key sent the tab elsewhere", async () => {
+    let left = false;
+    const { page, downs } = keyed(
+      () => undefined,
+      // The word comes after the key's answer, and before the page's next one.
+      (p, n) => void (n === 1 && !left && ((left = true), leaves(p))),
+    );
+    const seen = await act({ page, capture: async () => undefined }, stepsOf([{ press: { key: "ArrowDown", times: 5 } }]), "none");
+    expect(downs()).toBe(1);
+    expect(seen.text).toBe("Done: pressed ArrowDown 1 of 5 times: the page began to load another, so the rest were not pressed.");
   });
 
   it("asks what holds the run before each press after the first, and stops where it says so", async () => {
