@@ -59,23 +59,37 @@ describe.skipIf(!READY)("the extension's pairing", () => {
     });
     return { door, shut: () => new Promise((r) => (door.close(() => r()), through.forEach((s) => s.destroy()))) };
   };
-  /** The same, by a door that keeps each waiting until the test opens it; `knocked` once one is. */
-  const heldDoor = (): { door: Server; knocked: () => Promise<void>; open: () => void } => {
-    const waiting: Socket[] = [];
+  /** The same, by a door that keeps each waiting until the test opens it: `knocked` once one waits there, `left` once none does. */
+  const heldDoor = (): { door: Server; knocked: () => Promise<void>; left: () => Promise<void>; open: () => void } => {
+    const waiting = new Map<Socket, () => void>();
     let held = true;
-    const through = (from: Socket): void => void from.pipe(connect(Number(new URL(base).port), "127.0.0.1").on("error", () => from.destroy())).pipe(from);
+    const through = (from: Socket, said: Buffer[] = []): void => {
+      const to = connect(Number(new URL(base).port), "127.0.0.1").on("error", () => from.destroy());
+      for (const words of said) to.write(words);
+      from.pipe(to).pipe(from);
+    };
     const door = createRelay((from) => {
       from.on("error", () => from.destroy());
-      if (held) waiting.push(from);
-      else through(from);
+      if (!held) return through(from);
+      // Read as it waits, or its hanging up would not be heard.
+      const said: Buffer[] = [];
+      const keep = (words: Buffer): void => void said.push(words);
+      from.on("data", keep).on("close", () => waiting.delete(from));
+      waiting.set(from, () => through(from.off("data", keep), said));
     });
+    const waits = async (there: boolean): Promise<void> => {
+      await until(() => waiting.size > 0 === there);
+      expect(waiting.size > 0, there ? "one waits at the door" : "none waits at the door").toBe(there);
+    };
     return {
       door,
-      knocked: async () => {
-        await until(() => waiting.length > 0);
-        expect(waiting.length).toBeGreaterThan(0);
+      knocked: () => waits(true),
+      left: () => waits(false),
+      open: () => {
+        held = false;
+        for (const go of waiting.values()) go();
+        waiting.clear();
       },
-      open: () => ((held = false), waiting.splice(0).forEach(through)),
     };
   };
   const opened = async (ext: string): Promise<string> => {
@@ -199,8 +213,9 @@ describe.skipIf(!READY)("the extension's pairing", () => {
     expect(await moving).toMatchObject({ ok: false, error: "Another address was tried after it." });
 
     const before = hellos.length;
-    /** The door opened, and long enough for a trial still on to have reached KOS. */
-    const stays = async (open: () => void): Promise<void> => {
+    /** The trial has hung up; the door opened, and long enough for one still on to have reached KOS. */
+    const stays = async ({ left, open }: ReturnType<typeof heldDoor>): Promise<void> => {
+      await left();
       open();
       await until(() => false, 1_000);
       expect(hellos).toHaveLength(before);
@@ -208,21 +223,21 @@ describe.skipIf(!READY)("the extension's pairing", () => {
     };
     // Cancel, once under way and at once, while the key is still being read.
     for (const underWay of [true, false]) {
-      const { door, knocked, open } = heldDoor();
-      const cancelled = move({ id: "dev_test", address: await listening(door) });
-      if (underWay) await knocked();
+      const held = heldDoor();
+      const cancelled = move({ id: "dev_test", address: await listening(held.door) });
+      if (underWay) await held.knocked();
       await devtools.evaluate(popup, "window.trial()");
       expect(await cancelled).toBe("let go");
-      await stays(open);
+      await stays(held);
     }
     // The popup shut.
-    const { door, knocked, open } = heldDoor();
-    const at = await listening(door);
+    const held = heldDoor();
+    const at = await listening(held.door);
     const shut2 = await opened(String(await devtools.evaluate(popup, "chrome.runtime.id")));
     await devtools.evaluate(shut2, `(() => { const port = chrome.runtime.connect({ name: "address" }); port.postMessage(${JSON.stringify({ id: "dev_test", address: at })}); })()`);
-    await knocked();
+    await held.knocked();
     await devtools.send("Page.close", {}, shut2).catch(() => undefined);
-    await stays(open);
+    await stays(held);
   }, 60_000);
 
   it("leaves the line alone for an ask that is open, and for a session begun while an address is tried", async () => {
@@ -345,6 +360,7 @@ describe.skipIf(!READY)("the extension's pairing", () => {
     await tell({ type: "unpair", id: "dev_test" });
     second.open();
     expect(await back).toMatchObject({ ok: false, error: "Unpaired meanwhile." });
+    await until(() => unpaired.has("dev_test"));
     expect(unpaired.has("dev_test")).toBe(true);
     const before = hellos.length;
     await until(() => false, 500);
