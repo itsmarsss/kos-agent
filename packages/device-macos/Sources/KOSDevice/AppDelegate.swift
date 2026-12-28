@@ -44,7 +44,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   /// The KOS this Mac is paired with, in the order they were paired.
   private var pairings: [Pairing] = []
   /// The line to each, by its device id.
-  private let lines = OwnLines<Connection>()
+  private lazy var lines = controller.lines()
   /// What each KOS was last told about this Mac.
   private var lastState: [String: DeviceState] = [:]
   /// Each KOS's word on this app's build, by its device id.
@@ -71,7 +71,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     terminator?.resume()
 
     controller.send = { [unowned self] origin, message in lines[origin]?.send(message) }
-    lines.ends = { [unowned self] id in controller.lineDropped(from: id) }
     controller.onChange = { [unowned self] in changed() }
     controller.chatLink = { [unowned self] origin, id in try? pairing(origin)?.kosAddress().chat(id) }
     controller.kosName = { [unowned self] origin in pairings.count > 1 ? pairing(origin).map(Self.name) : nil }

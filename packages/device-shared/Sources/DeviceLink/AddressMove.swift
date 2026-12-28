@@ -98,11 +98,11 @@ public enum AddressMove {
 public final class OwnLines<Line: ProvingLine> {
   public private(set) var all: [String: Line] = [:]
   /// Ends what that KOS has under way or asks for here, before its line is let go.
-  public var ends: (String) -> Void = { _ in }
+  private let ends: (String) -> Void
   /// The KOS whose new address is being tried, and whether the owner's last press on it since was Disconnect.
   private var tried: [String: Bool] = [:]
 
-  public init() {}
+  public init(ends: @escaping (String) -> Void) { self.ends = ends }
 
   public subscript(_ id: String) -> Line? { all[id] }
 

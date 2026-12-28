@@ -1,7 +1,9 @@
 import CoreGraphics
 import DeviceCore
+import DeviceLink
 @testable import DeviceUI
 import Foundation
+import OSLog
 import Testing
 
 @testable import KOSDevice
@@ -109,6 +111,22 @@ struct BeginTests {
     #expect(desk.prompt.asked == 2)
     desk.controller.lineDropped(from: "d2")
     _ = try await next.value
+  }
+
+  /// As the owner presses Disconnect and Unpair: on the app's own lines, which nothing here dials.
+  @Test(arguments: [false, true])
+  func theLinesEndWhatTheirKOSHasHere(unpairs: Bool) throws {
+    let desk = try Desk(live: "d1")
+    let lines = desk.controller.lines()
+    let kos = ["d1", "d2"].map { Pairing(deviceId: $0, address: "https://\($0).example", hostKey: "k", deviceKey: Data(), name: "Mac") }
+    for paired in kos {
+      lines.add(Connection(log: Logger(subsystem: "test", category: "line"), app: AppInfo(version: "1", platform: "macos", os: "test")), for: paired.deviceId)
+    }
+    let press: (Pairing) -> Void = { if unpairs { lines.unpair($0.deviceId) } else { lines.disconnect($0) } }
+    press(kos[1])
+    #expect(desk.controller.live?.id == "s0")
+    press(kos[0])
+    #expect(desk.controller.live == nil)
   }
 
   @Test func aKOSLetGoLosesItsSession() throws {

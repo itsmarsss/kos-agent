@@ -1,5 +1,6 @@
 import AppKit
 import DeviceCore
+import DeviceLink
 import DeviceUI
 
 /// What a start reads of the Mac before the owner is asked: macOS's own word, or a test's.
@@ -749,6 +750,11 @@ final class DeviceController {
     overlay.setUntil(until)
     emit(.sessionExtended, SessionExtendedEvent(session: id, until: until), to: sessions.origin)
     onChange?()
+  }
+
+  /// The lines this answers on: a KOS disconnected, unpaired or replaced loses its session or its ask first.
+  func lines() -> OwnLines<Connection> {
+    OwnLines { [unowned self] id in lineDropped(from: id) }
   }
 
   /// The line to a KOS dropped: its session does not outlive it. Another KOS's goes on.

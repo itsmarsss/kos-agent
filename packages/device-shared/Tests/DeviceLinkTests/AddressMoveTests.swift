@@ -111,9 +111,9 @@ struct AddressMoveTests {
   private func moved(from status: Connection.Status, proves: Connection.Status = .connected(name: "Studio"), _ meanwhile: @escaping (OwnLines<Trial>, Kept) -> Void) async
     -> (lines: OwnLines<Trial>, old: Trial, trial: Trial, kept: Kept, ended: [String])
   {
-    let (lines, old, trial, kept) = (OwnLines<Trial>(), Trial(), Trial(), Kept())
+    let (old, trial, kept) = (Trial(), Trial(), Kept())
     var ended: [String] = []
-    lines.ends = { ended.append("\($0) \(old.held.count)") }
+    let lines = OwnLines<Trial> { ended.append("\($0) \(old.held.count)") }
     lines.add(old, for: "d1")
     (old.status, trial.ends) = (status, proves)
     trial.meanwhile = { meanwhile(lines, kept) }
@@ -148,9 +148,9 @@ struct AddressMoveTests {
 
   /// Disconnect ends what that KOS has here with its line down too; Connect dials only one that is off.
   @Test func disconnectConnectAndUnpairAreTheirKOSsAlone() {
-    let (lines, one, two, kept) = (OwnLines<Trial>(), Trial(), Trial(), Kept())
+    let (one, two, kept) = (Trial(), Trial(), Kept())
     var ended: [String] = []
-    lines.ends = { ended.append($0) }
+    let lines = OwnLines<Trial> { ended.append($0) }
     lines.add(one, for: "d1")
     lines.add(two, for: "d2")
     one.status = .offline("KOS is not answering.")
