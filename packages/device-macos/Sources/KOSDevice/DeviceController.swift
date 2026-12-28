@@ -32,6 +32,8 @@ final class DeviceController {
   /// The key the owner holds to talk, and whether KOS for Mac holds it: held, it is theirs to KOS and never their
   /// hand taking over; held or not, KOS never presses it.
   var talkKey: () -> TalkKey.Binding = { .none }
+  /// The chat window's key as it stands, which KOS never presses.
+  var chatKey: () -> TalkKey.Binding = { .none }
   /// The key that mutes the microphone, while KOS for Mac holds it: theirs to KOS as the talk key is.
   var muteKey: () -> KeyCombo? = { nil }
   /// KOS for Mac's own windows beyond the overlay (the chat), stepping aside for KOS's pointer: true while it acts.
@@ -291,6 +293,8 @@ final class DeviceController {
       throw error
     }
     let startsApp = unopened.map { Apps.running($0) == nil } ?? false
+    // Reading the windows took a while: stopped, disconnected or locked meanwhile, there is nothing left to ask for.
+    try sessions.standing(params.session, paused: settings.pausedHere)
     // After the owner's Stop this KOS's next start asks once, unless they have typed to it in this Mac's chat since.
     let afterStop = stops.asks(origin, ownMessageAt: ownMessageAt(origin))
     let gate = SessionGate.decide(
@@ -846,7 +850,7 @@ final class DeviceController {
       guard (1...Limits.pressRepeats).contains(times) else {
         throw DeviceError.badRequest("repeat must be from 1 to \(Limits.pressRepeats).")
       }
-      if let refusal = OwnKeys.refusal(combo, talk: talkKey().combo) { throw refusal }
+      if let refusal = OwnKeys.refusal(combo, talk: talkKey().combo, chat: chatKey().combo) { throw refusal }
       await yieldKeys?()
       // In a field KOS typed a secret into, only moving on from it goes through, a password field or not.
       let movesOn = try secrets.allowsPress(combo, pid: Targets.frontmost()?.processIdentifier)

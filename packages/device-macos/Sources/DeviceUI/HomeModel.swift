@@ -233,8 +233,9 @@ public struct HomeActions {
   public var openLoginItems: () -> Void = {}
   public var setConnectWhenOpened: (Bool) -> Void = { _ in }
   public var setTakeover: (Takeover) -> Void = { _ in }
-  /// The key held to talk; none clears it.
+  /// The key held to talk, and the chat window's; none clears it.
   public var setTalkKey: (KeyCombo?) -> Void = { _ in }
+  public var setChatKey: (KeyCombo?) -> Void = { _ in }
   public var setPace: (Pace) -> Void = { _ in }
   public var setSounds: (Bool) -> Void = { _ in }
   public var setSpeechServers: (Bool) -> Void = { _ in }
@@ -284,7 +285,9 @@ public final class HomeModel: ObservableObject {
   @Published public var pickable: [AppEntry] = []
 
   // The pairing form.
-  @Published public var showPairing = false
+  @Published public private(set) var showPairing = false
+  /// The KOS the form pairs again, in its own card, by its id.
+  @Published private var pairingAgain: String?
   /// The address typed. A pairing link pasted here fills the form and leaves its own plain address: read once the
   /// link has landed, since what a subscriber sets while it is on its way is written over.
   @Published public var address = "" { didSet { if address != oldValue { readAddress(before: oldValue) } } }
@@ -305,10 +308,9 @@ public final class HomeModel: ObservableObject {
   @Published public var openAtLogin: LoginState = .off
   @Published public var connectWhenOpened = true
   @Published public var takeover: Takeover = .standard
-  /// The key held to talk, as a Mac writes it; none when there is none.
-  @Published public var talkKey: String?
-  /// Why that key does nothing here, when it cannot be had.
-  @Published public var talkKeyProblem: String?
+  /// The key held to talk and the chat window's, and whether KOS for Mac has them.
+  @Published public var talkKey = TalkKey.Binding.none
+  @Published public var chatKey = TalkKey.Binding.none
   /// Apple's servers may turn the owner's voice to words where this Mac cannot itself.
   @Published public var speechServers = false
   /// While KOS works this Mac, hands-free takes Stop and nothing else.
@@ -332,17 +334,58 @@ public final class HomeModel: ObservableObject {
 
   public init() {}
 
+  /// The form for another KOS, empty.
+  public func addKOS() {
+    guard !busy else { return }
+    clearForm()
+    showPairing = true
+  }
+
+  /// The form in that KOS's own card, with what is known of it filled in.
+  func pairAgain(_ entry: KOSEntry) {
+    guard !busy else { return }
+    clearForm()
+    pairingAgain = entry.id
+    address = entry.dashboard?.absoluteString ?? entry.host
+    ownName = name
+    name = entry.deviceName
+  }
+
+  /// The KOS being paired again, until its line is well: then there is nothing to put right.
+  var again: KOSEntry? { kos.first { $0.id == pairingAgain && !$0.link.well } }
+
+  /// Paired, or not after all: the form goes.
+  public func endPairing() {
+    showPairing = false
+    clearForm()
+  }
+
+  /// This Mac's name as it was before a KOS's own took its place in the form.
+  private var ownName: String?
+
+  private func clearForm() {
+    pairingAgain = nil
+    name = ownName ?? name
+    ownName = nil
+    address = ""
+    code = ""
+    say("")
+  }
+
   /// A pairing link opened from elsewhere, in the form for the owner to check. One opened while another pairs is let
   /// go, as on iPhone: that pairing's end closes the form. Nor does one for another KOS take the place of what the owner
-  /// is about to press Pair on, unless that did not pair.
+  /// is about to press Pair on, unless that did not pair. One for the KOS being paired again goes in its card.
   public func open(_ link: PairingLink) {
     guard !busy else { return }
-    let filled = pairing && !noteFailed && !code.isEmpty && (try? KOSAddress(address)).map { $0 != link.address } == true
+    let filled = (pairing || again != nil) && !noteFailed && !code.isEmpty && (try? KOSAddress(address)).map { $0 != link.address } == true
     page = .home
-    showPairing = true
     linksOpened += 1
     // One with a pin could not be used if they did: `fill` says why.
     if filled, link.pin == nil { return say("A link for \(link.address.display) was opened. Clear the address, then open it again.") }
+    if again?.dashboard.flatMap({ try? KOSAddress($0.absoluteString) }) != link.address {
+      if pairingAgain != nil { clearForm() }
+      showPairing = true
+    }
     fill(link)
   }
 

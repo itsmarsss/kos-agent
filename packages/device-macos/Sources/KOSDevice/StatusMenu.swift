@@ -21,7 +21,7 @@ final class StatusMenu: NSObject {
 
   var snapshot: () -> Snapshot
   var onOpen: (() -> Void)?
-  /// The chat window, as ⌥⌘K opens it.
+  /// The chat window, as its key opens it.
   var onChat: (() -> Void)?
   /// The calendar's window.
   var onCalendar: (() -> Void)?
@@ -41,6 +41,8 @@ final class StatusMenu: NSObject {
   var onToggleMute: (() -> Void)?
   /// The key that mutes, while KOS for Mac holds it.
   var muteKey: () -> String? = { nil }
+  /// The chat window's key, while KOS for Mac holds it.
+  var chatKey: () -> String? = { nil }
   var onStopListening: (() -> Void)?
   /// "Pause KOS on this Mac": where it stands, and the owner's change to it.
   var pausedHere: () -> Bool = { false }
@@ -148,6 +150,7 @@ final class StatusMenu: NSObject {
     state.sessionLive = sessionLive()
     state.mic = mic()
     state.muteKey = muteKey()
+    state.chatKey = chatKey()
     state.pausedHere = pausedHere()
     let links = now.kos.map(\.link)
     state.canRetry = links.contains(where: Self.redialable)

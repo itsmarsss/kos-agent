@@ -15,6 +15,15 @@ struct StatusPanelTests {
 
   private let line = StatusLine(id: "1", host: "home.local", words: "Connected as Mac", tone: .ok)
 
+  @Test("Chat with KOS says its key only while KOS for Mac holds it")
+  func chatKey() {
+    var state = StatusPanelState()
+    state.kos = [line]
+    #expect(StatusRow.rows(for: state).first { $0.kind == .chat }?.keys == nil)
+    state.chatKey = "⌥⌘K"
+    #expect(StatusRow.rows(for: state).first { $0.kind == .chat }?.keys == "⌥⌘K")
+  }
+
   @Test("idle and paired: the line's own row, the windows, the pause, Quit")
   func idle() {
     #expect(titles { $0.kos = [line]; $0.canDisconnect = true } == ["Disconnect", "Chat with KOS", "Send Clipboard to KOS", "Calendar", "Open KOS for Mac…", "Pause KOS on this Mac", "Quit"])

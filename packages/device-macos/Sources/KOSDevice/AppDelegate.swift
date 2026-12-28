@@ -29,7 +29,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private var calendarKOS: (id: String, online: Bool)?
   /// The KOS the chat window talks to: chosen once, and kept while it is paired.
   private var chatKOS: String?
-  private var chatKey: HotKey?
+  /// The chat window's key, as bound, what it was bound from, and the hot key itself; none before it is asked for.
+  private var chatKey: (binding: TalkKey.Binding, kept: String?, key: HotKey?)?
   /// Mutes the microphone and unmutes it, from any app: ⌃⌥⌘M, while KOS for Mac holds it.
   private var muteKey: (combo: KeyCombo, key: HotKey)?
   private var muteKeyAsked = false
@@ -78,6 +79,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     settings.onChange = { [unowned self] in
       appearance?.choice = settings.theme
       bindTalkKey()
+      bindChatKey()
       if stopKeyArmed.changed(settings.stopKey) { armStopKey() }
       reportStateIfChanged()
       home.refreshSystem()
@@ -85,12 +87,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     home.onPaired = { [unowned self] paired in adopt(paired) }
     let model = home.model
-    model.actions.unpair = { [unowned self] id in confirmUnpair(id) }
-    model.actions.reconnect = { [unowned self] id in lines[id]?.redialNow() }
+    model.actions.unpair = { [unowned self] id in forget(id) }
+    model.actions.reconnect = { [unowned self] id in
+      if let line = lines[id], StatusMenu.redialable(line.status) { line.redialNow() }
+    }
     model.actions.connect = { [unowned self] id in connect(id) }
     model.actions.disconnect = { [unowned self] id in disconnect(id) }
     model.actions.changeAddress = { [unowned self] id, text in await changeAddress(id, to: text) }
-    model.actions.setAskFirst = { [unowned self] id, on in setAskFirst(on, for: id) }
+    model.actions.setAskFirst = { [unowned self] id, on in
+      // Not of one unpaired since: a rule kept for it would outlive it.
+      if pairing(id) != nil { settings.setAskFirst(on, for: id) }
+    }
     model.actions.retryKeychain = { [unowned self] in
       loadPairings()
       changed()
@@ -116,6 +123,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     model.actions.setTimeInMenuBar = { [unowned self] in settings.timeInMenuBar = $0 }
     model.actions.setTheme = { [unowned self] in settings.theme = $0 }
     model.actions.setTalkKey = { [unowned self] in settings.talkKey = $0?.text }
+    model.actions.setChatKey = { [unowned self] in settings.chatKey = $0?.text }
     model.actions.setSpeechServers = { [unowned self] in settings.speechServers = $0 }
     model.actions.setOnlyStopInSession = { [unowned self] in
       settings.onlyStopInSession = $0
@@ -165,6 +173,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     chat.voice.onlyStopInSession = settings.onlyStopInSession
     controller.onOwnerHand = { [unowned self] in chat.ownerTookOver() }
     controller.talkKey = { [unowned self] in talkKey.binding }
+    controller.chatKey = { [unowned self] in chatKey?.binding ?? .none }
     controller.muteKey = { [unowned self] in muteKey?.combo }
     chat.onMic = { [unowned self] mic in
       overlay.setMic(mic, muteKey: chat.voice.muteKey)
@@ -210,8 +219,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     model.calendar = calendar
     model.actions.openCalendar = { [unowned self] item in openCalendar(item) }
     menu.onCalendar = { [unowned self] in openCalendar(nil) }
-    chatKey = HotKey(code: HotKey.chat.code, modifiers: HotKey.chat.modifiers) { [unowned self] in chat.toggle() }
-    if chatKey == nil { Log.app.error("⌥⌘K is taken by another app; the chat window opens from the menu") }
+    menu.chatKey = { [unowned self] in chatKey?.binding.exempt?.label }
+    bindChatKey()
     bindMuteKey()
     bindTalkKey()
     menu.onPause = { [unowned self] in controller.pause() }
@@ -257,6 +266,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   /// KOS for Mac comes to the front: the key is asked for again.
   func applicationDidBecomeActive(_ notification: Notification) {
     bindMuteKey()
+    if chatKey?.binding.taken == true {
+      chatKey = nil
+      bindChatKey()
+    }
     // Not while the microphone is on or muted: the talk key may be down, and bound again its release would be lost.
     talkKeyStale = true
     if chat.mic == .off { rebindTalkKeySoon() }
@@ -441,20 +454,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     return nil
   }
 
-  private func confirmUnpair(_ id: String) {
-    guard let paired = pairing(id) else { return }
-    let question = NSAlert()
-    question.messageText = "Unpair this Mac from \(Self.name(paired))?"
-    question.informativeText = "That KOS forgets this Mac too, and cannot reach it again until you pair it anew. If it is offline now, remove this Mac in its Settings, Devices. Any other KOS stays paired."
-    question.addButton(withTitle: "Unpair")
-    question.addButton(withTitle: "Cancel")
-    NSApp.activate(ignoringOtherApps: true)
-    if question.runModal() == .alertFirstButtonReturn { forget(id) }
-  }
-
   /// This Mac and that KOS part, by the owner alone: that KOS is told, so it forgets this Mac too.
   private func forget(_ id: String) {
-    let name = pairing(id).map(Self.name) ?? "KOS"
+    guard let name = pairing(id).map(Self.name) else { return }
     controller.lineDropped(from: id)
     lines.removeValue(forKey: id)?.unpair {}
     lastState[id] = nil
@@ -472,33 +474,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     changed()
   }
 
-  /// That KOS sees this Mac offline until Connect; a session it holds ends with its line.
+  /// That KOS sees this Mac offline until Connect; its session or its ask ends first, the line up or not.
   private func disconnect(_ id: String) {
     guard let paired = pairing(id) else { return }
+    controller.lineDropped(from: id)
     lines[id]?.hold(paired)
     changed()
   }
 
+  /// Only one held off: a line that is on is not hung up to be dialled again.
   private func connect(_ id: String) {
-    guard let paired = pairing(id) else { return }
+    guard let paired = pairing(id), lines[id]?.status == .disconnected else { return }
     lines[id]?.start(paired)
     changed()
   }
 
   // MARK: Settings
-
-  private func setAskFirst(_ on: Bool, for id: String) {
-    guard !on else { return settings.setAskFirst(true, for: id) }
-    let question = NSAlert()
-    let which = pairings.count > 1 ? pairing(id).map { " from \(Self.name($0))" } ?? "" : ""
-    question.messageText = "Let KOS start sessions\(which) without asking here?"
-    question.informativeText =
-      "Sessions will start when you approve them in that KOS's approval queue instead, for when you are away from this Mac. The border, the bar and Stop still show for every session."
-    question.addButton(withTitle: "Stop asking here")
-    question.addButton(withTitle: "Cancel")
-    NSApp.activate(ignoringOtherApps: true)
-    if question.runModal() == .alertFirstButtonReturn { settings.setAskFirst(false, for: id) }
-  }
 
   /// The menu's icon and the window follow every line, the session and the pairings.
   private func changed() {
@@ -603,8 +594,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     talkKey = (binding, kept, key)
     if let problem = binding.problem { Log.app.error("the key held to talk is not KOS's: \(problem, privacy: .public)") }
-    home.model.talkKey = binding.combo?.label
-    home.model.talkKeyProblem = binding.problem
+    home.model.talkKey = binding
+  }
+
+  /// The chat window's key follows the owner's setting as the talk key does; taken, the window opens from the menu.
+  private func bindChatKey() {
+    let kept = settings.chatKey
+    guard chatKey == nil || kept != chatKey?.kept else { return }
+    chatKey?.key?.release()
+    var key: HotKey?
+    let binding = ChatKey.bind(kept: kept, systemHas: HotKey.takenBySystem) { [unowned self] combo in
+      key = HotKey(combo, pressed: { [unowned self] in chat.toggle() })
+      return key != nil
+    }
+    chatKey = (binding, kept, key)
+    if let problem = binding.problem { Log.app.error("the chat window's key is not KOS's: \(problem, privacy: .public)") }
+    home.model.chatKey = binding
+    menu.refresh()
   }
 
   /// The key that mutes: held, it is shown beside the mute and is not the owner's hand taking over (OwnKeys.bindMute).

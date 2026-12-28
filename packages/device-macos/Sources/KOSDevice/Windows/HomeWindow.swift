@@ -175,9 +175,7 @@ final class HomeWindow: NSObject, NSWindowDelegate {
       defer { model.busy = false }
       do {
         let pairing = try await PairingClient.pair(link, name: label.isEmpty ? "Mac" : label, platform: "macos")
-        model.showPairing = false
-        model.code = ""
-        model.say("")
+        model.endPairing()
         onPaired?(pairing)
       } catch {
         failed(error)

@@ -1,4 +1,5 @@
 import DeviceCore
+import Foundation
 import Testing
 
 @testable import DeviceUI
@@ -22,7 +23,7 @@ struct PairingFormTests {
   @Test func aSecondLinkTakesTheFirstOnesPlace() throws {
     let model = HomeModel()
     model.kos = [KOSEntry(id: "d1", host: "kos.example.ts.net", dashboard: nil, deviceName: "Mac", link: .connected, askFirst: true)]
-    model.showPairing = true
+    model.addKOS()
     model.address = Self.pasted
     model.address = "kos-device://pair?url=https://work.example.ts.net&code=AAAA-BBBB"
     #expect(try model.entered() == PairingLink(address: KOSAddress("https://work.example.ts.net"), code: "AAAA-BBBB"))
@@ -84,6 +85,35 @@ struct PairingFormTests {
     model.open(try #require(try PairingLink.parse("kos-device://pair?url=https://work.example.ts.net&code=AAAA-BBBB")))
     #expect(model.address == "https://kos.example.ts.net")
     #expect(model.code == "K7QX-M2PA")
+  }
+
+  /// Pair again: the form is in that KOS's card with what is known of it, and this Mac's own name is back after.
+  @Test func pairingAgainFillsTheFormAndGivesItBack() throws {
+    let model = HomeModel()
+    model.name = "This Mac"
+    let removed = KOSEntry(id: "d1", host: "kos.example.ts.net", dashboard: URL(string: "https://kos.example.ts.net"), deviceName: "Studio", link: .removed, askFirst: true)
+    model.kos = [removed]
+    model.pairAgain(removed)
+    #expect(model.again?.id == "d1" && !model.pairing)
+    #expect(model.address == "https://kos.example.ts.net" && model.name == "Studio" && model.code.isEmpty)
+    // Its own link, opened: into the card. One for another KOS: the ordinary form.
+    model.open(try #require(try PairingLink.parse(Self.pasted)))
+    #expect(model.again?.id == "d1" && !model.pairing && model.code == "K7QX-M2PA")
+    model.code = ""
+    model.open(try #require(try PairingLink.parse("kos-device://pair?url=https://work.example.ts.net&code=AAAA-BBBB")))
+    #expect(model.again == nil && model.showPairing && model.name == "This Mac" && model.address == "https://work.example.ts.net")
+    model.endPairing()
+    #expect(!model.pairing && model.address.isEmpty && model.code.isEmpty && model.note.isEmpty)
+    // Well again by itself, there is nothing to pair; nor does a second form take the place of one that is pairing.
+    model.pairAgain(removed)
+    model.kos = [KOSEntry(id: "d1", host: removed.host, dashboard: removed.dashboard, deviceName: "Studio", link: .connected, askFirst: true)]
+    #expect(model.again == nil)
+    model.addKOS()
+    #expect(model.name == "This Mac" && model.address.isEmpty)
+    model.address = Self.pasted
+    model.busy = true
+    model.pairAgain(removed)
+    #expect(model.showPairing && model.code == "K7QX-M2PA")
   }
 
   /// A pin would have the Mac take a certificate nobody vouches for: such a link is a phone's.

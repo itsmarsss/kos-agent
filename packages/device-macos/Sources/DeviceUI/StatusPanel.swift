@@ -50,6 +50,8 @@ public struct StatusPanelState: Equatable {
   public var mic = MicState.off
   /// The key that mutes, while KOS for Mac holds it.
   public var muteKey: String?
+  /// The chat window's key, while KOS for Mac holds it.
+  public var chatKey: String?
   /// "Pause KOS on this Mac" is on.
   public var pausedHere = false
   /// A line dropped or was taken, which Try now dials again; some line is off; some line is on.
@@ -165,7 +167,7 @@ public struct StatusRow: Equatable, Identifiable {
     if state.canConnect { lines.append(StatusRow(kind: .connect, title: several ? "Connect All" : "Connect", symbol: "bolt")) }
     if state.canDisconnect { lines.append(StatusRow(kind: .disconnect, title: several ? "Disconnect All" : "Disconnect", symbol: "bolt.slash")) }
     if !state.kos.isEmpty {
-      lines.append(StatusRow(kind: .chat, title: "Chat with KOS", symbol: "bubble.left", keys: "⌥⌘K"))
+      lines.append(StatusRow(kind: .chat, title: "Chat with KOS", symbol: "bubble.left", keys: state.chatKey))
       lines.append(StatusRow(kind: .sendClipboard, title: "Send Clipboard to KOS", symbol: "doc.on.clipboard"))
       lines.append(StatusRow(kind: .calendar, title: "Calendar", symbol: "calendar"))
     }
