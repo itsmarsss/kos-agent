@@ -65,12 +65,23 @@ describe.skipIf(!READY)("a message's menu in the side panel", () => {
     }
   };
 
+  /** The thread at rest: a menu hangs by what is there as it opens, and shuts as that is scrolled. */
+  const still = async (): Promise<void> => {
+    const at = "[...document.querySelectorAll('.msg-mark')].at(-1).getBoundingClientRect().top";
+    let was: unknown;
+    for (let now = await page(at); now !== was; now = await page(at)) {
+      was = now;
+      await until(() => false, 300);
+    }
+  };
+
   const open = async (): Promise<void> => {
     panel = await chatting();
     await toFront(panel);
     await devtools.send("Emulation.setDeviceMetricsOverride", { width: 380, height: 620, deviceScaleFactor: 2, mobile: false }, panel);
     await show();
     await becomes("document.querySelectorAll('.msg-mark').length", 4);
+    await still();
   };
 
   it("holds what may be done, stands clear of the words, and keeps no room for itself", async () => {
@@ -81,6 +92,7 @@ describe.skipIf(!READY)("a message's menu in the side panel", () => {
     expect(await page("[...document.querySelectorAll('.msg-mark')].map((el) => getComputedStyle(el).opacity)")).toEqual(["0", "0", "0", "0"]);
     await press(mark("Which ships"));
     await becomes(items, ["Copy", "Edit", "Retry"]);
+    await until(() => false, 300);
     expect(await page("document.querySelector('.kos-menu-head').textContent")).toMatch(/9:42/);
     expect(await page(BY_MARK("Which ships"))).toEqual([0, 6]);
     await shot("last");
@@ -93,7 +105,8 @@ describe.skipIf(!READY)("a message's menu in the side panel", () => {
     // A long one's hangs by its mark too.
     const long = "Which ships sooner, and would it still come in one box with the lid if I add the tray and the two small spoons to the same order today?";
     await show({ messages: messages.map((m) => (m.line === 1 ? { ...m, text: long } : m)) });
-    await becomes(`!!document.querySelector(${JSON.stringify(mark("Which ships"))})`, true);
+    await becomes("document.querySelector('.thread').innerText.includes('two small spoons')", true);
+    await still();
     await press(mark("Which ships"));
     await becomes(items, ["Copy", "Edit", "Retry"]);
     await until(() => false, 300);
@@ -191,4 +204,103 @@ describe.skipIf(!READY)("a message's menu in the side panel", () => {
     expect(await went("chat.send", 3)).toMatchObject({ text: "And gift wrap?" });
     await becomes(`${BOX}.value`, "");
   }, 60_000);
+
+  it("has a message that waited in one place, whichever way its edit goes", async () => {
+    await open();
+    let sends = 1;
+    let asks = 0;
+    const queue = async (words: string): Promise<unknown> => {
+      await type(words);
+      await enter();
+      const { mid } = await went("chat.send", ++sends);
+      await call("chat.status", { chat: "chrome:owner", conversation: "chrome:owner", held: false, said: words, mid, story: QUEUED_STORY });
+      await becomes("document.querySelector('.msg-word')?.textContent ?? ''", "Queued");
+      return mid;
+    };
+    const ask = async (words: string, entry: string): Promise<unknown> => {
+      const mid = await queue(words);
+      await still();
+      await choose(words, entry);
+      await went("chat.unqueue", ++asks);
+      return mid;
+    };
+    const edit = async (words: string): Promise<unknown> => {
+      const mid = await ask(words, "Edit");
+      await call("chat.unqueued", { chat: "chrome:owner", mid, taken: true, text: words });
+      await becomes(`${BOX}.value`, words);
+      return mid;
+    };
+    /** The panel shut and opened again. */
+    const reopen = async (first = "0"): Promise<void> => {
+      const opened = events.filter((e) => e.name === "chat.open").length;
+      // Kept as the panel shuts: what the test adds is written over that.
+      await page(`addEventListener("pagehide", () => { ${first}; })`);
+      await devtools.send("Page.reload", {}, panel);
+      await until(() => events.filter((e) => e.name === "chat.open").length > opened);
+      await show();
+      await becomes("document.querySelectorAll('.msg-mark').length", 4);
+    };
+    const drawnOf = (words: string): string => `document.querySelector('.thread').innerText.split(${JSON.stringify(words)}).length - 1`;
+    const clear = async (): Promise<void> => {
+      await type("");
+      await becomes(`${BOX}.value`, "");
+    };
+
+    // Dropped: one press, and nowhere.
+    const dropped = await ask("Wrap one", "Drop");
+    await call("chat.unqueued", { chat: "chrome:owner", mid: dropped, taken: true, text: "Wrap one" });
+    await becomes(drawnOf("Wrap one"), 0);
+    expect(await page(`${BOX}.value`)).toBe("");
+
+    // Taken back in another window's panel: gone from here, and nothing for this box.
+    const other = await queue("Wrap it");
+    await call("chat.unqueued", { chat: "chrome:owner", mid: other, taken: true, text: "Wrap it" });
+    await becomes(drawnOf("Wrap it"), 0);
+    expect(await page(`${BOX}.value`)).toBe("");
+
+    // Let go from an emptied box: as it was.
+    await edit("Wrap two");
+    await type("");
+    await press(".box-line-x");
+    expect(await went("chat.send", ++sends)).toMatchObject({ text: "Wrap two" });
+    expect(await page(`${BOX}.value`)).toBe("");
+    await call("chat.status", { chat: "chrome:owner", conversation: "chrome:owner", held: false, said: "Wrap two", mid: last("chat.send")!["mid"], unread: "Wrap two", error: "Not sent: Stop was pressed before KOS read this.", back: "w2" });
+    await becomes(`${BOX}.value`, "Wrap two");
+    await clear();
+
+    // The panel shut over the edit: its words as changed are back, once.
+    await edit("Wrap three");
+    await type("Wrap three, in red");
+    await until(() => false, 900);
+    await reopen(`void localStorage.setItem("kos.unsent", localStorage.getItem("kos.unsent").replace('"words":"Wrap three, in red"', '"words":"Wrap three, in red","quote":{"text":"red paper","from":"shop.example"}'))`);
+    await until(() => events.some((e) => e.name === "chat.standing"));
+    const asked = (last("chat.standing")!["mids"] as string[]);
+    await call("chat.standing", { asked, standings: {} });
+    await becomes(`${BOX}.value`, "Wrap three, in red");
+    // With what it was about, which goes with it still.
+    await becomes("document.querySelector('.composer-quote').innerText.includes('red paper')", true);
+    await enter();
+    expect(await went("chat.send", ++sends)).toMatchObject({ text: "Wrap three, in red", quote: { text: "red paper", from: "shop.example" } });
+    await call("chat.status", { chat: "chrome:owner", conversation: "chrome:owner", held: false, said: "Wrap three, in red", mid: last("chat.send")!["mid"], unread: "Wrap three, in red", error: "Not sent: Stop was pressed before KOS read this.", back: "w3" });
+    await becomes(`${BOX}.value`, "Wrap three, in red");
+    expect(await page("document.querySelector('.composer-quote').innerText")).toContain("red paper");
+    await clear();
+
+    // The panel shut before KOS answered: its answer, or how the message stands, brings the words.
+    const late = await ask("Wrap four", "Edit");
+    await reopen();
+    await call("chat.unqueued", { chat: "chrome:owner", mid: late, taken: true, text: "Wrap four" });
+    await becomes(`${BOX}.value`, "Wrap four");
+    expect(await page(LINE)).toBe("Editing");
+
+    // Its chat gone: the edit ends, and its words are in the box in sight.
+    await call("chat.show", { conversation: "c2", title: "Kitchen", ids: true, takesChat: true, rewind: true, messages: [], gone: "chrome:owner" });
+    await becomes("document.querySelector('.chat-head').innerText.includes('Kitchen')", true);
+    await becomes(`${BOX}.value`, "Wrap four");
+    expect(await page(LINE)).toBe("");
+    await clear();
+    await reopen();
+    await until(() => false, 300);
+    expect(await page(`${BOX}.value`)).toBe("");
+  }, 120_000);
 });
