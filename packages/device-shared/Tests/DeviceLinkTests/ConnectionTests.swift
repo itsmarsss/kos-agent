@@ -17,6 +17,8 @@ final class Answering: @unchecked Sendable {
     case kos(DeviceKey)
     /// Proves itself, then closes as KOS does when the owner removes the device there.
     case removes(DeviceKey)
+    /// Proves itself, then puts the line out as KOS does when another of the same device comes.
+    case replaces(DeviceKey)
     /// Lets the device in or not, never says who it is: closes as KOS does for a device it does not know, or with `reason`.
     case turnsAway(reason: String = "unknown device: KOS has no device by this id; pair again")
   }
@@ -44,6 +46,7 @@ final class Answering: @unchecked Sendable {
       case .redirects(let status, let to): Self.page(line, status, "Location: \(to)\r\n")
       case .silent: break
       case .kos(let key): Self.kos(line, key)
+      case .replaces(let key): Self.kos(line, key) { Self.close(line, 4009) }
       case .removes(let key): Self.kos(line, key) { Self.close(line, 4003) }
       case .turnsAway(let reason):
         Self.say(line, #"{"t":"challenge","protocol":1,"nonce":"\#(Handshake.makeNonce())"}"#)
@@ -174,6 +177,46 @@ struct ConnectionTests {
     never.cancel()
     #expect(await never.value == .disconnected)
     early.stop()
+  }
+
+  @Test func aTrialThatMayNotGreetSaysNothingAndIsStopped() async throws {
+    let there = try Answering(.kos(kos))
+    let address = try await there.start()
+    defer { there.stop() }
+    let line = Connection(log: Logger(subsystem: "test", category: "line"), app: AppInfo(version: "1", platform: "macos", os: "test"))
+    line.mayGreet = { false }
+    #expect(await line.start(proving: pairing(address)) == .disconnected)
+    #expect(!line.reached)
+    line.stop()
+  }
+
+  /// KOS puts a device's other line out for one it lets in, and for no other.
+  @Test func oneKOSTurnedAwayWasInNobodysPlace() async throws {
+    for (kind, reached) in [(Answering.Kind.kos(kos), true), (.turnsAway(), false), (.kos(DeviceKey()), false)] {
+      let (_, line) = try await tried(kind)
+      #expect(line.reached == reached, "\(kind)")
+      line.stop()
+    }
+  }
+
+  /// A given up trial's hello may reach KOS after the old line's: that line comes back once more, and then lets be.
+  @Test func aLinePutBackOnDialsOnceMoreAndNoFurther() async throws {
+    let there = try Answering(.replaces(kos))
+    let address = try await there.start()
+    defer { there.stop() }
+    let line = Connection(log: Logger(subsystem: "test", category: "line"), app: AppInfo(version: "1", platform: "macos", os: "test"))
+    func settled(at times: Int) async throws {
+      let end = ContinuousClock.now + .seconds(20)
+      while there.came < times || line.status != .replaced, ContinuousClock.now < end { try await Task.sleep(for: .milliseconds(20)) }
+      try await Task.sleep(for: .seconds(4))
+      #expect(there.came == times)
+      #expect(line.status == .replaced)
+    }
+    line.start(pairing(address))
+    try await settled(at: 1)
+    line.backOn()
+    try await settled(at: 3)
+    line.stop()
   }
 
   @Test func theLocalNetworksListenerSaysItTakesPhonesOnly() async throws {

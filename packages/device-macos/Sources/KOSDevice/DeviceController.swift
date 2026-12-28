@@ -146,6 +146,8 @@ final class DeviceController {
   var typedFields: [AXUIElement] { secrets.typedFields }
   /// What the live session works in, in AppKit's screen points: its window, or its whole display.
   var liveTarget: CGRect? { sessions.live.map { Displays.cocoa($0.space.display.cg) } }
+  /// Whether that KOS's session runs here, or an ask of its is open.
+  func inUse(by kos: String) -> Bool { sessions.owns(kos) || asking?.origin == kos }
   /// The KOS the live session is for.
   var liveOrigin: String? { sessions.live == nil ? nil : sessions.origin }
 
