@@ -77,6 +77,21 @@ function answers(auto: string | null): Record<string, unknown> {
   };
 }
 
+/** A short chat whose last turn changed a file, a message with a file in it and, `waits`, one that waits behind the turn that runs. */
+function menusChat(waits: boolean): Record<string, unknown> {
+  const at = Date.UTC(2026, 11, 14, 14, 0);
+  const said = (role: string, minutes: number, text: string, more: Record<string, unknown> = {}): Record<string, unknown> => ({ kind: "message", role, text, at: at + minutes * 60_000, ...more });
+  const events = [
+    said("you", 0, "Compare these two mugs", { attachments: [{ name: "mugs.pdf" }] }),
+    said("kos", 1, "The taller one holds **12 oz** and is dishwasher safe. The short one is lighter, and stacks.\n\n- Tall: $18, ships Monday\n- Short: $14, ships Friday"),
+    said("you", 3, "Put the short one in the gift list, and say why in a line."),
+    said("kos", 4, "Done. The list has it now, with \u201clight, and it stacks\u201d beside it."),
+    said("you", 6, "Which one would you keep?"),
+    said("kos", 7, "The tall one. It is the only one of the two that takes a full pour, and the handle clears the cup."),
+  ];
+  return { id: "primary:owner", messages: [], events, earlier: 0, ownerAbove: 0, pending: waits ? [{ id: 7, text: "And does it come in green?", attachments: [], own: true, mid: "q7" }] : [] };
+}
+
 export const FIELD = "document.querySelector('.chats-composer textarea')";
 export const MAIN = ".composer-right > .send[data-main]";
 export const CHIP = ".composer-left > .composer-chip";
@@ -87,7 +102,9 @@ export const page = chromePage({
   entry: ENTRY,
   root: (at) => `style="font-size:${at.searchParams.get("text") ?? "100"}%"`,
   head: (at) =>
-    `<script>window.ANSWERS = ${JSON.stringify(answers(at.searchParams.get("auto")))};${at.searchParams.has("empty") ? `(() => { const key = "/api/conversations/primary%3Aowner/messages?last=200", events = []; window.ANSWERS[key] = { ...window.ANSWERS[key], events }; window.CHAT = { events, chat: window.ANSWERS["/api/conversations"].find((c) => c.id === "primary:owner") }; })()` : ""}</script>`,
+    `<script>window.ANSWERS = ${JSON.stringify(answers(at.searchParams.get("auto")))};${at.searchParams.has("empty") ? `(() => { const key = "/api/conversations/primary%3Aowner/messages?last=200", events = []; window.ANSWERS[key] = { ...window.ANSWERS[key], events }; window.CHAT = { events, chat: window.ANSWERS["/api/conversations"].find((c) => c.id === "primary:owner") }; })()` : ""}${
+      at.searchParams.has("menus") ? `Object.assign(window.ANSWERS, { "/api/conversations/primary%3Aowner/messages?last=200": ${JSON.stringify(menusChat(at.searchParams.get("menus") === "waits"))}, "/api/conversations/rewind": { conversationId: "primary:owner" }, "/api/undo/turns?conversationId=primary%3Aowner": { turns: [{ turn: "t2", first: Date.UTC(2026, 11, 14, 14, 3, 30), last: Date.UTC(2026, 11, 14, 14, 3, 40), changes: 1, outside: 0, undone: false }] }, "/api/pending/take": { text: "And does it come in green?", attachments: [], pending: [] } });${at.searchParams.get("menus") === "waits" ? `window.ANSWERS["/api/conversations"].find((c) => c.id === "primary:owner").activity = "working";` : ""}` : ""
+    }</script>`,
   // The bars of what it hears follow the voice for as long as it listens.
   time: { alive: ".listening-bars" },
   args: ["--hide-scrollbars"],

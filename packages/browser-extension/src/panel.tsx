@@ -1352,14 +1352,14 @@ function Thread({
   const from = replaces ? placeOf(chat.lines, replaces) : -1;
   const marked = (id: string): Pick<LineProps, "id" | "ways" | "held" | "opened"> => ({ id, ways: menus.ways, held: menus.held === id, opened: menus.opened === id });
   chat.lines.forEach((line, i) => {
-    faint = from >= 0 && i > from;
+    faint = from >= 0 && i >= from;
     if (line.role === "you") {
       if (seen > 0 || i > 0) after(seen);
       seen++;
       chips = 0;
     }
     const mark = marks[i];
-    if (mark) items.push(<m.div key={`m${i}`} className="mark" initial={false} animate={{ opacity: faintAt(faint) }}><TimeLine mark={mark} /></m.div>);
+    if (mark) items.push(<m.div key={`m${i}`} className="mark" initial={false} animate={{ opacity: faintAt(faint && i > from) }}><TimeLine mark={mark} /></m.div>);
     if (line.role === "steps") return steps(line.steps.map(keptRow), line.steps.map((s) => s.frame));
     // By its id, it is the bubble that was on its way, in its place: never two while one fades.
     items.push(<LineView key={line.role === "you" && line.mid !== undefined ? `you-${line.mid}` : `l${i}`} line={line} faint={faint} {...(line.role === "note" ? {} : { ...marked(idOf(line, i)), ...standsAs(line, i) })} />);

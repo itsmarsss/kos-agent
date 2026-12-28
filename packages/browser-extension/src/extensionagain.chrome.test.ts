@@ -99,7 +99,7 @@ describe.skipIf(!READY)("a message's menu in the side panel", () => {
     await choose("Which ships", "Edit");
     await becomes(`${BOX}.value`, "Which ships sooner?");
     expect(await page(LINE)).toBe("Editing");
-    await becomes(FAINT, 1);
+    await becomes(FAINT, 2);
     await shot("editing");
     await press(".box-line-x");
     await becomes(`${BOX}.value`, "half a thought");
@@ -120,7 +120,7 @@ describe.skipIf(!READY)("a message's menu in the side panel", () => {
     await becomes(`${BOX}.value`, "/new");
     expect(await page(LINE)).toBe("Editing");
     expect(await page("document.querySelector('.panel-line').textContent")).toContain("This chat is working");
-    expect(await page("document.querySelectorAll('.thread .msg').length")).toBe(4);
+    await becomes("document.querySelectorAll('.thread .msg').length", 4);
     await shot("refused");
   }, 60_000);
 
@@ -171,7 +171,7 @@ describe.skipIf(!READY)("a message's menu in the side panel", () => {
     await call("chat.unqueued", { chat: "chrome:owner", mid, taken: true, text: "And gift wrap?" });
     await becomes(`${BOX}.value`, "And gift wrap?");
     expect(await page(LINE)).toBe("Editing");
-    expect(await page("document.querySelectorAll('.thread .msg--you').length")).toBe(2);
+    await becomes("document.querySelectorAll('.thread .msg--you').length", 2);
     await type("And a card?");
     await press(".box-line-x");
     expect(await went("chat.send", 3)).toMatchObject({ text: "And gift wrap?" });

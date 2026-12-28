@@ -118,6 +118,9 @@ export function useMessageMenu(use: MessageMenuUse): MessageMenu {
     return message && { label: labelOf(message), ...headOf(message), items: itemsOf(id, message, true, () => undefined) };
   });
   const shown = open ? use.of(open.id) : undefined;
+  /** Whose menu is drawn, while it fades too: the next message's is another, by its own words. */
+  const whose = useRef<string | undefined>(undefined);
+  if (open) whose.current = open.id;
   const gone = open !== null && !shown;
   useEffect(() => {
     if (gone) setOpen(null);
@@ -132,6 +135,7 @@ export function useMessageMenu(use: MessageMenuUse): MessageMenu {
       <>
         {held.menu}
         <Menu
+          key={whose.current}
           open={shown !== undefined}
           onClose={() => setOpen(null)}
           label={shown ? labelOf(shown) : MESSAGE_MENU_WORDS.more}

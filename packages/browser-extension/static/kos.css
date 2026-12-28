@@ -349,7 +349,7 @@ body.side { width: auto; height: 100vh; padding: 0; overflow: hidden; }
 .said { position: relative; align-self: flex-end; display: flex; flex-direction: column; align-items: flex-end; max-width: 88%; min-width: 0; }
 .thread > .said:not(:first-child) { margin-top: 12px; }
 .thread > .msg--kos { position: relative; margin-bottom: 12px; }
-.thread > .msg--kos + .said { margin-top: 0; }
+.thread > :is(.msg--kos, .mark) + .said { margin-top: 0; }
 .said > .msg--you { max-width: 100%; }
 .said > .msg-mark { position: absolute; right: 100%; bottom: 7px; margin-right: 6px; }
 .said > .msg-word + .msg-mark { bottom: 27px; }
@@ -387,6 +387,7 @@ body.side { width: auto; height: 100vh; padding: 0; overflow: hidden; }
 /* The selection going with the next words: the kit's QuoteLine. */
 .composer-quote { margin: 0 0 4px -6px; }
 .composer .files { margin: 0 0 6px; }
+.composer .file-chip { background: var(--panel-2); }
 
 /* The / and @ menu, over the box: what the owner can type next. */
 .ac-menu { position: absolute; z-index: 4; left: 0; right: 0; bottom: calc(100% + 6px); margin: 0; padding: 3px; list-style: none; max-height: 260px; overflow-y: auto; border-radius: var(--r-md); border: 1px solid var(--line-strong); background: var(--panel); box-shadow: var(--float); }
