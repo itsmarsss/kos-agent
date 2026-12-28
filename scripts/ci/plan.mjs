@@ -14,25 +14,28 @@ export const treeStep = (tree) => `Tree ${tree} passed`;
 
 /**
  * @param {{ event: string, ref: string, repo: string }} run
- * @param {{ tree: string, parents: string[], history: string[], changedSince: (sha: string) => string[] }} git
- *   history is the first parents of the tested commit, nearest first
+ * @param {{ tree: string, parents: string[], history: string[], branched: () => string[], changedSince: (sha: string) => string[] }} git
+ *   history is the first parents of the tested commit, nearest first; branched, where it last met main and the first
+ *   parents of that: a branch's own first parents are its commits, not main's
  * @param {(path: string) => Promise<any>} api a GET of GitHub's REST API
  * @returns {Promise<{ jobs: string[], why: string }>}
  */
 export async function plan({ event, ref, repo }, git, api) {
   const all = (why) => ({ jobs: JOBS, why: `Every job: ${why}.` });
   const toMain = event === "push" && ref === "refs/heads/main";
-  if (event !== "pull_request" && !toMain) return all(`a ${event} run`);
+  const onBranch = event === "workflow_dispatch" && ref.startsWith("refs/heads/") && ref !== "refs/heads/main";
+  if (event !== "pull_request" && !toMain && !onBranch) return all(`a ${event} run`);
   try {
+    const history = onBranch ? git.branched() : git.history;
     // A fork's branch can be called main too, and a run of another workflow file can have its name.
     const finished = (run) => run.path === WORKFLOW && run.head_repository?.full_name === repo && run.status === "completed";
     const ours = (run) => finished(run) && run.conclusion === "success";
     const onMain = async (query) => (await api(`repos/${repo}/actions/workflows/ci.yml/runs?branch=main&${query}`)).workflow_runs.filter((run) => finished(run) && run.head_branch === "main");
     const passed = (await onMain("status=success&per_page=100")).filter((run) => ours(run) && ["push", ...FULL].includes(run.event));
     const newest = (await Promise.all(FULL.map((name) => onMain(`event=${name}&status=completed&per_page=1`)))).flat().sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))[0];
-    if (newest && !ours(newest) && !(await fullSince(newest, passed, git.history, repo, api))) return all(`the newest full run of main ended in ${newest.conclusion} (${newest.html_url})`);
+    if (newest && !ours(newest) && !(await fullSince(newest, passed, history, repo, api))) return all(`the newest full run of main ended in ${newest.conclusion} (${newest.html_url})`);
     const green = new Set(passed.map((run) => run.head_sha));
-    const base = git.history.find((sha) => green.has(sha));
+    const base = history.find((sha) => green.has(sha));
     if (!base) return all("no earlier commit of main is known to have passed");
     const changed = git.changedSince(base);
     if (changed.some(isPipeline)) return all("the pipeline itself changed");
@@ -86,11 +89,13 @@ function allPassed(jobs, ran) {
 
 function repository() {
   const git = (...args) => execFileSync("git", args, { encoding: "utf8", maxBuffer: 64 << 20 }).trim();
+  const firstParents = (...from) => git("rev-list", "--first-parent", "-n", "100", ...from).split("\n").filter(Boolean);
   const [, ...parents] = git("rev-list", "--parents", "-n", "1", "HEAD").split(" ");
   return {
     tree: git("rev-parse", "HEAD^{tree}"),
     parents,
-    history: git("rev-list", "--first-parent", "--skip=1", "-n", "100", "HEAD").split("\n").filter(Boolean),
+    history: firstParents("--skip=1", "HEAD"),
+    branched: () => firstParents(git("merge-base", "HEAD", "origin/main")),
     // A rename is its old path and its new one.
     changedSince: (sha) => git("diff", "--name-only", "--no-renames", "-z", sha, "HEAD").split("\0").filter(Boolean),
   };
