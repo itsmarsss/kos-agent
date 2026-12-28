@@ -605,7 +605,8 @@ body:has(:where(.browserwin.is-max, .browserwin.is-fullscreen)) .kos-toasts {
 /* A drawer is filled from its head: the toasts go to the bottom right, above its foot (a control's height and 0.75rem each way) and the keyboard. */
 /* A list's pane beside the list: toasts in the corner left of it, never over its verbs; with a sheet, at the top left, over the dimmed list. */
 @media (min-width: 1100px) {
-  body:has(.list-pane--beside) .kos-toasts { right: calc(380px + 2rem); }
+  body:has(.finder-body .list-pane--beside) .kos-toasts { right: calc(380px + 2rem); }
+  body:has(.list-layout--beside.has-pane) .kos-toasts { right: calc(var(--page-side) + 380px + 0.5rem); }
 }
 @media (max-width: 1099px) and (min-width: 641px) {
   body:has(.list-pane--sheet) .kos-toasts { top: 1rem; bottom: auto; left: 1rem; right: auto; width: min(22.5rem, calc(100vw - min(420px, 100vw) - 2rem)); }
@@ -973,13 +974,6 @@ body:has(.modal-wrap, .pal-wrap, .preview-wrap) .kos-toasts {
 .kos-list-add-actions {
   display: flex;
   gap: 0.4rem;
-}
-
-.kos-check {
-  accent-color: var(--accent);
-  width: 1rem;
-  height: 1rem;
-  flex-shrink: 0;
 }
 
 .kos-list-label {
@@ -1580,12 +1574,16 @@ body:has(.modal-wrap, .pal-wrap, .preview-wrap) .kos-toasts {
   --r-sm: 7px;
   --r-md: 10px;
   --r-lg: 14px;
-  /* The page frame (frameOf in routes.ts): the gutter every list and reading
-     page keeps at both sides, the room over its head, and the reading
-     column's width. A control in a page head is one height. */
+  /* The page frame (frameOf in routes.ts): the gutter every page keeps at
+     both sides, and the room over its head. A control in a page head is one height. */
   --page-gutter: 1.5rem;
   --page-top: 1.25rem;
-  --page-reading: 62rem;
+  /* The most a list page's frame takes of a wide window, in its middle:
+     its bar, filters, list and pane share these two edges, and with the
+     pane open the list keeps 1000 px. */
+  --list-max: 1400px;
+  --side-w: 11.5rem;
+  --page-side: max(var(--page-gutter), (100vw - var(--side-w) - var(--list-max)) / 2);
   /* Under the last control of what is docked at a window's foot (a rail's
      foot row, the sidebar's status, a composer, Files' Trash): the same
      room as over it in its row, and nothing more from the column it is
@@ -1631,7 +1629,7 @@ body:has(.modal-wrap, .pal-wrap, .preview-wrap) .kos-toasts {
 /* The frame a page sits in, one of three by what the page is (frameOf in
    routes.ts). On the page rather than on the main element, so a page fading
    out keeps its own frame while the next one arrives in its. A list page
-   takes the whole width inside the gutter, as the chats and the files do;
+   takes the width inside the gutter up to --list-max, then the middle;
    a reading page is a centred column; a full page is edge to edge (below).
    Each page used to pick: most a left-aligned 1200px column with a dead
    strip at its right, the chats and files the whole window. */
@@ -1639,8 +1637,12 @@ body:has(.modal-wrap, .pal-wrap, .preview-wrap) .kos-toasts {
   --stack: 0px;
   width: 100%;
   margin-inline: auto;
-  padding: var(--page-top) var(--page-gutter) 4rem;
+  --page-foot: 4rem;
+  padding: var(--page-top) var(--page-gutter) var(--page-foot);
 }
+.ops-page--list { padding-inline: max(var(--page-gutter), (100% - var(--list-max)) / 2); }
+/* The calendar and an artifact full size are surfaces, as the chats and the files are: the whole width. */
+.ops-page--wide { --list-max: 100%; }
 
 /* Exactly the viewport, so nothing behind the chat can scroll. The pane takes
    whatever is left after the top bar rather than guessing at its height. */
@@ -3342,21 +3344,19 @@ li:hover .chats-more,
 }
 
 /* —— projects (ProjectsPage.tsx) ——
-   The list pages' head, then cards of one shape: the mark and name, what it
-   is for in two lines, then a foot of what it holds and when it last moved,
-   pinned to the bottom so a row of cards lines up whatever each says. */
-.projects-page { --stack: var(--stack-gap, 14px); display: flex; flex-direction: column; gap: var(--stack); min-width: 0; }
-.projects-group { display: flex; flex-direction: column; gap: 10px; }
-.projects-group + .projects-group { margin-top: 10px; }
+   The list pages' head, then cards of one shape and one height: the mark,
+   the name over one line, then a foot of its figure (else what it holds) and
+   when it last moved. */
+.projects-page { min-width: 0; }
+.projects-group { display: flex; flex-direction: column; gap: var(--group-head-gap, 6px); }
 /* A phone's projects are the kit's tiles (kit.css, a phone): the mark at the row lead's size, a group's head 8 over its tiles and 24 under the last group. */
 .project-tile-mark.hero-mark--sm { width: 32px; height: 32px; border-radius: var(--r-sm); }
 @media (max-width: 640px) {
-  .projects-page { --stack: 0px; }
-  .projects-group { gap: 8px; }
   .projects-group + .projects-group { margin-top: 8px; }
 }
 .projects-group-head { display: flex; align-items: center; gap: 0.4rem; }
-.project-grid { display: grid; gap: var(--tile-gap, var(--stack-gap, 12px)); grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); list-style: none; margin: 0; padding: 0; }
+/* As many columns as fit at 280 px, never more than the largest group's cards (--cards), so they reach the right edge at any width and every group is on one grid. */
+.project-grid { --gap: var(--tile-gap, 12px); display: grid; gap: var(--gap); grid-template-columns: repeat(auto-fill, minmax(max(min(280px, 100%), (100% - (var(--cards, 1) - 1) * var(--gap)) / var(--cards, 1)), 1fr)); list-style: none; margin: 0; padding: 0; }
 /* The card whose details the pane shows, as an open row is marked. */
 .project-card.is-open { border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
 .project-status { min-width: 8.5rem; }
@@ -3407,35 +3407,27 @@ li:hover .chats-more,
 .chats-root.chats-overview:hover { background: var(--panel-2); color: var(--text); }
 .chats-overview .chats-root-title { font-weight: 500; }
 .project-panel-overview { font-size: var(--text-sm); }
-.project-card { position: relative; gap: 10px; padding: var(--card-pad-y, 12px) var(--card-pad-x, 14px); min-width: 0; }
+.project-card { position: relative; gap: 12px; padding: 14px 14px 8px; min-width: 0; }
 .project-card-link { color: var(--text); text-decoration: none; }
 .project-card-link::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
 .project-card-link:focus-visible { outline: none; }
 .project-card:has(.project-card-link:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* What is its own sits over the stretched link. */
 .project-card .project-headline, .project-card .project-card-details { position: relative; z-index: 1; }
-.project-card-why { margin: -4px 0 0; color: var(--danger); font-size: var(--text-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .project-card-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .project-card-head .hero-mark--sm { width: 32px; height: 32px; border-radius: var(--r-sm); }
 .project-card-titles { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .project-card-titles .card-name { font-size: var(--text-lg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* One line under every name: the kind and what it is for, or why it wants the owner. */
 .project-card-sub { color: var(--faint); font-size: var(--text-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.project-card-desc { color: var(--muted); }
+.project-card-why { color: var(--danger); }
 .project-card-head .pill { flex: none; }
-.project-desc {
-  margin: 0;
-  color: var(--muted);
-  font-size: var(--text-base);
-  line-height: 1.45;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-.project-headline { display: flex; align-items: baseline; gap: 0.5rem; color: inherit; text-decoration: none; }
-.project-headline:hover .project-headline-label { color: var(--accent); }
-.project-headline-value { font-size: var(--text-xl); font-weight: 600; font-variant-numeric: tabular-nums; }
-.project-headline-label { color: var(--muted); font-size: var(--text-sm); }
-.project-card-foot { display: flex; align-items: center; gap: 8px; margin-top: auto; padding-top: 10px; border-top: 1px solid var(--line); color: var(--faint); font-size: var(--text-sm); min-width: 0; }
+/* The figure a page offers, in the place of what the project holds. */
+.project-headline { flex: 0 1 auto; margin-right: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); text-decoration: none; }
+.project-headline:hover { color: var(--accent); }
+.project-headline-value { color: var(--text); font-size: var(--text-md); font-weight: 600; font-variant-numeric: tabular-nums; }
+.project-card-foot { display: flex; align-items: center; gap: 8px; padding-top: 8px; border-top: 1px solid var(--line); color: var(--faint); font-size: var(--text-sm); min-width: 0; }
 .project-card-holds { flex: 1; min-width: 0; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .project-card-time { flex: none; white-space: nowrap; }
 .project-card-details { flex: none; margin-right: -6px; }
@@ -3598,7 +3590,6 @@ li:hover .chats-more,
   grid-template-columns: 14rem minmax(0, 1fr);
   gap: 1.5rem;
   align-items: start;
-  max-width: var(--page-reading);
 }
 @media (max-width: 52rem) {
   .settings-page { grid-template-columns: minmax(0, 1fr); }
@@ -3667,12 +3658,12 @@ li:hover .chats-more,
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 0 0.5rem 4rem 0;
+  padding: 0 0 4rem;
 }
 @media (max-width: 52rem) {
   .ops-page--split { height: auto; overflow: visible; padding-bottom: 2rem; }
   /* The page's own gutter on both sides of a card. */
-  .ops-page--split .set-pane-scroll { overflow: visible; padding-right: 0; padding-bottom: 0; }
+  .ops-page--split .set-pane-scroll { overflow: visible; padding-bottom: 0; }
   /* The rail is a strip here, and a strip scrolls sideways on its own;
      left visible, its labels ran the whole page out to 1400px. */
   .ops-page--split .set-rail { flex: none; overflow: auto hidden; padding: 0; }
@@ -4922,7 +4913,6 @@ a.health {
 /* The same after an Undo in Recently forgotten: the line sliding under the pointer does not take the next press. */
 .mem-rows.is-settling .mem-held button { pointer-events: none; opacity: 0.4; }
 /* The bar is the list layout's, not the stack's: it keeps every list's gap under it, the filters 8 below as on every list page. */
-.mem .list-layout { --stack: 0px; }
 /* A claim's tags in its pane, compact on a phone as the chips over the list are. */
 .list-facts .chips button { min-height: 0; height: 26px; padding-block: 0; }
 /* The chips keep their width and the row wraps: the subject goes onto a line of its own rather than over the last chip, at any width. */
@@ -4985,17 +4975,6 @@ textarea.kos-input.mem-inline-input { box-sizing: border-box; width: 100%; min-h
 .mem-diff del { color: var(--faint); }
 .mem-pane-form { display: flex; flex-direction: column; gap: 12px; }
 .mem { --stack: var(--stack-gap, 1rem); display: flex; flex-direction: column; gap: var(--stack); min-width: 0; }
-/* A row that scrolls sideways fades at the edge with more past it (useEdgeFade sets data-more),
-   so the tabs or chips off screen say they are there. */
-[data-more="end"] { mask-image: linear-gradient(to right, #000 calc(100% - 2.5rem), transparent); }
-[data-more="start"] { mask-image: linear-gradient(to left, #000 calc(100% - 2.5rem), transparent); }
-[data-more="start end"] { mask-image: linear-gradient(to right, transparent, #000 2.5rem, #000 calc(100% - 2.5rem), transparent); }
-/* The same for a box that scrolls down (useEdgeFade's "y"). */
-/* How deep the fade is, read too by what keeps a row clear of it (Sidebar's page in the menu). */
-:root { --fade-y: 24px; }
-[data-more-y="end"] { mask-image: linear-gradient(to bottom, #000 calc(100% - var(--fade-y)), transparent); }
-[data-more-y="start"] { mask-image: linear-gradient(to top, #000 calc(100% - var(--fade-y)), transparent); }
-[data-more-y="start end"] { mask-image: linear-gradient(to bottom, transparent, #000 var(--fade-y), #000 calc(100% - var(--fade-y)), transparent); }
 @media (prefers-reduced-motion: reduce) { .page-tab { transition: none; } }
 /* A decision: the question, memory's reasoning, then each claim as a row
    with what it says, and the keep button on the row it keeps. */
@@ -5124,7 +5103,7 @@ textarea.kos-input.mem-inline-input { box-sizing: border-box; width: 100%; min-h
 /* —— the shell: a sidebar and the page —— */
 .app {
   display: grid;
-  grid-template-columns: 11.5rem minmax(0, 1fr);
+  grid-template-columns: var(--side-w) minmax(0, 1fr);
   min-height: 100vh;
 }
 .side {
@@ -5256,7 +5235,10 @@ a.side-version:hover { color: var(--muted); text-decoration: underline; }
 /* The page bar (kit PageBar) at the top of a list or reading page: flush
    with the window's top, its ground out to the gutters, the page's own room
    under it. A full page (a chat, Files) places it in its own layout. */
-.ops-page--list { --bar-bleed: var(--page-gutter); }
+/* Its ground is the whole main area's, past a wide window's margins, and cut at its edges. */
+.ops-page--list { --bar-bleed: 100vw; overflow-x: clip; }
+/* A list's frame spaces itself: the room under its bar is the bar's own. */
+.list-layout { --stack: 0px; }
 .ops-page--list .page-bar { margin-top: calc(-1 * var(--page-top)); margin-bottom: calc(0.75rem - var(--stack, 0px)); }
 /* A full page's bar sits at the window's top as a list page's does, at the same 48 (52) px. */
 .ops-page--full:has(.page-bar, .chat-head) { padding-top: 0; }
@@ -5901,7 +5883,7 @@ input[type="search"]::-webkit-search-decoration { display: none; -webkit-appeara
      baseline, which lifted "-OS" above the K. */
   .side-brand > span:not(.blob) { display: inline-block; vertical-align: top; }
   :root[data-sidebar="rail"] .side-search kbd { margin-left: 0; padding: 0; border-color: transparent; }
-  :root[data-sidebar="rail"] .app { grid-template-columns: 3.4rem minmax(0, 1fr); }
+  :root[data-sidebar="rail"] { --side-w: 3.4rem; }
   :root[data-sidebar="rail"] .side { padding: 1rem 0.4rem calc(var(--foot-inset) + var(--safe-bottom, 0px)); gap: 0.2rem; }
   :root[data-sidebar="rail"] .side-label,
   :root[data-sidebar="rail"] .side-brand > span:not(.blob),
@@ -7325,11 +7307,10 @@ button.finder-col-label:focus-visible { outline: 2px solid var(--accent); outlin
 .finder-column .list-row-trail > svg { color: var(--faint); }
 
 /* The pane beside the files (the kit's DetailPane): a column of the page, not a card on it. */
-.finder-body > .list-pane--beside { position: static; flex: none; width: 340px; height: auto; margin: 0; border: 0; border-left: 1px solid var(--line); border-radius: 0; background: var(--bg); }
-.finder-body > .list-pane--beside .list-pane-acts { background: var(--bg); }
+.finder-body .list-pane--beside { position: relative; top: auto; flex: none; width: 340px; height: auto; margin: 0; border: 0; border-left: 1px solid var(--line); border-radius: 0; background: var(--bg); }
 /* In columns it is the last column: it takes what the columns leave, so a chosen file never leaves an empty half. */
-.finder--columns .finder-stage:has(+ .list-pane--beside) { flex: 0 1 auto; }
-.finder--columns .finder-body > .list-pane--beside { flex: 1 1 340px; width: auto; min-width: 340px; border-left: 0; }
+.finder--columns .finder-stage:not(:last-child) { flex: 0 1 auto; }
+.finder--columns .finder-body .list-pane--beside { flex: 1 1 340px; width: auto; min-width: 340px; border-left: 0; }
 .list-pane-acts .icon-btn { width: var(--control-h-sm); height: var(--control-h-sm); }
 
 /* The file in the pane (FilePane.tsx): a box of one size whatever is in it,
@@ -8080,7 +8061,6 @@ img.ov-shape { object-fit: fill; }
 }
 
 /* Usage: figures, a chart, two tables, in a column of 1060. */
-.usage-page .list-col { max-width: 1060px; }
 .usage-report, .usage-loading { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .usage-figures { display: grid; gap: 12px; grid-template-columns: repeat(var(--figures, 4), minmax(0, 1fr)); }
 .usage-figures > .stat { padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--panel); }

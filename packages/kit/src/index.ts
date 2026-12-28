@@ -76,6 +76,7 @@ export { useSteadyPress } from "./useSteadyPress.js";
 export { STOP_LATE_MS, stoppingWords, useStopping, type Stopping } from "./stopping.js";
 export { COMPOSER_ROWS, grownHeight, useAutoGrow } from "./autogrow.js";
 export { overlayScroll, useOverlayScroll } from "./OverlayScroll.js";
+export { showChosen, useEdgeFade } from "./edgefade.js";
 export { Fold, foldOf, MIN_HIDDEN_LINES, type FoldRule } from "./Fold.js";
 export { DangerZone, HowTo, ScopePill, SCOPE_WORDS, SettingRow, SettingRowsLoading, SettingsCard, SettingsLoading, StatusStrip, type ScopeKind, type SettingRowProps, type SettingsCardProps, type StatusFact } from "./Settings.js";
 export { useInstantSetting, type InstantControl, type InstantSetting } from "./instant.js";

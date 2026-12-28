@@ -902,7 +902,7 @@ export function App(): React.ReactElement {
             (a reading width and gutter, or the chat's full bleed). */}
         <m.div
           key={pageKeyOf(route)}
-          className={`ops-page ops-page--${frameOf(route)}${route.name === "files" ? " ops-page--files" : route.name === "settings" ? " ops-page--split" : ""}`}
+          className={`ops-page ops-page--${frameOf(route)}${route.name === "files" ? " ops-page--files" : route.name === "settings" ? " ops-page--split" : route.name === "calendar" || route.name === "page" ? " ops-page--wide" : ""}`}
           initial={pageArrive.initial}
           animate={pageArrive.animate}
           transition={ease}

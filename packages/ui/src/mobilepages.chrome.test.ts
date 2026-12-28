@@ -360,7 +360,7 @@ describe.skipIf(!CHROME)("the list pages on a phone, in a real Chrome", () => {
       const shown = await value<string>("location.hash");
       const at = await value<number>("history.state.kosPos");
       await raw("Emulation.setDeviceMetricsOverride", { width: 1280, height: 780, deviceScaleFactor: 1, mobile: false });
-      await until(`!!document.querySelector(".list-pane--beside")`, "the pane beside");
+      await until(`!!document.querySelector(".list-pane--beside") && document.querySelector(".list-aside").offsetWidth === 400`, "the pane beside");
       expect(await value("location.hash")).toBe(shown);
       await value(`document.querySelector(".list-pane--beside .pane-head-close").click()`);
       await until(`!document.querySelector(".list-pane") && location.hash === ${JSON.stringify(hash)}`, "the list alone");
@@ -369,7 +369,7 @@ describe.skipIf(!CHROME)("the list pages on a phone, in a real Chrome", () => {
       expect(await value("history.state?.kosLayer ?? null")).toBe(null);
       expect(await value("history.state.kosPos")).toBe(at - 1);
       await value("history.forward()");
-      await until(`location.hash === ${JSON.stringify(shown)} && !!document.querySelector(".list-pane--beside")`, "the pane on Forward");
+      await until(`location.hash === ${JSON.stringify(shown)} && !!document.querySelector(".list-pane--beside") && document.querySelector(".list-aside").offsetWidth === 400`, "the pane on Forward");
       // Back again: the address says the plain list, and so does the page.
       await value("history.back()");
       await until(`location.hash === ${JSON.stringify(hash)} && !document.querySelector(".list-pane")`, "the list alone on Back");

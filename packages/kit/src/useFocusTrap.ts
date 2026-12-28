@@ -63,6 +63,8 @@ export interface FocusTrapOptions {
    * covers half of what was opened. A pointer's sheet starts in its field.
    */
   fieldsWait?: boolean | undefined;
+  /** Let go while its content stays in the page (a sheet that becomes a pane beside its list): the focus stays where it is. */
+  stays?: boolean | undefined;
 }
 
 const EDITABLE = "input, textarea, select, [contenteditable]:not([contenteditable='false'])";
@@ -86,6 +88,8 @@ export function useFocusTrap(ref: RefObject<HTMLElement | null>, active: boolean
   const options: FocusTrapOptions = start && "current" in start ? { start } : (start ?? {});
   const escape = useRef(options.onEscape);
   escape.current = options.onEscape;
+  const stays = useRef(false);
+  stays.current = options.stays === true;
   const begin = options.start;
   const wait = options.fieldsWait === true;
   useEffect(() => {
@@ -160,7 +164,7 @@ export function useFocusTrap(ref: RefObject<HTMLElement | null>, active: boolean
       window.removeEventListener("keydown", esc);
       const at = document.activeElement;
       const lost = !at || at === document.body || Boolean(box()?.contains(at)) || !at.isConnected;
-      if (lost) restoreFocus(before);
+      if (lost && !stays.current) restoreFocus(before);
     };
   }, [active]);
 }

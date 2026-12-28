@@ -180,6 +180,8 @@ export interface DecisionsDeps {
     keeps?: (tool: string, input: Record<string, unknown>) => boolean;
     /** Whether the tool is another than the one asked about; see ToolMeta.is. */
     changedSince?: (tool: string, was: string | undefined) => boolean;
+    /** Runs a call's work in its turn, where its tool's calls take turns; see ToolRisk.turn. */
+    inTurn?: <T>(tool: string, input: Record<string, unknown>, work: () => Promise<T>) => Promise<T | ToolExecution>;
     has?: (tool: string) => boolean;
     /** Why the tool refuses this call now, judged inside the asking turn's stores; see ToolRisk.refuse. */
     refusal?: (tool: string, input: Record<string, unknown>) => Promise<string | undefined>;
@@ -275,6 +277,7 @@ export function secretAskElsewhere(id: number | string, tool?: string): string {
 }
 
 /** Said of a call its tool changed under, between the owner's yes, or the judging of it, and its run. */
+export const HALTED = "KOS is halted (kill switch engaged): nothing runs until the owner resumes it.";
 export const TOOL_CHANGED = "Its server changed this tool since the call was let through. Nothing was sent; call it again to have it judged as it is now.";
 
 export class Decisions {
@@ -469,9 +472,11 @@ export class Decisions {
             ),
           ),
         )));
+      const inTurn = (work: () => Promise<ToolExecution | undefined>): Promise<ToolExecution | undefined> => d.registry.inTurn?.(action.tool, stored, work) ?? work();
       const ran = "refused" in placed
         ? { content: placed.refused, isError: true }
-        : await asAsked(async () => {
+        : await asAsked(() => inTurn(async () => {
+            if (d.halted?.()) return { content: HALTED, isError: true };
             // Judged again now, as the guarded path judges a call: what the tool refuses is not run on an old yes.
             const refused = await d.registry.refusal?.(action.tool, stored);
             if (refused) return { content: refused, isError: true };
@@ -493,7 +498,7 @@ export class Decisions {
             } finally {
               keepSafely(`${action.tool} ran, and its undo was not kept`, () => journaled?.());
             }
-          });
+          }));
       if (!ran) return undefined;
       // What it answered is scrubbed before the audit and the resumed turn read it.
       const r = { ...ran, content: d.secrets.scrub(ran.content) };

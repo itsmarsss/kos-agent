@@ -9,7 +9,7 @@ import { parseRoute } from "./routes.js";
 
 beforeAll(() => {
   // A desk: the pane beside the list.
-  window.matchMedia = ((q: string) => ({ matches: /min-width/.test(q), addEventListener: () => undefined, removeEventListener: () => undefined })) as unknown as typeof window.matchMedia;
+  window.matchMedia = ((q: string) => ({ matches: /min-width|reduced-motion/.test(q), addEventListener: () => undefined, removeEventListener: () => undefined })) as unknown as typeof window.matchMedia;
   Element.prototype.scrollIntoView ??= () => undefined;
   vi.stubGlobal("ResizeObserver", class { observe(): void {} unobserve(): void {} disconnect(): void {} });
 });

@@ -1,11 +1,10 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FocusEvent, type KeyboardEvent, type ReactElement, type RefObject } from "react";
 import { createPortal } from "react-dom";
 
-import { CloseIcon, Count, EmptyState, IconButton, PinIcon, RefChip, SearchIcon, Tag, useDismiss, useFocusTrap, useOverlayScroll, useSheetDrag, useSheetMode, When } from "@kos/kit";
+import { CloseIcon, Count, EmptyState, IconButton, PinIcon, RefChip, SearchIcon, Tag, useDismiss, useEdgeFade, useFocusTrap, useOverlayScroll, useSheetDrag, useSheetMode, When } from "@kos/kit";
 
 import type { TurnRecall as Recall } from "./api.js";
 import { useBackCloses } from "./backcloses.js";
-import { useEdgeFade } from "./edgefade.js";
 import { canonicalScope, describeScope } from "./claims.js";
 import { hrefFor } from "./routes.js";
 

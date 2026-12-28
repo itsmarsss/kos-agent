@@ -130,12 +130,16 @@ export function PaneHead({ mark, title, sub, pill, tools, desc, onClose, childre
         </div>
         {pill}
         {/* Small verbs in the head's own row (Edit), so the head is not a tall stack. */}
-        {tools && <span className="pane-head-tools">{tools}</span>}
-        {/* A pane drawn over the chat, as on a phone, shuts here as a sheet does. */}
-        {onClose && (
-          <IconButton className="pane-head-close" label="Close" title="Close" onClick={onClose}>
-            <CloseIcon size={14} title="" />
-          </IconButton>
+        {(tools || onClose) && (
+          <span className="pane-head-tools">
+            {tools}
+            {/* A pane drawn over the chat, as on a phone, shuts here as a sheet does. */}
+            {onClose && (
+              <IconButton className="pane-head-close" label="Close" title="Close" onClick={onClose}>
+                <CloseIcon size={14} title="" />
+              </IconButton>
+            )}
+          </span>
         )}
       </div>
       {desc && <p className="pane-head-desc">{desc}</p>}

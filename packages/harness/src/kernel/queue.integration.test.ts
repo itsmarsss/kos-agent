@@ -1,5 +1,6 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -425,5 +426,27 @@ describe("a message sent while a turn is running", () => {
     expect(kernel.runs.get(runId)).toMatchObject({ status: "interrupted", error: RESTARTED });
     expect(kernel.runs.get(job)).toMatchObject({ status: "interrupted", error: RESTARTED });
     expect(kernel.sessions.get(id).at(-1)).toMatchObject({ content: [{ type: "text", text: `${STOPPED_BEFORE} ${RESTARTED}` }] });
+  });
+
+  it("says on the run and in its chat whether a skill the last process was cut off in had its tables kept", async () => {
+    const id = kernel.conversations.create({ userId: kernel.profile.ownerId, title: "Skill" }).id;
+    const chat = kernel.runs.start("chat", id);
+    const job = kernel.runs.start("cron", "7");
+    kernel.close();
+    // What a run leaves when KOS is killed: its folder, its note, and, its changes in, their row.
+    const copies = join(realpathSync(homedir()), ".kos-skills", createHash("sha256").update(realpathSync(root)).digest("hex").slice(0, 16));
+    for (const [name, run] of [["a", chat], ["b", job]] as const) {
+      mkdirSync(join(copies, name), { recursive: true });
+      writeFileSync(join(copies, name, "run.json"), JSON.stringify({ skill: `skill-${name}`, run }));
+    }
+    kernel = await Kernel.boot({ rootDir: root, inference: held });
+    kernel.workspace.db.prepare(`UPDATE runs_log SET status = 'running', error = NULL WHERE id IN (?, ?)`).run(chat, job);
+    kernel.workspace.db.exec(`CREATE TABLE skill_landings (id TEXT PRIMARY KEY, at INTEGER NOT NULL); INSERT INTO skill_landings VALUES ('b', 1)`);
+    kernel.markInterrupted();
+    const lost = "The skill skill-a was cut off: nothing it wrote to its tables was kept.";
+    expect(kernel.runs.get(chat)).toMatchObject({ status: "interrupted", error: `${RESTARTED} ${lost}` });
+    expect(kernel.runs.get(job)).toMatchObject({ status: "interrupted", error: `${RESTARTED} The skill skill-b had ended: all it wrote to its tables was kept.` });
+    expect(kernel.sessions.get(id).at(-1)).toMatchObject({ content: [{ type: "text", text: lost }] });
+    expect(existsSync(copies)).toBe(false);
   });
 });

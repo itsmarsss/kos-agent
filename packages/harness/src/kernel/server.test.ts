@@ -444,6 +444,7 @@ describe("handleApiRequest", () => {
     mkdirSync(join(root, "skills", "folder", "x.js"));
     script("host", 'import "file://host/x";');
     script("slash", 'import "file:///a%2Fb";');
+    script("tables", 'db.prepare("SELECT title FROM chat_sessions");');
     script("noentry", "");
     mkdirSync(join(root, "skills", "noentry", "run.mjs"));
     script("deep", `x = ${"[".repeat(50_000)}`);
@@ -466,6 +467,7 @@ describe("handleApiRequest", () => {
       noentry: expect.any(String),
       shut: expect.any(String),
       slash: expect.stringContaining('it loads "file:///a%2Fb"'),
+      tables: expect.stringContaining("chat_sessions: KOS's own table"),
     });
     expect(body.invalid.map((s) => s.name).sort()).toEqual(["Linked Out", "dangling", "loop", "nomanifest"]);
     for (const name of [...body.skills, ...body.invalid].map((s) => s.name)) expect((await handleApiRequest(kernel, { method: "POST", path: "/api/skills/remove", body: { name } })).body).toEqual({ removed: name });

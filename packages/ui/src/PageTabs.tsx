@@ -1,6 +1,7 @@
 import { useEffect, type ReactElement, type ReactNode } from "react";
 
-import { showChosen, useEdgeFade } from "./edgefade.js";
+import { showChosen, useEdgeFade } from "@kos/kit";
+
 import { replaceHash } from "./navhistory.js";
 
 export interface PageTab {
