@@ -134,8 +134,8 @@ chip you can open, and an approval the chat asks for is decided on its card.
   typed while a turn runs are taken into it at its next step, with the tab
   they were said beside, as on the dashboard.
 - **The foot.** Under the chat, the turn's dots, what it is at and its
-  clock; "Waiting on you", with neither, while KOS asks you to allow a
-  session or decide an approval; "Paused, you have control", with Hand
+  clock; none while a card in the chat asks you to allow a session or
+  decide an approval, which the card says; "Paused, you have control", with Hand
   back and Stop, while you hold the chat's session. KOS says each as it
   changes. An approval reads as the dashboard's (Approve, Always, Deny),
   with why KOS asks and how long until it lapses.
