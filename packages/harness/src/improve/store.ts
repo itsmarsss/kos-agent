@@ -16,7 +16,8 @@ import type { Db } from "../store/db.js";
  * something the agent noticed and cannot settle on its own.
  */
 
-export type SuggestionKind = "skill" | "blueprint" | "other";
+/** `news`: told once, with nothing to say yes to. */
+export type SuggestionKind = "skill" | "blueprint" | "other" | "news";
 
 export interface Suggestion {
   id: number;
@@ -73,7 +74,7 @@ function toSuggestion(r: Row): Suggestion {
   };
 }
 
-const KINDS: SuggestionKind[] = ["skill", "blueprint", "other"];
+const KINDS: SuggestionKind[] = ["skill", "blueprint", "other", "news"];
 
 export class SuggestionStore {
   constructor(private readonly db: Db, private readonly now: () => number = Date.now) {

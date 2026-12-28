@@ -444,6 +444,15 @@ describe("what else waits", () => {
     expect(await screen.findByText("Dismissed: Make it a skill")).toBeTruthy();
   });
 
+  it("has nothing to say yes to in a piece of news, only Dismiss", async () => {
+    const resolve = vi.spyOn(api, "resolveImprovement").mockResolvedValue({} as never);
+    render(page(props({ data: inbox({ approvals: [], suggestions: [{ id: 9, kind: "news", title: "Your servers now run in the sandbox", detail: "Some may ask you to sign in again: files.", action: null, createdAt: at }] }) })));
+    openRow("idea:9");
+    expect(within(pane()!).queryByRole("button", { name: "Do it" })).toBeNull();
+    fireEvent.click(within(pane()!).getByRole("button", { name: "Dismiss" }));
+    await waitFor(() => expect(resolve).toHaveBeenCalledWith(9, "dismiss"));
+  });
+
   it("says when a suggestion could not be settled, and no success", async () => {
     vi.spyOn(api, "resolveImprovement").mockRejectedValue(new Error("the host is down"));
     const onChanged = vi.fn();

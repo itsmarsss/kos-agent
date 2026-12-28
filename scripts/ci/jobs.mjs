@@ -23,9 +23,9 @@ const ROWS = [
   [/^packages\/device-macos\/.+\.swift$/, ["unit", "device-macos", "device-macos-app"]],
   [/^packages\/device-ios\/.+\.swift$/, ["unit", "device-ios", "device-ios-app"]],
   // The packages the jails' suites are in, and those they are built on.
-  [/^packages\/(harness|browser|shared)\//, [...PACKAGES, ...JAILS]],
-  // The macOS suite of how KOS takes its port is in cli, which is built on these; no jail suite is.
-  [/^packages\/(client|cli|computer)\//, [...PACKAGES, "check-macos"]],
+  [/^packages\/(harness|browser|shared|computer)\//, [...PACKAGES, ...JAILS]],
+  // The macOS suite of how KOS takes its port is in cli, which is built on client; no jail suite is.
+  [/^packages\/(client|cli)\//, [...PACKAGES, "check-macos"]],
   // The packages no jail suite imports.
   [/^packages\/(ui|browser-extension|kit)\//, PACKAGES],
 ];

@@ -234,6 +234,8 @@ jobs:
             packages/harness/src/tools/python.test.ts
             packages/harness/src/tools/tex.test.ts
             packages/harness/src/tools/home.test.ts
+            packages/harness/src/tools/mcpwall.test.ts
+            packages/computer/src/leaks.test.ts
             packages/harness/src/files/images.test.ts
             packages/cli/src/listen.test.ts
             packages/device-macos/scripts/install.test.ts
@@ -269,7 +271,7 @@ jobs:
       - run: pnpm exec tsc -b --noCheck
 
       - name: Jail and tool tests under bubblewrap
-        run: pnpm exec vitest run packages/harness/src/sandbox packages/harness/src/tools
+        run: pnpm exec vitest run packages/harness/src/sandbox packages/harness/src/tools packages/computer/src/leaks.test.ts
         env:
           KOS_EXPECT_BWRAP: "1"
           KOS_EXPECT_LANDLOCK: "6"
@@ -375,6 +377,7 @@ jobs:
           docker exec -i kos-ci node --input-type=module - before <scripts/ci/programwall.mjs
           docker restart kos-ci
           up; docker exec -i kos-ci node --input-type=module - after <scripts/ci/programwall.mjs || { docker logs kos-ci; exit 1; }
+          docker exec -i kos-ci node --input-type=module - servers <scripts/ci/programwall.mjs
           docker exec -i kos-ci node --input-type=module - google <scripts/ci/programwall.mjs
           docker rm -f kos-ci
 
