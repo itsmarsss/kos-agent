@@ -4,7 +4,7 @@ import type { ModelMessage } from "../models/types.js";
 import { decidedLine } from "./decisions.js";
 import { approvedResult, undoneResult } from "./guarded.js";
 import { ownerWords } from "../models/heard.js";
-import { askBecame, conversationEvents, historyEvents, ownerLinesIn, withAsks, type ChatEvent } from "./transcript.js";
+import { askBecame, conversationEvents, historyEvents, LOST_RUN, ownerLinesIn, withAsks, withEnds, type AskRecords, type ChatEvent } from "./transcript.js";
 import { sdkCallMessages } from "../chat/sdkchat.js";
 
 const withTool: ModelMessage[] = [
@@ -347,16 +347,32 @@ describe("what became of a call", () => {
 
   it("is, for one left as an ask, what the ask's own record says, and nothing where that is not known", () => {
     const events = conversationEvents(call("a", { fate: "asked", pendingId: 9 }));
-    const told = (ask: Parameters<typeof askBecame>[0] | undefined, run?: Parameters<typeof askBecame>[1]) => withAsks(events, (id, tool) => (id === 9 && tool === "shell.run" && ask ? askBecame(ask, run) : undefined))[0];
+    const BOOT = 1_000;
+    let looked = 0;
+    const told = (ask?: Partial<Parameters<typeof askBecame>[0]>, run?: { result: string; isError: boolean }) =>
+      withAsks(events, (id, tool) => (id === 9 && tool === "shell.run" && ask ? askBecame({ status: "pending", decidedAt: BOOT, ...ask }, () => (looked++, run), BOOT) : undefined))[0];
     expect(told({ status: "pending" })).toEqual(events[0]);
-    // Said yes to, and not known to have run: its call runs now, or KOS went down in it.
-    expect(told({ status: "approved" })).toEqual(events[0]);
-    expect(told({ status: "approved" }, { result: "built", isError: false })).toMatchObject({ outcome: "approved", result: "built" });
-    expect(told({ status: "approved" }, { result: "no such box", isError: true })).toMatchObject({ outcome: "approved", isError: true });
-    expect(told({ status: "approved", unrun: true }, { result: "halted", isError: true })).toMatchObject({ outcome: "not run" });
     expect(told({ status: "denied" })).toMatchObject({ outcome: "denied" });
     expect(told({ status: "expired" })).toMatchObject({ outcome: "lapsed" });
+    expect(told({ status: "approved", unrun: true })).toMatchObject({ outcome: "not run" });
+    // The log is read only for one that may have run.
+    expect(looked).toBe(0);
+    // Said yes to, and not known to have run: its call runs now.
+    expect(told({ status: "approved" })).toEqual(events[0]);
+    // Said yes to before KOS started: it went down in it.
+    expect(told({ status: "approved", decidedAt: BOOT - 1 })).toMatchObject({ outcome: "approved", isError: true, result: LOST_RUN });
+    expect(told({ status: "approved" }, { result: "built", isError: false })).toMatchObject({ outcome: "approved", result: "built" });
+    expect(told({ status: "approved" }, { result: "no such box", isError: true })).toMatchObject({ outcome: "approved", isError: true });
     // No longer on record: as the chat has it.
     expect(told(undefined)).toEqual(events[0]);
+  });
+
+  it("is one run for two calls left as one ask, and goes with a copy of the chat", () => {
+    const messages = [...call("a", { fate: "asked", pendingId: 9 }), ...call("b", { fate: "asked", pendingId: 9 }), ...call("c", { fate: "asked", pendingId: 10 }), ...call("d", { content: "Queued for approval (#11). Nothing was done." })];
+    const records: AskRecords = (id) => (id === 9 ? { outcome: "approved", run: { result: "no", isError: true } } : id === 10 ? { outcome: "denied" } : { outcome: "lapsed" });
+    expect(outcomes(withAsks(conversationEvents(messages), records))).toEqual([["approved", "9"], [undefined, "9"], ["denied", "10"], ["lapsed", "11"]]);
+    // The copy finds none of the asks on record as its own.
+    const copy = withAsks(conversationEvents(withEnds(messages, records)), () => undefined);
+    expect(copy.map((e) => (e.kind === "tool" ? [e.outcome, e.pendingId, e.isError] : e))).toEqual([[undefined, undefined, true], [undefined, "9", undefined], ["denied", undefined, undefined], ["lapsed", undefined, undefined]]);
   });
 });

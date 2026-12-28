@@ -514,4 +514,17 @@ describe("an ask that leaves undone", () => {
     expect(c.stepAsks).toEqual([]);
     expect(toldNow(c, c.stories[0]!).steps[0]).toMatchObject({ what: "Run c", running: true });
   });
+
+  it("never takes the step of an ask pressed here for another's, until KOS settles it", () => {
+    const tell = (c: Chat, text: string): Chat => statused(c, { conversation: "c1", said: "go", story: text });
+    const both = (["a1", "a2"] as const).reduce((c, id) => asked(c, { chat: "c1", approval: { id, tool: "shell.run", summary: "Run c" } }), shown(EMPTY, { conversation: "c1", title: "Mugs", messages: [{ role: "you", text: "go" }] }));
+    let c = tell(both, "› Run c · waiting on you");
+    // Yes on the first: its card goes at once, and the story is told again before KOS has it.
+    c = tell({ ...c, asks: c.asks.filter((a) => a.id !== "a1") }, "› Run c · waiting on you");
+    expect(c.stepAsks.map((a) => [a.id, a.step])).toEqual([["a1", undefined], ["a2", undefined]]);
+    c = settled(c, { approval: "a2", outcome: "denied" });
+    expect(toldNow(c, c.stories[0]!).steps[0]!.end).toBeUndefined();
+    // Never settled, it goes with its turn.
+    expect(statused(c, { conversation: "c1", said: "go", story: null }).stepAsks).toEqual([]);
+  });
 });

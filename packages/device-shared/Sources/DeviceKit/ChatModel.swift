@@ -1041,7 +1041,7 @@ public final class ChatModel: ObservableObject {
   public func readWords() {
     guard unread, let store, let data = try? (store.read() ?? Data()) else { return }
     written = try? JSONDecoder().decode(KeptWords.self, from: data)
-    let kept = (written ?? KeptWords()).written(over: written, now: Date())
+    let kept = (written ?? KeptWords()).written(now: Date())
     for box in kept.boxes {
       var given = GivenBack()
       let draft = given.put(box.words, nextPlace(), in: "")
@@ -1116,7 +1116,7 @@ public final class ChatModel: ObservableObject {
       return .init(place: place, words: box.draft, mark: box.mark, typed: box.typed, at: changed[place].flatMap { $0.words == box.draft ? $0.at : nil } ?? now)
     }
     changed = Dictionary(kept.boxes.map { ($0.place, ($0.words, $0.at)) }, uniquingKeysWith: { $1 })
-    kept = kept.written(over: written, now: now)
+    kept = kept.written(now: now)
     guard kept != written else { return }
     do {
       try store.write(kept == KeptWords() ? nil : JSONEncoder().encode(kept))

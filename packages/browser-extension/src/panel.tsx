@@ -289,8 +289,12 @@ function useChat(windowId: number | undefined, online: boolean): {
       const since = message["lineSince"];
       if (typeof since === "number" && since !== lineSince.current) {
         // KOS over another line than last: known here before the chat it shows is read, however short the outage was.
-        if (lineSince.current !== undefined) went.current.waitAgain();
+        const again = lineSince.current !== undefined;
         lineSince.current = since;
+        if (again) {
+          went.current.waitAgain();
+          waitOn();
+        }
       }
       switch (message["type"]) {
         case "kos": {

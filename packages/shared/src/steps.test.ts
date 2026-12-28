@@ -13,7 +13,7 @@ const { steps } = JSON.parse(readFileSync(new URL("../fixtures/chatpieces.json",
     times: { ms: number | null; time: string | null }[];
     kept: { end: string | null; failed: true | null; is: string | null; older: string | null }[];
     lines: { line: string; what: string; end: string | null; running: boolean; held: boolean; time: string | null }[];
-    undone: { tells: { story?: string[]; ask?: string; asked?: string; left?: string; as?: "denied" | "lapsed" | "approved" }[]; ends: (string | null)[] }[];
+    undone: { tells: { story?: string[]; ask?: string; asked?: string; left?: string; as?: "denied" | "lapsed" | "approved"; pressed?: string }[]; ends: (string | null)[] }[];
     foot: (TurnFootState & { says: string | null })[];
   };
 };

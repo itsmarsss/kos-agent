@@ -29,7 +29,7 @@ import { SeenPages } from "./seen.js";
 import { CallTimer, type CallTook } from "./calltimer.js";
 import { toolUse, turnStop } from "./caller.js";
 import { ChatModes } from "./chatmodes.js";
-import { askBecame, conversationEvents, ownerLinesIn, withAsks, type ChatEvent } from "./transcript.js";
+import { askBecame, conversationEvents, ownerLinesIn, withAsks, withEnds, type AskRecords, type ChatEvent } from "./transcript.js";
 
 /** KOS's browser tools: they act on the caller's tab and share its site trust. */
 const BROWSER_PREFIX = "browser.";
@@ -834,8 +834,8 @@ export class Kernel {
 
   /** Turn progress, for readers watching a conversation as it runs. */
   readonly progress = new ProgressBus({ scrub: (text) => this.secrets.scrub(text), settled: (text) => this.secrets.settled(text) });
-  /** How long each call of a turn takes, kept onto its result as the turn is kept. */
-  private readonly callTimer = new CallTimer();
+  /** When this KOS started: a yes given before it, with no run on record, is of a call KOS went down in. */
+  private readonly bootedAt = Date.now();
   /**
    * What each conversation's model has said since its last tool call, from
    * the same stream the dashboard watches, so an approval can quote the
@@ -1735,9 +1735,11 @@ export class Kernel {
         // the answer: never a guest's work, a place others read, or a turn
         // carrying what others in the room said.
         const ownersAlone = !guest && !opts.roomTalk?.trim() && this.threadOwnerOnly(sessionId);
+        const timer = new CallTimer();
         const tools = this.guardedTools({
           userId,
           conversationId: sessionId,
+          timer,
           // The owner's calendar goes where their accounts go: nowhere others read the answer.
           ...(ownersAlone ? {} : { withhold: [CONNECTIONS_FAMILY, CALENDAR_FAMILY] }),
           turnId,
@@ -1991,6 +1993,7 @@ export class Kernel {
          */
         const settleCtx = {
           sessionId,
+          timer,
           mark,
           userId,
           text,
@@ -2064,6 +2067,13 @@ export class Kernel {
           // Told to the owner only when it is a model they chose: the engine's smallest stands in for another provider's.
           const chosenLabel: UnavailableLabel =
             from === "chat" ? { chat: sessionId } : from === "saved" ? "default" : opts.task !== "cheap" ? "reasoning" : cheapRoute && cheapModel === cheapRoute.spec.model ? "cheap" : undefined;
+          /** Each call as it is kept, its time and what became of it on its result: the same whether written as it landed or at the turn's end. */
+          const steps = new Map<string, ModelMessage[]>();
+          const stepOf = (call: SdkToolCall): ModelMessage[] => {
+            const kept = steps.get(call.id) ?? timer.stamp(sdkCallMessages(call));
+            steps.set(call.id, kept);
+            return kept;
+          };
           const runOn = async (pick: { model?: string; effort?: Effort }): Promise<SdkChatResult> => runSdkChat({
             signal: stop.signal,
             // An aside reads the context chat's history (plus its own earlier
@@ -2117,7 +2127,7 @@ export class Kernel {
               ? {
                   onCall: (call: SdkToolCall) => {
                     told.add(call.id);
-                    this.sessions.append(sessionId, this.wordsMasked(sdkCallMessages(call)), mark);
+                    this.sessions.append(sessionId, this.wordsMasked(stepOf(call)), mark);
                   },
                 }
               : {}),
@@ -2178,7 +2188,7 @@ export class Kernel {
                * reloaded. Stored in the same shape the other engine uses, so
                * the transcript renders them the same way.
                */
-              const madeCalls = this.wordsMasked(sdk.calls.flatMap(sdkCallMessages));
+              const madeCalls = this.wordsMasked(sdk.calls.flatMap(stepOf));
               // Each call was written as it landed; moved to the end with the reply, the order is what one write at the end made.
               this.sessions.record(sessionId, [
                 ...withoutCalls(this.sessions.get(sessionId), told),
@@ -3206,10 +3216,20 @@ export class Kernel {
 
   /** A chat's events, each call it left as an ask told by the ask's own record: what every surface that draws the chat reads. */
   withAsks(conversationId: string, events: ChatEvent[]): ChatEvent[] {
-    return withAsks(events, (id, tool) => {
+    return withAsks(events, this.askRecords(conversationId));
+  }
+
+  /** What the record says of the asks a chat's calls left. */
+  private askRecords(conversationId: string): AskRecords {
+    return (id, tool) => {
       const ask = this.approvals.get(id);
-      return ask && ask.tool === tool && ask.conversationId === conversationId ? askBecame(ask, this.audit.approvedRun(id)) : undefined;
-    });
+      return ask && ask.tool === tool && ask.conversationId === conversationId ? askBecame(ask, () => this.audit.approvedRun(id), this.bootedAt) : undefined;
+    };
+  }
+
+  /** A chat's messages for a copy of it, whose asks are not the copy's: what is known of each stays with its call. */
+  private forCopy(conversationId: string, messages: ModelMessage[]): ModelMessage[] {
+    return withEnds(messages, this.askRecords(conversationId));
   }
 
   /**
@@ -4434,7 +4454,7 @@ export class Kernel {
       case "fork": {
         if (!current) return { reply: "Nothing to fork." };
         const fork = this.forkOf(current, command.title ?? `${current.title} (fork)`, channel);
-        this.sessions.set(fork.id, history);
+        this.sessions.set(fork.id, this.forCopy(current.id, history));
         this.conversations.touch(fork.id);
         this.conversations.setActive(channel, userId, fork.id);
         return { reply: `Forked into “${fork.title}”, history and all. Now on it.`, switchedTo: fork.id };
@@ -5677,7 +5697,10 @@ export class Kernel {
     said?: string;
     /** A run of KOS's own upkeep. */
     upkeep?: boolean;
+    /** The turn's, which writes what it holds onto the calls' results as they are kept: gone with the turn, whatever is left in it. */
+    timer?: CallTimer;
   } = {}): GuardedTools {
+    const timer = opts.timer ?? new CallTimer();
     const shelf = this.shelf && this.behaviour().smartContext ? this.shelf : undefined;
     /** Which call it is, on what is told of it. */
     const callOf = (): { toolUseId?: string } => {
@@ -5770,7 +5793,7 @@ export class Kernel {
       // Maintenance's programs may write the whole workspace, whatever its folder.
       undo: (tool, input, place) => (opts.conversationId && opts.turnId ? this.undoRecorder.watch({ key: opts.turnId, conversationId: opts.conversationId }, tool, input, { ...place, wide: this.projectOf(opts.conversationId) === MAINTENANCE.slug }) : undefined),
       onQueued: (action) => {
-        this.callTimer.asked(toolUse.getStore(), action.id);
+        timer.asked(toolUse.getStore(), action.id);
         opts.onQueued?.(action);
         this.onApprovalRequested?.(action);
         this.bus.emit({ kind: "approval:requested", id: action.id, tool: action.tool, conversationId: opts.conversationId ?? null });
@@ -5778,21 +5801,21 @@ export class Kernel {
       },
       onDecided: (action) => stepHeld(action.tool, false),
       onExecuted: (tool, result) => {
-        const took = this.callTimer.ended(toolUse.getStore(), (id) => this.approvals.get(id));
+        const took = timer.ended(toolUse.getStore(), (id) => this.approvals.get(id));
         this.afterToolRan(tool);
         this.keepFrame(tool, opts.conversationId, result);
         this.bus.emit({ kind: "tool:end", tool, isError: result.isError === true, conversationId: opts.conversationId ?? null });
         stepEnded(tool, result, took);
       },
       onNotRun: (tool, result) => stepEnded(tool, result),
-      onFate: (result) => this.callTimer.became(toolUse.getStore(), result),
+      onFate: (result) => timer.became(toolUse.getStore(), result),
       onFinishedAfterStop: (tool, result) => {
         if (opts.conversationId) this.noteIn(opts.conversationId, finishedAfterStop(tool, result));
       },
       approvalTimeoutMs: this.behaviour().approvalMinutes * 60_000,
       whyFor: (id) => (id ? this.saidSince.get(id) : undefined),
       onStarted: (tool, input) => {
-        const at = this.callTimer.started(toolUse.getStore());
+        const at = timer.started(toolUse.getStore());
         if (!opts.conversationId) return;
         this.progress.emit({
           kind: "tool-start",
@@ -5841,6 +5864,8 @@ export class Kernel {
       /** The words came in a direct message, where an answer after an approval goes back. */
       dm?: boolean;
       runId: number;
+      /** How long its calls took and what became of each, for their results as they are kept. */
+      timer: CallTimer;
       /** The turn's own mark, under which words it heard were kept. */
       mark: string;
       useSession: boolean;
@@ -5880,7 +5905,7 @@ export class Kernel {
       // Without what this turn recalled: it was sent so the model had it, and
       // keeping it would write the transcript's own summary back into the
       // transcript on every turn.
-      const whole = this.callTimer.stamp(withoutTurnContext(
+      const whole = ctx.timer.stamp(withoutTurnContext(
         spoke
           ? result.messages
           : [
@@ -7630,7 +7655,7 @@ export class Kernel {
     });
     // A snapshot of the history as it is now. The turn still running in the
     // original will write its own result there and not here.
-    this.sessions.set(fork.id, this.sessions.get(waiting.conversationId));
+    this.sessions.set(fork.id, this.forCopy(waiting.conversationId, this.sessions.get(waiting.conversationId)));
     // A copy of the history holds what it held: what it read that the owner did not write goes with it.
     this.chatTaints.copy(waiting.conversationId, fork.id);
     this.conversations.touch(fork.id);
@@ -7711,7 +7736,7 @@ export class Kernel {
     // what "fork this conversation" means.
     if (opts.forkTitle !== undefined && opts.text === undefined) {
       const fork = this.forkOf(source, opts.forkTitle || `${source.title} (fork)`);
-      this.sessions.set(fork.id, history);
+      this.sessions.set(fork.id, this.forCopy(source.id, history));
       this.conversations.touch(fork.id);
       return {
         reply: "",
@@ -7725,7 +7750,8 @@ export class Kernel {
     if (opts.forkTitle !== undefined) {
       target = this.forkOf(source, opts.forkTitle || `${source.title} (fork)`).id;
     }
-    this.sessions.set(target, history.slice(0, at));
+    const before = history.slice(0, at);
+    this.sessions.set(target, target === sessionId ? before : this.forCopy(sessionId, before));
     // Asked again by the owner, in a chat that is then theirs.
     if (opts.owner === true) this.takeUpQuick(target);
 

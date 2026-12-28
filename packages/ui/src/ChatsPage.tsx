@@ -83,7 +83,7 @@ import { useKeptScroll } from "./scrollmemory.js";
 import { usePhoneStack } from "./phonestack.js";
 import { answering, pause, Unreached, useReach } from "./reach.js";
 import { useStable } from "./stable.js";
-import { chatKept, leftHere } from "./chatkept.js";
+import { chatHand, chatKept, leftHere } from "./chatkept.js";
 
 import {
   clearProgress,
@@ -217,7 +217,18 @@ let chatSends = 0;
 export const chatFiles: ChatFiles = new Map();
 export const chatSecrets: Offers = new Map();
 /** Those given back into a box as KOS never had them, which it may have yet: the box of each, and its place, with its files. */
-export const chatLapsed = new Map<string, { chat: string; n: number; files: Attachment[] }>();
+export const chatLapsed = new Map<string, Lapsed>();
+interface Lapsed {
+  chat: string;
+  n: number;
+  files: Attachment[];
+}
+/** The latest few, as their files are held with them. */
+const LAPSED_MAX = 20;
+export function lapse(mid: string, lapsed: Lapsed): void {
+  chatLapsed.set(mid, lapsed);
+  if (chatLapsed.size > LAPSED_MAX) chatLapsed.delete(chatLapsed.keys().next().value!);
+}
 /** Each message that did not reach KOS, or that nobody knows of yet, by its id and with the bubble that stands for it in its chat, for its Retry and Edit. */
 export const chatUnsent = new Map<string, Map<string, Unsent>>();
 function holdUnsent(chat: string, mid: string, unsent: Unsent | undefined): void {
@@ -228,6 +239,8 @@ function holdUnsent(chat: string, mid: string, unsent: Unsent | undefined): void
 
 /** What New chat's page sent into the chat it opened, until KOS has answered it: that chat's first read may come before the words are in it. */
 const chatOpenings = new Map<string, Bubble>();
+
+chatHand.typing = () => [...chatDrafts.boxes.values()].some((d) => d.text.trim()) || [...chatFiles.values()].some((files) => files.length > 0);
 
 /** The words that opened a chat, while its events do not hold them yet. */
 function openingOf(id: string, events: ChatEvent[]): ChatEvent[] {
@@ -1509,7 +1522,10 @@ export function ChatsPage({
       // approval answers here too, and the reload is what puts its approval
       // card on screen. It was answered: where the reload fails, that says
       // nothing of the message, which is never "Not sent" then.
-      const got = await readAnswered(target).catch((err: unknown) => void setBoxLine(err instanceof Error ? err.message : String(err), target));
+      const failed = res.repeat?.standing === "failed" && target === activeIdRef.current ? res.repeat.why : undefined;
+      // Sent again, and KOS had it: what became of it then is said now, before what the reload says.
+      if (failed) setBoxLine(failed);
+      const got = await readAnswered(target).catch((err: unknown) => void (failed || setBoxLine(err instanceof Error ? err.message : String(err), target)));
       if (!got) return onChanged();
       if (target === activeIdRef.current) showChat(target, got);
       showPending(target, got.pending);
@@ -1518,8 +1534,6 @@ export function ChatsPage({
       // else happens to clear them.
       settleProgress(target);
       onChanged();
-      // Sent again, and KOS had it: what became of it then is said now.
-      if (res.repeat?.standing === "failed" && target === activeIdRef.current) setBoxLine(res.repeat.why);
     } catch (err) {
       const lost = err instanceof Unreached;
       const why = lost ? undefined : err instanceof Error ? err : new Error(String(err));
@@ -1600,9 +1614,17 @@ export function ChatsPage({
     chatGivenBack.put(box, to, n, { words, ...(given.heard ? { mark: given.heard } : {}), ...(given.byHand || words !== given.text ? { byHand: true } : {}) });
     attachments.restore(given.files ?? [], to);
     chatKept.message(id, undefined);
-    if (!back) chatLapsed.set(out.bubble.mid!, { chat: to, n, files: given.files ?? [] });
+    if (!back) lapse(out.bubble.mid!, { chat: to, n, files: given.files ?? [] });
     if (back?.back) void api.tookBack(back.back).catch(() => undefined);
   }
+
+  // Another KOS answers here: nothing said to the first is drawn, or sent again.
+  useEffect(() => {
+    chatHand.drop = () => {
+      for (const held of [chatUnsent, chatOpenings, chatLapsed]) held.clear();
+      setEvents((all) => [...all]);
+    };
+  }, []);
 
   // What an earlier page of this browser left: the boxes with words given back in them, and each message it had no answer for.
   useEffect(() => {
@@ -1942,7 +1964,7 @@ export function ChatsPage({
             if (!was) return;
             chatGivenBack.put(box, activeId ?? "", was.again.n, { words: was.text, ...(was.heard ? { mark: was.heard } : {}), ...(was.byHand ? { byHand: true } : {}) });
             chatKept.message(was.again.id, undefined);
-            chatLapsed.set(e.mid ?? "", { chat: activeId ?? "", n: was.again.n, files: was.files ?? [] });
+            lapse(e.mid ?? "", { chat: activeId ?? "", n: was.again.n, files: was.files ?? [] });
             attachments.restore(was.files ?? []);
             inputRef.current?.focus();
           }}

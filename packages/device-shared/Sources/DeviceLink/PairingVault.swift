@@ -73,6 +73,8 @@ public final class MemoryVault: PairingVault, @unchecked Sendable {
   private var list: [Pairing]
   /// Makes the next load or save fail, as a Keychain that refuses does.
   public var refuses = false
+  /// How many of the next loads find nothing, as a Keychain that is locked may say.
+  public var misses = 0
 
   public init(_ list: [Pairing] = []) {
     self.list = list
@@ -81,6 +83,10 @@ public final class MemoryVault: PairingVault, @unchecked Sendable {
   public func load() throws -> [Pairing] {
     try lock.withLock {
       if refuses { throw DeviceError(.internal, "The store refused.") }
+      if misses > 0 {
+        misses -= 1
+        return []
+      }
       return list
     }
   }

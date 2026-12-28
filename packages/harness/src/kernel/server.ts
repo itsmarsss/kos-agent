@@ -15,7 +15,7 @@ import { parseHomeLayout,
 } from "@kos/shared";
 import { SDK_ENGINE_NAME } from "../chat/sdkmodels.js";
 import { compressible, etagOf, holds, mixesOutsideText, packedFile, packJson } from "./wire.js";
-import { anchorOf, askLabel, askView, checkName, namesKos, placePath, type ArtifactKind, type PartAnchor, type TaintSource, isExportFormat, NameError, nameRefusal, isSearchKind, outlineOf, parseChatMode, parseModelPick, placeRun, runHasWords, runPasses, stepMechanics, summarizeAction, taintLine, usesSecret, type AskBar, type AskView, type ChatMode, type FieldRefusal, type RunFilter, type WidgetOutline } from "@kos/shared";
+import { KOS_HEADER, anchorOf, askLabel, askView, checkName, namesKos, placePath, type ArtifactKind, type PartAnchor, type TaintSource, isExportFormat, NameError, nameRefusal, isSearchKind, outlineOf, parseChatMode, parseModelPick, placeRun, runHasWords, runPasses, stepMechanics, summarizeAction, taintLine, usesSecret, type AskBar, type AskView, type ChatMode, type FieldRefusal, type RunFilter, type WidgetOutline } from "@kos/shared";
 import { approvalExpiry, type PendingAction } from "../ops/approvals.js";
 import { detachedAs } from "./decisions.js";
 import type { ClaudeCodeStatus, MutationTarget, PageSpec, Widget } from "@kos/shared";
@@ -4923,6 +4923,7 @@ export function createDashboardServer(
   // A credential like any other: looked for in everything KOS keeps or shows, so a pasted copy is masked at the door.
   if (options.writeKey) kernel.secrets.watch("write-key", options.writeKey);
   return createServer((req: IncomingMessage, res: ServerResponse) => {
+    res.setHeader(KOS_HEADER, "1");
     void (async () => {
       const method = req.method ?? "GET";
       const rawUrl = req.url ?? "/";

@@ -1,6 +1,7 @@
 /** Typed client for the KOS dashboard API. */
 
 import type { HeardMark } from "@kos/kit";
+import { KOS_HEADER } from "@kos/shared";
 import type { AskBar, AskSecret, AskTargets, BrowsingGrant, CallOutcome, ChatMode, ClaudeCodeStatus, ChatSetBy, ChatSettings, ChatSettingsChange, ChatSettingsRefusal, DrawnTheme, EngineChoice, HadMessage, ModelPick, ExportFormat, HtmlPage, NameProblem, OfficeView, PartAnchor, SearchKind, SearchResults, ThemeMode as Theme, UndoChoice, UndoOutcome, UndoSheet, UndoTurn } from "@kos/shared";
 import type { AccountColor, AccountProvider, CalendarAccountStatus, CalendarFeed, CalendarItem, CalendarRunState, CalendarSource } from "@kos/shared/calendar";
 
@@ -1786,7 +1787,7 @@ export async function kosFetch(path: string, init: RequestInit = {}): Promise<Re
   const send = async (headers: Record<string, string> | undefined): Promise<Response> => {
     try {
       const res = await fetch(path, { ...init, headers: { ...tokenHeaders(), ...headers } });
-      if (await answeredFor(res)) throw new Error("not KOS's answer");
+      if (await answeredFor(res, path)) throw new Error("not KOS's answer");
       reached();
       return res;
     } catch (err) {
@@ -1826,12 +1827,19 @@ export async function kosFetch(path: string, init: RequestInit = {}): Promise<Re
   return res;
 }
 
-/** Whether a proxy answered for a KOS that did not, or KOS as it starts. KOS's own 502 and 503 say what failed. */
-async function answeredFor(res: Response): Promise<boolean> {
-  if (![502, 503, 504].includes(res.status)) return false;
+/**
+ * Whether a proxy answered for a KOS that did not, or KOS as it starts. KOS's
+ * own 502 and 503 say what failed, under its header; 520 to 530 are
+ * Cloudflare's. A gateway with nothing behind it answers 404: taken for KOS's
+ * about a message, one that waits in there would run beside its copy. A KOS
+ * from before the header is known by its exact words.
+ */
+async function answeredFor(res: Response, path: string): Promise<boolean> {
+  const { status } = res;
+  if (!(status >= 502 && status <= 504) && !(status >= 520 && status <= 530) && !(status === 404 && path.startsWith("/api/message"))) return false;
   try {
-    const { ok, error } = (await res.clone().json()) as { ok?: unknown; error?: unknown };
-    return ok === false || typeof error !== "string";
+    const said = await res.clone().text();
+    return res.headers.has(KOS_HEADER) ? (JSON.parse(said) as { ok?: unknown }).ok === false : status !== 404 || said !== '{"error":"not found"}';
   } catch {
     return true;
   }
@@ -2071,6 +2079,8 @@ export interface DecidedAction extends Omit<PendingAction, "args" | "summary"> {
   decidedVia?: string | null;
   /** The paired device it was pressed on, by id. */
   decidedDevice?: string | null;
+  /** Said yes to, and refused before its call ran. */
+  unrun?: true;
   asker?: string;
 }
 

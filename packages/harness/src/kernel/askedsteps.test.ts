@@ -8,7 +8,7 @@ import type { ToolExecution } from "../agent/registry.js";
 import type { ModelMessage } from "../models/types.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
 import { Kernel } from "./kernel.js";
-import { conversationEvents } from "./transcript.js";
+import { conversationEvents, LOST_RUN } from "./transcript.js";
 
 const usage = { inputTokens: 0, outputTokens: 0 };
 const quiet: Inference = { generate: async () => ({ content: [{ type: "text", text: "ok" }], stopReason: "end_turn", usage, model: "stub" }) };
@@ -26,11 +26,12 @@ describe("the steps a run left as asks", () => {
 
   const boot = async (): Promise<void> => {
     kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference: quiet, chrome: { exists: () => false } });
-    const risky = { classify: () => ({ tier: "risky" as const }) };
-    kernel.registry.register({ name: "send", description: "s", inputSchema: { type: "object" } }, () => "sent", risky as never);
-    kernel.registry.register({ name: "slow", description: "s", inputSchema: { type: "object" } }, () => new Promise<string>((r) => (finish = () => r("sent slowly"))), risky as never);
+    const risky = { floor: "risky" as const };
+    kernel.registry.register({ name: "send", description: "s", inputSchema: { type: "object" } }, () => "sent", risky);
+    kernel.registry.register({ name: "slow", description: "s", inputSchema: { type: "object" } }, () => new Promise<string>((r) => (finish = () => r("sent slowly"))), risky);
   };
   beforeEach(async () => {
+    finish = undefined;
     root = mkdtempSync(join(tmpdir(), "kos-askedsteps-"));
     await boot();
     chat = kernel.conversations.create({ userId: kernel.profile.ownerId, title: "Post" }).id;
@@ -92,5 +93,25 @@ describe("the steps a run left as asks", () => {
     await yes(first!);
     await kernel.deny(second!, undefined, { surface: "dashboard" });
     expect(told().map((t) => (t as unknown[])[0])).toEqual(["not run", "denied", undefined]);
+  });
+
+  it("says one KOS went down in may have run", async () => {
+    const [first] = await run("slow", "send");
+    void yes(first!);
+    await vi.waitFor(() => expect(finish).toBeDefined());
+    await vi.waitFor(() => expect(Date.now()).toBeGreaterThan(kernel.approvals.get(first!)!.decidedAt!));
+    kernel.close();
+    finish = undefined;
+    await boot();
+    expect(told()).toEqual([["approved", true, LOST_RUN], [undefined, false, undefined]]);
+  });
+
+  it("keeps its end in a copy of the chat", async () => {
+    const [first] = await run("send", "send");
+    await kernel.deny(first!, undefined, { surface: "dashboard" });
+    kernel.sessions.append(chat, [{ role: "assistant", content: [{ type: "text", text: "Asked." }] }]);
+    const { conversationId: sessionId } = await kernel.rewind(chat, 0, { forkTitle: "Copy" });
+    expect(sessionId).not.toBe(chat);
+    expect(kernel.withAsks(sessionId, conversationEvents(kernel.sessions.get(sessionId))).flatMap((e) => (e.kind === "tool" ? [e.outcome] : []))).toEqual(["denied", undefined]);
   });
 });

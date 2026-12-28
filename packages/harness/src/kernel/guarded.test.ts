@@ -1055,6 +1055,7 @@ describe("GuardedTools", () => {
     approvals.approve(approvals.pending()[1]!.id, "owner", { via: "dashboard" });
     expect((await call).content).not.toMatch(/it ran/);
     expect(fates.at(-1)).toEqual(["not run", undefined]);
+    expect(approvals.get(id + 1)?.unrun).toBe(true);
   });
 
   it("answers Stop, not a lapse, for an ask the turn was stopped under", async () => {
