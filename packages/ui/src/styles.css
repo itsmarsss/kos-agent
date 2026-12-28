@@ -2793,7 +2793,11 @@ li:hover .chats-more,
 .turn--you > .turn-said > .bubble { max-width: 100%; }
 .turn--system > .turn-said { align-self: stretch; max-width: 100%; }
 .turn--system > .turn-said > .bubble { max-width: none; }
-.turn-side { position: absolute; right: 100%; bottom: 0.4375rem; display: flex; align-items: center; gap: 0.5rem; margin-right: 0.375rem; }
+.turn-files { border-radius: var(--r-md); }
+.turn-files > .strip { margin-bottom: 0; justify-content: flex-end; }
+.turn-side { position: absolute; right: 100%; bottom: 0.4375rem; display: flex; align-items: center; min-height: 26px; gap: 0.5rem; margin-right: 0.375rem; }
+/* Beside the middle of a file's tile. */
+.turn-files + .turn-side { top: 0.9375rem; bottom: auto; }
 @media (max-width: 640px) { .turn-side > .msg-time { display: none; } }
 .turn--system > .turn-said > .msg-time { position: absolute; left: 100%; bottom: 0.2rem; margin-left: 0.5rem; }
 /* A long note would push its time off the edge: it leaves room for it, and only when it has one. */

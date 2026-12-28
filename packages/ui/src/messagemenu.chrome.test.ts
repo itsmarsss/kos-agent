@@ -185,7 +185,7 @@ describe.skipIf(!CHROME)("a message's menu on the dashboard, in a real Chrome", 
     await shot("queued", 1280, 720);
     await press(mark("And does it"));
     await until("!!document.querySelector('.kos-menu')");
-    expect(await items()).toEqual(["Copy", "Edit"]);
+    expect(await items()).toEqual(["Copy", "Edit", "Drop"]);
     await choose("Edit");
     await until(`${FIELD}.value === "And does it come in green?"`);
     expect(await value(LINE)).toBe("Editing");

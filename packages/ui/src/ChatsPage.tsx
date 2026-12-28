@@ -14,8 +14,8 @@ import {
 import { createPortal } from "react-dom";
 
 import { AnimatePresence, LayoutGroup, m } from "motion/react";
-import { CHAT_HEAD_WORDS, DASHBOARD_SENDER, fileRef, type HadMessage, MESSAGE_MENU_WORDS, MESSAGE_WORDS, type MessageMenuEntry, ownLineState, ownWords, OTHER_WORDS, messageKey, newMessageId, type OwnerLine, ownMessageId, runningTail, secretsIn, stepMechanics, summarizeAction, timeMarks, TRUSTED_AGAIN, type UndoTurn, CHAT_ASKS, startsChat, CHAT_COMMANDS, chatAgeSaid } from "@kos/shared";
-import { announce, backIn, type Draft, type Edit, type Edited, EMPTY_DRAFT, GivenBack, BoxLine, EditingLine, BrowserRecognizer, dictated, browserSpeech, ChatFlags, ChatHeadButton, COMPOSER_ROWS, type Crumb, fromFoot, GrowMore, heldItems, holdWords, HEARD_MARK_ID, type HeardMark, HoldMore, keptInChat, saidOfChat, KosLink, Menu, MenuFacts, type MenuItem, MessageBox, MessageMark, MessageWord, type MenuMessage, micAccess, NavIcon, NotFound, type OverflowItem, PageBar, type PageStatus, rise, showAt, showWaiting, toast, TranscriptLoading, Unconfirmed, QuoteLine, type Recognizer, turnWords, useAutoGrow, useBoxVoice, useEditing, useGrowing, useHeardBox, useMessageMenu, wordsIn, newDrafts, useHeldMenu, VoiceNote, useSheetDrag, useSheetMode, useStopping, Waiting } from "@kos/kit";
+import { CHAT_HEAD_WORDS, DASHBOARD_SENDER, fileRef, type HadMessage, mayBeginSecret, mayKeep, MESSAGE_MENU_WORDS, MESSAGE_WORDS, type MessageMenuEntry, ownLineState, ownWords, OTHER_WORDS, messageKey, newMessageId, type OwnerLine, ownMessageId, runningTail, secretsIn, stepMechanics, summarizeAction, timeMarks, TRUSTED_AGAIN, type UndoTurn, CHAT_ASKS, startsChat, CHAT_COMMANDS, chatAgeSaid } from "@kos/shared";
+import { announce, backIn, type Draft, type Edit, type Edited, EMPTY_DRAFT, GivenBack, BoxLine, EditingLine, BrowserRecognizer, dictated, browserSpeech, ChatFlags, ChatHeadButton, COMPOSER_ROWS, type Crumb, fromFoot, GrowMore, heldItems, holdWords, HEARD_MARK_ID, type HeardMark, HoldMore, keptInChat, saidOfChat, KosLink, Menu, MenuFacts, type MenuItem, MessageBox, MessageMark, MessageWord, type MenuMessage, micAccess, NavIcon, NotFound, type OverflowItem, PageBar, type PageStatus, rise, showAt, showWaiting, toast, TranscriptLoading, Unconfirmed, type KeptMessage, type Quoted, QuoteLine, unquoted, type Recognizer, turnWords, useAutoGrow, useBoxVoice, useEditing, useGrowing, useHeardBox, useMessageMenu, wordsIn, newDrafts, useHeldMenu, VoiceNote, useSheetDrag, useSheetMode, useStopping, Waiting } from "@kos/kit";
 import { keep, peek } from "./resource.js";
 import { voiceConsent } from "./voiceconsent.js";
 import { ArchiveIcon, type BlockActions, Chips, Field, MessageTime, SearchField, SheetFoot, When, Timed, TimeLine, card, ChevronLeft, CloseIcon, ComposeIcon, Count, ease, EmptyChat, EmptyState, Face, faceLookOf, HashIcon, IconButton, KOS_SEED, listItem, Markdown, MentionNames, moodOf, MoreIcon, PanelIcon, RefChip, spring, stagger, StatusDot, StepPicture, useFocusTrap, useKosLook, useOverlayScroll, WrenchIcon } from "@kos/kit";
@@ -224,7 +224,9 @@ export const chatEdits = new Map<string, Edit<Reword>>();
  * chat, the files it `carried` going along; or one that waited, `queued`, out
  * of its queue as it was sent.
  */
-type Reword = { files: Attachment[] } & ({ line: OwnerLine; anew: boolean; carried: StripItem[] } | { queued: Given & { files: Attachment[] } });
+type Reword = { files: Attachment[] } & ({ line: OwnerLine; anew: boolean; carried: StripItem[] } | { queued: Taken });
+/** One that waited, taken back: kept in this browser by its `id`, which it goes by when it is sent, until it is sent, put back or dropped. */
+type Taken = Given & { files: Attachment[]; id: string };
 interface Lapsed {
   chat: string;
   n: number;
@@ -309,7 +311,7 @@ interface Given {
   text: string;
   files?: Attachment[];
   /** What it was said about, as a queued message kept it. */
-  quote?: { text: string; from: string };
+  quote?: Quoted;
   heard?: HeardMark;
   /** Heard, and typed on. */
   byHand?: true;
@@ -317,6 +319,8 @@ interface Given {
   again?: { id: string; n: number };
   /** Let past the offer over the box it was typed in. */
   offered?: true;
+  /** The id it is kept by already. */
+  id?: string;
 }
 
 type Bubble = ChatEvent & { kind: "message" };
@@ -338,6 +342,27 @@ interface Out extends Unsent {
 
 /** Whether the words an earlier page left were taken up yet: once for each page. */
 export const chatPage = { began: false };
+/** What a message of the owner's reads as in its chat, as it goes. */
+const bubbleOf = (mid: string, text: string, files: Attachment[], quote?: Quoted): Bubble => ({
+  kind: "message",
+  role: "you",
+  text,
+  mid,
+  at: Date.now(),
+  ...(quote ? { quote } : {}),
+  ...(files.length ? { attachments: files.map((f) => ({ name: f.name, ...(f.mediaType.startsWith("image/") ? { src: `data:${f.mediaType};base64,${f.data}` } : {}) })) } : {}),
+});
+
+/** How a message was said that only KOS could tell: taken for heard, over its work. */
+const maybeHeard = (): HeardMark => ({ duringSession: true, at: [Date.now()] });
+
+/** One out of its queue, kept as it stands in the box; as it was, where nothing is left of it there or what is may not be written. */
+function keepTaken(chat: string, was: Taken, now?: Draft): void {
+  const as = now?.text.trim() && mayKeep(now.text) && !mayBeginSecret(now.text) ? { words: now.text, mark: now.mark, byHand: now.byHand } : { words: was.text, mark: was.heard, byHand: was.byHand };
+  const { words, mark, byHand } = as;
+  chatKept.message(was.id, { chat, words, at: Date.now(), ...(was.quote ? { quote: was.quote } : {}), ...(was.files.length ? { files: true } : {}), ...(mark ? { mark } : {}), ...(byHand ? { byHand } : {}) }, now !== undefined);
+}
+
 /** Said where the words of a chat that is gone went to. */
 const CHAT_GONE = "That chat is gone";
 
@@ -542,9 +567,12 @@ export function ChatsPage({
   const takeEdit = (chat: string): Edited<Reword> | undefined => {
     const was = edits.stop(chat);
     if (was) attachments.put(was.of.files, chat);
+    if (was && "queued" in was.of) chatKept.message(was.of.queued.id, undefined);
     return was;
   };
   const progress = useProgress();
+  const progressRef = useRef(progress);
+  progressRef.current = progress;
   /** Threads with an approval waiting, from the same list the inbox shows. */
   const waitingOn = useMemo(
     () => new Set(approvals.map((a) => a.conversationId).filter((id): id is string => typeof id === "string")),
@@ -939,8 +967,12 @@ export function ChatsPage({
   }, [activeId, lineGone, rewinding, loadedFor]);
   /** What an edit had come to, as words given back at the head of the box. */
   const loosen = (chat: string, was: Edited<Reword> | undefined): void => {
-    const { text = "", mark } = was?.draft ?? {};
-    if (text.trim()) chatGivenBack.put(edits.under, chat, ++chatSends, { words: text, ...(mark ? { mark } : {}), byHand: true });
+    if (!was) return;
+    const queued = "queued" in was.of ? was.of.queued : undefined;
+    const typed = was.draft.text.trim() !== "";
+    const words = typed ? was.draft.text : (queued?.text ?? "");
+    const mark = typed ? was.draft.mark : queued?.heard;
+    if (words.trim()) chatGivenBack.put(edits.under, chat, ++chatSends, { words, ...(queued?.quote ? { quote: queued.quote } : {}), ...(mark ? { mark } : {}), byHand: true });
   };
   const stretches = stretchesOf(visible, activeId ?? "", cut.ownerAbove);
   /** The owner's words a running turn is for, said somewhere else and not yet in the transcript. */
@@ -1455,11 +1487,22 @@ export function ChatsPage({
     const text = given ? given.text : now.text.trim();
     const files = given ? (given.files ?? []) : attachments.files;
     const heard = given ? given.heard : now.mark;
-    const quote = given ? given.quote : waited?.quote;
+    const quote = given ? given.quote : (waited?.quote ?? now.quote);
     const typedOn = (given ?? now).byHand;
     if ((!text && files.length === 0) || !target) return;
-    // Nothing goes while KOS is not answering: the words stay in the box until it is back.
-    if (reach.down) return;
+    const id = given?.again?.id ?? given?.id ?? (composed ? waited?.id : undefined) ?? newMessageId();
+    const mid = messageKey(DASHBOARD_SENDER, id);
+    const bubble = bubbleOf(mid, text, files, quote);
+    const place = given?.again?.n ?? ++chatSends;
+    const again: Unsent["given"] = { text, files, ...(quote ? { quote } : {}), ...(heard ? { heard } : {}), ...(typedOn ? { byHand: true } : {}), again: { id, n: place } };
+    const keepIt = (): void => chatKept.message(id, { chat: target, words: text, at: Date.now(), ...(quote ? { quote } : {}), ...(files.length ? { files: true } : {}), ...(heard ? { mark: heard } : {}), ...(typedOn ? { byHand: true } : {}) });
+    // Nothing goes while KOS is not answering: the words stay in the box until it is back; and one that was put back in its queue, in the thread.
+    if (reach.down) {
+      if (!given?.id) return;
+      keepIt();
+      holdUnsent(target, mid, { bubble: { ...bubble, unsent: "unsent" }, given: again });
+      return setEvents((all) => [...all]);
+    }
     if (composed && !heard && runLocally(text)) {
       setDraft("");
       takeEdit(target);
@@ -1469,7 +1512,7 @@ export function ChatsPage({
     if (composed ? secrets.holds(now.text) : !given.again && !given.offered && secretsIn(text).length > 0) {
       if (composed) return;
       const under = edits.under.now(target);
-      const next = heard ? dictated(under, text, heard.duringSession, heard.at[0]) : backIn(under, [{ words: text }]);
+      const next = heard ? dictated(under, text, heard.duringSession, heard.at[0]) : backIn(under, [{ words: text, ...(quote ? { quote } : {}) }]);
       edits.under.put(typedOn ? { ...next, byHand: true } : next, target);
       filesBack(files, target);
       if (target === activeIdRef.current && !chatEdits.has(target)) secrets.holds(next.text);
@@ -1489,8 +1532,6 @@ export function ChatsPage({
      * running turn's steps and words, so it waits under the turn instead,
      * and the live view puts it where the turn took it in.
      */
-    const id = given?.again?.id ?? newMessageId();
-    const mid = messageKey(DASHBOARD_SENDER, id);
     const aside: Aside | null =
       busyThere && !looksLikeCommand
         ? {
@@ -1502,23 +1543,6 @@ export function ChatsPage({
         : null;
     if (aside) setAsides((a) => [...a, aside]);
     else setSendingIn(target);
-    const place = given?.again?.n ?? ++chatSends;
-    const bubble: Bubble = {
-      kind: "message",
-      role: "you",
-      text,
-      mid,
-      at: Date.now(),
-      ...(quote ? { quote } : {}),
-      ...(files.length
-        ? {
-            attachments: files.map((f) => ({
-              name: f.name,
-              ...(f.mediaType.startsWith("image/") ? { src: `data:${f.mediaType};base64,${f.data}` } : {}),
-            })),
-          }
-        : {}),
-    };
     if (!looksLikeCommand && !aside) {
       if (to === undefined) setEvents((e) => [...e, bubble]);
       else chatOpenings.set(to, bubble);
@@ -1529,8 +1553,8 @@ export function ChatsPage({
       takeEdit(target);
     }
 
-    const out: Out = { chat: target, command: looksLikeCommand, midTurn: aside !== null, ...(to !== undefined ? { opening: true as const } : {}), bubble, given: { text, files, ...(quote ? { quote } : {}), ...(heard ? { heard } : {}), ...(typedOn ? { byHand: true } : {}), again: { id, n: place } } };
-    chatKept.message(id, { chat: target, words: text, at: Date.now(), ...(files.length ? { files: true } : {}), ...(heard ? { mark: heard } : {}), ...(typedOn ? { byHand: true } : {}) });
+    const out: Out = { chat: target, command: looksLikeCommand, midTurn: aside !== null, ...(to !== undefined ? { opening: true as const } : {}), bubble, given: again };
+    keepIt();
     let ended = false;
     const over = (): void => {
       if (ended) return;
@@ -1681,7 +1705,7 @@ export function ChatsPage({
     // Taken by a Stop while it waited: back as it stood, an edit made to its row kept.
     const words = back?.words ?? given.text;
     const to = title !== undefined || seen ? target : (activeIdRef.current ?? target);
-    if (words.trim()) chatGivenBack.put(edits.under, to, n, { words, ...(given.heard ? { mark: given.heard } : {}), ...(given.byHand || words !== given.text ? { byHand: true } : {}) });
+    if (words.trim()) chatGivenBack.put(edits.under, to, n, { words, ...(given.quote ? { quote: given.quote } : {}), ...(given.heard ? { mark: given.heard } : {}), ...(given.byHand || words !== given.text ? { byHand: true } : {}) });
     filesBack(given.files ?? [], to);
     chatKept.message(id, undefined);
     if (!back) lapse(out.bubble.mid!, { chat: to, n, files: given.files ?? [] });
@@ -1704,11 +1728,23 @@ export function ChatsPage({
     chatPage.began = true;
     void leftHere().then(({ messages, boxes }) => {
       chatGivenBack.restore(edits.under, boxes);
-      for (const [id, { chat, words, at, files, mark, byHand }] of messages) {
-        const given = { text: words, ...(files ? {} : { files: [] }), ...(mark ? { heard: mark } : {}), ...(byHand ? { byHand } : {}), again: { id, n: ++chatSends } };
-        const out: Out = { chat, command: !mark && isCommand(words), midTurn: files === true, bubble: { kind: "message", role: "you", text: words, mid: messageKey(DASHBOARD_SENDER, id), at }, given };
+      const takeUp = (id: string, { chat, words, at, files, quote, mark, byHand }: KeptMessage): void => {
+        const given = { text: words, ...(files ? {} : { files: [] }), ...(quote ? { quote } : {}), ...(mark ? { heard: mark } : {}), ...(byHand ? { byHand } : {}), again: { id, n: ++chatSends } };
+        const out: Out = { chat, command: !mark && isCommand(words), midTurn: files === true, bubble: { kind: "message", role: "you", text: words, mid: messageKey(DASHBOARD_SENDER, id), at, ...(quote ? { quote } : {}) }, given };
         hold(out, "asking");
         void verdict(out);
+      };
+      for (const [id, { asked, ...message }] of messages) {
+        if (!asked) takeUp(id, message);
+        else
+          void standingOf(id).then((had) => {
+            // Out of its queue for a page that never heard so: another message from here on, as KOS runs this one no more.
+            const back = !had || had.standing === "dropped";
+            const next = newMessageId();
+            if (back) chatKept.message(next, message);
+            chatKept.message(id, undefined);
+            if (back) takeUp(next, message);
+          });
       }
     });
   }, [conversations.length > 0]);
@@ -1735,11 +1771,10 @@ export function ChatsPage({
     requestAnimationFrame(() => inputRef.current?.setSelectionRange(words.text.length, words.text.length));
   };
 
-  /** The × over an edit: everything as it was. One that waited goes back to wait, unless the owner emptied the box of it. */
+  /** The × over an edit: everything as it was. One that waited goes back to wait, whatever the box had come to. */
   const stopEdit = (chat: string): void => {
-    const empty = !box.now(chat).text.trim() && !chatFiles.get(chat)?.length;
     const was = takeEdit(chat);
-    if (was && "queued" in was.of && !empty) void send(was.of.queued, chat === activeIdRef.current ? undefined : chat);
+    if (was && "queued" in was.of) void send(was.of.queued, chat === activeIdRef.current ? undefined : chat);
   };
 
   /** The edit in the box, sent: as words, whatever they are, never as a command. */
@@ -1754,17 +1789,63 @@ export function ChatsPage({
   /** A message that waits, out of its queue and into the box. Its turn begun meanwhile, or a file of it gone, KOS leaves it there and says so. */
   const takeQueued = async (id: number): Promise<void> => {
     const chat = activeId;
-    if (!chat) return;
+    const row = pending.find((p) => p.id === id);
+    if (!chat || !row) return;
+    const mine = ownMessageId(DASHBOARD_SENDER, row.mid);
+    const start = (text: string, files: Attachment[], heard?: HeardMark, quote?: Quoted): void => {
+      const queued: Taken = { id: newMessageId(), text, files, offered: true, ...(quote ? { quote } : {}), ...(heard ? { heard } : {}) };
+      keepTaken(chat, queued);
+      startEdit(chat, { queued }, { ...EMPTY_DRAFT, text, ...(heard ? { mark: heard } : {}) }, files);
+    };
+    // Kept from the press on: the page may go before KOS's answer comes.
+    if (mine) chatKept.message(mine, { chat, words: row.text, at: Date.now(), mark: maybeHeard(), ...(row.attachments.length ? { files: true } : {}), asked: true });
     try {
       const { text, attachments: files, heard, quote, pending: waiting } = await api.takePending(id, chat);
       showPending(chat, waiting);
-      const mark = heard && { duringSession: heard.duringSession === true, at: [Date.now()] };
-      startEdit(chat, { queued: { text, files, offered: true, ...(quote ? { quote } : {}), ...(mark ? { heard: mark } : {}) } }, { ...EMPTY_DRAFT, text, ...(mark ? { mark } : {}) }, files);
+      start(text, files, heard && { duringSession: heard.duringSession === true, at: [Date.now()] }, quote);
     } catch (err) {
-      setBoxLine(err instanceof Error ? err.message : String(err), chat);
-      void reloadPending(chat);
+      if (err instanceof Unreached && (await lostTo(chat, row, mine))) {
+        start(row.text, [], maybeHeard());
+        if (row.attachments.length) setBoxLine(MESSAGE_WORDS.files, chat);
+      } else {
+        setBoxLine(err instanceof Error ? err.message : String(err), chat);
+        void reloadPending(chat);
+      }
+    } finally {
+      if (mine) chatKept.message(mine, undefined);
     }
   };
+  /** Whether one asked back is out of its queue, the answer that said so lost: not waiting there still, nor begun on. */
+  const lostTo = async (chat: string, { id, mid }: PendingMessage, mine: string | undefined): Promise<boolean> => {
+    const got = await readAnswered(chat).catch(() => undefined);
+    if (!got) return false;
+    showPending(chat, got.pending);
+    if (got.pending.some((p) => p.id === id)) return false;
+    const had = mine && (await standingOf(mine));
+    if (mine) return !had || had.standing === "dropped";
+    return mid !== undefined && progressRef.current[chat]?.mid !== mid && !got.events.some((e) => e.kind === "message" && e.mid === mid);
+  };
+  // What the box holds of one out of its queue is kept as it is changed.
+  useEffect(() => {
+    if (activeId && waited) keepTaken(activeId, waited, box.now(activeId));
+  }, [activeId, waited, draft]);
+  // An edit goes with its chat, deleted from somewhere: its words are in the box in sight.
+  useEffect(() => {
+    if (!activeId) return;
+    for (const chat of chatEdits.keys()) {
+      if (chat === activeId || conversations.some((c) => c.id === chat)) continue;
+      // Not listed, it may be archived.
+      api.conversation(chat, 1).catch((err: unknown) => {
+        const to = activeIdRef.current;
+        if (!(err instanceof HttpError && err.status === 404) || !to || !chatEdits.has(chat)) return;
+        const files = chatFiles.get(chat) ?? [];
+        const was = takeEdit(chat);
+        loosen(to, was);
+        if (was && "queued" in was.of) filesBack(files, to);
+        onNotice(CHAT_GONE);
+      });
+    }
+  }, [activeId, conversations]);
 
   /** One that waits and is another's words, which are not the owner's to edit. */
   const dropQueued = async (id: number): Promise<void> => {
@@ -2014,7 +2095,7 @@ export function ChatsPage({
     if (!was) return;
     const chat = activeId ?? "";
     stopEdit(chat);
-    if (was.text.trim()) chatGivenBack.put(box, chat, was.again.n, { words: was.text, ...(was.heard ? { mark: was.heard } : {}), ...(was.byHand ? { byHand: true } : {}) });
+    if (was.text.trim()) chatGivenBack.put(box, chat, was.again.n, { words: was.text, ...(was.quote ? { quote: was.quote } : {}), ...(was.heard ? { mark: was.heard } : {}), ...(was.byHand ? { byHand: true } : {}) });
     chatKept.message(was.again.id, undefined);
     lapse(e.mid ?? "", { chat, n: was.again.n, files: was.files ?? [] });
     attachments.restore(was.files ?? []);
@@ -2033,12 +2114,13 @@ export function ChatsPage({
   };
   const messageOf = (id: string): MenuMessage | undefined => {
     const waits = pending.find((p) => `queued:${p.id}` === id);
-    if (waits) return { state: "queued", own: waits.own === true, changed: false, drops: true, words: waits.text, of: turnWords("you", undefined, waits.text).of };
-    const words = asides.find((a) => a.mid === id)?.text ?? (id === LIVE_SAID ? liveSaid : undefined);
-    if (words !== undefined) return { state: "working", own: false, changed: false, replaced: id === LIVE_SAID && replacedFrom !== undefined, words, of: turnWords("you", undefined, words).of };
+    if (waits) return { state: "queued", own: waits.own === true, changed: false, drops: !waits.kos, wordless: !waits.text, words: waits.text, of: turnWords("you", undefined, waits.text, waits.attachments).of, down: reach.down };
+    const aside = asides.find((a) => a.mid === id);
+    const words = aside?.text ?? (id === LIVE_SAID ? liveSaid : undefined);
+    if (words !== undefined) return { state: "working", own: false, changed: false, replaced: id === LIVE_SAID && replacedFrom !== undefined, wordless: !words, words, of: turnWords("you", undefined, words, aside?.attachments).of };
     const i = visible.findIndex((e, at) => e.kind === "message" && idOf(e, at) === id);
     const e = visible[i];
-    return e?.kind === "message" ? { ...standsAs(e, i), words: e.text, of: turnWords(e.role, e.at, e.text).of, ...(e.at ? { at: e.at } : {}), down: reach.down } : undefined;
+    return e?.kind === "message" ? { ...standsAs(e, i), wordless: !e.text, words: e.text, of: turnWords(e.role, e.at, e.text, e.attachments).of, ...(e.at ? { at: e.at } : {}), down: reach.down } : undefined;
   };
   const act = (id: string, entry: Exclude<MessageMenuEntry, "copy" | "select">): void => {
     const waits = pending.find((p) => `queued:${p.id}` === id);
@@ -2057,7 +2139,7 @@ export function ChatsPage({
   const menus = useMessageMenu({
     of: messageOf,
     act,
-    copied: (done) => (done ? toast(MESSAGE_MENU_WORDS.copied) : toast.error("Could not copy")),
+    copied: (done) => (done ? toast(MESSAGE_MENU_WORDS.copied) : toast.error(MESSAGE_MENU_WORDS.uncopied)),
   });
   const menuIsOpen = menus.held !== null || menus.opened !== null;
   useEffect(() => setMenuOpen(menuIsOpen), [menuIsOpen]);
@@ -2094,15 +2176,21 @@ export function ChatsPage({
   };
 
   /** A message that waits, as its turn will read, with what stands under it. */
-  const waitingTurn = (id: string, under: ReactNode): ReactElement | null => {
+  const waitingTurn = (id: string, files: StripItem[], under: ReactNode): ReactElement | null => {
     const message = messageOf(id);
     if (!message) return null;
     return (
       <Timed className="turn turn--you" label={turnWords("you").label}>
         <div className="turn-said">
-          <div className="bubble bubble--you msg-waits" {...holdWords(id, "owner", menus.held === id)}>
-            {message.words}
-          </div>
+          {message.words ? (
+            <div className="bubble bubble--you msg-waits" {...holdWords(id, "owner", menus.held === id)}>
+              {message.words}
+            </div>
+          ) : (
+            <div className="turn-files msg-waits" {...holdWords(id, "owner", menus.held === id, true)}>
+              <AttachmentStrip items={files} />
+            </div>
+          )}
           <div className="turn-side">
             <MessageMark id={id} message={message} opened={menus.opened === id} ways={menus.ways} />
           </div>
@@ -3240,12 +3328,13 @@ export function ChatsPage({
                   >
                     {waitingTurn(
                       `queued:${p.id}`,
+                      p.attachments,
                       <>
                         {/* Where it came from, as it will read once sent: a
                             message waiting from Discord is one here too. */}
                         {p.origin && <OriginLine origin={p.origin} linkFor={roomLink} />}
                         {/* What came with it, by name: the files are kept when the turn runs. */}
-                        {p.attachments.length > 0 && <AttachmentStrip items={p.attachments} />}
+                        {p.text && p.attachments.length > 0 && <AttachmentStrip items={p.attachments} />}
                         <MessageWord state="queued" />
                       </>,
                     )}
@@ -3258,8 +3347,9 @@ export function ChatsPage({
                     <m.div className="queued" key={a.mid} layout variants={listItem} initial="hidden" animate="show" exit="exit" transition={ease}>
                       {waitingTurn(
                         a.mid,
+                        a.attachments,
                         <>
-                          {a.attachments.length > 0 && <AttachmentStrip items={a.attachments} />}
+                          {a.text && a.attachments.length > 0 && <AttachmentStrip items={a.attachments} />}
                           <MessageWord state={a.asking ? "going" : "queued"} />
                         </>,
                       )}
@@ -3317,7 +3407,11 @@ export function ChatsPage({
                   over={
                     <>
                       {rewording && <AttachmentStrip items={rewording.carried} />}
-                      {waited?.quote && <QuoteLine text={waited.quote.text} from={waited.quote.from} lines={2} />}
+                      {waited?.quote ? (
+                        <QuoteLine text={waited.quote.text} from={waited.quote.from} lines={2} />
+                      ) : (
+                        !edits.now && box.draft.quote && <QuoteLine text={box.draft.quote.text} from={box.draft.quote.from} lines={2} onRemove={() => box.put(unquoted(box.now()))} />
+                      )}
                       <AttachmentStrip
                         items={attachments.files.map((f) => ({ name: f.name, ...(f.mediaType.startsWith("image/") ? { src: `data:${f.mediaType};base64,${f.data}` } : {}) }))}
                         onRemove={attachments.remove}

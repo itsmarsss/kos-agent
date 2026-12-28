@@ -112,7 +112,7 @@ export const MessageTurn = memo(function MessageTurn({
   /** What became of it (kit `MessageWord`), under it. */
   word?: ReactElement;
 }): ReactElement {
-  const words = turnWords(e.role, e.at, e.text);
+  const words = turnWords(e.role, e.at, e.text, e.attachments);
   const bubble = e.text && (
     <div className={`bubble bubble--${e.role}${found ? " is-found" : ""}`} {...(e.role === "system" ? {} : holdWords(id, e.role === "you" ? "owner" : "kos", held))}>
       {e.quote && <QuoteLine text={e.quote.text} from={e.quote.from} />}
@@ -126,12 +126,19 @@ export const MessageTurn = memo(function MessageTurn({
     </div>
   );
   const time = e.at ? <MessageTime at={e.at} /> : null;
-  const mark = e.text && e.role !== "system" ? <MessageMark id={id} message={{ state, own, changed, replaced, of: words.of }} opened={opened} ways={ways} /> : null;
+  const files = e.attachments?.length ? <AttachmentStrip items={e.attachments} /> : null;
+  // Files alone are held, and have their mark, as words do.
+  const alone = !e.text && e.role === "you" && files !== null;
+  const mark = (e.text || alone) && e.role !== "system" ? <MessageMark id={id} message={{ state, own, changed, replaced, wordless: alone, of: words.of }} opened={opened} ways={ways} /> : null;
   return (
     <Timed className={`turn turn--${e.role}`} label={words.label}>
-      {bubble && e.role !== "kos" ? (
+      {(bubble || alone) && e.role !== "kos" ? (
         <div className="turn-said">
-          {bubble}
+          {bubble || (
+            <div className="turn-files" {...holdWords(id, "owner", held, true)}>
+              {files}
+            </div>
+          )}
           {e.role === "you" ? (
             <div className="turn-side">
               {time}
@@ -151,7 +158,7 @@ export const MessageTurn = memo(function MessageTurn({
       {/* Outside the bubble, under it: an attachment is a thing that came
           with the message, not part of the sentence. The files the message
           mentions sit there too, for the same reason. */}
-      {e.attachments && e.attachments.length > 0 && <AttachmentStrip items={e.attachments} />}
+      {!alone && files}
       {e.text && e.role !== "system" && <MentionedFiles text={e.text} />}
       {word}
       {e.role === "kos" && mark && (

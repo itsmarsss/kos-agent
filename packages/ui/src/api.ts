@@ -1323,6 +1323,8 @@ export interface PendingMessage {
   origin?: MessageOrigin;
   /** It can be taken back to the box (`takePending`). */
   own?: true;
+  /** KOS carrying on after a decision, and no message: it cannot be dropped. */
+  kos?: true;
   /** The id it was sent with, under who sent it. */
   mid?: string;
 }

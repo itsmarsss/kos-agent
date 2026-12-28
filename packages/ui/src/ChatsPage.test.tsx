@@ -7,9 +7,9 @@ import { api, HttpError, UnreadError, type AgentInfo, type ChatEvent, type Conve
 import { chatHand, chatKept } from "./chatkept.js";
 import { chatDrafts, chatFiles, lapse, chatLapsed, chatEdits, chatPage, chatRowWords, chatSecrets, ChatsPage, chatUnsent } from "./ChatsPage.js";
 import { clearToasts, ToastHost } from "@kos/kit";
-import { type HadMessage, MESSAGE_WORDS } from "@kos/shared";
+import { DASHBOARD_SENDER, type HadMessage, MESSAGE_WORDS, messageKey } from "@kos/shared";
 import { clearProgress, seedProgress, type ProgressEvent } from "./progress.js";
-import { resetReach, Unreached } from "./reach.js";
+import { missed, reached, resetReach, Unreached } from "./reach.js";
 import { secretsApi } from "./secrets.js";
 import { socket } from "./socket.js";
 
@@ -407,25 +407,32 @@ describe("a message that waits", () => {
     expect(theBox().value).toBe("half a thought");
   });
 
-  it("let go, goes back to wait as it was; emptied first, it is dropped", async () => {
+  it("let go, goes back to wait as it was, from an emptied box too", async () => {
     waits();
     vi.spyOn(api, "takePending").mockResolvedValue({ text: row.text, attachments: [file], pending: [] });
     const message = vi.spyOn(api, "message").mockResolvedValue({ reply: "" });
+    for (const over of ["Order", ""]) {
+      page();
+      await press("Order flour", "Edit");
+      await waitFor(() => expect(theBox().value).toBe("Order flour"));
+      typeOver(over);
+      if (!over) fireEvent.click(screen.getByRole("button", { name: "Remove list.txt" }));
+      await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Stop editing" })));
+      await waitFor(() => expect(message).toHaveBeenCalledWith("Order flour", "c1", [file], undefined, expect.anything()));
+      message.mockClear();
+      cleanup();
+    }
+  });
+
+  it("is dropped by one press, the owner's own too", async () => {
+    waits();
+    const drop = vi.spyOn(api, "dropPending").mockResolvedValue({ pending: [] });
     page();
-    await press("Order flour", "Edit");
-    await waitFor(() => expect(theBox().value).toBe("Order flour"));
-    typeOver("Order");
-    await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Stop editing" })));
-    await waitFor(() => expect(message).toHaveBeenCalledWith("Order flour", "c1", [file], undefined, expect.anything()));
-    cleanup();
-    message.mockClear();
-    page();
-    await press("Order flour", "Edit");
-    await waitFor(() => expect(theBox().value).toBe("Order flour"));
-    typeOver("");
-    fireEvent.click(screen.getByRole("button", { name: "Remove list.txt" }));
-    await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Stop editing" })));
-    expect(message).not.toHaveBeenCalled();
+    expect(within(await menuOf("Order flour")).getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Copy", "Edit", "Drop"]);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Drop" }));
+    await waitFor(() => expect(drop).toHaveBeenCalledWith(7, "c1"));
+    await waitFor(() => expect(screen.queryByText("Order flour")).toBeNull());
+    expect(theBox().value).toBe("");
   });
 
   it("keeps what it was said about, in the box and as it goes, sent or let go", async () => {
@@ -466,6 +473,170 @@ describe("a message that waits", () => {
     await press("Order flour", "Edit");
     expect(await screen.findByText("that message has already started running")).toBeTruthy();
     expect(theBox().value).toBe("");
+  });
+});
+
+describe("a queued message in the box", () => {
+  const WORDS = "Order flour";
+  const quote = { text: "the third step", from: "Plan" };
+  const other: Conversation = { ...chat, id: "c2", title: "Kitchen" };
+  const row = { id: 7, text: WORDS, attachments: [], own: true as const, mid: messageKey(DASHBOARD_SENDER, "mid-000007") };
+  /** What KOS holds: the row while it waits, and what was sent. */
+  let host: { waits: boolean; sent: { text: string; mid: string; quote?: unknown }[]; gone: boolean };
+  let notice: ReturnType<typeof vi.fn<(text: string) => void>>;
+  const open = (id: string, list = [chat, other]): React.ReactElement => <ChatsPage {...(pageOf(id, list) as React.ReactElement<React.ComponentProps<typeof ChatsPage>>).props} onNotice={notice} />;
+  let pages = 0;
+  beforeEach(() => {
+    host = { waits: true, sent: [], gone: false };
+    notice = vi.fn<(text: string) => void>();
+    chatPage.began = false;
+    vi.spyOn(api, "conversation").mockImplementation(async (id) => {
+      if (id === "c1" && host.gone) throw new HttpError(404, "not found");
+      return { id, messages: [], events: id === "c1" ? [you("Plan the weekend", 1)] : [], pending: id === "c1" && host.waits ? [row] : [] };
+    });
+    vi.spyOn(api, "takePending").mockImplementation(async () => {
+      host.waits = false;
+      return { text: WORDS, attachments: [], quote, pending: [] };
+    });
+    vi.spyOn(api, "message").mockImplementation(async (text, _chat, _files, _heard, sent) => {
+      host.sent.push({ text, mid: sent!.mid, ...(sent!.quote ? { quote: sent!.quote } : {}) });
+      return { reply: "" };
+    });
+    vi.spyOn(api, "standings").mockImplementation(async (mids) => ({ standings: Object.fromEntries(mids.flatMap((m) => (m === "mid-000007" ? [[m, { standing: host.waits ? ("waiting" as const) : ("dropped" as const) }]] : []))) }));
+  });
+  const edit = async (): Promise<ReturnType<typeof render>> => {
+    const shown = render(open("c1"));
+    await press(WORDS, "Edit");
+    await screen.findByText("Editing");
+    return shown;
+  };
+  const away = (down: boolean): Promise<void> => act(async () => (down ? missed(true) : reached()));
+  const stop = (): Promise<void> => act(async () => void fireEvent.click(screen.getByRole("button", { name: "Stop editing" })));
+  /** The page anew: what it held in memory is gone. */
+  const reload = async (): Promise<void> => {
+    window.dispatchEvent(new Event("pagehide"));
+    cleanup();
+    chatDrafts.boxes.clear();
+    chatEdits.clear();
+    chatFiles.clear();
+    chatUnsent.clear();
+    chatPage.began = false;
+    Object.assign(chatKept, { page: `page-${++pages}`, messages: new Map(), boxes: new Map() });
+    render(open("c1"));
+    await screen.findByRole("textbox");
+    await act(async () => new Promise((done) => setTimeout(done, 50)));
+  };
+  /** Every place its words can stand, but as a title or a label. */
+  const places = (words = WORDS): Record<string, number> => ({
+    box: (screen.getByRole<HTMLTextAreaElement>("textbox").value.split(words).length - 1),
+    thread: screen.queryAllByText(words, { selector: ".bubble, .bubble *" }).filter((el) => !el.querySelector("*") || el.matches("p")).length,
+    KOS: host.sent.filter((s) => s.text === words).length,
+  });
+  const NONE = { box: 0, thread: 0, KOS: 0 };
+
+  it("let go while KOS is away, is in the thread as not sent, and goes with what it was about", async () => {
+    await edit();
+    await away(true);
+    await stop();
+    expect(places()).toEqual({ ...NONE, thread: 1 });
+    expect(screen.getByText("Not sent")).toBeTruthy();
+    await away(false);
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Retry" })));
+    await waitFor(() => expect(host.sent).toEqual([{ text: WORDS, mid: expect.any(String), quote }]));
+  });
+
+  it("left by an edit of another while KOS is away, is in the thread as not sent", async () => {
+    await edit();
+    await away(true);
+    await press("Plan the weekend", "Edit");
+    expect(places()).toEqual({ ...NONE, thread: 1 });
+    expect(theBox().value).toBe("Plan the weekend");
+  });
+
+  for (const over of ["Order rye flour", ""]) {
+    it(`is there after a reload, ${over ? "as it was changed" : "as it was, the box emptied"}, with what it was about`, async () => {
+      await edit();
+      typeOver(over);
+      await reload();
+      await screen.findByText("Not sent");
+      expect(places(over || WORDS)).toEqual({ ...NONE, thread: 1 });
+      await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Edit" })));
+      expect(places(over || WORDS)).toEqual({ ...NONE, box: 1 });
+      expect(document.querySelector(".chats-composer")!.textContent).toContain(quote.text);
+      await enter();
+      await waitFor(() => expect(host.sent).toEqual([{ text: over || WORDS, mid: expect.any(String), quote }]));
+      await reload();
+      expect(screen.queryByText("Not sent")).toBeNull();
+    });
+  }
+
+  it("is there after a reload before KOS had answered the press, once and only where it is out of the queue", async () => {
+    vi.spyOn(api, "takePending").mockImplementation(() => ((host.waits = false), new Promise(() => undefined)));
+    render(open("c1"));
+    await press(WORDS, "Edit");
+    await reload();
+    await screen.findByText("Not sent");
+    expect(places()).toEqual({ ...NONE, thread: 1 });
+    cleanup();
+    chatUnsent.clear();
+    chatKept.clear();
+    host.waits = true;
+    vi.spyOn(api, "takePending").mockImplementation(() => new Promise(() => undefined));
+    render(open("c1"));
+    await press(WORDS, "Edit");
+    await reload();
+    expect(screen.queryByText("Not sent")).toBeNull();
+    expect(screen.getAllByText("Queued")).toHaveLength(1);
+  });
+
+  it("is in the box where the answer was lost and it is out of the queue; else it waits", async () => {
+    vi.spyOn(api, "takePending").mockImplementation(async () => {
+      host.waits = false;
+      throw new Unreached();
+    });
+    await edit();
+    expect(places()).toEqual({ ...NONE, box: 1 });
+    // How it was said only KOS knew.
+    await enter();
+    await waitFor(() => expect(api.message).toHaveBeenCalledWith(WORDS, "c1", [], expect.objectContaining({ duringSession: true }), expect.anything()));
+    cleanup();
+    host.waits = true;
+    vi.spyOn(api, "takePending").mockRejectedValue(new Unreached());
+    render(open("c1"));
+    await press(WORDS, "Edit");
+    await waitFor(() => expect(document.querySelector(".box-line")).toBeTruthy());
+    expect(screen.queryByText("Editing")).toBeNull();
+    expect(screen.getAllByText("Queued")).toHaveLength(1);
+  });
+
+  it("goes to the box in sight where its chat is gone, and that is said", async () => {
+    const { rerender } = await edit();
+    host.gone = true;
+    await act(async () => rerender(open("c2", [other])));
+    await waitFor(() => expect(notice).toHaveBeenCalledWith("That chat is gone"));
+    expect(chatEdits.size).toBe(0);
+    expect(places()).toEqual({ ...NONE, box: 1 });
+    expect(document.querySelector(".chats-composer")!.textContent).toContain(quote.text);
+  });
+
+  it("refused as it goes, is back in the box or the thread, with what it was about", async () => {
+    vi.spyOn(api, "message").mockRejectedValue(new Error("KOS is halted."));
+    await edit();
+    await stop();
+    await screen.findByText("Not sent");
+    expect(places()).toEqual({ ...NONE, thread: 1 });
+    expect(chatUnsent.get("c1")!.values().next().value!.given.quote).toEqual(quote);
+  });
+});
+
+describe("files sent alone", () => {
+  it("have their mark, with Edit and Retry and nothing to copy", async () => {
+    serve(() => ({ events: [{ ...you("", 1), attachments: [{ name: "mugs.png" }] }, kos("Two mugs.", 2)] }));
+    page();
+    fireEvent.click(await screen.findByRole("button", { name: /^More for your message “mugs.png”/ }));
+    expect((await screen.findAllByRole("menuitem")).map((i) => i.textContent)).toEqual(["Edit", "Retry"]);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Edit" }));
+    expect([theBox().value, document.querySelector(".chats-composer")!.textContent]).toEqual(["", expect.stringContaining("mugs.png")]);
   });
 });
 
