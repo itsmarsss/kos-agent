@@ -412,10 +412,10 @@ describe("KOS for iPhone's dashboard pages", () => {
     expect(replies.map((r) => [r["call"], r["status"] ?? r["error"]])).toEqual([
       [1, 200],
       [2, 200],
-      [3, "A phone cannot ask the dashboard for that."],
-      [4, "A phone cannot ask the dashboard for that."],
-      [5, "A phone cannot ask the dashboard for that."],
-      [6, "A phone cannot ask the dashboard for that."],
+      [3, "KOS for Mac cannot ask the dashboard for that."],
+      [4, "KOS for Mac cannot ask the dashboard for that."],
+      [5, "KOS for Mac cannot ask the dashboard for that."],
+      [6, "KOS for Mac cannot ask the dashboard for that."],
       [7, "That is not what that action takes."],
     ]);
     expect(asked.map((r) => r.url)).toEqual(["/api/calendar?from=2026-12-01&days=7", "/api/calendar/events"]);
@@ -423,7 +423,8 @@ describe("KOS for iPhone's dashboard pages", () => {
   });
 
   it("answers KOS for Chrome its calendar's feed and nothing else, KOS's cloud browser nothing at all", async () => {
-    const { asked, dashboard } = handler();
+    const asked: ApiRequest[] = [];
+    const dashboard: PanelDashboard = async (req) => (asked.push(req), { status: 200, body: { from: "2026-12-21", to: "2027-01-10", timezone: "UTC", items: [], sources: {} } });
     const { pair, hub } = setup({ place: CHROME_PANEL, dashboard });
     const chrome = pair("chrome");
     chrome.event("dashboard.request", { call: 1, method: "GET", path: "/api/calendar", query: { from: "2026-12-21", to: "2027-01-10" } });
@@ -435,7 +436,7 @@ describe("KOS for iPhone's dashboard pages", () => {
     chrome.event("dashboard.request", { call: 6, method: "POST", path: "/api/approve", body: { id: 41 } });
     chrome.event("dashboard.request", { call: 7, method: "GET", path: "/api/secrets" });
     await flush();
-    const refused = "A phone cannot ask the dashboard for that.";
+    const refused = "KOS for Chrome cannot ask the dashboard for that.";
     const replies = sent(chrome, "dashboard.reply").sort((a, b) => Number(a["call"]) - Number(b["call"]));
     expect(replies.map((r) => [r["call"], r["status"] ?? r["error"]])).toEqual([[1, 200], ...[2, 3, 4, 5, 6, 7].map((n) => [n, refused])]);
     expect(asked.map((r) => r.url)).toEqual(["/api/calendar?from=2026-12-21&to=2027-01-10"]);

@@ -102,7 +102,7 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
   const [error, setError] = useState<string | null>(null);
   const [reads, setReads] = useState(0);
   const [hidden, setHidden] = useState<Set<string>>(readHidden);
-  /** Past runs that went well too; off, they are left out (calendar/runs.ts). */
+  /** Past runs that went well too; off, they are left out (shared/src/calendar/runs.ts). */
   const [everyRun, setEveryRun] = useState(readEveryRun);
   const [defaults, setDefaults] = useState<number[]>(FALLBACK_REMINDERS);
   const [editing, setEditing] = useState<EventSheetOpen | null>(null);

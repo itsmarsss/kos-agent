@@ -788,6 +788,8 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
             ready: () => booted().canTranscribe(),
             hear: (audio: SpeechAudio, signal: AbortSignal, chat?: string) => booted().transcribe(audio, signal, chat),
           },
+          // Its calendar: the dashboard's handler, answered for the feed alone and with no more than is drawn (computer/dashboard.ts).
+          dashboard: (req: Parameters<typeof handleApiRequest>[1]) => handleApiRequest(booted(), req, dashboardBox.get()),
         },
         booted,
       ),

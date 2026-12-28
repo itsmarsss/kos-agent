@@ -16,7 +16,7 @@ import { repeatSummary } from "./repeat.js";
  * where, all of it plain text; a run's outcome at the trail.
  *
  * Light with many schedules: a schedule's runs on a day are one row, a
- * day's runs past the first few fold into one (agenda.ts), and the days
+ * day's runs past the first few fold into one (shared/src/calendar/agenda.ts), and the days
  * come a few at a time as the list nears its end, so a month of seventy
  * schedules is a few hundred nodes, not tens of thousands. A row is drawn
  * again only when what it shows changed.

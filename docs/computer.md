@@ -493,7 +493,8 @@ is forgotten when it leaves its line. Every other device kind's asks go
 unanswered.
 
 **The dashboard's pages.** KOS for Chrome's side panel asks `GET
-/api/calendar` this way and nothing else of the dashboard, KOS's cloud
+/api/calendar` this way (`from` and `to`, and only what it draws comes back,
+[calendar.md](calendar.md)) and nothing else of the dashboard, KOS's cloud
 browser nothing at all; KOS for Mac asks the calendar's routes. A phone's pages (Inbox, Projects, Artifacts,
 Blobs, Files, Memory, Runs, Overview) ask the dashboard's own routes, and
 the dashboard's own handler answers, as the owner, with no token (the

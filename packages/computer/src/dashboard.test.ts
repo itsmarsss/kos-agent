@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { ApiRequest, ApiResponse, ApprovalDecision, AuditEntry } from "@kos/harness";
 
 import { ARTIFACT_DOCUMENT_BYTES } from "./artifacts.js";
-import { DASHBOARD_IN_FLIGHT, DASHBOARD_SLOT_MS, DashboardRelay, admit } from "./dashboard.js";
+import { DASHBOARD_IN_FLIGHT, DASHBOARD_SLOT_MS, DashboardRelay, FEED_READS, admit } from "./dashboard.js";
 
 /**
  * A phone asking the dashboard's own routes: the reads listed and the named
@@ -44,6 +44,79 @@ describe("the calendar from a phone", () => {
   });
 });
 
+describe("the calendar KOS for Chrome is given", () => {
+  const chrome = (query: Record<string, unknown>, path = "/api/calendar") => admit({ call: 1, method: "GET", path, query }, "calendar.read");
+  const days = { from: "2026-12-21", to: "2027-01-10" };
+
+  it("is its feed over the days it names, sixty at most, and nothing else of the dashboard", () => {
+    expect(chrome(days)).toMatchObject({ kind: "read", request: { url: "/api/calendar?from=2026-12-21&to=2027-01-10" } });
+    expect(chrome({ from: "2026-12-21", to: "2036-12-21" })).toMatchObject({ request: { url: "/api/calendar?from=2026-12-21&to=2027-02-19" } });
+    for (const query of [{}, { from: "2026-12-21" }, { from: "2026-12-21", to: "2026-12-21" }, { from: "now", to: "2027-01-10" }, { ...days, days: "400" }, { ...days, sources: "google" }, { ...days, cached: "1" }]) expect(chrome(query), JSON.stringify(query)).toEqual(BAD_QUERY);
+    for (const path of ["/api/calendar/settings", "/api/calendar/events/evt_0123456789ab", "/api/home"]) expect(chrome({}, path)).toEqual({ refused: "KOS for Chrome cannot ask the dashboard for that." });
+  });
+
+  /** A relay over `answer`, asked `n` times: each reply, and each address asked of the handler. */
+  const asked = async (answer: () => Promise<ApiResponse>, n = 1): Promise<{ replies: Record<string, unknown>[]; urls: string[] }> => {
+    const urls: string[] = [];
+    const replies: Record<string, unknown>[] = [];
+    const relay = new DashboardRelay({ scope: "calendar.read", ask: (req) => (urls.push(req.url!), answer()), decide: () => undefined });
+    for (let call = 1; call <= n; call++) await relay.answer("dev_a", { call, method: "GET", path: "/api/calendar", query: days }, async (r) => void replies.push(r));
+    return { replies, urls };
+  };
+  const event = { source: "google", kind: "event", start: "2026-12-22T15:00:00.000Z", end: "2026-12-22T16:00:00.000Z", allDay: false, trust: "external", editable: true };
+  const run = { source: "cron", kind: "run", end: null, allDay: false, trust: "owner", editable: false };
+  const feed = {
+    ...days,
+    timezone: "UTC",
+    items: [
+      { ...event, id: "google:acc_0123456789/xyz", title: "Design review", location: "Room 4", account: "acc_0123456789", accountLabel: "Work", color: "blue", notes: "SECRET notes", link: "https://SECRET", meeting: "https://SECRET", calendarId: "SECRET", recurrence: "FREQ=SECRET", chat: "SECRET" },
+      { ...run, id: "cron:71@1", title: "blob.watch", start: "2026-12-22T01:00:00.000Z", blob: "watch", project: "SECRET", jobId: 71, runId: 9001, state: "error", error: "SECRET key" },
+      { ...run, id: "cron:71@2", title: "blob.watch", start: "2026-12-22T02:00:00.000Z", blob: "watch", jobId: 71, runId: 9002, state: "ok" },
+    ],
+    sources: { google: { ok: false, error: "SECRET" } },
+    accounts: { acc_0123456789: { ok: false, signIn: true, error: "SECRET", fetchedAt: "SECRET", provider: "google", label: "Work", color: "blue" } },
+  };
+
+  it("holds what the panel draws, and no notes, links, error texts or ids", async () => {
+    const { replies } = await asked(async () => ({ status: 200, body: feed }));
+    expect(replies).toEqual([
+      {
+        call: 1,
+        status: 200,
+        body: {
+          ...days,
+          timezone: "UTC",
+          items: [
+            { ...event, id: "0", editable: false, title: "Design review", location: "Room 4", accountLabel: "Work", color: "blue", recurrence: "repeats" },
+            { ...run, id: "1", title: "watch's schedule", start: "2026-12-22T01:00:00.000Z", state: "error", jobId: 0 },
+          ],
+          sources: {},
+          accounts: { 0: { ok: false, signIn: true, provider: "google", label: "Work", color: "blue" } },
+        },
+      },
+    ]);
+    expect(JSON.stringify(replies)).not.toMatch(/SECRET|acc_|cron:|9001/);
+  });
+
+  it("is said to be off, or unread, without KOS's words for why", async () => {
+    expect((await asked(async () => ({ status: 409, body: { error: "SECRET" } }))).replies).toEqual([{ call: 1, status: 409, body: null }]);
+    const unread = [{ call: 1, error: "KOS could not read the calendar." }];
+    expect((await asked(async () => ({ status: 500, body: { error: "SECRET" } }))).replies).toEqual(unread);
+    // A KOS still starting throws rather than answers.
+    expect((await asked(() => { throw new Error("SECRET"); })).replies).toEqual(unread);
+  });
+
+  it("is read from what KOS has once asked for too often in a minute", async () => {
+    vi.useFakeTimers();
+    try {
+      const { urls } = await asked(async () => ({ status: 200, body: feed }), FEED_READS + 2);
+      expect(urls.map((u) => u.endsWith("&cached=1"))).toEqual([...Array<boolean>(FEED_READS).fill(false), true, true]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe("what KOS for Mac may ask the dashboard", () => {
   const mac = (method: string, path: string, extra: Record<string, unknown> = {}) => admit({ call: 1, method, path, ...extra }, "calendar");
   it("is the calendar's routes alone, with the phone's checks", () => {
@@ -59,7 +132,7 @@ describe("what KOS for Mac may ask the dashboard", () => {
     expect(mac("POST", "/api/calendar/tasks/errands/1/due", { body: { due: "2026-12-05", done: true } })).toEqual(BAD_BODY);
     expect(mac("POST", "/api/calendar/tasks/errands/1/due", { body: {} })).toEqual(BAD_BODY);
     for (const [method, path] of [["GET", "/api/home"], ["GET", "/api/secrets"], ["GET", "/api/file"], ["POST", "/api/approve"], ["POST", "/api/crons/run"], ["GET", "/api/calendarx"]]) {
-      expect(mac(method!, path!, method === "POST" ? { body: { id: 1 } } : {})).toEqual(NOT_ALLOWED);
+      expect(mac(method!, path!, method === "POST" ? { body: { id: 1 } } : {})).toEqual({ refused: "KOS for Mac cannot ask the dashboard for that." });
     }
   });
 });
