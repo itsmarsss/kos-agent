@@ -1087,7 +1087,7 @@ kos_ready() {
 }
 
 update() {
-  local target head built running before old_previous used ran local_rev was_image was_rev why checked
+  local target head built running before used local_rev was_image was_rev why checked
   STARTED_AT="$NOW"
   inspect_checkout
   if [[ -n "$PROBLEM" ]]; then
