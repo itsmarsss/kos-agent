@@ -3,7 +3,7 @@ import { withoutUnseen } from "@kos/shared";
 import { MCP_PICKS, mcpConfigFor, mcpNameFor, pickConfig, type McpListing } from "../catalog/catalog.js";
 import { addressOf, RecordError } from "../secrets/records.js";
 import { VaultError } from "../secrets/vault.js";
-import { allAsking, floorFor, keepingOff, offUnlisted, readMcpConfig, removeMcpServer, safeAhead, serversFromJson, setMcpServerEnabled, upsertMcpServers, withFloors, type McpServerConfig, type ToolFloor } from "../tools/mcp.js";
+import { allAsking, floorFor, hasOff, keepingOff, offUnlisted, readMcpConfig, removeMcpServer, safeAhead, serversFromJson, setMcpServerEnabled, upsertMcpServers, withFloors, type McpServerConfig, type ToolFloor } from "../tools/mcp.js";
 import { BadToken, keepTokens, ownSecrets, tokenOf, VaultShut, withToken } from "../tools/mcptoken.js";
 import type { Kernel } from "./kernel.js";
 import type { ApiResponse } from "./server.js";
@@ -33,14 +33,15 @@ function refused(err: unknown): ApiResponse {
   throw err;
 }
 
-/** Entries the owner gave, their tokens put in the vault, written and brought up. `typed` is the header they said holds one; `again` starts them over even as they were; `settle` keeps what the owner said of their tools, before those are listed. */
+/** Entries the owner gave, their tokens put in the vault, written and brought up. `typed` is the header they said holds one; `again` starts them over even as they were; `settle` keeps what the owner said of their tools, before the file has it. */
 async function save(kernel: Kernel, given: Servers, typed?: string, again = false, settle?: () => void): Promise<{ names: string[]; status: Awaited<ReturnType<Kernel["mcp"]["reload"]>> }> {
   const { root } = kernel.workspace;
   const { servers, handles, undo } = keepTokens(kernel.secrets.attached(), given, readMcpConfig(root).servers, typed);
   try {
     kernel.mcp.gate?.approve(servers);
-    upsertMcpServers(root, servers);
+    // Before the file: a word that cannot be kept changes nothing there.
     settle?.();
+    upsertMcpServers(root, servers);
   } catch (err) {
     undo();
     throw err;
@@ -126,7 +127,9 @@ async function change(kernel: Kernel, body: Record<string, unknown>): Promise<Ap
   const token = text(body.token) || (kept && kept.header.toLowerCase() !== header.toLowerCase() ? `{{secret:${kept.secret}}}` : "");
   try {
     const set = Object.keys(floors);
-    const settle = (): void => kernel.mcp.gate?.settle(name, Object.fromEntries(set.map((tool) => [tool, isOf(tool)])), set.filter((tool) => floors[tool] === "safe"));
+    // As the first is turned off, one that is not as they saw it may be that one by another name: it is new.
+    const unseen = !hasOff(server) && hasOff(next) ? offers.filter((t) => !Object.hasOwn(saw, t.name) || saw[t.name] !== t.is).map((t) => t.name) : [];
+    const settle = (): void => kernel.mcp.gate?.settle(name, { set: Object.fromEntries(set.map((tool) => [tool, isOf(tool)])), safe: set.filter((tool) => floors[tool] === "safe"), unseen });
     const { status } = await save(kernel, { [name]: token ? withToken(next, token, header) : next }, header, true, settle);
     return ok({ name, ...(status[name] ?? {}) });
   } catch (err) {

@@ -1,6 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 
 import { FULL_ACCESS, SERVER_TRUST } from "@kos/shared";
 import type { Tool } from "@modelcontextprotocol/sdk/types.js";
@@ -10,6 +11,7 @@ import type { SecretsRegistry } from "../secrets/secrets.js";
 import { withFileLock } from "../secrets/vaultfs.js";
 import { HomeRecord } from "../store/homerecord.js";
 import { named, parseMcpConfig, readMcpConfig, type McpServerConfig } from "./mcp.js";
+import { judged, settledBy, type Said, type ToolMarks } from "./mcpmarks.js";
 import { pathHint } from "./mcpfolder.js";
 import { hash, toolHash } from "./mcphash.js";
 import { shownEntry } from "./mcpmask.js";
@@ -31,18 +33,12 @@ type Servers = Record<string, McpServerConfig>;
 
 /**
  * An approved entry: its fingerprint, a hash of each part to say what
- * changed, whether the owner has it on, and of its tools, each by its hash:
- * the safe ones as marked or first seen so (`safe`), and those it listed last,
- * or, while one is off, as that began (`listed`). `fresh` names those that came
- * while one was off, which ask until the owner sets them.
+ * changed, whether the owner has it on, and what is known of its tools.
  */
-interface Approved {
+interface Approved extends ToolMarks {
   fingerprint: string;
   parts: Record<string, string>;
   on: boolean;
-  safe?: Record<string, string>;
-  listed?: Record<string, string>;
-  fresh?: string[];
 }
 
 /** A workspace's servers, by name: those approved, the fingerprint of one the owner said no to, and of those there when KOS first looked. */
@@ -125,6 +121,11 @@ function change(root: string, make: (standing: Standing) => void): void {
     record.write(root, standing);
   });
 }
+
+const marksOf = ({ safe, listed, fresh, full }: Approved): ToolMarks => ({ ...(safe ? { safe } : {}), ...(listed ? { listed } : {}), ...(fresh ? { fresh } : {}), ...(full ? { full } : {}) });
+const entryOf = ({ fingerprint, parts, on }: Approved): Approved => ({ fingerprint, parts, on });
+/** As it reads back from the file. */
+const asKept = (marks: ToolMarks): unknown => JSON.parse(JSON.stringify(marks));
 
 /** The entry approved as it is; what is known of its tools stays. */
 function approvedAs(name: string, server: McpServerConfig, was: Approved | undefined): Approved {
@@ -273,53 +274,37 @@ export class McpGate {
   }
 
   /**
-   * Which of the tools listed ask though the entry has them safe: `changed`,
-   * those not as they were marked, and `fresh`, those that came while the
-   * owner had a tool of the server off, until the owner sets them, whatever
-   * becomes of the entry. New is a tool the server did not list, as it is
-   * now, before that; the first list of a server with no record is not. Any
-   * other seen safe for the first time is kept as it is now. With the record
-   * unreadable none is known, and all ask.
+   * Which of the tools listed ask though the entry has them safe (mcpmarks.ts),
+   * what is known of them kept. With no record, or one that cannot be read or
+   * written, none is known, and all ask.
    */
   askingTools(name: string, listed: readonly Tool[], isSafe: (tool: string) => boolean, hasOff: boolean): { changed: string[]; fresh: string[] } {
     const is = named(Object.fromEntries(listed.map((tool) => [tool.name, toolHash(tool)])));
     const safe = Object.keys(is).filter(isSafe);
+    const judge = (was: Approved | undefined): ReturnType<typeof judged> | undefined => was && judged(marksOf(was), is, safe, hasOff);
     try {
       const was = standingOf(this.deps.workspaceRoot).approved[name];
-      const marked = named(was?.safe);
-      const before = was?.listed ?? was?.safe;
-      const known = named(before);
-      const fresh = new Set(was?.fresh);
-      if (hasOff && before) for (const tool of Object.keys(is)) if (marked[tool] === undefined && known[tool] !== is[tool]) fresh.add(tool);
-      const only = (tools: string[]): Record<string, string> => named(Object.fromEntries(tools.map((tool) => [tool, is[tool]!])));
-      const kept: Pick<Approved, "safe" | "listed" | "fresh"> = {
-        safe: Object.assign(marked, only(safe.filter((tool) => marked[tool] === undefined && !fresh.has(tool)))),
-        // As it was when a tool was turned off, for as long as one is.
-        listed: hasOff && was?.listed ? was.listed : only(Object.keys(is).filter((tool) => !fresh.has(tool))),
-        fresh: [...fresh],
-      };
-      if (was && JSON.stringify(kept) !== JSON.stringify({ safe: was.safe, listed: was.listed, fresh: was.fresh })) this.keepTools(name, () => kept);
-      return { changed: safe.filter((tool) => !fresh.has(tool) && marked[tool] !== is[tool]), fresh: safe.filter((tool) => fresh.has(tool)) };
+      let found = judge(was);
+      // Worked out again as it is written: another process may have changed the record since.
+      if (was && !isDeepStrictEqual(asKept(found!.marks), asKept(marksOf(was)))) {
+        change(this.deps.workspaceRoot, (standing) => {
+          const now = standing.approved[name];
+          found = judge(now);
+          if (now) standing.approved[name] = { ...entryOf(now), ...found!.marks };
+        });
+      }
+      return found ? { changed: found.changed, fresh: found.fresh } : { changed: safe, fresh: [] };
     } catch (err) {
       this.deps.report(`${name}: what its safe tools were could not be read, so they ask: ${err instanceof Error ? err.message : String(err)}`);
       return { changed: safe, fresh: [] };
     }
   }
 
-  /** The owner's word on these tools, each as its hash has it, where it has one: none is new any more, and those of `safe` are so as they are. */
-  settle(name: string, tools: Readonly<Record<string, string | undefined>>, safe: readonly string[]): void {
-    const seen = Object.entries(tools).filter((t): t is [string, string] => t[1] !== undefined);
-    this.keepTools(name, (was) => ({
-      safe: Object.assign(named(was.safe), Object.fromEntries(seen.filter(([tool]) => safe.includes(tool)))),
-      ...(was.listed ? { listed: Object.assign(named(was.listed), Object.fromEntries(seen)) } : {}),
-      fresh: (was.fresh ?? []).filter((tool) => !Object.hasOwn(tools, tool)),
-    }));
-  }
-
-  private keepTools(name: string, make: (was: Approved) => Pick<Approved, "safe" | "listed" | "fresh">): void {
+  /** The owner's word on a server's tools. */
+  settle(name: string, said: Said): void {
     change(this.deps.workspaceRoot, (standing) => {
-      const approved = standing.approved[name];
-      if (approved) Object.assign(approved, make(approved));
+      const was = standing.approved[name];
+      if (was) standing.approved[name] = { ...entryOf(was), ...settledBy(marksOf(was), said) };
     });
   }
 

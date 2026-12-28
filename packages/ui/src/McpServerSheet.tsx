@@ -61,6 +61,9 @@ function ServerForm({ server, onBusy, onDone }: { server: McpServerInfo; onBusy:
   const [untrusted, setUntrusted] = useState(server.untrusted === true);
   /** The tools moved here; the rest are as the server has them. */
   const [floors, setFloors] = useState<Record<string, ToolFloor>>({});
+  /** Each tool as it was first drawn: what the owner has seen, as they turn one off. */
+  const drawn = useRef<Record<string, string>>({});
+  if (Object.keys(drawn.current).length === 0) drawn.current = Object.fromEntries((server.offers ?? []).flatMap((t) => (t.is ? [[t.name, t.is]] : [])));
   /** The tools moved to Safe, each as it was drawn then. */
   const [saw, setSaw] = useState<Record<string, string>>({});
   /** All ask, pressed: nothing the entry says lets a tool run unasked any more, one added later among them. */
@@ -96,7 +99,8 @@ function ServerForm({ server, onBusy, onDone }: { server: McpServerInfo; onBusy:
     void run(async () => {
       onBusy(true);
       try {
-        const saved = await api.changeMcpServer({ name: server.name, untrusted, tools: floors, ...(Object.keys(saw).length ? { saw } : {}), ...(allAsk ? { allAsk } : {}), ...(token ? { token } : {}), ...(token || server.token ? { header: header.header } : {}) });
+        const seen = { ...drawn.current, ...saw };
+        const saved = await api.changeMcpServer({ name: server.name, untrusted, tools: floors, ...(Object.keys(seen).length ? { saw: seen } : {}), ...(allAsk ? { allAsk } : {}), ...(token ? { token } : {}), ...(token || server.token ? { header: header.header } : {}) });
         if (form.current) clearSecretValues(form.current);
         if (saved.error) toast.error(`${server.name} saved, not connected: ${saved.error}`);
         else toast.success(`${server.name} saved`);

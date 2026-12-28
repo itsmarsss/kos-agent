@@ -316,7 +316,7 @@ export function withFloors(server: McpServerConfig, floors: NonNullable<McpServe
 export const offUnlisted = (server: McpServerConfig, listed: readonly string[]): string[] => offIn(server).filter((entry) => !entry.includes("*") && !listed.some((tool) => offCovers(entry, tool)));
 
 /** Whether any tool of the entry is off. */
-const hasOff = (server: McpServerConfig): boolean => offIn(server).length > 0;
+export const hasOff = (server: McpServerConfig): boolean => offIn(server).length > 0;
 
 /** Entries added over those there: the off tools of an entry they replace stay off, but for those the new one names. */
 export function keepingOff(given: McpConfig["servers"], were: McpConfig["servers"]): McpConfig["servers"] {

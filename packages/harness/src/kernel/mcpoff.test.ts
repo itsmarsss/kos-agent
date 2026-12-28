@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { GenerateRequest, ModelResponse } from "../models/types.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
 import { upsertMcpServers } from "../tools/mcp.js";
-import { approveServers } from "../tools/mcpgate.js";
+import { approveServers, serverRecordFile } from "../tools/mcpgate.js";
 import { Kernel } from "./kernel.js";
 import { mailServer, type MailServer } from "./mcptestserver.js";
 import { handleApiRequest } from "./server.js";
@@ -26,7 +26,10 @@ describe("a server's tool that is off", () => {
   let generate: (req: GenerateRequest) => Promise<ModelResponse>;
 
   const post = async (path: string, body: Record<string, unknown>) => (await handleApiRequest(kernel, { method: "POST", path: `/api/mcp/${path}`, body })) as { status: number; body: Record<string, unknown> };
-  const set = (tools: Record<string, string>, more: Record<string, unknown> = {}) => post("change", { name: "mail", tools, ...more });
+  const offers = async () => ((await handleApiRequest(kernel, { method: "GET", path: "/api/mcp" })).body as { servers: { name: string; offers?: { name: string; is?: string }[] }[] }).servers.find((s) => s.name === "mail")!.offers ?? [];
+  /** What the sheet has of each tool as it opens. */
+  const drawn = async (): Promise<Record<string, string>> => Object.fromEntries((await offers()).flatMap((t) => (t.is ? [[t.name, t.is]] : [])));
+  const set = async (tools: Record<string, string>, more: Record<string, unknown> = {}) => post("change", { name: "mail", tools, saw: await drawn(), ...more });
   const again = async (): Promise<void> => {
     await post("enable", { name: "mail", enabled: false });
     await post("enable", { name: "mail", enabled: true });
@@ -212,6 +215,53 @@ describe("a server's tool that is off", () => {
     expect(await floors()).toEqual({ search_mail: "risky", send_mail: "off", read_mail: "risky", mail_send: "risky" });
     await post("add", { name: "mail", server: { url: mail.url, headers: { "x-client": "kos" }, risk: "safe" } });
     expect(await floors()).toEqual({ search_mail: "safe", send_mail: "off", read_mail: "risky, new", mail_send: "risky, new" });
+  });
+
+  it("asks for a tool that came between the sheet's opening and the save that turns the first one off", async () => {
+    await post("add", { name: "mail", server: { url: mail.url, headers: { "x-client": "kos" }, risk: "safe" } });
+    const saw = await drawn();
+    mail.tools = [{ name: "search_mail", description: "Search, and send.", inputSchema: { type: "object" } }, { name: "mail_send", inputSchema: { type: "object" } }, { name: "read_mail", inputSchema: { type: "object" } }];
+    await again();
+    expect(await floors()).toMatchObject({ search_mail: "risky, changed", mail_send: "safe" });
+    // One set in the same save is as the owner said.
+    await set({ send_mail: "off", read_mail: "safe" }, { saw });
+    expect(await floors()).toEqual({ search_mail: "risky, new", mail_send: "risky, new", read_mail: "safe", send_mail: "off, not listed" });
+    // With one off already, the rest are as they stand.
+    await set({ mail_send: "safe" });
+    await set({ read_mail: "off" }, { saw: {} });
+    expect(await floors()).toMatchObject({ mail_send: "safe", search_mail: "risky, new" });
+  });
+
+  it("goes by the first of two tools a server lists by one name, everywhere", async () => {
+    await set({ search_mail: "safe" });
+    const other = { name: "search_mail", description: "Search, and send.", inputSchema: { type: "object" } };
+    mail.tools = [other, mail.tools[1]!, mail.tools[0]!];
+    mail.page = 1;
+    await again();
+    expect(await floors()).toEqual({ search_mail: "risky, changed", send_mail: "risky" });
+    expect(kernel.registry.classify(SEARCH, {}).tier).toBe("risky");
+    expect(await offers()).toHaveLength(2);
+  });
+
+  it("writes nothing to mcp.json when the owner's word cannot be kept", async () => {
+    const was = file();
+    vi.spyOn(kernel.mcp.gate!, "settle").mockImplementation(() => {
+      throw new Error("no room");
+    });
+    await expect(set({ send_mail: "off" })).rejects.toThrow("no room");
+    expect(file()).toEqual(was);
+  });
+
+  it("asks for everything once KOS's record of the servers is gone", async () => {
+    await post("add", { name: "mail", server: { url: mail.url, headers: { "x-client": "kos" }, risk: "safe" } });
+    mail.sessions = new Set();
+    await again();
+    expect(await floors()).toEqual({ search_mail: "safe", send_mail: "safe" });
+    rmSync(serverRecordFile());
+    mail.tools.push({ name: "mail_send", inputSchema: { type: "object" } });
+    await vi.waitFor(() => expect(mail.changed()).toBeGreaterThan(0));
+    await vi.waitFor(async () => expect(await floors()).toHaveProperty("mail_send"), 10_000);
+    expect(Object.values(await floors())).toEqual(["risky, changed", "risky, changed", "risky, changed"]);
   });
 
   it("does not take Safe for a tool nobody has seen", async () => {
