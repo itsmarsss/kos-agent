@@ -177,7 +177,11 @@ export async function runCommand(
 
     case "clear": {
       const sessionId = rest[0] ?? primarySessionId(kernel.profile.ownerId);
-      kernel.clearSession(sessionId);
+      try {
+        kernel.clearSession(sessionId);
+      } catch (err) {
+        return err instanceof Error ? err.message : String(err);
+      }
       return `cleared session ${sessionId}`;
     }
 
