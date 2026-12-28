@@ -28,13 +28,15 @@ struct RenderTests {
       host.layoutSubtreeIfNeeded()
       // A menu goes to its choice, and says where the rest is, a pass or two after it opens; the keys come to the box
       // no sooner.
+      // Only a picture waits between them, for what fades in: the size is measured already.
+      let pictures = ProcessInfo.processInfo.environment["KOS_SNAPSHOT_DIR"]
       if settle {
         for _ in 0..<8 {
-          RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+          RunLoop.main.run(until: Date().addingTimeInterval(pictures == nil ? 0 : 0.05))
           host.layoutSubtreeIfNeeded()
         }
       }
-      if let dir = ProcessInfo.processInfo.environment["KOS_SNAPSHOT_DIR"] {
+      if let dir = pictures {
         let rep = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
         host.cacheDisplay(in: host.bounds, to: rep)
         let png = try #require(rep.representation(using: .png, properties: [:]))
