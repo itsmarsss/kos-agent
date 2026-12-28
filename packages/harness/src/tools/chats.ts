@@ -1,5 +1,6 @@
 import type { KosModule, ModuleContext } from "../modules/loader.js";
 import { requireServices } from "../modules/loader.js";
+import { StoppedWithTurn } from "../agent/registry.js";
 import { tokenize } from "../memory/facts.js";
 import { heardWith, OVERHEARD_SHORT } from "../models/heard.js";
 import { isOverheard, saidText, toolUsesOf } from "../models/types.js";
@@ -135,8 +136,14 @@ export interface Dispatched {
   ended?: Promise<DispatchEnd>;
 }
 
-/** Run a turn in another conversation; resolves with its reply, or with "waiting on you" and how it ends. `stop` ends that turn alone, or keeps it from starting. */
-export type Dispatch = (conversationId: string, text: string, stop?: AbortSignal) => Promise<Dispatched>;
+/** What the one waiting on a dispatched turn holds of it: `stop` ends that turn alone, or keeps it from starting; `started` is told as it begins, once its chat is free. */
+export interface DispatchWait {
+  stop: AbortSignal;
+  started?: () => void;
+}
+
+/** Run a turn in another conversation; resolves with its reply, or with "waiting on you" and how it ends. */
+export type Dispatch = (conversationId: string, text: string, wait?: DispatchWait) => Promise<Dispatched>;
 
 /**
  * What a handed-over turn came to: its answer, a wait on the owner's
@@ -157,6 +164,12 @@ export const HANDED_OVER =
 /** What the caller is told when its quick task takes longer than the owner's turn waits. */
 export const STILL_RUNNING = "Still running, and it goes on. Say that it is still running and that its answer comes here, with nothing of where it runs, and end your turn. It lands in this chat as a note.";
 
+/** The same, for one its chat has not begun: it is busy with other work. */
+export const WAITS_ITS_TURN = "Not begun yet: it waits its turn behind other work under way, and goes on by itself. Say so, and that its answer comes here, with nothing of where it runs, and end your turn. It lands in this chat as a note.";
+
+/** The same, when the owner's own words ended the wait: they come beside this result, or as the next turn. */
+const SAID_MORE = "The owner said more: if their words came with this, answer those too, then end your turn.";
+
 /** What the caller is told when its quick task stopped on an approval, which the owner is shown in this chat. */
 export const ASKS_OWNER = "It asks the owner first, and they are shown the ask here. Say in a line what waits for their yes and end your turn. Its answer lands in this chat.";
 
@@ -175,40 +188,33 @@ function quickLeft(waitMs: number): number {
   return Math.max(0, until - Date.now());
 }
 
-/** The work's end within `ms` and before the owner says more, else nothing; the work goes on. */
-async function soon<T>(work: Promise<T>, ms: number, heard: Delegation["heard"]): Promise<T | undefined> {
-  let done = (): void => undefined;
-  const late = new Promise<undefined>((resolve) => (done = () => resolve(undefined)));
-  const timer = setTimeout(done, ms);
-  const off = heard?.(done);
+/** The work's end within `ms` and before the owner says more, else which of the two it was; the work goes on. */
+async function soon<T extends object>(work: Promise<T>, ms: number, heard: Delegation["heard"]): Promise<T | "late" | "heard"> {
+  let done: (why: "late" | "heard") => void = () => undefined;
+  const late = new Promise<"late" | "heard">((resolve) => (done = resolve));
+  const timer = setTimeout(() => done("late"), ms);
+  const off = heard?.(() => done("heard"));
   return Promise.race([work, late]).finally(() => {
     clearTimeout(timer);
     off?.();
   });
 }
 
-/** The turn that waited was stopped, and what it waited on with it: nothing more is told of either. */
-class WaitStopped extends Error {
-  constructor() {
-    super("stopped, and the task with it");
-  }
-}
-
 /** Give a task and wait on it: a Stop of the turn that waits stops the task too, and ends the wait, until `wait` is over. */
-async function waitedOn<T>(dispatch: Dispatch, conversationId: string, text: string, wait: (running: Promise<Dispatched>) => Promise<T>): Promise<T> {
+async function waitedOn<T>(dispatch: Dispatch, conversationId: string, text: string, wait: (running: Promise<Dispatched>) => Promise<T>, started?: () => void): Promise<T> {
   const mine = turnStop.getStore();
-  if (mine?.aborted) throw new WaitStopped();
+  if (mine?.aborted) throw new StoppedWithTurn("stopped, and the task with it");
   const stop = new AbortController();
   let end = (): void => undefined;
   const stopped = new Promise<never>((_, reject) => {
     end = () => {
       stop.abort(mine?.reason);
-      reject(new WaitStopped());
+      reject(new StoppedWithTurn("stopped, and the task with it"));
     };
   });
   mine?.addEventListener("abort", end, { once: true });
   try {
-    return await Promise.race([wait(dispatch(conversationId, text, stop.signal)), stopped]);
+    return await Promise.race([wait(dispatch(conversationId, text, { stop: stop.signal, ...(started ? { started } : {}) })), stopped]);
   } finally {
     mine?.removeEventListener("abort", end);
   }
@@ -281,11 +287,14 @@ export async function delegate(deps: Delegation, to: HandedTo, text: string, wai
       deps.handOver(to, text);
       return { note: HANDED_OVER };
     }
-    const { running, res } = await waitedOn(deps.dispatch, to.id, text, async (running) => ({ running, res: await soon(running, left, deps.heard) }));
-    if (res && !res.ended) return { reply: quoteAnswer(res.reply) };
+    let begun = false;
+    const { running, res } = await waitedOn(deps.dispatch, to.id, text, async (running) => ({ running, res: await soon(running, left, deps.heard) }), () => (begun = true));
+    if (typeof res === "object" && !res.ended) return { reply: quoteAnswer(res.reply) };
     // Longer than that, the owner said more, or held on an approval: from here it is a handed-over task as any other, its ask included.
     deps.handOver(to, text, running);
-    return { note: res ? ASKS_OWNER : STILL_RUNNING };
+    if (typeof res === "object") return { note: ASKS_OWNER };
+    const stands = begun ? STILL_RUNNING : WAITS_ITS_TURN;
+    return { note: res === "heard" ? `${stands} ${SAID_MORE}` : stands };
   }
   const res = await waitedOn(deps.dispatch, to.id, text, (running) => running);
   // Held on an approval: the reply says so, and what it ends with lands in the asking chat once the owner decides.
@@ -614,8 +623,8 @@ function defineChatTools(deps: ChatToolDeps, ctx: ModuleContext): void {
         const res = await delegate(delegation(deps, asker), chat, task, input.quick === true ? QUICK_MS : 0);
         return JSON.stringify({ ...chat, started: true, ...res });
       } catch (err) {
-        if (err instanceof WaitStopped) throw err;
         // The chat is there all the same: its id, or the next try makes another.
+        if (err instanceof StoppedWithTurn) throw new StoppedWithTurn(`${chat.title} (${chat.id}) was made; its task was stopped`);
         throw new Error(`${chat.title} (${chat.id}) was made, but its turn failed: ${err instanceof Error ? err.message : String(err)}`);
       }
     },
@@ -904,6 +913,7 @@ function defineCongregateTool(deps: ChatToolDeps, ctx: ModuleContext): void {
             return { id: member.id, title: member.title, ok: true, reply: capReply(res.reply) };
           } catch (err) {
             member.status = "failed";
+            if (err instanceof StoppedWithTurn) throw err;
             const reason = err instanceof Error ? err.message : String(err);
             return { id: member.id, title: member.title, ok: false, reply: `It failed: ${reason}` };
           } finally {

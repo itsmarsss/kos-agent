@@ -184,7 +184,7 @@ import { registeredTables } from "../systems/registered.js";
 import { PermissionStore, actsInYourChrome } from "../ops/permissions.js";
 import { offeredSkills, readSkills, skillHashNow } from "../skills/manifest.js";
 import { SKILLS_KEY, parseSkillSettings } from "../skills/settings.js";
-import { CHAT_TOOLS, dispatchAsker, followEnd, handOver, readsAnswerIn, type Dispatch, type DispatchAsker, type HandedTo, type HandOverOutcome } from "../tools/chats.js";
+import { CHAT_TOOLS, dispatchAsker, followEnd, handOver, readsAnswerIn, type Dispatch, type DispatchAsker, type DispatchWait, type HandedTo, type HandOverOutcome } from "../tools/chats.js";
 import { answerNote, ANSWER_VIA, quoteAnswers, restartLine } from "./answers.js";
 import { databaseKeptFrom } from "../tools/shell.js";
 import { STATUS_TOOL } from "../tools/status.js";
@@ -1624,8 +1624,8 @@ export class Kernel {
       const stop = this.stopFor(sessionId, turnId);
       const stopToo = (): void => {
         stop.abort(opts.stopWith?.reason);
-        // Heard by the chat as a whole: another turn there, waiting on the owner, keeps what it holds.
-        if (this.stops.get(sessionId)?.size === 1) this.bus.emit({ kind: "turn:stop", conversationId: sessionId });
+        // Heard by the chat as a whole: another turn there, waiting on the owner, or an approved call keeps what it holds.
+        if (this.stops.get(sessionId)?.size === 1 && !this.approvedRuns.get(sessionId)?.size) this.bus.emit({ kind: "turn:stop", conversationId: sessionId });
       };
       if (opts.stopWith?.aborted) stopToo();
       else opts.stopWith?.addEventListener("abort", stopToo, { once: true });
@@ -4100,8 +4100,8 @@ export class Kernel {
      * waiting on its reply too.
      */
     as: { attended: boolean; owner: boolean; guest?: GuestOrigin; taint?: Taint } = { attended: isAttended(), owner: isOwnerTurn(), guest: guestOrigin(), taint: turnTaint() },
-    /** Ends this turn alone, or keeps it from starting: the chat's other work is not the sender's to stop. */
-    stop?: AbortSignal,
+    /** The one waiting on it: what it stops is this turn alone, never the chat's other work. */
+    wait?: DispatchWait,
   ): Promise<{ reply: string; conversationId: string; ended?: Promise<TurnEnd> }> {
     const conversation = this.conversations.get(conversationId);
     if (!conversation) throw new Error(`no such conversation: ${conversationId}`);
@@ -4122,10 +4122,11 @@ export class Kernel {
     const turn = async (): Promise<HandleResult> => {
       mine.over();
       if (mine.how) throw this.unreadBy(conversation.id, text, mine.how);
-      if (stop?.aborted) throw new Error("stopped before it started, with the turn that waited on it");
+      if (wait?.stop.aborted) throw new Error("stopped before it started, with the turn that waited on it");
+      wait?.started?.();
       return this.runTurn(text, conversation.userId, conversation.id, {
         channel: "dispatch",
-        ...(stop ? { stopWith: stop } : {}),
+        ...(wait ? { stopWith: wait.stop } : {}),
         attended: as.attended,
         owner: as.owner,
         ...(as.guest ? { guested: as.guest } : {}),
@@ -7079,11 +7080,10 @@ export class Kernel {
   /** What waits, in a chat, for the owner to say more. */
   private readonly awaitingWords = new Map<string, Set<() => void>>();
 
-  /** Calls back once the owner's own words wait in the calling chat, at once when some do; answers with what takes that back. */
+  /** Calls back once the owner says more in the calling chat; answers with what takes that back. */
   onOwnerWords(then: () => void): () => void {
     const id = this.callerConversationId;
     if (id === undefined) return () => undefined;
-    if ([...(this.unread.get(id) ?? [])].some((w) => w.owners)) then();
     const all = this.awaitingWords.get(id) ?? new Set();
     this.awaitingWords.set(id, all.add(then));
     return () => {

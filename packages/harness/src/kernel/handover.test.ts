@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { SdkChatOptions, SdkChatResult } from "../chat/sdkchat.js";
+import type { DispatchWait } from "../tools/chats.js";
 import type { ModelMessage } from "../models/types.js";
 
 /** The SDK played by the test, per chat: each chat's turn is answered by the play its system prompt names. */
@@ -23,7 +24,7 @@ const { Kernel } = await import("./kernel.js");
 const { SecretsRegistry } = await import("../secrets/secrets.js");
 const { BEHAVIOUR_KEY } = await import("./behaviour.js");
 const { ANSWER_VIA } = await import("./answers.js");
-const { ASKS_OWNER, HANDED_OVER, STILL_RUNNING, delegate, handOver } = await import("../tools/chats.js");
+const { ASKS_OWNER, HANDED_OVER, STILL_RUNNING, WAITS_ITS_TURN, delegate, handOver } = await import("../tools/chats.js");
 const { turnStop } = await import("./caller.js");
 
 const SECRET = "sk-live-0123456789abcdef0123";
@@ -187,7 +188,7 @@ describe("handing work to another chat", () => {
 
   it("hands a quick task over when it takes longer, without starting it again", async () => {
     let release!: (reply: string) => void;
-    const dispatch = vi.fn(() => new Promise<{ reply: string; conversationId: string }>((r) => (release = (reply) => r({ reply, conversationId: "c" }))));
+    const dispatch = vi.fn((_id: string, _text: string, wait?: DispatchWait) => (wait?.started?.(), new Promise<{ reply: string; conversationId: string }>((r) => (release = (reply) => r({ reply, conversationId: "c" })))));
     const landed: string[] = [];
     const to = { id: "c", title: "Cram Sheet" };
     const got = await delegate({ dispatch, ownerWaiting: () => true, handOver: (_to, _text, running) => void running!.then((r) => landed.push(r.reply)) }, to, "count", 10);
@@ -203,7 +204,7 @@ describe("handing work to another chat", () => {
     try {
       let fail!: (err: Error) => void;
       const settled: unknown[] = [];
-      const dispatch = (): Promise<never> => new Promise((_r, reject) => (fail = reject));
+      const dispatch = (_id: string, _text: string, wait?: DispatchWait): Promise<never> => (wait?.started?.(), new Promise((_r, reject) => (fail = reject)));
       const got = await delegate({ dispatch, ownerWaiting: () => true, handOver: (to, text, running) => handOver(() => running!, to.id, text, (o) => settled.push(o)) }, { id: "c", title: "Cram Sheet" }, "count", 10);
       expect(got).toEqual({ note: STILL_RUNNING });
       fail(new Error("the model is away"));
@@ -226,6 +227,9 @@ describe("handing work to another chat", () => {
     await asked;
     await vi.waitFor(() => expect(kernel.busyConversations()).toEqual([]));
     expect(answers(kernel.sessions.get(ROOT))).toEqual([]);
+    expect(JSON.stringify(kernel.sessions.get(ROOT))).not.toContain("After Stop");
+    // The chat is there, and the call's record names it.
+    expect(kernel.audit.recent(5).find((a) => a.tool === "chats.create")!.result).toContain(child());
   });
 
   it("never starts a quick task still queued behind other work when the turn that waits is stopped, and says nothing of it, after a restart too", async () => {
@@ -249,24 +253,31 @@ describe("handing work to another chat", () => {
     kernel = await boot();
     kernel.markInterrupted();
     expect(answers(kernel.sessions.get(ROOT))).toEqual([]);
-    expect(JSON.stringify(kernel.sessions.get(ROOT))).not.toContain("Cram Sheet");
+    expect(JSON.stringify(kernel.sessions.get(ROOT))).not.toMatch(/Cram Sheet|After Stop/);
   });
 
   it("hands a quick task over when the owner says more, and hears them", async () => {
     let release!: () => void;
     const gate = new Promise<void>((r) => (release = r));
-    let got = "";
+    let got: { content: string; heard?: unknown } = { content: "" };
     sdk.plays.push({ when: CHILD, run: async () => (await gate, "Four.") });
     let turns = 0;
-    sdk.plays.push({ when: "root router", run: async (o) => (++turns === 1 ? ((got = await quickChild(o)), "It is still running.") : "Sure.") });
+    sdk.plays.push({ when: "root router", run: async (o) => (++turns === 1 ? ((got = await o.tools.execute("chats.create", { title: "Cram Sheet", brief: CHILD, task: "How many cram sheets are there?", quick: true })), "It is still running.") : "Sure.") });
     const first = kernel.handleOrchestratorTurn("how many cram sheets?", { owner: true });
     await vi.waitFor(() => expect(kernel.busyConversations()).toContain(child()));
     const second = kernel.handleOrchestratorTurn("and add one on pricing", { owner: true });
     await first;
-    expect(JSON.parse(got)).toMatchObject({ note: STILL_RUNNING });
-    await second;
+    expect(JSON.parse(got.content).note).toBe(`${STILL_RUNNING} The owner said more: if their words came with this, answer those too, then end your turn.`);
+    expect(JSON.stringify(got.heard)).toContain("and add one on pricing");
+    expect(await second).toMatchObject({ steered: true });
+    expect(turns).toBe(1);
     release();
     await vi.waitFor(() => expect(answers(kernel.sessions.get(ROOT))[0]).toContain("Four."));
+  });
+
+  it("says that a quick task its chat has not begun waits its turn", async () => {
+    const to = { id: "c", title: "Cram Sheet" };
+    expect(await delegate({ dispatch: () => new Promise(() => undefined), ownerWaiting: () => true, handOver: () => undefined }, to, "count", 10)).toEqual({ note: WAITS_ITS_TURN });
   });
 
   it("gives one turn one minute for all its quick tasks", async () => {
@@ -299,7 +310,7 @@ describe("handing work to another chat", () => {
   it("leaves a quick task running when the turn that handed it over is stopped after the wait", async () => {
     const stop = new AbortController();
     let given: AbortSignal | undefined;
-    const dispatch = (_id: string, _text: string, s?: AbortSignal): Promise<never> => ((given = s), new Promise(() => undefined));
+    const dispatch = (_id: string, _text: string, wait?: DispatchWait): Promise<never> => ((given = wait?.stop), new Promise(() => undefined));
     await turnStop.run(stop.signal, () => delegate({ dispatch, ownerWaiting: () => true, handOver: () => undefined }, { id: "c", title: "Cram Sheet" }, "count", 10));
     stop.abort();
     expect(given!.aborted).toBe(false);

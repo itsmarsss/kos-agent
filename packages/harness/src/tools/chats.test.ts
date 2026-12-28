@@ -79,9 +79,9 @@ async function harness(
       sessions,
       ownerId: OWNER,
       standing: () => ({ project: () => true, blob: (name) => !(options.goneBlobs ?? []).includes(name), schedule: (id) => (options.schedules ?? []).includes(id) }),
-      dispatch: (id, text, stop) => {
+      dispatch: (id, text, wait) => {
         asked.push({ id, text });
-        return dispatch(id, text, stop);
+        return dispatch(id, text, wait);
       },
       currentConversationId: () => (options.anonymous ? undefined : DISPATCHER),
       scope: () => options.scope,
@@ -453,12 +453,13 @@ describe("chats.congregate", () => {
 
   it("stops every member with the turn that waits on them", async () => {
     const stops: AbortSignal[] = [];
-    const h = await harness(ws, { dispatch: (_id, _text, stop) => (stops.push(stop!), new Promise(() => undefined)) });
+    const h = await harness(ws, { dispatch: (_id, _text, wait) => (stops.push(wait!.stop), new Promise(() => undefined)) });
     const mine = new AbortController();
     const call = turnStop.run(mine.signal, () => h.registry.execute("chats.congregate", { targets: [{ title: "A", message: "one" }, { title: "B", message: "two" }] }));
     await new Promise((r) => setTimeout(r, 10));
     mine.abort();
-    await call;
+    // Not each as failed under a result that reads as done: the call says it was stopped.
+    expect(await call).toMatchObject({ isError: true, stopped: true });
     expect(stops.map((s) => s.aborted)).toEqual([true, true]);
   });
 

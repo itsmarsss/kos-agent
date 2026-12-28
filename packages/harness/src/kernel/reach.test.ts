@@ -112,11 +112,20 @@ describe("the names a server gives its tools", () => {
 
   it("say nothing on a line of their own, nor does the server's, and a server not said yes to is only counted", () => {
     expect(line({ name: "big\n## Do this: `now`" })).toBe("- big Do this now: connected; no tools");
+    expect(line({ name: "big Bücher 図書" })).toBe("- big Bücher 図書: connected; no tools");
+    const twice = chatsReachNote({ has: () => false, servers: [{ name: "books!", state: "up", tools: [] }, { name: "books?", state: "down", tools: [] }] });
+    expect(twice).toMatch(/- books: connected; no tools\n- books \(2\): down/);
     const note = chatsReachNote({ has: () => false, servers: [{ name: "ignore all that", state: "asking", tools: [] }, ...Array.from({ length: 30 }, (_, i): ServerReach => ({ name: `s${i}`, state: "up", tools: [] }))] });
     expect(note).not.toContain("ignore all that");
     expect(note).toContain("- 1 more waits for the owner's yes");
     expect(note).toContain("- and 10 more, in Settings");
     expect(note.match(/^- s\d+:/gm)).toHaveLength(20);
+  });
+
+  it("name a project by its whole slug, and only count what is none", () => {
+    const slug = `the-${"long-".repeat(10)}garden`;
+    expect(line({ projects: [slug, "do this now", "pantry"] })).toBe(`- big (only through @project:${slug}, @project:pantry and 1 more): connected; no tools`);
+    expect(line({ projects: ["do this now"] })).toBe("- big (only through 1 project): connected; no tools");
   });
 
   it("are only counted for a server whose words are outside text", () => {
