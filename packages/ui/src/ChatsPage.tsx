@@ -223,6 +223,15 @@ function withUnsent(id: string, events: ChatEvent[]): ChatEvent[] {
   }
   return all;
 }
+/** Those KOS had after all, its answer lost on the way back, stand in the chat as it has them: said once. */
+function landed(id: string, events: ChatEvent[]): void {
+  const kept = chatUnsent.get(id);
+  for (const e of kept?.keys() ?? []) {
+    if (e.kind === "message" && events.some((x) => x.kind === "message" && x.role === "you" && x.text === e.text && timeOf(x) >= timeOf(e) - CLOCKS_APART_MS)) kept!.delete(e);
+  }
+}
+/** How far KOS's clock may be behind this page's. */
+const CLOCKS_APART_MS = 5_000;
 const timeOf = (e: ChatEvent): number => (e.kind === "message" ? (e.at ?? 0) : 0);
 /** Whether KOS has it: its place in the chat, and the owner's turns, are counted by those alone. */
 const reached = (e: ChatEvent): boolean => e.kind !== "message" || e.unsent === undefined;
@@ -422,6 +431,8 @@ export function ChatsPage({
   );
   const attachments = useAttachments(activeId ?? "", chatFiles);
   const progress = useProgress();
+  const progressRef = useRef(progress);
+  progressRef.current = progress;
   /** Threads with an approval waiting, from the same list the inbox shows. */
   const waitingOn = useMemo(
     () => new Set(approvals.map((a) => a.conversationId).filter((id): id is string => typeof id === "string")),
@@ -602,6 +613,7 @@ export function ChatsPage({
     });
   };
   const showChat = (id: string, got: Awaited<ReturnType<typeof api.conversation>>): void => {
+    landed(id, got.events);
     setEvents(got.events);
     const next = { earlier: got.earlier ?? 0, ownerAbove: got.ownerAbove ?? 0 };
     setCut((now) => (now.earlier === next.earlier && now.ownerAbove === next.ownerAbove ? now : next));
@@ -1393,7 +1405,10 @@ export function ChatsPage({
        */
       const waiting = await readChat(target).then((r) => r.pending).catch(() => undefined);
       if (waiting) showPending(target, waiting);
-      const unsent = !waiting || !queuedAnyway(waiting, before, text);
+      // Its turn was seen to begin before the line went: KOS has it, and the bubble stands as sent.
+      const turn = progressRef.current[target];
+      const begun = turn?.said === text && turn.since >= bubble.at! - CLOCKS_APART_MS;
+      const unsent = !begun && (!waiting || !queuedAnyway(waiting, before, text));
       // The owner's own bubble stays, marked as not sent and why, where KOS's reply would have gone before.
       // Never the browser's words in KOS's slot: that read as KOS answering "Error: Failed to fetch".
       // Its words and files are kept with it, for Retry or Edit, and not put back in the composer as well:
@@ -1407,7 +1422,7 @@ export function ChatsPage({
         const kept: ChatEvent = { ...bubble, unsent: true };
         chatUnsent.set(target, new Map([...(chatUnsent.get(target) ?? []), [kept, { text, files, ...(heard ? { heard } : {}), ...(typedOn ? { byHand: true } : {}) }]]));
       }
-      setEvents((e) => e.filter((x) => x !== bubble));
+      if (!begun) setEvents((e) => e.filter((x) => x !== bubble));
       // Once: under the bubble, or over the box where the words are back in it. KOS's own words of an error are said there too, as the owner may mend it.
       const quiet = stopped || err instanceof Unreached;
       const line = quiet ? MESSAGE_WORDS.unsent : msg;
@@ -1758,11 +1773,8 @@ export function ChatsPage({
     }
 
     const undoable = undoAt.get(i);
-    const said = <MessageTurn key={i} event={e} turn={turn} actions={blockActions} linkFor={linkFor} busy={rewinding} onTurn={onTurn} found={found} {...(lastAt !== undefined ? { lateAfter: lastAt } : {})} {...(undoable ? { undoTurn: undoable.turn, onUndo: openUndo } : {})} />;
-    if (e.kind !== "message" || e.unsent === undefined) return said;
-    return (
-      <Fragment key={i}>
-        {said}
+    const word =
+      e.kind === "message" && e.unsent ? (
         <MessageWord
           state="unsent"
           down={reach.down}
@@ -1779,8 +1791,8 @@ export function ChatsPage({
             inputRef.current?.focus();
           }}
         />
-      </Fragment>
-    );
+      ) : undefined;
+    return <MessageTurn key={i} event={e} turn={turn} actions={blockActions} linkFor={linkFor} busy={rewinding} onTurn={onTurn} found={found} {...(lastAt !== undefined ? { lateAfter: lastAt } : {})} {...(undoable ? { undoTurn: undoable.turn, onUndo: openUndo } : {})} {...(word ? { word } : {})} />;
   };
 
   /** A chat carried on elsewhere, from its row and from its head. */

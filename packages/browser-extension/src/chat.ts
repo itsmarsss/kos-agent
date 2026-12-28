@@ -259,6 +259,9 @@ export function shown(c: Chat, message: Record<string, unknown>): Chat {
 /** Whether the turn on these words may still run: its story stands, or nothing in the chat answers them. */
 const onTheGo = (c: Chat, said: string): boolean => c.stories.some((x) => x.said === said) || c.sending.includes(said) || awaiting(c.lines, said);
 
+/** The turn on the go and when it began: one that runs keeps its clock, whatever is said behind it. */
+const clockOf = (c: Chat, said: string, since = Date.now()): { said: string; at: number } => (c.taken && c.working && (c.taken.said === said || onTheGo(c, c.taken.said)) ? c.taken : { said, at: since });
+
 /** The turn that ran is over and words wait behind it: theirs is next, on a clock of its own. */
 function nextUp(c: Chat): Chat {
   const next = pending(c.sending, c.extras)[0];
@@ -287,9 +290,7 @@ function took(c: Chat, message: Record<string, unknown>): Chat {
   const shown = c.sending.includes(said) || awaiting(c.lines, said);
   // When the turn began, as KOS says: a panel opened or found again mid-turn keeps its clock.
   const since = typeof message["since"] === "number" ? message["since"] : undefined;
-  // Words behind a turn that runs set nothing back: it keeps its clock.
-  const taken = c.taken && c.working && (c.taken.said === said || onTheGo(c, c.taken.said)) ? c.taken : { said, at: since ?? Date.now() };
-  return { ...c, sending: shown ? c.sending : [...c.sending, said], working: true, taken };
+  return { ...c, sending: shown ? c.sending : [...c.sending, said], working: true, taken: clockOf(c, said, since) };
 }
 
 /** Whether KOS took the words as a command, as it says; a KOS from before it said so took any words starting with "/" as one. */
@@ -356,7 +357,7 @@ function storied(c: Chat, message: Record<string, unknown>): Chat {
   const from = typeof message["from"] === "string" ? message["from"] : undefined;
   const next: Extra = { after, text: story, ...(said !== undefined ? { said } : {}), ...(from !== undefined ? { from } : {}) };
   const others = c.stories.filter((x) => (said !== undefined ? x.said !== said : x.after !== after));
-  return { ...c, working: true, stories: [...others, next], queued: c.queued.filter((t) => t !== said) };
+  return { ...c, working: true, stories: [...others, next], queued: c.queued.filter((t) => t !== said), ...(said !== undefined ? { taken: clockOf(c, said) } : {}) };
 }
 
 /** A step's picture as the turn takes it: kept, and shown with the story of the words it is about. */

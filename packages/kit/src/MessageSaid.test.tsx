@@ -1,4 +1,6 @@
+// @vitest-environment jsdom
 import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -40,7 +42,7 @@ describe("what is said of a message the owner sent", () => {
   });
 
   it("has the table's sizes", () => {
-    const css = readFileSync(new URL("./kit.css", import.meta.url), "utf8");
+    const css = readFileSync(join(__dirname, "kit.css"), "utf8");
     const rule = (at: string): string => css.slice(css.indexOf(`\n${at} {`)).split("}")[0]!;
     const { height, gap, tap, dim, size } = MESSAGE_LOOK;
     expect(rule(".msg-word")).toContain(`margin-top: ${gap}px`);

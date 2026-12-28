@@ -6,6 +6,7 @@ import { api, UnreadError, type AgentInfo, type ChatEvent, type Conversation } f
 import { chatDrafts, chatFiles, chatRowWords, chatSecrets, ChatsPage, chatUnsent } from "./ChatsPage.js";
 import { clearToasts, ToastHost } from "@kos/kit";
 import { clearProgress, seedProgress } from "./progress.js";
+import { socket } from "./socket.js";
 import { secretsApi } from "./secrets.js";
 
 /**
@@ -153,13 +154,13 @@ describe("a message that did not reach KOS", () => {
       await act(async () => void fireEvent.keyDown(box, { key: "Enter" }));
     };
     await say("Water the basil");
-    await within(log).findByText(/Failed to fetch/);
+    await within(log).findByText("Not sent");
     const now = Date.now() + 60_000;
     events = [...events, { kind: "message", role: "you", text: "Feed the cat", at: now }, { kind: "message", role: "kos", text: "Fed.", at: now + 1 }];
     message.mockResolvedValue({ reply: "Fed.", conversationId: "c1" } as never);
     await say("Feed the cat");
     await within(log).findByText("Fed.");
-    const order = ["New.", "Water the basil", "Failed to fetch", "Feed the cat", "Fed."].map((words) => log.textContent!.indexOf(words));
+    const order = ["New.", "Water the basil", "Not sent", "Feed the cat", "Fed."].map((words) => log.textContent!.indexOf(words));
     expect(order).toEqual([...order].sort((a, b) => a - b));
     // KOS's own turns keep their numbers, and the one it never had has none.
     const ways = within(log).getAllByRole("button", { name: /^Retry your message / });
@@ -407,6 +408,48 @@ describe("words the owner said or typed", () => {
     await act(async () => rerender(at("c2")));
     await act(async () => refuse(failed));
     expect(notice).toHaveBeenCalledWith("Failed to fetch. Kept in Garden.");
+  });
+});
+
+describe("a message whose answer the line lost", () => {
+  /** Sends "water the beds", the line lost while it is on its way. */
+  async function lost(meanwhile?: () => void): Promise<void> {
+    let refuse: (err: Error) => void = () => undefined;
+    vi.spyOn(api, "message").mockReturnValue(new Promise((_, no) => (refuse = no)));
+    page();
+    const box = await screen.findByRole("textbox", { name: /Message Garden/ });
+    fireEvent.change(box, { target: { value: "water the beds" } });
+    await act(async () => void fireEvent.keyDown(box, { key: "Enter" }));
+    if (meanwhile) await act(async () => meanwhile());
+    await act(async () => refuse(new Error("Failed to fetch")));
+  }
+
+  it("is not said to be unsent once the chat shows KOS had it", async () => {
+    let events: ChatEvent[] = [];
+    serve(() => ({ events }));
+    await lost();
+    fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    expect(screen.queryByText("Not sent")).toBeNull();
+    cleanup();
+    chatDrafts.boxes.clear();
+    await lost();
+    expect(screen.getAllByText("Not sent")).toHaveLength(1);
+    events = [{ kind: "message", role: "you", text: "water the beds", at: Date.now() } as ChatEvent];
+    cleanup();
+    page();
+    await screen.findByText("water the beds", undefined, { timeout: 5_000 });
+    await waitFor(() => expect(screen.queryByText("Not sent")).toBeNull());
+    expect(screen.getAllByText("water the beds")).toHaveLength(1);
+  });
+
+  it("stands as sent when its turn was seen to begin", async () => {
+    serve(() => ({ events: [] }));
+    const heard: ((message: never) => void)[] = [];
+    vi.spyOn(socket, "watch").mockImplementation(((_kind: string, _args: unknown, on: (message: never) => void) => (heard.push(on), () => undefined)) as never);
+    await lost(() => heard.forEach((on) => on({ event: { kind: "turn-start", conversationId: "c1", said: "water the beds", from: "dashboard", at: Date.now() } } as never)));
+    expect(screen.getAllByText("water the beds")).toHaveLength(1);
+    expect(screen.queryByText("Not sent")).toBeNull();
+    clearProgress("c1");
   });
 });
 

@@ -3779,6 +3779,8 @@ li:hover .chats-more,
   align-self: stretch;
 }
 .queued .bubble { max-width: 88%; }
+/* Both space what is under the bubble themselves. */
+:is(.turn, .queued) > .msg-word { margin-top: 0; }
 .queued-actions { display: flex; gap: 0.15rem; }
 .queued-edit { width: 100%; display: flex; flex-direction: column; gap: 0.4rem; }
 .queued-edit .queued-actions { justify-content: flex-end; }

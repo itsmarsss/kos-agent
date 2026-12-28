@@ -112,6 +112,7 @@ export const MessageTurn = memo(function MessageTurn({
   lateAfter,
   undoTurn,
   onUndo,
+  word,
 }: {
   event: Extract<ChatEvent, { kind: "message" }>;
   /** Which of the owner's turns it is, by position, or -1 for one that is not theirs to change. */
@@ -130,6 +131,8 @@ export const MessageTurn = memo(function MessageTurn({
   undoTurn?: string;
   /** Opens a turn's undo sheet; one identity for the thread, as onTurn. */
   onUndo?: (turn: string) => void;
+  /** What became of it (kit `MessageWord`), in place of its actions. */
+  word?: ReactElement;
 }): ReactElement {
   const words = turnWords(e.role, e.at, e.text);
   const bubble = e.text && (
@@ -164,7 +167,8 @@ export const MessageTurn = memo(function MessageTurn({
           mentions sit there too, for the same reason. */}
       {e.attachments && e.attachments.length > 0 && <AttachmentStrip items={e.attachments} />}
       {e.text && e.role !== "system" && <MentionedFiles text={e.text} />}
-      {e.text && e.role !== "system" && (
+      {word}
+      {!word && e.text && e.role !== "system" && (
         <MessageActions
           text={e.text}
           of={words.of}

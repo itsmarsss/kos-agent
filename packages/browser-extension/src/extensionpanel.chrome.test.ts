@@ -922,9 +922,9 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
       { name: "the chat gone", walk: async (said) => moved({ chat: "garden", said, ...gone }), says: gone.error, kitchen: "all" },
       { name: "the chat gone after KOS took them", walk: async (said) => (await status({ chat: "garden", said, taken: true }), await moved({ chat: "garden", said, ...gone })), says: gone.error, kitchen: "all" },
       { name: "never taken, the chat left", walk: async () => show("kitchen"), says: "Not sent: kept in garden.", garden: "all" },
-      { name: "never taken, though KOS says something else meanwhile", walk: async () => status({ chat: "garden", story: "› Looking", said: "Summarize this page" }), says: "KOS did not take that", garden: "all" },
+      { name: "never taken, though KOS says something else meanwhile", walk: async () => status({ chat: "garden", story: "› Looking", said: "Summarize this page" }), says: "Not sent", garden: "all" },
       // Back in the box as KOS never answered, and then KOS gives them back as well: once, with why.
-      { name: "never taken, then refused in sight", walk: async (said) => (await untaken("KOS did not take that"), await status({ chat: "garden", said, unread: said, ...unread, back: "l1" })), says: unread.error, garden: "all" },
+      { name: "never taken, then refused in sight", walk: async (said) => (await untaken("Not sent"), await status({ chat: "garden", said, unread: said, ...unread, back: "l1" })), says: unread.error, garden: "all" },
       { name: "never taken, then refused, the chat left", walk: async (said) => (await show("kitchen"), await untaken("Not sent: kept in garden."), await status({ chat: "garden", said, unread: said, ...unread, back: "l2" })), says: `${unread.error} Kept in garden.`, garden: "all" },
       { name: "never taken, then the chat gone", walk: async (said) => (await show("kitchen"), await untaken("Not sent: kept in garden."), await status({ chat: "garden", said, ...gone, back: "l3" })), says: gone.error, kitchen: "all" },
     ];
@@ -1140,7 +1140,7 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
     const last = (): unknown[] => [events.filter((e) => e.name === "chat.send").at(-1)?.data["text"], events.filter((e) => e.name === "chat.send").at(-1)?.data["chat"]];
     await show("garden");
     await read(`document.querySelector('.chat-head button[aria-label="New chat"]').click()`);
-    await settles("document.body.innerText.includes('KOS did not take that')", true, "/new lost");
+    await settles("document.body.innerText.includes('Not sent')", true, "/new lost");
     expect(await inBox("garden")).toBe("");
     await typed("feed the cat");
     await enter();
