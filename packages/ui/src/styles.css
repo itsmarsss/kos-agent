@@ -3017,6 +3017,7 @@ li:hover .chats-more,
 .chats-composer textarea:focus { outline: none; border-color: var(--accent); }
 
 .chats-placeholder {
+  container-type: inline-size;
   flex: 1;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -5458,9 +5459,9 @@ input[type="search"]::-webkit-search-decoration { display: none; -webkit-appeara
   gap: 0.4rem;
 }
 .chats-welcome .hint { margin: 0; }
-/* New chat's things to ask stand on one line over a field narrower than they are. */
+/* New chat's things to ask stand on one line over a field narrower than they are, where the pane has the room; else they wrap in it. */
 .chats-welcome > .chat-empty { margin: 0; padding: 0 0 0.4rem; }
-@media (min-width: 861px) { .chats-welcome > .chat-empty { width: max-content; max-width: none; } }
+@media (min-width: 861px) { .chats-welcome > .chat-empty { width: max-content; max-width: 100cqw; } }
 .chats-welcome-recent li { min-width: 0; max-width: 100%; }
 .chats-welcome-recent li > * { max-width: 100%; }
 /* A chat's chip on its own line, not in words: set at the chips' step rather than against the words around it. */

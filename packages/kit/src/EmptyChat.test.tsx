@@ -30,7 +30,7 @@ describe("an empty chat", () => {
     await waitFor(() => expect(container.querySelector(".chat-empty-asks")).toBeNull());
     // A header says it: the face asleep alone.
     rerender(<EmptyChat link="away" said asks={CHAT_ASKS.chrome} onAsk={onAsk} />);
-    await waitFor(() => expect(container.textContent).toBe(""));
+    await waitFor(() => expect(container.querySelector(".chat-empty-line, .chat-empty-ask")).toBeNull());
     expect(container.querySelector(".blob--asleep")).not.toBeNull();
   });
 

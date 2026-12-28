@@ -279,6 +279,20 @@ describe.skipIf(!CHROME)("a chat's header on the dashboard, in a real Chrome", (
           expect(await value(`[document.querySelector(${width < 700 ? '".chat-head"' : '".chats-view-head"'}).innerText.includes("Can't reach KOS"), document.querySelector(".chats-view textarea, .chats-composer textarea").placeholder]`)).toEqual([true, route ? "Start a chat…" : "Message KOS"]);
           await shoot(`dash-${width}-${name}-away-${as}`);
         }
+    // In a narrow pane they wrap in it, whole: the smallest desk, and one a little wider, the list as it is and as wide as it goes.
+    for (const width of [861, 1000])
+      for (const rail of [240, 420])
+        for (const as of SHOTS ? ["dark", "light"] : ["dark"]) {
+          await value(`(localStorage.setItem("kos.chats.rail", "${rail}"), true)`);
+          await show({ route: "/chats/new" }, width, as);
+          expect(await value(`(() => {
+            const pane = document.querySelector(".chats-placeholder").getBoundingClientRect(), asks = [...document.querySelectorAll(".chat-empty-ask")];
+            const list = document.querySelector(".chats-list").getBoundingClientRect().width;
+            return [Math.round(list), asks.length, asks.every((b) => { const r = b.getBoundingClientRect(), words = document.createRange(); words.selectNodeContents(b); const w = words.getBoundingClientRect(); return r.left >= pane.left && r.right <= pane.right && w.left > r.left && w.right < r.right; }), pane.right <= innerWidth];
+          })()`), `${width}, the list ${rail}`).toEqual([rail, 3, true, true]);
+          await shoot(`dash-${width}-landing-rail${rail}-${as}`);
+        }
+    await value(`(localStorage.removeItem("kos.chats.rail"), true)`);
     // Pressed, it is the owner's own words, and the empty chat makes room for them.
     await show({ empty: true }, 380);
     await press(".chat-empty-ask");
