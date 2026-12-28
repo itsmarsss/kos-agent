@@ -1,4 +1,5 @@
 import AppKit
+import DeviceCore
 import SwiftUI
 import Testing
 
@@ -129,5 +130,17 @@ struct MoreBelowTests {
     let list = MenuList(options: (1...24).map { MenuOption($0, "provider-model-\($0)") }, selected: 18, done: { _ in }) { Color.red.frame(height: 120) }
     let line = try #require(Box(list, size: CGSize(width: 200, height: 300)).drawn.frames["provider-model-18"])
     #expect(line.minY >= 16 && line.maxY <= 284, "\(line)")
+  }
+
+  /// The mode's chips over the models: scrolled half out they fade as one, never cut (`RowFade`). Kept to look at.
+  @Test(arguments: [18, 34, 60]) func aHeadScrolledPast(_ down: Int) throws {
+    let list = MenuList(options: (1...24).map { MenuOption($0, "provider-model-\($0)") }, selected: 1, done: { _ in }) {
+      ModeMenu(mode: ChatMode(.auto)) { _ in }.padding(9)
+    }
+    let box = Box(list.background(Theme.panel), size: CGSize(width: 336, height: 300))
+    let rest = try box.rest()
+    try box.scroll(leaving: rest.above + rest.below - CGFloat(down))
+    #expect(box.says == ["More below", "More above"])
+    try box.drawn.save("menu-head-\(down)")
   }
 }

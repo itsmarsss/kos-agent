@@ -75,6 +75,10 @@ describe("a menu with more than its room", () => {
     scrollTo(41);
     // The row from 30 to 60 stands from 11 over the top to 19 under it, 3 of it past the clear strip.
     expect(sign("up").style.getPropertyValue("--inner")).toBe("19px");
+    expect(sign("up").style.getPropertyValue("--reach")).toBe("19px");
+    // Its clear strip ends where the row from 210 begins, which takes every press of its own.
+    scrollTo(26);
+    expect(sign("down").style.getPropertyValue("--reach")).toBe("16px");
     expect(rowFade(1, ROW)).toEqual({ inner: 46, outer: 16, near: 1, far: 1 });
     expect(rowFade(0.1, ROW)).toMatchObject({ near: 0, far: 0 });
   });
@@ -84,10 +88,16 @@ describe("a menu with more than its room", () => {
     const button = sign("down").querySelector("button")!;
     fireEvent.click(button);
     expect(boxOf().scrollTop).toBe(4 * ROW);
-    fireEvent.pointerEnter(button, { pointerType: "touch" });
+    const to = (clientY: number, pointerType = "mouse"): boolean => fireEvent.pointerMove(button, { pointerType, clientX: 50, clientY });
+    to(190, "touch");
+    to(191, "touch");
     act(() => void vi.advanceTimersByTime(1_000));
     expect(boxOf().scrollTop).toBe(4 * ROW);
-    fireEvent.pointerEnter(button, { pointerType: "mouse" });
+    // It came under a still pointer, which the browser tells of all the same.
+    to(191);
+    act(() => void vi.advanceTimersByTime(1_000));
+    expect(boxOf().scrollTop).toBe(4 * ROW);
+    to(192);
     act(() => void vi.advanceTimersByTime(250 + 90));
     expect(boxOf().scrollTop).toBe(6 * ROW);
     fireEvent.pointerLeave(button);

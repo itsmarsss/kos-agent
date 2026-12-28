@@ -55,20 +55,22 @@ describe("the one menu", () => {
     expect(onRename).toHaveBeenCalledOnce();
   });
 
-  it("takes the second click of two on what opened it, where it came over that, for no choice", () => {
+  it("takes the second click of two on what opened it, however slow, for no choice, and the first of its own for one", () => {
     const onRename = vi.fn();
-    vi.spyOn(performance, "now").mockReturnValue(1_000);
+    const clock = vi.spyOn(performance, "now").mockReturnValue(1_000);
     render(<Opener onRename={onRename} />);
     fireEvent.click(screen.getByRole("button", { name: "More" }), { detail: 1 });
     const row = screen.getByRole("menuitem", { name: "Rename" });
-    fireEvent.pointerDown(row, { pointerType: "mouse", isPrimary: true });
-    fireEvent.pointerUp(row, { pointerType: "mouse", isPrimary: true });
-    fireEvent.click(row, { detail: 2 });
+    const press = (detail: number): void => {
+      fireEvent.pointerDown(row, { pointerType: "mouse", isPrimary: true });
+      fireEvent.pointerUp(row, { pointerType: "mouse", isPrimary: true });
+      fireEvent.click(row, { detail });
+    };
+    clock.mockReturnValue(1_800);
+    press(2);
     expect(onRename).not.toHaveBeenCalled();
     vi.restoreAllMocks();
-    fireEvent.pointerDown(row, { pointerType: "mouse", isPrimary: true });
-    fireEvent.pointerUp(row, { pointerType: "mouse", isPrimary: true });
-    fireEvent.click(row, { detail: 1 });
+    press(1);
     expect(onRename).toHaveBeenCalledOnce();
   });
 

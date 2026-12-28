@@ -1,6 +1,7 @@
 import { useEffect, useRef, type ReactElement, type RefObject } from "react";
 
 import { ChevronDown, ChevronUp } from "./icons.js";
+import { pointerMoved } from "./pointer.js";
 import { motionStill } from "./still.js";
 
 /** How deep the chevron's place at a menu's edge is, where no words show. */
@@ -12,7 +13,7 @@ const BLANK = 9;
 /** How long the pointer rests on it before the rows move, and how long each takes. */
 const REST_MS = 250;
 const PACE_MS = 90;
-const ROWS = "[role^='menuitem'], [role='option'], [role='switch'], .kos-menu-row";
+const ROWS = "[role^='menuitem'], [role='option'], .kos-menu-row, .kos-menu-head, .box-menu-switch, .box-menu-link, .box-menu-rows > span";
 
 const unit = (v: number): number => Math.min(1, Math.max(0, v));
 
@@ -31,7 +32,7 @@ export function rowFade(shown: number, row: number): { inner: number; outer: num
 /**
  * The chevron at an edge of a menu that scrolls (`box`), there only while
  * there is more that way, over the row that fades. Pressed it goes on by what
- * shows; the pointer resting on it goes on a row at a time. The first child
+ * shows; the pointer moved onto it and resting there goes on a row at a time. The first child
  * of what scrolls for `up`, the last for `down`. Not for the keyboard or a
  * screen reader, which have every row.
  */
@@ -62,7 +63,7 @@ export function MenuMore({ way, box }: { way: "up" | "down"; box: RefObject<HTML
         break;
       }
       const fade = rowFade(shown, row.current);
-      for (const [name, value] of Object.entries({ inner: `${fade.inner}px`, outer: `${fade.outer}px`, near: `${100 - fade.near * 100}%`, far: `${100 - fade.far * 100}%` })) sign.style.setProperty(`--${name}`, value);
+      for (const [name, value] of Object.entries({ inner: `${fade.inner}px`, reach: `${fade.outer < STRIP ? fade.inner : STRIP}px`, outer: `${fade.outer}px`, near: `${100 - fade.near * 100}%`, far: `${100 - fade.far * 100}%` })) sign.style.setProperty(`--${name}`, value);
     };
     mark();
     el.addEventListener("scroll", mark, { passive: true });
@@ -73,13 +74,16 @@ export function MenuMore({ way, box }: { way: "up" | "down"; box: RefObject<HTML
       sizes?.disconnect();
     };
   });
-  const stop = (): void => window.clearTimeout(going.current);
+  const stop = (): void => {
+    window.clearTimeout(going.current);
+    going.current = undefined;
+  };
   useEffect(() => stop, []);
   const go = (by: number, smooth: boolean): void => box.current?.scrollBy({ top: up ? -by : by, behavior: smooth && !motionStill() ? "smooth" : "auto" });
   const rest = (wait: number): void => {
     stop();
     going.current = window.setTimeout(() => {
-      if (at.current?.hidden) return;
+      if (at.current?.hidden) return stop();
       go(row.current, false);
       rest(PACE_MS);
     }, wait);
@@ -97,7 +101,8 @@ export function MenuMore({ way, box }: { way: "up" | "down"; box: RefObject<HTML
           const shows = (box.current?.clientHeight ?? 0) - 2 * STRIP;
           go(Math.max(row.current, (Math.floor(shows / row.current) - 1) * row.current), true);
         }}
-        onPointerEnter={(e) => e.pointerType === "mouse" && rest(REST_MS)}
+        // Not for one that comes under a still pointer: the menu would run to its end by itself.
+        onPointerMove={(e) => e.pointerType === "mouse" && going.current === undefined && pointerMoved() && rest(REST_MS)}
         onPointerLeave={stop}
       >
         {up ? <ChevronUp size={12} title="" /> : <ChevronDown size={12} title="" />}
