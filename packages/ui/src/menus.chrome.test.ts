@@ -123,6 +123,8 @@ describe.skipIf(!CHROME)("a menu in a real Chrome", () => {
     await open();
     await key("Enter");
     expect(await value("window.picked")).toBe("5");
+    // Gone before the opener is pressed again: one still fading takes the press.
+    for (let i = 0; i < 50 && (await value(`Boolean(${MENU})`)); i++) await pause(50);
     await open();
     for (let i = 0; i < 20; i++) await key("ArrowDown");
     await key("Enter");
