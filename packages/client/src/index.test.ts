@@ -1,7 +1,7 @@
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { KosClient } from "./index.js";
+import { CallerClient, KosClient } from "./index.js";
 
 interface Seen {
   method: string;
@@ -49,6 +49,12 @@ describe("KosClient", () => {
     const c = new KosClient({ baseUrl, token: "t0k" });
     await c.health();
     expect(seen[0]).toMatchObject({ method: "GET", url: "/api/health", auth: "Bearer t0k" });
+  });
+
+  it("asks as a caller at one slash, whatever its address or the one that proved itself ends in", async () => {
+    await new CallerClient({ baseUrl, token: "kosc_t" }).recall();
+    await new CallerClient({ baseUrl: "http://kos.invalid", token: "kosc_t", prove: async () => baseUrl }).recall();
+    expect(seen.map((r) => r.url)).toEqual(["/api/caller/memory", "/api/caller/memory"]);
   });
 
   it("asks a project in its own conversation", async () => {
