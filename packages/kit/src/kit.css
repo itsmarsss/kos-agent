@@ -1214,8 +1214,8 @@ p.list-loading { padding: 4px 0; }
 
 /* —— the one toast (Toast.tsx) ——
    Bottom right at a desk, lifted over the composer by --toast-lift (the host
-   measures it), newest nearest the corner; full width under the top bar on a
-   phone, newest at the top, clear of the composer and the keyboard. Each on
+   measures it), newest nearest the corner; full width on a phone, 8 under the
+   head and its rows of controls (--toast-top, measured too), newest at the top, clear of the composer and the keyboard. Each on
    the panel with a line-strong border and the floating shadow; its variant
    only as an accent: the edge at its left and its mark. */
 .kos-toasts {
@@ -1275,8 +1275,8 @@ p.list-loading { padding: 4px 0; }
 .kos-toast-close.icon-btn--bare:hover:not(:disabled) { background: var(--panel-2); }
 @media (max-width: 40rem) {
   .kos-toasts {
-    /* Under the bar at the top, whichever it is: the phone's own, or the page's bar in its place (--top-bar-h). */
-    top: calc(var(--top-bar-h, var(--phonebar-h, 0px)) + 0.5rem + env(safe-area-inset-top, 0px));
+    --toast-at: calc(max(var(--toast-top, 0px), env(safe-area-inset-top, 0px)) + 0.5rem);
+    top: var(--toast-at);
     bottom: auto;
     left: 0.5rem;
     right: 0.5rem;

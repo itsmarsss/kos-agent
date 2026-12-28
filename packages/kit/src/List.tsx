@@ -410,7 +410,7 @@ export interface SubPages {
  */
 export function FilterBar<F extends string>({ pages, chips, toggles, select, tail }: { pages?: SubPages; chips?: ListChoice<F>; toggles?: ListToggles; select?: ReactNode; tail?: ReactNode }): ReactElement {
   return (
-    <div className={`list-filter-bar${pages ? " list-filter-bar--pages" : ""}`}>
+    <div className={`list-filter-bar${pages ? " list-filter-bar--pages" : ""}`} data-heads="">
       {pages && (
         <nav className="list-pages" aria-label={pages.label}>
           {pages.pages.map((p) => (
@@ -455,7 +455,7 @@ export function BulkBar({ count, noun, onClear, children }: { count: number; nou
   // Asked to Select before anything is chosen: what to do, not a count of none.
   const words = count === 0 ? `Choose ${noun.many}` : `${count} ${count === 1 ? noun.one : noun.many} chosen`;
   return (
-    <div className="list-bulk" role="toolbar" aria-label={words}>
+    <div className="list-bulk" data-heads="" role="toolbar" aria-label={words}>
       <span className="list-bulk-count" aria-live="polite">
         {words}
       </span>

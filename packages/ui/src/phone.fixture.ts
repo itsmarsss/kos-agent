@@ -23,7 +23,7 @@ const ENTRY = `
 import { createElement as h } from "react";
 import { createRoot } from "react-dom/client";
 import { LazyMotion, domMax } from "motion/react";
-import { Row } from "@kos/kit";
+import { clearToasts, Row, toast } from "@kos/kit";
 import { App } from "./App.js";
 import kitCss from "@kos/kit/kit.css";
 import barsCss from "@kos/kit/scrollbars.css";
@@ -45,6 +45,7 @@ window.fetch = async (input, init) => {
   const body = key in answers ? answers[key] : url.pathname in byPath ? byPath[url.pathname] : {};
   return new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
 };
+Object.assign(window, { toast, clearToasts });
 window.EventSource = class { close() {} addEventListener() {} };
 window.WebSocket = class { close() {} addEventListener() {} send() {} };
 createRoot(document.getElementById("root")).render(h(LazyMotion, { features: domMax, strict: true }, h(App)));
@@ -68,6 +69,9 @@ export const page = chromePage({
   args: ["--window-size=500,900", "--hide-scrollbars"],
 });
 const { raw } = page;
+
+/** Every page of the dashboard, by its address. */
+export const PAGES = ["/chats/primary%3Aowner", "/chats", "/projects", "/project/bakery", "/settings", "/settings/general", "/settings/memory", "/settings/security", "/settings/models", "/files", "/memory", "/runs", "/schedule", "/builds", "/inbox", "/artifacts", "/blobs", "/blobs/recap", "/home", "/calendar", "/usage", "/secrets"];
 
 /** The dashboard opened anew at a route. */
 export const go = (route: string, query = ""): Promise<unknown> => raw("Page.navigate", { url: `${page.base()}/?n=${Math.random()}${query}#${route}` });

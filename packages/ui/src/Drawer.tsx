@@ -1,5 +1,5 @@
 import { useRef, type ReactElement, type ReactNode } from "react";
-import { AnimatePresence, m } from "motion/react";
+import { AnimatePresence, m, useIsPresent, type HTMLMotionProps } from "motion/react";
 
 import { ease, float, fromFoot, SheetHead, spring, useFocusTrap, useSheetDrag, useSheetMode } from "@kos/kit";
 
@@ -7,6 +7,11 @@ import { useBackCloses } from "./backcloses.js";
 
 /** The dim over the page: a fade in and out, on its own layer. */
 const DIM = { hidden: { opacity: 0 }, show: { opacity: 1 } };
+
+/** What a sheet stands in, marked while it is on its way out: on a phone it takes no tap then, and the toasts are the page's again. */
+function Layer(props: HTMLMotionProps<"div">): ReactElement {
+  return <m.div {...props} data-leaving={useIsPresent() ? undefined : ""} />;
+}
 
 /**
  * A panel that slides in from the right.
@@ -67,7 +72,7 @@ export function Drawer({
     <AnimatePresence>
       {open && (
         /* The frame holds the dim and the sheet side by side: a pull fades the dim alone, never the sheet over it. */
-        <m.div className="drawer-backdrop" initial="hidden" animate="show" exit="hidden" onClick={onClose}>
+        <Layer className="drawer-backdrop" initial="hidden" animate="show" exit="hidden" onClick={onClose}>
           <m.div ref={dim} className="drawer-dim" aria-hidden="true" variants={DIM} transition={ease} />
           <m.aside
             ref={box}
@@ -89,7 +94,7 @@ export function Drawer({
             </div>
             {footer}
           </m.aside>
-        </m.div>
+        </Layer>
       )}
     </AnimatePresence>
   );

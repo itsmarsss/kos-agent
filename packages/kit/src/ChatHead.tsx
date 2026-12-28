@@ -77,7 +77,7 @@ export function ChatHead({ state, name, seed, face, lead, who, chats, onWaiting,
     title.current?.focus({ preventScroll: true });
   };
   return (
-    <header className="chat-head">
+    <header className="chat-head" data-heads="">
       {lead}
       <div ref={whole} className="chat-head-who" {...(held ? { ...held.menu.area, "data-hold-id": held.id, "data-hold-under": "" } : {})}>
         {opens && <button ref={chats.ref} type="button" className="chat-head-open" aria-label={`Chats, ${under}`} aria-expanded={chats.open} onClick={chats.toggle} />}

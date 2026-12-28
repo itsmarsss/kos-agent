@@ -14,7 +14,7 @@ export function WeekStrip({ at, today, busy, onPick }: { at: Day; today: Day; bu
   const first = weekStart(at);
   const days = Array.from({ length: 7 }, (_, i) => addDays(first, i));
   return (
-    <div className="cal-week-strip" role="group" aria-label={`Week of ${dayWords(first, "long")}`}>
+    <div className="cal-week-strip" data-heads="" role="group" aria-label={`Week of ${dayWords(first, "long")}`}>
       {days.map((day) => (
         <button
           key={day}

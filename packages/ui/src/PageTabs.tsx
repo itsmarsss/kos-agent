@@ -39,7 +39,7 @@ export function PageTabs({
   }, [current, navRef, listRef]);
   if (!onChoose) {
     return (
-      <nav className="page-tabs" aria-label={label} ref={navRef}>
+      <nav className="page-tabs" data-heads="" aria-label={label} ref={navRef}>
         {tabs.map((t) => (
           <a
             key={t.id}
@@ -63,6 +63,7 @@ export function PageTabs({
   return (
     <div
       className="page-tabs"
+      data-heads=""
       role="tablist"
       aria-label={label}
       ref={listRef}

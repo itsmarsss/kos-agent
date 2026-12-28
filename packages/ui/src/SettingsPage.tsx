@@ -234,7 +234,7 @@ function SettingsShell({ data, error, stale = false, failed = false, onRetry, ta
 
       {/* The phone's list of tabs, the page itself until one is opened. */}
       <div className="set-index">
-        <div className="set-search">{search}</div>
+        <div className="set-search" data-heads="">{search}</div>
         {searching ? (
           <div className="set-index-found">{results}</div>
         ) : (

@@ -211,7 +211,7 @@ export function Sidebar({
 
   return (
     <>
-      <header className="phonebar">
+      <header className="phonebar" data-heads="">
         <PhoneMenuButton inboxCount={inboxCount} open={open} onOpen={() => setOpen(true)} />
         <a className="brand" href={hrefFor({ name: "home" })} title="Overview">
           <Face seed={KOS_SEED} look={faceLookOf(kos)} size={20} mood={kosMood} label="" />

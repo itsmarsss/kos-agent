@@ -654,6 +654,9 @@ body:has(.modal-wrap, .pal-wrap, .preview-wrap) .kos-toasts {
   }
   /* Over the strip of dimmed page a drawer's sheet leaves at the top, whatever bar is under it. */
   body:has(.drawer.kos-sheet) .kos-toasts { top: calc(0.5rem + env(safe-area-inset-top, 0px)); }
+  /* As the sheet goes, the head under it is a finger's again, and the toasts are back under that. */
+  body:has(.drawer-backdrop[data-leaving]):not(:has(.drawer-backdrop:not([data-leaving]))) .kos-toasts { top: var(--toast-at); }
+  .drawer-backdrop[data-leaving] { pointer-events: none; }
 }
 
 /* KOS not there for this tab: a pill held at the top of the page, over it

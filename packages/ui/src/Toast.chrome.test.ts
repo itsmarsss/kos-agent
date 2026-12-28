@@ -50,7 +50,7 @@ function Closing() {
 const SHEETS = {
   none: () => null,
   chat: () => h(Fragment, null,
-    h("header", { className: "phonebar" }, h("span", { className: "brand" }, "KOS")),
+    h("header", { className: "phonebar", "data-heads": "" }, h("span", { className: "brand" }, "KOS")),
     h("div", { className: "composer-box", style: { position: "fixed", left: innerWidth > 860 ? "18rem" : "0.75rem", right: "0.75rem", bottom: "0.75rem", height: "7rem" } },
       h("textarea", { className: "input", "aria-label": "Message" }),
       h("button", { type: "button", className: "btn btn--primary" }, "Send"))),
@@ -305,6 +305,19 @@ describe.skipIf(!CHROME)("the toasts over an open sheet, in a real Chrome", () =
         await value("shut()");
         const m = await measured(".drawer");
         expect([m.right, m.top]).toEqual([corner.right, corner.top]);
+      }, 30_000);
+
+      it.skipIf(w.coarse)("stays clear of a drawer on its way out, which keeps its taps", async () => {
+        await shown("closing");
+        const leaving = await value<{ left: boolean; taps: string; still: boolean }>(`(async () => {
+          const edge = () => Math.round(document.querySelector(".kos-toasts").getBoundingClientRect().right);
+          const before = edge();
+          shut();
+          for (let i = 0; i < 30 && !document.querySelector("[data-leaving]"); i++) await new Promise(requestAnimationFrame);
+          const away = document.querySelector(".drawer-backdrop[data-leaving]");
+          return { left: !!away, taps: away && getComputedStyle(away).pointerEvents, still: edge() === before };
+        })()`);
+        expect(leaving).toEqual({ left: true, taps: "auto", still: true });
       }, 30_000);
 
       const SHEETS = [

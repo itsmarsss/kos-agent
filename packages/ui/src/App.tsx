@@ -811,12 +811,11 @@ export function App(): React.ReactElement {
     const blob = id ? conversations.find((c) => c.id === id)?.blob : undefined;
     if (id && blob) replaceHash(hrefFor({ name: "blobs", blob, id }));
   }, [route, conversations]);
-  /** An empty project, from the Projects page or the Chats rail; it opens once made. */
-  const createProject = async ({ name, type }: { name: string; type: string }): Promise<void> => {
+  /** An empty project, from the Projects page or the Chats rail. */
+  const createProject = async ({ name, type }: { name: string; type: string }): Promise<{ name: string; slug: string }> => {
     const made = await api.createProject(name, type);
-    toast.success(`Made ${made.name}`);
     await refresh();
-    go({ name: "project", slug: made.slug });
+    return made;
   };
   /** Delete a project wherever it was asked from; a page that was showing it leaves it. */
   const deleteProject = async (slug: string): Promise<void> => {

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { CHROME } from "./chromepage.js";
-import { go, page, startPhone } from "./phone.fixture.js";
+import { go, page, PAGES, startPhone } from "./phone.fixture.js";
 
 /**
  * The dashboard under a finger on a 390 px phone, in a real Chrome, page by
@@ -52,7 +52,7 @@ const FILES = `async (name, then) => {
 
 /** Each page, and a pane or menu opened on it: [what it is, its address, what is pressed there]. */
 const ROUTES: Array<[string, string, string?]> = [
-  ...["/chats/primary%3Aowner", "/chats", "/projects", "/project/bakery", "/settings", "/settings/general", "/settings/memory", "/settings/security", "/settings/models", "/files", "/memory", "/runs", "/schedule", "/builds", "/inbox", "/artifacts", "/blobs", "/blobs/recap", "/home", "/calendar", "/usage", "/secrets"].map((r): [string, string] => [r, r]),
+  ...PAGES.map((r): [string, string] => [r, r]),
   ["a project's chat", "/project/bakery/project%3Abakery"],
   // Scrolled to its foot, so its files are whole: a sheet at rest cuts the row at its edge, as any scroller does.
   ["a project's panel, a sheet", "/project/bakery/project%3Abakery", `(async () => { document.querySelector(".chats-panel-toggle")?.click(); await window.__pass(900); const p = document.querySelector(".project-panel"); p.scrollTop = p.scrollHeight; })()`],

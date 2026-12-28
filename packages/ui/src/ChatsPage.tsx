@@ -30,7 +30,7 @@ import { byAttention, groupChats, isBusy, placeOf, projectSummary } from "./chat
 import { AgentPanel, type BlobControls } from "./AgentPanel.js";
 import { ConfirmButton } from "./kit.js";
 import { Gutter } from "./Gutter.js";
-import { NewProjectDialog } from "./NewProjectDialog.js";
+import { NewProjectDialog, type NewProjectDialogProps } from "./NewProjectDialog.js";
 import { railRowKeys, railSearchKeys } from "./railkeys.js";
 import { ProjectMark } from "./ProjectMark.js";
 import { ProjectPanel } from "./ProjectPanel.js";
@@ -171,7 +171,7 @@ export interface ChatsPageProps {
   /** A project row opens the project's workspace; its chat is one action from there. */
   onOpenProject: (slug: string) => void;
   /** An empty project from the rail's +, the same dialog the Projects page has. */
-  onCreateProject?: (input: { name: string; type: string }) => Promise<void>;
+  onCreateProject?: NewProjectDialogProps["onCreate"];
   /** Delete a project from its row's menu; two presses, like deleting a chat. */
   onDeleteProject?: (slug: string) => Promise<void>;
   /**
@@ -2163,7 +2163,7 @@ export function ChatsPage({
          and nothing from outside it. Back is the way out. */
       <aside className="chats-list chats-list--project" aria-label="Chats in this project" onKeyDown={railRowKeys} {...heldChat.area}>
         {live && heldChat.menu}
-        <div className="chats-list-head">
+        <div className="chats-list-head" data-heads="">
           <SearchField className="chats-find" noun="chats" value={query} onChange={setQuery} onKeyDown={railSearchKeys} />
         </div>
         <div className="chats-pinned">
@@ -2229,7 +2229,7 @@ export function ChatsPage({
         {live && heldChat.menu}
         {/* On a phone the list is the page, under any chat opened over it: it has the page's bar, and the menu in it; the sheet's copy has neither. */}
         {narrow && !inSheet && <PageBar className="chats-rail-bar" title="Chats" />}
-        <div className="chats-list-head chats-list-head--root">
+        <div className="chats-list-head chats-list-head--root" data-heads="">
           <SearchField className="chats-find" noun={showArchived ? "archived chats" : "chats"} value={query} onChange={setQuery} onKeyDown={railSearchKeys} />
           {/* New chat opens the landing, where you choose a chat, a project,
               or hand it to KOS, rather than dropping into an empty thread.
