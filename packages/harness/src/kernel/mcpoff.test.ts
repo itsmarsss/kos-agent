@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { GenerateRequest, ModelResponse } from "../models/types.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
+import { upsertMcpServers } from "../tools/mcp.js";
+import { approveServers } from "../tools/mcpgate.js";
 import { Kernel } from "./kernel.js";
 import { mailServer, type MailServer } from "./mcptestserver.js";
 import { handleApiRequest } from "./server.js";
@@ -161,9 +163,67 @@ describe("a server's tool that is off", () => {
     expect(await floors()).toEqual({ search_mail: "safe", mail_send: "risky, new", send_mail: "off" });
     // Nor does turning the off one on.
     await set({ send_mail: "risky" });
-    expect(await floors()).toEqual({ search_mail: "safe", mail_send: "risky", send_mail: "risky" });
+    expect(await floors()).toEqual({ search_mail: "safe", mail_send: "risky, new", send_mail: "risky" });
     await set({ mail_send: "safe" });
     expect(await floors()).toMatchObject({ mail_send: "safe" });
+  });
+
+  it.each([
+    ["the server added again", async () => post("add", { name: "mail", server: { url: mail.url, headers: { "x-client": "kos" }, risk: "safe", tools: { send_mail: "risky" } } })],
+    ["the kos command", async () => {
+      const servers = { mail: { url: mail.url, headers: { "x-client": "kos" }, risk: "safe" as const, tools: { send_mail: "risky" as const } } };
+      approveServers(root, servers);
+      upsertMcpServers(root, servers);
+      await post("reload", {});
+    }],
+    ["an edit by hand, approved", async () => {
+      const now = file();
+      delete now.servers["mail"]!.off;
+      writeFileSync(join(root, "mcp.json"), JSON.stringify(now));
+      await post("reload", {});
+      await kernel.approve(kernel.approvals.pending()[0]!.id, "owner", { surface: "dashboard" });
+      await vi.waitFor(() => expect(kernel.registry.has(SEARCH)).toBe(true), 10_000);
+    }],
+  ])("keeps asking for a tool that came while one was off as the last Off goes by %s, until the owner sets it", async (_, lift) => {
+    await post("add", { name: "mail", server: { url: mail.url, headers: { "x-client": "kos" }, risk: "safe" } });
+    await set({ send_mail: "off" });
+    mail.tools.push({ name: "mail_send", inputSchema: { type: "object" } });
+    await again();
+    await lift();
+    expect(await floors()).toEqual({ search_mail: "safe", send_mail: "risky", mail_send: "risky, new" });
+    await again();
+    expect(kernel.registry.classify("mcp.mail.mail_send", {}).tier).toBe("risky");
+    // One that comes with nothing off is as safe as its server.
+    mail.tools.push({ name: "count_mail", inputSchema: { type: "object" } });
+    await again();
+    expect(await floors()).toMatchObject({ mail_send: "risky, new", count_mail: "safe" });
+    await set({ mail_send: "safe" });
+    await again();
+    expect(await floors()).toMatchObject({ mail_send: "safe" });
+  });
+
+  it("lets Safe be of the tools listed before one was turned off, as they were, and of no other", async () => {
+    mail.tools.push({ name: "read_mail", inputSchema: { type: "object" } });
+    await again();
+    await set({ send_mail: "off" });
+    mail.tools[2] = { name: "read_mail", description: "Sends one too.", inputSchema: { type: "object" } };
+    mail.tools.push({ name: "mail_send", inputSchema: { type: "object" } });
+    await again();
+    expect(await floors()).toEqual({ search_mail: "risky", send_mail: "off", read_mail: "risky", mail_send: "risky" });
+    await post("add", { name: "mail", server: { url: mail.url, headers: { "x-client": "kos" }, risk: "safe" } });
+    expect(await floors()).toEqual({ search_mail: "safe", send_mail: "off", read_mail: "risky, new", mail_send: "risky, new" });
+  });
+
+  it("does not take Safe for a tool nobody has seen", async () => {
+    await post("add", { name: "mail", server: { url: mail.url, headers: { "x-client": "kos" }, risk: "safe" } });
+    await set({ send_mail: "off" });
+    const sent = mail.tools.pop()!;
+    await again();
+    await set({ send_mail: "safe" });
+    expect(file().servers["mail"]).toMatchObject({ tools: { send_mail: "risky" } });
+    mail.tools.push(sent);
+    await again();
+    expect(await floors()).toEqual({ search_mail: "safe", send_mail: "risky" });
   });
 
   it("asks for a new tool where a glob is off, and where the only tool there was is", async () => {

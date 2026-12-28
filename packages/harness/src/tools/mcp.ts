@@ -316,7 +316,7 @@ export function withFloors(server: McpServerConfig, floors: NonNullable<McpServe
 export const offUnlisted = (server: McpServerConfig, listed: readonly string[]): string[] => offIn(server).filter((entry) => !entry.includes("*") && !listed.some((tool) => offCovers(entry, tool)));
 
 /** Whether any tool of the entry is off. */
-export const hasOff = (server: McpServerConfig): boolean => offIn(server).length > 0;
+const hasOff = (server: McpServerConfig): boolean => offIn(server).length > 0;
 
 /** Entries added over those there: the off tools of an entry they replace stay off, but for those the new one names. */
 export function keepingOff(given: McpConfig["servers"], were: McpConfig["servers"]): McpConfig["servers"] {
@@ -540,8 +540,8 @@ export interface McpOffer {
 /**
  * `tools`: as registered (`mcp.mail.send`); `offers`: as the server names
  * them, which its floors go by; `changed`: its safe tools that are not as
- * they were marked, so they ask; `fresh`: those that came since a tool of it
- * was turned off, which ask until the owner says otherwise; `error`: why it is not connected, in a few
+ * they were marked, so they ask; `fresh`: those that came while a tool of it
+ * was off, which ask until the owner sets them; `error`: why it is not connected, in a few
  * words; `retryAt`: when it is tried again by itself;
  * `note`: what its last start set aside.
  */
@@ -552,8 +552,6 @@ export interface McpModule extends KosModule {
   /** The live set brought in line with the config; `again` names those to start over though their entries stand (a tool marked again). */
   reload(again?: readonly string[]): Promise<McpStatus>;
   status(): McpStatus;
-  /** The owner's word that these tools of a server are safe, each as they saw it (`saw`, its hash), else as it was last listed, up or not. */
-  mark(server: string, tools: readonly string[], saw?: Readonly<Record<string, string>>): void;
   /** No server is connecting, and the vault their tokens are in is not locked; a minute at most. */
   ready(): Promise<void>;
   /** The servers that are wanted and have no tools here, as they never were up: by name, and whether for the vault. KOS's own are not among them. */
@@ -732,9 +730,8 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
       status[name] = { connected: true, tools: offers.map((t) => t.name), offers };
       return;
     }
-    const safe = link.tools.filter((t) => floorFor(server, t.name) === "safe");
     // Where a tool is off, one that is new may be it by another name: it asks.
-    const { changed, fresh } = (server.module ? undefined : options.gate?.askingTools(name, safe, hasOff(server))) ?? { changed: [], fresh: [] };
+    const { changed, fresh } = (server.module ? undefined : options.gate?.askingTools(name, link.tools, (tool) => floorFor(server, tool) === "safe", hasOff(server))) ?? { changed: [], fresh: [] };
     const asking = [...changed, ...fresh];
     options.turnedOff?.(link.tools.filter((t) => floorFor(server, t.name) === "off").map((t) => mcpToolName(name, t.name)));
     const offered = JSON.stringify([link.tools.map((t) => [t.name, toolHash(t)]), asking]);
@@ -927,12 +924,6 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
         const names = [...(status[name]?.offers ?? []).map((t) => t.name), ...Object.keys(server.tools ?? {}).filter((own) => !own.includes("*"))].filter((own) => mcpToolName(name, own) === tool);
         return (names.length ? names : [tool.slice(at.length)]).some((own) => floorFor(server, own) === "off");
       }),
-    mark: (server, tools, saw) => {
-      const seen = named(saw);
-      const listed = new Map(status[server]?.offers?.map((t) => [t.name, t.is]));
-      const as = tools.map((tool) => [tool, seen[tool] ?? listed.get(tool)]).filter((t): t is [string, string] => t[1] !== undefined);
-      options.gate?.markTools(server, Object.fromEntries(as));
-    },
     call: async (server, tool, args) => {
       const slot = slots.get(server);
       if (!slot) throw new Error(`${server} is not connected`);
