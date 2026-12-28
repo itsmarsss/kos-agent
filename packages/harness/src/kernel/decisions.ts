@@ -140,6 +140,8 @@ export interface DecisionResult {
   /** Refused because the ask had lapsed: it is lapsed now, and nothing ran. */
   lapsed?: true;
   resumeError?: string;
+  /** The chat's other asks still waiting, by id: it carries on once they are decided. */
+  waiting?: number[];
 }
 
 export interface DecisionsDeps {
@@ -158,6 +160,8 @@ export interface DecisionsDeps {
     lapse: (id: number, via: LapseVia) => PendingAction | undefined;
     /** Takes back a yes whose call never ran, its chat deleted since. */
     lapseUnrun?: (id: number) => unknown;
+    /** Notes that a yes was refused before its call ran. */
+    markUnrun?: (id: number) => void;
     /** A yes that may only create: the write refuses a file that is there (a key's yes). */
     markCreateOnly?: (id: number) => void;
     /** Everything still waiting, so a decision can see its siblings. */
@@ -207,6 +211,8 @@ export interface DecisionsDeps {
   inConversation: <T>(conversationId: string | null, work: () => Promise<T>) => Promise<T>;
   /** Something a tool did that the kernel must notice, e.g. a schedule changed. */
   onToolRan: (tool: string) => void;
+  /** An outcome was held until the chat's other asks are decided: what its calls came to has changed, and no turn says so. */
+  onHeld?: (conversationId: string) => void;
   /** Carry a held turn on, with all it had read; `unattended` when nobody started the turn that asked (a schedule's run), so it is resumed as that run. `job` is the held action's own job, when a schedule's run asked: the only way a carried-on turn is that job's run. */
   handleMessage: (text: string, opts: { sessionId: string; userId: string; origin: "system"; unattended?: boolean; taint: Taint; job?: number }) => Promise<{ reply: string }>;
   /**
@@ -317,6 +323,7 @@ export class Decisions {
     held.lines.push(outcome);
     held.taint.join(taint);
     this.held.set(sessionId, held);
+    this.deps.onHeld?.(sessionId);
   }
 
   /** The resume, with every outcome held for this conversation and this one, its turn tainted by what they all read. */
@@ -476,6 +483,7 @@ export class Decisions {
             ),
           ),
         )));
+      let began = false;
       const inTurn = (work: () => Promise<ToolExecution | undefined>): Promise<ToolExecution | undefined> => d.registry.inTurn?.(action.tool, stored, work) ?? work();
       const ran = "refused" in placed
         ? { content: placed.refused, isError: true }
@@ -495,6 +503,7 @@ export class Decisions {
               const ran = createOnly ? { ...placed.input, createOnly: true } : placed.input;
               const settle = d.watch?.(action, ran, taint);
               return await approvedAs.run({ id, by, call: callKey(action.tool, ran), askedOrder: askOrder(id, action.againOf ?? undefined) }, async () => {
+                began = true;
                 const out = await d.registry.execute(action.tool, ran);
                 settle?.({ ...out, content: d.secrets.scrub(out.content) });
                 return out;
@@ -504,6 +513,7 @@ export class Decisions {
             }
           }));
       if (!ran) return undefined;
+      if (!began) d.approvals.markUnrun?.(id);
       // What it answered is scrubbed before the audit and the resumed turn read it.
       const r = { ...ran, content: d.secrets.scrub(ran.content) };
       const kept = d.registry.audited?.(action.tool, stored, r) ?? { args: stored, result: r.content };
@@ -522,7 +532,7 @@ export class Decisions {
     const waiting = this.siblingsWaiting(action.conversationId, id);
     if (waiting.length > 0) {
       this.hold(sessionId, outcome, taint);
-      return done({ ok: true, message: `${result.content} ${this.stillWaiting(waiting)}`, isError: result.isError });
+      return done({ ok: true, message: `${result.content} ${this.stillWaiting(waiting)}`, isError: result.isError, waiting });
     }
     let reply: string | undefined;
     let stuck: string | undefined;
@@ -553,7 +563,7 @@ export class Decisions {
     const waiting = this.siblingsWaiting(denied.conversationId, id);
     if (waiting.length > 0) {
       this.hold(sessionId, outcome, taint);
-      return { ok: true, message: `Denied @approval:${id}. ${this.stillWaiting(waiting)}` };
+      return { ok: true, message: `Denied @approval:${id}. ${this.stillWaiting(waiting)}`, waiting };
     }
     let reply: string | undefined;
     let stuck: string | undefined;

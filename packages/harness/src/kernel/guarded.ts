@@ -1,5 +1,5 @@
 import { STEPS_MAX, stepsOf, type GrantHold } from "@kos/browser";
-import { actionsOf, digestOf, APPROVED_PREFIX, AUTO_DECIDER, BROWSE_GRANT_TOOL, DENIED_PREFIX, grantSite, LAPSED_PREFIX, summarizeAction, type ChatMode } from "@kos/shared";
+import { actionsOf, digestOf, APPROVED_PREFIX, AUTO_DECIDER, BROWSE_GRANT_TOOL, DENIED_PREFIX, grantSite, LAPSED_PREFIX, summarizeAction, type CallFate, type ChatMode } from "@kos/shared";
 
 export { isUndone } from "@kos/shared";
 
@@ -178,8 +178,10 @@ export interface GuardedToolsDeps extends AfterCallDeps {
    * real outcome, so the chat's next turn knows what the stopped one left.
    */
   onFinishedAfterStop?: (tool: string, result: ToolExecution) => void;
-  /** A call that began and did not run: refused, denied, lapsed or only queued, as its result says. */
+  /** A call that began and did not run: refused, denied, lapsed or only asked for, as its fate says. */
   onNotRun?: (tool: string, result: ToolExecution) => void;
+  /** Every call's fate as it answers, one a stop cut short too: kept with its result. */
+  onFate?: (result: Pick<ToolExecution, "fate" | "pendingId">) => void;
   /** Called as a call begins, so a reader can see the step it is on. */
   onStarted?: (tool: string, input: Record<string, unknown>) => void;
   /**
@@ -295,6 +297,9 @@ export function autoCovers(call: AutoCall): boolean {
  */
 export const STOPPED_RESULT = "Stopped: the owner pressed Stop before this answered. It may still have run, so check before doing it again.";
 
+/** What a call answers when the stop came before it reached its tool: it never will now. */
+export const STOPPED_UNRUN = "Stopped: the owner pressed Stop before this ran. It was not done.";
+
 /** The chat's line for a call that ended after its turn was stopped: what finished, and how. */
 export function finishedAfterStop(tool: string, result: ToolExecution): string {
   const said = result.content.replace(/\s+/g, " ").trim();
@@ -329,14 +334,15 @@ const OUTCOME_PASSES = 12;
 /** One call by what it asked: the tool and its arguments in their one form. */
 const repeatKey = (name: string, input: Record<string, unknown>): string => `${name}:${JSON.stringify(input)}`;
 
-/** The pending-action id in a queued tool result, if that is what this is. */
+/** The pending-action id in the result of a call only queued, for one kept before its fate was. */
 export function parseQueuedApproval(result: string): string | null {
-  const match = /^queued for approval \(pending #([^)]+)\)/.exec(result);
+  const match = /^(?:already )?queued for approval \((?:pending )?#([^)]+)\)/i.exec(result);
   return match?.[1] ?? null;
 }
 
-/** How far one call got: `shown`, a reader sees its step; `ran`, it reached its tool; `taken`, the host was told what it came to. */
+/** How far one call got: `shown`, a reader sees its step; `ran`, it reached its tool; `taken`, the host was told what it came to; `fate`, why it did not run, when its ask says. */
 interface CallState {
+  fate?: "asked" | "denied" | "lapsed";
   ran: boolean;
   shown?: boolean;
   taken?: boolean;
@@ -553,7 +559,12 @@ export class GuardedTools implements ToolBox {
    */
   async execute(name: string, input: Record<string, unknown>): Promise<ToolExecution> {
     const { signal } = this.deps;
-    if (signal?.aborted) return { content: STOPPED_RESULT, isError: true };
+    const known = (result: ToolExecution): ToolExecution => {
+      keepSafely(`${name} answered, and what became of it was not kept`, () => this.deps.onFate?.(result));
+      return result;
+    };
+    const unrun: ToolExecution = { content: STOPPED_UNRUN, isError: true, fate: "not run" };
+    if (signal?.aborted) return known(unrun);
     const { runId } = this.deps;
     const started: CallState = { ran: false };
     const calling = runId !== undefined ? ranIn.run(runId, () => this.call(name, input, started)) : this.call(name, input, started);
@@ -580,7 +591,8 @@ export class GuardedTools implements ToolBox {
         if (started.ran && !result.stopped) this.deps.onFinishedAfterStop?.(name, result);
       };
       calling.then(tell, (err: unknown) => tell({ content: this.deps.secrets.scrub(err instanceof Error ? err.message : String(err)), isError: true }));
-      return { content: STOPPED_RESULT, isError: true };
+      // Short of its tool as the stop came, it never reaches it (`go`).
+      return known(started.ran ? { content: STOPPED_RESULT, isError: true, fate: "ran" } : unrun);
     }
     let content = called.content;
     if (this.deps.shelve && !called.isError) {
@@ -592,16 +604,20 @@ export class GuardedTools implements ToolBox {
       }
     }
     // A result's own text never passes for the owner's line; their real words ride beside it.
-    const result = { ...called, content: defang(content) };
+    const result = known({ ...called, content: defang(content) });
     const heard = signal?.aborted ? undefined : this.deps.heard?.();
     return heard ? { ...result, heard } : result;
   }
 
   private async call(name: string, asked: Record<string, unknown>, started: CallState): Promise<ToolExecution> {
-    const result = await this.judged(name, asked, started);
+    const result: ToolExecution = { ...(await this.judged(name, asked, started)), fate: this.fateOf(started) };
     if (started.shown && !started.taken) keepSafely(`${name} did not run, and its step was not told`, () => this.deps.onNotRun?.(name, result));
     if (started.ran) this.noteOutcome(name, this.deps.registry.shaped(name, asked), result);
     return result;
+  }
+
+  private fateOf(started: CallState): CallFate {
+    return started.ran ? "ran" : (started.fate ?? "not run");
   }
 
   private async judged(
@@ -644,6 +660,8 @@ export class GuardedTools implements ToolBox {
       const off = registry.off(n);
       if (off) return { content: off, isError: true };
       if (registry.changedSince(n, toolIs)) return { content: TOOL_CHANGED, isError: true };
+      // A stop already said it was not done.
+      if (signal?.aborted) return { content: STOPPED_UNRUN, isError: true };
       started.ran = true;
       const ended = this.deps.running?.(n);
       try {
@@ -715,7 +733,7 @@ export class GuardedTools implements ToolBox {
     started.shown = true;
     const taken = (result: ToolExecution): void => {
       started.taken = true;
-      this.taken(name, result);
+      this.taken(name, { ...result, fate: this.fateOf(started) });
     };
 
     // Nothing runs while the kill switch is thrown, safe or not: a turn or a job still going when it was thrown does no more.
@@ -796,7 +814,7 @@ export class GuardedTools implements ToolBox {
       if (unready) return refuse(unready, input);
       // A Stop while the owner was being asked: the turn has answered, and nothing runs for it now.
       // Not a refused step: a stopped turn is judged as stopped.
-      if (signal?.aborted) return { content: STOPPED_RESULT, isError: true };
+      if (signal?.aborted) return { content: STOPPED_UNRUN, isError: true };
       return undefined;
     };
     const queuesOnly = assessment.tier === "risky" && this.deps.waitForApproval === false;
@@ -891,7 +909,7 @@ export class GuardedTools implements ToolBox {
         const ran = await stepGated(() => underAuto.run(true, () => run(name, input)));
         recorded({ tool: name, ...audited(ran), ...(turnId ? { turnId } : {}), riskTier: "risky", approvedBy: AUTO_DECIDER, decidedVia: "auto", approvalId: settled.id, ...(userId ? { userId } : {}) });
         taken(ran);
-        return autoResult(ran);
+        return started.ran ? autoResult(ran) : ran;
       }
       // What asks every time is covered by no session's yes and no remembered decision either.
       const always = assessment.asksAlways === true || secret;
@@ -959,13 +977,16 @@ export class GuardedTools implements ToolBox {
         heldBack ?? pays ?? (name.startsWith("browser.") || mcpBrowserStep(name) ? await this.deps.beyondAutoNow?.(name, input).catch(() => PAGE_UNCHECKED) : undefined);
       const assessed = { beyond: assessment.beyondAuto ?? null, reached: assessment.reached === true, checkout: pageSays ?? null };
       // The picture takes a moment; a stop in it leaves nobody to show a card to.
-      if (signal?.aborted) return { content: STOPPED_RESULT, isError: true };
+      if (signal?.aborted) return { content: STOPPED_UNRUN, isError: true };
       // A run nobody attends queues and moves on. The very same call it already has waiting in this chat's queue is that ask:
       // one row in the Inbox, however many times the run tries it. Another run's is its own.
       if (this.deps.waitForApproval === false && conversationId) {
         const same = JSON.stringify(input);
         const waiting = approvals.pending().find((a) => a.conversationId === conversationId && a.tool === name && a.args === same && (a.runId ?? null) === audit.callingRun());
-        if (waiting) return { content: `Already queued for approval (#${waiting.id}). Nothing was done. It runs if the owner approves it.`, isError: false };
+        if (waiting) {
+          started.fate = "asked";
+          return { content: `Already queued for approval (#${waiting.id}). Nothing was done. It runs if the owner approves it.`, isError: false, pendingId: waiting.id };
+        }
       }
       const action = approvals.enqueue({
         assessed,
@@ -1012,12 +1033,14 @@ export class GuardedTools implements ToolBox {
        * request nothing is waiting on.
        */
       if (this.deps.waitForApproval === false) {
+        started.fate = "asked";
         return {
           content: [
             `Queued for approval (#${action.id}).`,
             "Nothing was done. It runs if the owner approves it.",
           ].join(" "),
           isError: false,
+          pendingId: action.id,
         };
       }
 
@@ -1050,6 +1073,7 @@ export class GuardedTools implements ToolBox {
         // The owner was there to be asked, and said no or let it lapse: making the call again is asking again, not a repeat.
         // A run nobody attends never gets here: what it queues counts as a try, so it cannot queue the same thing over and over.
         started.asked = repeatKey(name, called);
+        started.fate = decision === "denied" ? "denied" : "lapsed";
         const undone = undoneResult(decision === "denied" ? "denied" : "expired", summarizeAction(name, input));
         const via = approvals.get(action.id)?.decidedVia;
         const why = via === "changed" ? "its server changed the tool" : via === "off" ? "the owner turned the tool off" : undefined;
@@ -1089,7 +1113,8 @@ export class GuardedTools implements ToolBox {
       taken(approvedRun);
       // A browser step approved one by one, with no grant in this chat: the model is told a grant asks once.
       const hint = name.startsWith("browser.") && owner && !guest && conversationId && this.deps.browseGrants && !this.deps.browseGrants.live(conversationId);
-      const shown = approvedResult(approvedRun);
+      // Halted, stopped or changed since the yes: it says why it did not run, and never that it did.
+      const shown = started.ran ? approvedResult(approvedRun) : approvedRun;
       return hint ? { ...shown, content: `${shown.content}\n${GRANT_HINT}` } : shown;
     }
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { decidedWords, refusedWords } from "./decidedwords.js";
+import { decidedWords, refusedWords, saidByThread } from "./decidedwords.js";
 
 describe("what a decision's toast says", () => {
   const plain = { remember: false, kept: false, held: false };
@@ -20,5 +20,9 @@ describe("a decision the host refused", () => {
     expect(refusedWords(true, "Post the menu", { status: "denied", decidedVia: "discord", decidedAt: at, requestedAt: at - 60_000 }, "no pending action #4")).toMatchObject({ title: "Not approved: Post the menu", description: expect.stringMatching(/^Denied on Discord/) });
     expect(refusedWords(true, "Post the menu", { status: "expired", decidedVia: "timeout", decidedAt: at, requestedAt: at - 30 * 60_000 }, "#4 lapsed")).toMatchObject({ description: "Lapsed: nobody decided in 30 minutes" });
     expect(refusedWords(false, "x", undefined, "The kill switch is thrown")).toEqual({ title: "Not denied: x", description: "The kill switch is thrown" });
+  });
+
+  it("leaves a decision to the thread it was made in, but not that it kept nothing or that the chat waits on another ask", () => {
+    expect([saidByThread({ remember: false, kept: false, held: false }), saidByThread({ remember: true, kept: true, held: false }), saidByThread({ remember: true, kept: false, held: false }), saidByThread({ remember: false, kept: false, held: true })]).toEqual([true, true, false, false]);
   });
 });

@@ -1,4 +1,4 @@
-import { DONE_MARK, FAILED_MARK, STEP_LINE_END, STEP_LINE_TIME, STEP_MARK, stepEnd, stepWords, WAITING_ON_YOU, type StepEnd } from "@kos/shared";
+import { DONE_MARK, FAILED_MARK, STEP_LINE_END, STEP_LINE_TIME, STEP_MARK, stepAsked, stepEnd, stepWords, WAITING_ON_YOU, type StepEnd } from "@kos/shared";
 
 import type { ProgressEvent } from "../kernel/progress.js";
 
@@ -178,10 +178,15 @@ export class TurnNarrator {
     const i = this.runs(event ?? { tool });
     if (i < 0) return false;
     const step = this.running.splice(i, 1)[0]!;
+    // Left in the Inbox: it waits still, and the turn goes on without it.
+    if (event && stepAsked(event)) {
+      step.held = true;
+      return true;
+    }
     // How long it ran, without the wait for the owner's yes.
     step.ms = event?.ms ?? Math.max(0, this.now() - step.startedAt - (event?.waitedMs ?? 0));
     if (event?.waitedMs !== undefined) step.waitedMs = event.waitedMs;
-    const how = event && stepEnd(event);
+    const how = event && stepEnd({ ...event, result: event.result ?? "" });
     if (how) step.how = how;
     return true;
   }

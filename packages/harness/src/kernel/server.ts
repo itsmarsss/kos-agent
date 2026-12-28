@@ -66,7 +66,6 @@ import { LIVE_SETTINGS_KEY, parseLiveSettings } from "./liveturn.js";
 import { historyEvents, type ChatEvent } from "./transcript.js";
 import { printOf } from "./sent.js";
 import { kernelSources, SEARCH_LIMIT, searchAll } from "./search.js";
-import { isUndone } from "./guarded.js";
 import { defaultFilesDeps, handleFilesRoute } from "./filesroutes.js";
 import { canReveal, hostOpener, reveal, type Opener } from "./reveal.js";
 import { hostFacts } from "./hostfacts.js";
@@ -3595,7 +3594,7 @@ export async function handleApiRequest(
     return ok({
       id,
       messages: transcriptOf(kernel, id),
-      events: withFrames(withKeptPaths(kernel, id, events), kernel.frames.listFor(id)),
+      events: withFrames(kernel.withAsks(id, withKeptPaths(kernel, id, events)), kernel.frames.listFor(id)),
       earlier,
       ownerAbove,
       // Sent but not yet run. Shown after the transcript because that is where
@@ -4603,7 +4602,7 @@ export function withFrames(events: ChatEvent[], frames: { id: number; toolUseId:
     if (e.kind !== "tool") return e;
     if (e.toolUseId && byId.has(e.toolUseId)) return { ...e, frameId: byId.get(e.toolUseId)! };
     if (!browserStep(e.name)) return e;
-    if (e.pendingId || (e.result && (isUndone(e.result) || e.result.startsWith("Queued for approval")))) return e;
+    if (e.pendingId || (e.outcome !== undefined && e.outcome !== "approved")) return e;
     const frame = unkeyed[next];
     if (!frame) return e;
     next++;

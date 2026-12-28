@@ -271,8 +271,11 @@ describe("a turn's chip", () => {
     const at = (over: object): Live => ({ ...base, steps: [tool({ summary: "Read notes" }), tool(over)] });
     const { rerender } = render(<LiveTurn live={at({ done: false, held: true })} />);
     expect(screen.getByRole("button", { name: "1 step" })).toBeTruthy();
-    rerender(<LiveTurn live={at({ result: "The owner denied this: Run the checks. It was not done." })} />);
+    rerender(<LiveTurn live={at({ result: "x", outcome: "denied" })} />);
     expect(screen.getByRole("button", { name: "2 steps, 1 denied" }).hasAttribute("data-lit")).toBe(false);
+    // Left in the Inbox, it is still only asked for.
+    rerender(<LiveTurn live={at({ result: "x", pendingId: "4" })} />);
+    expect(screen.getByRole("button", { name: "1 step" })).toBeTruthy();
   });
 
   it("holds what KOS thought between its steps, stays open as the turn ends, and as its kept copy takes its place", () => {

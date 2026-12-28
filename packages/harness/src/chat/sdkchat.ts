@@ -860,6 +860,8 @@ async function runQueries(options: SdkChatOptions): Promise<SdkChatResult> {
 
     if (options.signal?.aborted) {
       stopped = true;
+      // The guard answers each call at the stop, saying whether it had run: those answers land first.
+      await new Promise((resolve) => setImmediate(resolve));
       // No result came in the moment allowed: what the stream showed is what is known, its cost not among it.
       if (!accounted) {
         unpriced = true;

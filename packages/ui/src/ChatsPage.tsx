@@ -98,7 +98,7 @@ import {
 import { LiveFoot, LiveTurn } from "./LiveTurn.js";
 import { ActivityDot, buildDot, QueuedMark } from "./StatusDot.js";
 import { Signed } from "./signed.js";
-import { isTurnItem, stretchesOf, TurnSteps, type TurnItem } from "./TurnSteps.js";
+import { isTurnItem, stretchesOf, TurnSteps } from "./TurnSteps.js";
 import { ChatConfig } from "./ChatConfig.js";
 import { Modal } from "./Modal.js";
 import { HandoffForm } from "./HandoffForm.js";
@@ -150,7 +150,6 @@ export interface ChatsPageProps {
   /** The landing was asked for (New chat): on a phone it takes the list's place, as an open chat does. */
   composing?: boolean;
   /** Pending-action ids still awaiting a decision. */
-  pendingApprovals: Set<string>;
   /**
    * Every action waiting on the owner, so this chat can show the ones that
    * belong to it but are not in its transcript: a build's own requests come
@@ -409,7 +408,6 @@ export function ChatsPage({
   activeId,
   loading = false,
   composing = false,
-  pendingApprovals,
   approvals,
   deciding,
   agents,
@@ -870,8 +868,6 @@ export function ChatsPage({
     });
   }
   const stretches = stretchesOf(visible, activeId ?? "", cut.ownerAbove);
-  /** A call whose ask is still open here: held, and not yet a step. */
-  const stepHeld = (e: TurnItem): TurnItem => (e.kind === "tool" && e.outcome === undefined && e.pendingId !== undefined && pendingApprovals.has(e.pendingId) ? { ...e, held: true } : e);
   /** The owner's words a running turn is for, said somewhere else and not yet in the transcript. */
   const liveSaid = live?.said && !visible.some((e) => e.kind === "message" && e.role !== "kos" && (live.mid !== undefined && e.mid !== undefined ? e.mid === live.mid : e.text === live.said)) ? live.said : undefined;
   /** Those words are KOS's own (a repair it asked of itself): drawn as its note, never as the owner's. */
@@ -2963,7 +2959,7 @@ export function ChatsPage({
                         {mark && <TimeLine mark={mark} />}
                         {stretch ? (
                           // Read before the live view has the turn's steps, the newest of them are at work.
-                          <TurnSteps items={stretch.items.map(stepHeld)} place={stretch.place} runs={running && !liveHasSteps && i + stretch.items.length === visible.length} />
+                          <TurnSteps items={stretch.items} place={stretch.place} runs={running && !liveHasSteps && i + stretch.items.length === visible.length} />
                         ) : (
                           !isTurnItem(e) && renderEvent(e, i, turn, before, reached(e) && at - cut.earlier === foundAt)
                         )}

@@ -696,7 +696,10 @@ events, but reads no page ([computer.md](computer.md), the chat window).
 A message's `role` is `you`, `kos`, `note`, or `steps` with `steps [{
 summary, end?, failed?, ms?, frame? }]`. `at` is when a `you`, `kos` or `note` line was
 written to the chat, epoch milliseconds; a line kept before lines kept their
-time has none, and a device shows no time for it rather than a guessed one. Every status carries the chat's `waiting` and `held`
+time has none, and a device shows no time for it rather than a guessed one.
+A step that did not simply run has `end` (`failed`, `denied`, `lapsed` or
+`not run`), and `failed` beside every one of them: an app from before `end`
+reads that alone and says "Failed", never that it ran. Every status carries the chat's `waiting` and `held`
 as they stand, and a status without them clears them; one with none of
 `said`, `taken`, `story`, `error` or `frame` says the state alone, and is
 sent whenever it changes. A device draws no status or ask whose `chat` is

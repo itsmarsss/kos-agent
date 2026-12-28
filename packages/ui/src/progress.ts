@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import type { CallOutcome } from "@kos/shared";
+
 import type { MessageOrigin } from "./api.js";
 import { socket } from "./socket.js";
 
@@ -35,6 +37,8 @@ export type ProgressEvent =
       result?: string;
       ms?: number;
       waitedMs?: number;
+      outcome?: CallOutcome;
+      pendingId?: string;
       toolUseId?: string;
     }
   | { kind: "delta"; conversationId: string; of: "reasoning" | "text"; text: string }
@@ -74,6 +78,9 @@ export type LiveStep =
       /** How long it ran, and waited on the owner, once it has ended and the host timed it. */
       ms?: number;
       waitedMs?: number;
+      /** How it ended when it never ran, and the ask it left in the Inbox, as KOS knows them. */
+      outcome?: CallOutcome;
+      pendingId?: string;
       /** The call's own id, where the engine gave one. */
       id?: string;
       /** It waits on the owner's yes. */
@@ -180,6 +187,8 @@ function reduce(live: Live, event: ProgressEvent): Live {
               ...(event.result !== undefined ? { result: event.result } : {}),
               ...(event.ms !== undefined ? { ms: event.ms } : {}),
               ...(event.waitedMs !== undefined ? { waitedMs: event.waitedMs } : {}),
+              ...(event.outcome !== undefined ? { outcome: event.outcome } : {}),
+              ...(event.pendingId !== undefined ? { pendingId: event.pendingId } : {}),
             };
       return { ...live, steps };
     }

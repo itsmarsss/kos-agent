@@ -29,7 +29,7 @@ import { SeenPages } from "./seen.js";
 import { CallTimer, type CallTook } from "./calltimer.js";
 import { toolUse, turnStop } from "./caller.js";
 import { ChatModes } from "./chatmodes.js";
-import { conversationEvents, ownerLinesIn } from "./transcript.js";
+import { askBecame, conversationEvents, ownerLinesIn, withAsks, type ChatEvent } from "./transcript.js";
 
 /** KOS's browser tools: they act on the caller's tab and share its site trust. */
 const BROWSER_PREFIX = "browser.";
@@ -1154,6 +1154,11 @@ export class Kernel {
         }
       },
       onToolRan: (tool) => this.afterToolRan(tool),
+      // Its chat runs no turn yet, and its steps read otherwise now.
+      onHeld: (id) => {
+        this.conversations.touch(id);
+        this.bus.emit({ kind: "chat:steps", conversationId: id });
+      },
       chatGone: (id) => !this.hasChat(id),
       handleMessage: (text, opts) => this.resumeDecided(text, opts),
       handsOn: (device, conversationId) => this.handsOn?.(device, conversationId),
@@ -2672,6 +2677,8 @@ export class Kernel {
             toolUseId: `cron-${job.id}-${i}`,
             content: r.content,
             ...(r.isError ? { isError: true } : {}),
+            ...(r.fate ? { fate: r.fate } : {}),
+            ...(r.pendingId !== undefined ? { pendingId: r.pendingId } : {}),
           },
         ],
       },
@@ -3195,6 +3202,14 @@ export class Kernel {
         Promise.resolve(),
       );
     }
+  }
+
+  /** A chat's events, each call it left as an ask told by the ask's own record: what every surface that draws the chat reads. */
+  withAsks(conversationId: string, events: ChatEvent[]): ChatEvent[] {
+    return withAsks(events, (id, tool) => {
+      const ask = this.approvals.get(id);
+      return ask && ask.tool === tool && ask.conversationId === conversationId ? askBecame(ask, this.audit.approvedRun(id)) : undefined;
+    });
   }
 
   /**
@@ -5685,6 +5700,8 @@ export class Kernel {
         // a tool that returns a megabyte should not be sent down an
         // event stream to say so.
         ...(typeof result.content === "string" ? { result: result.content.slice(0, 4000) } : {}),
+        ...(result.fate !== undefined && result.fate !== "ran" && result.fate !== "asked" ? { outcome: result.fate } : {}),
+        ...(result.pendingId !== undefined ? { pendingId: String(result.pendingId) } : {}),
         ...took,
         ...callOf(),
       });
@@ -5768,6 +5785,7 @@ export class Kernel {
         stepEnded(tool, result, took);
       },
       onNotRun: (tool, result) => stepEnded(tool, result),
+      onFate: (result) => this.callTimer.became(toolUse.getStore(), result),
       onFinishedAfterStop: (tool, result) => {
         if (opts.conversationId) this.noteIn(opts.conversationId, finishedAfterStop(tool, result));
       },

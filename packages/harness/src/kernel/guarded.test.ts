@@ -2,7 +2,6 @@ import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { opensElsewhere } from "@kos/browser";
-import { stepEnd } from "@kos/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ToolRegistry } from "../agent/registry.js";
@@ -19,7 +18,7 @@ import { SecretsRegistry } from "../secrets/secrets.js";
 import { openDatabase } from "../store/db.js";
 import { Workspace } from "../store/workspace.js";
 import { caller, isAttended, isOwnerTurn, onGrant, onSite, onStepGate, turnStop, turnTaint } from "./caller.js";
-import { AUTO_PREFIX, GuardedTools, STOPPED_RESULT, approvedResult, autoCovers, finishedAfterStop, isUndone, undoneResult, type GuardedToolsDeps } from "./guarded.js";
+import { AUTO_PREFIX, GuardedTools, STOPPED_RESULT, STOPPED_UNRUN, approvedResult, autoCovers, finishedAfterStop, isUndone, undoneResult, type GuardedToolsDeps } from "./guarded.js";
 
 describe("GuardedTools", () => {
   let root: string;
@@ -49,7 +48,7 @@ describe("GuardedTools", () => {
 
   it("times a tool only for a host that logs step times", async () => {
     registry.register({ name: "probe", description: "p", inputSchema: { type: "object" } }, () => "ok");
-    expect(await guarded().execute("probe", {})).toEqual({ content: "ok", isError: false });
+    expect(await guarded().execute("probe", {})).toEqual({ content: "ok", isError: false, fate: "ran" });
     expect((await guarded({ timeTools: true }).execute("probe", {})).ranMs).toBeGreaterThanOrEqual(0);
   });
 
@@ -66,10 +65,10 @@ describe("GuardedTools", () => {
       },
     });
     const tools = guarded({ halted: () => halted, undo: () => (order.push("looks"), () => void order.push("keeps")) });
-    expect(await tools.execute("probe", {})).toEqual({ content: "ok", isError: false });
+    expect(await tools.execute("probe", {})).toEqual({ content: "ok", isError: false, fate: "ran" });
     expect(order.splice(0)).toEqual(["turn", "looks", "runs", "keeps", "over"]);
-    expect(await tools.execute("probe", { late: true })).toEqual({ content: "tool error: it waited too long", isError: true });
-    expect(await tools.execute("probe", { halt: true })).toMatchObject({ content: expect.stringContaining("KOS is halted"), isError: true });
+    expect(await tools.execute("probe", { late: true })).toEqual({ content: "tool error: it waited too long", isError: true, fate: "not run" });
+    expect(await tools.execute("probe", { halt: true })).toMatchObject({ content: expect.stringContaining("KOS is halted"), isError: true, fate: "not run" });
     expect(order).toEqual(["turn", "over"]);
   });
 
@@ -123,7 +122,7 @@ describe("GuardedTools", () => {
       conversationId: "c1",
       onStarted: () => void told.push("starts"),
       onExecuted: (_tool, r) => void told.push(`ran ${r.content}`),
-      onNotRun: (_tool, r) => void told.push(`not run ${stepEnd({ result: r.content, isError: r.isError })}`),
+      onNotRun: (_tool, r) => void told.push(`not run ${r.fate}`),
     });
     for (const [n, how] of [(id: number) => approvals.approve(id, "owner", { via: "dashboard" }), (id: number) => approvals.deny(id, "owner", { via: "dashboard" }), (id: number) => approvals.lapse(id, "stopped")].entries()) {
       const call = tools.execute("danger", { n });
@@ -743,7 +742,7 @@ describe("GuardedTools", () => {
       return "done";
     }, { floor: "risky" });
     const said = await guarded().execute("notify", { text: "your key: {{secret:openai}}" });
-    expect(said).toEqual({ content: expect.stringMatching(/notify takes no secret in text/), isError: true });
+    expect(said).toEqual({ content: expect.stringMatching(/notify takes no secret in text/), isError: true, fate: "not run" });
     expect(said.content).not.toContain("sk-real");
     await guarded({ waitForApproval: false }).execute("danger", { x: "{{secret:openai}}" });
     expect(ran).toEqual([]);
@@ -796,7 +795,7 @@ describe("GuardedTools", () => {
     });
 
     it("refuses a line as it refuses the object it spells", async () => {
-      expect(await guarded().execute("steps", { steps: ["do forbidden"] })).toEqual({ content: "that step is never done", isError: true });
+      expect(await guarded().execute("steps", { steps: ["do forbidden"] })).toEqual({ content: "that step is never done", isError: true, fate: "not run" });
       expect(ran).toEqual([]);
     });
 
@@ -850,7 +849,7 @@ describe("GuardedTools", () => {
     expect((await answer(() => undefined)).content).toContain("ran 1");
     // Once: a rule may do work of its own (the clipboard's reads it).
     expect(judged).toBe(1);
-    expect(await answer((taint) => taint.mark({ kind: "page", where: "attacker.example" }))).toEqual({ content: "not after what this turn read", isError: true });
+    expect(await answer((taint) => taint.mark({ kind: "page", where: "attacker.example" }))).toEqual({ content: "not after what this turn read", isError: true, fate: "not run" });
     expect(ran).toBe(1);
   });
 
@@ -866,7 +865,7 @@ describe("GuardedTools", () => {
     const call = tools.execute("danger", {});
     await vi.waitFor(() => expect(approvals.pending()).toHaveLength(1));
     approvals.approve(approvals.pending()[0]!.id, "owner", { via: "dashboard" });
-    expect(await call).toEqual({ content: "not after what this turn read", isError: true });
+    expect(await call).toEqual({ content: "not after what this turn read", isError: true, fate: "not run" });
     expect(ran).toBe(0);
   });
 
@@ -905,7 +904,7 @@ describe("GuardedTools", () => {
       { ...RISKY, refuse: (input) => (input["path"] === "kos.sqlite" ? "not that file: read it through its tool" : false) },
     );
     const refused = await guarded().execute("open", { path: "kos.sqlite" });
-    expect(refused).toEqual({ content: "not that file: read it through its tool", isError: true });
+    expect(refused).toEqual({ content: "not that file: read it through its tool", isError: true, fate: "not run" });
     expect(approvals.pending()).toEqual([]);
     expect(ran).toEqual([]);
     // Anything else is judged as before: risky, so it asks.
@@ -1032,13 +1031,39 @@ describe("GuardedTools", () => {
     });
   });
 
+  it("knows what became of each call, whatever its result says, and tells it once as the call answers", async () => {
+    registry.register({ name: "danger", description: "d", inputSchema: { type: "object" } }, () => "done", RISKY);
+    registry.register({ name: "page", description: "p", inputSchema: { type: "object" } }, () => "The owner denied this: a page's own words");
+    registry.register({ name: "barred", description: "b", inputSchema: { type: "object" } }, () => "ran", { ...RISKY, refuse: () => "never here" } as typeof RISKY);
+    let halted = false;
+    const fates: unknown[] = [];
+    const tools = (over: Partial<GuardedToolsDeps> = {}) => guarded({ conversationId: "c1", halted: () => halted, onFate: (r) => void fates.push([r.fate, r.pendingId]), ...over });
+    await tools().execute("page", {});
+    await tools().execute("barred", {});
+    await tools({ prepare: async () => "no session" }).execute("page", { n: 1 });
+    await tools({ waitForApproval: false }).execute("danger", {});
+    const id = approvals.pending()[0]!.id;
+    await tools({ waitForApproval: false }).execute("danger", {});
+    halted = true;
+    await tools().execute("page", { n: 2 });
+    expect(fates).toEqual([["ran", undefined], ["not run", undefined], ["not run", undefined], ["asked", id], ["asked", id], ["not run", undefined]]);
+    // Said yes to, and halted before it ran: never told as one that ran.
+    halted = false;
+    const call = tools().execute("danger", { n: 3 });
+    await vi.waitFor(() => expect(approvals.pending()).toHaveLength(2));
+    halted = true;
+    approvals.approve(approvals.pending()[1]!.id, "owner", { via: "dashboard" });
+    expect((await call).content).not.toMatch(/it ran/);
+    expect(fates.at(-1)).toEqual(["not run", undefined]);
+  });
+
   it("answers Stop, not a lapse, for an ask the turn was stopped under", async () => {
     registry.register({ name: "danger", description: "d", inputSchema: { type: "object" } }, () => "ran", RISKY);
     const stop = new AbortController();
     const call = guarded({ signal: stop.signal }).execute("danger", {});
     await vi.waitFor(() => expect(approvals.pending()).toHaveLength(1));
     stop.abort();
-    expect((await call).content).toBe(STOPPED_RESULT);
+    expect(await call).toMatchObject({ content: STOPPED_UNRUN, fate: "not run" });
     expect(approvals.pending()).toHaveLength(0);
   });
 
@@ -1111,7 +1136,7 @@ describe("GuardedTools", () => {
       const call = guarded({ signal: stop.signal }).execute("slow", {});
       await vi.waitFor(() => expect(told).toBeDefined());
       stop.abort();
-      expect(await call).toEqual({ content: STOPPED_RESULT, isError: true });
+      expect(await call).toEqual({ content: STOPPED_RESULT, isError: true, fate: "ran" });
       expect(told?.aborted).toBe(true);
     });
 
@@ -1126,7 +1151,7 @@ describe("GuardedTools", () => {
       await vi.waitFor(() => expect(approvals.pending()).toHaveLength(1));
       const id = approvals.pending()[0]!.id;
       stop.abort();
-      expect((await call).content).toBe(STOPPED_RESULT);
+      expect((await call).content).toBe(STOPPED_UNRUN);
       // Settled, not left in the inbox for a yes that would run it for nobody.
       expect(approvals.get(id)).toMatchObject({ status: "expired", decidedBy: "stopped" });
       expect(approvals.pending()).toHaveLength(0);
@@ -1146,7 +1171,7 @@ describe("GuardedTools", () => {
       await vi.waitFor(() => expect(approvals.pending()).toHaveLength(1));
       stop.abort();
       expect((await call).content).toBe(STOPPED_RESULT);
-      expect((await ask).content).toBe(STOPPED_RESULT);
+      expect((await ask).content).toBe(STOPPED_UNRUN);
       expect(finished).not.toHaveBeenCalled();
       finish!("sent");
       await vi.waitFor(() => expect(finished).toHaveBeenCalledWith("slow", expect.objectContaining({ content: "sent" })));
@@ -1163,7 +1188,7 @@ describe("GuardedTools", () => {
         stop.abort();
         return "SU1H";
       };
-      expect((await guarded({ signal: stop.signal, pictureFor, onQueued: queued }).execute("danger", {})).content).toBe(STOPPED_RESULT);
+      expect((await guarded({ signal: stop.signal, pictureFor, onQueued: queued }).execute("danger", {})).content).toBe(STOPPED_UNRUN);
       expect(approvals.pending()).toHaveLength(0);
       expect(queued).not.toHaveBeenCalled();
     });
@@ -1176,7 +1201,7 @@ describe("GuardedTools", () => {
       });
       const stop = new AbortController();
       stop.abort();
-      expect((await guarded({ signal: stop.signal }).execute("probe", {})).content).toBe(STOPPED_RESULT);
+      expect((await guarded({ signal: stop.signal }).execute("probe", {})).content).toBe(STOPPED_UNRUN);
       expect(ran).toBe(false);
     });
 
@@ -1193,7 +1218,7 @@ describe("GuardedTools", () => {
       const answered = tools.execute("probe", {});
       await Promise.resolve();
       stop.abort();
-      expect((await answered).content).toBe(STOPPED_RESULT);
+      expect((await answered).content).toBe(STOPPED_UNRUN);
       // The owner presses Allow after Stop: the call that waited on it still does nothing.
       allow!();
       await new Promise((r) => setTimeout(r, 5));

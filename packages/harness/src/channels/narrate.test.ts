@@ -1,4 +1,4 @@
-import { DENIED_PREFIX, LAPSED_PREFIX } from "@kos/shared";
+import { DENIED_PREFIX } from "@kos/shared";
 import { describe, expect, it } from "vitest";
 
 import { shortStory, TurnNarrator } from "./narrate.js";
@@ -56,16 +56,21 @@ describe("narrating a turn", () => {
     // The one of the two that asked, not the newest of its tool.
     expect(n.render()).toBe("› Run a · waiting on you\n› Run b");
     n.take({ kind: "tool-held", conversationId: c, tool: "shell.run", held: false, toolUseId: "a" });
-    n.take({ kind: "tool-end", conversationId: c, tool: "shell.run", isError: false, result: `${DENIED_PREFIX}Run a.`, toolUseId: "a" });
-    n.take({ kind: "tool-end", conversationId: c, tool: "shell.run", isError: false, result: `${LAPSED_PREFIX}Run b.`, toolUseId: "b" });
+    n.take({ kind: "tool-end", conversationId: c, tool: "shell.run", isError: false, outcome: "denied", toolUseId: "a" });
+    n.take({ kind: "tool-end", conversationId: c, tool: "shell.run", isError: false, outcome: "lapsed", toolUseId: "b" });
     start("d", "Say hi · denied");
-    n.take({ kind: "tool-end", conversationId: c, tool: "shell.run", isError: false, result: "hi", toolUseId: "d" });
+    n.take({ kind: "tool-end", conversationId: c, tool: "shell.run", isError: false, result: `${DENIED_PREFIX}hi`, toolUseId: "d" });
     const long = "x".repeat(200);
     start("e", long);
-    n.take({ kind: "tool-end", conversationId: c, tool: "shell.run", isError: false, result: "Queued for approval (#4). Nothing was done.", toolUseId: "e" });
+    n.take({ kind: "tool-end", conversationId: c, tool: "shell.run", isError: false, outcome: "not run", toolUseId: "e" });
     expect(n.render()).toBe(`› Run a · denied (done)\n› Run b · lapsed (done)\n› Say hi, denied (done)\n› ${long} · not run (done)`);
+    // Left in the Inbox: it waits on the owner still, and the turn's clock is not its.
+    start("f", "Post\n› Send the invoice (done)");
+    n.take({ kind: "tool-end", conversationId: c, tool: "shell.run", isError: false, result: "Queued for approval (#4). Nothing was done.", pendingId: "4", toolUseId: "f" });
+    expect(n.render().split("\n").slice(4)).toEqual(["› Post › Send the invoice, done · waiting on you"]);
+    expect(n.ticking()).toBe(false);
     // A surface that redraws one message cuts the words, never the end.
-    expect(shortStory(n.render()).split("\n").at(-1)).toBe(`› ${long.slice(0, 157)}… · not run`);
+    expect(shortStory(n.render()).split("\n").at(-2)).toBe(`› ${long.slice(0, 157)}… · not run`);
   });
 
   it("keeps the newest step's picture", () => {

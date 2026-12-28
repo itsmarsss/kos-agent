@@ -81,6 +81,8 @@ describe.skipIf(!READY)("a turn's steps in the side panel", () => {
     await settles(SAYS, [["3 steps"], ["Read notes/plan.md", "List notes", "Run the release checks 41s"], null], "over");
     await until(() => false, 600);
     expect(await read(`[window.chip === document.querySelector(".steps-chip"), new Set(window.tops).size]`)).toEqual([true, 1]);
+    // The chip, the rows' words and KOS's under them: one line down the left.
+    expect(new Set(await read<number[]>(`[document.querySelector(".steps-chip").getBoundingClientRect().left, ...[...document.querySelectorAll('.steps-row-words, .msg--kos')].map((e) => { const t = document.createTreeWalker(e, NodeFilter.SHOW_TEXT).nextNode(), r = document.createRange(); r.selectNodeContents(t); return Math.round(r.getBoundingClientRect().left * 10) / 10; })]`)).size).toBe(1);
     await shoot("done-open");
     await press();
     await settles(`[document.querySelector(".steps-rows") === null, new Set(window.tops).size]`, [true, 1], "shut, the chip where it was");

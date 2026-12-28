@@ -22,7 +22,16 @@ export const NOT_RUN_PREFIX = "not run: ";
 /** How a held call ended, when its result says it did not simply run. */
 export type CallOutcome = "approved" | "denied" | "lapsed" | "not run";
 
-/** The outcome a result names, or nothing for a call that ran unasked. */
+/**
+ * What KOS knows of a call once it has answered, told by the guard it went
+ * through: it reached its tool, waits in the Inbox as an ask its turn did not
+ * hold for, or never ran. Kept with the result and told with a step's end, so
+ * no surface reads it from the result's words, which a page, a file or a
+ * server may have written.
+ */
+export type CallFate = "ran" | "asked" | Exclude<CallOutcome, "approved">;
+
+/** The outcome an older row's result names, kept before its fate was; nothing for a call that ran unasked. */
 export function outcomeOf(result: string | undefined): CallOutcome | undefined {
   if (!result) return undefined;
   if (result.startsWith(DENIED_PREFIX) || result.startsWith(OLD_DENIED_PREFIX)) return "denied";
