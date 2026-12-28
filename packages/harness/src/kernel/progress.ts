@@ -1,3 +1,5 @@
+import type { CallOutcome } from "@kos/shared";
+
 import type { MessageOrigin } from "../models/types.js";
 import { scrubDeep } from "../secrets/scrub.js";
 
@@ -79,6 +81,10 @@ export type ProgressEvent =
       ms?: number;
       /** How long it waited on the owner's yes, ms, when it asked. */
       waitedMs?: number;
+      /** How it ended when it never reached its tool, as the guard knows it. */
+      outcome?: CallOutcome;
+      /** The ask it left in the Inbox, undecided as this is told. */
+      pendingId?: string;
       toolUseId?: string;
     }
   | {

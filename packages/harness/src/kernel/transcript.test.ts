@@ -4,7 +4,7 @@ import type { ModelMessage } from "../models/types.js";
 import { decidedLine } from "./decisions.js";
 import { approvedResult, undoneResult } from "./guarded.js";
 import { ownerWords } from "../models/heard.js";
-import { conversationEvents, historyEvents, ownerLinesIn } from "./transcript.js";
+import { askBecame, conversationEvents, historyEvents, ownerLinesIn, withAsks, type ChatEvent } from "./transcript.js";
 import { sdkCallMessages } from "../chat/sdkchat.js";
 
 const withTool: ModelMessage[] = [
@@ -328,5 +328,35 @@ describe("KOS's own prompt to itself", () => {
     const prompt: ModelMessage = { role: "user", content: [{ type: "text", text: "KOS maintenance: a scheduled job failed. Fix it." }], origin: { via: "fix", from: { kind: "kos", name: "KOS maintenance" } } };
     expect(conversationEvents([prompt])).toEqual([{ kind: "message", role: "system", text: "KOS maintenance: a scheduled job failed. Fix it.", origin: prompt.origin }]);
     expect(ownerLinesIn(prompt)).toBe(0);
+  });
+});
+
+describe("what became of a call", () => {
+  const call = (id: string, block: object): ModelMessage[] => [
+    { role: "assistant", content: [{ type: "tool_use", id, name: "shell.run", input: { command: id } }] },
+    { role: "user", content: [{ type: "tool_result", toolUseId: id, content: "ok", ...block }] },
+  ];
+  const outcomes = (events: ChatEvent[]) => events.map((e) => (e.kind === "tool" ? [e.outcome, e.pendingId] : e));
+
+  it("is what the guard knew, whatever its result says; its words tell only of one kept before that", () => {
+    const denied = "The owner denied this: Run x";
+    const queued = "Queued for approval (#7). Nothing was done.";
+    expect(outcomes(conversationEvents([...call("a", { content: denied, fate: "ran" }), ...call("b", { content: queued, fate: "ran" }), ...call("c", { fate: "lapsed" }), ...call("d", { fate: "asked", pendingId: 9 })]))).toEqual([[undefined, undefined], [undefined, undefined], ["lapsed", undefined], [undefined, "9"]]);
+    expect(outcomes(conversationEvents([...call("a", { content: denied }), ...call("b", { content: queued }), ...call("c", { content: `Already q${queued.slice(1)}` })]))).toEqual([["denied", undefined], [undefined, "7"], [undefined, "7"]]);
+  });
+
+  it("is, for one left as an ask, what the ask's own record says, and nothing where that is not known", () => {
+    const events = conversationEvents(call("a", { fate: "asked", pendingId: 9 }));
+    const told = (ask: Parameters<typeof askBecame>[0] | undefined, run?: Parameters<typeof askBecame>[1]) => withAsks(events, (id, tool) => (id === 9 && tool === "shell.run" && ask ? askBecame(ask, run) : undefined))[0];
+    expect(told({ status: "pending" })).toEqual(events[0]);
+    // Said yes to, and not known to have run: its call runs now, or KOS went down in it.
+    expect(told({ status: "approved" })).toEqual(events[0]);
+    expect(told({ status: "approved" }, { result: "built", isError: false })).toMatchObject({ outcome: "approved", result: "built" });
+    expect(told({ status: "approved" }, { result: "no such box", isError: true })).toMatchObject({ outcome: "approved", isError: true });
+    expect(told({ status: "approved", unrun: true }, { result: "halted", isError: true })).toMatchObject({ outcome: "not run" });
+    expect(told({ status: "denied" })).toMatchObject({ outcome: "denied" });
+    expect(told({ status: "expired" })).toMatchObject({ outcome: "lapsed" });
+    // No longer on record: as the chat has it.
+    expect(told(undefined)).toEqual(events[0]);
   });
 });

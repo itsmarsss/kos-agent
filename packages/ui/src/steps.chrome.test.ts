@@ -86,7 +86,7 @@ const READ = tool("files.read", "Read notes/plan.md", { args: { path: "notes/pla
 const LIST = tool("files.list", "List notes", { args: { path: "notes" } });
 const CHECK = tool("shell.run", "Run the release checks", { args: { command: "./checks.sh" }, ms: 41_000 });
 const FAILED = { ...CHECK, ms: 12_000, isError: true, result: "checks.sh: line 8: no such box: spare" };
-const ROLL = tool("shell.run", "Run: ./rollback.sh --box spare --release v2.3", { args: { command: "./rollback.sh --box spare --release v2.3" }, result: "The owner denied this: Run: ./rollback.sh --box spare --release v2.3. It was not done.", ms: undefined });
+const ROLL = tool("shell.run", "Run: ./rollback.sh --box spare --release v2.3", { args: { command: "./rollback.sh --box spare --release v2.3" }, result: "The owner denied this: Run: ./rollback.sh --box spare --release v2.3. It was not done.", outcome: "denied", ms: undefined });
 const Q = you("What is still open for Friday?");
 const OPEN = kos("Two things are open:\n\n1. **Release notes**: Ana has the draft\n2. **Rollback test**: not run since `v2.3`");
 
@@ -120,6 +120,9 @@ const key = async (k: string, text: string): Promise<void> => {
   await raw("Input.dispatchKeyEvent", { type: "keyDown", key: k, code: k === " " ? "Space" : k, text, windowsVirtualKeyCode: k === " " ? 32 : 13 });
   await raw("Input.dispatchKeyEvent", { type: "keyUp", key: k, code: k === " " ? "Space" : k, windowsVirtualKeyCode: k === " " ? 32 : 13 });
 };
+
+/** Where the words of each row and of KOS's answer start. */
+const LEFTS = `[...document.querySelectorAll('.steps-row-words, .bubble--kos')].map((e) => { const t = document.createTreeWalker(e, NodeFilter.SHOW_TEXT).nextNode(), r = document.createRange(); r.selectNodeContents(t); return Math.round(r.getBoundingClientRect().left * 10) / 10; })`;
 
 describe.skipIf(!CHROME)("a turn's steps on the dashboard, in a real Chrome", { timeout: 60_000 }, () => {
   beforeAll(() => page.start(), 60_000);
@@ -180,7 +183,7 @@ describe.skipIf(!CHROME)("a turn's steps on the dashboard, in a real Chrome", { 
     await pass(1_000);
     await value(`([...document.querySelectorAll('.kos-ask button')].find((b) => b.textContent === 'Deny').click(), true)`);
     await until("window.posted.includes('/api/deny') && !document.querySelector('.kos-ask')");
-    await value(`(push({ kind: "tool-held", tool: "shell.run", held: false, toolUseId: "d" }, { kind: "tool-end", tool: "shell.run", isError: false, result: ${j(ROLL.result)}, toolUseId: "d" }), true)`);
+    await value(`(push({ kind: "tool-held", tool: "shell.run", held: false, toolUseId: "d" }, { kind: "tool-end", tool: "shell.run", isError: false, result: ${j(ROLL.result)}, outcome: "denied", toolUseId: "d" }), true)`);
     await until(`${CHIP}.getAttribute('aria-label') === '4 steps, 1 denied'`);
     expect(await value(`document.querySelectorAll('.toast').length`)).toBe(0);
   });
@@ -193,6 +196,8 @@ describe.skipIf(!CHROME)("a turn's steps on the dashboard, in a real Chrome", { 
     await value(`(${CHIP}.click(), true)`);
     await pass(600);
     expect(await value(`(() => { const r = document.querySelector('.steps-row').getBoundingClientRect(), l = getComputedStyle(document.querySelector('.steps-rows')); return [r.height, l.borderTopWidth, document.documentElement.scrollWidth]; })()`)).toEqual([44, "0px", 380]);
+    // The rows' words and KOS's under them, the chip and the pane's own edge: one line down the left.
+    expect(await value(`(() => { const x = ${CHIP}.getBoundingClientRect().left; return ${LEFTS}.map((l) => l - x); })()`)).toEqual([0, 0]);
     // The word for how it ended is never cut with the step's own.
     expect(await value(`(() => { const e = document.querySelector('.steps-row-end').getBoundingClientRect(); return e.width > 0 && e.right <= 380; })()`)).toBe(true);
   });

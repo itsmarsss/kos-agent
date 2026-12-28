@@ -326,8 +326,14 @@ export class AuditLog {
 
   /** How the call an ask's yes ran went: its last audited run, none when it never ran. */
   approvedOutcome(approvalId: number): "failed" | "ok" | undefined {
-    const row = this.db.prepare(`SELECT is_error FROM audit_log WHERE approval_id = ? ORDER BY id DESC LIMIT 1`).get(approvalId) as { is_error: number } | undefined;
-    return row ? (row.is_error === 1 ? "failed" : "ok") : undefined;
+    const run = this.approvedRun(approvalId);
+    return run && (run.isError ? "failed" : "ok");
+  }
+
+  /** The call an ask's yes ran, as last audited: what it answered, and whether it failed; none when it never ran. */
+  approvedRun(approvalId: number): { result: string; isError: boolean } | undefined {
+    const row = this.db.prepare(`SELECT result, is_error FROM audit_log WHERE approval_id = ? ORDER BY id DESC LIMIT 1`).get(approvalId) as { result: string | null; is_error: number } | undefined;
+    return row && { result: row.result ?? "", isError: row.is_error === 1 };
   }
 
   /** One call in full, for a reader who opened it. */

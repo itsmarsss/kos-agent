@@ -235,6 +235,7 @@ export async function runAgent(
         content:
           `${NOT_RUN_PREFIX}this conversation takes one tool call at a time, so you can read each result before choosing the next. Call it again if you still need it.`,
         isError: false,
+        fate: "not run",
       });
     }
     messages.push({ role: "user", content: results, at: Date.now() });

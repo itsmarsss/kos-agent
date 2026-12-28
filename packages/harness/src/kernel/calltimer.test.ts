@@ -51,4 +51,14 @@ describe("timing a call", () => {
     timer.stamp([{ role: "assistant", content: ["denied", "refused", "thrown"].map((id) => ({ type: "tool_use" as const, id, name: "shell.run", input: {} })) }]);
     expect(timer.open).toBe(0);
   });
+
+  it("keeps what became of a call beside it, timed or not, and lets it go", () => {
+    const timer = new CallTimer(() => 0);
+    timer.became("a", { fate: "not run" });
+    timer.became("b", { fate: "asked", pendingId: 4 });
+    timer.became(undefined, { fate: "ran" });
+    const kept = timer.stamp([{ role: "user", content: ["a", "b"].map((id) => ({ type: "tool_result" as const, toolUseId: id, content: "x" })) }]);
+    expect(kept[0]!.content).toEqual([{ type: "tool_result", toolUseId: "a", content: "x", fate: "not run" }, { type: "tool_result", toolUseId: "b", content: "x", fate: "asked", pendingId: 4 }]);
+    expect(timer.open).toBe(0);
+  });
 });

@@ -1,4 +1,4 @@
-import { ASK, CHAT_COMMANDS, parseChatMode, QUEUED_STORY, readStepLine, STEP_MARK, type AskView, type ChatMode, startsChat, type StoryStep } from "@kos/shared";
+import { ASK, askedStep, CHAT_COMMANDS, endUndone, parseChatMode, QUEUED_STORY, readStepLine, STEP_MARK, type AskView, type ChatMode, startsChat, type StoryStep, type UndoneAsk } from "@kos/shared";
 
 import type { HeardMark, Words } from "@kos/kit";
 import { keep, frameOf, picturesOf, type Pictured } from "./frames.js";
@@ -67,6 +67,8 @@ export interface Extra {
   from?: string;
   /** A turn held on the owner: true until the chat moves on. */
   waiting?: true;
+  /** A story's asks that left without their call running. */
+  undone?: UndoneAsk[];
 }
 
 export interface Chat {
@@ -127,7 +129,7 @@ export const EMPTY: Chat = { conversation: null, seat: 0, title: "Chrome", lines
  * as they were said. A KOS that sends only the end of a long story starts it
  * with "…": its first line is then a fragment, left out where more follows.
  */
-export function storyParts(story: string): { steps: StoryStep[]; words: string } {
+export function storyParts({ text: story, undone = [] }: Pick<Extra, "text" | "undone">): { steps: StoryStep[]; words: string } {
   const all = story.split("\n");
   const steps: StoryStep[] = [];
   const words: string[] = [];
@@ -140,7 +142,7 @@ export function storyParts(story: string): { steps: StoryStep[]; words: string }
     // What is said after a step is another paragraph than what was said before it.
     words.push("");
   }
-  return { steps, words: words.join("\n").trim() };
+  return { steps: endUndone(steps, undone), words: words.join("\n").trim() };
 }
 
 const yours = (lines: Line[]): number => lines.filter((l) => l.role === "you").length;
@@ -304,6 +306,18 @@ export function asked(c: Chat, message: Record<string, unknown>): Chat {
   return { ...c, asks: [...c.asks.filter((a) => a.id !== approval.id), approval] };
 }
 
+/** An ask decided or lapsed: off its card, and a call that will not run is ended in the running story. */
+export function settled(c: Chat, message: Record<string, unknown>): Chat {
+  const ask = c.asks.find((a) => a.id === message["approval"]);
+  if (!ask) return c;
+  const asks = c.asks.filter((a) => a !== ask);
+  const end = message["outcome"] === "denied" ? "denied" : message["outcome"] === "expired" ? "lapsed" : undefined;
+  const story = c.stories.at(-1);
+  const what = end && story && askedStep(storyParts(story).steps, ask.summary ?? ask.title ?? "");
+  if (!end || !story || what === undefined) return { ...c, asks };
+  return { ...c, asks, stories: [...c.stories.slice(0, -1), { ...story, undone: [...(story.undone ?? []), { what, end }] }] };
+}
+
 /**
  * The owner's words, taken by KOS. Ones said somewhere else (on the
  * dashboard, in another Chrome) show here on their way, as if typed here,
@@ -387,7 +401,8 @@ function storied(c: Chat, message: Record<string, unknown>): Chat {
   // (one KOS started, told to a panel that opened meanwhile) is never one that closed: its story is of a turn running now.
   if (said !== undefined && !c.sending.includes(said) && answeredWith(c.lines, after) >= stepsIn(story)) return c;
   const from = typeof message["from"] === "string" ? message["from"] : undefined;
-  const next: Extra = { after, text: story, ...(said !== undefined ? { said } : {}), ...(from !== undefined ? { from } : {}) };
+  const undone = c.stories.find((x) => x.said === said)?.undone;
+  const next: Extra = { after, text: story, ...(undone ? { undone } : {}), ...(said !== undefined ? { said } : {}), ...(from !== undefined ? { from } : {}) };
   const others = c.stories.filter((x) => (said !== undefined ? x.said !== said : x.after !== after));
   return { ...c, working: true, stories: [...others, next], queued: c.queued.filter((t) => t !== said), ...(said !== undefined ? { taken: clockOf(c, said) } : {}) };
 }

@@ -1,4 +1,3 @@
-import { undoneResult } from "./guarded.js";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -884,8 +883,8 @@ describe("handleApiRequest", () => {
       { kind: "tool" as const, name: "browser.visit", summary: "", args: {}, result: "Opened" },
       { kind: "tool" as const, name: "sql", summary: "", args: {}, result: "rows" },
       // A step from the old engine, in a transcript from before KOS drove the browser itself.
-      { kind: "tool" as const, name: "mcp.browser.agent_browser_click", summary: "", args: {}, result: "not approved (pending #4). no" },
-      { kind: "tool" as const, name: "browser.act", summary: "", args: {}, result: undoneResult("denied", "Click Buy") },
+      { kind: "tool" as const, name: "mcp.browser.agent_browser_click", summary: "", args: {}, result: "x", outcome: "denied" as const },
+      { kind: "tool" as const, name: "browser.act", summary: "", args: {}, result: "x", outcome: "not run" as const },
       { kind: "tool" as const, name: "browser.act", summary: "", args: {}, result: "Done" },
       { kind: "tool" as const, name: "browser.act", summary: "", args: {}, pendingId: "9" },
     ];

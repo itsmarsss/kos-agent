@@ -18,7 +18,7 @@ import {
   type TurnPresence,
   type UserMapping,
 } from "@kos/harness";
-import { ASK, askView, MESSAGE_WORDS, messageIdOf, messageKey, OTHER_WORDS, ownMessageId, parseChatMode, pickLabel, runningTail, stepEnd, stepMechanics, summarizeAction, TRUSTED_AGAIN, usesSecret, type ChatMode, type EngineChoice, type ModelPick, type HadMessage, type TaintSource } from "@kos/shared";
+import { ASK, askView, MESSAGE_WORDS, messageIdOf, messageKey, OTHER_WORDS, ownMessageId, parseChatMode, pickLabel, runningTail, stepAsked, stepEnd, stepMechanics, summarizeAction, TRUSTED_AGAIN, usesSecret, type ChatMode, type EngineChoice, type ModelPick, type HadMessage, type TaintSource } from "@kos/shared";
 
 import { ArtifactReader, type PanelArtifacts } from "./artifacts.js";
 import { DashboardRelay, type PanelDashboard, type RelayScope } from "./dashboard.js";
@@ -382,6 +382,11 @@ export class DevicePanel implements ChannelAdapter {
 
   /** A chat's mode changed elsewhere (the dashboard, Auto ending with its task): the devices showing it redraw. */
   modeChanged(conversation: string): void {
+    void this.showAll(conversation);
+  }
+
+  /** What a chat's steps came to changed with no turn running: the devices showing it redraw. */
+  stepsChanged(conversation: string): void {
     void this.showAll(conversation);
   }
 
@@ -1275,12 +1280,13 @@ export function panelLines(events: ChatEvent[], max = SHOWN, sender = ""): Panel
         break;
       }
       case "tool": {
-        const end = stepEnd({ ...event, queued: event.pendingId !== undefined });
+        // Asked for and not known to have run: its card is all there is to say of it.
+        if (stepAsked(event)) break;
+        const end = stepEnd(event);
         const step = {
           summary: event.summary,
-          ...(end ? { end } : {}),
-          // What an app from before `end` reads.
-          ...(end === "failed" ? { failed: true as const } : {}),
+          // An app from before `end` reads `failed` alone, and draws a step without it as one that ran: beside every end, so it never does.
+          ...(end ? { end, failed: true as const } : {}),
           ...(event.frameId !== undefined ? { frame: event.frameId } : {}),
           // How long it ran, for a call that was timed; an older one says none.
           ...(event.ms !== undefined ? { ms: event.ms } : {}),

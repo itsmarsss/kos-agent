@@ -61,7 +61,7 @@ import { PageCrash } from "./PageCrash.js";
 import { ErrorBoundary } from "./widgets/ErrorBoundary.js";
 import { Refreshes } from "./refreshes.js";
 import { HostBanner } from "./HostBanner.js";
-import { decidedWords, refusedWords } from "./decidedwords.js";
+import { decidedWords, refusedWords, saidByThread } from "./decidedwords.js";
 import { waitTitle } from "./inboxstate.js";
 import { useAnnounceArrivals } from "./arrivals.js";
 import { KeysSheet } from "./KeysSheet.js";
@@ -505,15 +505,16 @@ export function App(): React.ReactElement {
         await refresh();
         return;
       }
-      // Decided beside the steps it joins: the thread says how it went. What it kept nothing of is said still.
-      if (inItsChat && remember === kept) {
+      const held = (res.waiting?.length ?? 0) > 0;
+      // Decided beside the steps it joins: the thread says how it went.
+      if (inItsChat && saidByThread({ remember, kept, held })) {
         await refresh();
         return;
       }
       // A no is said in the quiet tone: the green check is for what was done, not for what was refused.
       // A yes ran: its toast leads to the chat that asked, where the result lands. Never an Undo: what ran, ran.
       const chat = approved && ask?.conversationId ? { link: { label: "Open the chat", href: hrefFor({ name: "chats", id: ask.conversationId }) } } : {};
-      (approved ? toast.success : toast.info)(decidedWords(approved, what, { remember, kept, held: /still waiting/.test(res.message ?? "") }), chat);
+      (approved ? toast.success : toast.info)(decidedWords(approved, what, { remember, kept, held }), chat);
       await refresh();
     } catch (err) {
       toast.error(err);
@@ -725,12 +726,6 @@ export function App(): React.ReactElement {
       toast.error("Could not copy the workspace path", { description: ws });
     }
   };
-
-  /** Pending-action ids, so a queued tool call can offer a decision in place. */
-  const pendingIds = useMemo(
-    () => new Set(approvals.map((a) => String(a.id))),
-    [approvals],
-  );
 
   /** From the chat that asks, on its own card. */
   const decideByPendingId = (pendingId: string, approved: boolean, remember = false, code?: string): void => {
@@ -1125,7 +1120,6 @@ export function App(): React.ReactElement {
         loading={!read.has("conversations") || !read.has("projects")}
         {...(route.id ? { activeId: route.id } : {})}
         composing={route.compose === true}
-        pendingApprovals={pendingIds}
         approvals={approvals}
         deciding={deciding}
         agents={agents}
@@ -1194,7 +1188,6 @@ export function App(): React.ReactElement {
         projects={projects}
         loading={!read.has("conversations") || !read.has("projects")}
         activeId={route.id}
-        pendingApprovals={pendingIds}
         approvals={approvals}
         deciding={deciding}
         agents={agents}
@@ -1293,7 +1286,6 @@ export function App(): React.ReactElement {
         projects={projects}
         loading={!read.has("conversations") || !read.has("projects")}
         activeId={blobThread(name, route.id, read.has("conversations") ? conversations : undefined)}
-        pendingApprovals={pendingIds}
         approvals={approvals}
         deciding={deciding}
         agents={agents}

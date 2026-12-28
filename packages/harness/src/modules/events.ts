@@ -62,6 +62,8 @@ export type KernelEvent =
   | { kind: "chat:renamed"; conversationId: string; title: string }
   /** What the chat read that the owner did not write no longer holds: trusted again, or cleared. */
   | { kind: "chat:trusted"; conversationId: string }
+  /** What a chat's steps came to changed with no turn to say so: an ask of its last run decided while another waits. */
+  | { kind: "chat:steps"; conversationId: string }
   /** A chat deleted for good; whatever stood for it on a surface goes with it. */
   | { kind: "chat:deleted"; conversationId: string }
   /** A deleted schedule's thread was archived; whatever stood for it on a surface is closed. */

@@ -1,4 +1,4 @@
-import { formatDuration, stepsChip, stepsShown, STEP_WORDS, type StepSaid } from "@kos/shared";
+import { formatDuration, stepsChip, stepsShown, STEP_TONES, STEP_WORDS, type StepSaid } from "@kos/shared";
 import { AnimatePresence, m } from "motion/react";
 import { useContext, type ReactElement, type ReactNode } from "react";
 
@@ -88,7 +88,7 @@ function Row({ row, open, onToggle }: { row: StepsRow; open: boolean; onToggle: 
       <span className="steps-row-words">{row.words ?? row.what}</span>
       {row.running ? row.since !== undefined && <Running since={row.since} /> : row.took && <span className="steps-row-time">{row.took}</span>}
       {row.end && (
-        <span className="steps-row-end" data-tone={row.end === "failed" ? "danger" : "muted"}>
+        <span className="steps-row-end" data-tone={STEP_TONES[row.end]}>
           {STEP_WORDS[row.end]}
         </span>
       )}

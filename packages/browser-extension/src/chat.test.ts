@@ -1,7 +1,7 @@
 import { QUEUED_STORY } from "@kos/shared";
 import { describe, expect, it, vi } from "vitest";
 
-import { asked, EMPTY, withoutIds, givenBack, givenBackAsk, isCommand, liftsStop, sent, shown, statused, storyParts, wordsOf } from "./chat.js";
+import { asked, EMPTY, withoutIds, givenBack, givenBackAsk, isCommand, liftsStop, sent, settled, shown, statused, storyParts, wordsOf, type Chat } from "./chat.js";
 
 /** KOS's acknowledgement of words, as the host sends it: a chat not yet made is null, and it says whether they were a command. */
 const taken = (said: string, conversation: string | null): Record<string, unknown> => ({ chat: conversation, conversation, held: false, said, taken: true, command: isCommand(said) });
@@ -435,11 +435,11 @@ describe("a running reply in the side panel", () => {
   });
 
   it("reads as it will once finished: its paragraphs, and what follows a step apart from what came before", () => {
-    expect(storyParts("One.\n\nTwo.\n- a\n- b")).toEqual({ steps: [], words: "One.\n\nTwo.\n- a\n- b" });
-    expect(storyParts("Let me look.\n› List x (done)\nThree files.")).toEqual({ steps: [{ what: "List x" }], words: "Let me look.\n\nThree files." });
+    expect(storyParts({ text: "One.\n\nTwo.\n- a\n- b" })).toEqual({ steps: [], words: "One.\n\nTwo.\n- a\n- b" });
+    expect(storyParts({ text: "Let me look.\n› List x (done)\nThree files." })).toEqual({ steps: [{ what: "List x" }], words: "Let me look.\n\nThree files." });
     // The end of a long story from a KOS that sends no pieces: a line cut in the middle goes, but not all there is.
-    expect(storyParts("…f a line\nNext.").words).toBe("Next.");
-    expect(storyParts("…one long paragraph").words).toBe("…one long paragraph");
+    expect(storyParts({ text: "…f a line\nNext." }).words).toBe("Next.");
+    expect(storyParts({ text: "…one long paragraph" }).words).toBe("…one long paragraph");
   });
 
   it("carries the name of a blob asked by name, and goes once with its named answer", () => {
@@ -490,5 +490,23 @@ describe("messages with ids", () => {
     const c = statused({ ...EMPTY, conversation: "c1" }, { ...at, said: "yes", mid: "id-7", taken: true, command: false });
     expect(c.sending.map((k) => wordsOf(c, k))).toEqual(["yes"]);
     expect(shown(c, { conversation: "c1", messages: [{ ...you("yes"), mid: "id-7" }] })).toMatchObject({ sending: [], texts: {} });
+  });
+});
+
+describe("an ask that leaves undone", () => {
+  it("ends its step in the story of a KOS that goes on telling it as at work, and in no other", () => {
+    const you = { role: "you", text: "go" };
+    const story = (c: Chat, text: string): Chat => statused(c, { conversation: "c1", said: "go", story: text });
+    let c = shown(EMPTY, { conversation: "c1", title: "Mugs", messages: [you] });
+    c = story(c, "› Read a (done)\n› Run c · waiting on you");
+    c = asked(c, { chat: "c1", approval: { id: "a1", tool: "shell.run", summary: "Run c" } });
+    const approved = settled(c, { approval: "a1", outcome: "approved" });
+    expect([approved.asks, approved.stories[0]!.undone]).toEqual([[], undefined]);
+    c = settled(c, { approval: "a1", outcome: "denied" });
+    c = story(c, "› Read a (done)\n› Run c · 12s so far\n› Read b");
+    expect(storyParts(c.stories[0]!).steps.map((s) => [s.what, s.end, s.running])).toEqual([["Read a", undefined, undefined], ["Run c", "denied", undefined], ["Read b", undefined, true]]);
+    // The next turn's story is its own.
+    c = shown(c, { conversation: "c1", title: "Mugs", messages: [you, { role: "kos", text: "Left." }] });
+    expect(c.stories).toEqual([]);
   });
 });

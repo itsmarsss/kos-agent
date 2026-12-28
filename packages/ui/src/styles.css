@@ -2006,7 +2006,7 @@ body:has(.modal-wrap, .pal-wrap, .preview-wrap) .kos-toasts {
   color: var(--text);
   border-radius: var(--r-lg) var(--r-lg) var(--r-xs) var(--r-lg);
 }
-.bubble--kos { align-self: flex-start; padding: 0.1rem 0.15rem; background: none; }
+.bubble--kos { align-self: flex-start; padding: 0.1rem 0; background: none; }
 :root[data-theme="light"] .bubble--you { background: color-mix(in srgb, var(--accent) 9%, var(--panel)); }
 /* Kept darker than the token: the danger word on its 14% tint would fall under 4.5:1 on white. */
 :root[data-theme="light"] .btn--danger { color: color-mix(in srgb, var(--danger) 80%, black); }

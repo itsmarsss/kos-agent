@@ -730,7 +730,7 @@ mark.marked { background: none; color: var(--accent); font-weight: 600; }
 .steps-icon { flex: none; display: grid; }
 .steps-says { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .steps [data-tone="danger"] { color: var(--danger); }
-.steps-chip [data-tone="text"] { color: var(--text); }
+.steps [data-tone="text"] { color: var(--text); }
 /* At work: the step it is on, in the accent. */
 .steps-chip[data-lit] { color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
 .steps-chip[data-lit] > .steps-icon:first-child { animation: steps-beat 1.2s ease-in-out infinite; }

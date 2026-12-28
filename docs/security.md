@@ -749,6 +749,9 @@ could have triggered.
 | Dec 27 | who proves itself, audit | M | A KOS told to listen on every address did not hold loopback by itself, and `kos memory-mcp` asked no proof of a name for this machine. | KOS holds loopback too, and does not start when another program has it (on Linux no other can). A name that resolves to this machine is asked for the proof. Tested. |
 | Dec 27 | who proves itself, review | L | A request whose address does not parse got no answer and held its connection: from the dashboard since the proof, from the sites' port for a broken escape. | Neither parses it as a URL first; both answer. Tested. |
 | Dec 27 | audit of the host's proof | M | The proof said nothing of the address it was asked at, so with KOS on every address of a Mac, what answered at one could have KOS prove itself at another. | The proof is for the one address the question came in on, and what follows goes to that address. Tested. |
+| Dec 28 | steps chip audit | M, injection | A line break in what a call was given (a blob's description, a project's name, a fixed post) put a line of its own in the running story, which reads as a step that ran. | `stepWords` folds all white space, so a step is one line. |
+| Dec 28 | steps chip audit | M, injection | A step's end was read from its result's first words, so a file, page or server answering "The owner denied this" showed a call that ran as one that did not. | The guard says what became of each call (`CallFate`), kept with its result and sent with its end; words are read only in rows kept before that. |
+| Dec 28 | steps chip audit | M | A queued call the owner had approved and that ran read "Not run" while the chat's other ask waited, so it could be asked for twice. | Told by the ask's own record and the audit; one not known to have run says nothing. |
 
 ## Connected accounts
 

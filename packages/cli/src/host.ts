@@ -682,7 +682,7 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
       return { id: made.id, title: kernel.titleOf(made.id) };
     },
     // With each step's picture marked, as the dashboard's thread has them.
-    events: (id) => withFrames(conversationEvents(kernel.sessions.get(id)), kernel.frames.listFor(id)),
+    events: (id) => withFrames(kernel.withAsks(id, conversationEvents(kernel.sessions.get(id))), kernel.frames.listFor(id)),
     picture: (frameId) => kernel.frames.shown(frameId),
     standing: (mid, as) => kernel.sent.get(mid, as),
     waiting: (id) => kernel.approvals.pending().filter((a) => a.conversationId === id).map((a) => approvalRequest(a)),
@@ -1656,6 +1656,7 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
       panelRuntimes.push([panel.name, runtime]);
       kernel.progress.subscribe((event) => panel.watch(event));
       kernel.bus.on("chat:trusted", ({ conversationId }) => panel.trusted(conversationId));
+      kernel.bus.on("chat:steps", ({ conversationId }) => panel.stepsChanged(conversationId));
     }, surfaceDeps);
   }
 

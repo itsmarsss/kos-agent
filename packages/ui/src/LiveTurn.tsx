@@ -53,16 +53,18 @@ const answeringNow = (live: Live): boolean => live.text !== "" && !live.resumed;
 
 type Said = Extract<LiveStep, { kind: "said" }>;
 
-/** A step at work as the transcript will keep it. A turn that is over has its kept copy on the way: what it had not told by then is left for that to say. */
+/** A step at work as the transcript will keep it. A turn that is over has its kept copy on the way: a step it had not ended by then stays as it was, for that to say. */
 function itemOf(step: Exclude<LiveStep, Said>, over: boolean): TurnItem {
   if (step.kind === "reasoning") return step;
-  const { done, tool, input, isError, summary, result, frameId, startedAt, ms, waitedMs, held } = step;
+  const { done, tool, input, isError, summary, result, frameId, startedAt, ms, waitedMs, held, outcome, pendingId } = step;
   return {
     kind: "tool",
     name: tool,
     summary,
     args: input ?? {},
-    ...(done || over ? { result: result ?? "" } : {}),
+    ...(done ? { result: result ?? "" } : over ? { cut: true } : {}),
+    ...(outcome !== undefined ? { outcome } : {}),
+    ...(pendingId !== undefined ? { pendingId } : {}),
     ...(isError ? { isError } : {}),
     ...(frameId !== undefined ? { frameId } : {}),
     ...(startedAt !== undefined ? { startedAt } : {}),

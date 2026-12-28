@@ -1,6 +1,6 @@
 import { useState, type ReactElement } from "react";
 
-import { pathsIn, stepEnd, stepLine, stepMechanics, stepTime, waitWords } from "@kos/shared";
+import { pathsIn, stepAsked, stepEnd, stepLine, stepMechanics, stepTime, waitWords } from "@kos/shared";
 import { StepPicture, Steps, type StepsRow } from "@kos/kit";
 
 import type { ChatEvent } from "./api.js";
@@ -47,8 +47,11 @@ function Summary({ text }: { text: string }): ReactElement {
   );
 }
 
-/** A call as the transcript keeps it, or one still at work: with no result yet, and `held` while it waits on the owner. */
-export type StepEvent = Extract<ChatEvent, { kind: "tool" }> & { kind: "tool"; held?: boolean };
+/** A call as the transcript keeps it, or one still at work: with no result yet, `held` while it waits on the owner, and `cut` where its turn was over first and the kept copy, which says how it ended, is on its way. */
+export type StepEvent = Extract<ChatEvent, { kind: "tool" }> & { kind: "tool"; held?: boolean; cut?: boolean };
+
+/** Whether a call waits on the owner, or is not known to have run since it asked: on no chip. */
+const isHeld = (e: StepEvent): boolean => e.held === true || stepAsked(e);
 
 /**
  * A step's line: its summary where the summary says what it did ("Read
@@ -125,20 +128,18 @@ function StepDetail({ event }: { event: StepEvent }): ReactElement {
 /**
  * A step as its row says it: how it ended from what came back, and never
  * from a hope. KOS.md: a held call must never look as if it ran, so one the
- * owner has not decided is `held`, on no chip, and one asked for with no
- * card up any more did not run.
+ * owner has not decided is `held`, on no chip.
  */
 function stepRow(event: StepEvent, key: string, runs: boolean): StepsRow {
-  const running = event.result === undefined && runs;
-  // One a turn left without an answer never finished.
-  const end = event.result === undefined ? (runs ? undefined : ("failed" as const)) : stepEnd({ ...event, queued: event.pendingId !== undefined });
+  const running = event.result === undefined && (runs || event.cut === true);
+  const end = running ? undefined : stepEnd(event);
   const what = headline(event);
   return {
     key,
     what,
     words: <Summary text={what} />,
     title: event.name,
-    held: event.held === true,
+    held: isHeld(event),
     ...(end ? { end } : {}),
     ...(running ? { running, since: event.startedAt } : { took: stepTime(event.ms) }),
     detail: <StepDetail event={event} />,
@@ -164,7 +165,7 @@ export function TurnSteps({ items, place, runs = false }: { items: readonly Turn
     if (!opened.delete(key)) opened.add(key);
     draw((n) => n + 1);
   };
-  const shown = items.filter((e): e is StepEvent => e.kind === "tool" && !e.held);
+  const shown = items.filter((e): e is StepEvent => e.kind === "tool" && !isHeld(e));
   if (!shown.length) {
     return (
       <>

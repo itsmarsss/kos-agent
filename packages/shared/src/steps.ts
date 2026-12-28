@@ -8,7 +8,7 @@
  * waits on the owner is on no chip until it is decided: its card says it.
  */
 
-import { outcomeOf, type CallOutcome } from "./calloutcome.js";
+import type { CallOutcome } from "./calloutcome.js";
 import { formatDuration } from "./duration.js";
 
 /** How a step ended when it did not simply run, as it goes to a device and as a story's line says it. */
@@ -38,6 +38,9 @@ export interface StepSaid {
 }
 
 export type StepTone = "accent" | "muted" | "danger" | "text";
+
+/** An end's word in its colour, on the chip and on its row alike. */
+export const STEP_TONES: Record<StepEnd, StepTone> = { failed: "danger", denied: "text", lapsed: "text", "not run": "text" };
 
 export interface StepsChip {
   /** In the accent: a step of a turn that runs. */
@@ -72,7 +75,7 @@ export function stepsChip(steps: readonly StepSaid[], { runs, open }: { runs: bo
     lit,
     parts: [
       { text: count, tone: "muted" },
-      ...ends.map(({ end, n }) => ({ text: shown.length === 1 ? STEP_WORDS[end] : `${n} ${STEP_WORDS[end].toLowerCase()}`, tone: end === "failed" ? ("danger" as const) : ("text" as const) })),
+      ...ends.map(({ end, n }) => ({ text: shown.length === 1 ? STEP_WORDS[end] : `${n} ${STEP_WORDS[end].toLowerCase()}`, tone: STEP_TONES[end] })),
     ],
   };
 }
@@ -80,16 +83,22 @@ export function stepsChip(steps: readonly StepSaid[], { runs, open }: { runs: bo
 /** How long a step took, as its row says it: nothing under a second, or for one kept before steps were timed. */
 export const stepTime = (ms: number | undefined): string | null => (ms !== undefined && ms >= 1_000 ? formatDuration(ms) : null);
 
-/** The results of a call that asked and did not wait: today's words, and the ones before them. */
-const QUEUED = /^(?:already )?queued for approval \((?:pending )?#/i;
+/** What is known of a call: its answer, if one came, and what became of an ask it left in the Inbox (`pendingId`). */
+export interface CallKnown {
+  result?: string | undefined;
+  isError?: boolean | undefined;
+  outcome?: CallOutcome | undefined;
+  pendingId?: string | undefined;
+}
 
-/** How a call ended, from what came back and what was decided since: nothing for one that ran. */
-export function stepEnd({ result, isError, outcome, queued }: { result?: string | undefined; isError?: boolean | undefined; outcome?: CallOutcome | undefined; queued?: boolean | undefined }): StepEnd | undefined {
-  const how = outcome ?? outcomeOf(result);
-  if (how !== undefined && how !== "approved") return how;
-  if (isError) return "failed";
-  // Asked for, and no decision on it seen: it has not run.
-  return how === undefined && (queued || QUEUED.test(result ?? "")) ? "not run" : undefined;
+/** Whether a call is only asked for, as far as is known: undecided, or approved and not yet known to have run. On no chip, as nothing more can be said of it. */
+export const stepAsked = ({ pendingId, outcome }: CallKnown): boolean => pendingId !== undefined && outcome === undefined;
+
+/** How a finished call ended, from what KOS knows of it and never from its result's words: nothing for one that ran. */
+export function stepEnd({ result, isError, outcome }: CallKnown): StepEnd | undefined {
+  if (outcome !== undefined && outcome !== "approved") return outcome;
+  // A turn that ended without its answer never finished it.
+  return isError || result === undefined ? "failed" : undefined;
 }
 
 /** A kept step's end as KOS sent it: from an older KOS only that it failed, and from a newer one a word this does not know, which is not a step that simply ran. */
@@ -139,7 +148,9 @@ const UNDONE = / · (denied|lapsed|not run)$/;
 export const STEP_LINE_END = / · (?:denied|lapsed|not run)$| \(failed\)$/;
 
 /** A step's own words with no mark of ours at their end, which would be read as KOS's: "Say · denied" is no denial. */
-export function stepWords(what: string): string {
+export function stepWords(said: string): string {
+  // On one line: a break would start another, which could pass for a step.
+  const what = said.replace(/\s+/g, " ").trim();
   const closed = / \((?:done|failed)\)$/.exec(what);
   if (closed) return stepWords(`${what.slice(0, closed.index)}, ${closed[0].slice(2, -1)}`);
   const last = what.lastIndexOf(" · ");
@@ -180,4 +191,30 @@ export function readStepLine(line: string): StoryStep {
     // At work it is counted in whole seconds.
     ...(time ? (over ? { time } : { time: time.replace(/\.\d+s$/, "s"), soFar: durationMs(time) }) : {}),
   };
+}
+
+/** An ask that ended without its call running, by the words of its step in the running story. */
+export interface UndoneAsk {
+  what: string;
+  end: "denied" | "lapsed";
+}
+
+/** The step of a running story an ask is for: the first at work by its words, else the only one at work; none when that is not known. */
+export function askedStep(steps: readonly StoryStep[], asked: string): string | undefined {
+  const atWork = steps.filter((s) => s.running);
+  return (atWork.find((s) => stepWords(s.what) === stepWords(asked)) ?? (atWork.length === 1 ? atWork[0] : undefined))?.what;
+}
+
+/** A story's steps, each whose ask was denied or lapsed ended so: a KOS from before a step's end goes on telling it as at work. One that KOS ended itself stands. */
+export function endUndone(steps: readonly StoryStep[], undone: readonly UndoneAsk[]): StoryStep[] {
+  const out = [...steps];
+  const told = new Set<number>();
+  for (const { what, end } of undone) {
+    const said = out.findIndex((s, i) => !told.has(i) && s.what === what && s.end === end);
+    const at = said >= 0 ? said : out.findIndex((s) => s.running && s.what === what);
+    if (at < 0) continue;
+    told.add(at);
+    if (said < 0) out[at] = { what, end };
+  }
+  return out;
 }

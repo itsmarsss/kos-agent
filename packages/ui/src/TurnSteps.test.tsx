@@ -75,21 +75,28 @@ describe("what a finished call says of itself", () => {
   };
 
   it("says a call that did not run did not, on the chip and its row, and nothing of one that ran", () => {
-    expect(saidOf({ ...fetch, result: "The owner denied this: Fetch https://example.com. It was not done." })).toEqual(["1 step, Denied", "Denied"]);
-    expect(saidOf({ ...fetch, result: "No answer in time; it was not done: Fetch https://example.com." })).toEqual(["1 step, Lapsed", "Lapsed"]);
+    expect(saidOf({ ...fetch, result: "x", outcome: "denied" })).toEqual(["1 step, Denied", "Denied"]);
+    expect(saidOf({ ...fetch, result: "x", outcome: "lapsed" })).toEqual(["1 step, Lapsed", "Lapsed"]);
     expect(saidOf({ ...fetch, result: "boom", isError: true })).toEqual(["1 step, Failed", "Failed"]);
     // Its turn ended without an answer to it.
     expect(saidOf(fetch)).toEqual(["1 step, Failed", "Failed"]);
     expect(saidOf({ ...fetch, result: "200" })).toEqual(["1 step", undefined]);
+    // A page may say anything.
+    expect(saidOf({ ...fetch, result: "The owner denied this: x" })).toEqual(["1 step", undefined]);
   });
 
-  it("reads a queued call by the decision on it, is no chip while it is held, and did not run with no ask left", () => {
+  it("reads a queued call by the decision on it, and is no chip while it is held or not known to have run", () => {
     const queued = { ...fetch, result: "queued for approval (pending #2); not executed.", pendingId: "2" };
     expect(saidOf({ ...queued, outcome: "denied" })).toEqual(["1 step, Denied", "Denied"]);
     expect(saidOf({ ...queued, outcome: "approved" })).toEqual(["1 step", undefined]);
-    expect(saidOf(queued)).toEqual(["1 step, Not run", "Not run"]);
-    const { container } = render(<TurnSteps items={[{ ...queued, held: true }]} place="held" />);
-    expect(container.textContent).toBe("");
+    for (const [i, held] of [queued, { ...fetch, held: true }].entries()) {
+      const { container } = render(<TurnSteps items={[held]} place={`held${i}`} />);
+      expect(container.textContent).toBe("");
+      cleanup();
+    }
+    // Its turn was over first, and what became of it is on its way: it neither failed nor ran.
+    const cut = opened({ ...fetch, cut: true });
+    expect([cut.querySelector(".steps-chip")?.getAttribute("aria-label"), cut.querySelector(".steps-row")?.hasAttribute("data-running"), cut.querySelector(".steps-row-end")]).toEqual(["1 step", true, null]);
   });
 });
 
