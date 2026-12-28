@@ -5,7 +5,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 
 import { api, HttpError, UnreadError, type AgentInfo, type ChatEvent, type Conversation } from "./api.js";
 import { chatHand, chatKept } from "./chatkept.js";
-import { chatDrafts, chatFiles, lapse, chatLapsed, chatPage, chatRowWords, chatSecrets, ChatsPage, chatUnsent } from "./ChatsPage.js";
+import { chatDrafts, chatFiles, lapse, chatLapsed, chatPage, chatRewords, chatRowWords, chatSecrets, ChatsPage, chatUnsent } from "./ChatsPage.js";
 import { clearToasts, ToastHost } from "@kos/kit";
 import { type HadMessage, MESSAGE_WORDS } from "@kos/shared";
 import { clearProgress, seedProgress, type ProgressEvent } from "./progress.js";
@@ -59,6 +59,7 @@ afterEach(() => {
   chatSecrets.clear();
   chatUnsent.clear();
   chatLapsed.clear();
+  chatRewords.clear();
   chatKept.clear();
   resetReach();
   vi.restoreAllMocks();
@@ -190,6 +191,27 @@ describe("a message changed or asked again", () => {
     await screen.findByText(WORKING);
     expect(await screen.findByDisplayValue("Plan the week")).toBeTruthy();
     expect(screen.getByText("Rest.")).toBeTruthy();
+  });
+});
+
+describe("an edit KOS refused", () => {
+  it("is told from another message of the same words, and waits in its chat while another is open", async () => {
+    serve(() => ({ events: [you("Plan the weekend", 1), kos("Here is a plan.", 2), you("And Monday", 3), kos("Rest.", 4)] }));
+    let refuse = (_: Error): void => undefined;
+    vi.spyOn(api, "rewind").mockImplementation(() => new Promise((_, reject) => (refuse = reject)));
+    const chats = [chat, { ...chat, id: "c2", title: "Kitchen" }];
+    const view = page("c1", chats);
+    fireEvent.click((await screen.findAllByRole("button", { name: /^Edit your message/ }))[0]!);
+    fireEvent.change(screen.getByDisplayValue("Plan the weekend"), { target: { value: "And Monday" } });
+    fireEvent.click(within(screen.getByRole("log")).getByRole("button", { name: "Send" }));
+    view.rerender(pageOf("c2", chats));
+    await screen.findByRole("log", { name: "Messages with Kitchen" });
+    await act(async () => refuse(new Error("This chat is working: stop it or wait, then try again.")));
+    expect(screen.queryByDisplayValue("And Monday")).toBeNull();
+    view.rerender(pageOf("c1", chats));
+    expect(await screen.findByDisplayValue("And Monday")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(chatRewords.size).toBe(0);
   });
 });
 

@@ -217,6 +217,8 @@ export const chatFiles: ChatFiles = new Map();
 export const chatSecrets: Offers = new Map();
 /** Those given back into a box as KOS never had them, which it may have yet: the box of each, and its place, with its files. */
 export const chatLapsed = new Map<string, Lapsed>();
+/** An edit KOS refused, by its chat: which of the owner's turns, and the words it was changed to. Back in the editor whenever the chat is open, until sent or let go. */
+export const chatRewords = new Map<string, { turn: number; text: string }>();
 interface Lapsed {
   chat: string;
   n: number;
@@ -270,6 +272,13 @@ const timeOf = (e: ChatEvent): number => (e.kind === "message" ? (e.at ?? 0) : 0
 const reached = (e: ChatEvent): boolean => e.kind !== "message" || e.unsent === undefined;
 /** Whether it is one of the owner's turns, as rewind counts them. */
 const isTurn = (e: ChatEvent): boolean => e.kind === "message" && e.role === "you" && reached(e);
+
+/** The owner's words of one of their turns, by its number as rewind counts them. */
+function wordsAt(events: ChatEvent[], ownerAbove: number, turn: number): string | undefined {
+  const line = events.map((e) => e.kind).lastIndexOf("divider");
+  const e = events.slice(line + 1).filter(isTurn)[line < 0 ? turn - ownerAbove : turn];
+  return e?.kind === "message" ? e.text : undefined;
+}
 
 /** How long a heard message waits to hear whether KOS works a device of the owner's: past it, it is taken as heard over that work. */
 const WORK_ASKED_MS = 2_000;
@@ -970,7 +979,7 @@ export function ChatsPage({
     openedAt.current = performance.now();
     setCut({ earlier: 0, ownerAbove: 0 });
     setEvents([]);
-    setRewording(null);
+    setRewording(chatRewords.get(activeId) ?? null);
     setUnread(null);
     // A chat read before is drawn from what was kept, and read again behind it (its stamp matches nothing, so the
     // read below still runs). As a transition: the head and the row's selection are on screen first, and drawing a
@@ -1799,6 +1808,7 @@ export function ChatsPage({
     if (!activeId) return;
     const target = activeId;
     setRewinding(true);
+    chatRewords.delete(target);
     setRewording(null);
     /*
      * A rewind runs a whole turn, so it holds the view the way sending does.
@@ -1846,16 +1856,22 @@ export function ChatsPage({
         showChat(target, got);
       })
       .catch(async (err: unknown) => {
-        setBoxLine(err instanceof Error ? err.message : String(err), target);
+        const why = err instanceof Error ? err.message : String(err);
+        const { text } = opts;
+        setBoxLine(why, target);
         // Refused, nothing was cut; failed on the way, it was: the chat is drawn as KOS has it, or as it was.
         const got = await readChat(target).catch(() => undefined);
-        if (target !== activeIdRef.current) return;
+        const lost = text !== undefined && opts.forkTitle === undefined && (!got || wordsAt(got.events, got.ownerAbove ?? 0, index) !== text) ? { turn: index, text } : undefined;
+        if (lost) chatRewords.set(target, lost);
+        if (target !== activeIdRef.current) {
+          const title = chatsRef.current.find((c) => c.id === target)?.title;
+          return onNotice(lost && title !== undefined ? keptInChat(title, why) : saidOfChat(title, why));
+        }
         if (got) {
           showPending(target, got.pending);
           showChat(target, got);
         } else setEvents(events);
-        const { text } = opts;
-        if (text !== undefined && opts.forkTitle === undefined && !got?.events.some((e) => e.kind === "message" && e.role === "you" && e.text === text)) setRewording({ turn: index, text });
+        if (lost) setRewording(lost);
       })
       .finally(() => {
         setRewinding(false);
@@ -1946,7 +1962,10 @@ export function ChatsPage({
         <MessageEditor
           key={i}
           initial={rewording.text ?? e.text}
-          onCancel={() => setRewording(null)}
+          onCancel={() => {
+            chatRewords.delete(activeId ?? "");
+            setRewording(null);
+          }}
           onSubmit={(text) => rewind(turn, { text })}
         />
       );
