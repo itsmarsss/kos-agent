@@ -8245,7 +8245,7 @@ img.ov-shape { object-fit: fill; }
   [data-phone] :is(.settings-fold, .setting-fold) > summary { padding-inline: 0; }
   .settings-card-action > .btn--ghost { border-color: var(--line); background: var(--panel-2); color: var(--text); }
   /* A button on a field's line is the field's height: two boxes, one top and one bottom edge. */
-  :is(.set-token, .set-inline, .origin-add) > .kos-input ~ .btn { align-self: stretch; height: auto; }
+  :is(.set-token, .set-inline, .origin-add) > .kos-input ~ .btn { align-self: stretch; height: auto; min-height: var(--control-h-sm); }
 }
 
 /* A phone's page keeps one gutter and one rhythm. */

@@ -634,6 +634,7 @@ describe.skipIf(!CHROME)("How wide a list page is, in a real Chrome", () => {
           const last = [...line.querySelectorAll(".kos-input")].at(-1) === e;
           const btns = [...line.querySelectorAll(".btn")].map((b) => b.getBoundingClientRect());
           if (!last || !btns.length) continue;
+          if (btns.some((b) => b.height < 28)) wrong.push(name + "'s buttons are cut short");
           const beside = btns.every((b) => Math.abs(b.top - f.top) <= 1 && Math.abs(b.bottom - f.bottom) <= 1);
           const under = btns.every((b) => b.top >= f.bottom && Math.abs(b.top - btns[0].top) <= 1);
           if (!beside && !under) wrong.push(name + "'s buttons are out of line");
