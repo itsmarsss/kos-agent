@@ -42,6 +42,8 @@ function standing(a: CalendarAccountStatus): string {
   if (a.fetchedAt === null) return "Not read yet";
   return a.stale ? "May be out of date" : "";
 }
+/** Whether that is the owner's to put right, with the accounts in KOS's Settings. */
+const theirs = (a: CalendarAccountStatus): boolean => a.signIn === true || !a.ok;
 /** Whether KOS has read an account's days, however long ago: none listed of one it has not does not mean there are none. */
 const wasRead = (a: CalendarAccountStatus): boolean => a.ok && a.fetchedAt !== null;
 
@@ -152,8 +154,15 @@ export function Calendar({ kos, online, waiting, atWork, back }: { kos: KosState
         {covered &&
           accounts.map((a, i) =>
             standing(a) ? (
-              <p key={i} className="cal-pane-note" role="status">
-                {a.label} · {standing(a)}
+              <p key={i} className="cal-pane-note cal-pane-account" role="status">
+                <span>{a.label} ·</span>
+                {theirs(a) ? (
+                  <a className="link" href={`${kos.url}/#/settings/connections/accounts`} target="_blank" rel="noreferrer">
+                    {standing(a)}
+                  </a>
+                ) : (
+                  standing(a)
+                )}
               </p>
             ) : null,
           )}

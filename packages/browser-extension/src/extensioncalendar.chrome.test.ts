@@ -125,10 +125,22 @@ describe.skipIf(!READY)("the calendar in the side panel", () => {
     await sees(panel, "document.querySelector('.cal-pane-note')?.innerText.includes('The calendar is off in this KOS.')");
     await shoot(panel, "calendar-off");
     await press(panel, "Try again");
-    await answer(1, { status: 200, body: feed({ accounts: { ...ACCOUNTS, acc_9876543210: { ok: false, signIn: true, provider: "microsoft", label: "School", color: "purple" } } }) });
-    await sees(panel, "document.querySelector('.cal-pane-note')?.innerText === 'School · Sign in again'");
+    await answer(1, { status: 200, body: feed({ accounts: { ...ACCOUNTS, acc_9876543210: { ok: false, signIn: true, provider: "microsoft", label: "School", color: "purple", link: "https://elsewhere.example", url: "https://elsewhere.example" } } }) });
+    await sees(panel, "document.querySelector('.cal-pane-account')?.innerText.replace(/\\s+/g, ' ') === 'School · Sign in again'");
     expect(await text(panel, ".cal-pane-day")).toContain("Design review");
     await shoot(panel, "calendar-signin");
+    // Pressed at the edge of its 44 px: the paired KOS's own accounts, and nothing the feed says of where.
+    const at = (await devtools.evaluate(panel, "(() => { const r = document.querySelector('.cal-pane-account .link').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 + 20 }; })()")) as { x: number; y: number };
+    const tabs = async (): Promise<string[]> => ((await devtools.evaluate(popup, "chrome.tabs.query({}).then((ts) => ts.map((t) => t.pendingUrl || t.url))")) as string[]).sort();
+    const before = await tabs();
+    for (const type of ["mousePressed", "mouseReleased"]) await devtools.send("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount: 1 }, panel);
+    let now = before;
+    for (let i = 0; i < 50 && now.length === before.length; i++) {
+      await until(() => false, 100);
+      now = await tabs();
+    }
+    expect(now).toEqual([...before, `${base}/#/settings/connections/accounts`].sort());
+    expect(asks()).toHaveLength(2);
   }, 40_000);
 
   it("says days may be out of date or are not read yet, never that they are empty, and asks again by itself", async () => {
@@ -137,10 +149,10 @@ describe.skipIf(!READY)("the calendar in the side panel", () => {
     // The wait before it asks again, made short.
     await devtools.evaluate(panel, "void (() => { const t = window.setTimeout.bind(window); window.setTimeout = (f, ms) => t(f, ms === 20000 ? 1500 : ms); })()");
     await answer(0, { status: 200, body: feed({ items: [], accounts: school({ fetchedAt: null }) }) });
-    await sees(panel, "document.querySelector('.cal-pane-note')?.innerText === 'School · Not read yet'");
+    await sees(panel, "document.querySelector('.cal-pane-account')?.innerText.replace(/\\s+/g, ' ') === 'School · Not read yet'");
     expect(await text(panel, ".cal-pane-list")).not.toContain("Nothing");
     await answer(1, { status: 200, body: feed({ accounts: school({ fetchedAt: iso(today, 0) }) }) });
-    await sees(panel, "document.querySelector('.cal-pane-note')?.innerText === 'School · May be out of date'");
+    await sees(panel, "document.querySelector('.cal-pane-account')?.innerText.replace(/\\s+/g, ' ') === 'School · May be out of date' && !document.querySelector('.cal-pane-account a')");
     expect(await text(panel, ".cal-pane-day")).toContain("Design review");
     await shoot(panel, "calendar-stale");
   }, 40_000);
