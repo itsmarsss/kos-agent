@@ -2930,6 +2930,9 @@ export class Kernel {
       const via = w.channel && w.channel !== "dashboard" ? w.channel : undefined;
       const heard: OwnerWords = { text: row.text, ...(where ? { where } : {}), ...(via ? { via } : {}), ...(overheard ? { overheard: true } : {}), ...(row.flags?.mid ? { mid: row.flags.mid } : {}) };
       try {
+        // Marked before they are written: cut in between, a turn is marked for words it hears later, never the other way.
+        if (row.flags?.contextTaint) taint.mark(row.flags.contextTaint);
+        if (overheard) taint.mark(SPOKEN_OVER_SESSION);
         this.workspace.db.transaction(() => {
           this.sessions.append(sessionId, [heardMessage(mark, heard)]);
           this.pending.take(w.id);
@@ -2941,8 +2944,6 @@ export class Kernel {
         this.steered.set(sessionId, waiting.slice(at));
         break;
       }
-      if (row.flags?.contextTaint) taint.mark(row.flags.contextTaint);
-      if (overheard) taint.mark(SPOKEN_OVER_SESSION);
       words.push(heard);
       w.taken("heard");
       // Shown where the chat is mirrored, as the owner's, where the turn heard them.
