@@ -733,7 +733,7 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
   // KOS's own address, however it is reached.
   const ownHosts = (): string[] => ownHostsOf(options.host, options.port);
   const computer = createComputerUse({
-    wordsLost: ({ chat, said, unread, gone }) => {
+    wordsLost: ({ chat, unread, gone }) => {
       if (chat !== null && unread !== undefined && !gone) boot.when((k) => k.noteUnread(chat, unread));
     },
     // No secret is typed on its dashboard.

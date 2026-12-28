@@ -99,11 +99,11 @@ describe("the words KOS may not have, kept on the device", () => {
 
   it("wait to be written until it is known whose they are, and are cleared as the owner leaves", () => {
     const store = storeOf();
-    let kos: string | undefined;
-    const kept = new KeptWords("k", () => kos, store, undefined);
+    const known: { kos?: string } = {};
+    const kept = new KeptWords("k", () => known.kos, store, undefined);
     kept.box("c1", { words: "no" });
     expect(store.raw.size).toBe(0);
-    kos = "k1";
+    known.kos = "k1";
     kept.only([{ id: "k1" }]);
     expect(store.all()).toContain('"kos":"k1"');
     kept.clear();
