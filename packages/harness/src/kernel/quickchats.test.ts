@@ -216,7 +216,7 @@ describe("a chat KOS makes for a quick question", () => {
     const listed = JSON.parse((await asks([["chats.list", {}]]))[0]!) as Array<{ id?: string; brief?: string; archived?: true; note?: string }>;
     const at = listed.findIndex((c) => c.archived);
     expect(listed.findIndex((c) => c.id === live)).toBeLessThan(at);
-    expect(listed.slice(at).map((c) => c.id ?? c.note)).toEqual([...away.slice(3).reverse(), "3 more archived; use chats.search"]);
+    expect(listed.slice(at).map((c) => c.id ?? c.note)).toEqual([...away.slice(3).reverse(), "3 more archived; chats.search finds these by title and brief only"]);
     expect(listed[at]!.brief).toHaveLength(120);
     const read = vi.spyOn(kernel.sessions, "get");
     expect(JSON.parse((await asks([["chats.search", { query: "walnut" }]]))[0]!)).toMatchObject([{ id: away[0] }]);
@@ -234,6 +234,56 @@ describe("a chat KOS makes for a quick question", () => {
     const id = await quick(async (o) => (await o.tools.execute("files.rm", { path: "notes.md" }), "Removed."));
     expect(kernel.approvals.pending().some((a) => a.conversationId === id)).toBe(true);
     expect(later(id)).toEqual([]);
+    expect(chat(id).quick).toBe(true);
+  });
+
+  it.each(["approve", "deny"] as const)("is the owner's once they %s what it asks", async (answer) => {
+    writeFileSync(join(kernel.workspace.root, "notes.md"), "old");
+    const id = await quick(async (o) => (await o.tools.execute("files.rm", { path: "notes.md" }), "Removed."));
+    const ask = kernel.approvals.pending().find((a) => a.conversationId === id)!;
+    const decided = answer === "approve" ? await kernel.approve(ask.id, undefined, { surface: "dashboard" }) : await kernel.deny(ask.id, undefined, { surface: "dashboard" });
+    expect(decided.ok).toBe(true);
+    expect(chat(id).quick).toBe(false);
+  });
+
+  it("stays when the browser left a download with it", async () => {
+    const id = await quick();
+    const stagingPath = join(root, "staged");
+    writeFileSync(stagingPath, "jars");
+    (kernel as unknown as { placeDownload: (d: object) => void }).placeDownload({ guid: "g", url: "https://example.com/jars.csv", suggestedFilename: "jars.csv", stagingPath, conversationId: id });
+    expect(later(id)).toEqual([]);
+    expect(chat(id).quick).toBe(false);
+  });
+
+  it("is a chat of its own, out of the archive, once KOS gives it work that is not quick", async () => {
+    const id = await quick();
+    later(id);
+    await asks([["chats.dispatch", { id, message: "Write the count down." }]]);
+    await vi.waitFor(() => expect(kernel.busyConversations()).toEqual([]));
+    expect(chat(id)).toMatchObject({ archived: false, quick: false });
+  });
+
+  it("does not hold back the others when one cannot be judged, nor archives one it could not put on the record", async () => {
+    const warned = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const [bad, unsaid, good] = [await quick(), await quick(), await quick()];
+    const heard: string[] = [];
+    const stop = kernel.progress.subscribe((e) => void (e.kind === "archived" && heard.push(e.conversationId)));
+    const { callsSince, record } = kernel.audit;
+    vi.spyOn(kernel.audit, "callsSince").mockImplementation(function (this: typeof kernel.audit, id, since) {
+      if (id === bad) throw new Error("the log is locked");
+      return callsSince.call(kernel.audit, id, since);
+    });
+    vi.spyOn(kernel.audit, "record").mockImplementation((entry) => {
+      if (entry.conversationId === unsaid) throw new Error("the disk is full");
+      return record.call(kernel.audit, entry);
+    });
+    expect(later(good, 2 * QUICK_CHAT_MS)).toEqual([good]);
+    stop();
+    expect(heard).toEqual([good]);
+    expect([bad, unsaid].map((id) => chat(id).archived)).toEqual([false, false]);
+    expect(warned).toHaveBeenCalledTimes(2);
+    vi.restoreAllMocks();
+    expect(later(good, 2 * QUICK_CHAT_MS).sort()).toEqual([bad, unsaid].sort());
   });
 
   it("stays while it works, or has work waiting", async () => {
@@ -269,7 +319,7 @@ describe("a chat KOS makes for a quick question", () => {
 
 describe("what a call leaves behind", () => {
   const call = (tool: string, args: Record<string, unknown> = {}, rest: { result?: string; isError?: boolean; riskTier?: "safe" | "risky" } = {}): boolean =>
-    leftSomething({ tool, args: JSON.stringify(args), result: "ok", isError: false, riskTier: "safe", ...rest });
+    leftSomething({ tool, args: JSON.stringify(args), result: "ok", isError: false, riskTier: "safe", ...rest }, (name) => name === "mcp.library.count_books");
 
   it("is something for whatever is not known to leave nothing", () => {
     const makers = ["artifacts.write", "files.write", "export.query", "cron.schedule", "calendar.add", "tasks.add", "blobs.create", "sites.create", "daemons.create", "builds.run", "systems.migrate", "discord.make", "skills.commit", "a.tool_added_later"];
@@ -279,9 +329,16 @@ describe("what a call leaves behind", () => {
     expect(call("browser.act", {}, { riskTier: "risky" })).toBe(true);
   });
 
-  it("goes by the owner's mark for a server's tool, never by its name", () => {
+  it("is nothing for a server's tool only where its server says it reads and the owner marked it Safe", () => {
     expect(call("mcp.library.count_books")).toBe(false);
-    expect(call("mcp.library.list", {}, { riskTier: "risky" })).toBe(true);
+    expect(call("mcp.library.count_books", {}, { riskTier: "risky" })).toBe(true);
+    // Safe, and the server says nothing of it: it may run unasked and still have added a book.
+    expect(call("mcp.library.add_book")).toBe(true);
+  });
+
+  it("is something for a message to anyone but the owner", () => {
+    expect(call("notify", { text: "4", to: "owner" })).toBe(false);
+    expect(call("notify", { text: "4", to: "discord:channel:1" }, { riskTier: "risky" })).toBe(true);
   });
 
   it("is nothing for a read, a sum, a look at a page, a message, or a write that failed", () => {

@@ -4085,11 +4085,19 @@ export class Kernel {
 
   /** Carry out the owner's decision on a queued action. Every surface comes through here. */
   async approve(id: number, decidedBy: string | undefined, options: DecisionOptions): Promise<DecisionResult> {
-    return this.decisions.approve(id, decidedBy, options);
+    return this.takenUpBy(id, () => this.decisions.approve(id, decidedBy, options));
   }
 
   async deny(id: number, decidedBy: string | undefined, place: DecisionPlace): Promise<DecisionResult> {
-    return this.decisions.deny(id, decidedBy, place);
+    return this.takenUpBy(id, () => this.decisions.deny(id, decidedBy, place));
+  }
+
+  /** The owner's yes or no to an ask is the owner in the chat that asked, as a press of its buttons is. */
+  private async takenUpBy(id: number, decide: () => Promise<DecisionResult>): Promise<DecisionResult> {
+    const asked = this.approvals.get(id)?.conversationId;
+    const decided = await decide();
+    if (decided.ok && asked) this.takeUpQuick(asked);
+    return decided;
   }
 
   async dispatchTo(
@@ -6118,6 +6126,7 @@ export class Kernel {
         home: this.fileHome(download.conversationId).folder,
       });
       if (download.conversationId) {
+        this.conversations.keep(download.conversationId);
         this.progress.emit({ kind: "note", conversationId: download.conversationId, text: `Downloaded ${fileRef(settled.path)}` });
       }
     } catch (err) {
@@ -6208,7 +6217,7 @@ export class Kernel {
       const asking = new Set(this.approvals.pending().map((a) => a.conversationId));
       const busy = (id: string): boolean => this.working.has(id) || this.stops.has(id) || this.approvedRuns.has(id) || asking.has(id) || this.queue.depthOf(id) > 0 || this.pending.forConversation(id).length > 0;
       const said = (id: string): ModelMessage[] => [...this.sessions.earlier(id).flatMap((e) => e.messages), ...this.sessions.get(id)];
-      const archived = archiveQuickChats({ conversations: this.conversations, audit: this.audit, ownerId: this.profile.ownerId, busy, said }, now);
+      const archived = archiveQuickChats({ conversations: this.conversations, audit: this.audit, ownerId: this.profile.ownerId, busy, said, saysReadOnly: (tool) => this.registry.saysReadOnly(tool) }, now);
       // Whoever shows the list hears that it changed.
       for (const id of archived) this.progress.emit({ kind: "archived", conversationId: id });
       return archived;

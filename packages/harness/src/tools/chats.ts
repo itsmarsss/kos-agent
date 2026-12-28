@@ -487,7 +487,7 @@ function defineChatTools(deps: ChatToolDeps, ctx: ModuleContext): void {
       return JSON.stringify([
         ...visible().map((c) => line(c, c.brief)),
         ...away.slice(0, ARCHIVED_SHOWN).map((c) => ({ ...line(c, c.brief?.slice(0, ARCHIVED_BRIEF) ?? null), archived: true })),
-        ...(more > 0 ? [{ note: `${more} more archived; use chats.search` }] : []),
+        ...(more > 0 ? [{ note: `${more} more archived; chats.search finds these by title and brief only` }] : []),
       ]);
     },
     { floor: "safe" },
@@ -774,6 +774,8 @@ function defineDispatchTool(deps: ChatToolDeps, ctx: ModuleContext): void {
       if (!target || target.userId !== ownerId || !inScope(target)) {
         throw new Error(`no such conversation: ${id}`);
       }
+      // Given work rather than a quick question, it is a chat of its own from here, in the list to stay.
+      if (target.quick && input.quick !== true) conversations.setArchived(id, false);
       // Handed over while the owner waits on this chat, waited on otherwise (delegate).
       const res = await delegate(delegation(deps, asker), { id, title: target.title }, str(input, "message"), input.quick === true ? QUICK_MS : 0);
       return JSON.stringify({ conversationId: id, title: target.title, started: true, ...res });

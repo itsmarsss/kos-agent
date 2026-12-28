@@ -144,13 +144,14 @@ export const BY_HOUR_SQL = `SELECT (created_at / 3600000) * 3600000 AS hour,
          FROM audit_log WHERE created_at >= ?
          GROUP BY hour ORDER BY hour`;
 
+/** One chat's calls since a time (`callsSince`): read by `audit_log_at` too, as an index by chat alone would be built over the whole log at an upgrade's first start. */
+export const CALLS_SINCE_SQL = `SELECT * FROM audit_log WHERE created_at >= ? AND conversation_id = ? ORDER BY created_at, id`;
+
 function ensureAuditIndexes(db: Db): void {
   db.exec(`CREATE INDEX IF NOT EXISTS audit_log_run ON audit_log (run_id) WHERE run_id IS NOT NULL`);
   // Calls with no run, by chat and time (how a run from before run ids finds its steps), and by time alone (what ran outside any run).
   db.exec(`CREATE INDEX IF NOT EXISTS audit_log_unrun ON audit_log (conversation_id, created_at) WHERE run_id IS NULL`);
   db.exec(`CREATE INDEX IF NOT EXISTS audit_log_unrun_at ON audit_log (created_at) WHERE run_id IS NULL`);
-  // One chat's calls: what a quick chat did before it is archived, and a run's steps.
-  db.exec(`CREATE INDEX IF NOT EXISTS audit_log_chat ON audit_log (conversation_id) WHERE conversation_id IS NOT NULL`);
   // Every call by time: the Overview counts the last day's by the hour every few seconds, and without this it read the whole log to do it.
   db.exec(`CREATE INDEX IF NOT EXISTS audit_log_at ON audit_log (created_at)`);
 }
@@ -274,9 +275,9 @@ export class AuditLog {
     return this.db.prepare(BY_HOUR_SQL).all(since) as HourCount[];
   }
 
-  /** Every call one chat made, oldest first. */
-  calls(conversationId: string): AuditRecord[] {
-    return (this.db.prepare(`SELECT * FROM audit_log WHERE conversation_id = ? ORDER BY id`).all(conversationId) as Row[]).map(toRecord);
+  /** Every call one chat made since a time, oldest first. */
+  callsSince(conversationId: string, since: number): AuditRecord[] {
+    return (this.db.prepare(CALLS_SINCE_SQL).all(since, conversationId) as Row[]).map(toRecord);
   }
 
   /** The newest call's id, 0 before any: a mark to count a run's own calls from. */
