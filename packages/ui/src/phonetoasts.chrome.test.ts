@@ -98,8 +98,9 @@ describe.skipIf(!CHROME)("a toast on a phone, in a real Chrome", () => {
   });
 
   it("covers no control of either trash", async () => {
-    for (const [route, press] of [["/files", `[...document.querySelectorAll(".finder a, .finder button")].find((e) => e.textContent.includes("Trash"))?.click()`], ["/artifacts", `document.querySelector(".artifacts-trash")?.click()`]] as const) {
+    for (const [route, press, bar] of [["/files", `[...document.querySelectorAll(".finder a, .finder button")].find((e) => e.textContent.includes("Trash"))?.click()`, ".finder-trash-bar"], ["/artifacts", `document.querySelector(".artifacts-trash")?.click()`, ".artifacts-bar"]] as const) {
       await raise(route, press);
+      expect.soft(await value(`!!document.querySelector("${bar}")?.checkVisibility() && !document.querySelector(".artifacts-trash")`), `${route}, in its trash`).toBe(true);
       const lies = await value<Lies>(LIES);
       expect.soft(lies, `${route}, its trash`).toEqual({ top: lies.heads + 8, heads: lies.heads, covered: [] });
     }
