@@ -1,10 +1,11 @@
 import { askRisk, briefModel, CHAT_HEAD_WORDS, KOS_SEED, timeMarks, writeRef, type AskView, type ChatMode } from "@kos/shared";
-import { AskCard, type BoxModel, BrowserRecognizer, browserSpeech, ChatHead, ChatHeadButton, ChevronDown, Chips, Collapse, ComposeIcon, COMPOSER_ROWS, Countdown, ease, Elapsed, Face, GlobeIcon, HandIcon, HEARD_MARK_ID, type HeardHow, KEPT_IN, keptInChat, Markdown, MessageBox, MessageTime, PageIcon, Pill, QuoteLine, type Recognizer, showWaiting, spring, StepPicture, StepsIcon, StepTime, type Stopping, stoppingWords, TimeLine, type Tone, useAutoGrow, useBoxVoice, useDismiss, useHeardBox, useOverlayScroll, useStopping, useTimeReveal, wordsIn, VOICE_WORDS, VoiceNote, type Words, WorkingDots } from "@kos/kit";
+import { AskCard, type BoxModel, BrowserRecognizer, browserSpeech, CalendarIcon, ChatHead, ChatHeadButton, ChevronDown, Chips, Collapse, ComposeIcon, COMPOSER_ROWS, Countdown, ease, Elapsed, Face, GlobeIcon, HandIcon, HEARD_MARK_ID, type HeardHow, KEPT_IN, keptInChat, Markdown, MessageBox, MessageTime, PageIcon, Pill, QuoteLine, type Recognizer, showWaiting, spring, StepPicture, StepsIcon, StepTime, type Stopping, stoppingWords, TimeLine, type Tone, useAutoGrow, useBoxVoice, useDismiss, useHeardBox, useOverlayScroll, useStopping, useTimeReveal, wordsIn, VOICE_WORDS, VoiceNote, type Words, WorkingDots } from "@kos/kit";
 import { AnimatePresence, LazyMotion, MotionConfig, domMax, m } from "motion/react";
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 
+import { Calendar } from "./calendar.js";
 import { asked, DONE, EMPTY, FAILED, givenBackAsk, isCommand, isShown, notSent, PANEL_COMMANDS, sent, shown, statused, STEP, storyParts, unsentTaken, yourWords, type Approval, type Chat, type Extra, type Line, type Quote, type Step } from "./chat.js";
 import { pictureSrc, showable, type Pictured } from "./frames.js";
 import { GivenBack } from "./givenback.js";
@@ -650,6 +651,14 @@ function Panel(): ReactElement {
   };
   useEffect(() => setKosId(kos), [kos]);
   const [switching, setSwitching] = useState(false);
+  /** The calendar is open over the chat; the talk shortcut, pressed to talk, shuts it. */
+  const [calendar, setCalendar] = useState(false);
+  useEffect(() => setCalendar(false), [kosId, talks]);
+  const calendarButton = useRef<HTMLButtonElement>(null);
+  const shutCalendar = (): void => {
+    flushSync(() => setCalendar(false));
+    calendarButton.current?.focus({ preventScroll: true });
+  };
   const titleRef = useRef<HTMLButtonElement>(null);
   const usable = online && !silent;
   // What listens, if anything. The yes to Chrome's sending the voice to Google is the setting, given here or there.
@@ -683,6 +692,7 @@ function Panel(): ReactElement {
   const several = state !== undefined && state.kos.length > 1;
   return (
     <div className="panel">
+      <div className="panel-chat" inert={calendar}>
       <ChatHead
         state={{ link: !state ? "connecting" : !state.kos.length ? "unpaired" : silent && online ? "silent" : chatLink(k), working: chat.working, waiting, held, outside: chat.outside }}
         name={chat.conversation ? chat.title : CHAT_HEAD_WORDS.newChat}
@@ -695,6 +705,9 @@ function Panel(): ReactElement {
         onWaiting={() => showWaiting(document.querySelector(".thread"))}
         onTrust={() => say({ type: "trust", ...forChat() })}
       >
+        <ChatHeadButton ref={calendarButton} label="Calendar" disabled={!usable} onClick={() => (moving(), setSwitching(false), setCalendar(true))}>
+          <CalendarIcon />
+        </ChatHeadButton>
         <ChatHeadButton label={CHAT_HEAD_WORDS.newChat} disabled={!usable} onClick={() => (moving(), send("/new"))}>
           <ComposeIcon title="" />
         </ChatHeadButton>
@@ -768,6 +781,8 @@ function Panel(): ReactElement {
           />
         </>
       )}
+      </div>
+      <AnimatePresence>{calendar && k && <Calendar key="calendar" kos={k} online={online} waiting={waiting > 0} back={shutCalendar} />}</AnimatePresence>
     </div>
   );
 }

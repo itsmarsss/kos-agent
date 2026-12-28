@@ -113,6 +113,14 @@ describe("the design tokens", () => {
     }
   });
 
+  it("are the slots a calendar's colours are drawn from in KOS for Chrome", () => {
+    const [dark, light] = [roots(STYLESHEETS.extension).join("\n"), lightRoot(STYLESHEETS.extension)];
+    for (const slot of [2, 3, 4, 5]) {
+      expect(declared(dark, `chart-${slot}`), `dark --chart-${slot}`).toBe(CHART_COLOURS.dark[slot - 1]);
+      expect(declared(light, `chart-${slot}`), `light --chart-${slot}`).toBe(CHART_COLOURS.light[slot - 1]);
+    }
+  });
+
   it("are the dashboard's report series: the palette's own tokens in order, Other's neutral last, named once", () => {
     const blocks = roots(STYLESHEETS.dashboard).join("\n");
     SERIES_TOKENS.forEach((token, i) => expect(declared(blocks, `series-${i + 1}`), `--series-${i + 1}`).toBe(`var(--${token})`));

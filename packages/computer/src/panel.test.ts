@@ -422,12 +422,33 @@ describe("KOS for iPhone's dashboard pages", () => {
     expect(audited.map((e) => [e.tool, e.args["device"], e.args["path"]])).toEqual([["device.dashboard", mac.id, "/api/calendar/events"]]);
   });
 
-  it("leaves a Chrome's asks unanswered, a device of another kind unheard, and a removed Mac's line deaf", async () => {
+  it("answers KOS for Chrome its calendar's feed and nothing else, KOS's cloud browser nothing at all", async () => {
     const { asked, dashboard } = handler();
-    const chrome = setup({ place: CHROME_PANEL, dashboard }).pair("chrome");
-    chrome.event("dashboard.request", { call: 5, method: "GET", path: "/api/calendar" });
+    const { pair, hub } = setup({ place: CHROME_PANEL, dashboard });
+    const chrome = pair("chrome");
+    chrome.event("dashboard.request", { call: 1, method: "GET", path: "/api/calendar", query: { from: "2026-12-21", to: "2027-01-10" } });
+    chrome.event("dashboard.request", { call: 2, method: "GET", path: "/api/calendar/settings" });
+    chrome.event("dashboard.request", { call: 3, method: "GET", path: "/api/calendar/events/evt_0123456789ab" });
+    chrome.event("dashboard.request", { call: 4, method: "POST", path: "/api/calendar/events", body: { title: "Dentist", start: "2026-12-07T09:00" } });
     await flush();
-    expect(sent(chrome, "dashboard.reply")).toEqual([]);
+    chrome.event("dashboard.request", { call: 5, method: "POST", path: "/api/calendar/refresh", body: {} });
+    chrome.event("dashboard.request", { call: 6, method: "POST", path: "/api/approve", body: { id: 41 } });
+    chrome.event("dashboard.request", { call: 7, method: "GET", path: "/api/secrets" });
+    await flush();
+    const refused = "A phone cannot ask the dashboard for that.";
+    const replies = sent(chrome, "dashboard.reply").sort((a, b) => Number(a["call"]) - Number(b["call"]));
+    expect(replies.map((r) => [r["call"], r["status"] ?? r["error"]])).toEqual([[1, 200], ...[2, 3, 4, 5, 6, 7].map((n) => [n, refused])]);
+    expect(asked.map((r) => r.url)).toEqual(["/api/calendar?from=2026-12-21&to=2027-01-10"]);
+    const cloud = pair("chrome");
+    vi.spyOn(hub, "isCloud").mockImplementation((d) => (d as { id?: string }).id === cloud.id);
+    cloud.event("dashboard.request", { call: 8, method: "GET", path: "/api/calendar" });
+    await flush();
+    expect(sent(cloud, "dashboard.reply")).toEqual([]);
+    expect(asked).toHaveLength(1);
+  });
+
+  it("leaves a device of another kind unheard, and a removed Mac's line deaf", async () => {
+    const { asked, dashboard } = handler();
     // A phone's line is not the Mac panel's to answer, and a Chrome's is not either.
     const mac = setup({ place: MAC_PANEL, dashboard });
     mac.pair("ios").event("dashboard.request", { call: 6, method: "GET", path: "/api/calendar" });

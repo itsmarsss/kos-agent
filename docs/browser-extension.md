@@ -44,6 +44,11 @@ work, but the words go alone: not the page in front, nor what is selected on
 it. The badge says **II**. End pause is
 in the popup and over the side panel's box, and nothing starts by it.
 
+**Calendar**, in the side panel's head: a week and what is on from the day
+picked, as [KOS's calendar](calendar.md) has it. It is read only; the arrow
+opens it in the dashboard, where it is changed. It is kept in the open panel
+and nowhere else in Chrome.
+
 To give KOS a tab you are on, click the KOS icon there and press Give this
 tab to KOS. The extension needs no access to your sites to work in a tab: it
 asks Chrome for the debugger, tabs, tab groups, the side panel and its own

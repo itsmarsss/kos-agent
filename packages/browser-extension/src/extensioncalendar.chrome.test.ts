@@ -1,0 +1,130 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { addDays, instantOf, todayIn, weekStart, type CalendarItem } from "@kos/shared/calendar";
+
+import { READY, call, devtools, events, openPage, popup, startExtension, stopExtension, until } from "../test/extensionrig.js";
+
+/**
+ * The calendar in the side panel, in a real Chrome against a KOS played
+ * here: what it asks for, how it draws what KOS answers, and the ways back
+ * to the chat. Skipped without a Chrome or a build.
+ */
+describe.skipIf(!READY)("the calendar in the side panel", () => {
+  beforeEach(startExtension, 60_000);
+  afterEach(stopExtension);
+
+  const ZONE = "America/Toronto";
+  const today = todayIn(ZONE);
+  const iso = (day: string, minutes: number): string => new Date(instantOf(day, minutes, ZONE)).toISOString();
+  const item = (id: string, title: string, day: string, from: number, to: number | null, more: Partial<CalendarItem> = {}): CalendarItem => ({ id, source: "local", kind: "event", title, start: iso(day, from), end: to === null ? null : iso(day, to), allDay: false, trust: "owner", editable: true, ...more });
+  const work = { source: "google", account: "acc_0123456789", accountLabel: "Work", color: "blue", trust: "external", editable: false } as const;
+  const ITEMS = [
+    item("a", "Design review", today, 690, 735, { ...work, location: "Room 4" }),
+    item("b", "Dentist", today, 900, 945, { location: "12 Mill Lane" }),
+    item("c", "Water the plants", today, 1080, null, { source: "task", kind: "task" }),
+    item("d", "Rent due", addDays(today, 1), 0, null, { allDay: true, date: addDays(today, 1), endDate: addDays(today, 2), recurrence: "FREQ=MONTHLY" }),
+    item("e", "<b>Lecture</b>: signals", addDays(today, 1), 840, 900, { source: "microsoft", account: "acc_9876543210", accountLabel: "School", color: "purple", location: "Hall B", trust: "external", editable: false }),
+    item("f", "Dinner with Ana", addDays(today, 3), 1170, 1260, { location: "Via Roma 8" }),
+    item("g", "Quiet run", today, 60, 61, { source: "cron", kind: "run", jobId: 1, state: "ok" }),
+  ];
+  const ACCOUNTS = { acc_0123456789: { ok: true, provider: "google", label: "Work", color: "blue" } };
+  const feed = (over: Record<string, unknown> = {}): Record<string, unknown> => ({ from: iso(today, 0), to: iso(addDays(today, 14), 0), timezone: ZONE, items: ITEMS, sources: {}, accounts: ACCOUNTS, ...over });
+  const asks = (): Record<string, unknown>[] => events.filter((e) => e.name === "dashboard.request").map((e) => e.data);
+  const answer = async (n: number, reply: Record<string, unknown>): Promise<Record<string, unknown>> => {
+    await until(() => asks().length > n);
+    const asked = asks()[n]!;
+    await call("dashboard.reply", { call: asked["call"], ...reply });
+    return asked;
+  };
+  const text = async (page: string, sel: string): Promise<string> => String(await devtools.evaluate(page, `(document.querySelector(${JSON.stringify(sel)})?.innerText ?? "").replace(/\\s+/g, " ").trim()`));
+  const sees = async (page: string, js: string): Promise<void> => {
+    let seen: unknown = false;
+    for (let i = 0; i < 100 && !seen; i++) {
+      seen = await devtools.evaluate(page, `!!(${js})`).catch(() => false);
+      if (!seen) await until(() => false, 50);
+    }
+    expect(seen, js).toBe(true);
+  };
+  const press = (page: string, label: string): Promise<unknown> => devtools.evaluate(page, `void [...document.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") ?? b.innerText.trim()) === ${JSON.stringify(label)}).click()`);
+  const opened = async (): Promise<string> => {
+    const panel = await openPage(String(await devtools.evaluate(popup, "location.href")).replace("popup.html", "panel.html"));
+    await until(() => events.some((e) => e.name === "chat.open"));
+    await call("chat.show", { conversation: "chrome:owner", title: "Trip plans", messages: [{ role: "you", text: "When is the trail open next week?" }, { role: "kos", text: "Monday to Friday, 8:00 to 16:00." }] });
+    await sees(panel, "document.body.innerText.includes('Monday to Friday')");
+    await press(panel, "Calendar");
+    await sees(panel, "document.querySelector('.cal-pane')");
+    return panel;
+  };
+  const shoot = async (page: string, name: string, width = 400, height = 680): Promise<void> => {
+    const shots = process.env["KOS_SNAPSHOT_DIR"];
+    if (!shots) return;
+    mkdirSync(shots, { recursive: true });
+    await devtools.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 2, mobile: false }, page);
+    for (const theme of ["dark", "light"]) {
+      await devtools.evaluate(page, `void (document.documentElement.dataset.theme = ${JSON.stringify(theme)})`);
+      await until(() => false, 900);
+      const { data } = (await devtools.send("Page.captureScreenshot", { format: "png" }, page)) as { data: string };
+      writeFileSync(join(shots, `${name}-${theme}.png`), Buffer.from(data, "base64"));
+    }
+    await devtools.send("Emulation.clearDeviceMetricsOverride", {}, page);
+  };
+
+  it("reads KOS's feed for the week and the days after, and lists it by day as plain words", async () => {
+    const panel = await opened();
+    const asked = await answer(0, { status: 200, body: feed() });
+    expect(asked).toEqual({ call: asked["call"], method: "GET", path: "/api/calendar", query: { from: weekStart(today), to: addDays(today, 14) } });
+    await sees(panel, "document.querySelectorAll('.cal-pane-day').length === 3");
+    expect(await text(panel, ".cal-pane-day")).toMatch(/^Today .+ 11:30.+12:15.+ Design review Work · Room 4 3:00.+3:45.+ Dentist KOS · 12 Mill Lane 6:00.+ Water the plants Task$/);
+    // Someone else's words are words, a run that went well is left out, and nothing here changes anything.
+    expect(await text(panel, ".cal-pane-day:nth-of-type(2)")).toMatch(/^Tomorrow .+ All day Rent due KOS · repeats 2:00.+3:00.+ <b>Lecture<\/b>: signals School · Hall B$/);
+    expect(await text(panel, ".cal-pane")).not.toContain("Quiet run");
+    expect(await devtools.evaluate(panel, "document.querySelectorAll('.cal-week-day-dot.is-on').length > 0 && document.querySelector('.cal-week-day[aria-pressed=\"true\"]').getAttribute('aria-current')")).toBe("date");
+    expect(await devtools.evaluate(panel, "document.querySelector('.cal-pane-head a').href")).toContain(`/#/calendar?view=agenda&date=${today}`);
+    await shoot(panel, "calendar");
+    await shoot(panel, "calendar-320", 320, 560);
+  }, 40_000);
+
+  it("goes week by week and back to today, a week read before it is said to be empty", async () => {
+    const panel = await opened();
+    await answer(0, { status: 200, body: feed() });
+    await sees(panel, "document.querySelectorAll('.cal-pane-day').length === 3");
+    await press(panel, "The week after");
+    await until(() => asks().length > 1);
+    expect(await text(panel, ".cal-pane-list")).not.toContain("Nothing");
+    const next = await answer(1, { status: 200, body: feed({ items: [] }) });
+    expect(next["query"]).toEqual({ from: weekStart(addDays(today, 7)), to: addDays(today, 21) });
+    await sees(panel, "document.querySelector('.cal-pane-list').innerText.includes('Nothing on these days.')");
+    await press(panel, "Today");
+    await answer(2, { status: 200, body: feed() });
+    await sees(panel, "document.querySelectorAll('.cal-pane-day').length === 3");
+  }, 40_000);
+
+  it("says why there is no calendar, and which account did not answer", async () => {
+    const panel = await opened();
+    await answer(0, { status: 409, body: { error: "the calendar is switched off (Settings > Modules)" } });
+    await sees(panel, "document.querySelector('.cal-pane-note')?.innerText.includes('The calendar is off in this KOS.')");
+    await shoot(panel, "calendar-off");
+    await press(panel, "Try again");
+    await answer(1, { status: 200, body: feed({ accounts: { ...ACCOUNTS, acc_9876543210: { ok: false, signIn: true, provider: "microsoft", label: "School", color: "purple" } } }) });
+    await sees(panel, "document.querySelector('.cal-pane-note')?.innerText === 'School needs signing in again.'");
+    expect(await text(panel, ".cal-pane-day")).toContain("Design review");
+  }, 40_000);
+
+  it("keeps the chat under it out of reach, says when KOS waits there, and gives it back", async () => {
+    const panel = await opened();
+    await answer(0, { status: 200, body: feed() });
+    expect(await devtools.evaluate(panel, "document.querySelector('.panel-chat').inert && document.activeElement.getAttribute('aria-label')")).toBe("Back to the chat");
+    await call("chat.ask", { chat: "chrome:owner", approval: { id: "a1", tool: "files.write", title: "Write list.md", expiresAt: Date.now() + 600_000 } });
+    await sees(panel, "document.querySelector('.cal-pane-waiting')");
+    await shoot(panel, "calendar-waiting");
+    await devtools.evaluate(panel, "void document.querySelector('.cal-pane').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))");
+    await sees(panel, "!document.querySelector('.cal-pane')");
+    expect(await devtools.evaluate(panel, "!document.querySelector('.panel-chat').inert && document.activeElement.getAttribute('aria-label')")).toBe("Calendar");
+    await shoot(panel, "calendar-way-in");
+    // Opened again, what was read stands while it is read again.
+    await press(panel, "Calendar");
+    await sees(panel, "document.querySelectorAll('.cal-pane-day').length === 3");
+    await until(() => asks().length > 1);
+  }, 40_000);
+});

@@ -142,6 +142,9 @@ const PAGE_TEXT = 60_000;
 const PANEL_CALLS = new Set(["chat.show", "chat.status", "chat.ask", "chat.settled", "chat.chats", "chat.models", "chat.mentions", "chat.voice", "chat.heard"]);
 /** What a panel asks its KOS for, passed on as it is: the chats to switch to, a switch, the models, a model. */
 const PANEL_ASKS: Record<string, string> = { list: "chat.list", switch: "chat.switch", models: "chat.models", model: "chat.model", mode: "chat.mode", trust: "chat.trust", mentions: "chat.mentions", voice: "voice.ask" };
+/** How long a KOS has to answer for its calendar, and what is said past it: one from before Chrome could ask never answers. */
+const CALENDAR_WAITS_MS = 15_000;
+const CALENDAR_SILENT = "KOS did not answer. An older one has no calendar here.";
 /** How long a talk shortcut pressed before the side panel was open waits for it. */
 const TALK_WAITS_MS = 5_000;
 
@@ -652,6 +655,9 @@ async function answer(method: string, params: Record<string, unknown>, origin: s
       return secretPicture(params, origin);
     case "tab.origins":
       return tabOrigins(params, origin);
+    case "dashboard.reply":
+      calendars.get(Number(params["call"]))?.(origin, params);
+      return {};
     default:
       if (PANEL_CALLS.has(method)) {
         toPanels(method, params, origin);
@@ -2088,6 +2094,31 @@ async function hand(tab: number, give: boolean): Promise<void> {
 
 // The side panel.
 
+/** The calendars asked for and not answered yet, by call. */
+const calendars = new Map<number, (origin: string, answer: Record<string, unknown>) => void>();
+
+/** A KOS's calendar over some days, as the dashboard reads it, for the owner to see in the side panel. */
+function calendarOf(kos: string, from: string, to: string): Promise<unknown> {
+  const link = links.get(kos);
+  if (!link?.online) throw new Error("KOS is not connected.");
+  const call = Math.floor(Math.random() * 2 ** 31);
+  return new Promise((done, failed) => {
+    const settle = (act: () => void): void => {
+      clearTimeout(timer);
+      calendars.delete(call);
+      act();
+    };
+    const timer = setTimeout(() => settle(() => failed(new Error(CALENDAR_SILENT))), CALENDAR_WAITS_MS);
+    calendars.set(call, (origin, answer) => {
+      // Another KOS's word is not this one's calendar.
+      if (origin !== kos) return;
+      const body = record(answer["body"]);
+      settle(() => (answer["status"] === 200 ? done(body) : failed(new Error(answer["status"] === 409 ? "The calendar is off in this KOS." : str(answer["error"]) || str(body["error"]) || "KOS could not read the calendar."))));
+    });
+    link.event("dashboard.request", { call, method: "GET", path: "/api/calendar", query: { from, to } });
+  });
+}
+
 /** Whether a status gives words back: KOS says an id for them, and one from before that the words as they stood. */
 const givesBack = (method: string, params: Record<string, unknown>): boolean => method === "chat.status" && typeof params["error"] === "string" && (typeof params["back"] === "string" || typeof params["unread"] === "string");
 
@@ -2572,6 +2603,8 @@ chrome.runtime.onMessage.addListener((message: Record<string, unknown>, sender, 
     switch (message["type"]) {
       case "state":
         return popupState();
+      case "calendar":
+        return calendarOf(id, str(message["from"]), str(message["to"]));
       case "pair":
         await pair(
           message["link"] ? parsePairing(str(message["link"])) : { url: kosAddress(str(message["url"])), code: str(message["code"]).trim().toUpperCase() },
