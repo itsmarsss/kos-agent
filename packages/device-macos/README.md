@@ -133,7 +133,7 @@ hoc.
   screen, or from the menu. Settings, What pauses KOS sets how much it takes:
   any move, a real move, or only clicks and keys (the default).
 - Talk to it instead of typing: the microphone in the chat window, or hold
-  the talk shortcut (⌃Space unless something else has it; Settings, Shortcuts)
+  the talk shortcut (⌃ Space unless something else has it; Settings, Shortcuts)
   in any app and let go to send. Speaking pauses KOS and your words hand
   the Mac back; "stop" stops it, and so does Escape twice. Hands-free
   stays on until you turn it off, the Mac locks or sleeps, or you pause

@@ -120,8 +120,8 @@ public struct RowText: View {
   private let setting: Bool
 
   /// `size` is the title's; `cut` is where a title too long for the row is cut (the middle, for an address).
-  /// `setting` sets a setting's words as the web kit's SettingRow: the title at the control size and a medium weight,
-  /// both lines on the body's 1.4 leading rather than the system's tighter one.
+  /// `setting` sets a setting's words as the web kit's SettingRow: the title at the control size, regular, as macOS
+  /// thickens its strokes to the web's medium; both lines on the body's 1.4 leading rather than the system's tighter one.
   public init(_ title: String, _ detail: String? = nil, size: KOSType = .dense, titleLines: Int? = nil, detailLines: Int? = nil, cut: Text.TruncationMode = .tail, setting: Bool = false) {
     self.title = title
     self.detail = detail
@@ -134,7 +134,7 @@ public struct RowText: View {
 
   public var body: some View {
     VStack(alignment: .leading, spacing: 2) {
-      Text(title).font(.kos(size, setting ? .medium : .semibold)).foregroundStyle(Theme.text).lineLimit(titleLines).truncationMode(cut)
+      Text(title).font(.kos(size, setting ? .regular : .semibold)).foregroundStyle(Theme.text).lineLimit(titleLines).truncationMode(cut)
         .modifier(Leading(size: size.rawValue, on: setting))
       if let detail {
         Text(detail).font(.kos(.small)).foregroundStyle(Theme.muted).lineLimit(detailLines)

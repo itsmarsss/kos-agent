@@ -136,7 +136,9 @@ struct VoiceRulesTests {
       #expect(read.code == combo.code && read.modifiers == combo.modifiers, "\(text)")
     }
     #expect(TalkKey.standard.text == "ctrl+space")
-    #expect(TalkKey.standard.label == "⌃Space")
+    #expect(TalkKey.standard.label == "⌃ Space")
+    #expect(KeyCombo(code: 49, modifiers: [.option, .shift]).label == "⌥⇧ Space" && KeyCombo(code: 49).label == "Space")
+    #expect(KeyCombo(code: 96, modifiers: .control).label == "⌃F5" && KeyCombo(code: 36, modifiers: .command).label == "⌘↩")
     #expect(KeyCombo(code: 40, modifiers: [.option, .command]).label == "⌥⌘K")
     #expect(KeyCombo(code: 96).label == "F5")
   }

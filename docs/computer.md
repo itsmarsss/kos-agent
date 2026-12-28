@@ -1983,7 +1983,7 @@ kept or sent. Three ways in:
   with "Heard nothing";
 - **the talk shortcut, held**, listens for as long as it is held and sends
   on release, whatever the pauses. It works in any app and brings the chat
-  window up without taking the keyboard. ⌃Space until the owner chooses
+  window up without taking the keyboard. ⌃ Space until the owner chooses
   another in Settings, Shortcuts, and only if nothing else has it (macOS's own
   input-source shortcut, when that is on, keeps it); a chosen key that
   macOS or another app holds is said so in Settings, and is then not KOS's:

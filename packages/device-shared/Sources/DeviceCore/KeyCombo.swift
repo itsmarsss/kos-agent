@@ -196,10 +196,11 @@ public struct KeyCombo: Equatable, Sendable {
     return (Self.shownModifiers.filter { modifiers.contains($0.0) }.map(\.text) + [key]).joined(separator: "+")
   }
 
-  /// The combination as a Mac writes a shortcut: ⌃Space, ⌥⌘K.
+  /// The combination as a Mac writes a shortcut, a key named in a word apart from its signs: ⌃ Space, ⌥⌘K.
   public var label: String? {
     guard let key = keyNames?.label else { return nil }
-    return Self.shownModifiers.filter { modifiers.contains($0.0) }.map(\.label).joined() + key
+    let signs = Self.shownModifiers.filter { modifiers.contains($0.0) }.map(\.label).joined()
+    return signs + (!signs.isEmpty && key.contains(where: \.isLowercase) ? " " : "") + key
   }
 
   /// Whether it can be a shortcut that works in every app: a named key with Command, Control or Option held, or

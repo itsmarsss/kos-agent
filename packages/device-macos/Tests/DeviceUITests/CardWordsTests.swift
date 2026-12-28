@@ -115,7 +115,7 @@ struct CardWordsTests {
         for choice in row.choices ?? [] { next(choice) }
       }
     }
-    #expect(elements.contains { $0.words == "⌃Space" || $0.words.hasSuffix(", ⌃Space") })
+    #expect(elements.contains { $0.words == "⌃ Space" || $0.words.hasSuffix(", ⌃ Space") })
     // Nothing always allowed: the section is not there.
     model.grants = []
     let none = Drawn(HomeView(model: model), size: CGSize(width: HomeView.width, height: 1500))
