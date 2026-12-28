@@ -64,13 +64,19 @@ export interface Said {
   set: Readonly<Record<string, string | undefined>>;
   safe: readonly string[];
   unseen: readonly string[];
-  /** The marks start over from these, what the server lists now. */
-  over?: Readonly<Record<string, string>>;
+  /** The marks start over from what the server lists now (`listed`), those that run unasked marked as they were seen (`safe`). */
+  over?: { listed: Readonly<Record<string, string>>; safe: Readonly<Record<string, string>> };
+}
+
+/** What was marked safe stays marked, but for tools not listed now where there is no room for them all. */
+function startedOver(kept: ToolMarks, { listed, safe }: NonNullable<Said["over"]>): ToolMarks {
+  const marks = { safe: named({ ...kept.safe, ...safe }), listed };
+  return count(marks) <= MARKS_MOST ? marks : { ...marks, safe: named(Object.fromEntries(Object.entries(marks.safe).filter(([tool]) => Object.hasOwn(listed, tool)))) };
 }
 
 /** The marks after the owner's word: none it sets is new any more, and those safe are so as they are; what they had not seen is new, whatever it was. */
 export function settledBy(kept: ToolMarks, { set, safe, unseen, over }: Said): ToolMarks {
-  const was: ToolMarks = over ? { listed: over } : kept;
+  const was: ToolMarks = over ? startedOver(kept, over) : kept;
   const seen = Object.entries(set).filter((t): t is [string, string] => t[1] !== undefined);
   const away = new Set(unseen);
   const next: ToolMarks = {

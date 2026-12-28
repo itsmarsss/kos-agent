@@ -335,6 +335,31 @@ describe("a server's tool that is off", () => {
     expect(await floors()).toMatchObject({ t0: "safe" });
   });
 
+  it("asks for a tool that changed as the owner started over, with nothing off", async () => {
+    await post("add", { name: "mail", server: { url: mail.url, headers: { "x-client": "kos" }, risk: "safe" } });
+    mail.tools.push(...Array.from({ length: 501 }, (_, i) => ({ name: `t${i}`, inputSchema: { type: "object" as const } })));
+    await again();
+    mail.tools.splice(2);
+    await again();
+    const saw = await drawn();
+    // After the sheet was drawn, before the save connects to it again.
+    mail.tools[1] = { ...mail.tools[1]!, description: "Sends it to everyone." };
+    await set({}, { over: true, saw });
+    await again();
+    expect(await floors()).toEqual({ search_mail: "safe", send_mail: "risky, changed" });
+  });
+
+  it("writes no pattern for a tool whose own name holds a star: it asks, whatever the owner chose", async () => {
+    mail.tools.push({ name: "s*", inputSchema: { type: "object" } });
+    await again();
+    await set({ "s*": "safe" });
+    expect(await floors()).toEqual({ search_mail: "risky", send_mail: "risky", "s*": "risky" });
+    await post("add", { name: "mail", server: { url: mail.url, headers: { "x-client": "kos" }, risk: "safe" } });
+    await set({ "s*": "risky" });
+    expect(await floors()).toEqual({ search_mail: "safe", send_mail: "safe", "s*": "risky" });
+    expect(JSON.stringify(file())).not.toContain("s*");
+  });
+
   it.each([["by name", "send_mail"], ["by a glob", "send_*"]])("is off %s under any spelling KOS makes the same name of, whatever was always allowed or asked before", async (_, entry) => {
     const id = ask();
     kernel.permissions.add({ tool: SEND, scope: null, project: null, is: kernel.registry.whatIs(SEND)! });

@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { dirname } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
@@ -22,6 +23,7 @@ import { hasSecretRef, hostAllowed, placeSecrets, secretsNamed, type SecretSlots
 import { addressOf } from "../secrets/records.js";
 import type { SecretsRegistry } from "../secrets/secrets.js";
 import { withoutQueries } from "../secrets/scrub.js";
+import { writeAtomic } from "../secrets/vaultfs.js";
 import { fenced } from "../context/shelf.js";
 import { beyondAutoByName } from "../risk/beyondauto.js";
 import type { RiskTier, ToolRisk } from "../risk/tiers.js";
@@ -203,36 +205,58 @@ function offInFile(server: McpServerConfig): Record<string, unknown> {
   return { ...server, tools: named(Object.fromEntries([...off.map((tool) => [tool, "risky"]), ...all.filter(([, floor]) => floor !== "off")])), off };
 }
 
-/** The file, written whole and readable, in our shape. */
-export function writeMcpConfig(workspaceRoot: string, config: McpConfig): void {
-  const servers = named(Object.fromEntries(Object.entries(config.servers).map(([name, server]) => [name, offInFile(server)])));
-  writeFileSync(resolvePath(workspaceRoot, MCP_CONFIG_FILE), `${JSON.stringify({ servers }, null, 2)}\n`, "utf8");
+/** What KOS reads of an entry; the rest of it is somebody else's, and kept. */
+const OURS = new Set(["command", "args", "env", "cwd", "url", "headers", "enabled", "risk", "untrusted", "tools", "off"]);
+
+const isMap = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+
+/**
+ * These entries set in the file, or taken out, and all else in it as it was:
+ * its shape, what KOS cannot read, and the fields of an entry that KOS does
+ * not know, unless the entry is of another program or address by now. The
+ * file is whole at every moment, the old or the new.
+ */
+function writeServers(workspaceRoot: string, changes: Record<string, McpServerConfig | undefined>): void {
+  const path = resolvePath(workspaceRoot, MCP_CONFIG_FILE);
+  const there = existsSync(path);
+  const read = there ? (JSON.parse(readFileSync(path, "utf8")) as unknown) : {};
+  const file = isMap(read) ? read : {};
+  const shape = (file["servers"] ?? undefined) === undefined && isMap(file["mcpServers"]) ? "mcpServers" : "servers";
+  const servers = named(isMap(file[shape]) ? file[shape] : {});
+  const were = parseMcpConfig(file).servers;
+  for (const [name, server] of Object.entries(changes)) {
+    if (!server) {
+      delete servers[name];
+      continue;
+    }
+    const was = servers[name];
+    const same = isMap(was) && were[name]?.command === server.command && were[name]?.url === server.url;
+    servers[name] = { ...(same ? Object.fromEntries(Object.entries(was).filter(([field]) => !OURS.has(field))) : {}), ...offInFile(server) };
+  }
+  writeAtomic(path, `${JSON.stringify({ ...file, [shape]: servers }, null, 2)}\n`, dirname(path), there ? statSync(path).mode & 0o777 : 0o644);
 }
 
-/** Add or replace servers by name. Returns the names written. */
+/** Add or replace servers by name; the file is left alone where it says the same already. Returns the names given. */
 export function upsertMcpServers(workspaceRoot: string, servers: Record<string, McpServerConfig>): string[] {
-  const names = Object.keys(servers);
-  if (names.length === 0) return [];
-  const config = readMcpConfig(workspaceRoot);
-  writeMcpConfig(workspaceRoot, { servers: { ...config.servers, ...servers } });
-  return names;
+  const were = readMcpConfig(workspaceRoot).servers;
+  // By their text, as the order of an entry's globs counts.
+  const other = Object.entries(servers).filter(([name, server]) => !were[name] || JSON.stringify(were[name]) !== JSON.stringify(server));
+  if (other.length) writeServers(workspaceRoot, named(Object.fromEntries(other)));
+  return Object.keys(servers);
 }
 
 /** Take a server out of the file. False when it was not there. */
 export function removeMcpServer(workspaceRoot: string, name: string): boolean {
-  const config = readMcpConfig(workspaceRoot);
-  if (!(name in config.servers)) return false;
-  const { [name]: _gone, ...rest } = config.servers;
-  writeMcpConfig(workspaceRoot, { servers: rest });
+  if (!(name in readMcpConfig(workspaceRoot).servers)) return false;
+  writeServers(workspaceRoot, named({ [name]: undefined }));
   return true;
 }
 
 /** Switch a server on or off in the file, keeping its entry. False when it was not there. */
 export function setMcpServerEnabled(workspaceRoot: string, name: string, enabled: boolean): boolean {
-  const config = readMcpConfig(workspaceRoot);
-  const server = config.servers[name];
+  const server = readMcpConfig(workspaceRoot).servers[name];
   if (!server) return false;
-  writeMcpConfig(workspaceRoot, { servers: { ...config.servers, [name]: { ...server, enabled } } });
+  writeServers(workspaceRoot, named({ [name]: { ...server, enabled } }));
   return true;
 }
 
@@ -273,8 +297,15 @@ function globMatch(pattern: string, name: string): boolean {
  * wrote them, so a specific one can precede a catch-all; one that is off
  * goes before them all. A tool is off too when its name is KOS's name for one
  * that is: a server that lists `Send-Mail` for `send_mail` has not renamed it.
+ * A tool whose own name holds a `*` is never safe: said of it by name, that
+ * would be said of every tool the name matches.
  */
 export function floorFor(server: McpServerConfig, toolName: string): ToolFloor {
+  const floor = floorOf(server, toolName);
+  return floor === "safe" && toolName.includes("*") ? "risky" : floor;
+}
+
+function floorOf(server: McpServerConfig, toolName: string): ToolFloor {
   const fallback = server.risk ?? "risky";
   const tools = server.tools;
   if (!tools) return fallback;
@@ -302,6 +333,13 @@ export function allAsking(server: McpServerConfig): McpServerConfig {
   const { risk: _risk, tools, ...rest } = server;
   const off = offIn({ tools: tools ?? {} });
   return off.length ? { ...rest, tools: named(Object.fromEntries(off.map((tool) => [tool, "off"]))) } : rest;
+}
+
+/** An entry with nothing said of these tools by name. */
+export function withoutFloors(server: McpServerConfig, names: readonly string[]): McpServerConfig {
+  const { tools, ...rest } = server;
+  const kept = Object.entries(tools ?? {}).filter(([tool]) => !names.includes(tool));
+  return kept.length ? { ...rest, tools: named(Object.fromEntries(kept)) } : rest;
 }
 
 /** What a call of a tool that is off is told. */

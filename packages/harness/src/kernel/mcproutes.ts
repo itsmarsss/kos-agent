@@ -120,7 +120,9 @@ async function change(kernel: Kernel, body: Record<string, unknown>): Promise<Ap
   const chosen = Object.fromEntries(
     Object.entries(mapOf<unknown>(body.tools))
       .filter((e): e is [string, ToolFloor] => e[1] === "off" || e[1] === "safe" || e[1] === "risky")
-      .map(([tool, floor]) => [tool, floor === "safe" && isOf(tool) === undefined ? "risky" : floor]),
+      // A name that holds a "*" is written for its Off alone: any other word would be of all it matches.
+      .filter(([tool, floor]) => !tool.includes("*") || floor === "off" || floorFor(server, tool) === "off")
+      .map(([tool, floor]) => [tool, floor === "safe" && (isOf(tool) === undefined || tool.includes("*")) ? "risky" : floor]),
   );
   const floors: Record<string, ToolFloor> = { ...Object.fromEntries(stillAsk), ...chosen };
   // All ask is of the tools it adds later too, so whatever let one of those run goes with it.
@@ -133,7 +135,7 @@ async function change(kernel: Kernel, body: Record<string, unknown>): Promise<Ap
     const set = Object.keys(floors);
     // As the first is turned off, one that is not as they saw it may be that one by another name: it is new.
     const unseen = over || (!hasOff(server) && hasOff(next)) ? offers.filter((t) => !isSeen(t)).map((t) => t.name) : [];
-    const said: Said = { set: Object.fromEntries(set.map((tool) => [tool, isOf(tool)])), safe: set.filter((tool) => floors[tool] === "safe"), unseen, ...(over ? { over: Object.fromEntries(offers.map((t) => [t.name, t.is])) } : {}) };
+    const said: Said = { set: Object.fromEntries(set.map((tool) => [tool, isOf(tool)])), safe: set.filter((tool) => floors[tool] === "safe"), unseen, ...(over ? { over: { listed: Object.fromEntries(offers.map((t) => [t.name, t.is])), safe: Object.fromEntries(offers.filter((t) => isSeen(t) && floorFor(next, t.name) === "safe").map((t) => [t.name, t.is])) } } : {}) };
     const { status } = await save(kernel, { [name]: token ? withToken(next, token, header) : next }, header, true, said);
     return ok({ name, ...(status[name] ?? {}) });
   } catch (err) {
