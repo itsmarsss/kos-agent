@@ -47,6 +47,8 @@ export function answerProof(key: string, address: string, port: number, url: str
   return asked.pathname === PROOF_PATH && NONCE.test(nonce) ? proofOf(key, address, port, nonce) : undefined;
 }
 
+const portOf = (baseUrl: string): number => Number(new URL(baseUrl).port) || 80;
+
 /** The most of an answer that is read. */
 const ANSWER_MAX = 1024;
 
@@ -78,7 +80,7 @@ function ask(url: string, timeoutMs: number): Promise<{ address: string; said: s
  * scripts/vm/update.sh runs this from the image, by its path.
  */
 export async function provenAt(baseUrl: string, timeoutMs: number, home = homedir()): Promise<string | undefined> {
-  const port = Number(new URL(baseUrl).port) || 80;
+  const port = portOf(baseUrl);
   const key = readWriteKey(hostKeyPath(port, home));
   if (!key) return baseUrl;
   const nonce = randomBytes(32).toString("base64url");
@@ -87,6 +89,11 @@ export async function provenAt(baseUrl: string, timeoutMs: number, home = homedi
   const given = Buffer.from(proofIn(said));
   if (given.length !== wanted.length || !timingSafeEqual(given, wanted)) return undefined;
   return `http://${address.includes(":") ? `[${address}]` : address}:${port}`;
+}
+
+/** Why what is at `baseUrl` was sent nothing, with the key it was asked for: a stale one is the owner's to look at. */
+export function unprovenAt(baseUrl: string, home = homedir()): string {
+  return `it could not prove itself this account's KOS by the key in ${hostKeyPath(portOf(baseUrl), home)}, so it was sent nothing`;
 }
 
 function proofIn(said: string): string {

@@ -3,7 +3,7 @@ import { createServer, type RequestListener, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { CallerClient } from "@kos/client";
 import { answerProof, hostKeyPath, saveHostKey } from "@kos/harness";
@@ -14,6 +14,13 @@ import { portTakenMessage } from "./porttaken.js";
 import { readHealth, verifyHost, type DaemonState } from "./state.js";
 
 /** The dashboard token goes to a host that proved itself this owner's KOS, and to nothing else that answers its port. */
+
+/** What each name resolves to, for the names a test makes up. */
+const names = vi.hoisted(() => new Map<string, string>());
+vi.mock("node:dns/promises", async (original) => {
+  const real = await original<typeof import("node:dns/promises")>();
+  return { ...real, lookup: async (name: string) => (names.has(name) ? [{ address: names.get(name)!, family: 4 }] : real.lookup(name, { all: true })) };
+});
 
 const TOKEN = "made-up-token";
 const KEY = "k".repeat(43);
@@ -107,8 +114,17 @@ it("sends a caller's token and words to a host that proves itself, and asks agai
   expect(kos.sent).toEqual(["Bearer kosc_made_up"]);
   // Something else has the port now.
   key = "another";
-  await expect(caller.remember("made_up", "a value")).rejects.toThrow(/could not prove itself/);
+  await expect(caller.remember("made_up", "a value")).rejects.toThrow(`could not prove itself this account's KOS by the key in ${hostKeyPath(port)}`);
   expect(kos.sent).toHaveLength(1);
+});
+
+it("asks the proof of a name that is this machine too", async () => {
+  saveHostKey(4317, KEY);
+  names.set("mac.example", HOST);
+  // Taken for another machine's, it would be handed back unasked.
+  await expect(proveLocal("http://mac.example:4317")).rejects.toThrow();
+  names.set("mac.example", "192.0.2.1");
+  expect(await proveLocal("http://mac.example:4317")).toBe("http://mac.example:4317");
 });
 
 it("asks no proof of a KOS on another machine", async () => {

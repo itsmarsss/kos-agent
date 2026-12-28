@@ -4,7 +4,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSy
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
-import { provenAt } from "@kos/harness";
+import { provenAt, unprovenAt } from "@kos/harness";
 
 import { dialHost, isLocalHost } from "./bind.js";
 
@@ -112,7 +112,7 @@ export interface Health {
 /** Ask the KOS at `baseUrl` how it is, with the token only once it has proved itself this owner's. Throws when nothing there can be asked. `at` is where it proved itself: what is sent after goes there. */
 export async function askHealth(baseUrl: string, token: string | undefined, timeoutMs: number): Promise<{ at: string; status: number; health: Health }> {
   const at = await provenAt(baseUrl, timeoutMs);
-  if (!at) throw new Error("it could not prove itself this KOS, so it was sent nothing");
+  if (!at) throw new Error(unprovenAt(baseUrl));
   const res = await fetch(`${at}/api/health`, {
     ...(token ? { headers: { authorization: `Bearer ${token}` } } : {}),
     redirect: "error",

@@ -1,9 +1,11 @@
+import { lookup } from "node:dns/promises";
+
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 
 import { CallerClient } from "@kos/client";
-import { provenAt } from "@kos/harness";
+import { provenAt, unprovenAt } from "@kos/harness";
 
 import { isLocalHost } from "./bind.js";
 
@@ -20,12 +22,17 @@ import { isLocalHost } from "./bind.js";
 /** How long a host gets to prove itself. */
 const PROOF_TIMEOUT_MS = 5_000;
 
+/** Whether a URL's host is this machine, by its address or by any a name of it has now (`mac.local`, a tailnet's). */
+async function isHere(hostname: string): Promise<boolean> {
+  return isLocalHost(hostname) || (await lookup(hostname.replace(/^\[|\]$/g, ""), { all: true })).some(({ address }) => isLocalHost(address));
+}
+
 /** Where to send what is for the KOS at `baseUrl`. On this machine a port may be anybody's while KOS is down, so the host there proves itself before it is sent the caller's token or a word. */
 export async function proveLocal(baseUrl: string): Promise<string> {
   const { origin, protocol, hostname } = new URL(baseUrl);
-  if (protocol !== "http:" || !isLocalHost(hostname)) return baseUrl;
+  if (protocol !== "http:" || !(await isHere(hostname))) return baseUrl;
   const at = await provenAt(origin, PROOF_TIMEOUT_MS);
-  if (!at) throw new Error(`what answers at ${origin} could not prove itself this account's KOS, so it was sent nothing`);
+  if (!at) throw new Error(`${origin}: ${unprovenAt(origin)}`);
   return at;
 }
 
