@@ -1,4 +1,5 @@
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -59,6 +60,16 @@ describe("a host booting after a restart cut a Mac install short", () => {
 
   it("refuses to listen beyond loopback without the dashboard token", async () => {
     await expect(runHost({ rootDir: join(home, "lan"), allowedHosts: [], host: "0.0.0.0", port, discord: false, sitesPort: 0 })).rejects.toThrow(/KOS_DASHBOARD_TOKEN/);
+  });
+
+  it.each(["//", "///", "//api/health", "/%zz", "/api/projects/%zz/x", "/api/proof?nonce=%zz", "/?%zz"])("answers a request for %s, which is no address or a broken one", async (path) => {
+    // As written: fetch would put the path in order first.
+    const status = await new Promise<number>((resolve, reject) => {
+      const req = request({ host: "127.0.0.1", port, path, agent: false, timeout: 3_000 }, (res) => resolve(res.resume().statusCode!));
+      req.on("timeout", () => req.destroy(new Error("no answer")));
+      req.on("error", reject).end();
+    });
+    expect(status).toBeGreaterThanOrEqual(200);
   });
 
   it("comes up with computer use on, and the cut-off install failed and written down", async () => {

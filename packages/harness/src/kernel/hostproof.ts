@@ -42,9 +42,11 @@ const proofOf = (key: string, address: string, port: number, nonce: string): str
 
 /** The host's answer to a nonce asked at `url` on a connection to its own `address`, or undefined when that is no such question. */
 export function answerProof(key: string, address: string, port: number, url: string): string | undefined {
-  const asked = new URL(url, "http://kos.invalid");
-  const nonce = asked.searchParams.get("nonce") ?? "";
-  return asked.pathname === PROOF_PATH && NONCE.test(nonce) ? proofOf(key, address, port, nonce) : undefined;
+  // Every request is looked at here first, so its address is not parsed as a URL, which one like // is not.
+  const [path, ...query] = url.split("?");
+  if (path !== PROOF_PATH) return undefined;
+  const nonce = new URLSearchParams(query.join("?")).get("nonce") ?? "";
+  return NONCE.test(nonce) ? proofOf(key, address, port, nonce) : undefined;
 }
 
 const portOf = (baseUrl: string): number => Number(new URL(baseUrl).port) || 80;
