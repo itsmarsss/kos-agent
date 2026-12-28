@@ -163,7 +163,7 @@ struct StepsTests {
         let tells: [Tell]
         let ends: [String?]
       }
-      struct Tell: Decodable { let story: [String]?, ask, asked, left, `as`: String? }
+      struct Tell: Decodable { let story: [String]?, ask, asked, pressed, left, `as`: String? }
       let steps: Steps
     }
     let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../shared/fixtures/chatpieces.json").standardized
@@ -174,6 +174,7 @@ struct StepsTests {
       for told in turn.tells {
         if let story = told.story { tell(chat, story.joined(separator: "\n")) }
         if let id = told.ask { chat.ask(ChatModel.Ask(id: id, tool: "shell.run", summary: told.asked)) }
+        if let id = told.pressed { chat.answer(id, approved: true) }
         if let id = told.left { chat.settled(id, told.as == "lapsed" ? "expired" : told.as) }
       }
       #expect(ends(chat).map { $0?.rawValue } == turn.ends, "\(turn)")
