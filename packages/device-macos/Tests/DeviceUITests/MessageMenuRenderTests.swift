@@ -58,6 +58,7 @@ struct MessageMenuRenderTests {
       ("editing", nil, { let m = Self.chat(); m.edit(try Self.item(Self.last, m)); return m }),
       ("editing-files", nil, { let m = Self.chat(files: ["box.jpg", "plan.pdf"]); m.edit(try Self.item(Self.last, m)); return m }),
       ("editing-new", nil, { let m = Self.chat(); m.edit(try Self.item("What is still open for Friday?", m)); return m }),
+      ("editing-queued", nil, { let m = Self.chat(running: true); m.selected(.init(text: "Room 4 is free from ten", from: "Notes")); Self.queued(m); m.unqueued(m.sentKeys.last!, in: "c", taken: true, words: nil); return m }),
       ("sent-again", nil, { let m = Self.chat(); m.retry(try Self.item(Self.last, m)); return m }),
     ]
     for (name, reached, make) in states {
