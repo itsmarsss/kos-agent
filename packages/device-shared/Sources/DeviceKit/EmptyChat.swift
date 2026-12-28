@@ -62,7 +62,8 @@ struct EmptyChat: View {
           .background(Theme.panel2, in: CapsuleEdge())
           .overlay(CapsuleEdge().strokeBorder(hovering ? Theme.lineStrong : Theme.line))
           .scaleEffect(configuration.isPressed ? 0.97 : 1)
-          .frame(minHeight: Look.Ask.tap)
+          // Air of its own, not a height: a capsule grown by large text still stands clear of the next.
+          .padding(.vertical, (Look.Ask.tap - Look.Ask.height) / 2)
           .contentShape(Rectangle())
           .onHover { hovering = $0 }
           .pointingHand()

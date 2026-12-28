@@ -282,12 +282,15 @@ struct RenderTests {
     #expect(drawn.element(first) == nil)
     model.show(conversation: nil, title: "Mac", lines: [])
     try await Task.sleep(for: .milliseconds(500))
-    let frames = try ChatEmpty.Asks.mac.map { try #require(drawn.element($0)).frame }
+    let frames = ChatEmpty.Asks.mac.compactMap { drawn.element($0)?.frame }
+    #expect(frames.count == ChatEmpty.Asks.mac.count)
     // A thumb's press each, none over another, in the middle of the window.
     #expect(frames.allSatisfy { $0.height >= ChatEmpty.Look.Ask.tap - 0.5 && abs($0.midX - ChatView.size.width / 2) < 1 })
     #expect(zip(frames, frames.dropFirst()).allSatisfy { $0.maxY <= $1.minY + 0.5 })
-    let page = try #require(OverlayScrollTests.scrollView(in: try #require(drawn.window.contentView)))
-    #expect(try #require(page.documentView).frame.height <= page.contentView.bounds.height + 0.5)
+    let content = try #require(drawn.window.contentView)
+    let scroll = try #require(OverlayScrollTests.scrollView(in: content))
+    let page = try #require(scroll.documentView)
+    #expect(page.frame.height <= scroll.contentView.bounds.height + 0.5)
     model.link = .offline("KOS is not answering.")
     try await Task.sleep(for: .milliseconds(500))
     #expect(drawn.element(first) == nil && drawn.element("Not connected") == nil)
@@ -298,7 +301,8 @@ struct RenderTests {
     #expect(drawn.element(first) == nil)
     model.pausedHere = false
     try await Task.sleep(for: .milliseconds(500))
-    #expect(try #require(drawn.element(first)).press())
+    let ask = try #require(drawn.element(first))
+    #expect(ask.press())
     #expect(sent == [first] && !model.blank)
     try await Task.sleep(for: .milliseconds(500))
     #expect(drawn.element(ChatEmpty.Asks.mac[1]) == nil)
