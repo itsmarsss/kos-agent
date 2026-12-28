@@ -1531,12 +1531,13 @@ button.status-chip:focus-visible { outline: 2px solid var(--accent); outline-off
 /* One quiet line over the box, where the words typed start. */
 .box-line { margin: 0 0 6px; padding-inline: 13px; color: var(--muted); font-size: var(--text-sm); line-height: 16px; overflow-wrap: anywhere; }
 
-.box-line--editing { display: flex; align-items: center; padding-right: 4px; }
-.box-line--editing > span { flex: 1; min-width: 0; }
-.box-line-x { all: unset; position: relative; display: grid; place-items: center; width: 26px; height: 26px; margin-block: -5px; border-radius: 50%; color: var(--muted); cursor: pointer; transition: color var(--hover), background var(--hover); }
-.box-line-x::after { content: ""; position: absolute; inset: -9px; }
-.box-line-x:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-@media (hover: hover) { .box-line-x:hover { background: var(--panel-2); color: var(--text); } }
+/* The first line in the box while a message is edited there, on the words' own edge: MessageActs.swift's measures. */
+.composer-editing { display: flex; align-items: center; gap: 8px; min-height: 20px; margin: 0 0 4px; color: var(--muted); font-size: var(--text-sm); line-height: 16px; }
+.composer-editing > span { flex: 1; min-width: 0; }
+.composer-editing-x { all: unset; position: relative; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; color: var(--muted); cursor: pointer; transition: color var(--hover), background var(--hover); }
+.composer-editing-x::after { content: ""; position: absolute; inset: -12px; }
+.composer-editing-x:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+@media (hover: hover) { .composer-editing-x:hover { background: var(--panel-2); color: var(--text); } }
 
 /* —— a chat with nothing in it (EmptyChat): sizes held to CHAT_EMPTY_LOOK (shared chatpieces.ts) by EmptyChat.test.tsx —— */
 .chat-empty { position: relative; display: flex; flex-direction: column; align-items: center; gap: 20px; margin: auto; padding: 24px 16px; max-width: 100%; box-sizing: border-box; }

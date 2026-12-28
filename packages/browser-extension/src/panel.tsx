@@ -454,7 +454,7 @@ function useChat(windowId: number | undefined, online: boolean): {
           const before = askedBefore.current.delete(mid);
           asking.current.delete(mid);
           if (why || before) panelKept.message(mid, undefined);
-          if (taken !== true) return why ? setError(MESSAGE_WORDS.took) : undefined;
+          if (taken !== true) return why ? setError(MESSAGE_WORDS.started) : undefined;
           const was = went.current.byId(mid);
           const words = was?.words ?? now.current.own.find((o) => o.id === mid);
           const quote = quoted.current.get(quoteKey(now.current.conversation, mid));
@@ -2051,7 +2051,6 @@ function Composer({
   };
   return (
     <div className="composer">
-      {editing && <EditingLine anew={anew} onStop={() => stopEdit()} />}
       <MessageBox
         list={
           <AnimatePresence>
@@ -2069,6 +2068,7 @@ function Composer({
         }
         over={
           <>
+            {editing && <EditingLine anew={anew} onStop={() => stopEdit()} />}
             {rewording && rewording.files.length > 0 && <FileNames names={rewording.files} />}
             {quoting && (
               <div className="composer-quote">

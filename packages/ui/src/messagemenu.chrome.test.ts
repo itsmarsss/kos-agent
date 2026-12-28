@@ -15,7 +15,7 @@ import { FIELD, key, open, page, press, text, until } from "./messagebox.fixture
  */
 
 const { raw, value, pass } = page;
-const LINE = "(document.querySelector('.box-line--editing')?.textContent ?? '')";
+const LINE = "(document.querySelector('.composer-editing')?.textContent ?? '')";
 const items = (): Promise<string[]> => value("[...document.querySelectorAll('.kos-menu [role=menuitem]')].map((el) => el.textContent)");
 const rect = (selector: string): string => `document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect()`;
 const mark = (words: string): string => `.msg-mark[aria-label*="${words}"]`;
@@ -141,9 +141,9 @@ describe.skipIf(!CHROME)("a message's menu on the dashboard, in a real Chrome", 
     await choose("Edit");
     expect(await value(LINE)).toBe("Editing");
     // The × takes a finger's press, whatever it is drawn at.
-    expect(await value("(() => { const r = document.querySelector('.box-line-x').getBoundingClientRect(); const s = getComputedStyle(document.querySelector('.box-line-x'), '::after'); return r.width - 2 * parseFloat(s.left) >= 44; })()")).toBe(true);
+    expect(await value("(() => { const r = document.querySelector('.composer-editing-x').getBoundingClientRect(); const s = getComputedStyle(document.querySelector('.composer-editing-x'), '::after'); return r.width - 2 * parseFloat(s.left) >= 44; })()")).toBe(true);
     await shot("editing", 390, 844, true);
-    await press(".box-line-x");
+    await press(".composer-editing-x");
     await until(`${LINE} === ''`);
     await hold(bubble("The taller one"));
     expect(await items()).toEqual(["Copy", "Select text"]);
@@ -165,6 +165,21 @@ describe.skipIf(!CHROME)("a message's menu on the dashboard, in a real Chrome", 
     await hold(bubble("Which one would"));
     expect(await byBox(bubble("Which one would"), "right")).toEqual([0, 6]);
     await shot("long", 390, 844, true);
+  }, 60_000);
+
+  it("has a mark and a hold on a message of files alone, with nothing to copy", async () => {
+    await open(1280, { also: "&menus=files" });
+    await press(mark("tray.pdf"));
+    await until("!!document.querySelector('.kos-menu')");
+    await pass(300);
+    expect(await items()).toEqual(["Edit", "Retry"]);
+    await shot("files", 1280, 720);
+    await open(390, { height: 844, also: "&menus=files" });
+    const FILE = "document.querySelector('.turn-files')";
+    await hold(FILE);
+    expect(await items()).toEqual(["Edit", "Retry"]);
+    expect(await byBox(FILE, "right")).toEqual([0, 6]);
+    await shot("files", 390, 844, true);
   }, 60_000);
 
   it("drops a guest's message that waits", async () => {

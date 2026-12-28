@@ -51,12 +51,12 @@ export function BoxLine({ children }: { children: string }): ReactElement {
   );
 }
 
-/** Over the box while a message of the owner's is edited in it: that it is, whatever is typed, and the × that puts everything back. */
+/** The first line in the box (`MessageBox`'s `over`) while a message of the owner's is edited there: that it is, whatever is typed, and the × that puts everything back. */
 export function EditingLine({ anew, onStop }: { /** What is sent goes to a new chat. */ anew: boolean; onStop: () => void }): ReactElement {
   return (
-    <div className="box-line box-line--editing">
+    <div className="composer-editing">
       <span role="status">{anew ? MESSAGE_MENU_WORDS.editingNew : MESSAGE_MENU_WORDS.editing}</span>
-      <button type="button" className="box-line-x" aria-label={MESSAGE_MENU_WORDS.cancel} title={MESSAGE_MENU_WORDS.cancel} onClick={onStop}>
+      <button type="button" className="composer-editing-x" aria-label={MESSAGE_MENU_WORDS.cancel} title={MESSAGE_MENU_WORDS.cancel} onClick={onStop}>
         <CloseIcon size={12} title="" />
       </button>
     </div>

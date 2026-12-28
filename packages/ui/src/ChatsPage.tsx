@@ -3401,11 +3401,11 @@ export function ChatsPage({
                 {...drop.handlers}
               >
                 {boxLine?.chat === active.id && <BoxLine>{boxLine.text}</BoxLine>}
-                {edits.now && <EditingLine anew={anew} onStop={() => (stopEdit(active.id), inputRef.current?.focus())} />}
                 <MessageBox
                   list={<AutocompleteMenu suggestions={mic.covers ? [] : suggestions} cursor={acCursor} onPick={choose} />}
                   over={
                     <>
+                      {edits.now && <EditingLine anew={anew} onStop={() => (stopEdit(active.id), inputRef.current?.focus())} />}
                       {rewording && <AttachmentStrip items={rewording.carried} />}
                       {waited?.quote ? (
                         <QuoteLine text={waited.quote.text} from={waited.quote.from} lines={2} />

@@ -767,8 +767,10 @@ order and sizes held to `menu` in `packages/shared/fixtures/chatpieces.json`.
   the dashboard: Copy, Drop. One of files alone has no Copy. Not
   sent: Copy, Edit, Retry. A reply: Copy and, on the dashboard where its turn
   changed something, Undo changes…. A finger's has Select text after Copy.
-- **Edit is in the message box**, under one line, "Editing" or "Editing in a
-  new chat", whose × (or Escape) puts everything back. The draft and files
+- **Edit is in the message box**, its first line there "Editing" or "Editing
+  in a new chat", on the words' own edge, whose × (or Escape) puts everything
+  back; a quote and files are under it, then the words. Why KOS did not take
+  it stands over the box, as every line of KOS's there. The draft and files
   there come back once it is sent or let go. What sending replaces is at 0.4
   and has no menu.
   The message's own files go along, named in the box. A command is words.

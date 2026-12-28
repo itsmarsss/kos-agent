@@ -31,7 +31,7 @@ describe.skipIf(!READY)("a message's menu in the side panel", () => {
     expect(now, expression).toEqual(value);
   };
   const BOX = "document.querySelector('.composer textarea')";
-  const LINE = "(document.querySelector('.box-line--editing')?.textContent ?? '')";
+  const LINE = "(document.querySelector('.composer-editing')?.textContent ?? '')";
   const DRAWN = "[...document.querySelectorAll('.thread .msg')].map((el) => el.innerText.trim().split('\\n')[0].slice(0, 24))";
   const FAINT = "[...document.querySelectorAll('.thread > *')].filter((el) => Number(getComputedStyle(el).opacity) < 0.5).length";
   const type = (words: string): Promise<unknown> => page(`(() => { const ta = ${BOX}; Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(ta, ${JSON.stringify(words)}); ta.dispatchEvent(new Event('input', { bubbles: true })); })()`);
@@ -128,7 +128,7 @@ describe.skipIf(!READY)("a message's menu in the side panel", () => {
     // What is dimmed has no menu.
     await becomes("document.querySelectorAll('.msg-mark').length", 2);
     await shot("editing");
-    await press(".box-line-x");
+    await press(".composer-editing-x");
     await becomes(`${BOX}.value`, "half a thought");
     await becomes(FAINT, 0);
     await choose("Which ships", "Edit");
@@ -200,7 +200,7 @@ describe.skipIf(!READY)("a message's menu in the side panel", () => {
     expect(await page(LINE)).toBe("Editing");
     await becomes("document.querySelectorAll('.thread .msg--you').length", 2);
     await type("And a card?");
-    await press(".box-line-x");
+    await press(".composer-editing-x");
     expect(await went("chat.send", 3)).toMatchObject({ text: "And gift wrap?" });
     await becomes(`${BOX}.value`, "");
   }, 60_000);
@@ -261,7 +261,7 @@ describe.skipIf(!READY)("a message's menu in the side panel", () => {
     // Let go from an emptied box: as it was.
     await edit("Wrap two");
     await type("");
-    await press(".box-line-x");
+    await press(".composer-editing-x");
     expect(await went("chat.send", ++sends)).toMatchObject({ text: "Wrap two" });
     expect(await page(`${BOX}.value`)).toBe("");
     await call("chat.status", { chat: "chrome:owner", conversation: "chrome:owner", held: false, said: "Wrap two", mid: last("chat.send")!["mid"], unread: "Wrap two", error: "Not sent: Stop was pressed before KOS read this.", back: "w2" });
