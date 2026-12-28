@@ -17,10 +17,17 @@ public final class Connection: NSObject {
     case connecting
     case connected(name: String)
     case offline(String)
+    /// Something answers at the address, and not as KOS: a web page where KOS used to be served, say. Dialled on, later each time.
+    case notThere
     /// The far end could not sign with KOS's key.
     case untrusted
     /// The address kept from pairing is not one a KOS may be at, so nothing dials it: only pairing again mends it.
     case addressRefused
+    /// What answers there says it has no such device. Said by a host that has not proved itself it is only a claim, so
+    /// the pairing stays; dialled again when the owner asks, or the network comes back.
+    case removed
+    /// KOS's listener on the local network, which takes phones alone, and this is no phone.
+    case phonesOnly
     /// Another copy of this device took the line.
     case replaced
     /// KOS speaks another protocol version.
@@ -45,8 +52,8 @@ public final class Connection: NSObject {
   public var onCall: ((Call) async -> Data?)?
   /// The line dropped: end anything live.
   public var onDrop: (() -> Void)?
-  /// KOS no longer knows this device.
-  public var onRemoved: (() -> Void)?
+  /// What this device grants its KOS: dropped when that KOS, on a line it had proved, says it removed this device.
+  public weak var grants: (any GrantKeeping)?
   /// That KOS's face, as it is now and whenever the owner changes it.
   public var onFace: ((FaceDrawing) -> Void)?
   /// That KOS's dashboard theme and the palette it is drawn in, as they are now and whenever either changes.
@@ -81,6 +88,10 @@ public final class Connection: NSObject {
   private var pathWasDown = false
   /// Set while the owner has disconnected on purpose: no redial, no reconnect on a network change.
   private var heldOff = false
+  /// A new address is being tried, and has not ended yet.
+  private var proving = false
+  /// Its hello went to a host that has not turned out to be another: KOS may have put it in place of another line.
+  public private(set) var reached = false
   /// The certificate the far end must show, for a pairing made on the local network.
   private nonisolated let trust = PinBox()
   /// Where the line writes what the owner may need to read afterwards.
@@ -114,6 +125,37 @@ public final class Connection: NSObject {
     heldOff = false
     backoff.reset()
     dial()
+  }
+
+  /// Dials a pairing whose address may be wrong, and how that ended: `connected` once the KOS there proved the key
+  /// kept at pairing. Until then nobody else is told of the line. Cancelled, it hangs up: `disconnected`.
+  public func start(proving pairing: Pairing) async -> Status {
+    let told = onStatus
+    proving = true
+    var end: Status = await withTaskCancellationHandler {
+      await withCheckedContinuation { ended in
+        onStatus = { [weak self] status in
+          guard status != .connecting else { return }
+          self?.onStatus = nil
+          self?.proving = false
+          ended.resume(returning: status)
+        }
+        if Task.isCancelled { hold(pairing) } else { start(pairing) }
+      }
+    } onCancel: {
+      Task { @MainActor [weak self] in
+        guard let self, self.proving else { return }
+        self.hold(pairing)
+      }
+    }
+    // Cancelled as it proved itself: cancelled all the same.
+    if Task.isCancelled, case .connected = end {
+      hold(pairing)
+      end = .disconnected
+    }
+    // One that did not prove itself is nobody's line: it is stopped unheard.
+    if case .connected = end { onStatus = told }
+    return end
   }
 
   /// Keeps the pairing, but not the line: KOS sees this Mac offline until Connect.
@@ -228,8 +270,12 @@ public final class Connection: NSObject {
 
   private func lost(_ reason: String) {
     log.error("\(self.label, privacy: .public): line lost: \(reason, privacy: .public)")
+    down(.offline(reason))
+  }
+
+  private func down(_ now: Status) {
     hangUp(code: .goingAway)
-    status = .offline(reason)
+    status = now
     scheduleRedial()
   }
 
@@ -273,7 +319,13 @@ public final class Connection: NSObject {
             return
           }
           // A close KOS sent explains itself in didCloseWith; anything else is a lost line.
-          if task.closeCode == .invalid { self.lost(Self.describe(error)) }
+          guard task.closeCode == .invalid else { return }
+          if !self.proven, Self.isElsewhere(answered: (task.response as? HTTPURLResponse)?.statusCode, error) {
+            self.log.error("\(self.label, privacy: .public): something answers there, and it is not KOS")
+            self.down(.notThere)
+          } else {
+            self.lost(Self.describe(error))
+          }
           return
         }
         guard let self, self.generation == generation else { return }
@@ -311,6 +363,7 @@ public final class Connection: NSObject {
       let hello = try? Outbound.hello(
         device: pairing.deviceId, nonce: deviceNonce, signature: signature, app: app, build: build,
         here: here?(nonce, pairing.deviceId), state: state())
+      reached = true
       if let hello { task.send(.string(String(decoding: hello, as: UTF8.self))) { _ in } }
 
     case .welcome(let name, let signature, let hereProof):
@@ -319,6 +372,7 @@ public final class Connection: NSObject {
       guard let hostKey = try? pairing.pinnedHostKey(), hostKey.verify(signature: signature, payload: payload) else {
         // Not KOS, whatever its address says. Nothing it sends is acted on.
         log.error("\(self.label, privacy: .public): the far end did not sign with the key pinned at pairing")
+        reached = false
         hangUp(code: .init(rawValue: Close.unknownDevice) ?? .policyViolation)
         status = .untrusted
         scheduleRedial()
@@ -369,15 +423,18 @@ public final class Connection: NSObject {
     }
   }
 
-  fileprivate func closed(_ task: URLSessionWebSocketTask, code: Int) {
+  fileprivate func closed(_ task: URLSessionWebSocketTask, code: Int, reason: String) {
     guard task === self.task else { return }
     log.notice("\(self.label, privacy: .public): KOS closed the line with \(code, privacy: .public)")
     switch code {
-    case Close.unknownDevice:
+    case Close.unknownDevice where reason.hasPrefix(Self.phonesAlone):
       hangUp(code: .normalClosure)
-      pairing = nil
-      status = .offline("This \(app.platform == "ios" ? "iPhone" : "Mac") was removed from KOS.")
-      onRemoved?()
+      status = .phonesOnly
+    case Close.unknownDevice:
+      let removed = proven ? pairing?.deviceId : nil
+      hangUp(code: .normalClosure)
+      status = .removed
+      if let removed { grants?.dropGrants(of: removed) }
     case Close.replaced:
       hangUp(code: .normalClosure)
       status = .replaced
@@ -391,8 +448,22 @@ public final class Connection: NSObject {
     }
   }
 
+  /// How KOS's reason begins when a device that is no phone came to its listener on the local network (REFUSED_REASON,
+  /// packages/computer/src/link.ts).
+  private static let phonesAlone = "not a phone"
+
+  /// Whether what turned the socket down is not KOS, by the HTTP status it answered. A 5xx is KOS's own when it is
+  /// full, or a proxy's in front of one that is starting, and 408 and 429 a listener's own limits: those are no
+  /// answer, not another place. A redirect is another place: it is never followed.
+  static func isElsewhere(answered status: Int?, _ error: Error) -> Bool {
+    if let status, status != 101 { return status < 500 && status != 408 && status != 429 }
+    let nsError = error as NSError
+    return status == nil && nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorBadServerResponse
+  }
+
   private static func describe(_ error: Error) -> String {
     let nsError = error as NSError
+    if nsError.domain == NSURLErrorDomain, nsError.code == NSURLErrorBadServerResponse { return "KOS is not answering." }
     if nsError.domain == NSURLErrorDomain, nsError.code == NSURLErrorCannotConnectToHost || nsError.code == NSURLErrorTimedOut {
       return "KOS is not answering."
     }
@@ -401,6 +472,14 @@ public final class Connection: NSObject {
 }
 
 extension Connection: URLSessionWebSocketDelegate {
+  /// Never followed: a redirect would take the line, and the next frame on it, to another host or off its encryption.
+  public nonisolated func urlSession(
+    _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
+    completionHandler: @escaping (URLRequest?) -> Void
+  ) {
+    completionHandler(nil)
+  }
+
   public nonisolated func urlSession(
     _ session: URLSession, didReceive challenge: URLAuthenticationChallenge,
     completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
@@ -413,6 +492,30 @@ extension Connection: URLSessionWebSocketDelegate {
     _ session: URLSession, webSocketTask: URLSessionWebSocketTask,
     didCloseWith closeCode: URLSessionWebSocketTask.CloseCode, reason: Data?
   ) {
-    MainActor.assumeIsolated { self.closed(webSocketTask, code: closeCode.rawValue) }
+    let said = reason.map { String(decoding: $0, as: UTF8.self) } ?? ""
+    MainActor.assumeIsolated { self.closed(webSocketTask, code: closeCode.rawValue, reason: said) }
+  }
+}
+
+extension Connection.Status {
+  var isConnected: Bool {
+    if case .connected = self { return true }
+    return false
+  }
+
+  /// Why a new address was not taken, for the owner who typed it; nil when the KOS there proved itself.
+  public func refuses(_ address: KOSAddress) -> String? {
+    switch self {
+    case .connected: nil
+    case .notThere: "\(address.display) answers, but KOS is not there."
+    case .untrusted: "\(address.display) is not the KOS you paired with."
+    case .addressRefused: "That address is not allowed."
+    case .removed: "\(address.display) does not know this device."
+    case .phonesOnly: "\(address.display) takes phones only."
+    case .replaced: "Another copy of this app connected in its place."
+    case .outdated: "The KOS at \(address.display) speaks another version."
+    case .offline(let why): "\(address.display): \(why)"
+    case .connecting, .disconnected: "\(address.display) did not answer."
+    }
   }
 }

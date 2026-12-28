@@ -4,6 +4,8 @@ public enum ErrorCode: String, Codable, Sendable {
   case paused
   case busy
   case denied
+  /// The owner has KOS paused on this Mac: not a no to what was asked.
+  case pausedHere = "paused_here"
   case permission
   case secureInput = "secure_input"
   case hiddenApp = "hidden_app"
@@ -48,6 +50,9 @@ public struct DeviceError: Error, Equatable, Sendable {
     self.message = message
     self.logged = logged ?? message
   }
+
+  /// "Pause KOS on this Mac", as every refusal it makes says it.
+  public static let pausedHere = DeviceError(.pausedHere, "KOS is paused on this Mac. The owner turns it back on in KOS for Mac.")
 
   public static func badRequest(_ message: String) -> DeviceError {
     DeviceError(.badRequest, message)

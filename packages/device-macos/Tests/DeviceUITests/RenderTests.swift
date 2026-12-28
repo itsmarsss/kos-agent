@@ -380,6 +380,38 @@ struct RenderTests {
     _ = try render("chat-voice-heard", ChatView(model: model, voice: voice), height: ChatView.size.height, width: ChatView.size.width)
   }
 
+  /// The models to pick from: few, and more than the window has room for at the top, in the middle and at the end.
+  @Test func modelMenu() throws {
+    let few = ["Opus 5.5", "Opus 5", "Sonnet 5", "Haiku 5"]
+    let many = few + (1...20).map { "provider/some-model-\($0)-with-a-long-name" }
+    for (name, choices, down) in [("short", few, 0), ("long-top", many, 0), ("long-middle", many, 0.5), ("long-end", many, 1)] as [(String, [String], CGFloat)] {
+      for (theme, appearance) in [("dark", NSAppearance.Name.darkAqua), ("light", .aqua)] {
+        let model = ChatModel()
+        model.paired = true
+        model.link = .connected
+        model.models(.init(current: choices[1], choices: choices))
+        model.show(conversation: "mac:owner", title: "Q3 review", lines: [.you("Tidy the title slide", files: []), .kos("Done: the title is centred.")])
+        let drawn = Drawn(ChatView(model: model, voice: VoiceModel(recognizer: RenderSpeech()), opened: .menu), size: ChatView.size)
+        drawn.window.appearance = NSAppearance(named: appearance)
+        func settle() {
+          for _ in 0..<8 {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+            drawn.window.contentView?.layoutSubtreeIfNeeded()
+          }
+        }
+        settle()
+        let scrolls = drawn.views(NSScrollView.self).filter { ($0.documentView?.frame.height ?? 0) > ChatView.size.height }
+        #expect(scrolls.isEmpty == (name == "short"))
+        if down > 0, let scroll = scrolls.first, let page = scroll.documentView {
+          scroll.contentView.scroll(to: CGPoint(x: 0, y: (down * (page.frame.height - scroll.contentView.bounds.height)).rounded()))
+          scroll.reflectScrolledClipView(scroll.contentView)
+          settle()
+        }
+        try drawn.save("model-menu-\(name)-\(theme)")
+      }
+    }
+  }
+
   /// The box as it is worked: idle, a turn going with nothing to send and with words, words heard, muted, and its menus
   /// open, at the window's own size, its narrowest and its shortest.
   @Test func chatWindowComposer() async throws {
@@ -624,6 +656,33 @@ struct RenderTests {
       $0.asked = [.screen]
     }
     _ = try render("home-offline", HomeView(model: model), height: HomeView.height)
+  }
+
+  /// KOS is served elsewhere now: the address is named, with the one thing that mends it, and the form that opens.
+  @Test func homeWhenKOSIsNotThere() throws {
+    let model = home {
+      $0.kos = [kos(host: "kos.example.ts.net", link: .notThere)]
+      $0.screenGranted = true
+      $0.inputGranted = true
+    }
+    _ = try render("home-not-there", HomeView(model: model), height: HomeView.height)
+    _ = try render("home-not-there-moving", HomeView(model: model, moving: "d1"), height: HomeView.height)
+    _ = try render("home-not-there-open", HomeView(model: model, openKOS: "d1"), height: HomeView.height)
+    model.kos = [kos(host: "kos.example.ts.net")]
+    _ = try render("home-address", HomeView(model: model, openKOS: "d1"), height: HomeView.height)
+    _ = try render(
+      "change-address-refused",
+      ChangeAddress("https://kos.example.ts.net:4317", refused: "kos.example.ts.net:4317 is not the KOS you paired with.", cancel: {}) { _ in nil }.padding(16).background(Theme.panel), width: 392)
+  }
+
+  /// KOS says it has no such Mac: the card stays, with Pair again.
+  @Test func homeWhenKOSRemovedThisMac() throws {
+    let model = home {
+      $0.kos = [kos(host: "kos.example.ts.net", link: .removed)]
+      $0.screenGranted = true
+      $0.inputGranted = true
+    }
+    _ = try render("home-removed", HomeView(model: model), height: HomeView.height)
   }
 
   @Test func homeWithThePermissionsDrawerOpen() throws {

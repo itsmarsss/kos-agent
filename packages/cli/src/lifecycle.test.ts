@@ -20,6 +20,10 @@ describe("portClaim", () => {
     const booting = await fetch(url);
     expect(booting.status).toBe(503);
     expect(await booting.json()).toEqual({ ok: false, error: "KOS is starting" });
+    // The one route a browser on another origin asks who is there by.
+    expect(booting.headers.get("access-control-allow-origin")).toBeNull();
+    const asked = await fetch(url.replace("health", "devices/pair"), { method: "POST", body: "{}" });
+    expect([asked.status, asked.headers.get("access-control-allow-origin")]).toEqual([503, "*"]);
     claim.attach(
       createServer((req, res) => res.end(`dashboard ${req.url}`)),
       () => undefined,

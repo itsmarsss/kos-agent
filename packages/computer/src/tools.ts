@@ -331,6 +331,8 @@ export function refusalText(err: unknown, ending?: string, kind: "computer" | "b
       return "That app is hidden from KOS on this computer, so KOS cannot see or act on it.";
     case "denied":
       return "The owner did not allow the session on the computer. Do not ask again unless they say so.";
+    case "paused_here":
+      return `${err.message} That is no answer to this task: tell them what you needed it for, and ask again once they have ended the pause.`;
     case "unanswered":
       return "The owner did not answer the ask on the device in time, so no session started. Do not ask again unless they say so; tell them what you needed it for.";
     case "stopped_in_control":

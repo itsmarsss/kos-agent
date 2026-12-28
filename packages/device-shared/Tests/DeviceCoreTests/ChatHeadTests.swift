@@ -47,13 +47,20 @@ struct ChatHeadTests {
     #expect(Set(rows.map(\.link)) == Set(ChatHead.Link.allCases))
   }
 
+  @Test("a Mac whose owner paused KOS says so, unless KOS is out of reach")
+  func pausedHere() {
+    let row = ChatHead.row(.init(waiting: 1, pausedHere: true))
+    #expect(row.line == "Paused on this Mac" && row.tone == .warn && row.hand == 1)
+    #expect(ChatHead.row(.init(link: .away, pausedHere: true)).line == ChatHead.Words.away)
+  }
+
   @Test("its words and sizes are the table's")
   func wordsAndLook() throws {
     typealias W = ChatHead.Words
     typealias L = ChatHead.Look
     let head = try Self.table()
     #expect(head.words == [
-      "kos": W.kos, "away": W.away, "connecting": W.connecting, "off": W.off, "refused": W.refused, "unpaired": W.unpaired, "silent": W.silent,
+      "kos": W.kos, "away": W.away, "connecting": W.connecting, "elsewhere": W.elsewhere, "off": W.off, "refused": W.refused, "unpaired": W.unpaired, "silent": W.silent,
       "newChat": W.newChat, "outside": W.outside, "waiting": W.waiting, "trust": W.trust, "noChats": W.noChats, "loadingChats": W.loadingChats,
     ])
     #expect([head.look.height, head.look.face, head.look.gap, head.look.mark, head.look.chevron, head.look.tap] == [L.height, L.face, L.gap, L.mark, L.chevron, L.tap])

@@ -5,9 +5,9 @@
  * box has a table of its own (composerbox.ts). Here: the chat's header.
  */
 
-/** Where the line to KOS stands. `off`: the owner disconnected it. `refused`: something answers that KOS cannot talk to (another version, a pairing gone, not the owner's KOS). `silent`: a KOS that never answers a chat here. */
-export type ChatLink = "on" | "connecting" | "away" | "off" | "refused" | "unpaired" | "silent";
-export const CHAT_LINKS: readonly ChatLink[] = ["on", "connecting", "away", "off", "refused", "unpaired", "silent"];
+/** Where the line to KOS stands. `off`: the owner disconnected it. `elsewhere`: what answers at its address is not KOS. `refused`: something answers that KOS cannot talk to (another version, a pairing gone, not the owner's KOS). `silent`: a KOS that never answers a chat here. */
+export type ChatLink = "on" | "connecting" | "away" | "elsewhere" | "off" | "refused" | "unpaired" | "silent";
+export const CHAT_LINKS: readonly ChatLink[] = ["on", "connecting", "away", "elsewhere", "off", "refused", "unpaired", "silent"];
 
 export interface ChatHeadState {
   link: ChatLink;
@@ -41,6 +41,7 @@ export const CHAT_HEAD_WORDS = {
   kos: "KOS",
   away: "Can't reach KOS",
   connecting: "Connecting",
+  elsewhere: "Wrong address",
   off: "Disconnected",
   refused: "Not connected",
   unpaired: "Not paired yet",
@@ -71,6 +72,7 @@ const LINES: Record<ChatLink, { line: string; tone: ChatHeadTone; under: string 
   on: { line: CHAT_HEAD_WORDS.kos, tone: "text", under: null },
   connecting: { line: CHAT_HEAD_WORDS.connecting, tone: "muted", under: null },
   away: { line: CHAT_HEAD_WORDS.away, tone: "warn", under: null },
+  elsewhere: { line: CHAT_HEAD_WORDS.elsewhere, tone: "warn", under: null },
   off: { line: CHAT_HEAD_WORDS.off, tone: "muted", under: null },
   refused: { line: CHAT_HEAD_WORDS.refused, tone: "warn", under: null },
   unpaired: { line: CHAT_HEAD_WORDS.kos, tone: "text", under: CHAT_HEAD_WORDS.unpaired },

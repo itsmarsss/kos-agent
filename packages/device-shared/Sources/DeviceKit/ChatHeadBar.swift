@@ -6,7 +6,7 @@ extension ChatModel {
   public var headState: ChatHead.State {
     .init(
       link: headLink, working: working, waiting: max(asks.count + (consent == nil ? 0 : 1), waiting == nil ? 0 : 1),
-      held: heldByOwner, outside: outside)
+      held: heldByOwner, outside: outside, pausedHere: pausedHere)
   }
 
   private var headLink: ChatHead.Link {
@@ -16,7 +16,8 @@ extension ChatModel {
     case .connecting, nil: return .connecting
     case .offline: return .away
     case .disconnected: return .off
-    case .untrusted, .addressRefused, .replaced, .outdated: return .refused
+    case .notThere: return .elsewhere
+    case .untrusted, .addressRefused, .removed, .replaced, .outdated: return .refused
     }
   }
 

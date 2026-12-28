@@ -128,6 +128,9 @@ extension RenderTests {
     try render("one-17-menu-ask") { MenuSheet(chat: phone.chat) }
     phone.chat.show(conversation: "phone:owner", title: "Saturday plans", lines: phone.chat.lines, mode: Self.timed)
     try render("one-09-menu") { MenuSheet(chat: phone.chat) }
+    // More models than the screen: the sheet scrolls as a menu does.
+    phone.chat.models(.init(current: "model-3", choices: (1...24).map { "model-\($0)" }))
+    try render("one-25-menu-long") { MenuSheet(chat: phone.chat) }
   }
 
   private func models(_ phone: Phone) {

@@ -281,9 +281,9 @@ struct SessionTimeTests {
     #expect(sessions.live?.waiting == true && sessions.live?.step == "Reading")
   }
 
-  private func why(_ sessions: Sessions, _ id: String) -> ErrorCode? {
+  private func why(_ sessions: Sessions, _ id: String, paused: Bool = false) -> ErrorCode? {
     do {
-      try sessions.standing(id)
+      try sessions.standing(id, paused: paused)
       return nil
     } catch { return (error as? DeviceError)?.code }
   }
@@ -299,6 +299,8 @@ struct SessionTimeTests {
       var stopped = sessions
       _ = stopped.end()
       #expect(why(stopped, "s1") == .denied && !stopped.leftBehind("s1"))
+      // Paused as the app opened or its window was raised, the start is told that, never as the owner's no.
+      #expect(why(stopped, "s1", paused: true) == .pausedHere && why(sessions, "s1", paused: true) == .pausedHere)
       _ = sessions.ownerLeft()
       #expect(why(sessions, "s1") == .away && sessions.leftBehind("s1"))
       // The lock, the display's sleep and the Mac's come one after another, and a Stop may follow.

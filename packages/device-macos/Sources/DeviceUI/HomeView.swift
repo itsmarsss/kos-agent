@@ -15,13 +15,16 @@ public struct HomeView: View {
   @State private var permissionsOpen = false
   /// The one KOS whose card is open, by its id: one at a time, so ten KOS are ten lines.
   @State private var openKOS: String?
+  /// The one KOS whose new address is being typed, by its id.
+  @State private var moving: String?
   @State private var hiddenOpen = false
 
   /// What starts open, as a window opened to manage one of them would have it.
-  public init(model: HomeModel, permissionsOpen: Bool = false, openKOS: String? = nil, hiddenOpen: Bool = false) {
+  public init(model: HomeModel, permissionsOpen: Bool = false, openKOS: String? = nil, moving: String? = nil, hiddenOpen: Bool = false) {
     self.model = model
     _permissionsOpen = State(initialValue: permissionsOpen)
     _openKOS = State(initialValue: openKOS)
+    _moving = State(initialValue: moving)
     _hiddenOpen = State(initialValue: hiddenOpen)
   }
 
@@ -37,6 +40,7 @@ public struct HomeView: View {
     let keychainProblem: Bool
     let update: String?
     let openKOS: String?
+    let moving: String?
     let hiddenOpen: Bool
   }
 
@@ -44,7 +48,7 @@ public struct HomeView: View {
     Layout(
       page: model.page, pairing: model.pairing, session: model.session != nil, allGranted: model.allGranted,
       permissionsOpen: permissionsOpen, needsRestart: model.needsRestart, kos: model.kos,
-      keychainProblem: model.keychainProblem != nil, update: model.update?.key, openKOS: openKOS, hiddenOpen: hiddenOpen)
+      keychainProblem: model.keychainProblem != nil, update: model.update?.key, openKOS: openKOS, moving: moving, hiddenOpen: hiddenOpen)
   }
 
   static let motion = Theme.spring
@@ -368,6 +372,14 @@ public struct HomeView: View {
       if let why = trouble(entry) {
         reason(why, entry)
       }
+      if moving == entry.id {
+        ChangeAddress(entry.dashboard?.absoluteString ?? entry.host, cancel: { moving = nil }) { text in
+          let refused = await model.actions.changeAddress(entry.id, text)
+          if refused == nil { moving = nil }
+          return refused
+        }
+        .transition(Self.inPlace)
+      }
       if open {
         VStack(alignment: .leading, spacing: 10) {
           Hairline()
@@ -377,6 +389,13 @@ public struct HomeView: View {
               ? "This KOS asks here, with the task and how long, every time."
               : "Off: this KOS's approval queue decides instead. The border and Stop still show.",
             isOn: entry.askFirst) { model.actions.setAskFirst(entry.id, $0) }
+          if moving != entry.id, entry.link != .notThere {
+            HStack(spacing: 10) {
+              RowText("Address", entry.host)
+              Spacer(minLength: 0)
+              Button("Change") { moving = entry.id }.buttonStyle(KOSButtonStyle(.secondary, small: true)).accessibilityLabel("Change address")
+            }
+          }
           HStack(spacing: 8) {
             if entry.link == .disconnected {
               Button("Connect") { model.actions.connect(entry.id) }.buttonStyle(KOSButtonStyle(.primary))
@@ -406,7 +425,7 @@ public struct HomeView: View {
       switch entry.link {
       case .disconnected:
         Button("Connect") { model.actions.connect(entry.id) }.buttonStyle(KOSButtonStyle(.primary, small: true))
-      case .untrusted, .addressRefused:
+      case .untrusted, .addressRefused, .removed:
         // Dialling again meets the same key, or none; a fresh pairing with that KOS is what mends it.
         Button("Pair again") {
           model.address = entry.dashboard?.absoluteString ?? entry.host
@@ -414,6 +433,10 @@ public struct HomeView: View {
           model.showPairing = true
         }
         .buttonStyle(KOSButtonStyle(.primary, small: true))
+      case .notThere:
+        if moving != entry.id {
+          Button("Change address") { moving = entry.id }.buttonStyle(KOSButtonStyle(.primary, small: true))
+        }
       case .offline, .replaced:
         Button("Try now") { model.actions.reconnect(entry.id) }.buttonStyle(KOSButtonStyle(.secondary, small: true))
       default:
@@ -432,8 +455,10 @@ public struct HomeView: View {
     case .connecting: return Pill("Connecting", tone: .accent, dot: true)
     case .connected: return Pill("Connected", tone: .ok, dot: true)
     case .offline: return Pill("Can't reach KOS", tone: .warn, dot: true)
+    case .notThere: return Pill("Wrong address", tone: .warn, dot: true)
     case .untrusted: return Pill("Not KOS", tone: .danger, dot: true)
     case .addressRefused: return Pill("Refused", tone: .danger, dot: true)
+    case .removed: return Pill("Not paired", tone: .danger, dot: true)
     case .replaced: return Pill("Elsewhere", tone: .warn, dot: true)
     case .outdated: return Pill("Update", tone: .warn, dot: true)
     case .disconnected: return Pill("Disconnected", tone: .muted, dot: true)
@@ -444,9 +469,9 @@ public struct HomeView: View {
     switch link {
     case .connected: return Theme.ok
     case .connecting: return Theme.accent
-    case .untrusted, .addressRefused: return Theme.danger
+    case .untrusted, .addressRefused, .removed: return Theme.danger
     case .disconnected: return Theme.muted
-    case .offline, .replaced, .outdated: return Theme.warn
+    case .offline, .notThere, .replaced, .outdated: return Theme.warn
     }
   }
 
@@ -455,8 +480,10 @@ public struct HomeView: View {
     switch entry.link {
     case .connected, .connecting: return nil
     case .offline(let why): return "Can't reach it: \(why)"
+    case .notThere: return "\(entry.host) answers, but KOS is not there."
     case .untrusted: return "It could not sign with the key from pairing, so nothing it says is acted on."
     case .addressRefused: return "Its saved address is not allowed."
+    case .removed: return "KOS removed this Mac."
     case .replaced: return "Another KOS for Mac with this pairing took the line. Try now to take it back."
     case .outdated: return "It is newer than this app. Update KOS for Mac to keep using it."
     case .disconnected: return "You disconnected it. The pairing stays; Connect lets it in again."

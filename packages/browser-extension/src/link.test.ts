@@ -1,7 +1,7 @@
 import { KOS_SEED, drawingOf, lookOf, type FaceDrawing, type ThemeMode } from "@kos/shared";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { Link, type Hello } from "./link.js";
+import { Link, type Hello, type Strange } from "./link.js";
 import { PROTOCOL } from "./protocol.js";
 
 /** Verifying KOS's welcome waits on a promise the test settles, as WebCrypto may take its time. */
@@ -143,6 +143,91 @@ describe("a KOS's line, read in order", () => {
       await vi.waitFor(() => expect(FakeSocket.made.length).toBe(2), { timeout: 3_000 });
     } finally {
       vi.useRealTimers();
+      link.stop();
+    }
+  });
+
+  /** A link where a page nobody may read answers while `up`, its states and the times it was told of kept; `tried` is the next try, failed. */
+  function elsewhere(strange?: Strange): { link: Link; states: string[]; told: (Strange | undefined)[]; at: { up: boolean }; tried: () => Promise<void> } {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.stubGlobal("WebSocket", FakeSocket);
+    const at = { up: true };
+    vi.stubGlobal("fetch", async (_: string, init: RequestInit) => {
+      if (!at.up || init.mode !== "no-cors") throw new TypeError("Failed to fetch");
+      return Response.error();
+    });
+    const states: string[] = [];
+    const told: (Strange | undefined)[] = [];
+    const link = new Link({ url: "https://kos.example", device: "dev_a", onUpdate: () => undefined, hostKey: "k", keys: {} as CryptoKeyPair, hello: () => ({}) as Hello, onCall: async () => ({}), onState: (s) => void states.push(s), onFace: () => undefined, onTheme: () => undefined, onStrange: (t) => void told.push(t), ...(strange ? { strange } : {}) });
+    const tried = async (): Promise<void> => {
+      link.start();
+      FakeSocket.made.at(-1)!.onclose!({ code: 1006, reason: "" });
+      await new Promise((r) => setTimeout(r, 10));
+    };
+    return { link, states, told, at, tried };
+  }
+
+  it("says something else answers where KOS was only after a minute and several tries of it, and until KOS does", async () => {
+    const { link, states, told, at, tried } = elsewhere();
+    try {
+      const since = Date.now();
+      await tried();
+      vi.setSystemTime(since + 40_000);
+      for (let i = 0; i < 4; i++) await tried();
+      // A KOS restarting behind a proxy reads the same for as long as that takes.
+      expect(new Set(states)).toEqual(new Set(["connecting", "offline"]));
+      expect(told.at(-1)).toEqual({ since, tries: 5 });
+      vi.setSystemTime(since + 61_000);
+      await tried();
+      expect(states.at(-1)).toBe("not-there");
+      const said = states.length;
+      await tried();
+      expect(states).toHaveLength(said);
+      at.up = false;
+      await tried();
+      expect(states.at(-1)).toBe("offline");
+      expect(told.at(-1)).toBeUndefined();
+      // From the start again.
+      at.up = true;
+      await tried();
+      expect(states.at(-1)).toBe("offline");
+    } finally {
+      vi.useRealTimers();
+      link.stop();
+    }
+  });
+
+  it("goes on from what the last link to the address knew, and takes no sleep for a minute of tries", async () => {
+    for (const [tries, said] of [[5, "not-there"], [1, "offline"]] as const) {
+      const { link, states, tried } = elsewhere({ since: Date.now() - 8 * 3_600_000, tries });
+      try {
+        await tried();
+        expect(states.at(-1), String(tries)).toBe(said);
+      } finally {
+        vi.useRealTimers();
+        link.stop();
+      }
+    }
+  });
+
+  it("takes KOS's word that it removed this Chrome on a line it proved, and nobody's on one it did not", async () => {
+    for (const proved of [true, false]) {
+      vi.stubGlobal("WebSocket", FakeSocket);
+      FakeSocket.made = [];
+      const heard: string[] = [];
+      const link = new Link({ url: "http://127.0.0.1:4317", device: "dev_a", onUpdate: () => undefined, hostKey: "k", keys: {} as CryptoKeyPair, hello: () => ({}) as Hello, onCall: async () => ({}), onState: (s) => void heard.push(s), onFace: () => undefined, onTheme: () => undefined, onRemoved: () => void heard.push("removed") });
+      link.start();
+      const ws = FakeSocket.made[0]!;
+      ws.frame({ t: "challenge", protocol: PROTOCOL, nonce: "theirs" });
+      await vi.waitFor(() => expect(ws.sent.length).toBe(1));
+      if (proved) {
+        ws.frame({ t: "welcome", name: "KOS", signature: "s" });
+        await new Promise((r) => setTimeout(r, 0));
+        settle(true);
+        await vi.waitFor(() => expect(heard.at(-1)).toBe("online"));
+      }
+      ws.onclose!({ code: 4003, reason: "unknown device: pair again" });
+      expect(heard).toEqual(proved ? ["connecting", "online", "removed", "unpaired"] : ["connecting", "unpaired"]);
       link.stop();
     }
   });
