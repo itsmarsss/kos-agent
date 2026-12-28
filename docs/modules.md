@@ -231,9 +231,14 @@ until you set it, on a server that is safe whole too, and reads New. It stays Ne
 the sheet, by adding the server again, or by an edit you approve. On a server
 that asks anyway it shows no New tag; added again as safe, that server runs the
 tools it listed before and asks for the new ones. A server KOS sees for the
-first time has its first list taken as known. KOS keeps 500 tools of a server;
-past that, each it does not know asks and reads New until you set it, and only
-removing the server ends that. A tool with a name over 256 letters asks until
+first time with nothing off has its first list taken as known. When the first
+Off comes in an entry, pasted, by `kos mcp add` or by an edit you approve, no
+sheet has shown you the tools, so each asks but those the entry names. KOS
+keeps 500 tools of a server; past that, each it does not know asks and reads
+New until you set it. The sheet then says so, and Start over there takes what is
+listed as known; it ends that if the server lists 500 or fewer now. Those that
+ask go on asking, and a safe one that changes still asks. Removing the server
+ends it too. A tool with a `*` in its own name is never safe: it would be a glob. A tool with a name over 256 letters asks until
 you set it too. All ask, a safe server and a safe glob leave an off tool off; only its own Asks or Safe turns it on. Turning a tool
 off drops its Always, so set to Asks again it asks, and an ask of it is not
 asked again from Runs while it is off.
@@ -247,9 +252,14 @@ In mcp.json the off tools are listed in `off`, by name or glob, and stand in
 KOS finds the entry changed and waits for your yes, and then asks for those
 tools. If it writes the file, Off is lost: those tools ask from then on, in a
 newer KOS too, until you turn them off again. It does not know which tools are
-New either: from your yes on it runs them unasked on a server that is safe
-whole, one still off or not, and a newer KOS then takes them as known. So set
-each New tool before you go back to an older KOS. An
+New either, so each save of a server writes its New tools in `tools` as `risky`
+too. KOS takes those it wrote out again, at a later save, once the server lists
+them no more; one you set stays. Not written are those that came after the last
+save, and any of a server past the 500: from your yes on an older KOS runs them
+unasked on a server that is safe whole, and a newer one then takes them as
+known. So save such a server's sheet, or set each New tool, before you go back
+to an older KOS. KOS changes only the entries it must in mcp.json: the file's
+shape, what KOS cannot read there and fields it does not know stay. An
 edit to `off` by hand waits for your yes like any other.
 
 Off is for the servers in mcp.json. A connected account's tools, a workspace
@@ -268,6 +278,19 @@ A server that restarted and lost KOS's session refuses the next call. If it
 refuses a ping too, KOS connects again, checks the tools as at any start, and
 sends that call once more. No other failed call is sent again, as it may have
 been done; its error says so.
+
+### Asked at the root
+
+KOS at the root and a project's orchestrator hold no server's tools; the
+chats they start do. Each turn they are told which servers those chats reach:
+by name, with its tools' names (only their number for an `untrusted` one), or
+that it is down or waits for the vault (`kernel/reach.ts`). One that is off is
+not named, those waiting for your yes are only counted, and a project is told
+only of its own. A question goes to a chat and its answer comes back in the
+same turn (`quick`, on `chats.create` and `chats.dispatch`), for a minute of
+that turn at most. Stop in that minute stops the chat's work too. After it, or
+when you say more or are asked something, the answer lands in the chat you
+asked in, as any handed-over work does.
 
 ### A server that says to wait
 

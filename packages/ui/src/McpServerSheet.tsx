@@ -10,8 +10,9 @@ import { useVaultGate } from "./VaultGate.js";
 /** What each tool, or all of them, is set to. */
 const FLOORS = [["off", "Off"], ["risky", "Asks"], ["safe", "Safe"]] as const;
 
-/** One the server does not list now cannot be Safe: nobody has seen what it is. */
-const UNLISTED = FLOORS.filter(([floor]) => floor !== "safe");
+/** One the server does not list now cannot be Safe, as nobody has seen what it is; nor one with a `*` in its name, which would say it of all that matches. */
+const NOT_SAFE = FLOORS.filter(([floor]) => floor !== "safe");
+const canBeSafe = (t: { name: string; unlisted: boolean }): boolean => !t.unlisted && !t.name.includes("*");
 
 const FORM_ID = "mcp-server-form";
 
@@ -68,6 +69,8 @@ function ServerForm({ server, onBusy, onDone }: { server: McpServerInfo; onBusy:
   const [saw, setSaw] = useState<Record<string, string>>({});
   /** All ask, pressed: nothing the entry says lets a tool run unasked any more, one added later among them. */
   const [allAsk, setAllAsk] = useState(false);
+  /** What KOS knows of its tools starts over from those listed now. */
+  const [over, setOver] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const failed = useCallback((err: unknown) => setError(err instanceof Error ? err.message : String(err)), []);
   const { gate, run, edited } = useVaultGate(failed, "Save");
@@ -87,11 +90,11 @@ function ServerForm({ server, onBusy, onDone }: { server: McpServerInfo; onBusy:
   /** Every tool at once. One that is off stays off, unless they all are. */
   const chooseAll = (floor: ToolFloor): void => {
     if (floor !== "safe") setAllAsk(true);
-    choose(Object.fromEntries(tools.map((t) => [t.name, t.floor === "off" && !allOff ? "off" : t.unlisted && floor === "safe" ? "risky" : floor])));
+    choose(Object.fromEntries(tools.map((t) => [t.name, t.floor === "off" && !allOff ? "off" : floor === "safe" && !canBeSafe(t) ? "risky" : floor])));
   };
 
   // The token is in no state: the form says when it is typed over.
-  useEffect(edited, [edited, untrusted, floors, allAsk, header.header]);
+  useEffect(edited, [edited, untrusted, floors, allAsk, over, header.header]);
 
   const save = (): void => {
     setError(null);
@@ -100,7 +103,7 @@ function ServerForm({ server, onBusy, onDone }: { server: McpServerInfo; onBusy:
       onBusy(true);
       try {
         const seen = { ...drawn.current, ...saw };
-        const saved = await api.changeMcpServer({ name: server.name, untrusted, tools: floors, ...(Object.keys(seen).length ? { saw: seen } : {}), ...(allAsk ? { allAsk } : {}), ...(token ? { token } : {}), ...(token || server.token ? { header: header.header } : {}) });
+        const saved = await api.changeMcpServer({ name: server.name, untrusted, tools: floors, ...(Object.keys(seen).length ? { saw: seen } : {}), ...(allAsk ? { allAsk } : {}), ...(over ? { over } : {}), ...(token ? { token } : {}), ...(token || server.token ? { header: header.header } : {}) });
         if (form.current) clearSecretValues(form.current);
         if (saved.error) toast.error(`${server.name} saved, not connected: ${saved.error}`);
         else toast.success(`${server.name} saved`);
@@ -140,6 +143,14 @@ function ServerForm({ server, onBusy, onDone }: { server: McpServerInfo; onBusy:
               action={<Chips small label="All" options={FLOORS} selected={all} onChoose={chooseAll} />}
             />
             <ul className="mcp-tools">
+              {server.full && (
+                <li className="mcp-full">
+                  <span role="status">{over ? "Starts over when you save" : "Over 500 tools. New ones ask."}</span>
+                  <button type="button" className="btn btn--sm" onClick={() => setOver((o) => !o)}>
+                    {over ? "Undo" : "Start over"}
+                  </button>
+                </li>
+              )}
               {tools.map((t) => (
                 <li key={t.name}>
                   <span className="mcp-tool-name">
@@ -147,7 +158,7 @@ function ServerForm({ server, onBusy, onDone }: { server: McpServerInfo; onBusy:
                     {t.tag && <Tag>{t.tag}</Tag>}
                     {t.about && <About text={t.about} />}
                   </span>
-                  <Chips small label={t.name} options={t.unlisted ? UNLISTED : FLOORS} selected={t.floor} onChoose={(floor: ToolFloor) => choose({ ...floors, [t.name]: floor })} />
+                  <Chips small label={t.name} options={canBeSafe(t) ? FLOORS : NOT_SAFE} selected={t.floor} onChoose={(floor: ToolFloor) => choose({ ...floors, [t.name]: floor })} />
                 </li>
               ))}
             </ul>

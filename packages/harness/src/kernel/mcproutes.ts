@@ -3,7 +3,8 @@ import { withoutUnseen } from "@kos/shared";
 import { MCP_PICKS, mcpConfigFor, mcpNameFor, pickConfig, type McpListing } from "../catalog/catalog.js";
 import { addressOf, RecordError } from "../secrets/records.js";
 import { VaultError } from "../secrets/vault.js";
-import { allAsking, floorFor, hasOff, keepingOff, offUnlisted, readMcpConfig, removeMcpServer, safeAhead, serversFromJson, setMcpServerEnabled, upsertMcpServers, withFloors, type McpServerConfig, type ToolFloor } from "../tools/mcp.js";
+import { allAsking, floorFor, hasOff, keepingOff, offUnlisted, readMcpConfig, removeMcpServer, safeAhead, serversFromJson, setMcpServerEnabled, upsertMcpServers, withFloors, type McpOffer, type McpServerConfig, type ToolFloor } from "../tools/mcp.js";
+import type { Said } from "../tools/mcpmarks.js";
 import { BadToken, keepTokens, ownSecrets, tokenOf, VaultShut, withToken } from "../tools/mcptoken.js";
 import type { Kernel } from "./kernel.js";
 import type { ApiResponse } from "./server.js";
@@ -33,15 +34,13 @@ function refused(err: unknown): ApiResponse {
   throw err;
 }
 
-/** Entries the owner gave, their tokens put in the vault, written and brought up. `typed` is the header they said holds one; `again` starts them over even as they were; `settle` keeps what the owner said of their tools, before the file has it. */
-async function save(kernel: Kernel, given: Servers, typed?: string, again = false, settle?: () => void): Promise<{ names: string[]; status: Awaited<ReturnType<Kernel["mcp"]["reload"]>> }> {
+/** Entries the owner gave, their tokens put in the vault, written and brought up. `typed` is the header they said holds one; `again` starts them over even as they were; `said` is what the owner said of its tools. */
+async function save(kernel: Kernel, given: Servers, typed?: string, again = false, said?: Said): Promise<{ names: string[]; status: Awaited<ReturnType<Kernel["mcp"]["reload"]>> }> {
   const { root } = kernel.workspace;
   const { servers, handles, undo } = keepTokens(kernel.secrets.attached(), given, readMcpConfig(root).servers, typed);
   try {
-    kernel.mcp.gate?.approve(servers);
-    // Before the file: a word that cannot be kept changes nothing there.
-    settle?.();
-    upsertMcpServers(root, servers);
+    if (kernel.mcp.gate) kernel.mcp.gate.approve(servers, said);
+    else upsertMcpServers(root, servers);
   } catch (err) {
     undo();
     throw err;
@@ -111,14 +110,21 @@ async function change(kernel: Kernel, body: Record<string, unknown>): Promise<Ap
   const untrusted = typeof body.untrusted === "boolean" ? body.untrusted : was === true;
   // The tools as the owner saw them, by the hash each was listed with: one that is another by now asks.
   const saw = mapOf<unknown>(body.saw);
-  const offers = kernel.mcp.status()[name]?.offers ?? [];
+  const { offers = [], changed = [], fresh = [] } = kernel.mcp.status()[name] ?? {};
   const isOf = (tool: string): string | undefined => (Object.hasOwn(saw, tool) && typeof saw[tool] === "string" ? saw[tool] : offers.find((t) => t.name === tool)?.is);
+  const isSeen = (t: McpOffer): boolean => Object.hasOwn(saw, t.name) && saw[t.name] === t.is;
+  // Started over, what is listed now is known; those that ask as new or changed go on asking, by the entry.
+  const over = body.over === true && offers.length > 0;
+  const stillAsk = over ? offers.filter((t) => isSeen(t) && [...changed, ...fresh].includes(t.name)).map((t) => [t.name, "risky"] as const) : [];
   // Safe is a yes to a tool as it is: one nobody has seen has no hash, and asks.
-  const floors = Object.fromEntries(
+  const chosen = Object.fromEntries(
     Object.entries(mapOf<unknown>(body.tools))
       .filter((e): e is [string, ToolFloor] => e[1] === "off" || e[1] === "safe" || e[1] === "risky")
-      .map(([tool, floor]) => [tool, floor === "safe" && isOf(tool) === undefined ? "risky" : floor]),
+      // A name that holds a "*" is written for its Off alone: any other word would be of all it matches.
+      .filter(([tool, floor]) => !tool.includes("*") || floor === "off" || floorFor(server, tool) === "off")
+      .map(([tool, floor]) => [tool, floor === "safe" && (isOf(tool) === undefined || tool.includes("*")) ? "risky" : floor]),
   );
+  const floors: Record<string, ToolFloor> = { ...Object.fromEntries(stillAsk), ...chosen };
   // All ask is of the tools it adds later too, so whatever let one of those run goes with it.
   const next = withFloors({ ...(body.allAsk === true ? allAsking(rest) : rest), ...(untrusted ? { untrusted } : {}) }, floors);
   const kept = tokenOf(server);
@@ -128,9 +134,9 @@ async function change(kernel: Kernel, body: Record<string, unknown>): Promise<Ap
   try {
     const set = Object.keys(floors);
     // As the first is turned off, one that is not as they saw it may be that one by another name: it is new.
-    const unseen = !hasOff(server) && hasOff(next) ? offers.filter((t) => !Object.hasOwn(saw, t.name) || saw[t.name] !== t.is).map((t) => t.name) : [];
-    const settle = (): void => kernel.mcp.gate?.settle(name, { set: Object.fromEntries(set.map((tool) => [tool, isOf(tool)])), safe: set.filter((tool) => floors[tool] === "safe"), unseen });
-    const { status } = await save(kernel, { [name]: token ? withToken(next, token, header) : next }, header, true, settle);
+    const unseen = over || (!hasOff(server) && hasOff(next)) ? offers.filter((t) => !isSeen(t)).map((t) => t.name) : [];
+    const said: Said = { set: Object.fromEntries(set.map((tool) => [tool, isOf(tool)])), safe: set.filter((tool) => floors[tool] === "safe"), unseen, ...(over ? { over: { listed: Object.fromEntries(offers.map((t) => [t.name, t.is])), safe: Object.fromEntries(offers.filter((t) => isSeen(t) && floorFor(next, t.name) === "safe").map((t) => [t.name, t.is])) } } : {}) };
+    const { status } = await save(kernel, { [name]: token ? withToken(next, token, header) : next }, header, true, said);
     return ok({ name, ...(status[name] ?? {}) });
   } catch (err) {
     return refused(err);
