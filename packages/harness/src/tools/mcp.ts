@@ -19,9 +19,9 @@ import { Printed } from "./printed.js";
 import type { McpGate } from "./mcpgate.js";
 import { toolHash } from "./mcphash.js";
 import { isKeyName } from "./mcpmask.js";
-import { NoSecret, patientFetch, TooManyRequests, whyNot } from "./mcphttp.js";
+import { NoSecret, patientFetch, Stopped, TooManyRequests, wasCut, whyNot } from "./mcphttp.js";
 import { walledServer, type ServerJail } from "./mcpwall.js";
-import { callOn, closeLink, comesBack, isGone, listAgain, lostSession, mayBeDone, openLink, sameTool, sessionGone, ToolChanged, waitBefore, WAITS, type Link, type Waits } from "./mcplink.js";
+import { callOn, closeLink, comesBack, exitOf, isGone, listAgain, lostSession, mayBeDone, openLink, sameTool, sessionGone, ToolChanged, waitBefore, WAITS, type Link, type Waits } from "./mcplink.js";
 import { childEnv } from "../sandbox/env.js";
 import { readyJail, WallUnsure } from "../sandbox/jail.js";
 import { Refusals } from "../sandbox/refused.js";
@@ -762,11 +762,13 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
     slot.sent = sentTo(name, slot.server);
     await leaving.get(name);
     let made = false;
+    let exit = (): number | undefined => undefined;
     try {
       if (slot.server.own && !slot.server.outside) await readyJail(options.jail);
       if (slot.end.signal.aborted) throw new Error(`${name} was changed or turned off`);
       const transport = transportFor(name, slot.server);
       made = true;
+      exit = exitOf(transport);
       const link = await openLink(transport, slot.end.signal, () => relistSoon(name, slot));
       if (slot.end.signal.aborted) {
         await closeLink(link, true);
@@ -775,11 +777,12 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
       const old = slot.link;
       Object.assign(slot, { link, since: Date.now() });
       if (old) void closeLink(old, false);
-      link.client.onclose = () => down(name, slot, link, new Error("it stopped"));
-      if (link.client.transport === undefined) throw new Error("it stopped");
+      link.client.onclose = () => down(name, slot, link, new Stopped(exit()));
+      if (link.client.transport === undefined) throw new Stopped(exit());
       offer(name, slot, link);
       return link;
-    } catch (err) {
+    } catch (failed) {
+      const err = slot.server.command && wasCut(failed) ? new Stopped(exit()) : failed;
       if (!made) prints.delete(name);
       if (!slot.end.signal.aborted) down(name, slot, slot.link, err, err instanceof WallUnsure || (made && comesBack(err)));
       if (err instanceof PlaceMoved) options.gate?.again();

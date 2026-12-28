@@ -99,13 +99,32 @@ export function unanswered(err: unknown): boolean {
   return err instanceof TypeError && !NOT_SENT.has(codeOf(err) ?? "");
 }
 
+/** The connection closed with a request under way, by the SDK's word or by its refusal to send on a closed one; a server's own error may carry the same number. */
+export function wasCut(err: unknown): boolean {
+  if (err instanceof McpError) return err.code === ErrorCode.ConnectionClosed && err.message.endsWith("Connection closed");
+  return err instanceof Error && err.message === "Not connected";
+}
+
+/** A server's program ended by itself, with its exit code where there is one. */
+export class Stopped extends Error {
+  constructor(code?: number) {
+    super(code === undefined ? "it stopped" : `it stopped with code ${code}`);
+    this.name = "Stopped";
+  }
+}
+
+/** The number the SDK puts before what an error says. */
+const NUMBERED = /^(?:MCP error -?\d+: )+/;
+
 /** What a command comes with, for the ones whose own name does not say it. */
 const RUNTIMES: ReadonlyMap<string, string> = new Map([["npx", "Node"], ["npm", "Node"], ["node", "Node"], ["uvx", "uv"], ["uv", "uv"], ["docker", "Docker"]]);
 
-/** The program that was not there to start, by what there is to install. */
+/** The program that was not there to start, by what there is to install, or that the system would not run. */
 function missingProgram(err: unknown): string | undefined {
   const { code, syscall, path } = (err ?? {}) as { code?: unknown; syscall?: unknown; path?: unknown };
-  if (code !== "ENOENT" || typeof syscall !== "string" || !syscall.startsWith("spawn") || typeof path !== "string") return undefined;
+  if (typeof syscall !== "string" || !syscall.startsWith("spawn") || typeof path !== "string") return undefined;
+  if (code === "EACCES") return `${path} may not be run`;
+  if (code !== "ENOENT") return undefined;
   const runtime = RUNTIMES.get(path);
   return runtime ? `${runtime} is not installed here` : `${path} not found`;
 }
@@ -130,7 +149,8 @@ export function whyNot(err: unknown, withToken: boolean): string {
     return `not reachable, ${code}`;
   }
   if (err instanceof McpError && err.code === ErrorCode.RequestTimeout) return "no answer";
+  if (wasCut(err)) return "it closed the connection";
   const missing = missingProgram(err);
   if (missing) return missing;
-  return withoutQueries(err instanceof Error ? err.message : String(err));
+  return withoutQueries(err instanceof Error ? err.message : String(err)).replace(NUMBERED, "");
 }

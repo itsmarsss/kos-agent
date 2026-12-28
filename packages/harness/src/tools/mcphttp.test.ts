@@ -4,7 +4,8 @@ import { createServer, type Server } from "node:http";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { turnStop } from "../kernel/caller.js";
-import { callTool, inCall, patientFetch, retryAfterMs, TooManyRequests, whyNot } from "./mcphttp.js";
+import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
+import { callTool, inCall, patientFetch, retryAfterMs, Stopped, TooManyRequests, whyNot } from "./mcphttp.js";
 
 describe("Retry-After", () => {
   const now = Date.parse("Sat, 26 Dec 2026 12:00:00 GMT");
@@ -22,6 +23,12 @@ describe("why a server is not connected", () => {
   it("says which program a command wants when it is not here", () => {
     const missing = (path: string): string => whyNot(Object.assign(new Error(`spawn ${path} ENOENT`), { code: "ENOENT", syscall: `spawn ${path}`, path }), false);
     expect(["npx", "uvx", "made-up", "constructor"].map(missing)).toEqual(["Node is not installed here", "uv is not installed here", "made-up not found", "constructor not found"]);
+  });
+
+  it("says it in KOS's words where it can be named, and never by the protocol's number", () => {
+    const refused = Object.assign(new Error("spawn /made/up EACCES"), { code: "EACCES", syscall: "spawn /made/up", path: "/made/up" });
+    const errors = [new Stopped(), new Stopped(1), new McpError(ErrorCode.ConnectionClosed, "Connection closed"), new McpError(ErrorCode.RequestTimeout, "Request timed out"), refused, new McpError(-32000, "no account here"), new McpError(-32601, "Method not found")];
+    expect(errors.map((err) => whyNot(err, false))).toEqual(["it stopped", "it stopped with code 1", "it closed the connection", "no answer", "/made/up may not be run", "no account here", "Method not found"]);
   });
 });
 
