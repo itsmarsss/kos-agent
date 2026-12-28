@@ -68,6 +68,14 @@ POST /api/message           { "sessionId": "<chat>", "text": "...", "live": true
 
 - `sessionId` names a chat that is there: one made up or deleted is
   refused with a 400. Leave it out for the Main chat.
+- `mid` is an id of the sender's own making for the message, 8 to 80
+  letters, digits, `-` or `_`, a new one for each. KOS runs an id once: sent
+  again, it answers `repeat { standing, chat, why? }` and runs nothing.
+  `standing` is `waiting`, `running`, `heard` (taken in by the turn running),
+  `answered`, `failed` (with `why`) or `dropped`. After a line that was cut,
+  `GET /api/message/standing?mid=<id>&mid=<id>` answers `{ standings }` by
+  id; one left out never reached KOS, or was given back, and may be sent
+  again. Ids are kept 30 days.
 
 - The route needs a provider and a model both, and the provider must be
   one that can hold a live session (`GET /api/settings/live` lists them).

@@ -403,8 +403,8 @@ lists it as the owner's phone, chat only.
 
 Its chat is the `phone` surface's, as the Mac window's is `mac`'s: the same
 chat calls and events (`chat.show`, `chat.status`, `chat.ask`,
-`chat.settled`, `chat.chats`, `chat.models`, `chat.mentions`; `chat.open`,
-`chat.send`, `chat.attach`, `chat.stop`, `chat.decide`, `chat.list`,
+`chat.settled`, `chat.standing`, `chat.chats`, `chat.models`, `chat.mentions`; `chat.open`,
+`chat.send`, `chat.standing`, `chat.attach`, `chat.stop`, `chat.decide`, `chat.list`,
 `chat.switch`, `chat.models`, `chat.model`, `chat.mentions`,
 `chat.trust`), with `beside`
 `{ "kind": "none" }` and no quote, and its own: the glance, the artifacts
@@ -1900,8 +1900,8 @@ as `computer.act` does: its first look is the screen's words.
 KOS for Mac floats a chat window over the owner's apps (⌥⌘K, or Chat with KOS
 in its menu): the side panel's chat, on the Mac. It takes the side panel's
 calls but `page.read` (`chat.show`, `chat.status`, `chat.ask`,
-`chat.settled`, `chat.chats`, `chat.models`, `chat.mentions`) and sends its
-events (`chat.open`, `chat.send`, `chat.stop`, `chat.decide`, `chat.list`,
+`chat.settled`, `chat.standing`, `chat.chats`, `chat.models`, `chat.mentions`) and sends its
+events (`chat.open`, `chat.send`, `chat.standing`, `chat.stop`, `chat.decide`, `chat.list`,
 `chat.switch`, `chat.models`, `chat.model`, `chat.mentions`, `chat.trust`
 and `chat.mode`),
 as [browser-extension.md](browser-extension.md) lists them: every status says
