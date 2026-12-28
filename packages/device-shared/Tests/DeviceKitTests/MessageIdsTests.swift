@@ -353,8 +353,9 @@ struct MessageIdsTests {
   @Test func anEmptyChatOffersNothingWhileWordsAreUnsettled() {
     let rig = Rig()
     rig.model.paired = true
-    rig.show()
+    rig.show(nil)
     #expect(rig.model.asksOffered)
+    rig.show()
     let id = rig.say("basil")
     rig.show(nil)
     #expect(rig.model.blank && !rig.model.asksOffered)
