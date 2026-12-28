@@ -684,6 +684,7 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
     // With each step's picture marked, as the dashboard's thread has them.
     events: (id) => withFrames(conversationEvents(kernel.sessions.get(id)), kernel.frames.listFor(id)),
     picture: (frameId) => kernel.frames.shown(frameId),
+    standing: (mid, as) => kernel.sent.get(mid, as),
     waiting: (id) => kernel.approvals.pending().filter((a) => a.conversationId === id).map((a) => approvalRequest(a)),
     outside: (id) => kernel.chatTaint(id).length > 0,
     trust: (id, by) => kernel.trustChat(id, by),
@@ -834,6 +835,7 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
   });
 
   const kernel = await Kernel.boot({
+    messageKeyPath: join(homedir(), ".kos", "message-ids.key"),
     rootDir: options.rootDir,
     secrets,
     allowedHosts: options.allowedHosts,

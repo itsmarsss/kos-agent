@@ -74,6 +74,8 @@ export interface PendingFlags {
   tainted?: readonly TaintSource[];
   /** The comment it was sent from, the one thread it may reply in. */
   replyNote?: { artifact: string; note: number };
+  /** The id it was sent with, under who sent it. */
+  mid?: string;
 }
 
 const SCHEMA = `

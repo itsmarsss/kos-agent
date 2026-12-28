@@ -1363,6 +1363,7 @@ export class DiscordAdapter implements ChannelAdapter {
         sentAt: last.message.createdTimestamp,
         missed: group.map((h) => `${name(h.message)}: ${words(h.message)}`),
         senderId: last.message.author.id,
+        ...(last.message.id ? { id: last.message.id } : {}),
         text: words(last.message),
         room: this.roomOf(last.message),
         ...(last.binding ? { conversationId: last.binding.conversationId } : {}),
@@ -1411,6 +1412,7 @@ export class DiscordAdapter implements ChannelAdapter {
       ...(replyingTo.text ? { context: replyingTo.text } : {}),
       ...(replyingTo.taint ? { contextTaint: replyingTo.taint } : {}),
       senderId: message.author.id,
+      ...(message.id ? { id: message.id } : {}),
       text: this.membersInWords(this.channelsNamed(this.withoutOwnMention(message.content)), members) + note,
       // Beside the words, not in them: kept as room talk, and never read for
       // @mentions, which would show others' words what the owner's turn reaches.
@@ -3251,6 +3253,7 @@ export class DiscordAdapter implements ChannelAdapter {
     await this.messageHandler?.({
       channel: this.name,
       senderId: interaction.user.id,
+      ...(interaction.id ? { id: interaction.id } : {}),
       text: sendRequestOf(block, tool),
       room: this.roomOf(message),
       ...(conversationId ? { conversationId } : {}),

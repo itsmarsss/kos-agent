@@ -46,6 +46,7 @@ CREATE TABLE IF NOT EXISTS device_owed (
   device TEXT NOT NULL,
   chat TEXT,
   said TEXT NOT NULL,
+  mid TEXT,
   unread TEXT,
   error TEXT NOT NULL,
   gone INTEGER NOT NULL,
@@ -118,6 +119,8 @@ export interface OwedWords {
   /** The chat it was for; none for one that never had an id. */
   chat: string | null;
   said: string;
+  /** The id the device sent them with. */
+  mid?: string;
   /** The words as they stood, where a Stop took them before KOS read them. */
   unread?: string;
   /** Why they did not run. */
@@ -181,6 +184,8 @@ export class DeviceStore {
     if (!columns.some((c) => c.name === "role")) this.db.exec(`ALTER TABLE devices ADD COLUMN role TEXT`);
     // Which vault key a Mac holds, learnt when it answers with it; on its pairing's row, so unpairing forgets which Mac it was (the Mac keeps the key).
     if (!columns.some((c) => c.name === "vault_key")) this.db.exec(`ALTER TABLE devices ADD COLUMN vault_key TEXT`);
+    const owed = this.db.prepare(`PRAGMA table_info(device_owed)`).all() as { name: string }[];
+    if (!owed.some((c) => c.name === "mid")) this.db.exec(`ALTER TABLE device_owed ADD COLUMN mid TEXT`);
   }
 
   add(input: { name: string; platform: string; publicKey: string; role?: DeviceRole }): Device {
@@ -303,23 +308,24 @@ export class DeviceStore {
     if (!this.get(device)) return;
     this.dropOld();
     this.db
-      .prepare(`INSERT INTO device_owed (id, device, chat, said, unread, error, gone, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
-      .run(randomBytes(9).toString("base64url"), device, words.chat, words.said, words.unread ?? null, words.error, words.gone ? 1 : 0, this.now());
+      .prepare(`INSERT INTO device_owed (id, device, chat, said, mid, unread, error, gone, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .run(randomBytes(9).toString("base64url"), device, words.chat, words.said, words.mid ?? null, words.unread ?? null, words.error, words.gone ? 1 : 0, this.now());
     this.db.prepare(`DELETE FROM device_owed WHERE device = ? AND rowid NOT IN (SELECT rowid FROM device_owed WHERE device = ? ORDER BY rowid DESC LIMIT ?)`).run(device, device, OWED_KEPT);
   }
 
   /** What a device is owed, in the order it was refused; what waited longer than a day is let go. */
   owed(device: string): (OwedWords & { id: string })[] {
     this.dropOld();
-    const rows = this.db.prepare(`SELECT id, chat, said, unread, error, gone FROM device_owed WHERE device = ? ORDER BY rowid`).all(device) as {
+    const rows = this.db.prepare(`SELECT id, chat, said, mid, unread, error, gone FROM device_owed WHERE device = ? ORDER BY rowid`).all(device) as {
       id: string;
       chat: string | null;
       said: string;
+      mid: string | null;
       unread: string | null;
       error: string;
       gone: number;
     }[];
-    return rows.map(({ unread, gone, ...r }) => ({ ...r, ...(unread === null ? {} : { unread }), gone: gone === 1 }));
+    return rows.map(({ mid, unread, gone, ...r }) => ({ ...r, ...(mid === null ? {} : { mid }), ...(unread === null ? {} : { unread }), gone: gone === 1 }));
   }
 
   settle(id: string): void {

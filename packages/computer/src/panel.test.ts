@@ -1,8 +1,8 @@
 import { generateKeyPairSync } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 
-import { attendance, openDatabase, type ApiRequest, type AuditEntry, type ChatEvent, type InboundMessage, type ModuleContext } from "@kos/harness";
-import { ASK, TRUSTED_AGAIN, type ChatMode } from "@kos/shared";
+import { attendance, openDatabase, printOf, type ApiRequest, type AuditEntry, type ChatEvent, type InboundMessage, type ModuleContext } from "@kos/harness";
+import { ASK, OTHER_WORDS, TRUSTED_AGAIN, type ChatMode, type HadMessage } from "@kos/shared";
 
 import { OwnerChrome } from "./chrome.js";
 import { FakeDevice } from "./device.fixture.js";
@@ -25,7 +25,7 @@ import { computerModule } from "./tools.js";
 const hostPrivate = generateKeyPairSync("ed25519").privateKey;
 type Handler = (input: Record<string, unknown>) => unknown;
 
-function setup(opts: { halted?: boolean; place?: PanelPlace; pictures?: Record<number, { image: string; site?: string }>; glance?: () => Glance; artifacts?: PanelArtifacts; dashboard?: PanelDashboard; audit?: (entry: AuditEntry) => void; voice?: PanelVoice } = {}) {
+function setup(opts: { halted?: boolean; place?: PanelPlace; pictures?: Record<number, { image: string; site?: string }>; glance?: () => Glance; artifacts?: PanelArtifacts; dashboard?: PanelDashboard; standing?: (mid: string) => HadMessage | undefined; audit?: (entry: AuditEntry) => void; voice?: PanelVoice } = {}) {
   const hub = new DeviceHub({
     store: new DeviceStore(openDatabase(":memory:")),
     hostKey: { privateKey: hostPrivate, publicKey: rawPublicKey(hostPrivate) },
@@ -75,6 +75,7 @@ function setup(opts: { halted?: boolean; place?: PanelPlace; pictures?: Record<n
     ...(opts.artifacts ? { artifacts: opts.artifacts } : {}),
     ...(opts.dashboard ? { dashboard: opts.dashboard } : {}),
     ...(opts.audit ? { audit: opts.audit } : {}),
+    ...(opts.standing ? { standing: opts.standing } : {}),
     ...(opts.voice ? { voice: opts.voice } : {}),
     setMode: (c, m) => void (m.mode === "auto" ? modes.set(c, m) : modes.delete(c)),
     setModel: async (m) => {
@@ -94,7 +95,7 @@ function setup(opts: { halted?: boolean; place?: PanelPlace; pictures?: Record<n
   const pair = (platform = "chrome", kind: "device" | "cloud" = "device"): FakeDevice => {
     const fake = new FakeDevice();
     fake.id = hub.pair({ code: hub.issueCode(kind).code, name: platform === "chrome" ? "Chrome on macOS" : "Studio MacBook", platform, publicKey: fake.publicKey }).device;
-    for (const m of ["chat.show", "chat.status", "chat.ask", "chat.settled", "chat.chats", "chat.models", "chat.glance", "chat.artifacts", "chat.artifact", "chat.read", "dashboard.reply", "chat.voice", "chat.heard"]) fake.answers.set(m, () => ({ ok: true, result: {} }));
+    for (const m of ["chat.show", "chat.status", "chat.ask", "chat.settled", "chat.standing", "chat.chats", "chat.models", "chat.glance", "chat.artifacts", "chat.artifact", "chat.read", "dashboard.reply", "chat.voice", "chat.heard"]) fake.answers.set(m, () => ({ ok: true, result: {} }));
     hub.accept(fake.socket);
     if (platform === "chrome") fake.hello({ app: { version: "0.1.0", platform: "chrome", os: "macOS" }, permissions: { tabs: true }, displays: [] });
     else fake.hello();
@@ -1641,5 +1642,81 @@ describe("a fixed post's ask on the Mac and the iPhone", () => {
     expect(sent.title).toBe(`Fixed post: ${post}`);
     expect(sent.post).toBe(post);
     expect(sent.tooLong).toBeUndefined();
+  });
+});
+
+describe("messages by their ids", () => {
+  const A = "aaaaaaaa-0001";
+  const B = "bbbbbbbb-0002";
+  const ids = (fake: FakeDevice, method: string) => fake.calls.filter((c) => c.method === method).map((c) => c.params);
+
+  it("hands one on once: a second send is told how the first stands, its own device's only", async () => {
+    const known = new Map<string, HadMessage>();
+    const { panel, pair } = setup({ standing: (mid) => known.get(mid) });
+    const [one, two] = [pair(), pair()];
+    const heard: InboundMessage[] = [];
+    panel.onMessage((m) => {
+      heard.push(m);
+      return new Promise(() => undefined);
+    });
+    one.event("chat.send", { text: "hi", mid: A });
+    // Before KOS wrote it down, and after.
+    one.event("chat.send", { text: "hi", mid: A });
+    await flush();
+    known.set(`chrome:${one.id}:${A}`, { standing: "running" });
+    await panel.acknowledge(heard[0]!);
+    one.event("chat.send", { text: "hi", mid: A });
+    two.event("chat.send", { text: "hi", mid: A });
+    one.event("chat.send", { text: "hi", mid: "bad id" });
+    await flush();
+    expect(heard.map((m) => [m.senderId, m.id])).toEqual([[one.id, A], [two.id, A], [one.id, undefined]]);
+    expect(ids(one, "chat.standing")).toEqual([
+      { asked: [A], standings: { [A]: { standing: "waiting" } } },
+      { asked: [A], standings: { [A]: { standing: "running" } } },
+    ]);
+    // Asked after a line that was cut: what is left out never reached KOS, another device's as little.
+    one.event("chat.standing", { mids: [A, B, 7, "no"] });
+    two.event("chat.standing", { mids: [A] });
+    await flush();
+    expect(ids(one, "chat.standing").at(-1)).toEqual({ asked: [A, B], standings: { [A]: { standing: "running" } } });
+    expect(ids(two, "chat.standing").at(-1)).toEqual({ asked: [A], standings: { [A]: { standing: "waiting" } } });
+  });
+
+  it("tells a turn on the words of the device that sent them by id, two of the same text apart", async () => {
+    const { panel, pair, setChat } = setup();
+    const [one, two] = [pair(), pair()];
+    setChat({ id: "chrome:owner", title: "Chrome" }, [
+      { kind: "message", role: "you", text: "", attachments: [{ kind: "image", name: "a.png", mediaType: "image/png" } as never], mid: `chrome:${one.id}:${A}` },
+      { kind: "message", role: "you", text: "hi", mid: `chrome:${two.id}:${B}` },
+    ]);
+    one.event("chat.open", {});
+    two.event("chat.open", {});
+    await flush();
+    expect((ids(one, "chat.show").at(-1)!["messages"] as { mid?: string }[]).map((m) => m.mid)).toEqual([A, undefined]);
+    expect((ids(two, "chat.show").at(-1)!["messages"] as { mid?: string }[]).map((m) => m.mid)).toEqual([undefined, B]);
+    panel.watch({ kind: "turn-start", conversationId: "chrome:owner", said: "hi", from: "chrome", mid: `chrome:${two.id}:${B}` });
+    panel.watch({ kind: "frame", conversationId: "chrome:owner", frameId: 1 } as never);
+    await flush();
+    expect(ids(one, "chat.status").some((s) => s["mid"] !== undefined)).toBe(false);
+    expect(ids(one, "chat.status").some((s) => s["said"] === "hi" && s["taken"])).toBe(true);
+  });
+
+  it("gives other words by an id KOS has back, and runs one that was not run when the owner sends it again", async () => {
+    const heard: InboundMessage[] = [];
+    const known = (mid: string, as?: { print: string }): HadMessage | undefined =>
+      mid.endsWith(A) ? { standing: "answered", ...(as && as.print !== printOf("hi", []) ? { other: true as const } : {}) } : { standing: "notrun" };
+    const { panel, pair } = setup({ standing: known });
+    const chrome = pair();
+    panel.onMessage((msg) => (heard.push(msg), new Promise(() => undefined)));
+    chrome.event("chat.send", { text: "hi", mid: A });
+    chrome.event("chat.send", { text: "something else", mid: A });
+    chrome.event("chat.send", { text: "later", mid: B });
+    chrome.event("chat.send", { text: "later", mid: B, again: true });
+    // Pressed twice before KOS took the first in: once.
+    chrome.event("chat.send", { text: "later", mid: B, again: true });
+    await flush();
+    expect(ids(chrome, "chat.standing").map((p) => p["standings"])).toEqual([{ [A]: { standing: "answered" } }, { [B]: { standing: "notrun" } }, { [B]: { standing: "waiting" } }]);
+    expect(ids(chrome, "chat.status").filter((p) => p["error"])).toEqual([expect.objectContaining({ said: "something else", mid: A, error: OTHER_WORDS })]);
+    expect(heard.map((m) => [m.text, m.id, m.again])).toEqual([["later", B, true]]);
   });
 });
