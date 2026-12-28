@@ -1,5 +1,5 @@
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readlinkSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readlinkSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -34,10 +34,13 @@ describe.skipIf(!CHROME)("KOS's own Chrome, spoken to over a pipe", { timeout: 6
   /** What each visit to the site was signed in with. */
   let cookies: (string | undefined)[];
   let profile: string;
+  /** Every address asked of the site. */
+  let asked: (string | undefined)[];
   const lives: { live: BrowserLive; host: ChromeHost }[] = [];
 
   beforeAll(async () => {
     site = createServer((req, res) => {
+      asked.push(req.url);
       if (req.url === "/") cookies.push(req.headers.cookie);
       res.writeHead(200, { "content-type": "text/html", ...(req.headers.cookie ? {} : { "set-cookie": "session=made-up; Max-Age=86400" }) });
       res.end("<title>Site</title>");
@@ -51,6 +54,7 @@ describe.skipIf(!CHROME)("KOS's own Chrome, spoken to over a pipe", { timeout: 6
   });
   beforeEach(() => {
     cookies = [];
+    asked = [];
     profile = mkdtempSync(join(tmpdir(), "kos-pipe-"));
   });
   afterEach(async () => {
@@ -61,12 +65,14 @@ describe.skipIf(!CHROME)("KOS's own Chrome, spoken to over a pipe", { timeout: 6
     await removeTree(profile);
   });
 
-  const kos = (): BrowserLive => {
+  const kos = (extensions: string[] = []): BrowserLive => {
     const host = new ChromeHost({ profileDir: profile });
-    const live = new BrowserLive({ config: () => DEFAULT_CONFIG, chrome: host, report: () => undefined });
+    const live = new BrowserLive({ config: () => ({ ...DEFAULT_CONFIG, extensions }), chrome: host, report: (line) => reports.push(line) });
     lives.push({ live, host });
     return live;
   };
+  /** What the browser had to say of itself. */
+  const reports: string[] = [];
   const visit = async (live: BrowserLive): Promise<void> => {
     const seen = cookies.length;
     await live.openTab(base);
@@ -80,6 +86,16 @@ describe.skipIf(!CHROME)("KOS's own Chrome, spoken to over a pipe", { timeout: 6
     const args = execFileSync("ps", ["-ww", "-o", "args=", "-p", String(holder())], { encoding: "utf8" });
     expect(args).toContain("--remote-debugging-pipe");
     expect(args).not.toContain("--remote-debugging-port");
+  });
+
+  it("loads the owner's unpacked extensions", async () => {
+    const extension = join(profile, "made-up-extension");
+    mkdirSync(extension);
+    writeFileSync(join(extension, "manifest.json"), JSON.stringify({ manifest_version: 3, name: "Made up", version: "1", content_scripts: [{ matches: ["http://127.0.0.1/*"], js: ["said.js"] }] }));
+    writeFileSync(join(extension, "said.js"), 'fetch("/said-by-the-extension");');
+    await visit(kos([extension]));
+    await vi.waitFor(() => expect(asked).toContain("/said-by-the-extension"), WAIT);
+    expect(reports.filter((line) => line.includes("not loaded"))).toEqual([]);
   });
 
   it("closes with KOS and is started again by the next one, still signed in", async () => {
