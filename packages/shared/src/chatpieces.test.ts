@@ -5,7 +5,7 @@ import { CHAT_ASKS, CHAT_EMPTY_LOOK, CHAT_HEAD_LOOK, CHAT_HEAD_WORDS, CHAT_LINKS
 
 const { row, empty, head } = JSON.parse(readFileSync(new URL("../fixtures/chatpieces.json", import.meta.url), "utf8")) as {
   row: { look: unknown; ages: { ms: number; age: string }[] };
-  empty: { look: unknown; asks: unknown; rows: (ChatEmptyRow & { link: ChatLink })[]; starts: { words: string; starts: boolean }[] };
+  empty: { look: unknown; asks: unknown; rows: (ChatEmptyRow & { link: ChatLink; said: boolean })[]; starts: { words: string; starts: boolean }[] };
   head: { words: Record<string, string>; look: unknown; rows: (ChatHeadState & ChatHeadRow)[] };
 };
 
@@ -18,9 +18,9 @@ describe("a chat in the list of them", () => {
 });
 
 describe("the empty chat", () => {
-  it("shows what the contract does on every link", () => {
-    expect(empty.rows.map((r) => r.link)).toEqual(CHAT_LINKS);
-    for (const { link, ...shows } of empty.rows) expect(chatEmpty(link), link).toEqual(shows);
+  it("shows what the contract does on every link, and says why once", () => {
+    expect(empty.rows.map((r) => [r.link, r.said])).toEqual(CHAT_LINKS.flatMap((l) => [[l, false], [l, true]]));
+    for (const { link, said, ...shows } of empty.rows) expect(chatEmpty(link, said), `${link}, ${said ? "said" : "not said"} elsewhere`).toEqual(shows);
   });
 
   it("has the contract's sizes and things to ask, and knows the words that start one", () => {

@@ -1076,7 +1076,7 @@ function Thread({
       }}
     >
       <AnimatePresence mode="popLayout">
-        {empty && <EmptyChat key="empty" link={link} asks={paused || !read ? [] : CHAT_ASKS.chrome} onAsk={send} face={{ drawing: face }} mood={paused ? "asleep" : undefined} />}
+        {empty && <EmptyChat key="empty" link={link} said asks={paused || !read ? [] : CHAT_ASKS.chrome} onAsk={send} face={{ drawing: face }} mood={paused ? "asleep" : undefined} />}
       </AnimatePresence>
       {!empty && <AnimatePresence initial={false}>{items}</AnimatePresence>}
       {/* At the foot for as long as the turn runs, whatever came last: words
@@ -1652,7 +1652,7 @@ function Composer({
           { label: "Mention", keys: "@", act: () => typeIn("@") },
         ]}
         voice={mic.voice}
-        hints={online ? [mic.hint ?? (quoting ? "Ask about the selection" : "Message KOS"), "Message"] : ["Not connected"]}
+        hints={[mic.hint ?? (quoting ? "Ask about the selection" : "Message KOS"), "Message"]}
       >
         {(hint) => (
         <textarea

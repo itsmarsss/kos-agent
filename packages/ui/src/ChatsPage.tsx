@@ -2156,6 +2156,8 @@ export function ChatsPage({
                         // Keyed apart from the chats' menus: a project's own
                         // thread is a conversation with an id of its own.
                         const menuKey = `proj:${p.slug}`;
+                        // One with no thread yet is never the open chat, not even where none is open.
+                        const here = p.thread !== undefined && p.thread.id === activeId;
                         return (
                           <li key={p.slug}>
                             <div className="chats-row">
@@ -2188,7 +2190,7 @@ export function ChatsPage({
                                 />
                               </Menu>
                               <a
-                                className={`chats-item ${p.thread?.id === activeId ? "is-active" : ""}`}
+                                className={`chats-item ${here ? "is-active" : ""}`}
                                 href={hrefFor({ name: "project", slug: p.slug })}
                                 title={p.type}
                                 aria-label={p.name}
@@ -2197,7 +2199,7 @@ export function ChatsPage({
                                   onOpenProject(p.slug);
                                 }}
                               >
-                                {p.thread?.id === activeId && (
+                                {here && (
                                   <m.span className="chats-active-bar" layoutId="chat-active" transition={spring} />
                                 )}
                                 <span className="chats-item-top">
@@ -2498,7 +2500,7 @@ export function ChatsPage({
                 animate="show"
               >
                 {/* A project is described, not asked for: its words are its owner's own. */}
-                <EmptyChat link={reach.down ? "away" : "on"} asks={mode === "project" ? [] : CHAT_ASKS.dashboard} onAsk={(words) => void startFromLanding(words)} face={{ look: faceLookOf(kos) }} mood={moodOf(orchestrator?.activity)} />
+                <EmptyChat link={reach.down ? "away" : "on"} said asks={mode === "project" ? [] : CHAT_ASKS.dashboard} onAsk={(words) => void startFromLanding(words)} face={{ look: faceLookOf(kos) }} mood={moodOf(orchestrator?.activity)} />
                 {/* The question has to be answerable here. A button that leads
                     to an empty chat is a detour; typing is the way in. */}
                 <m.form
@@ -2729,6 +2731,7 @@ export function ChatsPage({
                     <EmptyChat
                       key={active.id}
                       link={reach.down ? "away" : "on"}
+                      said
                       asks={blobFace || active.projectSlug ? [] : CHAT_ASKS.dashboard}
                       onAsk={ask}
                       seed={blobFace}
@@ -3069,7 +3072,7 @@ export function ChatsPage({
                   plusNote={memory.note}
                   plusRef={plusRef}
                   voice={mic.voice}
-                  hints={reach.down ? ["Not connected"] : [mic.hint ?? "Message KOS", ...(mic.hint ? [] : ["Message"])]}
+                  hints={[mic.hint ?? "Message KOS", ...(mic.hint ? [] : ["Message"])]}
                 >
                   {(hint) => (
                     <HighlightedInput value={draft} textareaRef={inputRef} channels={channelNames}>

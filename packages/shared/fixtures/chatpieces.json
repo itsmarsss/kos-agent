@@ -26,14 +26,22 @@
       "iphone": ["What's on today?", "What are you working on?", "Remind me at 5 to call Sam"]
     },
     "rows": [
-      {"link":"on","face":"idle","line":null,"tone":"text","asks":true},
-      {"link":"connecting","face":"asleep","line":"Connecting","tone":"muted","asks":false},
-      {"link":"away","face":"asleep","line":"Can't reach KOS","tone":"warn","asks":false},
-      {"link":"elsewhere","face":"asleep","line":"Wrong address","tone":"warn","asks":false},
-      {"link":"off","face":"asleep","line":"Disconnected","tone":"muted","asks":false},
-      {"link":"refused","face":"asleep","line":"Not connected","tone":"warn","asks":false},
-      {"link":"unpaired","face":"asleep","line":"Not paired yet","tone":"text","asks":false},
-      {"link":"silent","face":"asleep","line":"Cannot talk here yet","tone":"text","asks":false}
+      {"link":"on","said":false,"face":"idle","line":null,"tone":"text","asks":true},
+      {"link":"on","said":true,"face":"idle","line":null,"tone":"text","asks":true},
+      {"link":"connecting","said":false,"face":"asleep","line":"Connecting","tone":"muted","asks":false},
+      {"link":"connecting","said":true,"face":"asleep","line":null,"tone":"muted","asks":false},
+      {"link":"away","said":false,"face":"asleep","line":"Can't reach KOS","tone":"warn","asks":false},
+      {"link":"away","said":true,"face":"asleep","line":null,"tone":"warn","asks":false},
+      {"link":"elsewhere","said":false,"face":"asleep","line":"Wrong address","tone":"warn","asks":false},
+      {"link":"elsewhere","said":true,"face":"asleep","line":null,"tone":"warn","asks":false},
+      {"link":"off","said":false,"face":"asleep","line":"Disconnected","tone":"muted","asks":false},
+      {"link":"off","said":true,"face":"asleep","line":null,"tone":"muted","asks":false},
+      {"link":"refused","said":false,"face":"asleep","line":"Not connected","tone":"warn","asks":false},
+      {"link":"refused","said":true,"face":"asleep","line":null,"tone":"warn","asks":false},
+      {"link":"unpaired","said":false,"face":"asleep","line":"Not paired yet","tone":"text","asks":false},
+      {"link":"unpaired","said":true,"face":"asleep","line":null,"tone":"text","asks":false},
+      {"link":"silent","said":false,"face":"asleep","line":"Cannot talk here yet","tone":"text","asks":false},
+      {"link":"silent","said":true,"face":"asleep","line":null,"tone":"text","asks":false}
     ],
     "starts": [
       {"words":"/new","starts":true},

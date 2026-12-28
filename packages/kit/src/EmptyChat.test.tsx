@@ -28,6 +28,10 @@ describe("an empty chat", () => {
     expect(screen.getByRole("status").textContent).toBe("Can't reach KOS");
     expect(container.querySelector(".chat-empty-asks")?.hasAttribute("inert") ?? true).toBe(true);
     await waitFor(() => expect(container.querySelector(".chat-empty-asks")).toBeNull());
+    // A header says it: the face asleep alone.
+    rerender(<EmptyChat link="away" said asks={CHAT_ASKS.chrome} onAsk={onAsk} />);
+    await waitFor(() => expect(container.textContent).toBe(""));
+    expect(container.querySelector(".blob--asleep")).not.toBeNull();
   });
 
   it("is drawn at the contract's sizes", () => {

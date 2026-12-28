@@ -67,13 +67,14 @@ describe.skipIf(!READY)("the side panel's header", () => {
     await until(() => events.some((e) => e.name === "chat.open"));
     await call("chat.show", { conversation: null, title: "Chrome", messages: [], takesChat: true });
     await settles(HEAD, ["KOS", "New chat", ""], "a new chat");
-    // Nothing in it: the face and the things to ask, no sentence. Out of reach, why, and nothing to press.
+    // Nothing in it: the face and the things to ask, no sentence. Out of reach, asleep and nothing to press: why is in the header, and nowhere else.
     const EMPTY_CHAT = `[[...document.querySelectorAll(".thread p, .chat-empty-ask")].map((e) => e.textContent).join("|"), [...document.querySelectorAll(".chat-empty-ask")].map((b) => b.getBoundingClientRect().height), document.querySelectorAll(".chat-empty .blob").length]`;
     const offered = [CHAT_ASKS.chrome.join("|"), CHAT_ASKS.chrome.map(() => CHAT_EMPTY_LOOK.ask.height), 1];
     await settles(EMPTY_CHAT, offered, "the things to ask");
     await shoot("new");
     outOfReach(true);
-    await settles(EMPTY_CHAT, ["Can't reach KOS", [], 1], "empty and out of reach");
+    await settles(EMPTY_CHAT, ["", [], 1], "empty and out of reach");
+    expect(await read(`[document.querySelector(".chat-head-line").innerText.trim(), document.querySelector("textarea").placeholder]`)).toEqual(["Can't reach KOS", "Message KOS"]);
     expect(await read(`document.querySelectorAll(".chat-empty .blob--asleep").length`)).toBe(1);
     await shoot("new-away");
     outOfReach(false);
@@ -145,8 +146,8 @@ describe.skipIf(!READY)("the side panel's header", () => {
     // New chat answers with the empty chat, not with words of KOS's about it.
     await read(`document.querySelector('.chat-head-btn[aria-label="New chat"]').click()`);
     await until(() => events.some((e) => e.name === "chat.send" && e.data["text"] === "/new"));
-    await call("chat.show", { conversation: "c9", chat: "c9", title: "New conversation", messages: [], takesChat: true, notice: { text: "Started “New conversation”. This surface is now on it; `/chats` lists the rest.", said: "/new" } });
-    await settles(HEAD, ["KOS", "New conversation", ""], "the chat New chat made");
+    await call("chat.show", { conversation: "c9", chat: "c9", title: "New chat", messages: [], takesChat: true, notice: { text: "Started “New chat”. This surface is now on it; `/chats` lists the rest.", said: "/new" } });
+    await settles(HEAD, ["KOS", "New chat", ""], "the chat New chat made");
     await settles(EMPTY_CHAT, offered, "empty, after New chat");
     await shoot("after-new-chat");
 

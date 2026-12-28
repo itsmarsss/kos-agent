@@ -5553,6 +5553,8 @@ input[type="search"]::-webkit-search-decoration { display: none; -webkit-appeara
   gap: 0.5rem;
   padding: 0 0.5rem 0.5rem;
 }
+/* At the right edge whether or not the choices leave it room on their line. */
+.chats-welcome-actions > .btn { margin-left: auto; }
 .chats-welcome-kbd { color: var(--faint); font-size: var(--text-sm); }
 /* What Send does with what was typed: hand it to KOS, or force a chat or a
    project. Round holds round: inside the landing's round box the track and

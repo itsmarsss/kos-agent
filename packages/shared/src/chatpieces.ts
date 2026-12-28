@@ -39,17 +39,17 @@ export const CHAT_EMPTY_LOOK = { face: 72, gap: 20, line: 15, ask: { size: 14, f
 
 export interface ChatEmptyRow {
   face: ChatHeadFace;
-  /** Why KOS cannot be asked; null says nothing. */
+  /** Why KOS cannot be asked, where nothing else on the screen says it; null says nothing. */
   line: string | null;
   tone: ChatHeadTone;
   /** The things to ask are offered. */
   asks: boolean;
 }
 
-/** What a chat with nothing in it shows: the face and the things to ask, or the face asleep and why there is nothing to ask. */
-export function chatEmpty(link: ChatLink): ChatEmptyRow {
+/** What a chat with nothing in it shows: the face and the things to ask, or the face asleep. Why it sleeps is said once: under it only where nothing else on the screen (`said`: a header or a bar) says it. */
+export function chatEmpty(link: ChatLink, said: boolean): ChatEmptyRow {
   const { line, tone, under, face } = chatHead({ link, working: false, waiting: 0, held: false, outside: false });
-  return link === "on" ? { face, line: null, tone, asks: true } : { face, line: under ?? line, tone, asks: false };
+  return link === "on" ? { face, line: null, tone, asks: true } : { face, line: said ? null : (under ?? line), tone, asks: false };
 }
 
 /** Whether words are the command that starts a new chat. Its answer is that chat, empty: what KOS says beside it is not drawn there. */
