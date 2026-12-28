@@ -1,9 +1,10 @@
 import { existsSync } from "node:fs";
-import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
+import { delimiter, dirname, isAbsolute, relative, resolve, sep } from "node:path";
 
 import { childEnv, findProgram } from "../sandbox/env.js";
 import { realOf } from "../secrets/vault.js";
 import type { McpServerConfig } from "./mcp.js";
+import type { ServerPlaces } from "./mcpfolder.js";
 import { hash } from "./mcphash.js";
 
 /**
@@ -37,24 +38,27 @@ function inWorkspace(path: string, root: string): boolean {
   return under(realOf(at), root) || (dirname(at) !== at && inWorkspace(dirname(at), root));
 }
 
-/** The program its command starts: by its path from the folder it starts in, KOS's own (`folder`) where it names none, or by the PATH it is given. */
-export function programOf(server: McpServerConfig, workspaceRoot: string, folder?: string): string | undefined {
+/** The program its command starts, whole: by its path or the PATH it is given, a relative one of either from the folder it starts in, KOS's own (`folder`) where it names none. */
+export function programOf(server: McpServerConfig, workspaceRoot: string, folder: string): string | undefined {
   const command = server.command!;
-  if (!command.includes("/")) return findProgram(command, server.env?.["PATH"] ?? childEnv({ home: workspaceRoot }).PATH!);
   const from = server.cwd ? resolve(realOf(workspaceRoot), server.cwd) : folder;
-  return isAbsolute(command) || from !== undefined ? resolve(from ?? "/", command) : undefined;
+  if (command.includes("/")) return resolve(from, command);
+  const path = server.env?.["PATH"] ?? childEnv({ home: workspaceRoot }).PATH!;
+  return findProgram(command, path.split(delimiter).filter(Boolean).map((dir) => resolve(from, dir)).join(delimiter));
 }
 
-/** Each whole path of its arguments, environment and folder outside the workspace, and its program where that is in one of them or in the workspace: where a server may write, it may put a link in its place. */
-export function placesNamed(server: McpServerConfig, workspaceRoot: string): NamedPlace[] {
+/** Each whole path of its arguments, environment and folder outside the workspace, and its program where that is in one of them, in the workspace or in the server's own folders: where a server may write, it may put a link in its place. */
+export function placesNamed(server: McpServerConfig, workspaceRoot: string, places: ServerPlaces): NamedPlace[] {
   if (!server.command || server.outside) return [];
   const root = realOf(workspaceRoot);
   const words = [...(server.args ?? []).map((word) => word.replace(/^--?[\w-]+=/, "")), ...Object.values(server.env ?? {}), ...(server.cwd ? [server.cwd] : [])];
   const place = (word: string): NamedPlace => ({ word, real: realOf(word), there: existsSync(word) });
   const named = [...new Set(words)].filter((word) => isAbsolute(word) && !inWorkspace(word, root)).map(place);
-  const program = programOf(server, workspaceRoot);
-  const swappable = program !== undefined && !named.some((p) => p.word === program) && (inWorkspace(program, root) || named.some((p) => under(realOf(dirname(program)), p.real)));
-  return swappable ? [...named, place(program)] : named;
+  const program = programOf(server, workspaceRoot, places.folder);
+  if (program === undefined || named.some((p) => p.word === program)) return named;
+  const writable = [...named.map((p) => p.real), ...[places.folder, places.home, places.tmp].map(realOf)];
+  const at = realOf(dirname(program));
+  return inWorkspace(program, root) || writable.some((path) => under(program, path) || under(at, path)) ? [...named, place(program)] : named;
 }
 
 const keyOf = (word: string): string => hash(["place", word]);

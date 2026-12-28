@@ -114,7 +114,7 @@ describe.each(jails.filter((j): j is [string, ServerJail] => j[1] !== undefined)
 
   it("cannot put a link in place of the folder its entry names, nor start with one put there", { timeout: 60_000 }, async () => {
     const data = join(outside, "data");
-    const entry = node({ args: [data], places: keptPlaces(placesNamed(node({ args: [data] }), root)) });
+    const entry = node({ args: [data], places: keptPlaces(placesNamed(node({ args: [data] }), root, serverPlaces("a", root))) });
     await start({ a: entry });
     await expect(run(`fs.renameSync(${JSON.stringify(data)}, ${JSON.stringify(data)} + "-was"); return "done"`)).rejects.toThrow(/EACCES|EPERM|EBUSY|EXDEV|ENOENT|EROFS/);
     await expect(run(`fs.rmSync(${JSON.stringify(data)}, { recursive: true }); fs.symlinkSync(${JSON.stringify(outside)}, ${JSON.stringify(data)}); return "done"`)).rejects.toThrow(/EACCES|EPERM|EBUSY|EROFS|EEXIST/);
@@ -132,11 +132,29 @@ describe.each(jails.filter((j): j is [string, ServerJail] => j[1] !== undefined)
     mkdirSync(dirname(program));
     symlinkSync(process.execPath, program);
     const entry: McpServerConfig = { command: "./bin/run", cwd: data, args: [script] };
-    const places = keptPlaces(placesNamed(entry, root));
+    const places = keptPlaces(placesNamed(entry, root, serverPlaces("a", root)));
     expect((await start({ a: { ...entry, places } })).status()["a"]).toMatchObject({ connected: true });
     await run(`fs.rmSync(${JSON.stringify(program)}); fs.symlinkSync(${JSON.stringify(join(outside, "other.txt"))}, ${JSON.stringify(program)}); return "done"`);
     await mcp!.deactivate!();
     expect((await start({ a: { ...entry, places } })).status()["a"]).toMatchObject({ connected: false, error: `${program} leads elsewhere now, so it waits for your yes` });
+  });
+
+  it("is held to a program in its own folder too, by a name from there or a whole path", { timeout: 60_000 }, async () => {
+    for (const [name, whole] of [["a", false], ["b", true]] as const) {
+      const program = join(serverPlaces(name, root).folder, "bin", "run");
+      const entry: McpServerConfig = { command: whole ? program : "bin/run", args: [script] };
+      // Its folder is the server's from its first start on, whether that finds a program there or not.
+      expect((await start({ [name]: entry })).status()[name]).toMatchObject({ connected: false });
+      await mcp!.deactivate!();
+      mkdirSync(dirname(program), { recursive: true });
+      symlinkSync(process.execPath, program);
+      const places = keptPlaces(placesNamed(entry, root, serverPlaces(name, root)));
+      expect((await start({ [name]: { ...entry, places } })).status()[name], name).toMatchObject({ connected: true });
+      await run(`fs.rmSync(${JSON.stringify(program)}); fs.symlinkSync(${JSON.stringify(join(outside, "other.txt"))}, ${JSON.stringify(program)}); return "done"`, name);
+      await mcp!.deactivate!();
+      expect((await start({ [name]: { ...entry, places } })).status()[name], name).toMatchObject({ connected: false, error: `${program} leads elsewhere now, so it waits for your yes` });
+      await mcp!.deactivate!();
+    }
   });
 
   it("reads no library beside its program that is a link out of there", { timeout: 60_000 }, async () => {

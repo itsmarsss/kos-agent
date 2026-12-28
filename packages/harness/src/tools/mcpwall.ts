@@ -74,10 +74,10 @@ const besideProgram = (program: string, real: string): string[] =>
   });
 
 /** What its entry names outside the workspace: folders and files of its data, to write too, and its code, to read; each where it really is, as the jail compares names letter by letter. In KOS's program all is to read. `at`: where its program is. Throws where one leads elsewhere than at the owner's yes. */
-function namedIn(server: McpServerConfig, root: string, program: string, kosProgram: string): { reads: string[]; writes: string[]; at: string } {
+function namedIn(server: McpServerConfig, root: string, own: ServerPlaces, program: string, kosProgram: string): { reads: string[]; writes: string[]; at: string } {
   const reads: string[] = [];
   const writes: string[] = [];
-  const places = placesNamed(server, root).filter(({ there }) => there);
+  const places = placesNamed(server, root, own).filter(({ there }) => there);
   const moved = server.places && movedPlaces(places, server.places)[0];
   if (moved) throw new PlaceMoved(`${moved.word} leads elsewhere now, so it waits for your yes`);
   for (const { word, real } of places) {
@@ -97,7 +97,7 @@ export function walledServer(server: McpServerConfig, places: ServerPlaces, opti
   const command = server.command!;
   const program = programOf(server, root, places.folder);
   if (!program || !existsSync(program)) throw Object.assign(new Error(`${command} is not installed here`), { code: "ENOENT", syscall: `spawn ${command}`, path: command });
-  const named = namedIn(server, root, program, kosProgram);
+  const named = namedIn(server, root, places, program, kosProgram);
   const own = [places.folder, places.home, places.tmp].map(realOf);
   const kept = [...RESERVED, ".env"].map((name) => join(root, name));
   const programWritable = [root, ...named.writes].some((path) => under(kosProgram, path));

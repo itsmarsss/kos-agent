@@ -15,6 +15,7 @@ import { createMcpModule, readMcpConfig, serversFromJson, type McpServerConfig }
 import { serverPlaces, readyPlaces } from "./mcpfolder.js";
 import { approveServers, clearStrayServers, forgetServer, McpGate, serverFingerprint, serverRecordFile, tellServersWalled, turnOnServer } from "./mcpgate.js";
 import { toolHash } from "./mcphash.js";
+import { placesNamed, programOf } from "./mcpnamed.js";
 import type { Said } from "./mcpmarks.js";
 
 // A home of its own: another test file's KOS holds the one record there for a moment too.
@@ -221,6 +222,21 @@ describe("which servers of mcp.json may start", () => {
       expect(asked().map((ask) => JSON.stringify(askView({ tool: ask.tool, args: ask.args, reason: ask.reason, fullAccess: true })).includes(`run leads to ${join(shut, "key")}`))).toEqual([true, true, true, true]);
       approveAll();
       expect(starts()).toEqual(["from", "named", "ours", "whole"]);
+    });
+
+    it("finds a program by a relative part of its PATH from the folder it starts in, whole, or not at all", () => {
+      const places = serverPlaces("a", root);
+      mkdirSync(join(notes, "bin"));
+      writeFileSync(join(notes, "bin", "made-up-run"), "", { mode: 0o755 });
+      const found = (server: McpServerConfig): string | undefined => programOf({ command: "made-up-run", ...server }, root, places.folder);
+      expect(found({ cwd: notes, env: { PATH: "bin:/usr/bin" } })).toBe(join(notes, "bin", "made-up-run"));
+      expect(found({ cwd: join(notes, "bin"), env: { PATH: ".:/usr/bin" } })).toBe(join(notes, "bin", "made-up-run"));
+      expect(found({ env: { PATH: ".:bin" } })).toBeUndefined();
+      mkdirSync(places.folder, { recursive: true });
+      writeFileSync(join(places.folder, "made-up-run"), "", { mode: 0o755 });
+      expect(found({ env: { PATH: ".:bin" } })).toBe(join(places.folder, "made-up-run"));
+      expect(placesNamed({ command: "made-up-run", env: { PATH: "." } }, root, places).map(({ word }) => word)).toEqual([join(places.folder, "made-up-run")]);
+      expect(placesNamed({ command: "./made-up-run" }, root, places).map(({ word }) => word)).toEqual([join(places.folder, "made-up-run")]);
     });
 
     it("shows where a name leads before anything is there", () => {

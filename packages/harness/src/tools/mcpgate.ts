@@ -12,7 +12,7 @@ import { withFileLock } from "../secrets/vaultfs.js";
 import { HomeRecord } from "../store/homerecord.js";
 import type { SettingsStore } from "../store/settings.js";
 import { floorFor, hasOff, named, parseMcpConfig, readMcpConfig, serverNames, upsertMcpServers, withFloors, withoutFloors, type McpServerConfig } from "./mcp.js";
-import { clearStrays, movedMemory, pathHint, removePlaces } from "./mcpfolder.js";
+import { clearStrays, movedMemory, pathHint, removePlaces, serverPlaces } from "./mcpfolder.js";
 import { hash, toolHash } from "./mcphash.js";
 import { shownEntry } from "./mcpmask.js";
 import { judged, settledBy, unseenBut, type Said, type ToolMarks } from "./mcpmarks.js";
@@ -168,7 +168,7 @@ function approve(standing: Standing, root: string, name: string, server: McpServ
   const news = (marks.full ? [] : (marks.fresh ?? [])).filter((tool) => (!now || now.has(tool)) && floorFor(rest, tool) === "safe");
   const entry = news.length ? withFloors(rest, named(Object.fromEntries(news.map((tool) => [tool, "risky" as const])))) : rest;
   const wrote = [...ours.filter((tool) => !gone.includes(tool)), ...news];
-  standing.approved[name] = { fingerprint: serverFingerprint(name, entry), parts: partsOf(name, entry), on: entry.enabled !== false, ...(wrote.length ? { wrote } : {}), ...marks, ...(hasOff(entry) ? { off: true } : {}), places: places ?? keptPlaces(placesNamed(entry, root), was?.places) };
+  standing.approved[name] = { fingerprint: serverFingerprint(name, entry), parts: partsOf(name, entry), on: entry.enabled !== false, ...(wrote.length ? { wrote } : {}), ...marks, ...(hasOff(entry) ? { off: true } : {}), places: places ?? keptPlaces(placesNamed(entry, root, serverPlaces(name, root)), was?.places) };
   delete standing.refused[name];
   return entry;
 }
@@ -339,7 +339,7 @@ export class McpGate {
       const fingerprint = serverFingerprint(name, server);
       const approved = standing.approved[name];
       const same = approved?.fingerprint === fingerprint;
-      const places = server.enabled === false ? [] : placesNamed(server, this.deps.workspaceRoot);
+      const places = server.enabled === false ? [] : placesNamed(server, this.deps.workspaceRoot, serverPlaces(name, this.deps.workspaceRoot));
       const moved = same && approved.on ? movedPlaces(places, approved.places ?? {}) : [];
       if (server.enabled === false) {
         // Off by any hand is off until the owner turns it on.
@@ -363,7 +363,7 @@ export class McpGate {
     });
     if (!due.length) return standing;
     change(root, ({ approved }) => {
-      for (const [name, server] of due) if (approved[name] && !approved[name].places) approved[name].places = firstPlaces(placesNamed(server, root));
+      for (const [name, server] of due) if (approved[name] && !approved[name].places) approved[name].places = firstPlaces(placesNamed(server, root, serverPlaces(name, root)));
     });
     return standingOf(root);
   }
@@ -380,7 +380,7 @@ export class McpGate {
       const standing = standingOf(this.deps.workspaceRoot);
       const approved = standing.approved[name];
       const same = approved?.fingerprint === fingerprint;
-      const moved = same && approved.places && server.enabled !== false ? movedPlaces(placesNamed(server, this.deps.workspaceRoot), approved.places) : [];
+      const moved = same && approved.places && server.enabled !== false ? movedPlaces(placesNamed(server, this.deps.workspaceRoot, serverPlaces(name, this.deps.workspaceRoot)), approved.places) : [];
       if (same && ((approved.on && !moved.length) || server.enabled === false)) return { state: "approved" };
       if (standing.refused[name] === askedOf(name, { server, moved })) return { state: "refused" };
     } catch {
