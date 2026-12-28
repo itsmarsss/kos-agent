@@ -103,6 +103,8 @@ def readable(path):
     each(path, readable)
 
 def writable(path):
+    if path == plan.get("top"):
+        return each(path, at_top)
     outer = [p for p in hidden + kept if under(p, path)]
     if path in outer or any(under(path, p) for p in outer):
         return
@@ -152,7 +154,11 @@ try:
     for path in plan["read"]:
         readable(path)
     for path in plan["write"]:
-        allow(path, handled & ~(MAKE_CHAR | MAKE_BLOCK))
+        # One that holds what is kept is opened around it; one inside what is kept is opened itself.
+        if any(under(p, path) for p in hidden + kept) and not any(under(path, p) for p in hidden + kept):
+            writable(path)
+        else:
+            allow(path, handled & ~(MAKE_CHAR | MAKE_BLOCK))
     if "top" in plan:
         each(plan["top"], at_top)
     for path in plan["devices"]:

@@ -169,6 +169,7 @@ export function serverState(s: McpServerInfo): string {
     ...(off ? [`${off} off`] : []),
     ...(changed ? [`${changed} changed`] : []),
     ...(fresh ? [`${fresh} new`] : []),
+    ...(s.outside ? ["Outside the sandbox"] : []),
     ...(s.token && sentInClear(s.command) ? ["Sent unencrypted"] : []),
     ...(s.projects.length ? [s.projects.join(", ")] : []),
     ...note,
@@ -203,7 +204,7 @@ function McpServers({ servers, reload }: { servers: McpServerInfo[] | null; relo
                 label: "Remove",
                 danger: true,
                 act: (token) => act(api.removeMcpServer(s.name, token), `Removed ${s.name}`, reload),
-                confirm: { text: `Remove ${s.name} from mcp.json? Its tools go at once.`, yes: `Remove ${s.name}`, ...(s.token?.own ? { also: "Delete its token too" } : {}) },
+                confirm: { text: `Remove ${s.name} from mcp.json? Its tools go at once${s.transport === "stdio" ? ", and its data and sign-ins" : ""}.`, yes: `Remove ${s.name}`, ...(s.token?.own ? { also: "Delete its token too" } : {}) },
               },
             ]}
           >

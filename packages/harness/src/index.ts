@@ -59,7 +59,7 @@ export {
   type McpServerConfig,
 } from "./tools/mcp.js";
 export { keepTokens, tokenOf, VaultShut, withToken, type KeptTokens } from "./tools/mcptoken.js";
-export { approveServers, forgetServer, turnOnServer } from "./tools/mcpgate.js";
+export { approveServers, clearServer, forgetServer, turnOnServer } from "./tools/mcpgate.js";
 export { CONNECTIONS_PREFIX, type ConnectionsView } from "./connections/routes.js";
 export type { AccountView, AccountStatus, Provider, Capability } from "./connections/types.js";
 export { SettingsStore } from "./store/settings.js";

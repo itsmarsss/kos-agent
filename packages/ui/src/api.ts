@@ -371,6 +371,8 @@ export interface McpServerInfo {
   projects: string[];
   /** What its tools return is outside text. */
   untrusted?: boolean;
+  /** A command that runs outside KOS's sandbox. */
+  outside?: boolean;
   /** The header its token goes in and the secret it is, by handle; `own` when no other server or place has that secret. */
   token?: { header: string; secret: string; own: boolean };
   /** Its tools by its own names, `about` as the server describes each, which KOS is not told of (off), asks about (risky) or runs unasked (safe); `changed`, a safe one that asks as it is not what was marked; `fresh`, one new since a tool was turned off; `unlisted`, an off one the server does not list now. */
@@ -387,6 +389,8 @@ export interface McpServerInfo {
   retryAt?: number;
   /** What its last start set aside. */
   note?: string;
+  /** The last lines one that is not connected printed, plain text of its own. */
+  printed?: string;
 }
 
 /** What an item's sheet and hover card add to it (`GET /api/calendar/items/<id>`). */
@@ -1434,7 +1438,8 @@ export interface InboxData {
 /** Something KOS suggested making reusable, waiting on the owner. */
 export interface Suggestion {
   id: number;
-  kind: "skill" | "blueprint" | "other";
+  /** `news`: told once, with nothing to say yes to. */
+  kind: "skill" | "blueprint" | "other" | "news";
   title: string;
   detail: string;
   action: string | null;
@@ -2191,7 +2196,7 @@ export const api = {
   /** `token` goes to the vault, in Authorization as a bearer's or alone in `header`; a VaultShutError when it cannot. */
   addMcpServer: (input: { name?: string; server?: Record<string, unknown>; json?: string; token?: string; header?: string }) =>
     post<{ added: string[]; status: Record<string, { connected: boolean; tools: string[]; error?: string }> }>("/api/mcp/add", input),
-  changeMcpServer: (input: { name: string; token?: string; header?: string; untrusted?: boolean; allAsk?: boolean; over?: boolean; tools?: Record<string, ToolFloor>; saw?: Record<string, string> }) =>
+  changeMcpServer: (input: { name: string; token?: string; header?: string; untrusted?: boolean; outside?: boolean; allAsk?: boolean; over?: boolean; tools?: Record<string, ToolFloor>; saw?: Record<string, string> }) =>
     post<{ name: string; connected?: boolean; error?: string }>("/api/mcp/change", input),
   removeMcpServer: (name: string, secret = false) => post<{ removed: string }>("/api/mcp/remove", { name, ...(secret ? { secret } : {}) }),
   setMcpServerEnabled: (name: string, enabled: boolean) =>

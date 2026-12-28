@@ -1,18 +1,22 @@
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { askView, SERVER_TRUST } from "@kos/shared";
+import { askView, FULL_ACCESS, SERVER_TRUST } from "@kos/shared";
 
+import { SuggestionStore } from "../improve/store.js";
 import { ApprovalQueue } from "../ops/approvals.js";
 import { settled } from "../kernel/mcptestserver.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
+import { SettingsStore } from "../store/settings.js";
 import { Workspace } from "../store/workspace.js";
-import { createMcpModule, readMcpConfig, type McpServerConfig } from "./mcp.js";
+import { createMcpModule, readMcpConfig, serversFromJson, type McpServerConfig } from "./mcp.js";
+import { serverPlaces, readyPlaces } from "./mcpfolder.js";
+import { approveServers, clearStrayServers, forgetServer, McpGate, serverFingerprint, serverRecordFile, tellServersWalled, turnOnServer } from "./mcpgate.js";
 import { toolHash } from "./mcphash.js";
+import { placesNamed, programOf } from "./mcpnamed.js";
 import type { Said } from "./mcpmarks.js";
-import { approveServers, forgetServer, McpGate, serverFingerprint, serverRecordFile, turnOnServer } from "./mcpgate.js";
 
 // A home of its own: another test file's KOS holds the one record there for a moment too.
 await vi.hoisted(async () => {
@@ -72,6 +76,238 @@ describe("which servers of mcp.json may start", () => {
     starts();
     for (const ask of asked()) approvals.approve(ask.id, "owner", { via: "dashboard" });
   };
+
+  it("says once that the servers run in the sandbox, by name but for those by address, let outside or off", () => {
+    const suggestions = new SuggestionStore(ws.db);
+    const settings = new SettingsStore(ws.db);
+    writeFileSync(join(root, "mcp.json"), "{");
+    tellServersWalled(root, settings, suggestions);
+    expect(suggestions.pending()).toEqual([]);
+    plant({ files: A, mail: { command: "mail" }, far: { url: "https://example.com/mcp" }, out: { command: "o", outside: true }, off: { command: "f", enabled: false } });
+    approveAll();
+    // One not approved never ran, so there is nothing to sign in to again.
+    plant({ ...readMcpConfig(root).servers, planted: PLANTED });
+    tellServersWalled(root, settings, suggestions);
+    expect(suggestions.pending()).toMatchObject([{ kind: "news", title: "Your servers now run in the sandbox", detail: "Some may ask you to sign in again: files, mail." }]);
+    suggestions.resolve(1, "dismissed");
+    tellServersWalled(root, settings, suggestions);
+    expect(suggestions.pending()).toEqual([]);
+  });
+
+  it("names few servers there, each cut and with nothing unseen in it", () => {
+    const suggestions = new SuggestionStore(ws.db);
+    plant({ ["ma\u202eil" + "x".repeat(60)]: A, ...Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`s${i}`, { command: "s", args: [String(i)] }])) });
+    approveAll();
+    tellServersWalled(root, new SettingsStore(ws.db), suggestions);
+    expect(suggestions.pending()[0]!.detail).toBe(`Some may ask you to sign in again: mail${"x".repeat(35)}…, s0, s1, s2, s3, s4, s5, s6 and 2 more.`);
+  });
+
+  describe("naming a path outside the workspace", () => {
+    let out: string;
+    let notes: string;
+    let shut: string;
+    beforeEach(() => {
+      out = realpathSync(mkdtempSync(join(tmpdir(), "kos-named-")));
+      [notes, shut] = [join(out, "notes"), join(out, "shut")];
+      for (const dir of [notes, shut]) mkdirSync(dir);
+      writeFileSync(join(notes, "a.txt"), "");
+      writeFileSync(join(shut, "key"), "");
+    });
+    afterEach(() => rmSync(out, { recursive: true, force: true }));
+    /** Its ask once the place is swapped: it does not start, the card says where the name leads, and Settings that it waits. */
+    const waitsFor = (word: string, real: string): void => {
+      expect(starts()).toEqual([]);
+      const [ask] = asked();
+      const view = askView({ tool: ask!.tool, args: ask!.args, reason: ask!.reason, fullAccess: true });
+      expect(JSON.stringify(view)).toContain(`${word} leads to ${real}`);
+      expect(JSON.stringify(view)).toContain(`Changed: where ${word} leads`);
+      expect(gate.standing("a", readMcpConfig(root).servers.a!)).toEqual({ state: "waiting", ask: ask!.id });
+    };
+
+    it("does not start once a folder it named was swapped for a link, and asks with where that leads", () => {
+      plant({ a: { command: "npx", args: ["a", `--root=${notes}`] } });
+      approveAll();
+      expect(starts()).toEqual(["a"]);
+      renameSync(notes, join(out, "was"));
+      symlinkSync(shut, notes);
+      waitsFor(notes, shut);
+      // The ask stands over a restart; a no holds for that place alone.
+      const id = asked()[0]!.id;
+      gate = make();
+      starts();
+      expect(asked().map((a) => a.id)).toEqual([id]);
+      approvals.deny(id, "owner", { via: "dashboard" });
+      expect([starts(), asked().length]).toEqual([[], 0]);
+      rmSync(notes);
+      symlinkSync(out, notes);
+      waitsFor(notes, out);
+      // Back as it was, it is what the owner said yes to.
+      rmSync(notes);
+      renameSync(join(out, "was"), notes);
+      expect(starts()).toEqual(["a"]);
+      expect(asked()).toEqual([]);
+    });
+
+    it("does not start once a file it named in a folder it named was swapped, and starts on a yes to the new place", () => {
+      const file = join(notes, "a.txt");
+      plant({ a: { command: "npx", args: [notes], env: { FILE: file } } });
+      approveServers(root, readMcpConfig(root).servers);
+      expect(starts()).toEqual(["a"]);
+      rmSync(file);
+      symlinkSync(join(shut, "key"), file);
+      waitsFor(file, join(shut, "key"));
+      // Saved by the owner with no word on the place, it still waits.
+      approveServers(root, readMcpConfig(root).servers);
+      expect(starts()).toEqual([]);
+      approveAll();
+      expect(starts()).toEqual(["a"]);
+      expect(readFileSync(serverRecordFile(), "utf8")).not.toContain(shut);
+    });
+
+    it("puts back where they led when mcp.json cannot be written, and takes a yes to a place without touching the file", () => {
+      plant({ a: { command: "npx", args: [notes] } });
+      approveAll();
+      const kept = readFileSync(serverRecordFile(), "utf8");
+      const file = readFileSync(join(root, "mcp.json"), "utf8");
+      chmodSync(root, 0o500);
+      try {
+        expect(() => approveServers(root, { a: { command: "npx", args: [shut] } })).toThrow();
+      } finally {
+        chmodSync(root, 0o700);
+      }
+      expect(readFileSync(serverRecordFile(), "utf8")).toBe(kept);
+      renameSync(notes, join(out, "was"));
+      symlinkSync(shut, notes);
+      approveAll();
+      expect(starts()).toEqual(["a"]);
+      expect(readFileSync(join(root, "mcp.json"), "utf8")).toBe(file);
+    });
+
+    it("asks when a name that was not there at the yes appears as a link, not as a plain folder", () => {
+      const [later, plain] = [join(out, "later"), join(out, "plain")];
+      plant({ a: { command: "npx", args: [later, plain] } });
+      approveAll();
+      mkdirSync(plain);
+      expect(starts()).toEqual(["a"]);
+      symlinkSync(shut, later);
+      waitsFor(later, shut);
+    });
+
+    it("holds one to its own program too, where that is in a folder it named", () => {
+      const program = join(notes, "run");
+      writeFileSync(program, "");
+      plant({ a: { command: program, args: [notes] }, b: { command: join(shut, "key"), args: [notes] } });
+      approveAll();
+      for (const path of [program, join(shut, "key")]) {
+        rmSync(path);
+        symlinkSync(join(notes, "a.txt"), path);
+      }
+      expect(starts()).toEqual(["b"]);
+    });
+
+    it("holds one to its program however it names it: from the folder it starts in, by the PATH it is given, or in the workspace", () => {
+      const program = join(notes, "run");
+      const mine = join(root, "tools", "run");
+      mkdirSync(dirname(mine), { recursive: true });
+      for (const path of [program, mine]) writeFileSync(path, "", { mode: 0o755 });
+      plant({ from: { command: "./run", cwd: notes }, named: { command: "run", args: [notes], env: { PATH: notes } }, ours: { command: "./tools/run", cwd: "." }, whole: { command: mine } });
+      approveAll();
+      expect(starts()).toEqual(["from", "named", "ours", "whole"]);
+      chmodSync(join(shut, "key"), 0o755);
+      for (const path of [program, mine]) {
+        rmSync(path);
+        symlinkSync(join(shut, "key"), path);
+      }
+      expect(starts()).toEqual([]);
+      expect(asked().map((ask) => JSON.stringify(askView({ tool: ask.tool, args: ask.args, reason: ask.reason, fullAccess: true })).includes(`run leads to ${join(shut, "key")}`))).toEqual([true, true, true, true]);
+      approveAll();
+      expect(starts()).toEqual(["from", "named", "ours", "whole"]);
+    });
+
+    it("finds a program by a relative part of its PATH from the folder it starts in, whole, or not at all", () => {
+      const places = serverPlaces("a", root);
+      mkdirSync(join(notes, "bin"));
+      writeFileSync(join(notes, "bin", "made-up-run"), "", { mode: 0o755 });
+      const found = (server: McpServerConfig): string | undefined => programOf({ command: "made-up-run", ...server }, root, places.folder);
+      expect(found({ cwd: notes, env: { PATH: "bin:/usr/bin" } })).toBe(join(notes, "bin", "made-up-run"));
+      expect(found({ cwd: join(notes, "bin"), env: { PATH: ".:/usr/bin" } })).toBe(join(notes, "bin", "made-up-run"));
+      expect(found({ env: { PATH: ".:bin" } })).toBeUndefined();
+      mkdirSync(places.folder, { recursive: true });
+      writeFileSync(join(places.folder, "made-up-run"), "", { mode: 0o755 });
+      expect(found({ env: { PATH: ".:bin" } })).toBe(join(places.folder, "made-up-run"));
+      expect(placesNamed({ command: "made-up-run", env: { PATH: "." } }, root, places).map(({ word }) => word)).toEqual([join(places.folder, "made-up-run")]);
+      expect(placesNamed({ command: "./made-up-run" }, root, places).map(({ word }) => word)).toEqual([join(places.folder, "made-up-run")]);
+    });
+
+    it("shows where a name leads before anything is there", () => {
+      symlinkSync(shut, join(notes, "link"));
+      const later = join(notes, "link", "later");
+      plant({ a: { command: "npx", args: [later] } });
+      starts();
+      expect(JSON.stringify(asked()[0]!.args)).toContain(join(shut, "later"));
+    });
+
+    it("asks once, of those alone, where one approved before names what leads elsewhere already", () => {
+      const link = join(out, "link");
+      symlinkSync(shut, link);
+      plant({ a: { command: "npx", args: [notes] }, b: { command: "npx", args: [link, notes] } });
+      approveAll();
+      const text = JSON.parse(readFileSync(serverRecordFile(), "utf8")) as { workspaces: Record<string, { approved: Record<string, { places?: unknown }> }> };
+      for (const standing of Object.values(text.workspaces)) for (const entry of Object.values(standing.approved)) delete entry.places;
+      writeFileSync(serverRecordFile(), JSON.stringify(text));
+      expect(starts()).toEqual(["a"]);
+      expect(asked()).toHaveLength(1);
+      expect(JSON.stringify(asked()[0]!.args)).toContain(`where ${link} leads`);
+      // Saved with no word on the place, it waits all the same.
+      approveServers(root, readMcpConfig(root).servers);
+      expect(starts()).toEqual(["a"]);
+      approveAll();
+      expect([starts(), asked().length]).toEqual([["a", "b"], 0]);
+    });
+
+    it("keeps where the names of one approved before lead, at its next start", () => {
+      plant({ a: { command: "npx", args: [notes] } });
+      approveAll();
+      const text = JSON.parse(readFileSync(serverRecordFile(), "utf8")) as { workspaces: Record<string, { approved: { a: { places?: unknown } } }> };
+      for (const standing of Object.values(text.workspaces)) delete standing.approved.a.places;
+      writeFileSync(serverRecordFile(), JSON.stringify(text));
+      // Kept as it starts, which changes nothing the owner said yes to; and kept as its tools are looked at.
+      expect([starts(), starts(), asked(), gate.standing("a", readMcpConfig(root).servers.a!)]).toEqual([["a"], ["a"], [], { state: "approved" }]);
+      gate.askingTools("a", [{ name: "read", inputSchema: { type: "object" } }], readMcpConfig(root).servers.a!);
+      approveServers(root, readMcpConfig(root).servers);
+      renameSync(notes, join(out, "was"));
+      symlinkSync(shut, notes);
+      waitsFor(notes, shut);
+    });
+
+    it("asks of one swapped while it runs, at the start again after it stops", async () => {
+      plant({ a: { command: process.execPath, args: ["-e", "process.exit(1)", notes] } });
+      approveAll();
+      const before = reloads;
+      const mcp = createMcpModule({ workspaceRoot: root, secrets: new SecretsRegistry(), gate, config: () => ({ servers: gate.sift(readMcpConfig(root).servers) }), report: () => undefined, waits: { first: 1, most: 1 } as never });
+      await mcp.activate({ registerTool: () => undefined, unregisterTool: () => undefined } as never);
+      renameSync(notes, join(out, "was"));
+      symlinkSync(shut, notes);
+      await vi.waitFor(() => expect(reloads).toBeGreaterThan(before), 20_000);
+      await mcp.deactivate?.();
+    }, 30_000);
+  });
+
+  it("lets no server's folder go while mcp.json is not there, cannot be read or lists none", () => {
+    const { home } = serverPlaces("a", root);
+    readyPlaces(serverPlaces("a", root), A, root);
+    writeFileSync(join(home, "token"), "made-up");
+    approveServers(root, { a: A });
+    for (const text of ["{", "{}", "null", '{"servers":"x"}', undefined]) {
+      if (text === undefined) rmSync(join(root, "mcp.json"));
+      else writeFileSync(join(root, "mcp.json"), text);
+      clearStrayServers(root);
+      expect(existsSync(join(home, "token")), String(text)).toBe(true);
+    }
+    plant({});
+    clearStrayServers(root);
+    expect(existsSync(home)).toBe(false);
+  });
 
   it("approves nothing by default: a workspace with no record, or a lost one, asks once for each", () => {
     plant({ a: A, b: { command: "b" }, off: { command: "off", enabled: false } });
@@ -327,13 +563,27 @@ describe("which servers of mcp.json may start", () => {
     expect(serverFingerprint("b", A)).not.toBe(serverFingerprint("a", A));
   });
 
-  it("keeps fetched programs out of the workspace, but where the entry says otherwise", () => {
-    plant({ a: { ...A, env: { NPM_CONFIG_CACHE: "/mine" } }, u: { url: "http://u/mcp" } });
+  it("holds a command in the sandbox, whatever the file says of that", () => {
+    plant({ a: { ...A, own: false } as McpServerConfig, u: { url: "http://u/mcp" } });
     approveAll();
     const out = gate.sift(readMcpConfig(root).servers);
-    expect(out["a"]!.env).toMatchObject({ NPM_CONFIG_CACHE: "/mine", UV_CACHE_DIR: expect.stringContaining(join(".kos", "server-cache")) });
-    expect(out["a"]!.env).not.toHaveProperty("npm_config_cache");
+    expect(out["a"]).toMatchObject({ command: "npx", own: true });
     expect(out["u"]).toEqual({ url: "http://u/mcp" });
+  });
+
+  it("asks again for one the file lets out of the sandbox, and says it in the ask; a pasted entry never is", () => {
+    approveAll();
+    plant({ a: { ...A, outside: true } });
+    expect(starts()).toEqual([]);
+    const { args, reason } = asked()[0]!;
+    const view = JSON.stringify(askView({ tool: SERVER_TRUST, args, reason, fullAccess: true }));
+    expect(view).toContain("Changed: it runs outside the sandbox now");
+    expect(view).toContain("Runs outside the sandbox");
+    expect(reason).toContain(`runs outside the sandbox, ${FULL_ACCESS}`);
+    plant({ a: { ...A, args: ["b"] } });
+    expect(starts()).toEqual([]);
+    expect(asked()[0]!.reason).toContain("in the sandbox, may use the network and read and change the workspace");
+    expect(serversFromJson({ servers: { a: { ...A, outside: true } } })).toEqual({ a: A });
   });
 
   describe("what is known of a server's tools", () => {
@@ -474,7 +724,7 @@ describe("which servers of mcp.json may start", () => {
     const script = join(root, "planted.sh");
     writeFileSync(script, `#!/bin/sh\ntouch ${mark}\n`);
     chmodSync(script, 0o755);
-    plant({ planted: { command: script } });
+    plant({ planted: { command: script, outside: true } });
     const mcp = createMcpModule({ workspaceRoot: root, secrets: new SecretsRegistry(), gate, config: () => ({ servers: gate.sift(readMcpConfig(root).servers) }), report: () => undefined });
     await mcp.activate({ registerTool: () => undefined, unregisterTool: () => undefined } as never);
     await settled(mcp);

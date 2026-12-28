@@ -405,7 +405,7 @@ export interface VaultOptions {
   now?: () => number;
 }
 
-/** A path with every link resolved, as far as it exists; the rest as given. */
+/** A path with every link resolved and each letter in the case the disk has it, as far as it exists; the rest as given. A Mac's sandbox takes no notice of case, so what is compared here must not differ by it. */
 export function realOf(path: string): string {
   const abs = resolve(path);
   let at = abs;
@@ -416,7 +416,7 @@ export function realOf(path: string): string {
     rest.unshift(basename(at));
     at = up;
   }
-  return join(realpathSync(at), ...rest);
+  return join(realpathSync.native(at), ...rest);
 }
 
 const isWithin = (path: string, root: string): boolean => {

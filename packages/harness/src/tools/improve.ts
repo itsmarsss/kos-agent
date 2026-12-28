@@ -62,7 +62,7 @@ export function createImproveModule(deps: ImproveModuleDeps): KosModule {
           },
         },
         (input) => {
-          const kind = input.kind as SuggestionKind;
+          const kind = (input.kind === "news" ? "other" : input.kind) as SuggestionKind;
           // Raised after reading outside text, it carries that text's taint to the turn a yes starts.
           const taint = turnTaint();
           const s = deps.suggestions.add(kind, str(input, "title"), str(input, "detail"), typeof input.action === "string" ? input.action : undefined, taint?.tainted ? taint.sources : undefined);
