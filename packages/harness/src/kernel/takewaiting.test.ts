@@ -120,6 +120,20 @@ describe("a waiting message taken back", () => {
     }
   });
 
+  it("drops the owner's own, its files and quote with it, and nothing of it runs", async () => {
+    const end = await underway();
+    const second = send("second", { mid: "bbbbbbbb-0004", quote: { text: "x", from: "https://a.test" }, attachments: [{ name: "a.pdf", mediaType: "application/pdf", data: b64("%PDF-1.4 no") }] });
+    await waits();
+    const mid = row().flags!.mid!;
+    // Dropped whatever became of its file.
+    rmSync(join(root, row().attachments[0]!.path!));
+    expect(await drop(row().id)).toEqual({ status: 200, body: { pending: [] } });
+    expect(kernel.sent.get(mid)?.standing).toBe("dropped");
+    await end();
+    expect((await second).body).toMatchObject({ dropped: true });
+    expect(asked).toHaveLength(1);
+  });
+
   it("drops another chat's, whose asker is told, and holds nothing back from the chat", async () => {
     const end = await underway();
     const passed = kernel.handleMessage("look round", { sessionId: chat, userId: kernel.profile.ownerId, from: { kind: "chat", id: "other", name: "Other" } });
@@ -179,8 +193,7 @@ describe("a waiting message taken back", () => {
     for (const r of rows) expect(await take(r)).toMatchObject({ status: 409, body: { error: expect.stringContaining("your own words") } });
     const view = (await handleApiRequest(kernel, { method: "GET", path: `/api/conversations/${chat}` })).body as { pending: { own?: true }[] };
     expect(view.pending.map((p) => p.own)).toEqual([true, undefined, undefined, undefined, undefined]);
-    // What no box may hold can only be dropped; the owner's own cannot.
-    expect(await drop(id)).toMatchObject({ status: 409, body: { error: expect.stringContaining("your own") } });
+    // What no box may hold can only be dropped.
     expect(await drop(rows[0]!, other)).toMatchObject({ status: 409 });
     for (const r of rows) expect((await drop(r)).status).toBe(200);
     expect(kernel.pending.forConversation(chat).map((p) => p.id)).toEqual([id]);

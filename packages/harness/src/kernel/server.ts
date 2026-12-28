@@ -2874,7 +2874,7 @@ export async function handleApiRequest(
     return ok({ retention: kernel.sessions.retention() });
   }
 
-  // A waiting message goes from its queue and does not run: the owner's own back to their box, another's, which no box may hold, for good.
+  // A waiting message goes from its queue and does not run: the owner's own back to their box, or any of them dropped for good.
   if (method === "POST" && (path === "/api/pending/take" || path === "/api/pending/drop")) {
     const id = Number(body.id);
     const chat = typeof body.conversationId === "string" ? body.conversationId : "";

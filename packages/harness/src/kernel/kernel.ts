@@ -7887,11 +7887,10 @@ export class Kernel {
     return { text: row.text, attachments, ...(row.flags?.quote ? { quote: row.flags.quote } : {}), ...(row.flags?.spoken ? { heard: { duringSession: row.flags.duringSession === true } } : {}) };
   }
 
-  /** One no box may hold, a guest's, another chat's or an ask about an artifact, dropped by the owner. Undefined once it does not wait. */
+  /** Any waiting message, dropped by the owner's hand: it never runs. Undefined once it does not wait. */
   dropWaiting(conversationId: string, id: number): object | undefined {
     const row = this.waitingRow(conversationId, id);
     if (!row) return undefined;
-    if (this.isOwnersWait(row)) throw new RefusedError("That message is your own: edit it instead.");
     this.letGo(row);
     return {};
   }
