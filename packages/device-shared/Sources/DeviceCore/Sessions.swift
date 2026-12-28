@@ -97,7 +97,9 @@ public struct Sessions: Sendable {
   public func leftBehind(_ id: String) -> Bool { leftBehind == id }
 
   /// Whether a start under way still stands, asked after each wait in it: why not, as KOS is told, when it does not.
-  public func standing(_ id: String) throws {
+  /// `paused`: the owner has paused KOS on this Mac, which ends a start as a Stop does and is never told as their no.
+  public func standing(_ id: String, paused: Bool) throws {
+    if paused { throw DeviceError.pausedHere }
     switch phase {
     case .asking(id): return
     case .live(let session) where session.id == id: return

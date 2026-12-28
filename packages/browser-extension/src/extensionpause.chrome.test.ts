@@ -242,7 +242,7 @@ describe.skipIf(!READY)("KOS paused in this Chrome", () => {
     // What will go is what the panel shows: no selection over the box.
     await sees(panel, "!document.querySelector('.composer-quote')");
     const quiet = await typed("is it open?");
-    expect(quiet["beside"]).toBeUndefined();
+    expect(quiet["beside"]).toEqual({ kind: "paused" });
     expect(quiet["quote"]).toBeUndefined();
     await paused(false);
     await sees(panel, "!!document.querySelector('.composer-quote')");
@@ -301,6 +301,15 @@ describe.skipIf(!READY)("KOS paused in this Chrome", () => {
 
     // A tab whose debugger was still going on as the session went.
     expect(await begin("r2")).toMatchObject({ result: { granted: true } });
+    // Only the tab taken back, the session going on: said as that, and not as the session's end.
+    const once = await answered("chrome.debugger.attach");
+    const taken = call("tab.origins", { session: "r2", tab: String(tab) });
+    await once.waited();
+    await says({ type: "hand", tab, give: false });
+    await once.letGo();
+    expect((await taken)["error"]).toMatchObject({ code: "tab" });
+    expect(await says({ type: "state" })).toMatchObject({ value: { session: { task: "check the trail" } } });
+    await says({ type: "hand", tab, give: true });
     const going = await answered("chrome.debugger.attach");
     // Counted by the extension's own calls: Chrome's word for the tab is true while this test's DevTools is on it.
     const worker = await workerSession();
@@ -311,6 +320,43 @@ describe.skipIf(!READY)("KOS paused in this Chrome", () => {
     await going.letGo();
     expect((await origins)["error"]).toMatchObject({ code: "no_session" });
     expect(await devtools.evaluate(worker, "globalThis.__off")).toEqual([tab]);
+  }, 40_000);
+
+  it("gives KOS no picture held until after it, and tells it of the end before a held command's no", async () => {
+    const tab = await given();
+    expect(await begin("p1")).toMatchObject({ result: { granted: true } });
+    expect(await call("cdp.send", { session: "p1", tab: String(tab), method: "Page.getLayoutMetrics", params: {} })).toMatchObject({ ok: true });
+    const held = await answered("chrome.debugger.sendCommand", "a[1] === 'Page.captureScreenshot'");
+    const shot = call("secret.picture", { session: "p1", tab: String(tab), format: "jpeg", quality: 60, masks: {} });
+    await held.waited();
+    // The tab slow to be let go of, as the session ends.
+    await devtools.evaluate(await workerSession(), "void (() => { const real = chrome.debugger.detach.bind(chrome.debugger); chrome.debugger.detach = (t) => new Promise((r) => setTimeout(r, 900)).then(() => real(t)); })()");
+    const pressed = says({ type: "pauseHere", on: true });
+    await sees(popup, "chrome.runtime.sendMessage({ type: 'state' }).then((s) => s.value.session === null)");
+    await held.letGo();
+    const late = await shot;
+    expect(late["error"]).toMatchObject({ code: "no_session" });
+    expect(JSON.stringify(late)).not.toContain("data");
+    expect(events.filter((e) => e.name === "session.ended").map((e) => e.data)).toEqual([{ session: "p1", reason: "owner" }]);
+    await pressed;
+    // A start asked for as the last one is still letting go waits for it.
+    await paused(false);
+    expect(await begin("p2")).toMatchObject({ result: { granted: true } });
+    const stopped = says({ type: "stop" });
+    await until(() => events.filter((e) => e.name === "session.ended").length === 2);
+    expect(await begin("p3")).toMatchObject({ result: { granted: true } });
+    await stopped;
+  }, 40_000);
+
+  it("offers nothing about the page in an empty chat", async () => {
+    const panel = await panelPage();
+    await until(() => events.some((e) => e.name === "chat.open"));
+    await call("chat.show", { conversation: null, title: "", messages: [] });
+    await sees(panel, "document.querySelector('.thread')?.innerText.includes('Summarize this page')");
+    await paused(true);
+    await sees(panel, "document.querySelector('.thread .empty-state') && !document.querySelector('.thread .suggest') && !document.querySelector('.thread').innerText.includes('this page')");
+    await paused(false);
+    await sees(panel, "document.querySelector('.thread')?.innerText.includes('Summarize this page')");
   }, 40_000);
 
   it("ends a session whose start it catches, and is said to KOS as that", async () => {

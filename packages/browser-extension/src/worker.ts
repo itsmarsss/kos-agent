@@ -747,6 +747,8 @@ async function begin(params: Record<string, unknown>, origin: string): Promise<R
   const id = str(params["session"]);
   if (!id) throw new CallError("bad_request", "session required");
   refusePaused();
+  await ending;
+  refusePaused();
   if (session || owner) throw new CallError("busy", owner === origin ? "KOS is already working in this Chrome" : "another KOS is using this Chrome");
   owner = origin;
   const conversation = str(params["conversation"]);
@@ -948,13 +950,23 @@ async function pointAtNode(tab: number, node: { backendNodeId: number }, how: Po
   if (at) await point(tab, at, how);
 }
 
+/** The last session still letting go of its tabs: the next start waits for it. */
+let ending: Promise<void> = Promise.resolve();
+
 async function end(reason: EndReason): Promise<void> {
   const ended = session;
   if (!ended) return;
+  let over = (): void => undefined;
+  ending = new Promise((r) => (over = r));
   session = undefined;
   grantInUse = undefined;
   chime("end");
   clearInterval(ticker);
+  // Told before anything is waited for: a command held until now answers that there is no session, which KOS would take for the end.
+  // A KOS off its line hears it in its next hello instead.
+  const heard = owner !== undefined && links.get(owner)?.online === true;
+  tell("session.ended", { session: ended.info.id, reason });
+  const kept = keepSession(heard || !owner ? undefined : { id: ended.info.id, kos: owner, tabs: [], ended: reason, ...(ended.info.conversation ? { conversation: ended.info.conversation } : {}) });
   // Every tab let go of together: the overlay off each frame, then the debugger.
   await Promise.all(
     [...attached].map(async (tab) => {
@@ -976,11 +988,9 @@ async function end(reason: EndReason): Promise<void> {
   beside = undefined;
   clearTimeout(lineWait);
   lineWait = undefined;
-  // A KOS off its line hears it in its next hello instead.
-  const heard = owner !== undefined && links.get(owner)?.online === true;
-  tell("session.ended", { session: ended.info.id, reason });
-  await keepSession(heard || !owner ? undefined : { id: ended.info.id, kos: owner, tabs: [], ended: reason, ...(ended.info.conversation ? { conversation: ended.info.conversation } : {}) });
+  await kept;
   owner = undefined;
+  over();
   note(`ended: ${reason}${heard ? "" : "; its KOS hears it when back on its line"}`);
   if (ended.info.conversation) await sayEnded({ conversation: ended.info.conversation, reason, at: Date.now() });
   await badge();
@@ -1069,7 +1079,8 @@ async function attachNow(tab: number): Promise<void> {
   // The session gone, or the tab taken back, while the debugger went on: nothing else would take it off.
   if (!session?.tabs.has(tab)) {
     await chrome.debugger.detach({ tabId: tab }).catch(() => undefined);
-    throw new CallError("no_session", "no session is live in this Chrome");
+    // Only the tab gone, the session goes on: KOS drops its own at `no_session`.
+    throw session ? new CallError("tab", "that tab is not one KOS was given") : new CallError("no_session", "no session is live in this Chrome");
   }
   attached.add(tab);
   if (lastSession && !lastSession.ended) await keepSession({ ...lastSession, tabs: [...attached] });
@@ -2236,7 +2247,7 @@ async function fromPanel(panel: Panel, message: Record<string, unknown>): Promis
       const now = Date.now();
       const spoken = message["voice"] === true ? { voice: true, ...(during ? { duringSession: true } : {}), ...(heardAt ? { heardAgo: heardAt.map((at) => Math.max(0, now - Number(at))) } : {}) } : {};
       // Paused here, the words go alone: KOS is not told of the page in front, nor what is selected on it, until the owner ends it.
-      const page = pausedHere ? {} : { ...(where ? { beside: where } : {}), ...(quoted ? { quote: { text: quoted, from: url } } : {}) };
+      const page = pausedHere ? { beside: { kind: "paused" } } : { ...(where ? { beside: where } : {}), ...(quoted ? { quote: { text: quoted, from: url } } : {}) };
       link.event("chat.send", { text, ...named, ...page, ...spoken });
       // Heard hands-free while the owner's hand holds the session: the words went, and the pause stays theirs to end.
       if (message["voice"] === true && message["hand"] !== true && worksFor(panel) && session!.paused && !voiceHold.holding) panel.port.postMessage({ type: "chat.held" });

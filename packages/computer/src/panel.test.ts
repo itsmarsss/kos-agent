@@ -754,6 +754,10 @@ describe("where the owner was when they spoke", () => {
   it("says a hidden site is hidden and nothing more, and a tab that is no web page cannot be read", () => {
     expect(besideNote({ kind: "hidden" })).toMatch(/hid from KOS\. KOS cannot read it or act on it/);
     expect(besideNote({ kind: "other" })).toMatch(/not a web page, which chrome\.page cannot read/);
+    // Paused in that Chrome, nothing of a tab is said, and none is offered to be read.
+    const paused = besideNote({ kind: "paused" });
+    expect(paused).toMatch(/KOS is paused in that Chrome/);
+    expect(paused).not.toMatch(/chrome\.page reads|browser\.\*/);
     // An older extension that says nothing of the tab still points this page at it.
     expect(besideNote(undefined)).toMatch(/"this page" means that tab; chrome\.page reads it and the browser\.\* tools work in it/);
   });

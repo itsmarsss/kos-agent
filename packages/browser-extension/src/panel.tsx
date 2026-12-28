@@ -738,7 +738,7 @@ function Panel(): ReactElement {
         <>
           <Stopped.Provider value={stopFlag.stopping}>
           <Pictures.Provider value={{ cache: chat.pictures, hidden: state?.settings.hiddenSites ?? [] }}>
-            <Thread chat={chat} online={online} send={sendOn} answer={answer} reads={reads} answerRead={answerRead} quotes={quotes} held={held} say={say} />
+            <Thread chat={chat} online={online} send={sendOn} answer={answer} reads={reads} answerRead={answerRead} quotes={quotes} held={held} paused={pausedHere} say={say} />
           </Pictures.Provider>
           </Stopped.Provider>
           <AnimatePresence>
@@ -988,6 +988,7 @@ function Thread({
   answerRead,
   quotes,
   held,
+  paused,
   say,
 }: {
   chat: Chat;
@@ -1000,6 +1001,8 @@ function Thread({
   quotes: Map<string, Quote>;
   /** The owner has control of the chat's session. */
   held: boolean;
+  /** KOS is paused in this Chrome: the page is not offered. */
+  paused: boolean;
   say: (m: Record<string, unknown>) => void;
 }): ReactElement {
   const scroller = useRef<HTMLDivElement>(null);
@@ -1061,8 +1064,8 @@ function Thread({
     >
       {empty ? (
         <m.div className="empty-state" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={ease}>
-          <p className="hint">Ask about this page, or have KOS do something in it. It asks before it works here.</p>
-          {online && (
+          <p className="hint">{paused ? "KOS sees no page while it is paused here." : "Ask about this page, or have KOS do something in it. It asks before it works here."}</p>
+          {online && !paused && (
             <div className="suggest">
               {SUGGESTIONS.map((s) => (
                 <button key={s} type="button" className="btn btn--sm" onClick={() => send(s)}>
