@@ -75,7 +75,8 @@ describe.skipIf(!READY)("the side panel's header", () => {
     outOfReach(true);
     await settles(EMPTY_CHAT, ["", [], 1], "empty and out of reach");
     await settles(HEAD, ["Can't reach KOS", "New chat", ""], "why, in the header");
-    expect(await read(`document.querySelector("textarea").placeholder`)).toBe("Message KOS");
+    // Heard in the box too, which says nothing of it itself.
+    expect(await read(`[document.querySelector("textarea").placeholder, document.getElementById(document.querySelector("textarea").getAttribute("aria-describedby")).textContent]`)).toEqual(["Message KOS", "Can't reach KOS"]);
     expect(await read(`document.querySelectorAll(".chat-empty .blob--asleep").length`)).toBe(1);
     await shoot("new-away");
     outOfReach(false);

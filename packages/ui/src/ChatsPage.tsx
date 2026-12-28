@@ -14,7 +14,7 @@ import {
 import { createPortal } from "react-dom";
 
 import { AnimatePresence, LayoutGroup, m } from "motion/react";
-import { CHAT_ASKS, CHAT_HEAD_WORDS, fileRef, runningTail, timeWords, startsChat, stepMechanics, summarizeAction, timeMarks, TRUSTED_AGAIN, type UndoTurn } from "@kos/shared";
+import { CHAT_ASKS, CHAT_COMMANDS, CHAT_HEAD_WORDS, chatAgeSaid, fileRef, runningTail, startsChat, stepMechanics, summarizeAction, timeMarks, TRUSTED_AGAIN, type UndoTurn } from "@kos/shared";
 import { announce, backIn, BrowserRecognizer, dictated, browserSpeech, ChatFlags, ChatHeadButton, COMPOSER_ROWS, type Crumb, fromFoot, GrowMore, heldItems, HEARD_MARK_ID, type HeardMark, HoldMore, keptInChat, Menu, MenuFacts, type MenuItem, MessageBox, micAccess, NavIcon, NotFound, type OverflowItem, PageBar, type PageStatus, rise, showAt, showWaiting, stoppingWords, toast, TranscriptLoading, Unconfirmed, type Recognizer, useAutoGrow, useBoxVoice, useGrowing, useHeardBox, wordsIn, newDrafts, useHeldMenu, VoiceNote, useSheetDrag, useSheetMode, useStopping, Waiting } from "@kos/kit";
 import { keep, peek } from "./resource.js";
 import { voiceConsent } from "./voiceconsent.js";
@@ -59,6 +59,7 @@ import { answeredAside, queuedAnyway, retireAsides, waitingAsides, waitingRows, 
 import { tabName } from "./address.js";
 import { useAttachments, useDropZone, useFilePicker, type ChatFiles } from "./Attachments.js";
 import { AttachmentStrip } from "./AttachmentStrip.js";
+import { AWAY_ID } from "./HostBanner.js";
 import { OriginLine, surfaceName } from "./OriginLine.js";
 import { MODELS_HREF, useChatModel } from "./chatmodel.js";
 import { useChatMode } from "./chatmode.js";
@@ -166,7 +167,8 @@ export interface ChatsPageProps {
   crons: CronJob[];
   /** Open the editor on a job, or on a new one for a project. */
   onEditCron: (job?: CronJob, projectSlug?: string) => void;
-  onOpen: (id: string) => void;
+  /** Opens a chat; `made`: it as it was just made, before any list has it. */
+  onOpen: (id: string, made?: Conversation) => void;
   /** A project row opens the project's workspace; its chat is one action from there. */
   onOpenProject: (slug: string) => void;
   /** An empty project from the rail's +, the same dialog the Projects page has. */
@@ -245,6 +247,12 @@ const isTurn = (e: ChatEvent): boolean => e.kind === "message" && e.role === "yo
 /** How long a heard message waits to hear whether KOS works a device of the owner's: past it, it is taken as heard over that work. */
 const WORK_ASKED_MS = 2_000;
 
+/** Whether typed words name one of KOS's commands; anything else, "/etc/hosts" too, is a message. */
+function isCommand(text: string): boolean {
+  const word = /^\/(\S+)/.exec(text)?.[1]?.toLowerCase();
+  return word !== undefined && CHAT_COMMANDS.some((c) => c.name === word || c.aliases?.includes(word));
+}
+
 /** What a message is besides what the composer holds: a block's Send, one that did not reach KOS sent again, or words just heard. */
 interface Given {
   text: string;
@@ -288,7 +296,7 @@ export function chatRowWords(title: string, chat: Pick<Conversation, "activity" 
   const state =
     opts.waiting || chat.activity === "needs-you" ? "needs you" : opts.working || chat.activity === "working" ? "working" : chat.activity === "error" ? "failed" : chat.unread ? "unread" : null;
   const queued = opts.queued ? `${opts.queued} queued` : null;
-  return [title, state, queued, timeWords(chat.updatedAt)].filter(Boolean).join(", ");
+  return [title, state, queued, chatAgeSaid(chat.updatedAt)].filter(Boolean).join(", ");
 }
 
 function ThreadDot({
@@ -504,29 +512,37 @@ export function ChatsPage({
   const [mode, setMode] = useState<LandingMode>(landingMode(composing));
   // New chat means a chat of the owner's own; opening Chats bare means KOS's front door.
   useEffect(() => setMode(landingMode(composing)), [composing]);
-  /** The chat the landing's words go to: KOS's own thread, or one made for them. */
-  const landingChat = async (text: string): Promise<string> => {
-    if (mode === "project") return (await api.createProject(text.split("\n")[0]!.slice(0, 48) || "New project")).conversationId;
-    if (mode === "chat") return (await api.newConversation()).id;
+  /** The chat the landing's words go to: KOS's own thread, where a command that names no chat runs too, or one made for them. */
+  const landingChat = async (text: string, command: boolean): Promise<{ id: string; made?: Conversation }> => {
+    if (startsChat(text)) {
+      const made = await api.newConversation(text.replace(/^\/\S+\s*/, ""));
+      return { id: made.id, made };
+    }
+    if (mode === "project" && !command) return { id: (await api.createProject(text.split("\n")[0]!.slice(0, 48) || "New project")).conversationId };
+    if (mode === "chat" && !command) {
+      const made = await api.newConversation();
+      return { id: made.id, made };
+    }
     const own = orchestrator ?? (await api.conversations()).find((c) => c.kind === "orchestrator");
     if (!own) throw new Error("KOS is still starting");
-    return own.id;
+    return { id: own.id, made: own };
   };
   /** Opens the chat at once and sends there, where the words are seen, and what became of them. `asked`: one of the things to ask, pressed; else what is typed. */
   const startFromLanding = async (asked?: string): Promise<void> => {
     const text = asked ?? opening.trim();
     if (!text || creating || reach.down || (asked === undefined && landingSecrets.holds(opening))) return;
+    if (asked === undefined && runLocally(text)) return setOpening("");
     setCreating(true);
     try {
-      const id = await landingChat(text);
+      const { id, made } = await landingChat(text, isCommand(text));
       if (asked === undefined) setOpening("");
       onChanged();
-      onOpen(id);
-      void send({ text, again: true }, id);
+      onOpen(id, made);
+      // The chat it asks for is its whole answer.
+      if (!startsChat(text)) void send({ text, again: true }, id);
     } catch (err) {
       // No chat was made: what was typed is still in the field.
       toast.error(err);
-    } finally {
       setCreating(false);
     }
   };
@@ -714,6 +730,10 @@ export function ChatsPage({
   // on its id alone: the box is not there until the list has the chat, and focus was left on the page. Not over
   // something else that has the focus (a dialog, a field), and not on a phone, where it would raise the keyboard.
   const shownId = active?.id;
+  // The landing takes nothing more until the chat it made is in sight, however long that takes, or the owner is back.
+  useEffect(() => {
+    if (!activeId || shownId) setCreating(false);
+  }, [activeId, shownId]);
   useEffect(() => {
     if (!shownId || narrow) return;
     const held = document.activeElement;
@@ -1209,7 +1229,7 @@ export function ChatsPage({
 
   /** This chat as a markdown file, saved by the browser. */
   const exportTranscript = (): void => {
-    if (!active) return;
+    if (!active) return void toast.info("No chat open");
     const lines = [`# ${active.title}`, ""];
     for (const e of events) {
       if (e.kind === "message") {
@@ -1376,7 +1396,7 @@ export function ChatsPage({
         }
         // A command may ask the surface to open something. The kernel has no
         // UI, so it names the panel and the surface obliges.
-        if (res.opens === "tools" && activeId) setEditing({ id: activeId, open: true });
+        if (res.opens === "tools") setEditing({ id: target, open: true });
         // A command that moved this surface (/new, /fork, /agent, /switch)
         // moves the page with it; the reply went unheeded before.
         if (res.switchedTo) {
@@ -1413,9 +1433,9 @@ export function ChatsPage({
       // Its words and files are kept with it, for Retry or Edit, and not put back in the composer as well:
       // in both places, Send and Retry sent it twice. With another chat in sight there is no bubble to see: they are in
       // their chat's box, or in this one's where theirs is gone, and the page says so.
-      // One being opened from the landing is on its way into sight.
+      // One being opened from the landing is on its way into sight; left for another chat since, its words are still its own.
       const seen = target === activeIdRef.current || (to !== undefined && !activeIdRef.current);
-      const home = unsentHome({ reached: !unsent, command: looksLikeCommand, midTurn: aside !== null, seen });
+      const home = unsentHome({ reached: !unsent, command: looksLikeCommand, midTurn: aside !== null, seen: seen || to !== undefined });
       if (home === "bubble") {
         const kept: ChatEvent = { ...bubble, unsent: msg };
         chatUnsent.set(target, new Map([...(chatUnsent.get(target) ?? []), [kept, { text, files, ...(heard ? { heard } : {}), ...(typedOn ? { byHand: true } : {}) }]]));
@@ -1423,15 +1443,15 @@ export function ChatsPage({
       setEvents((e) => e.filter((x) => x !== bubble));
       // A command or an aside has no bubble to hold why it did not go: a note in the thread, kept until put away.
       if (seen && (looksLikeCommand || aside)) setNotes((n) => [...n, { id: Date.now(), text: msg }]);
+      const theirs = chatsRef.current.find((c) => c.id === target);
       if (home === "composer") {
         // Taken by a Stop while it waited: back as it stood, an edit made to its row kept.
         const words = err instanceof UnreadError ? err.words : text;
-        const theirs = chatsRef.current.find((c) => c.id === target);
-        const to = theirs || seen ? target : (activeIdRef.current ?? target);
-        box.put(backIn(box.now(to), [{ words, ...(heard ? { mark: heard } : {}), ...(typedOn || words !== text ? { byHand: true } : {}) }]), to);
-        attachments.restore(files, to);
-        if (!seen) onNotice(theirs ? keptInChat(theirs.title, msg) : msg);
+        const into = theirs || seen || to !== undefined ? target : (activeIdRef.current ?? target);
+        box.put(backIn(box.now(into), [{ words, ...(heard ? { mark: heard } : {}), ...(typedOn || words !== text ? { byHand: true } : {}) }]), into);
+        attachments.restore(files, into);
       }
+      if (home !== "none" && !seen) onNotice(theirs || to !== undefined ? keptInChat(theirs?.title ?? CHAT_HEAD_WORDS.newChat, msg) : msg);
     } finally {
       if (to !== undefined && chatOpenings.get(to) === bubble) chatOpenings.delete(to);
       if (aside) setAsides((a) => a.filter((x) => x !== aside));
@@ -2553,6 +2573,7 @@ export function ChatsPage({
                       className="hl-area chats-welcome-input"
                       rows={2}
                       autoFocus
+                      aria-describedby={reach.down ? AWAY_ID : undefined}
                       value={opening}
                       placeholder={
                         mode === "project"
@@ -3118,7 +3139,7 @@ export function ChatsPage({
                       // Where the focus goes after the last ask here is decided from the keyboard.
                       data-after-ask=""
                       aria-label={`Message ${active.title}`}
-                      aria-describedby={box.draft.mark ? HEARD_MARK_ID : undefined}
+                      aria-describedby={[reach.down && AWAY_ID, box.draft.mark && HEARD_MARK_ID].filter(Boolean).join(" ") || undefined}
                       rows={1}
                       value={draft}
                       placeholder={hint}
