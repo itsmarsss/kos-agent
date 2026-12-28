@@ -438,9 +438,7 @@ describe.skipIf(!READY)("where the owner's words are", () => {
 
   it("never waits forever: words KOS does not take come back, and a KOS that never shows the chat is said to", async () => {
     const first = await chatting();
-    // A second panel, on a KOS that will never show it the chat.
     const forward = await clockIn(first);
-    const second = await openWithClock(String(await devtools.evaluate(popup, "chrome.runtime.getURL('panel.html?again')")));
     await devtools.evaluate(
       first,
       `(() => { const ta = document.querySelector('textarea'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(ta, 'are you there'); ta.dispatchEvent(new Event('input', { bubbles: true })); setTimeout(() => document.querySelector('.send').click(), 50); })()`,
@@ -451,17 +449,21 @@ describe.skipIf(!READY)("where the owner's words are", () => {
       expect(await devtools.evaluate(page, expression)).toContain(wanted);
     };
     const error = "document.querySelector('.panel-error')?.innerText ?? ''";
-    // Not before its time.
-    await forward(TAKE_MS - 3_000);
+    // KOS has twelve seconds, written out here, so that a limit changed by mistake is seen: not at nine, and by thirteen.
+    await forward(9_000);
     await until(() => false, 100);
     expect(await devtools.evaluate(first, error)).toBe("");
-    await forward(3_000);
+    await forward(4_000);
     await reads(first, error, "KOS did not take that");
     expect(await devtools.evaluate(first, "document.querySelector('textarea').value")).toBe("are you there");
-    // Connected, so waited on for the chat.
+    // A second panel, on a KOS that will never show it the chat: connected, so waited on for it.
+    const second = await openWithClock(String(await devtools.evaluate(popup, "chrome.runtime.getURL('panel.html?again')")));
     await until(() => events.filter((e) => e.name === "chat.open").length > 1);
     await until(() => false, 300);
-    await second.forward(TAKE_MS);
+    await second.forward(9_000);
+    await until(() => false, 100);
+    expect(await devtools.evaluate(second.page, "document.body.innerText")).not.toContain("This KOS cannot talk here yet");
+    await second.forward(4_000);
     await reads(second.page, "document.body.innerText", "This KOS cannot talk here yet");
   }, 40_000);
 

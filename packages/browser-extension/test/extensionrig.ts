@@ -93,6 +93,7 @@ class Devtools {
   /** Until the page has loaded, so its scripts and the extension's APIs are there: not the blank one a new tab has before it, which is whole too. */
   async loaded(sessionId: string): Promise<void> {
     for (const end = Date.now() + 10_000; Date.now() < end; await pause(LOOK_MS)) if (await this.evaluate(sessionId, "document.readyState === 'complete' && location.href !== 'about:blank'").catch(() => false)) return;
+    throw new Error("the page did not load");
   }
   async attach(match: (url: string) => boolean): Promise<string> {
     for (const end = Date.now() + 10_000; Date.now() < end; await pause(LOOK_MS)) {

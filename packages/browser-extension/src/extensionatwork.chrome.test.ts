@@ -80,13 +80,15 @@ describe.skipIf(!READY)("a session let go of", () => {
     const tab = String((await says({ type: "state" })).value.handed[0]);
     const forward = await clockIn(await workerSession());
     // Busy past the wait, once: the wait is ten seconds by the worker's clock.
-    await devtools.evaluate(page, "void addEventListener('mousedown', () => { window.presses = (window.presses ?? 0) + 1; addEventListener('mouseup', () => (window.releases = (window.releases ?? 0) + 1)); for (const t = Date.now(); Date.now() - t < 1_500; ); })");
+    await devtools.evaluate(page, "void addEventListener('mousedown', () => { window.presses = (window.presses ?? 0) + 1; addEventListener('mouseup', () => (window.releases = (window.releases ?? 0) + 1)); for (const t = Date.now(); Date.now() - t < 3_000; ); })");
     const press = (type: string) => ({ method: "Input.dispatchMouseEvent", params: { type, x: 60, y: 300, button: "left", clickCount: 1 } });
     const doing = call("cdp.batch", { session: "s1", tab, calls: [press("mousePressed"), press("mouseReleased")] });
     await until(() => false, 700);
     await forward(10_000);
     expect(await doing).toMatchObject({ result: { results: [{ error: { code: "cdp", message: expect.stringContaining("not responding") } }] } });
-    await until(() => false, 1_500);
+    // Answered once the page is free again, and long enough after for a second press to have been heard.
+    await devtools.evaluate(page, "window.presses");
+    await until(() => false, 1_000);
     expect(await devtools.evaluate(page, "[window.presses, window.releases]")).toEqual([1, 1]);
   }, 60_000);
 
