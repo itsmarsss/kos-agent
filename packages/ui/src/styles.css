@@ -4108,6 +4108,9 @@ li:hover .chats-more,
 .mcp-tools { list-style: none; margin: 0; padding: 0; }
 .mcp-tools > li { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; min-height: 44px; padding-block: 0.4rem; border-top: 1px solid var(--line); }
 .mcp-tools > li:first-child { border-top: 0; }
+/* Not a tool: clear of the head, whose words set them all, and as high as one with a line of its server's words. */
+.mcp-tools > .mcp-full { min-height: 52px; margin-top: 0.4rem; border-top: 1px solid var(--line); font-size: var(--text-sm); }
+.mcp-full > .btn { flex: none; color: var(--muted); font-weight: 500; }
 .mcp-tool-name { display: flex; flex-wrap: wrap; align-items: center; gap: 0.2rem 0.5rem; min-width: 0; }
 .mcp-tool-name > .kos-mono { min-width: 0; overflow-wrap: anywhere; font-size: var(--text-sm); }
 /* The server's own words, two lines until pressed; the press takes in the name's line above. */
