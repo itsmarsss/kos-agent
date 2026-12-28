@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Kernel, SecretsRegistry } from "@kos/harness";
+import { Kernel, primarySessionId, SecretsRegistry } from "@kos/harness";
 import type { Inference } from "@kos/harness";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -52,6 +52,16 @@ describe("runCommand", () => {
   afterEach(() => {
     kernel.close();
     rmSync(root, { recursive: true, force: true });
+  });
+
+  it("says why a chat that waits on the owner is not cleared, rather than ending the prompt", async () => {
+    const id = primarySessionId(kernel.profile.ownerId);
+    kernel.sessions.set(id, [{ role: "user", content: [{ type: "text", text: "hi" }] }]);
+    const ask = kernel.approvals.enqueue({ tool: "files.read", args: {}, riskTier: "risky", conversationId: id });
+    expect(await runCommand(kernel, "clear", [])).toBe("This chat waits on your decision: decide it, then try again.");
+    expect(kernel.sessions.get(id)).toHaveLength(1);
+    kernel.approvals.deny(ask.id, "owner", { via: "cli" });
+    expect(await runCommand(kernel, "clear", [])).toBe(`cleared session ${id}`);
   });
 
   it("reports status", async () => {

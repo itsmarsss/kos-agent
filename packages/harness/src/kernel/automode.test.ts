@@ -91,6 +91,7 @@ describe("a chat's mode, through the kernel", () => {
     await vi.waitFor(() => expect(kernel.approvals.pending()).toHaveLength(1));
     await kernel.deny(kernel.approvals.pending()[0]!.id, undefined, { surface: "dashboard" });
     await sent;
+    await vi.waitFor(() => expect(kernel.isWorking(chat.id)).toBe(false));
     const again = kernel.rewind(chat.id, 0, { owner: true });
     await vi.waitFor(() => expect(kernel.approvals.pending()).toHaveLength(1));
     await kernel.deny(kernel.approvals.pending()[0]!.id, undefined, { surface: "dashboard" });

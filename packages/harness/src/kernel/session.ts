@@ -100,6 +100,12 @@ function isToolResultOnly(message: ModelMessage): boolean {
   );
 }
 
+/** The same message as it was kept, however its results have been capped since. */
+function sameMessage(a: ModelMessage, b: ModelMessage): boolean {
+  const mark = (m: ModelMessage): string => JSON.stringify([m.role, m.at, m.content.map((c) => (c.type === "text" ? c.text : c.type === "tool_use" ? c.id : c.type === "tool_result" ? c.toolUseId : c.type))]);
+  return mark(a) === mark(b);
+}
+
 /** Start of a real owner turn: the boundary we are allowed to truncate at. */
 function startsExchange(message: ModelMessage): boolean {
   return message.role === "user" && !isToolResultOnly(message);
@@ -440,10 +446,25 @@ export class SessionStore {
     this.db.prepare(`DELETE FROM chat_sessions WHERE id = ?`).run(sessionId);
   }
 
-  /** Set the chat aside and put these messages in its place: a compaction's summary. */
-  replace(sessionId: string, messages: ModelMessage[], why: EarlierWhy): void {
-    this.setAside(sessionId, why);
-    this.write(sessionId, this.trim(sessionId, withoutPictures(this.stamped(messages))));
+  /**
+   * Set aside the part of a chat a summary was made of, and put the summary
+   * in its place, with all said since kept after it. What a trim has let go
+   * from its front is set aside already. False, and nothing done, when that
+   * part no longer stands: cut, cleared or folded meanwhile.
+   */
+  fold(sessionId: string, part: ModelMessage[], summary: ModelMessage[]): boolean {
+    const now = this.get(sessionId);
+    const from = part.findIndex((m, i) => part.length - i <= now.length && part.slice(i).every((p, j) => sameMessage(p, now[j]!)));
+    if (from < 0 || this.gone(sessionId)) return false;
+    const folded = now.slice(0, part.length - from);
+    const rest = now.slice(folded.length);
+    // Before what follows it, at the time of the last message it stands for: stamped now, it would read as said after that.
+    const at = rest.length ? folded.at(-1)!.at : this.now();
+    this.db.transaction(() => {
+      this.putAside(sessionId, "compacted", folded);
+      this.write(sessionId, [...summary.map((m) => ({ ...m, ...(at !== undefined ? { at } : {}) })), ...rest]);
+    })();
+    return true;
   }
 
   /**

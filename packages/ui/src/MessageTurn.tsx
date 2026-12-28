@@ -107,6 +107,7 @@ export const MessageTurn = memo(function MessageTurn({
   actions,
   linkFor,
   busy,
+  changeable = true,
   onTurn,
   found = false,
   lateAfter,
@@ -121,6 +122,8 @@ export const MessageTurn = memo(function MessageTurn({
   actions: BlockActions;
   linkFor: Parameters<typeof OriginLine>[0]["linkFor"];
   busy: boolean;
+  /** Whether it can be edited or asked again now: not while the chat works. */
+  changeable?: boolean;
   /** Edit, retry or fork one of the owner's turns. Kept to one identity by the thread, so a message redraws only when it changes. */
   onTurn: (what: TurnAction, turn: number) => void;
   /** The message a search opened the chat at: lit where it sits. */
@@ -175,7 +178,7 @@ export const MessageTurn = memo(function MessageTurn({
           busy={busy}
           {...(e.at ? { at: e.at } : {})}
           {...(turn >= 0
-            ? { onEdit: () => onTurn("edit", turn), onRetry: () => onTurn("retry", turn), onFork: () => onTurn("fork", turn) }
+            ? { ...(changeable ? { onEdit: () => onTurn("edit", turn), onRetry: () => onTurn("retry", turn) } : {}), onFork: () => onTurn("fork", turn) }
             : {})}
           {...(e.role === "kos" && undoTurn && onUndo ? { onUndo: () => onUndo(undoTurn) } : {})}
         />

@@ -753,7 +753,7 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
         sessions,
         conversations,
         observations,
-        busy: () => kernelRef?.busyConversations() ?? [],
+        busy: () => kernelRef?.chatsAtWork() ?? [],
       },
       // One watermark for both readers: the fixed extractor and the memory job.
       watermark: {

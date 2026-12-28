@@ -85,10 +85,13 @@ const EDIT_ROWS = 12;
 /** The inline editor a message turns into while being changed. */
 export function MessageEditor({
   initial,
+  onText,
   onCancel,
   onSubmit,
 }: {
   initial: string;
+  /** Told each change: what is typed outlives this editor. */
+  onText: (text: string) => void;
   onCancel: () => void;
   onSubmit: (text: string) => void;
 }): ReactElement {
@@ -104,7 +107,10 @@ export function MessageEditor({
         value={text}
         autoFocus
         rows={2}
-        onChange={(e) => setText(e.target.value)}
+        onChange={(e) => {
+          setText(e.target.value);
+          onText(e.target.value);
+        }}
       />
       <div className="edit-bar">
         <button

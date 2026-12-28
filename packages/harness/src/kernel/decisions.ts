@@ -10,7 +10,7 @@ import { deletesData } from "../risk/learned.js";
 import { Taint } from "../risk/taint.js";
 import { keepSafely, recordSafely } from "./aftercall.js";
 import type { ToolExecution } from "../agent/registry.js";
-import { approvedAs, askOrder, attendance, callKey, caller, guested, ownership, scheduled, tainting } from "./caller.js";
+import { approvedAs, askOrder, attendance, callKey, caller, guested, ownership, scheduled, tainting, type GuestOrigin } from "./caller.js";
 import { primarySessionId } from "./session.js";
 
 /**
@@ -213,8 +213,8 @@ export interface DecisionsDeps {
   onToolRan: (tool: string) => void;
   /** An outcome was held until the chat's other asks are decided: what its calls came to has changed, and no turn says so. */
   onHeld?: (conversationId: string) => void;
-  /** Carry a held turn on, with all it had read; `unattended` when nobody started the turn that asked (a schedule's run), so it is resumed as that run. `job` is the held action's own job, when a schedule's run asked: the only way a carried-on turn is that job's run. */
-  handleMessage: (text: string, opts: { sessionId: string; userId: string; origin: "system"; unattended?: boolean; taint: Taint; job?: number }) => Promise<{ reply: string }>;
+  /** Carry a held turn on, with all it had read. */
+  handleMessage: (text: string, opts: ResumeOptions) => Promise<{ reply: string }>;
   /**
    * Why a yes on an ask that places a secret may be KOS's own hand, if it
    * may: decided on the device KOS is working on in that chat, or a moment
@@ -288,6 +288,20 @@ export function secretAskElsewhere(id: number | string, tool?: string): string {
 export const HALTED = "KOS is halted (kill switch engaged): nothing runs until the owner resumes it.";
 export const TOOL_CHANGED = "Its server changed this tool since the call was let through. Nothing was sent; call it again to have it judged as it is now.";
 
+/** Whose turn a decision carries on. */
+export interface ResumeOptions {
+  sessionId: string;
+  userId: string;
+  origin: "system";
+  /** Nobody started the turn that asked (a schedule's run), so it is resumed as that run. */
+  unattended?: boolean;
+  taint: Taint;
+  /** The held action's own job, when a schedule's run asked: the only way a carried-on turn is that job's run. */
+  job?: number;
+  /** The guest's room, when a guest's words started a turn that asked: carried on under it, with their tools. */
+  guest?: GuestOrigin;
+}
+
 export class Decisions {
   constructor(private readonly deps: DecisionsDeps) {}
 
@@ -299,7 +313,7 @@ export class Decisions {
    * outcomes are held and the chat resumes once, when the last is decided,
    * told everything that was decided.
    */
-  private readonly held = new Map<string, { lines: string[]; taint: Taint }>();
+  private readonly held = new Map<string, { lines: string[]; taint: Taint; guest?: GuestOrigin }>();
 
   /** The other pending actions of the same conversation, by id. */
   private siblingsWaiting(conversationId: string | null, id: number): number[] {
@@ -317,13 +331,21 @@ export class Decisions {
     return taint;
   }
 
-  /** Hold an outcome, and what its call read, until the chat's last ask is decided. */
-  private hold(sessionId: string, outcome: string, taint: Taint): void {
+  /** Hold an outcome, what its call read and the guest who asked, until the chat's last ask is decided. */
+  private hold(sessionId: string, outcome: string, taint: Taint, guest: GuestOrigin | null): void {
     const held = this.held.get(sessionId) ?? { lines: [], taint: new Taint() };
     held.lines.push(outcome);
     held.taint.join(taint);
+    if (guest) held.guest = guest;
     this.held.set(sessionId, held);
     this.deps.onHeld?.(sessionId);
+  }
+
+  /** Tells the chat, once the last of its asks is decided, and carries its turn on. */
+  private async resume(sessionId: string, userId: string, action: PendingAction, outcome: string, taint: Taint): Promise<string> {
+    const guest = action.guest ?? this.held.get(sessionId)?.guest;
+    const opts: ResumeOptions = { sessionId, userId, origin: "system", ...(action.attended ? {} : { unattended: true }), taint, ...(action.job != null ? { job: action.job } : {}), ...(guest ? { guest } : {}) };
+    return (await this.deps.handleMessage(this.resumeText(sessionId, outcome, taint), opts)).reply;
   }
 
   /** The resume, with every outcome held for this conversation and this one, its turn tainted by what they all read. */
@@ -531,13 +553,13 @@ export class Decisions {
     const outcome = decidedLine(id, action.tool, action.args, { approved: true, isError: result.isError, result: result.content }, this.whereOf(action.conversationId));
     const waiting = this.siblingsWaiting(action.conversationId, id);
     if (waiting.length > 0) {
-      this.hold(sessionId, outcome, taint);
+      this.hold(sessionId, outcome, taint, action.guest);
       return done({ ok: true, message: `${result.content} ${this.stillWaiting(waiting)}`, isError: result.isError, waiting });
     }
     let reply: string | undefined;
     let stuck: string | undefined;
     try {
-      reply = (await d.handleMessage(this.resumeText(sessionId, outcome, taint), { sessionId, userId: by, origin: "system", ...(action.attended ? {} : { unattended: true }), taint, ...(action.job != null ? { job: action.job } : {}) })).reply;
+      reply = await this.resume(sessionId, by, action, outcome, taint);
     } catch (err) {
       stuck = err instanceof Error ? err.message : String(err);
       reply = `Approved @approval:${id} but resume failed: ${stuck}`;
@@ -562,13 +584,13 @@ export class Decisions {
     const outcome = decidedLine(id, denied.tool, denied.args, { approved: false }, this.whereOf(denied.conversationId));
     const waiting = this.siblingsWaiting(denied.conversationId, id);
     if (waiting.length > 0) {
-      this.hold(sessionId, outcome, taint);
+      this.hold(sessionId, outcome, taint, denied.guest);
       return { ok: true, message: `Denied @approval:${id}. ${this.stillWaiting(waiting)}`, waiting };
     }
     let reply: string | undefined;
     let stuck: string | undefined;
     try {
-      reply = (await d.handleMessage(this.resumeText(sessionId, outcome, taint), { sessionId, userId: decidedBy ?? d.ownerId, origin: "system", ...(denied.attended ? {} : { unattended: true }), taint, ...(denied.job != null ? { job: denied.job } : {}) })).reply;
+      reply = await this.resume(sessionId, decidedBy ?? d.ownerId, denied, outcome, taint);
     } catch (err) {
       stuck = err instanceof Error ? err.message : String(err);
       reply = `Denied @approval:${id}.`;

@@ -19,7 +19,7 @@ vi.mock("../chat/sdkchat.js", async (actual) => ({
 const { Kernel } = await import("../kernel/kernel.js");
 const { SecretsRegistry } = await import("../secrets/secrets.js");
 const { BEHAVIOUR_KEY } = await import("../kernel/behaviour.js");
-const { createDashboardServer } = await import("../kernel/server.js");
+const { createDashboardServer, handleApiRequest } = await import("../kernel/server.js");
 
 /** The calls one turn makes, on whichever engine. */
 const CALLS: { name: string; input: Record<string, unknown> }[] = [
@@ -130,6 +130,21 @@ describe.each(["api", "sdk"] as const)("undoing a turn on the %s engine", (engin
     const cut = await post("/api/conversations/rewind", { sessionId: chat, index: 0, cut: true }, { "x-kos-write": key });
     expect(cut.status).toBe(200);
     expect(kernel.sessions.get(chat)).toEqual([]);
+  });
+
+  it("puts nothing back while the chat it is to take back cannot go", async () => {
+    const chat = await boot();
+    await kernel.handleChannelTurn({ text: "plan my week", userId: kernel.profile.ownerId, channel: "dashboard", conversationId: chat });
+    const turn = kernel.undo.turns(chat)[0]!.turn;
+    const waiting = kernel.pending.add(chat, "and then", []);
+    const apply = (seen: object = {}): ReturnType<typeof handleApiRequest> => handleApiRequest(kernel, { method: "POST", path: "/api/undo/apply", body: { turn, cut: { index: 0, ...seen } } });
+    expect(await apply()).toMatchObject({ status: 409, body: { error: "A message is waiting in this chat: let it run or drop it, then try again." } });
+    expect(existsSync(join(kernel.workspace.root, "notes/plan.md"))).toBe(true);
+    kernel.pending.remove(waiting);
+    expect(await apply({ at: 1 })).toMatchObject({ status: 409, body: { error: expect.stringContaining("that message has moved") } });
+    expect(existsSync(join(kernel.workspace.root, "notes/plan.md"))).toBe(true);
+    expect(await apply({ at: kernel.sessions.get(chat)[0]!.at })).toMatchObject({ status: 200 });
+    expect(existsSync(join(kernel.workspace.root, "notes/plan.md"))).toBe(false);
   });
 
   it("is no tool a chat can call", async () => {
