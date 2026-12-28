@@ -53,10 +53,11 @@ struct EmptyChatTests {
     #expect(!shown(place: .project("Garden")).asksOffered && !shown(place: .blob("scout")).asksOffered)
     let model = shown()
     model.link = .offline("KOS is not answering.")
-    #expect(!model.asksOffered && model.blank)
+    #expect(!model.asksOffered && model.blank && model.whyOff == "Can't reach KOS")
     model.link = .connected
+    #expect(model.whyOff.isEmpty)
     model.silent = true
-    #expect(!model.asksOffered)
+    #expect(!model.asksOffered && model.whyOff == "Cannot talk here yet")
     model.silent = false
     model.pausedHere = true
     #expect(!model.asksOffered)

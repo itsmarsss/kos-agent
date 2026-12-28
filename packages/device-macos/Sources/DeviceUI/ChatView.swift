@@ -224,7 +224,7 @@ public struct ChatView: View {
             .onAppear { if opened == nil, model.boxTakesKeys(held: host.held) { typing = true } }
             // Under what is heard it is there still, and has the keys: typing brings it back, with the words in it.
             .accessibilityHidden(voice.hearing)
-            .accessibilityHint(model.usable ? "" : ComposerControls.offWords)
+            .accessibilityHint(model.whyOff)
             .onSubmit(sendDraft)
             .onChange(of: model.menu?.token.raw) { picked = 0 }
             .onChange(of: typing) {

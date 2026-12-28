@@ -152,7 +152,7 @@ struct Composer: View {
           chat.endHearing(by: voice) ? .handled : .ignored
         }
         .accessibilityLabel("Message KOS")
-        .accessibilityHint(chat.usable ? "" : ComposerControls.offWords)
+        .accessibilityHint(chat.whyOff)
         .frame(height: hearing ? 0 : nil, alignment: .top)
         .opacity(hearing ? 0 : 1)
         .allowsHitTesting(!hearing)

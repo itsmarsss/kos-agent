@@ -5,9 +5,6 @@ import SwiftUI
 /// controls are off. The Mac's window and the phone's screen are both drawn from it.
 @MainActor
 public struct ComposerControls {
-  /// What VoiceOver adds to the box while KOS cannot take words: the header says why, and the box keeps its own.
-  public static let offWords = "Sending is off"
-
   private let chat: ChatModel
   private let voice: VoiceModel
   private let files: Bool
