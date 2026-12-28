@@ -867,7 +867,8 @@ steps.
   iPhone's Settings, keeps the pairing: same id, keys, grants and rules. The
   address is the owner's to type, never a link's or an answer's, and is taken
   only once the host there signs with the key kept at pairing; else, or
-  with its form left, the old one stays. It waits while a session of that KOS runs. A
+  with its form left, the old one stays. It waits while a session of that KOS runs or
+  is asked for, and one that begins meanwhile ends the trial before its hello. A
   certificate pinned for the local network is held to on it alone, and kept
   for the way back.
   A pairing link for a KOS already here is still a new pairing.

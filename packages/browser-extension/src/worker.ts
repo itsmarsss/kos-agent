@@ -543,8 +543,9 @@ function backOnLine(id: string): void {
   else tell("session.resumed", { session: session.info.id });
 }
 
-const linkTo = (p: Paired, keys: CryptoKeyPair, onState = (state: LinkState, detail?: string): void => lineState(p, state, detail)): Link =>
+const linkTo = (p: Paired, keys: CryptoKeyPair, onState = (state: LinkState, detail?: string): void => lineState(p, state, detail), mayGreet?: () => boolean): Link =>
   new Link({
+    ...(mayGreet ? { mayGreet } : {}),
     url: p.url,
     device: p.device,
     hostKey: p.hostKey,
@@ -1995,8 +1996,12 @@ async function pair(given: Pairing, name: string): Promise<void> {
 
 /** How long the KOS at an address just typed has to prove itself. */
 const PROVE_WITHIN_MS = 15_000;
+/** Why a KOS's address stays while a session of its runs, or an ask for one is open: a change of line would end either. */
+const inUse = (id: string): string | undefined => (owner === id || [...starts].some((s) => s.origin === id) ? "KOS is using this Chrome. Stop it first." : undefined);
 /** The address being tried for each KOS, to stop it by. */
 const trials = new Map<string, AbortController>();
+/** The trials the owner disconnected their KOS in: a new address that proves itself is kept, its line not taken up. */
+const heldIn = new WeakSet<AbortController>();
 
 /**
  * A KOS is at another address now, as the owner typed it in the popup: the
@@ -2007,7 +2012,8 @@ async function changeAddress(id: string, address: string, trial: AbortController
   const { signal } = trial;
   const over = (): void => {
     if (signal.aborted) throw new Error(String(signal.reason));
-    if (session && owner === id) throw new Error("KOS is using this Chrome. Stop it first.");
+    const using = inUse(id);
+    if (using) throw new Error(using);
   };
   if (cloud) throw new Error("The cloud browser's address is KOS's to set.");
   over();
@@ -2032,16 +2038,19 @@ async function changeAddress(id: string, address: string, trial: AbortController
     });
     if (pairingOf(id)?.url !== next.url) throw new Error("That pairing changed meanwhile.");
   } catch (err) {
-    on.link?.stop();
+    // Unpaired while it was tried: KOS may have let the old line go for this one, so it hears it here.
+    if (pairingOf(id)) on.link?.stop();
+    else on.link?.unpair();
     // KOS lets one line of a device's go for another, and may say so to the old one only later: one that got as far as KOS puts it back on.
-    if (on.link?.reached && !held.has(id)) links.get(id)?.afresh();
+    if (on.link?.reached && !held.has(id)) links.get(id)?.backOn();
     throw err;
   } finally {
     if (trials.get(id) === trial) trials.delete(id);
   }
   links.get(id)?.stop();
   links.set(id, on.link!);
-  held.delete(id);
+  if (heldIn.has(trial)) on.link!.stop();
+  else held.delete(id);
   strangeAt(from, undefined);
   await saveHeld();
   note(`${from} is at ${next.url} now`);
@@ -2067,6 +2076,11 @@ function proved(p: Paired, keys: CryptoKeyPair, signal: AbortSignal, made: (link
       else if (state === "not-kos") end(`${host} is not the KOS you paired with.`);
       else if (state === "replaced" || state === "version") end(detail);
       else if (state === "offline") void whoAnswers(p.url).then((who) => end(who === "other" ? `${host} answers, but KOS is not there.` : `No answer from ${host}.`));
+    }, () => {
+      // One begun since the address was typed: the trial ends here, and the line there is stays.
+      const using = trying ? inUse(p.device) : undefined;
+      if (using) end(using);
+      return !using;
     });
     const late = setTimeout(() => end(`No answer from ${host}.`), PROVE_WITHIN_MS);
     signal.addEventListener("abort", () => end(String(signal.reason)));
@@ -2078,7 +2092,7 @@ function proved(p: Paired, keys: CryptoKeyPair, signal: AbortSignal, made: (link
 /** A KOS's standing grants were given to it, and go with it. */
 const dropGrants = (id: string): void => chooseSettings({}, withoutGrant(settings.grantedSites, id));
 
-/** What a KOS has under way in this Chrome, ended by the owner while its line can still say so: its asks, a start and its session. */
+/** What a KOS has under way in this Chrome, ended by the owner while its line can still say so: its asks, a start and its session */
 async function endFor(id: string): Promise<void> {
   for (const asked of [...consents.values()]) if (asked.origin === id) asked.answer({ allowed: false, minutes: 0, why: "withdrawn" });
   for (const start of starts) if (start.origin === id) start.stopped = true;
@@ -2121,6 +2135,8 @@ async function disconnect(id: string): Promise<void> {
   const p = pairingOf(id);
   if (!p) return;
   held.add(id);
+  const trial = trials.get(id);
+  if (trial) heldIn.add(trial);
   const kept = saveHeld();
   await endFor(id);
   links.get(id)?.stop();
