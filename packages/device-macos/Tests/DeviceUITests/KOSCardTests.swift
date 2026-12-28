@@ -125,6 +125,7 @@ struct KOSCardTests {
       default: break
       }
     }
+    model.endPairing()
     model.kos = [entry(.outdated)]
     let update = window(model)
     try await settle()

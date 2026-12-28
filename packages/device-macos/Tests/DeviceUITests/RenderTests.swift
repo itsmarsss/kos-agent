@@ -695,7 +695,7 @@ struct RenderTests {
       $0.screenGranted = true
       $0.inputGranted = true
     }
-    _ = try render("card-reasons", HomeView(model: model), height: 1500)
+    _ = try render("card-reasons", HomeView(model: model), height: 1560)
   }
 
   @Test func pausedOnThisMac() throws {
@@ -739,10 +739,10 @@ struct RenderTests {
       $0.grants = ["Numbers", "Preview"].map { GrantEntry(kos: "d1", kosName: nil, target: .app(bundle: $0, team: nil), name: $0, icon: nil) }
     }
     _ = try render("settings", HomeView(model: model), height: HomeView.height)
-    _ = try render("settings-full", HomeView(model: model), height: 1500)
+    _ = try render("settings-full", HomeView(model: model), height: 1560)
     model.openAtLogin = .on
     model.talkKey = .init(combo: TalkKey.standard, held: false)
-    _ = try render("settings-stop-key", HomeView(model: model, stopKeys: true), height: 1500, settle: true)
+    _ = try render("settings-stop-key", HomeView(model: model, stopKeys: true), height: 1560, settle: true)
   }
 
   @Test func consentWithALengthOfTheOwnersOwn() throws {
