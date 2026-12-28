@@ -18,7 +18,6 @@ struct Composer: View {
   @State private var across: CGFloat = 0
   /// How wide Auto's time is, and the word that KOS is out of reach.
   @State private var timed: CGFloat = 0
-  @State private var unlinked: CGFloat = 0
   /// Which of the controls came into another's place, and when.
   @State private var came = Newcomers()
   @Environment(\.accessibilityReduceMotion) private var still

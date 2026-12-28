@@ -770,6 +770,7 @@ struct Switcher: View {
             MenuRow(on: chat.id == current, height: ChatListRow.Look.drop, action: { pick(chat.id) }) { _ in
               ChatRowWords(chat.title, at: chat.updated, now: now)
             }
+            .accessibilityAddTraits(chat.id == current ? .isSelected : [])
           }
         }
         // Room for the thumb at the right, so a row's right end still takes the press.
