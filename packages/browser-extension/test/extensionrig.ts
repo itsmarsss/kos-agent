@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { createPublicKey, generateKeyPairSync, randomBytes, sign, verify, type KeyObject } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -258,12 +258,16 @@ export async function startFrom(dist: string): Promise<void> {
   pages = await pagesBeside(server);
   site = `http://127.0.0.1:${(pages.address() as AddressInfo).port}`;
 
+  await startChrome(dist);
+  await pairWith(base, "test-code");
+  await until(() => device !== undefined);
+}
+
+/** A Chrome of its own with the extension of `dist` in it, its popup open (`popup`), paired with nothing yet. */
+export async function startChrome(dist = DIST): Promise<void> {
   profile = mkdtempSync(join(tmpdir(), "kos-extension-"));
-  // Developer mode is on, as wherever it is loaded unpacked: without it Chrome disables such an extension as it reloads itself.
-  mkdirSync(join(profile, "Default"));
-  writeFileSync(join(profile, "Default", "Preferences"), JSON.stringify({ extensions: { ui: { developer_mode: true } } }));
   const port = 9800 + Math.floor(Math.random() * 100);
-  chrome = spawn(CHROME!, ["--headless=new", `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, "--enable-unsafe-extension-debugging", "--no-first-run", "--use-mock-keychain", "about:blank"], { stdio: "ignore", detached: true });
+  chrome = spawn(CHROME!, ["--headless=new", `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, "--enable-unsafe-extension-debugging", "--no-first-run", "--use-mock-keychain", "--mute-audio", "about:blank"], { stdio: "ignore", detached: true });
   let version: { webSocketDebuggerUrl: string } | undefined;
   // A CI machine can take a while to bring Chrome up; ten seconds once was not enough.
   for (let i = 0; i < 300 && !version; i++) {
@@ -271,8 +275,14 @@ export async function startFrom(dist: string): Promise<void> {
     if (!version) await new Promise((r) => setTimeout(r, 100));
   }
   devtools = await Devtools.open(version!.webSocketDebuggerUrl);
+  // Developer mode is on, as wherever it is loaded unpacked: without it Chrome disables such an extension as it reloads itself.
+  const { targetId } = (await devtools.send("Target.createTarget", { url: "chrome://extensions/" })) as { targetId: string };
+  const chromes = await devtools.attach((u) => u.startsWith("chrome://extensions"));
+  // The blank page before it is complete too, so its own API is what is waited for.
+  for (let i = 0; i < 300 && !(await devtools.evaluate(chromes, "!!globalThis.chrome?.developerPrivate").catch(() => false)); i++) await new Promise((r) => setTimeout(r, 50));
+  await devtools.evaluate(chromes, "chrome.developerPrivate.updateProfileConfiguration({ inDeveloperMode: true })");
+  await devtools.send("Target.closeTarget", { targetId });
   const { id } = (await devtools.send("Extensions.loadUnpacked", { path: dist })) as { id: string };
-  // Paired from the popup's own message, as its Pair button sends it.
   await devtools.send("Target.createTarget", { url: `chrome-extension://${id}/popup.html` });
   popup = await devtools.attach((u) => u.endsWith("/popup.html"));
   await devtools.loaded(popup);
@@ -282,10 +292,13 @@ export async function startFrom(dist: string): Promise<void> {
     await until(() => false, 200);
     await devtools.loaded(popup);
   }
-  const link = `kos-device://pair?url=${encodeURIComponent(base)}&code=test-code`;
+}
+
+/** Paired with the KOS at `url` by its one-time code, from the popup's own message, as its Pair button sends it. */
+export async function pairWith(url: string, code: string): Promise<void> {
+  const link = `kos-device://pair?url=${encodeURIComponent(url)}&code=${code}`;
   const paired = (await devtools.evaluate(popup, `chrome.runtime.sendMessage({ type: "pair", link: ${JSON.stringify(link)}, name: "Test Chrome" })`)) as { ok: boolean; error?: string };
   expect(paired).toMatchObject({ ok: true });
-  await until(() => device !== undefined);
 }
 
 /** Another page of the extension's or the site's, in a tab of its own: its DevTools session, once it has loaded. */

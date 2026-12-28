@@ -1,13 +1,12 @@
 import { useEffect, useState, type ReactElement } from "react";
 import { Mention, Tooltip, type TooltipAnchorProps } from "@kos/kit";
 import { formatDuration, stateOfRun, STATE_WORDS } from "@kos/shared";
+import { clockOf, dayWords, foldWords, isFold, reminderWords, titleWords, wallOf, type CalendarItem } from "@kos/shared/calendar";
 
-import { api, type CalendarItem, type CalendarItemDetail, type LocalEvent } from "../api.js";
+import { api, type CalendarItemDetail, type LocalEvent } from "../api.js";
 import { scheduleWords } from "../schedule.js";
-import { itemWork, kindWords, PROVIDER_CALENDAR, sourceWords, titleWords, whenWords, type Work, type WorkKind } from "./items.js";
+import { itemWork, kindWords, PROVIDER_CALENDAR, sourceWords, whenWords, type Work, type WorkKind } from "./items.js";
 import { repeatSummary } from "./repeat.js";
-import { foldWords, isFold } from "./runs.js";
-import { clockOf, dayWords, reminderWords, wallOf } from "./time.js";
 
 /**
  * What the calendar knows of one item beyond its line, said the same in its

@@ -1,9 +1,7 @@
 import { outlookEventUrl, stateOfRun, type State } from "@kos/shared";
+import { addDays, clockOf, daysBetween, daysOf, dayWords, foldWords, isFold, todayIn, wallOf, titleWords, type AccountProvider, type CalendarFeed, type CalendarItem, type CalendarSource } from "@kos/shared/calendar";
 
-import type { AccountProvider, CalendarFeed, CalendarItem, CalendarScope, CalendarSource } from "../api.js";
-import { daysOf } from "./layout.js";
-import { foldWords, isFold } from "./runs.js";
-import { addDays, clockOf, dayWords, daysBetween, todayIn, wallOf } from "./time.js";
+import type { CalendarScope } from "../api.js";
 
 /** The sources, each by the name the owner knows it by. An account's own label names its events (`sourceWords`). */
 export const SOURCES: readonly { id: CalendarSource; label: string; hint?: string }[] = [
@@ -77,16 +75,6 @@ export function itemWork(item: CalendarItem): Work[] {
   if (item.project) work.push({ kind: "project", id: item.project });
   if (item.chat) work.push({ kind: "chat", id: item.chat });
   return work;
-}
-
-/** Whether the title only names its blob's own schedule ("blob.watch"), which the blob's mention says on its own. */
-export function namesItsBlob(item: CalendarItem): boolean {
-  return !!item.blob && item.title === `blob.${item.blob}`;
-}
-
-/** An item's title in words: a blob's own schedule as "watch's schedule". */
-export function titleWords(item: CalendarItem): string {
-  return namesItsBlob(item) ? `${item.blob!}'s schedule` : item.title;
 }
 
 /** What a screen reader hears for an item on a grid: its title, when, and where it is from. */

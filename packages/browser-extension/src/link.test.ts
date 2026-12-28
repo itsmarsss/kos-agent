@@ -120,7 +120,7 @@ describe("a KOS's line, read in order", () => {
     await vi.waitFor(() => expect(ws.sent.length).toBe(1));
     await new Promise((r) => setTimeout(r, 0));
     settle(verified);
-    await vi.waitFor(() => expect(states.at(-1)).toBe(verified ? "online" : "refused"));
+    await vi.waitFor(() => expect(states.at(-1)).toBe(verified ? "online" : "not-kos"));
     return { link, ws, states };
   }
 
@@ -284,6 +284,47 @@ describe("a KOS's line, read in order", () => {
     link.stop();
   });
 
+  it("dials once more when put out by a trial's late hello, and no further", async () => {
+    vi.stubGlobal("fetch", async () => Promise.reject(new TypeError("Failed to fetch")));
+    const { link, states } = await greeted();
+    vi.useFakeTimers();
+    try {
+      link.backOn();
+      const last = () => FakeSocket.made.at(-1)!;
+      last().onclose!({ code: 4009, reason: "replaced" });
+      expect(states.at(-1)).toBe("offline");
+      const dials = FakeSocket.made.length;
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(FakeSocket.made).toHaveLength(dials + 1);
+      last().onclose!({ code: 4009, reason: "replaced" });
+      expect(states.at(-1)).toBe("replaced");
+      // Nor one put out once that is long past.
+      link.backOn();
+      await vi.advanceTimersByTimeAsync(30_000);
+      last().onclose!({ code: 4009, reason: "replaced" });
+      expect(states.at(-1)).toBe("replaced");
+      link.stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("takes one welcome: a second starts no second ping", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      const { link, ws, states } = await welcomed();
+      ws.frame({ t: "welcome", name: "KOS", signature: "s" });
+      await new Promise((r) => setTimeout(r, 0));
+      settle(true);
+      await new Promise((r) => setTimeout(r, 0));
+      expect(vi.getTimerCount()).toBe(1);
+      expect(states.filter((s) => s === "online")).toHaveLength(1);
+      link.stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("pings no more once it is stopped", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
     try {
@@ -299,7 +340,7 @@ describe("a KOS's line, read in order", () => {
   it("keeps a host that could not prove it is KOS refused, and out of the minute's round", async () => {
     const { link, ws, states } = await welcomed(false);
     ws.onclose!({ code: 1008, reason: "not KOS" });
-    expect(states.at(-1)).toBe("refused");
+    expect(states.at(-1)).toBe("not-kos");
     expect(link.distrusted).toBe(true);
     link.stop();
   });

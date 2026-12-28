@@ -3,8 +3,8 @@
  *
  * The same choices KOS for Mac offers on a Mac, where a browser has them:
  * the longest session, how long the ask waits, the idle limit, what of the
- * owner's hand pauses KOS, whether it connects when Chrome opens, the time
- * left on the icon, whether KOS's full bar shows on a page, whether Chrome's speech
+ * owner's hand pauses KOS, how its cursor moves, whether it connects when
+ * Chrome opens, sounds, the time left on the icon, whether KOS's full bar shows on a page, whether Chrome's speech
  * recognition may hear the owner, the sites KOS never sees, per KOS whether it asks
  * first, and the theme. Nothing KOS sends reaches them; only the
  * extension's own pages change them, and what is stored is read through
@@ -17,8 +17,16 @@
 
 import { readDashboardTheme, type ThemeMode } from "@kos/shared/design";
 
-/** What of the owner's own hand on a KOS tab pauses KOS: clicks and keys (the default, as on the Mac), or scrolling too. */
-export type Takeover = "anyInput" | "clicksAndKeys";
+/** What of the owner's own hand on a KOS tab pauses KOS, as on the Mac: clicks and keys (the default), a real move of the pointer too, or any move and a scroll. */
+export type Takeover = "anyInput" | "realMove" | "clicksAndKeys";
+
+export const TAKEOVERS: readonly Takeover[] = ["anyInput", "realMove", "clicksAndKeys"];
+
+/** How far the owner's pointer goes in one movement, in CSS px, before it is them taking over, as the Mac's `Takeover.travel`; none, and moving it never is. */
+export const travelOf = (t: Takeover): number | undefined => ({ anyInput: 6, realMove: 40, clicksAndKeys: undefined })[t];
+
+/** How KOS's cursor goes to a point: at a pace the owner can follow, or quickly (the default). */
+export type Pace = "shown" | "quick";
 
 /** How the extension's pages and the bar on a page are drawn: as the dashboard is (the default), or this Chrome's own choice. */
 export type ThemeChoice = "dashboard" | ThemeMode;
@@ -48,8 +56,11 @@ export interface ExtensionSettings {
   /** How long a session may sit with nothing asked of it before it ends. */
   idleMinutes: number;
   takeover: Takeover;
+  pace: Pace;
   /** Each KOS dials when Chrome opens; off, it waits for Connect. */
   connectOnStart: boolean;
+  /** A chime when KOS asks, when a session starts without asking, and when one ends: off unless the owner turns it on. */
+  sounds: boolean;
   /** The time a session has left, on the KOS icon. */
   timeOnIcon: boolean;
   /** KOS's full bar on a page it works in; off, a small Stop with KOS's face takes its place, beside the glowing border. */
@@ -88,7 +99,9 @@ export const DEFAULTS: ExtensionSettings = {
   promptWaitSeconds: 60,
   idleMinutes: 3,
   takeover: "clicksAndKeys",
+  pace: "quick",
   connectOnStart: true,
+  sounds: false,
   timeOnIcon: true,
   fullBar: true,
   chromeSpeech: false,
@@ -121,8 +134,10 @@ export function readSettings(raw: unknown): ExtensionSettings {
     longestMinutes: oneOf(CHOICES.longestMinutes, r["longestMinutes"], DEFAULTS.longestMinutes),
     promptWaitSeconds: oneOf(CHOICES.promptWaitSeconds, r["promptWaitSeconds"], DEFAULTS.promptWaitSeconds),
     idleMinutes: oneOf(CHOICES.idleMinutes, r["idleMinutes"], DEFAULTS.idleMinutes),
-    takeover: r["takeover"] === "anyInput" ? "anyInput" : "clicksAndKeys",
+    takeover: TAKEOVERS.find((t) => t === r["takeover"]) ?? DEFAULTS.takeover,
+    pace: r["pace"] === "shown" ? "shown" : DEFAULTS.pace,
     connectOnStart: typeof r["connectOnStart"] === "boolean" ? r["connectOnStart"] : DEFAULTS.connectOnStart,
+    sounds: r["sounds"] === true,
     timeOnIcon: typeof r["timeOnIcon"] === "boolean" ? r["timeOnIcon"] : DEFAULTS.timeOnIcon,
     fullBar: typeof r["fullBar"] === "boolean" ? r["fullBar"] : DEFAULTS.fullBar,
     // Only a stored true turns it on: anything else keeps the owner's voice away from Google.

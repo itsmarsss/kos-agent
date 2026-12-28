@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { removeTree } from "@kos/browser/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { READY, base, call, copyOfBuild, device, devtools, hellos, keys, openPage, popup, startFrom, stopExtension, unpaired, until, workerSession } from "../test/extensionrig.js";
+import { READY, base, call, copyOfBuild, device, devtools, hellos, keys, lines, openPage, popup, startFrom, stopExtension, unpaired, until, workerSession } from "../test/extensionrig.js";
 import type { PopupState } from "./worker.js";
 
 /**
@@ -108,7 +108,7 @@ describe.skipIf(!READY)("the extension's pairing", () => {
     expect(keys.get("dev_test")).toBe(key);
     expect(unpaired.size).toBe(0);
     await until(() => false, 2_200);
-    await devtools.evaluate(popup, "document.querySelector('.drawer-row, [aria-expanded]')?.click()");
+    await devtools.evaluate(popup, "document.querySelector('.kos-more').click()");
     await picture("address");
 
     await shut();
@@ -235,6 +235,73 @@ describe.skipIf(!READY)("the extension's pairing", () => {
     for (let i = 0; i < 50 && (await kos(shown))[0]?.link !== "unpaired"; i++) await until(() => false, 100);
     expect((await kos(shown))[0]).toMatchObject({ id: "dev_test", link: "unpaired" });
     expect(await granted()).toEqual({ dev_two: ["https://mail.example"] });
+  }, 60_000);
+
+  it("keeps a new address proved while the owner disconnects, its line left off until Connect", async () => {
+    const slow = await listening(slowDoor());
+    const trying = move({ id: "dev_test", address: slow });
+    await until(() => false, 500);
+    await tell({ type: "disconnect", id: "dev_test" });
+    expect(await trying).toMatchObject({ ok: true });
+    const before = hellos.length;
+    await until(() => false, 2_500);
+    expect(await kos()).toEqual([expect.objectContaining({ id: "dev_test", url: slow, held: true, link: "offline" })]);
+    expect(hellos).toHaveLength(before);
+    await tell({ type: "connect", id: "dev_test" });
+    await until(() => hellos.length > before);
+    for (let i = 0; i < 50 && (await kos())[0]?.link !== "online"; i++) await until(() => false, 100);
+    expect(await kos()).toEqual([expect.objectContaining({ url: slow, held: false, link: "online" })]);
+  }, 60_000);
+
+  it("takes up a new address the owner connects to again while it is tried", async () => {
+    const slow = await listening(slowDoor());
+    const trying = move({ id: "dev_test", address: slow });
+    await until(() => false, 500);
+    await tell({ type: "disconnect", id: "dev_test" });
+    await tell({ type: "connect", id: "dev_test" });
+    expect(await trying).toMatchObject({ ok: true });
+    for (let i = 0; i < 50 && (await kos())[0]?.link !== "online"; i++) await until(() => false, 100);
+    expect(await kos()).toEqual([expect.objectContaining({ url: slow, held: false, link: "online" })]);
+  }, 60_000);
+
+  it("waits while a start does, and a Stop then counts for the KOS that waits to start", async () => {
+    await tell({ type: "pair", link: `kos-device://pair?url=${encodeURIComponent(base.replace("127.0.0.1", "localhost"))}&code=test-two`, name: "Test Chrome" });
+    for (let i = 0; i < 50 && !lines.has("dev_two"); i++) await until(() => false, 100);
+    await tell({ type: "askFirst", id: "dev_test", on: false });
+    const begin = (session: string, line = lines.get("dev_test")!): ReturnType<typeof call> => call("session.begin", { session, task: "Compare the three quotes", requester: "Trips", minutes: 5 }, line);
+    expect(await begin("s1")).toMatchObject({ result: { granted: true } });
+    // The end of the first is held up by a write Chrome never makes, for the three seconds it is given.
+    const worker = await workerSession();
+    await devtools.evaluate(worker, "void ((globalThis.__remove = chrome.storage.session.remove.bind(chrome.storage.session)), (chrome.storage.session.remove = () => new Promise(() => undefined)))");
+    const ended = tell({ type: "stop" });
+    await until(() => false, 200);
+    const next = begin("s2", lines.get("dev_two")!);
+    await until(() => false, 200);
+    expect(await move({ id: "dev_two", address: await listening(doorTo().door) })).toMatchObject({ ok: false, error: "KOS is using this Chrome. Stop it first." });
+    await tell({ type: "stop" });
+    expect(await next).toMatchObject({ result: { granted: false, reason: "withdrawn" } });
+    await ended;
+    expect(await devtools.evaluate(worker, "chrome.storage.session.get('stops').then(({ stops }) => Object.keys(stops.stoppedAt).sort())")).toEqual(["dev_test", "dev_two"]);
+  }, 60_000);
+
+  it("stays paused, or unpaired, when that was pressed while an address is tried", async () => {
+    const slow = await listening(slowDoor());
+    const trying = move({ id: "dev_test", address: slow });
+    await until(() => false, 500);
+    await tell({ type: "pauseHere", on: true });
+    expect(await trying).toMatchObject({ ok: true });
+    expect((await tell({ type: "state" })).value).toMatchObject({ pausedHere: true, kos: [{ url: slow, link: "online" }] });
+    expect(await call("session.begin", { session: "s1", task: "Compare the three quotes", requester: "Trips", minutes: 5 })).toMatchObject({ ok: false, error: { code: "paused_here" } });
+
+    const back = move({ id: "dev_test", address: await listening(slowDoor()) });
+    await until(() => false, 500);
+    await tell({ type: "unpair", id: "dev_test" });
+    expect(await back).toMatchObject({ ok: false, error: "Unpaired meanwhile." });
+    expect(unpaired.has("dev_test")).toBe(true);
+    const before = hellos.length;
+    await until(() => false, 2_500);
+    expect(await kos()).toEqual([]);
+    expect(hellos).toHaveLength(before);
   }, 60_000);
 
   it("holds over a reload and an update of the same folder, and not over a folder moved", async () => {

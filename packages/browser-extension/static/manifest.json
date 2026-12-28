@@ -14,6 +14,7 @@
     "tabGroups",
     "storage",
     "alarms",
+    "offscreen",
     "sidePanel",
     "scripting"
   ],
@@ -33,13 +34,16 @@
       "suggested_key": {
         "default": "Alt+Shift+K"
       },
-      "description": "Open the side panel"
+      "description": "Chat with KOS"
     },
     "talk": {
       "suggested_key": {
         "default": "Alt+Shift+Space"
       },
       "description": "Talk to KOS: press to start, press to send"
+    },
+    "stop": {
+      "description": "Stop KOS"
     }
   },
   "side_panel": {
