@@ -713,6 +713,8 @@ could have triggered.
 | Dec 27 | a redirect on the line and at pairing | M | KOS for Mac and for iPhone followed a 301, 302, 307 or 308 that answered the line's upgrade, to another host and from `wss` to plain `ws` too, and sent the next frame there; pairing followed one with the code in it. Measured on macOS, and older than this change. Whoever answered at a KOS's address could so move the line off its encryption; the far end still had to sign with the key kept at pairing before anything it said was acted on. | Closed. No redirect is followed, by the line, by pairing or by KOS for Chrome's own requests that carry anything: one is an address where KOS is not. Tested over a socket (`ConnectionTests`, `PairingClientTests`, `whoanswers.test.ts`). |
 | Dec 27 | Keychain items made before the app's | L | KOS for Mac finds its items by service and account, and never asks who made them. A program running as the owner could make one of those names before the app first does, readable by anything: a pairing with a KOS of its own, or rules with a grant and no pause, which the app would read as its own. Items the app made itself are closed to it. Read in the code, not tried. | Open. An item whose access list is not this app's alone should count as rules that do not read (no grant, paused) and as no pairing; or the items move to the data protection keychain, where an access group keeps other programs out, which needs a signed build with that entitlement. |
 | Dec 27 | the owner's rules missing | L | A Mac paired before its rules were kept in the Keychain came up paused at every start and said so only when something was refused. A stop between keeping the first pairing and its rules left a Mac the same way. | The pause stays: missing rules on a paired Mac may have been taken away. It is shown where the owner is, with End pause, which keeps the rules; they are kept before the first pairing is. Tested (`HiddenAppsTests`, `PausedHereTests`). |
+| Dec 27 | security audit, own browser | H | KOS reached its own browser by a port, which says nothing of who answers it. | A pipe to the process KOS started, never a port: nothing else can be at the other end, or drive that browser. With no Chrome here the browser is refused, with why, and nothing is asked. No running Chrome is adopted: one an older KOS left on the profile is closed and replaced, one somebody else runs there is left and named. Tested, and on a real Chrome. |
+| Dec 27 | security audit, the CLI | M | The `kos` command sent the dashboard token before it knew what answered for KOS. | The host proves itself first, by a key it makes as it takes its port; what cannot is sent nothing, and no redirect is followed. Tested. A KOS from before has no key, and is taken as it was until the first start after the update. |
 
 ## Connected accounts
 
@@ -904,7 +906,7 @@ in the review before the move:
   | The owner's terminals in the container | yes: no run gets one | 2 |
   | KOS's other files at the workspace's top (`mcp.json`, `profile.json`, `daemon.json`, `locks`, every dot-name but `.git`, `node_modules`), and any new name there | yes, writing | 2 |
   | A script an approved server names in the workspace | no, where a command may write it | |
-  | The network of any other command, KOS's port 4317 included | no: the port is left to its token | |
+  | The network of any other command, KOS's port 4317 included | no: KOS's port wants its token ([Ports KOS dials](#ports-kos-dials)) | |
   | `chmod`, `chown`, times and extended attributes of KOS's files (damage, not reading) | no | |
   | Named unix sockets (KOS listens on none), the names of files, other programs' arguments in `/proc` | no | |
   | `/dev/shm` between runs: one, a read-only line too, can leave files there for another | no | |
@@ -1115,6 +1117,27 @@ of #666:
   loopback one is read; a pairing link's address is replaced by it, the
   code still the proof. Its sessions start through KOS's approvals by
   default, since no one is at its screen to answer an ask there.
+
+## Ports KOS dials
+
+A port on this machine says nothing of who holds it, so these show who they
+are first, or are sent nothing worth having:
+
+- KOS's own Chrome, the checks' and the exports': a pipe each was started
+  with, and no port ([browser.md](browser.md)).
+- KOS itself, from the `kos` command: a key the host makes as it takes its
+  port, kept in `~/.kos/run` (`hostproof.ts`). The token follows only then.
+- KOS itself, from a paired device: KOS signs each connection
+  ([computer.md](computer.md)).
+- KOS itself, from its container's health check: asked without the token.
+- The Google sign-in's callback: the code is of no use without the verifier
+  the sign-in's own server holds.
+- An app KOS runs, through `/apps/`: asked without the owner's token, cookie
+  or key.
+
+A server the owner names by its address (an MCP server in `mcp.json`, a
+model's) is taken as named: on this machine, prefer one KOS starts itself
+(`command`).
 
 ## Remembered browsers
 

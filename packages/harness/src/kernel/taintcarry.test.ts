@@ -22,7 +22,7 @@ describe("a turn's taint, carried", () => {
 
   beforeEach(async () => {
     root = mkdtempSync(join(tmpdir(), "kos-taintcarry-"));
-    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference: quiet, chrome: { port: 1, exists: () => false } });
+    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference: quiet, chrome: { exists: () => false } });
     given = new Map();
     const k = kernel as unknown as { guardedTools: (o: { conversationId?: string; taint?: Taint }) => unknown };
     const real = k.guardedTools.bind(kernel);

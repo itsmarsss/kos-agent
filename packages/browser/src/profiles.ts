@@ -267,3 +267,16 @@ export function sweepProfiles(options: SweepOptions = {}): Promise<SweepResult> 
   }
   return running;
 }
+
+/**
+ * A profile freed of a Chrome an earlier KOS left on it: one orphaned there
+ * is stopped, as the sweep stops one, so its sign-ins are written first.
+ * One whose parent still runs is somebody's, and is named instead.
+ */
+export async function endLeftover(profile: string, processes: () => Promise<ProcessInfo[] | undefined> = processTable): Promise<void> {
+  const pid = lockPid(profile);
+  if (pid === undefined || !alive(pid)) return;
+  const holder = (await processes())?.find((p) => p.pid === pid && namesProfile(p.args, profile));
+  if (!holder || (await stopOrphan(profile, pid, processes))) return;
+  throw new Error(`another Chrome (pid ${pid}) is using KOS's browser profile; quit it, then try again`);
+}

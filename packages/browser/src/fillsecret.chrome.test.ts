@@ -234,7 +234,7 @@ document.getElementById('pw').addEventListener('input', (e) => { const v = e.tar
     crossBase = `http://localhost:${portOf(cross)}`;
     scratch = mkdtempSync(join(tmpdir(), "kos-fill-"));
     profile = join(scratch, "profile");
-    host = new ChromeHost({ port: 10_000 + Math.floor(Math.random() * 200), profileDir: profile, launch: () => ({ windowSize: { width: 1100, height: 900 } }) });
+    host = new ChromeHost({ profileDir: profile, launch: () => ({ windowSize: { width: 1100, height: 900 } }) });
     live = new BrowserLive({ config: () => DEFAULT_CONFIG, chrome: host });
     const id = await live.tabFor("fill");
     tab = { page: await live.page(id), capture: (w) => live.capture(id, w) };
@@ -245,7 +245,6 @@ document.getElementById('pw').addEventListener('input', (e) => { const v = e.tar
   afterAll(async () => {
     try {
       await live?.shutdown();
-      await host?.waitGone();
     } finally {
       await host?.stop();
       for (const s of [site, pay, cross]) {

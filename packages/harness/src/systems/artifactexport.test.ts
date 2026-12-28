@@ -28,7 +28,7 @@ describe("an export whose Chrome does not come", () => {
     });
 
   it("says to try again when the Chrome started too slowly to answer, not a server error", async () => {
-    const err = await failing("Chrome did not answer on its port in time").export("brief", "pdf").catch((e: unknown) => e);
+    const err = await failing("Chrome did not answer in time").export("brief", "pdf").catch((e: unknown) => e);
     expect(err).toBeInstanceOf(ExportRefusal);
     expect(err).not.toBeInstanceOf(ExportUnavailable);
     expect((err as Error).message).toBe("KOS's Chrome did not start in time, so there is nothing to export; try again");

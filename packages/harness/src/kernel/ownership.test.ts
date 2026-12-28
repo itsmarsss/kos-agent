@@ -34,7 +34,7 @@ describe("who a turn is, by where it came from", () => {
 
   beforeEach(async () => {
     root = mkdtempSync(join(tmpdir(), "kos-owner-"));
-    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference: stub, chrome: { port: 1, exists: () => false } });
+    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference: stub, chrome: { exists: () => false } });
     seen = new Map();
     const k = kernel as unknown as { guardedTools: (o: { conversationId?: string; attended?: boolean; owner?: boolean }) => unknown };
     const real = k.guardedTools.bind(kernel);
@@ -199,7 +199,7 @@ describe("a blob's artifact, from a chat at the root", () => {
           : { content: [{ type: "text", text: "ok" }], stopReason: "end_turn", usage: { inputTokens: 0, outputTokens: 0 }, model: "stub" };
       },
     };
-    const kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference, chrome: { port: 1, exists: () => false } });
+    const kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference, chrome: { exists: () => false } });
     kernels.push(kernel);
     return kernel;
   };
@@ -267,7 +267,7 @@ describe("a blob's artifact, from a chat at the root", () => {
         return { content: [{ type: "text", text: "ok" }], stopReason: "end_turn", usage: { inputTokens: 0, outputTokens: 0 }, model: "stub" };
       },
     };
-    const kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference, chrome: { port: 1, exists: () => false } });
+    const kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference, chrome: { exists: () => false } });
     kernels.push(kernel);
     blobArtifact(kernel);
     rootChat = kernel.conversations.create({ userId: kernel.profile.ownerId, title: "Mine" }).id;
@@ -310,7 +310,7 @@ describe("where a schedule's button may send its press", () => {
         return { content: [{ type: "text", text: "ok" }], stopReason: "end_turn", usage: { inputTokens: 0, outputTokens: 0 }, model: "stub" };
       },
     };
-    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference, chrome: { port: 1, exists: () => false } });
+    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference, chrome: { exists: () => false } });
   });
 
   afterEach(() => {

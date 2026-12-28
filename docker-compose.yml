@@ -91,7 +91,8 @@ services:
         - CMD
         - node
         - -e
-        - "fetch('http://127.0.0.1:4317/api/health',{headers:{authorization:'Bearer '+(process.env.KOS_DASHBOARD_TOKEN||'')}}).then((r)=>process.exit(r.ok?0:1),()=>process.exit(1))"
+        # Without the token: 401 is KOS up and asking for it, 503 is KOS still starting.
+        - "fetch('http://127.0.0.1:4317/api/health',{redirect:'error'}).then((r)=>process.exit(r.ok||r.status===401?0:1),()=>process.exit(1))"
       interval: 30s
       timeout: 10s
       start_period: 120s

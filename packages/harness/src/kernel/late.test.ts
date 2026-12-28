@@ -24,7 +24,7 @@ describe("a message sent while KOS was away", () => {
         return { content: [{ type: "text", text: "ok" }], stopReason: "end_turn", usage: { inputTokens: 0, outputTokens: 0 }, model: "stub" };
       },
     };
-    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference, chrome: { port: 1, exists: () => false } });
+    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference, chrome: { exists: () => false } });
     chat = kernel.conversations.create({ userId: kernel.profile.ownerId, title: "Garden" }).id;
     notes = [];
     kernel.progress.subscribe((e) => {

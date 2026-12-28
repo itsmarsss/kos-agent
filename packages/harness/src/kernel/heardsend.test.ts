@@ -25,7 +25,7 @@ describe("words heard by the dashboard's microphone", () => {
     script = [];
     asked = [];
     const inference: Inference = { generate: async (_task, req) => (asked.push(JSON.stringify(req)), script.shift() ?? said([{ type: "text", text: "ok" }])) };
-    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference, chrome: { port: 1, exists: () => false } });
+    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference, chrome: { exists: () => false } });
     chat = kernel.conversations.create({ userId: kernel.profile.ownerId, title: "Mine" }).id;
   });
 

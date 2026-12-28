@@ -34,7 +34,7 @@ describe("room talk beside a message", () => {
         return said("ok");
       },
     };
-    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference, chrome: { port: 1, exists: () => false } });
+    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference, chrome: { exists: () => false } });
     mkdirSync(join(root, "notes"), { recursive: true });
     writeFileSync(join(root, "notes/theirs.md"), "GUEST-PICK");
   });
