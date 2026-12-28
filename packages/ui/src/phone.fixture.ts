@@ -70,6 +70,9 @@ export const page = chromePage({
 });
 const { raw } = page;
 
+/** Every page of the dashboard, by its address. */
+export const PAGES = ["/chats/primary%3Aowner", "/chats", "/projects", "/project/bakery", "/settings", "/settings/general", "/settings/memory", "/settings/security", "/settings/models", "/files", "/memory", "/runs", "/schedule", "/builds", "/inbox", "/artifacts", "/blobs", "/blobs/recap", "/home", "/calendar", "/usage", "/secrets"];
+
 /** The dashboard opened anew at a route. */
 export const go = (route: string, query = ""): Promise<unknown> => raw("Page.navigate", { url: `${page.base()}/?n=${Math.random()}${query}#${route}` });
 

@@ -878,7 +878,7 @@ export function App(): React.ReactElement {
       <main className="ops" tabIndex={-1} data-focus-home aria-label={pageName(route, named)}>
         <HostBanner reach={reach} />
         <Announcer />
-        <ToastHost avoid=".composer-box" under=".phonebar, .page-bar, .chat-head, .page-tabs, .list-filter-bar, .list-bulk, .pane-head" home=".composer-box textarea, main" />
+        <ToastHost avoid=".composer-box" home=".composer-box textarea, main" />
         {/* Keyed on what it shows, and still keyed on it while it shuts, so
             the drawer leaves with what it held rather than vanishing. */}
           <Inspector

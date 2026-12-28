@@ -1245,7 +1245,8 @@ p.list-loading { padding: 4px 0; }
 .kos-toast-close.icon-btn--bare:hover:not(:disabled) { background: var(--panel-2); }
 @media (max-width: 40rem) {
   .kos-toasts {
-    top: calc(max(var(--toast-top, 0px), env(safe-area-inset-top, 0px)) + 0.5rem);
+    --toast-at: calc(max(var(--toast-top, 0px), env(safe-area-inset-top, 0px)) + 0.5rem);
+    top: var(--toast-at);
     bottom: auto;
     left: 0.5rem;
     right: 0.5rem;

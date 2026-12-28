@@ -121,7 +121,7 @@ export function NotFound({ what, name, back }: { what: string; name: string; bac
  */
 export function PaneHead({ mark, title, sub, pill, tools, desc, onClose, children }: { mark: ReactNode; title: string; sub?: ReactNode; pill?: ReactNode; tools?: ReactNode; desc?: ReactNode; onClose?: () => void; children?: ReactNode }): ReactElement {
   return (
-    <header className="pane-head">
+    <header className="pane-head" data-heads="">
       <div className="pane-head-top">
         <span className="pane-head-mark">{mark}</span>
         <div className="pane-head-titles">

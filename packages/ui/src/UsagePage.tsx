@@ -108,7 +108,7 @@ export function UsagePage({ ratesOpen, onRates }: { ratesOpen: boolean; onRates:
 
   return (
     <ListLayout className="usage-page" bar={bar} mode={mode} pane={ratesOpen && shown && <RatesPane models={models} kept={shown.rates} at={at} onSaved={reread} onClose={() => onRates(false)} />}>
-      {mode === "page" && <div className="list-filter-bar usage-range-row">{range}</div>}
+      {mode === "page" && <div className="list-filter-bar usage-range-row" data-heads="">{range}</div>}
       {load.state === "loading" && (
         <div className="usage-loading" aria-busy="true" aria-label="Usage">
           <Skeleton width="60%" height={28} />

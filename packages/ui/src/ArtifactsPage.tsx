@@ -408,7 +408,7 @@ export function ArtifactsPage({
         </div>
       )}
       {((source && source.length > 0) || !inTrash) && (
-        <div className="artifacts-bar" role="toolbar" aria-label="Filters">
+        <div className="artifacts-bar" data-heads="" role="toolbar" aria-label="Filters">
           {source && source.length > 0 && <Chips options={kinds} selected={kind} onChoose={setKind} label="Kind" small scroll />}
           <div className="artifacts-bar-end">
             {owners.length > 2 && <Select className="artifacts-select" value={project} options={owners} onChange={setProject} label="Owner" />}

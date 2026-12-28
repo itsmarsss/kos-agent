@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { CHROME, pause } from "./chromepage.js";
-import { go, page, startPhone } from "./phone.fixture.js";
+import { go, page, PAGES, startPhone } from "./phone.fixture.js";
 
 /**
  * Where a toast lies on a phone, in a real Chrome on the dashboard's own
@@ -15,25 +15,35 @@ import { go, page, startPhone } from "./phone.fixture.js";
  */
 
 const { raw, value, pass, until } = page;
-const HEADS = ".phonebar, .page-bar, .chat-head, .page-tabs, .list-filter-bar, .list-bulk";
 const CHAT = "/chats/primary%3Aowner";
 const CONFIGURE = `(async () => { document.querySelector(".chat-head .hold-more")?.click(); await window.__pass(300); [...document.querySelectorAll(".kos-menu-row")].find((e) => e.textContent.includes("Configure"))?.click(); })()`;
 
+/** Where a page's own content begins: its first row, card, message, section or heading. */
+const CONTENT = "[data-row-id], [data-row-main], .list-rows, article, section, h2, .group-head, .turn, .settings-card, .chats-streams, .tile";
+
 interface Lies {
   top: number;
-  /** The foot of the lowest row it stands under. */
+  /** The foot of what heads the page. */
   heads: number;
-  /** What heads the page or is pressed there, that a finger cannot reach for the toast. */
+  /** What is pressed or typed in above the page's content, or in what heads it, that a finger cannot reach for the toast. */
   covered: string[];
 }
 const LIES = `(() => {
   const stack = document.querySelector(".kos-toasts"), box = stack.querySelector(".kos-toast").getBoundingClientRect();
-  const rows = [...document.querySelectorAll(${JSON.stringify(HEADS)})].filter((e) => getComputedStyle(e).visibility !== "hidden" && e.getBoundingClientRect().height && e.getBoundingClientRect().top < box.bottom);
-  const covered = rows.flatMap((row) => [...row.querySelectorAll("button, a[href], input")]).filter((e) => {
-    const r = e.getBoundingClientRect(), y = r.top + r.height / 2;
-    return r.width && y > 0 && stack.contains(document.elementFromPoint(Math.min(innerWidth - 1, r.left + r.width / 2), y));
-  }).map((e) => e.getAttribute("aria-label") || e.textContent);
-  return { top: Math.round(box.top), heads: Math.round(Math.max(...rows.map((e) => e.getBoundingClientRect().bottom))), covered };
+  const seen = (e) => { const r = e.getBoundingClientRect(); return r.height > 0 && r.right > 0 && r.left < innerWidth && getComputedStyle(e).visibility !== "hidden"; };
+  const content = [...document.querySelectorAll(${JSON.stringify(CONTENT)})].filter((e) => seen(e) && e.checkVisibility() && !e.closest(".kos-toasts, [data-heads]") && !e.querySelector("[data-heads]"));
+  const covered = [...document.querySelectorAll("button, a[href], input, select, textarea, [role=button], [role=tab], [role=switch]")].filter((e) => {
+    if (stack.contains(e) || !seen(e) || content.some((c) => c.contains(e) || c.compareDocumentPosition(e) & Node.DOCUMENT_POSITION_FOLLOWING)) return false;
+    // What is over it with no toast there.
+    const r = e.getBoundingClientRect(), x = Math.min(innerWidth - 1, r.left + r.width / 2), y = r.top + r.height / 2;
+    if (y < 0 || !stack.contains(document.elementFromPoint(x, y))) return false;
+    stack.style.visibility = "hidden";
+    const under = document.elementFromPoint(x, y);
+    stack.style.visibility = "";
+    return e.contains(under) || under?.contains(e);
+  }).map((e) => e.getAttribute("aria-label") || e.textContent || e.tagName);
+  const heads = [...document.querySelectorAll("[data-heads]")].filter((e) => seen(e) && e.getBoundingClientRect().top < box.top).map((e) => e.getBoundingClientRect().bottom);
+  return { top: Math.round(box.top), heads: Math.round(Math.max(...heads)), covered };
 })()`;
 
 /** Files, with one of them chosen: its Move and Trash stand under the head. */
@@ -42,7 +52,7 @@ const CHOSEN = `(async () => { document.querySelector('.page-bar [aria-label="Mo
 /** Opens a page, does `press` on it and raises a toast with an Undo. */
 async function raise(route: string, press?: string): Promise<void> {
   await go(route);
-  await until(`!!document.querySelector("#root > *") && !!window.toast && !!document.querySelector(${JSON.stringify(HEADS)})`);
+  await until(`!!document.querySelector("#root > *") && !!window.toast && !!document.querySelector("[data-heads]")`);
   await pass(900);
   if (press) await value(press);
   await pass(600);
@@ -71,11 +81,11 @@ describe.skipIf(!CHROME)("a toast on a phone, in a real Chrome", () => {
   for (const width of [375, 390])
     it(`lies 8 under what heads every page and on none of it, at ${width}`, async () => {
       await raw("Emulation.setDeviceMetricsOverride", { width, height: 844, deviceScaleFactor: 2, mobile: true });
-      for (const route of [CHAT, "/chats", "/projects", "/project/bakery", "/settings", "/files", "/files/projects%2Fbakery", "/memory", "/runs", "/inbox", "/artifacts", "/blobs", "/blobs/recap", "/home", "/calendar", "/usage", "/secrets"]) {
+      for (const route of PAGES) {
         await raise(route);
         const lies = await value<Lies>(LIES);
-        expect(lies, route).toEqual({ top: lies.heads + 8, heads: lies.heads, covered: [] });
-        if ([CHAT, "/inbox", "/projects"].includes(route)) await shoot(`${route.split("/")[1]}-${width}`);
+        expect.soft(lies, route).toEqual({ top: lies.heads + 8, heads: lies.heads, covered: [] });
+        if ([CHAT, "/inbox", "/projects", "/artifacts"].includes(route)) await shoot(`${route.split("/")[1]}-${width}`);
       }
     }, 120_000);
 
@@ -85,6 +95,29 @@ describe.skipIf(!CHROME)("a toast on a phone, in a real Chrome", () => {
     const lies = await value<Lies>(LIES);
     expect(lies).toEqual({ top: lies.heads + 8, heads: lies.heads, covered: [] });
     await shoot("chosen-390");
+  });
+
+  it("covers no control of either trash", async () => {
+    for (const [route, press] of [["/files", `[...document.querySelectorAll(".finder a, .finder button")].find((e) => e.textContent.includes("Trash"))?.click()`], ["/artifacts", `document.querySelector(".artifacts-trash")?.click()`]] as const) {
+      await raise(route, press);
+      const lies = await value<Lies>(LIES);
+      expect.soft(lies, `${route}, its trash`).toEqual({ top: lies.heads + 8, heads: lies.heads, covered: [] });
+    }
+  });
+
+  it("stays under the head as a row from further down goes by it", async () => {
+    await raise("/projects");
+    await value(`(() => {
+      const row = Object.assign(document.createElement("div"), { textContent: "A filter of its own" });
+      row.dataset.heads = "";
+      row.style.cssText = "position: absolute; top: 500px; left: 0; height: 40px; width: 100%";
+      document.body.append(row);
+      document.body.style.minHeight = "3000px";
+      scrollTo(0, 440);
+      return true;
+    })()`);
+    await pass(100);
+    expect(await value(`Math.round(document.querySelector(".kos-toast").getBoundingClientRect().top)`)).toBe(56);
   });
 
   it("follows a head that grows, as large text makes it", async () => {

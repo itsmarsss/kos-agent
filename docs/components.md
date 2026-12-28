@@ -244,7 +244,9 @@ the panel with a strong hairline and the floating shadow, in both themes.
 
 On a phone a toast lies across the top, 8 under what heads the page: its
 bar, whatever height that has, and the row of controls under it (tabs, a
-filter, the bar of what is chosen), so it covers none of them. Over a sheet
+filter, the bar of what is chosen), so it covers none of them. Each is
+marked `data-heads`: the kit's own are, and a page's own row there marks
+itself. Over a sheet
 it is on the strip of page above that, and under the head again as the sheet
 starts to go.
 

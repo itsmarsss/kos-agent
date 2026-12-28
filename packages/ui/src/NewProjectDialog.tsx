@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactElement } from "react";
+import { useLayoutEffect, useRef, useState, type ReactElement } from "react";
 
 import { checkName, errorWords, kindWord, NAME_MAX } from "@kos/shared";
 import { Field, SheetFoot, toast } from "@kos/kit";
@@ -24,6 +24,8 @@ import { isCoarse } from "./touch.js";
 /** The kinds a project usually is; anything else can be typed. */
 const KINDS = ["project", "tracker", "notes", "budget", "app", "research"];
 
+const EMPTY = { name: "", kind: "project", other: "" };
+
 const FORM_ID = "new-project-form";
 
 export interface NewProjectDialogProps {
@@ -35,16 +37,26 @@ export interface NewProjectDialogProps {
 }
 
 export function NewProjectDialog({ open, onClose, onCreate, taken = [] }: NewProjectDialogProps): ReactElement {
-  const [draft, setDraft] = useState({ name: "", kind: "project", other: "" });
+  const [draft, setDraft] = useState(EMPTY);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // What the server said about the name, until the name changes.
   const [refused, setRefused] = useState<string | null>(null);
   // An empty name is said only once Create was tried: a fresh form is not an error.
   const [tried, setTried] = useState(false);
-  /** How often it was shut, or left with its page. */
-  const shuts = useRef(0);
-  useEffect(() => (open ? () => void shuts.current++ : undefined), [open]);
+  /** Which opening this is: a project made late is not this one's. And whether the last one was shut with its project still being made, which this one then does not go on with. */
+  const opening = useRef(0);
+  const sent = useRef(false);
+  useLayoutEffect(() => {
+    if (!open) return;
+    if (sent.current) {
+      sent.current = false;
+      setDraft(EMPTY);
+      setCreating(false);
+      setTried(false);
+    }
+    return () => void opening.current++;
+  }, [open]);
   const check = checkName(draft.name, { noun: "project", taken });
   const nameError = refused ?? (check && (check.problem !== "empty" || tried) ? check.message : null);
   const create = (): void => {
@@ -54,25 +66,31 @@ export function NewProjectDialog({ open, onClose, onCreate, taken = [] }: NewPro
     if (check || creating) return;
     setCreating(true);
     setError(null);
-    const then = shuts.current;
+    const mine = opening.current;
+    sent.current = true;
+    const answered = (): void => {
+      sent.current = false;
+      setCreating(false);
+    };
     void onCreate({ name, type })
       .then((made) => {
-        setDraft({ name: "", kind: "project", other: "" });
-        setTried(false);
         const href = hrefFor({ name: "project", slug: made.slug });
-        if (shuts.current !== then) return void toast.success(`Made ${made.name}`, { link: { label: "Open", href } });
+        if (opening.current !== mine) return void toast.success(`Made ${made.name}`, { link: { label: "Open", href } });
+        answered();
+        setDraft(EMPTY);
+        setTried(false);
         toast.success(`Made ${made.name}`);
         onClose();
         // The form's own entry goes first: a step back off it that landed after the project would leave the project.
         offOwnLayer(() => (window.location.hash = href));
       })
       .catch((err: unknown) => {
-        if (shuts.current !== then) return void toast.error(`Could not make “${name}”`, { description: errorWords(err instanceof Error ? err.message : String(err)) });
+        if (opening.current !== mine) return void toast.error(`Could not make “${name}”`, { description: errorWords(err instanceof Error ? err.message : String(err)) });
+        answered();
         const onName = fieldErrorOf(err, "name");
         if (onName) setRefused(onName);
         else setError(err instanceof Error ? err.message : String(err));
-      })
-      .finally(() => setCreating(false));
+      });
   };
   return (
     <Drawer

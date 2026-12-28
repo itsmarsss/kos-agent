@@ -174,6 +174,7 @@ export function PageBar(props: PageBarProps): ReactElement {
         if (typeof props.ref === "function") props.ref(el);
         else if (props.ref) (props.ref as { current: HTMLElement | null }).current = el;
       }}
+      data-heads=""
       className={["page-bar", stuck && "is-stuck", searching && "is-searching", props.className].filter(Boolean).join(" ")}
       data-narrow={narrow || undefined}
     >

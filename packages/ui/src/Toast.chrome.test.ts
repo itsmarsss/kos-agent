@@ -50,7 +50,7 @@ function Closing() {
 const SHEETS = {
   none: () => null,
   chat: () => h(Fragment, null,
-    h("header", { className: "phonebar" }, h("span", { className: "brand" }, "KOS")),
+    h("header", { className: "phonebar", "data-heads": "" }, h("span", { className: "brand" }, "KOS")),
     h("div", { className: "composer-box", style: { position: "fixed", left: innerWidth > 860 ? "18rem" : "0.75rem", right: "0.75rem", bottom: "0.75rem", height: "7rem" } },
       h("textarea", { className: "input", "aria-label": "Message" }),
       h("button", { type: "button", className: "btn btn--primary" }, "Send"))),
@@ -81,7 +81,7 @@ const mount = (sheet) => {
   root?.unmount();
   clearToasts();
   root = createRoot(document.getElementById("root"));
-  root.render(h(LazyMotion, { features: domMax, strict: true }, h(MotionConfig, { reducedMotion: "always" }, h(ToastHost, { avoid: ".composer-box", under: ".phonebar" }), SHEETS[sheet]())));
+  root.render(h(LazyMotion, { features: domMax, strict: true }, h(MotionConfig, { reducedMotion: "always" }, h(ToastHost, { avoid: ".composer-box" }), SHEETS[sheet]())));
 };
 window.show = (sheet) => {
   mount(sheet);

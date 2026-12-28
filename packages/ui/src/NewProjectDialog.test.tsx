@@ -71,6 +71,9 @@ describe("New project", () => {
         return (
           <>
             <NewProjectDialog open={open} onClose={() => setOpen(false)} onCreate={onCreate} />
+            <button type="button" onClick={() => setOpen(true)}>
+              Again
+            </button>
             <ToastHost />
           </>
         );
@@ -96,6 +99,20 @@ describe("New project", () => {
       shut();
       failed();
       expect(await screen.findByText("Could not make “Garden”", { selector: ".kos-toast-title" })).toBeTruthy();
+    });
+
+    it("is a fresh form when opened again, and one made late takes nothing typed in it", async () => {
+      const { made, shut } = making();
+      shut();
+      fireEvent.click(screen.getByRole("button", { name: "Again" }));
+      const name = (await screen.findAllByPlaceholderText<HTMLInputElement>("Reading log")).at(-1)!;
+      expect(name.value).toBe("");
+      fireEvent.change(name, { target: { value: "Taxes" } });
+      const create = screen.getByRole<HTMLButtonElement>("button", { name: "Create" });
+      expect(create.disabled).toBe(false);
+      made();
+      expect(await screen.findByText("Made Garden", { selector: ".kos-toast-title" })).toBeTruthy();
+      expect([name.value, create.disabled, window.location.hash]).toEqual(["Taxes", false, "#/chats/primary%3Aowner"]);
     });
 
     it("opens the project when it was not shut", async () => {

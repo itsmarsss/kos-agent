@@ -294,6 +294,9 @@ const MARK: Record<ToastVariant, () => ReactElement> = {
   ),
 };
 
+/** Where toasts lie across the top rather than in a corner: kit.css's own width. */
+const PHONE = "(max-width: 40rem)";
+
 /** Past this far sideways, or this fast, a swipe puts a toast away. */
 const SWIPE_PX = 64;
 const SWIPE_SPEED = 500;
@@ -326,7 +329,7 @@ function Card({ e }: { e: ToastEntry }): ReactElement {
   useEffect(() => lost, []);
   const Mark = MARK[e.variant];
   // Across a phone's top it slides the little way it stands under the head, as KOS for iPhone's does; in a corner it grows.
-  const away = globalThis.matchMedia?.("(max-width: 40rem)").matches ? { y: -8 } : { scale: 0.96 };
+  const away = globalThis.matchMedia?.(PHONE).matches ? { y: -8 } : { scale: 0.96 };
   const settle = (work?: () => void): void => {
     work?.();
     close(e.id, !work);
@@ -390,17 +393,37 @@ function Card({ e }: { e: ToastEntry }): ReactElement {
 /** The widest gap between a phone's head and a row of controls that belongs to it. */
 const ROW_GAP_PX = 16;
 
+/** The foot of what heads the page: each row marked `data-heads` in sight, by where it stands with the page at its top, so one from further down is no part of it as it scrolls by. */
+function headsFoot(): number {
+  const rows = [...document.querySelectorAll("[data-heads]")].flatMap((el) => {
+    const { position, visibility } = getComputedStyle(el);
+    const r = el.getBoundingClientRect();
+    if (visibility === "hidden" || !r.height || r.right <= 0 || r.left >= innerWidth) return [];
+    const by = position === "sticky" || position === "fixed" ? 0 : scrollY;
+    return [{ top: r.top + by, bottom: r.bottom + by, foot: r.bottom }];
+  });
+  let end = 0;
+  let foot = 0;
+  for (const r of rows.sort((a, b) => a.top - b.top)) {
+    if (r.top > end + ROW_GAP_PX) break;
+    end = Math.max(end, r.bottom);
+    foot = Math.max(foot, r.foot);
+  }
+  return foot;
+}
+
 /**
  * The one place toasts are drawn, mounted once by each app: bottom right at
  * a desk, lifted clear of anything matching `avoid` (the composer); full
- * width on a phone, 8 under what heads the page: whatever of `under` stands
- * at its top, one row after the other (kit.css). Newest nearest the corner,
+ * width on a phone, 8 under what heads the page: whatever stands at
+ * its top, one row after the other, marked `data-heads` as the kit's own are
+ * (kit.css). Newest nearest the corner,
  * and first in the tab order. F8 takes the focus to the newest and, pressed
  * again, back where it came from, or to the first of `home` that is there
  * when that is gone; Escape puts the focused one away. Heard through the one
  * announcer, an error at once.
  */
-export function ToastHost({ avoid, under, home = "main" }: { avoid?: string; under?: string; home?: string }): ReactElement {
+export function ToastHost({ avoid, home = "main" }: { avoid?: string; home?: string }): ReactElement {
   const list = useSyncExternalStore(subscribe, snapshot, snapshot);
   const shown = list.slice(0, TOAST_MOST);
   const region = useRef<HTMLElement>(null);
@@ -436,19 +459,28 @@ export function ToastHost({ avoid, under, home = "main" }: { avoid?: string; und
   // Under what heads the page: its head, whatever height that has, then each row of controls that follows it.
   useLayoutEffect(() => {
     const box = region.current;
-    if (!under || !any || !box) return;
+    const phone = globalThis.matchMedia?.(PHONE);
+    if (!any || !box || !phone) return;
     let frame = 0;
     let top = -1;
     const look = (): void => {
-      const rows = [...document.querySelectorAll(under)].filter((el) => getComputedStyle(el).visibility !== "hidden").map((el) => el.getBoundingClientRect()).filter((r) => r.width && r.height && r.bottom > 0);
-      let foot = 0;
-      for (const r of rows.sort((a, b) => a.top - b.top)) if (r.top <= foot + ROW_GAP_PX) foot = Math.max(foot, r.bottom);
-      if (foot !== top) box.style.setProperty("--toast-top", `${(top = foot)}px`);
-      frame = requestAnimationFrame(look);
+      if (phone.matches) {
+        const foot = headsFoot();
+        if (foot !== top) box.style.setProperty("--toast-top", `${(top = foot)}px`);
+        frame = requestAnimationFrame(look);
+      }
+    };
+    const change = (): void => {
+      cancelAnimationFrame(frame);
+      look();
     };
     look();
-    return () => cancelAnimationFrame(frame);
-  }, [under, any]);
+    phone.addEventListener("change", change);
+    return () => {
+      phone.removeEventListener("change", change);
+      cancelAnimationFrame(frame);
+    };
+  }, [any]);
 
   // Clear of the composer: while toasts show, the stack sits above any `avoid` box under its corner.
   useEffect(() => {

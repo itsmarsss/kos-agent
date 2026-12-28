@@ -2200,7 +2200,7 @@ export function ChatsPage({
          and nothing from outside it. Back is the way out. */
       <aside className="chats-list chats-list--project" aria-label="Chats in this project" onKeyDown={railRowKeys} {...heldChat.area}>
         {live && heldChat.menu}
-        <div className="chats-list-head">
+        <div className="chats-list-head" data-heads="">
           <SearchField className="chats-find" noun="chats" value={query} onChange={setQuery} onKeyDown={railSearchKeys} />
         </div>
         <div className="chats-pinned">
@@ -2266,7 +2266,7 @@ export function ChatsPage({
         {live && heldChat.menu}
         {/* On a phone the list is the page, under any chat opened over it: it has the page's bar, and the menu in it; the sheet's copy has neither. */}
         {narrow && !inSheet && <PageBar className="chats-rail-bar" title="Chats" />}
-        <div className="chats-list-head chats-list-head--root">
+        <div className="chats-list-head chats-list-head--root" data-heads="">
           <SearchField className="chats-find" noun={showArchived ? "archived chats" : "chats"} value={query} onChange={setQuery} onKeyDown={railSearchKeys} />
           {/* New chat opens the landing, where you choose a chat, a project,
               or hand it to KOS, rather than dropping into an empty thread.
