@@ -210,7 +210,7 @@ export function SkillsAdd({ onInstalled }: { onInstalled: () => void }): ReactEl
             >
               <input
                 className="kos-input"
-                placeholder="owner/repo or owner/repo/path"
+                placeholder="owner/repo or …/folder"
                 value={other}
                 autoFocus={!isCoarse()}
                 onChange={(e) => setOther(e.target.value)}

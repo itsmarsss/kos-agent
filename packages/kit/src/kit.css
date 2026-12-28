@@ -1302,6 +1302,8 @@ p.list-loading { padding: 4px 0; }
 .setting-ctl .chips button { height: var(--control-h-sm, 1.875rem); box-sizing: border-box; padding: 0 0.65rem; }
 .setting-ctl .sel-button { min-width: 11rem; justify-content: space-between; }
 .setting-ctl .kos-input { width: 13rem; }
+/* A line of text may be an address, and shows as one. */
+.setting-row--wide > .setting-ctl > .kos-input:not(.setting-num) { width: 18rem; }
 .setting-ctl .kos-input.setting-num { width: 5.5rem; text-align: right; font-variant-numeric: tabular-nums; }
 .setting-numbox { display: contents; }
 /* The door to how a setting or a group works, beside its name at every width: a small mark in a finger's box. Explanation is drawn nowhere else. */
@@ -1350,9 +1352,8 @@ p.list-loading { padding: 4px 0; }
 .setting-skel { display: flex; align-items: center; flex: 1; min-width: 0; }
 .setting-skel-line { height: 0.7em; border-radius: var(--r-xs); }
 
-@media (max-width: 52rem) {
-  .setting-row { padding: 0.65rem var(--card-pad-x, 0.9rem); min-height: var(--tap, 44px); }
-  .settings-card-head, .settings-card-note, .settings-card-foot, .settings-card-body { padding-inline: var(--card-pad-x, 0.9rem); }
+/* Wider than a phone's, as the list of tabs takes its part of the window. */
+@media (max-width: 64rem) {
   /* A wide control goes under its words, the whole width; a switch stays at the right. */
   .setting-row--wide { grid-template-columns: minmax(0, 1fr); row-gap: 0.5rem; }
   .setting-row--wide.setting-row--item { grid-template-columns: auto minmax(0, 1fr); }
@@ -1360,6 +1361,10 @@ p.list-loading { padding: 4px 0; }
   .setting-row--wide > .setting-ctl { justify-content: flex-start; }
   .setting-row--wide > .setting-ctl :is(.sel, .sel-button, .kos-input:not(.setting-num)) { flex: 1 1 100%; width: 100%; min-width: 0; max-width: none; }
   .setting-row--wide > .setting-ctl .setting-value { flex: 1 1 auto; max-width: none; }
+}
+@media (max-width: 52rem) {
+  .setting-row { padding: 0.65rem var(--card-pad-x, 0.9rem); min-height: var(--tap, 44px); }
+  .settings-card-head, .settings-card-note, .settings-card-foot, .settings-card-body { padding-inline: var(--card-pad-x, 0.9rem); }
   .setting-ctl :is(.sel-button, .kos-input, .btn) { height: 2.5rem; }
   .setting-ctl .chips button { height: 2.5rem; }
   /* One fact a line: the label at the left, the value and its detail at the right. */

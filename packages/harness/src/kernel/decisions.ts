@@ -183,6 +183,8 @@ export interface DecisionsDeps {
     /** Runs a call's work in its turn, where its tool's calls take turns; see ToolRisk.turn. */
     inTurn?: <T>(tool: string, input: Record<string, unknown>, work: () => Promise<T>) => Promise<T | ToolExecution>;
     has?: (tool: string) => boolean;
+    /** What a call of a tool the owner turned off is told; nothing for any other. */
+    off?: (tool: string) => string | undefined;
     /** Why the tool refuses this call now, judged inside the asking turn's stores; see ToolRisk.refuse. */
     refusal?: (tool: string, input: Record<string, unknown>) => Promise<string | undefined>;
     /** What the audit keeps of a call that ran; see ToolRisk.audited. All of it when absent. */
@@ -354,14 +356,16 @@ export class Decisions {
     return { ok: false, lapsed: true, message: `#${action.id} lapsed: nobody decided in time, so nothing was done. Ask KOS again if it is still wanted.` };
   }
 
-  /** An ask whose tool its server changed since: the yes would be to another, so it lapses. */
+  /** An ask whose tool the owner turned off, or its server changed since: the yes would be to none, or to another, so it lapses. */
   private changedNow(action: PendingAction): DecisionResult | undefined {
     const d = this.deps;
-    if (!d.registry.changedSince?.(action.tool, action.toolIs)) return undefined;
+    const off = d.registry.off?.(action.tool) !== undefined;
+    if (!off && !d.registry.changedSince?.(action.tool, action.toolIs)) return undefined;
     const awaited = d.approvals.isAwaited(action.id);
-    const lapsed = d.approvals.lapse(action.id, "changed");
+    const lapsed = d.approvals.lapse(action.id, off ? "off" : "changed");
     if (lapsed) d.onLapsed?.(lapsed, awaited);
-    return { ok: false, lapsed: true, message: `#${action.id} lapsed: ${toolWords(action.tool)} changed on its server since it asked, so nothing was done. Ask KOS again if it is still wanted.` };
+    const why = off ? "is off in its server's settings" : "changed on its server since it asked";
+    return { ok: false, lapsed: true, message: `#${action.id} lapsed: ${toolWords(action.tool)} ${why}, so nothing was done.${off ? "" : " Ask KOS again if it is still wanted."}` };
   }
 
   private stillWaiting(ids: number[]): string {

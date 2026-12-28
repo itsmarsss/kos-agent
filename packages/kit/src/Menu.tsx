@@ -127,7 +127,8 @@ export function menuPlace(box: { width: number; height: number }, anchor: DOMRec
  *
  * Its keys: the focus goes to the first row as it opens, the arrows, Home and
  * End walk the rows, Escape shuts it and gives the focus back to what opened
- * it, Tab shuts it and goes on. A press away, a scroll or a resize shuts it.
+ * it, Tab shuts it and goes on. A press away, a scroll that moves what it
+ * hangs by (any, at a point) or a resize shuts it.
  * Taller than the window, it is as tall as the window and scrolls (`MenuMore`).
  */
 export function Menu({ open, onClose, label, anchor, clear, at, side = "below", align = "end", head, items = [], children, className }: MenuProps): ReactElement {
@@ -182,7 +183,7 @@ function MenuBox({ onClose, label, anchor, clear, at, side, align, head, items, 
       stop();
     };
   }, []);
-  useDismiss(true, onClose, { inside: [box, ...(anchor ? [anchor] : [])], escape: false });
+  useDismiss(true, onClose, { inside: [box, ...(anchor ? [anchor] : [])], by: anchor, escape: false });
   // Measured and placed before the first paint, then the focus goes in.
   useLayoutEffect(() => {
     const el = box.current;

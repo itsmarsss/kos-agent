@@ -11,7 +11,7 @@ import { hrefFor } from "../routes.js";
 import { Select } from "../Select.js";
 import { INNER, type InnerTab } from "../settingsindex.js";
 import { matchesSkillView, skillSummary, skillViews } from "../skillviews.js";
-import { MenuRow, type RowAction } from "./rows.js";
+import { FieldLine, MenuRow, type RowAction } from "./rows.js";
 
 type Listed<T> = { list: T[]; invalid: { name: string; reason: string }[] } | null;
 
@@ -162,9 +162,13 @@ export function serverState(s: McpServerInfo): string {
   if (s.error) return [`Not connected: ${s.error}`, ...next, ...note].join(" · ");
   if (!s.connected) return "Starting";
   const changed = s.offers?.filter((t) => t.changed).length ?? 0;
+  const fresh = s.offers?.filter((t) => t.fresh).length ?? 0;
+  const off = s.offers?.filter((t) => t.floor === "off").length ?? 0;
   return [
     `Serving ${s.tools?.length ?? 0} tool${s.tools?.length === 1 ? "" : "s"}`,
+    ...(off ? [`${off} off`] : []),
     ...(changed ? [`${changed} changed`] : []),
+    ...(fresh ? [`${fresh} new`] : []),
     ...(s.token && sentInClear(s.command) ? ["Sent unencrypted"] : []),
     ...(s.projects.length ? [s.projects.join(", ")] : []),
     ...note,
@@ -277,20 +281,20 @@ function Modules({ listed, reload }: { listed: (Listed<ModuleInfo> & { builtins:
                     </RefChip>
                   ))}
                   {(m.blueprint.instancing === "multi" || m.blueprint.instances.length === 0) && (
-                    <form
-                      className="setting-add"
-                      onSubmit={(e) => {
-                        e.preventDefault();
+                    <FieldLine
+                      onSubmit={() => {
                         const name = (names[m.name] ?? "").trim();
                         if (!name) return;
                         act(api.instantiateModule(m.name, name).then(() => setNames((n) => ({ ...n, [m.name]: "" }))), `Made ${name}`, reload);
                       }}
+                      acts={
+                        <button type="submit" className="btn btn--sm" disabled={!(names[m.name] ?? "").trim()}>
+                          Create
+                        </button>
+                      }
                     >
-                      <input className="kos-input" aria-label={`A new ${m.name}`} placeholder="New instance, e.g. Household 2026" value={names[m.name] ?? ""} onChange={(e) => setNames((n) => ({ ...n, [m.name]: e.target.value }))} />
-                      <button type="submit" className="btn btn--sm" disabled={!(names[m.name] ?? "").trim()}>
-                        Create
-                      </button>
-                    </form>
+                      <input className="kos-input" aria-label={`A new ${m.name}`} placeholder="New, e.g. Household 2026" value={names[m.name] ?? ""} onChange={(e) => setNames((n) => ({ ...n, [m.name]: e.target.value }))} />
+                    </FieldLine>
                   )}
                 </div>
               ) : undefined
@@ -306,18 +310,18 @@ function Modules({ listed, reload }: { listed: (Listed<ModuleInfo> & { builtins:
       </SettingsCard>
       <Invalid list={listed?.invalid ?? []} />
       <SettingsCard title="Install a module">
-        <form
-          className="settings-card-body setting-add"
-          onSubmit={(e) => {
-            e.preventDefault();
-            install();
-          }}
-        >
-          <input className="kos-input" aria-label="Where to install a module from" placeholder="A git URL or a folder path" value={source} onChange={(e) => setSource(e.target.value)} />
-          <button type="submit" className="btn btn--sm" disabled={busy || !source.trim()}>
-            {busy ? "Installing…" : "Install"}
-          </button>
-        </form>
+        <div className="settings-card-body">
+          <FieldLine
+            onSubmit={install}
+            acts={
+              <button type="submit" className="btn btn--sm" disabled={busy || !source.trim()}>
+                {busy ? "Installing…" : "Install"}
+              </button>
+            }
+          >
+            <input className="kos-input" aria-label="Where to install a module from" placeholder="A git URL or a folder path" value={source} onChange={(e) => setSource(e.target.value)} />
+          </FieldLine>
+        </div>
       </SettingsCard>
     </>
   );

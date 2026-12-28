@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { api, type McpServerInfo } from "./api.js";
@@ -16,10 +16,19 @@ const sheet = (is: string) => <McpServerSheet server={server(is)} state="" onClo
 it("marks a tool Safe as it was drawn when pressed, not as it is by Save", async () => {
   const change = vi.spyOn(api, "changeMcpServer").mockResolvedValue({ name: "mail" });
   const { rerender } = render(sheet("one"));
-  fireEvent.click(screen.getByRole("button", { name: "Safe" }));
+  fireEvent.click(within(screen.getByRole("group", { name: "read_mail" })).getByRole("button", { name: "Safe" }));
   rerender(sheet("two"));
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
   await waitFor(() => expect(change).toHaveBeenCalledWith({ name: "mail", untrusted: false, tools: { read_mail: "safe" }, saw: { read_mail: "one" } }));
+});
+
+it("sends each tool as it was when the sheet opened, whatever came since", async () => {
+  const change = vi.spyOn(api, "changeMcpServer").mockResolvedValue({ name: "mail" });
+  const { rerender } = render(many({ read: "safe", send: "safe" }));
+  rerender(many({ read: "safe", mail_send: "safe", send: "safe" }));
+  press("send", "Off");
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(change).toHaveBeenCalledWith({ name: "mail", untrusted: false, tools: { send: "off" }, saw: { read: "read", send: "send" } }));
 });
 
 it("opens the whole of what a server says a tool does", () => {
@@ -28,4 +37,44 @@ it("opens the whole of what a server says a tool does", () => {
   expect(about.getAttribute("aria-expanded")).toBe("false");
   fireEvent.click(about);
   expect(about.getAttribute("aria-expanded")).toBe("true");
+});
+
+/** A server of several tools in the sheet; `floors` as each stands. */
+const many = (floors: Record<string, "off" | "safe" | "risky">) => <McpServerSheet server={{ ...server("one"), offers: Object.entries(floors).map(([name, floor]) => ({ name, is: name, floor })) }} state="" onClose={() => undefined} onSaved={() => undefined} />;
+const press = (group: string, word: string): boolean => fireEvent.click(within(screen.getByRole("group", { name: group })).getByRole("button", { name: word }));
+const stands = (group: string): string | undefined => within(screen.getByRole("group", { name: group })).queryByRole("button", { pressed: true })?.textContent ?? undefined;
+
+it("says which tools are new, changed or not listed now, each until it is set", () => {
+  const offers = [{ name: "send", floor: "off" as const, unlisted: true }, { name: "mail_send", floor: "risky" as const, fresh: true }, { name: "read", floor: "risky" as const, changed: true }];
+  render(<McpServerSheet server={{ ...server("one"), offers }} state="" onClose={() => undefined} onSaved={() => undefined} />);
+  const words = (): string[] => [...document.querySelectorAll(".mcp-tools > li")].map((li) => li.querySelector(".tag")?.textContent ?? "");
+  expect(words()).toEqual(["Not listed now", "New", "Changed"]);
+  for (const tool of ["mail_send", "read"]) press(tool, "Safe");
+  press("send", "Asks");
+  expect(words()).toEqual(["Not listed now", "", ""]);
+  expect(stands("send")).toBe("Asks");
+});
+
+it("sets every tool at once, and leaves the off ones off unless all are", async () => {
+  const change = vi.spyOn(api, "changeMcpServer").mockResolvedValue({ name: "mail" });
+  render(many({ read: "risky", send: "safe", wipe: "off" }));
+  expect(stands("All")).toBeUndefined();
+  press("All", "Safe");
+  expect(["read", "send", "wipe"].map(stands)).toEqual(["Safe", "Safe", "Off"]);
+  press("All", "Off");
+  expect(["read", "send", "wipe", "All"].map(stands)).toEqual(["Off", "Off", "Off", "Off"]);
+  press("All", "Asks");
+  expect(["read", "send", "wipe", "All"].map(stands)).toEqual(["Asks", "Asks", "Asks", "Asks"]);
+  press("wipe", "Off");
+  press("All", "Asks");
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(change).toHaveBeenCalledWith({ name: "mail", untrusted: false, tools: { read: "risky", send: "risky", wipe: "off" }, saw: { read: "read", send: "send", wipe: "wipe" }, allAsk: true }));
+});
+
+it("offers no Safe for a tool the server does not list now, by itself or by All", () => {
+  const offers = [{ name: "send", floor: "off" as const, unlisted: true }, { name: "read", is: "one", floor: "off" as const }];
+  render(<McpServerSheet server={{ ...server("one"), offers }} state="" onClose={() => undefined} onSaved={() => undefined} />);
+  expect(within(screen.getByRole("group", { name: "send" })).getAllByRole("button").map((b) => b.textContent)).toEqual(["Off", "Asks"]);
+  press("All", "Safe");
+  expect(["send", "read"].map(stands)).toEqual(["Asks", "Safe"]);
 });

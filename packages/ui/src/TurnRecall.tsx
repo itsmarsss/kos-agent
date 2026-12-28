@@ -209,7 +209,7 @@ export function RecallPanel({
   const [touch] = useState(() => sheet || media("(pointer: coarse)"));
   useFocusTrap(pop, sheet);
   // A phone's sheet shuts as a drawer does, by a tap on the dimmed page, its ×, Back or a pull, not by a swipe that only crossed the page.
-  useDismiss(true, onClose, { inside: [anchor, pop], away: !sheet, scroll: !sheet });
+  useDismiss(true, onClose, { inside: [anchor, pop], by: anchor, away: !sheet, scroll: !sheet });
   // As every phone's sheet: Back shuts it, and a finger pulls it down to.
   useBackCloses(sheet, onClose);
   const dim = useRef<HTMLDivElement>(null);

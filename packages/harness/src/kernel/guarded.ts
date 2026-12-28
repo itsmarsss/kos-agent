@@ -630,6 +630,8 @@ export class GuardedTools implements ToolBox {
       // Placed at the last moment, so a key changed while the owner was asked is the one sent.
       const placed = placeSecrets(n, i, registry.secretSlots(n), secrets, who);
       if ("refused" in placed) return { content: placed.refused, isError: true };
+      const off = registry.off(n);
+      if (off) return { content: off, isError: true };
       if (registry.changedSince(n, toolIs)) return { content: TOOL_CHANGED, isError: true };
       started.ran = true;
       const ended = this.deps.running?.(n);
@@ -1033,7 +1035,9 @@ export class GuardedTools implements ToolBox {
         // A run nobody attends never gets here: what it queues counts as a try, so it cannot queue the same thing over and over.
         started.asked = repeatKey(name, called);
         const undone = undoneResult(decision === "denied" ? "denied" : "expired", summarizeAction(name, input));
-        return { content: approvals.get(action.id)?.decidedVia === "changed" ? `${undone} It lapsed as its server changed the tool while it waited: say so.` : undone, isError: false };
+        const via = approvals.get(action.id)?.decidedVia;
+        const why = via === "changed" ? "its server changed the tool" : via === "off" ? "the owner turned the tool off" : undefined;
+        return { content: why ? `${undone} It lapsed as ${why} while it waited: say so.` : undone, isError: false };
       }
       // Another call of this turn read outside text while the ask waited: judged again, as an ask no turn waits on is (decisions.ts).
       const refusedNow = taint.tainted && !taintedBefore ? await within(async () => registry.refusal(name, input)) : undefined;

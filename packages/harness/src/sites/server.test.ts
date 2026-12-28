@@ -93,6 +93,10 @@ describe("serving what the agent built", () => {
       rmSync(outside, { recursive: true, force: true });
     });
 
+    it("says not found for a broken escape", () => {
+      expect(resolveSiteRequest(ws, "/budget/tracker/%zz")).toEqual({ error: "not-found" });
+    });
+
     it("says not found for a missing file", () => {
       const found = resolveSiteRequest(ws, "/budget/tracker/nope.html");
       expect(found).toEqual({ error: "not-found" });
