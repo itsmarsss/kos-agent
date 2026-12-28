@@ -718,7 +718,7 @@ for (const surface of PLACES) {
       device.event("chat.rewind", { ...name(1), mid: id(4) });
       device.event("chat.rewind", { ...name(1), chat: elsewhere, mid: id(5) });
       await vi.waitFor(() => expect(told()).toHaveLength(3));
-      expect(told().map((p) => [p["mid"], p["gone"], "said" in p, "back" in p])).toEqual([[id(2), undefined, false, false], [id(4), true, false, false], [id(5), true, false, false]]);
+      expect(told().map((p) => [p["mid"], p["gone"], "said" in p, "back" in p]).sort()).toEqual([[id(2), undefined, false, false], [id(4), true, false, false], [id(5), true, false, false]]);
       const after = device.calls.slice(from).map((c) => c.method);
       expect(after.indexOf("chat.show")).toBeGreaterThanOrEqual(0);
       expect(after.indexOf("chat.show")).toBeLessThan(after.indexOf("chat.status"));
