@@ -2,13 +2,20 @@ import AppKit
 import DeviceUI
 import SwiftUI
 
+/// Asks the owner for a session: the prompt, or a test's stand-in for it.
+@MainActor
+protocol Consenting {
+  func ask(_ request: ConsentPrompt.Request) async -> ConsentPrompt.Answer
+  func cancel()
+}
+
 /// The owner's yes or no to a session, asked on this Mac.
 ///
 /// Says who is asking and for what, offers how long, and declines on its
 /// own after a minute so a Mac nobody is at says no. It floats over
 /// everything but never takes the app in front away from the owner.
 @MainActor
-final class ConsentPrompt: NSObject {
+final class ConsentPrompt: NSObject, Consenting {
   struct Request {
     let task: String
     let requester: String

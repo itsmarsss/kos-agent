@@ -454,9 +454,13 @@ public enum TalkKey {
   /// Whether a combination is one every app uses (⌘C, ⌘V, ⌘Q, ⌘Tab), KOS for Mac's own ⌥⌘K and ⌃⌥⌘M, or a key the owner
   /// can set to stop KOS, set now or not: never the talk key. A key that stops must not be one that listens.
   public static func isCommon(_ combo: KeyCombo) -> Bool {
+    isOthers(combo) || combo.same(as: OwnKeys.chat)
+  }
+
+  /// One that is every app's, or KOS for Mac's for something else than talking or its chat window.
+  static func isOthers(_ combo: KeyCombo) -> Bool {
     let held = combo.modifiers.intersection([.command, .control, .option, .shift])
-    if common[held]?.contains(combo.code) == true { return true }
-    if [OwnKeys.chat, OwnKeys.mute].contains(where: { $0.code == combo.code && $0.modifiers == held }) { return true }
+    if common[held]?.contains(combo.code) == true || combo.same(as: OwnKeys.mute) { return true }
     return StopKey.allCases.contains { $0.combo.map { $0.code == combo.code && $0.modifiers == held } ?? false }
   }
 
@@ -465,6 +469,11 @@ public enum TalkKey {
   public struct Binding: Equatable, Sendable {
     public let combo: KeyCombo?
     public let held: Bool
+
+    public init(combo: KeyCombo?, held: Bool) {
+      self.combo = combo
+      self.held = held
+    }
 
     public static let none = Binding(combo: nil, held: false)
 
@@ -498,10 +507,31 @@ public enum TalkKey {
     case ignore
   }
 
-  public static func recorded(code: UInt16, modifiers: Modifiers) -> Recorded {
+  /// `chat`: the chat window's key as the owner chose it, which cannot be this one too.
+  public static func recorded(code: UInt16, modifiers: Modifiers, chat: KeyCombo? = nil) -> Recorded {
+    recorded(code: code, modifiers: modifiers) { isCommon($0) || chat.map($0.same(as:)) == true }
+  }
+
+  static func recorded(code: UInt16, modifiers: Modifiers, never: (KeyCombo) -> Bool) -> Recorded {
     let held = modifiers.intersection([.command, .control, .option, .shift])
     if code == 53, held.isEmpty { return .cancel }
     let combo = KeyCombo(code: code, modifiers: held)
-    return combo.worksEverywhere && !isCommon(combo) ? .keep(combo) : .ignore
+    return combo.worksEverywhere && !never(combo) ? .keep(combo) : .ignore
+  }
+}
+
+/// The chat window's key, anywhere on the Mac: ⌥⌘K while the owner has made no choice, or theirs.
+public enum ChatKey {
+  /// Binds what is kept, as TalkKey.bind does: none kept is ⌥⌘K, an empty one is none. One that cannot be had stays, as taken.
+  public static func bind(kept: String?, systemHas: (KeyCombo) -> Bool, register: (KeyCombo) -> Bool) -> TalkKey.Binding {
+    if kept?.isEmpty == true { return .none }
+    let chosen = kept.flatMap { try? KeyCombo.parse($0) }
+    guard let combo = kept == nil ? OwnKeys.chat : chosen, !TalkKey.isOthers(combo) else { return .none }
+    return TalkKey.Binding(combo: combo, held: !systemHas(combo) && register(combo))
+  }
+
+  /// `talk`: the key held to talk, which cannot be this one too.
+  public static func recorded(code: UInt16, modifiers: Modifiers, talk: KeyCombo?) -> TalkKey.Recorded {
+    TalkKey.recorded(code: code, modifiers: modifiers) { TalkKey.isOthers($0) || talk.map($0.same(as:)) == true }
   }
 }

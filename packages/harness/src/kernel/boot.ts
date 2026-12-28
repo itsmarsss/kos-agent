@@ -326,7 +326,7 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
   const adopted = adoptPinsOnce(workspace, settings, daemons, audit);
   const spend = new SpendStore(workspace.db);
   const pending = new PendingMessages(workspace.db);
-  const sent = new SentMessages(workspace.db, (text) => secrets.scrub(text));
+  const sent = new SentMessages(workspace.db, { scrub: (text) => secrets.scrub(text), ...(options.messageKeyPath ? { keyPath: options.messageKeyPath } : {}) });
   const builds = new BuildRegistry(
     () => (kernelRef?.behaviour().stallMinutes ?? 3) * 60_000,
     (text) => secrets.scrub(text),

@@ -195,7 +195,9 @@ it does on the dashboard (the same code, `@kos/shared/blobmotion`):
   line), Change address ("Wrong address"), Pair again ("Not paired"; or "Not
   KOS", a host that could not prove it is the one paired with), Connect, and
   none for "Update", which takes a newer extension. While none is connected
-  no tab can be given. Pairing one already here again replaces it. Chrome has one owner at the keyboard, so one session
+  no tab can be given. Pairing one already here again replaces it, and
+  keeps its Ask before each session only where that KOS's key is the same. Chrome
+  has one owner at the keyboard, so one session
   runs at a time: another KOS that asks meanwhile hears `busy`, and only the
   KOS whose session it is can act in it, hears its events, or ends it by
   going away.

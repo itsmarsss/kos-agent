@@ -381,6 +381,48 @@ describe.skipIf(!READY)("the extension's pairing", () => {
     expect(await kos()).toEqual([]);
   }, 60_000);
 
+  it("tells the KOS at an address not proved yet that it was unpaired, its form gone with the card", async () => {
+    const before = hellos.length;
+    const { door, knocked, open } = heldDoor();
+    const trying = move({ id: "dev_test", address: await listening(door) });
+    await knocked();
+    await tell({ type: "unpair", id: "dev_test" });
+    await devtools.evaluate(popup, "window.trial()");
+    expect(await trying).toBe("let go");
+    // Said on the old line, which that KOS may not have had; and again on the trial's.
+    unpaired.clear();
+    open();
+    await until(() => unpaired.has("dev_test"));
+    expect(unpaired.has("dev_test")).toBe(true);
+    expect(hellos).toHaveLength(before + 1);
+    expect(await kos()).toEqual([]);
+  }, 60_000);
+
+  it("tells KOS on the proved line when it is unpaired while the new address is kept", async () => {
+    const worker = await workerSession();
+    const forward = await clockIn(worker);
+    // The write of the new address, and the one an Unpair waits on, each held until let go.
+    await devtools.evaluate(worker, `void (() => { globalThis.__held = {}; for (const [area, mark] of [["local", "pairings"], ["session", "stoppedAt"]]) { const s = chrome.storage[area], real = s.set.bind(s); const gate = new Promise((go) => (globalThis.__held[area] = { go, waits: 0 })); s.set = (v) => (JSON.stringify(v).includes(mark) ? (globalThis.__held[area].waits++, gate.then(() => real(v))) : real(v)); } })()`);
+    const waits = async (area: string): Promise<void> => {
+      const held = (): Promise<unknown> => devtools.evaluate(worker, `globalThis.__held.${area}.waits > 0`);
+      for (let i = 0; i < 100 && !(await held()); i++) await until(() => false, 50);
+      expect(await held()).toBe(true);
+    };
+    const trying = move({ id: "dev_test", address: await listening(doorTo().door) });
+    await waits("local");
+    const unpairing = tell({ type: "unpair", id: "dev_test" });
+    await waits("session");
+    expect(unpaired.has("dev_test")).toBe(false);
+    await devtools.evaluate(worker, "void globalThis.__held.local.go()");
+    expect(await trying).toMatchObject({ ok: false, error: "Unpaired meanwhile." });
+    await until(() => unpaired.has("dev_test"));
+    expect(unpaired.has("dev_test")).toBe(true);
+    await devtools.evaluate(worker, "void globalThis.__held.session.go()");
+    expect(await unpairing).toMatchObject({ ok: true });
+    await noLine(forward);
+    expect(await kos()).toEqual([]);
+  }, 60_000);
+
   it("holds over a reload and an update of the same folder, and not over a folder moved", async () => {
     const id = String(await devtools.evaluate(popup, "chrome.runtime.id"));
     const again = async (path: string): Promise<string> => ((await devtools.send("Extensions.loadUnpacked", { path })) as { id: string }).id;

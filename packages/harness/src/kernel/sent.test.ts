@@ -1,7 +1,7 @@
 import { cpSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Inference } from "../agent/loop.js";
 import { ChannelRuntime } from "../channels/runtime.js";
@@ -42,7 +42,7 @@ describe("a message sent twice", () => {
       return { content: [{ type: "text", text: "answered" }], stopReason: "end_turn", usage: { inputTokens: 1, outputTokens: 1 } } as ModelResponse;
     },
   };
-  const boot = () => Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference, chrome: { exists: () => false } });
+  const boot = () => Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference, chrome: { exists: () => false }, messageKeyPath: join(root, "keys", "message-ids.key") });
 
   beforeEach(async () => {
     root = mkdtempSync(join(tmpdir(), "kos-sent-"));
@@ -250,6 +250,38 @@ describe("a message sent twice", () => {
     expect(asked).toEqual([]);
   });
 
+  it("lets a step stand whose words could not be written down, and hears the rest with the next", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    steps = true;
+    const first = send("first", A);
+    await running();
+    const [C, D] = ["cccccccc-0003", "dddddddd-0004"];
+    const more = [send("second", B), send("third", C), send("fourth", D)];
+    await expect.poll(() => kernel.pending.forConversation(chat).length).toBe(3);
+    const append = kernel.sessions.append.bind(kernel.sessions);
+    let n = 0;
+    const spy = vi.spyOn(kernel.sessions, "append").mockImplementation((...given) => {
+      if ((n += 1) === 2) throw new Error("database or disk is full");
+      append(...given);
+    });
+    steps = true;
+    next();
+    await running(2);
+    expect(asked[1]).toContain("second");
+    expect(asked[1]).not.toMatch(/third|"isError":true/);
+    expect(kernel.pending.forConversation(chat).map((m) => m.text)).toEqual(["third", "fourth"]);
+    expect(await standings(B, C, D)).toMatchObject({ [B]: { standing: "heard" }, [C]: { standing: "waiting" }, [D]: { standing: "waiting" } });
+    steps = true;
+    next();
+    await running(3);
+    expect(asked[2]).toMatch(/third.*fourth/);
+    spy.mockRestore();
+    steps = false;
+    next();
+    await Promise.all([first, ...more]);
+    expect(mine().map((e) => (e.kind === "message" ? e.text : ""))).toEqual(["first", "second", "third", "fourth"]);
+  });
+
   it("keeps words a turn heard in the chat when that turn then fails", async () => {
     steps = true;
     const first = send("first", A).catch((err: unknown) => err);
@@ -358,7 +390,7 @@ describe("how a message stands", () => {
   const rig = () => {
     const clock = { now: 40 * DAY };
     const db = openDatabase(":memory:");
-    const sent = new SentMessages(db, (t) => t.replaceAll("hunter2", "[secret]"), () => clock.now);
+    const sent = new SentMessages(db, { scrub: (t) => t.replaceAll("hunter2", "[secret]"), now: () => clock.now });
     const as = { print: printOf("hi") };
     return { clock, db, sent, as };
   };
@@ -381,11 +413,32 @@ describe("how a message stands", () => {
     expect(sent.get("m1", { print: printOf("other"), chat: "c2" })).toEqual({ standing: "failed" });
   });
 
-  it("lets old ids go daily, not only at a start", () => {
+  it("lets old ids go daily, not only at a start, and never one that waits or runs", () => {
     const { clock, db, sent, as } = rig();
-    sent.claim("m1", as);
+    for (const id of ["m1", "waits", "runs"]) sent.claim(id, as);
+    sent.stands("m1", "answered");
+    sent.stands("runs", "running");
     clock.now += 31 * DAY;
     sent.claim("m2", as);
-    expect(db.prepare(`SELECT mid FROM sent_messages`).pluck().all()).toEqual(["m2"]);
+    expect(db.prepare(`SELECT mid FROM sent_messages`).pluck().all()).toEqual(["m2", "runs", "waits"]);
+  });
+
+  it("knows other words under this host's key alone, and compares nothing where that is new or missing", () => {
+    const dir = mkdtempSync(join(tmpdir(), "kos-prints-"));
+    try {
+      const db = openDatabase(":memory:");
+      const at = (name: string): SentMessages => new SentMessages(db, { keyPath: join(dir, name) });
+      const other = { print: printOf("hello you") };
+      at("one").claim("m1", { print: printOf("hunter2") });
+      const kept = db.prepare(`SELECT print FROM sent_messages`).pluck().get() as string;
+      expect([kept.length > 40, kept.includes(printOf("hunter2"))]).toEqual([true, false]);
+      expect([at("one").get("m1", other)?.other, at("one").get("m1", { print: printOf("hunter2") })?.other]).toEqual([true, undefined]);
+      expect(at("two").get("m1", other)).toEqual({ standing: "waiting" });
+      const none = new SentMessages(db);
+      none.claim("m2", { print: printOf("hi") });
+      expect([none.get("m1", other), none.get("m2", other)]).toEqual([{ standing: "waiting" }, { standing: "waiting" }]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

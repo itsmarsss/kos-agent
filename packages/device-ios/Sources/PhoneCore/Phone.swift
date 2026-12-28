@@ -207,14 +207,17 @@ public final class Phone: ObservableObject {
     guard let old = paired else { return "This iPhone is not paired any more." }
     let trial = newLine()
     trying += 1
-    let refused = await AddressMove.refused(old.deviceId, to: text, on: trial, old: { line }, in: { paired.map { [$0] } ?? [] }) { next in
+    let refused = await AddressMove.refused(old.deviceId, to: text, on: trial, old: { line }, in: { [weak self] in self?.paired.map { [$0] } ?? [] }) { next in
       try vault.save(next)
       paired = next.first
     }
     trying -= 1
+    // Held off by a decision from a notification meanwhile, and shown again since.
+    defer { if onScreen, line?.status == .disconnected { line?.redialNow() } }
     if let refused { return refused }
     line?.stop()
     line = trial
+    trial.adopt()
     status(.connecting)
     status(trial.status)
     return nil

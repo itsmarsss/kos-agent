@@ -13,47 +13,57 @@ public struct HomeView: View {
   @ObservedObject private var model: HomeModel
   /// The permissions drawer, opened by hand once both are granted.
   @State private var permissionsOpen = false
-  /// The one KOS whose card is open, by its id: one at a time, so ten KOS are ten lines.
-  @State private var openKOS: String?
-  /// The one KOS whose new address is being typed, by its id.
-  @State private var moving: String?
+  /// What each KOS's card has open, by its id.
+  @State private var open: [String: CardOpen]
+  /// The KOS whose menu is open, by its id.
+  @State private var menu: String?
   @State private var hiddenOpen = false
+  private let stopKeys: Bool
 
   /// What starts open, as a window opened to manage one of them would have it.
-  public init(model: HomeModel, permissionsOpen: Bool = false, openKOS: String? = nil, moving: String? = nil, hiddenOpen: Bool = false) {
+  init(model: HomeModel, permissionsOpen: Bool = false, open: [String: CardOpen] = [:], menu: String? = nil, hiddenOpen: Bool = false, stopKeys: Bool = false) {
     self.model = model
+    self.stopKeys = stopKeys
     _permissionsOpen = State(initialValue: permissionsOpen)
-    _openKOS = State(initialValue: openKOS)
-    _moving = State(initialValue: moving)
+    _open = State(initialValue: open)
+    _menu = State(initialValue: menu)
     _hiddenOpen = State(initialValue: hiddenOpen)
+  }
+
+  public init(model: HomeModel) {
+    self.init(model: model, open: [:])
   }
 
   /// What changes the layout, so one animation carries every change, wherever it came from.
   private struct Layout: Equatable {
     let page: HomePage
     let pairing: Bool
-    let session: Bool
+    let again: String?
+    let session: SessionSummary?
+    let paused: Bool
+    let pauseProblem: String?
+    let grants: [GrantEntry]
     let allGranted: Bool
     let permissionsOpen: Bool
     let needsRestart: Bool
     let kos: [KOSEntry]
     let keychainProblem: Bool
     let update: String?
-    let openKOS: String?
-    let moving: String?
+    let open: [String: CardOpen]
     let hiddenOpen: Bool
   }
 
   private var layout: Layout {
     Layout(
-      page: model.page, pairing: model.pairing, session: model.session != nil, allGranted: model.allGranted,
+      page: model.page, pairing: model.pairing, again: model.again?.id, session: model.session, paused: model.pausedHere,
+      pauseProblem: model.pauseProblem, grants: model.grants, allGranted: model.allGranted,
       permissionsOpen: permissionsOpen, needsRestart: model.needsRestart, kos: model.kos,
-      keychainProblem: model.keychainProblem != nil, update: model.update?.key, openKOS: openKOS, moving: moving, hiddenOpen: hiddenOpen)
+      keychainProblem: model.keychainProblem != nil, update: model.update?.key, open: open, hiddenOpen: hiddenOpen)
   }
 
   static let motion = Theme.spring
   private static let top = "top"
-  private static let pairingForm = "pairing"
+  static let pairingForm = "pairing"
 
   /// The window's one height, whichever page and however many KOS: what one
   /// KOS and nothing else needs. Grown to fit each page, two KOS or the
@@ -90,6 +100,8 @@ public struct HomeView: View {
         // Add a KOS, or a pairing link opened: the form, wherever it falls on the page.
         .onChange(of: model.showPairing) { if model.showPairing { showForm(scroller) } }
         .onChange(of: model.linksOpened) { showForm(scroller) }
+        // Pair again: the form is in its card, and only what of it is off the page comes on.
+        .onChange(of: model.again?.id) { if model.again != nil { showForm(scroller, at: nil) } }
       }
       .overlay(alignment: .bottom) {
         // More below: the page fades out at the foot rather than stopping at an edge.
@@ -105,6 +117,7 @@ public struct HomeView: View {
     .onPreferenceChange(ViewHeight.self) { height in MainActor.assumeIsolated { viewHeight = height } }
     .animation(Self.motion, value: layout)
     .frame(maxHeight: .infinity, alignment: .top)
+    .menuCardHost()
     .background(Theme.bg)
     .ignoresSafeArea()
   }
@@ -128,7 +141,7 @@ public struct HomeView: View {
       if model.page == .home {
         home.transition(.asymmetric(insertion: .move(edge: .leading), removal: .move(edge: .leading)).combined(with: .opacity))
       } else {
-        SettingsPage(model: model).transition(.asymmetric(insertion: .move(edge: .trailing), removal: .move(edge: .trailing)).combined(with: .opacity))
+        SettingsPage(model: model, stopKeys: stopKeys).transition(.asymmetric(insertion: .move(edge: .trailing), removal: .move(edge: .trailing)).combined(with: .opacity))
       }
     }
   }
@@ -152,26 +165,29 @@ public struct HomeView: View {
       }
       kosSection
       KOSSection("Permissions") { permissionsCard }
-      KOSSection("On this Mac") { rulesCard }
+      KOSSection("On this Mac") { macCard }
     }
   }
 
   // MARK: Header
 
   /// The Chrome popup's head: KOS's face, the name over where it stands (the
-  /// pill, then which KOS), and chat and the gear at the right.
+  /// pill, then how many KOS there are), and chat and the gear at the right.
   private var header: some View {
     HStack(alignment: .center, spacing: 12) {
       KOSFace(size: 40, mood: faceMood, look: model.face)
       VStack(alignment: .leading, spacing: 4) {
         Text("KOS for Mac").font(.kos(.body, .semibold)).foregroundStyle(Theme.text).lineLimit(1)
         HStack(spacing: 8) {
-          linkPill
-          if let host = headHost {
-            Text(host).font(.system(size: KOSType.small.rawValue, design: .monospaced)).foregroundStyle(Theme.muted)
-              .lineLimit(1).truncationMode(.middle)
+          headPill
+          if model.pausedHere {
+            Button("End pause") { model.actions.setPausedHere(false) }.buttonStyle(KOSButtonStyle(.secondary, small: true)).transition(.opacity)
+          } else if model.kos.count > 1 {
+            Text("\(model.kos.count) KOS").font(.system(size: KOSType.small.rawValue, design: .monospaced)).foregroundStyle(Theme.muted)
+              .transition(.opacity)
           }
         }
+        .frame(minHeight: 22)
       }
       Spacer(minLength: 8)
       if model.page == .home {
@@ -191,23 +207,21 @@ public struct HomeView: View {
     }
   }
 
-  /// The host of the KOS the head speaks of, and how many more there are.
-  private var headHost: String? {
-    guard let best = model.headKOS else { return nil }
-    return model.kos.count > 1 ? "\(best.host) and \(model.kos.count - 1) more" : best.host
-  }
-
-  /// How KOS looks in the header: at work in a session, sagging when it cannot be reached.
+  /// How KOS looks in the header: at work in a session, asleep while the owner has it paused here, sagging when it cannot be reached.
   private var faceMood: BlobMood {
+    if model.pausedHere { return .asleep }
     if let session = model.session { return session.paused ? .idle : .working }
     return BlobMood(link: model.overall)
   }
 
   /// The head says what the card of the KOS it shows says, or that a session has this Mac: the Chrome popup's words.
-  private var linkPill: Pill {
-    if let session = model.session { return session.paused ? Pill("Paused", tone: .warn, dot: true) : Pill("Working", tone: .accent, dot: true) }
-    guard let best = model.headKOS else { return Pill("Not paired", tone: .muted, dot: true) }
-    return pill(best.link)
+  private var headPill: some View {
+    let (word, tone): (String, Pill.Tone) =
+      if model.pausedHere || model.session?.paused == true { ("Paused", .warn) }
+      else if model.session != nil { ("Working", .accent) }
+      else if let best = model.headKOS.map({ LinkWords($0.link, host: $0.host) }) { (best.word, best.tone) }
+      else { ("Not paired", .muted) }
+    return Pill(word, tone: tone, dot: true).id(word).transition(.opacity)
   }
 
   // MARK: Session
@@ -216,10 +230,12 @@ public struct HomeView: View {
     Card {
       HStack(spacing: 10) {
         Dot(session.paused ? Theme.warn : Theme.accent, size: 8)
-        Text(session.paused ? "Paused: you have control" : "KOS is using this Mac")
+        Text(session.paused ? "Paused, you have control" : "KOS is using this Mac")
           .font(.kos(.dense, .semibold)).foregroundStyle(Theme.text)
         Spacer()
-        Text("until \(session.until.formatted(date: .omitted, time: .shortened))").font(.kos(.small)).foregroundStyle(Theme.muted)
+        TimelineView(.periodic(from: .now, by: 15)) { context in
+          Text(minutesLeft(until: session.until, now: context.date)).font(.kos(.small)).foregroundStyle(Theme.muted).monospacedDigit()
+        }
       }
       Text("“\(session.task)”").font(.kos(.control)).foregroundStyle(Theme.text).lineLimit(2)
       HStack(spacing: 4) {
@@ -264,8 +280,8 @@ public struct HomeView: View {
   }
 
   /// A turn later: the form is put on the page in this one, and has nowhere to scroll to yet.
-  private func showForm(_ scroller: ScrollViewProxy) {
-    DispatchQueue.main.async { withAnimation(Self.motion) { scroller.scrollTo(Self.pairingForm, anchor: .top) } }
+  private func showForm(_ scroller: ScrollViewProxy, at anchor: UnitPoint? = .top) {
+    DispatchQueue.main.async { withAnimation(Self.motion) { scroller.scrollTo(Self.pairingForm, anchor: anchor) } }
   }
 
   // MARK: KOS
@@ -279,7 +295,7 @@ public struct HomeView: View {
     KOSSection(model.kos.count > 1 ? "KOS · \(model.kos.count)" : "KOS") {
       if !model.pairing && model.keychainProblem == nil {
         Button {
-          model.showPairing = true
+          model.addKOS()
         } label: {
           // The Chrome popup's: the kit's plus, then the words.
           HStack(spacing: 5) {
@@ -288,7 +304,7 @@ public struct HomeView: View {
           }
         }
         .buttonStyle(KOSButtonStyle(.ghost, small: true))
-        .help("Pair this Mac with another KOS as well, say one at work beside one at home.")
+        .disabled(model.busy)
         .transition(.opacity)
       }
     } content: {
@@ -296,50 +312,26 @@ public struct HomeView: View {
         keychainCard(problem).transition(.opacity)
       } else {
         ForEach(model.kos) { entry in
-          kosCard(entry).transition(.opacity.combined(with: .scale(scale: 0.98, anchor: .top)))
+          KOSCard(model: model, entry: entry, open: opened(entry), menu: Binding(get: { menu == entry.id }, set: { menu = $0 ? entry.id : nil }))
+            .transition(.opacity.combined(with: .scale(scale: 0.98, anchor: .top)))
         }
         if model.pairing {
-          pairingCard.id(Self.pairingForm).transition(.opacity.combined(with: .scale(scale: 0.98, anchor: .top)))
+          Card { PairForm(model: model) }.id(Self.pairingForm).transition(.opacity.combined(with: .scale(scale: 0.98, anchor: .top)))
         }
       }
     }
   }
 
-  private var pairingCard: some View {
-    Card {
-      Text(model.kos.isEmpty ? "Pair with your KOS" : "Pair with another KOS")
-        .font(.kos(.dense, .semibold)).foregroundStyle(Theme.text)
-      HStack(alignment: .firstTextBaseline, spacing: 6) {
-        Text(model.kos.isEmpty
-          ? "From KOS: Settings, Devices, Add a device. Open its link or paste it here."
-          : "From that KOS: Settings, Devices, Add a device. Pairing one already here replaces it.")
-          // The kit's .hint: the muted grey at the base size.
-          .font(.kos(.dense)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
-        if let page = model.devicesPage {
-          Spacer(minLength: 4)
-          KOSLink("Devices", to: page)
-        }
-      }
-      KOSField("KOS address or pairing link", placeholder: "https://kos.example.ts.net", text: $model.address, mono: true)
-      HStack(alignment: .top, spacing: 10) {
-        KOSField("Code", placeholder: "K7QX-M2PA", text: $model.code, mono: true).frame(width: 140)
-        KOSField("This Mac's name in KOS", placeholder: "MacBook", text: $model.name)
-      }
-      HStack(spacing: 8) {
-        if model.busy { ProgressView().controlSize(.small) }
-        Text(model.note)
-          .font(.kos(.small))
-          .foregroundStyle(model.noteFailed ? Theme.danger : Theme.muted)
-          .fixedSize(horizontal: false, vertical: true)
-        Spacer(minLength: 8)
-        if !model.kos.isEmpty {
-          Button("Cancel") { model.showPairing = false }.buttonStyle(KOSButtonStyle(.ghost))
-        }
-        Button("Pair", action: model.actions.pair)
-          .buttonStyle(KOSButtonStyle(.primary))
-          .keyboardShortcut(.defaultAction)
-          .disabled(model.busy || model.address.isEmpty || model.code.isEmpty)
-      }
+  /// What a KOS's card has open: the pairing form is the model's, one for all of them.
+  private func opened(_ entry: KOSEntry) -> Binding<CardOpen> {
+    Binding {
+      var shown = open[entry.id] ?? CardOpen()
+      if model.again?.id == entry.id { shown.form = .pair }
+      return shown
+    } set: { next in
+      let again = model.again?.id == entry.id
+      if next.form == .pair, !again { model.pairAgain(entry) } else if next.form != .pair, again { model.endPairing() }
+      open[entry.id] = CardOpen(form: next.form == .pair ? nil : next.form, question: next.question)
     }
   }
 
@@ -357,139 +349,6 @@ public struct HomeView: View {
     }
   }
 
-  /// One KOS, folded to a line: which it is and how its line stands. Open,
-  /// whether it asks first and what to do with it.
-  private func kosCard(_ entry: KOSEntry) -> some View {
-    let open = openKOS == entry.id
-    return Card {
-      DrawerRow(
-        icon: "server.rack", tint: tint(entry.link), title: entry.host,
-        detail: "As \(entry.deviceName) · \(entry.askFirst ? "asks here first" : "its approvals decide")", open: open,
-        toggle: { openKOS = open ? nil : entry.id }
-      ) {
-        pill(entry.link)
-      }
-      if let why = trouble(entry) {
-        reason(why, entry)
-      }
-      if moving == entry.id {
-        ChangeAddress(entry.dashboard?.absoluteString ?? entry.host, cancel: { moving = nil }) { text in
-          let refused = await model.actions.changeAddress(entry.id, text)
-          if refused == nil { moving = nil }
-          return refused
-        }
-        .transition(Self.inPlace)
-      }
-      if open {
-        VStack(alignment: .leading, spacing: 10) {
-          Hairline()
-          SwitchRow(
-            "Ask before each session",
-            entry.askFirst
-              ? "This KOS asks here, with the task and how long, every time."
-              : "Off: this KOS's approval queue decides instead. The border and Stop still show.",
-            isOn: entry.askFirst) { model.actions.setAskFirst(entry.id, $0) }
-          if moving != entry.id, entry.link != .notThere {
-            HStack(spacing: 10) {
-              RowText("Address", entry.host)
-              Spacer(minLength: 0)
-              Button("Change") { moving = entry.id }.buttonStyle(KOSButtonStyle(.secondary, small: true)).accessibilityLabel("Change address")
-            }
-          }
-          HStack(spacing: 8) {
-            if entry.link == .disconnected {
-              Button("Connect") { model.actions.connect(entry.id) }.buttonStyle(KOSButtonStyle(.primary))
-            } else {
-              Button("Disconnect") { model.actions.disconnect(entry.id) }
-                .buttonStyle(KOSButtonStyle(.ghost))
-                .help("This KOS sees this Mac offline until you connect again; the pairing stays.")
-            }
-            Spacer()
-            if let dashboard = entry.dashboard {
-              KOSLink("Dashboard", to: dashboard)
-            }
-            Button("Unpair") { model.actions.unpair(entry.id) }.buttonStyle(KOSButtonStyle(.danger))
-          }
-        }
-        .transition(Self.inPlace)
-      }
-    }
-    .clipped()
-  }
-
-  /// Why a KOS is not connected, under its row with what puts it right, as the Chrome popup has it; nothing while it is on or on its way.
-  private func reason(_ why: String, _ entry: KOSEntry) -> some View {
-    VStack(alignment: .leading, spacing: 8) {
-      Text(why).font(.kos(.detail)).foregroundStyle(Theme.muted).lineLimit(2).lineSpacing(1.5)
-        .fixedSize(horizontal: false, vertical: true).help(why)
-      switch entry.link {
-      case .disconnected:
-        Button("Connect") { model.actions.connect(entry.id) }.buttonStyle(KOSButtonStyle(.primary, small: true))
-      case .untrusted, .addressRefused, .removed:
-        // Dialling again meets the same key, or none; a fresh pairing with that KOS is what mends it.
-        Button("Pair again") {
-          model.address = entry.dashboard?.absoluteString ?? entry.host
-          model.code = ""
-          model.showPairing = true
-        }
-        .buttonStyle(KOSButtonStyle(.primary, small: true))
-      case .notThere:
-        if moving != entry.id {
-          Button("Change address") { moving = entry.id }.buttonStyle(KOSButtonStyle(.primary, small: true))
-        }
-      case .offline, .replaced:
-        Button("Try now") { model.actions.reconnect(entry.id) }.buttonStyle(KOSButtonStyle(.secondary, small: true))
-      default:
-        EmptyView()
-      }
-    }
-    .padding(.vertical, 9)
-    .padding(.horizontal, 10)
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .background(Theme.panel2.opacity(0.7), in: RoundedRectangle(cornerRadius: Theme.radiusSm, style: .continuous))
-  }
-
-  /// The pill's word for a line, from the Chrome popup's (linkwords.ts) where the two share a state.
-  private func pill(_ link: LinkState) -> Pill {
-    switch link {
-    case .connecting: return Pill("Connecting", tone: .accent, dot: true)
-    case .connected: return Pill("Connected", tone: .ok, dot: true)
-    case .offline: return Pill("Can't reach KOS", tone: .warn, dot: true)
-    case .notThere: return Pill("Wrong address", tone: .warn, dot: true)
-    case .untrusted: return Pill("Not KOS", tone: .danger, dot: true)
-    case .addressRefused: return Pill("Refused", tone: .danger, dot: true)
-    case .removed: return Pill("Not paired", tone: .danger, dot: true)
-    case .replaced: return Pill("Elsewhere", tone: .warn, dot: true)
-    case .outdated: return Pill("Update", tone: .warn, dot: true)
-    case .disconnected: return Pill("Disconnected", tone: .muted, dot: true)
-    }
-  }
-
-  private func tint(_ link: LinkState) -> Color {
-    switch link {
-    case .connected: return Theme.ok
-    case .connecting: return Theme.accent
-    case .untrusted, .addressRefused, .removed: return Theme.danger
-    case .disconnected: return Theme.muted
-    case .offline, .notThere, .replaced, .outdated: return Theme.warn
-    }
-  }
-
-  /// Why the line to one KOS is down, in a sentence; nothing while it is connected or on its way.
-  private func trouble(_ entry: KOSEntry) -> String? {
-    switch entry.link {
-    case .connected, .connecting: return nil
-    case .offline(let why): return "Can't reach it: \(why)"
-    case .notThere: return "\(entry.host) answers, but KOS is not there."
-    case .untrusted: return "It could not sign with the key from pairing, so nothing it says is acted on."
-    case .addressRefused: return "Its saved address is not allowed."
-    case .removed: return "KOS removed this Mac."
-    case .replaced: return "Another KOS for Mac with this pairing took the line. Try now to take it back."
-    case .outdated: return "It is newer than this app. Update KOS for Mac to keep using it."
-    case .disconnected: return "You disconnected it. The pairing stays; Connect lets it in again."
-    }
-  }
-
   // MARK: Permissions
 
   /// Asked for until both are granted; then one line, opening into a drawer to manage them.
@@ -501,9 +360,7 @@ public struct HomeView: View {
     Card {
       if model.allGranted {
         DrawerRow(
-          icon: "checkmark.shield", tint: Theme.ok, title: "Screen Recording and Accessibility are on",
-          detail: permissionsOpen ? "Each has a switch in System Settings." : "KOS can use them only in a session you allow.",
-          open: permissionsOpen, toggle: { permissionsOpen.toggle() })
+          icon: "lock", tint: Theme.ok, title: "macOS permissions", detail: "All allowed", open: permissionsOpen, toggle: { permissionsOpen.toggle() })
       }
       if !model.allGranted || permissionsOpen {
         VStack(alignment: .leading, spacing: 10) {
@@ -557,25 +414,29 @@ public struct HomeView: View {
     }
   }
 
-  // MARK: Rules
+  // MARK: On this Mac
 
   /// The hidden apps in a line: the first few by name, then how many more.
   private var hiddenSummary: String {
     let names = (model.hidden.filter(\.installed) + model.hidden.filter { !$0.installed }).map(\.name)
     switch names.count {
-    case 0: return "Nothing yet. Add an app and KOS never sees it."
+    case 0: return "None yet"
     case 1: return names[0]
     case 2: return "\(names[0]) and \(names[1])"
     default: return "\(names[0]), \(names[1]) and \(names.count - 2) more"
     }
   }
 
-  private var rulesCard: some View {
+  private var macCard: some View {
     Card {
+      SwitchRow(
+        "Pause KOS on this Mac", model.pausedHere ? "Nothing starts here. Chat still works." : nil, isOn: model.pausedHere, set: model.actions.setPausedHere)
+      if let problem = model.pauseProblem {
+        Text(problem).font(.kos(.small)).foregroundStyle(Theme.warn).fixedSize(horizontal: false, vertical: true)
+      }
+      Hairline()
       DrawerRow(
-        icon: "eye.slash", tint: Theme.accent, title: "Hidden from KOS",
-        detail: hiddenOpen ? "Blanked from every picture KOS gets, and closed to its clicks and keys." : hiddenSummary,
-        open: hiddenOpen, toggle: { hiddenOpen.toggle() })
+        icon: "eye.slash", tint: Theme.accent, title: "Hidden from KOS", detail: hiddenSummary, open: hiddenOpen, toggle: { hiddenOpen.toggle() })
       if let problem = model.rulesProblem {
         Text(problem).font(.kos(.small)).foregroundStyle(Theme.warn).fixedSize(horizontal: false, vertical: true)
       }
@@ -599,14 +460,9 @@ public struct HomeView: View {
         .transition(Self.inPlace)
       }
       Hairline()
-      // The Chrome popup's note, in the same place: what KOS keeps to, and where it says more.
-      HStack(alignment: .top, spacing: 8) {
-        Image(systemName: "hand.raised").font(.kos(.detail)).foregroundStyle(Theme.faint)
-        VStack(alignment: .leading, spacing: 6) {
-          Text("KOS works only in sessions you allow. Touch the mouse, trackpad or keyboard and it pauses at once.")
-            .font(.kos(.small)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
-          KOSLink("How this keeps your Mac safe", to: HomeModel.safety, size: KOSType.small.rawValue)
-        }
+      HStack(spacing: 8) {
+        Image(systemName: "hand.raised").font(.kos(.detail)).foregroundStyle(Theme.faint).accessibilityHidden(true)
+        KOSLink("How this keeps your Mac safe", to: HomeModel.safety, size: KOSType.small.rawValue)
       }
     }
   }

@@ -271,6 +271,8 @@ export interface KernelOptions {
   restart?: () => Promise<void>;
   /** Disable session history (tests). */
   sessionless?: boolean;
+  /** The host's key under which a message's words are marked beside its id; none, and they are not. */
+  messageKeyPath?: string;
   /** How KOS's Chrome is found and started: another port for a second KOS on the machine; tests point it at none. */
   chrome?: Pick<ChromeOptions, "exists" | "spawn">;
   /** Bytes free on the workspace's disk, as the undo journal reads it before copying; the disk's own when not given (tests give a fixed one). */
@@ -2915,25 +2917,32 @@ export class Kernel {
     if (!waiting?.length) return undefined;
     this.steered.delete(sessionId);
     const words: OwnerWords[] = [];
-    for (const w of waiting) {
+    for (const [at, w] of waiting.entries()) {
       const row = this.pending.get(w.id);
       if (!row) {
         w.taken("dropped");
         continue;
       }
       const overheard = row.flags?.spoken === true && row.flags.duringSession === true;
-      if (row.flags?.contextTaint) taint.mark(row.flags.contextTaint);
-      if (overheard) taint.mark(SPOKEN_OVER_SESSION);
       // Where they said it rides with the words, when it says only that.
       const where = row.flags?.contextRides ? row.flags.context : undefined;
       // The surface rides too, so the chat says where they were said, live and once kept.
       const via = w.channel && w.channel !== "dashboard" ? w.channel : undefined;
       const heard: OwnerWords = { text: row.text, ...(where ? { where } : {}), ...(via ? { via } : {}), ...(overheard ? { overheard: true } : {}), ...(row.flags?.mid ? { mid: row.flags.mid } : {}) };
-      this.workspace.db.transaction(() => {
-        this.sessions.append(sessionId, [heardMessage(mark, heard)]);
-        this.pending.take(w.id);
-        if (heard.mid) this.sent.stands(heard.mid, "heard");
-      })();
+      try {
+        this.workspace.db.transaction(() => {
+          this.sessions.append(sessionId, [heardMessage(mark, heard)]);
+          this.pending.take(w.id);
+          if (heard.mid) this.sent.stands(heard.mid, "heard");
+        })();
+      } catch (err) {
+        // The step these ride back with is done, and stays so: they and what follows wait for the next.
+        console.error(`words for ${sessionId} could not be kept, and wait: ${err instanceof Error ? err.message : String(err)}`);
+        this.steered.set(sessionId, waiting.slice(at));
+        break;
+      }
+      if (row.flags?.contextTaint) taint.mark(row.flags.contextTaint);
+      if (overheard) taint.mark(SPOKEN_OVER_SESSION);
       words.push(heard);
       w.taken("heard");
       // Shown where the chat is mirrored, as the owner's, where the turn heard them.
