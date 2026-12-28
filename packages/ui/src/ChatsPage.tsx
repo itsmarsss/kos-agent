@@ -699,6 +699,17 @@ export function ChatsPage({
       return got;
     });
   };
+  /** The same once a turn has ended there, waited for while KOS cannot be reached. */
+  const readAnswered = async (id: string): ReturnType<typeof api.conversation> => {
+    for (;;) {
+      try {
+        return await readChat(id);
+      } catch (err) {
+        if (!(err instanceof Unreached)) throw err;
+        await answering();
+      }
+    }
+  };
   const showChat = (id: string, got: Awaited<ReturnType<typeof api.conversation>>): void => {
     const has = [...got.events.filter((e) => e.kind === "message"), ...got.pending];
     landed(id, has);
@@ -1508,8 +1519,10 @@ export function ChatsPage({
       // Reload rather than appending the reply: the turn may have made tool
       // calls, and those belong in the transcript too. A turn suspended on an
       // approval answers here too, and the reload is what puts its approval
-      // card on screen.
-      const got = await readChat(target);
+      // card on screen. It was answered: where the reload fails, that says
+      // nothing of the message, which is never "Not sent" then.
+      const got = await readAnswered(target).catch((err: unknown) => void setBoxLine(err instanceof Error ? err.message : String(err), target));
+      if (!got) return onChanged();
       if (target === activeIdRef.current) showChat(target, got);
       showPending(target, got.pending);
       // Every path that replaces the transcript is a handover: leaving the

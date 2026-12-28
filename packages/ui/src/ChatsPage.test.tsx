@@ -462,6 +462,28 @@ describe("a message whose answer the line lost", () => {
   const kept = (text: string, mid: string): ChatEvent => ({ kind: "message", role: "you", text, at: Date.now(), mid: `dashboard:${mid}` });
   const threadHas = (words: string) => within(screen.getByRole("log")).queryAllByText(words).length;
 
+  it.each([["the line is out", new Unreached()], ["KOS cannot read it", new Error("The disk is full.")]])("was answered, and is never said not to be sent, where the chat is not read after it as %s", async (_, why) => {
+    const out = why.name === "Unreached";
+    page();
+    vi.spyOn(api, "message").mockResolvedValue({} as never);
+    // A KOS from before standings: it can say nothing of the message.
+    const asked = vi.spyOn(api, "standings").mockRejectedValue(new HttpError(404, "not found"));
+    await box();
+    const read = vi.spyOn(api, "conversation").mockRejectedValue(why);
+    await say("water the beds");
+    await vi.waitFor(() => expect(read).toHaveBeenCalled());
+    if (out) {
+      await act(async () => new Promise((done) => setTimeout(done, 50)));
+      expect(screen.queryByText(why.message)).toBeNull();
+    } else await screen.findByText(why.message);
+    expect([asked.mock.calls.length, chatUnsent.get("c1")?.size ?? 0, screen.queryByText("Not sent"), screen.queryByRole("button", { name: "Retry" })]).toEqual([0, 0, null, null]);
+    expect(threadHas("water the beds")).toBe(1);
+    // Read once KOS can be reached, with what it answered.
+    read.mockResolvedValue({ id: "c1", messages: [], pending: [], events: [{ kind: "message", role: "you", text: "water the beds", at: 1 }, { kind: "message", role: "kos", text: "Watered.", at: 2 }], earlier: 0, ownerAbove: 0 } as never);
+    if (out) await screen.findByText("Watered.", undefined, { timeout: 5_000 });
+    expect(threadHas("water the beds")).toBe(1);
+  });
+
   it("is given no verdict until KOS answers again, and then stands as sent where it has it", async () => {
     page();
     await say("water the beds");
