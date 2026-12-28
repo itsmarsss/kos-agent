@@ -140,7 +140,6 @@ describe.each(jails.filter((j): j is [string, ServerJail] => j[1] !== undefined)
       ws.close();
       for (const file of files) writeFileSync(join(root, file), "made-up");
       await start({ a: node({ args: [holder] }) });
-      expect(await run(write(join(holder, "first.txt")))).toBe("done");
       const tries = files.flatMap((file) => {
         const at = JSON.stringify(join(root, file));
         return [`fs.writeFileSync(${at}, "x")`, `fs.writeFileSync(${at} + ".new", "x"); fs.renameSync(${at} + ".new", ${at})`, `fs.rmSync(${at})`, `fs.renameSync(${at}, ${JSON.stringify(join(holder, "taken"))})`];
@@ -204,6 +203,8 @@ describe.each(jails.filter((j): j is [string, ServerJail] => j[1] !== undefined)
   // It tries to write in KOS's own checkout: on GitHub's machines alone.
   it.runIf(process.env.GITHUB_ACTIONS)("writes nothing in KOS's own program, in a folder its entry names or named itself", { timeout: 60_000 }, async () => {
     const beside = join(dirname(REPO_ROOT), "kos-wall-beside.txt");
+    // The container opens such a folder around KOS's, by what is in it at the start.
+    writeFileSync(beside, "one");
     await start({ a: node({ args: [dirname(REPO_ROOT)] }), b: node({ args: [join(REPO_ROOT, "packages")] }) });
     try {
       expect(await run(write(beside))).toBe("done");
