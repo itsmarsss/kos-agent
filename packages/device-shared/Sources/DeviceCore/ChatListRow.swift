@@ -11,12 +11,21 @@ public enum ChatListRow {
     public static let finger = 52.0
   }
 
-  /// How old a chat is, in whole units gone by: "now", "5m", "3h", "2d", "3w", "1y". No "ago": the room is its name's. A clock ahead of this one says "now".
+  /// How old a chat is, in whole units gone by: "now", "5m", "3h", "2d", "3w", "1y". No "ago": the room is its name's. A
+  /// clock ahead of this one says "now".
   public static func age(_ at: Date, now: Date = Date()) -> String {
-    let minutes = Int(now.timeIntervalSince(at) / 60), days = minutes / (24 * 60)
-    if minutes < 1 { return "now" }
-    if minutes < 60 { return "\(minutes)m" }
-    if days < 1 { return "\(minutes / 60)h" }
-    return days < 7 ? "\(days)d" : days < 365 ? "\(days / 7)w" : "\(days / 365)y"
+    gone(at, now: now).map { "\($0.count)\($0.unit.prefix(1))" } ?? "now"
+  }
+
+  /// The same age as VoiceOver says it, in full words: "5 minutes ago".
+  public static func spoken(_ at: Date, now: Date = Date()) -> String {
+    gone(at, now: now).map { "\($0.count) \($0.unit)\($0.count == 1 ? "" : "s") ago" } ?? "just now"
+  }
+
+  private static let units = [("year", 365 * 86_400), ("week", 7 * 86_400), ("day", 86_400), ("hour", 3600), ("minute", 60)]
+
+  private static func gone(_ at: Date, now: Date) -> (count: Int, unit: String)? {
+    let seconds = Int(now.timeIntervalSince(at))
+    return units.first { seconds >= $0.1 }.map { (seconds / $0.1, $0.0) }
   }
 }

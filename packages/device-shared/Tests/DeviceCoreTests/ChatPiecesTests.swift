@@ -54,6 +54,13 @@ struct ChatPiecesTests {
     }
   }
 
+  @Test("an age is heard as it is drawn, in full words")
+  func spoken() {
+    let now = Date(timeIntervalSince1970: 1_800_000_000)
+    let ages: [(Double, String)] = [(-300, "just now"), (59, "just now"), (60, "1 minute ago"), (300, "5 minutes ago"), (5400, "1 hour ago"), (172_800, "2 days ago"), (604_800, "1 week ago"), (69_120_000, "2 years ago")]
+    for (gone, words) in ages { #expect(ChatListRow.spoken(now.addingTimeInterval(-gone), now: now) == words) }
+  }
+
   @Test("the empty chat on every line to KOS is the table's, its header saying why")
   func empty() throws {
     let rows = try Self.table().empty.rows.filter(\.said)

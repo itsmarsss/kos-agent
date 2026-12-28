@@ -21,7 +21,7 @@ public struct ChatRowWords: View {
       Text(title).font(.kos(finger ? .row : .table)).lineLimit(1).truncationMode(.tail)
       Spacer(minLength: 0)
       Text(ChatListRow.age(at, now: now)).font(.kos(finger ? .dense : .detail)).monospacedDigit().foregroundStyle(Theme.faint).fixedSize()
-        .accessibilityLabel(ChatTime.relative(min(at, now), now: now))
+        .accessibilityLabel(ChatListRow.spoken(at, now: now))
     }
   }
 }
