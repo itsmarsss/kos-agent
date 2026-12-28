@@ -118,6 +118,8 @@ interface Panel {
   window: number;
   kos?: string;
   conversation?: string;
+  /** When the owner last sent words from it. */
+  spoke?: number;
   /** The owner's last words here, until they are with their KOS or could not go: a session is handed back after them. */
   sending?: Promise<unknown> | undefined;
 }
@@ -781,7 +783,7 @@ async function begin(params: Record<string, unknown>, origin: string): Promise<R
   const start: Start = { origin, conversation, stopped: false };
   starting = start;
   // Asked by the chat in a side panel: asked there, and worked in the tab beside it.
-  const panel = conversation ? [...panels].find((p) => p.kos === origin && p.conversation === conversation) : undefined;
+  const panel = panelOf(origin, conversation);
   try {
     const asked = Math.min(settings.longestMinutes, Math.max(1, Math.round(Number(params["minutes"]) || 15)));
     // Asked in the panel beside a web page: that page's site may be let act without asking.
@@ -2300,6 +2302,7 @@ async function fromPanel(panel: Panel, message: Record<string, unknown>): Promis
       const to = str(message["kos"]) || panel.kos;
       const link = to ? links.get(to) : undefined;
       if (!text) return;
+      panel.spoke = Date.now();
       // Heard while paused: not sent, unless it waited in the box and the owner pressed Send on it. Typed words go, and a spoken Stop is no send.
       if (pausedHere && message["voice"] === true && !(message["hand"] === true && Array.isArray(message["heardAt"]))) throw new Error(PAUSED_NOT_SENT);
       if (!link?.online) throw new Error("KOS is not connected. Connect it from the KOS icon.");
@@ -2538,11 +2541,17 @@ function pressedAt(v: unknown): number {
   return typeof v === "number" && Number.isFinite(v) ? Math.min(v, Date.now()) : Date.now();
 }
 
+/** The side panel a chat is in: of several, the one its owner last spoke from, whose turn it is. */
+function panelOf(origin: string, conversation: string): Panel | undefined {
+  if (!conversation) return undefined;
+  return [...panels].filter((p) => p.kos === origin && p.conversation === conversation).sort((a, b) => (b.spoke ?? 0) - (a.spoke ?? 0))[0];
+}
+
 /** The page beside the panel a chat is in, for that chat's KOS and no other, never a hidden site. */
 async function pageRead(params: Record<string, unknown>, origin: string): Promise<Record<string, unknown>> {
   refusePaused();
   const conversation = str(params["conversation"]);
-  const panel = [...panels].find((p) => p.kos === origin && p.conversation !== undefined && p.conversation === conversation);
+  const panel = panelOf(origin, conversation);
   if (!panel) throw new CallError("no_panel", "the side panel is not open on this chat");
   const [tab] = await chrome.tabs.query({ active: true, windowId: panel.window });
   const url = tab?.url ?? "";

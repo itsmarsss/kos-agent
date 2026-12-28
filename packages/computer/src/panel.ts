@@ -565,6 +565,8 @@ export class DevicePanel implements ChannelAdapter {
       const running: Running = { conversation: id, narrator: new TurnNarrator(), since: event.at ?? Date.now(), frames: [], ...(said ? { said } : {}), ...(speaker ? { speaker } : {}) };
       this.runs.set(id, running);
       if (!there.length) return;
+      // The first chat, made for these words: shown as its turn starts, so what the turn asks for is asked where they were said.
+      for (const d of there) if (this.screens.get(d) === null) void this.show(d);
       // Working from the start: the owner's words taken, or, for a turn on none, its story so far, which is nothing yet.
       if (said) void this.everyOf(there, "chat.status", this.statusOf(id, { said, taken: true, command: false, since: running.since }), speaker);
       else this.narrate(running, true);

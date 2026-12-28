@@ -144,22 +144,36 @@ describe.skipIf(!READY)("KOS for Chrome with the real host", () => {
     for (const kept of ["Ask about the crown", made.item.id]) expect(feed).not.toContain(kept);
   }, 60_000);
 
+  it("asks in the panel for a new KOS's first words, and begins there", async () => {
+    const panel = await panelPage();
+    await type(panel, "Work in my Chrome");
+    await sees(panel, "[...document.querySelectorAll('button')].some((b) => b.innerText.trim() === 'This time')");
+    const { targetInfos } = (await devtools.send("Target.getTargets")) as { targetInfos: { url: string }[] };
+    expect(targetInfos.filter((t) => t.url.includes("consent.html"))).toEqual([]);
+    await shoot(panel, "first-ask");
+    await press(panel, "This time");
+    for (let i = 0; i < 100 && !(await state()).session; i++) await until(() => false, 100);
+    expect((await state()).session).toMatchObject({ task: "Compare the three quotes" });
+    await sees(panel, "document.body.innerText.includes('Heard.')");
+    expect((await devices()).find((d) => d.online)?.session).toBeDefined();
+    await says({ type: "stop" });
+    for (let i = 0; i < 50 && (await devices()).some((d) => d.session); i++) await until(() => false, 100);
+  }, 60_000);
+
   it("ends KOS's session at Disconnect and Stop, refuses it while paused, and KOS says which", async () => {
     const panel = await panelPage();
     const { id } = (await state()).kos[0]!;
+    const mine = async () => (await devices()).find((d) => d.id === id);
     /** The answers in the chat, each to words of the owner's. */
     const answered = (n: number): Promise<void> => sees(panel, `document.body.innerText.split("Heard.").length > ${n}`);
-    // A chat KOS has shown the panel, so this Chrome asks in it; the very first words of a new KOS are asked about in a window.
-    await type(panel, "Hello");
-    await answered(1);
-    let turns = 1;
+    let turns = Number(await devtools.evaluate(panel, 'document.body.innerText.split("Heard.").length')) - 1;
     const start = async (): Promise<void> => {
       await type(panel, "Work in my Chrome");
       await press(panel, "This time");
       for (let i = 0; i < 100 && !(await state()).session; i++) await until(() => false, 100);
       expect((await state()).session).toMatchObject({ task: "Compare the three quotes" });
       await answered(++turns);
-      expect((await devices())[0]?.session).toBeDefined();
+      expect((await mine())?.session).toBeDefined();
     };
     await start();
     // Stopped from the calendar, open over the chat.
@@ -167,17 +181,17 @@ describe.skipIf(!READY)("KOS for Chrome with the real host", () => {
     await sees(panel, "document.querySelector('.cal-pane-work')?.innerText.includes('KOS is using this Chrome')");
     await shoot(panel, "calendar-session");
     await sees(panel, "(() => { const b = document.querySelector('.cal-pane-work button'); b?.click(); return b; })()");
-    for (let i = 0; i < 50 && (await devices())[0]?.session; i++) await until(() => false, 100);
-    expect((await devices())[0]?.session).toBeUndefined();
+    for (let i = 0; i < 50 && (await mine())?.session; i++) await until(() => false, 100);
+    expect((await mine())?.session).toBeUndefined();
     await sees(panel, "!document.querySelector('.cal-pane-work')");
     await press(panel, "Back to the chat");
 
     await start();
     await says({ type: "disconnect", id });
     expect((await state()).session).toBeNull();
-    for (let i = 0; i < 50 && (await devices())[0]?.online; i++) await until(() => false, 100);
-    expect((await devices())[0]).toMatchObject({ online: false });
-    expect((await devices())[0]?.session).toBeUndefined();
+    for (let i = 0; i < 50 && (await mine())?.online; i++) await until(() => false, 100);
+    expect((await mine())).toMatchObject({ online: false });
+    expect((await mine())?.session).toBeUndefined();
     await says({ type: "connect", id });
     for (let i = 0; i < 100 && (await state()).kos[0]?.link !== "online"; i++) await until(() => false, 100);
 

@@ -198,6 +198,12 @@ describe.skipIf(!READY)("the calendar in the side panel", () => {
     await sees(panel, "document.querySelector('.cal-pane-work span')?.innerText === 'KOS is using this Chrome'");
     await until(() => false, 400);
     await shoot(panel, "calendar-session");
+    // Taken over, and held: said so, and ended here the same.
+    expect(await says({ type: "take", session: "s1" })).toMatchObject({ ok: true });
+    await sees(panel, "document.querySelector('.cal-pane-work span')?.innerText === 'Paused, you have control'");
+    expect(events.some((e) => e.name === "session.ended")).toBe(false);
+    await until(() => false, 400);
+    await shoot(panel, "calendar-held");
     await stop(panel);
     await until(() => events.some((e) => e.name === "session.ended"));
     expect(events.find((e) => e.name === "session.ended")?.data).toMatchObject({ session: "s1", reason: "owner" });
