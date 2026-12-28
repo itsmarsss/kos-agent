@@ -6,7 +6,7 @@ import { CODE } from "./code.js";
 import { readCloud, type Cloud } from "./cloud.js";
 import { ENDED_KEY, HELD_KEY, afterRestart, endedFor, endedWords, helloSession, readEnded, readHeld, type Ended, type HeldSession } from "./held.js";
 import { forgetKeys, keepKeys, keysFor, newKeys, publicKey } from "./keys.js";
-import { Link, type Hello, type LinkState } from "./link.js";
+import { Link, type Hello, type LinkState, type Strange } from "./link.js";
 import { Lines } from "./lines.js";
 import { WAITING_KEY, due, lapsed, queued, readWaiting, stopWith, withCode, type WaitingEvent } from "./waiting.js";
 import { note, recent, saveLog } from "./log.js";
@@ -15,7 +15,7 @@ import { CURSOR } from "./cursorlook.js";
 import { installOverlay, type OverlayState, type PointHow } from "./overlay.js";
 import { readPage } from "./page.js";
 import { aimOf, middleOf } from "./pointer.js";
-import { adding, readPairings, removing, replacedBy, shownOf, type Paired } from "./pairings.js";
+import { adding, movedTo, readPairings, removing, replacedBy, shownOf, type Paired } from "./pairings.js";
 import { CallError, PROTOCOL, fromBase64, toBase64 } from "./protocol.js";
 import { changesPage, checkCommand, checkFrameCommand, forwarded, isInput, isKosPage, isWebPage, isWebUrl, OVERLAY_WORLD as WORLD, withoutFieldText, Worlds } from "./relay.js";
 import { HandFrames } from "./handframes.js";
@@ -27,6 +27,7 @@ import { DEFAULTS, PAUSED_KEY, PAUSED_NOT_SENT, SENT_THEME_KEY, asksFirst, after
 import { VoiceHold } from "./voicehold.js";
 import { ChordHand, LATE_MS, chordHas } from "./talkchord.js";
 import { FolderWait, ReloadGate, folderHolds, readBuild, runningBuild, type Build, type Kept, type Reloaded, type UpdateNotice } from "./update.js";
+import { whoAnswers } from "./whoanswers.js";
 
 /**
  * The extension's worker: paired with one KOS or several, it answers each
@@ -185,6 +186,14 @@ let grantInUse: string | undefined;
 let stops: Stops = { stoppedAt: {}, saidAt: {} };
 const STOPS_KEY = "stops";
 const saveStops = (): Promise<void> => chrome.storage.session.set({ [STOPS_KEY]: stops });
+/** Something that is not KOS answering at an address, by the address (link.ts); kept across the worker's sleeps. */
+let strange: Record<string, Strange> = {};
+const STRANGE_KEY = "strange";
+function strangeAt(url: string, since: Strange | undefined): void {
+  const { [url]: _was, ...rest } = strange;
+  strange = since === undefined ? rest : { ...rest, [url]: since };
+  void chrome.storage.session.set({ [STRANGE_KEY]: strange });
+}
 /** The dashboard's theme of the KOS the toolbar speaks of, as the pages are told it; none before that KOS has sent one. */
 let sentTheme: DashboardTheme | undefined;
 /** KOS the owner disconnected, kept across the worker's sleeps. */
@@ -286,8 +295,9 @@ async function load(): Promise<void> {
   pausedHere = readPaused(local[PAUSED_KEY]);
   sentTheme = readDashboardTheme(local[SENT_THEME_KEY]);
   held = new Set(Array.isArray(local["held"]) ? (local["held"] as unknown[]).filter((v): v is string => typeof v === "string") : []);
-  const kept = await chrome.storage.session.get(["handed", "bar", HELD_KEY, ENDED_KEY, WAITING_KEY, TAINTS_KEY, STOPS_KEY]);
+  const kept = await chrome.storage.session.get(["handed", "bar", HELD_KEY, ENDED_KEY, WAITING_KEY, TAINTS_KEY, STOPS_KEY, STRANGE_KEY]);
   stops = readStops(kept[STOPS_KEY]);
+  strange = (kept[STRANGE_KEY] as typeof strange | undefined) ?? {};
   taints = readTaints(kept[TAINTS_KEY]);
   lastEnded = readEnded(kept[ENDED_KEY]);
   waitingForLine = readWaiting(kept[WAITING_KEY]);
@@ -490,7 +500,8 @@ function lineState(p: Paired, state: LinkState, detail?: string): void {
   if (state === "online") backOnLine(id);
   // A session lives on its connection: its KOS gone a moment is waited for, gone for good ends it; an ask it made is withdrawn.
   if (state !== "online" && state !== "connecting" && owner === id) {
-    if (session && state === "offline") waitForLine(p);
+    // A KOS restarting behind a proxy may read as another place meanwhile.
+    if (session && (state === "offline" || state === "not-there")) waitForLine(p);
     else if (session) void end("host");
     for (const asked of consents.values()) if (asked.origin === id) asked.answer({ allowed: false, minutes: 0, why: "withdrawn" });
   }
@@ -526,21 +537,31 @@ function backOnLine(id: string): void {
   else tell("session.resumed", { session: session.info.id });
 }
 
+const linkTo = (p: Paired, keys: CryptoKeyPair, onState = (state: LinkState, detail?: string): void => lineState(p, state, detail)): Link =>
+  new Link({
+    url: p.url,
+    device: p.device,
+    hostKey: p.hostKey,
+    keys,
+    hello: () => hello(p.device),
+    onCall: (method, params) => answer(method, params, p.device),
+    onFace: (face) => void showFace(p.device, face),
+    onTheme: (theme) => void keepTheme(p.device, theme),
+    onUpdate: (update) => updated(p.device, update),
+    ...(strange[p.url] === undefined ? {} : { strange: strange[p.url] }),
+    // Not of an address only tried.
+    onStrange: (since) => pairingOf(p.device)?.url === p.url && strangeAt(p.url, since),
+    onRemoved: () => {
+      dropGrants(p.device);
+      void saveSettings();
+      note(`${hostOf(p)} removed this Chrome: its standing grants go`);
+    },
+    onState,
+  });
+
 const lines = new Lines<Link>({
   keysFor,
-  link: (p, keys) =>
-    new Link({
-      url: p.url,
-      device: p.device,
-      hostKey: p.hostKey,
-      keys,
-      hello: () => hello(p.device),
-      onCall: (method, params) => answer(method, params, p.device),
-      onFace: (face) => void showFace(p.device, face),
-      onTheme: (theme) => void keepTheme(p.device, theme),
-      onUpdate: (update) => updated(p.device, update),
-      onState: (state, detail) => lineState(p, state, detail),
-    }),
+  link: (p, keys) => linkTo(p, keys),
   wanted: (id) => !!pairingOf(id) && !held.has(id),
   stateOf: (id) => linkStates.get(id)?.state,
   setState: lineState,
@@ -1843,10 +1864,13 @@ async function pair(given: Pairing, name: string): Promise<void> {
   // Sent as plain text, a request a page may make without asking first; KOS reads it as JSON, and lets any origin read its answer.
   const res = await fetch(`${url}/api/devices/pair`, {
     method: "POST",
+    // The code goes to the address given and nowhere else.
+    redirect: "manual",
     headers: { "content-type": "text/plain" },
     // The cloud browser says so: KOS then pairs it only with a cloud browser's code, never as one of the owner's devices.
     body: JSON.stringify({ code, name, platform: "chrome", publicKey: await publicKey(keys), ...(cloud ? { cloud: true } : {}) }),
   });
+  if (res.type === "opaqueredirect") throw new Error(`${new URL(url).host} answers, but KOS is not there.`);
   const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
   if (!res.ok) throw new Error(typeof body["error"] === "string" ? body["error"] : `KOS answered ${res.status}`);
   if (body["protocol"] !== PROTOCOL || typeof body["device"] !== "string" || typeof body["hostKey"] !== "string") throw new Error("KOS answered in a way this extension does not understand; update it");
@@ -1868,6 +1892,90 @@ async function pair(given: Pairing, name: string): Promise<void> {
   await connect(next);
 }
 
+/** How long the KOS at an address just typed has to prove itself. */
+const PROVE_WITHIN_MS = 15_000;
+/** The address being tried for each KOS, to stop it by. */
+const trials = new Map<string, AbortController>();
+
+/**
+ * A KOS is at another address now, as the owner typed it in the popup: the
+ * same pairing, its key, grants and rules with it, taken once the KOS there
+ * proves the host key kept at pairing. Until then the old line stays.
+ */
+async function changeAddress(id: string, address: string, trial: AbortController): Promise<void> {
+  const { signal } = trial;
+  const over = (): void => {
+    if (signal.aborted) throw new Error(String(signal.reason));
+    if (session && owner === id) throw new Error("KOS is using this Chrome. Stop it first.");
+  };
+  if (cloud) throw new Error("The cloud browser's address is KOS's to set.");
+  over();
+  const next = movedTo(id, address, pairings);
+  const from = pairingOf(id)!.url;
+  trials.get(id)?.abort("Another address was tried after it.");
+  trials.set(id, trial);
+  const at = (url: string): void => void (pairings = pairings.map((p) => (p.device === id ? { ...p, url } : p)));
+  /** The line it is tried on. */
+  const on: { link?: Link } = {};
+  try {
+    const keys = await keysFor(id);
+    if (!keys) throw new Error("This Chrome no longer has the key it paired with. Pair again.");
+    over();
+    await proved(next, keys, signal, (link) => void (on.link = link));
+    over();
+    if (pairingOf(id)?.url !== from) throw new Error("That pairing changed meanwhile.");
+    at(next.url);
+    await savePairings().catch((err: unknown) => {
+      at(from);
+      throw err;
+    });
+    if (pairingOf(id)?.url !== next.url) throw new Error("That pairing changed meanwhile.");
+  } catch (err) {
+    on.link?.stop();
+    // KOS lets one line of a device's go for another, and may say so to the old one only later: one that got as far as KOS puts it back on.
+    if (on.link?.reached && !held.has(id)) links.get(id)?.afresh();
+    throw err;
+  } finally {
+    if (trials.get(id) === trial) trials.delete(id);
+  }
+  links.get(id)?.stop();
+  links.set(id, on.link!);
+  held.delete(id);
+  strangeAt(from, undefined);
+  await saveHeld();
+  note(`${from} is at ${next.url} now`);
+  lineState(next, on.link!.online ? "online" : "offline");
+}
+
+/** Dials the KOS at `p` on a line of its own, told to `made`, until it has proved itself; else why not, `signal`'s own reason too. */
+function proved(p: Paired, keys: CryptoKeyPair, signal: AbortSignal, made: (link: Link) => void): Promise<void> {
+  const host = hostOf(p);
+  return new Promise((resolve, reject) => {
+    let trying = true;
+    const end = (why?: string): void => {
+      if (!trying) return;
+      trying = false;
+      clearTimeout(late);
+      if (why === undefined) resolve();
+      else reject(new Error(why));
+    };
+    const link = linkTo(p, keys, (state, detail) => {
+      if (!trying) return lineState(p, state, detail);
+      if (state === "online") end();
+      else if (state === "unpaired") end(/^not a phone/i.test(detail ?? "") ? `${host} takes phones only.` : `${host} does not know this Chrome.`);
+      else if (state === "refused") end(link.distrusted ? `${host} is not the KOS you paired with.` : detail);
+      else if (state === "offline") void whoAnswers(p.url).then((who) => end(who === "other" ? `${host} answers, but KOS is not there.` : `No answer from ${host}.`));
+    });
+    const late = setTimeout(() => end(`No answer from ${host}.`), PROVE_WITHIN_MS);
+    signal.addEventListener("abort", () => end(String(signal.reason)));
+    made(link);
+    link.start();
+  });
+}
+
+/** A KOS's standing grants were given to it, and go with it. */
+const dropGrants = (id: string): void => chooseSettings({}, withoutGrant(settings.grantedSites, id));
+
 /** A KOS's line ends for good; with `tell`, that KOS hears this Chrome is unpaired and forgets it. */
 async function forgetLine(id: string, say: boolean): Promise<void> {
   if (owner === id) await end("owner");
@@ -1876,10 +1984,11 @@ async function forgetLine(id: string, say: boolean): Promise<void> {
   else link?.stop();
   links.delete(id);
   linkStates.delete(id);
+  const at = pairingOf(id)?.url;
+  if (at) strangeAt(at, undefined);
   held.delete(id);
   delete settings.askFirst[id];
-  // Its grants were given to it and go with it.
-  chooseSettings({}, withoutGrant(settings.grantedSites, id));
+  dropGrants(id);
   const { [id]: _stopped, ...stoppedAt } = stops.stoppedAt;
   const { [id]: _said, ...saidAt } = stops.saidAt;
   stops = { stoppedAt, saidAt };
@@ -2364,8 +2473,26 @@ function ownPage(sender: chrome.runtime.MessageSender | undefined): boolean {
   return sender?.id === chrome.runtime.id && (sender.url ?? "").startsWith(chrome.runtime.getURL(""));
 }
 
+/** An address the owner typed in the popup, tried for as long as its form is there: Cancel, or the popup shut, lets go of the port. */
+function addressFrom(port: chrome.runtime.Port): void {
+  const trial = new AbortController();
+  let there = true;
+  port.onDisconnect.addListener(() => {
+    there = false;
+    trial.abort("Cancelled.");
+  });
+  port.onMessage.addListener((message: Record<string, unknown>) => {
+    void ready
+      .then(() => changeAddress(str(message["id"]), str(message["address"]), trial))
+      .then(() => ({ ok: true, value: popupState() }), (err: unknown) => ({ ok: false, error: err instanceof Error ? err.message : String(err) }))
+      .then((answer) => there && port.postMessage(answer));
+  });
+}
+
 chrome.runtime.onConnect.addListener((port) => {
-  if (port.name !== "panel" || !ownPage(port.sender)) return;
+  if (!ownPage(port.sender)) return;
+  if (port.name === "address") return addressFrom(port);
+  if (port.name !== "panel") return;
   const panel: Panel = { port, window: chrome.windows.WINDOW_ID_NONE };
   panels.add(panel);
   port.onMessage.addListener((message: Record<string, unknown>) => {

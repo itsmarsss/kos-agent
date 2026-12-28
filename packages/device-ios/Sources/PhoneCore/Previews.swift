@@ -7,16 +7,19 @@ import Foundation
 @MainActor
 public final class QuietLine: Line {
   public var onStatus: ((Connection.Status) -> Void)?
+  public let status = Connection.Status.connecting
   public var onCall: ((Call) async -> Data?)?
-  public var onRemoved: (() -> Void)?
   public var onFace: ((FaceDrawing) -> Void)?
   public var onTheme: ((DashboardTheme) -> Void)?
   public var onUpdate: ((UpdateNotice) -> Void)?
   public var state: () -> DeviceState = { .phone }
 
+  public var reached: Bool { false }
+
   public init() {}
 
   public func start(_ pairing: Pairing) {}
+  public func start(proving pairing: Pairing) async -> Connection.Status { status }
   public func hold(_ pairing: Pairing) {}
   public func redialNow() {}
   public func send(_ data: Data, done: (@MainActor () -> Void)?) { done?() }
@@ -42,11 +45,12 @@ public struct NoHaptics: Haptics {
 
 extension Phone {
   /// A phone over stand-ins that reach nothing, its chat filled by hand: for previews and renders.
-  public static func preview(recognizer: SpeechRecognizer? = nil, preferences: Preferences = MemoryPreferences()) -> Phone {
+  public static func preview(recognizer: SpeechRecognizer? = nil, preferences: Preferences = MemoryPreferences(), paired: Pairing? = nil) -> Phone {
     let phone = Phone(
-      vault: MemoryVault(), pairer: NetworkPairer(), recognizer: recognizer ?? NoSpeech.phone, speaker: QuietSpeaker(), haptics: NoHaptics(),
+      vault: MemoryVault(paired.map { [$0] } ?? []), pairer: NetworkPairer(), recognizer: recognizer ?? NoSpeech.phone, speaker: QuietSpeaker(), haptics: NoHaptics(),
       preferences: preferences, line: { QuietLine() })
     phone.onScreen = true
+    if paired != nil { phone.start() }
     return phone
   }
 }

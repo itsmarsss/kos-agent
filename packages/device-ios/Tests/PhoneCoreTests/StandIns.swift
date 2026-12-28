@@ -11,7 +11,6 @@ import Testing
 final class FakeLine: Line {
   var onStatus: ((Connection.Status) -> Void)?
   var onCall: ((Call) async -> Data?)?
-  var onRemoved: (() -> Void)?
   var onFace: ((FaceDrawing) -> Void)?
   var onTheme: ((DashboardTheme) -> Void)?
   var onUpdate: ((UpdateNotice) -> Void)?
@@ -26,6 +25,18 @@ final class FakeLine: Line {
   private(set) var held = 0
 
   func start(_ pairing: Pairing) { started = pairing }
+  /// How a trial of another address ends.
+  var proves: Connection.Status = .connected(name: "iPhone")
+  private(set) var status: Connection.Status = .connecting
+  /// What happens while it is tried.
+  var meanwhile: @MainActor () -> Void = {}
+  func start(proving pairing: Pairing) async -> Connection.Status {
+    started = pairing
+    meanwhile()
+    status = proves
+    return proves
+  }
+  var reached: Bool { if case .connected = status { true } else { false } }
   func hold(_ pairing: Pairing) { held += 1 }
   func redialNow() { redialled += 1 }
   /// Frames held on their way, as a slow line holds them: each told gone only at `release`.
@@ -245,6 +256,9 @@ struct Rig {
   @MainActor
   final class Lines {
     var made: [FakeLine] = []
+    /// How a line dialled to another address ends.
+    var proves: Connection.Status = .connected(name: "iPhone")
+    var meanwhile: @MainActor () -> Void = {}
     var latest: FakeLine { made.last! }
   }
 
@@ -264,6 +278,8 @@ struct Rig {
       vault: vault, pairer: pairer, recognizer: speech, speaker: speaker, haptics: haptics, preferences: preferences,
       line: {
         let line = FakeLine()
+        line.proves = lines.proves
+        line.meanwhile = lines.meanwhile
         lines.made.append(line)
         return line
       }, notifier: notifier, timing: .init(takeWithin: .seconds(12), showWithin: .seconds(6), sleep: sleeps.sleep))

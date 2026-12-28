@@ -16,6 +16,8 @@ extension RenderTests {
     ("outside", { $0.readOutside(true) }),
     ("both", { $0.ask(headAsk); $0.readOutside(true) }),
     ("away", { $0.link = .offline("KOS is not answering.") }),
+    ("paused", { $0.pausedHere = true }),
+    ("paused-refused", { $0.pausedHere = true; $0.keep("Plot the quarter by region", duringSession: false, box: .append, why: VoiceCommand.pausedWords) }),
     ("connecting", { $0.link = .connecting }),
     ("off", { $0.link = .disconnected }),
     ("new", { $0.show(conversation: nil, title: "KOS", lines: []) }),

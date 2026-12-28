@@ -853,6 +853,21 @@ steps.
   sees the device as one of its own.
 - **Every connection** proves both keys: KOS signs the device's nonce, the
   device signs KOS's. A host that cannot sign is not KOS, whatever its address.
+- **A KOS that moved.** Something that answers at the address and is not KOS
+  (a web page where KOS used to be) is told apart from no answer: the state
+  is "Wrong address" and names the address. The Mac and the iPhone read the HTTP
+  status that turned the socket down (a 5xx, a 408 or a 429 is no answer: KOS
+  is full or starting); a browser hides it, so KOS for Chrome asks beside the
+  socket (`whoanswers.ts`), and says so only after a minute and several tries, since a
+  proxy in front of a KOS that restarts reads the same. No redirect is
+  followed: one is another place. Change address, on the KOS's card or in the
+  iPhone's Settings, keeps the pairing: same id, keys, grants and rules. The
+  address is the owner's to type, never a link's or an answer's, and is taken
+  only once the host there signs with the key kept at pairing; else, or
+  with its form left, the old one stays. It waits while a session of that KOS runs. A
+  certificate pinned for the local network is held to on it alone, and kept
+  for the way back.
+  A pairing link for a KOS already here is still a new pairing.
 - **Consent lives on the device.** A session is allowed by the owner on the
   device itself: by its ask (Always allow, This time, No) or by a standing
   grant they made there before (see [Standing grants](#standing-grants)).
@@ -1015,7 +1030,11 @@ session ends with its line.
 Nonces are signed as their base64 text. Either side closes on a bad
 signature. Close codes: `4001` malformed, `4003` unknown device, bad
 signature or (on the Wi-Fi listener) not a phone, `4009` replaced by a newer connection of the same device, `4010`
-protocol version not spoken.
+protocol version not spoken. A `4003` is a state to the device, Not paired
+with Pair again: it keeps the pairing, its key and its grants until the owner
+unpairs or pairs again, as anyone at the address can say it. Only on a line
+whose host has signed the device's nonce does it drop that KOS's grants on the
+Mac and in Chrome; the pairing stays there too.
 
 After the welcome the device sends `{ "t": "state", ... }` with `consent`,
 `permissions` and `displays` whenever one changes.
@@ -1301,7 +1320,11 @@ model on both devices; one table on each, keyed by the KOS and the target.
   for Mac's own Keychain item, not in preferences, so another program
   running as the owner cannot write them; what cannot be read there, or is
   missing on a Mac that is paired, is no grant, paused, and the password
-  apps hidden. If the Keychain refuses to
+  apps hidden: at every start until the owner ends the pause, which keeps
+  the rules again (a Mac paired before they were kept there has none until
+  then). The pause shows in the menu bar's mark, in the chat's header and
+  over its box with End pause, the owner's press on this Mac alone; words
+  heard meanwhile wait in the box. If the Keychain refuses to
   keep a change, Settings says so beside the switch. If it refused to give
   the rules up, Settings shows what stands in for them (paused, the
   password apps, no grants), says so beside the switch and the hidden
