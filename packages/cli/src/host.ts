@@ -41,6 +41,7 @@ import {
   SecretsRegistry,
   secretsRoutes,
   Vault,
+  saveHostKey,
   saveWriteKey,
   writeKeyPath,
   createPressHandler,
@@ -79,9 +80,8 @@ import { tightenKosHome } from "./hygiene.js";
 import { ThreadMirror } from "./threadmirror.js";
 import { pingsOwner, postInPlace, postRun, postSaid, type JobFacts, type PlaceDeps, type SaidDeps } from "./saidpost.js";
 import { claimHandle, type HandleClaim } from "./imessagelock.js";
-import { saveHostKey } from "./hostproof.js";
 import { clearDaemonState, writeDaemonState } from "./state.js";
-import { PortTakenError, portTakenMessage } from "./porttaken.js";
+import { listenThen } from "./listen.js";
 import { bindRefusal } from "./bind.js";
 import { BootBox, backoffMs, portClaim, restartArgs, restartContained, retryableLogin, startSurface, stopWithin, whenUp } from "./lifecycle.js";
 import { rotateOwnLog } from "./logrotate.js";
@@ -207,27 +207,6 @@ export function surfaceUp(surfaces: Map<string, () => ChannelAdapter | undefined
   const send = up(surface);
   if (!send) throw new SurfaceDownError(surface, connected);
   return send;
-}
-
-/**
- * Listen, then do what only the host holding the port may (keep its write
- * key): a port already in use refuses with what to do, and `then` never runs.
- */
-export function listenThen(server: Server, port: number, host: string, then: () => void, token?: string): Promise<void> {
-  return new Promise<void>((resolveListen, reject) => {
-    server.once("error", (err: NodeJS.ErrnoException) => {
-      if (err.code !== "EADDRINUSE") return reject(err);
-      void portTakenMessage(host, port, token).then((message) => reject(new PortTakenError(message)));
-    });
-    server.listen(port, host, () => {
-      try {
-        then();
-        resolveListen();
-      } catch (err) {
-        reject(err);
-      }
-    });
-  });
 }
 
 /**
@@ -450,7 +429,7 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
   const writeKey = contained ? undefined : randomBytes(32).toString("base64url");
   const hostKey = randomBytes(32).toString("base64url");
   const claim = portClaim({ ...(options.token ? { token: options.token } : {}), proof: { key: hostKey, port: options.port } });
-  await listenThen(claim.server, options.port, options.host, () => {
+  const letGoOfLoopback = await listenThen(claim.server, options.port, options.host, () => {
     saveHostKey(options.port, hostKey);
     if (!writeKey) return;
     const keyFile = writeKeyPath(options.port);
@@ -1120,6 +1099,8 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
       clearTimeout(discordRetry);
       clearDaemonState(options.rootDir);
       live.close();
+      // First, so nothing new comes in by them as the rest closes.
+      letGoOfLoopback();
       for (const listening of [claim.server, siteServer]) {
         listening?.close();
         listening?.closeAllConnections();

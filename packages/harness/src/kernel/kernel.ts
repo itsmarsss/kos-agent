@@ -4519,7 +4519,8 @@ export class Kernel {
   askAgain(id: number): { action: PendingAction } | { refused: string } | undefined {
     const was = this.approvals.get(id);
     if (!was) return undefined;
-    const refused = askAgainRefusal(was, this.registry.detached(was.tool), this.audit.approvedOutcome(id), this.approvals.copyOf(id));
+    const off = this.registry.off(was.tool) !== undefined;
+    const refused = off ? "Its tool is off in its server's settings." : askAgainRefusal(was, this.registry.detached(was.tool), this.audit.approvedOutcome(id), this.approvals.copyOf(id));
     if (refused) return { refused };
     const action = this.approvals.again(id, this.registry.whatIs(was.tool))!;
     this.onApprovalRequested?.(action);
@@ -6189,7 +6190,9 @@ export class Kernel {
     if (!id) return;
     const minutes = Math.round((approvalExpiry(action, this.behaviour(), awaited) - action.requestedAt) / 60_000);
     const span = minutes < 120 ? `${minutes} minute${minutes === 1 ? "" : "s"}` : `${Math.round(minutes / 60)} hours`;
-    this.noteIn(id, `@approval:${action.id} (${summarizeAction(action.tool, action.args, (kind, id) => this.labelFor(kind, id), this.actionHome(id))}) lapsed: nobody decided within ${span}, so nothing was done. Ask again if it is still wanted.`);
+    const off = action.decidedVia === "off";
+    const why = off ? "the owner turned its tool off" : action.decidedVia === "changed" ? "its server changed the tool" : `nobody decided within ${span}`;
+    this.noteIn(id, `@approval:${action.id} (${summarizeAction(action.tool, action.args, (kind, id) => this.labelFor(kind, id), this.actionHome(id))}) lapsed: ${why}, so nothing was done.${off ? "" : " Ask again if it is still wanted."}`);
   }
 
   /** How KOS runs its Chrome, as Settings > Browser has it. */

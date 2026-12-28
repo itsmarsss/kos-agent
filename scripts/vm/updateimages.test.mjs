@@ -1,6 +1,6 @@
 // What scripts/vm/update.sh does with an image: builds it, starts it in a throwaway container, moves KOS to it, rolls back,
 // and keeps or drops the images before.
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { KOSC, NEW, OLD, STORES, builtMark, busy, calls, config, fakeMachine, head, hostState, idle, passed, put, request, requestAgain, root, runnable, status, store, stub, tagged, thisHour, tick, untagged } from "./updatetest.mjs";
@@ -294,6 +294,16 @@ describe.skipIf(!runnable)("scripts/vm/update.sh", { timeout: 60_000 }, () => {
     expect(hostState()).not.toContain("fail_");
   });
 
+  it("rolls back when KOS runs and its port on the machine does not answer", () => {
+    passed(NEW);
+    idle();
+    put("unpublished", "");
+    request();
+    expect(tick().code).toBe(0);
+    expect(status().last.result).toBe("failed");
+    expect(status().last.error).toContain("did not answer");
+  });
+
   it("rolls back when kosc up -d fails on the image built", () => {
     put("up-fails-once", "");
     passed(NEW);
@@ -494,6 +504,38 @@ describe.skipIf(!runnable)("scripts/vm/update.sh", { timeout: 60_000 }, () => {
     expect(calls()).toMatch(/docker tag kos:before-build kos:in-use\n/);
     expect(tagged("in-use")).toBeNull();
     expect(existsSync(stub("untagged")) ? readFileSync(stub("untagged"), "utf8") : "").toBe("");
+  });
+
+  it("keeps the image KOS runs as the way back when KOS missed an answer after the build", () => {
+    put("tags/previous", "sha256:image-older\n");
+    put("misses-one", "");
+    put("unhealthy", `sha256:image-of-${NEW}\n`);
+    passed(NEW);
+    idle();
+    request();
+    const { code, out } = tick();
+    expect(code, out).toBe(0);
+    expect(existsSync(stub("misses-one"))).toBe(false);
+    expect(status().last.error).toContain("rolled back to the image KOS ran before");
+    expect(tagged("previous")).toBe("sha256:image-of-old");
+    expect(tagged("local")).toBe("sha256:image-of-old");
+  });
+
+  it("never keeps the image of a commit that failed as the way back, though KOS was left on it and answers", () => {
+    put("tags/previous", "sha256:image-older\n");
+    put("tags/local", `sha256:image-of-${OLD}\n`);
+    put("running-image", `sha256:image-of-${OLD}\n`);
+    put("running-rev", `${OLD}\n`);
+    mkdirSync(join(root, "var/lib/kos-update"), { recursive: true });
+    writeFileSync(join(root, "var/lib/kos-update/state"), `failed_sha=${OLD}\n`);
+    passed(NEW);
+    idle();
+    request();
+    const { code, out } = tick();
+    expect(code, out).toBe(0);
+    expect(status().last).toMatchObject({ result: "updated", to: NEW });
+    expect(tagged("previous")).toBe("sha256:image-older");
+    expect(hostState()).not.toContain("failed_sha");
   });
 
   it("knows the image KOS runs by its commit when a store names it another way in the container", () => {

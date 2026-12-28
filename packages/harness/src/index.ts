@@ -54,6 +54,7 @@ export {
   removeMcpServer,
   serversFromJson,
   setMcpServerEnabled,
+  keepingOff,
   upsertMcpServers,
   type McpServerConfig,
 } from "./tools/mcp.js";

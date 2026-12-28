@@ -3,7 +3,7 @@ import { SettingRow, SettingsCard, Switch, Tag, toast, useInstantSetting, Source
 
 import { api, HttpError, type AccountView, type CalendarSettings } from "../api.js";
 import { hrefFor } from "../routes.js";
-import { NumberRow, Row } from "../settings/rows.js";
+import { FieldLine, NumberRow, Row } from "../settings/rows.js";
 import { noteCalendarOn } from "./enabled.js";
 import { PROVIDER_CALENDAR } from "./items.js";
 import { ReminderList } from "./ReminderList.js";
@@ -193,25 +193,23 @@ export function AccountCalendars({ account: a, calendars, onChange }: { account:
         ))}
       </span>
       {calendars.length < CALENDARS_MAX && (
-        <span className="cal-settings-add">
+        <FieldLine
+          onSubmit={add}
+          acts={
+            <button type="submit" className="btn btn--sm" disabled={!id || addError !== null}>
+              Add
+            </button>
+          }
+        >
           <input
             className="kos-input"
             aria-label={`Another of ${a.label}'s calendars, by id`}
-            placeholder={a.provider === "google" ? "team@group.calendar.google.com" : "A calendar's id"}
+            placeholder={a.provider === "google" ? "team@group.calendar…" : "A calendar's id"}
             value={adding}
             aria-invalid={addError ? true : undefined}
             onChange={(e) => setAdding(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key !== "Enter") return;
-              // Enter adds the calendar here; it does not save the card.
-              e.preventDefault();
-              add();
-            }}
           />
-          <button type="button" className="btn" disabled={!id || addError !== null} onClick={add}>
-            Add
-          </button>
-        </span>
+        </FieldLine>
       )}
       {addError ? (
         <span className="field-error" role="alert">
