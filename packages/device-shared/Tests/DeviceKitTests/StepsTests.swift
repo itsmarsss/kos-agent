@@ -145,14 +145,76 @@ struct StepsTests {
     #expect(chat.stories.last?.steps.map(\.end) == [nil, outcome == "denied" ? .denied : .lapsed, nil, nil] && chat.stepAtWork == "Run c")
   }
 
-  @Test func aDenialHereIsSaidAtOnceAndAYesIsNot() {
-    for approved in [true, false] {
-      let chat = chat()
-      tell(chat, "› Run c")
-      chat.ask(ChatModel.Ask(id: "a1", tool: "shell.run", title: "Run c"))
-      chat.answer("a1", approved: approved)
-      tell(chat, "› Run c")
-      #expect(chat.stepAtWork == (approved ? "Run c" : nil))
+  /// The turn on the go with an ask up for each of `asked`, each come in as its line waits.
+  private func asking(_ story: String, _ asked: (id: String, words: String)...) -> ChatModel {
+    let chat = chat()
+    tell(chat, story)
+    for (id, words) in asked { chat.ask(ChatModel.Ask(id: id, tool: "shell.run", summary: words)) }
+    return chat
+  }
+
+  private func ends(_ chat: ChatModel) -> [TurnStep.End?] { chat.stories.last?.steps.map(\.end) ?? [] }
+
+  /// A press is not KOS's word: someone else's yes may have come first, and the step run.
+  @Test func aDenialPressedHereEndsNothingUntilKOSSaysIt() {
+    let chat = asking("› Run c · waiting on you", ("a1", "Run c"))
+    chat.answer("a1", approved: false)
+    #expect(ends(chat) == [nil])
+    chat.settled("a1", "approved")
+    tell(chat, "› Run c")
+    #expect(ends(chat) == [nil] && chat.stepAtWork == "Run c")
+    let denied = asking("› Run c · waiting on you", ("a1", "Run c"))
+    denied.answer("a1", approved: false)
+    denied.settled("a1", "denied")
+    tell(denied, "› Run c")
+    #expect(ends(denied) == [.denied] && denied.stepAtWork == nil)
+    // Closed by KOS with no word beside it, it ran.
+    tell(denied, "› Run c · 5s (done)")
+    #expect(ends(denied) == [nil])
+    tell(denied, "› Run c · 5s (failed)")
+    #expect(ends(denied) == [.failed])
+  }
+
+  @Test func ofTwoLikeAsksTheOneDeniedEnds() {
+    let chat = asking("› Run c · waiting on you", ("a1", "Run c"))
+    chat.answer("a1", approved: true)
+    tell(chat, "› Run c\n› Run c · waiting on you")
+    chat.ask(ChatModel.Ask(id: "a2", tool: "shell.run", summary: "Run c"))
+    chat.settled("a1", "approved")
+    chat.settled("a2", "denied")
+    tell(chat, "› Run c\n› Run c")
+    #expect(ends(chat) == [nil, .denied])
+    // Both asked at once, neither is known from the other: none is said to be denied.
+    let both = asking("› Run c · waiting on you\n› Run c · waiting on you", ("a1", "Run c"), ("a2", "Run c"))
+    both.settled("a2", "denied")
+    #expect(ends(both) == [nil, nil])
+  }
+
+  /// Its line ended under other words than it asked with, the step beside it is not its.
+  @Test func aDenialMarksNoOtherStep() {
+    for other in ["› Read b", "› Read b · 3s so far"] {
+      let chat = asking("› Run c (in notes) · waiting on you", ("a1", "Run c in ~/notes"))
+      tell(chat, "› Run c (in notes) · denied (done)\n\(other)")
+      chat.settled("a1", "denied")
+      #expect(ends(chat) == [.denied, nil] && chat.stepAtWork == "Read b")
+      // Never seen as it waited, it is known still less.
+      let late = asking("› Run c (in notes) · denied (done)\n\(other)", ("a1", "Run c in ~/notes"))
+      late.settled("a1", "denied")
+      #expect(ends(late) == [.denied, nil] && late.stepAtWork == "Read b")
     }
+  }
+
+  /// The Deny that never reached KOS: the ask comes back, and is approved.
+  @Test(arguments: [true, false]) func anAskThatIsBackHasItsStepBack(asksAgain: Bool) {
+    let chat = asking("› Run c · waiting on you", ("a1", "Run c"))
+    chat.settled("a1", "denied")
+    #expect(ends(chat) == [.denied])
+    if asksAgain {
+      chat.ask(ChatModel.Ask(id: "a1", tool: "shell.run", summary: "Run c"))
+      #expect(ends(chat) == [nil])
+    }
+    chat.settled("a1", "approved")
+    tell(chat, "› Run c")
+    #expect(ends(chat) == [nil] && chat.stepAtWork == "Run c")
   }
 }

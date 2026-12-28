@@ -29,10 +29,16 @@ public struct TurnStep: Equatable, Sendable {
   public enum State: Equatable, Sendable { case over, running, held }
 
   public let summary: String
-  public private(set) var end: End?
-  public private(set) var state: State
-  /// Its ask left as denied or lapsed, known here before KOS's line says so: an older KOS's never does.
-  public private(set) var undone = false
+  /// As its line says.
+  private let told: (end: End?, state: State)
+  /// The ask that waits, or waited, on it.
+  public var ask: String?
+  /// How that ask left with no yes. An older KOS goes on telling the line as at work; one KOS closes says itself how it
+  /// ended, whatever was known here.
+  public var undone: End? { didSet { if told.state == .over { undone = nil } } }
+
+  public var end: End? { undone ?? told.end }
+  public var state: State { undone == nil ? told.state : .over }
   /// How long it took, in words; nil under a second, or when it was not timed.
   public let time: String?
   /// How long it had run as KOS told of it, in seconds.
@@ -44,21 +50,21 @@ public struct TurnStep: Equatable, Sendable {
 
   public init(summary: String, end: End? = nil, state: State = .over, time: String? = nil, soFar: TimeInterval = 0, frame: Int? = nil) {
     self.summary = summary
-    self.end = end
-    self.state = state
+    told = (end, state)
     self.time = time
     self.soFar = soFar
     self.frame = frame
   }
 
-  /// Its ask left with no yes.
-  public mutating func undo(_ how: End) {
-    (end, state, undone, since) = (how, .over, true, nil)
+  /// What was known of this step before its line was told again: its ask, how that left, and when it began.
+  public mutating func goOn(from was: TurnStep) {
+    ask = was.ask
+    if told.state != .over { undone = was.undone }
+    if told.state == .running, was.told.state == .running { since = was.since }
   }
 
-  /// What was known of this step before its line was told again: when it began, and an ask of its that left with no yes.
-  public mutating func goOn(from was: TurnStep) {
-    if was.undone, let how = was.end, end == nil { undo(how) } else if state == .running, was.state == .running { since = was.since }
+  public static func == (a: TurnStep, b: TurnStep) -> Bool {
+    a.summary == b.summary && a.told == b.told && a.ask == b.ask && a.undone == b.undone && a.time == b.time && a.soFar == b.soFar && a.since == b.since && a.frame == b.frame
   }
 
   public init(kept step: ChatStep) {
@@ -125,15 +131,28 @@ public enum TurnSteps {
     return Chip(lit: false, parts: [Part(text: count, tone: .muted)] + ends)
   }
 
-  /// The step of a running story that `asked` was for, its ask gone with no yes: the first at work by its words, else the
-  /// only one at work. Nil when that is not known, or KOS has ended it so itself.
-  public static func undone(_ steps: [TurnStep], asked: String, as how: TurnStep.End) -> Int? {
-    let words = { (said: String) in said.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
-    let its = steps.indices.filter { words(steps[$0].summary) == words(asked) }
-    if its.contains(where: { steps[$0].end == how && !steps[$0].undone }) { return nil }
-    let atWork = steps.indices.filter { steps[$0].state != .over }
-    return its.first(where: atWork.contains) ?? (atWork.count == 1 ? atWork[0] : nil)
+  /// Which step an ask that comes in waits on, by the words it asks with: the one held under them, else the only one
+  /// held. Nil when it is not sure. One another ask waits on is not it.
+  public static func held(_ steps: [TurnStep], asked: String) -> Int? {
+    let held = steps.indices.filter { steps[$0].state == .held && steps[$0].ask == nil }
+    let named = held.filter { one(steps[$0].summary) == one(asked) }
+    return only(named.isEmpty ? held : named)
   }
+
+  /// The step that waited on an ask gone with no yes, where that was not known as it came: of those at work under its
+  /// words the one held, or the only one; else the only one at work, if it is held. Nil when it is not sure, or KOS has
+  /// ended it so itself.
+  public static func undone(_ steps: [TurnStep], asked: String, as how: TurnStep.End) -> Int? {
+    let its = steps.indices.filter { one(steps[$0].summary) == one(asked) }
+    if its.contains(where: { steps[$0].end == how && steps[$0].undone == nil }) { return nil }
+    let open = steps.indices.filter { steps[$0].state != .over && steps[$0].ask == nil }
+    let named = open.filter(its.contains)
+    if named.isEmpty { return only(steps.indices.filter { steps[$0].state != .over }).flatMap { open.contains($0) && steps[$0].state == .held ? $0 : nil } }
+    return only(named.filter { steps[$0].state == .held }) ?? only(named)
+  }
+
+  private static func only(_ at: [Int]) -> Int? { at.count == 1 ? at[0] : nil }
+  private static func one(_ said: String) -> String { said.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
 
   /// What the running turn's foot says: never the step, which the chip says, nor an ask its card says; nil draws no foot.
   public static func foot(step: Bool, words: Bool, waiting: Bool, card: Bool) -> String? {

@@ -109,7 +109,7 @@ struct TurnStepsTests {
     for row in try Self.table().undone {
       var steps = row.story.map(TurnSteps.read(line:))
       let how = try #require(TurnStep.End(rawValue: row.as))
-      if let at = TurnSteps.undone(steps, asked: row.asked, as: how) { steps[at].undo(how) }
+      if let at = TurnSteps.undone(steps, asked: row.asked, as: how) { steps[at].undone = how }
       #expect(steps.map { $0.end?.rawValue } == row.ends, "\(row)")
     }
   }
