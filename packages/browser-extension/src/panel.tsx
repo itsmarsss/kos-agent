@@ -1,12 +1,12 @@
-import { askRisk, briefModel, CHAT_HEAD_WORDS, KOS_SEED, MESSAGE_WORDS, timeMarks, writeRef, workingLine, type AskView, type ChatMode } from "@kos/shared";
-import { AskCard, BoxLine, type BoxModel, BrowserRecognizer, browserSpeech, CalendarIcon, ChatHead, ChatHeadButton, ChevronDown, Chips, Collapse, ComposeIcon, COMPOSER_ROWS, Countdown, ease, Elapsed, Face, GivenBack, GlobeIcon, HandIcon, HEARD_MARK_ID, type HeardHow, KEPT_IN, keptInChat, KosLink, Markdown, MessageBox, MessageTime, MessageWord, PageIcon, Pill, pointerMoved, QuoteLine, type Recognizer, showWaiting, spring, StepPicture, StepsIcon, StepTime, type Stopping, stoppingWords, TimeLine, type Tone, useAutoGrow, useBoxVoice, useDismiss, useHeardBox, useOverlayScroll, useStopping, useTimeReveal, wordsIn, VOICE_WORDS, VoiceNote, type Words, WorkingDots } from "@kos/kit";
+import { askRisk, briefModel, CHAT_HEAD_WORDS, KOS_SEED, MESSAGE_WORDS, timeMarks, writeRef, workingLine, type AskView, type ChatMode, newMessageId, type HadMessage } from "@kos/shared";
+import { AskCard, BoxLine, type BoxModel, BrowserRecognizer, browserSpeech, CalendarIcon, ChatHead, ChatHeadButton, ChevronDown, Chips, Collapse, ComposeIcon, COMPOSER_ROWS, Countdown, ease, Elapsed, Face, GivenBack, KeptWords, GlobeIcon, HandIcon, HEARD_MARK_ID, type HeardHow, KEPT_IN, keptInChat, KosLink, Markdown, MessageBox, MessageTime, MessageWord, PageIcon, Pill, pointerMoved, QuoteLine, type Recognizer, showWaiting, spring, StepPicture, StepsIcon, StepTime, type Stopping, stoppingWords, TimeLine, type Tone, useAutoGrow, useBoxVoice, useDismiss, useHeardBox, useOverlayScroll, useStopping, useTimeReveal, wordsIn, VOICE_WORDS, VoiceNote, type Words, WorkingDots } from "@kos/kit";
 import { AnimatePresence, LazyMotion, MotionConfig, domMax, m } from "motion/react";
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 
 import { Calendar, keepCalendars, type AtWork } from "./calendar.js";
-import { asked, DONE, EMPTY, FAILED, givenBackAsk, isCommand, isShown, notSent, PANEL_COMMANDS, sent, shown, statused, STEP, storyParts, unsentTaken, yourWords, type Approval, type Chat, type Extra, type Line, type Quote, type Step } from "./chat.js";
+import { asked, DONE, EMPTY, FAILED, givenBackAsk, isCommand, isShown, notSent, PANEL_COMMANDS, mineKey, sent, shown, statused, STEP, storyParts, unsentTaken, wordsOf, yourWords, type Approval, type Chat, type Extra, type Line, type Quote, type Step } from "./chat.js";
 import { pictureSrc, showable, type Pictured } from "./frames.js";
 import { chatLink, cureOf, linkWords } from "./linkwords.js";
 import { lapsed } from "./waiting.js";
@@ -82,8 +82,11 @@ const MOVES = /^\/(new|switch|fork|agent|archive|here|project)\b/;
 /** The header's first line while the owner has KOS paused in this Chrome. */
 const PAUSED_HERE = "Paused in this Chrome";
 
-/** Where a quote is kept while its words are on their way: its chat and its words. */
+/** Where a quote is kept while its words are on their way: its chat and the message's key. */
 const NO_QUOTE: Quote = { text: "", from: "" };
+
+/** Words KOS may not have, and boxes with words given back, kept in this Chrome until they are sent or cleared; a chat goes by its box's name. */
+const panelKept = new KeptWords("kos.unsent");
 
 function quoteKey(conversation: string | null, said: string): string {
   return `${conversation ?? ""}\n${said}`;
@@ -166,10 +169,18 @@ function useChat(windowId: number | undefined, online: boolean): {
     drawNewChat((was) => (was.on === on ? was : { on, times: was.times + (on ? 1 : 0) }));
   }, []);
   /** Set once this KOS shows a chat: whether it runs words in the chat they name. An older one runs them in the chat it has open. */
-  const names = useRef<{ taken: boolean } | undefined>(undefined);
+  const names = useRef<{ taken: boolean; /** It knows messages by their ids. */ ids: boolean } | undefined>(undefined);
   /** What went to each KOS, kept while another is talked to, and to this one. */
   const [wents] = useState(() => new Map<string | null, Wents>());
   const went = useRef(new Wents());
+  const wentsOf = (id: string | null): Wents => {
+    const had = wents.get(id) ?? new Wents();
+    wents.set(id, had);
+    return had;
+  };
+  /** The messages kept on this device, by their ids, till KOS is known to have them; and those it gave back before they were read here. */
+  const inFlight = useRef(new Set<string>());
+  const gaveBack = useRef(new Set<string>());
   /** Each chat shown, by its box, and the name to say it by. */
   const titles = useRef(new Map<string, string>());
   const [turns, setTurns] = useState<BoxTurn[]>([]);
@@ -183,11 +194,17 @@ function useChat(windowId: number | undefined, online: boolean): {
   /** The words KOS has not said it took come back once they are late, and the panel says why. While the line is down KOS has no say: they wait for it. */
   const waitOn = (): void => {
     clearTimeout(taking.current);
+    const open = new Set([...wents.values()].flatMap((w) => w.open()));
+    for (const id of inFlight.current) {
+      if (open.has(id)) continue;
+      inFlight.current.delete(id);
+      panelKept.message(id, undefined);
+    }
     const next = went.current.next();
     if (next === undefined || !line.current) return;
     taking.current = setTimeout(() => {
-      const late = went.current.late();
-      for (const w of late) notTaken(w, NOT_TAKEN);
+      for (const w of went.current.late(Date.now(), names.current?.ids === false)) notTaken(w, NOT_TAKEN);
+      askAbout(went.current.toAsk());
       waitOn();
     }, Math.max(0, next - Date.now()));
   };
@@ -200,6 +217,26 @@ function useChat(windowId: number | undefined, online: boolean): {
     waitOn();
     return () => clearTimeout(taking.current);
   }, [online]);
+
+  // What a panel closed since left in this Chrome: boxes with words given back, and messages KOS never answered for, to ask it about.
+  useEffect(() => {
+    void panelKept.left().then(({ messages, boxes }) => {
+      for (const [name, words] of boxes) turn({ box: name.endsWith(`/${NO_CHAT}`) ? "" : name, words, n: went.current.place() });
+      for (const [id, { chat, at: _at, files: _files, ...words }] of messages) {
+        if (gaveBack.current.has(id)) {
+          panelKept.message(id, undefined);
+          continue;
+        }
+        const cut = chat.indexOf("/");
+        const [of, there] = [chat.slice(0, cut), chat.slice(cut + 1)];
+        const to = wentsOf(of || null);
+        inFlight.current.add(id);
+        to.add(there === NO_CHAT ? null : there, words, Date.now(), id);
+        to.waitAgain();
+      }
+      waitOn();
+    });
+  }, []);
 
   useEffect(() => {
     if (windowId === undefined) return;
@@ -222,8 +259,8 @@ function useChat(windowId: number | undefined, online: boolean): {
         if (!stopped) retry = setTimeout(open, 600);
       });
       // The KOS and the chat it showed, so a Stop said meanwhile still names its chat; then what waited for the worker.
-      const waiting = outbox.current.map((x) => x.message["text"]);
-      p.postMessage({ type: "hello", window: windowId, kos: chosen.current, conversation: now.current.conversation, sent: now.current.own.map((o) => o.words).filter((words) => !waiting.includes(words)) });
+      const waiting = outbox.current.map((x) => x.message["mid"] ?? x.message["text"]);
+      p.postMessage({ type: "hello", window: windowId, kos: chosen.current, conversation: now.current.conversation, sent: now.current.own.map(mineKey).filter((key) => !waiting.includes(key)) });
       port.current = p;
       const since = Date.now();
       for (const { message, at } of outbox.current.splice(0)) if (!lapsed(message["type"] === "stop", at, since)) post(message);
@@ -238,8 +275,7 @@ function useChat(windowId: number | undefined, online: boolean): {
           names.current = undefined;
           setMaking(false);
           // What went to this one before waits for its word from now.
-          went.current = wents.get(id) ?? new Wents();
-          wents.set(id, went.current);
+          went.current = wentsOf(id);
           went.current.waitAgain();
           setKos(id);
           setChat(() => EMPTY);
@@ -273,7 +309,7 @@ function useChat(windowId: number | undefined, online: boolean): {
         case "chat.show": {
           setShownOnce(true);
           setSilent(false);
-          names.current = { taken: message["takesChat"] === true };
+          names.current = { taken: message["takesChat"] === true, ids: message["ids"] === true };
           const was = now.current.conversation;
           // The chat being made, shown, is the one the panel has been in since it was asked for.
           setChat((c) => (making.current ? { ...shown(c, message), seat: c.seat } : shown(c, message)));
@@ -287,18 +323,37 @@ function useChat(windowId: number | undefined, online: boolean): {
           if (!names.current.taken && !sending.length) went.current.allTaken();
           return waitOn();
         }
+        case "chat.standing": {
+          const standings = message["standings"] as Record<string, HadMessage>;
+          for (const id of (message["asked"] as string[]) ?? []) stood(id, standings[id]);
+          return waitOn();
+        }
         case "chat.status": {
-          const { chat: about, said, error, back: id } = message;
+          const { chat: about, said, mid, error, back: id } = message;
           let status = message;
           let back: Went[] = [];
+          if (typeof error === "string" && typeof mid === "string" && message["elsewhere"] !== true) {
+            // Its turn is over, and these words are KOS's still, or were not run: which, it is asked.
+            if (typeof id !== "string" && message["unread"] === undefined) {
+              if (NEW.test(String(said ?? ""))) setMaking(false);
+              if (isShown(now.current, message)) {
+                setError(error);
+                setChat((c) => statused(c, { ...message, error: undefined, story: null }));
+              }
+              if (went.current.byId(mid)) askAbout([mid]);
+              return waitOn();
+            }
+            gaveBack.current.add(mid);
+            panelKept.message(mid, undefined);
+          }
           if (typeof error === "string") {
             // Said again, as KOS did not hear that these words are back: they are in the box, or the owner has moved them on.
             if (typeof id === "string" && message["elsewhere"] !== true && !went.current.first(id)) return;
             if (NEW.test(String(said ?? "")) || (message["gone"] === true && about === null)) setMaking(false);
-            const one = message["elsewhere"] === true ? undefined : went.current.back(about, said);
+            const one = message["elsewhere"] === true ? undefined : went.current.back(about, said, mid);
             if (one && strayedBack(one, message)) return waitOn();
             // In their box already, KOS not having answered in time: only why, and the box of a chat that is gone.
-            if (!one && message["elsewhere"] !== true && went.current.lapsedBack(about, said)) {
+            if (!one && message["elsewhere"] !== true && went.current.lapsedBack(about, said, mid)) {
               if (!isShown(now.current, message)) {
                 if (message["gone"] === true) turn({ box: sight(), gone: boxOf(chosen.current, String(about)) });
                 saysBack(boxFor(message["gone"] === true ? null : String(about)), error);
@@ -313,7 +368,7 @@ function useChat(windowId: number | undefined, online: boolean): {
             back = one ? [one] : [];
           } else if (message["taken"] === true) {
             // Only that: a turn's story and its end name its words too, and the same words sent since are not in it.
-            const late = went.current.taken(about, said, message["since"]);
+            const late = went.current.taken(about, said, message["since"], mid);
             if (late) turn({ box: boxFor(late.chat), had: late.n });
           }
           // Another chat's, from a turn the owner moved away from: not drawn over this one.
@@ -367,7 +422,7 @@ function useChat(windowId: number | undefined, online: boolean): {
           const why = String(message["message"] ?? "");
           // Words for the KOS talked to before: kept with what went to it, and given back as it is talked to again.
           if (typeof message["kos"] === "string" && message["kos"] !== chosen.current) return;
-          const back = went.current.back(message["chat"], message["said"]);
+          const back = went.current.back(message["chat"], message["said"], message["mid"]);
           if (back) notTaken(back, why);
           else setError(why);
           return waitOn();
@@ -446,15 +501,21 @@ function useChat(windowId: number | undefined, online: boolean): {
       if (!said) return;
       const named = left === undefined ? forChat() : { chat: left };
       const mark = heard && { duringSession: heard.duringSession, at: heard.at ?? [Date.now()] };
-      if (about) setQuotes((q) => new Map(q).set(quoteKey(left ?? now.current.conversation, said), about));
-      went.current.add(named.chat ?? null, { words: said, ...(mark ? { mark } : {}), ...(heard?.edited ? { byHand: true as const } : {}) });
+      const id = names.current?.ids ? newMessageId() : undefined;
+      if (about) setQuotes((q) => new Map(q).set(quoteKey(left ?? now.current.conversation, id ?? said), about));
+      const words: Words = { words: said, ...(mark ? { mark } : {}), ...(heard?.edited ? { byHand: true as const } : {}) };
+      went.current.add(named.chat ?? null, words, Date.now(), id);
+      if (id !== undefined && (mark || !isCommand(said))) {
+        inFlight.current.add(id);
+        panelKept.message(id, { ...words, chat: boxOf(chosen.current, named.chat ?? null), at: Date.now() });
+      }
       // To a chat no longer shown, nothing is drawn on its way here.
-      if (left === undefined) setChat((c) => sent(c, said, mark, heard?.edited));
+      if (left === undefined) setChat((c) => sent(c, said, mark, heard?.edited, id));
       waitOn();
       // Typed in the box, or heard by the microphone: said which, since only typed words lift a Stop and KOS reads no command in heard ones.
       // Heard while KOS worked this Chrome says that too: KOS taints the turn that takes it, as with a page's text.
       const how = heard ? { voice: true, ...(heard.duringSession ? { duringSession: true } : {}), ...(heard.byHand ? { hand: true } : {}), ...(heard.at ? { heardAt: heard.at } : {}) } : { typed: true };
-      say({ type: "send", ...(chosen.current ? { kos: chosen.current } : {}), ...how, ...named, text: said, ...(about ? { quote: { text: about.text } } : {}) });
+      say({ type: "send", ...(chosen.current ? { kos: chosen.current } : {}), ...how, ...named, text: said, ...(id !== undefined ? { mid: id } : {}), ...(about ? { quote: { text: about.text } } : {}) });
       if (!heard && NEW.test(said)) setMaking(true);
     },
     [say],
@@ -508,12 +569,12 @@ function useChat(windowId: number | undefined, online: boolean): {
    * Words given back that the chat shown was not waiting for: to the box they were said in, or, that chat gone, to the
    * one in sight, with what the owner had typed there since. Whether they were.
    */
-  function strayedBack({ words: mine, n }: Went, message: Record<string, unknown>): boolean {
+  function strayedBack({ words: mine, n, id }: Went, message: Record<string, unknown>): boolean {
     const { chat: about, said, unread, error } = message;
     const gone = message["gone"] === true;
     const { conversation, own } = now.current;
     const here = typeof about !== "string" || about === conversation;
-    if (here && own.some((o) => o.words === mine.words)) return false;
+    if (here && own.some((o) => mineKey(o) === (id ?? mine.words))) return false;
     if (!mine.mark && isCommand(mine.words)) return false;
     const words: Words = typeof unread === "string" && unread !== said ? { ...mine, words: unread, byHand: true } : mine;
     if (gone && typeof about === "string" && !here) turn({ box: sight(), gone: boxOf(chosen.current, about) });
@@ -522,15 +583,41 @@ function useChat(windowId: number | undefined, online: boolean): {
   }
 
   /** Words that did not go, back where they were said: on their way no more. A New chat pressed is no words of theirs. */
-  function notTaken({ chat, words, n }: Went, why: string): void {
+  function notTaken({ chat, words, n, id }: Went, why: string): void {
     const { words: said, mark } = words;
     // Words back in the box are the owner's to send again, not the worker's when it is back.
-    const at = outbox.current.findIndex((x) => x.message["type"] === "send" && x.message["text"] === said);
+    const at = outbox.current.findIndex((x) => x.message["type"] === "send" && x.message["mid"] === id && x.message["text"] === said);
     outbox.current = outbox.current.filter((_, i) => i !== at);
-    if (chat === null || chat === now.current.conversation) setChat((c) => notSent(c, said));
+    if (chat === null || chat === now.current.conversation) setChat((c) => notSent(c, id ?? said));
     if (!mark && NEW.test(said)) setMaking(false);
     if (!mark && said === "/new") return setError(why);
     keepIn(chat, words, n, why);
+  }
+
+  /** What became of messages with ids: asked now or not at all, as it is asked again. */
+  function askAbout(mids: string[]): void {
+    if (!mids.length || !names.current?.ids) return;
+    try {
+      port.current?.postMessage({ type: "standing", mids });
+    } catch {
+      port.current = null;
+    }
+  }
+
+  /** How one of this panel's stands with KOS: had, and nothing is said of it but why it failed; or not, and it is the owner's again. */
+  function stood(id: string, had: HadMessage | undefined): void {
+    const mine = went.current.byId(id);
+    if (!mine) return;
+    if (!had || had.standing === "notrun") {
+      went.current.lapse([mine]);
+      return notTaken(mine, had?.why ?? NOT_TAKEN);
+    }
+    Object.assign(mine, { taken: true, ask: false }, mine.chat === null && had.chat ? { chat: had.chat } : {});
+    if (had.standing !== "failed" && had.standing !== "dropped") return;
+    went.current.forget(mine.n);
+    if (mine.chat !== null && mine.chat !== now.current.conversation) return;
+    setChat((c) => notSent(c, id));
+    if (had.why) setError(had.why);
   }
 
   function keepIn(chat: string | null, words: Words, n: number, why: string): void {
@@ -1067,11 +1154,12 @@ function Thread({
     if (mark) items.push(<TimeLine key={`m${i}`} mark={mark} />);
     items.push(<LineView key={`l${i}`} line={line} />);
   });
-  chat.sending.forEach((text, i) => {
+  chat.sending.forEach((key, i) => {
+    const text = wordsOf(chat, key);
     after(seen);
     seen++;
-    const quoted = quotes.get(quoteKey(chat.conversation, text));
-    items.push(<LineView key={`s${i}-${text.slice(0, 16)}`} line={{ role: "you", text, ...(quoted ? { quote: quoted } : {}) }} waits={chat.queued.includes(text)} />);
+    const quoted = quotes.get(quoteKey(chat.conversation, key));
+    items.push(<LineView key={`s${i}-${text.slice(0, 16)}`} line={{ role: "you", text, ...(quoted ? { quote: quoted } : {}) }} waits={chat.queued.includes(key)} />);
   });
   after(seen);
   return (
@@ -1506,7 +1594,9 @@ function Composer({
     return () => clearTimeout(timer);
   }, [token?.kind, token?.q]);
   useEffect(() => setPicked(0), [token?.raw]);
-  const [given] = useState(() => new GivenBack());
+  const [given] = useState(() => new GivenBack(panelKept));
+  // Kept as the owner changes them, until they are sent or cleared.
+  useEffect(() => given.follow(words), [text]);
   useEffect(() => {
     if (!turns.length) return;
     const inHand: number[] = [];

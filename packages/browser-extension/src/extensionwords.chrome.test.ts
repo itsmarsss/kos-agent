@@ -514,4 +514,83 @@ describe.skipIf(!READY)("where the owner's words are", () => {
       await devtools.evaluate(from, `(() => { const ta = document.querySelector('textarea'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(ta, ''); ta.dispatchEvent(new Event('input', { bubbles: true })); })()`);
     }
   }, 60_000);
+
+  it("runs a message once, whenever the line is cut: KOS is asked by its id, and only its word brings the words back", async () => {
+    const panel = await chatting();
+    await slowed(panel);
+    const forward = await clockIn(panel);
+    await toFront(panel);
+    const read = (expression: string): Promise<unknown> => devtools.evaluate(panel, expression);
+    const settles = async (expression: string, wanted: unknown): Promise<void> => {
+      for (let i = 0; i < 200 && (await read(expression)) !== wanted; i++) await until(() => false, 50);
+      expect(await read(expression), expression).toEqual(wanted);
+    };
+    const BOX = "document.querySelector('textarea').value";
+    const DRAWN = "document.querySelectorAll('.thread .msg--you').length";
+    const all = (name: string): Record<string, unknown>[] => events.filter((e) => e.name === name).map((e) => e.data);
+    const show = (messages: unknown[] = []): Promise<unknown> => call("chat.show", { conversation: "c1", title: "Garden", messages, takesChat: true, ids: true });
+    const say = async (text: string): Promise<string> => {
+      const n = all("chat.send").length;
+      await read("document.querySelector('textarea').focus()");
+      await devtools.send("Input.insertText", { text }, panel);
+      await read("void document.querySelector('textarea').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))");
+      await until(() => all("chat.send").length > n);
+      return String(all("chat.send").at(-1)!["mid"]);
+    };
+    /** KOS hears no more of it until it is asked, and answers as it stands. */
+    const asked = async (id: string, standing?: Record<string, unknown>): Promise<void> => {
+      const n = all("chat.standing").length;
+      await forward(TAKE_MS + 100);
+      await until(() => all("chat.standing").length > n);
+      expect(all("chat.standing").at(-1)).toEqual({ mids: [id] });
+      expect(await read("document.body.innerText.includes('Not sent')")).toBe(false);
+      await call("chat.standing", { asked: [id], standings: standing ? { [id]: standing } : {} });
+    };
+    await show();
+    await settles("document.querySelector('.chat-head').innerText.includes('Garden')", true);
+
+    // Had, however far it got: it stands where it was, and nothing comes back.
+    for (const standing of ["waiting", "running", "heard", "answered"]) {
+      const id = await say(`water ${standing}`);
+      await asked(id, { standing, chat: "c1" });
+      await settles(BOX, "");
+      await show([{ role: "you", text: `water ${standing}`, mid: id }, { role: "kos", text: "Done." }]);
+      await settles("document.querySelectorAll('.thread').length && document.body.innerText.split('water " + standing + "').length - 1", 1);
+    }
+    // KOS was restarted as it ran: it says so, and the words are its own still.
+    const cut = await say("prune the roses");
+    await asked(cut, { standing: "failed", chat: "c1", why: "KOS was restarted." });
+    await settles("document.body.innerText.includes('KOS was restarted.')", true);
+    await settles(BOX, "");
+    // Never had, or not run: the owner's again, and sent again it is another message.
+    for (const standing of [undefined, { standing: "notrun", chat: "c1" }]) {
+      const lost = await say("mow the lawn");
+      await asked(lost, standing);
+      await settles(BOX, "mow the lawn");
+      await settles("document.body.innerText.includes('Not sent')", true);
+      await read("document.querySelector('textarea').select()");
+      await read("document.execCommand('delete')");
+      expect(await say("mow the lawn")).not.toBe(lost);
+      const again = String(all("chat.send").at(-1)!["mid"]);
+      await call("chat.status", { chat: "c1", conversation: "c1", held: false, said: "mow the lawn", mid: again, taken: true, command: false });
+      await show([{ role: "you", text: "mow the lawn", mid: again }, { role: "kos", text: "Done." }]);
+      await settles(DRAWN, 1);
+    }
+
+    // The panel closed with one unanswered: the next asks KOS of it, and has the words where it never had them, once however often it opens.
+    const open = await say("feed the cat");
+    for (const n of [1, 2]) {
+      const before = all("chat.standing").length;
+      await devtools.send("Page.reload", {}, panel);
+      await until(() => false, 300);
+      await settles("document.readyState", "complete");
+      await show();
+      if (n === 1) {
+        await until(() => all("chat.standing").length > before);
+        expect(all("chat.standing").at(-1)).toEqual({ mids: [open] });
+        await call("chat.standing", { asked: [open], standings: {} });
+      }
+      await settles(BOX, "feed the cat");
+    }
+  }, 90_000);
 });

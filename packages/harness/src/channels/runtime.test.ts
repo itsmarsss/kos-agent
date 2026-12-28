@@ -441,6 +441,10 @@ describe("telling the turn's story on a surface with a presence", () => {
     vi.spyOn(adapter, "acknowledge").mockImplementationOnce(async () => ({ ...(await acknowledge())!, fail: async () => { throw new Error("the line is down"); } }));
     await adapter.receive({ channel: "memory", senderId: "u1", text: "and another thing" });
     expect(tookBack).not.toHaveBeenCalled();
+    // Nor where it could not keep them: the chat says them instead.
+    vi.spyOn(adapter, "acknowledge").mockImplementationOnce(async () => ({ ...(await acknowledge())!, fail: async () => false }));
+    await adapter.receive({ channel: "memory", senderId: "u1", text: "and another thing" });
+    expect(tookBack).not.toHaveBeenCalled();
     await adapter.receive({ channel: "memory", senderId: "u1", text: "and another thing" });
     expect(tookBack).toHaveBeenCalledWith("b1");
   });

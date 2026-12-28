@@ -140,4 +140,33 @@ describe("messages that went from the panel", () => {
     expect(went.late(TAKE_MS)).toEqual([]);
     expect(words(went.late(2 * TAKE_MS))).toEqual(["one"]);
   });
+
+  it("says nothing of one with an id until KOS is asked: at its time, and soon after the line is back", () => {
+    const went = new Wents();
+    went.add("a", { words: "yes" }, 0, "id-one-1");
+    went.add("a", { words: "yes" }, 0, "id-two-2");
+    went.taken("a", "yes", undefined, "id-two-2");
+    expect([went.late(TAKE_MS), went.toAsk(TAKE_MS), went.open()]).toEqual([[], ["id-one-1"], ["id-one-1"]]);
+    expect(went.toAsk(TAKE_MS + 1)).toEqual([]);
+    // One KOS said it took is asked about too: it may have been restarted since.
+    went.waitAgain(50_000);
+    expect(went.toAsk(50_000)).toEqual([]);
+    expect(went.toAsk(went.next()!)).toEqual(["id-one-1", "id-two-2"]);
+    // This KOS knows no ids any more: as with any other, its time is up.
+    expect(words(went.late(90_000, true))).toEqual(["yes"]);
+  });
+
+  it("knows one with an id by that alone: from the same words, and from another photo with none", () => {
+    const went = new Wents();
+    for (const id of ["photo-one", "photo-two"]) went.add("a", { words: "" }, 0, id);
+    // A line that never was seen before counts too, as its id is no other's.
+    went.shown("a", [{ text: "", mid: "photo-two" }, { text: "" }]);
+    expect(went.open()).toEqual(["photo-one"]);
+    expect(went.back("a", "", undefined)).toBeUndefined();
+    expect(went.back("a", "", "photo-one")?.id).toBe("photo-one");
+    // Given back, and KOS had it after all.
+    went.add("a", { words: "hi" }, 0, "id-three");
+    went.lapse([went.byId("id-three")!]);
+    expect(went.shown("a", [{ text: "hi", mid: "id-three" }]).map((w) => w.id)).toEqual(["id-three"]);
+  });
 });

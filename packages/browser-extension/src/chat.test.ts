@@ -1,7 +1,7 @@
 import { QUEUED_STORY } from "@kos/shared";
 import { describe, expect, it, vi } from "vitest";
 
-import { asked, EMPTY, givenBack, givenBackAsk, isCommand, liftsStop, sent, shown, statused, storyParts, storyStep } from "./chat.js";
+import { asked, EMPTY, givenBack, givenBackAsk, isCommand, liftsStop, sent, shown, statused, storyParts, storyStep, wordsOf } from "./chat.js";
 
 /** KOS's acknowledgement of words, as the host sends it: a chat not yet made is null, and it says whether they were a command. */
 const taken = (said: string, conversation: string | null): Record<string, unknown> => ({ chat: conversation, conversation, held: false, said, taken: true, command: isCommand(said) });
@@ -420,5 +420,28 @@ describe("a running reply in the side panel", () => {
     expect(c.working).toBe(true);
     // An end that names no words is everything's.
     expect(statused(c, { ...about, said: undefined, story: null }).working).toBe(false);
+  });
+});
+
+describe("messages with ids", () => {
+  const at = { chat: "c1", conversation: "c1", held: false };
+  const twice = () => sent(sent({ ...EMPTY, conversation: "c1" }, "yes", undefined, undefined, "id-1"), "yes", undefined, undefined, "id-2");
+
+  it("are told apart though they read the same", () => {
+    let c = statused(statused(twice(), { ...at, said: "yes", mid: "id-1", taken: true, command: false }), { ...at, said: "yes", mid: "id-2", story: QUEUED_STORY });
+    expect([c.sending, c.queued]).toEqual([["id-1", "id-2"], ["id-2"]]);
+    c = statused(c, { ...at, said: "yes", mid: "id-1", story: "› Look" });
+    c = shown(c, { conversation: "c1", messages: [{ ...you("yes"), mid: "id-1" }], ids: true });
+    expect([c.sending.map((k) => wordsOf(c, k)), c.sending, c.stories.map((x) => x.said)]).toEqual([["yes"], ["id-2"], ["id-1"]]);
+    // A Stop takes the second alone, back to the panel it went from: another of this Chrome's draws it no more, and keeps its own.
+    expect(statused(c, { ...at, said: "yes", mid: "id-2", error: "Not sent", unread: "yes" }).unsent).toMatchObject([{ words: "yes" }]);
+    const other = statused(sent({ ...EMPTY, conversation: "c1" }, "yes", undefined, undefined, "id-9"), { ...at, said: "yes", mid: "id-2", error: "Not sent", unread: "yes", elsewhere: true });
+    expect([other.sending, other.unsent]).toEqual([["id-9"], undefined]);
+  });
+
+  it("show another panel's under its words, until the chat has them", () => {
+    const c = statused({ ...EMPTY, conversation: "c1" }, { ...at, said: "yes", mid: "id-7", taken: true, command: false });
+    expect(c.sending.map((k) => wordsOf(c, k))).toEqual(["yes"]);
+    expect(shown(c, { conversation: "c1", messages: [{ ...you("yes"), mid: "id-7" }] })).toMatchObject({ sending: [], texts: {} });
   });
 });
