@@ -272,6 +272,11 @@ export class AuditLog {
     return this.db.prepare(BY_HOUR_SQL).all(since) as HourCount[];
   }
 
+  /** Every call one chat made, oldest first. */
+  calls(conversationId: string): AuditRecord[] {
+    return (this.db.prepare(`SELECT * FROM audit_log WHERE conversation_id = ? ORDER BY id`).all(conversationId) as Row[]).map(toRecord);
+  }
+
   /** The newest call's id, 0 before any: a mark to count a run's own calls from. */
   lastId(): number {
     const row = this.db.prepare(`SELECT MAX(id) AS id FROM audit_log`).get() as { id: number | null };

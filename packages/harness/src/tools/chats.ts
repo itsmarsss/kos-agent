@@ -463,14 +463,15 @@ function defineChatTools(deps: ChatToolDeps, ctx: ModuleContext): void {
   const hidden = new Set(deps.hide ?? []);
   const inScope = inScopeFor(deps);
   const listed = listedFor(deps);
+  // The archive too where KOS itself put a quick question's chat there: asked more, it comes back.
   const visible = (): ReturnType<ConversationStore["list"]> =>
-    conversations.list(ownerId).filter((c) => !hidden.has(c.id) && inScope(c) && listed(c));
+    conversations.list(ownerId, { includeArchived: true }).filter((c) => (!c.archived || c.quick) && !hidden.has(c.id) && inScope(c) && listed(c));
 
   ctx.registerTool(
     {
       name: "chats.list",
       description:
-        "List the owner's conversations, newest first, with id, title and when it was last active. Start here to see what already exists.",
+        "List the owner's conversations, newest first, with id, title and when it was last active. Start here to see what already exists. One marked archived answered a quick question before: chats.dispatch brings it back.",
       inputSchema: { type: "object", properties: {} },
     },
     () =>
@@ -482,6 +483,7 @@ function defineChatTools(deps: ChatToolDeps, ctx: ModuleContext): void {
           // the owner as a number.
           lastActive: new Date(c.updatedAt).toISOString(),
           brief: c.brief,
+          ...(c.archived ? { archived: true } : {}),
         })),
       ),
     { floor: "safe" },
@@ -601,6 +603,7 @@ function defineChatTools(deps: ChatToolDeps, ctx: ModuleContext): void {
         title: str(input, "title"),
         brief: str(input, "brief"),
         ...(toolAllow?.length ? { toolAllow } : {}),
+        ...(input.quick === true ? { quick: true } : {}),
       });
 
       const task = typeof input.task === "string" ? input.task.trim() : "";

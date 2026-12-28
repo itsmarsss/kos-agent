@@ -20,6 +20,7 @@ import type { Connections, ConnectionsOptions } from "../connections/manager.js"
 import { ACCOUNTS_GATE_TOOL, CONNECTIONS_FAMILY } from "../connections/module.js";
 import { connectionsNote } from "../connections/reach.js";
 import { chatsReachNote } from "./reach.js";
+import { archiveQuickChats } from "./quickchats.js";
 import { type Calendar, CALENDAR_FAMILY, CALENDAR_READ_TOOL, reachFilter, scheduleNote } from "../calendar/index.js";
 import type { PermissionContext } from "../ops/permissions.js";
 import { FrameStore } from "../ops/frames.js";
@@ -976,6 +977,7 @@ export class Kernel {
     this.expirySweep = setInterval(() => {
       this.sweepExpiredApprovals();
       this.sweepUndo();
+      this.sweepQuickChats();
     }, IDLE_SWEEP_MS);
     this.expirySweep.unref?.();
     this.secrets = args.secrets;
@@ -1393,6 +1395,8 @@ export class Kernel {
     const userId = opts.userId ?? this.profile.ownerId;
     const sessionId = opts.sessionId ?? noChatId(userId);
     this.assertChat(sessionId, opts);
+    // Someone wrote in a chat KOS made for a quick question, archived or not: it is theirs from here, and in the list.
+    if (!opts.from && (opts.origin !== "system" || opts.guest) && this.conversations.get(sessionId)?.quick) this.conversations.setArchived(sessionId, false);
     /*
      * A secret's value pasted into a message is masked before anything keeps
      * it, sends it to a model or shows it back: the stored words, the model
@@ -3352,6 +3356,8 @@ export class Kernel {
     // Judged here, not in the dispatch, so the refusal is the tool's answer
     // rather than a note that arrives after the turn has moved on.
     this.trailTo(target.id, input.from);
+    // What is handed on is kept there for the owner to pick up.
+    if (target.quick) this.conversations.setArchived(target.id, false);
     const source = input.from ? this.conversations.get(input.from) : undefined;
     const ask = input.ask?.trim();
     const text = [
@@ -4107,6 +4113,7 @@ export class Kernel {
     if (!conversation) throw new Error(`no such conversation: ${conversationId}`);
     // Read now, not in the lane: by the time the turn runs, the caller's tool is long over.
     const sender = by ?? this.callerConversationId;
+    this.conversations.askQuick(conversationId);
     // Marked when the owner's own turn or hand passed it on, so sending it again from the dashboard is theirs again.
     const byOwner = as.attended && as.owner;
     const from: MessageFrom | undefined = sender ? { kind: "chat", id: sender, name: this.nameOf(sender), ...(byOwner ? { owner: true as const } : {}) } : undefined;
@@ -6184,6 +6191,18 @@ export class Kernel {
       this.facts.sweep(now - FORGET_HOLD_MS, (evidence) => this.events.redact(evidence));
     } catch (err) {
       console.warn("[kernel] could not sweep held forgets:", err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  /** Archive KOS's own quick chats a day after their last answer; see quickchats.ts. */
+  sweepQuickChats(now = Date.now()): string[] {
+    try {
+      const asking = new Set(this.approvals.pending().map((a) => a.conversationId));
+      const busy = (id: string): boolean => this.working.has(id) || this.stops.has(id) || this.approvedRuns.has(id) || asking.has(id) || this.queue.depthOf(id) > 0 || this.pending.forConversation(id).length > 0;
+      return archiveQuickChats({ conversations: this.conversations, audit: this.audit, ownerId: this.profile.ownerId, busy }, now);
+    } catch (err) {
+      console.warn("[kernel] could not archive quick chats:", err instanceof Error ? err.message : String(err));
+      return [];
     }
   }
 
