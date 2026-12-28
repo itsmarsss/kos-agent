@@ -49,13 +49,6 @@ struct SaidAgainTests {
     var thread: [String] { model.items.compactMap { model.message($0)?.words } }
   }
 
-  @MainActor
-  private final class Kept: WordStore {
-    var data: Data?
-    func read() throws -> Data? { data }
-    func write(_ data: Data?) throws { self.data = data }
-  }
-
   @Test func whatIsOfferedGoesByHowTheMessageStands() {
     let rig = Rig()
     rig.show()
@@ -318,13 +311,13 @@ struct SaidAgainTests {
 
   /// Nobody else has its words by then.
   @Test func oneTakenBackIsKeptAsItsChatIsLeftAndAsTheAppCloses() throws {
-    let rig = Rig(), store = Kept()
+    let rig = Rig(), store = WordStore.memory()
     rig.model.keepWords(in: store)
     rig.show(running: true)
     rig.model.say("and sage")
     rig.model.unqueued(try #require(rig.sent.first?.id), in: "a", taken: true, words: nil)
     rig.model.saveWords()
-    #expect(store.data.map { String(decoding: $0, as: UTF8.self).contains("and sage") } == true)
+    #expect(try store.read().map { String(decoding: $0, as: UTF8.self).contains("and sage") } == true)
     rig.show("b", ["other"])
     #expect(rig.model.draft.isEmpty && rig.model.editing == nil)
     rig.show()
