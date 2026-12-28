@@ -152,6 +152,22 @@ struct HiddenAppsTests {
     #expect(keeper.problem == nil)
   }
 
+  @Test("a removed KOS's grants go, and the owner is told when the store will not let go of them")
+  func dropsGrants() {
+    let kept = Kept()
+    kept.item = Self.before
+    var keeper = kept.keeper()
+    #expect(!keeper.rules.grants.grants.isEmpty)
+    kept.refuses = true
+    var dropped = keeper.dropGrants(of: "dev_home")
+    #expect(!dropped && !keeper.rules.grants.grants.isEmpty)
+    #expect(keeper.problem?.contains("removed KOS's grants") == true)
+    kept.refuses = false
+    dropped = keeper.dropGrants(of: "dev_home")
+    #expect(dropped && keeper.rules.grants.grants.isEmpty && keeper.problem == nil)
+    #expect(OwnerRules.read(kept.item).grants.grants.isEmpty)
+  }
+
   @Test("a store that refuses to be read is never written, though it would take a write")
   func neverOverRefused() {
     var saved = 0
