@@ -14,6 +14,8 @@ public final class QuietLine: Line {
   public var onUpdate: ((UpdateNotice) -> Void)?
   public var state: () -> DeviceState = { .phone }
 
+  public var reached: Bool { false }
+
   public init() {}
 
   public func start(_ pairing: Pairing) {}

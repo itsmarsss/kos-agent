@@ -420,13 +420,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let trial = line(for: old)
     let onDrop = trial.onDrop
     trial.onDrop = nil
-    let refused = await AddressMove.refused(id, to: text, inUse: controller.liveOrigin == id, on: trial, in: { pairings }) { next in
+    let refused = await AddressMove.refused(
+      id, to: text, on: trial, old: { lines[id] }, inUse: { controller.liveOrigin == id }, in: { pairings }
+    ) { next in
       try PairingStore.save(next)
       pairings = next
     }
     if let refused {
-      // KOS lets one line of a device's go for another, this one too if it got that far.
-      if lines[id]?.status == .replaced { lines[id]?.redialNow() }
       Log.pairing.notice("\(Self.name(old), privacy: .public): stays at its address")
       return refused
     }

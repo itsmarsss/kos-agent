@@ -36,6 +36,7 @@ final class FakeLine: Line {
     status = proves
     return proves
   }
+  var reached: Bool { if case .connected = status { true } else { false } }
   func hold(_ pairing: Pairing) { held += 1 }
   func redialNow() { redialled += 1 }
   /// Frames held on their way, as a slow line holds them: each told gone only at `release`.

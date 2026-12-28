@@ -90,6 +90,8 @@ public final class Connection: NSObject {
   private var heldOff = false
   /// A new address is being tried, and has not ended yet.
   private var proving = false
+  /// Its hello went to a host that has not turned out to be another: KOS may have put it in place of another line.
+  public private(set) var reached = false
   /// The certificate the far end must show, for a pairing made on the local network.
   private nonisolated let trust = PinBox()
   /// Where the line writes what the owner may need to read afterwards.
@@ -361,6 +363,7 @@ public final class Connection: NSObject {
       let hello = try? Outbound.hello(
         device: pairing.deviceId, nonce: deviceNonce, signature: signature, app: app, build: build,
         here: here?(nonce, pairing.deviceId), state: state())
+      reached = true
       if let hello { task.send(.string(String(decoding: hello, as: UTF8.self))) { _ in } }
 
     case .welcome(let name, let signature, let hereProof):
@@ -369,6 +372,7 @@ public final class Connection: NSObject {
       guard let hostKey = try? pairing.pinnedHostKey(), hostKey.verify(signature: signature, payload: payload) else {
         // Not KOS, whatever its address says. Nothing it sends is acted on.
         log.error("\(self.label, privacy: .public): the far end did not sign with the key pinned at pairing")
+        reached = false
         hangUp(code: .init(rawValue: Close.unknownDevice) ?? .policyViolation)
         status = .untrusted
         scheduleRedial()
@@ -494,6 +498,11 @@ extension Connection: URLSessionWebSocketDelegate {
 }
 
 extension Connection.Status {
+  var isConnected: Bool {
+    if case .connected = self { return true }
+    return false
+  }
+
   /// Why a new address was not taken, for the owner who typed it; nil when the KOS there proved itself.
   public func refuses(_ address: KOSAddress) -> String? {
     switch self {

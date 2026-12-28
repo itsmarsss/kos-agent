@@ -207,16 +207,12 @@ public final class Phone: ObservableObject {
     guard let old = paired else { return "This iPhone is not paired any more." }
     let trial = newLine()
     trying += 1
-    let refused = await AddressMove.refused(old.deviceId, to: text, on: trial, in: { paired.map { [$0] } ?? [] }) { next in
+    let refused = await AddressMove.refused(old.deviceId, to: text, on: trial, old: { line }, in: { paired.map { [$0] } ?? [] }) { next in
       try vault.save(next)
       paired = next.first
     }
     trying -= 1
-    if refused != nil {
-      // KOS lets one line of a device's go for another, this one too if it got that far.
-      if paired == old, !chat.online { line?.redialNow() }
-      return refused
-    }
+    if let refused { return refused }
     line?.stop()
     line = trial
     status(.connecting)
