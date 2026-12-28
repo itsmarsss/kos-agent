@@ -137,6 +137,15 @@ struct MessageIdsTests {
     #expect(rig.model.draft == "mint" && rig.model.sending.isEmpty)
   }
 
+  @Test func aTurnARestartCutIsSaidOnceByTheChat() {
+    let rig = Rig()
+    rig.show()
+    let id = rig.say("basil")
+    rig.show("a", [("basil", id)], answered: true)
+    rig.model.stand([id], [id: .init("failed", chat: "a", why: "KOS restarted.")])
+    #expect(rig.model.error == nil && rig.model.draft.isEmpty)
+  }
+
   @Test func aNewChatNotMadeGivesItsBoxBack() {
     let rig = Rig()
     rig.show()

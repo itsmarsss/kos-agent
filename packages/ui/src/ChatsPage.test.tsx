@@ -484,6 +484,16 @@ describe("a message whose answer the line lost", () => {
     expect([threadHas("water the beds"), screen.queryByText("Not sent"), (await box()).value]).toEqual([1, null, ""]);
   });
 
+  it("says once that a restart cut the turn, where the chat does", async () => {
+    page();
+    await say("water the beds");
+    const why = "KOS restarted while it was running.";
+    has = { [went[0]!.mid]: { standing: "failed", why } };
+    events = [kept("water the beds", went[0]!.mid), { kind: "message", role: "kos", text: `Stopped before it finished: ${why}`, at: Date.now() }];
+    await lose();
+    expect([screen.getAllByText(new RegExp(why)).length, threadHas("water the beds")]).toEqual([1, 1]);
+  });
+
   it("says Not sent of words KOS has and did not run, and why, the owner's to send again", async () => {
     page();
     await say("water the beds");

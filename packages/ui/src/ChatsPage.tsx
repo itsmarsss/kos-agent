@@ -1482,9 +1482,11 @@ export function ChatsPage({
     if (had) {
       chatKept.message(id, undefined);
       hold(out, undefined);
-      const why = err?.message ?? had.why;
-      if (had.standing === "failed" && why) (seen ? setBoxLine : onNotice)(why);
       const got = await readChat(target).catch(() => undefined);
+      const why = err?.message ?? had.why;
+      // A turn a restart cut says so in the chat itself.
+      const told = !err && why !== undefined && got?.events.slice(-3).some((e) => "text" in e && typeof e.text === "string" && e.text.includes(why));
+      if (had.standing === "failed" && why && !told) (seen ? setBoxLine : onNotice)(why);
       if (got) {
         if (target === activeIdRef.current) showChat(target, got);
         showPending(target, got.pending);

@@ -1607,7 +1607,9 @@ public final class ChatModel: ObservableObject {
         if left[at].place == place(of: nil), let chat = had.chat { left[at].place = place(of: chat) }
       }
       guard had.failed else { continue }
-      if left.contains(where: { $0.sent.id == id }) { left.removeAll { $0.sent.id == id } } else if let why = had.why { error = why }
+      // One the chat shows by now says there what became of it.
+      if onWay.contains(where: { $0.id == id }), let why = had.why { error = why }
+      left.removeAll { $0.sent.id == id }
       onWay.removeAll { $0.id == id }
     }
     if stories.isEmpty, owed.isEmpty, takenKey.map(onTheGo) != true { working = false }
