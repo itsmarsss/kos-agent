@@ -180,8 +180,5 @@ export const near = (a: number, b: number, what: string): void => expect(Math.ab
 export const rowTop = (id: string): Promise<number> => value(`document.querySelector('.list-col [data-row-id=${JSON.stringify(id)}]').getBoundingClientRect().top`);
 export const nameOf = (press: string): Promise<string> => value(`${press}.closest("[data-row-id]")?.dataset.rowId ?? ""`);
 export const press = (expression: string): Promise<boolean> => value(`(${expression}.click(), true)`);
-/** Every frame's reading of `expression` as it is painted, for the length of the move, after `act` runs in the page. */
-export const during = <T>(act: string, expression: string): Promise<T[]> =>
-  value(`new Promise((done) => { const out = []; const from = performance.now(); ${act}; const step = () => setTimeout(() => { out.push(${expression}); performance.now() - from < 400 ? requestAnimationFrame(step) : done(out); }); requestAnimationFrame(step); })`);
 export const GUTTER = 24;
 export const ROOM = 1400;

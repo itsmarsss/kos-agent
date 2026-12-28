@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { CHROME, pause, underWay } from "./chromepage.js";
+import { CHROME, leap, pause } from "./chromepage.js";
 import { CHIP, FIELD, MAIN, SHELL, focused, key, main, named, open, page, press, text, types, until } from "./messagebox.fixture.js";
 
 /**
@@ -77,34 +77,21 @@ describe.skipIf(!CHROME)("the message box in the dashboard's page, in a real Chr
     await open(380);
     await press(".chats-composer textarea");
     await pass(400);
-    /** Every frame of a change, as it was painted: the box's height and corners, the field's place in it, and the button's strength. */
-    const frames = (change: string): Promise<{ height: number; radius: number; above: number; below: number; plus: number; button: number; foot: number; at: number }[]> =>
-      value(`(async () => {
-        const seen = [];
-        const look = () => { const box = document.querySelector(".composer-shell"), r = box.getBoundingClientRect(), f = ${FIELD}.getBoundingClientRect(), b = document.querySelector('${MAIN}');
-          seen.push({ height: r.height, radius: Math.min(parseFloat(getComputedStyle(box).borderTopLeftRadius), r.height / 2), above: f.top - r.top, below: r.bottom - f.top - 30, plus: Number(getComputedStyle(document.querySelector(".composer-plus")).opacity), button: Number(getComputedStyle(b).opacity) * Number(getComputedStyle(b.firstElementChild).opacity), foot: r.bottom, at: performance.now() }); };
-        look();
-        ${change};
-        for (const end = performance.now() + 420; performance.now() < end;) { await new Promise((r) => requestAnimationFrame(() => setTimeout(r))); look(); }
-        return seen;
-      })()`);
+    /** The box's height and corners, the field's place in it, and the button's strength. */
+    const read = `(() => { const box = document.querySelector(".composer-shell"), r = box.getBoundingClientRect(), f = ${FIELD}.getBoundingClientRect(), b = document.querySelector('${MAIN}');
+      return { height: r.height, radius: Math.min(parseFloat(getComputedStyle(box).borderTopLeftRadius), r.height / 2), above: f.top - r.top, below: r.bottom - f.top - 30, plus: Number(getComputedStyle(document.querySelector(".composer-plus")).opacity), button: Number(getComputedStyle(b).opacity) * Number(getComputedStyle(b.firstElementChild).opacity), foot: r.bottom }; })()`;
     for (const [what, change] of [["the first letter", `document.execCommand("insertText", false, "S")`], ["Send", `document.querySelector('${MAIN}').click()`]] as const) {
-      const seen = await frames(change);
+      const seen = await page.during<{ height: number; radius: number; above: number; below: number; plus: number; button: number; foot: number }>(change, read);
       const moved = seen.map((f) => f.height);
-      expect(new Set(moved.map(Math.round)).size, `${what}: ${moved.map(Math.round).join()}`).toBeGreaterThan(3);
-      expect(underWay(seen.map((f) => [f.height, f.at])), `${what}: how long it was on its way`).toBeGreaterThanOrEqual(50);
+      expect(leap(moved), `${what}: its longest step: ${moved.map(Math.round).join()}`).toBeLessThan(0.4);
       for (const f of seen) {
         expect(f.above, `${what}: the words' line under the box's top`).toBeGreaterThanOrEqual(0);
         expect(f.below, `${what}: and over its foot`).toBeGreaterThanOrEqual(0);
         expect([f.button, f.plus], `${what}: the button and the plus`).toEqual([1, 1]);
         expect(f.foot, `${what}: the box's foot`).toBeCloseTo(seen[0]!.foot, 0);
-        // As round as the line's capsule at most, never an oval on the way.
-        expect(f.radius, `${what}: ${f.height} tall`).toBeLessThanOrEqual(25.5);
+        // As round as its height lets it be, to 24: so its corners go as it does. Any others, on the way or at an end, are a jump.
+        expect(f.radius, `${what}: its corners, ${f.height} tall`).toBeCloseTo(Math.min(24, f.height / 2), 0);
       }
-      // Over sooner than the box: they are as round as they go once it is a little taller.
-      const turns = seen.filter((f, i) => i === 0 || Math.abs(f.radius - seen[i - 1]!.radius) > 0.01);
-      expect(turns.length, `${what}: its corners go with it`).toBeGreaterThan(3);
-      expect(turns.at(-1)!.at - turns[1]!.at, `${what}: how long they did`).toBeGreaterThanOrEqual(25);
       await pass(550);
     }
   }, 60_000);

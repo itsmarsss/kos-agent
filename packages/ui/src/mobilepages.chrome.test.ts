@@ -249,11 +249,15 @@ describe.skipIf(!CHROME)("the list pages on a phone, in a real Chrome", () => {
         await pass(100);
         const listY = await value<number>("scrollY");
         // From the tap, the page is over the list (still drawn under it), coming in from the right on its way to rest.
+        const floating = `document.querySelector(".list-over.is-floating")`;
+        const coming = value<({ x: number; over: boolean } | null)[]>(`window.__watch(() => { window.WATCHING = true; }, () => { const page = ${floating}; return page && { x: new DOMMatrixReadOnly(getComputedStyle(page).transform).m41, over: !!document.querySelector(".list-under") }; }, () => !!${floating})`);
+        await until("window.WATCHING", "the watch");
         await tap(ROWS, 14);
-        await until(`!!document.querySelector(".list-over.is-floating") && !!document.querySelector(".list-under")`, "the page coming in");
-        const first = await value<number>(`new DOMMatrixReadOnly(getComputedStyle(document.querySelector(".list-over")).transform).m41`);
-        expect(first).toBeGreaterThan(0);
-        expect(await value<number>(`document.getAnimations().filter((a) => a.playState === "running").length`)).toBeGreaterThan(0);
+        const way = (await coming).filter((at) => at !== null);
+        expect(way.every((at) => at.over), "the list under the page").toBe(true);
+        expect(way[0]!.x, "where the page comes from").toBeGreaterThan(width / 2);
+        expect(way.length, "the page on its way").toBeGreaterThan(3);
+        expect(Math.max(...way.slice(1).map((at, i) => Math.abs(at.x - way[i]!.x))), `its longest step: ${way.map((at) => Math.round(at.x)).join()}`).toBeLessThan(width / 2);
         await arrives(SETTLED_PAGE, "the run's page");
         // At rest it is the window's page, from its top, the list not under it.
         expect(await value("scrollY")).toBe(0);
