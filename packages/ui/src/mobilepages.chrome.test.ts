@@ -154,6 +154,11 @@ describe.skipIf(!CHROME)("the list pages on a phone, in a real Chrome", () => {
   const ROWS = ".list-rows:not(.list-rows--fold) > .list-row [data-row-main]";
   const SETTLED_PAGE = `!!document.querySelector(".list-pane--page") && !document.querySelector(".list-over.is-floating")`;
   const SETTLED_LIST = `!document.querySelector(".list-over") && document.querySelectorAll(${JSON.stringify(ROWS)}).length > 0`;
+  /** Until a page is where it goes, its way there run on. */
+  const arrives = async (settled: string, what: string): Promise<void> => {
+    await pass(0);
+    await until(settled, what);
+  };
   const open = async (width: number, hash: string, ready: string): Promise<void> => {
     await raw("Emulation.setDeviceMetricsOverride", { width, height: 780, deviceScaleFactor: 1, mobile: true });
     await raw("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
@@ -199,14 +204,14 @@ describe.skipIf(!CHROME)("the list pages on a phone, in a real Chrome", () => {
         await open(width, "#/history", `document.querySelectorAll(${JSON.stringify(ROWS)}).length === 30`);
         const shut = async (how: "back" | "escape" | "history"): Promise<void> => {
           await tap(ROWS, 2);
-          await until(SETTLED_PAGE, "the run's page");
+          await arrives(SETTLED_PAGE, "the run's page");
           expect(await value("location.hash")).toBe("#/history?run=3");
           if (how === "back") await tap(".list-pane--page .page-bar button[aria-label='Back to Runs']");
           else if (how === "escape") {
             await raw("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
             await raw("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
           } else await value("history.back()");
-          await until(SETTLED_LIST, "the list again");
+          await arrives(SETTLED_LIST, "the list again");
           // Not shut and then opened again by the address under it.
           await pass(500);
           expect(await value("location.hash")).toBe("#/history");
@@ -215,23 +220,23 @@ describe.skipIf(!CHROME)("the list pages on a phone, in a real Chrome", () => {
         for (const how of ["back", "back", "escape", "history", "back"] as const) await shut(how);
         // Back, then Forward, then Back: the run comes back on its own entry, not one more made over it.
         await tap(ROWS, 2);
-        await until(SETTLED_PAGE, "the run's page");
+        await arrives(SETTLED_PAGE, "the run's page");
         const entries = await value<number>("history.length");
         await value("history.back()");
-        await until(SETTLED_LIST, "the list on Back");
+        await arrives(SETTLED_LIST, "the list on Back");
         await value("history.forward()");
-        await until(SETTLED_PAGE, "the run's page on Forward");
+        await arrives(SETTLED_PAGE, "the run's page on Forward");
         expect(await value("location.hash")).toBe("#/history?run=3");
         expect(await value("history.length")).toBe(entries);
         await value("history.back()");
-        await until(SETTLED_LIST, "the list on Back again");
+        await arrives(SETTLED_LIST, "the list on Back again");
         await pass(400);
         expect(await value("location.hash")).toBe("#/history");
         // A link to a run opens it, and Back from it is the plain list.
         await value(`location.hash = "#/history?run=5"`);
-        await until(SETTLED_PAGE, "the linked run");
+        await arrives(SETTLED_PAGE, "the linked run");
         await value("history.back()");
-        await until(SETTLED_LIST, "the list after the link");
+        await arrives(SETTLED_LIST, "the list after the link");
         await pass(400);
         expect(await value("location.hash")).toBe("#/history");
       }, 60_000);
@@ -247,17 +252,17 @@ describe.skipIf(!CHROME)("the list pages on a phone, in a real Chrome", () => {
         const first = await value<number>(`new DOMMatrixReadOnly(getComputedStyle(document.querySelector(".list-over")).transform).m41`);
         expect(first).toBeGreaterThan(0);
         expect(await value<number>(`document.getAnimations().filter((a) => a.playState === "running").length`)).toBeGreaterThan(0);
-        await until(SETTLED_PAGE, "the run's page");
+        await arrives(SETTLED_PAGE, "the run's page");
         // At rest it is the window's page, from its top, the list not under it.
         expect(await value("scrollY")).toBe(0);
         expect(await value("!!document.querySelector('.list-under')")).toBe(false);
         await tap(".list-pane--page .page-bar button[aria-label='Back to Runs']");
         await until("!!document.querySelector('.list-over.is-floating') || !document.querySelector('.list-over')", "the page going");
-        await until(SETTLED_LIST, "the list");
+        await arrives(SETTLED_LIST, "the list");
         expect(await value("scrollY")).toBe(listY);
         // A finger from the left edge pulls the page off.
         await tap(ROWS, 15);
-        await until(SETTLED_PAGE, "the run's page");
+        await arrives(SETTLED_PAGE, "the run's page");
         await touch("touchStart", 4, 400);
         for (let i = 1; i <= 10; i += 1) {
           await touch("touchMove", 4 + (width * 0.6 * i) / 10, 402);
@@ -265,7 +270,7 @@ describe.skipIf(!CHROME)("the list pages on a phone, in a real Chrome", () => {
         }
         expect(await value("!!document.querySelector('.list-over.is-floating') && !!document.querySelector('.list-under')")).toBe(true);
         await touch("touchEnd", 4 + width * 0.6, 402);
-        await until(SETTLED_LIST, "the list after the pull");
+        await arrives(SETTLED_LIST, "the list after the pull");
         expect(await value("location.hash")).toBe("#/history");
         expect(await value("scrollY")).toBe(listY);
       }, 60_000);
@@ -282,7 +287,7 @@ describe.skipIf(!CHROME)("the list pages on a phone, in a real Chrome", () => {
         expect(await value(`[...document.querySelectorAll(".list-row")].some((r) => r.textContent.includes("2 more to decide"))`)).toBe(true);
         const rye = `[...document.querySelectorAll("[data-row-main]")].findIndex((b) => b.textContent.includes("Rye flour"))`;
         await tap("[data-row-main]", await value<number>(rye));
-        await until(SETTLED_PAGE, "the claim's page");
+        await arrives(SETTLED_PAGE, "the claim's page");
         await tap("button[aria-label='Edit the claim, its name, kind and tags']");
         await until(`!!document.querySelector(".mem-pane-form")`, "the edit");
         // The edit's own entry is made as it is drawn: Back is for it once it is there.
@@ -312,7 +317,7 @@ describe.skipIf(!CHROME)("the list pages on a phone, in a real Chrome", () => {
         await value(`[...document.querySelectorAll("[role=dialog] button")].find((b) => b.textContent === "Discard changes").click()`);
         await until(`!document.querySelector(".mem-pane-form") && !!document.querySelector(".list-pane--page")`, "the claim after discarding");
         await value("history.back()");
-        await until(SETTLED_LIST, "the list");
+        await arrives(SETTLED_LIST, "the list");
       }, 60_000);
 
       it("chooses a blob from its long press menu, opens one from a tap on its face, and comes back to its page from its chat", async () => {
@@ -332,24 +337,24 @@ describe.skipIf(!CHROME)("the list pages on a phone, in a real Chrome", () => {
         await tap(".list-bulk button[aria-label='Clear the choice']");
         await until(`!document.querySelector(".list-bulk")`, "the choice cleared");
         await tap(".list-row[data-row-id='recap'] .list-row-lead");
-        await until(SETTLED_PAGE, "the blob's page from its face");
+        await arrives(SETTLED_PAGE, "the blob's page from its face");
         expect(await value("location.hash")).toBe("#/blobs?open=recap");
         await value(`[...document.querySelectorAll(".list-pane-bottom button, .list-pane--page button")].find((b) => b.textContent === "Open its chat").click()`);
         await until(`!!document.querySelector(".the-chat")`, "the blob's chat");
         await value("history.back()");
-        await until(SETTLED_PAGE, "the blob's page again");
+        await arrives(SETTLED_PAGE, "the blob's page again");
         expect(await value("location.hash")).toBe("#/blobs?open=recap");
         const entries = await value<number>("history.length");
         await value("history.back()");
-        await until(SETTLED_LIST, "the list");
+        await arrives(SETTLED_LIST, "the list");
         expect(await value("location.hash")).toBe("#/blobs");
         // Forward brings the blob's page back on its own entry, and Back leaves it again.
         await value("history.forward()");
-        await until(SETTLED_PAGE, "the blob's page on Forward");
+        await arrives(SETTLED_PAGE, "the blob's page on Forward");
         expect(await value("location.hash")).toBe("#/blobs?open=recap");
         expect(await value("history.length")).toBe(entries);
         await value("history.back()");
-        await until(SETTLED_LIST, "the list again");
+        await arrives(SETTLED_LIST, "the list again");
         expect(await value("location.hash")).toBe("#/blobs");
       }, 60_000);
     });
@@ -362,7 +367,7 @@ describe.skipIf(!CHROME)("the list pages on a phone, in a real Chrome", () => {
     ] as const) {
       await open(390, hash, `document.querySelectorAll(${JSON.stringify(ROWS)}).length === ${rows}`);
       await tap(ROWS, nth);
-      await until(SETTLED_PAGE, "the page");
+      await arrives(SETTLED_PAGE, "the page");
       await until(`history.state?.kosLayer === history.state?.kosPos`, "its entry");
       const shown = await value<string>("location.hash");
       const at = await value<number>("history.state.kosPos");
