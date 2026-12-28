@@ -143,9 +143,9 @@ const WHOLE_BATCH = new Set(["paused", "no_session", "tab"]);
 const SELECTION_SCRIPT = "kos-selection";
 /** As much of a page's text as the panel's chat reads in one go. */
 const PAGE_TEXT = 60_000;
-const PANEL_CALLS = new Set(["chat.show", "chat.status", "chat.ask", "chat.settled", "chat.standing", "chat.chats", "chat.models", "chat.mentions", "chat.voice", "chat.heard"]);
+const PANEL_CALLS = new Set(["chat.show", "chat.status", "chat.ask", "chat.settled", "chat.standing", "chat.chats", "chat.models", "chat.mentions", "chat.voice", "chat.heard", "chat.unqueued"]);
 /** What a panel asks its KOS for, passed on as it is: the chats to switch to, a switch, the models, a model. */
-const PANEL_ASKS: Record<string, string> = { list: "chat.list", switch: "chat.switch", models: "chat.models", model: "chat.model", mode: "chat.mode", trust: "chat.trust", standing: "chat.standing", mentions: "chat.mentions", voice: "voice.ask" };
+const PANEL_ASKS: Record<string, string> = { list: "chat.list", switch: "chat.switch", models: "chat.models", model: "chat.model", mode: "chat.mode", trust: "chat.trust", standing: "chat.standing", mentions: "chat.mentions", voice: "voice.ask", unqueue: "chat.unqueue" };
 /** How long a KOS has to answer for its calendar, and what is said past it: one from before Chrome could ask never answers. */
 const CALENDAR_WAITS_MS = 15_000;
 const CALENDAR_SILENT = "KOS did not answer. An older one has no calendar here.";
@@ -2369,7 +2369,9 @@ async function fromPanel(panel: Panel, message: Record<string, unknown>): Promis
       // The KOS the panel showed when Send was pressed: another may be picked by now, or while this waits.
       const to = str(message["kos"]) || panel.kos;
       const link = to ? links.get(to) : undefined;
-      if (!text) return;
+      // One of the owner's messages said again, with these words in its place, or with its own.
+      const again = typeof message["line"] === "number";
+      if (!text && !again) return;
       // Heard while paused: not sent, unless it waited in the box and the owner pressed Send on it. Typed words go, and a spoken Stop is no send.
       if (pausedHere && message["voice"] === true && !(message["hand"] === true && Array.isArray(message["heardAt"]))) throw new Error(PAUSED_NOT_SENT);
       if (!link?.online) throw new Error("KOS is not connected. Connect it from the KOS icon.");
@@ -2414,7 +2416,10 @@ async function fromPanel(panel: Panel, message: Record<string, unknown>): Promis
       const spoken = message["voice"] === true ? { voice: true, ...(during ? { duringSession: true } : {}), ...(heardAt ? { heardAgo: heardAt.map((at) => Math.max(0, now - Number(at))) } : {}) } : {};
       // Paused here, the words go alone: KOS is not told of the page in front, nor what is selected on it, until the owner ends it.
       const page = pausedHere ? { beside: { kind: "paused" } } : { ...(where ? { beside: where } : {}), ...(quoted ? { quote: { text: quoted, from: url } } : {}) };
-      link.event("chat.send", { text, ...(typeof message["mid"] === "string" ? { mid: message["mid"] } : {}), ...named, ...page, ...spoken });
+      if (again) {
+        const { line, at, seen } = message;
+        link.event("chat.rewind", { mid: message["mid"], ...named, line, ...(seen !== undefined ? { seen } : { at }), ...(text ? { text } : {}), ...(message["new"] === true ? { new: true } : {}), ...(page.beside ? { beside: page.beside } : {}), ...spoken });
+      } else link.event("chat.send", { text, ...(typeof message["mid"] === "string" ? { mid: message["mid"] } : {}), ...named, ...page, ...spoken });
       // Heard hands-free while the owner's hand holds the session: the words went, and the pause stays theirs to end.
       if (message["voice"] === true && message["hand"] !== true && worksFor(panel) && session!.paused && !voiceHold.holding) panel.port.postMessage({ type: "chat.held" });
       return;
@@ -2437,6 +2442,7 @@ async function fromPanel(panel: Panel, message: Record<string, unknown>): Promis
       return;
     }
     case "voice":
+    case "unqueue":
     case "mode":
     case "trust":
     case "standing":

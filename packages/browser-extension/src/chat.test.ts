@@ -1,7 +1,7 @@
 import { QUEUED_STORY } from "@kos/shared";
 import { describe, expect, it, vi } from "vitest";
 
-import { asked, EMPTY, withoutIds, givenBack, givenBackAsk, isCommand, liftsStop, sent, settled, shown, statused, storyParts, toldNow, wordsOf, type Chat } from "./chat.js";
+import { asked, drawn, EMPTY, withoutIds, givenBack, givenBackAsk, isCommand, liftsStop, nameOf, replacedBy, saidAgain, sent, settled, shown, statused, storyParts, toldNow, wordsOf, type Chat } from "./chat.js";
 
 /** KOS's acknowledgement of words, as the host sends it: a chat not yet made is null, and it says whether they were a command. */
 const taken = (said: string, conversation: string | null): Record<string, unknown> => ({ chat: conversation, conversation, held: false, said, taken: true, command: isCommand(said) });
@@ -526,5 +526,51 @@ describe("an ask that leaves undone", () => {
     expect(toldNow(c, c.stories[0]!).steps[0]!.end).toBeUndefined();
     // Never settled, it goes with its turn.
     expect(statused(c, { conversation: "c1", said: "go", story: null }).stepAsks).toEqual([]);
+  });
+});
+
+describe("one of the owner's messages said again", () => {
+  const messages = [
+    { role: "you" as const, text: "Compare these", line: 0, at: 1, files: ["mugs.png"] },
+    { role: "kos" as const, text: "The 12 oz.", at: 2 },
+    { role: "you" as const, text: "And the lids?", line: 1, mid: "m2", at: 3 },
+    { role: "kos" as const, text: "None.", at: 4 },
+  ];
+  const chat = shown(EMPTY, { conversation: "c1", title: "Mugs", messages, ids: true, rewind: true });
+  const words = (c: Chat): string[] => [...drawn(c).lines.flatMap((l) => ("text" in l ? [l.text] : [])), ...c.sending.map((key) => wordsOf(c, key))];
+
+  it("is named by its number and what it was seen with, where KOS lets it be", () => {
+    expect(chat.rewinds).toBe(true);
+    expect(messages.map((l) => (l.role === "you" ? nameOf(l) : 0))).toEqual([{ line: 0, at: 1 }, 0, { line: 1, seen: "m2" }, 0]);
+    expect(nameOf({ role: "you", text: "a guest's", at: 1 })).toBeUndefined();
+    expect(shown(chat, { conversation: "c1", messages }).rewinds).toBeUndefined();
+  });
+
+  it("stands in the place of the old and of what followed, until KOS shows it there", () => {
+    const c = saidAgain(chat, { line: 0, at: 1 }, "n1", { words: "Compare those" });
+    expect(words(c)).toEqual(["Compare those"]);
+    expect(replacedBy(c, "n1")?.files).toEqual(["mugs.png"]);
+    // Shown as it was while KOS is at it: still not twice.
+    expect(words(shown(c, { conversation: "c1", messages, ids: true, rewind: true }))).toEqual(["Compare those"]);
+    const done = shown(c, { conversation: "c1", messages: [{ role: "you", text: "Compare those", line: 0, mid: "n1", at: 9 }], ids: true, rewind: true, running: true });
+    expect(words(done)).toEqual(["Compare those"]);
+    expect([done.again, done.working]).toEqual([undefined, true]);
+  });
+
+  it("refused, leaves the chat as it was, and gives back an edit's words but never a retry's", () => {
+    const refused = { conversation: "c1", chat: "c1", mid: "n1", error: "This chat is working." };
+    const edit = statused(saidAgain(chat, { line: 1, seen: "m2" }, "n1", { words: "And the straws?" }), { ...refused, said: "And the straws?" });
+    expect(words(edit)).toEqual(messages.map((l) => l.text));
+    expect(edit.unsent).toMatchObject([{ words: "And the straws?" }]);
+    const retry = saidAgain(chat, { line: 1, seen: "m2" }, "n1");
+    expect(words(retry)).toEqual(["Compare these", "The 12 oz.", "And the lids?"]);
+    expect(statused(retry, refused).unsent).toBeUndefined();
+    expect(words(statused(retry, refused))).toEqual(messages.map((l) => l.text));
+  });
+
+  it("takes with it what was answered under the messages it replaced", () => {
+    const noted = shown(chat, { conversation: "c1", messages, ids: true, rewind: true, notice: { text: "Compacted.", mid: "m2" } });
+    const c = saidAgain(noted, { line: 0, at: 1 }, "n1", { words: "Compare those" });
+    expect(shown(c, { conversation: "c1", messages: [{ role: "you", text: "Compare those", mid: "n1", at: 9 }], ids: true }).extras).toEqual([]);
   });
 });

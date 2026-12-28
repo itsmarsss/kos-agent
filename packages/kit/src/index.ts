@@ -67,6 +67,7 @@ export { KEPT_IN, keptInChat, saidOfChat, VOICE_WORDS, type Recognizer, type Spe
 export { HEARD_MARK_ID, MessageBox, type BoxVoice, type MessageBoxProps } from "./MessageBox.js";
 export { type BoxChoices, type BoxModel } from "./BoxMenu.js";
 export { ChatFlags, type ChatFlagsProps } from "./ChatFlags.js";
+export { excerpt, turnWords } from "./turnwords.js";
 export { holdWords, MessageMark, useMessageMenu, type MenuMessage, type MessageMenu, type MessageMenuWays } from "./MessageMenu.js";
 export { useEditing, type Edit, type Edited, type Editing } from "./editing.js";
 export { BoxLine, EditingLine, MessageWord, type MessageWordProps } from "./MessageSaid.js";

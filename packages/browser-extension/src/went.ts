@@ -31,6 +31,8 @@ export interface Went {
   taken: boolean;
   /** Its chat has it: only what became of its turn is asked, where the line was out since. */
   there?: true;
+  /** The chat has these words already, sent again as they are: they are never given back. */
+  stays?: true;
   /** Its place among all that went, for those given back to stand in the order they were said. */
   n: number;
 }
@@ -54,8 +56,11 @@ export class Wents {
   /** The words KOS gave back here, by its id for them, the latest last. */
   private backs: string[] = [];
 
-  add(chat: string | null, words: Words, now = Date.now(), id?: string): void {
-    this.all = [...this.all, { chat, words, ...(id !== undefined ? { id } : {}), at: now, taken: false, n: this.place() }].slice(-KEPT);
+  /** One that went: its place. */
+  add(chat: string | null, words: Words, now = Date.now(), id?: string, stays = false): number {
+    const n = this.place();
+    this.all = [...this.all, { chat, words, ...(id !== undefined ? { id } : {}), at: now, taken: false, ...(stays ? { stays } : {}), n }].slice(-KEPT);
+    return n;
   }
 
   /** The place of one that went from elsewhere: after all that did from here. */

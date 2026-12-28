@@ -4,7 +4,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { clockWords } from "@kos/shared";
 
 import type { ChatEvent } from "./api.js";
-import { excerpt, MessageTurn, OWNER_FOLD, turnWords } from "./MessageTurn.js";
+import { excerpt, turnWords } from "@kos/kit";
+
+import { MessageTurn, OWNER_FOLD } from "./MessageTurn.js";
 
 const AT = Date.UTC(2026, 10, 18, 14, 41);
 const ways = { open: () => undefined, copy: () => undefined };
