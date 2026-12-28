@@ -102,7 +102,8 @@ struct PhoneHome: View {
   }
 
   var body: some View {
-    VStack(spacing: 0) {
+    // The keyboard up, the box sits on it: the tabs go until it is put away, as an iPhone's own do.
+    OverTabs(bar: typing ? nil : TabBar(selected: tab, badges: [.inbox: waiting, .more: glance.report?.failing.count ?? 0], pick: pick)) {
       ZStack {
         ForEach(PhoneTab.allCases) { each in
           if shown.contains(each) {
@@ -114,10 +115,6 @@ struct PhoneHome: View {
         }
       }
       .overlay(alignment: .top) { ToastLine(toasts: toasts) }
-      // The keyboard up, the box sits on it: the tabs go until it is put away, as an iPhone's own do.
-      if !typing {
-        TabBar(selected: tab, badges: [.inbox: waiting, .more: glance.report?.failing.count ?? 0], pick: pick)
-      }
     }
     .background(Theme.bg.ignoresSafeArea())
     .environment(\.showTab, pick)
@@ -197,12 +194,36 @@ extension View {
   }
 }
 
+/// A tab's pages with the bar under them, which stands partly in the room the system keeps for the home bar: the rest of
+/// that room is the pages'. With no bar the pages end where the system says, on the keyboard.
+struct OverTabs<Pages: View>: View {
+  let bar: TabBar?
+  @ViewBuilder let pages: () -> Pages
+
+  var body: some View {
+    GeometryReader { box in
+      VStack(spacing: 0) {
+        pages().frame(maxWidth: .infinity, maxHeight: .infinity)
+        if let bar { bar.padding(.bottom, TabBar.foot(of: box.safeAreaInsets.bottom)) }
+      }
+      .ignoresSafeArea(.container, edges: bar == nil ? [] : .bottom)
+    }
+  }
+}
+
 /// The tabs at the foot, over the home indicator: each a symbol and its name, the shown one in the accent, a count
 /// on the ones with news.
 struct TabBar: View {
   let selected: PhoneTab
   var badges: [PhoneTab: Int] = [:]
   let pick: (PhoneTab) -> Void
+
+  /// What is kept under the bar where there is a home bar: that is drawn 5 high, 8 over the glass's edge, so its top is
+  /// at 13, and the bar and all of a tab's press end 5 over it. The names, centred in the bar, end 8 to 9 over it.
+  static let clear: CGFloat = 18
+
+  /// The room under the bar, of the `inset` the system keeps: 34 upright and 21 on its side with a home bar, none on a phone with a home button.
+  static func foot(of inset: CGFloat) -> CGFloat { min(inset, clear) }
 
   var body: some View {
     HStack(spacing: 0) {
