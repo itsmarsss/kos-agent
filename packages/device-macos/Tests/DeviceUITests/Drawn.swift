@@ -94,6 +94,24 @@ struct Drawn {
     }
   }
 
+  /// Lets the window draw and the main actor's tasks run by turns, until `done`. Turns, not seconds: every other test
+  /// of the package is at the same main actor. `done` may press something: once it holds it is not asked again.
+  func until(turns: Int = 500, _ done: () -> Bool) async {
+    for _ in 0..<turns {
+      if done() { return }
+      draw()
+      try? await Task.sleep(for: .milliseconds(20))
+    }
+  }
+
+  /// Turns for what must not come, once a sign says that what could have brought it was done.
+  func turns() async { await until(turns: 20) { false } }
+
+  private func draw() {
+    RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+    window.contentView?.layoutSubtreeIfNeeded()
+  }
+
   /// Every text field, for typing in one.
   var fields: [NSTextField] { views(NSTextField.self) }
 

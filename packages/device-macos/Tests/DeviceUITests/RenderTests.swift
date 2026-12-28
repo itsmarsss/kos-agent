@@ -1056,14 +1056,14 @@ struct RenderTests {
   }
 }
 
-/// Waits for what a task the test started will do, however busy the machine is.
+/// Waits for what a task the test started will do, by turns, however busy the machine is.
 @MainActor
 private func until(_ done: () -> Bool) async throws {
-  let deadline = Date().addingTimeInterval(20)
-  while !done() {
-    try #require(Date() < deadline, "timed out")
+  for _ in 0..<4000 {
+    if done() { return }
     try await Task.sleep(for: .milliseconds(5))
   }
+  try #require(done(), "it never came")
 }
 
 /// A microphone a render speaks into.

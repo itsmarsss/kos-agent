@@ -87,9 +87,12 @@ struct BeginTests {
     }
   }
 
+  /// Turns, not seconds: every other test of the package is at the same main actor.
   private func until(_ what: String, _ holds: () -> Bool) async throws {
-    let end = ContinuousClock.now + .seconds(20)
-    while !holds(), ContinuousClock.now < end { try await Task.sleep(for: .milliseconds(10)) }
+    for _ in 0..<2000 {
+      if holds() { return }
+      try await Task.sleep(for: .milliseconds(10))
+    }
     try #require(holds(), "\(what)")
   }
 
@@ -151,7 +154,7 @@ struct BeginTests {
     desk.reading.done()
     // One that asked all the same would wait for an answer: it is taken down here, and counted.
     let watch = Task { @MainActor in
-      for _ in 0..<100 where desk.prompt.asked == 0 { try await Task.sleep(for: .milliseconds(20)) }
+      while desk.prompt.asked == 0 { try await Task.sleep(for: .milliseconds(20)) }
       desk.prompt.cancel()
     }
     let reply = try await start.value

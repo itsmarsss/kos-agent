@@ -53,15 +53,7 @@ struct ComposerTests {
       return CGPoint(x: frame.midX, y: frame.midY)
     }
 
-    /// Lets the window draw and the main actor's tasks run by turns, until `done`. Turns, not seconds: every other
-    /// test of the package is at the same main actor. `done` may press something: once it holds it is not asked again.
-    func until(turns: Int = 500, _ done: () -> Bool) async {
-      for _ in 0..<turns {
-        if done() { return }
-        wait(0.02)
-        try? await Task.sleep(for: .milliseconds(20))
-      }
-    }
+    func until(turns: Int = 500, _ done: () -> Bool) async { await drawn.until(turns: turns, done) }
 
     func heard(_ words: String) async throws {
       await until { voice.state == .listening }
