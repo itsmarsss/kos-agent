@@ -1,5 +1,5 @@
 import { backIn, changed, EMPTY_DRAFT, type HeardBox, type Words } from "./heardbox.js";
-import type { KeptWords } from "./keptwords.js";
+import type { KeptWords, LeftWords } from "./keptwords.js";
 
 /**
  * The words given back that stand in each chat's box, at its head: in the
@@ -28,10 +28,10 @@ export class GivenBack {
   constructor(private readonly store?: KeptWords) {}
 
   /** The boxes an earlier page left, each into its chat's unless something is there by now. */
-  restore(box: HeardBox): void {
-    for (const [chat, words] of this.store?.boxes() ?? []) {
-      if (!box.now(chat).text.trim()) box.put(backIn(box.now(chat), [words]), chat);
-      this.kept.add(chat);
+  restore(box: HeardBox, left: LeftWords["boxes"]): void {
+    for (const [chat, words] of left) {
+      box.put(backIn(box.now(chat), [words]), chat);
+      this.write(box, chat);
     }
   }
 

@@ -14,7 +14,7 @@ import { MacVault, unlockAtLogin } from "./macvault.js";
 import { CHROME_PANEL, DevicePanel, MAC_PANEL, PHONE_PANEL, type PanelDeps } from "./panel.js";
 import { PhonePush, pushConfig, type ApnsEnv } from "./push.js";
 import { deviceRoutes, deviceSocketServer } from "./routes.js";
-import { DeviceStore } from "./store.js";
+import { DeviceStore, type OwedWords } from "./store.js";
 import { COMPUTER_MANIFEST, computerModule, type ComputerModule } from "./tools.js";
 import { DeviceUpdates, type MacInstaller } from "./updates.js";
 
@@ -58,6 +58,8 @@ export interface ComputerUseOptions {
   stopTurn?(conversation: string): boolean;
   /** KOS's own addresses (host, or host:port): its dashboard, on which no secret is typed. */
   ownHosts?(): readonly string[];
+  /** Words a Stop took that were owed to a device and never will reach it: the chat they were for is to hold them. */
+  wordsLost?(words: OwedWords): void;
   /** Keeping the device apps on KOS's build: what it would hand each, and how KOS for Mac is rebuilt here. None, and nothing is compared. */
   updates?: {
     expected(kind: BuildKind): Build | undefined;
@@ -159,7 +161,7 @@ export function createComputerUse(options: ComputerUseOptions): ComputerUse {
     async activate(ctx) {
       // Made on first activation, when the store exists; kept across a switch
       // off and on so the devices' connections are the only thing that resets.
-      store ??= new DeviceStore(requireServices(ctx).db);
+      store ??= new DeviceStore(requireServices(ctx).db, Date.now, options.wordsLost);
       const { secrets } = requireServices(ctx);
       // A secret that will not read stops only KOS rebuilding the Mac on its own, never computer use.
       if (options.localKeyPath && !localKey && !localProblem) {

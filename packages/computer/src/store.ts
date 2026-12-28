@@ -132,6 +132,17 @@ export interface OwedWords {
 /** The most messages owed to one device, the oldest going first, and how long each waits for it. */
 const OWED_KEPT = 50;
 const OWED_MS = 24 * 60 * 60_000;
+const OWED = "id, chat, said, mid, unread, error, gone";
+interface OwedRow {
+  id: string;
+  chat: string | null;
+  said: string;
+  mid: string | null;
+  unread: string | null;
+  error: string;
+  gone: number;
+}
+const owedOf = ({ mid, unread, gone, ...r }: OwedRow): OwedWords & { id: string } => ({ ...r, ...(mid === null ? {} : { mid }), ...(unread === null ? {} : { unread }), gone: gone === 1 });
 
 /** Which of APNs' two gateways a phone's token is good on: the sandbox for a build run from Xcode, production for TestFlight and the App Store. */
 export type PushEnv = "sandbox" | "production";
@@ -177,6 +188,8 @@ export class DeviceStore {
   constructor(
     private readonly db: Db,
     private readonly now: () => number = Date.now,
+    /** Told of words owed to a device that will never have them: too old, too many, or the device removed. */
+    private readonly lost: (words: OwedWords) => void = () => undefined,
   ) {
     this.db.exec(SCHEMA);
     // Added with the cloud browser: a store made before it has no role column, and its devices are none of them cloud browsers.
@@ -230,7 +243,7 @@ export class DeviceStore {
   remove(id: string): boolean {
     this.db.prepare(`DELETE FROM device_updates WHERE device = ?`).run(id);
     this.db.prepare(`DELETE FROM device_push WHERE device = ?`).run(id);
-    this.db.prepare(`DELETE FROM device_owed WHERE device = ?`).run(id);
+    this.letGo(`device = ?`, id);
     return this.db.prepare(`DELETE FROM devices WHERE id = ?`).run(id).changes > 0;
   }
 
@@ -303,29 +316,21 @@ export class DeviceStore {
     return this.db.prepare(`SELECT device, token, env, at FROM device_push ORDER BY at`).all() as unknown as PushTarget[];
   }
 
-  /** Words to give back, kept until the device has them (`settle`), so neither its line nor KOS going down loses them. */
-  owe(device: string, words: OwedWords): void {
-    if (!this.get(device)) return;
+  /** Words to give back, kept until the device has them (`settle`), so neither its line nor KOS going down loses them. Whether they are kept. */
+  owe(device: string, words: OwedWords): boolean {
+    if (!this.get(device)) return false;
     this.dropOld();
     this.db
       .prepare(`INSERT INTO device_owed (id, device, chat, said, mid, unread, error, gone, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       .run(randomBytes(9).toString("base64url"), device, words.chat, words.said, words.mid ?? null, words.unread ?? null, words.error, words.gone ? 1 : 0, this.now());
-    this.db.prepare(`DELETE FROM device_owed WHERE device = ? AND rowid NOT IN (SELECT rowid FROM device_owed WHERE device = ? ORDER BY rowid DESC LIMIT ?)`).run(device, device, OWED_KEPT);
+    this.letGo(`device = ? AND rowid NOT IN (SELECT rowid FROM device_owed WHERE device = ? ORDER BY rowid DESC LIMIT ?)`, device, device, OWED_KEPT);
+    return true;
   }
 
   /** What a device is owed, in the order it was refused; what waited longer than a day is let go. */
   owed(device: string): (OwedWords & { id: string })[] {
     this.dropOld();
-    const rows = this.db.prepare(`SELECT id, chat, said, mid, unread, error, gone FROM device_owed WHERE device = ? ORDER BY rowid`).all(device) as {
-      id: string;
-      chat: string | null;
-      said: string;
-      mid: string | null;
-      unread: string | null;
-      error: string;
-      gone: number;
-    }[];
-    return rows.map(({ mid, unread, gone, ...r }) => ({ ...r, ...(mid === null ? {} : { mid }), ...(unread === null ? {} : { unread }), gone: gone === 1 }));
+    return (this.db.prepare(`SELECT ${OWED} FROM device_owed WHERE device = ? ORDER BY rowid`).all(device) as OwedRow[]).map(owedOf);
   }
 
   settle(id: string): void {
@@ -333,7 +338,12 @@ export class DeviceStore {
   }
 
   private dropOld(): void {
-    this.db.prepare(`DELETE FROM device_owed WHERE at < ?`).run(this.now() - OWED_MS);
+    this.letGo(`at < ?`, this.now() - OWED_MS);
+  }
+
+  private letGo(which: string, ...of: (string | number)[]): void {
+    const rows = this.db.prepare(`DELETE FROM device_owed WHERE ${which} RETURNING ${OWED}`).all(...of) as OwedRow[];
+    for (const row of rows) this.lost(owedOf(row));
   }
 
   pushSettings(): PushSettings {

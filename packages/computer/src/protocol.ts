@@ -246,7 +246,7 @@ export type PanelMethod =
  * epoch milliseconds, absent for one kept before lines kept their time.
  */
 export type PanelMessage =
-  | { role: "you"; text: string; files?: string[]; quote?: { text: string; from: string }; at?: number }
+  | { role: "you"; text: string; mid?: string; files?: string[]; quote?: { text: string; from: string }; at?: number }
   | { role: "kos"; text: string; at?: number }
   | { role: "note"; text: string; at?: number }
   | { role: "steps"; steps: { summary: string; failed?: true; frame?: number; ms?: number }[] };

@@ -7157,7 +7157,12 @@ export class Kernel {
     return new StoppedUnreadError(words, how === "shut", takesBack && !this.closed ? this.givingBack.hold(write) : undefined);
   }
 
-  /** Words a Stop took are in the box they came from again. */
+  /** Words a Stop took that no box will ever have again: the chat keeps them, said for the owner alone. */
+  noteUnread(chat: string, words: string): void {
+    if (this.hasChat(chat)) this.noteForOwner(chat, unreadNote(words, "stopped"));
+  }
+
+  /** Words a Stop took are in the box they came from again, or kept until they are. */
   tookBack(id: string): void {
     this.givingBack.took(id);
   }

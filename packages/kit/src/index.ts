@@ -59,7 +59,7 @@ export { Menu, MenuFacts, menuPlace, type MenuItem, type MenuProps, type MenuSid
 export { useBoxVoice, VoiceNote, type HeardHow } from "./boxvoice.js";
 export { GivenBack } from "./givenback.js";
 export { backIn, changed, dictated, EMPTY_DRAFT, newDrafts, useHeardBox, wordsIn, type Drafts, type HeardBox, type HeardMark, type Words } from "./heardbox.js";
-export { KeptWords, type KeptMessage, type KeptStore } from "./keptwords.js";
+export { KeptWords, type KeptMessage, type KeptStore, type LeftWords, type PageLocks } from "./keptwords.js";
 export { micMeter, type MicMeter } from "./micmeter.js";
 export { BrowserRecognizer, browserSpeech, micAccess, type VoiceConsent } from "./speech.js";
 export { KEPT_IN, keptInChat, VOICE_WORDS, type Recognizer, type SpeechAccess } from "./voice.js";

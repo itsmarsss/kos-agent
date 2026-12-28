@@ -535,8 +535,8 @@ export class ChannelRuntime {
         if (presence) {
           // Words a Stop took, or a chat deleted under them, go back as they stood, for a surface with a box to put them in.
           const words = err instanceof StoppedUnreadError || err instanceof BindingGoneError ? err.words : undefined;
-          await presence.fail(this.scrub(said), words === undefined ? undefined : this.scrub(words), err instanceof BindingGoneError);
-          if (err instanceof StoppedUnreadError && err.back) this.tookBack?.(err.back);
+          const back = await presence.fail(this.scrub(said), words === undefined ? undefined : this.scrub(words), err instanceof BindingGoneError);
+          if (back !== false && err instanceof StoppedUnreadError && err.back) this.tookBack?.(err.back);
         } else {
           await this.adapter.send(msg.senderId, { text: this.scrub(said) });
         }

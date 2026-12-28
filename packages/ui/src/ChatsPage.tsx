@@ -1511,14 +1511,15 @@ export function ChatsPage({
     // The chats are read first: which chat a message was for, and whether it is there still, is known by them.
     if (chatPage.began || !conversations.length) return;
     chatPage.began = true;
-    chatGivenBack.restore(box);
-    for (const [id, { chat, words, at, files, mark, byHand }] of chatKept.messages()) {
-      if (chat === null) continue;
-      const given = { text: words, ...(files ? {} : { files: [] }), ...(mark ? { heard: mark } : {}), ...(byHand ? { byHand } : {}), again: { id, n: ++chatSends } };
-      const out: Out = { chat, command: false, midTurn: files === true, bubble: { kind: "message", role: "you", text: words, mid: messageKey(DASHBOARD_SENDER, id), at }, given };
-      hold(out, "asking");
-      void verdict(out);
-    }
+    void chatKept.left().then(({ messages, boxes }) => {
+      chatGivenBack.restore(box, boxes);
+      for (const [id, { chat, words, at, files, mark, byHand }] of messages) {
+        const given = { text: words, ...(files ? {} : { files: [] }), ...(mark ? { heard: mark } : {}), ...(byHand ? { byHand } : {}), again: { id, n: ++chatSends } };
+        const out: Out = { chat, command: false, midTurn: files === true, bubble: { kind: "message", role: "you", text: words, mid: messageKey(DASHBOARD_SENDER, id), at }, given };
+        hold(out, "asking");
+        void verdict(out);
+      }
+    });
   }, [conversations.length > 0]);
   // Words given back are kept as the owner changes them, until they are sent or cleared.
   useEffect(() => chatGivenBack.follow(box), [box.draft.text]);

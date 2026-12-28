@@ -529,8 +529,8 @@ export interface TurnPresence {
    * follows: only that it was heard is said here.
    */
   complete(reply: OutboundMessage, how?: { waiting?: boolean; heard?: boolean }): Promise<void>;
-  /** `unread`: the turn never began, a Stop having taken the words first; they are these, as they stood, for a surface with a box to give them back to. `gone`: the chat they were for is not there any more. */
-  fail(message: string, unread?: string, gone?: boolean): Promise<void>;
+  /** `unread`: the turn never began, a Stop having taken the words first; they are these, as they stood, for a surface with a box to give them back to. `gone`: the chat they were for is not there any more. Answers false where the words are neither back nor kept to be given back. */
+  fail(message: string, unread?: string, gone?: boolean): Promise<void | boolean>;
   /** Optional: the turn is over and its story is told; a surface that keeps it for a restart lets it go. */
   close?(): void;
 }
