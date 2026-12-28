@@ -295,7 +295,7 @@ describe("a message that did not reach KOS", () => {
     const ways = within(log).getAllByRole("button", { name: /^Retry your message / });
     expect(ways).toHaveLength(2);
     fireEvent.click(ways[1]!);
-    await waitFor(() => expect(rewind).toHaveBeenCalledWith("c1", 4, {}));
+    await waitFor(() => expect(rewind).toHaveBeenCalledWith("c1", { index: 4, at: now }, {}));
   }, 20_000);
 });
 
