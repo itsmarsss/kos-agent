@@ -160,22 +160,52 @@ export const ASKS_OWNER = "It asks the owner first, and they are shown the ask h
 /** How long the owner's own turn waits for a quick task before it is handed over. */
 const QUICK_MS = 60_000;
 
-/** The work's end within `ms`, else nothing; the work goes on. */
-async function soon<T>(work: Promise<T>, ms: number): Promise<T | undefined> {
-  let timer: NodeJS.Timeout | undefined;
-  const late = new Promise<undefined>((resolve) => (timer = setTimeout(() => resolve(undefined), ms)));
-  return Promise.race([work, late]).finally(() => clearTimeout(timer));
+/** When a turn's minute is up, by its stop: one minute for all its quick tasks, from the first. */
+const quickUntil = new WeakMap<AbortSignal, number>();
+
+/** What is left of the calling turn's minute. */
+function quickLeft(waitMs: number): number {
+  const mine = turnStop.getStore();
+  if (!mine || waitMs === 0) return waitMs;
+  const until = quickUntil.get(mine) ?? Date.now() + waitMs;
+  quickUntil.set(mine, until);
+  return Math.max(0, until - Date.now());
 }
 
-/** Give the task and wait on it: a Stop of the turn that waits stops the task too, until `wait` is over. */
-async function waitedOn<T>(deps: Delegation, to: HandedTo, text: string, wait: (running: Promise<Dispatched>) => Promise<T>): Promise<T> {
+/** The work's end within `ms` and before the owner says more, else nothing; the work goes on. */
+async function soon<T>(work: Promise<T>, ms: number, heard: Delegation["heard"]): Promise<T | undefined> {
+  let done = (): void => undefined;
+  const late = new Promise<undefined>((resolve) => (done = () => resolve(undefined)));
+  const timer = setTimeout(done, ms);
+  const off = heard?.(done);
+  return Promise.race([work, late]).finally(() => {
+    clearTimeout(timer);
+    off?.();
+  });
+}
+
+/** The turn that waited was stopped, and what it waited on with it: nothing more is told of either. */
+class WaitStopped extends Error {
+  constructor() {
+    super("stopped, and the task with it");
+  }
+}
+
+/** Give a task and wait on it: a Stop of the turn that waits stops the task too, and ends the wait, until `wait` is over. */
+async function waitedOn<T>(dispatch: Dispatch, conversationId: string, text: string, wait: (running: Promise<Dispatched>) => Promise<T>): Promise<T> {
   const mine = turnStop.getStore();
+  if (mine?.aborted) throw new WaitStopped();
   const stop = new AbortController();
-  const end = (): void => stop.abort(mine?.reason);
-  if (mine?.aborted) end();
+  let end = (): void => undefined;
+  const stopped = new Promise<never>((_, reject) => {
+    end = () => {
+      stop.abort(mine?.reason);
+      reject(new WaitStopped());
+    };
+  });
   mine?.addEventListener("abort", end, { once: true });
   try {
-    return await wait(deps.dispatch(to.id, text, stop.signal));
+    return await Promise.race([wait(dispatch(conversationId, text, stop.signal)), stopped]);
   } finally {
     mine?.removeEventListener("abort", end);
   }
@@ -237,22 +267,24 @@ function safely(conversationId: string, settle: (outcome: HandOverOutcome) => vo
  * `waitMs` is for a question of the owner's, or a small change: the answer
  * is what they wait for, so their turn waits for it too, that long at most.
  *
- * A Stop pressed while the caller waits stops the task with it; once handed
- * over, the task is its own chat's to stop.
+ * A Stop pressed while the caller waits stops the task with it, and nothing
+ * lands; once handed over, the task is its own chat's to stop. More words
+ * from the owner end the wait too, and the task is handed over.
  */
 export async function delegate(deps: Delegation, to: HandedTo, text: string, waitMs = 0): Promise<{ reply: string } | { note: string }> {
   if (deps.handOver && deps.ownerWaiting?.()) {
-    if (waitMs === 0) {
+    const left = quickLeft(waitMs);
+    if (left === 0) {
       deps.handOver(to, text);
       return { note: HANDED_OVER };
     }
-    const { running, res } = await waitedOn(deps, to, text, async (running) => ({ running, res: await soon(running, waitMs) }));
+    const { running, res } = await waitedOn(deps.dispatch, to.id, text, async (running) => ({ running, res: await soon(running, left, deps.heard) }));
     if (res && !res.ended) return { reply: quoteAnswer(res.reply) };
-    // Longer than that, or held on an approval: from here it is a handed-over task as any other, its ask included.
+    // Longer than that, the owner said more, or held on an approval: from here it is a handed-over task as any other, its ask included.
     deps.handOver(to, text, running);
     return { note: res ? ASKS_OWNER : HANDED_OVER };
   }
-  const res = await waitedOn(deps, to, text, (running) => running);
+  const res = await waitedOn(deps.dispatch, to.id, text, (running) => running);
   // Held on an approval: the reply says so, and what it ends with lands in the asking chat once the owner decides.
   if (res.ended) deps.followUp?.(to, res.ended);
   return { reply: res.reply };
@@ -262,6 +294,8 @@ export async function delegate(deps: Delegation, to: HandedTo, text: string, wai
 export interface Delegation {
   dispatch: Dispatch;
   ownerWaiting?: () => boolean;
+  /** Calls back once the owner says more in the asking chat; answers with what takes that back. */
+  heard?: (then: () => void) => () => void;
   /** `running`: the turn, when it was started already. */
   handOver?: (to: HandedTo, text: string, running?: Promise<Dispatched>) => void;
   followUp?: (to: HandedTo, ended: Promise<DispatchEnd>) => void;
@@ -269,10 +303,11 @@ export interface Delegation {
 
 /** The kernel's delegation, with the asking chat bound for the answer's way back. */
 function delegation(deps: ChatToolDeps, asker: DispatchAsker | undefined): Delegation {
-  const { handOver: hand, followUp, ownerWaiting } = deps;
+  const { handOver: hand, followUp, ownerWaiting, heard } = deps;
   return {
     dispatch: deps.dispatch,
     ...(ownerWaiting ? { ownerWaiting } : {}),
+    ...(heard ? { heard } : {}),
     ...(hand ? { handOver: (to: HandedTo, text: string, running?: Promise<Dispatched>) => hand(to, text, asker, running) } : {}),
     ...(followUp ? { followUp: (to: HandedTo, ended: Promise<DispatchEnd>) => followUp(to, ended, asker) } : {}),
   };
@@ -301,6 +336,8 @@ export interface ChatToolDeps {
   dispatch: Dispatch;
   /** Whether the calling turn is the owner's own, live: they are waiting on this chat. Read at call time. */
   ownerWaiting?: () => boolean;
+  /** Calls back once the owner says more in the calling chat (Delegation.heard). */
+  heard?: Delegation["heard"];
   /**
    * Start the task in that chat and land its answer in the asking one when
    * it comes, as the kernel reports every handed-over answer.
@@ -569,8 +606,15 @@ function defineChatTools(deps: ChatToolDeps, ctx: ModuleContext): void {
       // Asked as the owner, then actually run. Seeding a note from KOS instead
       // left a conversation holding a message nobody had asked anything of, so
       // it sat there looking created and doing nothing.
-      const res = await delegate(delegation(deps, asker), { id: created.id, title: created.title }, task, input.quick === true ? QUICK_MS : 0);
-      return JSON.stringify({ id: created.id, title: created.title, started: true, ...res });
+      const chat = { id: created.id, title: created.title };
+      try {
+        const res = await delegate(delegation(deps, asker), chat, task, input.quick === true ? QUICK_MS : 0);
+        return JSON.stringify({ ...chat, started: true, ...res });
+      } catch (err) {
+        if (err instanceof WaitStopped) throw err;
+        // The chat is there all the same: its id, or the next try makes another.
+        throw new Error(`${chat.title} (${chat.id}) was made, but its turn failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
     },
     { floor: "safe" },
     { restricted: true },
@@ -850,10 +894,8 @@ function defineCongregateTool(deps: ChatToolDeps, ctx: ModuleContext): void {
       const results = await Promise.all(
         members.map(async (member) => {
           try {
-            const res = await withTimeout(
-              deps.dispatch(member.id, member.message),
-              timeoutMs,
-              `gave up waiting after ${Math.round(timeoutMs / 60_000)} minutes; it may still be working in its own conversation`,
+            const res = await waitedOn(deps.dispatch, member.id, member.message, (running) =>
+              withTimeout(running, timeoutMs, `gave up waiting after ${Math.round(timeoutMs / 60_000)} minutes; it may still be working in its own conversation`),
             );
             member.status = "done";
             return { id: member.id, title: member.title, ok: true, reply: capReply(res.reply) };

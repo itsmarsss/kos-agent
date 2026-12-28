@@ -1624,7 +1624,8 @@ export class Kernel {
       const stop = this.stopFor(sessionId, turnId);
       const stopToo = (): void => {
         stop.abort(opts.stopWith?.reason);
-        this.bus.emit({ kind: "turn:stop", conversationId: sessionId });
+        // Heard by the chat as a whole: another turn there, waiting on the owner, keeps what it holds.
+        if (this.stops.get(sessionId)?.size === 1) this.bus.emit({ kind: "turn:stop", conversationId: sessionId });
       };
       if (opts.stopWith?.aborted) stopToo();
       else opts.stopWith?.addEventListener("abort", stopToo, { once: true });
@@ -1809,8 +1810,8 @@ export class Kernel {
         const absentNote = scheduledId !== undefined && !guest ? serversAbsentNote(this.mcp.absent().filter(({ name }) => allowsTool(allow, mcpToolName(name, "any")))) : undefined;
         // How the owner's accounts stand, for a turn that may read them: only where the owner alone reads, and not when its scope leaves them out.
         const accountsNote = ownersAlone && allowsTool(allow, ACCOUNTS_GATE_TOOL) ? this.connectionsNow() : undefined;
-        // An orchestrator holds few tools of its own: what the chats it starts can use, it learns here.
-        const reachNote = !guest && allow !== undefined && opts.grant?.includes("chats.create") ? chatsReachNote({ has: (tool) => this.registry.has(tool), servers: this.serversReach(), ...(conversation?.projectSlug ? { project: conversation.projectSlug } : {}) }) : undefined;
+        // An orchestrator holds few tools of its own: what the chats it starts can use, it learns here, where the owner alone reads.
+        const reachNote = ownersAlone && allow !== undefined && opts.grant?.includes("chats.create") ? chatsReachNote({ has: (tool) => this.registry.has(tool), servers: this.serversReach(), ...(conversation?.projectSlug ? { project: conversation.projectSlug } : {}) }) : undefined;
         // The owner's day, from the cache, where the calendar may be read: account events only where the accounts may be.
         // Its tasks as the tasks tools fence them: a project's chat sees its own project's lists.
         const calendarReach = reachFilter({ project: conversation?.projectSlug ?? undefined, ...(conversation?.role ? { blob: { name: conversation.role, id: "" } } : {}), projects: [] });
@@ -7071,7 +7072,24 @@ export class Kernel {
       },
     };
     waiting.add(mine);
+    if (mine.owners) for (const then of this.awaitingWords.get(sessionId) ?? []) then();
     return mine;
+  }
+
+  /** What waits, in a chat, for the owner to say more. */
+  private readonly awaitingWords = new Map<string, Set<() => void>>();
+
+  /** Calls back once the owner's own words wait in the calling chat, at once when some do; answers with what takes that back. */
+  onOwnerWords(then: () => void): () => void {
+    const id = this.callerConversationId;
+    if (id === undefined) return () => undefined;
+    if ([...(this.unread.get(id) ?? [])].some((w) => w.owners)) then();
+    const all = this.awaitingWords.get(id) ?? new Set();
+    this.awaitingWords.set(id, all.add(then));
+    return () => {
+      all.delete(then);
+      if (!all.size && this.awaitingWords.get(id) === all) this.awaitingWords.delete(id);
+    };
   }
 
   /**

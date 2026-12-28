@@ -768,6 +768,7 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
       },
       // Handed over only while the owner waits on the caller; the answer lands in the chat that asked (Kernel.handOver).
       ownerWaiting: () => kernelRef?.ownerWaiting() ?? false,
+      heard: (then) => kernelRef!.onOwnerWords(then),
       handOver: (to, text, asker, running) => kernelRef!.handOver(to, text, asker, running ? { dispatch: () => running } : {}),
       followUp: (to, ended, asker) => kernelRef!.followUp(to, ended, asker),
       // The roster of a fan-out, shown in the chat that asked while it waits.

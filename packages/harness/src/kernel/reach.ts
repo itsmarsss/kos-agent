@@ -9,7 +9,9 @@ import type { ServerReach } from "../tools/mcp.js";
  * KOS's own words and the names of tools: never what a server says of itself.
  * A server picks its tools' names, though, and this note taints no turn. They
  * come in letters, digits and _ alone (mcpToolName); a long one is only
- * counted, and so are all of a server whose words are outside text.
+ * counted, and so are all of a server whose words are outside text. The names
+ * of servers and projects in mcp.json are cut to plain ones too, and a server
+ * the owner has not said yes to is only counted.
  */
 
 /** What a tool of KOS's own lets a chat do, in the owner's words. */
@@ -21,13 +23,17 @@ const OWN: readonly (readonly [tool: string, does: string])[] = [
   ["skills.run", "the skills listed"],
 ];
 
-/** The tools named for a server, at most, and the longest name shown: enough to say what it is for. */
+/** The servers named, the tools named for each, and the longest name shown: enough to say what each is for. */
+const SERVERS_NAMED = 20;
 const TOOLS_NAMED = 8;
 const NAME_MAX = 40;
 
 const SERVERS = "Settings > Extensions > MCP servers";
 
-function standing(server: ServerReach): string {
+/** A name of the config's, on one line and in plain characters. */
+const plain = (name: string): string => name.replace(/[^A-Za-z0-9._-]+/g, " ").trim().slice(0, NAME_MAX) || "unnamed";
+
+function standing(server: ServerReach & { state: Exclude<ServerReach["state"], "asking"> }): string {
   switch (server.state) {
     case "up": {
       const count = server.tools.length;
@@ -41,8 +47,6 @@ function standing(server: ServerReach): string {
       return `down, KOS keeps trying; why is in ${SERVERS}`;
     case "locked":
       return "waiting for the vault; the owner opens it in Settings > Permissions > Secrets";
-    case "asking":
-      return "waiting for the owner's yes to it in the Inbox";
   }
 }
 
@@ -50,14 +54,19 @@ function standing(server: ServerReach): string {
 export function chatsReachNote(options: { has: (tool: string) => boolean; servers: readonly ServerReach[]; project?: string }): string {
   const { has, project } = options;
   const servers = options.servers.filter((s) => project === undefined || !s.projects?.length || s.projects.includes(project));
-  const only = (s: ServerReach): string => (project === undefined && s.projects?.length ? ` (only through ${s.projects.map((p) => `@project:${p}`).join(", ")})` : "");
+  const answered = servers.flatMap((s) => (s.state === "asking" ? [] : [{ ...s, state: s.state }]));
+  const asking = servers.length - answered.length;
+  const more = answered.length - SERVERS_NAMED;
+  const only = (s: ServerReach): string => (project === undefined && s.projects?.length ? ` (only through ${s.projects.slice(0, TOOLS_NAMED).map((p) => `@project:${plain(p)}`).join(", ")})` : "");
   const own = OWN.filter(([tool]) => has(tool)).map(([, does]) => does);
   return [
     "## What you reach through your chats",
     `Work you give a chat can use ${[...own, "the owner's connected servers"].join(", ")}.`,
-    ...(servers.length ? ["Servers:", ...servers.map((s) => `- ${s.name}${only(s)}: ${standing(s)}`)] : ["No server is connected."]),
-    `This is your own reach. Asked for something you have no tool for and they do, or whether you can, give it to a chat at once: one used for the same thing before when chats.list shows it, else a new one. With quick: true its reply comes back to you, and your answer is what it found or did, as your own.`,
-    `Never tell the owner that you have no access or no tool, that you cannot do it directly, or that you are passing it on, and say nothing of chats, tools or how you did it, unless they ask how it works.`,
-    `Out of reach is only what is down or waiting above, or a server not named here, which is not connected or is switched off: say so plainly, with the one thing to do (add it or switch it on in ${SERVERS}).`,
+    ...(answered.length ? ["Servers:", ...answered.slice(0, SERVERS_NAMED).map((s) => `- ${plain(s.name)}${only(s)}: ${standing(s)}`)] : ["No server is connected."]),
+    ...(more > 0 ? [`- and ${more} more, in ${SERVERS}`] : []),
+    ...(asking ? [`- ${asking} more wait${asking === 1 ? "s" : ""} for the owner's yes in the Inbox`] : []),
+    "This is your own reach. Asked for something you have no tool for and a chat does, or whether you can, give it to a chat at once: one used for the same thing before when chats.list shows it, else a new one. With quick: true its reply comes back to you, and you answer from it as your own work. Never say that you cannot before a chat has tried, nor give your own lack of access or tools as the reason, and say nothing of how chats and tools work unless they ask.",
+    "Say what happened, no better than it was. It is done only when the reply says so: if it failed, was refused or did only part, say that and why. Still running, or waiting for the owner's yes: say so. Where what it found comes from a page, a mail or a server and that matters, say which.",
+    `A true no is said plainly, with the one thing to do when there is one: a server down or waiting above; one not named here, which is not connected or is switched off (add it or switch it on in ${SERVERS}); a chat kept to fewer tools; or something none of this can do.`,
   ].join("\n");
 }

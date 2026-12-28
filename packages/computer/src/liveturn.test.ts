@@ -39,6 +39,7 @@ const press = (ref: string, intent: string): ScriptStep => ({ act: "computer.act
 
 interface Rig {
   kernel: Kernel;
+  hub: DeviceHub;
   mac: FakeDevice;
   provider: ScriptedLiveProvider;
   /** Each request the stepwise model was sent. */
@@ -53,7 +54,7 @@ afterEach(() => {
   for (const r of rigs.splice(0)) r.close();
 });
 
-async function rig(steps: ScriptStep[], over: { route?: boolean; watch?: number; granted?: boolean; options?: ScriptedOptions; stepwise?: (request: GenerateRequest, n: number) => ModelResponse; secret?: string; asks?: true; /** Waits take their real time. */ timed?: true } = {}): Promise<Rig> {
+async function rig(steps: ScriptStep[], over: { route?: boolean; watch?: number; granted?: boolean; options?: ScriptedOptions; stepwise?: (request: GenerateRequest, n: number) => ModelResponse | Promise<ModelResponse>; secret?: string; asks?: true; /** Waits take their real time. */ timed?: true } = {}): Promise<Rig> {
   const root = mkdtempSync(join(tmpdir(), "kos-live-turn-"));
   const secrets = new SecretsRegistry();
   const hostKey = generateKeyPairSync("ed25519").privateKey;
@@ -89,14 +90,18 @@ async function rig(steps: ScriptStep[], over: { route?: boolean; watch?: number;
     openLive: (open) => provider.open(open),
   };
   const booted: { kernel?: Kernel } = {};
-  const module = computerModule({ hub, chrome: new OwnerChrome(hub), caller: () => booted.kernel?.callerConversationId, titleOf: (id) => id, settleMs: 0, ...(over.timed ? {} : { sleep: async () => undefined }), ...(over.asks ? { asksEachStep: () => true } : {}) });
+  let heardStop: (conversation: string) => void = () => undefined;
+  const module = computerModule({ hub, chrome: new OwnerChrome(hub), onStop: (handler) => ((heardStop = handler), () => undefined), caller: () => booted.kernel?.callerConversationId, titleOf: (id) => id, settleMs: 0, ...(over.timed ? {} : { sleep: async () => undefined }), ...(over.asks ? { asksEachStep: () => true } : {}) });
   const kernel = await Kernel.boot({ rootDir: join(root, "ws"), secrets, inference, extraModules: [module], profileOverrides: { name: "Kenny", timezone: "UTC" } });
   booted.kernel = kernel;
+  // As computeruse.ts wires it.
+  kernel.bus.on("turn:stop", (e) => heardStop(e.conversationId));
   kernel.conversations.create({ id: CHAT, userId: kernel.profile.ownerId, title: "Live" });
   kernel.setLiveScreens(module.live);
   if (over.secret) kernel.secrets.watch("door_code", over.secret);
   const made: Rig = {
     kernel,
+    hub,
     mac,
     provider,
     asked,
@@ -208,6 +213,23 @@ describe("a turn asked to be live", () => {
     expect(r.provider.sessions[0]!.open.signal.aborted).toBe(true);
     expect(r.mac.watching.on).toBeUndefined();
     expect(r.asked).toHaveLength(0);
+  });
+
+  it("keeps its session and its ask when a task given to the chat meanwhile is stopped by the turn that waits on it", async () => {
+    const r = await rig([{ until: "screen" }, press("@e4", "send it"), { until: "result" }, { done: "Sent." }], { granted: true, stepwise: (request) => new Promise((_r, reject) => request.signal!.addEventListener("abort", () => reject(new Error("stopped")))) });
+    const first = await live(r);
+    const ask = r.kernel.approvals.pending()[0]!;
+    const stop = new AbortController();
+    const given = r.kernel.dispatchTo(CHAT, "how many unread?", undefined, { attended: true, owner: false }, stop.signal).catch(() => undefined);
+    for (let i = 0; i < 100 && !r.asked.length; i += 1) await sleep(20);
+    stop.abort();
+    await given;
+    expect(r.asked).toHaveLength(1);
+    expect(r.hub.sessionOf(CHAT)).toBeDefined();
+    expect(r.kernel.approvals.pending().map((a) => a.id)).toEqual([ask.id]);
+    await r.kernel.approve(ask.id, undefined, { surface: "dashboard" });
+    expect(await first.ended).toEqual({ reply: "Sent." });
+    expect(r.mac.acted.map((a) => a.node.name)).toEqual(["Send"]);
   });
 
   it("stops with the kill switch: the model's session closes and the device streams nothing more", async () => {
