@@ -233,7 +233,7 @@ describe.skipIf(!findChrome(undefined))("no script on a credential site", { time
     // Another tab on the site, run by the worker too, never reloaded.
     const other = await tabOf("e2");
     await visit(other, [`${base}/swlogin`], { then: "none", until: "load" });
-    expect(await peek(other, "Boolean(navigator.serviceWorker.controller)")).toBe(true);
+    await expect.poll(() => peek(other, "Boolean(navigator.serviceWorker.controller)"), { timeout: 5_000 }).toBe(true);
     // The site is listed now: what the host does when the vault lists a site.
     await live.purgeWorkers(["127.0.0.1"]);
     expect(await registrations(e)).toBe(0);
