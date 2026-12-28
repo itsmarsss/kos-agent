@@ -2756,10 +2756,12 @@ export const api = {
   deny: (id: number) =>
     post<{ ok: boolean; message: string; reply?: string; resumed?: false; resumeError?: string }>("/api/deny", { id }),
   setKill: (halted: boolean) => post<Status>("/api/kill", { halted }),
-  /** `heard`, words a microphone heard rather than the owner typed: whether over KOS's work, and when, for KOS to look back at its own record. */
-  message: (text: string, sessionId?: string, attachments?: Attachment[], heard?: HeardMark, mid?: string) =>
+  /** `sent`: the id it goes by, and `again` when the owner themselves sends it once more. `heard`, words a microphone heard rather than the owner typed: whether over KOS's work, and when, for KOS to look back at its own record. */
+  message: (text: string, sessionId?: string, attachments?: Attachment[], heard?: HeardMark, sent?: { mid: string; again?: boolean }) =>
     post<{
       reply: string;
+      /** KOS is halted, and ran nothing. */
+      halted?: boolean;
       isCommand?: boolean;
       switchedTo?: string;
       opens?: "tools";
@@ -2772,7 +2774,7 @@ export const api = {
     }>("/api/message", {
       text,
       takesBack: true,
-      ...(mid !== undefined ? { mid } : {}),
+      ...sent,
       ...(sessionId ? { sessionId } : {}),
       ...(attachments?.length ? { attachments } : {}),
       ...(heard ? { voice: true, ...(heard.duringSession ? { duringSession: true } : {}), heardAgo: heard.at.map((at) => Math.max(0, Date.now() - at)) } : {}),

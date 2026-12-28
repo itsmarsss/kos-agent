@@ -85,7 +85,7 @@ export function connectChannel(
       });
     },
     // A turn running or queued where the message is going: the surface says "queued".
-    claim: (ctx) => kernel.sent.claim(ctx.mid),
+    claim: ({ mid, as, again }) => kernel.sent.claim(mid, as, again),
     tookBack: (id) => kernel.tookBack(id),
     isBusy: (ctx) => kernel.laneDepth(conversationOf(ctx)) > 0,
     // A chat in Auto says so on its story too, as its answer does.

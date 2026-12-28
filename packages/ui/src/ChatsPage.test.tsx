@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api, UnreadError, type AgentInfo, type ChatEvent, type Conversation } from "./api.js";
-import { chatDrafts, chatFiles, chatPage, chatRowWords, chatSecrets, ChatsPage, chatUnsent } from "./ChatsPage.js";
+import { chatDrafts, chatFiles, chatKept, chatPage, chatRowWords, chatSecrets, ChatsPage, chatUnsent } from "./ChatsPage.js";
 import { clearToasts, ToastHost } from "@kos/kit";
 import type { HadMessage } from "@kos/shared";
 import { clearProgress, seedProgress } from "./progress.js";
@@ -419,7 +419,7 @@ describe("a message whose answer the line lost", () => {
   /** What KOS has: how each id stands, and whether it answers at all. */
   let has: Record<string, HadMessage>;
   let down: boolean;
-  let went: { text: string; mid: string; files: number }[];
+  let went: { text: string; mid: string; again?: boolean; files: number }[];
   /** Ends each send in turn, in the order they went. */
   let ends: ((err: Error) => void)[];
   let events: ChatEvent[];
@@ -427,8 +427,8 @@ describe("a message whose answer the line lost", () => {
   beforeEach(() => {
     [has, down, went, ends, events] = [{}, false, [], [], []];
     serve(() => ({ events }));
-    vi.spyOn(api, "message").mockImplementation((text, _to, files, _heard, mid) => {
-      went.push({ text, mid: mid!, files: files?.length ?? 0 });
+    vi.spyOn(api, "message").mockImplementation((text, _to, files, _heard, sent) => {
+      went.push({ text, ...sent!, files: files?.length ?? 0 });
       return new Promise((_, no) => ends.push(no));
     });
     vi.spyOn(api, "standings").mockImplementation(async (mids) => {
@@ -466,7 +466,7 @@ describe("a message whose answer the line lost", () => {
     await say("water the beds");
     await lose();
     await press("Retry");
-    expect(went.map((w) => w.mid)).toEqual([went[0]!.mid, went[0]!.mid]);
+    expect(went.map((w) => [w.mid, w.again])).toEqual([[went[0]!.mid, undefined], [went[0]!.mid, true]]);
     await lose(1);
     await press("Edit");
     expect([threadHas("water the beds"), (await box()).value]).toEqual([0, "water the beds"]);
@@ -482,6 +482,16 @@ describe("a message whose answer the line lost", () => {
     await act(async () => ends[0]!(new Error("The model is down.")));
     expect(await screen.findByText("The model is down.")).toBeTruthy();
     expect([threadHas("water the beds"), screen.queryByText("Not sent"), (await box()).value]).toEqual([1, null, ""]);
+  });
+
+  it("says Not sent of words KOS has and did not run, and why, the owner's to send again", async () => {
+    page();
+    await say("water the beds");
+    has = { [went[0]!.mid]: { standing: "notrun", why: "KOS is halted." } };
+    await act(async () => ends[0]!(new Error("KOS is halted.")));
+    expect([threadHas("water the beds"), !!screen.queryByText("Not sent"), !!screen.queryByText("KOS is halted.")]).toEqual([1, true, true]);
+    await press("Retry");
+    expect(went[1]).toMatchObject({ mid: went[0]!.mid, again: true });
   });
 
   it("gives back what a Stop took, a turn seen to run or not", async () => {
@@ -523,13 +533,14 @@ describe("a message whose answer the line lost", () => {
     await say("water the beds");
     down = true;
     await lose();
-    chatPage.began = false;
-    /** The page is read anew: what lived in memory is gone. */
+    /** The page is read anew: what lived in memory is gone, and it is another page to what is kept. */
+    let pages = 0;
     const reload = async (): Promise<void> => {
       cleanup();
       chatDrafts.boxes.clear();
       chatUnsent.clear();
       chatPage.began = false;
+      Object.assign(chatKept, { page: `page-${++pages}` });
       page();
       await box();
     };

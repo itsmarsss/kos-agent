@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { cpSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -7,8 +7,10 @@ import type { Inference } from "../agent/loop.js";
 import { ChannelRuntime } from "../channels/runtime.js";
 import { InMemoryAdapter } from "../channels/memory.js";
 import type { ModelResponse } from "../models/types.js";
+import { openDatabase } from "../store/db.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
 import { Kernel, RESTARTED } from "./kernel.js";
+import { printOf, SentMessages } from "./sent.js";
 import { handleApiRequest } from "./server.js";
 import { conversationEvents } from "./transcript.js";
 
@@ -143,9 +145,11 @@ describe("a message sent twice", () => {
     kernel.stop(chat);
     release.forEach((go) => go());
     await Promise.all([third, fourth]);
-    expect(await standings(C)).toEqual({});
+    expect(await standings(C)).toEqual({ [C]: { standing: "notrun", chat, why: expect.any(String) } });
+    // By itself, an app sending it again runs nothing: the Stop stands until the owner's own press.
+    expect((await send("fourth", C)).body).toMatchObject({ repeat: { standing: "notrun" } });
     release = [];
-    const again = send("fourth", C);
+    const again = send("fourth", C, { again: true });
     await running(3);
     next();
     await again;
@@ -193,7 +197,7 @@ describe("a message sent twice", () => {
     void send("second", B).catch(() => undefined);
     await expect.poll(() => kernel.pending.forConversation(chat).length).toBe(1);
     const lost = "dddddddd-0004";
-    kernel.sent.claim(`dashboard:${lost}`);
+    kernel.sent.claim(`dashboard:${lost}`, { print: printOf("lost") });
     const rows = kernel.workspace.db.prepare(`SELECT * FROM pending_messages`).all() as Record<string, unknown>[];
     kernel.close();
     kernel = await boot();
@@ -213,6 +217,115 @@ describe("a message sent twice", () => {
     expect(asked).toHaveLength(1);
   });
 
+  /** The workspace as a kill leaves it, in the middle of whatever runs, started again. */
+  const killed = async (): Promise<Kernel> => {
+    const left = mkdtempSync(join(tmpdir(), "kos-sent-left-"));
+    cpSync(root, left, { recursive: true });
+    release.forEach((go) => go());
+    kernel.close();
+    rmSync(root, { recursive: true, force: true });
+    [root, release, asked] = [left, [], []];
+    kernel = await boot();
+    kernel.markInterrupted();
+    kernel.replayQueued();
+    return kernel;
+  };
+
+  it("runs words a turn heard once, though KOS is killed after the step that took them in", async () => {
+    steps = true;
+    void send("first", A).catch(() => undefined);
+    await running();
+    void send("second", B).catch(() => undefined);
+    await expect.poll(() => kernel.pending.forConversation(chat).length).toBe(1);
+    steps = true;
+    next();
+    await running(2);
+    expect(asked[1]).toContain("second");
+    next();
+    await running(2);
+    await killed();
+    expect(mine().map((e) => (e.kind === "message" ? [e.text, e.mid] : []))).toEqual([["first", `dashboard:${A}`], ["second", `dashboard:${B}`]]);
+    expect((await send("second", B, { again: true })).body).toMatchObject({ repeat: { standing: "heard", chat } });
+    expect((await send("first", A)).body).toMatchObject({ repeat: { standing: "failed", why: RESTARTED } });
+    expect(asked).toEqual([]);
+  });
+
+  it("keeps words a turn heard in the chat when that turn then fails", async () => {
+    steps = true;
+    const first = send("first", A).catch((err: unknown) => err);
+    await running();
+    const second = send("second", B);
+    await expect.poll(() => kernel.pending.forConversation(chat).length).toBe(1);
+    fails = true;
+    next();
+    await second;
+    const until = setInterval(() => release.splice(0).forEach((go) => go()), 5);
+    await first;
+    clearInterval(until);
+    expect(await standings(A, B)).toMatchObject({ [A]: { standing: "failed" }, [B]: { standing: "heard" } });
+    expect(mine().map((e) => (e.kind === "message" ? e.text : ""))).toEqual(["first", "second"]);
+  });
+
+  it("leaves what waited too long, or came to a halted KOS, to the owner's own press", async () => {
+    void send("first", A).catch(() => undefined);
+    await running();
+    void send("second", B).catch(() => undefined);
+    await expect.poll(() => kernel.pending.forConversation(chat).length).toBe(1);
+    kernel.workspace.db.prepare(`UPDATE pending_messages SET created_at = created_at - 86400000`).run();
+    await killed();
+    expect((await send("second", B)).body).toMatchObject({ repeat: { standing: "notrun", chat } });
+    kernel.killSwitch.halt();
+    const C = "cccccccc-0003";
+    expect((await send("third", C)).body).toMatchObject({ halted: true });
+    kernel.killSwitch.resume();
+    expect((await send("third", C)).body).toMatchObject({ repeat: { standing: "notrun", why: "KOS is halted." } });
+    expect(asked).toEqual([]);
+    const again = send("third", C, { again: true });
+    await running();
+    next();
+    await again;
+    expect((await send("third", C, { again: true })).body).toMatchObject({ repeat: { standing: "answered" } });
+  });
+
+  it("refuses other words, files or another chat by an id it has", async () => {
+    const first = send("hello", A);
+    await running();
+    next();
+    await first;
+    const other = kernel.conversations.create({ userId: kernel.profile.ownerId, title: "Other" }).id;
+    const photo = [{ name: "a.png", mediaType: "image/png", data: PNG }];
+    for (const [text, more] of [["hello you", {}], ["hello", { attachments: photo }], ["hello", { sessionId: other }]] as const)
+      expect(await send(text, A, more)).toMatchObject({ status: 409, body: { error: expect.stringContaining("did not run") } });
+    expect(asked).toHaveLength(1);
+  });
+
+  it("goes with a message moved to a copy of its chat, and forgets a chat that is deleted but not the id", async () => {
+    const first = send("first", A);
+    await running();
+    const second = send("second", B);
+    await expect.poll(() => kernel.pending.forConversation(chat).length).toBe(1);
+    const copy = await kernel.forkPending(kernel.pending.forConversation(chat)[0]!);
+    await running(2);
+    release.splice(0).forEach((go) => go());
+    await Promise.all([first, second]);
+    await expect.poll(() => standings(B)).toEqual({ [B]: { standing: "answered", chat: copy } });
+    kernel.conversations.remove(copy);
+    expect(await standings(B)).toEqual({ [B]: { standing: "answered" } });
+    expect((await send("second", B, { again: true })).body).toMatchObject({ repeat: { standing: "answered" } });
+  });
+
+  it("runs no command again that a restart cut part way", async () => {
+    const run = kernel.sent.through.bind(kernel.sent);
+    let at: string | undefined;
+    kernel.sent.through = (mid, go) => run(mid, async () => {
+      const done = await go();
+      at = kernel.sent.get(mid)?.standing;
+      return done;
+    });
+    await send("/new", A);
+    expect(at).toBe("running");
+  });
+
   it("is one sender's alone: another with the same id is another message, and a surface's redelivery is none", async () => {
     const adapter = new InMemoryAdapter();
     const ran: string[] = [];
@@ -221,7 +334,7 @@ describe("a message sent twice", () => {
     const runtime = new ChannelRuntime({
       adapter,
       identity: { resolve: () => "owner" },
-      claim: ({ mid }) => kernel.sent.claim(mid),
+      claim: ({ mid, as }) => kernel.sent.claim(mid, as),
       handleTurn: async (ctx) => {
         ran.push(ctx.mid ?? "none");
         return "ok";
@@ -237,5 +350,42 @@ describe("a message sent twice", () => {
     expect(ran).toEqual([`memory:u1:${A}`, `memory:u2:${A}`, "none", "none"]);
     expect(again).toEqual(["u1 waiting"]);
     expect(await standings(A)).toEqual({});
+  });
+});
+
+describe("how a message stands", () => {
+  const DAY = 24 * 60 * 60 * 1000;
+  const rig = () => {
+    const clock = { now: 40 * DAY };
+    const db = openDatabase(":memory:");
+    const sent = new SentMessages(db, (t) => t.replaceAll("hunter2", "[secret]"), () => clock.now);
+    const as = { print: printOf("hi") };
+    return { clock, db, sent, as };
+  };
+
+  it("is failed, and says why, when a turn that waited on the owner stopped short", async () => {
+    const { sent, as } = rig();
+    sent.claim("m1", as);
+    await sent.through("m1", async () => ({ ended: Promise.resolve({ stopped: `the model\nsaid hunter2 ${"x".repeat(900)}` }) }));
+    const had = sent.get("m1")!;
+    expect(had).toMatchObject({ standing: "failed", why: expect.stringContaining("the model said [secret]") });
+    expect(had.why!.length).toBe(300);
+  });
+
+  it("says nothing of a deleted chat, whatever its turn comes to after", () => {
+    const { sent, as } = rig();
+    sent.claim("m1", as);
+    sent.went("m1", "c1");
+    sent.chatGone("c1");
+    sent.stands("m1", "failed", "in c1");
+    expect(sent.get("m1", { print: printOf("other"), chat: "c2" })).toEqual({ standing: "failed" });
+  });
+
+  it("lets old ids go daily, not only at a start", () => {
+    const { clock, db, sent, as } = rig();
+    sent.claim("m1", as);
+    clock.now += 31 * DAY;
+    sent.claim("m2", as);
+    expect(db.prepare(`SELECT mid FROM sent_messages`).pluck().all()).toEqual(["m2"]);
   });
 });

@@ -1,7 +1,9 @@
 import {
   HOST_KEYS,
   parseChatCommand,
+  printOf,
   StoppedUnreadError,
+  type SentAs,
   TurnNarrator,
   type ApprovalHandler,
   type ApprovalOutcome,
@@ -16,7 +18,7 @@ import {
   type TurnPresence,
   type UserMapping,
 } from "@kos/harness";
-import { ASK, askView, MESSAGE_WORDS, messageIdOf, messageKey, ownMessageId, parseChatMode, pickLabel, runningTail, stepMechanics, summarizeAction, TRUSTED_AGAIN, usesSecret, type ChatMode, type EngineChoice, type ModelPick, type HadMessage, type TaintSource } from "@kos/shared";
+import { ASK, askView, MESSAGE_WORDS, messageIdOf, messageKey, OTHER_WORDS, ownMessageId, parseChatMode, pickLabel, runningTail, stepMechanics, summarizeAction, TRUSTED_AGAIN, usesSecret, type ChatMode, type EngineChoice, type ModelPick, type HadMessage, type TaintSource } from "@kos/shared";
 
 import { ArtifactReader, type PanelArtifacts } from "./artifacts.js";
 import { DashboardRelay, type PanelDashboard, type RelayScope } from "./dashboard.js";
@@ -106,8 +108,8 @@ export function enginePanelModels(choice: EngineChoice & { pick?: ModelPick }): 
 }
 
 export interface PanelDeps {
-  /** How a message KOS has stands, by the id it was sent with under who sent it. */
-  standing?(mid: string): HadMessage | undefined;
+  /** How a message KOS has stands, by the id it was sent with under who sent it; `as`, what is sent under it now, to tell whether it is the same. */
+  standing?(mid: string, as?: SentAs): HadMessage | undefined;
   /** The surface's current chat, without making one: what a device that has opened none yet is shown. */
   current(): PanelChat | undefined;
   /** That chat, made now if there is none yet: for a setting the owner gives before their first words. */
@@ -239,7 +241,7 @@ export class DevicePanel implements ChannelAdapter {
   /** The owner's words each device sent and no turn has begun on yet, oldest first: whose turn it is when one does. */
   private readonly sent: { device: string; said: string; id?: string }[] = [];
   /** Messages on their way to KOS (behind a New chat still being made, say), by their ids: had, though KOS has not taken them in yet. */
-  private readonly taking = new Set<string>();
+  private readonly taking = new Map<string, SentAs>();
   /**
    * Turns running in this panel's chats, by chat, with the device whose
    * words started each: the chat stays that device's for the turn, whatever
@@ -494,13 +496,16 @@ export class DevicePanel implements ChannelAdapter {
 
   /** A message a device sent again, which KOS has: said how it stands. */
   async repeated(msg: InboundMessage, standing: HadMessage): Promise<void> {
-    if (msg.id !== undefined) this.stand(msg.senderId, { [msg.id]: standing });
+    if (msg.id === undefined) return;
+    if (standing.other) void this.giveBack(msg.senderId, { chat: msg.conversationId ?? null, said: msg.text, mid: msg.id, error: OTHER_WORDS });
+    else this.stand(msg.senderId, { [msg.id]: standing });
   }
 
   /** How a message of a device's stands, by its id; undefined where KOS never had it. */
-  private standingOf(device: string, id: string): HadMessage | undefined {
+  private standingOf(device: string, id: string, as?: SentAs): HadMessage | undefined {
     const mid = messageKey(this.keyOf(device), id);
-    return this.deps.standing?.(mid) ?? (this.taking.has(mid) ? { standing: "waiting" } : undefined);
+    const taking = this.taking.get(mid);
+    return this.deps.standing?.(mid, as) ?? (taking && { standing: "waiting", ...(as && as.print !== taking.print ? { other: true as const } : {}) });
   }
 
   /** Tells a device how messages of its stand, of the `asked` ones: one asked about and not told of never reached KOS. */
@@ -921,9 +926,13 @@ export class DevicePanel implements ChannelAdapter {
         const text = typeof data["text"] === "string" ? data["text"].trim().slice(0, MAX_TEXT) : "";
         const id = messageIdOf(data["mid"]);
         // Sent again, and KOS has it: said how it stands, its files not looked for, and nothing runs.
-        const had = id === undefined ? undefined : this.standingOf(device, id);
-        if (had) return void this.stand(device, { [id!]: had });
-        if (id !== undefined) this.taking.add(messageKey(this.keyOf(device), id));
+        const as: SentAs = { print: printOf(text, Array.isArray(data["files"]) ? data["files"] : []), ...(typeof data["chat"] === "string" ? { chat: data["chat"] } : {}) };
+        const had = id === undefined ? undefined : this.standingOf(device, id, as);
+        if (had?.other) return void this.giveBack(device, { chat: as.chat ?? null, said: text, mid: id!, error: OTHER_WORDS });
+        // One that did not run runs when the owner sends it again themselves.
+        const again = data["again"] === true;
+        if (had && !(again && had.standing === "notrun")) return void this.stand(device, { [id!]: had });
+        if (id !== undefined) this.taking.set(messageKey(this.keyOf(device), id), as);
         const taken = this.inbox.take(device, data["files"]);
         const files = "refused" in taken ? [] : taken.files;
         if (!text && !files.length && !("refused" in taken)) return this.took(device, id);
@@ -934,7 +943,7 @@ export class DevicePanel implements ChannelAdapter {
         const msg: InboundMessage = {
           channel: this.name,
           senderId: device,
-          ...(id !== undefined ? { id } : {}),
+          ...(id !== undefined ? { id, print: as.print, ...(again ? { again } : {}) } : {}),
           text,
           context: this.place.beside(data["beside"], named),
           contextRides: true,

@@ -1,8 +1,8 @@
 import { generateKeyPairSync } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 
-import { attendance, openDatabase, type ApiRequest, type AuditEntry, type ChatEvent, type InboundMessage, type ModuleContext } from "@kos/harness";
-import { ASK, TRUSTED_AGAIN, type ChatMode, type HadMessage } from "@kos/shared";
+import { attendance, openDatabase, printOf, type ApiRequest, type AuditEntry, type ChatEvent, type InboundMessage, type ModuleContext } from "@kos/harness";
+import { ASK, OTHER_WORDS, TRUSTED_AGAIN, type ChatMode, type HadMessage } from "@kos/shared";
 
 import { OwnerChrome } from "./chrome.js";
 import { FakeDevice } from "./device.fixture.js";
@@ -1677,5 +1677,22 @@ describe("messages by their ids", () => {
     await flush();
     expect(ids(one, "chat.status").some((s) => s["mid"] !== undefined)).toBe(false);
     expect(ids(one, "chat.status").some((s) => s["said"] === "hi" && s["taken"])).toBe(true);
+  });
+
+  it("gives other words by an id KOS has back, and runs one that was not run when the owner sends it again", async () => {
+    const heard: InboundMessage[] = [];
+    const known = (mid: string, as?: { print: string }): HadMessage | undefined =>
+      mid.endsWith(A) ? { standing: "answered", ...(as && as.print !== printOf("hi", []) ? { other: true as const } : {}) } : { standing: "notrun" };
+    const { panel, pair } = setup({ standing: known });
+    const chrome = pair();
+    panel.onMessage(async (msg) => void heard.push(msg));
+    chrome.event("chat.send", { text: "hi", mid: A });
+    chrome.event("chat.send", { text: "something else", mid: A });
+    chrome.event("chat.send", { text: "later", mid: B });
+    chrome.event("chat.send", { text: "later", mid: B, again: true });
+    await flush();
+    expect(ids(chrome, "chat.standing").map((p) => p["standings"])).toEqual([{ [A]: { standing: "answered" } }, { [B]: { standing: "notrun" } }]);
+    expect(ids(chrome, "chat.status").filter((p) => p["error"])).toEqual([expect.objectContaining({ said: "something else", mid: A, error: OTHER_WORDS })]);
+    expect(heard.map((m) => [m.text, m.id, m.again])).toEqual([["later", B, true]]);
   });
 });

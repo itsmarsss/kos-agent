@@ -14,7 +14,7 @@ import {
 import { createPortal } from "react-dom";
 
 import { AnimatePresence, LayoutGroup, m } from "motion/react";
-import { CHAT_HEAD_WORDS, DASHBOARD_SENDER, fileRef, type HadMessage, MESSAGE_WORDS, messageKey, newMessageId, ownMessageId, runningTail, secretsIn, timeWords, stepMechanics, summarizeAction, timeMarks, TRUSTED_AGAIN, type UndoTurn } from "@kos/shared";
+import { CHAT_HEAD_WORDS, DASHBOARD_SENDER, fileRef, type HadMessage, MESSAGE_WORDS, OTHER_WORDS, messageKey, newMessageId, ownMessageId, runningTail, secretsIn, timeWords, stepMechanics, summarizeAction, timeMarks, TRUSTED_AGAIN, type UndoTurn } from "@kos/shared";
 import { announce, backIn, GivenBack, KeptWords, BoxLine, BrowserRecognizer, dictated, browserSpeech, ChatFlags, ChatHeadButton, COMPOSER_ROWS, type Crumb, fromFoot, GrowMore, heldItems, HEARD_MARK_ID, type HeardMark, HoldMore, keptInChat, KosLink, Menu, MenuFacts, type MenuItem, MessageBox, MessageWord, micAccess, NavIcon, NotFound, type OverflowItem, PageBar, type PageStatus, rise, showAt, showWaiting, stoppingWords, toast, TranscriptLoading, Unconfirmed, type Recognizer, useAutoGrow, useBoxVoice, useGrowing, useHeardBox, wordsIn, newDrafts, useHeldMenu, VoiceNote, useSheetDrag, useSheetMode, useStopping, Waiting } from "@kos/kit";
 import { keep, peek } from "./resource.js";
 import { voiceConsent } from "./voiceconsent.js";
@@ -208,7 +208,7 @@ const AWAY: PageStatus = { tone: "warn", word: CHAT_HEAD_WORDS.away };
 /** Each chat's box, kept while another page of the dashboard is open. In memory alone, but for words given back into one (`chatKept`): a draft may hold a secret. */
 export const chatDrafts = newDrafts();
 /** What KOS may not have of the owner's words, kept in this browser until they are sent or cleared. */
-const chatKept = new KeptWords("kos.unsent");
+export const chatKept = new KeptWords("kos.unsent");
 /** What was given back into them, and the place of each message among those that went: several given back stand in the order they were said. */
 const chatGivenBack = new GivenBack(chatKept);
 let chatSends = 0;
@@ -1402,7 +1402,9 @@ export function ChatsPage({
         asking.current = mine;
         [duringSession] = await asked;
       }
-      const res = await api.message(text, target, files, heard && { ...heard, duringSession }, id);
+      const res = await api.message(text, target, files, heard && { ...heard, duringSession }, { mid: id, ...(given?.again ? { again: true } : {}) });
+      // Answered, and not run: as an error is, the words are the owner's still.
+      if (res.halted || res.repeat?.standing === "notrun") throw new Error(res.repeat?.why ?? (res.reply || MESSAGE_WORDS.unsent));
       chatKept.message(id, undefined);
       if (aside) setAsides((a) => answeredAside(a, aside, res));
       // A command writes nothing to the transcript, so the reload below would
@@ -1473,7 +1475,9 @@ export function ChatsPage({
     const { id, n } = given.again;
     // Words a Stop took, or whose chat was deleted, are given back, whether a turn was seen to run or not.
     const back = err instanceof UnreadError ? err : undefined;
-    const had = back ? undefined : await standingOf(id);
+    const stands = back || err?.message === OTHER_WORDS ? undefined : await standingOf(id);
+    // One that did not run is the owner's to send again, or not.
+    const had = stands?.standing === "notrun" ? undefined : stands;
     const seen = target === activeIdRef.current;
     if (had) {
       chatKept.message(id, undefined);
@@ -1489,10 +1493,10 @@ export function ChatsPage({
     }
     // Said once: under the bubble, or over the box where the words are back in it. KOS's own words of an error are said there too, as the owner may mend it.
     const home = unsentHome({ reached: false, command, midTurn: midTurn || back !== undefined || given.files === undefined, seen });
-    const quiet = err === undefined || (back !== undefined && !back.gone);
-    const line = quiet ? MESSAGE_WORDS.unsent : err.message;
+    const why = back !== undefined && !back.gone ? undefined : (err?.message ?? stands?.why);
+    const line = why ?? MESSAGE_WORDS.unsent;
     hold(out, home === "bubble" ? "unsent" : undefined);
-    if (home === "bubble") return void (!quiet && setBoxLine(line));
+    if (home === "bubble") return void (why !== undefined && seen && setBoxLine(line));
     const theirs = back?.gone ? undefined : chatsRef.current.find((c) => c.id === target);
     if (seen) setBoxLine(line);
     // With another chat in sight they are in their own chat's box, or in this one's where theirs is gone, and the page says so.

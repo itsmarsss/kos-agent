@@ -10,6 +10,7 @@ import { parseHomeLayout,
   CHAT_COMMANDS,
   DASHBOARD_SENDER,
   messageIdOf,
+  OTHER_WORDS,
   messageKey,
 } from "@kos/shared";
 import { SDK_ENGINE_NAME } from "../chat/sdkmodels.js";
@@ -63,6 +64,7 @@ import {
 import { transcribeRouteOf } from "../models/transcribe.js";
 import { LIVE_SETTINGS_KEY, parseLiveSettings } from "./liveturn.js";
 import { historyEvents, type ChatEvent } from "./transcript.js";
+import { printOf } from "./sent.js";
 import { kernelSources, SEARCH_LIMIT, searchAll } from "./search.js";
 import { isUndone } from "./guarded.js";
 import { defaultFilesDeps, handleFilesRoute } from "./filesroutes.js";
@@ -2426,7 +2428,8 @@ export async function handleApiRequest(
     const id = messageIdOf(body.mid);
     if (body.mid !== undefined && id === undefined) return { status: 400, body: { error: "a message's id is 8 to 80 letters, digits, - or _" } };
     const mid = id === undefined ? undefined : messageKey(DASHBOARD_SENDER, id);
-    const had = mid === undefined ? undefined : kernel.sent.claim(mid);
+    const had = mid === undefined ? undefined : kernel.sent.claim(mid, { print: printOf(text, attachments), chat: sessionId }, body.again === true);
+    if (had?.other) return { status: 409, body: { error: OTHER_WORDS } };
     if (had) return ok({ reply: "", conversationId: had.chat ?? sessionId, repeat: had });
     const say = async (): Promise<Awaited<ReturnType<typeof ownerTurn>> | NonNullable<Awaited<ReturnType<Kernel["runCommandIn"]>>>> => {
       // A slash command is bookkeeping, not something to ask a model about.
@@ -2435,7 +2438,7 @@ export async function handleApiRequest(
       // improvised an answer to "/status".
       // Words a microphone heard are never one, whatever they begin with.
       const heard = heardIn(kernel, body);
-      const command = heard ? null : await kernel.runCommandIn(sessionId, userId, text);
+      const command = heard ? null : await kernel.runCommandIn(sessionId, userId, text, "dashboard", mid);
       return command ?? ownerTurn(kernel, sessionId, text, { userId, attachments, heard, mid, ...(body.live === true ? { live: true } : {}), takesBack: body.takesBack === true });
     };
     try {
