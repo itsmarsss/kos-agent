@@ -361,7 +361,7 @@ export function DetailsCard({ id, open, onClose, anchor, title, details }: { id?
 function DetailsBox({ id, onClose, anchor, title, details }: { id: string | undefined; onClose: () => void; anchor: RefObject<HTMLElement | null>; title: string; details: PageDetails }): ReactElement {
   const box = useRef<HTMLDivElement>(null);
   const [spot, setSpot] = useState<{ left: number; top: number } | null>(null);
-  useDismiss(true, onClose, { inside: [box, anchor], escape: false });
+  useDismiss(true, onClose, { inside: [box, anchor], by: anchor, escape: false });
   useLayoutEffect(() => {
     const el = box.current;
     if (!el) return;
