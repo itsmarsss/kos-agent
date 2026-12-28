@@ -53,9 +53,9 @@ describe.skipIf(!runnable)("scripts/vm/update.sh", { timeout: 60_000 }, () => {
     expect(s).toMatchObject({ v: 1, state: "idle", enabled: false, hour: 4, tz: "UTC", branch: "main", available: null, requested: null });
     expect(s.last).toMatchObject({ result: "updated", from: OLD, to: NEW, error: null });
     expect(out).toContain("update asked for by dashboard");
-    // The token goes to curl on its stdin, never on a command line.
+    // KOS is asked in its own container, with the token already there: none is on a command line, or sent to a port of the machine's.
     expect(calls()).not.toContain(TOKEN);
-    expect(readFileSync(stub("curl-config"), "utf8")).toContain(`Authorization: Bearer ${TOKEN}`);
+    expect(calls()).not.toMatch(/^curl [^\n]*(Authorization: Bearer|-K)/m);
     // KOS's home is read and written as KOS.
     expect(calls()).toMatch(/setpriv --reuid=10001 --regid=10001 --clear-groups --inh-caps=-all --bounding-set=-all --no-new-privs --reset-env -- .*head -c 1025 -- .*requests\/request\.json/);
     // What KOS wrote is parsed as KOS too.

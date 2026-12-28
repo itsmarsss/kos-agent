@@ -13,7 +13,7 @@ function Opener({ onRename }: { onRename: () => void }): ReactElement {
   const button = useRef<HTMLButtonElement>(null);
   return (
     <>
-      <button type="button" ref={button} onClick={() => setOpen((v) => !v)}>
+      <button type="button" ref={button} data-open={open} onClick={() => setOpen((v) => !v)}>
         More
       </button>
       <Menu
@@ -45,6 +45,38 @@ describe("the one menu", () => {
     expect(document.activeElement).toBe(rename);
     fireEvent.keyDown(rename, { key: "Escape" });
     expect(document.activeElement).toBe(opener);
+  });
+
+  it("stays while something it does not hang by scrolls, and shuts when what it hangs by moves", () => {
+    render(
+      <>
+        <div data-testid="list">
+          <Opener onRename={vi.fn()} />
+        </div>
+        <div data-testid="thread" />
+      </>,
+    );
+    const opener = screen.getByRole("button", { name: "More" });
+    fireEvent.click(opener);
+    fireEvent.scroll(screen.getByTestId("thread"));
+    expect(opener.dataset["open"]).toBe("true");
+    fireEvent.scroll(screen.getByTestId("list"));
+    expect(opener.dataset["open"]).toBe("false");
+    fireEvent.click(opener);
+    fireEvent.scroll(document);
+    expect(opener.dataset["open"]).toBe("false");
+  });
+
+  it("shuts at a point on any scroll: what was under it is not known", () => {
+    const onClose = vi.fn();
+    render(
+      <>
+        <div data-testid="thread" />
+        <Menu open onClose={onClose} at={{ x: 5, y: 5 }} label="Chat" items={[{ label: "Rename", act: () => undefined }]} />
+      </>,
+    );
+    fireEvent.scroll(screen.getByTestId("thread"));
+    expect(onClose).toHaveBeenCalledOnce();
   });
 
   it("shuts as a row is chosen, then does what the row says", () => {

@@ -337,6 +337,12 @@ export class PermissionStore {
     return this.db.prepare(`DELETE FROM permission_rules WHERE job = ?`).run(job).changes;
   }
 
+  /** Every rule for these tools goes, a job's among them. */
+  forgetTools(tools: readonly string[]): void {
+    const gone = this.db.prepare(`DELETE FROM permission_rules WHERE tool = ?`);
+    for (const tool of tools) gone.run(tool);
+  }
+
   revoke(id: number): boolean {
     return this.db.prepare(`DELETE FROM permission_rules WHERE id = ?`).run(id).changes > 0;
   }

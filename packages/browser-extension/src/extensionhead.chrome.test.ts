@@ -92,6 +92,10 @@ describe.skipIf(!READY)("the side panel's header", () => {
     await pressMarks();
     await settles(`[...document.querySelectorAll(".kos-menu-head, .kos-menu-row")].map((e) => e.textContent)`, ["Read outside text", "Trust this chat again", "2 waiting on you"], "the marks' menu");
     await shoot("card");
+    // The thread moving under the header (KOS's words as they come) leaves the menu as it is.
+    expect(await read(`(() => { const t = document.querySelector(".thread"); const was = t.scrollTop; t.scrollTop = 0; return was > t.scrollTop; })()`)).toBe(true);
+    await until(() => false, 500);
+    expect(await read(`document.querySelectorAll(".kos-menu-row").length`)).toBe(2);
     await read(`document.querySelectorAll(".kos-menu-row")[1].click()`);
     await settles(`document.activeElement.className.includes("kos-ask")`, true, "at the first ask");
     await call("chat.settled", { approval: "a1" });

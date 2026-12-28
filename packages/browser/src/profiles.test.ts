@@ -1,10 +1,10 @@
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { namesProfile, sweepProfiles, type ProcessInfo } from "./profiles.js";
+import { endLeftover, namesProfile, sweepProfiles, type ProcessInfo } from "./profiles.js";
 
 /** Room for a process to start or go on a machine busy running the whole suite. */
 const WAIT = { timeout: 10_000 };
@@ -249,4 +249,58 @@ describe("orphaned Chromes", () => {
     expect(reads).toBe(2);
     expect(running(pid)).toBe(true);
   }, 20_000);
+});
+
+/** KOS's own profile, as its next start finds it. */
+describe("the Chrome an older KOS left on the profile", () => {
+  let dir: string;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "leftover-"));
+  });
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  /** A stand-in for a Chrome on the profile: it holds the lock, and goes when asked. */
+  const holder = (): { child: ChildProcess; pid: number; lock: string; over: Promise<void> } => {
+    const child = spawn("sleep", ["60"], { stdio: "ignore", detached: true });
+    const lock = join(dir, "SingletonLock");
+    symlinkSync(`host-${child.pid}`, lock);
+    return { child, pid: child.pid!, lock, over: new Promise((r) => child.once("exit", () => r())) };
+  };
+  const chrome = (pid: number, ppid: number): ProcessInfo => ({ pid, ppid, pgid: pid, args: `chrome --user-data-dir=${dir}` });
+
+  it("is stopped under a session's own systemd, which takes it on in place of process 1", async () => {
+    const old = holder();
+    await endLeftover(dir, async () => [chrome(old.pid, 4242), { pid: 4242, ppid: 1, pgid: 4242, args: "/usr/lib/systemd/systemd --user" }]);
+    await old.over;
+    expect(old.child.signalCode).toBe("SIGTERM");
+  });
+
+  it("is left to whoever runs it, by name", async () => {
+    const theirs = holder();
+    try {
+      await expect(endLeftover(dir, async () => [chrome(theirs.pid, 4242), { pid: 4242, ppid: 1, pgid: 4242, args: "bash -c systemd --user" }])).rejects.toThrow(`another Chrome (pid ${theirs.pid})`);
+      expect(theirs.child.signalCode).toBeNull();
+    } finally {
+      theirs.child.kill();
+      await theirs.over;
+    }
+  });
+
+  it("is in nobody's way once it has gone between two looks", async () => {
+    const leaving = holder();
+    let looks = 0;
+    await endLeftover(dir, async () => {
+      if (looks++ === 1) {
+        // As Chrome goes: the lock, then the process, a moment later.
+        rmSync(leaving.lock);
+        setTimeout(() => leaving.child.kill(), 200);
+        return [];
+      }
+      return [chrome(leaving.pid, 1)];
+    });
+    await leaving.over;
+    expect(looks).toBe(2);
+  });
 });
