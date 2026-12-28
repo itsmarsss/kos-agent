@@ -229,6 +229,7 @@ export type PanelMethod =
   | "chat.status"
   | "chat.ask"
   | "chat.settled"
+  | "chat.standing"
   | "chat.chats"
   | "chat.models"
   | "chat.mentions"
