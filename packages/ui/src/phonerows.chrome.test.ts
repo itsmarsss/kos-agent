@@ -398,6 +398,8 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
       await raw("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
       await pass(500);
       expect(await items()).toEqual([]);
+      // Escape opened nothing: what opens next is the tap's doing.
+      expect(await value<string>("location.hash + '|' + document.querySelectorAll('.list-pane, .drawer, .term').length")).toBe(`${before}|0`);
       const again = (await middle(selector))!;
       await touch("touchStart", again.x, again.y);
       await pause(40);
