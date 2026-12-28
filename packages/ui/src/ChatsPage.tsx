@@ -15,7 +15,7 @@ import { createPortal } from "react-dom";
 
 import { AnimatePresence, LayoutGroup, m } from "motion/react";
 import { CHAT_HEAD_WORDS, DASHBOARD_SENDER, fileRef, type HadMessage, MESSAGE_MENU_WORDS, MESSAGE_WORDS, type MessageMenuEntry, type MessageMenuFor, ownLineState, ownWords, OTHER_WORDS, messageKey, newMessageId, type OwnerLine, ownMessageId, runningTail, secretsIn, stepMechanics, summarizeAction, timeMarks, TRUSTED_AGAIN, type UndoTurn, CHAT_ASKS, startsChat, CHAT_COMMANDS, chatAgeSaid } from "@kos/shared";
-import { announce, backIn, type Draft, type Edit, type Edited, EMPTY_DRAFT, GivenBack, BoxLine, EditingLine, BrowserRecognizer, dictated, browserSpeech, ChatFlags, ChatHeadButton, COMPOSER_ROWS, type Crumb, fromFoot, GrowMore, heldItems, holdWords, HEARD_MARK_ID, type HeardMark, HoldMore, keptInChat, saidOfChat, KosLink, Menu, MenuFacts, type MenuItem, MessageBox, MessageMark, MessageWord, type MenuMessage, micAccess, NavIcon, NotFound, type OverflowItem, PageBar, type PageStatus, rise, showAt, showWaiting, toast, TranscriptLoading, Unconfirmed, type Recognizer, turnWords, useAutoGrow, useBoxVoice, useEditing, useGrowing, useHeardBox, useMessageMenu, wordsIn, newDrafts, useHeldMenu, VoiceNote, useSheetDrag, useSheetMode, useStopping, Waiting } from "@kos/kit";
+import { announce, backIn, type Draft, type Edit, type Edited, EMPTY_DRAFT, GivenBack, BoxLine, EditingLine, BrowserRecognizer, dictated, browserSpeech, ChatFlags, ChatHeadButton, COMPOSER_ROWS, type Crumb, fromFoot, GrowMore, heldItems, holdWords, HEARD_MARK_ID, type HeardMark, HoldMore, keptInChat, saidOfChat, KosLink, Menu, MenuFacts, type MenuItem, MessageBox, MessageMark, MessageWord, type MenuMessage, micAccess, NavIcon, NotFound, type OverflowItem, PageBar, type PageStatus, rise, showAt, showWaiting, toast, TranscriptLoading, Unconfirmed, QuoteLine, type Recognizer, turnWords, useAutoGrow, useBoxVoice, useEditing, useGrowing, useHeardBox, useMessageMenu, wordsIn, newDrafts, useHeldMenu, VoiceNote, useSheetDrag, useSheetMode, useStopping, Waiting } from "@kos/kit";
 import { keep, peek } from "./resource.js";
 import { voiceConsent } from "./voiceconsent.js";
 import { ArchiveIcon, type BlockActions, Chips, Field, MessageTime, SearchField, SheetFoot, When, Timed, TimeLine, card, ChevronLeft, CloseIcon, ComposeIcon, Count, ease, EmptyChat, EmptyState, Face, faceLookOf, HashIcon, IconButton, KOS_SEED, listItem, Markdown, MentionNames, moodOf, MoreIcon, PanelIcon, RefChip, spring, stagger, StatusDot, StepPicture, useFocusTrap, useKosLook, useOverlayScroll, WrenchIcon } from "@kos/kit";
@@ -308,6 +308,8 @@ function isCommand(text: string): boolean {
 interface Given {
   text: string;
   files?: Attachment[];
+  /** What it was said about, as a queued message kept it. */
+  quote?: { text: string; from: string };
   heard?: HeardMark;
   /** Heard, and typed on. */
   byHand?: true;
@@ -690,6 +692,8 @@ export function ChatsPage({
   }, [showArchived, conversations]);
   /** The message KOS has that is edited in the box. */
   const rewording = edits.now && "line" in edits.now.of ? edits.now.of : undefined;
+  /** Or the one taken back out of its queue. */
+  const waited = edits.now && "queued" in edits.now.of ? edits.now.of.queued : undefined;
   // Its own files go along with it, and no others.
   const addFiles = (list: FileList | null): void => void (rewording || attachments.add(list));
   const drop = useDropZone(addFiles);
@@ -1449,6 +1453,7 @@ export function ChatsPage({
     const text = given ? given.text : now.text.trim();
     const files = given ? (given.files ?? []) : attachments.files;
     const heard = given ? given.heard : now.mark;
+    const quote = given ? given.quote : waited?.quote;
     const typedOn = (given ?? now).byHand;
     if ((!text && files.length === 0) || !target) return;
     // Nothing goes while KOS is not answering: the words stay in the box until it is back.
@@ -1502,6 +1507,7 @@ export function ChatsPage({
       text,
       mid,
       at: Date.now(),
+      ...(quote ? { quote } : {}),
       ...(files.length
         ? {
             attachments: files.map((f) => ({
@@ -1521,7 +1527,7 @@ export function ChatsPage({
       takeEdit(target);
     }
 
-    const out: Out = { chat: target, command: looksLikeCommand, midTurn: aside !== null, ...(to !== undefined ? { opening: true as const } : {}), bubble, given: { text, files, ...(heard ? { heard } : {}), ...(typedOn ? { byHand: true } : {}), again: { id, n: place } } };
+    const out: Out = { chat: target, command: looksLikeCommand, midTurn: aside !== null, ...(to !== undefined ? { opening: true as const } : {}), bubble, given: { text, files, ...(quote ? { quote } : {}), ...(heard ? { heard } : {}), ...(typedOn ? { byHand: true } : {}), again: { id, n: place } } };
     chatKept.message(id, { chat: target, words: text, at: Date.now(), ...(files.length ? { files: true } : {}), ...(heard ? { mark: heard } : {}), ...(typedOn ? { byHand: true } : {}) });
     let ended = false;
     const over = (): void => {
@@ -1532,7 +1538,7 @@ export function ChatsPage({
       else setSendingIn((was) => (was === target ? null : was));
     };
     try {
-      const res = await api.message(text, target, files, await heardNow(heard), { mid: id, ...(given?.again ? { again: true } : {}) });
+      const res = await api.message(text, target, files, await heardNow(heard), { mid: id, ...(given?.again ? { again: true } : {}), ...(quote ? { quote } : {}) });
       // Answered, and not run: as an error is, the words are the owner's still.
       if (res.halted || res.repeat?.standing === "notrun") throw new Error(res.repeat?.why ?? (res.reply || MESSAGE_WORDS.unsent));
       chatKept.message(id, undefined);
@@ -1748,10 +1754,22 @@ export function ChatsPage({
     const chat = activeId;
     if (!chat) return;
     try {
-      const { text, attachments: files, heard, pending: waiting } = await api.takePending(id, chat);
+      const { text, attachments: files, heard, quote, pending: waiting } = await api.takePending(id, chat);
       showPending(chat, waiting);
       const mark = heard && { duringSession: heard.duringSession === true, at: [Date.now()] };
-      startEdit(chat, { queued: { text, files, offered: true, ...(mark ? { heard: mark } : {}) } }, { ...EMPTY_DRAFT, text, ...(mark ? { mark } : {}) }, files);
+      startEdit(chat, { queued: { text, files, offered: true, ...(quote ? { quote } : {}), ...(mark ? { heard: mark } : {}) } }, { ...EMPTY_DRAFT, text, ...(mark ? { mark } : {}) }, files);
+    } catch (err) {
+      setBoxLine(err instanceof Error ? err.message : String(err), chat);
+      void reloadPending(chat);
+    }
+  };
+
+  /** One that waits and is another's words, which are not the owner's to edit. */
+  const dropQueued = async (id: number): Promise<void> => {
+    const chat = activeId;
+    if (!chat) return;
+    try {
+      showPending(chat, (await api.dropPending(id, chat)).pending);
     } catch (err) {
       setBoxLine(err instanceof Error ? err.message : String(err), chat);
       void reloadPending(chat);
@@ -2012,7 +2030,7 @@ export function ChatsPage({
   };
   const messageOf = (id: string): MenuMessage | undefined => {
     const waits = pending.find((p) => `queued:${p.id}` === id);
-    if (waits) return { state: "queued", own: waits.own === true, changed: false, words: waits.text, of: turnWords("you", undefined, waits.text).of };
+    if (waits) return { state: "queued", own: waits.own === true, changed: false, drops: true, words: waits.text, of: turnWords("you", undefined, waits.text).of };
     const words = asides.find((a) => a.mid === id)?.text ?? (id === LIVE_SAID ? liveSaid : undefined);
     if (words !== undefined) return { state: "working", own: false, changed: false, words, of: turnWords("you", undefined, words).of };
     const i = visible.findIndex((e, at) => e.kind === "message" && idOf(e, at) === id);
@@ -2021,7 +2039,7 @@ export function ChatsPage({
   };
   const act = (id: string, entry: Exclude<MessageMenuEntry, "copy" | "select">): void => {
     const waits = pending.find((p) => `queued:${p.id}` === id);
-    if (waits) return void takeQueued(waits.id);
+    if (waits) return void (entry === "drop" ? dropQueued(waits.id) : takeQueued(waits.id));
     const i = visible.findIndex((e, at) => e.kind === "message" && idOf(e, at) === id);
     const e = visible[i];
     if (!activeId || e?.kind !== "message") return;
@@ -3296,6 +3314,7 @@ export function ChatsPage({
                   over={
                     <>
                       {rewording && <AttachmentStrip items={rewording.carried} />}
+                      {waited?.quote && <QuoteLine text={waited.quote.text} from={waited.quote.from} lines={2} />}
                       <AttachmentStrip
                         items={attachments.files.map((f) => ({ name: f.name, ...(f.mediaType.startsWith("image/") ? { src: `data:${f.mediaType};base64,${f.data}` } : {}) }))}
                         onRemove={attachments.remove}

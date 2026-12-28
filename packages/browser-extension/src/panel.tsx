@@ -1289,7 +1289,7 @@ function Thread({
       return at && menuOf(at.line, standsAs(at.line, at.i));
     },
     act: (id, entry) => {
-      if (entry === "undo") return;
+      if (entry === "undo" || entry === "drop") return;
       const line = find(id)?.line;
       if (!line) act(id, entry);
       else if (line.role === "you") act(line, entry);

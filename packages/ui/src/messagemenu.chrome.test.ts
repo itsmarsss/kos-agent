@@ -156,5 +156,6 @@ describe.skipIf(!CHROME)("a message's menu on the dashboard, in a real Chrome", 
     await choose("Edit");
     await until(`${FIELD}.value === "And does it come in green?"`);
     expect(await value(LINE)).toBe("Editing");
+    await shot("queued-edit", 1280, 720);
   }, 60_000);
 });

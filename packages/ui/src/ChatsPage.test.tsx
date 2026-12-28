@@ -428,6 +428,37 @@ describe("a message that waits", () => {
     expect(message).not.toHaveBeenCalled();
   });
 
+  it("keeps what it was said about, in the box and as it goes, sent or let go", async () => {
+    waits();
+    const quote = { text: "the third step", from: "Plan" };
+    vi.spyOn(api, "takePending").mockResolvedValue({ text: row.text, attachments: [], quote, pending: [] });
+    const message = vi.spyOn(api, "message").mockResolvedValue({ reply: "" });
+    for (const go of [enter, () => act(async () => void fireEvent.click(screen.getByRole("button", { name: "Stop editing" })))]) {
+      page();
+      await press("Order flour", "Edit");
+      await waitFor(() => expect(theBox().value).toBe("Order flour"));
+      expect(document.querySelector(".chats-composer")!.textContent).toContain("the third step");
+      await go();
+      await waitFor(() => expect(message).toHaveBeenCalledWith("Order flour", "c1", [], undefined, { mid: expect.any(String), quote }));
+      message.mockClear();
+      cleanup();
+    }
+  });
+
+  it("another's, is dropped and never edited", async () => {
+    const { own: _own, ...theirs } = row;
+    vi.spyOn(api, "conversation").mockImplementation(async (id: string) => ({ id, messages: [], events: [you("Plan the weekend", 1)], pending: [theirs] }));
+    const drop = vi.spyOn(api, "dropPending").mockRejectedValueOnce(new Error("that message has already started running")).mockResolvedValue({ pending: [] });
+    page();
+    const menu = await menuOf("Order flour");
+    expect(within(menu).getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Copy", "Drop"]);
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Drop" }));
+    expect(await screen.findByText("that message has already started running")).toBeTruthy();
+    await press("Order flour", "Drop");
+    await waitFor(() => expect(screen.queryByText("Order flour")).toBeNull());
+    expect(drop).toHaveBeenLastCalledWith(7, "c1");
+  });
+
   it("stays where it is where KOS will not give it back, and that is said by the box", async () => {
     waits();
     vi.spyOn(api, "takePending").mockRejectedValue(new Error("that message has already started running"));

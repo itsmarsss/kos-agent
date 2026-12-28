@@ -2530,7 +2530,9 @@ export const api = {
     get<ContextUse>(`/api/context?conversationId=${encodeURIComponent(conversationId)}`),
   /** A message that waits, back out of its queue, as it was sent: refused once its turn has begun. */
   takePending: (id: number, conversationId: string) =>
-    post<{ text: string; attachments: Attachment[]; /** A microphone heard it. */ heard?: { duringSession?: boolean }; pending: PendingMessage[] }>("/api/pending/take", { id, conversationId }),
+    post<{ text: string; attachments: Attachment[]; /** A microphone heard it. */ heard?: { duringSession?: boolean }; quote?: { text: string; from: string }; pending: PendingMessage[] }>("/api/pending/take", { id, conversationId }),
+  /** One that waits and is not the owner's to edit, dropped: refused once its turn has begun. */
+  dropPending: (id: number, conversationId: string) => post<{ pending: PendingMessage[] }>("/api/pending/drop", { id, conversationId }),
   home: () => get<HomeData>("/api/home"),
   inbox: () => get<InboxData>("/api/inbox"),
   resolveImprovement: (id: number, action: "accept" | "dismiss") =>
@@ -2771,8 +2773,8 @@ export const api = {
   deny: (id: number) =>
     post<{ ok: boolean; message: string; reply?: string; resumed?: false; resumeError?: string; waiting?: number[] }>("/api/deny", { id }),
   setKill: (halted: boolean) => post<Status>("/api/kill", { halted }),
-  /** `sent`: the id it goes by, and `again` when the owner themselves sends it once more. `heard`, words a microphone heard rather than the owner typed: whether over KOS's work, and when, for KOS to look back at its own record. */
-  message: (text: string, sessionId?: string, attachments?: Attachment[], heard?: HeardMark, sent?: { mid: string; again?: boolean }) =>
+  /** `sent`: the id it goes by, and `again` when the owner themselves sends it once more; `quote`, what it was said about. `heard`, words a microphone heard rather than the owner typed: whether over KOS's work, and when, for KOS to look back at its own record. */
+  message: (text: string, sessionId?: string, attachments?: Attachment[], heard?: HeardMark, sent?: { mid: string; again?: boolean; quote?: { text: string; from: string } }) =>
     post<{
       reply: string;
       /** KOS is halted, and ran nothing. */

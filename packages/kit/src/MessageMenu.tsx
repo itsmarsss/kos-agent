@@ -109,6 +109,7 @@ export function useMessageMenu(use: MessageMenuUse): MessageMenu {
       id: entry,
       label: MESSAGE_MENU_WORDS[entry],
       ...(entry === "retry" && message.down ? { disabled: true } : {}),
+      ...(entry === "drop" ? { danger: true } : {}),
       act: () => (entry === "copy" ? ways.copy(id, ticked) : entry === "select" ? select(id) : now.current.act(id, entry)),
     }));
   const headOf = (message: MenuMessage): { head?: string } => (message.at ? { head: clockWords(message.at) } : {});
