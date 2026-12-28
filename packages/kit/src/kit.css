@@ -753,7 +753,7 @@ button.steps-row > .steps-row-words { overflow: hidden; text-overflow: ellipsis;
 button.steps-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--r-xs); }
 @media (pointer: coarse) {
   .steps-chip { height: 28px; padding-inline: 12px; font-size: 13px; }
-  .steps-chip::after { content: ""; position: absolute; inset: -8px 0; }
+  .steps-chip::after { content: ""; position: absolute; top: 50%; left: 0; width: 100%; height: var(--tap, 44px); transform: translateY(-50%); }
   .steps-row { font-size: 14px; }
   button.steps-row { min-height: var(--tap, 44px); }
 }
