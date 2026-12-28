@@ -73,7 +73,7 @@ describe.skipIf(!READY)("the side panel's header", () => {
     await shoot("rest");
     // What a finger or a pointer lands on: the name opens the chats, the buttons are 44 px.
     expect(await read(`(() => { const r = document.querySelector(".chat-head-name > span").getBoundingClientRect(); return document.elementFromPoint(r.left + 10, r.top + r.height / 2).className; })()`)).toBe("chat-head-open");
-    expect(await read(`[...document.querySelectorAll(".chat-head .chat-head-btn")].map((b) => b.getBoundingClientRect()).map((r) => [r.width, r.height])`)).toEqual([[44, 44]]);
+    expect(await read(`[...document.querySelectorAll(".chat-head .chat-head-btn")].map((b) => b.getBoundingClientRect()).map((r) => [r.width, r.height])`)).toEqual([[44, 44], [44, 44]]);
 
     await show({ messages: [...messages, { role: "you", text: "And the notes?" }] });
     await status({ taken: true, said: "And the notes?", story: "› Read notes/release.md" });
