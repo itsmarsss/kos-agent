@@ -233,7 +233,7 @@ export {
   type RunOptions,
 } from "./screenrun.js";
 export { actionOf, browserLine, computerLine, runRefusal, withLines } from "./actionlines.js";
-export { APPROVED_PREFIX, DENIED_PREFIX, LAPSED_PREFIX, NOT_RUN_PREFIX, OLD_DENIED_PREFIX, isUndone, outcomeOf, type CallOutcome } from "./calloutcome.js";
+export { APPROVED_PREFIX, DENIED_PREFIX, LAPSED_PREFIX, NOT_RUN_PREFIX, OLD_DENIED_PREFIX, isUndone, outcomeOf, type CallFate, type CallOutcome } from "./calloutcome.js";
 export { GAP_MS, clockWords, dayNumber, dayWords, markWords, momentWords, readerTime, timeMarks, type TimeMark } from "./chattime.js";
 export { TIME_TOKEN, formatTime, instantOf, relativeWords, styleOf, timeCard, timesInWords, timeWords, withUnixTimes, type TimeStyle } from "./time.js";
 export { isState, STATE_WORDS, stateOfRun, type State, type StateTone } from "./states.js";
@@ -429,3 +429,4 @@ export { KEY_SHAPES, mayBeginSecret, mayKeep, SECRET_VALUES } from "./secretshap
 export { luhn, secretsIn, withoutSecret, type FoundSecret } from "./secretwords.js";
 export { KOS_HEADER, DASHBOARD_SENDER, messageIdOf, messageKey, newMessageId, OTHER_WORDS, ownMessageId, type MessageStanding, type HadMessage } from "./messageid.js";
 export { CHAT_END, CHAT_HEAD_LOOK, CHAT_HEAD_WORDS, CHAT_LINKS, chatHead, MESSAGE_LOOK, MESSAGE_STATES, MESSAGE_WORDS, messageRow, QUEUED_STORY, type MessageRow, type MessageState, type ChatHeadFace, type ChatHeadRow, type ChatHeadState, type ChatHeadTone, type ChatLink, workingLine, type WorkingLine, type WorkingState, CHAT_ASKS, CHAT_EMPTY_LOOK, CHAT_ROW_LOOK, NEW_CHAT_COMMANDS, chatAge, chatEmpty, startsChat, type ChatEmptyRow, chatAgeSaid } from "./chatpieces.js";
+export { askCame, askLeft, DONE_MARK, endUndone, FAILED_MARK, readStepEnd, readStepLine, RUNNING_STEP, STEP_ENDS, STEP_LINE_END, STEP_LINE_TIME, STEP_MARK, STEP_TONES, STEP_WORDS, stepAsked, stepEnd, STEPS_LOOK, stepsChip, stepsShown, stepTime, stepWords, tieAsks, turnFoot, WAITING_ON_YOU, type CallKnown, type StepEnd, type StepSaid, type StepsChip, type StepTone, type StoryStep, type TurnFootState, type StepAsk } from "./steps.js";

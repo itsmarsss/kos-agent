@@ -726,10 +726,13 @@ the window draws it natively, and shows LaTeX as written.
   rule, LaTeX typeset, references as `violet` chips, tables with a `muted`
   head and a `line` under each row, words broken between words and never
   inside one, scrolling sideways when wider than the column. A grid without a head line stays as the text it is.
-- **Steps:** a turn's tool calls are quiet rows under its words. The side
-  panel and KOS for Mac fold them to one "N steps" chip, drawn as the
-  composer's chips are, being narrow; the dashboard shows each as a row
-  that opens to its arguments and result.
+- **Steps:** a turn's tool calls are one capsule chip over its answer, 12
+  under what came before: 24 high and 12 under a pointer, 28 and 13 under a
+  finger. While the turn runs it is the accent on its tint and says the step
+  it is on; over, "3 steps", with "1 failed" in `danger`. It opens to a row a
+  step, 6 under it: a card on a desk's thread, flush with hairlines on a
+  phone and in a side panel. The dashboard's rows open to their arguments
+  and result. A step with no word beside it ran; one that did not says so.
 - **Message box:** one box, `panel`, radius 14, padded 8 (12 at its
   start), the field borderless inside it over one row 32 high: at the left
   the plus and one 28 high chip, at the right one round button, 6 between

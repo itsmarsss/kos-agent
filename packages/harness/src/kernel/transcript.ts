@@ -4,6 +4,7 @@ import { heardWith } from "../models/heard.js";
 import { type MessageOrigin, type ModelMessage, type Quote } from "../models/types.js";
 import { RESUME_HEAD } from "./decisions.js";
 import { parseQueuedApproval } from "./guarded.js";
+import type { PendingAction } from "../ops/approvals.js";
 import type { EarlierHistory } from "./session.js";
 
 /**
@@ -69,10 +70,10 @@ export type ChatEvent =
        */
       pendingId?: string;
       /**
-       * How a held call ended: denied, lapsed or approved, read from its own
-       * result for a call that waited in the turn, and from the decision
-       * that followed for a queued one; absent while a queued call is
-       * undecided and for a call that ran unasked.
+       * How a call ended, as the guard knew it (from its result's words for
+       * one kept before that was), or the decision that followed for a queued
+       * one; absent while a queued call is not known to have run, and for a
+       * call that ran unasked.
        */
       outcome?: CallOutcome;
       /** The model's id for the call, so a picture taken after it can find its card. */
@@ -277,12 +278,13 @@ export function conversationEvents(messages: ModelMessage[], where?: ActionHome)
           if (block.isError) target.isError = true;
           if (block.ms !== undefined) target.ms = block.ms;
           if (block.waitedMs !== undefined) target.waitedMs = block.waitedMs;
-          const queued = parseQueuedApproval(content);
+          // Known since calls kept their fate; before, only their words say it.
+          const queued = block.fate === undefined ? parseQueuedApproval(content) : block.pendingId !== undefined ? String(block.pendingId) : null;
           if (queued) {
             target.pendingId = queued;
             held.set(queued, target);
           }
-          const outcome = outcomeOf(content);
+          const outcome = block.fate === undefined ? outcomeOf(content) : block.fate === "ran" || block.fate === "asked" ? undefined : block.fate;
           if (outcome) target.outcome = outcome;
           pending.delete(block.toolUseId);
         }
@@ -293,6 +295,92 @@ export function conversationEvents(messages: ModelMessage[], where?: ActionHome)
   }
 
   return events;
+}
+
+/** What an ask's own record says became of the call it holds. */
+export interface AskBecame {
+  outcome: CallOutcome;
+  /** What it answered, once it ran, and whether it failed. */
+  run?: { result: string; isError: boolean };
+  /** Only that KOS went down before the run was on record: what the chat itself says of it is surer. */
+  lost?: true;
+}
+
+/** Looks an ask up by its id and tool: "unknown" for one undecided or not known to have run, nothing for one not on record as this chat's. */
+export type AskRecords = (id: number, tool: string) => AskBecame | "unknown" | undefined;
+
+/** Said of a call the owner approved whose run KOS went down in. */
+export const LOST_RUN = "KOS stopped as this was to run, and how it ended is not known: it may have run. Look before asking for it again.";
+
+/** An ask, by its record and the audit of its run, which is read only where it says something: one said yes to that was not refused. */
+export function askBecame(ask: Pick<PendingAction, "status" | "unrun" | "decidedAt" | "decidedVia">, runOf: () => AskBecame["run"], bootedAt: number): AskBecame | "unknown" {
+  if (ask.status === "pending") return "unknown";
+  if (ask.status !== "approved") return { outcome: ask.status === "denied" ? "denied" : "lapsed" };
+  if (ask.unrun) return { outcome: "not run" };
+  const run = runOf();
+  if (run) return { outcome: "approved", run };
+  // Said yes to since KOS started: it runs now. One kept before a decision said where it was made is from before a run named its ask: it may be on record, unnamed.
+  return ask.decidedVia === null || (ask.decidedAt ?? 0) >= bootedAt ? "unknown" : { outcome: "approved", run: { result: LOST_RUN, isError: true }, lost: true };
+}
+
+/**
+ * Each call left as an ask, told by that ask's record: the chat's own words
+ * say it only once its last ask is decided, and never after a clear. An ask no
+ * longer on record is what the chat says of it. A yes runs one call, so where
+ * two were left as one ask ("Already queued"), the first alone ran.
+ */
+export function withAsks(events: ChatEvent[], recordOf: AskRecords): ChatEvent[] {
+  const ran = new Set<string>();
+  return events.map((e) => {
+    if (e.kind !== "tool" || e.pendingId === undefined) return e;
+    const { outcome: said, isError: _failed, ...asked } = e;
+    const found = recordOf(Number(e.pendingId), e.name);
+    // Where the record knows no more, the decision told in the chat stands.
+    const became = found === "unknown" || (found?.lost && said) ? undefined : found;
+    const outcome = became ? became.outcome : said;
+    if (outcome === "approved") {
+      if (ran.has(e.pendingId)) return asked;
+      ran.add(e.pendingId);
+    }
+    if (!became) return e;
+    const { run } = became;
+    return { ...asked, outcome: became.outcome, ...(run ? { result: run.result.slice(0, MAX_RESULT), ...(run.isError ? { isError: true } : {}) } : {}) };
+  });
+}
+
+/** What a copied call left as an ask says in place of "Queued for approval", once decided. */
+const COPIED = {
+  ran: "The owner approved this, and it ran. What it answered is not kept here.",
+  failed: "The owner approved this; it ran and failed. What it answered is not kept here.",
+  denied: "The owner denied this. It was not done.",
+  lapsed: "Nobody decided in time. It was not done.",
+  "not run": "The owner approved this, but it was refused before it ran. It was not done.",
+} as const;
+
+/**
+ * Messages whose calls left as asks say themselves what became of each, for a
+ * copy of the chat, whose asks they are not. A run's own answer is not brought
+ * along: it may be text from outside that the chat has not read. One whose
+ * end is not known stays as it was.
+ */
+export function withEnds(messages: ModelMessage[], recordOf: AskRecords): ModelMessage[] {
+  const tools = new Map<string, string>();
+  const ran = new Set<number>();
+  return messages.map((m) => ({
+    ...m,
+    content: m.content.map((b) => {
+      if (b.type === "tool_use") tools.set(b.id, b.name);
+      if (b.type !== "tool_result") return b;
+      const id = b.pendingId ?? (b.fate === undefined ? Number(parseQueuedApproval(typeof b.content === "string" ? b.content : "") ?? NaN) : NaN);
+      const became = Number.isNaN(id) ? undefined : recordOf(id, tools.get(b.toolUseId) ?? "");
+      if (!became || became === "unknown" || became.lost) return b;
+      const { pendingId: _theirs, isError: _asked, ...kept } = b;
+      if (became.outcome !== "approved") return { ...kept, content: COPIED[became.outcome], fate: became.outcome };
+      if (ran.has(id)) return b;
+      ran.add(id);
+      return { ...kept, content: became.run?.isError ? COPIED.failed : COPIED.ran, fate: "ran" as const, ...(became.run?.isError ? { isError: true } : {}) };
+    }),
+  }));
 }
 
 /**

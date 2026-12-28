@@ -47,7 +47,7 @@ struct ChatCallsTests {
     #expect(!model.silent)
     #expect(model.conversation == "phone:owner")
     #expect(model.title == "Groceries")
-    #expect(model.lines == [.you("milk?", files: []), .steps([.init(summary: "Read the list", failed: true)]), .kos("Yes, **two**.")])
+    #expect(model.lines == [.you("milk?", files: []), .steps([.init(summary: "Read the list", end: .failed)]), .kos("Yes, **two**.")])
     #expect(model.pictures[4] == Data("ABC".utf8))
   }
 

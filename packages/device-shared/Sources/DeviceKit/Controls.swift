@@ -344,25 +344,42 @@ public struct IconButton: View {
 /// How large a chip is drawn: for a pointer, 24 high, or 28 in the message box and its menu; or for a thumb, 34, its
 /// words growing with the owner's text size as far as a row of them holds.
 public enum ChipSize: Sendable {
-  case desk, box, thumb
+  /// `finger` is the desk's under one, among words rather than in a box's row.
+  case desk, box, thumb, finger
 
+  /// How much larger than set the owner's text is.
+  private static var grown: CGFloat { KOSType.dense.scaled / KOSType.dense.rawValue }
   /// How much larger than set a thumb's row draws its words and symbols.
-  public static var growth: CGFloat { min(KOSType.dense.scaled / KOSType.dense.rawValue, 1.5) }
+  public static var growth: CGFloat { min(grown, 1.5) }
 
-  var words: Font { self == .thumb ? .system(size: KOSType.dense.rawValue * Self.growth) : .kos(.detail) }
-  var symbol: CGFloat { self == .thumb ? 13 * Self.growth : 10 }
+  var words: Font {
+    switch self {
+    case .desk, .box: .kos(.detail)
+    case .thumb: .system(size: KOSType.dense.rawValue * Self.growth)
+    case .finger: .kos(.dense)
+    }
+  }
+  var symbol: CGFloat {
+    switch self {
+    case .desk, .box: 10
+    case .thumb: 13 * Self.growth
+    case .finger: 11 * Self.grown
+    }
+  }
   var chevron: CGFloat {
     switch self {
     case .desk: 8
     case .box: 9
+    case .finger: 9 * Self.grown
     case .thumb: 11 * Self.growth
     }
   }
-  var ends: CGFloat { self == .thumb ? 12 : 10 }
+  var ends: CGFloat { self == .thumb || self == .finger ? 12 : 10 }
   public var height: CGFloat {
     switch self {
     case .desk: 24
     case .box: 28
+    case .finger: 28 * max(1, Self.grown)
     case .thumb: max(34, (26 * Self.growth).rounded())
     }
   }
@@ -401,7 +418,7 @@ private struct ChipLook: ViewModifier {
 /// `opens` adds the chevron of one that opens something: nil for none, true turned while it is open.
 public struct Chip: View {
   private let symbol: String?
-  private let text: String
+  private let words: Text?
   private let lit: Bool
   private let dim: Bool
   private let pressable: Bool
@@ -413,7 +430,15 @@ public struct Chip: View {
     _ text: String, symbol: String? = nil, lit: Bool = false, dim: Bool = false, pressable: Bool = true, opens: Bool? = nil, size: ChipSize = .desk,
     cut: Text.TruncationMode = .tail
   ) {
-    self.text = text
+    self.init(text.isEmpty ? nil : Text(text), symbol: symbol, lit: lit, dim: dim, pressable: pressable, opens: opens, size: size, cut: cut)
+  }
+
+  /// `words` may have colours of their own; the rest of them take the chip's.
+  public init(
+    _ words: Text?, symbol: String? = nil, lit: Bool = false, dim: Bool = false, pressable: Bool = true, opens: Bool? = nil, size: ChipSize = .desk,
+    cut: Text.TruncationMode = .tail
+  ) {
+    self.words = words
     self.symbol = symbol
     self.lit = lit
     self.dim = dim
@@ -428,7 +453,7 @@ public struct Chip: View {
       if let symbol { Image(systemName: symbol).font(.system(size: size.symbol, weight: .semibold)) }
       // Dimmed, its symbol is not: Auto is never on without a sign in plain sight.
       Group {
-        if !text.isEmpty { Text(text).lineLimit(1).truncationMode(cut) }
+        if let words { words.lineLimit(1).truncationMode(cut) }
         if let opens {
           Image(systemName: "chevron.down").font(.system(size: size.chevron, weight: size == .desk ? .bold : .semibold)).rotationEffect(.degrees(opens ? 180 : 0))
         }
@@ -1223,18 +1248,6 @@ public func elapsedWords(_ seconds: TimeInterval) -> String {
 }
 
 /// What is left before an ask answers itself, as the prompt counts it: "42s", "2m 05s".
-/// How long a step took, as `@kos/shared` formatDuration says it: "420ms", "2.4s", "12s", "1m 04s", "1h 04m".
-public func durationWords(_ ms: Double) -> String {
-  let t = max(0, ms)
-  if t < 1_000 { return "\(Int(t.rounded()))ms" }
-  if t < 9_950 { return String(format: "%.1fs", t / 1_000) }
-  let seconds = Int(t / 1_000)
-  if seconds < 60 { return "\(seconds)s" }
-  let minutes = seconds / 60
-  if minutes < 60 { return "\(minutes)m \(String(format: "%02d", seconds % 60))s" }
-  return "\(minutes / 60)h \(String(format: "%02d", minutes % 60))m"
-}
-
 public func secondsLeft(until: Date, now: Date) -> String {
   let left = max(0, Int(until.timeIntervalSince(now).rounded(.up)))
   return left < 60 ? "\(left)s" : "\(left / 60)m \(String(format: "%02d", left % 60))s"

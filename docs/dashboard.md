@@ -259,7 +259,7 @@ drawn at your screen's own pixel density, so it reads at any size.
 `⌘⇧B` shows and hides the window. **Following** keeps it on whoever is
 working; pick a tab yourself and it is **Pinned** until you say follow
 again. Each browser step in a thread keeps a small picture of the page as
-the agent left it, under its card; click it to see it large. That is the
+the agent left it, under the turn's steps; click it to see it large. That is the
 record of what a reply was looking at.
 
 **Your own tabs.** The strip ends in a **+**: a tab of your own, nobody's

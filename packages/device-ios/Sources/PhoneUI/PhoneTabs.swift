@@ -102,7 +102,8 @@ struct PhoneHome: View {
   }
 
   var body: some View {
-    VStack(spacing: 0) {
+    // The keyboard up, the box sits on it: the tabs go until it is put away, as an iPhone's own do.
+    OverTabs(bar: typing ? nil : TabBar(selected: tab, badges: [.inbox: waiting, .more: glance.report?.failing.count ?? 0], pick: pick)) {
       ZStack {
         ForEach(PhoneTab.allCases) { each in
           if shown.contains(each) {
@@ -114,10 +115,6 @@ struct PhoneHome: View {
         }
       }
       .overlay(alignment: .top) { ToastLine(toasts: toasts) }
-      // The keyboard up, the box sits on it: the tabs go until it is put away, as an iPhone's own do.
-      if !typing {
-        TabBar(selected: tab, badges: [.inbox: waiting, .more: glance.report?.failing.count ?? 0], pick: pick)
-      }
     }
     .background(Theme.bg.ignoresSafeArea())
     .environment(\.showTab, pick)
@@ -197,12 +194,43 @@ extension View {
   }
 }
 
+/// A tab's pages with the bar under them, which stands partly in the room the system keeps for the home bar: the rest of
+/// that room is the pages'. With no bar the pages end where the system says, on the keyboard.
+struct OverTabs<Pages: View>: View {
+  let bar: TabBar?
+  @ViewBuilder let pages: () -> Pages
+
+  var body: some View {
+    GeometryReader { box in
+      VStack(spacing: 0) {
+        pages().frame(maxWidth: .infinity, maxHeight: .infinity)
+        if let bar { bar.padding(.bottom, TabBar.foot(of: box.safeAreaInsets.bottom)) }
+      }
+      .ignoresSafeArea(.container, edges: bar == nil ? [] : .bottom)
+    }
+  }
+}
+
 /// The tabs at the foot, over the home indicator: each a symbol and its name, the shown one in the accent, a count
 /// on the ones with news.
 struct TabBar: View {
   let selected: PhoneTab
   var badges: [PhoneTab: Int] = [:]
   let pick: (PhoneTab) -> Void
+
+  /// What is kept under the bar where there is a home bar: that is drawn 5 high, 8 over the glass's edge, so its top is
+  /// at 13, and all of a tab's press ends 5 over it. The names, centred in the bar, end 10 over it.
+  static let clear: CGFloat = 18
+
+  /// What stands between the message box, the line over the tabs, and the tallest symbol, as between the names and the
+  /// home bar.
+  static let air: CGFloat = 10
+  /// Of a tab, from the line down: what brings the tallest symbol `air` under it, and the symbol and name centred below.
+  static let top: CGFloat = 6
+  static let tab: CGFloat = 49
+
+  /// The room under the bar, of the `inset` the system keeps: 34 upright and 21 on its side with a home bar, none on a phone with a home button.
+  static func foot(of inset: CGFloat) -> CGFloat { min(inset, clear) }
 
   var body: some View {
     HStack(spacing: 0) {
@@ -228,7 +256,8 @@ struct TabBar: View {
             Text(tab.title).font(.system(size: 10.5, weight: .medium))
           }
           .foregroundStyle(on ? Theme.accent : Theme.muted)
-          .frame(maxWidth: .infinity, minHeight: 49)
+          .frame(maxWidth: .infinity, minHeight: Self.tab)
+          .padding(.top, Self.top)
           .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -242,20 +271,23 @@ struct TabBar: View {
   }
 }
 
-/// What the owner did on a page, said for a moment across the top, clear of the tabs and the composer: a run started,
-/// a restore done, a decision that did not go. The kit's `ToastCard`.
+/// What the owner did on a page, said for a moment under the page's head, whose name and buttons stay in reach, and clear
+/// of the tabs and the composer: a run started, a restore done, a decision that did not go. The kit's `ToastCard`.
 struct ToastLine: View {
   @ObservedObject var toasts: Toasts
   @Environment(\.accessibilityReduceMotion) private var still
+
+  /// The head of every page is as tall as the chat's, a hairline under it.
+  static let top: CGFloat = ChatHead.Look.height + 1 + 8
 
   var body: some View {
     ZStack {
       if let toast = toasts.shown {
         ToastCard(toast.words, variant: toast.tone == .done ? .success : .error) { toasts.dismiss() }
           .padding(.horizontal, 12)
-          .padding(.top, 8)
-          .transition(.move(edge: .top).combined(with: .opacity))
-        .accessibilityAddTraits(.updatesFrequently)
+          .padding(.top, Self.top)
+          .transition(.offset(y: -8).combined(with: .opacity))
+          .accessibilityAddTraits(.updatesFrequently)
       }
     }
     .animation(still ? nil : Theme.spring, value: toasts.shown)

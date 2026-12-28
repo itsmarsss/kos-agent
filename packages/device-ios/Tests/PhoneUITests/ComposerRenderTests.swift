@@ -63,11 +63,10 @@ extension RenderTests {
     let table = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../shared/fixtures/composer.json").standardized
     let look = try JSONDecoder().decode(Shared.self, from: Data(contentsOf: table)).look.phone
     let phone = chatting()
-    #expect(height(phone) == 56)
+    #expect(height(phone) == 48 + TabBar.air)
     phone.chat.draft = Self.one
     let line = height(phone)
-    // The foot's room is 8 of it.
-    #expect(line == look.height + 8 && Composer.radius == look.radius)
+    #expect(line == look.height + TabBar.air && Composer.radius == look.radius)
     phone.chat.draft = Self.many
     let most = height(phone)
     #expect(most > line)

@@ -18,7 +18,7 @@ import { CHAT_HEAD_WORDS, DASHBOARD_SENDER, fileRef, type HadMessage, MESSAGE_WO
 import { announce, backIn, GivenBack, BoxLine, BrowserRecognizer, dictated, browserSpeech, ChatFlags, ChatHeadButton, COMPOSER_ROWS, type Crumb, fromFoot, GrowMore, heldItems, HEARD_MARK_ID, type HeardMark, HoldMore, keptInChat, saidOfChat, KosLink, Menu, MenuFacts, type MenuItem, MessageBox, MessageWord, micAccess, NavIcon, NotFound, type OverflowItem, PageBar, type PageStatus, rise, showAt, showWaiting, toast, TranscriptLoading, Unconfirmed, type Recognizer, useAutoGrow, useBoxVoice, useGrowing, useHeardBox, wordsIn, newDrafts, useHeldMenu, VoiceNote, useSheetDrag, useSheetMode, useStopping, Waiting } from "@kos/kit";
 import { keep, peek } from "./resource.js";
 import { voiceConsent } from "./voiceconsent.js";
-import { ArchiveIcon, type BlockActions, Chips, Field, MessageTime, SearchField, SheetFoot, When, Timed, TimeLine, card, ChevronLeft, CloseIcon, ComposeIcon, CopyIcon, Count, ease, EditIcon, EmptyChat, EmptyState, Face, faceLookOf, ForkIcon, HashIcon, IconButton, KOS_SEED, listItem, Markdown, MentionNames, moodOf, MoreIcon, PanelIcon, RefChip, spring, stagger, StatusDot, useFocusTrap, useKosLook, useOverlayScroll, WrenchIcon } from "@kos/kit";
+import { ArchiveIcon, type BlockActions, Chips, Field, MessageTime, SearchField, SheetFoot, When, Timed, TimeLine, card, ChevronLeft, CloseIcon, ComposeIcon, CopyIcon, Count, ease, EditIcon, EmptyChat, EmptyState, Face, faceLookOf, ForkIcon, HashIcon, IconButton, KOS_SEED, listItem, Markdown, MentionNames, moodOf, MoreIcon, PanelIcon, RefChip, spring, stagger, StatusDot, StepPicture, useFocusTrap, useKosLook, useOverlayScroll, WrenchIcon } from "@kos/kit";
 
 import { PictureGallery } from "./Lightbox.js";
 import { PendingAsk } from "./PendingAsk.js";
@@ -73,7 +73,6 @@ import {
   type Suggestion,
   type Trigger,
 } from "./Autocomplete.js";
-import { Thinking } from "./Thinking.js";
 import { MessageEditor } from "./MessageActions.js";
 import { MessageTurn, type TurnAction } from "./MessageTurn.js";
 import { UndoSheet } from "./UndoSheet.js";
@@ -98,7 +97,8 @@ import {
 } from "./progress.js";
 import { LiveFoot, LiveTurn } from "./LiveTurn.js";
 import { ActivityDot, buildDot, QueuedMark } from "./StatusDot.js";
-import { ToolCall } from "./ToolCall.js";
+import { Signed } from "./signed.js";
+import { isTurnItem, stretchesOf, TurnSteps } from "./TurnSteps.js";
 import { ChatConfig } from "./ChatConfig.js";
 import { Modal } from "./Modal.js";
 import { HandoffForm } from "./HandoffForm.js";
@@ -149,8 +149,6 @@ export interface ChatsPageProps {
   loading?: boolean;
   /** The landing was asked for (New chat): on a phone it takes the list's place, as an open chat does. */
   composing?: boolean;
-  /** Pending-action ids still awaiting a decision. */
-  pendingApprovals: Set<string>;
   /**
    * Every action waiting on the owner, so this chat can show the ones that
    * belong to it but are not in its transcript: a build's own requests come
@@ -422,7 +420,6 @@ export function ChatsPage({
   activeId,
   loading = false,
   composing = false,
-  pendingApprovals,
   approvals,
   deciding,
   agents,
@@ -882,6 +879,7 @@ export function ChatsPage({
       if (at) undoAt.set(i, { turn: at.turn, ...(owner >= 0 && i > lastLine && !at.turn.startsWith("approval-") ? { rewind: owner } : {}) });
     });
   }
+  const stretches = stretchesOf(visible, activeId ?? "", cut.ownerAbove);
   /** The owner's words a running turn is for, said somewhere else and not yet in the transcript. */
   const liveSaid = live?.said && !visible.some((e) => e.kind === "message" && e.role !== "kos" && (live.mid !== undefined && e.mid !== undefined ? e.mid === live.mid : e.text === live.said)) ? live.said : undefined;
   /** Those words are KOS's own (a repair it asked of itself): drawn as its note, never as the owner's. */
@@ -1699,30 +1697,8 @@ export function ChatsPage({
     }
   };
 
-  /**
-   * Approvals for this conversation that no tool call in it is showing.
-   *
-   * A tool the conversation called carries its pending id on the transcript
-   * event and offers the decision there. A build's own requests have no such
-   * event, so without this they were reachable only from Home.
-   */
-  const shownPendingIds = useMemo(
-    () =>
-      new Set(
-        events
-          .filter((e) => e.kind === "tool" && e.pendingId)
-          .map((e) => (e.kind === "tool" ? e.pendingId : undefined)),
-      ),
-    [events],
-  );
-  const loose = useMemo(
-    () =>
-      approvals.filter(
-        (a) =>
-          a.conversationId === activeId && !shownPendingIds.has(String(a.id)),
-      ),
-    [approvals, activeId, shownPendingIds],
-  );
+  /** What this chat asks the owner, a call's own asks and a build's alike: its cards, at the thread's end. The call joins its turn's steps once decided. */
+  const waitCards = useMemo(() => approvals.filter((a) => a.conversationId === activeId), [approvals, activeId]);
 
   /** Builds this conversation started, running first. */
   const mine = useMemo(
@@ -1948,20 +1924,7 @@ export function ChatsPage({
     return was;
   };
 
-  const renderEvent = (e: ChatEvent, i: number, turn: number, lastAt?: number, found = false): ReactElement => {
-    if (e.kind === "tool") {
-      return (
-        <ToolCall
-          key={i}
-          event={e}
-          waiting={e.pendingId !== undefined && pendingApprovals.has(e.pendingId)}
-          ask={approvals.find((a) => String(a.id) === e.pendingId)}
-          onDecide={onDecide}
-          deciding={deciding}
-        />
-      );
-    }
-    if (e.kind === "reasoning") return <Thinking key={i} text={e.text} />;
+  const renderEvent = (e: Exclude<ChatEvent, { kind: "tool" | "reasoning" }>, i: number, turn: number, lastAt?: number, found = false): ReactElement => {
     // Where the chat was cleared or compacted: a line, so what is above reads
     // as kept for the owner and not as what KOS still has in mind.
     if (e.kind === "divider") {
@@ -2998,6 +2961,12 @@ export function ChatsPage({
                   let lastAt: number | undefined;
                   let place = cut.earlier - seeded.length;
                   return visible.map((e, i) => {
+                    const stretch = stretches.at.get(i);
+                    // Drawn with the first of its run.
+                    if (!stretch && isTurnItem(e)) {
+                      place += 1;
+                      return null;
+                    }
                     const at = place;
                     if (reached(e)) place += 1;
                     const turn = isTurn(e) && i > lastLine ? ++owner : -1;
@@ -3009,7 +2978,12 @@ export function ChatsPage({
                         {/* Where this message starts, by its place in the transcript: what Back to the thread finds it again by (scrollmemory.ts). */}
                         <span className="thread-anchor" data-anchor={i < seeded.length ? `seed:${i}` : `${at}${reached(e) ? "" : "+"}`} aria-hidden="true" />
                         {mark && <TimeLine mark={mark} />}
-                        {renderEvent(e, i, turn, before, reached(e) && at - cut.earlier === foundAt)}
+                        {stretch ? (
+                          // Read before the live view has the turn's steps, the newest of them are at work.
+                          <TurnSteps items={stretch.items} place={stretch.place} runs={running && !liveHasSteps && i + stretch.items.length === visible.length} />
+                        ) : (
+                          !isTurnItem(e) && renderEvent(e, i, turn, before, reached(e) && at - cut.earlier === foundAt)
+                        )}
                       </Fragment>
                     );
                   });
@@ -3037,7 +3011,7 @@ export function ChatsPage({
                 )}
                 {/* No BlockActions round a running turn: its steps carry the owner's own words too, and
                     KOS's blocks offer Send once the reply is in the thread. */}
-                {live && <LiveTurn live={live} />}
+                {live && <LiveTurn live={live} placeOf={(said) => stretches.next(said + (liveSaid && liveRole === "you" ? 1 : 0))} />}
 
                 {/* A build this conversation started. It runs somewhere else and
                     for minutes, so the chat says it exists and links to it
@@ -3222,16 +3196,12 @@ export function ChatsPage({
                 {/* The working line keeps this place as the thread grows. A turn that has ended holds its steps
                     until the transcript with them arrives, and no longer says it works. */}
                 {running && (
-                  <LiveFoot live={working ? live : undefined} waiting={activeId !== undefined && (waitingOn.has(activeId) || active?.activity === "needs-you")} stopping={stopping} />
+                  <LiveFoot live={working ? live : undefined} waiting={activeId !== undefined && (waitingOn.has(activeId) || active?.activity === "needs-you")} card={waitCards.length > 0} stopping={stopping} />
                 )}
 
-                {/* Waiting on a decision, and not attached to any tool call in
-                    this transcript. A build's requests arrive this way: the
-                    chat showed "I'll continue once the result comes through"
-                    and then nothing, because the thing waiting on the owner was
-                    invisible from here. */}
+                {/* What waits on a decision, a call's of this chat and a build's alike. */}
                 <AnimatePresence initial={false}>
-                {loose.map((a) => (
+                {waitCards.map((a) => (
                   <m.div
                     className="loose-approval"
                     key={a.id}
@@ -3242,7 +3212,10 @@ export function ChatsPage({
                     exit="exit"
                     transition={ease}
                   >
-                    <PendingAsk ask={a} deciding={deciding} onDecide={(id, ok, remember, code) => (code !== undefined ? onDecide(String(id), ok, false, code) : remember ? onDecide(String(id), ok, true) : onDecide(String(id), ok))} />
+                    <PendingAsk ask={a} deciding={deciding} onDecide={(id, ok, remember, code) => (code !== undefined ? onDecide(String(id), ok, false, code) : remember ? onDecide(String(id), ok, true) : onDecide(String(id), ok))}>
+                      {/* The page a browser action is aimed at, when there is one. */}
+                      {a.picture && <Signed url={`/api/approvals/${a.id}/picture`}>{(src) => <StepPicture src={src} alt="The page this would act on" caption={a.title ?? a.summary ?? a.tool} />}</Signed>}
+                    </PendingAsk>
                   </m.div>
                 ))}
                 </AnimatePresence>

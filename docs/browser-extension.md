@@ -89,8 +89,8 @@ pairing's own line: one stream like iMessage's, shown on the dashboard as
 Chrome, with `/new` behind the pen. The chat is the one KOS keeps, so a turn
 taken on the dashboard (or in another of your Chromes) shows in the panel as
 it goes, as it does in its Discord thread: your words when it starts, its
-steps as they happen, the answer when it lands. Each turn's steps fold to a
-line you can open, and an approval the chat asks for is decided in place.
+steps as they happen, the answer when it lands. Each turn's steps are one
+chip you can open, and an approval the chat asks for is decided on its card.
 
 - **Reading the page.** Each message says which tab it was said beside,
   so "this page" is that tab and not one of KOS's own pages, and KOS reads
@@ -134,8 +134,8 @@ line you can open, and an approval the chat asks for is decided in place.
   typed while a turn runs are taken into it at its next step, with the tab
   they were said beside, as on the dashboard.
 - **The foot.** Under the chat, the turn's dots, what it is at and its
-  clock; "Waiting on you", with neither, while KOS asks you to allow a
-  session or decide an approval; "Paused, you have control", with Hand
+  clock; none while a card in the chat asks you to allow a session or
+  decide an approval, which the card says; "Paused, you have control", with Hand
   back and Stop, while you hold the chat's session. KOS says each as it
   changes. An approval reads as the dashboard's (Approve, Always, Deny),
   with why KOS asks and how long until it lapses.
@@ -678,8 +678,8 @@ beside it when the chat asks.
 
 | Method | Params | Result |
 | --- | --- | --- |
-| `chat.show` | `chat` and `conversation` (the chat shown, or null), `title`, `messages [{ role, text?, mid?, files?, quote? { text, from }, at?, steps? [{ summary, failed?, frame? }] }]`, `mode { mode, until?, sessions? }` (the chat's mode; `auto`, true in Auto, for a device from before modes), `notice? { text, from?, said?, mid?, waiting? }`, `pictures? { <frame id>: <base64 JPEG> }` (the newest four steps' pictures), `sites? { <frame id>: <host> }` (the page each shows), `takesChat` (true: `chat.send` and `chat.mode` may name their chat; missing from a host that would run the words in whichever is active), `ids` (true: it knows messages by the ids they are sent with; a device sends none to a host that does not say so), `gone?` (the chat this device showed until now, when it is shown another because that one is not there any more: what waits in its box, words and files, comes to the box in sight; never on a switch or a New chat), `outside?` (true: the chat read text the owner did not write, which its header marks), `running?` (true: a turn runs in the chat, told right after this, so nothing is offered to ask; left out otherwise) | `{}` |
-| `chat.status` | `chat` and `conversation` (the chat the turn runs in, learned when it starts, never the one the panel moved to), `since?` (with `taken`: when the turn began, epoch ms, so a panel opened mid-turn keeps its clock), `waiting?` (`consent`: a device asks the owner for this chat's session; `approval`: an approval waits), `held` (the owner has control of its session), `outside?` (true: the chat read text the owner did not write; on every status while it is so, and one is sent as the owner trusts it again), `said?` (the owner's words the turn is for), `mid?` (their id, to the device that sent them), `taken?` (KOS has those words, said at once; ones said elsewhere are drawn on their way), `story?` (the turn told from its start: its steps so far, `› ` before each, ` (done)` after one that finished and ` (failed)` after one that failed, and what KOS says between them, from its first words; empty before it has said or done anything; null when done, sent after the `chat.show` that holds its reply; the sentence `QUEUED_STORY` for words that wait behind a running turn, which this panel and the device apps say as "Queued" under them), `from?` (whose words the story is, when not KOS's own: a blob asked by name), `keep?` and `more?` (the same story in pieces, to a device whose hello says `story`: it keeps the first `keep` characters, Unicode code points, of the one it has and puts `more` after them), `error?`, `gone?` (with `error`: the chat the words named is not this surface's, or no longer there; they are given back and ran nowhere, though `taken` was said before, and with `unread` where they were edited as they waited; a `chat.show` of a chat that is there comes first, and the words, with what waits in the gone chat's box, go in the box in sight), `frame? { id, image, mediaType, site? }` (what a step just saw, with `said`, sent on its own to every device of the kind; a device never draws one whose `site` is on its hidden list) | `{}` |
+| `chat.show` | `chat` and `conversation` (the chat shown, or null), `title`, `messages [{ role, text?, mid?, files?, quote? { text, from }, at?, steps? [{ summary, end?, failed?, ms?, frame? }] }]` (a step with no `end` ran; else `end` is `failed`, `denied`, `lapsed` or `not run`, and `failed` goes beside the first for an app from before `end`), `mode { mode, until?, sessions? }` (the chat's mode; `auto`, true in Auto, for a device from before modes), `notice? { text, from?, said?, mid?, waiting? }`, `pictures? { <frame id>: <base64 JPEG> }` (the newest four steps' pictures), `sites? { <frame id>: <host> }` (the page each shows), `takesChat` (true: `chat.send` and `chat.mode` may name their chat; missing from a host that would run the words in whichever is active), `ids` (true: it knows messages by the ids they are sent with; a device sends none to a host that does not say so), `gone?` (the chat this device showed until now, when it is shown another because that one is not there any more: what waits in its box, words and files, comes to the box in sight; never on a switch or a New chat), `outside?` (true: the chat read text the owner did not write, which its header marks), `running?` (true: a turn runs in the chat, told right after this, so nothing is offered to ask; left out otherwise) | `{}` |
+| `chat.status` | `chat` and `conversation` (the chat the turn runs in, learned when it starts, never the one the panel moved to), `since?` (with `taken`: when the turn began, epoch ms, so a panel opened mid-turn keeps its clock), `waiting?` (`consent`: a device asks the owner for this chat's session; `approval`: an approval waits), `held` (the owner has control of its session), `outside?` (true: the chat read text the owner did not write; on every status while it is so, and one is sent as the owner trusts it again), `said?` (the owner's words the turn is for), `mid?` (their id, to the device that sent them), `taken?` (KOS has those words, said at once; ones said elsewhere are drawn on their way), `story?` (the turn told from its start: its steps so far, `› ` before each, ` (done)` after one that finished and ` (failed)` after one that failed, ` · denied (done)`, ` · lapsed (done)` or ` · not run (done)` after one that never ran, ` · waiting on you` after one its ask holds, and what KOS says between them, from its first words; empty before it has said or done anything; null when done, sent after the `chat.show` that holds its reply; the sentence `QUEUED_STORY` for words that wait behind a running turn, which this panel and the device apps say as "Queued" under them), `from?` (whose words the story is, when not KOS's own: a blob asked by name), `keep?` and `more?` (the same story in pieces, to a device whose hello says `story`: it keeps the first `keep` characters, Unicode code points, of the one it has and puts `more` after them), `error?`, `gone?` (with `error`: the chat the words named is not this surface's, or no longer there; they are given back and ran nowhere, though `taken` was said before, and with `unread` where they were edited as they waited; a `chat.show` of a chat that is there comes first, and the words, with what waits in the gone chat's box, go in the box in sight), `frame? { id, image, mediaType, site? }` (what a step just saw, with `said`, sent on its own to every device of the kind; a device never draws one whose `site` is on its hidden list) | `{}` |
 | `chat.ask` | `chat`, `approval { id, tool, summary?, args?, mechanics?, why?, reason?, always?, expiresAt? }` (`summary`: the action in words with its ids named, as the Inbox titles it; `expiresAt`: when it lapses unanswered, epoch ms) | `{}` |
 | `chat.settled` | `approval`, `outcome` (`approved`, `denied`, `expired`) | `{}` |
 | `chat.standing` | `asked [mid]`, `standings { <mid>: { standing, chat?, why? } }`: how messages this device sent stand, after a `chat.standing` or a `chat.send` of one KOS has. One asked about and left out never reached KOS | `{}` |
@@ -694,9 +694,12 @@ The KOS for Mac chat window takes the same calls and sends the same
 events, but reads no page ([computer.md](computer.md), the chat window).
 
 A message's `role` is `you`, `kos`, `note`, or `steps` with `steps [{
-summary, failed? }]`. `at` is when a `you`, `kos` or `note` line was
+summary, end?, failed?, ms?, frame? }]`. `at` is when a `you`, `kos` or `note` line was
 written to the chat, epoch milliseconds; a line kept before lines kept their
-time has none, and a device shows no time for it rather than a guessed one. Every status carries the chat's `waiting` and `held`
+time has none, and a device shows no time for it rather than a guessed one.
+A step that did not simply run has `end` (`failed`, `denied`, `lapsed` or
+`not run`), and `failed` beside every one of them: an app from before `end`
+reads that alone and says "Failed", never that it ran. Every status carries the chat's `waiting` and `held`
 as they stand, and a status without them clears them; one with none of
 `said`, `taken`, `story`, `error` or `frame` says the state alone, and is
 sent whenever it changes. A device draws no status or ask whose `chat` is
@@ -728,9 +731,9 @@ answer as it comes, once the turn has taken a step; trimmed to its steps when
 the answer lands. A reply with no step is one message there, as before.
 
 A turn that carries on in a fresh query (its pictures full) tells
-`› Looking again` as a step, done at its next one. A device's foot says the
-running step, "Thinking" once the last step is done (or before any), and
-"Working" after KOS's words. While a turn runs, `chat.show` leaves out the
+`› Looking again` as a step, done at its next one. A device's foot says
+"Working" while a step runs or KOS is saying something after its steps, and
+"Thinking" otherwise; the steps' chip says which step. While a turn runs, `chat.show` leaves out the
 steps it has written to the chat so far, which its story tells; a story whose
 words that chat shows answered is let go, whatever waits behind it, so the
 finished reply takes the live one's place; a notice

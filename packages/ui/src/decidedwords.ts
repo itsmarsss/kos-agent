@@ -7,6 +7,11 @@ export function decidedWords(approved: boolean, what: string, how: { remember: b
   return `${said}${kept}${how.held ? ". The chat waits on another ask" : ""}`;
 }
 
+/** Whether the thread alone says a decision made beside its steps: never when what it asked to keep was not kept, nor when the chat waits on another ask. */
+export function saidByThread(how: { remember: boolean; kept: boolean; held: boolean }): boolean {
+  return how.remember === how.kept && !how.held;
+}
+
 /**
  * What a toast says of a decision the host refused: not done, by what it
  * asked, and how the ask stands now (decided elsewhere first, lapsed), or

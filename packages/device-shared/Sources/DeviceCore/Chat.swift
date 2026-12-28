@@ -16,14 +16,17 @@ public enum ChatMethod: String, CaseIterable, Sendable {
 
 public struct ChatStep: Decodable, Equatable, Sendable {
   public let summary: String
+  /// How it ended, when it did not simply run; an older KOS says only that it `failed`.
+  public let end: String?
   public let failed: Bool?
   /// The frame id of what the step saw, when it kept a picture.
   public let frame: Int?
   /// How long it ran, ms, when it was timed; none for a step kept before steps were.
   public let ms: Double?
 
-  public init(summary: String, failed: Bool? = nil, frame: Int? = nil, ms: Double? = nil) {
+  public init(summary: String, end: String? = nil, failed: Bool? = nil, frame: Int? = nil, ms: Double? = nil) {
     self.summary = summary
+    self.end = end
     self.ms = ms
     self.failed = failed
     self.frame = frame

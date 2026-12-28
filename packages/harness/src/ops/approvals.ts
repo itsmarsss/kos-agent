@@ -133,6 +133,8 @@ export interface PendingAction {
   assessed: AskAssessed | null;
   /** What the tool was as it was asked about; absent for KOS's own tools, and for a row from before. */
   toolIs?: string;
+  /** Said yes to, and then refused before its call ran (the kill switch, its tool's own rule). */
+  unrun?: true;
 }
 
 /** Where a decision was taken: the surface or rule (see DecidedVia), and the paired device, when one pressed it. */
@@ -202,13 +204,14 @@ interface Row {
   again_of?: number | null;
   assessed: string | null;
   tool_is?: string | null;
+  unrun?: number | null;
 }
 
 /** The columns added since the table was first made, in the order they came. */
-const APPROVAL_COLUMNS = ["conversation_id", "rule", "picture", "why", "owner", "attended", "guest", "waits", "yours", "reached", "beyond_auto", "secret", "decided_via", "decided_device", "detached_at", "job", "taint", "held_by_taint", "targets", "run_id", "again_of", "assessed", "full_access", "tool_is"] as const;
+const APPROVAL_COLUMNS = ["conversation_id", "rule", "picture", "why", "owner", "attended", "guest", "waits", "yours", "reached", "beyond_auto", "secret", "decided_via", "decided_device", "detached_at", "job", "taint", "held_by_taint", "targets", "run_id", "again_of", "assessed", "full_access", "tool_is", "unrun"] as const;
 
 /** Every column a listed action needs: the picture is only whether there is one, read on its own when shown. */
-const LIST_COLUMNS = `id, tool, args, risk_tier, reason, status, user_id, conversation_id, requested_at, decided_at, decided_by, rule, (picture IS NOT NULL) AS has_picture, why, owner, attended, guest, waits, yours, reached, beyond_auto, secret, decided_via, decided_device, detached_at, job, taint, held_by_taint, targets, run_id, again_of, assessed, full_access, tool_is`;
+const LIST_COLUMNS = `id, tool, args, risk_tier, reason, status, user_id, conversation_id, requested_at, decided_at, decided_by, rule, (picture IS NOT NULL) AS has_picture, why, owner, attended, guest, waits, yours, reached, beyond_auto, secret, decided_via, decided_device, detached_at, job, taint, held_by_taint, targets, run_id, again_of, assessed, full_access, tool_is, unrun`;
 
 /** The most decided asks one page may hold. */
 export const DECIDED_MAX = 500;
@@ -262,6 +265,7 @@ function toAction(row: Row): PendingAction {
     againOf: row.again_of ?? null,
     assessed: assessedOf(row.assessed),
     ...(row.tool_is ? { toolIs: row.tool_is } : {}),
+    ...(row.unrun ? { unrun: true as const } : {}),
   };
 }
 
@@ -426,6 +430,9 @@ export class ApprovalQueue {
       }
       if (!columns.has("tool_is")) {
         this.db.exec(`ALTER TABLE pending_actions ADD COLUMN tool_is TEXT`);
+      }
+      if (!columns.has("unrun")) {
+        this.db.exec(`ALTER TABLE pending_actions ADD COLUMN unrun INTEGER`);
       }
     }).immediate();
     // The decided history is read by outcome and time, a page at a time: one outcome by the first,
@@ -699,6 +706,11 @@ export class ApprovalQueue {
   /** An ask nothing will act on any more, settled as lapsed, and why: the wait ran out, the turn waiting on it was stopped. */
   lapse(id: number, via: LapseVia): PendingAction | undefined {
     return this.decide(id, "expired", via, { via });
+  }
+
+  /** A yes whose call was refused before it ran: approved still, and never read as run. */
+  markUnrun(id: number): void {
+    this.db.prepare(`UPDATE pending_actions SET unrun = 1 WHERE id = ? AND status = 'approved'`).run(id);
   }
 
   /** A yes whose call never ran and never will, its chat deleted while it waited its turn: lapsed as that chat's other asks are. */

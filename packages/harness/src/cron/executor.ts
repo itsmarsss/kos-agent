@@ -1,3 +1,5 @@
+import type { CallFate } from "@kos/shared";
+
 import { runAgent, type Inference, type ToolBox } from "../agent/loop.js";
 import { modelUnreachable, UNREACHABLE_REASON, unreachableReply } from "../models/unreachable.js";
 import { NO_STEPS, outcomeOf, type RunOutcome, type StepTally } from "../ops/outcome.js";
@@ -12,6 +14,9 @@ export interface CronActionResult {
   args?: Record<string, unknown>;
   content: string;
   isError: boolean;
+  /** What the guard knows became of the call, and the ask it left. */
+  fate?: CallFate;
+  pendingId?: number;
 }
 
 /** A self-prompt job's turn, as far as it went. */
@@ -97,6 +102,8 @@ export async function runCronJob(
         args,
         content: r.content,
         isError: r.isError,
+        ...(r.fate ? { fate: r.fate } : {}),
+        ...(r.pendingId !== undefined ? { pendingId: r.pendingId } : {}),
       });
     }
     return { ran: true, type: "actions", results };

@@ -33,7 +33,6 @@ function landing(composing: boolean, activeId?: string, loading = false): { open
       composing={composing}
       loading={loading}
       {...(activeId ? { activeId } : {})}
-      pendingApprovals={new Set()}
       approvals={[]}
       deciding={new Set()}
       agents={[]}
@@ -97,7 +96,7 @@ describe("what New chat's page sends", () => {
     const open = (id: string): void => void moves.then(() => setActiveId(id));
     return (
       <>
-        <ChatsPage conversations={chats} projects={[{ slug: "garden", name: "Garden", type: "general" }] as never} composing={composing && !activeId} {...(activeId ? { activeId } : {})} pendingApprovals={new Set()} approvals={[]} deciding={new Set()} agents={[]} onOpenAgent={noop} crons={[]} onEditCron={noop} onOpen={open} onOpenProject={noop} onAside={noop} onNotice={noop} onChanged={noop} onDecide={noop} />
+        <ChatsPage conversations={chats} projects={[{ slug: "garden", name: "Garden", type: "general" }] as never} composing={composing && !activeId} {...(activeId ? { activeId } : {})} approvals={[]} deciding={new Set()} agents={[]} onOpenAgent={noop} crons={[]} onEditCron={noop} onOpen={open} onOpenProject={noop} onAside={noop} onNotice={noop} onChanged={noop} onDecide={noop} />
         <ToastHost />
       </>
     );

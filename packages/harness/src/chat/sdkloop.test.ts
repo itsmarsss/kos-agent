@@ -43,7 +43,7 @@ vi.mock("@anthropic-ai/claude-agent-sdk", () => ({
 }));
 
 const { runSdkChat, sdkCallMessages, STOP_ACCOUNT_MS } = await import("./sdkchat.js");
-const { STOPPED_RESULT } = await import("../kernel/guarded.js");
+const { STOPPED_RESULT, STOPPED_UNRUN } = await import("../kernel/guarded.js");
 const { REPLY } = await import("../kernel/voice.js");
 const { assembleSystemPrompt } = await import("../kernel/context.js");
 const { SCREEN_HANDOFF } = await import("../agent/screen.js");
@@ -532,6 +532,25 @@ describe("a turn on the SDK the owner stops", () => {
     };
     const r = await within(1_500, runSdkChat({ prompt: "sleep", system: "s", tools, cwd: process.cwd(), signal: stop.signal }));
     expect(r.calls).toEqual([expect.objectContaining({ name: "python.run", result: STOPPED_RESULT, isError: true })]);
+  });
+
+  it("keeps what the guard answered at the stop, over what a stopped call is taken for", async () => {
+    run.queries = [];
+    run.script = async function* (_q, tools) {
+      await tools.get("python_run")!({});
+      yield result(1);
+    };
+    const stop = new AbortController();
+    const tools: ToolBox = {
+      defs: () => [{ name: "python.run", description: "p", inputSchema: { type: "object", properties: {} } }],
+      execute: () => {
+        setTimeout(() => stop.abort(), 10);
+        // Its ask lapsed with the turn: answered as the stop is heard, a few steps after it.
+        return new Promise((resolve) => stop.signal.addEventListener("abort", () => void Promise.resolve().then(() => undefined).then(() => resolve({ content: STOPPED_UNRUN, isError: true }))));
+      },
+    };
+    const r = await within(1_500, runSdkChat({ prompt: "sleep", system: "s", tools, cwd: process.cwd(), signal: stop.signal }));
+    expect(r.calls).toEqual([expect.objectContaining({ name: "python.run", result: STOPPED_UNRUN })]);
   });
 
   it("waits a moment for the stopped query's account, and keeps its cost", async () => {

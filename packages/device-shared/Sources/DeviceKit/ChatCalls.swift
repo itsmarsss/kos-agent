@@ -62,7 +62,8 @@ public enum ChatCalls {
       let p = try call.params(ChatAsk.self)
       model.ask(ask(p.approval, chat: p.chat))
     case .settled:
-      model.settled(try call.params(ChatSettled.self).approval)
+      let p = try call.params(ChatSettled.self)
+      model.settled(p.approval, p.outcome)
     case .standing:
       let p = try call.params(ChatStandings.self)
       model.stand(p.asked, p.standings)
@@ -95,7 +96,7 @@ public enum ChatCalls {
     case "you": return .you(m.text ?? "", files: m.files ?? [], quote: m.quote.map { .init(text: $0.text, from: $0.from) })
     case "kos": return m.text.map { .kos($0) }
     case "note": return m.text.map { .note($0) }
-    case "steps": return .steps((m.steps ?? []).map { .init(summary: $0.summary, failed: $0.failed ?? false, frame: $0.frame, ms: $0.ms) })
+    case "steps": return .steps((m.steps ?? []).map(TurnStep.init(kept:)))
     default: return nil
     }
   }

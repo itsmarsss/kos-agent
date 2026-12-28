@@ -1,4 +1,4 @@
-import type { AskSecret, AskTargets, TaintSource } from "@kos/shared";
+import type { AskSecret, AskTargets, CallFate, TaintSource } from "@kos/shared";
 
 import type { ToolDef } from "../models/types.js";
 import type { HeardWords } from "../models/heard.js";
@@ -82,6 +82,10 @@ export interface ToolExecution {
   ranMs?: number;
   /** The turn's Stop ended what the call waited on, too: nothing is left to tell of it. */
   stopped?: true;
+  /** What the guard knows became of the call. */
+  fate?: CallFate;
+  /** The ask it left in the Inbox, when that is its fate. */
+  pendingId?: number;
 }
 
 /** Thrown by a tool whose work the turn's Stop ended with it. */

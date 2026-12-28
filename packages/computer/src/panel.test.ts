@@ -2,7 +2,7 @@ import { generateKeyPairSync } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 
 import { attendance, openDatabase, printOf, type ApiRequest, type AuditEntry, type ChatEvent, type InboundMessage, type ModuleContext } from "@kos/harness";
-import { ASK, OTHER_WORDS, TRUSTED_AGAIN, type ChatMode, type HadMessage } from "@kos/shared";
+import { ASK, DENIED_PREFIX, OTHER_WORDS, TRUSTED_AGAIN, type ChatMode, type HadMessage } from "@kos/shared";
 
 import { OwnerChrome } from "./chrome.js";
 import { FakeDevice } from "./device.fixture.js";
@@ -715,7 +715,7 @@ describe("the panel's chat as it draws it", () => {
     const events: ChatEvent[] = [
       { kind: "message", role: "you", text: "what is this page", attachments: [{ name: "receipt.png" }] },
       { kind: "reasoning", text: "thinking" },
-      { kind: "tool", name: "chrome.page", summary: "Read the page", args: {}, ms: 840 },
+      { kind: "tool", name: "chrome.page", summary: "Read the page", args: {}, result: "A shop", ms: 840 },
       { kind: "tool", name: "browser.click", summary: "Clicked Buy", args: {}, isError: true },
       { kind: "message", role: "kos", text: "A shop." },
       { kind: "message", role: "system", text: "Approved #4 · chrome.start ran" },
@@ -724,7 +724,7 @@ describe("the panel's chat as it draws it", () => {
     expect(panelLines(events)).toEqual([
       { role: "you", text: "what is this page", files: ["receipt.png"] },
       // How long a timed step took goes with it; an older one says none.
-      { role: "steps", steps: [{ summary: "Read the page", ms: 840 }, { summary: "Clicked Buy", failed: true }] },
+      { role: "steps", steps: [{ summary: "Read the page", ms: 840 }, { summary: "Clicked Buy", end: "failed", failed: true }] },
       { role: "kos", text: "A shop." },
       { role: "note", text: "Approved #4 · chrome.start ran" },
       { role: "note", text: "Cleared" },
@@ -732,11 +732,25 @@ describe("the panel's chat as it draws it", () => {
     expect(panelLines(events, 2)).toHaveLength(2);
   });
 
+  it("says how a step that did not run ended, and never to an app from before the word that it ran", () => {
+    const step = (over: object): ChatEvent => ({ kind: "tool", name: "shell.run", summary: "Run c", args: {}, ...over });
+    const lines = panelLines([step({ result: "x", outcome: "denied" }), step({ result: "x", outcome: "lapsed" }), step({ result: "x", pendingId: "4", outcome: "not run" }), step({ result: "x", isError: true }), step({ result: `${DENIED_PREFIX}as a page says` })]);
+    expect(lines).toEqual([
+      { role: "steps", steps: [{ summary: "Run c", end: "denied", failed: true }, { summary: "Run c", end: "lapsed", failed: true }, { summary: "Run c", end: "not run", failed: true }, { summary: "Run c", end: "failed", failed: true }, { summary: "Run c" }] },
+    ]);
+    // As the apps before `end` read it: `failed`, or it ran.
+    const older = (JSON.parse(JSON.stringify(lines)) as { steps: { failed?: true }[] }[])[0]!.steps.map((s) => (s.failed ? "Failed" : "ran"));
+    expect(older).toEqual(["Failed", "Failed", "Failed", "Failed", "ran"]);
+    // Cut before its answer came; and one only asked for, which its card says.
+    expect(panelLines([step({})])).toEqual([{ role: "steps", steps: [{ summary: "Run c", end: "failed", failed: true }] }]);
+    expect(panelLines([step({ result: "x", pendingId: "4" })])).toEqual([]);
+  });
+
   it("says when each line of words was written, and nothing for one kept before lines kept their time", () => {
     const events: ChatEvent[] = [
       { kind: "message", role: "you", text: "then" },
       { kind: "message", role: "you", text: "now", at: 1_000 },
-      { kind: "tool", name: "chrome.page", summary: "Read the page", args: {} },
+      { kind: "tool", name: "chrome.page", summary: "Read the page", args: {}, result: "A shop" },
       { kind: "message", role: "kos", text: "Done.", at: 2_000 },
       { kind: "message", role: "system", text: "Approved #4", at: 3_000 },
     ];
