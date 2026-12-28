@@ -73,6 +73,8 @@ export interface UndoChoice {
   force?: number[];
   /** Each forced item's `seen`, by id. */
   seen?: Record<string, string>;
+  /** The chat is to go back to before the turn after it: refused whole, before anything is put back, while it cannot. */
+  cut?: true;
 }
 
 /** What an undo did. */

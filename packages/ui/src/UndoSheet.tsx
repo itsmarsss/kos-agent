@@ -136,13 +136,18 @@ export function UndoSheet({
       const force = forced.map((i) => i.id);
       // What the owner saw, so a change made since the sheet opened is not overwritten.
       const seen = Object.fromEntries(forced.flatMap((i) => (i.seen ? [[String(i.id), i.seen]] : [])));
-      const out = chosen.size ? await api.undoTurn({ turn: sheet.turn, skip, force, seen }) : { undone: [], left: [] };
       // The chat goes back only when every change did: words cut from under changes still in place would mislead.
-      const all = changes.every((i) => i.state === "undone" || chosen.has(i.id));
-      const cut = rewind && canCut && all && out.left.length === 0;
-      if (cut) await api.rewind(conversationId, rewindIndex!, { cut: true });
+      const cutting = rewind && canCut && changes.every((i) => i.state === "undone" || chosen.has(i.id));
+      const out = chosen.size ? await api.undoTurn({ turn: sheet.turn, skip, force, seen, ...(cutting ? { cut: true } : {}) }) : { undone: [], left: [] };
+      const cut = cutting && out.left.length === 0;
       const back = `Put back ${out.undone.length} change${out.undone.length === 1 ? "" : "s"}`;
-      if (out.left.length) toast.warning(back, { description: `${out.left.length} left as ${out.left.length === 1 ? "it is" : "they are"}: ${out.left[0]!.why}` });
+      // Refused by now, the changes are back all the same.
+      const kept = cut && (await api.rewind(conversationId, rewindIndex!, { cut: true }).then(() => undefined, (err: unknown) => {
+        if (!chosen.size) throw err;
+        return err instanceof Error ? err.message : String(err);
+      }));
+      if (kept) toast.warning(back, { description: `The chat was not taken back. ${kept}` });
+      else if (out.left.length) toast.warning(back, { description: `${out.left.length} left as ${out.left.length === 1 ? "it is" : "they are"}: ${out.left[0]!.why}` });
       else toast.success(cut ? `${back} and took the chat back to before the turn` : back);
       onDone();
       onClose();

@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
+import { toast } from "@kos/kit";
 import type { UndoItem, UndoSheet as Sheet, UndoTurn } from "@kos/shared";
 
 import { api, type ChatEvent } from "./api.js";
@@ -59,8 +60,22 @@ describe("the undo sheet", () => {
     fireEvent.click(screen.getByRole("checkbox", { name: "Also take the chat back to before this turn" }));
     fireEvent.click(screen.getByRole("button", { name: "Undo 2 changes" }));
     await waitFor(() => expect(done).toHaveBeenCalled());
-    expect(undo).toHaveBeenCalledWith({ turn: "41", skip: [], force: [2], seen: { "2": "abc123" } });
+    expect(undo).toHaveBeenCalledWith({ turn: "41", skip: [], force: [2], seen: { "2": "abc123" }, cut: true });
     expect(rewind).toHaveBeenCalledWith("chat-1", 3, { cut: true });
+  });
+
+  it("says what was put back when the chat could not go back after it", async () => {
+    vi.spyOn(api, "undoSheet").mockResolvedValue(CUTTABLE);
+    vi.spyOn(api, "undoTurn").mockResolvedValue({ undone: [1, 2], left: [] });
+    vi.spyOn(api, "rewind").mockRejectedValue(new Error("This chat is working: stop it or wait, then try again."));
+    const warned = vi.spyOn(toast, "warning");
+    const done = vi.fn();
+    render(<UndoSheet turn="41" conversationId="chat-1" rewindIndex={3} onClose={() => undefined} onDone={done} />);
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Put back anyway: budget_rows #4" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Also take the chat back to before this turn" }));
+    fireEvent.click(screen.getByRole("button", { name: "Undo 2 changes" }));
+    await waitFor(() => expect(done).toHaveBeenCalled());
+    expect(warned).toHaveBeenCalledWith("Put back 2 changes", { description: "The chat was not taken back. This chat is working: stop it or wait, then try again." });
   });
 
   it("leaves a change made since out by the owner's choice, not as one that failed", async () => {
