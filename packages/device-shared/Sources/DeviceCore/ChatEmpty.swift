@@ -9,10 +9,11 @@ public enum ChatEmpty {
     public let asks: Bool
   }
 
-  /// The things to ask, by where the chat is. Each is sent as it reads.
+  /// The things to ask, by where the chat is. Each is sent as it reads, at one press: it only asks, so it changes nothing
+  /// and names nobody.
   public enum Asks {
     public static let mac = ["What am I looking at?", "Summarize this window", "What can you do here?"]
-    public static let iphone = ["What's on today?", "What are you working on?", "Remind me at 5 to call Sam"]
+    public static let iphone = ["What's on today?", "What are you working on?", "Plan my week"]
   }
 
   /// Points at the standard text size. A thing to ask is a capsule of `height` that a press of `tap` finds, `gap` apart;
