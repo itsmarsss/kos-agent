@@ -7,8 +7,8 @@ import type { HeardMark, Words } from "./heardbox.js";
  * sent or cleared: a message from Send until KOS answers for it, and a box
  * with words given back in it. A page that is closed or reloaded has them
  * again. Each is a KOS's: only those of the ones this surface is with stay
- * (`only`). What may hold a secret is never written, nor words being typed
- * that may begin one; and none stay past a week.
+ * (`only`). What may hold a secret is never written, nor a box
+ * that ends as one may begin; and none stay past a week.
  */
 
 /** A message on its way, by its id. */
@@ -79,8 +79,10 @@ export class KeptWords {
   private readonly page = newMessageId();
   /** This page's own, written or not: `kos` once it is known whose. */
   private readonly messages = new Map<string, KeptMessage & { kos?: string }>();
-  private readonly boxes = new Map<string, KeptBox & { kos?: string; typed?: true }>();
+  private readonly boxes = new Map<string, KeptBox & { kos?: string }>();
   private kos: readonly KeptFor[] | undefined;
+  /** Written as the owner leaves. */
+  private readonly over: string;
   private pause: ReturnType<typeof setTimeout> | undefined;
 
   /** `ownerOf`: the KOS a chat's words are for; none while it is not known, and nothing is written of them till it is. */
@@ -91,13 +93,15 @@ export class KeptWords {
     private readonly locks: PageLocks | undefined = globalThis.navigator?.locks as PageLocks | undefined,
     private readonly now: () => number = Date.now,
   ) {
+    this.over = `${key}.over`;
     if (typeof window === "undefined") return;
-    // Taken out by another page, as the owner signed out there or parted with a KOS: this one keeps none of it either.
+    // The owner has left, in another page: this one keeps none of it either.
     window.addEventListener("storage", (e) => {
-      if ((e.key !== this.key && e.key !== null) || e.newValue !== null) return;
+      if (e.key !== this.over || e.newValue === null) return;
       clearTimeout(this.pause);
       this.messages.clear();
       this.boxes.clear();
+      this.write();
     });
     // Closed before the pause in typing.
     window.addEventListener("pagehide", () => {
@@ -138,7 +142,9 @@ export class KeptWords {
   box(chat: string, { words, mark, byHand }: Words, typed = false): void {
     if (this.boxes.get(chat)?.words === words && typed) return;
     clearTimeout(this.pause);
-    if (words.trim()) this.boxes.set(chat, { chat, words, at: this.now(), ...(mark ? { mark } : {}), ...(byHand ? { byHand } : {}), ...(typed ? { typed: true as const } : {}) });
+    // Whose it is now: another KOS may answer here before it is written.
+    const kos = this.ownerOf(chat);
+    if (words.trim()) this.boxes.set(chat, { chat, words, at: this.now(), ...(kos !== undefined ? { kos } : {}), ...(mark ? { mark } : {}), ...(byHand ? { byHand } : {}) });
     else this.boxes.delete(chat);
     if (typed && words.trim() && mayKeep(words)) this.pause = setTimeout(() => this.write(), TYPED_MS);
     else this.write();
@@ -150,6 +156,13 @@ export class KeptWords {
     this.messages.clear();
     this.boxes.clear();
     this.put({ messages: {}, boxes: {} });
+    // Told to the pages that are open: an emptied store alone says only that nothing was left to keep.
+    try {
+      this.store?.setItem(this.over, String(this.now()));
+      this.store?.removeItem(this.over);
+    } catch {
+      // Shut: no other page has it either.
+    }
   }
 
   /** What pages closed since left here: this page's from now on, asked for once. Another that is open keeps its own. */
@@ -211,13 +224,9 @@ export class KeptWords {
     }
     for (const [chat, b] of this.boxes) {
       const kos = (b.kos ??= this.ownerOf(chat));
-      const at = `${this.page}/${chat}`;
-      if (kos === undefined || !this.lasts(b) || !mayKeep(b.words)) continue;
-      const { typed, ...box } = b;
-      // The start of a card or a key, it may be: what was there before it stays till that is known.
-      const was = kept.boxes[at];
-      if (!typed || !mayBeginSecret(b.words)) next.boxes[at] = { ...box, kos, page: this.page };
-      else if (was) next.boxes[at] = was;
+      // One that ends in what may be the start of a card or a key is not there at all, nor as it was before that.
+      if (kos === undefined || !this.lasts(b) || !mayKeep(b.words) || mayBeginSecret(b.words)) continue;
+      next.boxes[`${this.page}/${chat}`] = { ...b, kos, page: this.page };
     }
     return next;
   }
