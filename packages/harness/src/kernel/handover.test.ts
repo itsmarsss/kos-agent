@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { SdkChatOptions, SdkChatResult } from "../chat/sdkchat.js";
+import type { DispatchWait } from "../tools/chats.js";
 import type { ModelMessage } from "../models/types.js";
 
 /** The SDK played by the test, per chat: each chat's turn is answered by the play its system prompt names. */
@@ -23,6 +24,8 @@ const { Kernel } = await import("./kernel.js");
 const { SecretsRegistry } = await import("../secrets/secrets.js");
 const { BEHAVIOUR_KEY } = await import("./behaviour.js");
 const { ANSWER_VIA } = await import("./answers.js");
+const { ASKS_OWNER, HANDED_OVER, STILL_RUNNING, WAITS_ITS_TURN, delegate, handOver } = await import("../tools/chats.js");
+const { turnStop } = await import("./caller.js");
 
 const SECRET = "sk-live-0123456789abcdef0123";
 const ROOT = "orchestrator:owner";
@@ -143,6 +146,174 @@ describe("handing work to another chat", () => {
     expect(answers(kernel.sessions.get(ROOT))[1]).toContain("Removed the old notes.");
     await new Promise((r) => setTimeout(r, 20));
     expect(answers(kernel.sessions.get(ROOT))).toHaveLength(2);
+  });
+
+  /** The same, waited on for a moment. */
+  const quickChild = (o: SdkChatOptions): Promise<string> =>
+    o.tools.execute("chats.create", { title: "Cram Sheet", brief: CHILD, task: "How many cram sheets are there?", quick: true }).then((r) => r.content);
+
+  it("waits for a quick task on the owner's own turn: its reply is the root's to answer with, quoted and scrubbed, and no note lands", async () => {
+    let got = "";
+    const steps: string[] = [];
+    const stop = kernel.progress.subscribe((e) => {
+      if (e.conversationId === ROOT && e.kind.startsWith("tool")) steps.push(e.kind);
+    });
+    // While the chat works, the step that started it is still under way in the owner's chat.
+    let during: string[] = [];
+    sdk.plays.push({ when: CHILD, run: async () => ((during = [...steps]), `Four. The key was ${SECRET}.`) });
+    sdk.plays.push({ when: "root router", run: async (o) => ((got = await quickChild(o)), "You have four.") });
+    expect((await kernel.handleOrchestratorTurn("how many cram sheets?", { owner: true })).reply).toBe("You have four.");
+    expect(JSON.parse(got).reply).toMatch(/Another chat's answer, quoted[\s\S]*Four\./);
+    expect(got).not.toContain(SECRET);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(answers(kernel.sessions.get(ROOT))).toEqual([]);
+    stop();
+    expect(during).toEqual(["tool-start"]);
+    expect(steps).toEqual(["tool-start", "tool-end"]);
+  });
+
+  it("brings a quick task's ask to the owner in the chat they are in, and its answer after", async () => {
+    writeFileSync(join(kernel.workspace.root, "notes.md"), "old");
+    let got = "";
+    sdk.plays.push({ when: CHILD, run: async (o) => (await o.tools.execute("files.rm", { path: "notes.md" }), "Removed the old notes.") });
+    sdk.plays.push({ when: "root router", run: async (o) => ((got = await quickChild(o)), "It waits for your yes.") });
+    await kernel.handleOrchestratorTurn("remove the old notes", { owner: true });
+    expect(JSON.parse(got)).toMatchObject({ note: ASKS_OWNER });
+    await vi.waitFor(() => expect(answers(kernel.sessions.get(ROOT))).toHaveLength(1));
+    const ask = kernel.approvals.pending().find((a) => a.conversationId === child())!;
+    expect(answers(kernel.sessions.get(ROOT))[0]).toContain(`@approval:${ask.id}`);
+    await kernel.approve(ask.id, undefined, { surface: "dashboard" });
+    await vi.waitFor(() => expect(answers(kernel.sessions.get(ROOT))[1]).toContain("Removed the old notes."));
+  });
+
+  it("hands a quick task over when it takes longer, without starting it again", async () => {
+    let release!: (reply: string) => void;
+    const dispatch = vi.fn((_id: string, _text: string, wait?: DispatchWait) => (wait?.started?.(), new Promise<{ reply: string; conversationId: string }>((r) => (release = (reply) => r({ reply, conversationId: "c" })))));
+    const landed: string[] = [];
+    const to = { id: "c", title: "Cram Sheet" };
+    const got = await delegate({ dispatch, ownerWaiting: () => true, handOver: (_to, _text, running) => void running!.then((r) => landed.push(r.reply)) }, to, "count", 10);
+    expect(got).toEqual({ note: STILL_RUNNING });
+    release("Four.");
+    await vi.waitFor(() => expect(landed).toEqual(["Four."]));
+    expect(dispatch).toHaveBeenCalledOnce();
+  });
+
+  it("tells the chat that asked when a quick task fails after the wait, and leaves no rejection unhandled", async () => {
+    const unhandled = vi.fn();
+    process.on("unhandledRejection", unhandled);
+    try {
+      let fail!: (err: Error) => void;
+      const settled: unknown[] = [];
+      const dispatch = (_id: string, _text: string, wait?: DispatchWait): Promise<never> => (wait?.started?.(), new Promise((_r, reject) => (fail = reject)));
+      const got = await delegate({ dispatch, ownerWaiting: () => true, handOver: (to, text, running) => handOver(() => running!, to.id, text, (o) => settled.push(o)) }, { id: "c", title: "Cram Sheet" }, "count", 10);
+      expect(got).toEqual({ note: STILL_RUNNING });
+      fail(new Error("the model is away"));
+      await vi.waitFor(() => expect(settled).toEqual([{ error: "the model is away" }]));
+      await new Promise((r) => setTimeout(r, 20));
+      expect(unhandled).not.toHaveBeenCalled();
+    } finally {
+      process.off("unhandledRejection", unhandled);
+    }
+  });
+
+  it("stops a quick task with the turn that waits on it, and nothing lands after", async () => {
+    let ended = false;
+    sdk.plays.push({ when: CHILD, run: (o) => new Promise((_r, reject) => o.signal!.addEventListener("abort", () => ((ended = true), reject(new Error("stopped"))))) });
+    sdk.plays.push({ when: "root router", run: async (o) => (await quickChild(o), "Stopped.") });
+    const asked = kernel.handleOrchestratorTurn("how many cram sheets?", { owner: true }).catch(() => undefined);
+    await vi.waitFor(() => expect(sdk.prompts.some((p) => p.system.includes(CHILD))).toBe(true));
+    expect(kernel.stop(ROOT)).toBe(true);
+    await vi.waitFor(() => expect(ended).toBe(true));
+    await asked;
+    await vi.waitFor(() => expect(kernel.busyConversations()).toEqual([]));
+    expect(answers(kernel.sessions.get(ROOT))).toEqual([]);
+    expect(JSON.stringify(kernel.sessions.get(ROOT))).not.toContain("After Stop");
+    // The chat is there, and the call's record names it.
+    expect(kernel.audit.recent(5).find((a) => a.tool === "chats.create")!.result).toContain(child());
+  });
+
+  it("never starts a quick task still queued behind other work when the turn that waits is stopped, and says nothing of it, after a restart too", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let ran = 0;
+    sdk.plays.push({ when: CHILD, run: async () => ((ran += 1), await gate, "Sheet built.") });
+    sdk.plays.push({ when: "root router", run: async (o) => (await o.tools.execute("chats.dispatch", { id: child(), message: "how many?", quick: true }), "Never.") });
+    const chat = kernel.conversations.create({ userId: kernel.profile.ownerId, title: "Cram Sheet", brief: CHILD });
+    const busy = kernel.handleMessage("build it", { sessionId: chat.id, owner: true });
+    await vi.waitFor(() => expect(ran).toBe(1));
+    const asked = kernel.handleOrchestratorTurn("how many cram sheets?", { owner: true }).catch(() => undefined);
+    await vi.waitFor(() => expect(kernel.laneDepth(chat.id)).toBe(2));
+    kernel.stop(ROOT);
+    await asked;
+    release();
+    expect((await busy).reply).toBe("Sheet built.");
+    await vi.waitFor(() => expect(kernel.laneDepth(chat.id)).toBe(0));
+    expect(ran).toBe(1);
+    kernel.close();
+    kernel = await boot();
+    kernel.markInterrupted();
+    expect(answers(kernel.sessions.get(ROOT))).toEqual([]);
+    expect(JSON.stringify(kernel.sessions.get(ROOT))).not.toMatch(/Cram Sheet|After Stop/);
+  });
+
+  it("hands a quick task over when the owner says more, and hears them", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let got: { content: string; heard?: unknown } = { content: "" };
+    sdk.plays.push({ when: CHILD, run: async () => (await gate, "Four.") });
+    let turns = 0;
+    sdk.plays.push({ when: "root router", run: async (o) => (++turns === 1 ? ((got = await o.tools.execute("chats.create", { title: "Cram Sheet", brief: CHILD, task: "How many cram sheets are there?", quick: true })), "It is still running.") : "Sure.") });
+    const first = kernel.handleOrchestratorTurn("how many cram sheets?", { owner: true });
+    await vi.waitFor(() => expect(kernel.busyConversations()).toContain(child()));
+    const second = kernel.handleOrchestratorTurn("and add one on pricing", { owner: true });
+    await first;
+    expect(JSON.parse(got.content).note).toBe(`${STILL_RUNNING} The owner said more: if their words came with this, answer those too, then end your turn.`);
+    expect(JSON.stringify(got.heard)).toContain("and add one on pricing");
+    expect(await second).toMatchObject({ steered: true });
+    expect(turns).toBe(1);
+    release();
+    await vi.waitFor(() => expect(answers(kernel.sessions.get(ROOT))[0]).toContain("Four."));
+  });
+
+  it("says that a quick task its chat has not begun waits its turn", async () => {
+    const to = { id: "c", title: "Cram Sheet" };
+    expect(await delegate({ dispatch: () => new Promise(() => undefined), ownerWaiting: () => true, handOver: () => undefined }, to, "count", 10)).toEqual({ note: WAITS_ITS_TURN });
+  });
+
+  it("gives one turn one minute for all its quick tasks", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    try {
+      const landed = vi.fn();
+      const deps = { dispatch: () => new Promise<never>(() => undefined), ownerWaiting: () => true, handOver: landed };
+      const to = { id: "c", title: "Cram Sheet" };
+      await turnStop.run(new AbortController().signal, async () => {
+        const first = delegate(deps, to, "count", 60_000);
+        await vi.advanceTimersByTimeAsync(60_000);
+        await first;
+        expect(await delegate(deps, to, "count again", 60_000)).toEqual({ note: HANDED_OVER });
+      });
+      expect(landed).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("says which chat it made when that chat's quick task fails", async () => {
+    let failed = "";
+    sdk.plays.push({ when: CHILD, run: async () => Promise.reject(new Error("the model is away")) });
+    sdk.plays.push({ when: "root router", run: async (o) => ((failed = await quickChild(o)), "It failed.") });
+    await kernel.handleOrchestratorTurn("how many cram sheets?", { owner: true });
+    expect(failed).toContain(child());
+    expect(failed).toContain("the model is away");
+  });
+
+  it("leaves a quick task running when the turn that handed it over is stopped after the wait", async () => {
+    const stop = new AbortController();
+    let given: AbortSignal | undefined;
+    const dispatch = (_id: string, _text: string, wait?: DispatchWait): Promise<never> => ((given = wait?.stop), new Promise(() => undefined));
+    await turnStop.run(stop.signal, () => delegate({ dispatch, ownerWaiting: () => true, handOver: () => undefined }, { id: "c", title: "Cram Sheet" }, "count", 10));
+    stop.abort();
+    expect(given!.aborted).toBe(false);
   });
 
   it("tells the owner once, for the final answer, when they asked where they will not read it, and never for a handoff", async () => {

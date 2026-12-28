@@ -375,6 +375,8 @@ export interface McpServerInfo {
   token?: { header: string; secret: string; own: boolean };
   /** Its tools by its own names, `about` as the server describes each, which KOS is not told of (off), asks about (risky) or runs unasked (safe); `changed`, a safe one that asks as it is not what was marked; `fresh`, one new since a tool was turned off; `unlisted`, an off one the server does not list now. */
   offers?: { name: string; /** What the tool is, as listed: sent back as it is marked Safe. */ is?: string; about?: string; floor: ToolFloor; changed?: boolean; fresh?: boolean; unlisted?: boolean }[];
+  /** It named more tools than KOS keeps track of, so each it does not know asks. */
+  full?: boolean;
   /** The owner's word on the entry: one KOS did not write waits on an ask before it starts. Absent from an older host. */
   approval?: { state: "approved" | "waiting" | "refused" | "unreadable"; ask?: number };
   /** Set once the server was asked to come up. */
@@ -2187,7 +2189,7 @@ export const api = {
   /** `token` goes to the vault, in Authorization as a bearer's or alone in `header`; a VaultShutError when it cannot. */
   addMcpServer: (input: { name?: string; server?: Record<string, unknown>; json?: string; token?: string; header?: string }) =>
     post<{ added: string[]; status: Record<string, { connected: boolean; tools: string[]; error?: string }> }>("/api/mcp/add", input),
-  changeMcpServer: (input: { name: string; token?: string; header?: string; untrusted?: boolean; allAsk?: boolean; tools?: Record<string, ToolFloor>; saw?: Record<string, string> }) =>
+  changeMcpServer: (input: { name: string; token?: string; header?: string; untrusted?: boolean; allAsk?: boolean; over?: boolean; tools?: Record<string, ToolFloor>; saw?: Record<string, string> }) =>
     post<{ name: string; connected?: boolean; error?: string }>("/api/mcp/change", input),
   removeMcpServer: (name: string, secret = false) => post<{ removed: string }>("/api/mcp/remove", { name, ...(secret ? { secret } : {}) }),
   setMcpServerEnabled: (name: string, enabled: boolean) =>

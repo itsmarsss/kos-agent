@@ -291,7 +291,8 @@ body.side { width: auto; height: 100vh; padding: 0; overflow: hidden; }
 .cal-pane-note p { flex: 1; min-width: 0; margin: 0; overflow-wrap: anywhere; }
 .cal-pane-note .btn { flex: none; }
 .cal-pane-account { gap: 4px; }
-.cal-pane-account .link { position: relative; border-radius: var(--r-xs); }
+/* Over the days under it, which are a layer of their own while they fade in and would take a press on its lower half. */
+.cal-pane-account .link { position: relative; z-index: 1; border-radius: var(--r-xs); }
 .cal-pane-account .link::before { content: ""; position: absolute; inset: 50% -8px auto; height: 44px; transform: translateY(-50%); }
 .cal-pane-day { padding-top: 14px; }
 .cal-pane-day h3 { display: flex; align-items: baseline; gap: 6px; margin: 0 0 4px; color: var(--muted); font-size: var(--text-base); font-weight: 600; }

@@ -532,11 +532,14 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
     if (no) throw new Error(no);
     const signal = input.signal;
     const turns = ended.get(input.conversation) ?? 0;
+    const held = hub.sessionOf(input.conversation)?.id;
     const session = await hub.begin(input);
     if (signal?.aborted || (ended.get(input.conversation) ?? 0) !== turns) {
       hub.end(input.conversation);
       throw new DeviceError("stopped", "the turn that asked was over when the owner allowed it");
     }
+    // The Stop of the turn that opened it ends it, whether or not the chat is told of one (another turn may be live there).
+    if (session.id !== held) signal?.addEventListener("abort", () => hub.sessionOf(input.conversation)?.id === session.id && endHeld(input.conversation), { once: true });
     return session;
   };
 
@@ -1579,7 +1582,11 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
     denied.set(chat, STOPPED_TEXT);
     refusedThisTurn.add(chat);
     hub.withdraw(chat, true);
-    if (!hub.sessionOf(chat)) return;
+    if (hub.sessionOf(chat)) endHeld(chat);
+  };
+
+  /** The chat's session ended by the owner's Stop. */
+  const endHeld = (chat: string): void => {
     passing.delete(chat);
     settling.delete(chat);
     gone(chat);

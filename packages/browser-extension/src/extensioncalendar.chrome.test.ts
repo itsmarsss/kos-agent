@@ -129,8 +129,11 @@ describe.skipIf(!READY)("the calendar in the side panel", () => {
     await sees(panel, "document.querySelector('.cal-pane-account')?.innerText.replace(/\\s+/g, ' ') === 'School · Sign in again'");
     expect(await text(panel, ".cal-pane-day")).toContain("Design review");
     await shoot(panel, "calendar-signin");
-    // Pressed at the edge of its 44 px: the paired KOS's own accounts, and nothing the feed says of where.
+    // Pressed at the edge of its 44 px, once the pane has slid in: the paired KOS's own accounts, and nothing the feed says of where.
+    await sees(panel, "document.querySelector('.cal-pane').getBoundingClientRect().left === 0");
     const at = (await devtools.evaluate(panel, "(() => { const r = document.querySelector('.cal-pane-account .link').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 + 20 }; })()")) as { x: number; y: number };
+    // The days under it take no press of its, held here part way through their fade.
+    expect(await devtools.evaluate(panel, `(() => { const days = document.querySelector(".cal-pane-day").parentElement; days.getAnimations().forEach((a) => a.cancel()); days.style.opacity = "0.5"; return document.elementFromPoint(${at.x}, ${at.y}).className; })()`)).toBe("link");
     const tabs = async (): Promise<string[]> => ((await devtools.evaluate(popup, "chrome.tabs.query({}).then((ts) => ts.map((t) => t.pendingUrl || t.url))")) as string[]).sort();
     const before = await tabs();
     for (const type of ["mousePressed", "mouseReleased"]) await devtools.send("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount: 1 }, panel);

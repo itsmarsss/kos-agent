@@ -77,7 +77,12 @@ export interface ToolExecution {
   heard?: HeardWords;
   /** How long the tool itself ran, ms, set only by a guard asked to time tools (KOS_STEP_TIMES): the rest of the call was the gate before it and the keeping after. */
   ranMs?: number;
+  /** The turn's Stop ended what the call waited on, too: nothing is left to tell of it. */
+  stopped?: true;
 }
+
+/** Thrown by a tool whose work the turn's Stop ended with it. */
+export class StoppedWithTurn extends Error {}
 
 
 /**
@@ -287,7 +292,7 @@ export class ToolRegistry {
       return { content: out.text, isError: false, ...(out.images?.length ? { images: out.images } : {}), ...(out.endUnseen ? { endUnseen: true } : {}), ...(out.page ? { page: out.page } : {}) };
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      return { content: `tool error: ${message}`, isError: true };
+      return { content: `tool error: ${message}`, isError: true, ...(err instanceof StoppedWithTurn ? { stopped: true as const } : {}) };
     }
   }
 }
