@@ -18,9 +18,9 @@ const uiRan = [job("plan"), job("static"), ...shards("unit"), ...shards("chrome"
 const without = (name) => uiRan.filter((ran) => ran.name !== name);
 
 /** A push to main merging head `pr` on `m1`, whose tree `t` passed on the pull request in run 9. */
-function world({ changed = ["packages/ui/src/App.tsx"], main = [green("m1")], run = {}, tree = "t", jobs = [...uiRan, checked()], total = jobs.length, parents = ["m1", "pr"], broken, full = [], mainJobs = [] } = {}) {
+function world({ changed = ["packages/ui/src/App.tsx"], main = [green("m1")], run = {}, tree = "t", jobs = [...uiRan, checked()], total = jobs.length, parents = ["m1", "pr"], broken, full = [], mainJobs = [], branched = () => ["m1", "m0"] } = {}) {
   const since = [];
-  const git = { tree, parents, history: ["m1", "m0"], changedSince: (sha) => (since.push(sha), changed) };
+  const git = { tree, parents, history: ["m1", "m0"], branched, changedSince: (sha) => (since.push(sha), changed) };
   const api = async (path) => {
     if (broken && path.includes(broken)) throw new Error("503");
     const event = /ci\.yml\/runs\?branch=main&event=(\w+)&status=completed&per_page=1$/.exec(path)?.[1];
@@ -32,7 +32,7 @@ function world({ changed = ["packages/ui/src/App.tsx"], main = [green("m1")], ru
     throw new Error(`asked for ${path}`);
   };
   const ask = (event, ref) => plan({ event, ref, repo: REPO }, git, api);
-  return { since, ask, push: () => ask("push", "refs/heads/main"), pull: () => ask("pull_request", "refs/pull/1/merge") };
+  return { since, ask, push: () => ask("push", "refs/heads/main"), pull: () => ask("pull_request", "refs/pull/1/merge"), hand: (ref = "refs/heads/x") => ask("workflow_dispatch", ref) };
 }
 
 describe("the plan of a pull request", () => {
@@ -62,8 +62,32 @@ describe("the plan of a pull request", () => {
     expect((await world(over).pull()).jobs).toEqual(JOBS);
   });
 
-  it("is every job at night, by hand, and on a push elsewhere", async () => {
-    for (const [event, ref] of [["schedule", "refs/heads/main"], ["workflow_dispatch", "refs/heads/main"], ["push", "refs/heads/x"]]) expect((await world().ask(event, ref)).jobs).toEqual(JOBS);
+  it("is every job at night, by hand on main or a tag, and on a push elsewhere", async () => {
+    for (const [event, ref] of [["schedule", "refs/heads/main"], ["workflow_dispatch", "refs/heads/main"], ["workflow_dispatch", "refs/tags/x"], ["push", "refs/heads/x"]]) expect((await world().ask(event, ref)).jobs).toEqual(JOBS);
+  });
+});
+
+describe("the plan of a branch run by hand", () => {
+  it("is the jobs its changes can matter to, as a pull request's", async () => {
+    expect((await world().hand()).jobs).toEqual(UI);
+    expect((await world({ changed: ["docs/words.md"] }).hand()).jobs).toEqual([]);
+  });
+
+  it("counts the changes from where it left main, not from its own commits", async () => {
+    const w = world({ main: [green("m1"), green("left")], branched: () => ["merged", "left"] });
+    await w.hand();
+    expect(w.since).toEqual(["left"]);
+  });
+
+  it.each([
+    ["the pipeline changed", { changed: ["docs/words.md", PATH] }],
+    ["no commit where it left main passed", { branched: () => ["elsewhere"] }],
+    ["only a branch's own run by hand passed there", { main: [green("m1", { event: "workflow_dispatch", head_branch: "x" })] }],
+    ["it never left main", { branched: () => { throw new Error("no merge base"); } }],
+    ["the newest full run of main failed", { full: [green("m1", { event: "schedule", conclusion: "failure", created_at: "2026-12-20T06:17:00Z" })] }],
+    ["GitHub does not answer", { broken: "/runs" }],
+  ])("is every job when %s", async (_, over) => {
+    expect((await world(over).hand()).jobs).toEqual(JOBS);
   });
 });
 

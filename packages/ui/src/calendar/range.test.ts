@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { instantOf, wallOf } from "@kos/shared/calendar";
 
 import { placeHref, rangeOf, readPlace, shortTitleOf, stepAnchor, titleOf } from "./range.js";
-import { instantOf, wallOf } from "./time.js";
 
 describe("the range a view shows", () => {
   it("is the day, the week from Monday, whole weeks around the month, or the list's 30 days", () => {

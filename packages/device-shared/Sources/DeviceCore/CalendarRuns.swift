@@ -2,7 +2,7 @@ import Foundation
 
 /// How schedules' runs are drawn, so a job that runs every hour does not bury
 /// the calendar (docs/calendar.md, Drawing runs); the dashboard's rule too
-/// (ui/src/calendar/runs.ts). KOS sends a busy day of one schedule as one
+/// (shared/src/calendar/runs.ts). KOS sends a busy day of one schedule as one
 /// all-day item with its runs counted (`tally`); this says it in words and
 /// leaves quiet runs out: a past run that went well (`ok`, `skipped`). One
 /// that failed, partly failed, was cut off or is running is always shown, as

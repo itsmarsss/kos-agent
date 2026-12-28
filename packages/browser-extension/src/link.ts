@@ -12,12 +12,14 @@ import { whoAnswers } from "./whoanswers.js";
  * KOS's calls answered and the extension's events told. Kept up on its own:
  * a dropped connection is dialled again, later each time. A line KOS turned
  * away is said with KOS's own reason: "unpaired" when KOS does not take this
- * Chrome's pairing (an id it does not know, a key it did not pair), else
- * "refused". "not-there" is an address where something answers that is not
- * KOS. "error" is a line this Chrome could not open on its side.
+ * Chrome's pairing (an id it does not know, a key it did not pair), "version"
+ * when it speaks another protocol, "replaced" when another copy of this
+ * pairing took the line. "not-kos" is a host that could not prove it is the
+ * KOS paired with, "not-there" an address where something answers that is not
+ * KOS, and "error" a line this Chrome could not open on its side.
  */
 
-export type LinkState = "connecting" | "online" | "offline" | "not-there" | "unpaired" | "refused" | "error";
+export type LinkState = "connecting" | "online" | "offline" | "not-there" | "unpaired" | "not-kos" | "replaced" | "version" | "error";
 
 /** Who allows a session: the owner here, or that KOS's approval queue. */
 export type Consent = "device" | "kos";
@@ -55,6 +57,8 @@ export interface LinkOptions {
   hello: () => Hello;
   onCall: (method: string, params: Record<string, unknown>) => Promise<Record<string, unknown>>;
   onState: (state: LinkState, detail?: string) => void;
+  /** Asked as the hello is about to go, after which KOS puts the device's other line out: no, and nothing is said. */
+  mayGreet?: () => boolean;
   /** KOS's face, decided there, as it is now and whenever the owner changes it. */
   onFace: (face: FaceDrawing) => void;
   /** The dashboard's theme, as it is now and whenever the owner changes it. */
@@ -74,7 +78,10 @@ const PING_MS = 20_000;
 /** A line KOS has said nothing on for this long is gone, though its socket says open: a laptop slept, or the Wi-Fi changed. */
 const SILENT_MS = 2 * PING_MS + 5_000;
 const RETRY_MAX_MS = 30_000;
-/** KOS's close codes: a bad device or signature, a newer connection of the same device, another protocol version. */
+/** How long the hello of a line given up on may still take to reach KOS. */
+const LATE_HELLO_MS = 30_000;
+/** KOS's close codes: a hello it cannot read, a bad device or signature, a newer connection of the same device, another protocol version. */
+const MALFORMED = 4001;
 const UNAUTHORIZED = 4003;
 const REPLACED = 4009;
 const VERSION = 4010;
@@ -104,6 +111,8 @@ export class Link {
   /** When KOS last said anything on the line: its pong to each ping, if nothing else. */
   private heard = 0;
   private retry = 0;
+  /** Until when a line put out by another of this device's is dialled once more (`backOn`). */
+  private onceMore = 0;
   private ping: ReturnType<typeof setInterval> | undefined;
   private redial: ReturnType<typeof setTimeout> | undefined;
   /** Frames are read in the order they came: a welcome still being verified holds the face and theme sent after it. Calls are only started in order. */
@@ -133,6 +142,12 @@ export class Link {
     this.start();
   }
 
+  /** Afresh, after a line at another address reached KOS; once more by itself should that one's hello get there after this one's, and no further: with another copy in earnest the two would put each other out in turn. */
+  backOn(): void {
+    this.afresh();
+    this.onceMore = Date.now() + LATE_HELLO_MS;
+  }
+
   /** Dial now, unless a line is up or being dialled: a wait for the next try is cut short. */
   start(): void {
     this.stopped = false;
@@ -145,6 +160,9 @@ export class Link {
 
   stop(): void {
     this.stopped = true;
+    this.welcomed = false;
+    this.onceMore = 0;
+    clearInterval(this.ping);
     clearTimeout(this.redial);
     this.redial = undefined;
     this.ws?.close(1000, "stopped");
@@ -200,6 +218,8 @@ export class Link {
     if (this.ws !== ws) return;
     this.ws = null;
     const proved = this.welcomed;
+    // Turned away before the welcome, it was never in another line's place.
+    if (!proved && [MALFORMED, UNAUTHORIZED, VERSION].includes(event.code)) this.greeted = false;
     this.welcomed = false;
     clearInterval(this.ping);
     // Turned away for good: only pairing again, or another version, puts these right, so they are not dialled again at once.
@@ -207,9 +227,11 @@ export class Link {
       if (proved) this.options.onRemoved?.();
       return this.options.onState("unpaired", said(event.reason, "KOS does not take this Chrome's pairing any more. Pair again."));
     }
-    if (event.code === VERSION) return this.options.onState("refused", said(event.reason, "KOS speaks another version of the protocol. Update this extension."));
+    if (event.code === VERSION) return this.options.onState("version", said(event.reason, "KOS speaks another version of the protocol. Update this extension."));
     // Another copy of this pairing in its place: dialling again would only put that one out in turn.
-    if (event.code === REPLACED) return this.options.onState("refused", "Another copy of this extension connected to KOS in its place.");
+    const again = Date.now() < this.onceMore;
+    if (event.code === REPLACED) this.onceMore = 0;
+    if (event.code === REPLACED && !again) return this.options.onState("replaced", "Another copy of this extension connected to KOS in its place.");
     // Any other close, KOS's own reason said, is dialled again, later each time.
     if (!this.spoke) void this.look();
     if (!this.elsewhere) this.options.onState("offline", event.code >= 4000 && event.reason ? `${said(event.reason, "")} Trying again.` : undefined);
@@ -247,7 +269,8 @@ export class Link {
 
   private async receive(ws: WebSocket, text: string): Promise<void> {
     const frame = readFrame(text);
-    if (!frame) return;
+    // The line may have been stopped, or dialled anew, while the frames before this one were read; the same after each wait here.
+    if (!frame || this.ws !== ws) return;
     this.heard = Date.now();
     this.spoke = true;
     this.elsewhere = false;
@@ -256,19 +279,24 @@ export class Link {
       if (frame.protocol !== PROTOCOL) return ws.close(1002, "protocol");
       this.ours = nonce();
       const signature = await sign(this.options.keys, deviceProof(frame.nonce, this.options.device));
+      if (this.ws !== ws || this.options.mayGreet?.() === false) return;
       this.greeted = true;
       this.send({ t: "hello", protocol: PROTOCOL, device: this.options.device, nonce: this.ours, signature, ...this.options.hello() });
       return;
     }
     if (frame.t === "welcome") {
+      // Proved once: a second says nothing new.
+      if (this.welcomed) return;
       // A host that cannot sign our nonce with the key it gave at pairing is not KOS, whatever its address.
-      if (!(await verify(this.options.hostKey, hostProof(this.ours, this.options.device), frame.signature))) {
+      const ours = await verify(this.options.hostKey, hostProof(this.ours, this.options.device), frame.signature);
+      if (this.ws !== ws) return;
+      if (!ours) {
         this.stopped = true;
         this.impostor = true;
         // Let go of before it closes, so its close is not said over this as a line that is only offline.
         this.ws = null;
         ws.close(1008, "not KOS");
-        return this.options.onState("refused", "The KOS at that address could not prove it is the one this extension paired with.");
+        return this.options.onState("not-kos", "The KOS at that address could not prove it is the one this extension paired with.");
       }
       this.welcomed = true;
       this.retry = 0;

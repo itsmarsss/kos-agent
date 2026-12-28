@@ -1,5 +1,6 @@
-import type { CalendarItem, LocalEvent, LocalEventFields } from "../api.js";
-import { addDays, DAY_MINUTES, daysBetween, instantOf, wallOf, wallText, type Day } from "./time.js";
+import { addDays, DAY_MINUTES, daysBetween, instantOf, wallOf, wallText, type CalendarItem, type Day } from "@kos/shared/calendar";
+
+import type { LocalEvent, LocalEventFields } from "../api.js";
 
 /**
  * When a KOS event is, as the form and a drag hold it, and the fields a

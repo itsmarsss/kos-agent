@@ -1,9 +1,9 @@
 import type { ReactElement } from "react";
 import { SheetFoot } from "@kos/kit";
+import { dayWords, type CalendarItem } from "@kos/shared/calendar";
 
-import type { CalendarItem, CalendarScope } from "../api.js";
+import type { CalendarScope } from "../api.js";
 import { Modal } from "../Modal.js";
-import { dayWords } from "./time.js";
 
 /** What is being done to a repeating event, so the dialog says it in its words. */
 export type ScopeAct = "change" | "delete";

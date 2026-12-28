@@ -39,6 +39,8 @@ final class FakeLine: Line {
   var reached: Bool { if case .connected = status { true } else { false } }
   func hold(_ pairing: Pairing) { held += 1 }
   func redialNow() { redialled += 1 }
+  var mayGreet: (() -> Bool)?
+  func backOn() { redialNow() }
   /// Frames held on their way, as a slow line holds them: each told gone only at `release`.
   var holding = false
   private var waiting: [@MainActor () -> Void] = []

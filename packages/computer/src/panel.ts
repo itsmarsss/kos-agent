@@ -19,7 +19,7 @@ import {
 import { ASK, askView, parseChatMode, pickLabel, runningTail, stepMechanics, summarizeAction, TRUSTED_AGAIN, usesSecret, type ChatMode, type EngineChoice, type ModelPick, type TaintSource } from "@kos/shared";
 
 import { ArtifactReader, type PanelArtifacts } from "./artifacts.js";
-import { DashboardRelay, type PanelDashboard } from "./dashboard.js";
+import { DashboardRelay, type PanelDashboard, type RelayScope } from "./dashboard.js";
 import { loggable, type DeviceHub, type DeviceKind } from "./hub.js";
 import { AttachmentInbox, attachmentBudget } from "./inbox.js";
 import type { DeviceEvent, PanelMessage, PanelMethod } from "./protocol.js";
@@ -44,6 +44,9 @@ import { VoiceDesk, type PanelVoice, type VoiceMethod } from "./voice.js";
  * cloud browser, which runs unwatched on a server and is only a session
  * target, so none of its chat, approvals or dashboard reach this panel.
  */
+
+/** What of the dashboard each kind of device may ask of it, KOS's cloud browser never: it is on no panel. */
+const PAGES: Record<DeviceKind, RelayScope> = { phone: "phone", computer: "calendar", browser: "calendar.read" };
 
 /** Where a panel is drawn: its surface, the devices it is on, its chat's name before it has one, and where the owner was. */
 export interface PanelPlace {
@@ -138,7 +141,7 @@ export interface PanelDeps {
   glance?(): Glance;
   /** The owner's artifacts, for a device that reads them (KOS for iPhone); none, and its asks go unanswered. */
   artifacts?: PanelArtifacts;
-  /** The dashboard's own handler: a phone's pages ask the routes it may (KOS for iPhone), a Mac's calendar the calendar's alone (KOS for Mac); none, and its asks go unanswered. */
+  /** The dashboard's own handler: a phone's pages ask the routes it may (KOS for iPhone), a Mac's calendar the calendar's alone (KOS for Mac), a Chrome's its feed to read (KOS for Chrome); none, and its asks go unanswered. */
   dashboard?: PanelDashboard;
   /** Speech to text for a device that sends recordings (KOS for Chrome); none, and its asks are answered as off. */
   voice?: PanelVoice;
@@ -256,7 +259,7 @@ export class DevicePanel implements ChannelAdapter {
   private readonly reader: ArtifactReader | undefined;
   /** Each device's artifact on its way, and the one it asked for since, which replaces any asked before it. */
   private readonly opening = new Map<string, Record<string, unknown> | undefined>();
-  /** The dashboard's routes a device asks: a phone's pages, or KOS for Mac's calendar; none for any other panel. */
+  /** The dashboard's routes a device asks: a phone's pages, KOS for Mac's calendar, or KOS for Chrome's, which only reads it. */
   private readonly relay: DashboardRelay | undefined;
   /** The owner's speech from a device that records it (voice.ts). */
   private readonly voice: VoiceDesk;
@@ -268,17 +271,15 @@ export class DevicePanel implements ChannelAdapter {
     this.name = place.name;
     this.reader = deps.artifacts ? new ArtifactReader(deps.artifacts) : undefined;
     this.voice = new VoiceDesk(deps.voice, (line) => (this.deps.log ?? ((l: string) => console.error(l)))(`${this.name}: ${line}`));
-    const scope = place.kind === "phone" ? "phone" : place.kind === "computer" ? "calendar" : undefined;
-    this.relay =
-      deps.dashboard && scope
-        ? new DashboardRelay({
-            ask: deps.dashboard,
-            scope,
-            // As chat.decide decides, the phone as its decider.
-            decide: (decision) => (this.decisions ? Promise.resolve(this.decisions(decision)) : undefined),
-            ...(deps.audit ? { audit: deps.audit } : {}),
-          })
-        : undefined;
+    this.relay = deps.dashboard
+      ? new DashboardRelay({
+          ask: deps.dashboard,
+          scope: PAGES[place.kind],
+          // As chat.decide decides, the phone as its decider.
+          decide: (decision) => (this.decisions ? Promise.resolve(this.decisions(decision)) : undefined),
+          ...(deps.audit ? { audit: deps.audit } : {}),
+        })
+      : undefined;
   }
 
   /** The hub while computer use is on; with none, the panel hears nothing and says nothing. */
@@ -564,6 +565,8 @@ export class DevicePanel implements ChannelAdapter {
       const running: Running = { conversation: id, narrator: new TurnNarrator(), since: event.at ?? Date.now(), frames: [], ...(said ? { said } : {}), ...(speaker ? { speaker } : {}) };
       this.runs.set(id, running);
       if (!there.length) return;
+      // The first chat, made for these words: shown as its turn starts, so what the turn asks for is asked where they were said.
+      for (const d of there) if (this.screens.get(d) === null) void this.show(d);
       // Working from the start: the owner's words taken, or, for a turn on none, its story so far, which is nothing yet.
       if (said) void this.everyOf(there, "chat.status", this.statusOf(id, { said, taken: true, command: false, since: running.since }), speaker);
       else this.narrate(running, true);

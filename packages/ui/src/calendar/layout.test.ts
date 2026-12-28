@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { itemsByDay, type Dated } from "@kos/shared/calendar";
 
-import { allDayLane, itemsByDay, layoutColumns, timedPieces, type Dated, type Piece } from "./layout.js";
+import { allDayLane, layoutColumns, timedPieces, type Piece } from "./layout.js";
 
 const ZONE = "America/Toronto";
 /** An instant from a wall time in Toronto in December (UTC-5). */

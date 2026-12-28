@@ -44,6 +44,11 @@ work, but the words go alone: not the page in front, nor what is selected on
 it. The badge says **II**. End pause is
 in the popup and over the side panel's box, and nothing starts by it.
 
+**Calendar**, in the side panel's head: a week and what is on from the day
+picked, as [KOS's calendar](calendar.md) has it. It is read only; the arrow
+opens it in the dashboard, where it is changed. It is kept in the open panel
+and nowhere else in Chrome.
+
 To give KOS a tab you are on, click the KOS icon there and press Give this
 tab to KOS. The extension needs no access to your sites to work in a tab: it
 asks Chrome for the debugger, tabs, tab groups, the side panel and its own
@@ -57,6 +62,11 @@ is open, no side panel turn runs and no session is held or asked for, once
 per build: a reload takes an open panel down under the owner. Settings,
 Devices shows its build and where it stands, with Update now. The rules are
 in [computer.md](computer.md#builds-and-updates).
+
+**Rolled back**, an older build reads what it knows of the same storage. One
+from before the pause does not know it, so KOS may start in that Chrome
+again: Disconnect it first. Settings it does not know go by its own ways, and
+are forgotten once you change one there.
 
 Between a rebuild and that reload the pages Chrome opens are the new build's
 and the worker is the old one's. Each page (popup, side panel, consent window)
@@ -102,8 +112,8 @@ line you can open, and an approval the chat asks for is decided in place.
   the tab's site without asking each ordinary step (running script in a
   page and the other strict tools still ask); Always keeps the site, one
   origin, as a standing grant in this Chrome, so the next session on it
-  starts without the ask. The popup lists them under Always allowed, each
-  with Remove, and Remove all; removing one ends a session that started on
+  starts without the ask. Settings list them under Always allowed, each
+  with its cross, and Remove all; removing one ends a session that started on
   it. A grant belongs to the KOS it was given to (the list says whose when
   there are several) and goes when that KOS is unpaired. After your Stop,
   that KOS's next start asks once even on a granted site, unless you have
@@ -174,9 +184,18 @@ The popup is laid out as the KOS for Mac window is, with KOS's face moving as
 it does on the dashboard (the same code, `@kos/shared/blobmotion`):
 
 - **Several KOS.** Add a KOS pairs another, say one at work beside one at
-  home. Each folds to a line and opens to its own Ask before each session,
-  Connect or Disconnect, its dashboard and Unpair; pairing one already here
-  again replaces it. Chrome has one owner at the keyboard, so one session
+  home. Each is a line: its address, who decides its sessions ("Asks first",
+  "Its approvals decide"), where it stands, and a menu: Ask before each
+  session, Dashboard, Change address, Connect or Disconnect, Unpair.
+  Disconnect and Unpair end that KOS's session first and take its ask down,
+  and it is told so. Turning
+  the ask off and unpairing are asked once more in the card. One that is not
+  connected says why under the line, with the one button that puts it right:
+  Try now (no answer; or "Elsewhere", another copy of this extension took the
+  line), Change address ("Wrong address"), Pair again ("Not paired"; or "Not
+  KOS", a host that could not prove it is the one paired with), Connect, and
+  none for "Update", which takes a newer extension. While none is connected
+  no tab can be given. Pairing one already here again replaces it. Chrome has one owner at the keyboard, so one session
   runs at a time: another KOS that asks meanwhile hears `busy`, and only the
   KOS whose session it is can act in it, hears its events, or ends it by
   going away.
@@ -184,13 +203,19 @@ it does on the dashboard (the same code, `@kos/shared/blobmotion`):
   of, each with its subdomains; password managers' web vaults are there from
   the start. A tab on one is listed only as hidden, and its events are not
   passed on.
-- **Settings**, behind the gear: the longest session, how long the ask waits,
-  the idle limit, whether scrolling a KOS tab pauses KOS, the theme, whether
-  each KOS connects when Chrome opens, the time left on the KOS icon,
-  whether KOS's full bar shows on the page, and Copy log. The log
+- **Settings**, behind the gear, in KOS for Mac's order: the longest session,
+  how long the ask waits, the idle limit; the sites always allowed; what
+  pauses KOS and the pace of its pointer; the shortcuts; voice; the theme;
+  whether each KOS connects when Chrome opens, sounds, the time left on the
+  KOS icon; Copy log; and, only here, KOS's full bar on the page. The log
   is kept for the browser session, and its newest lines (about 40,000
   characters) in local storage too, so a reload of the extension or of
   Chrome keeps them.
+- **Sounds**, off until you turn them on: a bell as KOS asks, a tick as a
+  session starts without asking, a lower note as one ends. Chrome gives a
+  worker no sound, so they are played in a page kept out of sight for it
+  (`sound.html`, Chrome's `offscreen` permission, which shows you no warning
+  and turns nothing off as an older build is updated).
 - **The theme.** Same as dashboard (the default), Light, Dark or System,
   kept in this Chrome (`chrome.storage.local`). Same as dashboard draws as
   the dashboard looks: the palette a KOS sent (`drawn` in `{ "t": "theme" }`,
@@ -220,7 +245,8 @@ While KOS works in your Chrome:
   working;
 - KOS's own cursor is KOS for Mac's, drawn and moved the same: the arrow
   in KOS's blue with its halo and KOS tag, gliding along the Mac's shallow
-  arc, in the Mac's quick time (45 to 135 ms by distance). It is on the page
+  arc, in the Mac's quick time (45 to 135 ms by distance), or its full one
+  with KOS's pointer set to Show each move. It is on the page
   from the session's start, in the middle until KOS points somewhere. It
   gets to each point before KOS acts there (a click, the field it types in,
   a hover, a drag), and ripples as it presses; it rests on what KOS scrolls
@@ -245,9 +271,11 @@ While KOS works in your Chrome:
   its frames, one from another site (a payment or sign-in frame) included,
   but not a challenge's (Turnstile, reCAPTCHA, hCaptcha and the like, which
   look for a debugger), while KOS's own clicks in a frame stay KOS's
-  (scrolling does not, unless
-  you set it to in Settings, nor does anything in the 3 seconds after you
-  press Allow or Hand back): KOS waits up to five minutes
+  (moving the pointer or scrolling does not, unless you say so in Settings:
+  **A real move** is 40 px of the pointer within half a second, **Any move**
+  (called "Clicks, keys, scrolling" before) 6 px or a scroll, as on the Mac, and the page's moves are listened to only
+  then; nor does anything in the 3 seconds after you press Allow or Hand
+  back): KOS waits up to five minutes
   for you to press **Hand back**, and the idle limit does not run meanwhile;
 - acting on a page asks you, trusted per site apart from KOS's own Chrome
   (a site trusted there is asked about again here, where you are signed in);
@@ -350,9 +378,11 @@ you have not touched since; one you have keeps it, and the panel says "KOS
 took that after all." The rules are KOS for Mac's
 (`heardbox.ts` in the kit, Voice.swift).
 
-Two shortcuts, yours to change at `chrome://extensions/shortcuts` (Settings,
-Voice shows them): **Open the side panel** (suggested Alt+Shift+K) and
-**Talk to KOS** (suggested Alt+Shift+Space), which opens the panel if it is
+Three shortcuts, yours to change at `chrome://extensions/shortcuts` (each
+shown in Settings, Shortcuts): **Chat with KOS** (suggested Alt+Shift+K),
+which opens the side panel; **Stop KOS** (none suggested), which ends the
+session or takes the ask down as Stop in the popup does; and **Talk to KOS**
+(suggested Alt+Shift+Space), which opens the panel if it is
 closed and presses the microphone. Chrome tells an extension when a
 shortcut goes down and never when it comes up, so the shortcut is press and
 press, not hold; holding is the button's. Pressed on a tab KOS works in, the
@@ -617,7 +647,9 @@ A batch is refused as a whole, with nothing after sent, when at any
 command in it the owner has taken the tab over (`paused`), the session has
 ended (`no_session`) or the tab was taken back (`tab`); a command that goes
 to a hidden site, or comes after a navigation to one, is refused on its own
-(`hidden_site`). `Page.navigate` answers once its page is in, so what comes
+(`hidden_site`). Input a page has not taken within 10 s, stuck or not drawn,
+is answered with `cdp`: it was sent once and may still land, so KOS looks
+before doing it again; a button or key it put down is let go of. `Page.navigate` answers once its page is in, so what comes
 next is checked against where the tab went.
 
 `Page.captureScreenshot` takes one parameter of the extension's own,

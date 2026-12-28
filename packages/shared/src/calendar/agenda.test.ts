@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { CalendarItem } from "../api.js";
+import type { CalendarItem } from "./item.js";
 import { agendaEntries, RUNS_SHOWN } from "./agenda.js";
 
 const at = (wall: string): string => new Date(Date.parse(`${wall}:00-05:00`)).toISOString();
