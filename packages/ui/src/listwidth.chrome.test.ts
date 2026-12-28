@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { CHROME, underWay } from "./chromepage.js";
-import { type Box, GUTTER, ROOM, SHOTS, boxes, during, nameOf, near, open, page, press, rowTop, shoot, still } from "./listwidthrig.js";
+import { type Box, GUTTER, ROOM, SHOTS, boxes, during, nameOf, near, open, page, press, rowTop, shoot, still } from "./listwidth.fixture.js";
 
 /**
  * How wide a list page is, in a real Chrome: the dashboard as main.tsx draws

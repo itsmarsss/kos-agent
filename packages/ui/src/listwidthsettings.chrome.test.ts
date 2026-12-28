@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { CHROME } from "./chromepage.js";
-import { type Box, GUTTER, ROOM, SHOTS, near, page, shoot, still } from "./listwidthrig.js";
+import { type Box, GUTTER, ROOM, SHOTS, near, page, shoot, still } from "./listwidth.fixture.js";
 
 /**
  * How wide Settings is, in a real Chrome (listwidth.chrome.test.ts): every

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { CHROME, underWay } from "./chromepage.js";
-import { type Box, DESK, PHONE, SAFE, WIDE, box, frame, open, page, touch } from "./shellrig.js";
+import { type Box, DESK, PHONE, SAFE, WIDE, box, frame, open, page, touch } from "./shell.fixture.js";
 
 /**
  * Where the dashboard's own frame puts things, read from the page in a real

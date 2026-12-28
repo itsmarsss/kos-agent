@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { CHROME, pause } from "./chromepage.js";
-import { PHONE, SAFE, box, frame, open, page, touch } from "./shellrig.js";
+import { PHONE, SAFE, box, frame, open, page, touch } from "./shell.fixture.js";
 
 /**
  * A finger's swipes on the dashboard's frame, in a real Chrome

@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { CHROME, pause } from "./chromepage.js";
-import { FIELD, MAIN, focused, hears, key, main, named, open, page, press, text, types, until } from "./messageboxrig.js";
+import { FIELD, MAIN, focused, hears, key, main, named, open, page, press, text, types, until } from "./messagebox.fixture.js";
 
 /**
  * The message box's voice where the owner uses it, in a real Chrome

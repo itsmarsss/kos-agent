@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { CHROME, pause, underWay } from "./chromepage.js";
-import { CHIP, FIELD, MAIN, SHELL, focused, key, main, named, open, page, press, text, types, until } from "./messageboxrig.js";
+import { CHIP, FIELD, MAIN, SHELL, focused, key, main, named, open, page, press, text, types, until } from "./messagebox.fixture.js";
 
 /**
  * The message box where the owner uses it: the dashboard's own page in a

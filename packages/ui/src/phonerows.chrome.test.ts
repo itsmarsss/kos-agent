@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { CHROME, pause } from "./chromepage.js";
-import { go, page, startPhone } from "./phonerig.js";
+import { go, page, startPhone } from "./phone.fixture.js";
 
 /**
  * What a phone's lists and settings say and how their rows are set, in a

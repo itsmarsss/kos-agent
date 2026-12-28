@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { CHROME } from "./chromepage.js";
-import { go, page, startPhone } from "./phonerig.js";
+import { go, page, startPhone } from "./phone.fixture.js";
 
 /**
  * The dashboard under a finger on a 390 px phone, in a real Chrome, page by
