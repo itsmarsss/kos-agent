@@ -172,6 +172,8 @@ describe.skipIf(!READY)("KOS for Chrome with the real host", () => {
       await press(panel, "This time");
       for (let i = 0; i < 100 && !(await state()).session; i++) await until(() => false, 100);
       expect((await state()).session).toMatchObject({ task: "Compare the three quotes" });
+      // Its card has faded out, so the next press is on the next ask's.
+      await sees(panel, "!document.querySelector('.ask-card--consent')");
       await answered(++turns);
       expect((await mine())?.session).toBeDefined();
     };
