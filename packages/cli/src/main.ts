@@ -13,6 +13,7 @@ import {
   Kernel,
   MCP_CONFIG_FILE,
   approveServers,
+  clearServer,
   forgetServer,
   turnOnServer,
   MODULES_DIR,
@@ -646,6 +647,7 @@ async function cmdMcp(rootDir: string, rest: string[], flags: Record<string, str
       forgetServer(rootDir, arg);
       console.log(`removed ${arg}`);
       await apply();
+      clearServer(rootDir, arg);
       return;
     }
     if (sub === "list" || sub === undefined) {

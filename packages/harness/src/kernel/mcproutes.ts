@@ -4,6 +4,7 @@ import { MCP_PICKS, mcpConfigFor, mcpNameFor, pickConfig, type McpListing } from
 import { addressOf, RecordError } from "../secrets/records.js";
 import { VaultError } from "../secrets/vault.js";
 import { allAsking, floorFor, readMcpConfig, removeMcpServer, safeAhead, serversFromJson, setMcpServerEnabled, upsertMcpServers, withFloors, type McpServerConfig } from "../tools/mcp.js";
+import { clearServer } from "../tools/mcpgate.js";
 import { BadToken, keepTokens, ownSecrets, tokenOf, VaultShut, withToken } from "../tools/mcptoken.js";
 import type { Kernel } from "./kernel.js";
 import type { ApiResponse } from "./server.js";
@@ -127,6 +128,7 @@ async function remove(kernel: Kernel, name: string, withSecret: boolean): Promis
   if (!removeMcpServer(root, name)) return fail(404, `no server named ${name} in mcp.json`);
   kernel.mcp.gate?.forget(name);
   await kernel.mcp.reload();
+  clearServer(root, name);
   for (const { handle } of own) {
     vault!.remove(handle);
     kernel.audit.record({ tool: "secrets.delete", args: { handle, server: name }, result: "deleted with its server, data key rotated", isError: false, userId: kernel.profile.ownerId });

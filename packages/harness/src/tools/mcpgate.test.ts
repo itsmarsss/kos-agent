@@ -309,7 +309,7 @@ describe("which servers of mcp.json may start", () => {
     expect(reason).toContain(`runs outside the sandbox, ${FULL_ACCESS}`);
     plant({ a: { ...A, args: ["b"] } });
     expect(starts()).toEqual([]);
-    expect(asked()[0]!.reason).toContain("in the sandbox, may read and change the workspace");
+    expect(asked()[0]!.reason).toContain("in the sandbox, may use the network and read and change the workspace");
     expect(serversFromJson({ servers: { a: { ...A, outside: true } } })).toEqual({ a: A });
   });
 

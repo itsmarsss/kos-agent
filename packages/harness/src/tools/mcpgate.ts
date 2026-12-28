@@ -9,7 +9,7 @@ import type { SecretsRegistry } from "../secrets/secrets.js";
 import { withFileLock } from "../secrets/vaultfs.js";
 import { HomeRecord } from "../store/homerecord.js";
 import { named, parseMcpConfig, readMcpConfig, type McpServerConfig } from "./mcp.js";
-import { pathHint } from "./mcpfolder.js";
+import { pathHint, removePlaces } from "./mcpfolder.js";
 import { hash, toolHash } from "./mcphash.js";
 import { shownEntry } from "./mcpmask.js";
 
@@ -149,6 +149,15 @@ export function forgetServer(root: string, name: string): void {
   }
 }
 
+/** A server the owner removed, once it has stopped: its folders go too, unless one of its name is there again. */
+export function clearServer(root: string, name: string): void {
+  try {
+    if (!readMcpConfig(root).servers[name]) removePlaces(name, root);
+  } catch (err) {
+    console.warn(`[mcp] ${name}: its folders are not all removed: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
 /** The owner turned one on: as they approved it, it is on; any other asks again, as a switch shows no command to say yes to. */
 export function turnOnServer(root: string, name: string): void {
   const server = readMcpConfig(root).servers[name];
@@ -173,7 +182,7 @@ function askArgs(name: string, server: McpServerConfig, standing: Standing): Rec
 
 /** Why it asks, as the card says it. */
 function askReason(server: McpServerConfig, args: Record<string, unknown>): string {
-  const does = !server.command ? "KOS uses its tools and reads what they say" : server.outside ? "it starts with KOS and runs outside the sandbox" : "it starts with KOS and, in the sandbox, may read and change the workspace";
+  const does = !server.command ? "KOS uses its tools and reads what they say" : server.outside ? "it starts with KOS and runs outside the sandbox" : "it starts with KOS and, in the sandbox, may use the network and read and change the workspace";
   const why = args.changed ? "KOS did not make this change" : args.first ? "KOS has no record of your yes to it" : "KOS did not write this entry";
   return `${why}. Approved, ${does}${server.command && !server.outside ? "" : `, ${FULL_ACCESS}`}`;
 }

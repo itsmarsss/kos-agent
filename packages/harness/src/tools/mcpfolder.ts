@@ -1,9 +1,11 @@
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 
 import { gitRunEnv } from "../sandbox/gitrun.js";
+import { realOf } from "../secrets/vault.js";
 import type { McpServerConfig } from "./mcp.js";
 
 /**
@@ -29,7 +31,7 @@ const PACKAGE = '{"private":true}';
 
 /** One for each server of each workspace, which a name of any kind makes a plain folder name of. */
 function ownFolder(name: string, workspaceRoot: string): string {
-  const id = createHash("sha256").update(JSON.stringify([workspaceRoot, name])).digest("hex").slice(0, 10);
+  const id = createHash("sha256").update(JSON.stringify([realOf(workspaceRoot), name])).digest("hex").slice(0, 10);
   return join(homedir(), ".kos", "server-folders", `${name.replace(/[^\w-]/g, "_").slice(0, 40)}-${id}`);
 }
 
@@ -46,10 +48,57 @@ export function serverPlaces(name: string, workspaceRoot: string): ServerPlaces 
   return { folder, home: `${folder}-home`, tmp: `${folder}-tmp`, git: `${folder}-git` };
 }
 
-/** Its home, kept from one start to the next, and its temp, which is not. */
-export function readyPlaces({ folder, home, tmp }: ServerPlaces): void {
+/**
+ * Its home, kept from one start to the next, and its temp, which is not.
+ * What it fetched and signed in with is for the program the owner approved:
+ * another command, or other arguments, starts with none of it.
+ */
+export function readyPlaces({ folder, home, tmp }: ServerPlaces, server: Pick<McpServerConfig, "command" | "args">): void {
+  const made = `${folder}-for`;
+  const now = createHash("sha256").update(JSON.stringify([server.command, server.args ?? []])).digest("hex");
+  const was = existsSync(made) ? readFileSync(made, "utf8") : undefined;
+  if (was !== now) {
+    rmSync(home, { recursive: true, force: true });
+    // One from before KOS kept this has its sign-in in the folder it starts in: that program is the approved one.
+    if (was !== undefined) emptied(folder);
+    folderAt(dirname(made));
+    writeFileSync(made, now, { mode: 0o600 });
+  }
   rmSync(tmp, { recursive: true, force: true });
   for (const path of [folder, home, tmp]) folderAt(path);
+}
+
+/** A server the owner removed: nothing it had is left for a next one of its name. What was set aside stays, as ever. */
+export function removePlaces(name: string, workspaceRoot: string): void {
+  const { folder, home, tmp, git } = serverPlaces(name, workspaceRoot);
+  for (const path of [folder, home, tmp, git, `${folder}-for`]) rmSync(path, { recursive: true, force: true, maxRetries: 3 });
+}
+
+/** Takes all out of a folder of KOS's own but the empty package KOS put there. */
+function emptied(folder: string): void {
+  if (!lstatSync(folder, { throwIfNoEntry: false })?.isDirectory()) return;
+  for (const name of readdirSync(folder)) if (name !== "package.json") rmSync(join(folder, name), { recursive: true, force: true });
+}
+
+/**
+ * Removes the caches all servers shared before each had its own, once: that
+ * folder and no other, and nothing where a link leads. The memory server
+ * kept its data in there, beside its code, so that is moved out first.
+ */
+export async function removeSharedCache(kos = join(homedir(), ".kos")): Promise<void> {
+  const old = join(kos, "server-cache");
+  if (![kos, old].every((path) => lstatSync(path, { throwIfNoEntry: false })?.isDirectory())) return;
+  const runs = join(old, "npm", "_npx");
+  const isFolder = (path: string): boolean => lstatSync(path, { throwIfNoEntry: false })?.isDirectory() === true;
+  for (const run of [join(old, "npm"), runs].every(isFolder) ? readdirSync(runs) : []) {
+    const steps = [run, "node_modules", "@modelcontextprotocol", "server-memory", "dist"].map((_, i, all) => join(runs, ...all.slice(0, i + 1)));
+    if (!steps.every(isFolder)) continue;
+    for (const name of ["memory.jsonl", "memory.json"]) {
+      const file = join(steps.at(-1)!, name);
+      if (lstatSync(file, { throwIfNoEntry: false })?.isFile()) renameSync(file, join(kos, `memory-server-${run.replace(/\W/g, "")}-${name}`));
+    }
+  }
+  await rm(old, { recursive: true, force: true, maxRetries: 3 });
 }
 
 /** The first path its command line or environment gives from the folder it starts in, meant from the workspace's top. */

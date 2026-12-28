@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -7,6 +7,7 @@ import type { Inference } from "../agent/loop.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
 import { Vault } from "../secrets/vault.js";
 import { Kernel } from "./kernel.js";
+import { serverPlaces } from "../tools/mcpfolder.js";
 import { mailServer } from "./mcptestserver.js";
 import { handleApiRequest } from "./server.js";
 
@@ -162,6 +163,15 @@ describe("a server's token, from the dashboard", () => {
     expect(vault.list().map((m) => m.label)).toEqual(["mail token", "mail token 2"]);
     await post("/api/mcp/remove", { name: "mail", secret: true });
     expect(vault.list().map((m) => m.label)).toEqual(["mail token"]);
+  });
+
+  it("leaves nothing of a removed server's folders", async () => {
+    await post("/api/mcp/add", { name: "gone", server: { command: process.execPath, args: ["-e", ""] } });
+    const { home } = serverPlaces("gone", root);
+    mkdirSync(home, { recursive: true });
+    writeFileSync(join(home, "token"), "made-up");
+    await post("/api/mcp/remove", { name: "gone" });
+    expect(existsSync(home)).toBe(false);
   });
 
   it("is not sent to an address the file was changed to, even with the owner's yes to the entry", async () => {

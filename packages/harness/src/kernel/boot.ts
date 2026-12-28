@@ -50,6 +50,7 @@ import { ArtifactNotes } from "../systems/artifactnotes.js";
 import { AskTurns } from "../systems/artifactask.js";
 import { createHttpModule } from "../tools/http.js";
 import { createMcpModule, readMcpConfig } from "../tools/mcp.js";
+import { removeSharedCache } from "../tools/mcpfolder.js";
 import { McpGate } from "../tools/mcpgate.js";
 import { createGoogleProvider } from "../google/connection.js";
 import { Connections, serverName } from "../connections/manager.js";
@@ -285,6 +286,7 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
     reload: () => void mcp.reload().catch((err: unknown) => console.error(`[mcp] ${err instanceof Error ? err.message : String(err)}`)),
     report: (message) => console.warn(`[mcp] ${message}`),
   });
+  void removeSharedCache().catch((err: unknown) => console.warn(`[mcp] the servers' old caches are not all removed: ${err instanceof Error ? err.message : String(err)}`));
   const modulesAgain = lookAgain(() => void mcp.reload().catch((err: unknown) => console.error(`[mcp] ${err instanceof Error ? err.message : String(err)}`)));
   const mcp = createMcpModule({
     workspaceRoot: workspace.root,

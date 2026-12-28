@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { SecretsRegistry } from "../secrets/secrets.js";
 import { settled } from "../kernel/mcptestserver.js";
 import { createMcpModule, parseMcpConfig, type McpServerConfig } from "./mcp.js";
-import { pathHint, serverEnv, startFolder } from "./mcpfolder.js";
+import { pathHint, readyPlaces, removePlaces, removeSharedCache, serverEnv, serverPlaces, startFolder } from "./mcpfolder.js";
 
 describe("the folder a server of mcp.json starts in", () => {
   let root: string;
@@ -16,6 +16,44 @@ describe("the folder a server of mcp.json starts in", () => {
   afterEach(() => {
     rmSync(root, { recursive: true, force: true });
     rmSync(join(homedir(), ".kos", "server-folders"), { recursive: true, force: true });
+  });
+
+  it("starts another command, or a server of a removed one's name, with nothing of what was there", () => {
+    const places = serverPlaces("a", root);
+    const start = (server: McpServerConfig): void => readyPlaces(places, server);
+    start({ command: "npx", args: ["one"] });
+    writeFileSync(join(places.home, "token"), "made-up");
+    writeFileSync(join(places.folder, "notes.db"), "made-up");
+    start({ command: "npx", args: ["one"], env: { A: "1" } });
+    expect(readFileSync(join(places.home, "token"), "utf8")).toBe("made-up");
+    start({ command: "npx", args: ["two"] });
+    expect([readdirSync(places.home), existsSync(join(places.folder, "notes.db"))]).toEqual([[], false]);
+    writeFileSync(join(places.home, "token"), "made-up");
+    // A home that is a link by now: what it leads to is not KOS's to empty.
+    rmSync(places.tmp, { recursive: true, force: true });
+    writeFileSync(join(root, "mine"), "kept");
+    symlinkSync(root, places.tmp);
+    removePlaces("a", root);
+    expect([places.folder, places.home, places.tmp].map((path) => lstatSync(path, { throwIfNoEntry: false }))).toEqual([undefined, undefined, undefined]);
+    expect(readFileSync(join(root, "mine"), "utf8")).toBe("kept");
+  });
+
+  it("removes the caches all servers shared, never through a link, and keeps the memory server's data", async () => {
+    const kos = join(root, "kos");
+    const old = join(kos, "server-cache");
+    const dist = join(old, "npm", "_npx", "ab12", "node_modules", "@modelcontextprotocol", "server-memory", "dist");
+    mkdirSync(dist, { recursive: true });
+    writeFileSync(join(dist, "memory.jsonl"), "made-up");
+    writeFileSync(join(kos, "vault.json"), "kept");
+    mkdirSync(join(root, "elsewhere"));
+    writeFileSync(join(root, "elsewhere", "mine"), "kept");
+    symlinkSync(join(root, "elsewhere"), join(old, "uv"));
+    await removeSharedCache(kos);
+    expect(readdirSync(kos).sort()).toEqual(["memory-server-ab12-memory.jsonl", "vault.json"]);
+    symlinkSync(join(root, "elsewhere"), old);
+    await removeSharedCache(kos);
+    expect(readFileSync(join(root, "elsewhere", "mine"), "utf8")).toBe("kept");
+    await removeSharedCache(join(root, "none"));
   });
 
   it("is one of KOS's own, for each server and workspace, that keeps what the server wrote but nothing a start reads", () => {
