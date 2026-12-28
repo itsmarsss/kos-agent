@@ -149,7 +149,6 @@ export interface ChatsPageProps {
   loading?: boolean;
   /** The landing was asked for (New chat): on a phone it takes the list's place, as an open chat does. */
   composing?: boolean;
-  /** Pending-action ids still awaiting a decision. */
   /**
    * Every action waiting on the owner, so this chat can show the ones that
    * belong to it but are not in its transcript: a build's own requests come

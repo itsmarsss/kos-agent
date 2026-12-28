@@ -4,6 +4,8 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Inference } from "../agent/loop.js";
+import type { ModelMessage } from "../models/types.js";
+import type { LiveTurnOutcome } from "./liveturn.js";
 
 type Handler = (args: Record<string, unknown>) => Promise<{ content: { type: string; text?: string }[] }>;
 interface Fake {
@@ -39,6 +41,7 @@ vi.mock("@anthropic-ai/claude-agent-sdk", async (actual) => ({
 const { Kernel } = await import("./kernel.js");
 const { SecretsRegistry } = await import("../secrets/secrets.js");
 const { BEHAVIOUR_KEY } = await import("./behaviour.js");
+const { toolUse } = await import("./caller.js");
 const { conversationEvents } = await import("./transcript.js");
 
 const CHAT = "chat:owner";
@@ -92,6 +95,24 @@ describe("what became of a call on the SDK engine", () => {
       throw new Error("the engine went away");
     };
     await kernel.handleMessage("go", { owner: true }).catch(() => undefined);
+    expect(steps()).toEqual(told);
+  });
+
+  it("is kept of what a live screen session did before it gave way", async () => {
+    // The session's own part is played: its calls go through the turn's guard, each answer kept as the live loop keeps it.
+    type Live = { liveTurn(turn: { tools: { execute(name: string, input: object): Promise<{ content: string; isError: boolean }> } }): Promise<LiveTurnOutcome> };
+    vi.spyOn(kernel as unknown as Live, "liveTurn").mockImplementation(async ({ tools }) => {
+      const messages: ModelMessage[] = [];
+      for (const name of ["test.page", "test.queue", "test.barred"]) {
+        const { content, isError } = await toolUse.run(`live-${name}`, () => tools.execute(name, {}));
+        messages.push({ role: "assistant", content: [{ type: "tool_use", id: `live-${name}`, name, input: {} }] }, { role: "user", content: [{ type: "tool_result", toolUseId: `live-${name}`, content, isError }] });
+      }
+      return { kind: "stepwise", why: "the live session failed", messages };
+    });
+    sdk.script = async function* () {
+      yield result("Done.");
+    };
+    await kernel.handleMessage("go", { owner: true, live: true });
     expect(steps()).toEqual(told);
   });
 
