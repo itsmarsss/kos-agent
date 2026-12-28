@@ -12,6 +12,7 @@ import { parseHomeLayout,
   messageIdOf,
   OTHER_WORDS,
   messageKey,
+  MESSAGE_WORDS,
 } from "@kos/shared";
 import { SDK_ENGINE_NAME } from "../chat/sdkmodels.js";
 import { compressible, etagOf, holds, mixesOutsideText, packedFile, packJson } from "./wire.js";
@@ -2883,7 +2884,7 @@ export async function handleApiRequest(
     if (!Number.isInteger(id) || !chat) return { status: 400, body: { error: "id and conversationId required" } };
     try {
       const taken = path === "/api/pending/take" ? kernel.takeWaiting(chat, id, FILES_BODY_MAX) : kernel.dropWaiting(chat, id);
-      if (!taken) return { status: 409, body: { error: "that message has already started running" } };
+      if (!taken) return { status: 409, body: { error: MESSAGE_WORDS.started } };
       return ok({ ...taken, pending: waitingIn(kernel, chat) });
     } catch (err) {
       if (!(err instanceof RefusedError)) throw err;

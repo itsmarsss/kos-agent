@@ -234,7 +234,7 @@ describe("a waiting message taken back", () => {
     expect(kernel.pending.forConversation(chat).map((p) => p.id)).toEqual([id]);
     const over = end();
     await expect.poll(() => asked.length).toBe(2);
-    for (const how of [take, drop]) expect(await how(id)).toEqual({ status: 409, body: { error: "that message has already started running" } });
+    for (const how of [take, drop]) expect(await how(id)).toEqual({ status: 409, body: { error: "KOS already started on this." } });
     release.splice(0).forEach((go) => go());
     await over;
   });

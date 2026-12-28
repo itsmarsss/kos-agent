@@ -90,6 +90,30 @@ describe("a message's mark", () => {
   });
 });
 
+describe("a menu open on a message that waits", () => {
+  const waits: MenuMessage = { state: "queued", own: true, changed: false, words: "Order flour", of: "your message “Order flour”" };
+  const next: MenuMessage = { ...waits, words: "Order rye", of: "your message “Order rye”" };
+  const open = {
+    "its mark": () => fireEvent.click(screen.getByRole("button", { name: /Order flour/ })),
+    "a hold": () => hold(screen.getByText("Order flour")),
+  };
+
+  it.each(Object.entries(open))("is over as KOS begins on it, by %s: no other thing comes under the press", async (_, opens) => {
+    const { rerender } = render(<Thread messages={{ a: waits, b: next }} />);
+    opens();
+    const drop = screen.getByRole("menuitem", { name: "Drop" });
+    // Begun, and later done: neither what it is then nor the next in the queue takes the press.
+    for (const a of [{ ...waits, state: "working" as const }, { ...waits, state: "last" as const }]) {
+      rerender(<Thread messages={{ a, b: next }} />);
+      fireEvent.click(drop);
+      expect(does).not.toHaveBeenCalled();
+    }
+    await vi.waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    rerender(<Thread messages={{ b: next }} />);
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
+});
+
 describe("a finger's hold on a message", () => {
   it("opens the menu under its time, with Select text, and lights what is held", () => {
     render(<Thread />);

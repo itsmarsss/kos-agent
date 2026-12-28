@@ -181,7 +181,7 @@
     ]
   },
   "message": {
-    "words": {"queued": "Queued", "unsent": "Not sent", "edit": "Edit", "retry": "Retry", "took": "KOS took that after all.", "files": "Not sent. Attach the files again"},
+    "words": {"queued": "Queued", "unsent": "Not sent", "edit": "Edit", "retry": "Retry", "took": "KOS took that after all.", "started": "KOS already started on this.", "files": "Not sent. Attach the files again"},
     "look": {"size": 12, "height": 16, "gap": 4, "tap": 44, "dim": 0.6},
     "queuedStory": "-# KOS is mid-turn and will take this in",
     "rows": [

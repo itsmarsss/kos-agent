@@ -174,7 +174,7 @@ export interface MessageRow {
   again: boolean;
 }
 
-export const MESSAGE_WORDS = { queued: "Queued", unsent: "Not sent", edit: "Edit", retry: "Retry", took: "KOS took that after all.", files: "Not sent. Attach the files again" } as const;
+export const MESSAGE_WORDS = { queued: "Queued", unsent: "Not sent", edit: "Edit", retry: "Retry", took: "KOS took that after all.", started: "KOS already started on this.", files: "Not sent. Attach the files again" } as const;
 
 /** CSS px or points at the standard text size: the word (size over line height), the gap to the bubble, what a finger presses, and how faint a waiting bubble is. */
 export const MESSAGE_LOOK = { size: 12, height: 16, gap: 4, tap: 44, dim: 0.6 } as const;

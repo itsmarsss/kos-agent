@@ -88,6 +88,13 @@ export function useMessageMenu(use: MessageMenuUse): MessageMenu {
     return message?.replaced ? undefined : message;
   };
   const [open, setOpen] = useState<{ id: string; ticked: () => void } | null>(null);
+  /** The one whose menu is open, and whether it waited then: once KOS begins on it that menu is over, and no other comes under the press. */
+  const as = useRef<{ id: string; waited: boolean } | null>(null);
+  const asOpened = (id: string, message: MenuMessage | undefined): MenuMessage | undefined => {
+    const waited = message?.state === "queued";
+    if (as.current?.id !== id) as.current = { id, waited };
+    return as.current.waited === waited ? message : undefined;
+  };
   const mark = useRef<HTMLElement | null>(null);
   const narrow = useSheetMode();
   const ways = useMemo((): MessageMenuWays => {
@@ -104,6 +111,7 @@ export function useMessageMenu(use: MessageMenuUse): MessageMenu {
       },
       open: (id, el, ticked) => {
         mark.current = el;
+        as.current = null;
         setOpen((was) => (was?.id === id ? null : { id, ticked }));
       },
     };
@@ -119,11 +127,14 @@ export function useMessageMenu(use: MessageMenuUse): MessageMenu {
   const headOf = (message: MenuMessage): { head?: string } => (message.at ? { head: clockWords(message.at) } : {});
   const labelOf = (message: MenuMessage): string => `${MESSAGE_MENU_WORDS.more} for ${message.of}`;
   const held = useHeldMenu((id) => {
-    const message = menuOf(id);
+    const message = asOpened(id, menuOf(id));
     const items = message ? itemsOf(id, message, true, () => undefined) : [];
     return message && items.length ? { label: labelOf(message), ...headOf(message), items } : undefined;
   });
-  const shown = open ? menuOf(open.id) : undefined;
+  const shown = open ? asOpened(open.id, menuOf(open.id)) : undefined;
+  useEffect(() => {
+    if (!open && held.held === null) as.current = null;
+  });
   /** Whose menu is drawn, while it fades too: the next message's is another, by its own words. */
   const whose = useRef<string | undefined>(undefined);
   if (open) whose.current = open.id;
