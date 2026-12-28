@@ -30,7 +30,9 @@ export function portClaim(options: { token?: string }): PortClaim {
       return;
     }
     if (!app) {
-      res.writeHead(503, { "content-type": "application/json", "retry-after": "1" });
+      // Readable from any origin where KOS for Chrome asks who is there (whoanswers.ts), as KOS's own answer is.
+      const open = req.url === "/api/devices/pair" ? { "access-control-allow-origin": "*" } : {};
+      res.writeHead(503, { "content-type": "application/json", "retry-after": "1", ...open });
       res.end(JSON.stringify({ ok: false, error: "KOS is starting" }));
       return;
     }
