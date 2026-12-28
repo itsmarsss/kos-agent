@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { launchChrome, type TestChrome } from "./chrometest.js";
+import { FREE_FRAMES, pageTime } from "./chrometime.js";
 
 /**
  * The one message box in a real Chrome, under the dashboard's sheets and
@@ -18,6 +19,8 @@ import { launchChrome, type TestChrome } from "./chrometest.js";
 const CHROME = ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/usr/bin/google-chrome", "/usr/bin/google-chrome-stable", "/usr/bin/chromium"].find((p) => existsSync(p));
 const BOUND_MS = 15_000;
 const pause = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+/** How often a wait looks whether it is over. */
+const LOOK_MS = 10;
 
 /** How the box is drawn on every surface, KOS for Mac's and iPhone's too. */
 const LOOK = (JSON.parse(readFileSync(join(import.meta.dirname, "../../shared/fixtures/composer.json"), "utf8")) as { look: Look }).look;
@@ -142,12 +145,14 @@ describe.skipIf(!CHROME)("the message box in a real Chrome", () => {
     if (out.exceptionDetails) throw new Error(out.exceptionDetails.exception?.description ?? "the page threw");
     return out.result.value;
   };
+  /** At least `ms` of the page's own time gone by, and the page at rest after it. */
+  const pass = (ms: number): Promise<void> => value(`window.__pass(${ms})`);
   const show = async (surface: "dash" | "chrome", width: number, finger: boolean, theme = "dark", zoom = 100): Promise<void> => {
     await raw("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: finger });
     await raw("Emulation.setTouchEmulationEnabled", { enabled: finger, maxTouchPoints: finger ? 5 : 1 });
     await raw("Emulation.setEmulatedMedia", { features: [{ name: "pointer", value: finger ? "coarse" : "fine" }, { name: "hover", value: finger ? "none" : "hover" }] });
     await raw("Page.navigate", { url: `${base}/?surface=${surface}&theme=${theme}&zoom=${zoom}&n=${++n}` });
-    for (const end = Date.now() + BOUND_MS; !(await value<boolean>(`typeof window.draw === "function"`).catch(() => false)); await pause(30)) if (Date.now() >= end) throw new Error("the page did not load");
+    for (const end = Date.now() + BOUND_MS; !(await value<boolean>(`typeof window.draw === "function"`).catch(() => false)); await pause(LOOK_MS)) if (Date.now() >= end) throw new Error("the page did not load");
   };
   const drawn = (state: Record<string, unknown>): Promise<Drawn> =>
     value(`(async () => { draw(${JSON.stringify({ text: "", words: "none", working: false, mic: "off", auto: false, oneLine: false, model: "Opus 5.5", ...state })}); await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); return ${MEASURE}; })()`);
@@ -166,7 +171,7 @@ describe.skipIf(!CHROME)("the message box in a real Chrome", () => {
     });
     await new Promise<void>((r) => host.listen(0, "127.0.0.1", r));
     base = `http://127.0.0.1:${(host.address() as { port: number }).port}`;
-    chrome = await launchChrome(CHROME!, { prefix: "kos-message-box-chrome-", args: ["--hide-scrollbars"] });
+    chrome = await launchChrome(CHROME!, { prefix: "kos-message-box-chrome-", args: ["--hide-scrollbars", ...FREE_FRAMES] });
     ws = new WebSocket(chrome.wsUrl);
     await new Promise((r) => (ws.onopen = r));
     ws.onmessage = (e) => {
@@ -176,6 +181,7 @@ describe.skipIf(!CHROME)("the message box in a real Chrome", () => {
     const { targetId } = (await raw("Target.createTarget", { url: "about:blank" })) as { targetId: string };
     session = ((await raw("Target.attachToTarget", { targetId, flatten: true })) as { sessionId: string }).sessionId;
     await raw("Page.enable");
+    await raw("Page.addScriptToEvaluateOnNewDocument", { source: pageTime() });
   }, 60_000);
 
   afterAll(async () => {
@@ -280,7 +286,7 @@ describe.skipIf(!CHROME)("the message box in a real Chrome", () => {
         for (const note of [undefined, "Not sent: muted."]) {
           await drawn({ dash: surface === "dash", ...STATES["heard, kept"], oneLine: finger, ...(note ? { note } : {}) });
           // Once the box has grown to it.
-          await pause(300);
+          await pass(300);
           // The tops of the capitals, which is what the eye measures from.
           tops.push(await value<number>(`(() => {
             const own = document.querySelector(".voice-note span") ?? document.querySelector("textarea"), look = getComputedStyle(own), pen = document.createElement("canvas").getContext("2d");
@@ -329,7 +335,7 @@ describe.skipIf(!CHROME)("the message box in a real Chrome", () => {
       const size = finger ? LOOK.phone : LOOK.desk;
       await show(surface, width, finger);
       // Drawn, and its controls done coming in.
-      const at = async (state: Record<string, unknown>): Promise<void> => (await drawn({ dash: surface === "dash", oneLine: finger, ...state }), pause(300));
+      const at = async (state: Record<string, unknown>): Promise<void> => (await drawn({ dash: surface === "dash", oneLine: finger, ...state }), pass(300));
       await at({ ...STATES["working and typed"], text: "And match the legend" });
       expect(await ink(main, "height"), `${what}: arrow`).toBeCloseTo(LOOK.arrow, 1.7);
       expect(await ink(".composer-plus", "width"), `${what}: plus`).toBeCloseTo(LOOK.plus, 1.7);
@@ -346,20 +352,20 @@ describe.skipIf(!CHROME)("the message box in a real Chrome", () => {
       for (const [name, wanted] of Object.entries({ ...size, line: LOOK.line, chevron: finger ? LOOK.chevron.phone : LOOK.chevron.desk })) expect(Math.abs(box[name]! - wanted), `${what}: ${name} is ${box[name]}`).toBeLessThanOrEqual(name === "line" ? 0.002 : 0.5);
       if (!finger) {
         await value(`document.querySelector("textarea").focus()`);
-        await pause(300);
+        await pass(300);
         const ring = await value<string>(`getComputedStyle(document.querySelector(".composer-shell")).boxShadow`);
         expect(ring, `${what}: the ring`).toMatch(new RegExp(`[ /]${LOOK.focus.share}\\) 0px 0px 0px ${LOOK.focus.ring}px`));
       }
       await at({ auto: true });
       for (const opens of [".composer-plus", ".composer-left > .composer-chip"]) {
         await value(`document.querySelector(${JSON.stringify(opens)}).click()`);
-        await pause(300);
+        await pass(300);
         // The window's own edge kept clear, where the box stands against it.
         const edge = await value<number[]>(`[document.querySelector("[role=menu]").getBoundingClientRect().left, Math.max(8, document.querySelector(".composer-shell").getBoundingClientRect().left)]`);
         expect(Math.abs(edge[0]! - edge[1]!), `${what}: ${opens}'s menu from ${edge.join(" and ")}`).toBeLessThanOrEqual(1);
         if (finger && opens !== ".composer-plus") expect(await value(`document.querySelector(".box-menu-chips button").getBoundingClientRect().height`)).toBe(LOOK.menuChip);
         await value(`document.querySelector(${JSON.stringify(opens)}).click()`);
-        await pause(300);
+        await pass(300);
       }
       await at({ mic: "handsfree", hearing: "tell" });
       expect(await ink(main, "height"), `${what}: microphone`).toBeCloseTo(LOOK.microphone, 1.7);
@@ -396,7 +402,7 @@ describe.skipIf(!CHROME)("the message box in a real Chrome", () => {
       await drawn({ dash: surface === "dash", auto: true, oneLine: width === 380 && surface === "dash", working: true, models });
       const m = await value<{ top: number; bottom: number; left: number; right: number; stop: number; scrolls: boolean; more: boolean; edges: number[]; sizes: string[] }>(`(async () => {
         document.querySelector(".composer-left > .composer-chip").click();
-        await new Promise((r) => setTimeout(r, 250));
+        await window.__pass(250);
         const menu = document.querySelector(".box-menu"), body = menu.querySelector(".box-menu-body"), r = menu.getBoundingClientRect();
         const words = [...menu.querySelectorAll(".box-menu-switch > span:first-child, .box-menu-link, .box-menu-rows span, .box-menu-short > span"), ...menu.querySelectorAll(".box-menu-chips")];
         return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, stop: document.querySelector(".send--stop").getBoundingClientRect().top, scrolls: body.scrollHeight > body.clientHeight + 1, more: !menu.querySelector(".menu-more[data-way=down]").hidden,

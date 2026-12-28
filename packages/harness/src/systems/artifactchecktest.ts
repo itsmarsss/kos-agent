@@ -109,18 +109,16 @@ export const PLANTED: Record<string, { html: string; expect: Finding["kind"] }> 
 /** Whether a page runs a script of its own. */
 export const scripted = (id: string): boolean => PLANTED[id]!.html.includes("<script>");
 
-/**
- * The waits for a page with no script of its own: drawn once it has loaded,
- * with nothing left that could change it. The rest are watched as long as
- * KOS watches.
- */
-const STILL: Waits = { quietMs: 25, layoutMs: 100, thumbMs: 50 };
+/** The waits for a page with no script of its own: drawn once it has loaded, with nothing left that could change it. */
+export const STILL: Waits = { quietMs: 25, layoutMs: 25, thumbMs: 25 };
+/** The waits for a page that runs its script as it loads: what that asks for is waited for whatever these are, and the one timer among them, the 50 ms `leaving` goes by, is over within the 150 and 50. */
+export const PROMPT: Waits = { quietMs: 150, layoutMs: 50, thumbMs: 25 };
 
 /** A test's folder deleted once its Chrome has gone, retried while the last writes settle. */
 export const RM = { recursive: true, force: true, maxRetries: 10, retryDelay: 200 } as const;
 
-/** A checker of these pages, in a temp folder of its own, and what stops its Chrome and deletes the folder. */
-export function checkerOf(pages: Record<string, HtmlPage>, { still }: { still: boolean }): { checker: ArtifactChecker; done: () => Promise<void> } {
+/** A checker of these pages, watched as long as KOS watches unless told less, in a temp folder of its own, and what stops its Chrome and deletes the folder. */
+export function checkerOf(pages: Record<string, HtmlPage>, waits?: Waits): { checker: ArtifactChecker; done: () => Promise<void> } {
   const captures = mkdtempSync(join(tmpdir(), "kos-captures-"));
   const lib = pageLib(captures);
   const checker = new ArtifactChecker({
@@ -131,7 +129,7 @@ export function checkerOf(pages: Record<string, HtmlPage>, { still }: { still: b
     },
     captures: (id) => join(captures, id),
     pageLib: () => lib,
-    ...(still ? { waits: STILL } : {}),
+    ...(waits ? { waits } : {}),
     tmp: captures,
   });
   return {

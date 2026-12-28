@@ -21,8 +21,10 @@ struct KOSCardTests {
     return Drawn(HomeView(model: model, open: open, menu: menu), size: CGSize(width: HomeView.width, height: HomeView.height))
   }
 
-  private func settle() async throws {
-    try await Task.sleep(for: .milliseconds(400))
+  /// Presses what `words` names, once it is there.
+  private func press(_ words: String, in drawn: Drawn) async throws {
+    await drawn.until { drawn.element(words) != nil }
+    #expect(try #require(drawn.element(words), "no \(words)").press(), "\(words)")
   }
 
   @Test func theMenuOpensAndEveryLineIsThere() async throws {
@@ -31,8 +33,10 @@ struct KOSCardTests {
     let drawn = window(model)
     let more = try #require(drawn.element("\(Self.host)'s actions"))
     #expect(more.press())
-    try await settle()
-    for words in ["As Test Mac", "Ask before each session", "Dashboard", "Change address", "Disconnect", "Unpair"] {
+    let lines = ["As Test Mac", "Ask before each session", "Dashboard", "Change address", "Disconnect", "Unpair"]
+    await drawn.until { lines.allSatisfy { drawn.element($0) != nil } }
+    await drawn.turns()
+    for words in lines {
       let line = try #require(drawn.frames[words], "\(words) is not in the menu")
       #expect(line.minY > more.frame.maxY && line.maxX <= HomeView.width - 12, "\(words)")
     }
@@ -46,23 +50,22 @@ struct KOSCardTests {
     var set: [Bool] = []
     model.actions.setAskFirst = { set.append($1) }
     let asking = window(model, menu: "d1")
-    try await settle()
-    #expect(try #require(asking.element("Ask before each session")).press())
-    try await settle()
+    try await press("Ask before each session", in: asking)
+    await asking.until { asking.element(ConfirmWords.stopAsking.words) != nil }
+    await asking.turns()
     #expect(set.isEmpty && asking.element(ConfirmWords.stopAsking.words) != nil)
-    #expect(try #require(asking.element("Keep asking")).press())
-    try await settle()
+    try await press("Keep asking", in: asking)
+    await asking.until { asking.element(ConfirmWords.stopAsking.words) == nil }
+    await asking.turns()
     #expect(set.isEmpty && asking.element(ConfirmWords.stopAsking.words) == nil)
 
     let off = window(model, open: ["d1": .stopAsking])
-    try await settle()
-    #expect(try #require(off.element("Stop asking")).press())
+    try await press("Stop asking", in: off)
     #expect(set == [false])
 
     model.kos = [entry(askFirst: false)]
     let on = window(model, menu: "d1")
-    try await settle()
-    #expect(try #require(on.element("Ask before each session")).press())
+    try await press("Ask before each session", in: on)
     #expect(set == [false, true])
   }
 
@@ -72,9 +75,9 @@ struct KOSCardTests {
     var unpaired: [String] = []
     model.actions.unpair = { unpaired.append($0) }
     let drawn = window(model, menu: "d1")
-    try await settle()
-    #expect(try #require(drawn.element("Unpair")).press())
-    try await settle()
+    try await press("Unpair", in: drawn)
+    await drawn.until { drawn.element(ConfirmWords.unpair(Self.host).words) != nil }
+    await drawn.turns()
     #expect(unpaired.isEmpty && drawn.element(ConfirmWords.unpair(Self.host).words) != nil)
     #expect(try #require(drawn.element("Unpair")).press())
     #expect(unpaired == ["d1"])
@@ -88,14 +91,17 @@ struct KOSCardTests {
     model.actions.connect = { did.append("connect \($0)") }
     model.actions.disconnect = { did.append("disconnect \($0)") }
     let drawn = window(model, menu: "d1")
-    try await settle()
+    await drawn.until { drawn.element("Disconnect") != nil }
     let line = try #require(drawn.element("Disconnect"))
     model.kos = [entry(.disconnected)]
     _ = line.press()
     #expect(!did.contains("connect d1"))
-    try await settle()
+    // Drawn again as it is now, and still nothing dialled.
+    await drawn.until { drawn.element("Connect") != nil }
+    await drawn.turns()
+    #expect(!did.contains("connect d1") && drawn.element("Connect") != nil)
     model.kos = [entry(id: "d2")]
-    try await settle()
+    await drawn.until { drawn.element("As Test Mac") == nil }
     #expect(drawn.element("As Test Mac") == nil)
   }
 
@@ -110,21 +116,21 @@ struct KOSCardTests {
       return "No answer."
     }
     let drawn = window(model, open: ["d1": .address])
-    try await settle()
-    #expect(try #require(drawn.element("Change")).press())
-    try await settle()
+    try await press("Change", in: drawn)
+    await drawn.until { ended != nil }
     #expect(ended != nil)
-    #expect(try #require(drawn.element("\(Self.host)'s actions")).press())
-    try await settle()
-    #expect(try #require(drawn.element("Unpair")).press())
-    try await settle()
+    try await press("\(Self.host)'s actions", in: drawn)
+    try await press("Unpair", in: drawn)
+    await drawn.until { drawn.element(ConfirmWords.unpair(Self.host).words) != nil }
+    await drawn.turns()
     #expect(drawn.element(ConfirmWords.unpair(Self.host).words) != nil && drawn.element("KOS address") != nil)
     // The question's own Cancel is the first of the two.
     #expect(try #require(drawn.elements.first { $0.words == "Cancel" }).press())
-    try await settle()
+    await drawn.until { drawn.element(ConfirmWords.unpair(Self.host).words) == nil }
+    await drawn.turns()
     #expect(drawn.element(ConfirmWords.unpair(Self.host).words) == nil && !cancelled)
     ended?.resume()
-    try await settle()
+    await drawn.until { drawn.element("No answer.") != nil }
     #expect(drawn.element("No answer.") != nil)
   }
 
@@ -143,21 +149,26 @@ struct KOSCardTests {
       model.endPairing()
       model.kos = [entry(link)]
       let drawn = window(model)
-      try await settle()
-      #expect(drawn.element(try #require(LinkWords(link, host: Self.host).why)) != nil, "\(link)")
-      #expect(try #require(drawn.element(button), "\(link)").press())
+      let why = try #require(LinkWords(link, host: Self.host).why)
+      await drawn.until { drawn.element(why) != nil }
+      #expect(drawn.element(why) != nil, "\(link)")
+      try await press(button, in: drawn)
       #expect(did == (call.map { [$0] } ?? []), "\(link)")
-      try await settle()
       switch button {
-      case "Change address": #expect(drawn.element("Change") != nil && drawn.element("Change address") == nil)
-      case "Pair again": #expect(drawn.element("Pair again with \(Self.host)") != nil && drawn.element("Pair again") == nil)
-      default: break
+      case "Change address":
+        await drawn.until { drawn.element("Change") != nil && drawn.element("Change address") == nil }
+        #expect(drawn.element("Change") != nil && drawn.element("Change address") == nil)
+      case "Pair again":
+        await drawn.until { drawn.element("Pair again with \(Self.host)") != nil && drawn.element("Pair again") == nil }
+        #expect(drawn.element("Pair again with \(Self.host)") != nil && drawn.element("Pair again") == nil)
+      default: await drawn.turns()
       }
     }
     model.endPairing()
     model.kos = [entry(.outdated)]
     let update = window(model)
-    try await settle()
+    await update.until { update.element("KOS speaks a newer protocol. Update KOS for Mac.") != nil }
+    await update.turns()
     #expect(update.element("KOS speaks a newer protocol. Update KOS for Mac.") != nil)
     #expect(Cure.allCases.allSatisfy { update.element($0.rawValue) == nil })
   }

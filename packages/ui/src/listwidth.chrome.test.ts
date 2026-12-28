@@ -1,10 +1,9 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { createServer, type Server } from "node:http";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Plugin } from "esbuild";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { launchChrome, type TestChrome } from "./chrometest.js";
+import { CHROME, underWay } from "./chromepage.js";
+import { type Box, GUTTER, ROOM, SHOTS, boxes, during, nameOf, near, open, page, press, rowTop, shoot, still } from "./listwidth.fixture.js";
 
 /**
  * How wide a list page is, in a real Chrome: the dashboard as main.tsx draws
@@ -17,153 +16,8 @@ import { launchChrome, type TestChrome } from "./chrometest.js";
  * each page is drawn into it, its pane shut and open. Skipped without Chrome.
  */
 
-const CHROME = ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/usr/bin/google-chrome", "/usr/bin/google-chrome-stable", "/usr/bin/chromium"].find((p) => existsSync(p));
-const SHOTS = process.env["KOS_SNAPSHOT_DIR"];
-const BOUND_MS = 15_000;
-const pause = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
-/** A stylesheet or SVG imported `?raw` is its text, as Vite gives it. */
-const rawText: Plugin = {
-  name: "raw",
-  setup(b) {
-    b.onResolve({ filter: /\?raw$/ }, async (a) => {
-      const found = await b.resolve(a.path.replace(/\?raw$/, ""), { resolveDir: a.resolveDir, kind: a.kind });
-      return { path: found.path, namespace: "raw" };
-    });
-    b.onLoad({ filter: /.*/, namespace: "raw" }, (a) => ({ contents: readFileSync(a.path, "utf8"), loader: "text" }));
-  },
-};
-
-/** The dashboard as main.tsx draws it, its reads answered from the fixture. */
-const ENTRY = `
-import { createElement as h } from "react";
-import { createRoot } from "react-dom/client";
-import { LazyMotion, domMax } from "motion/react";
-import { App } from "./App.js";
-import { startHistory } from "./navhistory.js";
-import kitCss from "@kos/kit/kit.css";
-import barsCss from "@kos/kit/scrollbars.css";
-import appCss from "./styles.css";
-import touchCss from "./touch.css";
-const style = document.createElement("style");
-style.textContent = kitCss + barsCss + appCss + touchCss;
-document.head.append(style);
-const theme = new URLSearchParams(location.search).get("theme") ?? "dark";
-localStorage.setItem("kos.theme", theme);
-document.documentElement.dataset.theme = theme;
-const answers = { ...window.ANSWERS, ...window.FEW?.[new URLSearchParams(location.search).get("rows")] };
-const byPath = {};
-for (const [key, value] of Object.entries(answers)) byPath[key.split("?")[0]] ??= value;
-window.fetch = async (input, init) => {
-  const url = new URL(String(input instanceof Request ? input.url : input), location.href);
-  const key = url.pathname + url.search;
-  const known = key in answers || url.pathname in byPath;
-  if (!known && (init?.method ?? "GET") === "GET") return new Response(JSON.stringify({ error: "not found" }), { status: 404, headers: { "content-type": "application/json" } });
-  const body = key in answers ? answers[key] : url.pathname in byPath ? byPath[url.pathname] : {};
-  return new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
-};
-window.EventSource = class { close() {} addEventListener() {} };
-window.WebSocket = class { close() {} addEventListener() {} send() {} };
-startHistory(window);
-createRoot(document.getElementById("root")).render(h(LazyMotion, { features: domMax, strict: true }, h(App)));
-`;
-
-/** The fixture's clock, so times read the same on every run. */
-const CLOCK = `(() => {
-  const start = Date.parse("2026-12-17T01:00:00Z") - performance.now();
-  const Real = Date;
-  class Pinned extends Real {
-    constructor(...args) { if (args.length) super(...args); else super(start + performance.now()); }
-    static now() { return start + performance.now(); }
-  }
-  globalThis.Date = Pinned;
-})();`;
-
-type Rec = Record<string, unknown>;
-type Answers = Record<string, unknown>;
-const AT = 1797467887000;
-const DAY = 86_400_000;
-
-/** `n` of these, each as `more` says it differs. */
-const many = (from: readonly Rec[], n: number, more: (i: number, of: Rec) => Rec): Rec[] => Array.from({ length: n }, (_, i) => ({ ...from[i % from.length]!, ...more(i, from[i % from.length]!) }));
-
-/** Phonetaps' answers with enough rows on every page to scroll, and projects of every shape. */
-function answersOf(base: Answers): Answers {
-  const list = (path: string, key?: string): Rec[] => (key ? (base[path] as Rec)[key] : base[path]) as Rec[];
-  const project = (id: number, name: string, type: string, description: string | null, more: Rec = {}): Rec => ({ id, name, slug: name.toLowerCase().replace(/\W+/g, "-"), type, status: "active", description, colour: null, module: null, createdAt: AT - 40 * DAY, lastTouchedAt: AT - id * 3_600_000, tableCount: id % 3, ...more });
-  const projects = [
-    project(2, "Bakery", "tracker", "Orders, suppliers and the weekend menu, with what each order costs and who is waiting on an answer."),
-    project(3, "Garden", "notes", null),
-    project(4, "Home reno", "budget", "Quotes and the budget.", { colour: "#e0a23c" }),
-    project(5, "Reading list", "list", null),
-    project(6, "Taxes", "tracker", "Receipts by month."),
-    project(7, "A very long project name that has to end in dots on its card", "notes", null),
-    // Enough that the cards run past the window's foot, and one whose column goes is on another line.
-    ...many([project(8, "Orchard", "notes", "What was planted, and when.")], 24, (i) => ({ id: 8 + i, name: `Orchard ${i + 1}`, slug: `orchard-${i + 1}` })),
-    list("/api/projects").find((p) => p["type"] === "system")!,
-  ];
-  const pages = list("/api/pages").map((p, i) => (i === 0 ? { ...p, projectSlug: "home-reno", headline: { value: "$1,240", label: "spent this month" } } : p));
-  const chats = list("/api/conversations");
-  const claims = ["supplier.flour", "bakery.hours", "owner.coffee", "bakery.oven", "supplier.eggs"];
-  const inbox = base["/api/inbox"] as Rec;
-  const agents = base["/api/agents"] as Rec;
-  const servers = ["ledger", "calendar", "shop"].map((name) => ({ ...list("/api/mcp", "servers")[0]!, name, transport: "http", at: `https://${name}.example.com` }));
-  const secrets = many(list("/api/secrets", "secrets"), 24, (i, s) => ({ handle: `${String(s["handle"])}-${i}`, label: `${String(s["label"])} ${i + 1}`, ...(s["kind"] === "apikey" ? { source: "vault", createdAt: AT - 9 * DAY, updatedAt: AT - DAY } : {}) }));
-  return {
-    ...base,
-    ...Object.fromEntries(secrets.map((s) => [`/api/secrets/${String(s["handle"])}/uses`, { uses: [] }])),
-    "/api/projects": projects,
-    "/api/pages": pages,
-    "/api/runs/timeline": { ...(base["/api/runs/timeline"] as Rec), runs: many(list("/api/runs/timeline", "runs"), 40, (i) => ({ id: 200 - i, startedAt: AT - i * 5_000_000, finishedAt: AT - i * 5_000_000 + 4_200, inner: [] })) },
-    "/api/memory?limit=300": { facts: many(list("/api/memory?limit=300", "facts"), 40, (i) => ({ id: 100 + i, key: `${claims[i % claims.length]!}_${i}` })), tags: [] },
-    "/api/memory/log": { events: many([{ role: "user", trust: "owner", caller: null, conversationId: "primary:owner", projectSlug: null, shadowed: false }], 40, (i) => ({ id: 500 - i, ts: AT - i * 900_000, text: `Move the flour order to Tuesday, and tell Rogers Mill (${i}).`, role: i % 2 ? "assistant" : "user", trust: i % 2 ? "kos" : "owner" })) },
-    "/api/memory/review": { pending: [], recent: [], pages: many([{}], 30, (i) => ({ name: `note-${i}`, path: `memory/note-${i}.md`, updatedAt: AT - i * DAY })), edited: ["note-0"] },
-    "/api/memory/page": { name: "note-2", markdown: "# Note 2\n\nThe bakery opens at 7.\n" },
-    "/api/secrets": { secrets },
-    "/api/mcp": { servers },
-    "/api/agents": { ...agents, agents: many(agents["agents"] as Rec[], 24, (i, a) => ({ name: `${String(a["name"])}-${i}`, conversationId: `agent:${String(a["name"])}-${i}`, path: `blobs/${String(a["name"])}-${i}/blob.md`, thread: { ...(a["thread"] as Rec), id: `agent:${String(a["name"])}-${i}` } })) },
-    "/api/crons": many(list("/api/crons"), 30, (i, c) => ({ id: i + 1, name: i < 9 ? c["name"] : `Bakery check ${i}`, ...(i < 9 ? {} : { projectSlug: "bakery" }) })),
-    "/api/inbox": { ...inbox, approvals: many(inbox["approvals"] as Rec[], 24, (i) => ({ id: 300 + i, requestedAt: AT - i * 60_000 })) },
-    "/api/approvals/history": many(list("/api/approvals/history"), 40, (i) => ({ id: 400 - i, requestedAt: AT - i * 4_000_000, decidedAt: AT - i * 4_000_000 + 60_000 })),
-    "/api/conversations": chats,
-    "/api/connections": {
-      ...(base["/api/connections"] as Rec),
-      accounts: [
-        { id: "acc_1", provider: "google", kind: "personal", address: "ada@example.com", label: "Personal", color: "blue", capabilities: { mail: true, calendar: true, files: true }, primary: true, status: "connected", scopes: [], server: { connected: true }, jail: "kos", createdAt: "2026-12-01T00:00:00Z", connectedAt: "2026-12-01T00:01:00Z" },
-        { id: "acc_2", provider: "google", kind: "work", address: null, label: "Bakery", color: "green", capabilities: { mail: true, calendar: true, files: true }, primary: false, status: "signing_in", signInUrl: "https://accounts.google.com/o/oauth2/v2/auth?client_id=made-up", scopes: [], server: null, jail: "kos", createdAt: "2026-12-01T00:00:00Z", connectedAt: null },
-      ],
-    },
-    "/api/modules": {
-      builtins: [{ name: "calendar", description: "Reads calendars and holds times.", enabled: true }],
-      modules: [
-        { name: "ledger", description: "Keeps the bakery's books.", dir: "modules/ledger", enabled: true, connected: true, tools: ["ledger.read"], origin: "https://git.example.com/ada/ledger" },
-        { name: "household", description: "A home's jobs and bills.", dir: "modules/household", enabled: true, blueprint: { type: "tracker", instancing: "multi", schema: 2, pages: 1, jobs: 1, instances: [{ slug: "home-reno", name: "Home reno", status: "active" }] } },
-      ],
-      invalid: [],
-    },
-  };
-}
-
-/** The same with one of each, and none. */
-function fewOf(all: Answers): Record<string, Answers> {
-  const cut = (n: number): Answers => {
-    const rec = (path: string, key: string): Rec => ({ ...(all[path] as Rec), [key]: ((all[path] as Rec)[key] as Rec[]).slice(0, n) });
-    const system = (all["/api/projects"] as Rec[]).filter((p) => p["type"] === "system");
-    return {
-      "/api/projects": [...(all["/api/projects"] as Rec[]).slice(0, n), ...system],
-      "/api/runs/timeline": { ...rec("/api/runs/timeline", "runs"), loose: [] },
-      "/api/memory?limit=300": rec("/api/memory?limit=300", "facts"),
-      "/api/memory/log": rec("/api/memory/log", "events"),
-      "/api/memory/review": rec("/api/memory/review", "pages"),
-      "/api/secrets": rec("/api/secrets", "secrets"),
-      "/api/agents": rec("/api/agents", "agents"),
-      "/api/crons": (all["/api/crons"] as Rec[]).slice(0, n),
-      "/api/inbox": { ...rec("/api/inbox", "approvals"), decisions: [], suggestions: [], failures: [] },
-      "/api/approvals/history": (all["/api/approvals/history"] as Rec[]).slice(0, n),
-    };
-  };
-  return { one: cut(1), none: cut(0) };
-}
+const { raw, value, pass, until } = page;
 
 /** Every page on the ListLayout: its name, its address, and how a row of it is opened (`n` from the top); Usage opens its rates, and a schedule a drawer. */
 const row = (n: number): string => `document.querySelectorAll(".list-col [data-row-main]")[${n}]`;
@@ -181,103 +35,11 @@ const PAGES: { name: string; route: string; opens?: (n: number) => string }[] = 
   { name: "projects", route: "/projects", opens: (n) => `document.querySelectorAll(".project-card-details")[${n}]` },
 ];
 
-interface Box {
-  left: number;
-  right: number;
-  top: number;
-  bottom: number;
-}
-
 describe.skipIf(!CHROME)("How wide a list page is, in a real Chrome", () => {
-  let host: Server;
-  let chrome: TestChrome;
-  let ws: WebSocket;
-  let base = "";
-  let n = 0;
-  let session = "";
-  const wait = new Map<number, (m: { result?: Record<string, unknown>; error?: { message: string } }) => void>();
-  const raw = (method: string, params: Record<string, unknown> = {}): Promise<Record<string, unknown>> =>
-    new Promise((resolve, reject) => {
-      const id = ++n;
-      const timer = setTimeout(() => (wait.delete(id), reject(new Error(`Chrome did not answer ${method}`))), BOUND_MS);
-      wait.set(id, (m) => (clearTimeout(timer), wait.delete(id), m.error ? reject(new Error(`${method}: ${m.error.message}`)) : resolve(m.result ?? {})));
-      ws.send(JSON.stringify({ id, method, params, sessionId: session }));
-    });
-  const value = async <T>(expression: string): Promise<T> => {
-    const out = (await raw("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true })) as { result: { value: T }; exceptionDetails?: { exception?: { description?: string } } };
-    if (out.exceptionDetails) throw new Error(out.exceptionDetails.exception?.description ?? "the page threw");
-    return out.result.value;
-  };
-  const until = async (expression: string, what: string): Promise<void> => {
-    for (const end = Date.now() + BOUND_MS; !(await value<boolean>(expression).catch(() => false)); await pause(50)) if (Date.now() >= end) throw new Error(`${what} did not happen`);
-  };
-  /** A page in a window this wide, its rows drawn and nothing moving. */
-  const open = async (width: number, route: string, query = "", height = 900): Promise<void> => {
-    await raw("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: SHOTS ? 2 : 1, mobile: false });
-    // A page with words typed in it can keep its address: asked again until it has gone.
-    const n = String(Math.random());
-    do await raw("Page.navigate", { url: `${base}/?n=${n}${query}#${route}` });
-    while (!(await value<boolean>(`location.search.includes(${JSON.stringify(n)})`)));
-    await until(`!!document.querySelector(".list-layout .page-bar") && !document.querySelector(".list-rows--loading, .usage-loading, .empty[aria-busy='true']")`, `${route} at ${width}`);
-    await still();
-  };
-  const still = async (): Promise<void> => {
-    await pause(120);
-    await until(`document.getAnimations().every((a) => a.playState !== "running" || a.effect?.getTiming().iterations === Infinity)`, "the page at rest");
-    await pause(60);
-  };
-  const shoot = async (name: string): Promise<void> => {
-    if (!SHOTS) return;
-    mkdirSync(SHOTS, { recursive: true });
-    const { data } = (await raw("Page.captureScreenshot", { format: "png" })) as { data: string };
-    writeFileSync(join(SHOTS, `${name}.png`), Buffer.from(data, "base64"));
-  };
-  const boxes = (): Promise<{ bar: Box; filter: Box | null; list: Box; first: Box | null; pane: Box | null; room: Box; scroll: number }> =>
-    value(`(() => {
-      const box = (e) => { if (!e) return null; const r = e.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; };
-      const q = (s) => box(document.querySelector(s));
-      return { bar: q(".list-layout .page-bar"), filter: q(".list-layout > .list-filter-bar, .list-layout > .inbox-filters"), list: q(".list-col"), first: q(".list-col .list-rows, .list-col .project-card, .list-col .usage-figures"), pane: q(".list-pane--beside"), room: q(".ops"), scroll: document.documentElement.scrollWidth - innerWidth };
-    })()`);
-
   beforeAll(async () => {
-    const { build } = await import("esbuild");
-    const here = import.meta.dirname;
-    const app = (await build({ stdin: { contents: ENTRY, resolveDir: here, loader: "ts" }, bundle: true, write: false, format: "esm", target: "chrome120", logLevel: "silent", jsx: "automatic", loader: { ".css": "text", ".svg": "text", ".woff2": "empty", ".woff": "empty", ".ttf": "empty" }, define: { "process.env.NODE_ENV": '"production"' }, plugins: [rawText] })).outputFiles[0]!.text;
-    const answers = answersOf(JSON.parse(readFileSync(join(here, "phonetaps.fixture.json"), "utf8")) as Answers);
-    host = createServer((req, res) => {
-      if ((req.url ?? "").startsWith("/app.js")) return void res.writeHead(200, { "content-type": "text/javascript; charset=utf-8" }).end(app);
-      res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><script>${CLOCK}window.ANSWERS = ${JSON.stringify(answers)}; window.FEW = ${JSON.stringify(fewOf(answers))};</script></head><body><div id="root" data-phone=""></div><script type="module" src="/app.js"></script></body></html>`);
-    });
-    await new Promise<void>((r) => host.listen(0, "127.0.0.1", r));
-    base = `http://127.0.0.1:${(host.address() as { port: number }).port}`;
-    chrome = await launchChrome(CHROME!, { prefix: "kos-listwidth-chrome-", args: [] });
-    ws = new WebSocket(chrome.wsUrl);
-    await new Promise((r) => (ws.onopen = r));
-    ws.onmessage = (e) => {
-      const m = JSON.parse(String(e.data)) as { id?: number };
-      if (m.id) wait.get(m.id)?.(m as never);
-    };
-    const { targetId } = (await raw("Target.createTarget", { url: "about:blank" })) as { targetId: string };
-    session = ((await raw("Target.attachToTarget", { targetId, flatten: true })) as { sessionId: string }).sessionId;
-    await raw("Emulation.setTimezoneOverride", { timezoneId: "UTC" });
+    await page.start();
   }, 90_000);
-
-  afterAll(async () => {
-    ws?.close();
-    await chrome?.close();
-    host?.close();
-  });
-
-  const near = (a: number, b: number, what: string): void => expect(Math.abs(a - b), `${what}: ${a} for ${b}`).toBeLessThanOrEqual(0.6);
-  /** Where a row is in the window; the row stays named by what it is, not where. */
-  const rowTop = (id: string): Promise<number> => value(`document.querySelector('.list-col [data-row-id=${JSON.stringify(id)}]').getBoundingClientRect().top`);
-  const nameOf = (press: string): Promise<string> => value(`${press}.closest("[data-row-id]")?.dataset.rowId ?? ""`);
-  const press = (expression: string): Promise<boolean> => value(`(${expression}.click(), true)`);
-  /** Every frame's reading of `expression` as it is painted, for the length of the move, after `act` runs in the page. */
-  const during = <T>(act: string, expression: string): Promise<T[]> =>
-    value(`new Promise((done) => { const out = []; const from = performance.now(); ${act}; const step = () => setTimeout(() => { out.push(${expression}); performance.now() - from < 400 ? requestAnimationFrame(step) : done(out); }); requestAnimationFrame(step); })`);
-  const GUTTER = 24;
-  const ROOM = 1400;
+  afterAll(() => page.stop());
 
   for (const width of [1280, 1512, 1920])
     it(`keeps the bar, the filter row, the list and its pane on the same two edges on every list page at ${width}`, async () => {
@@ -312,12 +74,12 @@ describe.skipIf(!CHROME)("How wide a list page is, in a real Chrome", () => {
         // At the page's end too the pane is whole: under the bar, over the window's foot.
         const room = await value<number>(`scrollY`);
         await value(`(scrollTo(0, 99999), true)`);
-        await pause(80);
+        await pass(80);
         const end = await boxes();
         expect(Math.round(end.pane!.top), `${p.name}'s pane at the page's end`).toBeGreaterThanOrEqual(end.bar.bottom + 8);
         near(end.pane!.bottom, 888, `${p.name}'s pane's foot at the page's end`);
         await value(`(scrollTo(0, ${room}), true)`);
-        await pause(80);
+        await pass(80);
         await press(`document.querySelector(".list-pane--beside .pane-head-close")`);
         await until(`!document.querySelector(".list-pane")`, `${p.name}'s pane shut`);
         await still();
@@ -335,13 +97,14 @@ describe.skipIf(!CHROME)("How wide a list page is, in a real Chrome", () => {
       const at = p.name === "projects" ? 9 : 6;
       const id = await nameOf(p.opens!(at));
       const from = await rowTop(id);
-      const read = `[document.querySelector(".list-col").getBoundingClientRect().width, document.querySelector('.list-col [data-row-id=${JSON.stringify(id)}]').getBoundingClientRect().top]`;
-      const frames = await during<[number, number]>(`${p.opens!(at)}.click()`, read);
+      const read = `[document.querySelector(".list-col").getBoundingClientRect().width, document.querySelector('.list-col [data-row-id=${JSON.stringify(id)}]').getBoundingClientRect().top, performance.now()]`;
+      const frames = await during<[number, number, number]>(`${p.opens!(at)}.click()`, read);
       const widths = frames.map(([w]) => Math.round(w));
       expect(new Set(widths).size, `${p.name}'s list moves`).toBeGreaterThan(3);
+      expect(underWay(frames.map(([w, , when]) => [w, when])), `how long ${p.name}'s list was on its way`).toBeGreaterThanOrEqual(50);
       expect([...widths].sort((a, b) => b - a), `${p.name}'s list only narrows`).toEqual(widths);
       for (const [, top] of frames) expect(Math.abs(top - from), `${p.name}'s row moved to ${top} from ${from}`).toBeLessThanOrEqual(1.5);
-      const other = await during<[number, number]>(`${p.opens!(at + 1)}.click()`, read);
+      const other = await during<[number, number, number]>(`${p.opens!(at + 1)}.click()`, read);
       expect(new Set(other.map(([w]) => Math.round(w))).size, `${p.name}'s list at a swap`).toBe(1);
       expect(new Set(other.map(([, top]) => Math.round(top))).size, `${p.name}'s row at a swap`).toBe(1);
     }
@@ -517,7 +280,7 @@ describe.skipIf(!CHROME)("How wide a list page is, in a real Chrome", () => {
       await open(1512, route, "", 500);
       const at = route === "/runs" ? 5 : 14;
       await value(`(${row(at)}.focus(), ${row(at)}.scrollIntoView({ block: "end" }), true)`);
-      await pause(80);
+      await pass(80);
       // As in Safari, which keeps no row in its place by itself; and all of them before a column has gone.
       await value(`(document.head.insertAdjacentHTML("beforeend", "<style>* { overflow-anchor: none !important; }</style>"), true)`);
       await value(`(async () => { for (const key of [${JSON.stringify(opens)}, "j", "j", "j", "j"]) { const on = document.activeElement; if (on.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })) && key === "Enter") on.click(); await new Promise((r) => setTimeout(r)); } })()`);
@@ -531,12 +294,13 @@ describe.skipIf(!CHROME)("How wide a list page is, in a real Chrome", () => {
   it("keeps the pane until its room has shut, the toasts moving with it, never over it", async () => {
     await open(1512, "/runs");
     await value(`(() => { const t = document.querySelector(".kos-toasts") ?? document.body.appendChild(Object.assign(document.createElement("div"), { className: "kos-toasts" })); window.TOASTS = t; return true; })()`);
-    const read = `[Math.round(document.querySelector(".list-aside").getBoundingClientRect().width), document.querySelectorAll(".list-pane").length, TOASTS.getBoundingClientRect().right, document.querySelector(".list-aside").getBoundingClientRect().left]`;
+    const read = `[Math.round(document.querySelector(".list-aside").getBoundingClientRect().width), document.querySelectorAll(".list-pane").length, TOASTS.getBoundingClientRect().right, document.querySelector(".list-aside").getBoundingClientRect().left, performance.now()]`;
     const moves = { open: `${row(2)}.click()`, shut: `document.querySelector(".pane-head-close").click()` };
     for (const [name, act] of Object.entries(moves)) {
       const frames = await during<number[]>(act, read);
       const partly = frames.filter(([w]) => w! > 0 && w! < 400);
       expect(partly.length, `${name}: the room by degrees`).toBeGreaterThan(3);
+      expect(partly.at(-1)![4]! - partly[0]![4]!, `${name}: how long the room took`).toBeGreaterThanOrEqual(50);
       for (const [w, panes, toast, room] of partly) {
         expect(panes, `${name}: the pane while its room is ${w}`).toBe(1);
         expect(toast! - room!, `${name}: the toasts over the pane's room at ${w}`).toBeLessThanOrEqual(24);
@@ -569,99 +333,6 @@ describe.skipIf(!CHROME)("How wide a list page is, in a real Chrome", () => {
     const [tools, head] = await value<[Box, Box]>(`[".pane-head-tools", ".pane-head-top"].map((s) => document.querySelector(".list-pane--page " + s).getBoundingClientRect().toJSON())`);
     near(tools.right, head.right, "the pencil's right");
   }, 60_000);
-
-  const SETTINGS = ["general", "models", "connections", "connections/channels", "connections/calendars", "devices", "behaviour", "memory", "security", "extensions", "extensions/mcp", "extensions/modules", "system"];
-  const settings = async (width: number, tab: string, query = ""): Promise<void> => {
-    await raw("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: SHOTS ? 2 : 1, mobile: false });
-    await raw("Page.navigate", { url: `${base}/?n=${Math.random()}${query}#/settings/${tab}` });
-    await until(`!!document.querySelector(".set-pane :is(.settings-card, .ops-card, .card, section)") && !document.querySelector(".set-pane[aria-busy]")`, `${tab} at ${width}`);
-    await still();
-  };
-
-  it("fills the same frame with every tab of Settings", async () => {
-    for (const width of [1280, 1512, 1700, 1920])
-      for (const tab of SETTINGS) {
-        await settings(width, tab);
-        const at = await value<{ bar: Box; rail: Box; room: Box; cards: Box[]; wide: number }>(`(() => {
-          const box = (e) => e.getBoundingClientRect().toJSON();
-          const q = (s) => box(document.querySelector(s));
-          return { bar: q(".page-bar"), rail: q(".set-side"), room: q(".ops"), cards: [...document.querySelector(".set-pane").children].map(box).filter((b) => b.width > 0), wide: Math.max(...[...document.querySelectorAll(".set-pane, .set-pane-scroll, html")].map((e) => e.scrollWidth - e.clientWidth)) };
-        })()`);
-        const side = Math.max(GUTTER, (at.room.right - at.room.left - ROOM) / 2);
-        near(at.bar.left, at.room.left + side, `${tab}'s bar at ${width}, left`);
-        near(at.bar.right, at.room.right - side, `${tab}'s bar at ${width}, right`);
-        near(at.rail.left, at.bar.left, `${tab}'s rail at ${width}`);
-        near(Math.max(...at.cards.map((c) => c.right)), at.bar.right, `${tab}'s cards at ${width}`);
-        expect(at.wide, `${tab} scrolls sideways at ${width}`).toBeLessThanOrEqual(0);
-      }
-  }, 120_000);
-
-  /** A tab as a finger (at 380) or a mouse has it, its forms open, in a window as tall as the page. */
-  const opened = async (width: number, tab: string, choose = ""): Promise<void> => {
-    const finger = width < 640;
-    await raw("Emulation.setTouchEmulationEnabled", { enabled: finger, maxTouchPoints: finger ? 5 : 1 });
-    await raw("Emulation.setEmulatedMedia", { features: finger ? [{ name: "pointer", value: "coarse" }, { name: "hover", value: "none" }] : [] });
-    await settings(width, tab);
-    await value(`(() => {
-      for (const d of document.querySelectorAll(".set-pane details")) d.open = true;
-      for (const b of document.querySelectorAll(".set-pane button")) if (b.matches(".howto-head") || ${JSON.stringify(["Set", ...(choose ? [choose] : [])])}.includes(b.textContent.trim())) b.click();
-      document.activeElement?.blur();
-    })()`);
-    await still();
-    const high = await value<number>(`Math.max(...[...document.querySelectorAll(".set-pane, .set-pane-scroll, .ops, html")].map((e) => e.scrollHeight)) + 160`);
-    await raw("Emulation.setDeviceMetricsOverride", { width, height: Math.max(900, Math.min(high, 7000)), deviceScaleFactor: SHOTS ? 2 : 1, mobile: false });
-    await still();
-  };
-  const FORMS = [...SETTINGS.map((tab) => [tab, ""]), ["extensions", "Search GitHub"], ["extensions", "From a URL"], ["extensions", "Other…"], ["extensions/mcp", "By hand"]] as const;
-
-  it.each([380, 900, 1280, 1920])("squeezes no field and leaves no button out of line in Settings, %i wide", async (width) => {
-    const wrong: string[] = [];
-    let lines = 0;
-    for (const [tab, choose] of FORMS) {
-      await opened(width, tab, choose);
-      const at = await value<{ lines: number; wrong: string[] }>(`(() => {
-        const wrong = [];
-        const fields = [...document.querySelectorAll(".set-pane .kos-input:not(.setting-num)")];
-        for (const e of fields) {
-          const name = e.getAttribute("aria-label") ?? e.placeholder;
-          const f = e.getBoundingClientRect();
-          if (f.width < 170) wrong.push(name + " is " + Math.round(f.width) + " wide");
-          if (f.height < 28) wrong.push(name + " is " + Math.round(f.height) + " high");
-          if (e.value && e.scrollWidth > e.clientWidth) wrong.push(name + " cuts what is in it");
-          // A button is on its field's line, as tall as it, or starts a line of its own with every other there.
-          const line = e.closest("form, .set-inline") ?? e.parentElement;
-          if (line.querySelector(".kos-field")) continue;
-          const last = [...line.querySelectorAll(".kos-input")].at(-1) === e;
-          const btns = [...line.querySelectorAll(".btn")].map((b) => b.getBoundingClientRect());
-          if (!last || !btns.length) continue;
-          if (btns.some((b) => b.height < 28)) wrong.push(name + "'s buttons are cut short");
-          const beside = btns.every((b) => Math.abs(b.top - f.top) <= 1 && Math.abs(b.bottom - f.bottom) <= 1);
-          const under = btns.every((b) => b.top >= f.bottom && Math.abs(b.top - btns[0].top) <= 1);
-          if (!beside && !under) wrong.push(name + "'s buttons are out of line");
-          // Under it only where the line is too short, or something else is between them.
-          if (under && btns.length === 1 && !line.querySelector(".set-toggle") && f.width + btns[0].width + 16 < line.getBoundingClientRect().width) wrong.push(name + "'s button is under it");
-        }
-        return { lines: fields.length, wrong };
-      })()`);
-      lines += at.lines;
-      wrong.push(...at.wrong.map((w) => `${tab} ${choose}: ${w}`));
-      await shoot(`${tab.replace("/", "-")}${choose ? `-${choose.replace(/\W+/g, "")}` : ""}-${width}`);
-    }
-    await raw("Emulation.setTouchEmulationEnabled", { enabled: false });
-    await raw("Emulation.setEmulatedMedia", { features: [] });
-    expect(wrong).toEqual([]);
-    expect(lines).toBeGreaterThan(20);
-  }, 120_000);
-
-  it.runIf(SHOTS)("draws every tab of Settings", async () => {
-    for (const width of [1280, 1512, 1920])
-      for (const tab of SETTINGS)
-        for (const theme of ["dark", "light"]) {
-          if (theme === "light" && tab !== "general") continue;
-          await settings(width, tab, `&theme=${theme}`);
-          await shoot(`settings-${tab.replace("/", "-")}-${width}-${theme}`);
-        }
-  }, 300_000);
 
   it.runIf(SHOTS)("draws each page, its pane shut and open", async () => {
     const said: string[] = [];
