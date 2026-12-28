@@ -44,18 +44,26 @@ extension PageHead where Trailing == EmptyView {
   }
 }
 
-/// A page: its head over a hairline, then its body, on the app's ground.
+/// A page: its head over a hairline, then its body, on the app's ground, and a toast under what heads it.
 struct PageFrame<Head: View, Content: View>: View {
   @ViewBuilder let head: () -> Head
   @ViewBuilder let content: () -> Content
+  /// Watched by the toast alone, so the page is not drawn again as it scrolls.
+  @State private var top = PageTop()
+  @Environment(\.toasts) private var toasts
 
   var body: some View {
     VStack(spacing: 0) {
-      head()
-      Hairline()
+      VStack(spacing: 0) {
+        head()
+        Hairline()
+      }
+      .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { top.headed($0) }
       content().frame(maxWidth: .infinity, maxHeight: .infinity)
     }
     .background(Theme.bg)
+    .environment(\.pageTop, top)
+    .overlay(alignment: .top) { if let toasts { ToastLine(toasts: toasts, under: top) } }
   }
 }
 
@@ -182,6 +190,7 @@ struct SearchField: View {
     .frame(height: Self.height)
     .background(Theme.panel, in: RoundedRectangle(cornerRadius: Theme.radiusMd, style: .continuous))
     .overlay(RoundedRectangle(cornerRadius: Theme.radiusMd, style: .continuous).strokeBorder(Theme.line))
+    .headsPage()
   }
 }
 
@@ -203,6 +212,7 @@ struct FilterChips<Value: Hashable>: View {
       .padding(.horizontal, 16)
     }
     .scrollClipDisabled()
+    .headsPage()
   }
 }
 
@@ -273,5 +283,6 @@ struct StaleNote: View {
       Text("Showing what KOS said last. \(error)").font(.kos(.detail)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
     }
     .padding(.vertical, 8)
+    .headsPage()
   }
 }

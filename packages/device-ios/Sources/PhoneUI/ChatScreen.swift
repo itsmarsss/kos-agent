@@ -31,28 +31,31 @@ public struct ChatScreen: View {
   }
 
   public var body: some View {
-    VStack(spacing: 0) {
+    PageFrame {
       ChatHeadBar(chat, open: sheet == .chats, rows: ChatHead.Look.tap, chats: { open(.chats) }, waiting: { if chat.asks.isEmpty { toWaiting += 1 } else { open(.ask) } }) {
         SpeakerOff(reader: phone.reader, voice: phone.voice)
         ChatHeadButton(symbol: "square.and.pencil", label: ChatHead.Words.newChat) { chat.say("/new") }.disabled(!chat.usable)
       }
-      Hairline()
-      if let line = LineBanner.words(chat, at: phone.paired?.shownAddress) {
-        LineBanner(
-          words: line,
-          mend: LineBanner.pairs(chat.link) ? ("Pair again", { phone.pairing.pairAgain() })
-            : chat.link == .notThere ? ("Change address", { open(.address) }) : nil)
+    } content: {
+      VStack(spacing: 0) {
+        if let line = LineBanner.words(chat, at: phone.paired?.shownAddress) {
+          LineBanner(
+            words: line,
+            mend: LineBanner.pairs(chat.link) ? ("Pair again", { phone.pairing.pairAgain() })
+              : chat.link == .notThere ? ("Change address", { open(.address) }) : nil)
+          .headsPage()
+        }
+        Thread(chat: chat, toEnd: toWaiting, review: { open(.ask) })
+          // An artifact KOS names in its words opens here at a tap, to read.
+          .environment(\.chatOpensArtifacts, true)
+          .environment(\.openURL, OpenURLAction { url in
+            guard let id = ArtifactLink.id(url) else { return .systemAction }
+            phone.artifacts.open(id, dark: scheme == .dark)
+            return .handled
+          })
+        // Under the thread, not over its foot: as the box grows the thread's window shrinks, and its end stays in sight.
+        Composer(chat: chat, voice: phone.voice, tray: phone.tray)
       }
-      Thread(chat: chat, toEnd: toWaiting, review: { open(.ask) })
-        // An artifact KOS names in its words opens here at a tap, to read.
-        .environment(\.chatOpensArtifacts, true)
-        .environment(\.openURL, OpenURLAction { url in
-          guard let id = ArtifactLink.id(url) else { return .systemAction }
-          phone.artifacts.open(id, dark: scheme == .dark)
-          return .handled
-        })
-      // Under the thread, not over its foot: as the box grows the thread's window shrinks, and its end stays in sight.
-      Composer(chat: chat, voice: phone.voice, tray: phone.tray)
     }
     .menuCardHost()
     // The chat's words at the dashboard's size, as the Mac's window sets them.
