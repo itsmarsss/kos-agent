@@ -99,6 +99,12 @@ describe("ConversationStore", () => {
     expect([old, called, named].map((c) => upgraded.get(c.id)?.title)).toEqual(["plan the trip", "New chat", "Garden"]);
   });
 
+  it("keeps New chat as a name when a chat was called that as it was made", () => {
+    const made = store.create({ userId: "owner", title: "New chat" });
+    store.touch(made.id, "plan the trip");
+    expect(store.get(made.id)?.title).toBe("New chat");
+  });
+
   it("gives a workspace from before settings had a version the column, every chat at 0, its rows kept", () => {
     const made = store.create({ userId: "owner", title: "Old", brief: "Say less.", toolAllow: ["files"] });
     ws.db.exec(`ALTER TABLE conversations DROP COLUMN settings_version`);
