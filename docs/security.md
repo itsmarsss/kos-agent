@@ -1128,9 +1128,10 @@ are first, or are sent nothing worth having:
   port, kept in `~/.kos/run` (`hostproof.ts`). The token follows only then, to
   the very address that proved itself. The key is found by the account's home
   folder: a `kos` run with another `HOME` finds none, and takes the host at
-  its word. Told `0.0.0.0` or `::`, KOS holds loopback by itself as well, so
-  no other program is dialled there in its place, and does not start when one
-  has it.
+  its word. Told `0.0.0.0`, KOS holds `127.0.0.1` by itself as well, and told
+  `::` that and `::1`, so no other program is dialled there in its place; it
+  does not start when one has it. No other address is held: ask KOS on this
+  machine at loopback.
 - KOS itself, from a paired device: KOS signs each connection
   ([computer.md](computer.md)).
 - KOS itself, from `kos memory-mcp` on the same machine: the same proof,
