@@ -87,7 +87,7 @@ struct SaidAgainTests {
     #expect(rig.model.draft == "mint" && rig.model.editing != nil && !rig.model.editsInNewChat && rig.model.toBox == keys + 1)
     #expect(rig.model.items.map(rig.model.replaces) == [false, false, true, true])
     // The box is taken: another message offers its words alone, and the one in it nothing.
-    #expect(rig.offers("basil") == [.copy] && rig.offers("mint")?.isEmpty == true)
+    #expect(rig.offers("basil") == [.copy] && rig.offers("mint")?.isEmpty == true && rig.offers("Done: mint.")?.isEmpty == true)
     #expect(rig.moves.last == .putAway("one edit"))
     rig.model.draft = "thyme"
     rig.model.stopEditing()

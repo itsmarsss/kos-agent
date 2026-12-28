@@ -13,10 +13,10 @@ struct MessageActs: Equatable {
   /// Nil where the item is no message, or there is nothing to do with it.
   @MainActor init?(_ item: ChatModel.Item, in chat: ChatModel, finger: Bool) {
     guard let message = chat.message(item) else { return nil }
-    let edited = chat.edits(item)
-    // Files alone have no words to take, and the message in the box is dealt with there.
-    entries = edited ? [] : MessageMenu.entries(message.state, finger: finger, own: message.own).filter { !message.words.isEmpty || ($0 != .copy && $0 != .select) }
-    guard edited || !entries.isEmpty else { return nil }
+    // The message in the box is dealt with there, and what sending it replaces is on its way out.
+    let inBox = chat.edits(item) || chat.replaces(item)
+    entries = inBox ? [] : MessageMenu.entries(message.state, finger: finger, own: message.own, wordless: message.words.isEmpty)
+    guard inBox || !entries.isEmpty else { return nil }
     self.item = item
     words = message.words
     time = message.time

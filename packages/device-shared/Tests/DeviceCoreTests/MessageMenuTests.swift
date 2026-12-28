@@ -26,6 +26,7 @@ struct MessageMenuTests {
       let pointer, finger: [String]
       /// Of one the owner may not edit, only the dashboard's: a device has none of another's.
       let drops: Bool?
+      let wordless: Bool?
     }
     struct Line: Decodable {
       let when: String
@@ -44,8 +45,8 @@ struct MessageMenuTests {
   func theTable() throws {
     let rows = try Self.table().rows.filter { $0.own || $0.drops != true }
     for r in rows {
-      #expect(MessageMenu.entries(r.state, finger: false, own: r.own, changed: r.changed).map(\.rawValue) == r.pointer, "\(r)")
-      #expect(MessageMenu.entries(r.state, finger: true, own: r.own, changed: r.changed).map(\.rawValue) == r.finger, "\(r)")
+      #expect(MessageMenu.entries(r.state, finger: false, own: r.own, changed: r.changed, wordless: r.wordless ?? false).map(\.rawValue) == r.pointer, "\(r)")
+      #expect(MessageMenu.entries(r.state, finger: true, own: r.own, changed: r.changed, wordless: r.wordless ?? false).map(\.rawValue) == r.finger, "\(r)")
     }
     #expect(Set(rows.map(\.state)) == Set(MessageMenu.State.allCases))
   }

@@ -65,8 +65,8 @@ public enum MessageMenu {
 
   /// What the menu holds, in order. Copy alone, under a pointer, is a button that copies and no menu. `finger`: opened
   /// by a hold, which selects no words, so the menu does. `own`: the words may be said again. `changed`: the reply's
-  /// turn changed something, and this surface has the sheet to put it back.
-  public static func entries(_ state: State, finger: Bool, own: Bool, changed: Bool = false) -> [Entry] {
+  /// turn changed something, and this surface has the sheet to put it back. `wordless`: files alone, with no words to take.
+  public static func entries(_ state: State, finger: Bool, own: Bool, changed: Bool = false, wordless: Bool = false) -> [Entry] {
     let all: [Entry] =
       switch state {
       case .last, .unsent: [.copy, .edit, .retry]
@@ -75,7 +75,7 @@ public enum MessageMenu {
       case .queued: [.copy, .edit, .drop]
       case .kos: [.copy, .undo]
       }
-    let held = all.filter { $0 == .copy || ($0 == .undo ? changed : own || state == .unsent) }
+    let held = all.filter { $0 == .copy ? !wordless : ($0 == .undo ? changed : own || state == .unsent) }
     return finger ? held.flatMap { $0 == .copy ? [.copy, .select] : [$0] } : held
   }
 
