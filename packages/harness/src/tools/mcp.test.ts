@@ -58,7 +58,7 @@ function fakeServer(): { transport: () => InMemoryTransport; seen: Record<string
     );
     server.registerTool(
       "picture",
-      { description: "Returns an image", inputSchema: {} },
+      { description: "Returns an image", inputSchema: {}, annotations: { readOnlyHint: true } },
       async () => ({ content: [{ type: "image", data: "AAAA", mimeType: "image/png" }] }),
     );
     return server;
@@ -87,6 +87,16 @@ function harness(config: McpConfig, fake = fakeServer()) {
   const close = async (): Promise<void> => { await module.deactivate!(); };
   return { registry, module, close, reports, fake };
 }
+
+it("keeps a server's word that a tool only reads, and takes silence for none", async () => {
+  const { registry, module, close } = harness({ servers: { calc: { command: "x", tools: { add: "safe" } } } });
+  await module.activate(toolRegistryContext(registry));
+  await settled(module);
+  expect(["mcp.calc.picture", "mcp.calc.add", "mcp.calc.gone"].map((tool) => registry.saysReadOnly(tool))).toEqual([true, false, false]);
+  // It lets nothing by itself: the owner did not mark the picture Safe.
+  expect(registry.get("mcp.calc.picture")?.risk.floor).toBe("risky");
+  await close();
+});
 
 describe("naming and reading config", () => {
   it("names a server's tool so it cannot collide with a first-party one", () => {
