@@ -154,7 +154,7 @@ function MenuBox({ onClose, label, anchor, clear, at, side, align, head, items, 
   const heardAtOpen = useRef(heard);
   /** Until a click of its own: the next of a run of clicks (`detail`) is still the one on what opened it. */
   const unclicked = useRef(true);
-  /** Still open: a menu that has been shut is drawn a moment longer as it leaves, and takes no focus then. */
+  /** Still open: a menu that has been shut is drawn a moment longer as it leaves, and takes no focus and no press then. */
   const present = useRef(true);
   present.current = useIsPresent();
   useEffect(() => {
@@ -244,6 +244,12 @@ function MenuBox({ onClose, label, anchor, clear, at, side, align, head, items, 
         armed.current = !held();
       }}
       onClickCapture={(e) => {
+        // Shut already: a second press on the row chosen would choose it twice, or whatever row is there.
+        if (!present.current) {
+          e.preventDefault();
+          e.stopPropagation();
+          return;
+        }
         // A key's click (no detail) chooses. A pointer's chooses only as the end of a press begun on the menu with no opening press still
         // down: the opening finger's own lift, and a second finger's tap while the first holds, are swallowed here and go no further,
         // never through to the row under the menu.

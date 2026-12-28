@@ -22,6 +22,7 @@ import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import { LazyMotion, MotionConfig, domMax } from "motion/react";
 import { Menu } from "@kos/kit";
+import { BoxMenu } from "../../kit/src/BoxMenu.js";
 import { ArtifactMenu } from "./ArtifactHead.js";
 import { Select } from "./Select.js";
 const none = () => undefined;
@@ -29,21 +30,29 @@ const words = (count) => Array.from({ length: count }, (_, i) => "Model " + i);
 function Choose({ count, chosen }) {
   const [value, setValue] = useState(String(chosen));
   window.picked = value;
-  return h(Select, { value, label: "Model", options: words(count).map((label, i) => ({ value: String(i), label })), onChange: setValue });
+  return h(Select, { value, label: "Model", options: words(count).map((label, i) => ({ value: String(i), label })), onChange: (v) => (window.acts++, setValue(v)) });
 }
 function Verbs({ count, hint }) {
   const [open, setOpen] = useState(false);
   const anchor = useRef(null);
   return h("div", null, h("button", { ref: anchor, "aria-label": "More", onClick: () => setOpen(!open) }, "More"),
-    h(Menu, { open, anchor, label: "More", onClose: () => setOpen(false), items: words(count).map((label) => ({ label, act: none, ...(hint ? { hint: "What it is good for, in words that take a second line of the menu" } : {}) })) }));
+    h(Menu, { open, anchor, label: "More", onClose: () => setOpen(false), items: words(count).map((label) => ({ label, act: () => void window.acts++, ...(hint ? { hint: "What it is good for, in words that take a second line of the menu" } : {}) })) }));
 }
-const KINDS = { choose: Choose, verbs: Verbs, artifact: ({ count }) => h(ArtifactMenu, { label: "More", items: words(count).map((label) => ({ label, act: none })) }) };
+function Box({ count }) {
+  const [open, setOpen] = useState(false);
+  const anchor = useRef(null), box = useRef(null);
+  const choices = [{ label: "Model", value: "0", options: words(count).map((label, i) => ({ value: String(i), label })), onChange: () => void window.acts++ }];
+  return h("div", { ref: box }, h("button", { ref: anchor, "aria-label": "More", onClick: () => setOpen(!open) }, "More"),
+    h(BoxMenu, { open, anchor, box, onClose: () => setOpen(false), mode: { mode: "ask" }, onMode: none, model: { choices } }));
+}
+window.acts = 0;
+const KINDS = { box: Box, choose: Choose, verbs: Verbs, artifact: ({ count }) => h(ArtifactMenu, { label: "More", items: words(count).map((label) => ({ label, act: none })) }) };
 const root = createRoot(document.getElementById("root"));
 let turn = 0;
 window.draw = ({ kind, top, ...state }) => flushSync(() => root.render(h(LazyMotion, { features: domMax, strict: true }, h(MotionConfig, { reducedMotion: "always" }, h("div", { key: ++turn, style: { position: "fixed", left: 40, top } }, h(KINDS[kind], state))))));
 `;
 
-const MENU = `document.querySelector(".kos-menu, .sel-menu")`;
+const MENU = `document.querySelector(".kos-menu, .sel-menu, .box-menu")`;
 
 describe.skipIf(!CHROME)("a menu in a real Chrome", () => {
   let host: Server;
@@ -142,11 +151,29 @@ describe.skipIf(!CHROME)("a menu in a real Chrome", () => {
     await show({ kind: "verbs", count: 40, top: 372 });
     const at = await open();
     expect(await value(`Boolean(document.elementFromPoint(${at.x}, ${at.y}).closest(".menu-more"))`), "the chevron came under the pointer").toBe(true);
-    await pause(900);
+    // A browser tells of the still pointer again as rows come under it, and a mouse at rest may report the same place.
+    for (let i = 0; i < 9; i++) {
+      await mouse("mouseMoved", at.x, at.y);
+      await pause(100);
+    }
     expect(await scrolled()).toBe(0);
     await mouse("mouseMoved", at.x + 1, at.y);
     await pause(900);
     expect(await scrolled()).toBeGreaterThan(60);
+  }, 60_000);
+
+  it("takes no press once it is leaving, so two on a row do its thing once", async () => {
+    for (const kind of ["verbs", "choose", "box"]) {
+      await show({ kind, count: 6, chosen: 0, top: kind === "box" ? 340 : 20 });
+      await open();
+      const row = await value<{ x: number; y: number }>(`(() => { const r = [...${MENU}.querySelectorAll("[role=menuitem], [role=option], .box-menu-rows [role=menuitemradio]")][3].getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+      await mouse("mouseMoved", row.x, row.y);
+      for (const nth of [1, 2]) {
+        await mouse("mousePressed", row.x, row.y, nth);
+        await mouse("mouseReleased", row.x, row.y, nth);
+      }
+      expect(await value("window.acts"), kind).toBe(1);
+    }
   }, 60_000);
 
   it("leaves a finger every row that is drawn whole", async () => {
@@ -160,7 +187,7 @@ describe.skipIf(!CHROME)("a menu in a real Chrome", () => {
           menu.scrollTop = ${top};
           await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
           const box = menu.getBoundingClientRect();
-          const more = (way) => { const el = menu.querySelector("[data-way=" + way + "]"); return el.hidden ? 0 : parseFloat(el.style.getPropertyValue("--inner")); };
+          const more = (way) => { const el = menu.querySelector("[data-way=" + way + "]"); return el.hidden ? 0 : parseFloat(el.style.getPropertyValue("--reach")); };
           const [from, to] = [box.top + 1 + more("up"), box.bottom - 1 - more("down")];
           return [...menu.querySelectorAll("[role=menuitem], [role=option]")].filter((row) => {
             const r = row.getBoundingClientRect();

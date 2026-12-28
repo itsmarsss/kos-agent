@@ -42,8 +42,8 @@ public struct MenuScroll<Content: View>: View {
       .coordinateSpace(.named(space))
       .onGeometryChange(for: Measured.self) { Measured(height: $0.size.height) } action: { box = $0 }
       .mask { RowFade.mask(above: above, below: below, box: box.height) }
-      .overlay(alignment: .top) { if let above { MenuMore(up: true, reach: above.inner) { go(up: true, by: $0, scroller) } } }
-      .overlay(alignment: .bottom) { if let below { MenuMore(up: false, reach: below.inner) { go(up: false, by: $0, scroller) } } }
+      .overlay(alignment: .top) { if let above { MenuMore(up: true, reach: above.reach) { go(up: true, by: $0, scroller) } } }
+      .overlay(alignment: .bottom) { if let below { MenuMore(up: false, reach: below.reach) { go(up: false, by: $0, scroller) } } }
     }
   }
 

@@ -63,7 +63,7 @@ export function MenuMore({ way, box }: { way: "up" | "down"; box: RefObject<HTML
         break;
       }
       const fade = rowFade(shown, row.current);
-      for (const [name, value] of Object.entries({ inner: `${fade.inner}px`, outer: `${fade.outer}px`, near: `${100 - fade.near * 100}%`, far: `${100 - fade.far * 100}%` })) sign.style.setProperty(`--${name}`, value);
+      for (const [name, value] of Object.entries({ inner: `${fade.inner}px`, reach: `${fade.outer < STRIP ? fade.inner : STRIP}px`, outer: `${fade.outer}px`, near: `${100 - fade.near * 100}%`, far: `${100 - fade.far * 100}%` })) sign.style.setProperty(`--${name}`, value);
     };
     mark();
     el.addEventListener("scroll", mark, { passive: true });

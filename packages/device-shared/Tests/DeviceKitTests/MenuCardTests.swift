@@ -120,6 +120,8 @@ struct RowFadeTests {
           #expect(abs(ends - (up ? part.foot : part.top)) < 0.01, "at \(line)")
         } else {
           #expect(shows(fade, 17) == 1, "at \(line)")
+          // The chevron takes no press from the whole line that begins there.
+          #expect(fade.reach == 16, "at \(line)")
         }
       }
     }

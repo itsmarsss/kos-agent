@@ -132,22 +132,13 @@ private struct OverOpener: ViewModifier {
   let space: String
   @State private var came: Date?
 
-  /// How far apart two presses are still one double press here.
-  private static var again: TimeInterval {
-    #if os(macOS)
-    max(Settle.time, NSEvent.doubleClickInterval)
-    #else
-    Settle.time
-    #endif
-  }
-
   init(opener: CGRect, in space: String) {
     self.opener = opener
     self.space = space
   }
 
   func body(content: Content) -> some View {
-    content.settles(since: came, for: Self.again)
+    content.settles(since: came)
       .onGeometryChange(for: Bool.self) { $0.frame(in: .named(space)).intersects(opener) } action: { if $0, came == nil { came = Date() } }
   }
 }

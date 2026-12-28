@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import type { ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { Select } from "./Select.js";
@@ -61,6 +62,18 @@ describe("the select", () => {
     fireEvent.click(option, { detail: 1 });
     expect(onChange).toHaveBeenCalledTimes(1);
     vi.restoreAllMocks();
+  });
+
+  it("keeps the row the keys are on when its choices come again in a new array", () => {
+    const drawn = (options: typeof OPTIONS): ReactElement => <Select value="gpt-5.5" options={options} onChange={() => undefined} label="Model" />;
+    const { rerender } = render(drawn(OPTIONS));
+    fireEvent.click(screen.getByRole("button", { name: "Model" }));
+    fireEvent.keyDown(screen.getByRole("listbox"), { key: "ArrowDown" });
+    const lit = document.querySelector(".is-cursor")?.textContent;
+    rerender(drawn(OPTIONS.map((o) => ({ ...o }))));
+    expect(document.querySelector(".is-cursor")?.textContent).toBe(lit);
+    rerender(drawn([{ value: "new", label: "New" }, ...OPTIONS]));
+    expect(document.querySelector(".is-cursor")?.textContent).toBe("GPT-5.5");
   });
 
   it("lights the row a pointer is moved to, and none that comes under a still one", () => {

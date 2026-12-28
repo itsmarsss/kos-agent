@@ -43,6 +43,9 @@ struct RowFade: Equatable {
     }
   }
 
+  /// How far in a finger's press on the chevron counts: over the row that fades, or its own place alone where none does.
+  var reach: CGFloat { outer < MenuEdge.strip ? inner : MenuEdge.strip }
+
   /// The mask's stops from the edge inwards, in points.
   var stops: [(at: CGFloat, shows: CGFloat)] {
     let cut = outer >= 0 ? far : far + (near - far) * -outer / (inner - outer)

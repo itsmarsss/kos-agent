@@ -81,12 +81,11 @@ extension View {
   /// A control that came into another's place at `since` takes no pointer's or thumb's press until it has stood
   /// there a while (`Settle`): the second press of two was the other's. A key, Return, Escape and VoiceOver's own
   /// press go by it.
-  func settles(since: Date?, for time: TimeInterval = Settle.time) -> some View { modifier(Settling(since: since, time: time)) }
+  func settles(since: Date?) -> some View { modifier(Settling(since: since)) }
 }
 
 private struct Settling: ViewModifier {
   let since: Date?
-  let time: TimeInterval
   @State private var settled: Date?
 
   func body(content: Content) -> some View {
@@ -97,7 +96,7 @@ private struct Settling: ViewModifier {
           .accessibilityHidden(true)
           .transition(.identity)
           .task(id: since) {
-            try? await Task.sleep(for: .seconds(max(0, time + since.timeIntervalSinceNow)))
+            try? await Task.sleep(for: .seconds(max(0, Settle.time + since.timeIntervalSinceNow)))
             if !Task.isCancelled { settled = since }
           }
       }

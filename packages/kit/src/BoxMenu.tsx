@@ -117,12 +117,15 @@ export function BoxMenu({ open, onClose, anchor, box, mode, onMode, model }: { o
     if (open && grew.current.inAuto !== inAuto) grew.current.at = performance.now();
     grew.current.inAuto = inAuto;
   }, [open, inAuto]);
+  /** Shut, it is drawn a moment longer as it leaves, and takes no press then. */
+  const shown = useRef(open);
+  shown.current = open;
   const early = useRef(false);
   const settling = (): boolean => performance.now() - grew.current.at < BOX_SETTLE_MS;
   const unmeant = (e: MouseEvent): void => {
-    const swallowed = early.current || (e.detail > 0 && settling());
+    const swallowed = !shown.current || (e.detail > 0 && (early.current || settling()));
     early.current = false;
-    if (!swallowed || e.detail === 0) return;
+    if (!swallowed) return;
     e.preventDefault();
     e.stopPropagation();
   };
