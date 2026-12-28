@@ -2,6 +2,7 @@ import { timeWords } from "@kos/shared";
 import { Field, Pill, SettingRow } from "@kos/kit";
 import { Fragment, useCallback, useEffect, useState, type ReactElement, type ReactNode } from "react";
 
+import { chatKept } from "./chatkept.js";
 import { api, dashboardToken, kosFetch, onUnauthorized, setDashboardToken, type BrowserSessions, type RememberedBrowser } from "./api.js";
 import { MenuRow } from "./settings/rows.js";
 
@@ -124,6 +125,7 @@ function RememberedRow({ session, current, onChanged }: { session: RememberedBro
         act: () =>
           void api.signOutBrowser().then(() => {
             setDashboardToken("");
+            chatKept.clear();
             location.reload();
           }, onChanged),
         confirm: { text: "Sign this browser out? KOS forgets it, and this tab asks for the token again.", yes: "Sign out" },
@@ -176,7 +178,12 @@ export function TokenGate({ children }: { children: ReactNode }): ReactElement |
     let live = true;
     // KOS not reachable is the app's to say, not the gate's.
     void kosFetch("/api/health").then(
-      (res) => live && setGate(res.status === 401 ? "locked" : "open"),
+      (res) => {
+        if (!live) return;
+        // Signed out since it was last open, from here or by another browser: the words it kept go too.
+        if (res.status === 401 && tries === 0) chatKept.clear();
+        setGate(res.status === 401 ? "locked" : "open");
+      },
       () => live && setGate("open"),
     );
     return () => {

@@ -15,7 +15,7 @@ import { createPortal } from "react-dom";
 
 import { AnimatePresence, LayoutGroup, m } from "motion/react";
 import { CHAT_HEAD_WORDS, DASHBOARD_SENDER, fileRef, type HadMessage, MESSAGE_WORDS, OTHER_WORDS, messageKey, newMessageId, ownMessageId, runningTail, secretsIn, stepMechanics, summarizeAction, timeMarks, TRUSTED_AGAIN, type UndoTurn, CHAT_ASKS, startsChat, CHAT_COMMANDS, chatAgeSaid } from "@kos/shared";
-import { announce, backIn, GivenBack, KeptWords, BoxLine, BrowserRecognizer, dictated, browserSpeech, ChatFlags, ChatHeadButton, COMPOSER_ROWS, type Crumb, fromFoot, GrowMore, heldItems, HEARD_MARK_ID, type HeardMark, HoldMore, keptInChat, KosLink, Menu, MenuFacts, type MenuItem, MessageBox, MessageWord, micAccess, NavIcon, NotFound, type OverflowItem, PageBar, type PageStatus, rise, showAt, showWaiting, stoppingWords, toast, TranscriptLoading, Unconfirmed, type Recognizer, useAutoGrow, useBoxVoice, useGrowing, useHeardBox, wordsIn, newDrafts, useHeldMenu, VoiceNote, useSheetDrag, useSheetMode, useStopping, Waiting } from "@kos/kit";
+import { announce, backIn, GivenBack, BoxLine, BrowserRecognizer, dictated, browserSpeech, ChatFlags, ChatHeadButton, COMPOSER_ROWS, type Crumb, fromFoot, GrowMore, heldItems, HEARD_MARK_ID, type HeardMark, HoldMore, keptInChat, KosLink, Menu, MenuFacts, type MenuItem, MessageBox, MessageWord, micAccess, NavIcon, NotFound, type OverflowItem, PageBar, type PageStatus, rise, showAt, showWaiting, stoppingWords, toast, TranscriptLoading, Unconfirmed, type Recognizer, useAutoGrow, useBoxVoice, useGrowing, useHeardBox, wordsIn, newDrafts, useHeldMenu, VoiceNote, useSheetDrag, useSheetMode, useStopping, Waiting } from "@kos/kit";
 import { keep, peek } from "./resource.js";
 import { voiceConsent } from "./voiceconsent.js";
 import { ArchiveIcon, type BlockActions, Chips, Field, MessageTime, SearchField, SheetFoot, When, Timed, TimeLine, card, ChevronLeft, CloseIcon, ComposeIcon, CopyIcon, Count, ease, EditIcon, EmptyChat, EmptyState, Face, faceLookOf, ForkIcon, HashIcon, IconButton, KOS_SEED, listItem, Markdown, MentionNames, moodOf, MoreIcon, PanelIcon, RefChip, spring, stagger, StatusDot, useFocusTrap, useKosLook, useOverlayScroll, WorkingDots, WrenchIcon } from "@kos/kit";
@@ -42,6 +42,7 @@ import { ArtifactOpen, type ArtifactOpeners } from "./ArtifactStep.js";
 import { RailGroup, useRailFolds } from "./RailGroup.js";
 import {
   api,
+  HttpError,
   UnreadError,
   type CronJob,
   type Attachment,
@@ -81,8 +82,9 @@ import { EarlierButton, JumpToLatest, useAwayFromLatest } from "./ThreadEnds.js"
 import { useBackCloses } from "./backcloses.js";
 import { useKeptScroll } from "./scrollmemory.js";
 import { usePhoneStack } from "./phonestack.js";
-import { answering, Unreached, useReach } from "./reach.js";
+import { answering, pause, Unreached, useReach } from "./reach.js";
 import { useStable } from "./stable.js";
+import { chatKept, leftHere } from "./chatkept.js";
 
 import {
   clearProgress,
@@ -209,14 +211,14 @@ const AWAY: PageStatus = { tone: "warn", word: CHAT_HEAD_WORDS.away };
 
 /** Each chat's box, kept while another page of the dashboard is open. In memory alone, but for words given back into one (`chatKept`): a draft may hold a secret. */
 export const chatDrafts = newDrafts();
-/** What KOS may not have of the owner's words, kept in this browser until they are sent or cleared. */
-export const chatKept = new KeptWords("kos.unsent");
 /** What was given back into them, and the place of each message among those that went: several given back stand in the order they were said. */
 const chatGivenBack = new GivenBack(chatKept);
 let chatSends = 0;
 /** The files beside them, and what became of a secret in them. */
 export const chatFiles: ChatFiles = new Map();
 export const chatSecrets: Offers = new Map();
+/** Those given back into a box as KOS never had them, which it may have yet: the box of each, and its place, with its files. */
+export const chatLapsed = new Map<string, { chat: string; n: number; files: Attachment[] }>();
 /** Each message that did not reach KOS, or that nobody knows of yet, by its id and with the bubble that stands for it in its chat, for its Retry and Edit. */
 export const chatUnsent = new Map<string, Map<string, Unsent>>();
 function holdUnsent(chat: string, mid: string, unsent: Unsent | undefined): void {
@@ -302,16 +304,26 @@ export const chatPage = { began: false };
 /** Said where the words of a chat that is gone went to. */
 const CHAT_GONE = "That chat is gone";
 
-/** How a message stands with KOS, as soon as it answers; undefined where it never had it. */
+/**
+ * How a message stands with KOS, as soon as it says; undefined where it never
+ * had it. Only its own list says that, or a KOS from before there was one
+ * (404). Any other answer is none: a KOS that starts, a proxy in front of it,
+ * a sign-in that lapsed. It is asked again, or a message that waits in there
+ * would run beside its copy.
+ */
 async function standingOf(id: string): Promise<HadMessage | undefined> {
-  for (;;) {
+  for (let time = 0; ; time++) {
     try {
-      return (await api.standings([id])).standings[id];
+      const { standings } = await api.standings([id]);
+      if (standings) return standings[id];
     } catch (err) {
-      // An answer that is no answer: as good as none, and a Retry runs nothing twice.
-      if (!(err instanceof Unreached)) return undefined;
-      await answering();
+      if (err instanceof HttpError && err.status === 404) return undefined;
+      if (err instanceof Unreached) {
+        await answering();
+        continue;
+      }
     }
+    await pause(time);
   }
 }
 
@@ -677,7 +689,16 @@ export function ChatsPage({
     });
   };
   const showChat = (id: string, got: Awaited<ReturnType<typeof api.conversation>>): void => {
-    landed(id, [...got.events.filter((e) => e.kind === "message"), ...got.pending]);
+    const has = [...got.events.filter((e) => e.kind === "message"), ...got.pending];
+    landed(id, has);
+    for (const { mid = "" } of has) {
+      const back = chatLapsed.get(mid);
+      if (!back) continue;
+      chatLapsed.delete(mid);
+      const inHand = chatGivenBack.take(box, back.chat, back.n);
+      if (!inHand) attachments.withdraw(back.files, back.chat);
+      setBoxLine(inHand ? MESSAGE_WORDS.took : undefined, back.chat);
+    }
     setEvents(got.events);
     const next = { earlier: got.earlier ?? 0, ownerAbove: got.ownerAbove ?? 0 };
     setCut((now) => (now.earlier === next.earlier && now.ownerAbove === next.ownerAbove ? now : next));
@@ -1419,7 +1440,7 @@ export function ChatsPage({
     }
 
     const out: Out = { chat: target, command: looksLikeCommand, midTurn: aside !== null, ...(to !== undefined ? { opening: true as const } : {}), bubble, given: { text, files, ...(heard ? { heard } : {}), ...(typedOn ? { byHand: true } : {}), again: { id, n: place } } };
-    chatKept.message(id, { chat: target, words: text, at: Date.now(), ...(files.length || looksLikeCommand ? { files: true } : {}), ...(heard ? { mark: heard } : {}), ...(typedOn ? { byHand: true } : {}) });
+    chatKept.message(id, { chat: target, words: text, at: Date.now(), ...(files.length ? { files: true } : {}), ...(heard ? { mark: heard } : {}), ...(typedOn ? { byHand: true } : {}) });
     let ended = false;
     const over = (): void => {
       if (ended) return;
@@ -1488,15 +1509,22 @@ export function ChatsPage({
       // Sent again, and KOS had it: what became of it then is said now.
       if (res.repeat?.standing === "failed" && target === activeIdRef.current) setBoxLine(res.repeat.why);
     } catch (err) {
-      if (!(err instanceof Unreached)) return await verdict(out, err instanceof Error ? err : new Error(String(err)));
-      // Nobody knows whether KOS has it, and nothing is said of it: it stands where it was until KOS answers again.
+      const lost = err instanceof Unreached;
+      const why = lost ? undefined : err instanceof Error ? err : new Error(String(err));
+      if (saidAlready(why)) return await verdict(out, why);
+      // Nobody knows whether KOS has it, and nothing is said of it: it stands where it was until KOS says.
       if (aside) setAsides((a) => a.map((x) => (x.mid === mid ? { ...x, asking: true } : x)));
       else over();
       hold(out, "asking");
-      await verdict(out);
+      await verdict(out, why);
     } finally {
       over();
     }
+  }
+
+  /** What KOS answered says by itself that the words are the owner's: given back, or not run as another went under their id. */
+  function saidAlready(err: Error | undefined): boolean {
+    return err instanceof UnreadError || err?.message === OTHER_WORDS;
   }
 
   /** The message in its chat's thread, as this page's own until KOS has it. */
@@ -1518,7 +1546,7 @@ export function ChatsPage({
     const { id, n } = given.again;
     // Words a Stop took, or whose chat was deleted, are given back, whether a turn was seen to run or not.
     const back = err instanceof UnreadError ? err : undefined;
-    const stands = back || err?.message === OTHER_WORDS ? undefined : await standingOf(id);
+    const stands = saidAlready(err) ? undefined : await standingOf(id);
     // One that did not run is the owner's to send again, or not.
     const had = stands?.standing === "notrun" ? undefined : stands;
     const seen = target === activeIdRef.current || (opening === true && !activeIdRef.current);
@@ -1542,7 +1570,7 @@ export function ChatsPage({
     // Said once: under the bubble, or over the box where the words are back in it. KOS's own words of an error are said there too, as the owner may mend it.
     const home = unsentHome({ reached: false, command, midTurn: midTurn || back !== undefined || given.files === undefined, seen: seen || opening === true });
     const why = back !== undefined && !back.gone ? undefined : (err?.message ?? stands?.why);
-    const line = why ?? MESSAGE_WORDS.unsent;
+    const line = why ?? (given.files === undefined ? MESSAGE_WORDS.files : MESSAGE_WORDS.unsent);
     hold(out, home === "bubble" ? "unsent" : undefined);
     // One opened from the landing may not be listed yet, and is there all the same.
     const title = back?.gone ? undefined : (chatsRef.current.find((c) => c.id === target)?.title ?? (opening ? CHAT_HEAD_WORDS.newChat : undefined));
@@ -1560,6 +1588,7 @@ export function ChatsPage({
     chatGivenBack.put(box, to, n, { words, ...(given.heard ? { mark: given.heard } : {}), ...(given.byHand || words !== given.text ? { byHand: true } : {}) });
     attachments.restore(given.files ?? [], to);
     chatKept.message(id, undefined);
+    if (!back) chatLapsed.set(out.bubble.mid!, { chat: to, n, files: given.files ?? [] });
     if (back?.back) void api.tookBack(back.back).catch(() => undefined);
   }
 
@@ -1568,11 +1597,11 @@ export function ChatsPage({
     // The chats are read first: which chat a message was for, and whether it is there still, is known by them.
     if (chatPage.began || !conversations.length) return;
     chatPage.began = true;
-    void chatKept.left().then(({ messages, boxes }) => {
+    void leftHere().then(({ messages, boxes }) => {
       chatGivenBack.restore(box, boxes);
       for (const [id, { chat, words, at, files, mark, byHand }] of messages) {
         const given = { text: words, ...(files ? {} : { files: [] }), ...(mark ? { heard: mark } : {}), ...(byHand ? { byHand } : {}), again: { id, n: ++chatSends } };
-        const out: Out = { chat, command: false, midTurn: files === true, bubble: { kind: "message", role: "you", text: words, mid: messageKey(DASHBOARD_SENDER, id), at }, given };
+        const out: Out = { chat, command: !mark && isCommand(words), midTurn: files === true, bubble: { kind: "message", role: "you", text: words, mid: messageKey(DASHBOARD_SENDER, id), at }, given };
         hold(out, "asking");
         void verdict(out);
       }
@@ -1936,6 +1965,7 @@ export function ChatsPage({
             if (!was) return;
             chatGivenBack.put(box, activeId ?? "", was.again.n, { words: was.text, ...(was.heard ? { mark: was.heard } : {}), ...(was.byHand ? { byHand: true } : {}) });
             chatKept.message(was.again.id, undefined);
+            chatLapsed.set(e.mid ?? "", { chat: activeId ?? "", n: was.again.n, files: was.files ?? [] });
             attachments.restore(was.files ?? []);
             inputRef.current?.focus();
           }}

@@ -1034,6 +1034,8 @@ export async function handleApiRequest(
     const claudeCode = options.claudeCode?.();
     const serviceTurnedOff = options.serviceTurnedOff?.();
     return ok({
+      // Which KOS this is, whatever address it answers at: a browser keeps the owner's unsent words for that one alone.
+      id: kernel.id,
       halted: kernel.killSwitch.halted,
       queueDepth: kernel.queue.depth,
       crons: kernel.crons.list().length,

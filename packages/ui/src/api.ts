@@ -71,6 +71,8 @@ export interface HostFacts {
 }
 
 export interface Status {
+  /** Which KOS this is, whatever address it is at; absent from an older host. */
+  id?: string;
   halted: boolean;
   /** Where KOS runs; absent from an older host. */
   host?: HostFacts;

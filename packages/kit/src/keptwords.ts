@@ -193,7 +193,7 @@ export class KeptWords {
     const next: Kept = { messages: others(kept.messages), boxes: others(kept.boxes) };
     for (const [id, m] of this.messages) {
       const kos = (m.kos ??= this.ownerOf(m.chat));
-      if (kos !== undefined && this.lasts(m) && m.words.trim() && mayKeep(m.words)) next.messages[id] = { ...m, kos, page: this.page };
+      if (kos !== undefined && this.lasts(m) && (m.words.trim() || m.files) && mayKeep(m.words)) next.messages[id] = { ...m, kos, page: this.page };
     }
     for (const [chat, b] of this.boxes) {
       const kos = (b.kos ??= this.ownerOf(chat));

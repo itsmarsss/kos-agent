@@ -408,6 +408,8 @@ export const WORN_FACE_KEY = "discord.face";
 
 /** The dashboard's theme, KOS's own: what every device following the dashboard draws. */
 export const THEME_KEY = "appearance.theme";
+/** What this KOS is called for good, by itself. */
+const KOS_ID_KEY = "kos.id";
 
 /**
  * The palette a dashboard last reported drawing that theme in; with several
@@ -3982,6 +3984,15 @@ export class Kernel {
     this.settings.set(KOS_FACE_KEY, face);
     this.bus.emit({ kind: "face:changed" });
     return face;
+  }
+
+  /** This KOS, by a name made once and kept with its workspace; no secret. */
+  get id(): string {
+    const kept = this.settings.get(KOS_ID_KEY);
+    if (typeof kept === "string") return kept;
+    const id = randomBytes(9).toString("base64url");
+    this.settings.set(KOS_ID_KEY, id);
+    return id;
   }
 
   /** The theme the owner chose on the dashboard, or nothing before they chose one. */
