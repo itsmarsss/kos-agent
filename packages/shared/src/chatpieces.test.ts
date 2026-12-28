@@ -1,13 +1,14 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { CHAT_END, CHAT_HEAD_LOOK, CHAT_HEAD_WORDS, CHAT_LINKS, chatHead, MESSAGE_LOOK, MESSAGE_STATES, MESSAGE_WORDS, messageRow, QUEUED_STORY, type MessageRow, type MessageState, type ChatHeadRow, type ChatHeadState, workingLine, type WorkingLine, type WorkingState, CHAT_ASKS, CHAT_EMPTY_LOOK, CHAT_ROW_LOOK, chatAge, chatEmpty, startsChat, type ChatEmptyRow, type ChatLink, chatAgeSaid } from "./chatpieces.js";
+import { CHAT_END, CHAT_HEAD_LOOK, CHAT_HEAD_WORDS, CHAT_LINKS, chatHead, MESSAGE_LOOK, MESSAGE_STATES, MESSAGE_WORDS, messageRow, QUEUED_STORY, type MessageRow, type MessageState, type ChatHeadRow, type ChatHeadState, workingLine, type WorkingLine, type WorkingState, CHAT_ASKS, CHAT_EMPTY_LOOK, CHAT_ROW_LOOK, chatAge, chatEmpty, startsChat, type ChatEmptyRow, type ChatLink, chatAgeSaid, MESSAGE_MENU_LOOK, MESSAGE_MENU_STATES, MESSAGE_MENU_WORDS, messageMenu, ownLineState, ownWords, type MessageMenuEntry, type MessageMenuState } from "./chatpieces.js";
 
-const { row, empty, head, message, working } = JSON.parse(readFileSync(new URL("../fixtures/chatpieces.json", import.meta.url), "utf8")) as {
+const { row, empty, head, message, menu, working } = JSON.parse(readFileSync(new URL("../fixtures/chatpieces.json", import.meta.url), "utf8")) as {
   row: { look: unknown; ages: { ms: number; age: string; said: string }[] };
   empty: { look: unknown; asks: unknown; rows: (ChatEmptyRow & { link: ChatLink; said: boolean })[]; starts: { words: string; starts: boolean }[] };
   head: { words: Record<string, string>; look: unknown; rows: (ChatHeadState & ChatHeadRow)[] };
   message: { words: unknown; look: unknown; queuedStory: string; rows: (MessageRow & { state: MessageState })[] };
+  menu: { words: unknown; look: unknown; rows: { state: MessageMenuState; own: boolean; changed: boolean; pointer: MessageMenuEntry[]; finger: MessageMenuEntry[] }[]; lines: { when: string; later: boolean; busy: boolean; state: string }[] };
   working: { end: unknown; rows: (WorkingState & { line: WorkingLine })[] };
 };
 
@@ -66,6 +67,23 @@ describe("a message the owner sent", () => {
     expect(MESSAGE_WORDS).toEqual(message.words);
     expect(MESSAGE_LOOK).toEqual(message.look);
     expect(QUEUED_STORY).toBe(message.queuedStory);
+  });
+});
+
+describe("what may be done with a message", () => {
+  it("offers what the contract does in every state, to a pointer and to a finger", () => {
+    expect([...new Set(menu.rows.map((r) => r.state))]).toEqual(MESSAGE_MENU_STATES);
+    for (const { pointer, finger, ...of } of menu.rows) expect([messageMenu({ ...of, finger: false }), messageMenu({ ...of, finger: true })], JSON.stringify(of)).toEqual([pointer, finger]);
+  });
+
+  it("has the contract's words and sizes, and its state of each line", () => {
+    expect(MESSAGE_MENU_WORDS).toEqual(menu.words);
+    expect(MESSAGE_MENU_LOOK).toEqual(menu.look);
+    for (const { when, state, ...of } of menu.lines) expect(ownLineState(of), when).toBe(state);
+  });
+
+  it("knows the owner's own words from a guest's and from another chat's", () => {
+    expect([undefined, { owner: true }, {}, { owner: false }].map(ownWords)).toEqual([true, true, false, false]);
   });
 });
 

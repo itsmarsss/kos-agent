@@ -4,7 +4,8 @@
  * TypeScript tests and by Swift's (`ChatPieces` in DeviceCore). The message
  * box has a table of its own (composerbox.ts). Here: a chat in the list of
  * them, the empty chat, the chat's header, what is said of a message the
- * owner sent, and the line of a turn that runs.
+ * owner sent, what may be done with a message, and the line of a turn that
+ * runs.
  */
 
 /** Where the line to KOS stands. `off`: the owner disconnected it. `elsewhere`: what answers at its address is not KOS. `refused`: something answers that KOS cannot talk to (another version, a pairing gone, not the owner's KOS). `silent`: a KOS that never answers a chat here. */
@@ -187,6 +188,67 @@ const MESSAGE_ROWS: Record<MessageState, MessageRow> = {
 
 /** What is said and shown of a message in each state. Where its words are back in the box there is no bubble, and `MESSAGE_WORDS.unsent` is the line over the box until the owner types. */
 export const messageRow = (state: MessageState): MessageRow => MESSAGE_ROWS[state];
+
+/**
+ * What may be done with a message. `last`: the owner's newest, answered or
+ * not. `earlier`: one with another of theirs after it. `working`: any of
+ * theirs while the chat is at work. `queued` and `unsent` as `MessageState`
+ * has them. `kos`: a reply.
+ */
+export type MessageMenuState = "last" | "earlier" | "working" | "queued" | "unsent" | "kos";
+export const MESSAGE_MENU_STATES: readonly MessageMenuState[] = ["last", "earlier", "working", "queued", "unsent", "kos"];
+export type MessageMenuEntry = "copy" | "select" | "edit" | "editNew" | "retry" | "undo";
+
+export interface MessageMenuFor {
+  state: MessageMenuState;
+  /** Opened by a finger's hold, which selects no words, so the menu does. */
+  finger: boolean;
+  /** Its words may be said again: they are the owner's own (not a guest's, nor passed on by another chat), the chat has a box to say them in, and the KOS it is in knows how. */
+  own: boolean;
+  /** A reply's turn changed something that can be put back, and this surface has the sheet for it. */
+  changed: boolean;
+}
+
+/** The words of a message's menu, by entry; then the line over the box while one is edited, its ×, the ⋯ beside a message, and Copy once pressed. */
+export const MESSAGE_MENU_WORDS = {
+  copy: "Copy",
+  select: "Select text",
+  edit: "Edit",
+  editNew: "Edit in new chat",
+  retry: "Retry",
+  undo: "Undo changes…",
+  editing: "Editing",
+  editingNew: "Editing in a new chat",
+  cancel: "Stop editing",
+  more: "More",
+  copied: "Copied",
+} as const satisfies Record<MessageMenuEntry, string> & Record<string, string>;
+
+/** Milliseconds a finger holds; then CSS px or points at the standard text size: the room under the owner's words whatever follows, how faint what an edit replaces is, the ⋯ (its press, its gap to the bubble and to the time beside it), and the strip under a reply where its ⋯ and time hang, which takes no room. */
+export const MESSAGE_MENU_LOOK = { hold: 500, after: 12, replaced: 0.4, mark: { size: 26, gap: 6, time: 8 }, under: { height: 20, inset: -6 } } as const;
+
+const MESSAGE_MENUS: Record<MessageMenuState, readonly MessageMenuEntry[]> = {
+  last: ["copy", "edit", "retry"],
+  earlier: ["copy", "editNew"],
+  working: ["copy"],
+  queued: ["copy", "edit"],
+  unsent: ["copy", "edit", "retry"],
+  kos: ["copy", "undo"],
+};
+
+/** What a message's menu holds, in order. Copy alone, under a pointer, is a button that copies and no menu. */
+export function messageMenu({ state, finger, own, changed }: MessageMenuFor): MessageMenuEntry[] {
+  const held = MESSAGE_MENUS[state].filter((entry) => entry === "copy" || (entry === "undo" ? changed : own || state === "unsent"));
+  return finger ? held.flatMap((entry) => (entry === "copy" ? [entry, "select" as const] : [entry])) : held;
+}
+
+/** Which of the owner's sent messages one is. `busy`: a turn runs in the chat, it waits on a decision of the owner's, or a message of theirs is on its way or waits: KOS would refuse to take the chat back. */
+export function ownLineState({ later, busy }: { later: boolean; busy: boolean }): "last" | "earlier" | "working" {
+  return busy ? "working" : later ? "earlier" : "last";
+}
+
+/** Whether a message is the owner's own words, by who KOS says it is from: said by them, or passed on by their own hand. */
+export const ownWords = (from: { owner?: boolean } | undefined): boolean => from === undefined || from.owner === true;
 
 /** What the turn's story is to a message that waits behind another: a surface that draws the thread says `queued` for it, and draws no story. */
 export const QUEUED_STORY = "-# KOS is mid-turn and will take this in";
