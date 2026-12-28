@@ -1786,7 +1786,7 @@ export async function kosFetch(path: string, init: RequestInit = {}): Promise<Re
   const send = async (headers: Record<string, string> | undefined): Promise<Response> => {
     try {
       const res = await fetch(path, { ...init, headers: { ...tokenHeaders(), ...headers } });
-      if (await answeredFor(res)) throw new Error("not KOS's answer");
+      if (await answeredFor(res, path)) throw new Error("not KOS's answer");
       reached();
       return res;
     } catch (err) {
@@ -1826,9 +1826,15 @@ export async function kosFetch(path: string, init: RequestInit = {}): Promise<Re
   return res;
 }
 
-/** Whether a proxy answered for a KOS that did not, or KOS as it starts. KOS's own 502 and 503 say what failed. */
-async function answeredFor(res: Response): Promise<boolean> {
-  if (![502, 503, 504].includes(res.status)) return false;
+/**
+ * Whether a proxy answered for a KOS that did not, or KOS as it starts. KOS's
+ * own 502 and 503 say what failed; 520 to 530 are Cloudflare's. A tunnel with
+ * nothing behind it answers 404: taken for KOS's about a message, one that
+ * waits in there would run beside its copy.
+ */
+async function answeredFor(res: Response, path: string): Promise<boolean> {
+  const { status } = res;
+  if (!(status >= 502 && status <= 504) && !(status >= 520 && status <= 530) && !(status === 404 && path.startsWith("/api/message"))) return false;
   try {
     const { ok, error } = (await res.clone().json()) as { ok?: unknown; error?: unknown };
     return ok === false || typeof error !== "string";

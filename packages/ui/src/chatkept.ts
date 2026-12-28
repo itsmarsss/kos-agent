@@ -15,12 +15,14 @@ export async function leftHere(): Promise<LeftWords> {
   return chatKept.left();
 }
 
-/** Asks KOS which it is, until it says: what is kept for another goes. */
+/** Asks KOS which it is, until it says: what is kept for another goes, and a page of another's starts over, its thread with it. */
 async function whose(): Promise<void> {
   for (let time = 0; ; time++) {
     try {
       const { id } = await api.status();
+      const other = kos !== undefined && kos !== id;
       kos = id;
+      if (other) setTimeout(() => location.reload());
       return void chatKept.only(id === undefined ? [] : [{ id }]);
     } catch {
       await pause(time);

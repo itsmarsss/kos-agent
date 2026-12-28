@@ -509,6 +509,7 @@ struct PhoneTests {
     #expect(rig.phone.problem == "The store refused." && rig.phone.paired == nil)
     #expect(rig.phone.chat.toAsk.count == 1)
     rig.vault.refuses = false
+    rig.vault.misses = 1
     rig.phone.foreground()
     #expect(rig.phone.problem == nil && rig.phone.paired == Rig.pairing && rig.phone.chat.toAsk.count == 1)
   }

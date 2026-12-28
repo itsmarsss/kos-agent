@@ -36,9 +36,9 @@ struct KeptWords: Codable, Equatable {
   static let mostBoxes = 20
   static let mostCharacters = 200_000
 
-  /// As it may be written `now`, over what was written `last`: a box typed up to what may be the start of a secret stays
-  /// as it was before that.
-  func written(over last: KeptWords?, now: Date) -> KeptWords {
+  /// As it may be written `now`: a box that ends in what may be the start of a secret is not there at all, nor as it was
+  /// before that.
+  func written(now: Date) -> KeptWords {
     var characters = Self.mostCharacters
     func newest<T>(_ all: [T], _ most: Int, _ at: (T) -> Date, _ words: (T) -> String) -> [T] {
       let recent = all.filter { now.timeIntervalSince(at($0)) < Self.keptFor }.sorted { at($0) > at($1) }.prefix(most)
@@ -52,10 +52,7 @@ struct KeptWords: Codable, Equatable {
     }
     func blank(_ words: String) -> Bool { words.allSatisfy(\.isWhitespace) }
     let messages = messages.filter { ($0.files || !blank($0.words)) && SecretWords.mayKeep($0.words) }
-    let boxes = boxes.compactMap { box -> Box? in
-      guard !blank(box.words), SecretWords.mayKeep(box.words) else { return nil }
-      return box.typed && SecretWords.mayBegin(box.words) ? last?.boxes.first { $0.place == box.place } : box
-    }
+    let boxes = boxes.filter { !blank($0.words) && SecretWords.mayKeep($0.words) && !SecretWords.mayBegin($0.words) }
     return KeptWords(messages: newest(messages, Self.mostMessages, \.at, \.words), boxes: newest(boxes, Self.mostBoxes, \.at, \.words))
   }
 }

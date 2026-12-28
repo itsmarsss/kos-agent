@@ -7,6 +7,7 @@ import { missed, reached, resetReach } from "./reach.js";
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   chatKept.clear();
   resetReach();
 });
@@ -20,8 +21,15 @@ it("gives nothing kept to another KOS that answers here once the line is back", 
   reached();
   await vi.waitFor(() => expect(status).toHaveBeenCalledTimes(2));
   expect(kept()).toContain("water the beds");
+  const reload = vi.fn();
+  vi.stubGlobal("location", { ...window.location, reload });
+  // Typed, and not yet written.
+  chatKept.box("c2", { words: "feed the cat" }, true);
   status.mockResolvedValue({ id: "two" } as never);
   missed(true);
   reached();
-  await vi.waitFor(() => expect(kept()).toBe(""));
+  // The thread's own bubbles and their Retry go with the page.
+  await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce());
+  window.dispatchEvent(new Event("pagehide"));
+  expect(kept()).toBe("");
 });

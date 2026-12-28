@@ -45,6 +45,8 @@ export const SECRET_VALUES: readonly RegExp[] = [
 /** A value said to be a secret, more freely written: quoted as in JSON, on the next line, after a dash. */
 const NAMED = /(?<![A-Za-z0-9])(?:pass(?:word|wd|code|phrase)|pwd|pw|pin|cvc|cvv|secret|token|api[_ -]?key)["'`]?(?:\s+(?:is|was)\s+|\s*[:=]\s*|\s+[-\u2013\u2014]\s+)["'`]?[^\s"'`]/i;
 const PRIVATE_KEY = /-----BEGIN [A-Z ]*PRIVATE KEY/;
+/** A name and password before a host, with no scheme: "ana:x1@example.com". */
+const LOGIN = /[^\s:@/]:\S{1,128}@[A-Za-z0-9]/;
 const KEY = new RegExp(`(?<![A-Za-z0-9_-])(?:${KEY_SHAPES.join("|")})`);
 
 /** Digits with up to three of anything between them but letters: spaces, dashes, dots, a new line. */
@@ -72,7 +74,7 @@ const LINK = /[A-Za-z][A-Za-z0-9+.-]*:\/\/[^\s<>"'`]+/g;
 /** What stands after a link and is not of it. */
 const AFTER_LINK = /[.,;:!?)\]}]+$/;
 /** Parts of a path that whoever has the link gets in by. */
-const WAYS_IN = new Set("reset verify confirm activate magic invite join login signin auth oauth callback token tokens hook hooks webhook webhooks share unsubscribe".split(" "));
+const WAYS_IN = new Set("reset password-reset reset-password verify confirm activate magic invite join login signin auth oauth callback token tokens hook hooks webhook webhooks share unsubscribe".split(" "));
 const SECRET_NAME = /pass|pwd|token|key|sig|secret|auth|code|otp|session|jwt|cred|invite|hash|ticket/i;
 
 /** Whether a link only says where something is: no name and password in it, no key, and none to a place that lets in whoever has it. */
@@ -80,8 +82,8 @@ function plainLink(link: string): boolean {
   const [, host, path = "", query = "", fragment = ""] = /^https?:\/\/([^/?#]+)([^?#]*)(?:\?([^#]*))?(?:#([^]*))?$/i.exec(link) ?? [];
   if (host === undefined || !/^[^:@]+(?::[0-9]{1,5})?$/.test(host) || link.includes("%") || !/^[A-Za-z_-]{0,40}$/.test(fragment)) return false;
   if (KEY.test(link) || [...link.matchAll(DIGIT_RUN)].some(([run]) => /[^0-9]/.test(run) && cardAmong(run.match(/[0-9]+/g)!))) return false;
-  if (path.split("/").some((part) => WAYS_IN.has(part.toLowerCase()))) return false;
-  if (query.split(/[&;]/).some((pair) => SECRET_NAME.test(pair.split("=")[0]!))) return false;
+  if (path.includes(";") || path.split("/").some((part) => WAYS_IN.has(part.toLowerCase()))) return false;
+  if (query.split(/[&;]/).some((pair) => SECRET_NAME.test(pair.split("=")[0]!) || pair.split(/[=/]/).some((part) => WAYS_IN.has(part.toLowerCase())))) return false;
   return `${host}/${path}/${query}`.split(/[^A-Za-z0-9]+/).every((piece) => {
     const [letters, digits] = [/[A-Za-z]/.test(piece), /[0-9]/.test(piece)];
     return letters && digits ? piece.length <= 11 : letters ? piece.length <= 24 : piece.length < 13 || piece.length > 16;
@@ -104,7 +106,7 @@ export function mayKeep(text: string): boolean {
 }
 
 function holdsNone(text: string): boolean {
-  if (NAMED.test(text) || PRIVATE_KEY.test(text) || KEY.test(text)) return false;
+  if (NAMED.test(text) || LOGIN.test(text) || PRIVATE_KEY.test(text) || KEY.test(text)) return false;
   if (SECRET_VALUES.some((shape) => text.search(shape) >= 0)) return false;
   return !cardIn(text);
 }

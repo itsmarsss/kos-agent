@@ -5,7 +5,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 
 import { api, HttpError, UnreadError, type AgentInfo, type ChatEvent, type Conversation } from "./api.js";
 import { chatKept } from "./chatkept.js";
-import { chatDrafts, chatFiles, chatLapsed, chatPage, chatRowWords, chatSecrets, ChatsPage, chatUnsent } from "./ChatsPage.js";
+import { chatDrafts, chatFiles, lapse, chatLapsed, chatPage, chatRowWords, chatSecrets, ChatsPage, chatUnsent } from "./ChatsPage.js";
 import { clearToasts, ToastHost } from "@kos/kit";
 import { type HadMessage, MESSAGE_WORDS } from "@kos/shared";
 import { clearProgress, seedProgress, type ProgressEvent } from "./progress.js";
@@ -43,7 +43,7 @@ function serve(pages: (last: number | undefined) => { events: ChatEvent[]; earli
 
 beforeEach(() => {
   // KOS is there, with nothing for the reads no test is about: unanswered for 1.5 s it would count as gone, which ends a listening and holds a send.
-  vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("{}", { status: 404 }));
+  vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response('{"error":"not found"}', { status: 404 }));
   vi.spyOn(api, "status").mockResolvedValue({ id: "kos-1" } as never);
   // Whatever else the page asks for on its way up answers empty.
   for (const key of ["tools", "chatMode", "channels", "discordInfo", "artifacts", "models"] as const) {
@@ -610,6 +610,11 @@ describe("a message whose answer the line lost", () => {
     await waitFor(() => expect(chatUnsent.get("c1")?.size).toBe(0), { timeout: 9_000 });
     expect([threadHas("water the beds"), screen.queryByText("Not sent"), (await box()).value, went.length]).toEqual([1, null, "", 1]);
   }, 15_000);
+
+  it("is let go of with its files once given back long ago, the oldest first", () => {
+    for (let n = 0; n < 30; n++) lapse(`m${n}`, { chat: "c1", n, files: [] });
+    expect([chatLapsed.size, chatLapsed.has("m9"), chatLapsed.has("m10")]).toEqual([20, false, true]);
+  });
 
   it("was never had where KOS is from before it could say", async () => {
     page();

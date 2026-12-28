@@ -31,7 +31,7 @@ describe("whether KOS is answering", () => {
 });
 
 describe("a proxy in front of a KOS that is down, and a KOS that starts", () => {
-  const down = [new Response("<h1>Bad Gateway</h1>", { status: 502 }), json(503, { ok: false, error: "KOS is starting" }), new Response("", { status: 504 })];
+  const down = [new Response("<h1>Bad Gateway</h1>", { status: 502 }), json(503, { ok: false, error: "KOS is starting" }), new Response("", { status: 504 }), new Response("error code: 521", { status: 521 }), new Response("<h1>Tunnel not found</h1>", { status: 404 })];
 
   it.each(down)("answer for no KOS, to a message and to how it stands", async (answer) => {
     vi.stubGlobal("fetch", vi.fn(async () => answer.clone()));
@@ -44,6 +44,8 @@ describe("a proxy in front of a KOS that is down, and a KOS that starts", () => 
   it("are told from KOS's own word that something behind it failed", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => json(502, { error: "the model list could not be read" })));
     await expect(api.standings(["m1"])).rejects.toThrow("the model list could not be read");
+    vi.stubGlobal("fetch", vi.fn(async () => json(404, { error: "not found" })));
+    await expect(api.standings(["m1"])).rejects.toMatchObject({ status: 404, message: "not found" });
     expect(reach().down).toBe(false);
   });
 });

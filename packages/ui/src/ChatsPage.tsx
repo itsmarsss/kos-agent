@@ -218,7 +218,18 @@ let chatSends = 0;
 export const chatFiles: ChatFiles = new Map();
 export const chatSecrets: Offers = new Map();
 /** Those given back into a box as KOS never had them, which it may have yet: the box of each, and its place, with its files. */
-export const chatLapsed = new Map<string, { chat: string; n: number; files: Attachment[] }>();
+export const chatLapsed = new Map<string, Lapsed>();
+interface Lapsed {
+  chat: string;
+  n: number;
+  files: Attachment[];
+}
+/** The latest few, as their files are held with them. */
+const LAPSED_MAX = 20;
+export function lapse(mid: string, lapsed: Lapsed): void {
+  chatLapsed.set(mid, lapsed);
+  if (chatLapsed.size > LAPSED_MAX) chatLapsed.delete(chatLapsed.keys().next().value!);
+}
 /** Each message that did not reach KOS, or that nobody knows of yet, by its id and with the bubble that stands for it in its chat, for its Retry and Edit. */
 export const chatUnsent = new Map<string, Map<string, Unsent>>();
 function holdUnsent(chat: string, mid: string, unsent: Unsent | undefined): void {
@@ -1588,7 +1599,7 @@ export function ChatsPage({
     chatGivenBack.put(box, to, n, { words, ...(given.heard ? { mark: given.heard } : {}), ...(given.byHand || words !== given.text ? { byHand: true } : {}) });
     attachments.restore(given.files ?? [], to);
     chatKept.message(id, undefined);
-    if (!back) chatLapsed.set(out.bubble.mid!, { chat: to, n, files: given.files ?? [] });
+    if (!back) lapse(out.bubble.mid!, { chat: to, n, files: given.files ?? [] });
     if (back?.back) void api.tookBack(back.back).catch(() => undefined);
   }
 
@@ -1965,7 +1976,7 @@ export function ChatsPage({
             if (!was) return;
             chatGivenBack.put(box, activeId ?? "", was.again.n, { words: was.text, ...(was.heard ? { mark: was.heard } : {}), ...(was.byHand ? { byHand: true } : {}) });
             chatKept.message(was.again.id, undefined);
-            chatLapsed.set(e.mid ?? "", { chat: activeId ?? "", n: was.again.n, files: was.files ?? [] });
+            lapse(e.mid ?? "", { chat: activeId ?? "", n: was.again.n, files: was.files ?? [] });
             attachments.restore(was.files ?? []);
             inputRef.current?.focus();
           }}

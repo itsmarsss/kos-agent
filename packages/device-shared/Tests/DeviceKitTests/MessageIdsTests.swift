@@ -218,7 +218,10 @@ struct MessageIdsTests {
     #expect(disk.text.contains("basil and mint"))
     rig.model.draft = "basil and mint 4242 4242"
     rig.model.saveWords()
-    #expect(disk.text.contains("basil and mint") && !disk.text.contains("4242"))
+    #expect(disk.data == nil, "nor as it was before that")
+    rig.model.draft = "basil and mint 4242 4242 today"
+    rig.model.saveWords()
+    #expect(disk.text.contains("4242 today"))
     rig.model.draft = "basil and mint 4242 4242 4242 4242"
     #expect(disk.data == nil)
   }
@@ -229,7 +232,7 @@ struct MessageIdsTests {
       KeptWords.Message(place: "one a", id: id, words: words, mark: nil, edited: false, at: now.addingTimeInterval(-age), files: false)
     }
     let week = KeptWords.keptFor
-    let written = { (all: [KeptWords.Message]) in KeptWords(messages: all).written(over: nil, now: now).messages.map(\.id) }
+    let written = { (all: [KeptWords.Message]) in KeptWords(messages: all).written(now: now).messages.map(\.id) }
     #expect(written([message("old", week + 1, "a"), message("new", week - 1, "b")]) == ["new"])
     #expect(written((0..<60).map { message("\($0)", Double(100 - $0), "a") }).count == KeptWords.mostMessages)
     let long = String(repeating: "a ", count: KeptWords.mostCharacters / 3)
