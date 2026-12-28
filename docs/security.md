@@ -728,6 +728,7 @@ could have triggered.
 | Dec 27 | the owner's rules missing | L | A Mac paired before its rules were kept in the Keychain came up paused at every start and said so only when something was refused. A stop between keeping the first pairing and its rules left a Mac the same way. | The pause stays: missing rules on a paired Mac may have been taken away. It is shown where the owner is, with End pause, which keeps the rules; they are kept before the first pairing is. Tested (`HiddenAppsTests`, `PausedHereTests`). |
 | Dec 27 | security audit, own browser | H | KOS reached its own browser by a port, which says nothing of who answers it. | A pipe to the process KOS started, never a port: nothing else can be at the other end, or drive that browser. With no Chrome here the browser is refused, with why, and nothing is asked. No running Chrome is adopted: one an older KOS left on the profile is closed and replaced, one somebody else runs there is left and named. Tested, and on a real Chrome. |
 | Dec 27 | security audit, the CLI | M | The `kos` command sent the dashboard token before it knew what answered for KOS. | The host proves itself first, by a key it makes as it takes its port; what cannot is sent nothing, and no redirect is followed. Tested. A KOS from before has no key, and is taken as it was until the first start after the update. |
+<<<<<<< HEAD
 | Dec 27 | mcp.json, servers | H | An approved server ran in no jail: on a Mac it read the owner's files and `~/.kos`, in the container KOS's keys and the database, and wrote them. | Closed, but for one let outside. A command of `mcp.json` runs in the sandbox (`tools/mcpwall.ts`): the workspace as a module has it, its own folders, and what its entry names by a whole path. An entry that names a whole home, KOS's folder or Claude's does not start. It is let out by the owner alone: the choice is in the entry's fingerprint, so a change to it by another hand asks, the ask says it, and a pasted entry's is dropped. Where there is no jail it does not start. Tested, in the image with real servers. |
 | Dec 27 | mcp.json, servers beside each other | M | Servers shared npm's and uv's caches, so one could swap the program another runs, with its token. | Closed. Each has its own home and caches, shut to the rest, removed with it, and empty when its command or arguments change; what was there is kept aside once, shut to all of them. The old shared caches are removed at the update, by their one path and through no link. One outside the sandbox still reaches them all. |
 | Dec 27 | mcp.json, a named folder that holds the workspace | H | An entry that named such a folder (`~/Documents`, the workspace in it) opened KOS's own files in it to write on a Mac and in the container: `kos.sqlite`, `mcp.json`, `.env`. Found in the review before the merge. No program on `main` is given such a folder. | Closed. On a Mac what is read-only is shut after such a folder is opened, and no folder on the way to it can be moved; Landlock opens such a folder around it. Tested in each jail by writing, replacing and removing each file. |
@@ -738,6 +739,12 @@ could have triggered.
 | Dec 27 | mcp.json, a server's own words | M | A server could say it was refused a path and so have KOS tell the owner to let it run outside. | On such an error KOS says the sandbox may be why and where the server's settings are, and no path nor what would open it. The note is gone once a call works. Tested. |
 | Dec 27 | mcp.json, servers by address | L, accepted | No wall holds a server at a URL: it runs elsewhere. | It gets what its tools are given and the headers its entry names; its tools ask unless marked Safe. |
 | Dec 27 | mcp.json, servers | M, open | What a held server still reaches: the network, every project in the workspace, and in the container KOS's ports (4317 asks for its token; 4318, the sites, does not). A tool that takes paths is steered by a chat within that. A server may change a repository's config or hooks in the workspace, as a module may. In the container one started where the kernel has no Landlock is held by the container alone, and its row says so. | Its tools ask unless marked Safe. |
+=======
+| Dec 27 | security audit, `memory-mcp` and the VM's updater | M | Both sent a token to KOS's port before they knew what answered for KOS; so did the wait after `kos start` and `kos service install` under launchd. | A KOS on this machine proves itself before each request of `kos memory-mcp`, and before the wait asks it anything. The updater asks from inside KOS's container, by the same proof, and sends no token over a port of the VM's. Tested, and the updater against the image, with an image from before the proof and a key a newer one left. |
+| Dec 27 | who proves itself, audit | M | A KOS told to listen on every address did not hold loopback by itself, and `kos memory-mcp` asked no proof of a name for this machine. | KOS holds loopback too, and does not start when another program has it (on Linux no other can). A name that resolves to this machine is asked for the proof. Tested. |
+| Dec 27 | who proves itself, review | L | A request whose address does not parse got no answer and held its connection: from the dashboard since the proof, from the sites' port for a broken escape. | Neither parses it as a URL first; both answer. Tested. |
+| Dec 27 | audit of the host's proof | M | The proof said nothing of the address it was asked at, so with KOS on every address of a Mac, what answered at one could have KOS prove itself at another. | The proof is for the one address the question came in on, and what follows goes to that address. Tested. |
+>>>>>>> origin/main
 
 ## Connected accounts
 
@@ -1152,9 +1159,20 @@ are first, or are sent nothing worth having:
 - KOS's own Chrome, the checks' and the exports': a pipe each was started
   with, and no port ([browser.md](browser.md)).
 - KOS itself, from the `kos` command: a key the host makes as it takes its
-  port, kept in `~/.kos/run` (`hostproof.ts`). The token follows only then.
+  port, kept in `~/.kos/run` (`hostproof.ts`). The token follows only then, to
+  the very address that proved itself. The key is found by the account's home
+  folder: a `kos` run with another `HOME` finds none, and takes the host at
+  its word. Told `0.0.0.0`, KOS holds `127.0.0.1` by itself as well, and told
+  `::` that and `::1`, so no other program is dialled there in its place; it
+  does not start when one has it. No other address is held: ask KOS on this
+  machine at loopback.
 - KOS itself, from a paired device: KOS signs each connection
   ([computer.md](computer.md)).
+- KOS itself, from `kos memory-mcp` on the same machine: the same proof,
+  before each request. A name counts as this machine when it resolves to it;
+  a KOS asked over `https` is known by its certificate.
+- KOS itself, from the VM's updater: asked inside its own container, by the
+  same proof; no token crosses a port of the VM's.
 - KOS itself, from its container's health check: asked without the token.
 - The Google sign-in's callback: the code is of no use without the verifier
   the sign-in's own server holds.

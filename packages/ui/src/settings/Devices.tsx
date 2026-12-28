@@ -6,7 +6,7 @@ import { DevicesPanel } from "../DevicesPanel.js";
 import { useOpenTab } from "../opentab.js";
 import { PhoneApp } from "../PhoneApp.js";
 import { useScope, useSettings } from "./data.js";
-import { Row, TextRow } from "./rows.js";
+import { FieldLine, Row, TextRow } from "./rows.js";
 import { onMacHost } from "./scope.js";
 
 type Draft = Pick<BrowserSettings, "headed" | "chrome" | "extensions" | "search">;
@@ -79,20 +79,20 @@ function KosBrowserRows(): ReactElement {
                 ))}
               </div>
             )}
-            <form
-              className="setting-add"
-              onSubmit={(e) => {
-                e.preventDefault();
+            <FieldLine
+              onSubmit={() => {
                 const f = folder.trim();
                 setFolder("");
                 if (f && !extensions.value.includes(f)) extensions.set([...extensions.value, f]);
               }}
+              acts={
+                <button type="submit" className="btn btn--sm" disabled={!folder.trim()}>
+                  Add
+                </button>
+              }
             >
               <input className="kos-input" aria-label="An unpacked extension's folder" placeholder="/Users/you/extensions/example" spellCheck={false} value={folder} disabled={!read} onChange={(e) => setFolder(e.target.value)} />
-              <button type="submit" className="btn btn--sm" disabled={!folder.trim()}>
-                Add
-              </button>
-            </form>
+            </FieldLine>
           </div>
         }
       >

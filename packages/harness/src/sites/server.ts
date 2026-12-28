@@ -203,7 +203,13 @@ export function resolveSiteRequest(
   ws: Workspace,
   urlPath: string,
 ): ResolvedRequest | { error: "not-found" | "forbidden" } {
-  const clean = decodeURIComponent((urlPath.split("?")[0] ?? "/").split("#")[0] ?? "/");
+  let clean: string;
+  try {
+    clean = decodeURIComponent((urlPath.split("?")[0] ?? "/").split("#")[0] ?? "/");
+  } catch {
+    // A broken escape names no file.
+    return { error: "not-found" };
+  }
   const rel = clean.replace(/^\/+/, "");
   if (rel === "") return { error: "not-found" };
 

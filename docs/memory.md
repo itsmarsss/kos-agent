@@ -116,4 +116,6 @@ Another program can share the memory within a grant: its own token, the
 global tags it may read, whether it may write global. It never sees a
 project or another caller. `kos memory-mcp`, with the caller's token in
 `KOS_CALLER_TOKEN` (not `--token`, which `ps` shows), serves the grant as
-an MCP server. `@kos/client` has a `CallerClient` for the same.
+an MCP server. On KOS's own machine give it `http://127.0.0.1:<port>`, or
+its `https` name: not `http` at its tailnet name, where another program could
+hold the port. `@kos/client` has a `CallerClient` for the same.

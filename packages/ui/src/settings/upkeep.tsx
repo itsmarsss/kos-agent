@@ -7,6 +7,7 @@ import { capWords } from "../blobstate.js";
 import { ConfirmButton } from "../kit.js";
 import { scheduleWords } from "../schedule.js";
 import { jobTitle, lastRunWords } from "../schedulewords.js";
+import { FieldLine } from "./rows.js";
 
 /**
  * Memory's own upkeep and the other apps that share it: settings of
@@ -145,17 +146,21 @@ export function OtherAppsCard(): ReactElement {
         label="Add an app"
         wide
         below={
-          <div className="setting-new-app">
+          <FieldLine
+            onSubmit={create}
+            acts={
+              <button type="submit" className="btn btn--sm" disabled={!draft.name.trim()}>
+                Create
+              </button>
+            }
+          >
             <input className="kos-input" aria-label="Its name" placeholder="Its name, such as resume-ops" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
-            <input className="kos-input" aria-label="Tags it may see" placeholder="Tags it may see: career, resume, or * for all" value={draft.tags} onChange={(e) => setDraft({ ...draft, tags: e.target.value })} />
+            <input className="kos-input" aria-label="Tags it may see" placeholder="Tags: career, resume, or * for all" value={draft.tags} onChange={(e) => setDraft({ ...draft, tags: e.target.value })} />
             <label className="set-toggle">
               <Switch label="May add to what KOS knows" on={draft.writeGlobal} onChange={(on) => setDraft({ ...draft, writeGlobal: on })} />
               <span>May add to what KOS knows</span>
             </label>
-            <button type="button" className="btn btn--primary" disabled={!draft.name.trim()} onClick={create}>
-              Create
-            </button>
-          </div>
+          </FieldLine>
         }
       />
     </SettingsCard>

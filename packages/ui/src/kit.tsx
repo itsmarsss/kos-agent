@@ -121,7 +121,7 @@ export function useAnchoredPop(
     if (left !== at.left || top !== at.top) setAt({ top, left });
   }, [at]);
   // It closes on a press outside it, on Escape, or when the page moves under it.
-  useDismiss(open, close, { inside: [pop, wrap] });
+  useDismiss(open, close, { inside: [pop, wrap], by: anchor ?? wrap });
   return { at, open, toggle, close, wrap, pop };
 }
 

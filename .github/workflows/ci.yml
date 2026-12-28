@@ -237,6 +237,7 @@ jobs:
             packages/harness/src/tools/mcpwall.test.ts
             packages/computer/src/leaks.test.ts
             packages/harness/src/files/images.test.ts
+            packages/cli/src/listen.test.ts
             packages/device-macos/scripts/install.test.ts
           )
           # vitest fails only when every path finds nothing, so one that was moved or renamed fails here.
@@ -379,6 +380,13 @@ jobs:
           docker exec -i kos-ci node --input-type=module - servers <scripts/ci/programwall.mjs
           docker exec -i kos-ci node --input-type=module - google <scripts/ci/programwall.mjs
           docker rm -f kos-ci
+
+      # The updater asks KOS by its own image's proof, and an older image without one.
+      - name: Verify what the VM's updater asks KOS
+        run: |
+          docker run -d --name kos --cap-drop ALL --security-opt no-new-privileges:true -e KOS_DASHBOARD_TOKEN=madeup-token kos:ci
+          bash scripts/ci/updaterasks.sh
+          docker rm -f kos
 
       - name: Check the compose file
         run: KOS_ENV_FILE=.env.example docker compose config --quiet

@@ -3705,8 +3705,8 @@ li:hover .chats-more,
 /* A setting: the kit's field, a little airier, its hint a readable measure. */
 .set-field { gap: 0.35rem; }
 .set-field > .hint { max-width: 46rem; line-height: 1.45; }
-.set-token { display: flex; gap: 0.4rem; align-items: center; max-width: 28rem; }
-.set-token .kos-input { flex: 1; min-width: 0; }
+.set-token { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; max-width: 28rem; }
+.set-token .kos-input { flex: 1 1 12rem; min-width: 0; }
 .set-remember { display: inline-flex; align-items: center; gap: 8px; margin-top: 0.5rem; color: var(--text); font-size: var(--text-sm); cursor: pointer; }
 
 /* The row variant's words: the same label and hint as a field anywhere. */
@@ -4015,8 +4015,9 @@ li:hover .chats-more,
 .ext-add-head h2 { margin: 0; }
 .ext-sources { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin: 0 0 0.7rem; }
 .ext-row-form { display: flex; gap: 0.4rem; align-items: stretch; margin: 0 0 0.7rem; flex-wrap: wrap; }
-.ext-row-form .kos-input { flex: 1 1 14rem; min-width: 0; }
-.ext-row-form .kos-input.ext-name { flex: 0 1 11rem; }
+.ext-row-form .kos-input { flex: 999 1 14rem; min-width: 0; }
+/* Its own width beside the address; on a line of its own, that line. */
+.ext-row-form .kos-input.ext-name { flex: 1 1 11rem; }
 .ext-row-form .ext-risk { flex: 0 1 auto; width: auto; }
 .ext-row-form > .btn { align-self: stretch; height: auto; }
 .ext-filter { display: flex; gap: 0.6rem; align-items: center; margin: 0 0 0.3rem; }
@@ -4899,8 +4900,6 @@ a.health {
 .setting-said { margin: 0; padding-left: 0.6rem; border-left: 2px solid var(--line-strong); color: var(--muted); font-size: var(--text-base); white-space: pre-wrap; overflow-wrap: anywhere; }
 .setting-warn { margin: 0; color: var(--warn); font-size: var(--text-sm); }
 .setting-key { display: block; padding: 0.5rem 0.65rem; border: 1px solid var(--warn); border-radius: var(--r-sm); background: var(--warn-dim); font-family: var(--mono); font-size: var(--text-sm); word-break: break-all; }
-.setting-new-app { display: grid; grid-template-columns: 1fr 1fr auto auto; gap: 0.5rem; align-items: center; }
-@media (max-width: 720px) { .setting-new-app { grid-template-columns: 1fr; } }
 /* Memory: a list page; its decision cards are the Inbox's too. */
 .mem-rows { display: flex; flex-direction: column; gap: 18px; min-width: 0; outline: none; }
 .mem-more-row { list-style: none; padding: 6px 8px; border-top: 1px solid var(--line); }
@@ -7967,8 +7966,6 @@ img.ov-shape { object-fit: fill; }
 /* A calendar's id to read, and Add beside it, at one height. */
 .cal-settings-accounts { display: flex; flex-direction: column; gap: 1.125rem; }
 .cal-settings-account .kos-field-label { display: inline-flex; align-items: center; gap: 0.45rem; }
-.cal-settings-add { display: flex; gap: 0.5rem; max-width: 32rem; margin-top: 0.35rem; }
-.cal-settings-add .kos-input { flex: 1; min-width: 0; }
 .cal-settings-head { flex-wrap: wrap; row-gap: 0.15rem; }
 .cal-settings-head strong { white-space: nowrap; }
 
@@ -8006,7 +8003,6 @@ img.ov-shape { object-fit: fill; }
 .conn-app-body > .hint { margin: 0; }
 .conn-client.kos-input { width: 24rem; max-width: 100%; font-family: var(--mono); }
 .conn-return { display: flex; flex-direction: column; gap: 0.4rem; width: 100%; }
-.conn-return .conn-client.kos-input { width: 32rem; }
 @media (max-width: 640px) {
   /* The state and the switch on one line under the name. */
   .conn-colours { padding-left: 0; }
@@ -8020,13 +8016,15 @@ img.ov-shape { object-fit: fill; }
 /* Settings' own pieces around the kit's rows (Settings.tsx). */
 .set-pane > .page-tabs { margin-top: -0.25rem; }
 .setting-tags { display: flex; flex-wrap: wrap; gap: 0.35rem; }
-.setting-add { display: flex; gap: 0.45rem; align-items: center; max-width: 34rem; }
-.setting-add .kos-input { flex: 1; min-width: 0; height: var(--control-h-sm); }
-.setting-add .btn { height: var(--control-h-sm); }
+/* Fields and their buttons (FieldLine): a field gives way down to 12rem, then the line folds, the buttons together and as tall as the field beside them. */
+.setting-line { display: flex; flex-wrap: wrap; gap: 0.45rem; align-items: center; width: 100%; max-width: 34rem; }
+.setting-line > .kos-input { flex: 1 1 12rem; min-width: 0; height: var(--control-h-sm); }
+.setting-line > .set-toggle { flex: 1 1 auto; }
+.setting-line-acts { display: flex; gap: 0.45rem; align-self: stretch; }
+.setting-line-acts > .btn { height: auto; min-height: var(--control-h-sm); }
+.setting-line > .field-error { flex: 1 0 100%; }
 .settings-tag-edit { display: flex; flex-direction: column; gap: 0.5rem; }
 .setting-input--mono { font-family: var(--mono); font-size: var(--text-sm); }
-.setting-secret { display: flex; flex-wrap: wrap; gap: 0.45rem; align-items: center; max-width: 34rem; }
-.setting-secret .kos-input { flex: 1 1 14rem; min-width: 0; height: var(--control-h-sm); }
 .setting-confirm { display: flex; flex-direction: column; gap: 0.5rem; padding: 0.6rem 0.75rem; border: 1px solid color-mix(in srgb, var(--danger) 35%, var(--line)); border-radius: var(--r-sm); background: var(--danger-dim); }
 .setting-confirm .kos-check { margin-inline-start: 0; }
 .setting-confirm .hint { margin: 0; color: var(--text); }
@@ -8054,8 +8052,6 @@ img.ov-shape { object-fit: fill; }
 .task-sheet .setting-row { padding-inline: 0; }
 /* A catalogue's own head (Add a skill, Add a server) stands for the card's. */
 .settings-card-body > .set-group { margin: 0; padding: 0; border: 0; }
-/* An account's calendars in Settings: its field and Add at the rows' one height. */
-.cal-settings-account .kos-input, .cal-settings-add .btn { height: var(--control-h-sm); box-sizing: border-box; padding-block: 0; }
 
 /* A project's or blob's page: the rail's way back and the panel's head on the page bar's 48 px line. */
 .chats-list--project .chats-list-head { padding-top: 0; }
@@ -8248,9 +8244,11 @@ img.ov-shape { object-fit: fill; }
 
 /* A phone's card head puts its buttons on one row: two of them are two of one shape, not a button and a link. */
 @media (max-width: 640px) {
+  /* A fold's head on the gutter, as the rows it opens. */
+  [data-phone] :is(.settings-fold, .setting-fold) > summary { padding-inline: 0; }
   .settings-card-action > .btn--ghost { border-color: var(--line); background: var(--panel-2); color: var(--text); }
   /* A button on a field's line is the field's height: two boxes, one top and one bottom edge. */
-  :is(.set-token, .set-inline, .setting-add, .origin-add) > .kos-input ~ .btn { align-self: stretch; height: auto; }
+  :is(.set-token, .set-inline, .origin-add) > .kos-input ~ .btn { align-self: stretch; height: auto; min-height: var(--control-h-sm); }
 }
 
 /* A phone's page keeps one gutter and one rhythm. */

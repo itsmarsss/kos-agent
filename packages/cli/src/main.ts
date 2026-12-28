@@ -60,7 +60,7 @@ import {
 } from "@kos/harness";
 import { deviceLoginUrl, googleSignInUrl, sentInClear } from "@kos/shared";
 
-import { KosClient, probeDaemon } from "@kos/client";
+import { KosClient } from "@kos/client";
 import { runConnections } from "./connections.js";
 import { runSessions } from "./sessions.js";
 import { OFFLINE_COMMANDS, parseArgs, runCommand, statusLine } from "./commands.js";
@@ -379,7 +379,7 @@ async function cmdStart(
 async function waitForDaemon(baseUrl: string, token: string | undefined): Promise<boolean> {
   const deadline = Date.now() + HOST_WAIT_MS;
   while (Date.now() < deadline) {
-    if (await probeDaemon(baseUrl, token)) return true;
+    if (await readHealth(baseUrl, token)) return true;
     await new Promise((r) => setTimeout(r, 200));
   }
   return false;
