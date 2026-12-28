@@ -24,6 +24,11 @@ export class HomeRecord<T> {
     return this.all()[realpathSync(root)];
   }
 
+  /** Whether it knows no workspace but this one. */
+  alone(root: string): boolean {
+    return Object.keys(this.all()).every((known) => known === realpathSync(root));
+  }
+
   write(root: string, value: T): void {
     const workspaces = { ...this.all(), [realpathSync(root)]: value };
     mkdirSync(dirname(this.file), { recursive: true, mode: 0o700 });

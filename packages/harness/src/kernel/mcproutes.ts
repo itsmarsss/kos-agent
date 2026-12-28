@@ -4,6 +4,7 @@ import { MCP_PICKS, mcpConfigFor, mcpNameFor, pickConfig, type McpListing } from
 import { addressOf, RecordError } from "../secrets/records.js";
 import { VaultError } from "../secrets/vault.js";
 import { allAsking, floorFor, hasOff, keepingOff, offUnlisted, readMcpConfig, removeMcpServer, safeAhead, serversFromJson, setMcpServerEnabled, upsertMcpServers, withFloors, type McpOffer, type McpServerConfig, type ToolFloor } from "../tools/mcp.js";
+import { clearServer } from "../tools/mcpgate.js";
 import type { Said } from "../tools/mcpmarks.js";
 import { BadToken, keepTokens, ownSecrets, tokenOf, VaultShut, withToken } from "../tools/mcptoken.js";
 import type { Kernel } from "./kernel.js";
@@ -72,6 +73,7 @@ function list(kernel: Kernel): unknown[] {
     const token = tokenOf(s);
     const at = s.url ? addressOf(s.url) : undefined;
     const { offers, changed, fresh, ...up } = status[name] ?? {};
+    const printed = kernel.mcp.printed(name);
     return {
       name,
       transport: s.command ? "stdio" : "http",
@@ -82,11 +84,13 @@ function list(kernel: Kernel): unknown[] {
       safeAhead: safeAhead(s),
       floors: s.tools ?? {},
       untrusted: s.untrusted === true,
+      ...(s.outside ? { outside: true } : {}),
       projects: s.projects ?? [],
       // `own`: a secret this server alone has, so removing the server may remove it.
       ...(token ? { token: { ...token, own: vault ? ownSecrets(vault, name, s).length > 0 : false } } : {}),
       ...(kernel.mcp.gate ? { approval: kernel.mcp.gate.standing(name, s) } : {}),
       ...up,
+      ...(printed ? { printed } : {}),
       ...(offers
         ? {
             offers: [
@@ -99,14 +103,15 @@ function list(kernel: Kernel): unknown[] {
   });
 }
 
-/** What the owner changed on one server: its token, whether what it says is outside text, and which of its tools are off or run unasked. */
+/** What the owner changed on one server: its token, whether it runs outside the sandbox, whether what it says is outside text, and which of its tools are off or run unasked. */
 async function change(kernel: Kernel, body: Record<string, unknown>): Promise<ApiResponse> {
   const name = text(body.name);
   const server = readMcpConfig(kernel.workspace.root).servers[name];
   if (!server) return fail(404, `no server named ${name} in mcp.json`);
   // A save here is the owner's yes to the whole entry, so it is taken only for one they already said yes to.
   if (kernel.mcp.gate && kernel.mcp.gate.standing(name, server).state !== "approved") return fail(409, `${name} changed outside KOS. Answer its ask in the Inbox first.`);
-  const { untrusted: was, ...rest } = server;
+  const { untrusted: was, outside: wasOut, ...rest } = server;
+  const outside = server.command !== undefined && (typeof body.outside === "boolean" ? body.outside : wasOut === true);
   const untrusted = typeof body.untrusted === "boolean" ? body.untrusted : was === true;
   // The tools as the owner saw them, by the hash each was listed with: one that is another by now asks.
   const saw = mapOf<unknown>(body.saw);
@@ -126,7 +131,7 @@ async function change(kernel: Kernel, body: Record<string, unknown>): Promise<Ap
   );
   const floors: Record<string, ToolFloor> = { ...Object.fromEntries(stillAsk), ...chosen };
   // All ask is of the tools it adds later too, so whatever let one of those run goes with it.
-  const next = withFloors({ ...(body.allAsk === true ? allAsking(rest) : rest), ...(untrusted ? { untrusted } : {}) }, floors);
+  const next = withFloors({ ...(body.allAsk === true ? allAsking(rest) : rest), ...(untrusted ? { untrusted } : {}), ...(outside ? { outside } : {}) }, floors);
   const kept = tokenOf(server);
   const header = text(body.header) || kept?.header || "Authorization";
   // The token it has, moved to another header by its reference, when only the header is new.
@@ -150,6 +155,7 @@ async function remove(kernel: Kernel, name: string, withSecret: boolean): Promis
   if (!removeMcpServer(root, name)) return fail(404, `no server named ${name} in mcp.json`);
   kernel.mcp.gate?.forget(name);
   await kernel.mcp.reload();
+  clearServer(root, name);
   for (const { handle } of own) {
     vault!.remove(handle);
     kernel.audit.record({ tool: "secrets.delete", args: { handle, server: name }, result: "deleted with its server, data key rotated", isError: false, userId: kernel.profile.ownerId });

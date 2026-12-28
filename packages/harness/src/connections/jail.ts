@@ -52,35 +52,22 @@ export function regexOf(path: string): string {
 }
 
 /**
- * KOS's secret files with the account's own folder carved out: a secret
- * folder holding it is replaced by its other entries, level by level down
- * to the account's root, so the server reads its own folder and nothing
- * beside it.
+ * KOS's secret files with a server's own folders carved out: a secret
+ * folder holding one is replaced by its other entries, level by level down
+ * to that folder, so the server reads its own and nothing beside it.
  */
-export function secretsBesides(root: string, secrets: readonly string[] = kosSecretFiles()): string[] {
-  const own = resolve(root);
-  const out: string[] = [];
-  for (const raw of secrets) {
-    const p = resolve(raw);
-    if (p === own) continue;
-    if (!own.startsWith(`${p}${sep}`)) {
-      out.push(p);
-      continue;
+export function secretsBesides(roots: string | readonly string[], secrets: readonly string[] = kosSecretFiles()): string[] {
+  const own = [roots].flat().map((root) => resolve(root));
+  const besides = (path: string): string[] => {
+    if (own.includes(path)) return [];
+    if (!own.some((root) => root.startsWith(`${path}${sep}`))) return [path];
+    try {
+      return readdirSync(path).flatMap((name) => besides(join(path, name)));
+    } catch {
+      return [];
     }
-    // Walk from the secret folder down to the root, denying every sibling on the way.
-    let at = p;
-    for (const part of own.slice(p.length + 1).split(sep)) {
-      let names: string[] = [];
-      try {
-        names = readdirSync(at);
-      } catch {
-        names = [];
-      }
-      for (const name of names) if (name !== part) out.push(join(at, name));
-      at = join(at, part);
-    }
-  }
-  return [...new Set(out)];
+  };
+  return [...new Set(secrets.flatMap((path) => besides(resolve(path))))];
 }
 
 export function jailedServer(places: ServerPlaces, options: ServerJailOptions): ServerRun {

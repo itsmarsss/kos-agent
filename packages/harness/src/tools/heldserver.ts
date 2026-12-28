@@ -14,8 +14,11 @@ export class HeldServer extends StdioClientTransport {
   private readonly refusals: Refusals;
   private child: ChildProcess | undefined;
   private waiting: string | number | undefined;
+  /** Why its sandbox could not be set up, once it ended for that: nothing of its own ran. */
+  notRun: string | undefined;
 
-  constructor(parameters: StdioServerParameters) {
+  /** `release`: undoes what jailing it put in place, once it has ended. `why`: what is said of a refusal in place of its own words, for one whose word KOS does not pass on; why its sandbox could not be set up is KOS's. */
+  constructor(parameters: StdioServerParameters, private readonly release?: () => unknown, private readonly why?: string) {
     // What the SDK adds is the host's own, and is the server's as well.
     super({ ...parameters, env: walledEnv({ ...getDefaultEnvironment(), ...parameters.env }), stderr: "pipe" });
     this.refusals = new Refusals(parameters.cwd ?? process.cwd());
@@ -30,11 +33,20 @@ export class HeldServer extends StdioClientTransport {
       answered?.(message);
     };
     this.onclose = () => {
-      const said = this.refusals.said(this.child?.exitCode ?? null);
+      const code = this.child?.exitCode ?? null;
+      const own = this.refusals.said(code);
+      this.notRun = this.refusals.notRun(code);
+      const said = this.notRun ?? (own && (this.why ?? own));
       if (this.waiting !== undefined && said) answered?.({ jsonrpc: "2.0", id: this.waiting, error: { code: -32000, message: said } });
       closed?.();
+      this.release?.();
     };
-    await super.start();
+    try {
+      await super.start();
+    } catch (err) {
+      this.release?.();
+      throw err;
+    }
     this.child = this["_process"];
   }
 

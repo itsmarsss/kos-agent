@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -7,6 +7,7 @@ import type { Inference } from "../agent/loop.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
 import { Vault } from "../secrets/vault.js";
 import { Kernel } from "./kernel.js";
+import { serverPlaces } from "../tools/mcpfolder.js";
 import { mailServer } from "./mcptestserver.js";
 import { handleApiRequest } from "./server.js";
 
@@ -164,6 +165,15 @@ describe("a server's token, from the dashboard", () => {
     expect(vault.list().map((m) => m.label)).toEqual(["mail token"]);
   });
 
+  it("leaves nothing of a removed server's folders", async () => {
+    await post("/api/mcp/add", { name: "gone", server: { command: process.execPath, args: ["-e", ""] } });
+    const { home } = serverPlaces("gone", root);
+    mkdirSync(home, { recursive: true });
+    writeFileSync(join(home, "token"), "made-up");
+    await post("/api/mcp/remove", { name: "gone" });
+    expect(existsSync(home)).toBe(false);
+  });
+
   it("is not sent to an address the file was changed to, even with the owner's yes to the entry", async () => {
     await vault.init();
     await post("/api/mcp/add", { name: "mail", server: { url: mail.url }, token: TOKEN });
@@ -199,6 +209,21 @@ describe("a server's token, from the dashboard", () => {
     expect(await one()).toMatchObject({ untrusted: false, connected: true, approval: { state: "approved" }, offers: [{ name: "search_mail", floor: "safe" }, { name: "send_mail", floor: "risky" }] });
     await post("/api/mcp/change", { name: "mail", tools: { search_mail: "risky" } });
     expect(file().servers["mail"]).not.toHaveProperty("tools");
+  });
+
+  it("lets a command run outside the sandbox on the owner's word alone, and back in", async () => {
+    const at = async () => (await servers()).find((s) => s.name === "odd") as Listed & { outside?: boolean };
+    await post("/api/mcp/add", { name: "odd", server: { command: "no-such-program", outside: true } });
+    expect(await at()).not.toHaveProperty("outside");
+    await post("/api/mcp/change", { name: "odd", outside: true });
+    expect(await at()).toMatchObject({ outside: true, approval: { state: "approved" } });
+    await post("/api/mcp/change", { name: "odd", untrusted: true });
+    expect(file().servers["odd"]).toMatchObject({ outside: true });
+    await post("/api/mcp/change", { name: "odd", outside: false });
+    expect(file().servers["odd"]).not.toHaveProperty("outside");
+    await post("/api/mcp/add", { name: "bare", server: { url: mail.url } });
+    await post("/api/mcp/change", { name: "bare", outside: true });
+    expect(file().servers["bare"]).not.toHaveProperty("outside");
   });
 
   it("says in a few words why a server is not connected", async () => {

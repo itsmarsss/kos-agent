@@ -50,7 +50,8 @@ import { ArtifactNotes } from "../systems/artifactnotes.js";
 import { AskTurns } from "../systems/artifactask.js";
 import { createHttpModule } from "../tools/http.js";
 import { createMcpModule, readMcpConfig, TOOL_OFF } from "../tools/mcp.js";
-import { McpGate } from "../tools/mcpgate.js";
+import { removeSharedCache } from "../tools/mcpfolder.js";
+import { clearStrayServers, McpGate, tellServersWalled } from "../tools/mcpgate.js";
 import { createGoogleProvider } from "../google/connection.js";
 import { Connections, serverName } from "../connections/manager.js";
 import { createMicrosoftProvider } from "../connections/microsoft.js";
@@ -285,6 +286,11 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
     reload: () => void mcp.reload().catch((err: unknown) => console.error(`[mcp] ${err instanceof Error ? err.message : String(err)}`)),
     report: (message) => console.warn(`[mcp] ${message}`),
   });
+  const cacheGone = removeSharedCache().then(
+    () => true,
+    (err: unknown) => console.warn(`[mcp] the servers' old caches are not all removed: ${err instanceof Error ? err.message : String(err)}`),
+  );
+  clearStrayServers(workspace.root);
   const modulesAgain = lookAgain(() => void mcp.reload().catch((err: unknown) => console.error(`[mcp] ${err instanceof Error ? err.message : String(err)}`)));
   const mcp = createMcpModule({
     workspaceRoot: workspace.root,
@@ -293,7 +299,7 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
     // An Always for a tool goes as the owner turns it off: turned to Asks later, it asks.
     turnedOff: (tools) => permissions.forgetTools(tools),
     config: () => {
-      // Only as the owner approved each: a command may write the file, and what it names runs in no jail.
+      // Only as the owner approved each: a command may write the file, and what it names starts with KOS.
       const servers = gate.sift(readMcpConfig(workspace.root).servers);
       for (const [name, server] of Object.entries(connections.servers())) if (!(name in servers)) servers[name] = { ...server, module: true };
       const instancesOf = (module: string): string[] => manifest.listByModule(module).map((p) => p.slug);
@@ -350,6 +356,8 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
   const roles = new RoleStore(workspace);
   for (const name of roles.reconcile()) console.log(`[blobs] ${name}: its file went while KOS was away, so its id is retired; a blob made under the name is a new one`);
   const suggestions = new SuggestionStore(workspace.db);
+  // Told once the old caches are gone, with where the data in them went; else at a later start.
+  void cacheGone.then((gone) => gone && tellServersWalled(workspace.root, settings, suggestions)).catch((err: unknown) => console.warn(`[mcp] what changed for the servers was not told: ${err instanceof Error ? err.message : String(err)}`));
   const observations = new ObservationStore(workspace.db);
   const callers = new CallerStore(workspace.db);
   const secretUses = new SecretUses(workspace.db);

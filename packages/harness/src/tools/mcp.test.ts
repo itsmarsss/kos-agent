@@ -591,3 +591,32 @@ describe("a server whose secret is in a vault opened after boot", () => {
 const until = async (check: () => boolean): Promise<void> => {
   for (let i = 0; i < 400 && !check(); i++) await new Promise((r) => setTimeout(r, 5));
 };
+
+it("is not done with a reload while one an earlier reload dropped is still closing", async () => {
+  const fake = fakeServer();
+  let shut!: () => void;
+  const closing = new Promise<void>((done) => (shut = done));
+  let servers: McpConfig["servers"] = { a: { command: "unused" } };
+  const module = createMcpModule({
+    workspaceRoot: tmpdir(),
+    secrets: new SecretsRegistry({}),
+    config: () => ({ servers }),
+    transportFor: () => {
+      const transport = fake.transport();
+      const close = transport.close.bind(transport);
+      transport.close = () => closing.then(close);
+      return transport;
+    },
+    report: () => undefined,
+  });
+  await module.activate({ registerTool: () => undefined, unregisterTool: () => undefined } as never);
+  await settled(module);
+  servers = {};
+  const done: string[] = [];
+  const reloads = ["first", "second"].map((name) => module.reload().then(() => done.push(name)));
+  await new Promise((wait) => setTimeout(wait, 50));
+  expect(done).toEqual([]);
+  shut();
+  await Promise.all(reloads);
+  await module.deactivate!();
+});
