@@ -21,6 +21,13 @@ extension ChatModel {
     }
   }
 
+  /// Why KOS cannot be asked, as the header says it, for VoiceOver to add to the message box, which keeps its own words;
+  /// empty while it can.
+  public var whyOff: String {
+    let row = ChatHead.row(.init(link: headLink))
+    return headLink == .on ? "" : row.under ?? row.line
+  }
+
   /// The chat's name, or that this is a new one.
   public var headName: String { conversation == nil ? ChatHead.Words.newChat : title }
 }
@@ -233,7 +240,9 @@ public struct ChatHeadButton: View {
       Image(systemName: symbol)
         .font(.kos(.title))
         .foregroundStyle(!enabled ? Theme.faint : hovering ? (final ? Theme.danger : Theme.text) : Theme.muted)
-        .frame(width: ChatHead.Look.tap, height: ChatHead.Look.tap)
+        // Grown by large text past what is pressed, it keeps its air, and so the bar's margin.
+        .padding(.horizontal, 12)
+        .frame(minWidth: ChatHead.Look.tap, minHeight: ChatHead.Look.tap)
         .contentShape(Rectangle())
     }
     .buttonStyle(.plain)

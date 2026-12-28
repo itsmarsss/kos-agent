@@ -18,7 +18,6 @@ struct Composer: View {
   @State private var across: CGFloat = 0
   /// How wide Auto's time is, and the word that KOS is out of reach.
   @State private var timed: CGFloat = 0
-  @State private var unlinked: CGFloat = 0
   /// Which of the controls came into another's place, and when.
   @State private var came = Newcomers()
   @Environment(\.accessibilityReduceMotion) private var still
@@ -106,11 +105,8 @@ struct Composer: View {
     .onChange(of: controls.row, initial: true) { _, row in came.stand(row) }
     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { across = $0 }
     .background {
-      ZStack {
-        ComposerChip(model: nil, mode: chat.mode, open: false, brief: true, size: .thumb) {}.fixedSize().onGeometryChange(for: CGFloat.self) { $0.size.width } action: { timed = $0 }
-        Text(Self.unlinkedWords).font(.kos(.body)).fixedSize().onGeometryChange(for: CGFloat.self) { $0.size.width } action: { unlinked = $0 }
-      }
-      .hidden()
+      ComposerChip(model: nil, mode: chat.mode, open: false, brief: true, size: .thumb) {}.fixedSize().onGeometryChange(for: CGFloat.self) { $0.size.width } action: { timed = $0 }
+        .hidden()
     }
     .animation(still ? nil : Theme.spring, value: tray.files)
     // It rides the keyboard as one, while what is in it moves on its own spring.
@@ -119,9 +115,9 @@ struct Composer: View {
 
   private var controls: ComposerControls {
     // A line with no room for Auto's time has its bolt alone. Stop's place is kept while there is none, so the time does
-    // not go as a turn begins. Off the line, why is said whole beside it.
-    let ends = chat.usable || chat.stoppable ? 3.0 : 2, beside = chat.usable ? 0 : unlinked + ComposerLayout.gap
-    let tight = across > 0 && across < ends * RoundFace.reach + timed + beside + 6
+    // not go as a turn begins.
+    let ends = chat.usable || chat.stoppable ? 3.0 : 2
+    let tight = across > 0 && across < ends * RoundFace.reach + timed + 6
     return ComposerControls(chat: chat, voice: voice, files: !tray.files.isEmpty, width: tight && chat.draft.isEmpty ? .tight : .phone)
   }
   private var hearing: Bool { voice.hearing }
@@ -155,6 +151,7 @@ struct Composer: View {
           chat.endHearing(by: voice) ? .handled : .ignored
         }
         .accessibilityLabel("Message KOS")
+        .accessibilityHint(chat.whyOff)
         .frame(height: hearing ? 0 : nil, alignment: .top)
         .opacity(hearing ? 0 : 1)
         .allowsHitTesting(!hearing)
@@ -190,12 +187,9 @@ struct Composer: View {
     .transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.14).delay(0.1)), removal: .identity))
   }
 
-  private static let unlinkedWords = "Not connected"
-
-  /// What the empty box says in place of its hint: no line to KOS, or the microphone open for hands-free.
+  /// What the empty box says in place of its hint while the microphone is open for hands-free.
   private var waiting: String? {
-    if !chat.usable { return Self.unlinkedWords }
-    return voice.waitingOpen ? (voice.reconnecting ? "Reconnecting…" : "Listening, or type") : nil
+    voice.waitingOpen ? (voice.reconnecting ? "Reconnecting…" : "Listening, or type") : nil
   }
 
   /// One takes the other's place: what leaves goes at once, never over what comes.

@@ -123,8 +123,11 @@ struct RenderTests {
   @Test func emptyChat() throws {
     let phone = Phone.preview()
     online(phone)
+    phone.chat.chats([.init(id: "phone:owner", title: "iPhone", updated: Date(), place: .kos)])
     phone.chat.show(conversation: "phone:owner", title: "iPhone", lines: [])
     try render("chat-empty") { Tabbed { ChatScreen(phone: phone) } }
+    phone.chat.link = .offline("KOS is not answering.")
+    try render("chat-empty-away", only: ["390"]) { Tabbed { ChatScreen(phone: phone) } }
   }
 
   @Test func aConversation() throws {
@@ -262,6 +265,12 @@ struct RenderTests {
     ])
     try render("chats") {
       SheetOver(height: 0.7) { Tabbed { ChatScreen(phone: phone) } } sheet: { ChatPicker(chat: phone.chat, shelf: phone.artifacts) { _ in } read: { _ in } all: {} }
+    }
+    let none = Phone.preview()
+    conversation(none)
+    none.chat.chats([])
+    try render("chats-none", only: ["390"]) {
+      SheetOver(height: 0.4) { Tabbed { ChatScreen(phone: none) } } sheet: { ChatPicker(chat: none.chat, shelf: none.artifacts) { _ in } read: { _ in } all: {} }
     }
   }
 

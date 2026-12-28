@@ -256,6 +256,10 @@ struct RenderTests {
     model.models(.init(current: "", choices: ["", "large", "small"], labels: ["": "Default: Large model", "large": "Large", "small": "Small"]))
     model.show(conversation: nil, title: "Mac", lines: [])
     _ = try render("chat-window-empty", ChatView(model: model), height: ChatView.size.height, width: ChatView.size.width)
+    model.link = .offline("KOS is not answering.")
+    _ = try render("chat-window-empty-away", ChatView(model: model), height: ChatView.size.height, width: ChatView.size.width)
+    model.link = .connected
+    _ = try render("chat-window-empty-wide", ChatView(model: model), height: 480, width: 720)
     model.say("Tidy the title slide")
     _ = try render("chat-window-thinking", ChatView(model: model), height: ChatView.size.height, width: ChatView.size.width)
     model.session = .working
@@ -267,26 +271,64 @@ struct RenderTests {
     #expect(size.height == ChatView.size.height)
   }
 
-  /// The empty chat in the middle of the thread, as the side panel's is, with nothing to scroll (and so no thumb).
-  @Test func theEmptyChatFitsItsThread() throws {
+  /// The empty chat: a press of a thing to ask sends it and the chat is no longer empty; out of KOS's reach, nothing to
+  /// ask, and why is said once, in the header.
+  @Test func theEmptyChatAsks() async throws {
     let model = ChatModel()
+    var sent: [String] = []
+    var quoted = false
+    model.send = { text, quote, _ in
+      sent.append(text)
+      quoted = quote != nil
+    }
+    model.selected(.init(text: "Q3 revenue", from: "Keynote"))
     model.paired = true
     model.link = .connected
+    let drawn = Drawn(ChatView(model: model), size: ChatView.size)
+    let first = ChatEmpty.Asks.mac[0]
+    // Not known to be empty before KOS has shown it.
+    #expect(drawn.element(first) == nil)
     model.show(conversation: nil, title: "Mac", lines: [])
-    let host = NSHostingView(rootView: ChatView(model: model))
-    host.frame = CGRect(origin: .zero, size: ChatView.size)
-    let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
-    window.contentView = host
-    // The thread is measured, then the empty chat takes that height: a pass or two.
-    for _ in 0..<5 {
-      host.layoutSubtreeIfNeeded()
-      RunLoop.main.run(until: Date().addingTimeInterval(0.02))
-    }
-    let thread = try #require(OverlayScrollTests.scrollView(in: host))
-    let page = try #require(thread.documentView)
-    // The empty chat fills the thread (it is in the middle) and no more (it does not scroll), whatever the host's sizes.
-    #expect(page.frame.height >= thread.contentView.bounds.height - 1, "the empty chat is \(page.frame.height) in a thread \(thread.contentView.bounds.height) tall")
-    #expect(page.frame.height <= thread.contentView.bounds.height + 0.5, "the empty chat scrolls by \(page.frame.height - thread.contentView.bounds.height)")
+    try await Task.sleep(for: .milliseconds(500))
+    let frames = ChatEmpty.Asks.mac.compactMap { drawn.element($0)?.frame }
+    #expect(frames.count == ChatEmpty.Asks.mac.count)
+    // A thumb's press each, none over another, in the middle of the window.
+    #expect(frames.allSatisfy { $0.height >= ChatEmpty.Look.Ask.tap - 0.5 && abs($0.midX - ChatView.size.width / 2) < 1 })
+    #expect(zip(frames, frames.dropFirst()).allSatisfy { $0.maxY <= $1.minY + 0.5 })
+    let content = try #require(drawn.window.contentView)
+    let scroll = try #require(OverlayScrollTests.scrollView(in: content))
+    let page = try #require(scroll.documentView)
+    #expect(page.frame.height <= scroll.contentView.bounds.height + 0.5)
+    model.link = .offline("KOS is not answering.")
+    try await Task.sleep(for: .milliseconds(500))
+    #expect(drawn.element(first) == nil && drawn.element("Not connected") == nil)
+    #expect(Set(drawn.elements.filter { $0.words.contains(ChatHead.Words.away) }.map { "\($0.frame)" }).count == 1)
+    model.link = .connected
+    model.pausedHere = true
+    try await Task.sleep(for: .milliseconds(500))
+    #expect(drawn.element(first) == nil)
+    model.pausedHere = false
+    try await Task.sleep(for: .milliseconds(500))
+    let ask = try #require(drawn.element(first))
+    #expect(ask.press())
+    // Alone: the selection waits for the owner's own words.
+    #expect(sent == [first] && !quoted && model.quote != nil && !model.blank)
+    try await Task.sleep(for: .milliseconds(500))
+    #expect(drawn.element(ChatEmpty.Asks.mac[1]) == nil)
+  }
+
+  /// Not paired, the one thing to do is there, and gone once it is done.
+  @Test func anUnpairedChatOffersToPair() async throws {
+    let model = ChatModel()
+    var pressed = 0
+    model.pair = { pressed += 1 }
+    let drawn = Drawn(ChatView(model: model), size: ChatView.size)
+    let pair = try #require(drawn.element("Pair"))
+    #expect(pair.press() && pressed == 1)
+    model.paired = true
+    model.link = .offline("KOS is not answering.")
+    try await Task.sleep(for: .milliseconds(500))
+    #expect(drawn.element("Pair") == nil)
   }
 
   /// A turn going: Stop in the box; asking on the screen; the owner holding the Mac; then a selection on its way, with a menu open.
@@ -346,6 +388,7 @@ struct RenderTests {
   @Test func chatWindowUnpairedAndSilent() throws {
     let model = ChatModel()
     model.beside = "Keynote"
+    model.pair = {}
     _ = try render("chat-window-unpaired", ChatView(model: model), height: ChatView.size.height, width: ChatView.size.width)
     model.paired = true
     model.link = .connected

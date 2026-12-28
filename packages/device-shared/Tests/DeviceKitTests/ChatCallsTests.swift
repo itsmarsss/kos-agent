@@ -51,6 +51,21 @@ struct ChatCallsTests {
     #expect(model.pictures[4] == Data("ABC".utf8))
   }
 
+  /// A chat shown as running is not idle before a word of its turn is told, and is again once the turn says it is done.
+  @Test func aChatShownAsRunningIsWorkingUntilItsTurnEnds() throws {
+    let model = ChatModel()
+    try draw(model, "chat.show", #"{"chat":"c1","title":"New chat","messages":[],"running":true}"#)
+    #expect(model.working && !model.blank)
+    // A command answered meanwhile ends nothing.
+    try draw(model, "chat.show", #"{"chat":"c1","title":"New chat","messages":[],"running":true,"notice":{"text":"On the large model.","said":"/model large"}}"#)
+    #expect(model.working)
+    try draw(model, "chat.status", #"{"chat":"c1","story":null}"#)
+    #expect(!model.working)
+    // Left out: not known to run.
+    try draw(model, "chat.show", #"{"chat":"c2","title":"New chat","messages":[]}"#)
+    #expect(!model.working && model.blank)
+  }
+
   @Test func picturesWhoseKeysReadAsOneNumberKeepOneRatherThanTrap() throws {
     let model = ChatModel()
     try draw(model, "chat.show", #"{"chat":"c1","title":"Chat","messages":[],"pictures":{"4":"QUJD","04":"QUJD","x":"QUJD"}}"#)

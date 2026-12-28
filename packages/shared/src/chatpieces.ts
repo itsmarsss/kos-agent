@@ -40,12 +40,12 @@ export function chatAgeSaid(at: number, now = Date.now()): string {
   return age === "now" ? "just now" : `${age} ago`;
 }
 
-/** The things to ask an empty chat, by where it is: about the day, or what the owner has in front of them. Each is sent as it reads. */
+/** The things to ask an empty chat, by where it is: about the day, or what the owner has in front of them. Each is sent as it reads, at one press: it only asks, so it changes nothing and names nobody. */
 export const CHAT_ASKS = {
   dashboard: ["What needs me today?", "What ran overnight?", "Plan my week"],
   chrome: ["Summarize this page", "What should I know here?", "Find the important parts"],
   mac: ["What am I looking at?", "Summarize this window", "What can you do here?"],
-  iphone: ["What's on today?", "What are you working on?", "Remind me at 5 to call Sam"],
+  iphone: ["What's on today?", "What are you working on?", "Plan my week"],
 } as const satisfies Record<string, readonly string[]>;
 
 /** CSS px or points at the standard text size: KOS's face, the room under it, the line's type, and what may be asked: its type under a pointer and under a finger, in a capsule of `height` that a press of `tap` finds, `gap` apart. */

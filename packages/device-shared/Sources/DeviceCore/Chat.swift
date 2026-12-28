@@ -91,6 +91,8 @@ public struct ChatShow: Decodable, Equatable, Sendable {
   public let ids: Bool?
   /// The chat read text the owner did not write.
   public let outside: Bool?
+  /// A turn runs in it now. Absent where none does, and from a KOS that tells of one only after, by its status.
+  public let running: Bool?
   /// The chat this device showed until now, which is not there any more: what waits in its box comes to this one's.
   public let gone: String?
   /// The newest steps' pictures, base64 JPEG by frame id.

@@ -29,7 +29,7 @@ public enum ChatCalls {
       let kept = p.messages.compactMap { m in line(m).map { ($0, m.said, m.mid) } }
       model.show(
         conversation: p.chat ?? p.conversation, title: p.title, lines: kept.map(\.0), times: kept.map(\.1), mids: kept.map(\.2),
-        notice: p.notice.map { ($0.text, $0.from, $0.waiting ?? false) }, answering: p.notice?.said, answeringId: p.notice?.mid, mode: p.chatMode, takesChat: p.takesChat ?? false, ids: p.ids ?? false,
+        notice: p.notice.map { ($0.text, $0.from, $0.waiting ?? false) }, answering: p.notice?.said, answeringId: p.notice?.mid, mode: p.chatMode, takesChat: p.takesChat ?? false, ids: p.ids ?? false, running: p.running ?? false,
         // Keys that read as the same number ("7" and "07") keep the last: never a trap on a duplicate.
         pictures: Dictionary((p.pictures ?? [:]).compactMap { k, v in Int(k).map { ($0, v) } }, uniquingKeysWith: { _, last in last }))
       model.readOutside(p.outside ?? false)

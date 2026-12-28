@@ -1,3 +1,4 @@
+import DeviceCore
 import Foundation
 
 /// The box's / and @ menus, as the side panel offers them (packages/browser-extension panel.tsx):
@@ -59,11 +60,11 @@ public enum ChatMenus {
     ("help", nil, "show these commands"),
   ]
 
-  /// Whether the owner's words name one of these commands; anything else, "/etc/hosts" too, is a message.
+  /// Whether the owner's words name one of these commands, or start a chat by its short form; anything else, "/etc/hosts" too, is a message.
   public static func isCommand(_ said: String) -> Bool {
     let line = said.trimmingCharacters(in: .whitespacesAndNewlines)
     guard line.hasPrefix("/"), let word = line.dropFirst().split(whereSeparator: \.isWhitespace).first else { return false }
-    return commands.contains { $0.name == word.lowercased() }
+    return commands.contains { $0.name == word.lowercased() } || ChatEmpty.starts(said)
   }
 
   /// The token being typed at the end of `text`.
