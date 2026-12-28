@@ -37,6 +37,9 @@ export interface Hello {
   session?: { id: string; ended?: EndReason; paused?: boolean };
 }
 
+/** How long something that is not KOS has to answer at the address, try after try, before it is said: a proxy answers so too while its KOS restarts. */
+export const ELSEWHERE_AFTER_MS = 60_000;
+
 export interface LinkOptions {
   url: string;
   device: string;
@@ -51,6 +54,12 @@ export interface LinkOptions {
   onTheme: (theme: DashboardTheme) => void;
   /** KOS's word on this extension's build, after the welcome and whenever it changes. */
   onUpdate: (update: UpdateNotice) => void;
+  /** Since when something that is not KOS has answered there, as the last link to it knew: this worker's own sleeps are shorter than the wait. */
+  strangeSince?: number;
+  /** That changed: since when, or none now. */
+  onStrange?: (since: number | undefined) => void;
+  /** The KOS paired with, on a line it had proved, says it removed this Chrome. */
+  onRemoved?: () => void;
 }
 
 /** How often the extension says it is still there, which also keeps its worker awake. */
@@ -74,7 +83,9 @@ export class Link {
   private ws: WebSocket | null = null;
   private ours = "";
   private welcomed = false;
-  /** Something that is not KOS answers at the address: said until the line opens or nobody answers, the tries between not. */
+  /** Something that is not KOS has answered at the address since then. */
+  private strange: number | undefined;
+  /** And long enough to be said: until the line opens or nobody answers, the tries between not. */
   private elsewhere = false;
   private stopped = false;
   /** The host at the address could not prove it is the KOS paired with: not dialled again but on the owner's word. */
@@ -89,7 +100,9 @@ export class Link {
   /** Frames are read in the order they came: a welcome still being verified holds the face and theme sent after it. Calls are only started in order. */
   private inbox: Promise<void> = Promise.resolve();
 
-  constructor(private readonly options: LinkOptions) {}
+  constructor(private readonly options: LinkOptions) {
+    this.strange = options.strangeSince;
+  }
 
   get online(): boolean {
     return this.welcomed;
@@ -166,10 +179,14 @@ export class Link {
   private closed(ws: WebSocket, event: { code: number; reason: string }): void {
     if (this.ws !== ws) return;
     this.ws = null;
+    const proved = this.welcomed;
     this.welcomed = false;
     clearInterval(this.ping);
     // Turned away for good: only pairing again, or another version, puts these right, so they are not dialled again at once.
-    if (event.code === UNAUTHORIZED) return this.options.onState("unpaired", said(event.reason, "KOS does not take this Chrome's pairing any more. Pair again."));
+    if (event.code === UNAUTHORIZED) {
+      if (proved) this.options.onRemoved?.();
+      return this.options.onState("unpaired", said(event.reason, "KOS does not take this Chrome's pairing any more. Pair again."));
+    }
     if (event.code === VERSION) return this.options.onState("refused", said(event.reason, "KOS speaks another version of the protocol. Update this extension."));
     // Another copy of this pairing in its place: dialling again would only put that one out in turn.
     if (event.code === REPLACED) return this.options.onState("refused", "Another copy of this extension connected to KOS in its place.");
@@ -186,10 +203,19 @@ export class Link {
 
   /** The socket never opened: whether that is nobody there, or something that is not KOS. */
   private async look(): Promise<void> {
-    const elsewhere = (await whoAnswers(this.options.url)) === "other";
-    if (this.stopped || this.spoke || elsewhere === this.elsewhere) return;
+    const who = await whoAnswers(this.options.url);
+    if (this.stopped || this.spoke) return;
+    this.strangeFrom(who === "other" ? (this.strange ?? Date.now()) : undefined);
+    const elsewhere = this.strange !== undefined && Date.now() - this.strange >= ELSEWHERE_AFTER_MS;
+    if (elsewhere === this.elsewhere) return;
     this.elsewhere = elsewhere;
     this.options.onState(elsewhere ? "not-there" : "offline");
+  }
+
+  private strangeFrom(since: number | undefined): void {
+    if (since === this.strange) return;
+    this.strange = since;
+    this.options.onStrange?.(since);
   }
 
   /** A ping, unless KOS has been silent past its pongs: then the line is gone, whatever the socket says, and dialled again. */
@@ -205,6 +231,7 @@ export class Link {
     this.heard = Date.now();
     this.spoke = true;
     this.elsewhere = false;
+    this.strangeFrom(undefined);
     if (frame.t === "challenge") {
       if (frame.protocol !== PROTOCOL) return ws.close(1002, "protocol");
       this.ours = nonce();
