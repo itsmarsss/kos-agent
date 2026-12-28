@@ -460,7 +460,8 @@ describe.skipIf(!READY)("where the owner's words are", () => {
     const second = await openWithClock(String(await devtools.evaluate(popup, "chrome.runtime.getURL('panel.html?again')")));
     await until(() => events.filter((e) => e.name === "chat.open").length > 1);
     await until(() => false, 300);
-    await second.forward(9_000);
+    // It has six seconds to show it.
+    await second.forward(3_500);
     await until(() => false, 100);
     expect(await devtools.evaluate(second.page, "document.body.innerText")).not.toContain("This KOS cannot talk here yet");
     await second.forward(4_000);
