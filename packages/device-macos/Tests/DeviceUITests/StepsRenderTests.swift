@@ -36,18 +36,18 @@ extension RenderTests {
     .kos("I left the rollback test alone."))
   private static let waits: @MainActor (ChatModel) -> Void = { chat in
     going("› Read notes/plan.md (done)\n› List notes (done)\n› \(rollback) · waiting on you", "Run the rollback test")(chat)
-    chat.ask(ChatModel.Ask(id: "7", tool: "exec", title: rollback, steps: [[.text("./rollback.sh --box spare --release v2.3")]], notice: "A command that may write", always: "Always allow rollback.sh", expires: Date().addingTimeInterval(1800), chat: "c"))
+    chat.ask(ChatModel.Ask(id: "7", tool: "exec", title: rollback, notice: "A command that may write", always: "Always allow rollback.sh", expires: Date().addingTimeInterval(1800), chat: "c"))
   }
   /// Words with no room beside their time wrap: a row here opens to nothing that would say the rest.
   private static let long = over(
     .steps([
       .init(summary: "Run: ./checks.sh --all --box spare --release v2.3 --report notes/checks.md", end: .failed, time: "1m 04s"), .init(summary: "Read notes/plan.md", end: .lapsed),
       .init(summary: "List notes", end: .notRun),
-    ]), .kos("Only the first check ran."))
+    ]), .kos("The checks stopped at the first."))
 
   private static let stepStates: [(name: String, open: Bool, put: @MainActor (ChatModel) -> Void)] = [
     ("runs", false, atWork), ("runs-open", true, atWork), ("done", false, done), ("done-open", true, done), ("failed", false, failed), ("failed-open", true, failed),
-    ("denied", false, denied), ("denied-open", true, denied), ("ask", false, waits), ("long-open", true, long),
+    ("denied", false, denied), ("denied-open", true, denied), ("ask", false, waits), ("runs-long", false, going("› Run: ./checks.sh --all --box spare --release v2.3 --report notes/checks.md", asked)), ("long-open", true, long),
   ]
 
   @Test func aTurnsSteps() throws {
