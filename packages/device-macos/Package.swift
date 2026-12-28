@@ -29,5 +29,11 @@ let package = Package(
       .product(name: "DeviceCore", package: "device-shared"),
       .product(name: "DeviceKit", package: "device-shared"),
     ]),
+    // What the app keeps, in a domain and rules of the test's own.
+    .testTarget(name: "KOSDeviceTests", dependencies: [
+      "KOSDevice",
+      "DeviceUI",
+      .product(name: "DeviceCore", package: "device-shared"),
+    ]),
   ]
 )

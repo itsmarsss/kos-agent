@@ -331,15 +331,20 @@ The KOS for Chrome popup and the KOS for Mac window are one layout. KOS for
 Mac adds its own close and minimise over it (Chrome draws the popup's) and
 a Permissions section (Chrome has none to ask for).
 
+The words of a card and of the settings are one table,
+`packages/shared/fixtures/devicecard.json`, and what each app says is
+tested against it.
+
 | Piece | KOS for Chrome popup | KOS for Mac window |
 | --- | --- | --- |
-| Head | `.head` in `popup.tsx`: `Face` at 40, the name, a `Pill` and the host on the line under it, chat and the gear at the right | `header` in `HomeView.swift`, the same |
-| The pill's words | `linkWords` (`linkwords.ts`); Working or Paused while a session runs | `pill(_:)` in `HomeView.swift`, the same words for the states the two share |
-| A KOS | `KosCard`: `DrawerRow` with the host, `asWords` ("As <name> · asks here first"), its `Pill` and the chevron | `kosCard`: `DrawerRow`, the same line and pill; `HomeModel.headKOS` (the first connected, else the first) gives the head its pill and host |
-| Why a KOS is down | `.kos-reason` under the row, with what puts it right | `reason` in `HomeView.swift`, the same |
-| Add a KOS | a small ghost `.btn--icon` with `PlusIcon` | `KOSButtonStyle(.ghost, small: true)` with a plus |
-| The footnote | in the hidden sites' card, under a rule, with the security model's link | in the hidden apps' card, the same |
-| Settings | `SettingsPage` in `popup.tsx`, with no head over it: `.page-head` (back, the title at 15) at the top, then Sessions, While KOS works, Appearance, App, Diagnostics; a row is `Setting` (chips under the words) or `Toggle` (a switch beside them) | `SettingsPage.swift`, under the window's close and minimise only: the same page head, sections and order; While KOS works adds the pointer's pace, App adds Open at login and Sounds |
+| Head | `Head` in `popup.tsx`: `Face` at 40, the name, a `Pill` and, with several, how many KOS on the line under it, chat and the gear at the right; paused here, Paused with End pause beside it | `header` in `HomeView.swift`, the same |
+| A line in words | `linkWords` and `cureOf` (`linkwords.ts`): the pill's word and tone, why, and the one button | `LinkWords` and `Cure` (`CardWords.swift`) |
+| A KOS | `KosCard`: its `.icon-tile`, the host over "Asks first" or "Its approvals decide", its `Pill`, and ⋯, the kit's `Menu` | `KOSCard.swift`: the same, its menu DeviceKit's `actions` (`MenuCard.swift`); `HomeModel.headKOS` (the first connected, else the first) gives the head its pill |
+| Why a KOS is down | `.kos-reason` under the row: the words, and what puts it right beside them | `reason` in `KOSCard.swift`, the same |
+| A question in the card | `Confirm`, in the warn's wash: before asking first is turned off, and before Unpair | `ask` in `KOSCard.swift`, the same |
+| Pairing | `PairForm`: in a card of its own under Add a KOS, or in the card of a KOS paired again | `PairForm.swift`, the same |
+| The footnote | in the hidden sites' card, under a rule: the security model's link alone | in the hidden apps' card, the same |
+| Settings | `SettingsPage` in `popup.tsx`, with no head over it: `.page-head` (back, the title at 15) at the top, then the table's sections; a row is the kit's `SettingRow`, its chips under the words or its switch or button beside them | `SettingsPage.swift`, under the window's close and minimise only: the same page head, sections, rows and order, and Open at login last, only on a Mac |
 
 ## Names the two web apps no longer share
 
