@@ -93,6 +93,7 @@ extension RenderTests {
   @Test func atAnAccessibilityTextSize() async throws {
     let phone = await calendarPhone(span: .agenda), empty = Phone.preview()
     online(empty)
+    empty.chat.show(conversation: nil, title: "iPhone", lines: [])
     // Nothing waits between here and the end, so no other suite is drawn in it.
     KOSType.scale = 2
     defer { KOSType.scale = nil }

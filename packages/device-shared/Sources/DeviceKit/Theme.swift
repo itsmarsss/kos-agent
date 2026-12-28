@@ -100,9 +100,11 @@ public enum Theme {
 public enum KOSType: CGFloat {
   /// A window's title: KOS for Mac, Settings, the prompt's question.
   case title = 17
+  /// A chat's name in the list a finger presses.
+  case row = 16
   /// A chat's words, the owner's and KOS's, and the box they are typed in.
   case body = 15
-  /// A table's cells.
+  /// A table's cells; a chat's name in the list a pointer presses, and what an empty chat may be asked there.
   case table = 14
   /// A row's title; code blocks and table heads.
   case dense = 13

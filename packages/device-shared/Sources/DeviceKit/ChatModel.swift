@@ -426,6 +426,8 @@ public final class ChatModel: ObservableObject {
   @Published public private(set) var chats: [Pick] = []
   /// KOS has said which chats there are: with none, there are none.
   @Published public private(set) var listed = false
+  /// KOS has shown the chat: before that it is not known to be empty.
+  @Published public private(set) var read = false
   /// The chat shown read text the owner did not write.
   @Published public private(set) var outside = false
   @Published public private(set) var models: Models?
@@ -611,7 +613,7 @@ public final class ChatModel: ObservableObject {
     hint = nil
     // A command is about the chat, not the app: it goes without the selection, which waits for the next words.
     let command = !how.spoken && ChatMenus.isCommand(said)
-    let another = command && said.split(separator: " ").first == "/new"
+    let another = command && ChatEmpty.starts(said)
     if another { leaveForAnother() }
     let quoted = command || !quoting ? nil : quote
     if !command {
@@ -675,7 +677,7 @@ public final class ChatModel: ObservableObject {
   /// to the first: the chat a status named them in, or, before any did, the first one shown. An ask made in the chat now
   /// shown stays, though it came
   /// before it was: the first chat's first turn can ask while the window still shows none.
-  public func show(conversation: String?, title: String, lines: [Line], times: [Date?] = [], notice: (text: String, from: String?, waiting: Bool)? = nil, answering: String? = nil, mode: ChatMode = .ask, takesChat: Bool = false, pictures: [Int: String] = [:]) {
+  public func show(conversation: String?, title: String, lines: [Line], times: [Date?] = [], notice: (text: String, from: String?, waiting: Bool)? = nil, answering: String? = nil, mode: ChatMode = .ask, takesChat: Bool = false, running: Bool = false, pictures: [Int: String] = [:]) {
     let fresh = conversation != self.conversation
     // The box in sight since a New chat was asked for, and a listening in it, are the chat's now shown.
     let made = answering.flatMap { said in begun.firstIndex { $0.words == said } }
@@ -724,7 +726,8 @@ public final class ChatModel: ObservableObject {
     // Words said elsewhere are told again to a device back mid-turn, their line here already. They are never given back.
     onWay.removeAll { !$0.mine && said.contains($0.words) }
     var kept = fresh ? [] : notices.filter { !$0.waiting }
-    if let notice { kept.append(Notice(after: said.count, text: notice.text, from: notice.from, waiting: notice.waiting, said: answering)) }
+    // A new chat is its own answer: empty, with the things to ask.
+    if let notice, !(answering.map(ChatEmpty.starts) ?? false) { kept.append(Notice(after: said.count, text: notice.text, from: notice.from, waiting: notice.waiting, said: answering)) }
     notices = kept
     // A turn of the chat left is not this one's; one this chat shows answered has its words there, never twice.
     let elsewhere = fresh && !theirs
@@ -742,12 +745,13 @@ public final class ChatModel: ObservableObject {
     // Answered by KOS's words after the owner's, or by an answer outside them; a wait on the owner or words the turn
     // heard leave the turn running, its story and pictures with it.
     let answered = owed.isEmpty && ((notice.map { !$0.waiting } ?? false) || lastIsKOS)
-    working = !owed.isEmpty || (working && !answered)
+    working = running || !owed.isEmpty || (working && !answered)
     if answered {
       stories = []
       live = []
     }
     if fresh { asks = asks.filter { $0.chat != nil && $0.chat == conversation } }
+    read = true
     self.conversation = conversation
     // Shown none again, the words still wait for the first chat.
     if conversation != nil {
@@ -1386,6 +1390,7 @@ public final class ChatModel: ObservableObject {
     asks = []
     chats = []
     listed = false
+    read = false
     outside = false
     models = nil
     mode = .ask
@@ -1458,6 +1463,16 @@ public final class ChatModel: ObservableObject {
 
   /// The chat can be talked to: a KOS on the line that answers this window.
   public var usable: Bool { online && !silent }
+
+  /// Nothing is said here, on its way or waiting: the empty chat stands in the thread.
+  public var blank: Bool { items.isEmpty && foot == nil && asks.isEmpty && consent == nil }
+
+  /// The things to ask are offered: KOS can take one now, and this is a chat with KOS, not a project's or a blob's.
+  /// Before KOS has shown the chat it is not known to be empty; paused on this Mac, KOS sees no window to be asked about.
+  public var asksOffered: Bool {
+    let place = chats.first { $0.id == conversation }?.place ?? .kos
+    return blank && read && !pausedHere && place == .kos && ChatEmpty.row(headState.link).asks
+  }
 
   /// The latest turn's story, as the thread draws it: the steps so far, and what KOS is saying after them.
   public var running: (steps: [Step], words: String) {

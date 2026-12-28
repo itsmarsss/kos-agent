@@ -17,8 +17,6 @@ public struct ChatView: View {
   @State private var toWaiting = 0
   /// Which line of the / or @ menu Return takes.
   @State private var picked = 0
-  /// How tall the thread shows, so the empty chat can take that height and sit in its middle.
-  @State private var threadHeight: CGFloat = 0
   /// Whether the thread follows its end as words arrive.
   @State private var end = ThreadEnd()
   @FocusState private var typing: Bool
@@ -137,11 +135,6 @@ public struct ChatView: View {
     ScrollViewReader { reader in
       OverlayScroll {
         VStack(alignment: .leading, spacing: Self.threadGap) {
-          if model.lines.isEmpty && model.sending.isEmpty && model.notices.isEmpty {
-            EmptyChat(paired: model.paired, silent: model.silent, online: model.online, ask: model.say)
-              // The side panel's .empty-state sits in the middle of the thread (margin: auto), and the thread does not scroll.
-              .frame(minHeight: max(0, threadHeight - EmptyChat.threadChrome + (hasCard ? Self.threadGap : 0)))
-          }
           // Each item from its own values: a step told elsewhere in the turn never redraws the rest of the thread.
           ForEach(model.items) { item in
             ItemView(item: item, pictures: model.pictures(for: item)).equatable()
@@ -178,8 +171,6 @@ public struct ChatView: View {
           Color.black
         }
       }
-      // Measured here, not by containerRelativeFrame, which macOS 15 resolves against the window, not the scroll view.
-      .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { threadHeight = $0 }
       .defaultScrollAnchor(.bottom)
       .onChange(of: [AnyHashable(model.conversation), model.consent?.task, model.heldByOwner]) { end.follow() }
       .onChange(of: model.sending.count + model.asks.count) { was, now in if now > was { end.follow() } }
@@ -194,6 +185,7 @@ public struct ChatView: View {
         reader.scrollTo("end", anchor: .bottom)
       }
     }
+    .emptyChat(model, asks: ChatEmpty.Asks.mac)
   }
 
   /// How long the thread waits for what came in to settle before it scrolls to the end.
@@ -232,6 +224,7 @@ public struct ChatView: View {
             .onAppear { if opened == nil, model.boxTakesKeys(held: host.held) { typing = true } }
             // Under what is heard it is there still, and has the keys: typing brings it back, with the words in it.
             .accessibilityHidden(voice.hearing)
+            .accessibilityHint(model.usable ? "" : ComposerControls.offWords)
             .onSubmit(sendDraft)
             .onChange(of: model.menu?.token.raw) { picked = 0 }
             .onChange(of: typing) {
@@ -246,7 +239,7 @@ public struct ChatView: View {
             // The hint drawn here, not as the field's own: in the faint grey, on one line, cut at its end, as the dashboard's.
             .overlay(alignment: .topLeading) {
               if model.draft.isEmpty && !voice.hearing {
-                Text(!model.usable ? "Not connected" : voice.waitingOpen ? openHint : model.quote == nil ? "Message KOS" : "Ask about the selection")
+                Text(voice.waitingOpen ? openHint : model.quote == nil ? "Message KOS" : "Ask about the selection")
                   .foregroundStyle(Theme.faint)
                   .lineLimit(1)
                   .truncationMode(.tail)
@@ -560,50 +553,6 @@ private struct AppCard: View {
   }
 }
 
-/// Nothing said yet: what this window is for, and a few things to ask; or why it cannot be talked to.
-private struct EmptyChat: View {
-  let paired: Bool
-  let silent: Bool
-  let online: Bool
-  let ask: (String) -> Void
-
-  static let suggestions = ["What am I looking at?", "Summarize this window", "What can you do here?"]
-
-  var body: some View {
-    VStack(spacing: 10) {
-      if !paired {
-        KOSFace(size: 64, mood: .asleep)
-        Text("Pair this Mac with KOS").font(.kos(.dense, .semibold))
-        hint("Open KOS for Mac from the menu bar and paste a pairing link from KOS: Settings, Devices, Add a device.")
-      } else if silent {
-        KOSFace(size: 56, mood: .error)
-        Text("This KOS cannot talk here yet").font(.kos(.dense, .semibold))
-        hint("It is connected, but it does not answer this window. Update KOS, restart it, then open this window again. Its other work on this Mac is not affected.")
-      } else {
-        hint("Ask about the app in front, or have KOS do something in it. It asks before it works here.")
-        if online {
-          VStack(spacing: 6) {
-            ForEach(Self.suggestions, id: \.self) { words in
-              Button(words) { ask(words) }.buttonStyle(KOSButtonStyle(.secondary, small: true))
-            }
-          }
-        }
-      }
-    }
-    .frame(maxWidth: 300)
-    .padding(24)
-    .frame(maxWidth: .infinity)
-  }
-
-  /// What the thread holds around the empty state: its padding, 16 above and 8 below, and the end marker with its gap.
-  static let threadChrome: CGFloat = 16 + 8 + 1 + 10
-
-  /// The kit's .hint: muted at 13, as the dashboard and the side panel draw theirs.
-  private func hint(_ words: String) -> some View {
-    Text(words).font(.kos(.dense)).foregroundStyle(Theme.muted).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-  }
-}
-
 /// One thing in the thread, drawn from its own values alone, so it is redrawn only when they change.
 private struct ItemView: View, Equatable {
   let item: ChatModel.Item
@@ -795,6 +744,7 @@ struct Switcher: View {
   /// KOS has answered with them.
   let listed: Bool
   let current: String?
+  var now = Date()
   let pick: (String?) -> Void
   @State private var query = ""
 
@@ -805,23 +755,20 @@ struct Switcher: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 3) {
-      MenuRow(action: { pick(nil) }) { _ in
-        Label("New chat", systemImage: "square.and.pencil").font(.kos(.control, .semibold)).foregroundStyle(Theme.accent)
+      MenuRow(height: ChatListRow.Look.drop, action: { pick(nil) }) { _ in
+        Label(ChatHead.Words.newChat, systemImage: "square.and.pencil").font(.kos(.table, .semibold)).foregroundStyle(Theme.accent)
       }
       Hairline()
       if chats.count > 8 { KOSField(nil, placeholder: "Find a chat", text: $query) }
       if chats.isEmpty {
-        Text(listed ? ChatHead.Words.noChats : ChatHead.Words.loadingChats).font(.kos(.detail)).foregroundStyle(Theme.faint).padding(8)
+        Text(listed ? ChatHead.Words.noChats : ChatHead.Words.loadingChats).font(.kos(.table)).foregroundStyle(Theme.faint)
+          .padding(.horizontal, 8).frame(minHeight: ChatListRow.Look.drop)
       }
       OverlayScroll {
         VStack(alignment: .leading, spacing: 1) {
           ForEach(shown) { chat in
-            MenuRow(on: chat.id == current, action: { pick(chat.id) }) { _ in
-              HStack(spacing: 8) {
-                Text(chat.title).font(.kos(.control)).lineLimit(1).truncationMode(.tail)
-                Spacer(minLength: 6)
-                Text(when(chat.updated)).font(.kos(.tiny)).monospacedDigit().foregroundStyle(Theme.faint)
-              }
+            MenuRow(on: chat.id == current, height: ChatListRow.Look.drop, action: { pick(chat.id) }) { _ in
+              ChatRowWords(chat.title, at: chat.updated, now: now)
             }
           }
         }
@@ -833,14 +780,6 @@ struct Switcher: View {
     .padding(4)
     .frame(width: 260)
     .background(Theme.panel)
-  }
-
-  private func when(_ at: Date, now: Date = Date()) -> String {
-    let m = Int((now.timeIntervalSince(at) / 60).rounded())
-    if m < 1 { return "now" }
-    if m < 60 { return "\(m)m" }
-    if m < 24 * 60 { return "\(Int((Double(m) / 60).rounded()))h" }
-    return "\(Int((Double(m) / (24 * 60)).rounded()))d"
   }
 }
 
