@@ -54,6 +54,22 @@ describe("a server that does not stay as it was", () => {
     ]);
   });
 
+  it("says a program stopped, with its code, before it answered or after", async () => {
+    const program = (script: string): McpServerConfig => ({ command: process.execPath, args: ["-e", script] });
+    const answers = `require("readline").createInterface({ input: process.stdin }).on("line", (line) => {
+      const { id, method, params } = JSON.parse(line);
+      const result = method === "initialize" ? { protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "x", version: "1" } } : { tools: [] };
+      if (id !== undefined) console.log(JSON.stringify({ jsonrpc: "2.0", id, result }));
+      if (method === "tools/list") setTimeout(() => process.exit(4), 50);
+    })`;
+    servers = { first: program("process.exit(3)"), later: program(answers), killed: program('process.kill(process.pid, "SIGKILL")') };
+    module = createMcpModule({ workspaceRoot: root, secrets: new SecretsRegistry(), config: () => ({ servers }), report: (m) => said.push(m), waits: { first: 60_000, most: 60_000 } });
+    await module.activate(toolRegistryContext(registry));
+    const why = (): unknown => Object.fromEntries(Object.entries(module.status()).map(([name, s]) => [name, s.error]));
+    await vi.waitFor(() => expect(why()).toEqual({ first: "it stopped with code 3", later: "it stopped with code 4", killed: "it stopped" }), 10_000);
+    expect(said.join()).not.toMatch(/MCP error|Connection closed/);
+  });
+
   it("is connected again when it forgot the session, and does the call once", async () => {
     mail.sessions = new Set();
     await start();

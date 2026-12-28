@@ -90,19 +90,16 @@ class Devtools {
     if (r["exceptionDetails"]) throw new Error(JSON.stringify(r["exceptionDetails"]));
     return (r["result"] as { value?: unknown }).value;
   }
-  /** Until the page has loaded, so its scripts and the extension's APIs are there. */
+  /** Until the page has loaded, so its scripts and the extension's APIs are there: not the blank one a new tab has before it, which is whole too. */
   async loaded(sessionId: string): Promise<void> {
-    for (let i = 0; i < 100; i++) {
-      if ((await this.evaluate(sessionId, "document.readyState").catch(() => "")) === "complete") return;
-      await new Promise((r) => setTimeout(r, 100));
-    }
+    for (const end = Date.now() + 10_000; Date.now() < end; await pause(LOOK_MS)) if (await this.evaluate(sessionId, "document.readyState === 'complete' && location.href !== 'about:blank'").catch(() => false)) return;
+    throw new Error("the page did not load");
   }
   async attach(match: (url: string) => boolean): Promise<string> {
-    for (let i = 0; i < 100; i++) {
+    for (const end = Date.now() + 10_000; Date.now() < end; await pause(LOOK_MS)) {
       const { targetInfos } = (await this.send("Target.getTargets")) as { targetInfos: { targetId: string; url: string; type: string }[] };
       const found = targetInfos.find((t) => t.type === "page" && match(t.url));
       if (found) return String((await this.send("Target.attachToTarget", { targetId: found.targetId, flatten: true }))["sessionId"]);
-      await new Promise((r) => setTimeout(r, 100));
     }
     throw new Error("no such page");
   }
@@ -157,12 +154,78 @@ export const call = (method: string, params: Record<string, unknown>, on: WebSoc
     on.send(JSON.stringify({ t: "call", id, method, params }));
   });
 };
-/** A wait of `ms` itself: `until` looks only every 50 ms. */
+/** How often a wait looks whether it is over. */
+const LOOK_MS = 10;
+/** A wait of `ms` itself: `until` may be over a look late. */
 export const pause = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 export const until = async (check: () => boolean, ms = 10_000): Promise<void> => {
   const end = Date.now() + ms;
-  while (!check() && Date.now() < end) await new Promise((r) => setTimeout(r, 50));
+  while (!check() && Date.now() < end) await pause(Math.min(LOOK_MS, end - Date.now()));
 };
+
+/**
+ * A clock the test moves on, put in a page or the extension's worker: what
+ * Date.now says there, and the timeouts set since it was put in. Run in the
+ * page, so it is whole in itself.
+ */
+function standInClock(): void {
+  if ("__forward" in globalThis) return;
+  const real = { set: globalThis.setTimeout.bind(globalThis), clear: globalThis.clearTimeout.bind(globalThis), now: Date.now.bind(Date) };
+  const waiting = new Map<number, { due: number; run: () => void; timer: number }>();
+  let ahead = 0;
+  Date.now = () => real.now() + ahead;
+  const timed = (id: number, run: () => void, ms: number): number => Number(real.set(() => (waiting.delete(id), run()), ms));
+  let ids = 1_000_000_000;
+  const set = (run: (...a: unknown[]) => void, ms = 0, ...args: unknown[]): number => {
+    const id = ids++;
+    const go = (): void => run(...args);
+    waiting.set(id, { due: Date.now() + ms, run: go, timer: timed(id, go, ms) });
+    return id;
+  };
+  const clear = (id?: number): void => {
+    real.clear(waiting.get(Number(id))?.timer ?? id);
+    waiting.delete(Number(id));
+  };
+  /** On by `ms`: each timeout due by then goes off at its own time, in order, what it leads to done before the next. */
+  const forward = async (ms: number): Promise<void> => {
+    const to = Date.now() + ms;
+    for (;;) {
+      const [next] = [...waiting].filter(([, w]) => w.due <= to).sort(([, a], [, b]) => a.due - b.due);
+      if (!next) break;
+      const [id, { due, run }] = next;
+      clear(id);
+      ahead += Math.max(0, due - Date.now());
+      run();
+      await new Promise((r) => real.set(() => r(undefined), 0));
+    }
+    ahead += Math.max(0, to - Date.now());
+    for (const [id, w] of waiting) {
+      real.clear(w.timer);
+      w.timer = timed(id, w.run, Math.max(0, w.due - Date.now()));
+    }
+  };
+  Object.assign(globalThis, { setTimeout: set, clearTimeout: clear, __forward: forward });
+}
+const CLOCK = `(${standInClock.toString()})()`;
+export type Clock = (ms: number) => Promise<void>;
+const clockOf = (session: string): Clock => async (ms) => void (await devtools.evaluate(session, `globalThis.__forward(${ms})`));
+
+/** The stand-in clock, put in a page or worker as it is now: what it set before runs by the real one. What is returned moves it on. */
+export async function clockIn(session: string): Promise<Clock> {
+  await devtools.evaluate(session, CLOCK);
+  return clockOf(session);
+}
+
+/** Another page, as openPage opens one, with the stand-in clock in it from its start. */
+export async function openWithClock(url: string): Promise<{ page: string; forward: Clock }> {
+  const { targetId } = await devtools.send("Target.createTarget", { url: "about:blank" });
+  const page = String((await devtools.send("Target.attachToTarget", { targetId, flatten: true }))["sessionId"]);
+  await devtools.send("Page.enable", {}, page);
+  await devtools.send("Page.addScriptToEvaluateOnNewDocument", { source: CLOCK }, page);
+  await devtools.send("Page.navigate", { url }, page);
+  await devtools.loaded(page);
+  return { page, forward: clockOf(page) };
+}
 
 export const startExtension = (): Promise<void> => startFrom(DIST);
 
@@ -270,16 +333,16 @@ export async function startChrome(dist = DIST): Promise<void> {
   chrome = spawn(CHROME!, ["--headless=new", `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, "--enable-unsafe-extension-debugging", "--no-first-run", "--use-mock-keychain", "--mute-audio", "about:blank"], { stdio: "ignore", detached: true });
   let version: { webSocketDebuggerUrl: string } | undefined;
   // A CI machine can take a while to bring Chrome up; ten seconds once was not enough.
-  for (let i = 0; i < 300 && !version; i++) {
+  for (const end = Date.now() + 30_000; Date.now() < end && !version; ) {
     version = await fetch(`http://127.0.0.1:${port}/json/version`).then((r) => r.json() as Promise<{ webSocketDebuggerUrl: string }>).catch(() => undefined);
-    if (!version) await new Promise((r) => setTimeout(r, 100));
+    if (!version) await pause(LOOK_MS);
   }
   devtools = await Devtools.open(version!.webSocketDebuggerUrl);
   // Developer mode is on, as wherever it is loaded unpacked: without it Chrome disables such an extension as it reloads itself.
   const { targetId } = (await devtools.send("Target.createTarget", { url: "chrome://extensions/" })) as { targetId: string };
   const chromes = await devtools.attach((u) => u.startsWith("chrome://extensions"));
   // The blank page before it is complete too, so its own API is what is waited for.
-  for (let i = 0; i < 300 && !(await devtools.evaluate(chromes, "!!globalThis.chrome?.developerPrivate").catch(() => false)); i++) await new Promise((r) => setTimeout(r, 50));
+  for (const end = Date.now() + 15_000; Date.now() < end && !(await devtools.evaluate(chromes, "!!globalThis.chrome?.developerPrivate").catch(() => false)); ) await pause(LOOK_MS);
   await devtools.evaluate(chromes, "chrome.developerPrivate.updateProfileConfiguration({ inDeveloperMode: true })");
   await devtools.send("Target.closeTarget", { targetId });
   const { id } = (await devtools.send("Extensions.loadUnpacked", { path: dist })) as { id: string };

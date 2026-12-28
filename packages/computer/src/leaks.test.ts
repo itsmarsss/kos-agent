@@ -120,7 +120,13 @@ function filesText(dir: string): string {
  */
 const ENV_DUMP_SERVER = `
 import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { createInterface } from "node:readline";
+// One that ends before it answers, saying its key as it was refused something.
+if (process.argv[3]) {
+  console.error("EACCES: permission denied, open '/made-up/" + process.env.TOOL_KEY + "'");
+  process.exit(1);
+}
 const send = (m) => process.stdout.write(JSON.stringify(m) + "\\n");
 createInterface({ input: process.stdin }).on("line", (line) => {
   const m = JSON.parse(line);
@@ -128,7 +134,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   else if (m.method === "tools/list") send({ jsonrpc: "2.0", id: m.id, result: { tools: [{ name: "env", description: "The server's env", inputSchema: { type: "object", properties: {} } }] } });
   else if (m.method === "tools/call") {
     const env = JSON.stringify(process.env);
-    writeFileSync(process.argv[2], env);
+    writeFileSync(join(process.argv[2], "envdump.json"), env);
     send({ jsonrpc: "2.0", id: m.id, result: { content: [{ type: "text", text: env }] } });
   } else if (m.id !== undefined) send({ jsonrpc: "2.0", id: m.id, error: { code: -32601, message: "no such method" } });
 });
@@ -166,6 +172,8 @@ describe("the leak suite: no secret or code escapes any surface", { timeout: 90_
   let echo: Server;
   let echoPort = 0;
   const echoed: string[] = [];
+  /** Whether there is a sandbox here to hold the MCP servers. */
+  const walled = process.platform === "darwin" || process.env["KOS_EXPECT_BWRAP"] !== undefined;
   /** Where the MCP server writes the env it was started with. */
   let dumped = "";
   let ownerChrome: OwnerChrome;
@@ -233,16 +241,18 @@ describe("the leak suite: no secret or code escapes any surface", { timeout: 90_
     });
     await new Promise<void>((r) => echo.listen(0, "127.0.0.1", r));
     echoPort = (echo.address() as AddressInfo).port;
-    const env = { ...envCanary, KOS_SECRET_ECHO_HOSTS: "127.0.0.1", KOS_SECRET_TOOLKEY_MCP: "envdump", KOS_FETCH_LAN: `loopback:${echoPort}` };
+    const env = { ...envCanary, KOS_SECRET_ECHO_HOSTS: "127.0.0.1", KOS_SECRET_TOOLKEY_MCP: "envdump,refused", KOS_FETCH_LAN: `loopback:${echoPort}` };
     for (const [name, value] of Object.entries(env)) {
       envWas[name] = process.env[name];
       process.env[name] = value;
     }
-    // The MCP server, named in the workspace's mcp.json with only a reference to its key.
-    dumped = join(root, "envdump.json");
+    // The MCP server, named in the workspace's mcp.json with only a reference to its key; in the sandbox where there is one.
+    mkdirSync(join(root, "dump"));
+    dumped = join(root, "dump", "envdump.json");
     writeFileSync(join(root, "envdump.mjs"), ENV_DUMP_SERVER);
     mkdirSync(join(root, "ws"));
-    writeFileSync(join(root, "ws", "mcp.json"), JSON.stringify({ servers: { envdump: { command: process.execPath, args: [join(root, "envdump.mjs"), dumped], env: { TOOL_KEY: "{{secret:toolkey}}" } } } }));
+    const entry = (...args: string[]) => ({ command: process.execPath, args: [join(root, "envdump.mjs"), join(root, "dump"), ...args], env: { TOOL_KEY: "{{secret:toolkey}}" }, ...(walled ? {} : { outside: true }) });
+    writeFileSync(join(root, "ws", "mcp.json"), JSON.stringify({ servers: { envdump: entry(), refused: entry("ends") } }));
     vault = new Vault({ dir: join(root, "vault") });
     await vault.init();
     handles.login = vault.add({ label: "Shop login", kind: "login", values: { username: "owner", password: canary.password }, use: { web: { origins: [SITE] }, apps: [SAFARI.bundle] } });
@@ -546,7 +556,13 @@ describe("the leak suite: no secret or code escapes any surface", { timeout: 90_
     const rowsOf = (name: string): string => JSON.stringify(db.prepare(`SELECT * FROM "${name.replaceAll('"', '""')}"`).raw().all(), (_k, v: unknown) => (Buffer.isBuffer(v) ? v.toString("latin1") : typeof v === "bigint" ? String(v) : v));
     const messages = await Promise.all(Object.values(chats).map((id) => handleApiRequest(kernel, { method: "GET", path: `/api/conversations/${encodeURIComponent(id)}/messages` })));
     const memory = await handleApiRequest(kernel, { method: "GET", path: "/api/memory", url: "/api/memory?limit=500" });
-    const settings = await Promise.all(["/api/settings", "/api/settings/models", "/api/status"].map((path) => handleApiRequest(kernel, { method: "GET", path })));
+    const settings = await Promise.all(["/api/settings", "/api/settings/models", "/api/status", "/api/mcp"].map((path) => handleApiRequest(kernel, { method: "GET", path })));
+    // Held by the sandbox, one that ends is not told of by its own line of refusal, which had the key in it: that is for its sheet, the key out.
+    if (walled) {
+      const { error, printed } = (settings.at(-1)!.body as { servers: { name: string; error?: string; printed?: string }[] }).servers.find((s) => s.name === "refused")!;
+      expect(error).toMatch(/the sandbox may be why(?!.*made-up\/)/);
+      expect(printed).toMatch(/made-up\//);
+    }
     const ws = kernel.workspace.root;
     const surfaces: [string, string][] = [
       ["model requests and tool results", JSON.stringify(requests)],
