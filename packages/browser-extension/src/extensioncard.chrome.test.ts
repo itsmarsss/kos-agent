@@ -248,18 +248,17 @@ describe.skipIf(!READY)("a KOS's card in the popup", () => {
     }
   }, 60_000);
 
-  it("unpairs a KOS whose address is being tried, and says no more of it", async () => {
+  it("unpairs a KOS whose address is being tried, the trial left to tell it, and says no more of it", async () => {
     await fresh();
     const { trying, shut } = await tryingSilent();
     try {
       await asks("Unpair");
       await press(".confirm .btn", "Unpair");
       await sees("!document.querySelector('.kos-card')");
-      await until(() => trying.size === 0, 2_000);
-      expect(trying.size).toBe(0);
       expect(unpaired.has("dev_test")).toBe(true);
-      await until(() => false, 300);
-      expect(await devtools.evaluate(popup, "document.body.innerText.includes('Unpaired meanwhile')")).toBe(false);
+      await until(() => false, 500);
+      expect(trying.size).toBeGreaterThan(0);
+      expect(await devtools.evaluate(popup, "/meanwhile|Cancelled/.test(document.body.innerText)")).toBe(false);
     } finally {
       shut();
     }

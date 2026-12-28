@@ -52,8 +52,6 @@ function usePopup(): { state: PopupState | undefined; tab: chrome.tabs.Tab | und
     setError("");
     try {
       setState(await by(message));
-      // An address given up for an Unpair says so just before that is done.
-      setError("");
       return true;
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
