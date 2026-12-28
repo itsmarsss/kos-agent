@@ -259,6 +259,8 @@ public final class ChatModel: ObservableObject {
     /// Its steps, each at work with when it began, and what KOS is saying.
     public private(set) var steps: [TurnStep]
     public let words: String
+    /// Its first steps are gone, and with them the count of those left: no ask is tied to one.
+    private let cut: Bool
     /// What tells its message from the others: its id, or its words where it has none.
     public var key: String? { mid ?? said }
 
@@ -270,33 +272,28 @@ public final class ChatModel: ObservableObject {
       self.mid = mid
       self.text = text
       self.from = from
+      cut = text.hasPrefix("…")
       var (steps, words) = ChatModel.read(text)
       // A long story loses its first steps: what is left goes on from the ones it was.
       let was = last?.steps ?? []
       let gone = was.indices.first { from in zip(was[from...], steps).allSatisfy { $0.summary == $1.summary } } ?? was.count
       for at in steps.indices {
         if steps[at].state == .running { steps[at].since = now.addingTimeInterval(-steps[at].soFar) }
-        if was.indices.contains(gone + at) { steps[at].goOn(from: was[gone + at]) }
+        if was.indices.contains(gone + at) { steps[at].goOn(from: was[gone + at], sure: !cut) }
       }
       self.steps = steps
       self.words = words
     }
 
-    /// Ties the step an ask waits on to it, for as long as the turn is told.
-    mutating func tie(_ ask: Ask) {
-      if !steps.contains(where: { $0.ask == ask.id }), let at = TurnSteps.held(steps, asked: ask.asked) { steps[at].ask = ask.id }
+    /// Ties each ask to the step that waits on it, for as long as the turn is told.
+    mutating func tie(_ asks: [Ask]) {
+      if !cut { TurnSteps.tie(&steps, to: asks.map { ($0.id, $0.asked) }) }
     }
 
-    /// The ask left with no yes: the step that waited on it is over, however long an older KOS tells it as at work.
-    mutating func undo(_ ask: Ask, _ how: TurnStep.End) {
-      guard let at = steps.firstIndex(where: { $0.ask == ask.id }) ?? TurnSteps.undone(steps, asked: ask.asked, as: how) else { return }
-      steps[at].ask = ask.id
-      steps[at].undone = how
-    }
-
-    /// The ask is back, or was approved after all.
-    mutating func redo(_ id: String) {
-      for at in steps.indices where steps[at].ask == id && steps[at].undone != nil { steps[at].undone = nil }
+    /// An ask left with no yes: the step tied to it is over, however long an older KOS tells it as at work. Nil takes
+    /// that back.
+    mutating func end(_ ask: String, _ how: TurnStep.End?) {
+      for at in steps.indices where steps[at].ask == ask && steps[at].undone != how { steps[at].undone = how }
     }
   }
 
@@ -754,7 +751,6 @@ public final class ChatModel: ObservableObject {
     if approved && ask.secret?.asksCode == true && typed == nil { return }
     asks.removeAll { $0.id == id }
     if approved { working = true }
-    untold = (untold + [ask]).suffix(Self.leftKept)
     decide(id, approved, remember, approved ? typed : nil)
     // Their own answer brings them back to the box, but not from another code begun.
     if !asks.contains(where: { $0.id == codeBegun }) {
@@ -1560,38 +1556,29 @@ public final class ChatModel: ObservableObject {
   public func ask(_ approval: Ask) {
     if let chat = approval.chat, let conversation, chat != conversation { return }
     asks = asks.filter { $0.id != approval.id } + [approval]
-    untold.removeAll { $0.id == approval.id }
-    for at in stories.indices { stories[at].redo(approval.id) }
+    end(approval.id, nil)
     tie()
   }
 
   /// Ties each ask that is up to the step of the running turn that waits on it, as either comes in.
   private func tie() {
     guard let at = stories.indices.last else { return }
-    for ask in asks where ask.chat == nil || ask.chat == conversation { stories[at].tie(ask) }
+    stories[at].tie(asks.filter { $0.chat == nil || $0.chat == conversation })
   }
 
-  /// Asks gone from here that KOS has not said the end of: answered here, or decided on another page. A press is not yet
-  /// KOS's word, which may be another's yes.
-  private var untold: [Ask] = []
+  /// How an ask left the step tied to it: nil for one said yes to, or back.
+  private func end(_ id: String, _ how: TurnStep.End?) {
+    for at in stories.indices { stories[at].end(id, how) }
+  }
 
   /// `outcome` as KOS says it: approved, denied or expired.
   public func settled(_ id: String, _ outcome: String? = nil) {
     // Only an ask this model was showing is one whose answer it can vouch for.
-    let shown = asks.first { $0.id == id }
+    let shown = asks.contains { $0.id == id }
     asks.removeAll { $0.id == id }
-    if let outcome {
-      let ask = shown ?? untold.first { $0.id == id }
-      untold.removeAll { $0.id == id }
-      if let how: TurnStep.End = outcome == "denied" ? .denied : outcome == "expired" ? .lapsed : nil {
-        if let ask, ask.chat == nil || ask.chat == conversation, let at = stories.indices.last { stories[at].undo(ask, how) }
-      } else {
-        for at in stories.indices { stories[at].redo(id) }
-      }
-    } else if let shown {
-      untold = (untold + [shown]).suffix(Self.leftKept)
-    }
-    if shown != nil { onAnswered?(id) }
+    // A press here is not yet KOS's word, which may be another's yes.
+    if let outcome { end(id, outcome == "denied" ? .denied : outcome == "expired" ? .lapsed : nil) }
+    if shown { onAnswered?(id) }
   }
 
   public func chats(_ list: [Pick]) {

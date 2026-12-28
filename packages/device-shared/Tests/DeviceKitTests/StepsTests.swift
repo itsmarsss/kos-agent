@@ -155,6 +155,45 @@ struct StepsTests {
 
   private func ends(_ chat: ChatModel) -> [TurnStep.End?] { chat.stories.last?.steps.map(\.end) ?? [] }
 
+  /// Each of the table's turns, as a KOS from before a step's end tells it: its story, and its asks as they come and go.
+  @Test func anAskGoneWithNoYesEndsTheStepTheTableSays() throws {
+    struct Table: Decodable {
+      struct Steps: Decodable { let undone: [Turn] }
+      struct Turn: Decodable {
+        let tells: [Tell]
+        let ends: [String?]
+      }
+      struct Tell: Decodable { let story: [String]?, ask, asked, left, `as`: String? }
+      let steps: Steps
+    }
+    let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../shared/fixtures/chatpieces.json").standardized
+    let turns = try JSONDecoder().decode(Table.self, from: Data(contentsOf: url)).steps.undone
+    #expect(!turns.isEmpty)
+    for turn in turns {
+      let chat = chat()
+      for told in turn.tells {
+        if let story = told.story { tell(chat, story.joined(separator: "\n")) }
+        if let id = told.ask { chat.ask(ChatModel.Ask(id: id, tool: "shell.run", summary: told.asked)) }
+        if let id = told.left { chat.settled(id, told.as == "lapsed" ? "expired" : told.as) }
+      }
+      #expect(ends(chat).map { $0?.rawValue } == turn.ends, "\(turn)")
+    }
+  }
+
+  /// An ask whose step was never seen to wait marks none, nor do two while one step waits.
+  @Test func anAskWithNoStepOfItsOwnMarksNone() {
+    let late = asking("› Run c", ("a1", "Run c"))
+    late.settled("a1", "denied")
+    #expect(ends(late) == [nil] && late.stepAtWork == "Run c")
+    for other in ["Run c", "List b"] {
+      let two = chat()
+      for (id, words) in [("a1", "Run c in ~/notes"), ("a2", other + " in ~/notes")] { two.ask(ChatModel.Ask(id: id, tool: "shell.run", summary: words)) }
+      tell(two, "› Run c (in notes) · waiting on you")
+      two.settled("a1", "denied")
+      #expect(ends(two) == [nil])
+    }
+  }
+
   /// A press is not KOS's word: someone else's yes may have come first, and the step run.
   @Test func aDenialPressedHereEndsNothingUntilKOSSaysIt() {
     let chat = asking("› Run c · waiting on you", ("a1", "Run c"))

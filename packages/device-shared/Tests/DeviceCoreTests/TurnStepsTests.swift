@@ -30,17 +30,12 @@ struct TurnStepsTests {
     struct Kept: Decodable {
       let end: String?
       let failed: Bool?
-      let `is`: String?
+      let `is`, older: String?
     }
     struct Line: Decodable {
       let line, what: String
       let end, time: String?
       let running, held: Bool
-    }
-    struct Undone: Decodable {
-      let story: [String]
-      let asked, `as`: String
-      let ends: [String?]
     }
     struct Foot: Decodable {
       let step, words, waiting, card: Bool
@@ -52,7 +47,6 @@ struct TurnStepsTests {
     let times: [Time]
     let kept: [Kept]
     let lines: [Line]
-    let undone: [Undone]
     let foot: [Foot]
   }
 
@@ -89,6 +83,8 @@ struct TurnStepsTests {
     let table = try Self.table()
     for row in table.times { #expect(TurnStep(kept: ChatStep(summary: "a", ms: row.ms)).time == row.time, "\(row)") }
     for row in table.kept { #expect(TurnStep(kept: ChatStep(summary: "a", end: row.end, failed: row.failed)).end?.rawValue == row.is, "\(row)") }
+    // An app from before `end` reads the other word alone.
+    for row in table.kept { #expect(TurnStep.End(kept: nil, failed: row.failed)?.rawValue == row.older, "\(row)") }
   }
 
   @Test("every line of a story is read as the table says, and none that did not run as one that did")
@@ -101,16 +97,6 @@ struct TurnStepsTests {
       // At work it counts on from what its line had counted.
       step.since = now.addingTimeInterval(-step.soFar)
       #expect((step.state == .running ? step.running(at: now) : step.time) == row.time, "\(row)")
-    }
-  }
-
-  @Test("an ask gone with no yes ends the step the table says, and no other")
-  func undone() throws {
-    for row in try Self.table().undone {
-      var steps = row.story.map(TurnSteps.read(line:))
-      let how = try #require(TurnStep.End(rawValue: row.as))
-      if let at = TurnSteps.undone(steps, asked: row.asked, as: how) { steps[at].undone = how }
-      #expect(steps.map { $0.end?.rawValue } == row.ends, "\(row)")
     }
   }
 

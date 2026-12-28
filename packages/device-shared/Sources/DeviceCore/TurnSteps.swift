@@ -56,10 +56,13 @@ public struct TurnStep: Equatable, Sendable {
     self.frame = frame
   }
 
-  /// What was known of this step before its line was told again: its ask, how that left, and when it began.
-  public mutating func goOn(from was: TurnStep) {
-    ask = was.ask
-    if told.state != .over { undone = was.undone }
+  /// What was known of this step before its line was told again: when it began and, its place in the story `sure`, its
+  /// ask and how that left.
+  public mutating func goOn(from was: TurnStep, sure: Bool) {
+    if sure {
+      ask = was.ask
+      undone = was.undone
+    }
     if told.state == .running, was.told.state == .running { since = was.since }
   }
 
@@ -131,27 +134,19 @@ public enum TurnSteps {
     return Chip(lit: false, parts: [Part(text: count, tone: .muted)] + ends)
   }
 
-  /// Which step an ask that comes in waits on, by the words it asks with: the one held under them, else the only one
-  /// held. Nil when it is not sure. One another ask waits on is not it.
-  public static func held(_ steps: [TurnStep], asked: String) -> Int? {
-    let held = steps.indices.filter { steps[$0].state == .held && steps[$0].ask == nil }
-    let named = held.filter { one(steps[$0].summary) == one(asked) }
-    return only(named.isEmpty ? held : named)
+  /// Ties each of `asks` that has no step yet to the one that waits on it, by the words it asks with: the one held under
+  /// them, else the only one held while nothing else asked has none. Two alike are not told apart, so neither is tied.
+  public static func tie(_ steps: inout [TurnStep], to asks: [(id: String, asked: String)]) {
+    let untied = asks.filter { ask in !steps.contains { $0.ask == ask.id } }
+    let free = steps.indices.filter { steps[$0].state == .held && steps[$0].ask == nil }
+    for ask in untied {
+      let named = free.filter { one(steps[$0].summary) == one(ask.asked) }
+      let rivals = named.isEmpty ? untied : untied.filter { one($0.asked) == one(ask.asked) }
+      let its = named.isEmpty ? free : named
+      if its.count == 1, rivals.count == 1 { steps[its[0]].ask = ask.id }
+    }
   }
 
-  /// The step that waited on an ask gone with no yes, where that was not known as it came: of those at work under its
-  /// words the one held, or the only one; else the only one at work, if it is held. Nil when it is not sure, or KOS has
-  /// ended it so itself.
-  public static func undone(_ steps: [TurnStep], asked: String, as how: TurnStep.End) -> Int? {
-    let its = steps.indices.filter { one(steps[$0].summary) == one(asked) }
-    if its.contains(where: { steps[$0].end == how && steps[$0].undone == nil }) { return nil }
-    let open = steps.indices.filter { steps[$0].state != .over && steps[$0].ask == nil }
-    let named = open.filter(its.contains)
-    if named.isEmpty { return only(steps.indices.filter { steps[$0].state != .over }).flatMap { open.contains($0) && steps[$0].state == .held ? $0 : nil } }
-    return only(named.filter { steps[$0].state == .held }) ?? only(named)
-  }
-
-  private static func only(_ at: [Int]) -> Int? { at.count == 1 ? at[0] : nil }
   private static func one(_ said: String) -> String { said.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
 
   /// What the running turn's foot says: never the step, which the chip says, nor an ask its card says; nil draws no foot.
