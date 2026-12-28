@@ -43,7 +43,7 @@ jobs:
   some:
     needs: pick
     if: needs.pick.outputs.parts != '[]'
-    name: some ${{ matrix.part.kind }} ${{ matrix.part.shard }}
+    name: some ${{ matrix.part.name }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
@@ -80,6 +80,18 @@ jobs:
           pnpm -C packages/browser-extension build
           pnpm -C packages/ui build
 
+      # As ci.yml's chrome and linux-jail jobs: without them these suites only skip.
+      - name: Chrome present
+        if: matrix.part.kind == 'chrome'
+        run: google-chrome --version
+
+      - name: Install bubblewrap, pasta and slirp4netns
+        if: matrix.part.kind == 'jail'
+        run: |
+          bash scripts/ci/bubblewrap.sh
+          echo "KOS_EXPECT_BWRAP=1" >>"$GITHUB_ENV"
+          echo "KOS_EXPECT_LANDLOCK=6" >>"$GITHUB_ENV"
+
       - run: node scripts/ci/some.mjs run
         env:
           PART: ${{ toJSON(matrix.part) }}
@@ -97,10 +109,16 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
+      # Each name is looked for in the built tests: beside one that is there, one that is not would only run nothing.
       - name: Build and test
         run: |
+          set -o pipefail
           swift build --build-tests --package-path "packages/$PACKAGE"
-          node scripts/ci/swiftsuite.mjs swift test --skip-build --package-path "packages/$PACKAGE" --filter "$FILTER"
+          swift test list --skip-build --package-path "packages/$PACKAGE" >"$RUNNER_TEMP/listed"
+          node scripts/ci/some.mjs listed "$RUNNER_TEMP/listed"
+          node scripts/ci/swiftsuite.mjs swift test --skip-build --package-path "packages/$PACKAGE" --filter "$FILTER" 2>&1 | tee "$RUNNER_TEMP/said"
+          node scripts/ci/some.mjs said "$RUNNER_TEMP/said"
         env:
+          NAMES: ${{ toJSON(matrix.of.names) }}
           PACKAGE: ${{ matrix.of.package }}
           FILTER: ${{ matrix.of.filter }}

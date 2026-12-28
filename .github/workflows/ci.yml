@@ -231,8 +231,7 @@ jobs:
           HOME="$home" ./node_modules/.bin/vitest run --testTimeout=30000 "${suites[@]}"
 
   # The jail on bare Linux: bubblewrap, run for real so its tests cannot
-  # only skip. Ubuntu holds unprivileged user namespaces back with AppArmor,
-  # which bwrap needs, so the runner lets them through first.
+  # only skip.
   linux-jail:
     needs: plan
     if: contains(fromJSON(needs.plan.outputs.jobs), 'linux-jail')
@@ -243,13 +242,8 @@ jobs:
       - *pnpm
       - *node
 
-      # bubblewrap, and both NATs a networked run can be given its own network through.
       - name: Install bubblewrap, pasta and slirp4netns
-        run: |
-          for i in 1 2 3; do sudo apt-get update && sudo apt-get install -y --no-install-recommends bubblewrap passt slirp4netns && break; sleep 10; done
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
-          bwrap --version
-          bwrap --unshare-all --die-with-parent --ro-bind /usr /usr --symlink usr/bin /bin --symlink usr/lib /lib --symlink usr/lib64 /lib64 /bin/true
+        run: bash scripts/ci/bubblewrap.sh
 
       - *install
 
