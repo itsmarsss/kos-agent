@@ -106,7 +106,7 @@ describe("what New chat's page sends", () => {
     window.matchMedia ??= ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as never;
     vi.stubGlobal("ResizeObserver", class { observe(): void {} unobserve(): void {} disconnect(): void {} });
     Element.prototype.scrollTo = vi.fn() as never;
-    vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("{}", { status: 404 }));
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response('{"error":"not found"}', { status: 404 }));
     render(<Stage composing={composing} {...(moves ? { moves } : {})} />);
   };
   const said = async (): Promise<number> => within(await screen.findByRole("log")).queryAllByText(ASK).length;
