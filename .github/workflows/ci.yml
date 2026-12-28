@@ -452,7 +452,19 @@ jobs:
       - if: steps.built.outputs.cache-hit != 'true'
         run: swift build --build-tests
 
-      - run: node ../../scripts/ci/swiftsuite.mjs swift test --skip-build
+      # In two programs at once, as every test of one waits for its main thread. The longest suites, and by the same
+      # words all but them: no test is in neither. Each from a build folder of its own, which SwiftPM locks.
+      - name: Test, in two halves
+        run: |
+          suite=(node ../../scripts/ci/swiftsuite.mjs swift test --skip-build)
+          long='^DeviceUITests\.(RenderTests|ThemeFollowsTests)/'
+          cp -Rc .build "$RUNNER_TEMP/build"
+          "${suite[@]}" --filter "$long" >"$RUNNER_TEMP/long.log" 2>&1 &
+          failed=0
+          "${suite[@]}" --scratch-path "$RUNNER_TEMP/build" --skip "$long" || failed=1
+          wait $! || failed=1
+          cat "$RUNNER_TEMP/long.log"
+          exit $failed
 
   # What KOS for Mac and KOS for iPhone share (the wire, the kit and the line), then KOS for iPhone: its models and
   # screens, tested on macOS. One job, as is device-apps: each job waits for a Mac of its own, and there are five.
