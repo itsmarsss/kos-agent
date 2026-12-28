@@ -194,7 +194,7 @@ describe.skipIf(!CHROME)("the message box in the dashboard's page, in a real Chr
     for (const width of [1280, 768]) {
       await open(width, { height: 800, also: "&empty=1" });
       await press(".chats-composer textarea");
-      for (const [i, words] of ["Hello", "Again", "More"].entries()) {
+      for (const [i, words] of ["Hello", "Again", "More", "Last"].entries()) {
         await types(words);
         await key("Enter", { vk: 13 });
         await until(`window.CHAT.events.length === ${2 * i + 2} && document.querySelectorAll(".chats-thread .bubble").length >= ${2 * i + 2}`);
