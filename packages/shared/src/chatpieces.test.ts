@@ -8,7 +8,7 @@ const { row, empty, head, message, menu, working } = JSON.parse(readFileSync(new
   empty: { look: unknown; asks: unknown; rows: (ChatEmptyRow & { link: ChatLink; said: boolean })[]; starts: { words: string; starts: boolean }[] };
   head: { words: Record<string, string>; look: unknown; rows: (ChatHeadState & ChatHeadRow)[] };
   message: { words: unknown; look: unknown; queuedStory: string; rows: (MessageRow & { state: MessageState })[] };
-  menu: { words: unknown; look: unknown; rows: { state: MessageMenuState; own: boolean; changed: boolean; drops?: boolean; pointer: MessageMenuEntry[]; finger: MessageMenuEntry[] }[]; lines: { when: string; later: boolean; busy: boolean; state: string }[] };
+  menu: { words: unknown; look: unknown; rows: { state: MessageMenuState; own: boolean; changed: boolean; drops?: boolean; wordless?: boolean; pointer: MessageMenuEntry[]; finger: MessageMenuEntry[] }[]; lines: { when: string; later: boolean; busy: boolean; state: string }[] };
   working: { end: unknown; rows: (WorkingState & { line: WorkingLine })[] };
 };
 

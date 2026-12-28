@@ -207,8 +207,10 @@ export interface MessageMenuFor {
   own: boolean;
   /** A reply's turn changed something that can be put back, and this surface has the sheet for it. */
   changed: boolean;
-  /** This surface can take a message that waits, and is not the owner's own, out of its queue: the dashboard. */
+  /** This surface can take a message that waits, and is not the owner's own, out of its queue: the dashboard. The owner's own can be dropped wherever it can be edited. */
   drops?: boolean;
+  /** It is files alone: there are no words to copy or select. */
+  wordless?: boolean;
 }
 
 /** The words of a message's menu, by entry; then the line over the box while one is edited, its ×, the ⋯ beside a message, and Copy once pressed. */
@@ -240,8 +242,8 @@ const MESSAGE_MENUS: Record<MessageMenuState, readonly MessageMenuEntry[]> = {
 };
 
 /** What a message's menu holds, in order. Copy alone, under a pointer, is a button that copies and no menu. */
-export function messageMenu({ state, finger, own, changed, drops = false }: MessageMenuFor): MessageMenuEntry[] {
-  const held = MESSAGE_MENUS[state].filter((entry) => entry === "copy" || (entry === "undo" ? changed : entry === "drop" ? drops && !own : own || state === "unsent"));
+export function messageMenu({ state, finger, own, changed, drops = false, wordless = false }: MessageMenuFor): MessageMenuEntry[] {
+  const held = MESSAGE_MENUS[state].filter((entry) => entry === "copy" ? !wordless : entry === "undo" ? changed : entry === "drop" ? drops || own : own || state === "unsent");
   return finger ? held.flatMap((entry) => (entry === "copy" ? [entry, "select" as const] : [entry])) : held;
 }
 
