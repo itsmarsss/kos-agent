@@ -5,6 +5,7 @@ import type { Plugin } from "esbuild";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { launchChrome, type TestChrome } from "./chrometest.js";
+import { pageTime } from "./chrometime.js";
 
 /**
  * The message box where the owner uses it: the dashboard's own page in a
@@ -18,6 +19,8 @@ import { launchChrome, type TestChrome } from "./chrometest.js";
 const CHROME = ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/usr/bin/google-chrome", "/usr/bin/google-chrome-stable", "/usr/bin/chromium"].find((p) => existsSync(p));
 const BOUND_MS = 20_000;
 const pause = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+/** How often a wait looks whether it is over. */
+const LOOK_MS = 10;
 
 const ENTRY = `
 import { createElement as h } from "react";
@@ -124,8 +127,10 @@ describe.skipIf(!CHROME)("the message box in the dashboard's page, in a real Chr
     if (out.exceptionDetails) throw new Error(out.exceptionDetails.exception?.description ?? "the page threw");
     return out.result.value;
   };
+  /** `ms` of the page's own time gone by, and the page at rest after it. */
+  const pass = (ms: number): Promise<void> => value(`window.__pass(${ms})`);
   const until = async (expression: string): Promise<void> => {
-    for (const end = Date.now() + BOUND_MS; Date.now() < end; await pause(50)) if (await value<boolean>(expression).catch(() => false)) return;
+    for (const end = Date.now() + BOUND_MS; Date.now() < end; await pause(LOOK_MS)) if (await value<boolean>(expression).catch(() => false)) return;
     throw new Error(`never: ${expression} (box: ${await value<string>("document.querySelector('.composer-shell')?.innerText + ' | ' + document.activeElement?.outerHTML.slice(0, 160)").catch(() => "")})`);
   };
   let finger = false;
@@ -137,7 +142,7 @@ describe.skipIf(!CHROME)("the message box in the dashboard's page, in a real Chr
     await raw("Page.navigate", { url: `${base}/?n=${++n}${auto === undefined ? "" : `&auto=${auto}`}&text=${text}${also}#/chats/primary%3Aowner` });
     await until(`(!!window.CHAT || !!document.querySelector('.chats-thread .turn')) && !!${FIELD} && !!document.querySelector('${MAIN}')`);
     // A control that has just come takes no press for half a second.
-    await pause(700);
+    await pass(700);
   };
   /** A press on the middle of what the selector finds, by the mouse or the finger. */
   const press = async (selector: string): Promise<void> => {
@@ -182,6 +187,7 @@ describe.skipIf(!CHROME)("the message box in the dashboard's page, in a real Chr
     const { targetId } = (await raw("Target.createTarget", { url: "about:blank" })) as { targetId: string };
     session = ((await raw("Target.attachToTarget", { targetId, flatten: true })) as { sessionId: string }).sessionId;
     await raw("Page.enable");
+    await raw("Page.addScriptToEvaluateOnNewDocument", { source: pageTime({ alive: ".listening-bars" }) });
     await raw("Emulation.setFocusEmulationEnabled", { enabled: true });
   }, 90_000);
 
@@ -195,27 +201,27 @@ describe.skipIf(!CHROME)("the message box in the dashboard's page, in a real Chr
     await open(1280);
     const after = async (what: string, act: () => Promise<unknown>): Promise<void> => {
       await act();
-      await pause(550);
+      await pass(550);
       expect(await focused(), what).toBe("field");
     };
     await press(".chats-composer textarea");
     await types("one");
-    await pause(550);
+    await pass(550);
     await after("Send", () => press(MAIN));
     expect(await main()).toBe("mic");
     // Typed on at once, a Space is a space: it starts no microphone.
     await types(" two");
     expect([await text(), await main()]).toEqual([" two", "send"]);
     await value(`(${FIELD}.select(), document.execCommand("delete"), true)`);
-    await pause(550);
+    await pass(550);
     await after("the microphone", () => press(MAIN));
     await after("Hands-free", () => press(named("Hands-free")));
     await after("Mute", () => press(MAIN));
     await after("Unmute", () => press(MAIN));
     await after("the cross", () => press(named("Stop listening")));
-    await after("the plus, shut", async () => (await press(named("Add")), await pause(250), await key("Escape")));
-    await after("the chip, shut", async () => (await press(CHIP), await pause(250), await key("Escape")));
-    await after("a mode picked", async () => (await press(CHIP), await pause(250), await press(".box-menu [role=menuitemradio]")));
+    await after("the plus, shut", async () => (await press(named("Add")), await pass(250), await key("Escape")));
+    await after("the chip, shut", async () => (await press(CHIP), await pass(250), await key("Escape")));
+    await after("a mode picked", async () => (await press(CHIP), await pass(250), await press(".box-menu [role=menuitemradio]")));
     await value("(document.activeElement.blur(), true)");
     await after("the keyboard's own press", () => value(`(document.querySelector('${MAIN}').focus(), document.activeElement.click(), true)`));
     await key("Escape");
@@ -231,7 +237,7 @@ describe.skipIf(!CHROME)("the message box in the dashboard's page, in a real Chr
     await key("Escape");
     expect([await text(), await focused()]).toEqual(["water the plants", "field"]);
     expect(await value("window.posted.some(([path]) => path === '/api/message')")).toBe(false);
-    await pause(550);
+    await pass(550);
     await press("#composer-mark");
     await until("!!document.querySelector('.composer-heard')");
     expect(await focused()).toBe("field");
@@ -240,10 +246,10 @@ describe.skipIf(!CHROME)("the message box in the dashboard's page, in a real Chr
     expect(await text()).toBe("water the plants in the hall !");
     // Hands-free is on no longer than Escape, either.
     await value(`(${FIELD}.select(), document.execCommand("delete"), true)`);
-    await pause(550);
+    await pass(550);
     await press(MAIN);
     await until("!!document.querySelector('.composer-heard')");
-    await pause(550);
+    await pass(550);
     await press(named("Hands-free"));
     await until(`document.querySelector('${MAIN}').dataset.main === "mute"`);
     await hears("and the ferns");
@@ -293,7 +299,7 @@ describe.skipIf(!CHROME)("the message box in the dashboard's page, in a real Chr
     await value("(window.speech[0].stop = () => undefined, true)");
     await hears("water the plants");
     await until(`document.querySelector('${MAIN}').dataset.main === "send"`);
-    await pause(550);
+    await pass(550);
     await press(MAIN);
     await until("window.beside.getTracks().every((t) => t.readyState === 'ended')");
     await until("window.posted.some(([path]) => path === '/api/message')");
@@ -306,14 +312,14 @@ describe.skipIf(!CHROME)("the message box in the dashboard's page, in a real Chr
     await types("compare them");
     await key("Enter", { vk: 13 });
     await until("!!document.querySelector('.send--stop')");
-    await pause(550);
+    await pass(550);
     await press(MAIN);
     await until("!!document.querySelector('.composer-heard')");
-    await pause(550);
+    await pass(550);
     await press(named("Hands-free"));
     await until(`document.querySelector('${MAIN}').dataset.main === "mute"`);
     await hears("and the legend");
-    await pause(550);
+    await pass(550);
     await press(MAIN);
     await until("document.querySelector('.voice-note')?.innerText === 'Not sent: muted.'");
     expect([await text(), await main()]).toEqual(["and the legend", "unmute"]);
@@ -324,7 +330,7 @@ describe.skipIf(!CHROME)("the message box in the dashboard's page, in a real Chr
     expect(new Set(colours).size).toBe(2);
     expect(await value(`getComputedStyle(document.querySelector('${MAIN}')).color === getComputedStyle(${FIELD}.closest('.hl').querySelector('.hl-mirror')).color`)).toBe(true);
     await press(".send--stop");
-    await pause(300);
+    await pass(300);
     expect(await main()).toBe("unmute");
     // Emptied, what was said of the words goes with them.
     await value(`(${FIELD}.select(), document.execCommand("delete"), true)`);
@@ -358,7 +364,7 @@ describe.skipIf(!CHROME)("the message box in the dashboard's page, in a real Chr
   it("on a phone goes from one line to two and back with the letter, the button and the corners in sight in every frame", async () => {
     await open(380);
     await press(".chats-composer textarea");
-    await pause(400);
+    await pass(400);
     /** Every frame of a change, as it was painted: the box's height and corners, the field's place in it, and the button's strength. */
     const frames = (change: string): Promise<{ height: number; radius: number; above: number; below: number; plus: number; button: number; foot: number }[]> =>
       value(`(async () => {
@@ -384,7 +390,7 @@ describe.skipIf(!CHROME)("the message box in the dashboard's page, in a real Chr
       }
       const turns = seen.map((f) => f.radius).filter((r, i, all) => i === 0 || Math.abs(r - all[i - 1]!) > 0.01);
       expect(turns.length, `${what}: its corners go with it`).toBeGreaterThan(3);
-      await pause(550);
+      await pass(550);
     }
   }, 60_000);
 
@@ -392,7 +398,7 @@ describe.skipIf(!CHROME)("the message box in the dashboard's page, in a real Chr
     await open(380);
     const was = await value<number>(`${SHELL}.bottom`);
     await press(".chats-composer textarea");
-    await pause(400);
+    await pass(400);
     expect(await focused()).toBe("field");
     expect(await value<number>(`${SHELL}.bottom`)).toBeCloseTo(was, 0);
   }, 30_000);
@@ -404,16 +410,16 @@ describe.skipIf(!CHROME)("the message box in the dashboard's page, in a real Chr
       await press(".chats-composer textarea");
       await types("/");
       await until("!!document.querySelector('.ac')");
-      await pause(300);
+      await pass(300);
       const gap = await value<number>(`${SHELL}.top - document.querySelector(".ac").getBoundingClientRect().bottom`);
       expect(gap, what).toBeCloseTo(6, 0);
       await key("Escape");
       await until("!document.querySelector('.ac')");
       for (const [button, menu] of [[named("Add"), ".kos-menu"], [CHIP, ".box-menu"]] as const) {
-        await pause(550);
+        await pass(550);
         await press(button);
         await until(`!!document.querySelector("${menu}")`);
-        await pause(300);
+        await pass(300);
         const at = await value<{ gap: number; left: number; right: number; top: number }>(`(() => { const r = document.querySelector("${menu}").getBoundingClientRect(); return { gap: ${SHELL}.top - r.bottom, left: r.left, right: innerWidth - r.right, top: r.top }; })()`);
         expect(at.gap, `${what}: ${menu}`).toBeCloseTo(gap, 0);
         expect(Math.min(at.left, at.right, at.top), `${what}: ${menu} inside`).toBeGreaterThanOrEqual(0);
@@ -430,10 +436,10 @@ describe.skipIf(!CHROME)("the message box in the dashboard's page, in a real Chr
       await types(letter);
       await until("!!document.querySelector('.ac')");
       await key("Escape", { vk: 27 });
-      await pause(400);
+      await pass(400);
       expect(await value("!!document.querySelector('.ac')"), letter).toBe(false);
       await key("ArrowLeft", { vk: 37 });
-      await pause(200);
+      await pass(200);
       expect(await value("!!document.querySelector('.ac')"), `${letter}, the caret moved`).toBe(false);
       await value(`(${FIELD}.select(), document.execCommand("delete"), true)`);
     }
@@ -449,7 +455,7 @@ describe.skipIf(!CHROME)("the message box in the dashboard's page, in a real Chr
     await press(".chats-composer textarea");
     for (let i = 0; i < 6; i++) {
       await value(`(document.execCommand("insertText", false, "line\\n"), true)`);
-      await pause(300);
+      await pass(300);
       expect(await below(), `line ${i + 1}`).toBeLessThanOrEqual(1);
     }
   }, 30_000);
@@ -458,10 +464,10 @@ describe.skipIf(!CHROME)("the message box in the dashboard's page, in a real Chr
     await open(380, { auto: "8" });
     await press(".chats-composer textarea");
     await types("a");
-    await pause(600);
+    await pass(600);
     await key("Backspace", { vk: 8 });
     await until("document.querySelector('.composer-in').dataset.lines === '1'");
-    await pause(200);
+    await pass(200);
     await press(CHIP);
     await until("!!document.querySelector('.box-menu')");
   }, 30_000);
@@ -480,7 +486,7 @@ describe.skipIf(!CHROME)("the message box in the dashboard's page, in a real Chr
         await raw("Input.insertText", { text: `Line ${i}\n` });
         await pause(120);
       }
-      await pause(300);
+      await pass(300);
       const at = await value<{ below: number; over: number }>(`(() => { const t = document.querySelector(".chats-thread"); return { below: Math.round(t.scrollHeight - t.scrollTop - t.clientHeight), over: t.scrollHeight - t.clientHeight }; })()`);
       expect(at.over, "the thread has something to scroll").toBeGreaterThan(48);
       expect(at.below, String(width)).toBeLessThanOrEqual(1);
@@ -491,14 +497,14 @@ describe.skipIf(!CHROME)("the message box in the dashboard's page, in a real Chr
     await open(1280);
     await press(MAIN);
     await until("!!document.querySelector('.composer-heard')");
-    await pause(550);
+    await pass(550);
     await press(named("Hands-free"));
     await until(`document.querySelector('${MAIN}').dataset.main === "mute"`);
     await hears("compare the two");
-    await pause(550);
+    await pass(550);
     await press(MAIN);
     await until(`${FIELD}.value === "compare the two"`);
-    await pause(550);
+    await pass(550);
     await press(MAIN);
     await until("window.speech.length === 2");
     await hears("outlines please");
@@ -515,7 +521,7 @@ describe.skipIf(!CHROME)("the message box in the dashboard's page, in a real Chr
       await open(380, { text: zoom, also: "&asks=1" });
       await press(MAIN);
       await until(`!!${note}`);
-      await pause(400);
+      await pass(400);
       const at = await value<{ radius: number; inside: boolean; words: number[] }>(`(() => {
         const box = document.querySelector(".composer-shell"), b = box.getBoundingClientRect(), radius = Math.min(parseFloat(getComputedStyle(box).borderTopLeftRadius), b.height / 2);
         // Nothing drawn through the curve: each thing's corners against the circle the box's own corner is on.
@@ -525,19 +531,19 @@ describe.skipIf(!CHROME)("the message box in the dashboard's page, in a real Chr
       expect(at.radius, `${zoom}%`).toBeCloseTo(24, 0);
       expect(at.inside, `${zoom}%`).toBe(true);
       expect(at.words[1], `${zoom}%`).toBeLessThanOrEqual(1);
-      await pause(550);
+      await pass(550);
       await press(MAIN);
       await until(`!${note}`);
-      await pause(550);
+      await pass(550);
       await press(MAIN);
       await until(`!!${note}`);
-      await pause(400);
+      await pass(400);
       await press(".chats-composer textarea");
-      await pause(300);
+      await pass(300);
       expect(await focused()).toBe("field");
       await key("Escape");
       await until(`!${note}`);
-      await pause(550);
+      await pass(550);
       await press(MAIN);
       await until(`!!${note}`);
       await types("a");
@@ -553,7 +559,7 @@ describe.skipIf(!CHROME)("the message box in the dashboard's page, in a real Chr
     await types("compare them");
     await key("Enter", { vk: 13 });
     await until("!!document.querySelector('.send--stop')");
-    await pause(550);
+    await pass(550);
     const stop = await value<{ x: number; y: number }>(`(() => { const r = document.querySelector(".send--stop").getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
     for (const clickCount of [1, 2]) {
       for (const type of ["mousePressed", "mouseReleased"]) await raw("Input.dispatchMouseEvent", { type, ...stop, button: "left", clickCount });
@@ -562,10 +568,10 @@ describe.skipIf(!CHROME)("the message box in the dashboard's page, in a real Chr
     expect(await value("document.querySelector('.send--stop').getAttribute('aria-label')")).toBe("Stopping");
     expect(await focused()).toBe("field");
     await value("(window.HOLD = undefined, true)");
-    await pause(700);
+    await pass(700);
     await press(CHIP);
     await until("!!document.querySelector('.box-menu')");
-    await pause(250);
+    await pass(250);
     const on = (): Promise<string> => value("document.activeElement.innerText || document.activeElement.getAttribute('aria-label')");
     await key("End");
     expect(await on()).toBe("All model settings…");
@@ -580,7 +586,7 @@ describe.skipIf(!CHROME)("the message box in the dashboard's page, in a real Chr
       await open(width, { text: zoom });
       await value(`(() => { const into = document.querySelector('.chats-composer input[type="file"]'), held = new DataTransfer(); for (const name of ${JSON.stringify(names)}) held.items.add(new File(["words"], name, { type: "text/plain" })); into.files = held.files; into.dispatchEvent(new Event("change", { bubbles: true })); return true; })()`);
       await until("document.querySelectorAll('.composer-over .strip-item').length === 3");
-      await pause(300);
+      await pass(300);
       const files = await value<{ said: string; cut: boolean; inside: boolean; square: number; cross: number }[]>(`(() => {
         const box = ${SHELL};
         return [...document.querySelectorAll(".composer-over .strip-item")].map((el) => {

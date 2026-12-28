@@ -5,6 +5,7 @@ import type { Plugin } from "esbuild";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { launchChrome, type TestChrome } from "./chrometest.js";
+import { pageTime } from "./chrometime.js";
 
 /**
  * Where the dashboard's own frame puts things, read from the page in a real
@@ -40,17 +41,11 @@ import { launchChrome, type TestChrome } from "./chrometest.js";
 const CHROME = ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/usr/bin/google-chrome", "/usr/bin/google-chrome-stable", "/usr/bin/chromium"].find((p) => existsSync(p));
 const BOUND_MS = 20_000;
 const pause = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+/** How often a wait looks whether it is over. */
+const LOOK_MS = 10;
 
-/** The fixture's day, noon in UTC, ticking from there (phonetaps.chrome.test.ts). */
-const CLOCK = `(() => {
-  const start = Date.parse("2026-12-16T12:00:00Z") - performance.now();
-  const Real = Date;
-  class Pinned extends Real {
-    constructor(...args) { if (args.length) super(...args); else super(start + performance.now()); }
-    static now() { return start + performance.now(); }
-  }
-  globalThis.Date = Pinned;
-})();`;
+/** The fixture's day, noon in UTC (phonetaps.chrome.test.ts). */
+const OPENED = "2026-12-16T12:00:00Z";
 
 /**
  * The reads a test changes: the commit KOS runs (the sidebar's last line),
@@ -181,8 +176,10 @@ describe.skipIf(!CHROME)("the dashboard's frame, in a real Chrome", () => {
     if (out.exceptionDetails) throw new Error(out.exceptionDetails.exception?.description ?? "the page threw");
     return out.result.value;
   };
+  /** `ms` of the page's own time gone by, and the page at rest after it. */
+  const pass = (ms: number): Promise<void> => value(`window.__pass(${ms})`);
   const until = async (expression: string, what: string): Promise<void> => {
-    for (const end = Date.now() + BOUND_MS; !(await value<boolean>(expression).catch(() => false)); await pause(50)) if (Date.now() >= end) throw new Error(`${what} did not happen`);
+    for (const end = Date.now() + BOUND_MS; !(await value<boolean>(expression).catch(() => false)); await pause(LOOK_MS)) if (Date.now() >= end) throw new Error(`${what} did not happen`);
   };
   /** The window: a desk's or a phone's (a finger, no hover), with the home indicator's inset or none. */
   const frame = async (size: { width: number; height: number }, safe = 0): Promise<void> => {
@@ -197,7 +194,7 @@ describe.skipIf(!CHROME)("the dashboard's frame, in a real Chrome", () => {
     await raw("Page.navigate", { url: `${base}/?n=${Math.random()}&theme=${theme}${installed ? "&installed" : ""}#${route}` });
     await until(`typeof window.boxOf === "function" && !!document.querySelector(${JSON.stringify(ready)})`, `${route} drawn`);
     let last = "";
-    for (const end = Date.now() + BOUND_MS; Date.now() < end; await pause(150)) {
+    for (const end = Date.now() + BOUND_MS; Date.now() < end; await pass(150)) {
       const now = await value<string>(`JSON.stringify([document.querySelectorAll("*").length, boxOf(${JSON.stringify(ready)})])`);
       if (now === last) return;
       last = now;
@@ -214,7 +211,9 @@ describe.skipIf(!CHROME)("the dashboard's frame, in a real Chrome", () => {
     }
     const held = await value<MenuAt>(MENU);
     await touch(end, x1, y + fall);
-    await pause(500);
+    // The browser's own Back, were the swipe its own, is no timer of the page's: it has this long to leave.
+    await pause(150);
+    await pass(500);
     return { held, after: await value<MenuAt>(MENU) };
   };
 
@@ -225,7 +224,7 @@ describe.skipIf(!CHROME)("the dashboard's frame, in a real Chrome", () => {
     const answers = readFileSync(join(here, "phonetaps.fixture.json"), "utf8");
     host = createServer((req, res) => {
       if ((req.url ?? "").startsWith("/app.js")) return void res.writeHead(200, { "content-type": "text/javascript" }).end(app);
-      res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><script>${CLOCK}window.ANSWERS = ${answers};${PATCHES}${PAGE}</script></head><body><div id="root" data-phone=""></div><script type="module" src="/app.js"></script></body></html>`);
+      res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><script>window.ANSWERS = ${answers};${PATCHES}${PAGE}</script></head><body><div id="root" data-phone=""></div><script type="module" src="/app.js"></script></body></html>`);
     });
     await new Promise<void>((r) => host.listen(0, "127.0.0.1", r));
     base = `http://127.0.0.1:${(host.address() as { port: number }).port}`;
@@ -238,6 +237,8 @@ describe.skipIf(!CHROME)("the dashboard's frame, in a real Chrome", () => {
     };
     const { targetId } = (await raw("Target.createTarget", { url: "about:blank" })) as { targetId: string };
     session = ((await raw("Target.attachToTarget", { targetId, flatten: true })) as { sessionId: string }).sessionId;
+    await raw("Page.enable");
+    await raw("Page.addScriptToEvaluateOnNewDocument", { source: pageTime({ at: OPENED }) });
     await raw("Emulation.setTimezoneOverride", { timezoneId: "UTC" });
   }, 90_000);
 
@@ -293,7 +294,7 @@ describe.skipIf(!CHROME)("the dashboard's frame, in a real Chrome", () => {
       // Every read of Settings waits: the page is drawn with none of them in.
       await value(`(window.HOLD = "^/api/(settings|secrets|connections|devices)", location.hash = "#/settings/models", true)`);
       await until(`!!document.querySelector('.set-pane [role="status"][aria-label="Loading"]')`, "the pane's skeleton");
-      await pause(300);
+      await pass(300);
       const waiting = { bar: await box(".page-bar"), side: await box(".set-side"), strip: await box(".set-pane > .status-strip"), card: await value<Box>(FIRST_CARD), title: await value<string>(`document.querySelector(".page-bar").textContent`) };
       // Nothing that waits is in the rail's column or over the whole window: it is the pane's.
       expect(await value<boolean>(`[...document.querySelectorAll(".skeleton")].every((s) => !!s.closest(".set-pane"))`)).toBe(true);
@@ -301,7 +302,7 @@ describe.skipIf(!CHROME)("the dashboard's frame, in a real Chrome", () => {
       await value(`(window.__way = [], (function frame() { const card = document.querySelector(".set-pane .settings-card:not([aria-hidden], [role])"); if (card && !document.querySelector('.set-pane [role="status"][aria-label="Loading"]')) window.__way.push(card.getBoundingClientRect().top); if (window.__way.length < 90) requestAnimationFrame(frame); })(), true)`);
       await value(`(window.HOLD = null, true)`);
       await until(`!document.querySelector('.set-pane [role="status"][aria-label="Loading"]') && !!document.querySelector(".set-pane .status-strip")`, "the settings read");
-      await pause(900);
+      await pass(900);
       const read = { bar: await box(".page-bar"), side: await box(".set-side"), strip: await box(".set-pane > .status-strip"), card: await value<Box>(FIRST_CARD), title: await value<string>(`document.querySelector(".page-bar").textContent`) };
       expect(waiting.title).toBe(read.title);
       for (const part of ["bar", "side", "strip"] as const) {
@@ -335,12 +336,12 @@ describe.skipIf(!CHROME)("the dashboard's frame, in a real Chrome", () => {
       const drawn = await value<{ kept: number; loading: boolean }>(`({ kept: document.querySelector(".set-pane .status-kept")?.offsetHeight ?? 0, loading: !!document.querySelector('.set-pane [role="status"][aria-label="Loading"]') })`);
       expect(drawn.loading).toBe(false);
       expect(drawn.kept, "the kept strip, in the first frame").toBeCloseTo(kept.h, 0);
-      await pause(600);
+      await pass(600);
       const first = await value<{ kept: number; card: number }>(`({ kept: document.querySelector(".set-pane .status-kept")?.getBoundingClientRect().height ?? 0, card: ${FIRST_CARD}.y })`);
       expect(first.kept, "the kept strip, before the read").toBeCloseTo(kept.h, 0);
       expect(first.card).toBeCloseTo(read.card!.y, 0);
       await value(`(window.HOLD = null, true)`);
-      await pause(600);
+      await pass(600);
       expect((await value<Box>(FIRST_CARD)).y, "card y, once read again").toBeCloseTo(read.card!.y, 0);
     }, 60_000);
 
@@ -357,11 +358,11 @@ describe.skipIf(!CHROME)("the dashboard's frame, in a real Chrome", () => {
       ] as const) {
         await value(`(window.HOLD = ${JSON.stringify(hold)}, location.hash = "#/settings/${tab}", true)`);
         await until(`!!document.querySelector(${JSON.stringify(waitingSel)})`, `${tab}'s skeleton`);
-        await pause(300);
+        await pass(300);
         const waiting = await value<Box>(`(() => { const r = document.querySelector(${JSON.stringify(waitingSel)}).getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; })()`);
         await value(`(window.HOLD = null, true)`);
         await until(`!document.querySelector('.set-pane [role="status"][aria-label="Loading"]') && !!document.querySelector(${JSON.stringify(readSel)})`, `${tab} read`);
-        await pause(300);
+        await pass(300);
         const read = await value<Box>(`(() => { const r = document.querySelector(${JSON.stringify(readSel)}).getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; })()`);
         for (const k of ["x", "y", "w"] as const) expect(waiting[k], `${tab} ${k}`).toBeCloseTo(read[k], 0);
         // A strip is the same tiles: as tall too.
@@ -371,11 +372,11 @@ describe.skipIf(!CHROME)("the dashboard's frame, in a real Chrome", () => {
       const restartTop = `(() => { const c = [...document.querySelectorAll(".set-pane .settings-card")].find((x) => x.querySelector(".settings-card-title")?.textContent === "Restart"); return c ? c.getBoundingClientRect().top + document.querySelector(".set-pane-scroll").scrollTop + scrollY : null; })()`;
       await value(`(window.HOLD = "^/api/update", location.hash = "#/settings/system", true)`);
       await until(`${restartTop} !== null && !!document.querySelector(".set-pane .settings-card > .setting-row[aria-hidden]")`, "System waiting on its version");
-      await pause(300);
+      await pass(300);
       const waiting = await value<number>(restartTop);
       await value(`(window.HOLD = null, true)`);
       await until(`!document.querySelector(".set-pane .settings-card > .setting-row[aria-hidden]")`, "the version read");
-      await pause(300);
+      await pass(300);
       expect(await value<number>(restartTop)).toBeCloseTo(waiting, 0);
     }, 60_000);
   }
@@ -445,7 +446,7 @@ describe.skipIf(!CHROME)("the dashboard's frame, in a real Chrome", () => {
     await touch("touchStart", at.x, at.y);
     await until(`!!document.querySelector('[role="menu"]')`, "the row's menu");
     await touch("touchEnd", at.x, at.y);
-    await pause(200);
+    await pass(200);
     // Still open once the finger lifts, the page where it was, and its rows a finger's height.
     const menu = await value<{ rows: string[]; least: number; hash: string }>(`({ rows: [...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map((e) => e.textContent), least: Math.min(...[...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map((e) => e.getBoundingClientRect().height)), hash: location.hash })`);
     expect(menu.rows).toEqual(["Open", "Put KOS on it", "Dismiss"]);
@@ -512,7 +513,7 @@ describe.skipIf(!CHROME)("the dashboard's frame, in a real Chrome", () => {
     // The keyboard up, as watchKeyboard says it (iOS shrinks only the visible viewport, which Chrome's window cannot).
     const keyboard = 300;
     await value(`(document.documentElement.style.setProperty("--kb-inset", "${keyboard}px"), true)`);
-    await pause(300);
+    await pass(300);
     const typing = await value<{ hold: number; sheet: number; top: number }>(at);
     expect(typing.hold).toBeCloseTo(PHONE.height - keyboard, 0);
     expect(typing.sheet).toBeLessThanOrEqual(PHONE.height - keyboard + 0.5);
@@ -527,7 +528,7 @@ describe.skipIf(!CHROME)("the dashboard's frame, in a real Chrome", () => {
       await open(route, ready);
       // Long enough to scroll, whatever the fixture holds: the end is read with the page scrolled to it.
       await value(`(document.querySelector(${JSON.stringify(page)}).style.minHeight = "1400px", document.scrollingElement.scrollTop = document.scrollingElement.scrollHeight, true)`);
-      await pause(200);
+      await pass(200);
       const end = await value<{ page: number; last: number; whole: number }>(`(() => { const el = document.querySelector(${JSON.stringify(page)}), p = el.getBoundingClientRect(), cs = getComputedStyle(el); const kids = [...el.querySelectorAll("*")].filter((e) => getComputedStyle(e).position !== "fixed").map((e) => { const r = e.getBoundingClientRect(), c = getComputedStyle(e); return r.height > 0 ? r.bottom + parseFloat(c.marginBottom) : 0; }); return { page: p.bottom, last: p.bottom - parseFloat(cs.paddingBottom), whole: Math.max(...kids) }; })()`);
       expect(end.page).toBeCloseTo(PHONE.height, 0);
       expect(PHONE.height - end.last, "the page's own end").toBeCloseTo(12, 0);
@@ -580,7 +581,7 @@ describe.skipIf(!CHROME)("the dashboard's frame, in a real Chrome", () => {
     await open("/runs", '[data-row-id="13"] [data-row-main]', "light", true);
     await value(`(document.querySelector('[data-row-id="13"] [data-row-main]').click(), true)`);
     await until(`location.hash !== "#/runs"`, "the run's page pushed");
-    await pause(700);
+    await pass(700);
     const pushed = await value<string>(`location.hash`);
     // From inside the page's own gutter, where the pushed page hears it and keeps it from the menu.
     const pull = await drag(20, 370);
@@ -601,7 +602,7 @@ describe.skipIf(!CHROME)("the dashboard's frame, in a real Chrome", () => {
     await until(`!!document.querySelector('[role="menu"]')`, "the row's menu");
     expect(await value<{ x: number; prevented: boolean }>(`starts().at(-1)`)).toEqual({ x: at.x, prevented: true });
     await touch("touchEnd", at.x, at.y);
-    await pause(300);
+    await pass(300);
     expect(await value<string[]>(`[...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map((e) => e.textContent)`)).toEqual(["Open", "Put KOS on it", "Dismiss"]);
     expect(await value<string>(`location.hash`)).toBe("#/home");
     expect(await value<number>(`POSTED.length`)).toBe(posted);

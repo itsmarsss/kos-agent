@@ -5,6 +5,7 @@ import type { Plugin } from "esbuild";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { launchChrome, type TestChrome } from "./chrometest.js";
+import { pageTime } from "./chrometime.js";
 
 /**
  * How wide a list page is, in a real Chrome: the dashboard as main.tsx draws
@@ -21,6 +22,8 @@ const CHROME = ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", 
 const SHOTS = process.env["KOS_SNAPSHOT_DIR"];
 const BOUND_MS = 15_000;
 const pause = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+/** How often a wait looks whether it is over. */
+const LOOK_MS = 10;
 
 /** A stylesheet or SVG imported `?raw` is its text, as Vite gives it. */
 const rawText: Plugin = {
@@ -68,16 +71,8 @@ startHistory(window);
 createRoot(document.getElementById("root")).render(h(LazyMotion, { features: domMax, strict: true }, h(App)));
 `;
 
-/** The fixture's clock, so times read the same on every run. */
-const CLOCK = `(() => {
-  const start = Date.parse("2026-12-17T01:00:00Z") - performance.now();
-  const Real = Date;
-  class Pinned extends Real {
-    constructor(...args) { if (args.length) super(...args); else super(start + performance.now()); }
-    static now() { return start + performance.now(); }
-  }
-  globalThis.Date = Pinned;
-})();`;
+/** The fixture's day, so times read the same on every run. */
+const OPENED = "2026-12-17T01:00:00Z";
 
 type Rec = Record<string, unknown>;
 type Answers = Record<string, unknown>;
@@ -208,8 +203,10 @@ describe.skipIf(!CHROME)("How wide a list page is, in a real Chrome", () => {
     if (out.exceptionDetails) throw new Error(out.exceptionDetails.exception?.description ?? "the page threw");
     return out.result.value;
   };
+  /** `ms` of the page's own time gone by, and the page at rest after it. */
+  const pass = (ms: number): Promise<void> => value(`window.__pass(${ms})`);
   const until = async (expression: string, what: string): Promise<void> => {
-    for (const end = Date.now() + BOUND_MS; !(await value<boolean>(expression).catch(() => false)); await pause(50)) if (Date.now() >= end) throw new Error(`${what} did not happen`);
+    for (const end = Date.now() + BOUND_MS; !(await value<boolean>(expression).catch(() => false)); await pause(LOOK_MS)) if (Date.now() >= end) throw new Error(`${what} did not happen`);
   };
   /** A page in a window this wide, its rows drawn and nothing moving. */
   const open = async (width: number, route: string, query = "", height = 900): Promise<void> => {
@@ -221,11 +218,7 @@ describe.skipIf(!CHROME)("How wide a list page is, in a real Chrome", () => {
     await until(`!!document.querySelector(".list-layout .page-bar") && !document.querySelector(".list-rows--loading, .usage-loading, .empty[aria-busy='true']")`, `${route} at ${width}`);
     await still();
   };
-  const still = async (): Promise<void> => {
-    await pause(120);
-    await until(`document.getAnimations().every((a) => a.playState !== "running" || a.effect?.getTiming().iterations === Infinity)`, "the page at rest");
-    await pause(60);
-  };
+  const still = (): Promise<void> => pass(180);
   const shoot = async (name: string): Promise<void> => {
     if (!SHOTS) return;
     mkdirSync(SHOTS, { recursive: true });
@@ -246,7 +239,7 @@ describe.skipIf(!CHROME)("How wide a list page is, in a real Chrome", () => {
     const answers = answersOf(JSON.parse(readFileSync(join(here, "phonetaps.fixture.json"), "utf8")) as Answers);
     host = createServer((req, res) => {
       if ((req.url ?? "").startsWith("/app.js")) return void res.writeHead(200, { "content-type": "text/javascript; charset=utf-8" }).end(app);
-      res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><script>${CLOCK}window.ANSWERS = ${JSON.stringify(answers)}; window.FEW = ${JSON.stringify(fewOf(answers))};</script></head><body><div id="root" data-phone=""></div><script type="module" src="/app.js"></script></body></html>`);
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><script>window.ANSWERS = ${JSON.stringify(answers)}; window.FEW = ${JSON.stringify(fewOf(answers))};</script></head><body><div id="root" data-phone=""></div><script type="module" src="/app.js"></script></body></html>`);
     });
     await new Promise<void>((r) => host.listen(0, "127.0.0.1", r));
     base = `http://127.0.0.1:${(host.address() as { port: number }).port}`;
@@ -259,6 +252,8 @@ describe.skipIf(!CHROME)("How wide a list page is, in a real Chrome", () => {
     };
     const { targetId } = (await raw("Target.createTarget", { url: "about:blank" })) as { targetId: string };
     session = ((await raw("Target.attachToTarget", { targetId, flatten: true })) as { sessionId: string }).sessionId;
+    await raw("Page.enable");
+    await raw("Page.addScriptToEvaluateOnNewDocument", { source: pageTime({ at: OPENED }) });
     await raw("Emulation.setTimezoneOverride", { timezoneId: "UTC" });
   }, 90_000);
 
@@ -312,12 +307,12 @@ describe.skipIf(!CHROME)("How wide a list page is, in a real Chrome", () => {
         // At the page's end too the pane is whole: under the bar, over the window's foot.
         const room = await value<number>(`scrollY`);
         await value(`(scrollTo(0, 99999), true)`);
-        await pause(80);
+        await pass(80);
         const end = await boxes();
         expect(Math.round(end.pane!.top), `${p.name}'s pane at the page's end`).toBeGreaterThanOrEqual(end.bar.bottom + 8);
         near(end.pane!.bottom, 888, `${p.name}'s pane's foot at the page's end`);
         await value(`(scrollTo(0, ${room}), true)`);
-        await pause(80);
+        await pass(80);
         await press(`document.querySelector(".list-pane--beside .pane-head-close")`);
         await until(`!document.querySelector(".list-pane")`, `${p.name}'s pane shut`);
         await still();
@@ -517,7 +512,7 @@ describe.skipIf(!CHROME)("How wide a list page is, in a real Chrome", () => {
       await open(1512, route, "", 500);
       const at = route === "/runs" ? 5 : 14;
       await value(`(${row(at)}.focus(), ${row(at)}.scrollIntoView({ block: "end" }), true)`);
-      await pause(80);
+      await pass(80);
       // As in Safari, which keeps no row in its place by itself; and all of them before a column has gone.
       await value(`(document.head.insertAdjacentHTML("beforeend", "<style>* { overflow-anchor: none !important; }</style>"), true)`);
       await value(`(async () => { for (const key of [${JSON.stringify(opens)}, "j", "j", "j", "j"]) { const on = document.activeElement; if (on.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })) && key === "Enter") on.click(); await new Promise((r) => setTimeout(r)); } })()`);

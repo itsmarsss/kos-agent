@@ -7,6 +7,7 @@ import type { Plugin } from "esbuild";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { stopChrome } from "./chrometest.js";
+import { pageTime } from "./chrometime.js";
 
 /**
  * The dashboard under a finger on a 390 px phone, in a real Chrome, page by
@@ -23,21 +24,12 @@ import { stopChrome } from "./chrometest.js";
 const CHROME = ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/usr/bin/google-chrome", "/usr/bin/google-chrome-stable", "/usr/bin/chromium"].find((p) => existsSync(p));
 const BOUND_MS = 20_000;
 const pause = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+/** How often a wait looks whether it is over. */
+const LOOK_MS = 10;
 
 /** Each page, and a pane or menu opened on it: [what it is, its address, what is pressed there]. */
-/**
- * The fixture's day, noon in UTC, ticking from there: the calendar asks for
- * its span by date, so on another day its reads would find nothing.
- */
-const CLOCK = `(() => {
-  const start = Date.parse("2026-12-16T12:00:00Z") - performance.now();
-  const Real = Date;
-  class Pinned extends Real {
-    constructor(...args) { if (args.length) super(...args); else super(start + performance.now()); }
-    static now() { return start + performance.now(); }
-  }
-  globalThis.Date = Pinned;
-})();`;
+/** The fixture's day, noon in UTC: the calendar asks for its span by date, so on another day its reads would find nothing. */
+const OPENED = "2026-12-16T12:00:00Z";
 
 /** With `?ask=` in the address, the fixture's first ask waits in that conversation, so its chat draws the card. */
 const ASKED = `(() => {
@@ -52,7 +44,7 @@ const ASKED = `(() => {
  * (`way` 1 down, -1 up) until the foot cuts through none.
  */
 const CONFIGURE = `async (then, way) => {
-  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const wait = (ms) => window.__pass(ms);
   document.querySelector('.chat-head .hold-more')?.click();
   await wait(300);
   [...document.querySelectorAll(".kos-menu-row")].find((e) => e.textContent.includes("Configure"))?.click();
@@ -70,7 +62,7 @@ const CONFIGURE = `async (then, way) => {
  * `click()` alone is a pointer's, which only points), then `then`.
  */
 const FILES = `async (name, then) => {
-  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const wait = (ms) => window.__pass(ms);
   const tap = (el) => { el.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType: "touch" })); el.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerType: "touch" })); el.click(); };
   const row = (n) => [...document.querySelectorAll(".finder [data-row-id]")].find((r) => r.dataset.rowId === n)?.querySelector("[data-row-main]");
   const menu = async (bar, label) => { (document.querySelector(bar + ' [aria-label="More"]') ?? [...document.querySelectorAll(bar + " button")].find((b) => b.textContent === "More"))?.click(); await wait(300); [...document.querySelectorAll(".kos-menu-row")].find((e) => e.textContent.includes(label))?.click(); await wait(200); };
@@ -82,10 +74,10 @@ const ROUTES: Array<[string, string, string?]> = [
   ...["/chats/primary%3Aowner", "/chats", "/projects", "/project/bakery", "/settings", "/settings/general", "/settings/memory", "/settings/security", "/settings/models", "/files", "/memory", "/runs", "/schedule", "/builds", "/inbox", "/artifacts", "/blobs", "/blobs/recap", "/home", "/calendar", "/usage", "/secrets"].map((r): [string, string] => [r, r]),
   ["a project's chat", "/project/bakery/project%3Abakery"],
   // Scrolled to its foot, so its files are whole: a sheet at rest cuts the row at its edge, as any scroller does.
-  ["a project's panel, a sheet", "/project/bakery/project%3Abakery", `(async () => { document.querySelector(".chats-panel-toggle")?.click(); await new Promise((r) => setTimeout(r, 900)); const p = document.querySelector(".project-panel"); p.scrollTop = p.scrollHeight; })()`],
+  ["a project's panel, a sheet", "/project/bakery/project%3Abakery", `(async () => { document.querySelector(".chats-panel-toggle")?.click(); await window.__pass(900); const p = document.querySelector(".project-panel"); p.scrollTop = p.scrollHeight; })()`],
   ["a project's menu", "/project/bakery", `document.querySelector('.page-bar [aria-label="More"]')?.click()`],
-  ["a project's details", "/projects", `(async () => { document.querySelector('[aria-label="More for Bakery"]')?.click(); await new Promise((r) => setTimeout(r, 300)); [...document.querySelectorAll(".kos-menu-row")].find((e) => e.textContent.trim() === "Details")?.click(); })()`],
-  ["a project edited", "/project/bakery", `(async () => { document.querySelector('.page-bar [aria-label="More"]')?.click(); await new Promise((r) => setTimeout(r, 300)); [...document.querySelectorAll(".kos-menu-row")].find((e) => e.textContent === "Edit")?.click(); })()`],
+  ["a project's details", "/projects", `(async () => { document.querySelector('[aria-label="More for Bakery"]')?.click(); await window.__pass(300); [...document.querySelectorAll(".kos-menu-row")].find((e) => e.textContent.trim() === "Details")?.click(); })()`],
+  ["a project edited", "/project/bakery", `(async () => { document.querySelector('.page-bar [aria-label="More"]')?.click(); await window.__pass(300); [...document.querySelectorAll(".kos-menu-row")].find((e) => e.textContent === "Edit")?.click(); })()`],
   ["Files' workspace folder", "/files/."],
   ["a file's page", "/files/.", `(${FILES})("README.md", ({ tap, row }) => tap(row("README.md")))`],
   ["files chosen", "/files/.", `(${FILES})("README.md", async ({ tap, row, menu }) => { await menu(".page-bar", "Select"); tap(row("README.md")); tap(row("notes")); })`],
@@ -99,14 +91,14 @@ const ROUTES: Array<[string, string, string?]> = [
   ["the vault's card", "/secrets", `document.querySelector(".page-bar .status-chip--opens")?.click()`],
   ["an ask's pane", "/inbox", `document.querySelector(".list-row [data-row-main]")?.click()`],
   ["the message box's plus", "/chats/primary%3Aowner", `document.querySelector(".composer-plus")?.click()`],
-  ["the message box's menu", "/chats/primary%3Aowner", `(async () => { document.querySelector(".composer-plus")?.click(); await new Promise((r) => setTimeout(r, 300)); [...document.querySelectorAll(".kos-menu-row")].find((e) => e.textContent.includes("Model and mode"))?.click(); })()`],
+  ["the message box's menu", "/chats/primary%3Aowner", `(async () => { document.querySelector(".composer-plus")?.click(); await window.__pass(300); [...document.querySelectorAll(".kos-menu-row")].find((e) => e.textContent.includes("Model and mode"))?.click(); })()`],
   ["a chat's Configure sheet", "/chats/primary%3Aowner", `(${CONFIGURE})(() => [...document.querySelectorAll(".chatcfg .chips button")].find((e) => e.textContent === "Auto")?.click(), 1)`],
   ["the sheet's tools", "/chats/primary%3Aowner", `(${CONFIGURE})(() => [...document.querySelectorAll(".chatcfg .list-pane-section")].find((e) => e.getAttribute("aria-label") === "Tools")?.scrollIntoView({ block: "start" }), -1)`],
   ["a panel's All over its first row", "/home", `document.querySelector('[aria-label="All of Chats"]')?.scrollIntoView({ block: "center" })`],
   ["the Overview's rows", "/home", `[...document.querySelectorAll(".panel-row")].at(-1)?.scrollIntoView({ block: "center" })`],
   ["a schedule's drawer", "/schedule/kos.backup"],
   ["a new blob's drawer", "/blobs/new"],
-  ["the rates, as a page", "/usage", `(async () => { document.querySelector('.page-bar [aria-label="More"]')?.click(); await new Promise((r) => setTimeout(r, 300)); [...document.querySelectorAll(".kos-menu-row")].find((e) => e.textContent.includes("Rates"))?.click(); })()`],
+  ["the rates, as a page", "/usage", `(async () => { document.querySelector('.page-bar [aria-label="More"]')?.click(); await window.__pass(300); [...document.querySelectorAll(".kos-menu-row")].find((e) => e.textContent.includes("Rates"))?.click(); })()`],
 ];
 
 /** The dashboard as main.tsx draws it, its reads answered from the fixture: by path and query, else by path, else nothing. */
@@ -425,6 +417,8 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
     if (out.exceptionDetails) throw new Error(out.exceptionDetails.exception?.description ?? "the page threw");
     return out.result.value;
   };
+  /** `ms` of the page's own time gone by, and the page at rest after it. */
+  const pass = (ms: number): Promise<void> => value(`window.__pass(${ms})`);
 
   beforeAll(async () => {
     const { build } = await import("esbuild");
@@ -433,7 +427,7 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
     const answers = readFileSync(join(here, "phonetaps.fixture.json"), "utf8");
     host = createServer((req, res) => {
       if ((req.url ?? "").startsWith("/app.js")) return void res.writeHead(200, { "content-type": "text/javascript" }).end(app);
-      res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><script>${CLOCK}window.ANSWERS = ${answers};${ASKED}</script></head><body><div id="root" data-phone=""></div><script type="module" src="/app.js"></script></body></html>`);
+      res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><script>window.ANSWERS = ${answers};${ASKED}</script></head><body><div id="root" data-phone=""></div><script type="module" src="/app.js"></script></body></html>`);
     });
     await new Promise<void>((r) => host.listen(0, "127.0.0.1", r));
     base = `http://127.0.0.1:${(host.address() as { port: number }).port}`;
@@ -443,7 +437,7 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
     let version: { webSocketDebuggerUrl: string } | undefined;
     for (let i = 0; i < 300 && !version; i++) {
       version = await fetch(`http://127.0.0.1:${port}/json/version`).then((r) => r.json() as Promise<{ webSocketDebuggerUrl: string }>).catch(() => undefined);
-      if (!version) await pause(100);
+      if (!version) await pause(LOOK_MS);
     }
     ws = new WebSocket(version!.webSocketDebuggerUrl);
     await new Promise((r) => (ws.onopen = r));
@@ -453,6 +447,8 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
     };
     const { targetId } = (await raw("Target.createTarget", { url: "about:blank" })) as { targetId: string };
     session = ((await raw("Target.attachToTarget", { targetId, flatten: true })) as { sessionId: string }).sessionId;
+    await raw("Page.enable");
+    await raw("Page.addScriptToEvaluateOnNewDocument", { source: pageTime({ at: OPENED }) });
     await raw("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
     await raw("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
     // The fixture's zone: its owner's time zone is UTC too.
@@ -469,9 +465,9 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
 
   it("opens a row that only opens from its lead's middle and edge: the lead takes no finger's box of its own", async () => {
     await raw("Page.navigate", { url: `${base}/?n=${Math.random()}#/inbox` });
-    for (const end = Date.now() + BOUND_MS; !(await value<boolean>("typeof window.mountRow === 'function'")) && Date.now() < end; await pause(100));
+    for (const end = Date.now() + BOUND_MS; !(await value<boolean>("typeof window.mountRow === 'function'")) && Date.now() < end; await pause(LOOK_MS));
     await value("(window.mountRow(), true)");
-    await pause(300);
+    await pass(300);
     const lead = await value<{ x: number; y: number; right: number }>(`(() => { const r = document.querySelector("#lone-row span.list-row-lead").getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, right: r.right }; })()`);
     for (const x of [lead.x, lead.right - 1, lead.right + 3]) {
       for (const type of ["mousePressed", "mouseReleased"]) await raw("Input.dispatchMouseEvent", { type, x, y: lead.y, button: "left", clickCount: 1 });
@@ -483,14 +479,14 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
     it(`${what}: no wider than the window, every control a 44 px box of its own, no two boxes overlapping`, async () => {
       await raw("Page.navigate", { url: `${base}/?n=${Math.random()}#${route}` });
       if (press) {
-        for (const end = Date.now() + BOUND_MS; !(await value<boolean>(`!!document.querySelector(".page-bar, .chat-head")`)) && Date.now() < end; await pause(100));
-        await pause(600);
+        for (const end = Date.now() + BOUND_MS; !(await value<boolean>(`!!document.querySelector(".page-bar, .chat-head")`)) && Date.now() < end; await pause(LOOK_MS));
+        await pass(600);
         // A press that takes several steps is waited for, so what is measured is where it ends.
         await value(`Promise.resolve(${press}).then(() => true)`);
       }
       let m: Taps | undefined;
       // Drawn once its reads are in: the same controls twice running.
-      for (let last = -1, end = Date.now() + BOUND_MS; Date.now() < end; await pause(300)) {
+      for (let last = -1, end = Date.now() + BOUND_MS; Date.now() < end; await pass(300)) {
         m = await value<Taps>(MEASURE).catch(() => undefined);
         if (m && m.controls > 0 && m.controls === last) break;
         last = m?.controls ?? -1;
@@ -506,7 +502,7 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
       // One scroller to a screen, seen in a window short enough that whatever can scroll does: from any row up to the root at
       // most one thing scrolls, the document counted, and under a page the window's height the document is not it.
       await raw("Emulation.setDeviceMetricsOverride", { width: 390, height: 420, deviceScaleFactor: 1, mobile: true });
-      await pause(400);
+      await pass(400);
       const scroll = await value<{ two: string[]; doc: boolean; rootHeld: string; full: boolean; rootThumb: boolean }>(SCROLLERS);
       await raw("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
       expect(scroll.two).toEqual([]);
@@ -524,9 +520,9 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
       it(`${route} at ${width} by ${height}: the bar, the thread and a six-line composer end inside the window`, async () => {
         await raw("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: true });
         await raw("Page.navigate", { url: `${base}/?n=${Math.random()}&ask=${encodeURIComponent(chat)}#${route}` });
-        for (const end = Date.now() + BOUND_MS; !(await value<boolean>(`!!document.querySelector(".chats-composer textarea") && !!document.querySelector(".chats-thread .kos-ask button")`)) && Date.now() < end; await pause(100));
+        for (const end = Date.now() + BOUND_MS; !(await value<boolean>(`!!document.querySelector(".chats-composer textarea") && !!document.querySelector(".chats-thread .kos-ask button")`)) && Date.now() < end; await pause(LOOK_MS));
         await value(`(() => { const t = document.querySelector(".chats-composer textarea"); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(t, "one\\ntwo\\nthree\\nfour\\nfive\\nsix"); t.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`);
-        await pause(500);
+        await pass(500);
         // The box is at its height, rather than on its way to it.
         await value(`Promise.allSettled(document.querySelector(".chats-composer").getAnimations({ subtree: true }).filter((a) => a.effect.getComputedTiming().iterations !== Infinity).map((a) => a.finished)).then(() => true)`);
         const m = await value<{ window: number; root: string; doc: number; bar: number; thread: [number, number]; composer: [number, number]; send: number; lines: number; asks: Array<{ name: string; top: number; bottom: number }> }>(`(() => {
@@ -572,13 +568,13 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
   it("a six-line draft typed upright still scrolls to its last line once the phone is turned", async () => {
     await raw("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
     await raw("Page.navigate", { url: `${base}/?n=${Math.random()}#/chats/primary%3Aowner` });
-    for (const end = Date.now() + BOUND_MS; !(await value<boolean>(`!!document.querySelector(".chats-composer textarea")`)) && Date.now() < end; await pause(100));
+    for (const end = Date.now() + BOUND_MS; !(await value<boolean>(`!!document.querySelector(".chats-composer textarea")`)) && Date.now() < end; await pause(LOOK_MS));
     await value(`(() => { const t = document.querySelector(".chats-composer textarea"); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(t, "one\\ntwo\\nthree\\nfour\\nfive\\nsix"); t.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`);
-    await pause(300);
+    await pass(300);
     const box = (): Promise<{ over: number; scrolls: string }> => value(`(() => { const t = document.querySelector(".chats-composer textarea"); return { over: t.scrollHeight - t.clientHeight, scrolls: getComputedStyle(t).overflowY }; })()`);
     expect(await box()).toEqual({ over: 0, scrolls: "hidden" });
     await raw("Emulation.setDeviceMetricsOverride", { width: 844, height: 390, deviceScaleFactor: 1, mobile: true });
-    await pause(400);
+    await pass(400);
     const turned = await box();
     await raw("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
     expect(turned.over).toBeGreaterThan(20);
@@ -588,12 +584,12 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
   const show = async (route: string, width = 390): Promise<void> => {
     await raw("Emulation.setDeviceMetricsOverride", { width, height: 844, deviceScaleFactor: 1, mobile: true });
     await raw("Page.navigate", { url: `${base}/?n=${Math.random()}#${route}` });
-    for (let last = -1, end = Date.now() + BOUND_MS; Date.now() < end; await pause(300)) {
+    for (let last = -1, end = Date.now() + BOUND_MS; Date.now() < end; await pass(300)) {
       const rows = await value<number>(`document.querySelectorAll(".list-row, .tile, .chats-row, .setting-row").length`).catch(() => -1);
       if (rows > 0 && rows === last) break;
       last = rows;
     }
-    await pause(400);
+    await pass(400);
   };
   const touch = async (type: string, x: number, y: number): Promise<void> => void (await raw("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] }));
   const middle = (selector: string): Promise<{ x: number; y: number } | null> =>
@@ -634,15 +630,15 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
     it(`${route}: a phone says ${what}`, async () => {
       await show(route);
       for (const words of presses) {
-        for (const end = Date.now() + BOUND_MS; !(await value<boolean>(`!!(${byWords(words)})`)) && Date.now() < end; await pause(100));
+        for (const end = Date.now() + BOUND_MS; !(await value<boolean>(`!!(${byWords(words)})`)) && Date.now() < end; await pause(LOOK_MS));
         // Brought into view first, and pressed once that scroll is over: a scroll shuts what a press opens.
         await value(`((${byWords(words)}).scrollIntoView({ block: "center" }), true)`);
-        await pause(300);
+        await pass(300);
         await value(`((${byWords(words)}).click(), true)`);
-        await pause(400);
+        await pass(400);
       }
       for (const line of lines) {
-        for (const end = Date.now() + 3000; !(await seenText(line)) && Date.now() < end; await pause(100));
+        for (const end = Date.now() + 3000; !(await seenText(line)) && Date.now() < end; await pause(LOOK_MS));
         expect(await seenText(line), line).toBe(true);
       }
     }, 30_000);
@@ -684,7 +680,7 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
     it(`${route}: while rows are chosen, the bulk bar in the chips' place, every group says its count`, async () => {
       await show(route);
       expect(await value<boolean>(`(() => { const box = document.querySelector('.list-row-lead[role="checkbox"]'); box?.click(); return !!box; })()`)).toBe(true);
-      for (const end = Date.now() + 3000; !(await value<boolean>(`!!document.querySelector(".list-bulk")`)) && Date.now() < end; await pause(100));
+      for (const end = Date.now() + 3000; !(await value<boolean>(`!!document.querySelector(".list-bulk")`)) && Date.now() < end; await pause(LOOK_MS));
       expect(await value<boolean>(`!!document.querySelector(".list-bulk")`)).toBe(true);
       const groups = await counts(".group-head .group-title > .count");
       expect(groups.length).toBeGreaterThan(0);
@@ -740,7 +736,7 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
       it(`${route} in ${what}: no explanation is drawn until its mark is pressed, every number box ends on the gutter, and a name wraps only where it must`, async () => {
         await show(route);
         await value(`(() => { const s = document.createElement("style"); s.textContent = ${JSON.stringify(css)}; document.head.append(s); return true; })()`);
-        for (const end = Date.now() + BOUND_MS; !(await places()).some((r) => r.box) && Date.now() < end; await pause(100));
+        for (const end = Date.now() + BOUND_MS; !(await places()).some((r) => r.box) && Date.now() < end; await pause(LOOK_MS));
         const rows = await places();
         const boxes = rows.filter((r) => r.box);
         expect(boxes.length).toBeGreaterThan(3);
@@ -761,28 +757,28 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
   it("/settings/memory: the mark beside a name opens how the setting works, under the name", async () => {
     await show("/settings/memory");
     const door = `document.querySelector('[data-field="Drop old messages"] .setting-about')`;
-    for (const end = Date.now() + BOUND_MS; !(await value<boolean>(`!!${door}`)) && Date.now() < end; await pause(100));
+    for (const end = Date.now() + BOUND_MS; !(await value<boolean>(`!!${door}`)) && Date.now() < end; await pause(LOOK_MS));
     expect(await seenText("Past the limits the oldest messages drop off")).toBe(false);
     const hit = await value<{ w: number; h: number; sameLine: boolean }>(`(() => { const b = ${door}; const n = b.previousElementSibling.getBoundingClientRect(); const r = getComputedStyle(b, "::after"); const ink = b.querySelector("svg").getBoundingClientRect(); return { w: parseFloat(r.width), h: parseFloat(r.height), sameLine: ink.top >= n.top - 1 && ink.bottom <= n.bottom + 1 && n.height < 30 }; })()`);
     expect(hit.w).toBeGreaterThanOrEqual(43.5);
     expect(hit.h).toBeGreaterThanOrEqual(43.5);
     expect(hit.sameLine).toBe(true);
     await value(`(${door}.click(), true)`);
-    await pause(700);
+    await pass(700);
     expect(await seenText("Past the limits the oldest messages drop off")).toBe(true);
     expect(await value<string>(`${door}.getAttribute("aria-expanded")`)).toBe("true");
     // The whole row's width, as the line of fact has: not a column beside the control.
     expect(await value<number>(`Math.round(document.querySelector(".setting-desc--about").getBoundingClientRect().width)`)).toBe(390 - 32);
     // Shut again, its words go once they have closed.
     await value(`(${door}.click(), true)`);
-    await pause(700);
+    await pass(700);
     expect(await value<number>(`document.querySelectorAll(".setting-desc--about").length`)).toBe(0);
   });
 
   it("/settings/security: a card's state ends its heading's line, and the fact that waits on the owner leads the page", async () => {
     await show("/settings/security");
     const head = `[...document.querySelectorAll(".settings-card-head")].find((h) => h.querySelector(".settings-card-title").textContent === "Vault")`;
-    for (const end = Date.now() + BOUND_MS; !(await value<boolean>(`!!(${head})?.querySelector(".settings-card-action")`)) && Date.now() < end; await pause(100));
+    for (const end = Date.now() + BOUND_MS; !(await value<boolean>(`!!(${head})?.querySelector(".settings-card-action")`)) && Date.now() < end; await pause(LOOK_MS));
     const at = await value<{ title: number[]; pill: number[] }>(`(() => { const h = ${head}; const t = h.querySelector(".settings-card-title").getBoundingClientRect(); const a = h.querySelector(".settings-card-action").getBoundingClientRect(); return { title: [t.top, t.bottom], pill: [a.top, a.bottom, a.right] }; })()`);
     expect(Math.abs((at.title[0]! + at.title[1]!) / 2 - (at.pill[0]! + at.pill[1]!) / 2)).toBeLessThan(3);
     expect(Math.round(at.pill[2]!)).toBe(390 - 16);
@@ -793,7 +789,7 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
   it("/settings/general: a borderless button ends its word on the gutter the boxed controls end on", async () => {
     await show("/settings/general");
     const copy = `[...document.querySelectorAll('[data-field="Owner id"] .setting-ctl button')].find((b) => b.textContent.trim() === "Copy")`;
-    for (const end = Date.now() + BOUND_MS; !(await value<boolean>(`!!(${copy})`)) && Date.now() < end; await pause(100));
+    for (const end = Date.now() + BOUND_MS; !(await value<boolean>(`!!(${copy})`)) && Date.now() < end; await pause(LOOK_MS));
     const ink = await value<number>(`(() => { const b = ${copy}; const r = document.createRange(); r.selectNodeContents(b); return r.getBoundingClientRect().right; })()`);
     expect(Math.abs(ink - (390 - 16))).toBeLessThanOrEqual(1);
   });
@@ -802,10 +798,10 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
     const door = `document.querySelector('[data-field="Standing rules"] .setting-about')`;
     for (const width of [390, 1100]) {
       await show("/settings/general", width);
-      for (const end = Date.now() + BOUND_MS; !(await value<boolean>(`!!${door}`)) && Date.now() < end; await pause(100));
+      for (const end = Date.now() + BOUND_MS; !(await value<boolean>(`!!${door}`)) && Date.now() < end; await pause(LOOK_MS));
       expect(await value<number>(`document.querySelectorAll(".setting-desc--about, .setting-desc").length`)).toBe(0);
       await value(`(${door}.click(), true)`);
-      await pause(200);
+      await pass(200);
       expect(await value<number>(`document.querySelectorAll('[data-field="Standing rules"] .setting-desc--about').length`)).toBe(1);
     }
   });
@@ -839,11 +835,11 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
       expect(at).not.toBeNull();
       const before = await value<string>("location.hash");
       await touch("touchStart", at!.x, at!.y);
-      await pause(700);
+      await pass(700);
       await touch("touchEnd", at!.x, at!.y);
       // Read at once, and pressed at once: a finger that taps a row of the menu a moment after it lifts chooses that row. It is
       // never let through to the row under the menu, and never taken for the lift's own click.
-      await pause(60);
+      await pass(60);
       const menu = await items();
       expect(menu[0]).toMatch(/^Open/);
       expect(menu.length).toBeGreaterThan(1);
@@ -855,14 +851,14 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
         await touch("touchStart", row.x, row.y);
         await pause(40);
         await touch("touchEnd", row.x, row.y);
-        await pause(500);
+        await pass(500);
         expect(await items()).toEqual([]);
         expect(await value<number>(`document.querySelectorAll(".list-row.is-chosen, .list-bulk").length`)).toBeGreaterThan(0);
         // Chosen, not opened: the press went to the menu's row, not through it.
         expect(await value<string>("location.hash + '|' + document.querySelectorAll('.list-pane, .drawer, .term').length")).toBe(`${before}|0`);
         return;
       }
-      await pause(340);
+      await pass(340);
       // The page afresh, its menu gone: a tap on the same row opens it.
       await show(route);
       expect(await items()).toEqual([]);
@@ -870,7 +866,7 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
       await touch("touchStart", again.x, again.y);
       await pause(40);
       await touch("touchEnd", again.x, again.y);
-      await pause(600);
+      await pass(600);
       expect(await value<string>("location.hash + '|' + document.querySelectorAll('.list-pane, .drawer, .term').length")).not.toBe(`${before}|0`);
     }, 60_000);
   }

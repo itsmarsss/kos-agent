@@ -5,6 +5,7 @@ import type { Plugin } from "esbuild";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { launchChrome, type TestChrome } from "./chrometest.js";
+import { pageTime } from "./chrometime.js";
 
 /**
  * A chat's header on the dashboard, in a real Chrome: the phone's own (kit
@@ -24,6 +25,8 @@ const CHROME = ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", 
 const SHOTS = process.env["KOS_SNAPSHOT_DIR"];
 const BOUND_MS = 20_000;
 const pause = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+/** How often a wait looks whether it is over. */
+const LOOK_MS = 10;
 
 const ENTRY = `
 import { createElement as h } from "react";
@@ -128,8 +131,10 @@ describe.skipIf(!CHROME)("a chat's header on the dashboard, in a real Chrome", (
     if (out.exceptionDetails) throw new Error(out.exceptionDetails.exception?.description ?? "the page threw");
     return out.result.value;
   };
+  /** `ms` of the page's own time gone by, and the page at rest after it. */
+  const pass = (ms: number): Promise<void> => value(`window.__pass(${ms})`);
   const until = async (expression: string): Promise<void> => {
-    for (const end = Date.now() + BOUND_MS; Date.now() < end; await pause(80)) if (await value<boolean>(expression).catch(() => false)) return;
+    for (const end = Date.now() + BOUND_MS; Date.now() < end; await pause(LOOK_MS)) if (await value<boolean>(expression).catch(() => false)) return;
     throw new Error(`never: ${expression} (at ${await value<string>(`location.hash + " " + document.querySelector("#root")?.innerText.slice(0, 300).replace(/\\s+/g, " ")`).catch(() => "")})`);
   };
   const show = async (name: keyof typeof SCENES, width: number, as = "dark"): Promise<void> => {
@@ -143,9 +148,11 @@ describe.skipIf(!CHROME)("a chat's header on the dashboard, in a real Chrome", (
     await until(`!!document.querySelector("${phone ? ".chat-head" : ".chats-view-head"}")${scene.route ? "" : ` && document.querySelectorAll(".chats-thread .bubble").length > 3`}`);
     if (scene.down) {
       await value(`(window.DOWN = true)`);
+      // Two of the dashboard's own polls that do not reach KOS: one is a blip.
+      for (let polls = 0; polls < 2; polls++) await pass(5_000);
       await until(`!!document.querySelector(".host-banner--away")`);
     }
-    await pause(600);
+    await pass(600);
   };
   const shoot = async (name: string): Promise<void> => {
     if (!SHOTS) return;
@@ -158,7 +165,7 @@ describe.skipIf(!CHROME)("a chat's header on the dashboard, in a real Chrome", (
     await raw("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [at] });
     await pause(ms);
     await raw("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-    await pause(600);
+    await pass(600);
   };
 
   beforeAll(async () => {
@@ -180,6 +187,7 @@ describe.skipIf(!CHROME)("a chat's header on the dashboard, in a real Chrome", (
     const { targetId } = (await raw("Target.createTarget", { url: "about:blank" })) as { targetId: string };
     session = ((await raw("Target.attachToTarget", { targetId, flatten: true })) as { sessionId: string }).sessionId;
     await raw("Page.enable");
+    await raw("Page.addScriptToEvaluateOnNewDocument", { source: pageTime() });
     await raw("Emulation.setFocusEmulationEnabled", { enabled: true });
   }, 90_000);
 
@@ -253,7 +261,7 @@ describe.skipIf(!CHROME)("a chat's header on the dashboard, in a real Chrome", (
   it("says KOS cannot be reached wherever it is so: the sidebar folded to its rail, and typing on a phone on its side", async () => {
     await show("away", 1280);
     await value(`(document.documentElement.dataset.sidebar = "rail", true)`);
-    await pause(400);
+    await pass(400);
     // In the bar, beside the name and never over it; the pill is heard alone.
     expect(await value(`(() => { const r = (s) => document.querySelector(s).getBoundingClientRect(); return [document.querySelector(".chats-view-head .status-chip").textContent, r(".chats-view-head h1").right <= r(".chats-view-head .status-chip").left, r(".host-banner--away").width]; })()`)).toEqual(["Can't reach KOS", true, 1]);
     await shoot("dash-1280-rail-dark");
@@ -262,7 +270,7 @@ describe.skipIf(!CHROME)("a chat's header on the dashboard, in a real Chrome", (
       await show(name, 380);
       await raw("Emulation.setDeviceMetricsOverride", { width: 720, height: 360, deviceScaleFactor: 2, mobile: true, screenOrientation: { type: "landscapePrimary", angle: 90 } });
       await value(`(document.querySelector(".chats-composer textarea").focus(), true)`);
-      await pause(300);
+      await pass(300);
       expect(await value(`document.querySelector(".chat-head").getBoundingClientRect().height > 0`), name).toBe(drawn);
     }
   }, 60_000);
@@ -283,12 +291,12 @@ describe.skipIf(!CHROME)("a chat's header on the dashboard, in a real Chrome", (
     await show("both", 1280);
     await value(`(document.querySelector(".chats-view-head button.status-chip--warn").click(), true)`);
     await until(`document.querySelector(".details-card")?.innerText.includes("Trust this chat again")`);
-    await pause(400);
+    await pass(400);
     await shoot("dash-1280-trust-dark");
     await show("rest", 1280);
     await value(`(document.querySelector(".page-bar-more").click(), true)`);
     await until(`!!document.querySelector(".kos-menu-facts")`);
-    await pause(400);
+    await pass(400);
     await shoot("dash-1280-menu-dark");
   }, 120_000);
 });
