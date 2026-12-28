@@ -2,10 +2,10 @@ import { accessSync, constants, existsSync, realpathSync, statSync } from "node:
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 import { regexOf, secretsBesides } from "../connections/jail.js";
-import { RESERVED } from "../kernel/files.js";
+import { isReservedName, RESERVED } from "../kernel/files.js";
 import { MODULES_DIR } from "../modules/workspace.js";
 import { findProgram } from "../sandbox/env.js";
-import { jailedProgram, kosSecretFiles, shutHomes, type JailedCommand, type JailOptions } from "../sandbox/jail.js";
+import { isContained, jailedProgram, kosSecretFiles, shutHomes, type JailedCommand, type JailOptions } from "../sandbox/jail.js";
 import { realOf } from "../secrets/vault.js";
 import { SKILLS_DIR } from "../skills/manifest.js";
 import type { McpServerConfig } from "./mcp.js";
@@ -36,17 +36,21 @@ const CODE = /\.(?:[cm]?[jt]sx?|pyz?|rb|php|pl|sh|jar|wasm)$/i;
 /** What a program's own folder holds at its top. */
 const PACKAGE_TOP = ["package.json", "pyproject.toml", "setup.py", "requirements.txt", ".venv", ".git", "Cargo.toml", "go.mod"];
 
-/** Whether a path is a whole home, or holds one, or holds what KOS keeps from every program, or is in that. */
+/** Claude's own folder and file, with its sign-in: what KOS thinks with. */
+const claudes = (): string[] => [...shutHomes().flatMap((home) => [join(home, ".claude"), join(home, ".claude.json")]), ...(process.env.CLAUDE_CONFIG_DIR ? [process.env.CLAUDE_CONFIG_DIR] : [])].map(realOf);
+
+/** Whether a path is a whole home, or holds one, or holds what KOS keeps from every program or Claude's sign-in, or is in that. */
 function tooWide(path: string): boolean {
   const real = realOf(path);
-  return shutHomes().some((home) => under(resolve(home), real) || under(realOf(home), real)) || kosSecretFiles().some((secret) => under(secret, real) || under(real, secret));
+  return shutHomes().some((home) => under(resolve(home), real) || under(realOf(home), real)) || [...kosSecretFiles(), ...claudes()].some((secret) => under(secret, real) || under(real, secret));
 }
 
-/** The folder a program's code is in: the nearest above that looks like a package's top, else the file's own. */
+/** The folder a program's code is in: what holds the packages it is among, or the nearest above that looks like a package's top; with neither, that file alone. */
 function packageOf(file: string): string {
-  const own = dirname(file);
-  for (let at = own; !tooWide(at) && at !== dirname(at); at = dirname(at)) if (PACKAGE_TOP.some((name) => existsSync(join(at, name)))) return at;
-  return tooWide(own) ? file : own;
+  const among = file.split(`${sep}node_modules${sep}`);
+  if (among.length > 1 && !tooWide(among[0]!)) return join(among[0]!, "node_modules");
+  for (let at = dirname(file); !tooWide(at) && at !== dirname(at); at = dirname(at)) if (PACKAGE_TOP.some((name) => existsSync(join(at, name)))) return at;
+  return file;
 }
 
 function runs(file: string): boolean {
@@ -59,12 +63,12 @@ function runs(file: string): boolean {
   }
 }
 
-/** A program's folder, with what is beside it there (uv by uvx, node by npx), and its libraries. */
+/** A program in a `bin`, with what is beside it there (uv by uvx, node by npx), and its libraries. */
 const besideProgram = (program: string): string[] =>
   [...new Set([program, realpathSync(program)])].flatMap((path) => {
     const bin = dirname(path);
-    const more = basename(bin) === "bin" ? [join(bin, "..", "lib"), join(bin, "..", "pyvenv.cfg")] : [];
-    return [bin, ...more].filter((place) => existsSync(place) && !tooWide(place));
+    const more = basename(bin) === "bin" ? [bin, join(bin, "..", "lib"), join(bin, "..", "pyvenv.cfg")] : [];
+    return [path, ...more].filter((place) => existsSync(place) && !tooWide(place));
   });
 
 /** What its entry names outside the workspace: folders and files of its data, to write too, and its code, to read. */
@@ -74,7 +78,7 @@ function namedIn(server: McpServerConfig, workspaceRoot: string): { reads: strin
   const writes: string[] = [];
   for (const word of words) {
     if (!isAbsolute(word) || !existsSync(word) || under(resolve(word), workspaceRoot)) continue;
-    if (tooWide(word)) throw new Error(`its entry names ${word}, which holds your home or KOS's keys. Name a folder in it, or let it run outside the sandbox`);
+    if (tooWide(word)) throw new Error(`its entry names ${word}, which holds your home, KOS's keys or Claude's sign-in. Name a folder in it, or let it run outside the sandbox`);
     if (statSync(word).isDirectory()) writes.push(word);
     else if (runs(word)) reads.push(...besideProgram(word), packageOf(word));
     else writes.push(word);
@@ -105,4 +109,28 @@ export function walledServer(server: McpServerConfig, places: ServerPlaces, opti
     landlock: true,
     ...options.jail,
   });
+}
+
+/**
+ * What would open a path a server says it was refused: a restart, for what
+ * was made at the workspace's top after it started (Landlock goes by what
+ * was there), or the owner, for one of theirs the wall shuts. Nothing where
+ * the wall is not what refused it, or it is not to be opened.
+ */
+export function opens(path: string, server: McpServerConfig, places: ServerPlaces, options: { workspaceRoot: string; jail?: ServerJail }): "restart" | "owner" | undefined {
+  if (!isAbsolute(path) || !existsSync(path) || tooWide(path)) return undefined;
+  const [real, root] = [realOf(path), realOf(options.workspaceRoot)];
+  if (under(real, root)) {
+    const top = relative(root, real).split(sep)[0]!;
+    const kept = top === "" || top.startsWith(".") || isReservedName(top) || [SKILLS_DIR, MODULES_DIR, "node_modules"].includes(top);
+    return !kept && (options.jail?.contained ?? isContained()) ? "restart" : undefined;
+  }
+  if ([places.folder, places.home, places.tmp, ...namedIn(server, options.workspaceRoot).writes].some((own) => under(real, realOf(own)))) return undefined;
+  try {
+    accessSync(real, constants.R_OK | constants.W_OK);
+    return "owner";
+  } catch {
+    // Not KOS's to open either.
+    return undefined;
+  }
 }

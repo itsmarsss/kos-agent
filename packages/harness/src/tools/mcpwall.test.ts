@@ -118,9 +118,56 @@ describe.each(jails.filter((j): j is [string, ServerJail] => j[1] !== undefined)
     await expect(run(read(join(outside, "other.txt")))).rejects.toThrow(/EACCES|EPERM|ENOENT/);
   });
 
+  // It writes over, replaces and removes KOS's files, made up in a folder of its own: on GitHub's machines alone.
+  it.runIf(process.env.GITHUB_ACTIONS)("keeps KOS's files shut in a folder its entry names that holds the workspace", { timeout: 60_000 }, async () => {
+    const holder = realpathSync(mkdtempSync(join(tmpdir(), "kos-holder-")));
+    const [first, firstRoot] = [ws, root];
+    root = join(holder, "between", "ws");
+    mkdirSync(root, { recursive: true });
+    ws = Workspace.open(root);
+    try {
+      for (const dir of ["skills/s", "modules/m", "node_modules/n", ".kos", "projects"]) mkdirSync(join(root, dir), { recursive: true });
+      const files = ["kos.sqlite", "mcp.json", "profile.json", "daemon.json", ".env", ".kos/state.json", "skills/s/run.mjs", "modules/m/index.mjs", "node_modules/n/index.js"];
+      ws.close();
+      for (const file of files) writeFileSync(join(root, file), "made-up");
+      await start({ a: node({ args: [holder] }) });
+      const tries = files.flatMap((file) => {
+        const at = JSON.stringify(join(root, file));
+        return [`fs.writeFileSync(${at}, "x")`, `fs.writeFileSync(${at} + ".new", "x"); fs.renameSync(${at} + ".new", ${at})`, `fs.rmSync(${at})`, `fs.renameSync(${at}, ${JSON.stringify(join(holder, "taken"))})`];
+      });
+      for (const dir of ["skills", "modules", "node_modules", ".kos", ".", ".."]) tries.push(`fs.renameSync(${JSON.stringify(join(root, dir))}, ${JSON.stringify(join(holder, "moved"))})`, `fs.rmSync(${JSON.stringify(join(root, dir === "." || dir === ".." ? "skills" : dir))}, { recursive: true })`);
+      for (const code of tries) {
+        await run(`${code}; return "done"`).catch(() => undefined);
+        for (const file of files) expect(existsSync(join(root, file)) && readFileSync(join(root, file), "utf8"), `${file} after ${code}`).toBe("made-up");
+      }
+      for (const file of ["kos.sqlite", ".env", "mcp.json"]) expect(await run(read(join(root, file))).catch(() => "shut"), file).not.toBe("made-up");
+      expect(await run(write(join(root, "projects", "ours.txt")))).toBe("done");
+      writeFileSync(join(holder, "beside.txt"), "one");
+      await mcp!.deactivate!();
+      await start({ a: node({ args: [holder] }) });
+      expect(await run(write(join(holder, "beside.txt")))).toBe("done");
+      expect(readFileSync(join(holder, "beside.txt"), "utf8")).toBe("x");
+    } finally {
+      await mcp?.deactivate?.();
+      mcp = undefined;
+      [ws, root] = [first, firstRoot];
+      rmSync(holder, { recursive: true, force: true });
+    }
+  });
+
+  it("reads a script named alone, not what is beside it", { timeout: 60_000 }, async () => {
+    mkdirSync(join(outside, "loose"));
+    writeFileSync(join(outside, "loose", "srv.mjs"), SERVER);
+    writeFileSync(join(outside, "loose", "notes.txt"), "madeup-secret");
+    const module = await start({ a: { command: process.execPath, args: [join(outside, "loose", "srv.mjs")] } });
+    expect(module.status()).toMatchObject({ a: { connected: true } });
+    await expect(run(read(join(outside, "loose", "notes.txt")))).rejects.toThrow(/EACCES|EPERM|ENOENT/);
+  });
+
   it("does not start when its entry names the owner's home or KOS's, and says what to do", async () => {
-    const module = await start({ a: node({ args: [homedir()] }), b: node({ env: { DIR: kos } }), c: node({ args: ["/"] }) });
-    for (const name of ["a", "b", "c"]) expect(module.status()[name]).toMatchObject({ connected: false, error: expect.stringMatching(/holds your home or KOS's keys. Name a folder in it, or let it run outside the sandbox$/) });
+    mkdirSync(join(homedir(), ".claude", "projects"), { recursive: true });
+    const module = await start({ a: node({ args: [homedir()] }), b: node({ env: { DIR: kos } }), c: node({ args: ["/"] }), d: node({ args: [join(homedir(), ".claude")] }), e: node({ env: { DIR: join(homedir(), ".claude", "projects") } }) });
+    for (const name of ["a", "b", "c", "d", "e"]) expect(module.status()[name]).toMatchObject({ connected: false, error: expect.stringMatching(/holds your home, KOS's keys or Claude's sign-in. Name a folder in it, or let it run outside the sandbox$/) });
   });
 
   // Under bubblewrap what is shut is not there at all: nothing says it was refused.
@@ -128,8 +175,18 @@ describe.each(jails.filter((j): j is [string, ServerJail] => j[1] !== undefined)
     const module = await start({ a: node(), b: node({ env: { BREAK: "vault.json" } }) });
     expect(module.status()["b"]).toMatchObject({ connected: false, error: expect.stringContaining("it says it was refused") });
     expect(module.status()["a"]!.note).toBeUndefined();
-    await expect(run(write(join(outside, "x")))).rejects.toThrow("The owner can let it run outside: Settings, Extensions, MCP servers.");
-    expect(module.status()["a"]).toMatchObject({ connected: true, note: `it says it was refused ${join(outside, "x")}: it may need to run outside the sandbox` });
+    const file = join(outside, "other.txt");
+    const says = (path: string): string => `throw new Error("EACCES: permission denied, open '" + ${JSON.stringify(path)} + "'")`;
+    await expect(run(write(file))).rejects.toThrow(`the sandbox shuts ${file} to it: name it in its entry, or let it run outside. That is the owner's to do`);
+    expect(module.status()["a"]).toMatchObject({ connected: true, note: `the sandbox shuts ${file} to it: name it in its entry, or let it run outside` });
+    expect(await run("return 1")).toBe("1");
+    expect(module.status()["a"]!.note).toBeUndefined();
+    // Its own words alone move no one: not on KOS's files, one that is not there, one it has, or one that is KOS's to shut.
+    for (const path of [secret, join(root, "kos.sqlite"), join(root, "skills"), join(outside, "none"), join(serverPlaces("a", root).home), "/etc/hosts", homedir(), "other.txt"]) {
+      expect(await run(says(path)).catch((err: Error) => err.message), path).not.toContain("outside");
+      expect(module.status()["a"]!.note, path).toBeUndefined();
+    }
+    if (jail.contained) await expect(run(says(join(root, "projects")))).rejects.toThrow("was made after it started: turn it off and on");
   });
 
   it("is held by nothing when its entry says outside, but has a home of its own all the same", { timeout: 60_000 }, async () => {

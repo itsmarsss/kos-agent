@@ -16,7 +16,7 @@ import { readyPlaces, serverEnv, serverPlaces, startFolder } from "./mcpfolder.j
 import type { McpGate } from "./mcpgate.js";
 import { toolHash } from "./mcphash.js";
 import { NoSecret, patientFetch, TooManyRequests, whyNot } from "./mcphttp.js";
-import { walledServer, type ServerJail } from "./mcpwall.js";
+import { opens, walledServer, type ServerJail } from "./mcpwall.js";
 import { callOn, closeLink, comesBack, isGone, listAgain, lostSession, mayBeDone, openLink, sameTool, sessionGone, ToolChanged, waitBefore, WAITS, type Link, type Waits } from "./mcplink.js";
 import { childEnv } from "../sandbox/env.js";
 import { readyJail, WallUnsure } from "../sandbox/jail.js";
@@ -547,12 +547,13 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
       const base = childEnv({ home: options.workspaceRoot }, server.own ? {} : env);
       if (!server.own) return new (server.held ? HeldServer : StdioClientTransport)({ command: server.command, args: server.args ?? [], env: base, cwd, stderr: "ignore" });
       const places = serverPlaces(name, options.workspaceRoot);
-      readyPlaces(places);
+      readyPlaces(places, server);
       // Outside, the system's own temp: a browser's socket has no room for a longer path.
       const temp: Record<string, string> = server.outside ? {} : { TMPDIR: places.tmp, TEMP: places.tmp, TMP: places.tmp };
       const own = serverEnv(name, server, options.workspaceRoot, { ...base, HOME: places.home, USERPROFILE: places.home, ...temp, ...env });
       if (server.outside) return new StdioClientTransport({ command: server.command, args: server.args ?? [], env: own, cwd, stderr: "ignore" });
       const run = walledServer(server, places, { workspaceRoot: options.workspaceRoot, path: own.PATH ?? "", ...(options.jail ? { jail: options.jail } : {}) });
+      refused.delete(name);
       held.set(name, run.bare === undefined ? undefined : `only the container holds it: ${run.bare}`);
       return new (run.walled ? HeldServer : StdioClientTransport)({ command: run.file, args: run.args, env: own, cwd, stderr: "ignore" }, run.release);
     }
@@ -579,11 +580,13 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
   const leaving = new Map<string, Promise<void>>();
   /** What its last start set aside, of each server. */
   const notes = new Map<string, string | undefined>();
-  /** What the sandbox has to say of each: that there is none, or what it was refused. */
+  /** Why the sandbox does not hold one. */
   const held = new Map<string, string | undefined>();
+  /** What the sandbox shut to a tool of each, until a call works. */
+  const refused = new Map<string, string>();
   /** What the config says of each, as it was last read. */
   const told = new Map<string, string | undefined>();
-  const noteOf = (name: string): string => [notes.get(name), held.get(name), told.get(name)].filter(Boolean).join(". ");
+  const noteOf = (name: string): string => [notes.get(name), held.get(name), refused.get(name), told.get(name)].filter(Boolean).join(". ");
   const standing = (): McpStatus => named(Object.fromEntries(Object.entries(status).map(([name, s]) => [name, { ...s, ...(noteOf(name) ? { note: noteOf(name) } : {}) }])));
   let context: ModuleContext | undefined;
   let offVault: (() => void) | undefined;
@@ -718,6 +721,7 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
           });
           const text = readable(name, server, renderContent(result.content) || (result.isError ? `${tool.name} reported an error` : ""));
           if (result.isError) throw new Error(withoutQueries(text) + heldBack(name, slot, text));
+          refused.delete(name);
           const images = imagesIn(result.content);
           return images.length ? { text, images } : text;
         },
@@ -735,12 +739,15 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
   /** What to add to an error of a tool that says the system refused it: the sandbox may have, and its row says so too. */
   function heldBack(name: string, { server }: Slot, text: string): string {
     if (!server.own || server.outside) return "";
-    const refused = new Refusals(options.workspaceRoot);
-    refused.hear(text);
-    const said = refused.said(null);
-    if (!said) return "";
-    held.set(name, `${said}: it may need to run outside the sandbox`);
-    return `\n(${name} runs in KOS's sandbox, which may be what refused it. The owner can let it run outside: Settings, Extensions, MCP servers.)`;
+    const heard = new Refusals(options.workspaceRoot);
+    heard.hear(text);
+    // Its own words are no word on the sandbox: only a path KOS finds shut to it is told of.
+    const found = heard.paths().map((path) => ({ path, does: opens(path, server, serverPlaces(name, options.workspaceRoot), { workspaceRoot: options.workspaceRoot, ...(options.jail ? { jail: options.jail } : {}) }) })).find((p) => p.does);
+    if (!found) return "";
+    const path = options.secrets.scrub(found.path).slice(0, 200);
+    const does = found.does === "restart" ? `${path} was made after it started: turn it off and on to have it` : `the sandbox shuts ${path} to it: name it in its entry, or let it run outside`;
+    refused.set(name, does);
+    return `\n(${name}: ${does}. That is the owner's to do, in Settings, Extensions, MCP servers.)`;
   }
 
   /**

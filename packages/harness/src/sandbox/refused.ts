@@ -11,6 +11,8 @@ const DENIED = /permission denied|EACCES|EPERM|operation not permitted/i;
 const NOT_RUN_CODE = 126;
 const NOT_RUN = /^(?:KOS: (?=not run, )|kos jail: )(.*)$/;
 const KEPT = 8_000;
+/** Most of its words told of. */
+const LONGEST = 300;
 
 /** The path a line of refusal names: quoted after the words, as Node and Python do, or bare before them, as a shell does. */
 function pathIn(line: string): string | undefined {
@@ -28,6 +30,11 @@ export class Refusals {
     this.text = (this.text + chunk.toString()).slice(-KEPT);
   }
 
+  /** The paths its lines of refusal name, as it wrote them. */
+  paths(): string[] {
+    return [...new Set(this.text.split("\n").filter((line) => DENIED.test(line)).flatMap((line) => pathIn(line) ?? []))];
+  }
+
   /** What it says it was refused, for the owner, given what it ended with; nothing when it named no refusal. */
   said(code: number | null): string | undefined {
     const lines = this.text.split("\n");
@@ -35,7 +42,7 @@ export class Refusals {
     if (failed) return failed;
     const denied = lines.filter((line) => DENIED.test(line));
     if (!denied.length) return undefined;
-    const paths = [...new Set(denied.flatMap((line) => pathIn(line) ?? []).map((path) => resolve(this.cwd, path)))].slice(0, 3);
-    return `it says it was refused ${paths.join(", ") || "something it does not name"}`;
+    const paths = [...new Set(this.paths().map((path) => resolve(this.cwd, path)))].slice(0, 3);
+    return `it says it was refused ${paths.join(", ").slice(0, LONGEST) || "something it does not name"}`;
   }
 }
