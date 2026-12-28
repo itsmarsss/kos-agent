@@ -10,8 +10,9 @@ import { useVaultGate } from "./VaultGate.js";
 /** What each tool, or all of them, is set to. */
 const FLOORS = [["off", "Off"], ["risky", "Asks"], ["safe", "Safe"]] as const;
 
-/** One the server does not list now cannot be Safe: nobody has seen what it is. */
-const UNLISTED = FLOORS.filter(([floor]) => floor !== "safe");
+/** One the server does not list now cannot be Safe, as nobody has seen what it is; nor one with a `*` in its name, which would say it of all that matches. */
+const NOT_SAFE = FLOORS.filter(([floor]) => floor !== "safe");
+const canBeSafe = (t: { name: string; unlisted: boolean }): boolean => !t.unlisted && !t.name.includes("*");
 
 const FORM_ID = "mcp-server-form";
 
@@ -89,7 +90,7 @@ function ServerForm({ server, onBusy, onDone }: { server: McpServerInfo; onBusy:
   /** Every tool at once. One that is off stays off, unless they all are. */
   const chooseAll = (floor: ToolFloor): void => {
     if (floor !== "safe") setAllAsk(true);
-    choose(Object.fromEntries(tools.map((t) => [t.name, t.floor === "off" && !allOff ? "off" : t.unlisted && floor === "safe" ? "risky" : floor])));
+    choose(Object.fromEntries(tools.map((t) => [t.name, t.floor === "off" && !allOff ? "off" : floor === "safe" && !canBeSafe(t) ? "risky" : floor])));
   };
 
   // The token is in no state: the form says when it is typed over.
@@ -141,8 +142,15 @@ function ServerForm({ server, onBusy, onDone }: { server: McpServerInfo; onBusy:
               count={tools.length}
               action={<Chips small label="All" options={FLOORS} selected={all} onChoose={chooseAll} />}
             />
-            {server.full && <SwitchLine label="Too many tools to keep track of. Start over from these" on={over} disabled={false} onChange={setOver} />}
             <ul className="mcp-tools">
+              {server.full && (
+                <li className="mcp-full">
+                  <span role="status">{over ? "Starts over when you save" : "Over 500 tools. New ones ask."}</span>
+                  <button type="button" className="btn btn--sm" onClick={() => setOver((o) => !o)}>
+                    {over ? "Undo" : "Start over"}
+                  </button>
+                </li>
+              )}
               {tools.map((t) => (
                 <li key={t.name}>
                   <span className="mcp-tool-name">
@@ -150,7 +158,7 @@ function ServerForm({ server, onBusy, onDone }: { server: McpServerInfo; onBusy:
                     {t.tag && <Tag>{t.tag}</Tag>}
                     {t.about && <About text={t.about} />}
                   </span>
-                  <Chips small label={t.name} options={t.unlisted ? UNLISTED : FLOORS} selected={t.floor} onChoose={(floor: ToolFloor) => choose({ ...floors, [t.name]: floor })} />
+                  <Chips small label={t.name} options={canBeSafe(t) ? FLOORS : NOT_SAFE} selected={t.floor} onChoose={(floor: ToolFloor) => choose({ ...floors, [t.name]: floor })} />
                 </li>
               ))}
             </ul>
