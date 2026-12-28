@@ -82,12 +82,6 @@ describe.skipIf(!CHROME)("KOS's own Chrome, spoken to over a pipe", { timeout: 6
     expect(args).not.toContain("--remote-debugging-port");
   });
 
-  it("is told apart by no page from the browser it was on a port", async () => {
-    const live = kos();
-    const page = await live.page(await live.tabFor("c1"));
-    expect(await page.evaluate("navigator.webdriver")).toContain("false");
-  });
-
   it("closes with KOS and is started again by the next one, still signed in", async () => {
     const first = kos();
     await visit(first);

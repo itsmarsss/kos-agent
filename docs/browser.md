@@ -23,10 +23,7 @@ no Chrome, KOS asks nothing and says so, and no Chrome is ever adopted:
   the profile's own lock, its command line and its parent being gone.
 - One somebody else runs on the profile is left alone and named.
 
-Chrome sets `navigator.webdriver` in a browser driven by a pipe, which it
-did not when KOS used a port, and sites refuse a sign-in there. KOS starts it
-with `--disable-blink-features=AutomationControlled`, so pages see what they
-saw before.
+A site may refuse a sign-in in KOS's own browser; KOS for Chrome is the way for those.
 
 Each conversation browses in a tab of its own, each tab in a window of its
 own so every page paints at once. A popup belongs to whoever's page opened

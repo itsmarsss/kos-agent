@@ -122,8 +122,6 @@ export function chromeArgs(options: Pick<ChromeOptions, "profileDir"> & ChromeLa
     "--disable-renderer-backgrounding",
     "--disable-backgrounding-occluded-windows",
     "--disable-features=TranslateUI",
-    // Chrome tells pages a browser on a pipe is automated, as it never did of KOS's on a port, and sites refuse a sign-in there.
-    "--disable-blink-features=AutomationControlled",
     // Lets KOS load the extensions over CDP (Extensions.loadUnpacked).
     ...(extensions.length ? ["--enable-unsafe-extension-debugging"] : []),
     ...(options.sealed ? sealedArgs(options.sealed) : []),
