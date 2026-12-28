@@ -1,4 +1,4 @@
-import { ASK, CHAT_COMMANDS, parseChatMode, QUEUED_STORY, type AskView, type ChatMode, startsChat } from "@kos/shared";
+import { ASK, CHAT_COMMANDS, parseChatMode, QUEUED_STORY, readStepLine, STEP_MARK, type AskView, type ChatMode, startsChat, type StoryStep } from "@kos/shared";
 
 import type { HeardMark, Words } from "@kos/kit";
 import { keep, frameOf, picturesOf, type Pictured } from "./frames.js";
@@ -30,6 +30,8 @@ export type Line =
 /** A step of a turn, with the frame id of what it saw when it kept a picture. */
 export interface Step {
   summary: string;
+  /** How it ended when it did not simply run; from a KOS before it, only that it failed. */
+  end?: string;
   failed?: true;
   frame?: number;
   /** How long it ran, ms, when it was timed. */
@@ -119,38 +121,28 @@ const lineKey = (l: { text: string; mid?: string }): Key => l.mid ?? l.text;
 export const wordsOf = (c: Pick<Chat, "texts">, key: Key): string => c.texts[key] ?? key;
 
 export const EMPTY: Chat = { conversation: null, seat: 0, title: "Chrome", lines: [], sending: [], texts: {}, queued: [], own: [], working: false, extras: [], stories: [], asks: [], mode: ASK, pictures: new Map(), live: [], held: false, outside: false };
-export const STEP = "› ";
-/** How a story's step line ends once it finished, or failed (TurnNarrator's marks). */
-export const DONE = " (done)";
-export const FAILED = " (failed)";
 
 /**
  * A story as the panel draws it: its steps, and what KOS says, its paragraphs
  * as they were said. A KOS that sends only the end of a long story starts it
  * with "…": its first line is then a fragment, left out where more follows.
  */
-export function storyParts(story: string): { steps: Step[]; words: string } {
+export function storyParts(story: string): { steps: StoryStep[]; words: string } {
   const all = story.split("\n");
-  const steps: Step[] = [];
+  const steps: StoryStep[] = [];
   const words: string[] = [];
   for (const line of story.startsWith("…") && all.length > 1 ? all.slice(1) : all) {
-    if (!line.startsWith(STEP)) {
+    if (!line.startsWith(STEP_MARK)) {
       words.push(line);
       continue;
     }
-    steps.push(storyStep(line));
+    steps.push(readStepLine(line));
     // What is said after a step is another paragraph than what was said before it.
     words.push("");
   }
   return { steps, words: words.join("\n").trim() };
 }
 
-/** A story's step line as a step: its words, and whether it failed. */
-export function storyStep(line: string): Step {
-  const summary = line.slice(STEP.length);
-  if (summary.endsWith(FAILED)) return { summary: summary.slice(0, -FAILED.length), failed: true };
-  return { summary: summary.endsWith(DONE) ? summary.slice(0, -DONE.length) : summary };
-}
 const yours = (lines: Line[]): number => lines.filter((l) => l.role === "you").length;
 
 /** The commands the panel can run, as its / menu offers them: the dashboard's own left out. */
@@ -228,7 +220,9 @@ function noted(c: Chat, message: Record<string, unknown>): Chat {
 /** The chat's state as a status says it: what it waits on, whether the owner holds it, and whether it read outside text. A status without them clears them. */
 function stated(c: Chat, message: Record<string, unknown>): Chat {
   const waiting = message["waiting"] === "consent" || message["waiting"] === "approval" ? message["waiting"] : undefined;
-  return { ...c, waiting, held: message["held"] === true, outside: message["outside"] === true };
+  // Decided: what said it waited is over with it.
+  const extras = c.waiting !== undefined && waiting === undefined && c.extras.some((x) => x.waiting) ? c.extras.filter((x) => !x.waiting) : c.extras;
+  return { ...c, extras, waiting, held: message["held"] === true, outside: message["outside"] === true };
 }
 
 /**
@@ -466,7 +460,7 @@ function answerIn(lines: Line[], said: string): boolean {
   return at >= 0 && lines.slice(at + 1).some((l) => l.role === "kos");
 }
 
-const stepsIn = (story: string): number => story.split("\n").filter((l) => l.startsWith(STEP)).length;
+const stepsIn = (story: string): number => story.split("\n").filter((l) => l.startsWith(STEP_MARK)).length;
 
 /** How many steps the exchange after the owner's n-th words shows, once KOS has answered it; -1 before. */
 function answeredWith(lines: Line[], n: number): number {

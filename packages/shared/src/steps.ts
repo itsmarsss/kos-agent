@@ -147,9 +147,17 @@ export function stepWords(what: string): string {
   return last >= 0 && (UNDONE.test(tail) || STEP_LINE_TIME.exec(tail)?.[0]) ? stepWords(`${what.slice(0, last)}, ${what.slice(last + 3)}`) : what;
 }
 
+/** A step line's time ("1m 04s"), back in ms. */
+function durationMs(words: string): number {
+  const unit = { h: 3_600_000, m: 60_000, s: 1_000 };
+  return [...words.matchAll(/([\d.]+)([hms])/g)].reduce((ms, [, n, u]) => ms + Number(n) * unit[u as keyof typeof unit], 0);
+}
+
 export interface StoryStep extends StepSaid {
   /** How long it took, or has run so far, when the line says. */
   time?: string;
+  /** At work, how long it had run when the line was told, ms: an app counts on from there. */
+  soFar?: number;
 }
 
 /** A story's step line, read. One with no closing mark is at work, or waits on the owner. */
@@ -170,6 +178,6 @@ export function readStepLine(line: string): StoryStep {
     ...(over ? {} : { running: true }),
     ...(held ? { held } : {}),
     // At work it is counted in whole seconds.
-    ...(time ? { time: over ? time : time.replace(/\.\d+s$/, "s") } : {}),
+    ...(time ? (over ? { time } : { time: time.replace(/\.\d+s$/, "s"), soFar: durationMs(time) }) : {}),
   };
 }

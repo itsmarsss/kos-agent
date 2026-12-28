@@ -24,7 +24,9 @@ export type ProgressEvent =
       input?: Record<string, unknown>;
       yours?: true;
       at?: number;
+      toolUseId?: string;
     }
+  | { kind: "tool-held"; conversationId: string; tool: string; held: boolean; toolUseId?: string }
   | {
       kind: "tool-end";
       conversationId: string;
@@ -33,6 +35,7 @@ export type ProgressEvent =
       result?: string;
       ms?: number;
       waitedMs?: number;
+      toolUseId?: string;
     }
   | { kind: "delta"; conversationId: string; of: "reasoning" | "text"; text: string }
   | { kind: "note"; conversationId: string; text: string }
@@ -71,6 +74,10 @@ export type LiveStep =
       /** How long it ran, and waited on the owner, once it has ended and the host timed it. */
       ms?: number;
       waitedMs?: number;
+      /** The call's own id, where the engine gave one. */
+      id?: string;
+      /** It waits on the owner's yes. */
+      held?: true;
     }
   /**
    * What the owner said while the turn ran, where the turn took it in: after
@@ -128,6 +135,13 @@ export interface Live {
 
 export type ProgressMap = Record<string, Live | undefined>;
 
+/** Where the unfinished call an event is about stands: by its id, else the latest of its tool; -1 when none is. */
+function runningCall(steps: readonly LiveStep[], { tool, toolUseId }: { tool: string; toolUseId?: string }): number {
+  const at = (is: (s: Extract<LiveStep, { kind: "tool" }>) => boolean): number => steps.reduce((found, s, i) => (s.kind === "tool" && !s.done && is(s) ? i : found), -1);
+  const own = toolUseId === undefined ? -1 : at((s) => s.id === toolUseId);
+  return own >= 0 ? own : at((s) => s.tool === tool && (toolUseId === undefined || s.id === undefined));
+}
+
 function reduce(live: Live, event: ProgressEvent): Live {
   const steps = [...live.steps];
   switch (event.kind) {
@@ -145,26 +159,28 @@ function reduce(live: Live, event: ProgressEvent): Live {
         ...(event.input ? { input: event.input } : {}),
         ...(event.yours ? { yours: true as const } : {}),
         startedAt: event.at ?? Date.now(),
+        ...(event.toolUseId !== undefined ? { id: event.toolUseId } : {}),
       });
       return { ...live, steps, text: "" };
     }
 
+    case "tool-held":
     case "tool-end": {
-      // The most recent unfinished call of that name is the one that ended.
-      for (let i = steps.length - 1; i >= 0; i--) {
-        const step = steps[i];
-        if (step?.kind === "tool" && step.tool === event.tool && !step.done) {
-          steps[i] = {
-            ...step,
-            done: true,
-            isError: event.isError,
-            ...(event.result !== undefined ? { result: event.result } : {}),
-            ...(event.ms !== undefined ? { ms: event.ms } : {}),
-            ...(event.waitedMs !== undefined ? { waitedMs: event.waitedMs } : {}),
-          };
-          break;
-        }
-      }
+      const i = runningCall(steps, event);
+      const step = steps[i];
+      if (step?.kind !== "tool") return live;
+      const { held: _held, ...rest } = step;
+      steps[i] =
+        event.kind === "tool-held"
+          ? { ...rest, ...(event.held ? { held: true as const } : {}) }
+          : {
+              ...rest,
+              done: true,
+              isError: event.isError,
+              ...(event.result !== undefined ? { result: event.result } : {}),
+              ...(event.ms !== undefined ? { ms: event.ms } : {}),
+              ...(event.waitedMs !== undefined ? { waitedMs: event.waitedMs } : {}),
+            };
       return { ...live, steps };
     }
 

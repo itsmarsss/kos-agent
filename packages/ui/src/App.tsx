@@ -472,7 +472,7 @@ export function App(): React.ReactElement {
     go({ name: "page", id });
   };
 
-  const decide = async (id: number, approved: boolean, remember = false, code?: string, keyed = false): Promise<void> => {
+  const decide = async (id: number, approved: boolean, remember = false, code?: string, keyed = false, inItsChat = false): Promise<void> => {
     // Tracked per id rather than as one busy flag, so a second approval
     // pending elsewhere is not disabled by this one, and every copy of the
     // buttons for this action agrees about what is happening.
@@ -502,6 +502,11 @@ export function App(): React.ReactElement {
       // The decision stood, and the chat that asked could not carry on from it: said in the warn tone, apart.
       if (res.resumed === false) {
         toast.warning(`${approved ? "Approved" : "Denied"}: ${what}`, { description: `The chat could not carry on: ${res.resumeError ?? "it stopped"}` });
+        await refresh();
+        return;
+      }
+      // Decided beside the steps it joins: the thread says how it went. What it kept nothing of is said still.
+      if (inItsChat && remember === kept) {
         await refresh();
         return;
       }
@@ -727,9 +732,10 @@ export function App(): React.ReactElement {
     [approvals],
   );
 
+  /** From the chat that asks, on its own card. */
   const decideByPendingId = (pendingId: string, approved: boolean, remember = false, code?: string): void => {
     const id = Number(pendingId);
-    if (Number.isInteger(id)) void decide(id, approved, remember, code);
+    if (Number.isInteger(id)) void decide(id, approved, remember, code, false, true);
   };
 
   // A drawer belongs to the page it was opened over: leaving the page shuts it.

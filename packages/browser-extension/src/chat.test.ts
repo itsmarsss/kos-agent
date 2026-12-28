@@ -1,7 +1,7 @@
 import { QUEUED_STORY } from "@kos/shared";
 import { describe, expect, it, vi } from "vitest";
 
-import { asked, EMPTY, withoutIds, givenBack, givenBackAsk, isCommand, liftsStop, sent, shown, statused, storyParts, storyStep, wordsOf } from "./chat.js";
+import { asked, EMPTY, withoutIds, givenBack, givenBackAsk, isCommand, liftsStop, sent, shown, statused, storyParts, wordsOf } from "./chat.js";
 
 /** KOS's acknowledgement of words, as the host sends it: a chat not yet made is null, and it says whether they were a command. */
 const taken = (said: string, conversation: string | null): Record<string, unknown> => ({ chat: conversation, conversation, held: false, said, taken: true, command: isCommand(said) });
@@ -205,10 +205,11 @@ describe("the side panel's chat", () => {
     expect(c).toMatchObject({ working: false, stories: [], live: [] });
   });
 
-  it("reads a story's step as it ended", () => {
-    expect(storyStep("› Open the cart (done)")).toEqual({ summary: "Open the cart" });
-    expect(storyStep("› Pay (failed)")).toEqual({ summary: "Pay", failed: true });
-    expect(storyStep("› Looking again")).toEqual({ summary: "Looking again" });
+  it("lets what said it waited go once the owner has decided", () => {
+    const held = statused({ ...EMPTY, conversation: "c1" }, { chat: "c1", conversation: "c1", held: false, waiting: "approval" });
+    const c = shown(held, { conversation: "c1", title: "Mugs", messages: [you("Buy it")], notice: { text: "Waiting on you: browser.act needs approval.", waiting: true } });
+    expect(c.extras).toHaveLength(1);
+    expect(statused(c, { chat: "c1", conversation: "c1", held: false }).extras).toEqual([]);
   });
 
   it("gives words that name no command back to the box when KOS never takes them", () => {
@@ -435,7 +436,7 @@ describe("a running reply in the side panel", () => {
 
   it("reads as it will once finished: its paragraphs, and what follows a step apart from what came before", () => {
     expect(storyParts("One.\n\nTwo.\n- a\n- b")).toEqual({ steps: [], words: "One.\n\nTwo.\n- a\n- b" });
-    expect(storyParts("Let me look.\n› List x (done)\nThree files.")).toEqual({ steps: [{ summary: "List x" }], words: "Let me look.\n\nThree files." });
+    expect(storyParts("Let me look.\n› List x (done)\nThree files.")).toEqual({ steps: [{ what: "List x" }], words: "Let me look.\n\nThree files." });
     // The end of a long story from a KOS that sends no pieces: a line cut in the middle goes, but not all there is.
     expect(storyParts("…f a line\nNext.").words).toBe("Next.");
     expect(storyParts("…one long paragraph").words).toBe("…one long paragraph");

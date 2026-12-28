@@ -1,12 +1,12 @@
-import { askRisk, briefModel, CHAT_HEAD_WORDS, KOS_SEED, MESSAGE_WORDS, timeMarks, writeRef, workingLine, type AskView, type ChatMode, newMessageId, type HadMessage, CHAT_ASKS, startsChat, type ChatLink, chatAgeSaid } from "@kos/shared";
-import { AskCard, BoxLine, type BoxModel, BrowserRecognizer, browserSpeech, CalendarIcon, ChatHead, ChatHeadButton, ChevronDown, Chips, Collapse, ComposeIcon, COMPOSER_ROWS, Countdown, ease, Elapsed, Face, GivenBack, GlobeIcon, HandIcon, HEARD_MARK_ID, type HeardHow, KEPT_IN, keptInChat, saidOfChat, KosLink, Markdown, MessageBox, MessageTime, MessageWord, PageIcon, Pill, pointerMoved, QuoteLine, type Recognizer, showWaiting, spring, StepPicture, StepsIcon, StepTime, type Stopping, stoppingWords, TimeLine, type Tone, useAutoGrow, useBoxVoice, useDismiss, useHeardBox, useOverlayScroll, useStopping, useTimeReveal, wordsIn, VOICE_WORDS, VoiceNote, type Words, WorkingDots, EmptyChat, When, CHAT_LINE_ID } from "@kos/kit";
+import { askRisk, briefModel, CHAT_HEAD_WORDS, KOS_SEED, MESSAGE_WORDS, readStepEnd, STEP_MARK, stepTime, timeMarks, turnFoot, writeRef, workingLine, type AskView, type ChatMode, newMessageId, type HadMessage, CHAT_ASKS, startsChat, type ChatLink, chatAgeSaid, type StoryStep } from "@kos/shared";
+import { AskCard, BoxLine, type BoxModel, BrowserRecognizer, browserSpeech, CalendarIcon, ChatHead, ChatHeadButton, ChevronDown, Chips, Collapse, ComposeIcon, COMPOSER_ROWS, Countdown, ease, Elapsed, Face, GivenBack, GlobeIcon, HandIcon, HEARD_MARK_ID, type HeardHow, KEPT_IN, keptInChat, saidOfChat, KosLink, Markdown, MessageBox, MessageTime, MessageWord, PageIcon, Pill, pointerMoved, QuoteLine, type Recognizer, showWaiting, spring, StepPicture, Steps, type StepsRow, type Stopping, stoppingWords, TimeLine, type Tone, useAutoGrow, useBoxVoice, useDismiss, useHeardBox, useOverlayScroll, useStopping, useTimeReveal, wordsIn, VOICE_WORDS, VoiceNote, type Words, WorkingDots, EmptyChat, When, CHAT_LINE_ID } from "@kos/kit";
 import { AnimatePresence, LazyMotion, MotionConfig, domMax, m } from "motion/react";
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 
 import { Calendar, keepCalendars, type AtWork } from "./calendar.js";
-import { asked, DONE, EMPTY, FAILED, givenBackAsk, isCommand, isShown, notSent, PANEL_COMMANDS, mineKey, sent, shown, statused, STEP, storyParts, unsentTaken, withoutIds, wordsOf, yourWords, type Approval, type Chat, type Extra, type Line, type Quote, type Step } from "./chat.js";
+import { asked, EMPTY, givenBackAsk, isCommand, isShown, notSent, PANEL_COMMANDS, mineKey, sent, shown, statused, storyParts, unsentTaken, withoutIds, wordsOf, yourWords, type Approval, type Chat, type Extra, type Line, type Quote, type Step } from "./chat.js";
 import { pictureSrc, showable, type Pictured } from "./frames.js";
 import { chatLink, cureOf, linkWords } from "./linkwords.js";
 import { boxOf, boxParts, keepWords, panelKept } from "./panelkept.js";
@@ -1187,9 +1187,21 @@ function Thread({
   // Each placed under the words it is about, where KOS said; otherwise after the exchange it came in.
   const words = yourWords(chat);
   const placed = (x: Extra): number => (x.said !== undefined && words.includes(x.said) ? words.lastIndexOf(x.said) + 1 : x.after);
+  // A turn's steps by their place, not by what tells them: the chip of a running turn is the one it is kept as, so it neither moves nor shuts as the turn ends.
+  let chips = 0;
+  const steps = (rows: StepsRow[], frames: (number | undefined)[], runs = false): void => void items.push(<TurnSteps key={`steps${seen}-${chips++}`} rows={rows} frames={frames} runs={runs} />);
+  // What waits on the owner is on its card, and said once.
+  const carded = chat.asks.length > 0 || chat.consent !== undefined || reads.length > 0;
+  const waits = carded || chat.waiting !== undefined;
   const after = (n: number): void => {
-    chat.stories.forEach((x, i) => (placed(x) === n ? items.push(<Story key={`story${i}-${n}`} text={x.text} from={x.from} frames={chat.live.find((l) => l.said === x.said)?.frames ?? []} />) : undefined));
-    chat.extras.forEach((x, i) => (placed(x) === n ? items.push(<Extra key={`x${i}`} extra={x} />) : undefined));
+    chat.stories.forEach((x, i) => {
+      if (placed(x) !== n) return;
+      const told = storyParts(x.text);
+      if (x.from) items.push(<p key={`from${i}-${n}`} className="from">{x.from}</p>);
+      if (told.steps.length) steps(told.steps.map(storyRow), chat.live.find((l) => l.said === x.said)?.frames ?? [], true);
+      if (told.words) items.push(<Saying key={`story${i}-${n}`} words={told.words} />);
+    });
+    chat.extras.forEach((x, i) => (placed(x) === n && !(x.waiting && waits) ? items.push(<Extra key={`x${i}`} extra={x} />) : undefined));
   };
   // The day where it changes and the time after a pause, over the line they are about.
   const times = chat.lines.map((line) => (line.role === "steps" ? undefined : line.at));
@@ -1200,9 +1212,11 @@ function Thread({
     if (line.role === "you") {
       if (seen > 0 || i > 0) after(seen);
       seen++;
+      chips = 0;
     }
     const mark = marks[i];
     if (mark) items.push(<TimeLine key={`m${i}`} mark={mark} />);
+    if (line.role === "steps") return steps(line.steps.map(keptRow), line.steps.map((s) => s.frame));
     // By its id, it is the bubble that was on its way, in its place: never two while one fades.
     items.push(<LineView key={line.role === "you" && line.mid !== undefined ? `you-${line.mid}` : `l${i}`} line={line} />);
   });
@@ -1210,6 +1224,7 @@ function Thread({
     const text = wordsOf(chat, key);
     after(seen);
     seen++;
+    chips = 0;
     const quoted = quotes.get(quoteKey(chat.conversation, key));
     items.push(<LineView key={chat.texts[key] !== undefined ? `you-${key}` : `s${i}-${text.slice(0, 16)}`} line={{ role: "you", text, ...(quoted ? { quote: quoted } : {}) }} waits={chat.queued.includes(key)} />);
   });
@@ -1233,7 +1248,7 @@ function Thread({
       {held ? (
         <Held say={say} />
       ) : (
-        (chat.working || chat.waiting) && <Working stories={chat.stories} since={chat.taken?.at} waiting={chat.waiting !== undefined || chat.asks.length > 0 || chat.consent !== undefined || reads.length > 0} />
+        (chat.working || chat.waiting) && <Working stories={chat.stories} since={chat.taken?.at} waiting={waits} card={carded} />
       )}
       <AnimatePresence>
         {chat.asks.map((a) => (
@@ -1257,9 +1272,9 @@ const enter = { initial: { opacity: 0, y: 8 }, animate: { opacity: 1, y: 0 }, ex
  * changes: a reply tells its words several times a second, and the lines
  * above it have not moved.
  */
-const LineView = memo(function LineView({ line, waits }: { line: Line; waits?: boolean }): ReactElement {
+const LineView = memo(function LineView({ line, waits }: { line: Exclude<Line, { role: "steps" }>; waits?: boolean }): ReactElement {
   const reveal = useTimeReveal();
-  const at = line.role !== "steps" && line.at ? line.at : undefined;
+  const at = line.at || undefined;
   const timed = reveal.shown ? " is-timed" : "";
   switch (line.role) {
     case "you":
@@ -1301,8 +1316,6 @@ const LineView = memo(function LineView({ line, waits }: { line: Line; waits?: b
           {at && <MessageTime at={at} />}
         </m.p>
       );
-    case "steps":
-      return <Steps steps={line.steps} />;
   }
 });
 
@@ -1326,44 +1339,37 @@ function StepPictures({ frames }: { frames: (number | undefined)[] }): ReactElem
   );
 }
 
-/** The steps a turn took, folded to a count; open to read them. Under them, what they saw. */
-function Steps({ steps, live, frames }: { steps: Step[]; live?: boolean; frames?: number[] }): ReactElement {
+/** A kept step as its row. */
+const keptRow = (s: Step, i: number): StepsRow => ({ key: String(i), what: s.summary, end: readStepEnd(s.end, s.failed), took: stepTime(s.ms) });
+
+/** A step of the running story as its row. Its line says how long it had run when it was told; TurnSteps counts on from there. */
+const storyRow = ({ soFar, time, ...s }: StoryStep, i: number): StepsRow => ({ ...s, key: String(i), ...(s.running ? { since: Date.now() - (soFar ?? 0) } : { took: time }) });
+
+/** A turn's steps, the kit's chip and rows, and what they saw under it. */
+function TurnSteps({ rows, frames, runs }: { rows: StepsRow[]; frames: (number | undefined)[]; runs: boolean }): ReactElement {
   const [open, setOpen] = useState(false);
-  const failed = steps.filter((s) => s.failed).length;
+  // A line is told again only when the turn does something: a step at work counts from when this first saw it.
+  const began = useRef(new Map<string, number>()).current;
+  const counted = rows.map((r) => {
+    if (r.since === undefined) return r;
+    const since = began.get(`${r.key}:${r.what}`) ?? r.since;
+    began.set(`${r.key}:${r.what}`, since);
+    return { ...r, since };
+  });
   return (
-    <m.div className="steps" data-live={live || undefined} layout="position" {...enter}>
-      <button type="button" className="steps-head" aria-expanded={open || !!live} onClick={() => setOpen(!open)}>
-        <StepsIcon size={12} />
-        <span>
-          {live ? `${steps.length > 1 ? `${steps.length}. ` : ""}${steps.at(-1)?.summary ?? "Working"}` : `${steps.length} step${steps.length === 1 ? "" : "s"}`}
-          {failed ? ` · ${failed} failed` : ""}
-        </span>
-        {!live && (
-          <m.span className="chev" animate={{ rotate: open ? 180 : 0 }} transition={spring}>
-            <ChevronDown size={11} title="" />
-          </m.span>
-        )}
-      </button>
-      <Collapse open={open && !live}>
-        <ol className="steps-list">
-          {steps.map((s, i) => (
-            <li key={i} data-failed={s.failed || undefined}>
-              {s.summary}
-              <StepTime running={false} ms={s.ms} />
-            </li>
-          ))}
-        </ol>
-      </Collapse>
-      <StepPictures frames={frames ?? steps.map((s) => s.frame)} />
+    <m.div className="turn-steps" layout="position" {...enter}>
+      <Steps rows={counted} runs={runs} open={open} onOpen={() => setOpen((v) => !v)}>
+        <StepPictures frames={frames} />
+      </Steps>
     </m.div>
   );
 }
 
-/** What KOS is at, from the running story: its latest step while that runs, thinking once it has finished or before any, else working. */
-function workingWhat(stories: Extra[]): string {
-  const last = stories.at(-1)?.text.split("\n").filter((l) => l.trim()).at(-1);
-  if (last === undefined || (last.startsWith(STEP) && last.endsWith(DONE))) return "Thinking";
-  return last.startsWith(STEP) && !last.endsWith(FAILED) ? last.slice(STEP.length) : "Working";
+/** What the running turn is at, from its story: whether a step is at work, or it is saying something after its steps. */
+function atWork(stories: Extra[]): { step: boolean; words: boolean } {
+  const story = stories.at(-1)?.text ?? "";
+  const last = story.split("\n").filter((l) => l.trim()).at(-1);
+  return { step: storyParts(story).steps.some((s) => s.running && !s.held), words: last !== undefined && !last.startsWith(STEP_MARK) };
 }
 
 /** Stop was pressed in this panel and what was running has not ended: the foot says so, with no dots and no clock. */
@@ -1372,24 +1378,26 @@ const Stopped = createContext<Stopping | undefined>(undefined);
 const stopPresses = new Set<() => boolean>();
 
 /**
- * The running turn's foot, the dashboard's: the dots, what it is at, and for how long.
+ * The running turn's foot, the dashboard's: the dots, what it is at in a word, and for how long.
  * Counted from when its words were taken, or from when the foot came if that is later:
  * a take from a turn before this one is not when this one began.
- * Held on the owner, it says so, with no dots and no clock: the wait is theirs.
+ * Held on the owner, it says so, with no dots and no clock: the wait is theirs. With the ask's card in the thread, the card says it.
  * Out of KOS's reach both stand still (`workingLine`).
  */
-function Working({ stories, since, waiting }: { stories: Extra[]; since: number | undefined; waiting: boolean }): ReactElement {
+function Working({ stories, since, waiting, card }: { stories: Extra[]; since: number | undefined; waiting: boolean; card: boolean }): ReactElement | null {
   const [shown] = useState(() => Date.now());
   const stopping = useContext(Stopped);
   const line = workingLine({ link: useContext(KosLink), waiting, stopping: stopping !== undefined });
+  const what = stopping ? stoppingWords(stopping) : turnFoot({ ...atWork(stories), waiting, card });
+  if (what === null) return null;
   return (
     <m.div className="working" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={ease}>
       {line === "words" ? (
-        <span className="working-what">{stopping ? stoppingWords(stopping) : "Waiting on you"}</span>
+        <span className="working-what">{what}</span>
       ) : (
         <>
           <WorkingDots still={line === "still"} />
-          <span className="working-what">{workingWhat(stories)}</span>
+          <span className="working-what">{what}</span>
           <Elapsed since={Math.max(since ?? 0, shown)} still={line === "still"} />
         </>
       )}
@@ -1413,19 +1421,12 @@ function Held({ say }: { say: (m: Record<string, unknown>) => void }): ReactElem
   );
 }
 
-/** The running turn: its steps so far, and what KOS is saying between them, or a blob asked by name, under it. */
-function Story({ text, from, frames }: { text: string; from: string | undefined; frames: number[] }): ReactElement {
-  const { steps, words } = storyParts(text);
+/** What KOS is saying in the running turn, under its steps. */
+function Saying({ words }: { words: string }): ReactElement {
   return (
-    <>
-      {from && <p className="from">{from}</p>}
-      {steps.length > 0 && <Steps steps={steps} live frames={frames} />}
-      {words && (
-        <m.div className="msg msg--kos" layout="position" {...enter}>
-          <Markdown text={words} />
-        </m.div>
-      )}
-    </>
+    <m.div className="msg msg--kos" layout="position" {...enter}>
+      <Markdown text={words} />
+    </m.div>
   );
 }
 
