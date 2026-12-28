@@ -6,7 +6,7 @@ import { CODE } from "./code.js";
 import { readCloud, type Cloud } from "./cloud.js";
 import { ENDED_KEY, HELD_KEY, afterRestart, endedFor, endedWords, helloSession, readEnded, readHeld, type Ended, type HeldSession } from "./held.js";
 import { forgetKeys, keepKeys, keysFor, newKeys, publicKey } from "./keys.js";
-import { Link, type Hello, type LinkState } from "./link.js";
+import { Link, type Hello, type LinkState, type Strange } from "./link.js";
 import { Lines } from "./lines.js";
 import { WAITING_KEY, due, lapsed, queued, readWaiting, stopWith, withCode, type WaitingEvent } from "./waiting.js";
 import { note, recent, saveLog } from "./log.js";
@@ -180,10 +180,10 @@ let grantInUse: string | undefined;
 let stops: Stops = { stoppedAt: {}, saidAt: {} };
 const STOPS_KEY = "stops";
 const saveStops = (): Promise<void> => chrome.storage.session.set({ [STOPS_KEY]: stops });
-/** Since when something that is not KOS has answered at an address, by the address (link.ts); kept across the worker's sleeps. */
-let strange: Record<string, number> = {};
+/** Something that is not KOS answering at an address, by the address (link.ts); kept across the worker's sleeps. */
+let strange: Record<string, Strange> = {};
 const STRANGE_KEY = "strange";
-function strangeAt(url: string, since: number | undefined): void {
+function strangeAt(url: string, since: Strange | undefined): void {
   const { [url]: _was, ...rest } = strange;
   strange = since === undefined ? rest : { ...rest, [url]: since };
   void chrome.storage.session.set({ [STRANGE_KEY]: strange });
@@ -538,7 +538,7 @@ const linkTo = (p: Paired, keys: CryptoKeyPair, onState = (state: LinkState, det
     onFace: (face) => void showFace(p.device, face),
     onTheme: (theme) => void keepTheme(p.device, theme),
     onUpdate: (update) => updated(p.device, update),
-    ...(strange[p.url] === undefined ? {} : { strangeSince: strange[p.url] }),
+    ...(strange[p.url] === undefined ? {} : { strange: strange[p.url] }),
     // Not of an address only tried.
     onStrange: (since) => pairingOf(p.device)?.url === p.url && strangeAt(p.url, since),
     onRemoved: () => {
@@ -1824,51 +1824,59 @@ async function pair(given: Pairing, name: string): Promise<void> {
 const PROVE_WITHIN_MS = 15_000;
 /** The address being tried for each KOS, to stop it by. */
 const trials = new Map<string, AbortController>();
-/** Why a trial ended that its owner cancelled: nothing to say. */
-const CANCELLED = "cancelled";
 
 /**
  * A KOS is at another address now, as the owner typed it in the popup: the
  * same pairing, its key, grants and rules with it, taken once the KOS there
  * proves the host key kept at pairing. Until then the old line stays.
  */
-async function changeAddress(id: string, address: string): Promise<void> {
+async function changeAddress(id: string, address: string, trial: AbortController): Promise<void> {
+  const { signal } = trial;
+  const over = (): void => {
+    if (signal.aborted) throw new Error(String(signal.reason));
+    if (session && owner === id) throw new Error("KOS is using this Chrome. Stop it first.");
+  };
   if (cloud) throw new Error("The cloud browser's address is KOS's to set.");
-  if (session && owner === id) throw new Error("KOS is using this Chrome. Stop it first.");
+  over();
   const next = movedTo(id, address, pairings);
   const from = pairingOf(id)!.url;
-  const keys = await keysFor(id);
-  if (!keys) throw new Error("This Chrome no longer has the key it paired with. Pair again.");
   trials.get(id)?.abort("Another address was tried after it.");
-  const trial = new AbortController();
   trials.set(id, trial);
+  const at = (url: string): void => void (pairings = pairings.map((p) => (p.device === id ? { ...p, url } : p)));
+  /** The line it is tried on. */
+  const on: { link?: Link } = {};
   try {
-    const link = await proved(next, keys, trial.signal);
-    const lost = trial.signal.aborted ? String(trial.signal.reason) : pairingOf(id)?.url !== from ? "That pairing changed meanwhile." : undefined;
-    if (lost) {
-      link.stop();
-      throw new Error(lost);
-    }
-    links.get(id)?.stop();
-    links.set(id, link);
+    const keys = await keysFor(id);
+    if (!keys) throw new Error("This Chrome no longer has the key it paired with. Pair again.");
+    over();
+    await proved(next, keys, signal, (link) => void (on.link = link));
+    over();
+    if (pairingOf(id)?.url !== from) throw new Error("That pairing changed meanwhile.");
+    at(next.url);
+    await savePairings().catch((err: unknown) => {
+      at(from);
+      throw err;
+    });
+    if (pairingOf(id)?.url !== next.url) throw new Error("That pairing changed meanwhile.");
   } catch (err) {
-    // KOS lets one line of a device's go for another, this one too if it got that far.
-    if (trials.get(id) === trial && linkStates.get(id)?.state === "refused" && !held.has(id)) links.get(id)?.start();
-    if (trial.signal.reason === CANCELLED) return;
+    on.link?.stop();
+    // KOS lets one line of a device's go for another, and may say so to the old one only later: one that got as far as KOS puts it back on.
+    if (on.link?.reached && !held.has(id)) links.get(id)?.afresh();
     throw err;
   } finally {
     if (trials.get(id) === trial) trials.delete(id);
   }
-  pairings = pairings.map((p) => (p.device === id ? { ...p, url: next.url } : p));
+  links.get(id)?.stop();
+  links.set(id, on.link!);
   held.delete(id);
   strangeAt(from, undefined);
-  await Promise.all([savePairings(), saveHeld()]);
+  await saveHeld();
   note(`${from} is at ${next.url} now`);
-  lineState(next, "online");
+  lineState(next, on.link!.online ? "online" : "offline");
 }
 
-/** A line to the KOS at `p`, once it has proved itself; else why not, `signal`'s own reason too, the line stopped. */
-function proved(p: Paired, keys: CryptoKeyPair, signal: AbortSignal): Promise<Link> {
+/** Dials the KOS at `p` on a line of its own, told to `made`, until it has proved itself; else why not, `signal`'s own reason too. */
+function proved(p: Paired, keys: CryptoKeyPair, signal: AbortSignal, made: (link: Link) => void): Promise<void> {
   const host = hostOf(p);
   return new Promise((resolve, reject) => {
     let trying = true;
@@ -1876,9 +1884,8 @@ function proved(p: Paired, keys: CryptoKeyPair, signal: AbortSignal): Promise<Li
       if (!trying) return;
       trying = false;
       clearTimeout(late);
-      if (why === undefined) return resolve(link);
-      link.stop();
-      reject(new Error(why));
+      if (why === undefined) resolve();
+      else reject(new Error(why));
     };
     const link = linkTo(p, keys, (state, detail) => {
       if (!trying) return lineState(p, state, detail);
@@ -1889,6 +1896,7 @@ function proved(p: Paired, keys: CryptoKeyPair, signal: AbortSignal): Promise<Li
     });
     const late = setTimeout(() => end(`No answer from ${host}.`), PROVE_WITHIN_MS);
     signal.addEventListener("abort", () => end(String(signal.reason)));
+    made(link);
     link.start();
   });
 }
@@ -2382,8 +2390,26 @@ function ownPage(sender: chrome.runtime.MessageSender | undefined): boolean {
   return sender?.id === chrome.runtime.id && (sender.url ?? "").startsWith(chrome.runtime.getURL(""));
 }
 
+/** An address the owner typed in the popup, tried for as long as its form is there: Cancel, or the popup shut, lets go of the port. */
+function addressFrom(port: chrome.runtime.Port): void {
+  const trial = new AbortController();
+  let there = true;
+  port.onDisconnect.addListener(() => {
+    there = false;
+    trial.abort("Cancelled.");
+  });
+  port.onMessage.addListener((message: Record<string, unknown>) => {
+    void ready
+      .then(() => changeAddress(str(message["id"]), str(message["address"]), trial))
+      .then(() => ({ ok: true, value: popupState() }), (err: unknown) => ({ ok: false, error: err instanceof Error ? err.message : String(err) }))
+      .then((answer) => there && port.postMessage(answer));
+  });
+}
+
 chrome.runtime.onConnect.addListener((port) => {
-  if (port.name !== "panel" || !ownPage(port.sender)) return;
+  if (!ownPage(port.sender)) return;
+  if (port.name === "address") return addressFrom(port);
+  if (port.name !== "panel") return;
   const panel: Panel = { port, window: chrome.windows.WINDOW_ID_NONE };
   panels.add(panel);
   port.onMessage.addListener((message: Record<string, unknown>) => {
@@ -2507,12 +2533,6 @@ chrome.runtime.onMessage.addListener((message: Record<string, unknown>, sender, 
         return popupState();
       case "unpair":
         await unpair(id);
-        return popupState();
-      case "address":
-        await changeAddress(id, str(message["address"]));
-        return popupState();
-      case "keepAddress":
-        trials.get(id)?.abort(CANCELLED);
         return popupState();
       case "disconnect":
         await disconnect(id);

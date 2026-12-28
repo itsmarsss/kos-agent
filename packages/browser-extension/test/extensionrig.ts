@@ -239,6 +239,9 @@ export async function startFrom(dist: string): Promise<void> {
         const ok = key && verify(null, Buffer.from(deviceProof(challenge, id)), key, Buffer.from(String(m["signature"]), "base64"));
         if (!ok) return ws.close(4003, "not a paired device");
         ws.send(JSON.stringify({ t: "welcome", name: "Test Chrome", signature: sign(null, Buffer.from(hostProof(String(m["nonce"]), id)), host.privateKey).toString("base64") }));
+        // The device's line before this one is put out, as the real one does it, and it may hear so only later.
+        const before = lines.get(id);
+        if (before && before !== ws) setTimeout(() => before.close(4009, "replaced"), 200);
         lines.set(id, ws);
         if (id === "dev_test") device = ws;
       } else if (m["t"] === "ping") ws.send(JSON.stringify({ t: "pong" }));

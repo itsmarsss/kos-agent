@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { removeTree } from "@kos/browser/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { READY, base, call, copyOfBuild, device, devtools, hellos, keys, openPage, popup, startFrom, stopExtension, unpaired, until } from "../test/extensionrig.js";
+import { READY, base, call, copyOfBuild, device, devtools, hellos, keys, openPage, popup, startFrom, stopExtension, unpaired, until, workerSession } from "../test/extensionrig.js";
 import type { PopupState } from "./worker.js";
 
 /**
@@ -32,6 +32,17 @@ describe.skipIf(!READY)("the extension's pairing", () => {
 
   const tell = async (message: Record<string, unknown>, page = popup): Promise<{ ok: boolean; error?: string; value: PopupState }> =>
     (await devtools.evaluate(page, `chrome.runtime.sendMessage(${JSON.stringify(message)})`)) as { ok: boolean; error?: string; value: PopupState };
+  /** An address typed on the popup's form, as it sends it; left there as `window.trial`, to be let go of. */
+  const move = async (typed: { id: string; address: string }, page = popup): Promise<{ ok: boolean; error?: string; value: PopupState } | "let go"> =>
+    (await devtools.evaluate(
+      page,
+      `new Promise((resolve) => {
+        const port = chrome.runtime.connect({ name: "address" });
+        window.trial = () => (port.disconnect(), resolve("let go"));
+        port.onMessage.addListener((answer) => (port.disconnect(), resolve(answer)));
+        port.postMessage(${JSON.stringify(typed)});
+      })`,
+    )) as { ok: boolean; error?: string; value: PopupState } | "let go";
   const kos = async (page = popup): Promise<PopupState["kos"]> => (await tell({ type: "state" }, page)).value.kos;
   const listening = async (server: Server, port = 0): Promise<string> => {
     servers.push(server);
@@ -80,16 +91,16 @@ describe.skipIf(!READY)("the extension's pairing", () => {
   it("goes to another address with its id and key, once the KOS there has proved itself, and names one where KOS is no more", async () => {
     const key = keys.get("dev_test");
     const elsewhere = await listening(createServer(page));
-    const refused = await tell({ type: "address", id: "dev_test", address: elsewhere });
+    const refused = await move({ id: "dev_test", address: elsewhere });
     expect(refused).toMatchObject({ ok: false, error: `${new URL(elsewhere).host} answers, but KOS is not there.` });
-    expect(await tell({ type: "address", id: "dev_test", address: `kos-device://pair?url=${encodeURIComponent(base)}&code=TEST-TWO` })).toMatchObject({ ok: false });
+    expect(await move({ id: "dev_test", address: `kos-device://pair?url=${encodeURIComponent(base)}&code=TEST-TWO` })).toMatchObject({ ok: false });
     expect(await kos()).toEqual([expect.objectContaining({ id: "dev_test", url: base, link: "online" })]);
 
     // The same KOS by another door, which is shut later and has a page put in its place.
     const { door, shut } = doorTo();
     const moved = await listening(door);
     const before = hellos.length;
-    expect(await tell({ type: "address", id: "dev_test", address: moved })).toMatchObject({ ok: true, value: { kos: [{ id: "dev_test", url: moved, link: "online" }] } });
+    expect(await move({ id: "dev_test", address: moved })).toMatchObject({ ok: true, value: { kos: [{ id: "dev_test", url: moved, link: "online" }] } });
     expect(hellos.slice(before).map((h) => h["device"])).toEqual(["dev_test"]);
     expect(keys.get("dev_test")).toBe(key);
     expect(unpaired.size).toBe(0);
@@ -123,10 +134,10 @@ describe.skipIf(!READY)("the extension's pairing", () => {
   it("keeps a session through its KOS's restart behind a proxy, and is not moved while one runs", async () => {
     const { door, shut } = doorTo();
     const moved = await listening(door);
-    expect(await tell({ type: "address", id: "dev_test", address: moved })).toMatchObject({ ok: true });
+    expect(await move({ id: "dev_test", address: moved })).toMatchObject({ ok: true });
     await tell({ type: "askFirst", id: "dev_test", on: false });
     expect(await call("session.begin", { session: "s1", task: "sort the list", requester: "Test", minutes: 5 })).toMatchObject({ ok: true, result: { granted: true } });
-    expect(await tell({ type: "address", id: "dev_test", address: base })).toMatchObject({ ok: false, error: "KOS is using this Chrome. Stop it first." });
+    expect(await move({ id: "dev_test", address: base })).toMatchObject({ ok: false, error: "KOS is using this Chrome. Stop it first." });
 
     // The proxy answers for a KOS that is down, and lets no script read it.
     await shut();
@@ -146,21 +157,47 @@ describe.skipIf(!READY)("the extension's pairing", () => {
 
   it("stops trying an address the owner cancels, and one they tried another after", async () => {
     const silent = await listening(createRelay(() => undefined));
-    const moving = tell({ type: "address", id: "dev_test", address: silent });
+    const moving = move({ id: "dev_test", address: silent });
     await until(() => false, 300);
     const other = await listening(createServer(page));
-    expect(await tell({ type: "address", id: "dev_test", address: other })).toMatchObject({ ok: false, error: `${new URL(other).host} answers, but KOS is not there.` });
+    expect(await move({ id: "dev_test", address: other })).toMatchObject({ ok: false, error: `${new URL(other).host} answers, but KOS is not there.` });
     expect(await moving).toMatchObject({ ok: false, error: "Another address was tried after it." });
 
     const { door } = doorTo();
     const slow = createRelay((from) => void setTimeout(() => from.on("error", () => from.destroy()).pipe(connect((door.address() as AddressInfo).port, "127.0.0.1").on("error", () => from.destroy())).pipe(from), 2_000));
     await listening(door);
     const at = await listening(slow);
-    const cancelled = tell({ type: "address", id: "dev_test", address: at });
+    const stays = async (): Promise<void> => {
+      await until(() => false, 3_000);
+      expect(await kos()).toEqual([expect.objectContaining({ url: base, link: "online" })]);
+    };
+    // Cancel, once under way and at once, while the key is still being read.
+    for (const after of [300, 0]) {
+      const cancelled = move({ id: "dev_test", address: at });
+      await until(() => false, after);
+      await devtools.evaluate(popup, "window.trial()");
+      expect(await cancelled).toBe("let go");
+      await stays();
+    }
+    // The popup shut.
+    const shut2 = await opened(String(await devtools.evaluate(popup, "chrome.runtime.id")));
+    await devtools.evaluate(shut2, `(() => { const port = chrome.runtime.connect({ name: "address" }); port.postMessage(${JSON.stringify({ id: "dev_test", address: at })}); })()`);
     await until(() => false, 300);
-    await tell({ type: "keepAddress", id: "dev_test" });
-    expect(await cancelled).toMatchObject({ ok: true, value: { kos: [{ url: base, link: "online" }] } });
-    await until(() => false, 3_000);
+    await devtools.send("Page.close", {}, shut2).catch(() => undefined);
+    await stays();
+  }, 60_000);
+
+  it("puts the old line back on when a trial that got as far as KOS is not kept", async () => {
+    const { door } = doorTo();
+    const moved = await listening(door);
+    const worker = await workerSession();
+    await devtools.evaluate(worker, `(() => { const { local } = chrome.storage; const set = local.set.bind(local); self.keeps = () => (local.set = set); local.set = (v) => ("pairings" in v ? Promise.reject(new Error("No room")) : set(v)); })()`);
+    const before = hellos.length;
+    expect(await move({ id: "dev_test", address: moved })).toEqual({ ok: false, error: "No room" });
+    await devtools.evaluate(worker, "void self.keeps()");
+    // KOS tells the old line only now that the trial's was put in its place: the old one is back on by then, and stays.
+    await until(() => hellos.length > before + 1);
+    await until(() => false, 1_500);
     expect(await kos()).toEqual([expect.objectContaining({ url: base, link: "online" })]);
   }, 60_000);
 

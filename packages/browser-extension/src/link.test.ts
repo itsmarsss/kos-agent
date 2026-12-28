@@ -1,7 +1,7 @@
 import { KOS_SEED, drawingOf, lookOf, type FaceDrawing, type ThemeMode } from "@kos/shared";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { Link, type Hello } from "./link.js";
+import { Link, type Hello, type Strange } from "./link.js";
 import { PROTOCOL } from "./protocol.js";
 
 /** Verifying KOS's welcome waits on a promise the test settles, as WebCrypto may take its time. */
@@ -148,7 +148,7 @@ describe("a KOS's line, read in order", () => {
   });
 
   /** A link where a page nobody may read answers while `up`, its states and the times it was told of kept; `tried` is the next try, failed. */
-  function elsewhere(strangeSince?: number): { link: Link; states: string[]; since: (number | undefined)[]; at: { up: boolean }; tried: () => Promise<void> } {
+  function elsewhere(strange?: Strange): { link: Link; states: string[]; told: (Strange | undefined)[]; at: { up: boolean }; tried: () => Promise<void> } {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.stubGlobal("WebSocket", FakeSocket);
     const at = { up: true };
@@ -157,27 +157,27 @@ describe("a KOS's line, read in order", () => {
       return Response.error();
     });
     const states: string[] = [];
-    const since: (number | undefined)[] = [];
-    const link = new Link({ url: "https://kos.example", device: "dev_a", onUpdate: () => undefined, hostKey: "k", keys: {} as CryptoKeyPair, hello: () => ({}) as Hello, onCall: async () => ({}), onState: (s) => void states.push(s), onFace: () => undefined, onTheme: () => undefined, onStrange: (t) => void since.push(t), ...(strangeSince === undefined ? {} : { strangeSince }) });
+    const told: (Strange | undefined)[] = [];
+    const link = new Link({ url: "https://kos.example", device: "dev_a", onUpdate: () => undefined, hostKey: "k", keys: {} as CryptoKeyPair, hello: () => ({}) as Hello, onCall: async () => ({}), onState: (s) => void states.push(s), onFace: () => undefined, onTheme: () => undefined, onStrange: (t) => void told.push(t), ...(strange ? { strange } : {}) });
     const tried = async (): Promise<void> => {
       link.start();
       FakeSocket.made.at(-1)!.onclose!({ code: 1006, reason: "" });
       await new Promise((r) => setTimeout(r, 10));
     };
-    return { link, states, since, at, tried };
+    return { link, states, told, at, tried };
   }
 
-  it("says something else answers where KOS was only once it has for a minute of tries, and until KOS does", async () => {
-    const { link, states, since, at, tried } = elsewhere();
+  it("says something else answers where KOS was only after a minute and several tries of it, and until KOS does", async () => {
+    const { link, states, told, at, tried } = elsewhere();
     try {
-      const from = Date.now();
+      const since = Date.now();
       await tried();
-      vi.setSystemTime(from + 40_000);
-      await tried();
+      vi.setSystemTime(since + 40_000);
+      for (let i = 0; i < 4; i++) await tried();
       // A KOS restarting behind a proxy reads the same for as long as that takes.
-      expect(states).toEqual(["connecting", "offline", "connecting", "offline"]);
-      expect(since).toEqual([from]);
-      vi.setSystemTime(from + 61_000);
+      expect(new Set(states)).toEqual(new Set(["connecting", "offline"]));
+      expect(told.at(-1)).toEqual({ since, tries: 5 });
+      vi.setSystemTime(since + 61_000);
       await tried();
       expect(states.at(-1)).toBe("not-there");
       const said = states.length;
@@ -186,7 +186,7 @@ describe("a KOS's line, read in order", () => {
       at.up = false;
       await tried();
       expect(states.at(-1)).toBe("offline");
-      expect(since).toEqual([from, undefined]);
+      expect(told.at(-1)).toBeUndefined();
       // From the start again.
       at.up = true;
       await tried();
@@ -197,15 +197,16 @@ describe("a KOS's line, read in order", () => {
     }
   });
 
-  it("goes on from what the last link to the address knew, as the worker sleeps between", async () => {
-    const { link, states, since, tried } = elsewhere(Date.now() - 61_000);
-    try {
-      await tried();
-      expect(states).toEqual(["connecting", "offline", "not-there"]);
-      expect(since).toEqual([]);
-    } finally {
-      vi.useRealTimers();
-      link.stop();
+  it("goes on from what the last link to the address knew, and takes no sleep for a minute of tries", async () => {
+    for (const [tries, said] of [[5, "not-there"], [1, "offline"]] as const) {
+      const { link, states, tried } = elsewhere({ since: Date.now() - 8 * 3_600_000, tries });
+      try {
+        await tried();
+        expect(states.at(-1), String(tries)).toBe(said);
+      } finally {
+        vi.useRealTimers();
+        link.stop();
+      }
     }
   });
 
