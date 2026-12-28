@@ -80,6 +80,9 @@ struct Composer: View {
   private var box: some View {
     let shape = RoundedRectangle(cornerRadius: Self.radius, style: .circular)
     return VStack(alignment: .leading, spacing: 0) {
+      EditingLine(chat: chat, reach: RoundFace.reach)
+        .padding(.horizontal, Self.inset)
+        .padding(.top, 10)
       if !tray.files.isEmpty {
         AttachmentStrip(files: tray.files, remove: tray.remove)
           .padding(.horizontal, Self.inset)
@@ -109,6 +112,8 @@ struct Composer: View {
         .hidden()
     }
     .animation(still ? nil : Theme.spring, value: tray.files)
+    .animation(still ? nil : Theme.spring, value: chat.editing)
+    .onChange(of: chat.toBox, type)
     // It rides the keyboard as one, while what is in it moves on its own spring.
     .geometryGroup()
   }
@@ -207,10 +212,13 @@ struct Composer: View {
   /// What goes with the words; and on one line, whose row has no chip in Ask, the one menu.
   private var plus: some View {
     Menu {
-      Button { picking = .photos } label: { Label("Photo Library", systemImage: "photo.on.rectangle") }.disabled(tray.full)
-      Button { picking = .files } label: { Label("Choose File", systemImage: "folder") }.disabled(tray.full)
-      if controls.row.left == [.plus] {
-        Divider()
+      // A message being edited takes no more files.
+      if chat.editing == nil {
+        Button { picking = .photos } label: { Label("Photo Library", systemImage: "photo.on.rectangle") }.disabled(tray.full)
+        Button { picking = .files } label: { Label("Choose File", systemImage: "folder") }.disabled(tray.full)
+        if controls.row.left == [.plus] { Divider() }
+      }
+      if controls.row.left == [.plus] || chat.editing != nil {
         Button { menu = true } label: { Label("Mode and model", systemImage: "slider.horizontal.3") }.disabled(!chat.usable)
       }
     } label: {

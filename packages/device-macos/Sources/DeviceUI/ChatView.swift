@@ -68,6 +68,7 @@ public struct ChatView: View {
     .menuCardHost()
     // A menu had the keyboard; the box has it back, unless the window was opened for another to have it.
     .onChange(of: opened) { _, now in if now == nil, model.keys == .box { typing = true } }
+    .onChange(of: model.toBox) { if model.keys == .box { write() } }
     .onChange(of: model.summons) { if model.keys == .box { write() } else { opened = nil } }
     .background(HostReader(host: host))
     // Up to the window's top edge: its title bar is hidden, and the header is where it is dragged from.
@@ -202,8 +203,10 @@ public struct ChatView: View {
 
   private var composer: some View {
     VStack(alignment: .leading, spacing: 0) {
+      EditingLine(chat: model).padding(.top, 2).padding(.trailing, -2)
       if let menu = commands { CommandMenu(options: menu.options, picked: picked, take: model.take).padding(.top, 4) }
-      if let quote = model.quote {
+      // Not with a message being edited: what is selected now waits for the next words.
+      if model.editing == nil, let quote = model.quote {
         QuoteCard(text: quote.text, from: quote.from, label: "Selected text", lines: 2, remove: model.putQuoteAside).padding(.leading, -4).padding(.top, 4)
       }
       if let said = voiceNote {
@@ -237,7 +240,7 @@ public struct ChatView: View {
             // The hint drawn here, not as the field's own: in the faint grey, on one line, cut at its end, as the dashboard's.
             .overlay(alignment: .topLeading) {
               if model.draft.isEmpty && !voice.hearing {
-                Text(voice.waitingOpen ? openHint : model.quote == nil ? "Message KOS" : "Ask about the selection")
+                Text(voice.waitingOpen ? openHint : model.quote == nil || model.editing != nil ? "Message KOS" : "Ask about the selection")
                   .foregroundStyle(Theme.faint)
                   .lineLimit(1)
                   .truncationMode(.tail)
@@ -283,6 +286,7 @@ public struct ChatView: View {
     }
     .animation(Theme.hover, value: typing)
     .animation(still ? nil : Theme.spring, value: controls.row)
+    .animation(still ? nil : Theme.spring, value: model.editing)
     .onChange(of: controls.row, initial: true) { _, row in came.stand(row) }
     // Both menus stand on the box's top edge.
     .menuCard("Mode and model", isOpen: isOpen(.menu), above: true, width: ComposerMenu.width) {
@@ -299,7 +303,9 @@ public struct ChatView: View {
 
   /// What the plus offers: the clipboard while KOS is there to take it, a command only where one can begin.
   private var additions: [MenuOption<Addition>] {
-    (model.usable ? [.init(.clipboard, "Send clipboard")] : []) + (model.draft.isEmpty ? [.init(.command, "Commands", keys: "/")] : []) + [.init(.mention, "Mention", keys: "@")]
+    // A message being edited is words alone, with the files it had.
+    if model.editing != nil { return [.init(.mention, "Mention", keys: "@")] }
+    return (model.usable ? [.init(.clipboard, "Send clipboard")] : []) + (model.draft.isEmpty ? [.init(.command, "Commands", keys: "/")] : []) + [.init(.mention, "Mention", keys: "@")]
   }
 
   private func add(_ what: Addition) {
@@ -342,11 +348,15 @@ public struct ChatView: View {
   /// Command-Return is Stop's alone: with nothing to stop it does nothing, so pressed as a turn ends it never sends.
   /// No key changes the mode, so Shift+Tab moves the focus back as anywhere. With the / or @ menu open, the arrows
   /// move through it, Tab takes the line picked and Escape closes it; with neither, or a card open over it, the keys
-  /// are not its, but Escape's while the microphone is on, which closes that.
+  /// are not its, but Escape's while the microphone is on, which closes that, or while a message is edited, which puts everything back.
   private func key(_ press: KeyPress) -> KeyPress.Result {
     if press.key == .return { return press.modifiers.contains(.command) ? .handled : .ignored }
     guard let options = commands?.options else {
-      return press.key == .escape && model.endHearing(by: voice) ? .handled : .ignored
+      guard press.key == .escape else { return .ignored }
+      if model.endHearing(by: voice) { return .handled }
+      guard model.editing != nil else { return .ignored }
+      model.stopEditing()
+      return .handled
     }
     switch press.key {
     case .upArrow: picked = (picked + options.count - 1) % options.count
