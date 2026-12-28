@@ -48,12 +48,18 @@ describe.skipIf(!READY)("the calendar in the side panel", () => {
     expect(seen, js).toBe(true);
   };
   const press = (page: string, label: string): Promise<unknown> => devtools.evaluate(page, `void [...document.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") ?? b.innerText.trim()) === ${JSON.stringify(label)}).click()`);
+  /** Pressed with the mouse itself, as the owner does: a press by script reads to Chrome as the keyboard's. */
+  const click = async (page: string, label: string): Promise<void> => {
+    const at = (await devtools.evaluate(page, `(() => { const r = document.querySelector('[aria-label=${JSON.stringify(label)}]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`)) as { x: number; y: number };
+    for (const type of ["mousePressed", "mouseReleased"]) await devtools.send("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount: 1 }, page);
+  };
+  const ringed = (page: string): Promise<unknown> => devtools.evaluate(page, "[document.activeElement.getAttribute('aria-label'), document.activeElement.matches(':focus-visible')]");
   const opened = async (): Promise<string> => {
     const panel = await openPage(String(await devtools.evaluate(popup, "location.href")).replace("popup.html", "panel.html"));
     await until(() => events.some((e) => e.name === "chat.open"));
     await call("chat.show", { conversation: "chrome:owner", title: "Trip plans", messages: [{ role: "you", text: "When is the trail open next week?" }, { role: "kos", text: "Monday to Friday, 8:00 to 16:00." }] });
     await sees(panel, "document.body.innerText.includes('Monday to Friday')");
-    await press(panel, "Calendar");
+    await click(panel, "Calendar");
     await sees(panel, "document.querySelector('.cal-pane')");
     return panel;
   };
@@ -126,7 +132,15 @@ describe.skipIf(!READY)("the calendar in the side panel", () => {
   it("keeps the chat under it out of reach, says when KOS waits there, and gives it back", async () => {
     const panel = await opened();
     await answer(0, { status: 200, body: feed() });
-    expect(await devtools.evaluate(panel, "document.querySelector('.panel-chat').inert && document.activeElement.getAttribute('aria-label')")).toBe("Back to the chat");
+    expect(await devtools.evaluate(panel, "document.querySelector('.panel-chat').inert")).toBe(true);
+    // Opened and shut with the mouse, the focus goes along with no ring drawn; with the keyboard it is ringed.
+    expect(await ringed(panel)).toEqual(["Back to the chat", false]);
+    await until(() => false, 600);
+    await click(panel, "Back to the chat");
+    await sees(panel, "!document.querySelector('.cal-pane')");
+    expect(await ringed(panel)).toEqual(["Calendar", false]);
+    await click(panel, "Calendar");
+    await sees(panel, "document.querySelectorAll('.cal-pane-day').length === 3");
     await call("chat.ask", { chat: "chrome:owner", approval: { id: "a1", tool: "files.write", title: "Write list.md", expiresAt: Date.now() + 600_000 } });
     await sees(panel, "document.querySelector('.cal-pane-waiting')");
     await shoot(panel, "calendar-waiting");
@@ -134,9 +148,11 @@ describe.skipIf(!READY)("the calendar in the side panel", () => {
     await sees(panel, "!document.querySelector('.cal-pane')");
     expect(await devtools.evaluate(panel, "!document.querySelector('.panel-chat').inert && document.activeElement.getAttribute('aria-label')")).toBe("Calendar");
     await shoot(panel, "calendar-way-in");
-    // Opened again, what was read stands while it is read again.
-    await press(panel, "Calendar");
+    // Opened again, by the keyboard, what was read stands while it is read again.
+    const before = asks().length;
+    for (const type of ["rawKeyDown", "char", "keyUp"]) await devtools.send("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, ...(type === "char" ? { text: "\r" } : {}) }, panel);
     await sees(panel, "document.querySelectorAll('.cal-pane-day').length === 3");
-    await until(() => asks().length > 1);
+    expect(await ringed(panel)).toEqual(["Back to the chat", true]);
+    await until(() => asks().length > before);
   }, 40_000);
 });
