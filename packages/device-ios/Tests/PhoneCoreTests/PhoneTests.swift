@@ -43,6 +43,7 @@ struct PhoneTests {
     #expect((kept.address, kept.deviceId, kept.hostKey, kept.deviceKey, kept.pin) == ("https://192.168.1.31:4319", Rig.pairing.deviceId, Rig.pairing.hostKey, Rig.pairing.deviceKey, Rig.pairing.pin))
     #expect(rig.phone.paired == kept)
     #expect(rig.line !== old && old.stopped && !old.unpaired)
+    #expect(rig.line.adopted)
     #expect(rig.phone.chat.online)
     #expect(rig.line.events.contains("chat.open"))
   }
@@ -73,12 +74,24 @@ struct PhoneTests {
     #expect(rig.phone.paired?.address == "https://192.168.1.31:4319")
   }
 
+  /// A decision from a notification hangs the old line up while a new address is tried: shown again, the phone dials.
+  @Test func aLineHeldOffWhileAnAddressIsTriedIsDialledOnceShown() async throws {
+    let rig = Rig(paired: Rig.pairing)
+    rig.phone.start()
+    let old = rig.line
+    rig.lines.proves = .notThere
+    rig.lines.meanwhile = { old.hold(Rig.pairing) }
+    #expect(await rig.phone.changeAddress("https://192.168.1.31:4319") != nil)
+    #expect(rig.line !== old && rig.line.stopped && old.redialled == 1)
+    #expect(rig.phone.paired == Rig.pairing)
+  }
+
   @Test func aTrialLostToTheUnpairingSaysSo() async throws {
     let rig = Rig(paired: Rig.pairing)
     rig.phone.start()
     rig.lines.meanwhile = { rig.phone.unpair() }
     #expect(await rig.phone.changeAddress("https://192.168.1.31:4319") == "Your pairings changed meanwhile. Try again.")
-    #expect(rig.phone.paired == nil && rig.line.stopped)
+    #expect(rig.phone.paired == nil && rig.line.unpaired)
     #expect(try rig.vault.load().isEmpty)
   }
 

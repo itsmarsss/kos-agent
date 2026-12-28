@@ -14,7 +14,7 @@ import { asksWords, cureOf, linkWords, type LineOf } from "./linkwords.js";
 import { CURSOR } from "./cursorlook.js";
 import { installOverlay } from "./overlay.js";
 import { aimOf, middleOf } from "./pointer.js";
-import { adding, movedTo, readPairings, removing, replacedBy, shownOf, type Paired } from "./pairings.js";
+import { adding, asksAfter, movedTo, readPairings, removing, replacedBy, shownOf, type Paired } from "./pairings.js";
 import { checkCommand, checkFrameCommand, forwarded, isKosPage, isWebPage, isWebUrl, releaseOf, Worlds } from "./relay.js";
 import { GRACE_MS, Session } from "./session.js";
 import { DEFAULTS, DEFAULT_HIDDEN, TAKEOVERS, asksFirst, isHidden, readSettings, siteOf, themeOf, travelOf } from "./settings.js";
@@ -545,6 +545,23 @@ describe("the KOS this Chrome is paired with", () => {
     expect(adding(again, [home, work])).toEqual([again, work]);
     expect(adding({ ...work, url: home.url }, [home, work])).toEqual([{ ...work, url: home.url }]);
     expect(removing("d1", [home, work])).toEqual([work]);
+  });
+
+  it("keeps sessions unasked only for a KOS with the same key", () => {
+    const again = { ...home, device: "d3" };
+    const other = { ...again, hostKey: "another" };
+    expect(asksAfter(again, [], () => false)).toBe(true);
+    expect(asksAfter(again, [home], () => false)).toBe(false);
+    expect(asksAfter(again, [home], () => true)).toBe(true);
+    expect(asksAfter(other, [home], () => false)).toBe(true);
+    // The same device id is no proof either, nor is a key that is not known.
+    expect(asksAfter({ ...home, hostKey: "another" }, [home], () => false)).toBe(true);
+    expect(asksAfter({ ...again, hostKey: "" }, [{ ...home, hostKey: "" }], () => false)).toBe(true);
+    // Two in one: any that asks, asks.
+    expect(asksAfter(again, [home, { ...home, device: "d2" }], (id) => id === "d2")).toBe(true);
+    // The cloud browser has nobody at its screen: a KOS new to it leaves sessions to KOS's approvals.
+    expect(asksAfter(other, [home], () => true, false)).toBe(false);
+    expect(asksAfter(again, [home], () => true, false)).toBe(true);
   });
 });
 

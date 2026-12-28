@@ -24,6 +24,22 @@ struct PairingTests {
     #expect(Pairings.replaced(by: again, in: [home, work]) == [home])
   }
 
+  /// What answers at an address may be another KOS, or no KOS of the owner's: it does not take up their trust.
+  @Test func onlyTheSameKeyKeepsSessionsUnasked() {
+    func kos(_ id: String, _ key: String) -> Pairing {
+      Pairing(deviceId: id, address: "http://127.0.0.1:4317", hostKey: key, deviceKey: Data(), name: "Studio")
+    }
+    #expect(Pairings.asksFirst(kos("d3", "k"), replacing: [], asks: { _ in false }))
+    #expect(!Pairings.asksFirst(kos("d3", "k"), replacing: [kos("d1", "k")], asks: { _ in false }))
+    #expect(Pairings.asksFirst(kos("d3", "k"), replacing: [kos("d1", "k")], asks: { _ in true }))
+    #expect(Pairings.asksFirst(kos("d3", "other"), replacing: [kos("d1", "k")], asks: { _ in false }))
+    // The same device id is no proof either, nor is a key that is not known.
+    #expect(Pairings.asksFirst(kos("d1", "other"), replacing: [kos("d1", "k")], asks: { _ in false }))
+    #expect(Pairings.asksFirst(kos("d3", ""), replacing: [kos("d1", "")], asks: { _ in false }))
+    // Two in one: any that asks, asks.
+    #expect(Pairings.asksFirst(kos("d3", "k"), replacing: [kos("d1", "k"), kos("d2", "k")], asks: { $0 == "d1" }))
+  }
+
   @Test func onePairingMatchingTwoLeavesOneLine() {
     let home = pairing("d1", "http://127.0.0.1:4317")
     let work = pairing("d2", "https://kos.work.ts.net")
