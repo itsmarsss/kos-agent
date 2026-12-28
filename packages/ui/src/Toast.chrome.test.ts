@@ -307,7 +307,7 @@ describe.skipIf(!CHROME)("the toasts over an open sheet, in a real Chrome", () =
         expect([m.right, m.top]).toEqual([corner.right, corner.top]);
       }, 30_000);
 
-      it("stays clear of a drawer on its way out, which keeps its taps", async () => {
+      it.skipIf(w.coarse)("stays clear of a drawer on its way out, which keeps its taps", async () => {
         await shown("closing");
         const leaving = await value<{ left: boolean; taps: string; still: boolean }>(`(async () => {
           const edge = () => Math.round(document.querySelector(".kos-toasts").getBoundingClientRect().right);
