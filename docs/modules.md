@@ -231,9 +231,13 @@ until you set it, on a server that is safe whole too, and reads New. It stays Ne
 the sheet, by adding the server again, or by an edit you approve. On a server
 that asks anyway it shows no New tag; added again as safe, that server runs the
 tools it listed before and asks for the new ones. A server KOS sees for the
-first time has its first list taken as known. KOS keeps 500 tools of a server;
-past that, each it does not know asks and reads New until you set it, and only
-removing the server ends that. A tool with a name over 256 letters asks until
+first time with nothing off has its first list taken as known. When the first
+Off comes in an entry, pasted, by `kos mcp add` or by an edit you approve, no
+sheet has shown you the tools, so each asks but those the entry names. KOS
+keeps 500 tools of a server; past that, each it does not know asks and reads
+New until you set it. The sheet then says so, and Start over there takes what is
+listed as known and ends that; those that ask then go on asking. Removing
+the server ends it too. A tool with a name over 256 letters asks until
 you set it too. All ask, a safe server and a safe glob leave an off tool off; only its own Asks or Safe turns it on. Turning a tool
 off drops its Always, so set to Asks again it asks, and an ask of it is not
 asked again from Runs while it is off.
@@ -247,9 +251,11 @@ In mcp.json the off tools are listed in `off`, by name or glob, and stand in
 KOS finds the entry changed and waits for your yes, and then asks for those
 tools. If it writes the file, Off is lost: those tools ask from then on, in a
 newer KOS too, until you turn them off again. It does not know which tools are
-New either: from your yes on it runs them unasked on a server that is safe
-whole, one still off or not, and a newer KOS then takes them as known. So set
-each New tool before you go back to an older KOS. An
+New either. Once nothing of a server is off, its New tools stand in `tools` as
+`risky` too, so it asks for them. While one is still off they do not: from
+your yes on it runs them unasked on a server that is safe whole, and a newer
+KOS then takes them as known. So set each New tool of such a server before you
+go back to an older KOS. An
 edit to `off` by hand waits for your yes like any other.
 
 Off is for the servers in mcp.json. A connected account's tools, a workspace

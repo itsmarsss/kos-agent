@@ -286,6 +286,14 @@ export function floorFor(server: McpServerConfig, toolName: string): ToolFloor {
   return Object.entries(tools).find(([pattern]) => pattern.includes("*") && globMatch(pattern, toolName))?.[1] ?? fallback;
 }
 
+/** Whether a tool would run unasked but for what the entry says of it by name: one still new may be there as asking. */
+function safeAside(server: McpServerConfig, tool: string): boolean {
+  const floor = floorFor(server, tool);
+  if (floor !== "risky" || !Object.hasOwn(server.tools ?? {}, tool)) return floor === "safe";
+  const { [tool]: _own, ...tools } = server.tools!;
+  return floorFor({ ...server, tools }, tool) === "safe";
+}
+
 /** Whether a tool nobody has seen yet could run unasked: the whole server is safe, or a glob is. */
 export const safeAhead = (server: McpServerConfig): boolean => server.risk === "safe" || Object.entries(server.tools ?? {}).some(([pattern, floor]) => floor === "safe" && pattern.includes("*"));
 
@@ -541,11 +549,11 @@ export interface McpOffer {
  * `tools`: as registered (`mcp.mail.send`); `offers`: as the server names
  * them, which its floors go by; `changed`: its safe tools that are not as
  * they were marked, so they ask; `fresh`: those that came while a tool of it
- * was off, which ask until the owner sets them; `error`: why it is not connected, in a few
+ * was off, which ask until the owner sets them; `full`: it named more tools than KOS keeps, so new ones ask; `error`: why it is not connected, in a few
  * words; `retryAt`: when it is tried again by itself;
  * `note`: what its last start set aside.
  */
-export type McpStatus = Record<string, { connected: boolean; tools: string[]; offers?: McpOffer[]; changed?: string[]; fresh?: string[]; error?: string; retryAt?: number; note?: string }>;
+export type McpStatus = Record<string, { connected: boolean; tools: string[]; offers?: McpOffer[]; changed?: string[]; fresh?: string[]; full?: true; error?: string; retryAt?: number; note?: string }>;
 
 /** The MCP module, which can also be told that the set of servers changed. */
 export interface McpModule extends KosModule {
@@ -682,7 +690,7 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
     const error = options.secrets.scrub(whyNot(err, hasSecretRef(slot.server)));
     const was = status[name];
     const wait = again ? waitBefore(slot.tries++, err, waits) : undefined;
-    status[name] = { connected: false, tools: [], ...(was?.offers ? { offers: was.offers } : {}), ...(was?.changed ? { changed: was.changed } : {}), ...(was?.fresh ? { fresh: was.fresh } : {}), error, ...(wait !== undefined ? { retryAt: Date.now() + wait } : {}) };
+    status[name] = { connected: false, tools: [], ...(was?.offers ? { offers: was.offers } : {}), ...(was?.changed ? { changed: was.changed } : {}), ...(was?.fresh ? { fresh: was.fresh } : {}), ...(was?.full ? { full: true } : {}), error, ...(wait !== undefined ? { retryAt: Date.now() + wait } : {}) };
     // Once for each reason, not at each try.
     if (was?.error !== error) report(`${name}: not connected (${err instanceof NoSecret ? err.message : error})`);
     clearTimeout(slot.retry);
@@ -731,7 +739,9 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
       return;
     }
     // Where a tool is off, one that is new may be it by another name: it asks.
-    const { changed, fresh } = (server.module ? undefined : options.gate?.askingTools(name, link.tools, (tool) => floorFor(server, tool) === "safe", hasOff(server))) ?? { changed: [], fresh: [] };
+    const asks = server.module ? undefined : options.gate?.askingTools(name, link.tools, server);
+    const changed = asks?.changed ?? [];
+    const fresh = (asks?.fresh ?? []).filter((tool) => safeAside(server, tool));
     const asking = [...changed, ...fresh];
     options.turnedOff?.(link.tools.filter((t) => floorFor(server, t.name) === "off").map((t) => mcpToolName(name, t.name)));
     const offered = JSON.stringify([link.tools.map((t) => [t.name, toolHash(t)]), asking]);
@@ -740,7 +750,7 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
       for (const tool of link.tools) if (floorFor(server, tool.name) !== "off") register(name, slot, tool, asking.includes(tool.name));
       slot.offered = offered;
     }
-    status[name] = { connected: true, tools: [...slot.registered], offers, ...(changed.length ? { changed } : {}), ...(fresh.length ? { fresh } : {}) };
+    status[name] = { connected: true, tools: [...slot.registered], offers, ...(changed.length ? { changed } : {}), ...(fresh.length ? { fresh } : {}), ...(asks?.full ? { full: true } : {}) };
   }
 
   function register(name: string, slot: Slot, tool: Tool, asks: boolean): void {
