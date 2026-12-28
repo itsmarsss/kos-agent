@@ -558,7 +558,9 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
     await asks("s1", other, panel);
     await type(panel, "and here");
     await asks("s2", panel, other);
-    // Words on their way as the worker stops: the panel they went from says so to the next.
+    // KOS has those. Words on their way as the worker stops: the panel they went from says so to the next.
+    await show(["Summarize this page", "work here", "and here"]);
+    await until(() => false, 300);
     await type(other, "now here");
     const opens = events.filter((e) => e.name === "chat.open").length;
     await devtools.send("Target.closeTarget", { targetId: await workerTarget() });
