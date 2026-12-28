@@ -118,7 +118,7 @@ export function useHeldMenu(of: (id: string) => HeldMenuOf | undefined): HeldMen
   };
   const idAt = (target: EventTarget | null): string | undefined => {
     const row = target instanceof Element ? target.closest<HTMLElement>("[data-hold-id]") : null;
-    if (!row || (row.dataset["holdHang"] !== undefined && row.contains((target as Element).closest(OWN_PRESS)))) return undefined;
+    if (!row || (row.dataset["holdHang"] !== undefined && row.dataset["holdWhole"] === undefined && row.contains((target as Element).closest(OWN_PRESS)))) return undefined;
     return row.dataset["holdId"];
   };
   const wordsAt = (target: EventTarget | null): HTMLElement | null => (target instanceof Element ? target.closest<HTMLElement>("[data-hold-hang]") : null);

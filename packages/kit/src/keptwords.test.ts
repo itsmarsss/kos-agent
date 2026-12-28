@@ -40,6 +40,20 @@ describe("the words KOS may not have, kept on the device", () => {
     expect(store.raw.size).toBe(0);
   });
 
+  it("bring what they were said about, unless that may be a secret, and wait for a pause as one is changed", async () => {
+    const store = storeOf();
+    const page = pageOf(store);
+    const quote = { text: "the lid", from: "Mugs" };
+    page.message("m1", { chat: "k1/c1", words: "why?", quote, at: Date.now() });
+    page.box("k1/c1", { words: "and this", quote: { text: `sk-ant-api03-${"aB3".repeat(20)}`, from: "" } });
+    page.message("m1", { chat: "k1/c1", words: "why is that?", quote, at: Date.now() }, true);
+    expect(store.all()).toContain("why?");
+    vi.advanceTimersByTime(TYPED_MS);
+    expect(store.all()).not.toContain("sk-ant");
+    const { messages, boxes } = await pageOf(store).left();
+    expect([messages[0]![1], boxes[0]![1].quote]).toEqual([expect.objectContaining({ words: "why is that?", quote }), undefined]);
+  });
+
   it("stay with the page they are on while it is open, and go to one of those that open after it", async () => {
     const [store, locks] = [storeOf(), locksOf()];
     const first = pageOf(store, locks);

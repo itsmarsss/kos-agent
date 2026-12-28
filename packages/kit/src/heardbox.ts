@@ -20,9 +20,17 @@ export interface HeardMark {
   at: number[];
 }
 
+/** What a message is said about: words picked out, and where from. */
+export interface Quoted {
+  text: string;
+  from: string;
+}
+
 /** Words for the box, with their mark when they were heard. */
 export interface Words {
   words: string;
+  /** What they are said about. */
+  quote?: Quoted;
   mark?: HeardMark;
   /** Beside heard words the owner's own hand was in them. */
   byHand?: true;
@@ -30,6 +38,8 @@ export interface Words {
 
 export interface Draft {
   text: string;
+  /** What it is said about, given back with its words. */
+  quote?: Quoted;
   /** Heard words are in the box. */
   mark?: HeardMark;
   /** Beside heard words the owner's own hand is in it. */
@@ -52,9 +62,14 @@ export function waiting({ muted: _muted, ...d }: Draft): Draft {
   return d;
 }
 
+/** The box, about nothing but its words. */
+export function unquoted({ quote: _quote, ...d }: Draft): Draft {
+  return d;
+}
+
 /** The box changed, by any hand. Typed a letter at a time, words heard before are the owner's own. */
 export function changed(d: Draft, text: string): Draft {
-  const { mark: _was, byHand: _hand, ...rest } = waiting(d);
+  const { mark: _was, byHand: _hand, quote: _quote, ...rest } = waiting(d);
   if (!text.trim()) return { ...rest, text };
   const next = { ...waiting(d), text };
   if (text.length === d.text.length + 1) return next;
@@ -83,7 +98,8 @@ export function joined(text: string, words: string): string {
 /** The box with words put in it, marked when they were heard. */
 function put(d: Draft, text: string, added: Words[]): Draft {
   const mine = (d.text.trim() !== "" && !d.mark) || added.some((a) => !a.mark || a.byHand);
-  const next = added.reduce<Draft>((now, { words, mark }) => {
+  const next = added.reduce<Draft>((was, { words, mark, quote }) => {
+    const now = quote && !was.quote ? { ...was, quote } : was;
     if (!mark) return now;
     const phrases = words.trim().split(/\s+/).length > 1 ? [...now.phrases, { words, mark }].slice(-REMEMBERED) : now.phrases;
     return { ...now, mark: joinedMarks(mark, now.mark), phrases };
@@ -127,11 +143,18 @@ export function dictated(d: Draft, words: string, duringSession: boolean, now = 
   return put(d, text, [{ words, mark: { duringSession, at: [now] } }]);
 }
 
+/** Words for a box that is about `quote` already: a box has one, so what these are said about, being another, goes in the words. */
+export function besideQuote(quote: Quoted | undefined, words: Words): Words {
+  const { quote: mine, ...rest } = words;
+  return !quote || !mine || mine.text === quote.text ? words : { ...rest, words: `> ${mine.text.replace(/\n/g, "\n> ")}\n\n${words.words}` };
+}
+
 /**
  * The box with words given back: ahead of what the owner has typed since, never in place of it and never dropped.
  * `after`, what the box begins with that they go behind: words given back before that were said before them.
  */
-export function backIn(d: Draft, back: Words[], after = ""): Draft {
+export function backIn(d: Draft, given: Words[], after = ""): Draft {
+  const back = given.reduce<Words[]>((all, w) => [...all, besideQuote(d.quote ?? all.find((b) => b.quote)?.quote, w)], []);
   const since = after ? d.text.slice(after.length + 1) : d.text;
   return put(d, [...(after ? [after] : []), ...back.map((b) => b.words), ...(since.trim() ? [since] : [])].join("\n"), back);
 }
@@ -174,10 +197,10 @@ export function useHeardBox(chat = "", seat = chat, kept?: Drafts): HeardBox {
     const left = drafts.boxes.get(was.chat);
     if (left && (becomes(was.chat, chat) || was.seat === seat)) {
       drafts.boxes.delete(was.chat);
-      const { text, mark, byHand } = left;
+      const { text, mark, byHand, quote } = left;
       const has = drafts.boxes.get(chat);
       // The same box under its name, unless there is one of that name already.
-      drafts.boxes.set(chat, !text || (!has?.text && was.seat === seat) ? left : backIn({ ...(has ?? EMPTY_DRAFT), phrases: drafts.phrases }, [{ words: text, ...(mark ? { mark } : {}), ...(byHand ? { byHand } : {}) }]));
+      drafts.boxes.set(chat, !text || (!has?.text && was.seat === seat) ? left : backIn({ ...(has ?? EMPTY_DRAFT), phrases: drafts.phrases }, [{ words: text, ...(quote ? { quote } : {}), ...(mark ? { mark } : {}), ...(byHand ? { byHand } : {}) }]));
     }
   }
   at.current = { chat, seat };

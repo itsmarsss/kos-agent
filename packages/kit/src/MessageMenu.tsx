@@ -25,7 +25,7 @@ export interface MenuMessage extends Omit<MessageMenuFor, "finger"> {
   of: string;
   /** When it was said, epoch ms: the head of the menu where the time has no room beside the words. */
   at?: number;
-  /** KOS is out of reach: Retry waits for it. */
+  /** KOS is out of reach: Retry waits for it, and so does what takes a message out of its queue. */
   down?: boolean;
   /** An edit in the box stands to replace it: it has no menu meanwhile. */
   replaced?: boolean;
@@ -58,9 +58,9 @@ export interface MessageMenuUse {
   copied?: (done: boolean) => void;
 }
 
-/** What a message's words carry for a finger's hold: `whose` side the menu lines up with, and whether it is open. */
-export function holdWords(id: string, whose: "owner" | "kos", held: boolean): Record<string, string> {
-  return { "data-hold-id": id, "data-hold-hang": whose === "owner" ? "end" : "start", ...(held ? { "data-held": "" } : {}) };
+/** What a message's words carry for a finger's hold: `whose` side the menu lines up with, and whether it is open. `files`: it is files alone, and a hold on one is the message's. */
+export function holdWords(id: string, whose: "owner" | "kos", held: boolean, files = false): Record<string, string> {
+  return { "data-hold-id": id, ...(files ? { "data-hold-whole": "" } : {}), "data-hold-hang": whose === "owner" ? "end" : "start", ...(held ? { "data-held": "" } : {}) };
 }
 
 const wordsOf = (id: string): HTMLElement | undefined => [...document.querySelectorAll<HTMLElement>("[data-hold-id]")].find((el) => el.dataset["holdId"] === id);
@@ -112,7 +112,7 @@ export function useMessageMenu(use: MessageMenuUse): MessageMenu {
     messageMenu({ ...message, finger }).map((entry) => ({
       id: entry,
       label: MESSAGE_MENU_WORDS[entry],
-      ...(entry === "retry" && message.down ? { disabled: true } : {}),
+      ...(message.down && (entry === "retry" || (message.state === "queued" && entry !== "copy" && entry !== "select")) ? { disabled: true } : {}),
       ...(entry === "drop" ? { danger: true } : {}),
       act: () => (entry === "copy" ? ways.copy(id, ticked) : entry === "select" ? select(id) : now.current.act(id, entry)),
     }));
@@ -120,7 +120,8 @@ export function useMessageMenu(use: MessageMenuUse): MessageMenu {
   const labelOf = (message: MenuMessage): string => `${MESSAGE_MENU_WORDS.more} for ${message.of}`;
   const held = useHeldMenu((id) => {
     const message = menuOf(id);
-    return message && { label: labelOf(message), ...headOf(message), items: itemsOf(id, message, true, () => undefined) };
+    const items = message ? itemsOf(id, message, true, () => undefined) : [];
+    return message && items.length ? { label: labelOf(message), ...headOf(message), items } : undefined;
   });
   const shown = open ? menuOf(open.id) : undefined;
   /** Whose menu is drawn, while it fades too: the next message's is another, by its own words. */
@@ -167,9 +168,10 @@ export function MessageMark({ id, message, opened, ways }: { id: string; message
     const timer = setTimeout(() => setCopied(0), COPIED_MS);
     return () => clearTimeout(timer);
   }, [copied]);
-  if (message.replaced) return null;
+  const entries = messageMenu({ ...message, finger: false });
+  if (message.replaced || !entries.length) return null;
   const ticked = (): void => setCopied((n) => n + 1);
-  const alone = messageMenu({ ...message, finger: false }).length === 1;
+  const alone = entries.length === 1 && entries[0] === "copy";
   const word = copied ? MESSAGE_MENU_WORDS.copied : alone ? MESSAGE_MENU_WORDS.copy : MESSAGE_MENU_WORDS.more;
   return (
     <button

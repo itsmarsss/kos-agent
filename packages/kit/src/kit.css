@@ -1519,12 +1519,13 @@ button.status-chip:focus-visible { outline: 2px solid var(--accent); outline-off
   /* A finger's hold on a chat's words is their menu's: it selects none of them until the menu says to. Code keeps its own. */
   [data-hold-hang]:not([data-selecting]) { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
   [data-hold-hang] pre { user-select: text; -webkit-user-select: text; }
+  [data-hold-hang]:not([data-hold-whole]) :is(a, img) { -webkit-touch-callout: default; }
 }
 /* A message whose menu a finger holds open: the owner's bubble in more of the accent, KOS's words on a ground of their own. */
 [data-hold-hang] { transition: background-color var(--hover), box-shadow var(--hover); }
 :root [data-hold-hang="end"][data-held] { background: color-mix(in srgb, var(--accent) 28%, var(--panel-2)); }
 :root[data-theme="light"] [data-hold-hang="end"][data-held] { background: color-mix(in srgb, var(--accent) 20%, var(--panel)); }
-:root [data-hold-hang="start"][data-held] { border-radius: 7px; background: var(--panel-2); box-shadow: 0 0 0 7px var(--panel-2); }
+:root [data-hold-hang="start"][data-held] { border-radius: var(--r-sm); background: var(--panel-2); box-shadow: 0 0 0 7px var(--panel-2); }
 /* A message KOS has yet to read, its word at full strength under it. */
 .msg-waits { opacity: 0.6; }
 /* One quiet line over the box, where the words typed start. */

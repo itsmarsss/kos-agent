@@ -1,6 +1,6 @@
 import { mayBeginSecret, mayKeep, newMessageId } from "@kos/shared";
 
-import type { HeardMark, Words } from "./heardbox.js";
+import type { HeardMark, Quoted, Words } from "./heardbox.js";
 
 /**
  * The owner's words that KOS may not have, kept on this device until they are
@@ -19,6 +19,8 @@ export interface KeptMessage extends Words {
   at: number;
   /** Its files are not kept: without them its words are the owner's to send again, from the box. */
   files?: true;
+  /** KOS had it, waiting, and was asked for it back: the owner's again once KOS says it was dropped. */
+  asked?: true;
 }
 
 export interface KeptBox extends Words {
@@ -131,20 +133,22 @@ export class KeptWords {
     return moved;
   }
 
-  /** A message on its way; none, once KOS has it or its words stand elsewhere. */
-  message(id: string, message: KeptMessage | undefined): void {
+  /** A message on its way, or out of KOS's queue and in the owner's hands; none, once KOS has it or its words stand elsewhere. `typed` as for a box. */
+  message(id: string, message: KeptMessage | undefined, typed = false): void {
+    clearTimeout(this.pause);
     if (message) this.messages.set(id, message);
     else this.messages.delete(id);
-    this.write([id]);
+    if (typed) this.pause = setTimeout(() => this.write([id]), TYPED_MS);
+    else this.write([id]);
   }
 
   /** A chat's box with words given back in it, as it stands; `typed`, as the owner types in it: written once they pause. */
-  box(chat: string, { words, mark, byHand }: Words, typed = false): void {
+  box(chat: string, { words, quote, mark, byHand }: Words, typed = false): void {
     if (this.boxes.get(chat)?.words === words && typed) return;
     clearTimeout(this.pause);
     // Whose it is now: another KOS may answer here before it is written.
     const kos = this.ownerOf(chat);
-    if (words.trim()) this.boxes.set(chat, { chat, words, at: this.now(), ...(kos !== undefined ? { kos } : {}), ...(mark ? { mark } : {}), ...(byHand ? { byHand } : {}) });
+    if (words.trim()) this.boxes.set(chat, { chat, words, at: this.now(), ...(kos !== undefined ? { kos } : {}), ...(quote ? { quote } : {}), ...(mark ? { mark } : {}), ...(byHand ? { byHand } : {}) });
     else this.boxes.delete(chat);
     if (typed && words.trim() && mayKeep(words)) this.pause = setTimeout(() => this.write(), TYPED_MS);
     else this.write();
@@ -220,13 +224,13 @@ export class KeptWords {
     const next: Kept = { messages: others(kept.messages), boxes: others(kept.boxes) };
     for (const [id, m] of this.messages) {
       const kos = (m.kos ??= this.ownerOf(m.chat));
-      if (kos !== undefined && this.lasts(m) && (m.words.trim() || m.files) && mayKeep(m.words)) next.messages[id] = { ...m, kos, page: this.page };
+      if (kos !== undefined && this.lasts(m) && (m.words.trim() || m.files) && mayKeep(m.words)) next.messages[id] = { ...quotable(m), kos, page: this.page };
     }
     for (const [chat, b] of this.boxes) {
       const kos = (b.kos ??= this.ownerOf(chat));
       // One that ends in what may be the start of a card or a key is not there at all, nor as it was before that.
       if (kos === undefined || !this.lasts(b) || !mayKeep(b.words) || mayBeginSecret(b.words)) continue;
-      next.boxes[`${this.page}/${chat}`] = { ...b, kos, page: this.page };
+      next.boxes[`${this.page}/${chat}`] = { ...quotable(b), kos, page: this.page };
     }
     return next;
   }
@@ -260,18 +264,27 @@ export class KeptWords {
   }
 }
 
+/** Without what it is said about, where that may hold a secret. */
+function quotable<T extends Words>(x: T): T {
+  if (!x.quote || (mayKeep(x.quote.text) && mayKeep(x.quote.from))) return x;
+  const { quote: _quote, ...rest } = x;
+  return rest as T;
+}
+
+const size = (x: Words): number => x.words.length + (x.quote?.text.length ?? 0);
+
 /** The newest, no more of them than are kept. */
 function capped({ messages, boxes }: Kept): Kept {
   let left = CHARS_MAX;
-  const newest = <T extends { at: number; words: string }>(all: Record<string, T>, most: number): Record<string, T> =>
+  const newest = <T extends KeptBox>(all: Record<string, T>, most: number): Record<string, T> =>
     Object.fromEntries(
       Object.entries(all)
         .sort(([, a], [, b]) => b.at - a.at)
         .slice(0, most)
         .filter(([, x]) => {
           // One that does not fit is left out alone.
-          if (x.words.length > left) return false;
-          left -= x.words.length;
+          if (size(x) > left) return false;
+          left -= size(x);
           return true;
         }),
     );
@@ -280,7 +293,8 @@ function capped({ messages, boxes }: Kept): Kept {
 
 const isRecord = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
 const isMark = (x: unknown): x is HeardMark => isRecord(x) && typeof x["duringSession"] === "boolean" && Array.isArray(x["at"]);
-const isWords = (x: unknown): x is Words => isRecord(x) && typeof x["words"] === "string" && (x["mark"] === undefined || isMark(x["mark"]));
+const isQuote = (x: unknown): x is Quoted => isRecord(x) && typeof x["text"] === "string" && typeof x["from"] === "string";
+const isWords = (x: unknown): x is Words => isRecord(x) && typeof x["words"] === "string" && (x["quote"] === undefined || isQuote(x["quote"])) && (x["mark"] === undefined || isMark(x["mark"]));
 const isBox = (x: unknown): x is Stored<KeptBox> => isWords(x) && ["page", "kos", "chat"].every((of) => typeof (x as unknown as Record<string, unknown>)[of] === "string") && "at" in x && typeof x.at === "number";
 const isMessage = (x: unknown): x is Stored<KeptMessage> => isBox(x);
 type Check<T> = (x: unknown) => x is T;

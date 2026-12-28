@@ -9,11 +9,11 @@ const SAID: Record<"you" | "kos" | "system", { said: string; thing: string }> = 
 /**
  * Who said a message and when, as a screen reader hears it ("KOS said,
  * 6:52 PM"), and what its menu acts on ("KOS's reply, 6:52 PM"), so a
- * list of buttons is not a column of More, More, More.
+ * list of buttons is not a column of More, More, More. One that is files alone goes by their names.
  */
-export function turnWords(role: "you" | "kos" | "system", at?: number, text = ""): { label: string; of: string } {
+export function turnWords(role: "you" | "kos" | "system", at?: number, text = "", files: readonly { name: string }[] = []): { label: string; of: string } {
   const when = at ? `, ${clockWords(at)}` : "";
-  const start = excerpt(text);
+  const start = excerpt(text || files.map((f) => f.name).join(", "));
   return { label: `${SAID[role].said}${when}`, of: `${SAID[role].thing}${start ? ` “${start}”` : ""}${when}` };
 }
 

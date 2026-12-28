@@ -227,6 +227,7 @@ export const MESSAGE_MENU_WORDS = {
   cancel: "Stop editing",
   more: "More",
   copied: "Copied",
+  uncopied: "Could not copy",
 } as const satisfies Record<MessageMenuEntry, string> & Record<string, string>;
 
 /** Milliseconds a finger holds; then CSS px or points at the standard text size: the room under the owner's words whatever follows, how faint what an edit replaces is, the ⋯ (its press, its gap to the bubble and to the time beside it), and the strip under a reply where its ⋯ and time hang, which takes no room. */

@@ -51,6 +51,21 @@ describe("words given back to a chat's box", () => {
     expect(box.now("b").mark).toBeUndefined();
   });
 
+  it("bring what they were said about, which a box has one of: another's goes in the words", () => {
+    const given = new GivenBack();
+    const box = boxes();
+    const lid = { text: "the lid\nand rim", from: "Mugs" };
+    given.put(box, "a", 1, { words: "why?", quote: lid });
+    expect(box.now("a")).toMatchObject({ text: "why?", quote: lid });
+    given.put(box, "a", 2, { words: "and this?", quote: { text: "a tray", from: "Trays" } });
+    expect(box.now("a")).toMatchObject({ text: "why?\n> a tray\n\nand this?", quote: lid });
+    given.move(box, "a", "b");
+    expect(box.now("b")).toMatchObject({ text: "why?\n> a tray\n\nand this?", quote: lid });
+    given.put(box, "c", 3, { words: "why?", quote: lid });
+    given.take(box, "c", 3);
+    expect(box.now("c").quote).toBeUndefined();
+  });
+
   it("come along from the box of a chat that is gone, with what was typed under them, and lose nothing", () => {
     const given = new GivenBack();
     const box = boxes("b");

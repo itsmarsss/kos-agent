@@ -192,7 +192,7 @@
     ]
   },
   "menu": {
-    "words": {"copy": "Copy", "select": "Select text", "edit": "Edit", "editNew": "Edit in new chat", "retry": "Retry", "drop": "Drop", "undo": "Undo changes…", "editing": "Editing", "editingNew": "Editing in a new chat", "cancel": "Stop editing", "more": "More", "copied": "Copied"},
+    "words": {"copy": "Copy", "select": "Select text", "edit": "Edit", "editNew": "Edit in new chat", "retry": "Retry", "drop": "Drop", "undo": "Undo changes…", "editing": "Editing", "editingNew": "Editing in a new chat", "cancel": "Stop editing", "more": "More", "copied": "Copied", "uncopied": "Could not copy"},
     "look": {"hold": 500, "after": 12, "replaced": 0.4, "mark": {"size": 26, "gap": 6, "time": 8}, "under": {"height": 20, "inset": -6}},
     "rows": [
       {"state":"last","own":true,"changed":false,"pointer":["copy", "edit", "retry"],"finger":["copy", "select", "edit", "retry"]},
