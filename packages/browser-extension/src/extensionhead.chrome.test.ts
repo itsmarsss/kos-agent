@@ -138,7 +138,7 @@ describe.skipIf(!READY)("the side panel's header", () => {
     const now = Date.now();
     await call("chat.chats", { chats: [["c1", NAME, 6], ["c2", "Watering schedule", 60], ["c3", "Reading list", 200], ["c4", "Groceries", 2900]].map(([id, title, ago]) => ({ id, title, updatedAt: now - Number(ago) * 60_000 })) });
     await settles(`document.querySelectorAll(".switcher-list .switcher-row").length`, 4, "the chats");
-    expect(await read(`[...document.querySelectorAll(".switcher-list .switcher-row")].map((r) => [r.querySelector(".switcher-when").textContent, r.getBoundingClientRect().height, parseFloat(getComputedStyle(r.querySelector(".switcher-title")).fontSize), parseFloat(getComputedStyle(r.querySelector(".switcher-when")).fontSize)])`)).toEqual(["6m", "1h", "3h", "2d"].map((age) => [age, CHAT_ROW_LOOK.drop.height, CHAT_ROW_LOOK.drop.name, CHAT_ROW_LOOK.age.size]));
+    await settles(`[...document.querySelectorAll(".switcher-list .switcher-row")].map((r) => [r.querySelector(".switcher-when").textContent, r.getBoundingClientRect().height, parseFloat(getComputedStyle(r.querySelector(".switcher-title")).fontSize), parseFloat(getComputedStyle(r.querySelector(".switcher-when")).fontSize)])`, ["6m", "1h", "3h", "2d"].map((age) => [age, CHAT_ROW_LOOK.drop.height, CHAT_ROW_LOOK.drop.name, CHAT_ROW_LOOK.age.size]), "their rows, once open");
     await shoot("chats");
     await read(`document.querySelector(".chat-head-open").click()`);
 
