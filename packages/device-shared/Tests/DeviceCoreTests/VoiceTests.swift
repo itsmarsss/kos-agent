@@ -168,6 +168,31 @@ struct VoiceRulesTests {
     #expect(!TalkKey.isCommon(KeyCombo(code: 47, modifiers: [.control, .option])))
   }
 
+  /// The chat window's key is ⌥⌘K until the owner chooses, theirs after, and never one that talks, mutes or stops.
+  @Test func theChatKeyIsTheOwnersToChoose() throws {
+    let free: (String?) -> TalkKey.Binding = { ChatKey.bind(kept: $0, systemHas: { _ in false }, register: { _ in true }) }
+    #expect(free(nil) == .init(combo: OwnKeys.chat, held: true))
+    #expect(free("alt+cmd+k") == .init(combo: OwnKeys.chat, held: true))
+    #expect(free("ctrl+shift+j").combo?.label == "⌃⇧J")
+    #expect(free("") == .none && free("not a key") == .none && free("cmd+c") == .none)
+    // Taken, it is said, the standard too: the window opens from the menu then.
+    let taken = ChatKey.bind(kept: nil, systemHas: { _ in false }, register: { _ in false })
+    #expect(taken.combo == OwnKeys.chat && taken.problem == "macOS or another app has it. Pick another.")
+
+    let j = try KeyCombo.parse("alt+cmd+j")
+    #expect(ChatKey.recorded(code: 40, modifiers: [.option, .command], talk: TalkKey.standard) == .keep(OwnKeys.chat))
+    #expect(ChatKey.recorded(code: 49, modifiers: .control, talk: TalkKey.standard) == .ignore)
+    #expect(ChatKey.recorded(code: OwnKeys.mute.code, modifiers: OwnKeys.mute.modifiers, talk: nil) == .ignore)
+    #expect(ChatKey.recorded(code: 47, modifiers: [.control, .option, .command], talk: nil) == .ignore)
+    #expect(ChatKey.recorded(code: 53, modifiers: [], talk: nil) == .cancel)
+    #expect(TalkKey.recorded(code: j.code, modifiers: j.modifiers, chat: j) == .ignore)
+    #expect(TalkKey.recorded(code: j.code, modifiers: j.modifiers, chat: OwnKeys.chat) == .keep(j))
+
+    // KOS never presses the one the owner has; the one they gave up is an ordinary key.
+    #expect(OwnKeys.refusal(j, chat: j) != nil && OwnKeys.refusal(OwnKeys.chat, chat: j) == nil)
+    #expect(OwnKeys.refusal(OwnKeys.chat) != nil && OwnKeys.refusal(OwnKeys.chat, chat: nil) == nil)
+  }
+
   /// The key that mutes also unmutes: KOS never presses it, and it cannot be the one held to talk, or one that stops.
   @Test func theMuteKeyIsTheOwnersAlone() throws {
     #expect(OwnKeys.mute.label == "⌃⌥⌘M")

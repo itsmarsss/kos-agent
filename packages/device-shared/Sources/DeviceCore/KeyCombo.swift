@@ -38,6 +38,12 @@ public struct KeyCombo: Equatable, Sendable {
     self.implied = implied
   }
 
+  /// Whether it is the same key with the same modifiers held, whatever the hardware adds.
+  public func same(as other: KeyCombo) -> Bool {
+    let held: Modifiers = [.command, .control, .option, .shift]
+    return code == other.code && modifiers.intersection(held) == other.modifiers.intersection(held)
+  }
+
   /// Reads one combination. The last part is the key; the parts before it are modifiers.
   public static func parse(_ text: String) throws -> KeyCombo {
     let trimmed = text.trimmingCharacters(in: .whitespaces)
