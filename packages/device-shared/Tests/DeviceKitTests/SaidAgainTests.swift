@@ -49,6 +49,13 @@ struct SaidAgainTests {
     var thread: [String] { model.items.compactMap { model.message($0)?.words } }
   }
 
+  @MainActor
+  private final class Kept: WordStore {
+    var data: Data?
+    func read() throws -> Data? { data }
+    func write(_ data: Data?) throws { self.data = data }
+  }
+
   @Test func whatIsOfferedGoesByHowTheMessageStands() {
     let rig = Rig()
     rig.show()
@@ -141,7 +148,19 @@ struct SaidAgainTests {
     #expect(rig.model.draft.isEmpty && rig.thread == ["basil", "Done: basil.", "mint"])
   }
 
-  @Test func aRefusedEditGivesItsWordsBackAheadOfTheDraft() throws {
+  /// KOS shows the chat it goes to first, then says why, naming no words.
+  @Test func aRetryInAChatThatIsGoneLeavesTheBoxAlone() throws {
+    let rig = Rig()
+    rig.show()
+    rig.model.retry(rig.item("mint"))
+    let id = try #require(rig.again.first?.mid)
+    rig.show("b", ["other"])
+    rig.model.draft = "buy pots"
+    rig.model.status(taken: false, story: nil, error: "That chat is gone.", mid: id, conversation: "a", gone: true)
+    #expect(rig.model.draft == "buy pots" && rig.model.error == "That chat is gone." && !rig.model.working && rig.thread == ["other", "Done: other."])
+  }
+
+  @Test func aRefusedEditIsInTheBoxAgainAsOne() throws {
     let rig = Rig()
     rig.show()
     rig.model.draft = "buy pots"
@@ -151,8 +170,15 @@ struct SaidAgainTests {
     let id = try #require(rig.again.first?.mid)
     rig.show()
     rig.model.status(taken: false, story: nil, error: "KOS is halted: resume it, then try again.", said: "thyme", mid: id, conversation: "a", back: true)
-    #expect(rig.model.draft == "thyme\nbuy pots" && rig.model.error == "KOS is halted: resume it, then try again." && !rig.model.working)
+    #expect(rig.model.draft == "thyme" && rig.model.editing != nil && rig.model.error == "KOS is halted: resume it, then try again." && !rig.model.working)
     #expect(rig.thread.last == "Done: mint.")
+    rig.model.sendDraft()
+    #expect(rig.again.last?.line == Rig.line(1) && rig.again.last?.text == "thyme" && rig.again.last?.mid != id && rig.model.draft == "buy pots")
+    // Over a box touched since, the words are given back as any are.
+    rig.model.draft = "buy big pots"
+    let next = try #require(rig.again.last?.mid)
+    rig.model.stand([next], [next: .init("notrun", chat: "a")])
+    #expect(rig.model.editing == nil && rig.model.draft == "thyme\nbuy big pots")
   }
 
   @Test func anEarlierOneGoesToANewChatAndThisOneStaysWhole() throws {
@@ -267,7 +293,42 @@ struct SaidAgainTests {
     queue()
     // As it was last edited, on the dashboard.
     rig.model.unqueued(id, in: "a", taken: true, words: "and sage twice")
-    #expect(rig.model.sending.isEmpty && rig.model.draft == "and sage twice\nbuy pots" && rig.model.working && rig.model.error == nil)
+    #expect(rig.model.sending.isEmpty && rig.model.draft == "and sage twice" && rig.model.working && rig.model.error == nil)
+    #expect(rig.model.editing != nil && !rig.model.editsInNewChat && !rig.model.items.contains(where: rig.model.replaces))
+    // Let go, it waits again as it was; sent, it goes as any message does.
+    rig.model.draft = "and thyme"
+    rig.model.stopEditing()
+    #expect(rig.sent.map(\.words) == ["and sage", "and sage twice"] && rig.model.draft == "buy pots" && rig.model.sending == ["and sage twice"])
+    let next = try #require(rig.sent.last?.id)
+    rig.model.unqueued(next, in: "a", taken: true, words: nil)
+    rig.model.draft = "and thyme"
+    rig.model.sendDraft()
+    #expect(rig.sent.last?.words == "and thyme" && rig.again.isEmpty && rig.model.draft == "buy pots" && rig.model.editing == nil)
+  }
+
+  @Test func oneTakenBackAndEmptiedIsDropped() throws {
+    let rig = Rig()
+    rig.show(running: true)
+    rig.model.say("and sage")
+    rig.model.unqueued(try #require(rig.sent.first?.id), in: "a", taken: true, words: nil)
+    rig.model.draft = " "
+    rig.model.stopEditing()
+    #expect(rig.sent.count == 1 && rig.model.draft.isEmpty && rig.model.sending.isEmpty)
+  }
+
+  /// Nobody else has its words by then.
+  @Test func oneTakenBackIsKeptAsItsChatIsLeftAndAsTheAppCloses() throws {
+    let rig = Rig(), store = Kept()
+    rig.model.keepWords(in: store)
+    rig.show(running: true)
+    rig.model.say("and sage")
+    rig.model.unqueued(try #require(rig.sent.first?.id), in: "a", taken: true, words: nil)
+    rig.model.saveWords()
+    #expect(store.data.map { String(decoding: $0, as: UTF8.self).contains("and sage") } == true)
+    rig.show("b", ["other"])
+    #expect(rig.model.draft.isEmpty && rig.model.editing == nil)
+    rig.show()
+    #expect(rig.model.draft == "and sage")
   }
 
   @Test func oneThatWaitsWithFilesStays() throws {
