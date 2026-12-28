@@ -27,13 +27,27 @@ export function UsagePage({ ratesOpen, onRates }: { ratesOpen: boolean; onRates:
    * fields it opened at.
    */
   const [at, setAt] = useState<string | undefined>(undefined);
-  useEffect(() => {
-    if (!ratesOpen) setAt(undefined);
-  }, [ratesOpen]);
+  const ratesButton = useRef<HTMLButtonElement>(null);
+  /** The model's own "Set a rate" the pane was opened from, when it was. */
+  const openedBy = useRef<HTMLElement | null>(null);
   const openRates = (key?: string): void => {
     setAt(key);
+    openedBy.current = key !== undefined && document.activeElement instanceof HTMLElement ? document.activeElement : null;
     if (!ratesOpen) onRates(true);
   };
+  const wasOpen = useRef(ratesOpen);
+  useEffect(() => {
+    if (wasOpen.current === ratesOpen) return;
+    wasOpen.current = ratesOpen;
+    if (ratesOpen) return;
+    setAt(undefined);
+    // Shut, by its × or by Back, the pane gives the focus back to what opened it, unless a press elsewhere has it.
+    const now = document.activeElement;
+    if (now instanceof HTMLElement && now.tabIndex >= 0 && !now.closest(".list-pane")) return;
+    const by = openedBy.current;
+    openedBy.current = null;
+    (by?.isConnected && by !== document.body ? by : ratesButton.current)?.focus();
+  }, [ratesOpen]);
   const mode = usePaneMode();
   /** The latest read asked for: an answer to an older one, arriving late, is not shown. */
   const asked = useRef(0);
@@ -83,7 +97,7 @@ export function UsagePage({ ratesOpen, onRates }: { ratesOpen: boolean; onRates:
       actions={
         <>
           {mode !== "page" && range}
-          <button type="button" className="btn btn--sm page-bar-wide" aria-pressed={ratesOpen} disabled={!shown} onClick={() => onRates(!ratesOpen)}>
+          <button ref={ratesButton} type="button" className="btn btn--sm page-bar-wide" aria-pressed={ratesOpen} disabled={!shown} onClick={() => onRates(!ratesOpen)}>
             Rates
           </button>
         </>
