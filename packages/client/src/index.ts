@@ -277,13 +277,15 @@ export class KosClient {
 export class CallerClient {
   private readonly baseUrl: string;
 
-  constructor(private readonly options: { baseUrl: string; token: string; timeoutMs?: number }) {
+  /** `prove` says before each request where the host at `baseUrl` proved itself, which is where it goes: when it throws, nothing is sent. */
+  constructor(private readonly options: { baseUrl: string; token: string; timeoutMs?: number; prove?: () => Promise<string> }) {
     this.baseUrl = options.baseUrl.replace(/\/$/, "");
   }
 
   private async send<T>(method: "GET" | "POST", path: string, body?: unknown): Promise<T> {
+    const at = (await this.options.prove?.()) ?? this.baseUrl;
     const res = await fetchWithin(
-      `${this.baseUrl}/api/caller/${path}`,
+      `${at}/api/caller/${path}`,
       {
         method,
         headers: { authorization: `Bearer ${this.options.token}`, ...(body !== undefined ? { "content-type": "application/json" } : {}) },

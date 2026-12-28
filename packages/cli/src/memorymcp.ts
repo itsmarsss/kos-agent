@@ -3,6 +3,9 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { z } from "zod";
 
 import { CallerClient } from "@kos/client";
+import { provenAt } from "@kos/harness";
+
+import { isLocalHost } from "./bind.js";
 
 /**
  * KOS memory as an MCP server, for another agent on this machine.
@@ -14,8 +17,20 @@ import { CallerClient } from "@kos/client";
  * is the owner's; this process adds nothing to it.
  */
 
+/** How long a host gets to prove itself. */
+const PROOF_TIMEOUT_MS = 5_000;
+
+/** Where to send what is for the KOS at `baseUrl`. On this machine a port may be anybody's while KOS is down, so the host there proves itself before it is sent the caller's token or a word. */
+export async function proveLocal(baseUrl: string): Promise<string> {
+  const { origin, protocol, hostname } = new URL(baseUrl);
+  if (protocol !== "http:" || !isLocalHost(hostname)) return baseUrl;
+  const at = await provenAt(origin, PROOF_TIMEOUT_MS);
+  if (!at) throw new Error(`what answers at ${origin} could not prove itself this account's KOS, so it was sent nothing`);
+  return at;
+}
+
 export async function serveMemoryMcp(options: { baseUrl: string; token: string }): Promise<void> {
-  const kos = new CallerClient(options);
+  const kos = new CallerClient({ ...options, prove: () => proveLocal(options.baseUrl) });
   const server = new McpServer({ name: "kos-memory", version: "1.0.0" });
   const text = (value: unknown) => ({ content: [{ type: "text" as const, text: typeof value === "string" ? value : JSON.stringify(value) }] });
 

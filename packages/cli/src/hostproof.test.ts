@@ -5,8 +5,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
 
-import { answerProof, hostKeyPath, saveHostKey } from "./hostproof.js";
+import { CallerClient } from "@kos/client";
+import { answerProof, hostKeyPath, saveHostKey } from "@kos/harness";
+
 import { portClaim } from "./lifecycle.js";
+import { proveLocal } from "./memorymcp.js";
 import { portTakenMessage } from "./porttaken.js";
 import { readHealth, verifyHost, type DaemonState } from "./state.js";
 
@@ -54,7 +57,7 @@ function answering(proof: (url: string) => string | undefined): { server: Server
 
 it("sends the token to the host that proves itself", async () => {
   let port = 0;
-  const kos = answering((url) => answerProof(KEY, port, url));
+  const kos = answering((url) => answerProof(KEY, HOST, port, url));
   port = await listen(kos.server);
   saveHostKey(port, KEY);
   expect(statSync(hostKeyPath(port)).mode & 0o777).toBe(0o600);
@@ -63,7 +66,7 @@ it("sends the token to the host that proves itself", async () => {
 });
 
 it("sends nothing to what cannot, whatever it says of itself", async () => {
-  for (const proof of [() => undefined, () => "made-up", (url: string) => answerProof("another key", 1, url)]) {
+  for (const proof of [() => undefined, () => "made-up", (url: string) => answerProof("another key", HOST, 1, url)]) {
     const other = answering(proof);
     const port = await listen(other.server);
     saveHostKey(port, KEY);
@@ -72,6 +75,45 @@ it("sends nothing to what cannot, whatever it says of itself", async () => {
     expect(await portTakenMessage(HOST, port, TOKEN)).toMatch(/a process that is not KOS/);
     expect(other.sent).toEqual([]);
   }
+});
+
+it("is not taken in by a program that has KOS prove itself at another address", async () => {
+  // KOS on one address of the machine, and on another, at the same port, a program that passes each question on to it.
+  const passed: string[] = [];
+  const port = await listen(createServer((req, res) => {
+    if (req.headers.authorization) passed.push(req.headers.authorization);
+    void fetch(`http://[::1]:${port}${req.url}`).then(async (said) => res.end(await said.text()));
+  }));
+  const claim = portClaim({ token: TOKEN, proof: { key: KEY, port } });
+  servers.push(claim.server);
+  await new Promise<void>((r) => claim.server.listen(port, "::1", r));
+  saveHostKey(port, KEY);
+  expect(await verifyHost(state(port), TOKEN)).toMatchObject({ ok: false, why: expect.stringMatching(/could not prove itself/) });
+  await expect(proveLocal(`http://${HOST}:${port}`)).rejects.toThrow(/could not prove itself/);
+  expect(passed).toEqual([]);
+  // Asked where it is, KOS proves itself, and is written to there whatever the name it was asked by.
+  expect(await proveLocal(`http://[::1]:${port}`)).toBe(`http://[::1]:${port}`);
+});
+
+it("sends a caller's token and words to a host that proves itself, and asks again each time", async () => {
+  let port = 0;
+  let key = KEY;
+  const kos = answering((url) => answerProof(key, HOST, port, url));
+  port = await listen(kos.server);
+  saveHostKey(port, KEY);
+  const baseUrl = `http://${HOST}:${port}`;
+  const caller = new CallerClient({ baseUrl, token: "kosc_made_up", prove: () => proveLocal(baseUrl) });
+  await caller.recall();
+  expect(kos.sent).toEqual(["Bearer kosc_made_up"]);
+  // Something else has the port now.
+  key = "another";
+  await expect(caller.remember("made_up", "a value")).rejects.toThrow(/could not prove itself/);
+  expect(kos.sent).toHaveLength(1);
+});
+
+it("asks no proof of a KOS on another machine", async () => {
+  saveHostKey(443, KEY);
+  expect(await proveLocal("https://kos.example")).toBe("https://kos.example");
 });
 
 it("follows no redirect to somewhere else", async () => {
@@ -96,7 +138,7 @@ it("proves itself from the moment it holds the port, before KOS is up, and answe
     const res = await fetch(`http://${HOST}:${port}${path}`);
     return { status: res.status, body: await res.json() };
   };
-  expect(await ask(`/api/proof?nonce=${nonce}`)).toEqual({ status: 200, body: { proof: answerProof(KEY, 4317, `/api/proof?nonce=${nonce}`) } });
+  expect(await ask(`/api/proof?nonce=${nonce}`)).toEqual({ status: 200, body: { proof: answerProof(KEY, HOST, 4317, `/api/proof?nonce=${nonce}`) } });
   expect((await ask("/api/proof?nonce=short")).status).toBe(503);
   expect((await ask("/api/health")).status).toBe(503);
 });

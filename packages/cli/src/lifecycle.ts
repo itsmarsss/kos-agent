@@ -1,8 +1,9 @@
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { Duplex } from "node:stream";
 
+import { answerProof } from "@kos/harness";
+
 import { isLoopbackHost } from "./bind.js";
-import { answerProof } from "./hostproof.js";
 
 type Upgrade = (req: IncomingMessage, socket: Duplex, head: Buffer) => void;
 
@@ -31,7 +32,7 @@ export function portClaim(options: { token?: string; proof?: { key: string; port
       res.end(JSON.stringify({ error: "KOS answers only this machine without KOS_DASHBOARD_TOKEN" }));
       return;
     }
-    const proof = options.proof && answerProof(options.proof.key, options.proof.port, req.url ?? "/");
+    const proof = options.proof && answerProof(options.proof.key, req.socket.localAddress ?? "", options.proof.port, req.url ?? "/");
     if (proof) {
       res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
       res.end(JSON.stringify({ proof }));

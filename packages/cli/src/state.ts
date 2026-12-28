@@ -4,8 +4,9 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSy
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
+import { provenAt } from "@kos/harness";
+
 import { dialHost, isLocalHost } from "./bind.js";
-import { provesItself } from "./hostproof.js";
 
 /**
  * On-disk pointer to the multi-modal host (kos start), one per workspace.
@@ -108,15 +109,16 @@ export interface Health {
   workspace?: unknown;
 }
 
-/** Ask the KOS at `baseUrl` how it is, with the token only once it has proved itself this owner's. Throws when nothing there can be asked. */
-export async function askHealth(baseUrl: string, token: string | undefined, timeoutMs: number): Promise<{ status: number; health: Health }> {
-  if (!(await provesItself(baseUrl, timeoutMs))) throw new Error("it could not prove itself this KOS, so it was sent nothing");
-  const res = await fetch(`${baseUrl}/api/health`, {
+/** Ask the KOS at `baseUrl` how it is, with the token only once it has proved itself this owner's. Throws when nothing there can be asked. `at` is where it proved itself: what is sent after goes there. */
+export async function askHealth(baseUrl: string, token: string | undefined, timeoutMs: number): Promise<{ at: string; status: number; health: Health }> {
+  const at = await provenAt(baseUrl, timeoutMs);
+  if (!at) throw new Error("it could not prove itself this KOS, so it was sent nothing");
+  const res = await fetch(`${at}/api/health`, {
     ...(token ? { headers: { authorization: `Bearer ${token}` } } : {}),
     redirect: "error",
     signal: AbortSignal.timeout(timeoutMs),
   });
-  return { status: res.status, health: (await res.json()) as Health };
+  return { at, status: res.status, health: (await res.json()) as Health };
 }
 
 /** Whether the state's host is this workspace's KOS, and where it answers; or why it is not trusted. */
@@ -133,12 +135,12 @@ export async function verifyHost(state: DaemonState, token: string | undefined, 
   if (!isLocalHost(state.host)) return { ok: false, why: `it names ${state.host}, which is not this machine` };
   const baseUrl = baseUrlOf(state);
   try {
-    const { status, health } = await askHealth(baseUrl, token, timeoutMs);
+    const { at, status, health } = await askHealth(baseUrl, token, timeoutMs);
     if (status !== 200 || health.ok !== true) return { ok: false, why: `${baseUrl} did not answer as KOS (${status})` };
     if (health.pid !== state.pid || health.workspace !== state.workspace) {
       return { ok: false, why: `${baseUrl} is another KOS (pid ${String(health.pid)}, workspace ${String(health.workspace)})` };
     }
-    return { ok: true, baseUrl };
+    return { ok: true, baseUrl: at };
   } catch (err) {
     return { ok: false, why: `${baseUrl} did not answer (${err instanceof Error ? err.message : String(err)})` };
   }

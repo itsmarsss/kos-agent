@@ -41,6 +41,7 @@ import {
   SecretsRegistry,
   secretsRoutes,
   Vault,
+  saveHostKey,
   saveWriteKey,
   writeKeyPath,
   createPressHandler,
@@ -79,7 +80,6 @@ import { tightenKosHome } from "./hygiene.js";
 import { ThreadMirror } from "./threadmirror.js";
 import { pingsOwner, postInPlace, postRun, postSaid, type JobFacts, type PlaceDeps, type SaidDeps } from "./saidpost.js";
 import { claimHandle, type HandleClaim } from "./imessagelock.js";
-import { saveHostKey } from "./hostproof.js";
 import { clearDaemonState, writeDaemonState } from "./state.js";
 import { PortTakenError, portTakenMessage } from "./porttaken.js";
 import { bindRefusal } from "./bind.js";
