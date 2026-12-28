@@ -1258,6 +1258,8 @@ public struct KOSField: View {
     self.keys = keys
   }
 
+  private var font: Font { .kos(.dense, design: mono ? .monospaced : .default) }
+
   public var body: some View {
     VStack(alignment: .leading, spacing: 5) {
       if let label { Text(label).font(.kos(.small, .medium)).foregroundStyle(Theme.muted) }
@@ -1273,18 +1275,34 @@ public struct KOSField: View {
       }
         .focused(keys ?? $own)
         .textFieldStyle(.plain)
-        .font(.kos(.dense, design: mono ? .monospaced : .default))
+        .font(font)
         .foregroundStyle(Theme.text)
         .overlay(alignment: lines == nil ? .leading : .topLeading) {
           if text.isEmpty {
-            Text(placeholder).font(.kos(.dense, design: mono ? .monospaced : .default)).foregroundStyle(Theme.faint).allowsHitTesting(false)
+            Text(placeholder).font(font).foregroundStyle(Theme.faint).allowsHitTesting(false)
           }
         }
         .accessibilityLabel(label ?? placeholder)
+        .modifier(OneLine(font: font, on: lines == nil))
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
         .background(Theme.bg, in: RoundedRectangle(cornerRadius: Theme.radiusSm, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Theme.radiusSm, style: .continuous).strokeBorder(Theme.line))
+    }
+  }
+}
+
+/// A field of one line, as tall as a line of its font. Left to itself, one in a window opened while the Mac was busy was
+/// now and then two points taller, for as long as the window stood, with all below pushed down.
+struct OneLine: ViewModifier {
+  let font: Font
+  let on: Bool
+
+  func body(content: Content) -> some View {
+    if on {
+      Text(verbatim: " ").font(font).hidden().frame(maxWidth: .infinity, alignment: .leading).overlay { content }
+    } else {
+      content
     }
   }
 }

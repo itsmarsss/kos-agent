@@ -1,8 +1,8 @@
 import AppKit
-import DeviceKit
 import SwiftUI
 import Testing
 
+@testable import DeviceKit
 @testable import DeviceUI
 
 /// The box is as tall as the lines it draws, whatever the last of them comes to.
@@ -55,5 +55,20 @@ struct FieldLinesTests {
     let lines = (1...20).map { "Line \($0)" }.joined(separator: "\n")
     let twelve = (1...12).map { "Line \($0)" }.joined(separator: "\n")
     #expect(height(lines, 280) == height(twelve, 280))
+  }
+
+  /// A form's field is as tall as its font's line, whatever the field in it says: now and then, on a busy Mac, one said
+  /// two points more for as long as its window stood.
+  @Test func aFormsFieldKeepsItsHeight() {
+    func height<V: View>(_ view: V) -> CGFloat { NSHostingView(rootView: view.frame(width: 280)).fittingSize.height }
+    let line = height(Text(verbatim: "Ag").font(.kos(.dense)))
+    for said in [line - 4, line, line + 2, line + 20] {
+      let field = Color.clear.frame(height: said)
+      #expect(height(field) == said)
+      #expect(height(field.modifier(OneLine(font: .kos(.dense), on: true))) == line)
+      #expect(height(field.modifier(OneLine(font: .kos(.dense), on: false))) == said)
+    }
+    // What a field says of itself on a Mac with nothing else to do: holding it so changes no form.
+    #expect(height(TextField("", text: .constant("")).textFieldStyle(.plain).font(.kos(.dense))) == line)
   }
 }
