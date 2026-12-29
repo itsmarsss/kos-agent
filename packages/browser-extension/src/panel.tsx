@@ -1733,7 +1733,7 @@ function Ask({ approval, decide }: { approval: Approval; decide: (approved: bool
   };
   return (
     <m.div layout {...enter}>
-      <AskCard view={view} tool={approval.tool} args={approval.args} why={approval.why} asker={approval.asker} expiresAt={approval.expiresAt} busy={busy} onDecide={once} />
+      <AskCard view={view} tool={approval.tool} args={approval.args} why={approval.why} asker={approval.asker} expiresAt={approval.expiresAt} refused={approval.refused} busy={busy} onDecide={once} />
     </m.div>
   );
 }

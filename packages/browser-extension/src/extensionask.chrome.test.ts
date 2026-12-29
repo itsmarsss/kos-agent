@@ -113,9 +113,10 @@ describe.skipIf(!READY)("an ask in the side panel", () => {
 
     // KOS found something there since and did not take it: the card is back, says what it is, and can be decided again.
     const bar = { reason: "replaces a file that is there", category: "deletes" };
-    await call("chat.ask", { approval: { ...plain, barred: bar, buttonNote: "It deletes or cancels something, so only its button approves it.", must: [{ id: "bar", role: "weigh", tone: "warn", text: "It deletes or cancels something: replaces a file that is there." }] } });
+    await call("chat.ask", { approval: { ...plain, barred: bar, refused: "Not approved yet: replaces a file that is there.", buttonNote: "Press Approve to approve.", must: [{ id: "bar", role: "weigh", tone: "warn", text: "It deletes or cancels something: replaces a file that is there." }] } });
     await drawn(true);
     expect(await read("document.querySelector('.kos-ask-bar').innerText")).toContain("replaces a file that is there");
+    expect(await read("document.querySelector('.kos-ask-state').innerText")).toBe("Not approved yet.");
     await until(() => false, 700);
     // The focus was handed to it: a key says so and decides nothing, until the owner has gone to it.
     await enter();

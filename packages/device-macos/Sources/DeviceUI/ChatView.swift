@@ -716,7 +716,7 @@ struct AskCard: View {
       Button { decide(approved: true, remember: false) } label: { Text("Approve").frame(maxWidth: wide ? .infinity : nil) }
         .buttonStyle(KOSButtonStyle(.primary))
         .disabled(!canApprove)
-        .help(ask.keyApproves ? "Approve (Return, once Tab has moved to the card)" : "Only its button approves it.")
+        .help(ask.keyApproves ? "Approve (Return, once Tab has moved to the card)" : "Approve")
         .overlay(RoundedRectangle(cornerRadius: Theme.radiusSm + 2, style: .continuous).strokeBorder(Theme.accent, lineWidth: 2).padding(-3).opacity(onButton == nil ? 0 : 1))
     }
   }
