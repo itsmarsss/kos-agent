@@ -5,7 +5,7 @@ import { Count, DetailPane, EmptyState, Facts, FilterBar, ListLayout, PaneSectio
 
 import type { DecidedAction, InboxData } from "./api.js";
 import { capWords } from "./blobstate.js";
-import { decidedKey, useDecidedModel, whenOf, type DecidedFilter } from "./inbox/decided.js";
+import { decidedKey, useDecidedModel, whenOf, type DecidedFilter, type DecidedFirst } from "./inbox/decided.js";
 import { askMark } from "./InboxPanes.js";
 
 /**
@@ -36,15 +36,17 @@ export interface InboxDecidedProps {
   query: string;
   /** How many were decided and the latest: the list is read again only when this changes. */
   mark?: InboxData["decided"];
+  /** Its first page, where it was read before this was shown. */
+  ahead?: DecidedFirst | null;
   /** An approval a link pointed at: shown and opened. */
   highlight?: number;
   onOpenChat: (id: string) => void;
 }
 
-export function InboxDecided({ here = true, bar, pages, query, mark, highlight, onOpenChat }: InboxDecidedProps): ReactElement {
+export function InboxDecided({ here = true, bar, pages, query, mark, ahead = null, highlight, onOpenChat }: InboxDecidedProps): ReactElement {
   const phone = useSheetMode();
   const list = useRef<HTMLDivElement>(null);
-  const decided = useDecidedModel({ query, mark, highlight });
+  const decided = useDecidedModel({ query, mark, ahead, highlight });
   const { shown, current, setCurrent, open: openRow, ids, find } = decided;
   const open = shown === null ? undefined : find(shown);
   const { mode, close, listens } = useListPane(list, decided, open !== undefined);

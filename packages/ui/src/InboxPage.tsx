@@ -28,6 +28,7 @@ import {
 import type { FailingJob, InboxData } from "./api.js";
 import { chatOf, type Action } from "./inbox/actions.js";
 import { useInboxModel, type InboxModel } from "./inbox/model.js";
+import { useDecidedAhead } from "./inbox/decided.js";
 import { InboxDecided } from "./InboxDecided.js";
 import { AskPane, FailurePane, IdeaPane, leadOf, MemoryPane, RowChat, RowDeny } from "./InboxPanes.js";
 import { askIdOf, askKey, waitMeta, waitSaid, waitTitle, type InboxSub, type WaitFilter, type Waiting } from "./inboxstate.js";
@@ -78,6 +79,7 @@ export function InboxPage({ data, highlight, view, deciding, onDecide, onOpenCha
     ports: { decide: onDecide, openChat: onOpenChat, openBrowser: onOpenBrowser, fixFailure: onFixFailure, showFailure: onOpenFailure, dismissFailure: onDismissFailure, changed: onChanged },
   });
   const { sub, query, setQuery, total, chosen, again } = inbox;
+  const ahead = useDecidedAhead(sub === "waiting", data?.decided);
   /** Whether the bar says how many wait beside its title: a phone's does on the Waiting tab only. */
   const barCounts = total > 0 && (sub === "waiting" || !phone);
   const pages: SubPages = {
@@ -113,7 +115,7 @@ export function InboxPage({ data, highlight, view, deciding, onDecide, onOpenCha
         onChange={(id) => replaceHash(pages.pages.find((p) => p.id === id)!.href)}
         pages={[
           { id: "waiting", node: <InboxWaiting inbox={inbox} read={data !== null} highlight={highlight} barCounts={barCounts} pages={pages} bar={(toList) => bar("waiting", toList)} deciding={deciding} onOpenChat={onOpenChat} /> },
-          { id: "decided", node: <InboxDecided here={sub === "decided"} bar={bar("decided")} pages={pages} query={query} {...(data?.decided ? { mark: data.decided } : {})} {...(highlight !== undefined ? { highlight } : {})} onOpenChat={onOpenChat} /> },
+          { id: "decided", node: <InboxDecided here={sub === "decided"} bar={bar("decided")} pages={pages} query={query} ahead={ahead} {...(data?.decided ? { mark: data.decided } : {})} {...(highlight !== undefined ? { highlight } : {})} onOpenChat={onOpenChat} /> },
         ]}
       />
     </div>

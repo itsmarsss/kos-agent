@@ -40,6 +40,45 @@ function useSettled(value: string, ms = 250): string {
 export const decidedKey = (id: number): string => `decided:${id}`;
 export const whenOf = (a: DecidedAction): number => a.decidedAt ?? a.requestedAt;
 
+type Counts = Record<DecidedStatus, number>;
+
+/** The first page, one row more than it shows, and how many of each: as Decided opens. */
+export interface DecidedFirst {
+  key: string;
+  rows: DecidedAction[];
+  counts: Counts;
+}
+const markOf = (mark: InboxData["decided"] | undefined): string => (mark ? `${mark.total}:${mark.latest ?? ""}` : "");
+
+/**
+ * Decided's first page, read while what waits is shown and the browser has
+ * nothing to do, so a finger turning to it finds it drawn. Kept by the page,
+ * for as long as nothing more is decided.
+ */
+export function useDecidedAhead(waiting: boolean, mark: InboxData["decided"] | undefined): DecidedFirst | null {
+  const [first, setFirst] = useState<DecidedFirst | null>(null);
+  const key = markOf(mark);
+  useEffect(() => {
+    if (!waiting || key === "") return;
+    let left = false;
+    const read = (): void =>
+      void Promise.all([api.approvalHistory({ limit: DECIDED_FIRST + 1 }), api.approvalCounts()])
+        .then(([rows, counts]) => {
+          if (!left) setFirst({ key, rows, counts });
+        })
+        // Decided reads for itself as it opens.
+        .catch(() => undefined);
+    const idle = typeof requestIdleCallback === "function";
+    const at = idle ? requestIdleCallback(read, { timeout: 2000 }) : window.setTimeout(read, 500);
+    return () => {
+      left = true;
+      if (idle) cancelIdleCallback(at);
+      else clearTimeout(at);
+    };
+  }, [waiting, key]);
+  return first?.key === key ? first : null;
+}
+
 /** The rows by the day they were decided on, in the order they came. */
 function byDay(rows: readonly DecidedAction[]): { day: string; rows: DecidedAction[] }[] {
   const groups: { day: string; rows: DecidedAction[] }[] = [];
@@ -73,12 +112,12 @@ export interface DecidedModel extends OpenRow {
   fewer: (() => void) | undefined;
 }
 
-export function useDecidedModel({ query, mark, highlight }: { query: string; mark?: InboxData["decided"] | undefined; highlight?: number | undefined }): DecidedModel {
+export function useDecidedModel({ query, mark, ahead, highlight }: { query: string; mark?: InboxData["decided"] | undefined; ahead?: DecidedFirst | null; highlight?: number | undefined }): DecidedModel {
   const [filter, setFilter] = useState<DecidedFilter>("all");
   const q = useSettled(query);
-  const [rows, setRows] = useState<DecidedAction[]>([]);
-  const [more, setMore] = useState(false);
-  const [counts, setCounts] = useState<Record<DecidedStatus, number> | null>(null);
+  const [rows, setRows] = useState<DecidedAction[]>(() => ahead?.rows.slice(0, DECIDED_FIRST) ?? []);
+  const [more, setMore] = useState(() => (ahead?.rows.length ?? 0) > DECIDED_FIRST);
+  const [counts, setCounts] = useState<Counts | null>(ahead?.counts ?? null);
   /** The ask a link points at, read on its own when it is not among the rows loaded. */
   const [linked, setLinked] = useState<DecidedAction | null>(null);
   /** A link to an ask there is no record of. */
@@ -87,7 +126,7 @@ export function useDecidedModel({ query, mark, highlight }: { query: string; mar
   const { setShown, setCurrent } = at;
   /** How many rows the owner has paged to, kept when the list is read again. */
   const wanted = useRef(DECIDED_FIRST);
-  const markKey = mark ? `${mark.total}:${mark.latest ?? ""}` : "";
+  const markKey = markOf(mark);
 
   // One more than asked for, so a page knows whether there is another after it.
   const page = useCallback(
@@ -109,7 +148,7 @@ export function useDecidedModel({ query, mark, highlight }: { query: string; mar
   const reading = useRef(0);
   const [loadingOlder, setLoadingOlder] = useState(false);
   // Until the first page is in, the list is being read, not empty.
-  const [pageRead, setPageRead] = useState(false);
+  const [pageRead, setPageRead] = useState(ahead != null);
 
   // A new search starts from the first page, not however far the last one was paged.
   useEffect(() => {
