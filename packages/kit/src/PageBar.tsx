@@ -153,13 +153,12 @@ const InNarrowBar = createContext(false);
  * room beside it. The same one with its words in the page's EmptyState.
  */
 export function NewButton({ label, onClick }: { label: string; onClick: () => void }): ReactElement {
-  return useContext(InNarrowBar) ? (
-    <IconButton label={label} onClick={onClick}>
-      <PlusIcon size={16} title="" />
-    </IconButton>
-  ) : (
-    <button type="button" className="btn btn--primary" onClick={onClick}>
-      {label}
+  const narrow = useContext(InNarrowBar);
+  // One button at both widths, its words there though not seen: the focus on it stays as the bar narrows.
+  return (
+    <button type="button" className={narrow ? "icon-btn" : "btn btn--primary"} title={narrow ? label : undefined} onClick={onClick}>
+      {narrow && <PlusIcon size={16} title="" />}
+      <span className={narrow ? "sr-only" : undefined}>{label}</span>
     </button>
   );
 }

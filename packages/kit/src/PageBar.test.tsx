@@ -227,13 +227,14 @@ describe("renaming in place", () => {
 describe("a narrow bar", () => {
   it("draws the button that makes one as a + of the same name, and its words where there is room", () => {
     const make = vi.fn();
-    const { unmount } = render(<PageBar title="Artifacts" primary={<NewButton label="New artifact" onClick={make} />} />);
-    expect(screen.getByRole("button", { name: "New artifact" }).textContent).toBe("New artifact");
-    unmount();
+    const bar = <PageBar title="Artifacts" primary={<NewButton label="New artifact" onClick={make} />} />;
+    const { rerender } = render(<div key="wide">{bar}</div>);
+    const wide = screen.getByRole("button", { name: "New artifact" });
+    expect(wide.querySelector("svg, .sr-only")).toBeNull();
     const box = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ width: 360, height: 52, top: 0, left: 0, right: 360, bottom: 52, x: 0, y: 0, toJSON: () => ({}) });
-    render(<PageBar title="Artifacts" primary={<NewButton label="New artifact" onClick={make} />} />);
+    rerender(<div key="narrow">{bar}</div>);
     const plus = screen.getByRole("button", { name: "New artifact" });
-    expect(plus.textContent).toBe("");
+    expect([plus.querySelector("svg") !== null, plus.querySelector(".sr-only")?.textContent]).toEqual([true, "New artifact"]);
     fireEvent.click(plus);
     expect(make).toHaveBeenCalledOnce();
     box.mockRestore();

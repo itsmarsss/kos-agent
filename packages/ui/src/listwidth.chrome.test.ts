@@ -224,6 +224,15 @@ describe.skipIf(!CHROME)("How wide a list page is, in a real Chrome", () => {
     }
   }, 60_000);
 
+  it("keeps the focus on the button that makes one as its bar narrows to a + and widens again", async () => {
+    await open(1000, "/artifacts");
+    await value(`(window.MAKE = [...document.querySelectorAll(".page-bar-acts button")].find((b) => b.textContent === "New artifact"), MAKE.focus(), true)`);
+    for (const [width, plus] of [[375, true], [1000, false]] as const) {
+      await resize(width);
+      expect(await value(`({ held: document.activeElement === MAKE, name: MAKE.textContent, plus: MAKE.getBoundingClientRect().width < 50 })`), `at ${width}`).toEqual({ held: true, name: "New artifact", plus });
+    }
+  });
+
   it("gives each part of a row's second line whole, with four letters to read, or not at all, and no hole", async () => {
     let bits = 0;
     let cut = 0;

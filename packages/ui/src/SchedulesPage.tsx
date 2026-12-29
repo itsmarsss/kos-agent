@@ -179,7 +179,7 @@ export function SchedulesPage({ crons, projects, conversations, loading, editing
   ];
   const state = listState(!loading, crons.length, rows.length);
   const narrow = usePaneMode() === "page";
-  // Narrow, the bar's primary is a small plus and a word; the empty list keeps the words whole.
+  // In a narrow bar a plus alone; the empty list keeps its words.
   const newSchedule = <NewButton label="New schedule" onClick={onNew} />;
 
   return (
