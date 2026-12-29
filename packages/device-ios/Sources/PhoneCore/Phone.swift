@@ -550,7 +550,7 @@ public final class Phone: ObservableObject {
   /// down, the decision goes over it as any of the phone's does, and the line is closed again once KOS has
   /// settled the ask, if the app is still off screen. A yes counts only from a notification that held the whole ask.
   public func decide(fromNotification id: String, category: String, approved: Bool) async -> PushDecision {
-    if approved && !PushNote.approves(category) { return .refused("Not approved yet: this notification may not show all of it.") }
+    if approved && !PushNote.approves(category) { return .refused("Not approved yet: the notification may not show all of it.") }
     load()
     guard let paired else { return .unreached }
     defer {

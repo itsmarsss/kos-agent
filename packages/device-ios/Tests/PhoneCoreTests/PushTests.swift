@@ -138,7 +138,7 @@ struct PushTests {
   @Test func anApproveCountsOnlyFromANotificationOfTheWholeAsk() async throws {
     let rig = try await Rig.online()
     for category in [PushNote.openCategory, PushNote.cutCategory, "", "kos.other"] {
-      #expect(await rig.phone.decide(fromNotification: "41", category: category, approved: true) == .refused("Not approved yet: this notification may not show all of it."))
+      #expect(await rig.phone.decide(fromNotification: "41", category: category, approved: true) == .refused("Not approved yet: the notification may not show all of it."))
     }
     #expect(!rig.line.events.contains("chat.decide"))
     let denied = Task { await rig.phone.decide(fromNotification: "41", category: PushNote.openCategory, approved: false) }
@@ -152,9 +152,9 @@ struct PushTests {
     let rig = try await Rig.online()
     let decided = Task { await rig.phone.decide(fromNotification: "41", category: PushNote.wholeCategory, approved: true) }
     try await until("the decision sent") { rig.line.events.contains("chat.decide") }
-    _ = try await rig.line.call("chat.ask", #"{"chat":"c9","approval":{"id":"41","tool":"shell.run","refused":"Not approved yet: this runs a command."}}"#)
-    #expect(await decided.value == .refused("Not approved yet: this runs a command."))
-    #expect(rig.phone.board.inbox.refused == [41: "Not approved yet: this runs a command."])
+    _ = try await rig.line.call("chat.ask", #"{"chat":"c9","approval":{"id":"41","tool":"shell.run","refused":"Not approved yet: runs a command on KOS's machine."}}"#)
+    #expect(await decided.value == .refused("Not approved yet: runs a command on KOS's machine."))
+    #expect(rig.phone.board.inbox.refused == [41: "Not approved yet: runs a command on KOS's machine."])
   }
 
   @Test func unpairedThereIsNothingToDecideWith() async {

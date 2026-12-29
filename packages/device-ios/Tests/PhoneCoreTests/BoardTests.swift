@@ -202,10 +202,10 @@ struct InboxTests {
     let decide = Task { await inbox.decide(ask, approved: true, from: .row) }
     await kos.await(1)
     #expect((kos.request("/api/approve")?["body"] as? [String: Any])?["from"] as? String == "row")
-    try await kos.refuse("/api/approve", "Not approved yet: this runs a command.")
+    try await kos.refuse("/api/approve", "Not approved yet: runs a command on KOS's machine.")
     #expect(await decide.value == false)
     // The card says why, no toast over it; and the row offers no second yes.
-    #expect(inbox.refused == [41: "Not approved yet: this runs a command."] && rig.phone.board.toasts.shown == nil)
+    #expect(inbox.refused == [41: "Not approved yet: runs a command on KOS's machine."] && rig.phone.board.toasts.shown == nil)
     #expect(ask.rowYes(onCard: true).opens)
   }
 

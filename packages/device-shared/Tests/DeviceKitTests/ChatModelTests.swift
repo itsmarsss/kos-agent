@@ -524,7 +524,7 @@ struct ChatModelTests {
     model.ask(ask)
     #expect(!ask.opensToApprove && opened.isEmpty)
     model.answer("1", approved: true, from: .menu)
-    let back = ChatModel.Ask(id: "1", tool: "shell.run", whole: ["Run: git status"], refused: "Not approved yet: this runs a command.")
+    let back = ChatModel.Ask(id: "1", tool: "shell.run", whole: ["Run: git status"], refused: "Not approved yet: runs a command on KOS's machine.")
     model.ask(back)
     #expect(opened == ["1"] && back.opensToApprove)
     model.answer("1", approved: true)
