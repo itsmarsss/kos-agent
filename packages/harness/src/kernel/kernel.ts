@@ -13,7 +13,7 @@ import { DaemonStore } from "../daemons/store.js";
 import type { HeldPrograms } from "./hostfacts.js";
 import { DaemonSupervisor } from "../daemons/supervisor.js";
 import { ToolRegistry, type ToolExecution } from "../agent/registry.js";
-import { type CronActionResult, cronOutcome, runCronJob, selfPromptResult, thrownTurn, writtenAs, type CronExecResult, type JobTurn } from "../cron/executor.js";
+import { type CronActionResult, cronOutcome, runCronJob, selfPromptResult, thrownTurn, writtenAs, type CronExecResult, type Cut, type JobTurn } from "../cron/executor.js";
 import { parsePostTemplate } from "../cron/posttemplate.js";
 import { CronStore } from "../cron/store.js";
 import { mcpToolName, readMcpConfig, serversAbsentNote, type McpModule, type ServerReach } from "../tools/mcp.js";
@@ -295,7 +295,7 @@ export interface HandleResult {
   /** The turn is waiting on an approval: the reply says so, and the rest of it runs behind. */
   suspended?: boolean;
   /** Stopped, or out of steps, before the turn ended by itself, whatever its reply. */
-  cut?: true;
+  cut?: Cut;
   /** How a suspended turn ended, once it did. */
   ended?: Promise<TurnEnd>;
   /** Taken into the turn already running in this chat, whose answer answers it too. */
@@ -311,10 +311,10 @@ export interface HandleResult {
 }
 
 /** How a turn that answered "waiting on you" ended: with its reply, or stopped short of it, and why. */
-export type TurnEnd = { reply: string; cut?: true } | { stopped: string };
+export type TurnEnd = { reply: string; cut?: Cut } | { stopped: string };
 
-/** Whether the loop ended short of the model's own end. */
-const cutShort = (r: Pick<AgentResult, "stopped" | "exhausted">): boolean => r.stopped === true || r.exhausted;
+/** How the loop ended short of the model's own end, if it did. */
+const cutShort = (r: Pick<AgentResult, "stopped" | "exhausted">): Cut | undefined => (r.stopped ? "stopped" : r.exhausted ? "steps" : undefined);
 
 /** Where words are the owner's own typing: the dashboard and each device's own chat. A chat's live setting speaks for these alone. */
 const TYPED_SURFACES: ReadonlySet<string> = new Set(["dashboard", "chrome", "mac", "phone"]);
@@ -2176,14 +2176,14 @@ export class Kernel {
             ? () => this.liveTurn({ sessionId, text, tools, signal: stop.signal, mark, taint, barred: liveBarred })
             : undefined;
         /** Set as the turn settles: it was stopped or ran out of steps, so its reply is not the end it would have come to. */
-        let cut = false;
+        let cut: Cut | undefined;
         /** How the turn ended, for whoever called it. */
         const endOf = (outcome: { reply: string; ended?: Promise<TurnEnd> }): HandleResult => ({
           reply: outcome.reply,
           halted: false,
           sessionId,
           turnId,
-          ...(outcome.ended ? { suspended: true, ended: outcome.ended.then((end) => ("reply" in end && cut ? { ...end, cut: true as const } : end)) } : cut ? { cut: true } : {}),
+          ...(outcome.ended ? { suspended: true, ended: outcome.ended.then((end) => ("reply" in end && cut ? { ...end, cut } : end)) } : cut ? { cut } : {}),
         });
         /** Set when the live session gave way: why, and what the stepwise turn after it is told. */
         let liveWhy: string | undefined;
@@ -2416,7 +2416,7 @@ export class Kernel {
           // A failed SDK turn that took steps closes its chat with a line of its own (above).
           // A live session that ran to its own end is settled as the other engine's turn is: its calls are KOS's own messages.
           const outcome = await this.raceWithApproval(sdkRun, waiting, (r, resumed) => {
-            cut = stop.signal.aborted || ("messages" in r ? cutShort(r) : r.stopped);
+            cut = stop.signal.aborted ? "stopped" : "messages" in r ? cutShort(r) : r.stopped ? "steps" : undefined;
             return "messages" in r ? this.settleTurn(r, { ...settleCtx, ...(resumed || opts.replayed ? { resumed: true } : {}) }) : settleSdk(r, resumed);
           }, { sessionId, runId, signal: stop.signal, closesOwnFailure: useSession });
           later = outcome.ended;
@@ -2459,7 +2459,7 @@ export class Kernel {
           running,
           waiting,
           (r, resumed) => {
-            cut = stop.signal.aborted || cutShort(r);
+            cut = stop.signal.aborted ? "stopped" : cutShort(r);
             return this.settleTurn(r, { ...settleCtx, ...(resumed || opts.replayed ? { resumed: true } : {}) });
           },
           { sessionId, runId, signal: stop.signal, closesOwnFailure: false },
@@ -2929,11 +2929,11 @@ export class Kernel {
       const role = job.agent ? this.roles.get(job.agent) : undefined;
       const reported = role?.report === "always" && reply.trim() !== "";
       if (reported) this.caretaker.tell(reply, { from: this.senderFor(id) });
-      const ran: JobTurn = { reply, ...this.jobTurnCalls(id, mark, since, res.turnId), ...("stopped" in end ? { stopped: end.stopped } : end.cut ? { cut: true } : {}) };
+      const ran: JobTurn = { reply, ...this.jobTurnCalls(id, mark, since, res.turnId), ...("stopped" in end ? { stopped: end.stopped } : end.cut ? { cut: end.cut } : {}) };
       this.tellRun(job, id, ran, reported);
       return ran;
     };
-    if (!res.ended) return turn({ reply: res.reply, ...(res.cut ? { cut: true } : {}) });
+    if (!res.ended) return turn({ reply: res.reply, ...(res.cut ? { cut: res.cut } : {}) });
     // Waiting on the owner: what it did so far now, and the rest when the turn ends.
     return { reply: res.reply, ...this.jobTurnCalls(id, mark, since, res.turnId), delivered: 0, quiet: 0, later: res.ended.then(turn) };
   }

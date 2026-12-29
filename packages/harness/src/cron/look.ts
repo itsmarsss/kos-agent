@@ -11,6 +11,13 @@
 /** Each thing still to do that a run was handed: how many runs, and when the last. */
 export type Handed = Record<string, { times: number; at: number }>;
 
+/** What is kept of a job's runs between them. */
+export interface Looks {
+  things: Handed;
+  /** The runs in a row that ran out of steps, when the last was, and what there was to do after it. */
+  limit?: { runs: number; at: number; keys: string[] };
+}
+
 /** Runs in a row that are handed a thing before it rests. */
 export const LOOKS = 3;
 /** How long it rests: a week, short of it by the hours a schedule may drift. */
@@ -21,6 +28,14 @@ export function due(handed: Handed, key: string, now: number): boolean {
   const last = handed[key];
   return !last || last.times < LOOKS || now - last.at >= REST_MS;
 }
+
+/** Whether a job that keeps running out of steps rests: until there is something new, or the slow round. */
+export function atLimit({ limit }: Looks, present: string[], now: number): boolean {
+  return limit !== undefined && limit.runs >= LOOKS && now - limit.at < REST_MS && present.every((key) => limit.keys.includes(key));
+}
+
+/** What to keep after a run that ran out of steps: nothing it was handed counts. */
+export const ranOut = (looks: Looks, present: string[], at: number): Looks => ({ things: looks.things, limit: { runs: (looks.limit?.runs ?? 0) + 1, at, keys: present } });
 
 /** One run of a job: what is due in it, and what its tools really handed over. */
 export class Look {

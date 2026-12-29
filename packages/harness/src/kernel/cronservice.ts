@@ -1,6 +1,6 @@
 import { cronDeferred, cronFailure, cronOutcome, type CronExecResult } from "../cron/executor.js";
 import { CronScheduler, type FireOutcome, type KillSwitch } from "../cron/scheduler.js";
-import { due, Look } from "../cron/look.js";
+import { atLimit, due, Look, ranOut } from "../cron/look.js";
 import type { CronStore } from "../cron/store.js";
 import type { CronJob } from "../cron/types.js";
 import { unreadableNote } from "../ops/backup.js";
@@ -97,7 +97,7 @@ export class CronService {
         onSkip: (job, missedAt, reason) => this.skipped(job, missedAt, reason),
         ...(this.deps.ready ? { ready: this.deps.ready } : {}),
         idle: (job) => this.idle(job),
-        onIdle: (job) => this.settle(this.deps.runs.start("cron", String(job.id)), job, { ran: false, reason: "idle", left: this.workOf(job)?.length ?? 0 }),
+        onIdle: (job) => this.settle(this.deps.runs.start("cron", String(job.id)), job, this.idled(job)),
         deferredBy: (result) => cronDeferred(result as CronExecResult),
         onDefer: (job, _slot, reason) => this.deferred(job, reason),
       },
@@ -173,11 +173,19 @@ export class CronService {
     }
   }
 
+  /** How a run not started for that goes on the record. */
+  private idled(job: CronJob): CronExecResult {
+    const looks = this.deps.crons.looks(job.id);
+    const work = this.workOf(job) ?? [];
+    return { ran: false, reason: "idle", left: work.length, ...(looks.limit && atLimit(looks, work, Date.now()) ? { limit: looks.limit.runs } : {}) };
+  }
+
   /** Whether nothing a job has to do is due to be handed to a run now. */
   private idle(job: CronJob): boolean {
-    const handed = this.deps.crons.handed(job.id);
+    const looks = this.deps.crons.looks(job.id);
     const now = Date.now();
-    return this.workOf(job)?.every((key) => !due(handed, key, now)) ?? false;
+    const work = this.workOf(job);
+    return work !== undefined && (atLimit(looks, work, now) || work.every((key) => !due(looks.things, key, now)));
   }
 
   /** One run, on the record: the run log and the health report both hear how it went. */
@@ -196,7 +204,7 @@ export class CronService {
         return { ran: true, type: "actions", results: [] };
       }
       // Run now is handed everything again.
-      const look = new Look(scheduled ? this.deps.crons.handed(job.id) : {}, Date.now(), this.workOf(job) !== undefined);
+      const look = new Look(scheduled ? this.deps.crons.looks(job.id).things : {}, Date.now(), this.workOf(job) !== undefined);
       // The turn or the steps it runs are this run's: kept on each, so they nest under it.
       const result = await ranIn.run(runId, () => this.deps.run(job, look));
       if (result.ran && result.type === "self_prompt" && result.later) {
@@ -252,10 +260,11 @@ export class CronService {
    */
   private settle(runId: number, job: CronJob, result: CronExecResult, look?: Look): void {
     const outcome = cronOutcome(result);
-    // Only a run that ended by itself was handed anything for good.
-    if (look && outcome.status !== "error" && result.ran && result.type === "self_prompt" && !result.cut && !result.unreachable) {
+    if (look && result.ran && result.type === "self_prompt") {
       const work = this.workOf(job);
-      if (work) this.deps.crons.setHanded(job.id, look.after(work, Date.now()));
+      if (work && result.cut === "steps") this.deps.crons.setLooks(job.id, ranOut(this.deps.crons.looks(job.id), work, Date.now()));
+      // Only a run that ended by itself was handed anything for good.
+      else if (work && outcome.status !== "error" && !result.cut && !result.unreachable) this.deps.crons.setLooks(job.id, { things: look.after(work, Date.now()) });
     }
     this.deps.runs.finish(runId, outcome.status, outcome.error);
     // The model was out of reach: the machine's state, not the job's. It is tried again, and health hears nothing.

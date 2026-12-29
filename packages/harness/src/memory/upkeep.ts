@@ -56,7 +56,7 @@ export interface LongThread {
 }
 
 /** Whether what an observation would cover is only the note already standing there: noted again, it says nothing new. */
-function onlyNoted(covered: ModelMessage[][]): boolean {
+export function onlyNoted(covered: ModelMessage[][]): boolean {
   return covered.flat().every((m) => m.content.every((b) => b.type === "text" && b.text.startsWith(COMPACTED_PREFIX)));
 }
 
@@ -186,9 +186,21 @@ const claimKey = (f: Fact, now: number): string => `${f.id}.${digest(`${f.scope}
 /** The page a claim is written on, if any. */
 const pageOf = (f: Fact): string | undefined => (f.scope === GLOBAL_SCOPE ? "profile" : f.scope.startsWith("project:") ? f.scope.slice("project:".length) : undefined);
 
-/** A page's claims as they stand, in a word: what a page written now is written from. */
-export function pageClaims(facts: FactsStore, ownerId: string, page: string): string {
-  return digest(facts.all(ownerId).filter((f) => pageOf(f) === page).map((f) => `${f.id}\0${f.key}\0${f.value}`).sort().join("\n"));
+/** Claims as they stand, in a word: what a page written now is written from. */
+export const pageClaims = (claims: Fact[]): string => digest(claims.map((f) => `${f.id}\0${f.key}\0${f.value}`).sort().join("\n"));
+
+/** These in parts that are each handed over whole. */
+export function inParts<T>(items: T[], room: number): T[][] {
+  const parts: T[][] = [];
+  for (let rest = items; rest.length > 0; rest = rest.slice(parts.at(-1)!.length)) parts.push(fit(rest, room).items);
+  return parts;
+}
+
+/** The start of a text that is no longer than this once written as JSON, however it is escaped. */
+export function clipped(text: string, max: number): string {
+  let cut = text;
+  for (let size = JSON.stringify(cut).length; size > max; size = JSON.stringify(cut).length) cut = cut.slice(0, Math.floor((cut.length * max * 0.98) / size));
+  return cut;
 }
 
 /** All there is to tidy, each with its key. */
@@ -198,9 +210,13 @@ function toTidy(s: TidyStores): { pairs: Map<string, Pair>; stale: Map<string, F
   const key = new Map(all.map((f) => [f.id, claimKey(f, now)]));
   const there = new Set(listPages(s.workspace).map((p) => p.name));
   const owed = new Map<string, string>();
-  for (const page of new Set(all.map(pageOf))) {
-    if (!page) continue;
-    const claims = pageClaims(s.facts, s.ownerId, page);
+  const on = new Map<string, Fact[]>();
+  for (const f of all) {
+    const page = pageOf(f);
+    if (page) on.set(page, [...(on.get(page) ?? []), f]);
+  }
+  for (const [page, its] of on) {
+    const claims = pageClaims(its);
     if (!there.has(page) || s.pages?.claimsOf(page) !== claims) owed.set(`claims:${page}:${there.has(page) ? "" : "none:"}${claims}`, page);
   }
   return {

@@ -71,6 +71,14 @@ sized to reach the model whole on both engines, and says how much is left. A
 long conversation is read in parts, and `memory.observe` folds only the
 exchanges it was given; `memory.mark_read` goes no further than the last
 event it was given.
+A job that runs out of steps three runs in a row waits for something new or
+the weekly round, and Runs says so.
+
+A page is up to date only when every current claim of it is a line on it;
+until then the job owes it. `memory.recall` with `page` gives all of a page's
+claims, in parts. `memory.page` refuses to drop a line whose claim still
+stands, or words of the page that are no claim's and not KOS's own, unless
+you asked in the chat; and an edited page is read back before it is written.
 
 A run that is started carries its brief, the job's own memory tools and the
 time: no other tool, recall, projects or skills. It is handed what is due;

@@ -8,11 +8,12 @@ import type { Inference } from "../agent/loop.js";
 import type { CronScheduler, FireOutcome } from "../cron/scheduler.js";
 import type { CronJob } from "../cron/types.js";
 import type { SdkChatOptions, SdkChatResult } from "../chat/sdkchat.js";
+import { attendance, ownership } from "../kernel/caller.js";
 import { cronSessionId } from "../kernel/session.js";
-import type { ContentBlock } from "../models/types.js";
+import type { ContentBlock, ModelMessage } from "../models/types.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
 import { DREAM_JOB, DREAM_JOB_PROMPT, MEMORY_JOB, MEMORY_JOB_PROMPT, OBSERVE_JOB, OBSERVE_JOB_PROMPT } from "./job.js";
-import { writePage } from "./pages.js";
+import { readPage, writePage } from "./pages.js";
 import { UPKEEP_SYSTEM } from "./upkeep.js";
 
 /** What the SDK engine was handed, a turn an entry. */
@@ -283,6 +284,128 @@ describe("a memory job's run", () => {
     expect(said(DREAM_JOB)).toBe("nothing to do");
   });
 
+  const page = (): string => readPage(kernel.workspace, "profile")!;
+  const write = (input: Record<string, unknown>) => kernel.registry.execute("memory.page", { name: "profile", ...input });
+  const asOwner = <T>(work: () => T): T => ownership.run(true, () => attendance.run(true, work));
+
+  it("holds a page of the first claims only as owed, and gives all of a page's claims when asked by its name", async () => {
+    for (let i = 0; i < 25; i++) claim(`shelf_${i}`, `jars of lentils ${i} `.repeat(i === 3 ? 25 : 1));
+    kernel.facts.upsert(kernel.profile.ownerId, { key: "sprint", value: "ends Friday", kind: "fact", scope: "project:site" }, "chat");
+    const got = plays({ name: "memory.recall" }, { name: "memory.recall", input: { page: "profile" } });
+    await tick(DREAM_JOB);
+    const some = JSON.parse(got[0]!) as { found: { key: string; value: string; scope: string }[]; more: number };
+    expect([some.found.length, some.more]).toEqual([20, 6]);
+    expect(new Set(some.found.map((f) => f.scope))).toContain("global");
+    const every = JSON.parse(got[1]!) as { claims: { key: string; value: string }[]; next?: number };
+    expect(every.claims).toHaveLength(25);
+    expect(every.next).toBeUndefined();
+
+    const lines = every.claims.map((c) => `- ${c.key}: ${c.value}`);
+    const less = JSON.parse((await write({ markdown: lines.slice(0, 20).join("\n") })).content) as { missing: string };
+    expect(less.missing.split(", ")).toEqual(every.claims.slice(20).map((c) => c.key));
+    const owed = async (): Promise<string[]> => {
+      await kernel.fireCron(job(DREAM_JOB).id);
+      return review(shown).pagesToWrite!;
+    };
+    looker.generate = look;
+    expect(await owed()).toEqual(expect.arrayContaining(["profile"]));
+    expect(JSON.parse((await write({ markdown: lines.join("\n") })).content)).not.toHaveProperty("missing");
+    expect(await owed()).toEqual(["site"]);
+  });
+
+  it("gives a long page's claims in parts, each once", async () => {
+    for (let i = 0; i < 120; i++) claim(`shelf_${i}`, `jar ${i} ${"lentils ".repeat(60)}`);
+    const keys: string[] = [];
+    for (let next: number | undefined = 1; next; ) {
+      const { content } = await kernel.registry.execute("memory.recall", { page: "profile", part: next });
+      expect(content.length).toBeLessThan(32_000);
+      const part = JSON.parse(content) as { claims: { key: string }[]; next?: number };
+      keys.push(...part.claims.map((c) => c.key));
+      next = part.next;
+    }
+    expect(keys).toHaveLength(120);
+    expect(new Set(keys).size).toBe(120);
+  });
+
+  it("leaves a full page from before whole on the first night: no standing claim's line lost, nor a word that is no claim's", async () => {
+    for (let i = 0; i < 25; i++) claim(`shelf_${i}`, `jar ${i}`);
+    const lines = Array.from({ length: 25 }, (_, i) => `- shelf_${i}: jar ${i}`);
+    const old = ["# Me", "I like it quiet before nine.", ...lines, "- old_flat: Laval"].join("\n") + "\n";
+    writePage(kernel.workspace, "profile", old);
+    // As an older build kept it: its words, and nothing on its claims.
+    kernel.workspace.db.prepare("INSERT INTO memory_pages (name, hash, written_at, text) VALUES ('profile', ?, 1, ?)").run(createHash("sha256").update(old).digest("hex"), old);
+    const put = (markdown: string) => ({ name: "memory.page", input: { name: "profile", markdown } });
+    const got = plays({ name: "memory.review" }, put(lines.slice(0, 20).join("\n")), put(["# Owner", ...lines].join("\n")));
+    await tick(DREAM_JOB);
+    expect(review(got[0]!)).toMatchObject({ editedPages: [], pagesToWrite: ["profile"] });
+    expect(got[1]).toContain("shelf_24");
+    expect(got[2]).toContain("I like it quiet before nine.");
+    expect(page()).toBe(old);
+    // What it adds is in, and what no claim stands behind any more may go.
+    const whole = ["# Me", "I like it quiet before nine.", "## Pantry", ...lines].join("\n");
+    expect((await write({ markdown: whole })).isError).toBeFalsy();
+    // Its own heading is its own to change; the words from before stay on every night after.
+    expect((await write({ markdown: whole.replace("## Pantry", "## Shelves") })).isError).toBeFalsy();
+    expect((await write({ markdown: whole.replace("I like it quiet before nine.\n", "") })).content).toContain("quiet before nine");
+  });
+
+  it("takes a line off a page only when the owner asked, and never writes over an edit not read back", async () => {
+    claim("city", "Montreal");
+    claim("tea", "oolong");
+    await write({ markdown: "- city: Montreal\n- tea: oolong" });
+    expect((await write({ markdown: "- city: Montreal" })).content).toContain("tea");
+    expect((await write({ markdown: "- city: Montreal", asked: true })).isError).toBe(true);
+    expect((await asOwner(() => write({ markdown: "- city: Montreal" }))).isError).toBe(true);
+    expect((await asOwner(() => write({ markdown: "- city: Montreal", asked: true }))).isError).toBeFalsy();
+    writePage(kernel.workspace, "profile", "- city: Quebec\nCall me Sam.");
+    expect((await write({ markdown: "- city: Montreal\n- tea: oolong" })).content).toContain("memory.import_page first");
+    await kernel.registry.execute("memory.import_page", { name: "profile" });
+    expect((await write({ markdown: "- city: Quebec\n- tea: oolong" })).content).toContain("Call me Sam.");
+    expect((await write({ markdown: "Call me Sam.\n- city: Quebec\n- tea: oolong" })).isError).toBeFalsy();
+  });
+
+  it("does not fold a note into a longer note", async () => {
+    const id = long(6);
+    const tools = kernel.registry;
+    await tools.execute("memory.thread", { id });
+    await tools.execute("memory.observe", { id, note: "Six jars." });
+    const words = (text: string): ModelMessage[] => [{ role: "user", content: [{ type: "text", text }] }, { role: "assistant", content: [{ type: "text", text: "ok" }] }];
+    const [note] = kernel.sessions.get(id);
+    kernel.sessions.set(id, [note!, ...words("jar ".repeat(8_000)), ...["a", "b", "c", "d"].flatMap(words)]);
+    const before = kernel.sessions.get(id);
+    await tools.execute("memory.thread", { id });
+    expect((await tools.execute("memory.observe", { id, note: "Six jars, again." })).content).toContain("read the next part first");
+    expect(kernel.sessions.get(id)).toEqual(before);
+    await tools.execute("memory.thread", { id });
+    await tools.execute("memory.thread", { id });
+    expect((await tools.execute("memory.observe", { id, note: "Six jars, and more." })).isError).toBeFalsy();
+  });
+
+  it("keeps an event that grows as JSON under the cut, and says how much is not there", async () => {
+    await say("\u0001".repeat(9_000));
+    await tick(MEMORY_JOB);
+    expect(shown.length).toBeLessThan(32_000);
+    expect((JSON.parse(shown) as { events: { text: string }[] }).events[0]!.text).toMatch(/\[\d+ more characters are not shown\]$/);
+  });
+
+  it.each(["api", "sdk"])("rests after three runs in a row out of steps, until something is new or a week on (%s)", async (engine) => {
+    kernel.settings.set(BEHAVIOUR_KEY, { engine, maxSteps: 1 });
+    long(6);
+    sdk.play = async (o) => void (await o.tools.execute("memory.threads", {}));
+    sdk.stopped = true;
+    expect(await row(OBSERVE_JOB, 5)).toEqual([true, true, true, false, false]);
+    expect(said(OBSERVE_JOB)).toBe("stopped at the step limit 3 runs in a row; 1 left");
+    long(7);
+    expect(await row(OBSERVE_JOB, 2)).toEqual([true, false]);
+    vi.setSystemTime(Date.now() + 7 * DAY);
+    expect(await row(OBSERVE_JOB, 2)).toEqual([true, false]);
+    // One that ends by itself starts the count again, and what the others were handed never counted.
+    sdk.stopped = false;
+    kernel.settings.set(BEHAVIOUR_KEY, { engine, maxSteps: 10 });
+    long(8);
+    expect(await row(OBSERVE_JOB, 4)).toEqual([true, true, true, false]);
+  });
+
   it("hands over what fits whole, says how much is left, and gives the rest when asked again", async () => {
     for (let i = 0; i < 30; i++) claim(`shelf_${i}`, `The jar on shelf ${i} came from the market in Laval, and was filled on a Sunday.`);
     const got = plays(...Array.from({ length: 12 }, (_, i) => ({ name: "memory.review", input: i ? { part: i + 1 } : {} })));
@@ -306,12 +429,12 @@ describe("a memory job's run", () => {
     expect(keys().length).toBeGreaterThan(0);
   });
 
-  it.each(["api", "sdk"])("takes nothing as handed over from a run that was stopped or ran out of steps (%s)", async (engine) => {
+  it.each(["api", "sdk"])("takes nothing as handed over from a run that ran out of steps (%s)", async (engine) => {
     kernel.settings.set(BEHAVIOUR_KEY, { engine, maxSteps: 1 });
     long(6);
     sdk.play = async (o) => void (await o.tools.execute("memory.threads", {}));
     sdk.stopped = true;
-    expect(await row(OBSERVE_JOB, 5)).toEqual([true, true, true, true, true]);
+    expect(await row(OBSERVE_JOB, 2)).toEqual([true, true]);
     sdk.stopped = false;
     kernel.settings.set(BEHAVIOUR_KEY, { engine, maxSteps: 10 });
     expect(await row(OBSERVE_JOB, 4)).toEqual([true, true, true, false]);

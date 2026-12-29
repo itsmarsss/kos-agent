@@ -4,10 +4,10 @@ import type { EventLog, MemoryEvent } from "../memory/events.js";
 import { BATCH_CHARS, relatedClaims, takeBatch, trustOf } from "../memory/extractor.js";
 import { GLOBAL_SCOPE, normalizeKey, projectScope, RECALL_MIN_SCORE, tokenize, type Fact, type FactsStore } from "../memory/facts.js";
 import { groundedIn } from "../memory/grounded.js";
-import { importPage, listPages, pageScope, readPage, writePage, type PageLog } from "../memory/pages.js";
+import { importPage, listPages, pageGaps, pageScope, readPage, writePage, type PageLog } from "../memory/pages.js";
 import { applyResolution, parseLean } from "../memory/resolve.js";
 import type { ReviewQueue } from "../memory/review.js";
-import { fit, KEEP_EXCHANGES, LOOK_CHARS, pageClaims, readThrough, threadParts, threadsToNote, tidyList, unreadKey, type ThreadPart, type UpkeepThreads } from "../memory/upkeep.js";
+import { clipped, fit, inParts, KEEP_EXCHANGES, LOOK_CHARS, onlyNoted, pageClaims, readThrough, threadParts, threadsToNote, tidyList, unreadKey, type ThreadPart, type UpkeepThreads } from "../memory/upkeep.js";
 import { heardWith, ownerLines } from "../models/heard.js";
 import type { ModelMessage } from "../models/types.js";
 import { isAnswer, quoteAnswer } from "../kernel/answers.js";
@@ -15,14 +15,17 @@ import { COMPACTED_PREFIX } from "../kernel/compact.js";
 import { toExchanges } from "../kernel/session.js";
 import type { KosModule, ModuleContext } from "../modules/loader.js";
 import { requireServices } from "../modules/loader.js";
-import { isUpkeepRun, turnTaint } from "../kernel/caller.js";
+import { isOwnerTurn, isUpkeepRun, scheduledJob, turnTaint } from "../kernel/caller.js";
 import { maintains } from "./fence.js";
 import { reachOf } from "./sql.js";
 
 /** A scope already qualified by its kind: a project's, a caller's, an agent's own. */
 const QUALIFIED = /^(project|caller|agent):./;
 
-/** The most of one event an answer holds; more than anything a person types. */
+/** The first of these, and how many more. */
+const named = (items: string[], by = ", "): string => `${items.slice(0, 60).join(by)}${items.length > 60 ? `${by}and ${items.length - 60} more` : ""}`;
+
+/** The most of one event an answer holds, as JSON; more than anything a person types. */
 const EVENT_MAX = 20_000;
 
 /** The most a claim may say; what needs more is a page. */
@@ -152,6 +155,9 @@ function defineMemoryTools(deps: MemoryToolDeps, ctx: ModuleContext): void {
     byChat.set(source(), chat);
     return chat;
   };
+  /** The current claims a page is a view of. */
+  const claimsOf = (page: string): Fact[] => facts.all(ownerId, [pageScope(page)]);
+
   /**
    * "global", "project" (this one), or a project slug; otherwise the scope in
    * play: a blob's own, the project the chat is in, or global.
@@ -330,10 +336,22 @@ function defineMemoryTools(deps: MemoryToolDeps, ctx: ModuleContext): void {
           tags: { type: "array", items: { type: "string" } },
           limit: { type: "number" },
           history: { type: "boolean", description: "also search everything that was said, by words and meaning, with when and where" },
+          page: { type: "string", description: "alone: all the current claims of this page (profile, or a project's slug), to write it from" },
+          part: { type: "number", description: "with page: the part, as next gives it" },
         },
       },
     },
     async (input) => {
+      if (typeof input.page === "string" && input.page.trim()) {
+        const page = input.page.trim();
+        const parts = inParts(
+          claimsOf(page).map((f) => ({ key: f.key, value: f.value, ...(f.trust === "external" ? { trust: "external" } : {}) })),
+          LOOK_CHARS - 300,
+        );
+        const at = typeof input.part === "number" ? Math.floor(input.part) : 1;
+        if (at !== 1 && !parts[at - 1]) throw new Error(`${page} has ${parts.length} part${parts.length === 1 ? "" : "s"}`);
+        return JSON.stringify({ page, claims: parts[at - 1] ?? [], ...(at < parts.length ? { part: at, of: parts.length, next: at + 1 } : {}) });
+      }
       const limit =
         typeof input.limit === "number" && input.limit > 0
           ? Math.min(100, Math.floor(input.limit))
@@ -342,12 +360,15 @@ function defineMemoryTools(deps: MemoryToolDeps, ctx: ModuleContext): void {
       const query = typeof input.query === "string" ? input.query : "";
       // A query of several words is held to what per-turn recall is held to: one key hit, the phrase, or two words of a value.
       // One common word ("list") brought seventeen claims into a book search, two of them kept from outside text.
-      const hits = facts.search(ownerId, query, limit, {
+      const run = deps.look?.()?.sized === true;
+      const all = facts.search(ownerId, query, run ? Infinity : limit, {
         ...(tags.length ? { tags } : {}),
         ...(tokenize(query).length > 1 ? { minScore: RECALL_MIN_SCORE } : {}),
       });
+      const hits = all.slice(0, limit);
       const found = hits.map((f) => ({
         key: f.key,
+        ...(run ? { scope: f.scope } : {}),
         value: f.value,
         kind: f.kind,
         tags: f.tags,
@@ -394,9 +415,9 @@ function defineMemoryTools(deps: MemoryToolDeps, ctx: ModuleContext): void {
         });
       }
       // In a job's run, what is found is handed over whole too.
-      if (deps.look?.()?.sized) {
-        const whole = fit(found, LOOK_CHARS - 300);
-        if (whole.more) return JSON.stringify({ found: whole.items, more: whole.more, hint: "The rest did not fit: search by a word of a key or by tag." });
+      if (run) {
+        const whole = fit(found, LOOK_CHARS - 300).items;
+        if (whole.length < all.length) return JSON.stringify({ found: whole, more: all.length - whole.length, hint: "Not all: search by a word of a key or by tag, or give page for all of a page's claims." });
       }
       return JSON.stringify(found);
     },
@@ -461,14 +482,18 @@ function defineMemoryTools(deps: MemoryToolDeps, ctx: ModuleContext): void {
       readsTheLog("memory.unread");
       const chars = typeof input.chars === "number" && input.chars > 500 ? Math.min(input.chars, LOOK_CHARS) : BATCH_CHARS;
       const fresh = deps.events.since(ownerId, deps.watermark.get(), 500);
+      // All of it, but for one no answer could hold: that says how much of it is not here.
+      const whole = (text: string): string => {
+        const shown = clipped(text, EVENT_MAX);
+        return shown.length < text.length ? `${shown}\n[${text.length - shown.length} more characters are not shown]` : text;
+      };
       const told = (e: MemoryEvent): Record<string, unknown> => ({
         id: e.id,
         when: new Date(e.ts).toISOString(),
         who: e.role,
         ...(e.projectSlug ? { project: e.projectSlug } : {}),
         ...(e.trust === "external" ? { via: e.caller, trust: "external" } : {}),
-        // Whole, but for one no answer could hold: that says how much of it is not here.
-        text: e.text.length > EVENT_MAX ? `${e.text.slice(0, EVENT_MAX)}\n[${e.text.length - EVENT_MAX} more characters are not shown]` : e.text,
+        text: whole(e.text),
       });
       const room = LOOK_CHARS - 500;
       const batch = fit(takeBatch(fresh, chars), room, told).items;
@@ -663,16 +688,31 @@ function defineMemoryTools(deps: MemoryToolDeps, ctx: ModuleContext): void {
   ctx.registerTool(
     {
       name: "memory.page",
-      description: "Write a page the owner can read: memory/<name>.md, rendered from current claims. profile for the owner everywhere, a project slug for that project.",
-      inputSchema: { type: "object", properties: { name: { type: "string" }, markdown: { type: "string" } }, required: ["name", "markdown"] },
+      description: "Write a page the owner can read: memory/<name>.md, rendered from current claims. profile for the owner everywhere, a project slug for that project. Read all its claims first with memory.recall's page, and an existing page with memory.pages: each claim is a line \"- key: value\", and what the page says that is no claim stays, word for word. The answer names the claims still missing from it.",
+      inputSchema: {
+        type: "object",
+        properties: { name: { type: "string" }, markdown: { type: "string" }, asked: { type: "boolean", description: "only when the owner asked in this chat to take lines off the page" } },
+        required: ["name", "markdown"],
+      },
     },
     (input) => {
       if (heldUpkeep()) throw new Error(PAGES_WAIT);
       const ws = requireServices(ctx).workspace;
       const markdown = str(input, "markdown");
-      const page = writePage(ws, str(input, "name"), markdown);
-      deps.pages?.record(page.name, markdown, pageClaims(facts, ownerId, page.name));
-      return JSON.stringify({ wrote: page.path, bytes: page.bytes });
+      const name = str(input, "name");
+      const now = readPage(ws, name);
+      const claims = claimsOf(name);
+      const notOurs = deps.pages?.notOurs(ws, name) ?? [];
+      const { dropped, lines, missing } = pageGaps(claims, now ?? "", markdown, notOurs);
+      // A page is never made smaller than it was by a writer that was not given all of it.
+      if (!(input.asked === true && isOwnerTurn() && scheduledJob() === undefined)) {
+        if (now !== undefined && deps.pages?.edited(ws).includes(name)) throw new Error(`${name} was edited since it was written: read it back with memory.import_page first`);
+        if (dropped.length) throw new Error(`not written: these are on the page and still stand, so each keeps its line: ${named(dropped)}`);
+        if (lines.length) throw new Error(`not written: these lines of the page are no claim's, so they stay as they are:\n${named(lines, "\n")}`);
+      }
+      const page = writePage(ws, name, markdown);
+      deps.pages?.wrote(name, markdown, missing.length ? undefined : pageClaims(claims), notOurs.filter((line) => !lines.includes(line)));
+      return JSON.stringify({ wrote: page.path, bytes: page.bytes, ...(missing.length ? { missing: named(missing), note: "each needs its line \"- key: value\", the value as it stands; the page is not up to date until then" } : {}) });
     },
     { floor: "safe" },
     { tags: ["memory"] },
@@ -813,6 +853,8 @@ function defineMemoryTools(deps: MemoryToolDeps, ctx: ModuleContext): void {
       const read = readThrough(parts, look.parts.get(id));
       if (read === 0) throw new Error(`the older part of ${id} was not given to you, or not a whole exchange of it: read it with memory.thread first`);
       const covered = all.slice(0, read);
+      // Noted again alone, a note only grows, and the chat is long as it was.
+      if (onlyNoted(covered)) throw new Error(read < all.length ? "what you were given is only the note already standing: read the next part first" : "nothing to cover but the note already standing");
       const kept = [...all.slice(read), ...recent].flat();
       const when = new Date().toISOString().slice(0, 10);
       const earlier = t.observations.list(id);

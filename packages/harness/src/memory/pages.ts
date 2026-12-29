@@ -70,12 +70,37 @@ export class PageLog {
     const columns = new Set((this.db.prepare(`PRAGMA table_info(memory_pages)`).all() as { name: string }[]).map((c) => c.name));
     if (!columns.has("text")) this.db.exec(`ALTER TABLE memory_pages ADD COLUMN text TEXT`);
     if (!columns.has("claims")) this.db.exec(`ALTER TABLE memory_pages ADD COLUMN claims TEXT`);
+    if (!columns.has("kept")) this.db.exec(`ALTER TABLE memory_pages ADD COLUMN kept TEXT`);
   }
 
-  /** `claims`: what the page's claims were as it was written from them (upkeep.ts, pageClaims); a page read back leaves that as it was. */
-  record(name: string, markdown: string, claims?: string): void {
-    this.db.prepare(`INSERT INTO memory_pages (name, hash, written_at, text, claims) VALUES (?, ?, ?, ?, ?) ON CONFLICT (name) DO UPDATE SET hash = excluded.hash, written_at = excluded.written_at, text = excluded.text, claims = COALESCE(excluded.claims, claims)`)
-      .run(name, hashOf(markdown), this.now(), markdown, claims ?? null);
+  /** A page read back. Words typed into it that are no claim are the page's to keep. */
+  record(name: string, markdown: string): void {
+    const before = new Set(proseOf(this.written(name) ?? ""));
+    const kept = this.keptOf(name);
+    this.put(name, markdown, this.claimsOf(name), kept && [...new Set([...kept, ...proseOf(markdown).filter((line) => !before.has(line))])]);
+  }
+
+  /** A page written. `claims`: its claims as they stood (upkeep.ts, pageClaims), when every one of them is on it. `kept`: the lines of it that are not KOS's. */
+  wrote(name: string, markdown: string, claims: string | undefined, kept: string[]): void {
+    this.put(name, markdown, claims, kept);
+  }
+
+  private put(name: string, markdown: string, claims: string | undefined, kept: string[] | undefined): void {
+    this.db.prepare(`INSERT OR REPLACE INTO memory_pages (name, hash, written_at, text, claims, kept) VALUES (?, ?, ?, ?, ?, ?)`)
+      .run(name, hashOf(markdown), this.now(), markdown, claims ?? null, kept ? JSON.stringify(kept) : null);
+  }
+
+  /** The lines of a page that are not KOS's; none said for a page written before that was recorded. */
+  private keptOf(name: string): string[] | undefined {
+    const r = this.db.prepare(`SELECT kept FROM memory_pages WHERE name = ?`).get(name) as { kept: string | null } | undefined;
+    return r?.kept ? (JSON.parse(r.kept) as string[]) : undefined;
+  }
+
+  /** What of a page's words that are no claim a rewrite keeps: those not KOS's own, and all of them where that is not known. */
+  notOurs(ws: Workspace, name: string): string[] {
+    const there = proseOf(readPage(ws, name) ?? "");
+    const kept = this.keptOf(name);
+    return kept ? there.filter((line) => kept.includes(line)) : there;
   }
 
   /** The claims a page was last written from, when that was recorded. */
@@ -118,6 +143,26 @@ export function claimLine(line: string): { key: string; value: string } | undefi
   const m = BULLET.exec(line);
   if (!m || (!OLD_NAME.test(m[1]!) && normalizeKey(m[1]!) !== m[1])) return undefined;
   return { key: m[1]!, value: m[2]! };
+}
+
+const oneLine = (text: string): string => text.trim().replace(/\s+/g, " ");
+
+/** A page's lines that are no claim, blank ones aside. */
+function proseOf(markdown: string): string[] {
+  return [...new Set(markdown.split("\n").filter((line) => line.trim() && !claimLine(line)).map(oneLine))];
+}
+
+/** What a page would lose or lack if these words were written to it, against the claims it is a view of. */
+export function pageGaps(claims: { key: string; value: string }[], now: string, markdown: string, notOurs: string[]): { dropped: string[]; lines: string[]; missing: string[] } {
+  const on = (text: string): Map<string, string> => new Map(text.split("\n").flatMap((line) => { const c = claimLine(line); return c ? [[c.key, oneLine(c.value)]] : []; }));
+  const before = on(now);
+  const after = on(markdown);
+  const prose = new Set(proseOf(markdown));
+  return {
+    dropped: claims.filter((c) => before.has(c.key) && !after.has(c.key)).map((c) => c.key),
+    lines: notOurs.filter((line) => !prose.has(line)),
+    missing: claims.filter((c) => after.get(c.key) !== oneLine(c.value)).map((c) => c.key),
+  };
 }
 
 /** The scope a page's lines belong to: profile is the owner everywhere, any other name is a project. */
