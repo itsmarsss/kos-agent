@@ -35,16 +35,14 @@ export function viewOf(req: ToolRequest, plain = false): AskView {
   });
 }
 
-/** What a bar means to the owner, by its kind. */
-const BAR_WORDS: Readonly<Record<AskBarCategory, string>> = {
+/** What a bar warns of, by its kind. The kinds not here warn of nothing: their reason stands alone, quietly. */
+const BAR_WORDS: Readonly<Partial<Record<AskBarCategory, string>>> = {
   secret: "It places a secret or shows your private data",
   money: "It may spend money",
   deletes: "It deletes or cancels something",
   sends: "It sends or publishes something others see",
   permanent: "It changes something for good",
   access: "It changes who may see something",
-  other: "KOS never lets it run on its own",
-  unknown: "KOS cannot say what it touches",
 };
 
 /** The reasons that say no more than their kind's words do. */
@@ -58,37 +56,49 @@ function barShown(req: ToolRequest): AskBar | undefined {
   return req.secret || (req.asksAlways ?? usesSecret(req.tool, req.args ?? {})) ? { reason: "places a secret or shows your private data", category: "secret" } : undefined;
 }
 
-/** What a yes to it must weigh, as one line, for every surface that asks; a warning unless the host only cannot tell. */
-export function barLineOf(req: ToolRequest): { text: string; tone: "warn" | "quiet" } | undefined {
+/**
+ * What a yes to it must weigh, as one line, for every surface that asks: a
+ * warning where something is deleted, sent, paid or the like. Else its
+ * reason, quietly, and only for an ask that says no reason of its own.
+ */
+export function barLineOf(req: ToolRequest, view: AskView): { text: string; tone: "warn" | "quiet" } | undefined {
   const bar = barShown(req);
   if (!bar) return undefined;
-  if (bar.plain) return { text: `It ${bar.reason}.`, tone: "quiet" };
   const words = BAR_WORDS[bar.category];
-  return { text: SAYS_ONLY_ITS_KIND.has(bar.reason) ? `${words}.` : `${words}: ${bar.reason}.`, tone: bar.category === "other" || bar.category === "unknown" ? "quiet" : "warn" };
+  if (words) return { text: SAYS_ONLY_ITS_KIND.has(bar.reason) ? `${words}.` : `${words}: ${bar.reason}.`, tone: "warn" };
+  return bar.plain || whyOf(view) ? undefined : { text: `${upperFirst(bar.reason)}.`, tone: "quiet" };
+}
+
+/** Why it asks, as its card says it. */
+const whyOf = (view: AskView): string | undefined => view.notice ?? view.risk;
+
+/**
+ * Why it asks under a line that warns: one reason is enough, so what kind of
+ * call it is goes ("A command that may write"), and how far it reaches stays.
+ */
+function besideWarning(why: string): string | undefined {
+  const reach = why.indexOf(", ");
+  return reach < 0 ? undefined : upperFirst(why.slice(reach + 2));
 }
 
 /**
  * The lines that must be on screen before a yes, in the order to draw them:
  * what it must weigh, why it asks, what a secret's place warns of, what was
- * read first, what becomes of a yes nobody waits on, what an Always keeps
- * and what becomes of it undecided. A test holds every warning of an
- * AskView to this list.
+ * read first, what becomes of a yes nobody waits on and what an Always
+ * keeps. A test holds every warning of an AskView to this list.
  */
 function mustOf(req: ToolRequest, view: AskView, keeps: string | undefined): Must[] {
-  const bar = barShown(req);
-  const barLine = barLineOf(req);
-  const why = view.notice ?? view.risk;
-  // The same reason once: the bar says it, with what it means.
-  const said = bar !== undefined && why?.replace(/[.]$/, "") === upperFirst(bar.reason);
+  const barLine = barLineOf(req, view);
+  const given = whyOf(view);
+  const why = given && barLine && !view.warns ? besideWarning(given) : given;
   const warnings = [...(view.secret?.warnings ?? []), ...(view.secret?.origin?.includes("xn--") ? ["The address is spelled in look-alike letters (punycode)."] : [])];
   return [
     ...(barLine ? [{ id: "bar", role: "weigh", ...barLine } as const] : []),
     ...warnings.map((text, i): Must => ({ id: `warn:${i}`, role: "weigh", tone: "warn", text })),
-    ...(why && !(said && !view.warns) ? [{ id: "notice", role: "why", tone: view.warns ? "warn" : "quiet", text: why } as const] : []),
+    ...(why ? [{ id: "notice", role: "why", tone: view.warns ? "warn" : "quiet", text: why } as const] : []),
     ...(view.after ? [{ id: "after", role: "after", tone: "warn", text: view.after } as const] : []),
     ...(view.detached ? [{ id: "detached", role: "detached", tone: "warn", text: view.detached } as const] : []),
     ...(view.always && keeps ? [{ id: "scope", role: "scope", tone: "quiet", text: keeps } as const] : []),
-    ...(req.expiresAt !== undefined ? [{ id: "lapse", role: "lapse", tone: "quiet", text: "Undecided, it does not run." } as const] : []),
   ];
 }
 
@@ -99,9 +109,8 @@ function answerOf(tool: string, view: AskView): AskAnswer {
 }
 
 /** Why a key does not approve it, as the owner is told on pressing one. */
-function buttonNote(tool: string, bar: AskBar): string {
-  if (tool === "browser.handoff") return "Say it is done with its button, once you have done it.";
-  return `${BAR_WORDS[bar.category]}, so only its button approves it.`;
+function buttonNote(tool: string): string {
+  return tool === "browser.handoff" ? "Press Done once you have done it." : "Press Approve to approve.";
 }
 
 /**
@@ -115,12 +124,16 @@ export function cardOf(req: ToolRequest, plain = false): AskView & AskCardWire {
   const whole = askWhole(view, req.args, req.barred, req.where);
   // What an Always keeps goes as its line, not twice.
   const { alwaysKeeps, ...laid } = view;
+  const must = mustOf(req, view, alwaysKeeps);
+  const why = whyOf(view);
   return {
     ...laid,
+    // A reason left out for the line that warns is under Details.
+    ...(why && !view.detail && !must.some((line) => line.text === why) ? { detail: why } : {}),
     ...(view.steps ? { steps: bothKeyboards(view.steps, req.tool, req.args ?? {}, req.targets) } : {}),
-    must: mustOf(req, view, alwaysKeeps),
+    must,
     ...(req.barred !== undefined ? { barred: req.barred } : {}),
-    ...(req.barred ? { buttonNote: buttonNote(req.tool, req.barred) } : {}),
+    ...(req.barred ? { buttonNote: buttonNote(req.tool) } : {}),
     answer: answerOf(req.tool, view),
     ...(whole ? { whole } : {}),
     // An app from before `whole` draws an ask cut in its rows and menus: it opens every one before a yes.

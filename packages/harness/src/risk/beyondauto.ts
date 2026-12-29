@@ -335,7 +335,7 @@ export function barOf(tool: string, input: Record<string, unknown>, facts: BarFa
 
 function barFound(tool: string, input: Record<string, unknown>, facts: BarFacts): AskBar | null {
   const { judged, beyond, asked } = facts;
-  if (facts.again) return { reason: "was asked again from Runs, so its button decides", category: "other" };
+  if (facts.again) return { reason: "was asked again from Runs", category: "other" };
   if (facts.secret || usesSecret(tool, input)) return { reason: "places a secret or shows your private data", category: "secret" };
   const checkout = looksLikeCheckout(addressesIn(input), undefined) || judged?.checkout;
   if (checkout) return { reason: checkout, category: "money" };
@@ -363,5 +363,5 @@ function barFound(tool: string, input: Record<string, unknown>, facts: BarFacts)
   if (KEYABLE[tool]?.(facts)) return paysInWords([JSON.stringify(input), ...wordsOf(input)]) ? NAMES_A_PAYMENT : null;
   // A line the asking chat's Auto would have run by itself, judged then and read again now.
   if (tool === "shell.run" && judged) return paysInWords(wordsOf(input)) ? NAMES_A_PAYMENT : { reason: "runs a command on KOS's machine", category: "other", plain: true };
-  return { reason: judged ? "KOS cannot tell this is safe to decide from a key" : "raised before KOS kept how the chat judged it", category: "unknown" };
+  return { reason: "KOS can't tell what it changes", category: "unknown" };
 }

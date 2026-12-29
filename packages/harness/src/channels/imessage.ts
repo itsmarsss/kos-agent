@@ -195,7 +195,7 @@ export function approvalLines(req: ApprovalRequest): string[] {
     ? [...view.steps.map((line, n) => `${n + 1}. ${stepText(line)}`), ...(blocks ?? [])]
     : blocks ?? Object.entries(fields).map(([k, v]) => `${k}: ${whole(v)}`);
   // An ask is approved from its words: none of them a link Messages would fetch, whatever the chat read.
-  const weigh = req.tool !== undefined ? barLineOf({ ...req, tool: req.tool }) : undefined;
+  const weigh = req.tool !== undefined && view ? barLineOf({ ...req, tool: req.tool }, view) : undefined;
   const lines = [
     ...(weigh ? [weigh.text] : []),
     ...(req.asker ? [`${who} needs your OK.`] : []),

@@ -732,6 +732,9 @@ function ownerWordsOf(message: ModelMessage): string[] {
   return words;
 }
 
+/** A yes only the ask's card or its button gives: the ask still waits, and says why. */
+const notYet = (id: number, why: string): DecisionResult => ({ ok: false, message: `#${id} is not approved yet: ${why}. Decide it on its card.`, refused: `Not approved yet: ${why}.` });
+
 /** What to do where an app too old to mark a key's yes gave one for an ask only its button approves. */
 const UNMARKED: Readonly<Record<string, string>> = { chrome: "reload KOS for Chrome, or decide it on the dashboard", mac: "update KOS for Mac, or decide it on the dashboard" };
 
@@ -4375,14 +4378,14 @@ export class Kernel {
       const action = this.approvals.get(id);
       const late = action !== undefined && Date.now() >= approvalExpiry(action, this.behaviour(), this.approvals.isAwaited(action.id));
       const why = action?.status === "pending" && !late ? cardOnly(this, action) : null;
-      if (why !== null) return { ok: false, message: `#${id} is not approved yet: ${why}. Decide it on its card.`, refused: `Not approved yet: ${why}.` };
+      if (why !== null) return notYet(id, why);
     }
     if (keyed || unmarked) {
       const action = this.approvals.get(id);
       const coded = action?.secret?.code === true && options.code !== undefined;
       const late = action !== undefined && Date.now() >= approvalExpiry(action, this.behaviour(), this.approvals.isAwaited(action.id));
       const bar = action?.status === "pending" && !coded && !late ? barredFor(this, action) : null;
-      if (bar) return { ok: false, message: `#${id} was not approved${keyed ? ` from a key: it ${bar.reason}. Decide it with its button.` : `: ${UNMARKED[options.surface] ?? "reload the page, then decide it again"}.`}` };
+      if (bar) return keyed ? notYet(id, bar.reason) : { ok: false, message: `#${id} was not approved: ${UNMARKED[options.surface] ?? "reload the page, then decide it again"}.` };
     }
     // An Always is its own button's on the card, never a key's nor a row's.
     return this.takenUpBy(id, () => this.decisions.approve(id, decidedBy, keyed || given.from ? { ...given, ...(keyed ? { keyed } : {}), remember: false } : given));

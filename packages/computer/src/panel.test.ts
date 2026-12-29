@@ -1414,7 +1414,6 @@ describe("a Chrome's side panel", () => {
           expiresAt: 1_800_000,
           must: [
             { id: "scope", role: "scope", tone: "quiet", text: "Clicking, typing and opening pages on shop.example in your Chrome stop asking. Running script there still asks." },
-            { id: "lapse", role: "lapse", tone: "quiet", text: "Undecided, it does not run." },
           ],
           answer: { kind: "decide", yes: "Approve", no: "Deny", remember: true },
         },

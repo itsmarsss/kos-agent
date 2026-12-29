@@ -19,8 +19,6 @@ export type MustRole =
   | "detached"
   /** What the remembered yes keeps. Drawn with it, and only where one is offered. */
   | "scope"
-  /** What becomes of it when nobody decides: how long is left is the card's own count. */
-  | "lapse"
   /** What a yes does, where the act itself does not say. */
   | "does";
 
@@ -30,7 +28,7 @@ export type MustRole =
  * looks. Nothing in it is explanation, which a phone may leave out.
  */
 export interface Must {
-  /** Stable, and one of a kind in its list: "bar", "notice", "warn:0", "after", "detached", "scope", "lapse", "does". */
+  /** Stable, and one of a kind in its list: "bar", "notice", "warn:0", "after", "detached", "scope", "does". */
   id: string;
   role: MustRole;
   tone: "warn" | "quiet";
@@ -52,7 +50,7 @@ export interface AskCardWire {
   must?: Must[];
   /** Why only a press of its button approves it, or null for one a key may; absent, a key may not. */
   barred?: AskBar | null;
-  /** The same as a sentence, for a key that was pressed all the same. */
+  /** What to press instead, for a key that was pressed all the same. */
   buttonNote?: string;
   answer?: AskAnswer;
 }

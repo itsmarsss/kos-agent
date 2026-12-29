@@ -6,14 +6,26 @@ const req = (over: Partial<ToolRequest>): ToolRequest => ({ id: "7", text: "", t
 const lines = (over: Partial<ToolRequest>): string[] => (cardOf(req(over)).must ?? []).map((m) => `${m.id}: ${m.text}`);
 
 describe("the lines a card must show", () => {
-  it("leads with what a yes must weigh, says a reason once, and ends with what lapsing means", () => {
+  it("leads with what a yes must weigh, says one reason", () => {
     expect(lines({ tool: "browser.act", args: { actions: [{ click: "@e1" }] }, reason: "acts on a checkout or payment page", barred: { reason: "acts on a checkout or payment page", category: "money" }, taint: [{ kind: "page", where: "portal.example.com" }], detached: "stopped", expiresAt: 5 })).toEqual([
       "bar: It may spend money: acts on a checkout or payment page.",
       expect.stringMatching(/^after: After reading/),
       "detached: The chat that asked has stopped; approving runs it now and the result goes to its chat.",
-      "lapse: Undecided, it does not run.",
     ]);
     expect(lines({ tool: "mcp.mail.send_email", args: { to: "a@b.example" }, reason: "may send or publish something others see", barred: { reason: "may send or publish something others see", category: "sends" } })).toEqual(["bar: It sends or publishes something others see."]);
+  });
+
+  it("warns only of what is deleted, sent, paid or the like, and says one reason", () => {
+    const run = { tool: "shell.run", args: { command: "git push --force" }, reason: "a command that may write" };
+    const forced = { ...run, barred: { reason: "force-pushes", category: "deletes" as const } };
+    expect(lines(forced)).toEqual(["bar: It deletes or cancels something: force-pushes."]);
+    expect(cardOf(req(forced)).detail).toBe("A command that may write.");
+    // How far it reaches is no second reason.
+    expect(lines({ ...forced, reason: "a command that may write, outside this project, in the workspace root" })).toEqual(["bar: It deletes or cancels something: force-pushes.", "notice: Outside this project, in the workspace root."]);
+    expect(lines({ ...run, args: { command: "git status" }, barred: { reason: "runs a command on KOS's machine", category: "other", plain: true } })).toEqual(["notice: A command that may write."]);
+    const unread = { reason: "KOS can't tell what it changes", category: "unknown" as const };
+    expect(lines({ tool: "python.run", args: { code: "x" }, reason: "a script that may write", barred: unread })).toEqual(["notice: A script that may write."]);
+    expect(cardOf(req({ tool: "ovens.light", args: {}, reason: "risky tool", barred: unread })).must).toEqual([{ id: "bar", role: "weigh", tone: "quiet", text: "KOS can't tell what it changes." }]);
   });
 
   it("keeps every warning, note and tail the view holds, for any ask", () => {
@@ -46,7 +58,7 @@ describe("how it is answered", () => {
     expect(cardOf(req({ barred: null }))).toMatchObject({ barred: null });
     expect(cardOf(req({ barred: null }))).not.toHaveProperty("buttonNote");
     expect(cardOf(req({}))).not.toHaveProperty("barred");
-    expect(cardOf(req({ barred: { reason: "deletes a file", category: "deletes" } })).buttonNote).toBe("It deletes or cancels something, so only its button approves it.");
+    expect(cardOf(req({ barred: { reason: "deletes a file", category: "deletes" } })).buttonNote).toBe("Press Approve to approve.");
   });
 
   it("names yes and no by the ask, and remembers none that is its own each time", () => {

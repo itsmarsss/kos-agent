@@ -261,7 +261,7 @@ describe("handleApiRequest", () => {
     writeFileSync(join(kernel.workspace.root, home, "drafts", "keyed.md"), "already");
     const res = await handleApiRequest(kernel, { method: "POST", path: "/api/approve", body: { id: asked.id, keyed: true } });
     expect(res.body).toMatchObject({ ok: false });
-    expect((res.body as { message: string }).message).toMatch(/replaces a file that is there/);
+    expect(res.body).toMatchObject({ refused: "Not approved yet: replaces a file that is there." });
     expect(kernel.approvals.get(asked.id)?.status).toBe("pending");
   });
 
@@ -284,7 +284,7 @@ describe("handleApiRequest", () => {
     const copy = kernel.approvals.again(first.id)!;
     const list = await handleApiRequest(kernel, { method: "GET", path: "/api/inbox" });
     const listed = (list.body as { approvals: { id: number; barred: { reason: string } | null }[] }).approvals.find((a) => a.id === copy.id);
-    expect(listed?.barred?.reason).toBe("was asked again from Runs, so its button decides");
+    expect(listed?.barred?.reason).toBe("was asked again from Runs");
     const keyed = await handleApiRequest(kernel, { method: "POST", path: "/api/approve", body: { id: copy.id, keyed: true } });
     expect(keyed.body).toMatchObject({ ok: false });
     expect(kernel.approvals.get(copy.id)?.status).toBe("pending");

@@ -142,7 +142,7 @@ export function approvalCard(req: ApprovalRequest, options: { dashboardUrl?: str
   // the card titles itself by, is listed as steps, its keys as code.
   const steps = view.steps ?? actionSteps(tool, args, HOST_KEYS, req.targets);
   const { head, body } = steps ? { head: view.title } : splitSummary(view.title);
-  const weigh = barLineOf({ ...req, tool });
+  const weigh = barLineOf({ ...req, tool }, view);
   const title = cut(literal(head), HEAD_MAX);
   // A title that is cut says so, and the call goes with it whole.
   const headCut = title !== literal(head);
