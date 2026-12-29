@@ -242,7 +242,7 @@ export function addressesIn(input: unknown): string[] {
 export function barCategoryOf(reason: string): AskBarCategory {
   const r = reason.replace(/“[^”]*”/g, "").toLowerCase();
   if (/spend|money|pay|checkout|card field|purchase/.test(r)) return "money";
-  if (/delet|remov|replac|overwrit|cancel|destroy|wipe|prune|throws? (work )?away|force-push|raw bytes|truncate|formats a disk/.test(r)) return "deletes";
+  if (/delet|remov|replac|overwrit|cancel|destroy|wipe|prune|throws? (work )?away|force-push|raw bytes|truncate|formats a disk/.test(r) || /write over|moves away|through a link|\bwrites? .*outside the workspace|^runs (rm|rmdir|unlink|shred)\b/.test(r)) return "deletes";
   if (/send|messag|publish|post|share|someone besides|in public|needs the network/.test(r)) return "sends";
   if (/who may see|access|people besides you|owner or mode/.test(r)) return "access";
   if (/for good|commits|part of kos|module|schedul|keeps running|on its own|without you/.test(r)) return "permanent";
@@ -364,4 +364,26 @@ function barFound(tool: string, input: Record<string, unknown>, facts: BarFacts)
   // A line the asking chat's Auto would have run by itself, judged then and read again now.
   if (tool === "shell.run" && judged) return paysInWords(wordsOf(input)) ? NAMES_A_PAYMENT : { reason: "runs a command on KOS's machine", category: "other", plain: true };
   return { reason: "KOS can't tell what it changes", category: "unknown" };
+}
+
+/** A reason's own words of Auto, which mean nothing to a reader of a card. */
+const OF_AUTO = /, (?:which a chat's Auto does not (?:run|set) unasked|which a line Auto runs does not have|or an option Auto does not know)/g;
+
+/** The reasons that tell a card's reader nothing its title, its place or its other lines do not. */
+const ADDS_NOTHING: ReadonlySet<string> = new Set([
+  "KOS can't tell what it changes",
+  "runs a command on KOS's machine",
+  "beyond what Auto covers",
+  "acts on a page",
+  "a tool KOS did not write",
+  "reaches past the asking chat's own folder",
+  "asked after reading what you did not write",
+  "writes into another project",
+  CONTAINED_BEYOND_AUTO,
+]);
+
+/** A bar's reason as a card says it, and whether it tells its reader anything: "runs curl" is only the title again. */
+export function barSaid(bar: AskBar): { words: string; tells: boolean } {
+  const words = bar.reason.replace(OF_AUTO, "");
+  return { words, tells: !bar.plain && !ADDS_NOTHING.has(bar.reason) && !(words !== bar.reason && words.startsWith("runs ")) };
 }

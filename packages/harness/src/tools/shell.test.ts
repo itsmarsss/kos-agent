@@ -135,9 +135,12 @@ describe("shell.run in the container", () => {
     try {
       const registry = new ToolRegistry();
       await createShellModule({ contained: true }).activate(toolRegistryContext(registry, { workspace: ws, db: ws.db, secrets: new SecretsRegistry() }));
-      for (const command of ["pnpm build", "make test", "curl https://example.com"]) {
+      for (const command of ["pnpm build", "make test"]) {
         expect(registry.classify("shell.run", { command }).beyondAuto).toBe(CONTAINED_BEYOND_AUTO);
       }
+      // What a line does besides is what its card says.
+      expect(registry.classify("shell.run", { command: "curl https://example.com" }).beyondAuto).toMatch(/^runs curl/);
+      expect(registry.classify("shell.run", { command: "git push --force" }).beyondAuto).toBe("force-pushes");
       const jailed = new ToolRegistry();
       await createShellModule({ contained: false }).activate(toolRegistryContext(jailed, { workspace: ws, db: ws.db, secrets: new SecretsRegistry() }));
       expect(jailed.classify("shell.run", { command: "pnpm build" }).beyondAuto).toBeUndefined();

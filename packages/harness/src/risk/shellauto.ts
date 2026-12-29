@@ -89,10 +89,15 @@ const valuesOf = (parsed: Parsed, ...names: string[]): string[] => parsed.option
 
 const asksFor = (what: string): string => `runs ${what}, which a chat's Auto does not run unasked`;
 
+/** Programs that put files where they are told: what KOS cannot read of their line may land on a file that is there. */
+const PLACES = new Set(["cp", "mv", "tee"]);
+
+const unread = (program: string, what: string): string => (PLACES.has(program) ? `may write over files: ${what}` : asksFor(what));
+
 /** Judges by the call's options, once every one is known. */
 const withOptions = (program: string, known: Options, judge: (parsed: Parsed) => Verdict) => (args: readonly string[]): Verdict => {
   const parsed = parse(args, known);
-  return "unknown" in parsed ? asksFor(`${program} ${shown(parsed.unknown)}`) : judge(parsed);
+  return "unknown" in parsed ? unread(program, `${program} ${shown(parsed.unknown)}`) : judge(parsed);
 };
 
 /**
@@ -263,7 +268,7 @@ function tsc(args: readonly string[]): Verdict {
     const name = arg.replace(/^--?/, "").toLowerCase();
     if (["clean", "init", "w", "watch"].includes(name)) return asksFor(`tsc ${arg}`);
     const value = args[i + 1] ?? "";
-    if (["outdir", "declarationdir", "generatetrace"].includes(name) && !inWorkspace(value)) return `tsc writing to ${shown(value)}, outside the workspace`;
+    if (["outdir", "declarationdir", "generatetrace"].includes(name) && !inWorkspace(value)) return `writes ${quotedIn(shown(value))}, outside the workspace`;
     if (["outfile", "out", "tsbuildinfofile", "generatecpuprofile"].includes(name)) writes.push(value);
   }
   return { writes };
@@ -326,10 +331,13 @@ function go(args: readonly string[]): Verdict {
   return { writes };
 }
 
+/** What a copy or a move into a folder may do to what the folder holds. */
+const overIn = (folder: string): string => `may write over files in ${quotedIn(shown(folder.replace(/(?<=.)\/+$/, "")))}`;
+
 /** Where cp and mv put each source: at the target, or in it where that is a folder. */
 function moved(sources: readonly string[], target: string, there: There, cwd: string): Verdict {
-  if (varies(target)) return "a target only the shell knows";
-  if (sources.some(varies) && there.folder(rootPath(target, cwd))) return `writes files only the shell knows into ${quotedIn(shown(target))}`;
+  if (varies(target)) return "may write over files in a place only the shell knows";
+  if (sources.some(varies) && there.folder(rootPath(target, cwd))) return overIn(target);
   return { writes: [target, ...sources.filter((s) => !varies(s)).map((s) => `${target.replace(/\/+$/, "")}/${posix.basename(s)}`)] };
 }
 
@@ -346,15 +354,16 @@ const copies = (program: "cp" | "mv", there: There, cwd: string) =>
     const target = into.at(-1) ?? parsed.operands.at(-1) ?? "";
     const verdict = moved(sources, target, there, cwd);
     if (typeof verdict === "string") return verdict;
-    if (into.length > 1 || parsed.late || valuesOf(parsed, "-S").length) return asksFor(`${program} with options not every ${program} reads alike`);
-    if (!sources.every(inWorkspace)) return `${program} to or from outside the workspace`;
-    if (sharesName(sources)) return `${program} of files that may share a name`;
+    if (into.length > 1 || parsed.late || valuesOf(parsed, "-S").length) return unread(program, `${program} with options not every ${program} reads alike`);
+    const away = sources.find((s) => !inWorkspace(s));
+    if (away !== undefined) return !inWorkspace(target) ? `writes ${quotedIn(shown(target))}, outside the workspace` : program === "mv" ? `moves away ${quotedIn(shown(away))}` : `copies ${quotedIn(shown(away))}, from outside the workspace`;
+    if (sharesName(sources)) return `${overIn(target)}: two may share a name`;
     const deep = program === "mv" || parsed.options.some((o) => /^(-[rRa]|--recursive|--archive)$/.test(o.name));
     // What a folder holds lands on what a folder of that name there holds, or, named with a slash or a dot at its end, on the target's own.
     const onto = deep && there.folder(rootPath(target, cwd)) ? sources.find((s) => /(^|\/)\.{0,2}$/.test(s) || there.folder(rootPath(`${target}/${posix.basename(s)}`, cwd))) : undefined;
-    if (onto !== undefined) return `writes ${quotedIn(shown(onto))} into a folder that is there`;
+    if (onto !== undefined) return overIn(/(^|\/)\.{0,2}$/.test(onto) ? target : posix.join(target, posix.basename(onto)));
     if (program === "cp") return verdict;
-    return sources.some(varies) ? "moves files only the shell knows" : { ...verdict, removes: [...sources] };
+    return sources.some(varies) ? "moves away files only the shell knows" : { ...verdict, removes: [...sources] };
   });
 
 const SORT = withOptions(
@@ -381,7 +390,7 @@ const TREE = withOptions("tree", { letters: "adfilpsughDtrFCNSqnXJAvcQ", valued:
   return fused ? asksFor("tree with its options run together") : { writes: valuesOf(parsed, "-o") };
 });
 
-const TEE = withOptions("tee", { letters: "ai", long: ["append", "ignore-interrupts"] }, (parsed) => (parsed.late ? asksFor("tee with an option after its file") : { [valuesOf(parsed, "-a", "--append").length ? "adds" : "writes"]: parsed.operands }));
+const TEE = withOptions("tee", { letters: "ai", long: ["append", "ignore-interrupts"] }, (parsed) => (parsed.late ? unread("tee", "tee with an option after its file") : { [valuesOf(parsed, "-a", "--append").length ? "adds" : "writes"]: parsed.operands }));
 
 /** Programs judged by how they are called; each word is one the line itself shows. */
 const JUDGED: Readonly<Record<string, (args: readonly string[], there: There, cwd: string) => Verdict>> = {
@@ -420,7 +429,7 @@ function hidesOption(args: readonly string[]): boolean {
   return (end < 0 ? args : args.slice(0, end)).some(mayBeOption);
 }
 
-const hidden = (program: string): string => `${program} with a word only the shell knows, which may be an option`;
+const hidden = (program: string): string => `${PLACES.has(program) ? "may write over files: " : ""}${program} with a word only the shell knows, which may be an option`;
 
 /** Why one call is beyond Auto, or what it touches. */
 function judge(call: Call, there: There, cwd: string): Verdict {
@@ -436,7 +445,7 @@ function judge(call: Call, there: There, cwd: string): Verdict {
   if (program.includes("/")) return `runs ${shown(program)}, a program by its path`;
   // An option's value that is a path outside the workspace, whatever the option.
   const away = args.map((a) => /^--?[A-Za-z][\w-]*=(.+)$/s.exec(a)?.[1]).find((v) => v !== undefined && !inWorkspace(v));
-  if (away !== undefined) return `writes ${quotedIn(shown(away))}, outside the workspace`;
+  if (away !== undefined) return `may write ${quotedIn(shown(away))}, outside the workspace`;
   if (HARMLESS.has(program)) return {};
   if (program === "git") return git(args);
   if (namesVariable(program, args)) return `${program} naming a variable, which can run what the name holds`;
@@ -449,7 +458,7 @@ const rootPath = (path: string, cwd: string): string => (homeRest(path) ?? posix
 
 /** Why a write to `path` is beyond Auto, or false. */
 function writeBeyond(path: string, there: There, cwd: string, does: "overwrites" | "adds to"): string | false {
-  if (varies(path)) return `writes ${quotedIn(shown(path))}, a name only the shell knows`;
+  if (varies(path)) return `${does === "adds to" ? does : "may write over"} ${quotedIn(shown(path))}, a name only the shell knows`;
   if (!inWorkspace(path)) return `writes ${quotedIn(shown(path))}, outside the workspace`;
   // git's own folder holds config and hooks git runs: a line that writes there changes what runs next.
   if ((homeRest(path) ?? path).split("/").some((part) => foldName(part) === ".git")) return `writes ${quotedIn(shown(path))}, inside git's own folder`;
@@ -491,5 +500,5 @@ export function shellBeyondAuto(line: string, file: (path: string) => boolean, c
     if (gone !== undefined) return `moves away ${quotedIn(shown(gone))}`;
     if (targets.length || writes.length || adds.length) writing++;
   }
-  return writing > 1 && calls.some(placesLinks) ? "writes beside a copy or a move that may place a link" : false;
+  return writing > 1 && calls.some(placesLinks) ? "may write through a link it places" : false;
 }

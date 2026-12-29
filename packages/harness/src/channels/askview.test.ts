@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { barOf } from "../risk/beyondauto.js";
+import { shellBeyondAuto } from "../risk/shellauto.js";
 import { cardOf, type ToolRequest } from "./askview.js";
 
 const req = (over: Partial<ToolRequest>): ToolRequest => ({ id: "7", text: "", tool: "files.write", args: { path: "menus/new-year.md" }, reason: "writes a file", ...over });
@@ -23,9 +25,33 @@ describe("the lines a card must show", () => {
     // How far it reaches is no second reason.
     expect(lines({ ...forced, reason: "a command that may write, outside this project, in the workspace root" })).toEqual(["bar: It deletes or cancels something: force-pushes.", "notice: Outside this project, in the workspace root."]);
     expect(lines({ ...run, args: { command: "git status" }, barred: { reason: "runs a command on KOS's machine", category: "other", plain: true } })).toEqual(["notice: A command that may write."]);
+    // Only the general words are cut: any other reason stays whole.
+    expect(lines({ ...forced, reason: "outside this project, in the bakery project" })).toEqual(["bar: It deletes or cancels something: force-pushes.", "notice: Outside this project, in the bakery project."]);
     const unread = { reason: "KOS can't tell what it changes", category: "unknown" as const };
     expect(lines({ tool: "python.run", args: { code: "x" }, reason: "a script that may write", barred: unread })).toEqual(["notice: A script that may write."]);
     expect(cardOf(req({ tool: "ovens.light", args: {}, reason: "risky tool", barred: unread })).must).toEqual([{ id: "bar", role: "weigh", tone: "quiet", text: "KOS can't tell what it changes." }]);
+  });
+
+  it.each([
+    ["cp x/*.txt sub", "warn", "May write over files in “sub”."],
+    ["cp -r x/sub docs", "warn", "May write over files in “docs/sub”."],
+    ["mv old.md b.md", "warn", "Moves away “old.md”."],
+    ["echo x > old.md", "warn", "It deletes or cancels something: overwrites “old.md”."],
+    ["echo x > /etc/hosts", "warn", "Writes “/etc/hosts”, outside the workspace."],
+    ["rm old.md", "warn", "It deletes or cancels something: runs rm."],
+    ["echo x >> old.md", "quiet", "Adds to “old.md”."],
+    ["cp /etc/hosts new.md", "quiet", "Copies “/etc/hosts”, from outside the workspace."],
+    ["PATH=x ls", "quiet", "Sets PATH."],
+    ["curl https://a.example", "general", "A command that may write."],
+    ["echo x > new.md", "general", "A command that may write."],
+    ["git status", "general", "A command that may write."],
+  ])("says what KOS found of %s", (command, tone, text) => {
+    const folders = ["sub", "docs", "docs/sub", "x", "x/sub"];
+    const found = shellBeyondAuto(command, (p) => p === "old.md", ".", (p) => folders.includes(p)) || null;
+    const card = cardOf(req({ tool: "shell.run", args: { command }, reason: "a command that may write", barred: barOf("shell.run", { command }, { judged: { beyond: found, reached: false, checkout: null } }) }));
+    expect(card.must).toEqual([tone === "general" ? { id: "notice", role: "why", tone: "quiet", text } : { id: "bar", role: "weigh", tone, text }]);
+    // The general words are never lost, nor said twice.
+    expect(card.detail).toBe(tone === "general" ? undefined : "A command that may write.");
   });
 
   it("keeps every warning, note and tail the view holds, for any ask", () => {

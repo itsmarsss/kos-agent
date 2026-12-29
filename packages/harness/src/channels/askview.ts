@@ -1,5 +1,6 @@
 import { askView, askWhole, bothKeyboards, usesSecret, type AskAnswer, type AskBar, type AskBarCategory, type AskCardWire, type AskView, type Must } from "@kos/shared";
 
+import { barSaid } from "../risk/beyondauto.js";
 import { HOST_KEYS } from "./hostkeys.js";
 import type { ApprovalRequest } from "./types.js";
 
@@ -45,10 +46,14 @@ const BAR_WORDS: Readonly<Partial<Record<AskBarCategory, string>>> = {
   access: "It changes who may see something",
 };
 
+/** The reasons that say their kind themselves: they stand without its words. */
+const SAYS_ITS_KIND = /^(?:may write|moves away) |, outside the workspace/;
+
 /** The reasons that say no more than their kind's words do. */
 const SAYS_ONLY_ITS_KIND: ReadonlySet<string> = new Set(["places a secret or shows your private data", "may spend money", "may send or publish something others see"]);
 
 const upperFirst = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
+const sentence = (s: string): string => `${upperFirst(s)}.`;
 
 /** The bar an ask is drawn with: the host's judgment, else a secret's where the ask itself says it places one. */
 function barShown(req: ToolRequest): AskBar | undefined {
@@ -58,27 +63,34 @@ function barShown(req: ToolRequest): AskBar | undefined {
 
 /**
  * What a yes to it must weigh, as one line, for every surface that asks: a
- * warning where something is deleted, sent, paid or the like. Else its
- * reason, quietly, and only for an ask that says no reason of its own.
+ * warning where something is deleted, sent, paid or the like. Else what KOS
+ * found of it, quietly, where that says more than the ask's own reason.
  */
 export function barLineOf(req: ToolRequest, view: AskView): { text: string; tone: "warn" | "quiet" } | undefined {
   const bar = barShown(req);
   if (!bar) return undefined;
   const words = BAR_WORDS[bar.category];
-  if (words) return { text: SAYS_ONLY_ITS_KIND.has(bar.reason) ? `${words}.` : `${words}: ${bar.reason}.`, tone: "warn" };
-  return bar.plain || whyOf(view) ? undefined : { text: `${upperFirst(bar.reason)}.`, tone: "quiet" };
+  const said = barSaid(bar);
+  if (words) return { text: SAYS_ONLY_ITS_KIND.has(bar.reason) ? `${words}.` : SAYS_ITS_KIND.test(said.words) ? sentence(said.words) : `${words}: ${said.words}.`, tone: "warn" };
+  const why = whyOf(view);
+  if (why ? view.warns || !said.tells || !GENERAL.test(why) : bar.plain) return undefined;
+  return { text: sentence(said.words), tone: "quiet" };
 }
 
 /** Why it asks, as its card says it. */
 const whyOf = (view: AskView): string | undefined => view.notice ?? view.risk;
 
+/** A reason that says only what kind of call it is; how far it reaches may follow it. */
+const GENERAL = /^an? (?:command|script) that may write(?:, |\.?$)/i;
+
 /**
- * Why it asks under a line that warns: one reason is enough, so what kind of
- * call it is goes ("A command that may write"), and how far it reaches stays.
+ * Why it asks beside the bar's line: one reason is enough, so one that says
+ * only its kind goes, how far it reaches stays, and any other stays whole
+ * unless the bar has its words.
  */
-function besideWarning(why: string): string | undefined {
-  const reach = why.indexOf(", ");
-  return reach < 0 ? undefined : upperFirst(why.slice(reach + 2));
+function besideBar(why: string, bar: string): string | undefined {
+  const rest = why.replace(GENERAL, "");
+  return rest && !bar.toLowerCase().includes(rest.replace(/\.$/, "").toLowerCase()) ? upperFirst(rest) : undefined;
 }
 
 /**
@@ -90,7 +102,7 @@ function besideWarning(why: string): string | undefined {
 function mustOf(req: ToolRequest, view: AskView, keeps: string | undefined): Must[] {
   const barLine = barLineOf(req, view);
   const given = whyOf(view);
-  const why = given && barLine && !view.warns ? besideWarning(given) : given;
+  const why = given && barLine && !view.warns ? besideBar(given, `${barLine.text}\n${barShown(req)?.reason}`) : given;
   const warnings = [...(view.secret?.warnings ?? []), ...(view.secret?.origin?.includes("xn--") ? ["The address is spelled in look-alike letters (punycode)."] : [])];
   return [
     ...(barLine ? [{ id: "bar", role: "weigh", ...barLine } as const] : []),
@@ -125,11 +137,14 @@ export function cardOf(req: ToolRequest, plain = false): AskView & AskCardWire {
   // What an Always keeps goes as its line, not twice.
   const { alwaysKeeps, ...laid } = view;
   const must = mustOf(req, view, alwaysKeeps);
-  const why = whyOf(view);
+  // A reason no line says is under Details: the ask's own, or what KOS found.
+  const found = req.barred && barSaid(req.barred);
+  const lines = [...must.map((line) => line.text), ...(must.some((line) => line.id === "bar") && req.barred ? [req.barred.reason] : [])].join("\n").toLowerCase();
+  const unsaid = [whyOf(view), found?.tells ? sentence(found.words) : undefined].filter((s): s is string => s !== undefined && !lines.includes(s.replace(/\.$/, "").toLowerCase()));
+  const detail = [...new Set([...(view.detail ? [view.detail] : []), ...unsaid])].join(" ");
   return {
     ...laid,
-    // A reason left out for the line that warns is under Details.
-    ...(why && !view.detail && !must.some((line) => line.text === why) ? { detail: why } : {}),
+    ...(detail ? { detail } : {}),
     ...(view.steps ? { steps: bothKeyboards(view.steps, req.tool, req.args ?? {}, req.targets) } : {}),
     must,
     ...(req.barred !== undefined ? { barred: req.barred } : {}),

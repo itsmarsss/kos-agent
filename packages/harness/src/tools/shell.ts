@@ -329,8 +329,7 @@ export function createShellModule(options: ShellModuleOptions = {}): KosModule {
       const readOnly = (command: string): string | undefined => readOnlyLine(command, { gitHeld: gitHeldOn(childEnv({ home: ws.root }).PATH ?? "") });
       // What a chat's Auto runs unasked: only a line of reading and building programs (risk/shellauto.ts).
       // A line that destroys work says so first, as the reason the owner reads.
-      const beyondAuto = (input: Record<string, unknown>): string | false => {
-        if (contained) return CONTAINED_BEYOND_AUTO;
+      const lineBeyond = (input: Record<string, unknown>): string | false => {
         const command = typeof input["command"] === "string" ? input["command"] : "";
         if (tooLong(command)) return outside(input) ? SOCKETS_REACH : "a line too long to judge";
         const asked = typeof input["cwd"] === "string" && input["cwd"].trim() ? input["cwd"].trim() : ".";
@@ -361,6 +360,8 @@ export function createShellModule(options: ShellModuleOptions = {}): KosModule {
         // Both are said: what it destroys, and what it reaches.
         return outside(input) ? [own, SOCKETS_REACH].filter(Boolean).join(", ") : own;
       };
+      // In the container no line is Auto's, and one that does more says that first.
+      const beyondAuto = (input: Record<string, unknown>): string | false => lineBeyond(input) || (contained && CONTAINED_BEYOND_AUTO);
       ctx.registerTool(
         {
           name: "shell.run",

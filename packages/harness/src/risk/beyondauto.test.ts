@@ -198,6 +198,11 @@ describe("barOf, an allow-list", () => {
     expect(["changes owner or mode recursively", "writes raw bytes with dd", "git push needs the network, which a line Auto runs does not have", "runs truncate, which a chat's Auto does not run unasked", "git switch that throws away changes", "runs curl, which a chat's Auto does not run unasked"].map(barCategoryOf)).toEqual(["access", "deletes", "sends", "deletes", "deletes", "unknown"]);
   });
 
+  it("warns of what may write over or move away what is there, or lands outside, and not of adding to it", () => {
+    expect(["may write over files in “sub”", "may write over “*.txt”, a name only the shell knows", "moves away “old.md”", "writes “/etc/hosts”, outside the workspace", "may write through a link it places", "runs rm, which a chat's Auto does not run unasked"].map(barCategoryOf)).toEqual(Array(6).fill("deletes"));
+    expect(["adds to “old.md”", "copies “/etc/hosts”, from outside the workspace", "go running /x/y, a program outside the workspace"].map(barCategoryOf)).toEqual(Array(3).fill("unknown"));
+  });
+
   it("calls a command plain only when the asking chat's Auto would have run it, then and now", () => {
     const fit = { judged: { beyond: null, reached: false, checkout: null } };
     const kind = (command: string, facts: Parameters<typeof barOf>[2]): string | undefined => barOf("shell.run", { command }, facts)?.category;
