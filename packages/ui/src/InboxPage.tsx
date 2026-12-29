@@ -226,7 +226,7 @@ export function InboxPage({ data, highlight, view, deciding, onDecide, onOpenCha
       <ListLayout bar={bar} filter={filterRow} mode={mode} pane={pane}>
         <div
           ref={list}
-          className="inbox-rows"
+          className={`inbox-rows${phone ? " inbox-rows--under-chips" : ""}`}
           tabIndex={-1}
           onFocus={(e) => {
             // In from a field (a Tab out of the search): read the pane again before a key decides.

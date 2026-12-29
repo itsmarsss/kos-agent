@@ -892,7 +892,7 @@ p.list-loading { padding: 4px 0; }
 /* —— an approval (AskCard.tsx): what, where, the steps, why, Details, then Deny, Always, Approve at one height —— */
 .kos-ask { container-type: inline-size; display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 12px 14px; border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent); border-radius: var(--r-md); background: var(--panel); outline: none; }
 .kos-ask:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.kos-ask--bare { padding: 0; border: 0; background: transparent; }
+.kos-ask--bare { padding: 0; border: 0; background: transparent; --warn-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 4 2.8 20h18.4zM12 10v4M12 17.2v.1'/%3E%3C/svg%3E"); }
 .kos-ask--bare:focus-visible { outline-offset: 4px; border-radius: var(--r-xs); }
 .kos-ask-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
 /* Who asks, in sentence case at the small size (uppercase is for section titles): one line, cut, whole in its tooltip. */
@@ -1932,6 +1932,39 @@ button.list-row-lead:focus-visible { outline: 2px solid var(--accent); outline-o
   /* An ask is a tile: one fill. Why it asks and what a yes sets off are lines of words in their tone on that fill, not boxes inside it. */
   :where([data-phone]) .kos-ask:not(.kos-ask--bare) { gap: 8px; padding: var(--tile-pad, 14px); border-radius: var(--r-lg); }
   :where([data-phone]) .kos-ask :is(.kos-ask-notice, .kos-ask-detached) { padding: 0; border-radius: 0; background: none; }
+
+  /*
+   * An ask open as the page: flush, in reading order. What a yes does; each
+   * line to be weighed on its own row between hairlines, its mark in the
+   * lead's column; the details; Always and what it covers; then Deny and
+   * Approve, side by side, a thumb's height, and when it lapses.
+   */
+  :where([data-phone]) .list-pane--page .list-pane-body > .pane-head:not(:has(.pane-head-mark)) { padding-block: 0; border-bottom: 0; }
+  :where([data-phone]) .list-pane--page .pane-head:not(:has(.pane-head-mark)) .pane-head-top { align-items: center; min-height: 44px; }
+  :where([data-phone]) .list-pane--page .pane-head:not(:has(.pane-head-mark)) .pane-head-tools { margin-top: 0; }
+  :where([data-phone]) .list-pane--page .pane-head:not(:has(.pane-head-mark)) + .list-pane-section { padding-top: 4px; }
+  :where([data-phone]) .list-pane--page .list-pane-section:last-child:has(.kos-ask) { border-bottom: 0; }
+  :where([data-phone]) .list-pane--page .kos-ask--bare { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; --mark: 20px; }
+  :where([data-phone]) .list-pane--page .kos-ask--bare > *,   :where([data-phone]) .list-pane--page .kos-ask--bare > .kos-ask-actions > * { grid-column: 1 / -1; min-width: 0; }
+  :where([data-phone]) .list-pane--page .kos-ask--bare > .kos-ask-bar:first-child { padding-top: 4px; border-top: 0; }
+  :where([data-phone]) .list-pane--page .kos-ask--bare > .kos-ask-bar:first-child::before { top: 6px; }
+  :where([data-phone]) .list-pane--page .kos-ask--bare .kos-ask-title:not(.kos-ask-title--quiet) { font-size: var(--text-xl, 17px); }
+  :where([data-phone]) .list-pane--page .kos-ask--bare :is(.kos-ask-place, .kos-ask-said, .kos-ask-why) { font-size: var(--text-base); }
+  :where([data-phone]) .list-pane--page .kos-ask--bare :is(.kos-ask-bar, .kos-ask-detached, .kos-ask-notice) { position: relative; margin: 0 0 -8px; padding: 11px 0; border-top: 1px solid var(--line); border-radius: 0; background: none; color: var(--text); font-size: var(--text-base); line-height: 1.45; }
+  :where([data-phone]) .list-pane--page .kos-ask--bare :is(.kos-ask-bar, .kos-ask-detached) { padding-left: calc(var(--mark) + 8px); }
+  :where([data-phone]) .list-pane--page .kos-ask--bare .kos-ask-bar { font-weight: 600; }
+  :where([data-phone]) .list-pane--page .kos-ask--bare :is(.kos-ask-bar, .kos-ask-detached)::before { content: ""; position: absolute; left: 2px; top: 13px; width: 16px; height: 16px; background: var(--warn); mask: var(--warn-mark) center / contain no-repeat; }
+  :where([data-phone]) .list-pane--page .kos-ask--bare .ask-details { margin-top: 8px; border-top: 1px solid var(--line); }
+  :where([data-phone]) .list-pane--page .kos-ask--bare .ask-details-toggle { display: grid; grid-template-columns: var(--mark) 1fr; gap: 8px; align-self: stretch; align-items: center; min-height: 44px; font-size: var(--text-base); text-align: left; }
+  :where([data-phone]) .list-pane--page .kos-ask--bare .ask-details-toggle svg { justify-self: center; }
+  :where([data-phone]) .list-pane--page .kos-ask--bare > .kos-ask-actions { display: contents; }
+  :where([data-phone]) .list-pane--page .kos-ask--bare .kos-ask-always { order: 1; justify-self: start; min-height: 44px; margin: -8px 0; padding: 0; color: var(--accent); font-size: var(--text-base); font-weight: 500; text-decoration: none; }
+  :where([data-phone]) .list-pane--page .kos-ask--bare .kos-ask-note { order: 1; }
+  :where([data-phone]) .list-pane--page .kos-ask--bare [data-must="scope"] { order: 2; }
+  :where([data-phone]) .list-pane--page .kos-ask--bare .kos-ask-held { order: 3; }
+  :where([data-phone]) .list-pane--page .kos-ask--bare .kos-ask-actions > .btn { order: 4; height: 44px; font-size: var(--text-md); }
+  :where([data-phone]) .list-pane--page .kos-ask--bare .kos-ask-actions > :is(.kos-ask-no, .kos-ask-yes) { grid-column: auto; order: 5; margin-top: 6px; }
+  :where([data-phone]) .list-pane--page .kos-ask--bare [data-must="lapse"] { order: 6; }
 
   /* A settings card's words at the page's edge, its head a small caps line, its rows apart by hairlines. */
   :where([data-phone]) .settings-card > *:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *),

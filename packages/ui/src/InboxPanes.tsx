@@ -178,13 +178,14 @@ export function AskPane({ w, mode, chip, actions, onClose, deciding, onDecide, p
   return (
     <DetailPane
       title={title}
-      mark={<Mark w={w} />}
+      // The page's bar has the title and the state: the head says who asks, and no more.
+      {...(mode === "page" ? {} : { mark: <Mark w={w} /> })}
       sub={
         <>
           {capWords(a.asker ?? "KOS", 60)} asks · #{a.id} · <When at={a.requestedAt} />
         </>
       }
-      {...chipProps(chip)}
+      {...(mode === "page" ? (chip ? { status: chip } : {}) : chipProps(chip))}
       mode={mode}
       backLabel="Inbox"
       onClose={onClose}
@@ -239,7 +240,8 @@ export function AskPane({ w, mode, chip, actions, onClose, deciding, onDecide, p
           </p>
         </PaneSection>
       )}
-      {a.expiresAt !== undefined && (
+      {/* The card says it under its buttons, where the host sent it the line. */}
+      {a.expiresAt !== undefined && !(mode === "page" && a.must?.some((line) => line.role === "lapse")) && (
         <PaneSection label="Expires">
           <p className="inbox-pane-text">
             <Countdown until={a.expiresAt} lead="In" />, then it lapses and does not run.

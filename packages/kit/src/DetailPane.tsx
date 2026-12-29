@@ -119,7 +119,8 @@ export function ListLayout({ bar, filter, pane, mode: given, className, children
 
 export interface DetailPaneProps {
   title: string;
-  mark: ReactNode;
+  /** Left out where the line under the title is the head's one thing, as the page under a phone's bar. */
+  mark?: ReactNode;
   /** The line under the title. */
   sub?: ReactNode;
   /** The state, as a Pill, beside the title. */
