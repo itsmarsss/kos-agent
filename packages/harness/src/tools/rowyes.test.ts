@@ -30,7 +30,7 @@ describe.runIf(jailed)("a yes for a command, from the press to the jail", () => 
   let next = "";
   const model: Inference = {
     async generate(_task, req) {
-      if (JSON.stringify(req.messages.at(-1)).includes("tool_result")) return { content: [{ type: "text", text: "done" }], stopReason: "end_turn", usage, model: "stub" } satisfies ModelResponse;
+      if (!next || JSON.stringify(req.messages.at(-1)).includes("tool_result")) return { content: [{ type: "text", text: "done" }], stopReason: "end_turn", usage, model: "stub" } satisfies ModelResponse;
       return { content: [{ type: "tool_use", id: "t1", name: "shell.run", input: { command: next } }], stopReason: "tool_use", usage, model: "stub" } satisfies ModelResponse;
     },
   };
@@ -90,5 +90,28 @@ describe.runIf(jailed)("a yes for a command, from the press to the jail", () => 
     expect(await yes(id, "card")).toMatchObject({ ok: true });
     await over();
     expect(readFileSync(join(folder, "new.md"), "utf8")).toBe("hi\n");
+  });
+
+  it("does not write over one that came between a row's yes and the run, which the card's own yes does", { timeout: 60_000 }, async () => {
+    for (const [from, kept] of [["row", "kept"], ["card", "hi\n"]] as const) {
+      const file = join(folder, `late-${from}.md`);
+      const id = await asked(`echo hi > late-${from}.md`);
+      // Judged and taken, its run not begun.
+      const given = kernel.approve(id, undefined, { surface: "dashboard", ...(from === "row" ? { from } : {}) });
+      writeFileSync(file, "kept");
+      expect(await given).toMatchObject({ ok: true });
+      await over();
+      expect(readFileSync(file, "utf8"), from).toBe(kept);
+    }
+  });
+
+  it("takes only the card's yes for one no turn waits on, and runs it though a file came meanwhile", { timeout: 60_000 }, async () => {
+    next = "";
+    const { id } = kernel.approvals.enqueue({ tool: "shell.run", args: { command: "echo hi > job.md" }, riskTier: "risky", conversationId: chat, waits: false, assessed: { beyond: null, reached: false, checkout: null } });
+    expect(await yes(id, "row")).toMatchObject({ ok: false, refused: "Not approved yet: only the card shows the whole ask." });
+    const given = kernel.approve(id, undefined, { surface: "dashboard" });
+    writeFileSync(join(folder, "job.md"), "kept");
+    expect(await given).toMatchObject({ ok: true });
+    expect(readFileSync(join(folder, "job.md"), "utf8")).toBe("hi\n");
   });
 });

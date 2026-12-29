@@ -217,11 +217,12 @@ describe.runIf(jailed)("shell.run in its own jail", () => {
     const net = await underAuto.run(true, () => run({ command: "curl -s -m 3 https://example.com >/dev/null && echo reached || echo refused" }));
     expect(net.stdout.trim()).toBe("refused");
     // On a yes given off its card, one stopped so says how it was held; Auto's own run and one that failed for itself do not.
-    const lost = { command: "curl -sS -m 3 https://example.com" };
+    writeFileSync(join(repo, "Makefile"), "lose:\n\t@curl -sS -m 3 https://example.com\nfail:\n\t@false\n");
+    const lost = { command: "make lose", cwd: "repo" };
     const yes = <T>(work: () => Promise<T>): Promise<T> => underAuto.run(true, () => approvedAs.run({ id: 1, by: "owner" }, work));
     expect(await yes(() => run(lost))).toMatchObject({ held: HELD_STOPPED });
     expect(await underAuto.run(true, () => run(lost))).not.toHaveProperty("held");
-    expect(await yes(() => run({ command: "touch x && false" }))).not.toHaveProperty("held");
+    expect(await yes(() => run({ command: "make fail", cwd: "repo" }))).not.toHaveProperty("held");
     // A line the owner allowed keeps the repository's hooks, which Auto keeps out; the fsmonitor is pinned for every run.
     await run({ command: "touch new && git add new", cwd: "repo" });
     expect(existsSync(join(ws.root, "hook-ran"))).toBe(true);

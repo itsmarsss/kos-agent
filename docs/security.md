@@ -794,7 +794,8 @@ could have triggered.
 | Dec 28 | a yes off its card, audit (AC2) | H | `barred.plain` was called safe because the chat's Auto would have run the command, but a yes from a row ran it in the ordinary approved jail, with the network, git's hooks and its settings. | A yes from a row, a menu or a notification runs under Auto's jail, in the turn that waits and out of it, creates a file only, and holds no burst. A command that jail stopped says how it was held, and the same one asked again in that chat is the card's. The card's own yes runs as before. |
 | Dec 28 | a yes off its card, audit (AC4) | H | The host could not tell a yes given on the card from one given on a row, so an ask that had changed since the row was drawn was approved unseen. | A decision says where it was given (`from`), and `Kernel.approve` works out the bar again at that moment, refusing what only the card may approve by then, and saying why. A place it does not know is held as a row's. An app that names every place says so (`places`), and its silence is held as a row's. An older one that sends none is taken as the card's, so a row in one not yet updated still approves unjudged and runs unheld: accepted until each app is updated. |
 | Dec 29 | a yes off its card, audit | M | Off the card KOS asked only what barred an ask, never whether a few lines could hold it: a new file's yes from a row was taken though the row could not have shown its content. Found before merge. | `cardOnly` takes a yes off the card only for an ask with a `whole`, worked out again then, whatever the app says. Tested for a row, a menu and a notification, and for an ask too long to lay out. |
-| Dec 29 | a yes off its card, second judging (AJ1) | H | The judging at the yes looked for a command's files from the workspace's root and not the asking chat's folder: a file that came to be there after `cp a.txt new.md` was asked was written over by a row's yes, and so with `>` from a notification. Found before merge. | Judged in the asking chat, a job's thread too (`judgedFor`). Tested on a real kernel, from the press to the jail. Left: a file made between the yes and the run is not looked for again. |
+| Dec 29 | a yes off its card, second judging (AJ1) | H | The judging at the yes looked for a command's files from the workspace's root and not the asking chat's folder: a file that came to be there after `cp a.txt new.md` was asked was written over by a row's yes, and so with `>` from a notification. Found before merge. | Judged in the asking chat, a job's thread too (`judgedFor`). Tested on a real kernel, from the press to the jail. Left: the time the command itself takes. |
+| Dec 29 | a yes off its card, between the yes and the run (AM1) | L | A command was judged at a row's yes and not again as it began, so a file made between the two was written over. An ask no turn waits on, whose run may be queued, takes no such yes: its card says so, which no row can. | Judged once more right before the run, and stopped with why. The card's own yes covers it. Tested on a real kernel. |
 | Dec 29 | a yes to an older KOS (AJ2) | L | An app that says where a yes was given had every Approve in the iPhone's Inbox refused by a KOS that knows no `from`; on the line such a KOS ignored it, and ran a menu's or a notification's yes as the card's. Found before merge. | KOS says `places` in its welcome. To one that does not, no `from` is sent and only the card gives a yes. Tested. |
 | Dec 29 | an iPhone's decisions, audit | H | The Inbox named the place with every decision, and the phone's routes take no field they do not know: every Deny and Approve from a row was refused. The phone's tests answered with a made-up KOS that takes any body. Found before merge. | A no never names its place, so any KOS takes it. Every decision the apps send is one shared list (`shared/fixtures/decisions.json`): the Swift tests hold the apps to it, and the host's put it through the real routes. In the apps each caller names the place, the card too, or does not compile. |
 | Dec 29 | what an ask says, follow-up (AH1) | L | A secret's Discord card could still pass 2,000 characters. | KOS's own words go first, so where it is decided still stands. Tested. |
@@ -1560,8 +1561,8 @@ are held to what a click on the card is held to, and more:
   said and those left chosen; nothing is approved in bulk.
 - **What must be read is named by the host.** An ask is sent with its lines
   (`must`, `cardOf` in `channels/askview.ts`): what a yes must weigh, why it
-  asks, what was read first, that no turn waits, what an Always keeps, what
-  becomes of it undecided. A page chooses how they look, never whether. A
+  asks, what was read first, that no turn waits, what an Always keeps. How
+  long it has is the card's own count. A page chooses how they look, never whether. A
   test holds every warning of an ask to that list.
 - **Names are KOS's.** A row and the pane's head name an ask by `askLabel`
   (the host's `label`): a verb and its object from the tool and its
@@ -1597,7 +1598,7 @@ Gaps, with defenses ranked:
    (`assessed.checkout`); a page that changes after that is not seen. Every
    browser step is the button's anyway, so this only sharpens the pane's
    line.
-4. "Only its button approves it" is said of a key on a card, not of every
+4. An ask only its button approves is so to a key on a card, not to every
    road to a yes. These approve a barred ask, by the owner's own act on that
    ask: Approve pressed with the keyboard once the focus is on it; a button
    on Discord; Approve on the iPhone's card or its notification; `/approve`
