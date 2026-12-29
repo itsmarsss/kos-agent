@@ -759,6 +759,17 @@ could have triggered.
 | Dec 28 | what an ask is titled, consent | H, mended | A card was titled by the ask's title, which could say less than the act: code by its first lines, a long command cut, a request that sends a body as "Fetch", a server's tool by its name and a few of its arguments. The rest was under the folded Details. KOS's own account stood before the steps, uncapped, and a quote mark in it could close the card's. | The title comes from what the call does, and every argument a title does not hold whole is in a block on the card's face (`AskView.blocks`, `askblocks.ts`), with its size; a tool with no words of its own has all its arguments there. Steps and blocks stand first, then what KOS says, capped or folded, its quote marks out. |
 | Dec 28 | hidden and turning characters | M, mended | A character that hides or reorders text was drawn raw in a page's address, a secret's label, a blob's description, a brief, a folder on the place line and a fixed post. | `askView` shows them in all it lays out; names in letters read right to left are isolated (`Breakable`, `bdi`). |
 | Dec 28 | a key in an ask | L, mended | A block would draw a value shaped like a key. | Hidden with its length, and the block says so beside its label ("1 value hidden"). Details still holds the arguments as given. |
+| Dec 28 | what an ask says, review (AB1) | H | An app that draws no blocks (KOS for Mac, iPhone, an older panel) would get the shorter title and nothing of the act: "Run a command". Found before merge. | The hello says `blocks`; without it the blocks come as steps under the old title, over the dashboard relay too. Tested. |
+| Dec 28 | what an ask says, review (AB2) | M | A notification offered Approve for an ask whose line did not hold all of it. On main until this. | `kos.ask.open`: Deny alone. Tested. |
+| Dec 28 | what an ask says, review (AB3) | M | A command's place was the folder as written: "../shop" from a project read "In ../shop", and no folder read "In the workspace". On main until this. | Resolved from the folder it runs in, and said to be outside the project. Tested. |
+| Dec 28 | what an ask says, review (AB4) | H | `{dialog: {accept: true}}` read "Dismiss the dialog", and `{select: {value}}` named no value. On main until this. | The words come from the step as the browser parses it (`readStep`); a shape without words does not compile in the test. |
+| Dec 28 | what an ask says, review (AB5) | M | A server's `intent` read as KOS's words, and a null, an odd `headers` or `method`, or a second list of steps stood nowhere on the card. Found before merge. | Shown as they came. A property test holds every leaf of any argument to the card. |
+| Dec 28 | what an ask says, review (AB6) | M | The search for a token was quadratic: 160 KB of "eyJ" held the host 14.6 s at each listing. Found before merge. | Linear, with a test of every pattern on a hostile megabyte. |
+| Dec 28 | what an ask says, review (AB7) | L | A Discord card could pass 2,000 characters, so the ask was never posted. On main until this. | Each line has a length, a cut title says so, and the call is attached. |
+| Dec 28 | what an ask says, review (AB8, AB11, AB12) | M | A key's mask could hide the site an address leads to; a cookie stood uncovered; `call.json` held what the card hid. Found before merge. | No mask in a host; a token only where its head decodes; headers by whole words; the file is masked as the card is. Tested. |
+| Dec 28 | what an ask says, review (AB9, AB10) | M, injection | A long fixed post left out where it goes, and in a text a line of a block could read as KOS's own. Found before merge. | Where it goes is always said; each line of a block has a mark. |
+| Dec 28 | what an ask says, review (AB13, AB14) | M, injection | Variation selectors, blank letters and controls were not shown, and a break in a name made a line of its own. On main until this. | Shown, emoji left alone; a break in a name, an address or a place is "⏎". |
+| Dec 28 | what an ask says, review (AB15 to AB17) | L | A drag's spot and the end of a long selector were not said (on main until this); a long ask was counted twice; `PRAGMA x = y` read as a look (found before merge). | Said whole; counted once; a change. |
 
 ## Connected accounts
 
@@ -1522,7 +1533,7 @@ are held to what a click on the card is held to, and more:
   is shut at a line's edge with "Show all" and how much it is. Discord cuts to
   fit, says how many characters it left out and attaches the whole call;
   iMessage takes no yes for an ask it cannot show whole; a notification says
-  there is more to read in KOS, and still offers Approve.
+  there is more to read in KOS, and offers no Approve.
 
 Gaps, with defenses ranked:
 

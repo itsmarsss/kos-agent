@@ -57,7 +57,8 @@ cut, its size and how many characters were left out; KOS's own words, small, as 
 "KOS said before asking"; and a small line with
 why it asks, the tool, the number and when it lapses, a relative time
 Discord itself keeps counting down. Anything the card cuts goes with it
-whole, as `call.json` (and `steps.txt` for steps that do not fit). The
+whole, as `call.json` (and `steps.txt` for steps that do not fit), the keys
+the card hides hidden there too. The
 buttons are Approve, Deny, and the remembered yes, "Always allow on
 <site>", only where the ask names a rule to keep and Auto or a secret does
 not rule it out. Decided, the card becomes one small line with how it
@@ -67,7 +68,8 @@ decided on Discord: its card names the secret, the site and the fields
 with no Approve, a "Decide on the dashboard" button opening that very ask
 in the Inbox (at `KOS_PUBLIC_URL`, or the dashboard's own address when
 another device can reach it; the way there in words otherwise), and Deny.
-iMessage and SMS prompts and the dashboard's Inbox carry the same words.
+iMessage and SMS prompts and the dashboard's Inbox carry the same words; in a
+text each line of a part stands after a `|`, so none reads as KOS's.
 
 **A turn as it runs.** While a turn runs, a silent "thinking…" line stands in
 for it, as KOS or as the blob, and becomes the story of the turn, the
