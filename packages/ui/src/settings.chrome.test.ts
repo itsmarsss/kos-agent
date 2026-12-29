@@ -24,15 +24,17 @@ const ENTRY = `
 import { createElement as h, StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { LazyMotion, domMax } from "motion/react";
-import { ToastHost } from "@kos/kit";
+import { startHistory, ToastHost } from "@kos/kit";
 import kitCss from "@kos/kit/kit.css";
 import appCss from "./styles.css";
-import { parseRoute } from "./routes.js";
+import { hrefFor, parseRoute } from "./routes.js";
 import { SettingsPage } from "./SettingsPage.js";
 
 const how = { engine: "api", autoFix: false, jobsPostUnasked: false, maxSteps: 10, screenSteps: 40, fixSteps: 24, selfPromptsPerHour: 10, catchUpHours: 3, agentMinutes: 15, agentTurns: 60, stallMinutes: 3, approvalMinutes: 30, approvalExpiryHours: 24, heartbeatMinutes: 0, memoryExtraction: false, smartContext: true, extractEveryChars: 6000, memoryDecideAbove: 80, undoDays: 14 };
 const retention = { maxChars: 120000, maxToolResultChars: 20000, maxExchanges: 40, autoTrim: true };
 window.posted = [];
+// As main.tsx does: Back steps through what the dashboard stamps.
+startHistory();
 const answers = {
   "/api/settings": () => ({ workspace: "/home/ada/workspace", profile: { name: "Ada", timezone: "UTC", ownerId: "owner_1a2b" }, retention, retentionDefaults: retention, buildModel: null, halted: false, envPath: "/home/ada/.kos/env", envWritable: true, secrets: {}, settings: {}, sitesUrl: null, host: { contained: true, platform: "linux", finder: false, imessage: false } }),
   "/api/settings/behaviour": () => ({ behaviour: how, defaults: how, limits: { maxSteps: [1, 100] } }),
@@ -69,7 +71,7 @@ function App() {
     return () => window.removeEventListener("hashchange", on);
   }, []);
   const props = route.name === "settings" ? { ...(route.section ? { tab: route.section } : {}), ...(route.sub ? { sub: route.sub } : {}) } : {};
-  return h("main", { className: "ops-page ops-page--list ops-page--split" }, h(SettingsPage, { key: route.section ?? "root", ...props }), h(ToastHost));
+  return h("main", { className: "ops-page ops-page--list ops-page--split" }, h(SettingsPage, { ...props, onPlace: (section, sub) => (location.hash = hrefFor({ name: "settings", ...(section ? { section } : {}), ...(sub ? { sub } : {}) })) }), h(ToastHost));
 }
 createRoot(document.getElementById("root")).render(h(StrictMode, null, h(LazyMotion, { features: domMax, strict: true }, h(App))));
 `;
@@ -106,6 +108,30 @@ describe.skipIf(!CHROME)("Settings on a phone, in a real Chrome", () => {
     const at = await value<{ x: number; y: number }>(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); e.scrollIntoView({ block: "center" }); const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
     for (const type of ["mousePressed", "mouseReleased"]) await raw("Input.dispatchMouseEvent", { type, x: at.x, y: at.y, button: "left", clickCount: 1 });
   };
+
+  /** How far across the tab's page is, in px. */
+  const ACROSS = `new DOMMatrixReadOnly(getComputedStyle(document.querySelector(".list-over")).transform).m41`;
+  const AT_REST = `!document.querySelector(".list-over.is-floating")`;
+  /** The page at rest, and how far its bar is from where the last frame moving drew it. */
+  const SETTLED = `(() => ({ hash: location.hash, list: !!document.querySelector(".set-index-list"), sideways: document.documentElement.scrollWidth > innerWidth, step: Math.round(document.querySelector(".set-page .settings-page").getBoundingClientRect().top - window.LAST_TOP) }))()`;
+  interface Frame { x: number; list: boolean; title: string }
+  /** `act`, then each frame the page is drawn moving, until it is at rest. */
+  const film = (act: string): Promise<Frame[]> => value(`(async () => {
+    const frames = [];
+    const frame = () => new Promise(requestAnimationFrame);
+    ${act};
+    let moved = false;
+    for (const end = performance.now() + 3000; performance.now() < end; await frame()) {
+      const over = document.querySelector(".list-over.is-floating");
+      if (!over && (moved || performance.now() > end - 2600)) break;
+      if (!over) continue;
+      moved = true;
+      window.LAST_TOP = over.querySelector(".settings-page").getBoundingClientRect().top;
+      frames.push({ x: ${ACROSS}, list: !!document.querySelector(".list-under .set-index-list"), title: over.querySelector(".page-bar-title").textContent });
+    }
+    await frame();
+    return frames;
+  })()`);
 
   beforeAll(async () => {
     const { build } = await import("esbuild");
@@ -151,12 +177,140 @@ describe.skipIf(!CHROME)("Settings on a phone, in a real Chrome", () => {
     await until(`document.querySelector('.set-index-list')?.textContent.includes("Vault locked")`);
     await tap('.set-index-list a[href="#/settings/security"]');
     await until(`location.hash === "#/settings/security" && ${shown(".set-pane")} && document.querySelector(".set-bar .page-bar-title")?.textContent === "Security"`);
+    await until(AT_REST);
     expect(await value(shown(".set-index-list"))).toBe(false);
     expect(await value(shown(".set-bar .page-bar-back"))).toBe(true);
     // Nothing runs off the right edge.
     expect(await value<number>("document.documentElement.scrollWidth")).toBeLessThanOrEqual(390);
     await tap(".set-bar .page-bar-back");
-    await until(`location.hash === "#/settings" && ${shown(".set-index-list")}`);
+    await until(`location.hash === "#/settings" && ${shown(".set-index-list")} && !document.querySelector(".set-pane")`);
+  }, 30_000);
+
+  it.each(["general", "models", "security"])("pushes %s in over the list and takes it back off, by its back and by the browser's", async (tab) => {
+    const link = `.set-index-list a[href="#/settings/${tab}"]`;
+    const coming = await film(`document.querySelector(${JSON.stringify(link)}).click()`);
+    expect(coming.length, "the page on its way in").toBeGreaterThan(3);
+    expect(coming.every((f) => f.list), "the list under it").toBe(true);
+    expect(coming[0]!.x).toBeGreaterThan(195);
+    expect(coming.at(-1)!.x).toBeLessThan(40);
+    // Where it rests is where it stopped: no step as it becomes the window's own.
+    expect(await value(SETTLED)).toEqual({ hash: `#/settings/${tab}`, list: false, sideways: false, step: 0 });
+    for (const back of ["document.querySelector('.set-bar .page-bar-back').click()", "history.back()"]) {
+      const going = await film(back);
+      expect(going.length, "the page on its way out").toBeGreaterThan(3);
+      expect(going.every((f) => f.list), "the list under it").toBe(true);
+      expect(going.at(-1)!.x).toBeGreaterThan(195);
+      expect(new Set(going.map((f) => f.title)).size, "it keeps its title").toBe(1);
+      expect(await value("location.hash")).toBe("#/settings");
+      expect(await value("!!document.querySelector('.set-pane')")).toBe(false);
+      if (back !== "history.back()") await film(`document.querySelector(${JSON.stringify(link)}).click()`);
+    }
+  }, 30_000);
+
+  it("follows a finger pulled from the window's edge, and goes back to the list", async () => {
+    await film(`document.querySelector('.set-index-list a[href="#/settings/security"]').click()`);
+    const touch = (type: string, x: number): Promise<unknown> => raw("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y: 400 }] });
+    await touch("touchStart", 4);
+    for (let i = 1; i <= 10; i += 1) await touch("touchMove", 4 + 23 * i);
+    expect(await value(`${ACROSS} > 150 && !!document.querySelector(".list-under .set-index-list")`)).toBe(true);
+    await touch("touchEnd", 234);
+    await until(`location.hash === "#/settings" && ${shown(".set-index-list")} && !document.querySelector(".set-pane")`);
+  }, 30_000);
+
+  /** The steps a turn may take, typed over and not yet left. */
+  const TYPED = `(() => { const e = document.querySelector('input[aria-label="Steps in a turn"]'); e.focus(); e.select(); })()`;
+  const SAVED = `window.posted.some((p) => p.body.behaviour?.maxSteps === 37) && [...document.querySelectorAll(".kos-toast")].some((t) => t.querySelector(".kos-toast-act"))`;
+  const typeSteps = async (): Promise<void> => {
+    await film(`document.querySelector('.set-index-list a[href="#/settings/behaviour"]').click()`);
+    await until(`document.querySelector('input[aria-label="Steps in a turn"]')?.value === "10"`);
+    await value(TYPED);
+    await raw("Input.insertText", { text: "37" });
+    expect(await value("window.posted.length")).toBe(0);
+  };
+  const finger = (type: string, x: number): Promise<unknown> => raw("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y: 700 }] });
+
+  it("saves what is typed in a tab as it is pulled off, and keeps it in a tab let go back", async () => {
+    await typeSteps();
+    // Not far enough: the tab goes back in, its words with it.
+    await finger("touchStart", 4);
+    for (const x of [20, 34, 48, 62, 70]) await finger("touchMove", x);
+    await pause(200);
+    await finger("touchMove", 70);
+    await finger("touchEnd", 70);
+    await until(`${AT_REST} && ${shown(".set-pane")}`);
+    await until(SAVED);
+    expect(await value(`[location.hash, document.querySelector('input[aria-label="Steps in a turn"]').value]`)).toEqual(["#/settings/behaviour", "37"]);
+    await value(`window.posted.length = 0`);
+    await value(TYPED);
+    await raw("Input.insertText", { text: "38" });
+    await finger("touchStart", 4);
+    for (let i = 1; i <= 10; i += 1) await finger("touchMove", 4 + 23 * i);
+    await finger("touchEnd", 234);
+    await until(`location.hash === "#/settings" && !document.querySelector(".set-pane")`);
+    expect(await value(`window.posted.map((p) => p.body.behaviour.maxSteps)`)).toEqual([38]);
+  }, 30_000);
+
+  it.each(["no-preference", "reduce"])("saves what is typed in a tab as the browser's Back leaves it (motion: %s)", async (motion) => {
+    await raw("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: motion }] });
+    try {
+      await typeSteps();
+      await value("history.back()");
+      await until(`location.hash === "#/settings" && !document.querySelector(".set-pane")`);
+      await until(SAVED);
+      expect(await value("window.posted.length")).toBe(1);
+    } finally {
+      await raw("Emulation.setEmulatedMedia", { features: [] });
+    }
+  }, 30_000);
+
+  it("goes back to the list it uncovered, whatever was before it", async () => {
+    await value(`(location.hash = "#/settings/models", 1)`);
+    await until(`${AT_REST} && document.querySelector(".set-bar .page-bar-title")?.textContent === "Models"`);
+    await value(`(location.hash = "#/settings/security", 1)`);
+    await until(`document.querySelector(".set-bar .page-bar-title")?.textContent === "Security"`);
+    await tap(".set-bar .page-bar-back");
+    await until(`location.hash === "#/settings" && ${shown(".set-index-list")} && !document.querySelector(".set-pane")`);
+  }, 30_000);
+
+  it("acts on what a search found once, not in the next tab opened", async () => {
+    await tap(".set-index .search-field-input");
+    await raw("Input.insertText", { text: "steps in a turn" });
+    await until(`!!document.querySelector(".set-index-found .set-result")`);
+    await tap(".set-index-found .set-result");
+    await until(`document.activeElement?.getAttribute("aria-label") === "Steps in a turn"`);
+    await film("history.back()");
+    // The tab with the same setting in it, by its own row.
+    await film(`document.querySelector('.set-index-list a[href="#/settings/behaviour"]').click()`);
+    await pause(400);
+    expect(await value(`!!document.querySelector(".set-pane") && !document.querySelector(".set-pane").contains(document.activeElement)`)).toBe(true);
+  }, 30_000);
+
+  it("keeps what is typed in a tab as the phone is turned on its side and back", async () => {
+    await film(`document.querySelector('.set-index-list a[href="#/settings/general"]').click()`);
+    await value(`(() => { window.FIELD = document.querySelector(".set-pane input:not([type=checkbox])"); window.FIELD.focus(); window.FIELD.select(); })()`);
+    await raw("Input.insertText", { text: "Ada L" });
+    try {
+      await raw("Emulation.setDeviceMetricsOverride", { width: 844, height: 390, deviceScaleFactor: 2, mobile: true });
+      await until("innerWidth === 844");
+      expect(await value("window.FIELD.isConnected && window.FIELD.value === 'Ada L' && document.activeElement === window.FIELD")).toBe(true);
+    } finally {
+      await raw("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+    }
+    await until("innerWidth === 390");
+    expect(await value("window.FIELD.isConnected && window.FIELD.value === 'Ada L'")).toBe(true);
+  }, 30_000);
+
+  it("changes at once under reduced motion", async () => {
+    await raw("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+    try {
+      const link = `document.querySelector('.set-index-list a[href="#/settings/models"]').click()`;
+      expect((await film(link)).filter((f) => f.x !== 0)).toEqual([]);
+      expect(await value(shown(".set-pane"))).toBe(true);
+      expect(await film("history.back()")).toEqual([]);
+      expect(await value(shown(".set-index-list"))).toBe(true);
+    } finally {
+      await raw("Emulation.setEmulatedMedia", { features: [] });
+    }
   }, 30_000);
 
   it("saves a change at once, says what was kept, and puts it back on Undo", async () => {

@@ -194,6 +194,7 @@ describe.skipIf(!CHROME)("the Blobs page, in a real Chrome", () => {
     await key("Enter");
     await until(`!!document.querySelector('.list-pane--sheet[role="dialog"]')`, "the sheet");
     expect(await value<boolean>(`document.querySelector(".list-pane--sheet").contains(document.activeElement)`)).toBe(true);
+    await until(`Math.round(document.querySelector(".list-pane--sheet").getBoundingClientRect().right) === innerWidth`, "the sheet all the way in");
     const sheet = await rect(".list-pane--sheet");
     expect(Math.round(sheet!.right)).toBe(900);
     expect(Math.round(sheet!.height)).toBe(800);
