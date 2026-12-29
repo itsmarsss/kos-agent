@@ -129,7 +129,7 @@ export interface DetailPaneProps {
   /** The state, as a Pill, beside the title. */
   pill?: ReactNode;
   /** The same state as the phone's PageBar says it, while it asks for attention. */
-  status?: { tone: StatusTone; word?: string };
+  status?: { tone: StatusTone; word?: string; exact?: string };
   /** What it is for, under the head. */
   desc?: ReactNode;
   /** Small verbs in the head's row beside its state and ×: Edit, as an icon. */
