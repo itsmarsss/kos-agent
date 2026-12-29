@@ -27,17 +27,11 @@ public struct AskSummary: View {
           Text(place).font(.kos(.detail)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
         }
       }
-      ForEach(Array(ask.blocks.enumerated()), id: \.offset) { _, block in AskBlockView(block) }
-      if let said = ask.said {
-        (Text("KOS says: ").foregroundStyle(Theme.faint) + Text("\u{201C}\(said)\u{201D}").foregroundStyle(Theme.muted))
-          .font(.kos(.detail))
-          .fixedSize(horizontal: false, vertical: true)
-      }
-      if let why = ask.why {
-        Text("\u{201C}\(why)\u{201D}").font(.kos(.detail)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
-      }
       if let secret = ask.secret { AskSecretBlock(secret) }
       AskStepList(steps)
+      ForEach(Array(ask.blocks.enumerated()), id: \.offset) { _, block in AskBlockView(block) }
+      if let said = ask.said { quoted("KOS says: ", said) }
+      if let why = ask.why { quoted("KOS said before asking: ", why) }
       // Why it asks, in a sentence; the technical reason waits under Details.
       // Why it asks: on the warn's tint when the turn read outside text or a name may mislead, else quietly.
       if let warning = ask.warning {
@@ -50,10 +44,17 @@ public struct AskSummary: View {
     }
     .frame(maxWidth: .infinity, alignment: .leading)
   }
+
+  /// The model's own words, after what the yes does and never as it.
+  private func quoted(_ who: String, _ words: String) -> some View {
+    (Text(who).foregroundStyle(Theme.faint) + Text("\u{201C}\(words)\u{201D}").foregroundStyle(Theme.muted))
+      .font(.kos(.detail))
+      .fixedSize(horizontal: false, vertical: true)
+  }
 }
 
-/// Part of what a yes does, under what it is and how much there is: whole when short, else its start and a button that
-/// says how much more there is and opens it in place.
+/// Part of what a yes does, under what it is, how much there is and what KOS left out: whole when short, else its start
+/// and a button that says how much there is and opens it in place.
 public struct AskBlockView: View {
   private let block: AskBlock
   @State private var open: Bool
@@ -70,6 +71,7 @@ public struct AskBlockView: View {
       HStack(alignment: .firstTextBaseline, spacing: 6) {
         Text(block.label).font(.kos(.small, .semibold)).foregroundStyle(Theme.muted)
         if let size = block.size { Text(size).font(.kos(.small)).foregroundStyle(Theme.faint) }
+        if let hidden = block.hidden { Text(hidden).font(.kos(.small)).foregroundStyle(Theme.warn) }
       }
       .accessibilityElement(children: .combine)
       Text(open ? block.text : face.text)
@@ -78,7 +80,7 @@ public struct AskBlockView: View {
         .textSelection(.enabled)
         .fixedSize(horizontal: false, vertical: true)
       if face.left > 0 {
-        Button(open ? "Show less" : "Show \(face.left.formatted()) more characters") { open.toggle() }.buttonStyle(KOSButtonStyle(.ghost, small: true))
+        Button(open ? "Show less" : "Show all, \(block.size ?? "\(block.text.count.formatted()) characters")") { open.toggle() }.buttonStyle(KOSButtonStyle(.ghost, small: true))
       }
     }
     .padding(10)

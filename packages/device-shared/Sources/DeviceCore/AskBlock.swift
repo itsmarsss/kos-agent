@@ -5,13 +5,16 @@ public struct AskBlock: Codable, Equatable, Sendable {
   public let text: String
   /// How much there is, said beside the label: "12 lines, 340 characters". Absent for one short line.
   public let size: String?
+  /// What of it KOS leaves out of the text: "1 value hidden".
+  public let hidden: String?
   /// Drawn in the code face.
   public let code: Bool?
 
-  public init(label: String, text: String, size: String? = nil, code: Bool? = nil) {
+  public init(label: String, text: String, size: String? = nil, hidden: String? = nil, code: Bool? = nil) {
     self.label = label
     self.text = text
     self.size = size
+    self.hidden = hidden
     self.code = code
   }
 
