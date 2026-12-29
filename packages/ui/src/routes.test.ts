@@ -180,12 +180,14 @@ describe("the nav's sections", () => {
 });
 
 describe("a page as a place to go back to", () => {
-  it("names the chat, the project or the page", () => {
+  it("names the chat, the project, the folder or the page", () => {
     expect(placeWords(parseRoute("#/chats/c1"))).toBe("the chat");
     expect(placeWords(parseRoute("#/project/school/c1"))).toBe("the chat");
     expect(placeWords(parseRoute("#/project/school"))).toBe("the project");
     expect(placeWords(parseRoute("#/artifacts"))).toBe("Artifacts");
     expect(placeWords(parseRoute("#/home"))).toBe("Overview");
+    expect(placeWords(parseRoute("#/files/projects/bakery"))).toBe("bakery");
+    expect(placeWords(parseRoute("#/files"))).toBe("Files");
   });
 });
 

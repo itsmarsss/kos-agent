@@ -1,4 +1,4 @@
-import { goBack, previousHash } from "./navhistory.js";
+import { goBack, sender } from "./navhistory.js";
 import { parseRoute, placeWords } from "./routes.js";
 
 /**
@@ -7,7 +7,7 @@ import { parseRoute, placeWords } from "./routes.js";
  * its crumbs are the way up.
  */
 export function pageBack(fallback: string): { label: string; onBack: () => void } | undefined {
-  const prev = previousHash();
-  if (prev === undefined) return undefined;
-  return { label: `Back to ${placeWords(parseRoute(prev))}`, onBack: () => goBack(fallback) };
+  const from = sender();
+  if (!from) return undefined;
+  return { label: `Back to ${placeWords(parseRoute(from.hash))}`, onBack: () => goBack(fallback) };
 }

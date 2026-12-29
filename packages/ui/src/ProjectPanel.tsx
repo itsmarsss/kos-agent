@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type CSSProperties, type ReactElement, type ReactNode } from "react";
 import { hueOfHex } from "@kos/shared";
-import { Card, ClockIcon, EmptyState, lookOf, NavIcon, PaneHead, Row, RowGroup, StatusChip, When } from "@kos/kit";
+import { Card, ClockIcon, lookOf, NavIcon, PaneHead, Row, RowGroup, StatusChip, When } from "@kos/kit";
 
 import { api, type CronJob, type ProjectDetail } from "./api.js";
 import { panelFrame, usePanelSheet } from "./paneldrawer.js";
@@ -126,37 +126,29 @@ export function ProjectPanel({ slug, crons, onEditCron, onOpenFile, onAskAboutFi
           </button>
         }
       >
-        {jobs.length === 0 ? (
-          <EmptyState variant="inline">None yet</EmptyState>
-        ) : (
-          <RowGroup bare label="Schedules">
-            {jobs.map((c) => (
-              <Row
-                key={c.id}
-                id={String(c.id)}
-                size="compact"
-                lead={<ClockIcon size={14} />}
-                tone="muted"
-                title={jobTitle(c.name)}
-                status={jobChip(c, failing) && <StatusChip tone={jobChip(c, failing)!.tone} word={jobChip(c, failing)!.word} quiet />}
-                time={c.enabled && c.nextRunAt && !jobChip(c, failing) ? <When at={c.nextRunAt} /> : undefined}
-                onOpen={() => onEditCron(c)}
-              />
-            ))}
-          </RowGroup>
-        )}
+        <RowGroup bare label="Schedules" empty={jobs.length === 0 && "None yet"}>
+          {jobs.map((c) => (
+            <Row
+              key={c.id}
+              id={String(c.id)}
+              size="compact"
+              lead={<ClockIcon size={14} />}
+              tone="muted"
+              title={jobTitle(c.name)}
+              status={jobChip(c, failing) && <StatusChip tone={jobChip(c, failing)!.tone} word={jobChip(c, failing)!.word} quiet />}
+              time={c.enabled && c.nextRunAt && !jobChip(c, failing) ? <When at={c.nextRunAt} /> : undefined}
+              onOpen={() => onEditCron(c)}
+            />
+          ))}
+        </RowGroup>
       </Card>
 
       <Card className="project-panel-section" title="Tables" count={tables.length}>
-        {tables.length === 0 ? (
-          <EmptyState variant="inline">None yet</EmptyState>
-        ) : (
-          <RowGroup bare label="Tables">
-            {tables.map((t) => (
-              <Row key={t.name} id={t.name} size="compact" lead={<NavIcon name="sheet" />} tone="muted" title={<span title={t.name}>{tableWords(t.name, project.slug)}</span>} time={<span title={rowsWords(t.rows)}>{t.rows < 0 ? "–" : t.rows.toLocaleString("en-US")}</span>} />
-            ))}
-          </RowGroup>
-        )}
+        <RowGroup bare label="Tables" empty={tables.length === 0 && "None yet"}>
+          {tables.map((t) => (
+            <Row key={t.name} id={t.name} size="compact" lead={<NavIcon name="sheet" />} tone="muted" title={<span title={t.name}>{tableWords(t.name, project.slug)}</span>} time={<span title={rowsWords(t.rows)}>{t.rows < 0 ? "–" : t.rows.toLocaleString("en-US")}</span>} />
+          ))}
+        </RowGroup>
       </Card>
 
       <ProjectExplorer
