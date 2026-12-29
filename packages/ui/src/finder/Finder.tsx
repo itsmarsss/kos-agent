@@ -1302,18 +1302,14 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
           e.target.value = "";
         }}
       />
-      {menu && (
-        <FinderMenu
-          at={menu.at}
-          items={menu.items}
-          label={menu.label}
-          onClose={() => {
-            setMenu(null);
-            // The keys go back to the list, with the choice they had; an item that opens a sheet takes them from there.
-            if (main.current) focusRow(leadPath);
-          }}
-        />
-      )}
+      <FinderMenu
+        open={menu}
+        onClose={() => {
+          setMenu(null);
+          // The keys go back to the list, with the choice they had; an item that opens a sheet takes them from there.
+          if (main.current) focusRow(leadPath);
+        }}
+      />
       <NewFolderDialog
         suggested={naming}
         onClose={() => setNaming(null)}

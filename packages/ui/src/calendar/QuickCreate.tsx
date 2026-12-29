@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactElement } from "react";
 import { createPortal } from "react-dom";
-import { useDismiss } from "@kos/kit";
+import { AnimatePresence, m } from "motion/react";
+import { ease, float, useDismiss } from "@kos/kit";
 
 import { timesWords } from "./drag.js";
 import type { Times } from "./edit.js";
@@ -34,7 +35,7 @@ function placeBeside(at: QuickDraft["at"], height: number): { left: number; top:
  * reminder, More options for the whole form with both carried over.
  * Escape or a press away drops it and the block it was drawn with.
  */
-export function QuickCreate({ draft, zone, busy, error, onSave, onMore, onCancel }: { draft: QuickDraft | null; zone: string; busy: boolean; error: string | null; onSave: (title: string) => void; onMore: (title: string) => void; onCancel: () => void }): ReactElement | null {
+export function QuickCreate({ draft, zone, busy, error, onSave, onMore, onCancel }: { draft: QuickDraft | null; zone: string; busy: boolean; error: string | null; onSave: (title: string) => void; onMore: (title: string) => void; onCancel: () => void }): ReactElement {
   const [title, setTitle] = useState("");
   const [spot, setSpot] = useState<{ left: number; top: number } | null>(null);
   const box = useRef<HTMLDivElement>(null);
@@ -52,43 +53,45 @@ export function QuickCreate({ draft, zone, busy, error, onSave, onMore, onCancel
   useEffect(() => {
     if (spot) field.current?.focus({ preventScroll: true });
   }, [spot]);
-  if (!draft) return null;
-  const words = timesWords(draft.times, zone, false);
   const save = (): void => {
     if (title.trim() && !busy) onSave(title.trim());
   };
   return createPortal(
-    <div ref={box} className="cal-quick" role="dialog" aria-label="New event" style={spot ? { left: spot.left, top: spot.top, width: WIDTH } : { left: 0, top: 0, width: WIDTH, visibility: "hidden" }}>
-      <input
-        ref={field}
-        className="kos-input cal-quick-title"
-        placeholder="Add a title"
-        aria-label="Title"
-        value={title}
-        maxLength={200}
-        onChange={(e) => setTitle(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" && !e.nativeEvent.isComposing) {
-            e.preventDefault();
-            save();
-          }
-        }}
-      />
-      <p className="cal-quick-when">{words}</p>
-      {error && (
-        <p className="cal-sheet-error" role="alert">
-          {error}
-        </p>
+    <AnimatePresence>
+      {draft && (
+        <m.div ref={box} className="cal-quick" role="dialog" aria-label="New event" variants={float} initial="hidden" animate="show" exit="hidden" transition={ease} style={spot ? { left: spot.left, top: spot.top, width: WIDTH } : { left: 0, top: 0, width: WIDTH, visibility: "hidden" }}>
+          <input
+            ref={field}
+            className="kos-input cal-quick-title"
+            placeholder="Add a title"
+            aria-label="Title"
+            value={title}
+            maxLength={200}
+            onChange={(e) => setTitle(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                save();
+              }
+            }}
+          />
+          <p className="cal-quick-when">{timesWords(draft.times, zone, false)}</p>
+          {error && (
+            <p className="cal-sheet-error" role="alert">
+              {error}
+            </p>
+          )}
+          <div className="cal-quick-acts">
+            <button type="button" className="btn btn--sm" onClick={() => onMore(title.trim())}>
+              More options
+            </button>
+            <button type="button" className="btn btn--sm btn--primary" disabled={!title.trim() || busy} onClick={save}>
+              Save
+            </button>
+          </div>
+        </m.div>
       )}
-      <div className="cal-quick-acts">
-        <button type="button" className="btn btn--sm" onClick={() => onMore(title.trim())}>
-          More options
-        </button>
-        <button type="button" className="btn btn--sm btn--primary" disabled={!title.trim() || busy} onClick={save}>
-          Save
-        </button>
-      </div>
-    </div>,
+    </AnimatePresence>,
     document.body,
   );
 }

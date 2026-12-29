@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactElement } from "react";
 import { createPortal } from "react-dom";
+import { m, useIsPresent } from "motion/react";
+import { ease, float } from "@kos/kit";
 
 import { api, type PageSummary } from "../api.js";
 
@@ -29,6 +31,8 @@ export function MentionPicker({ at, exclude, onPick, onClose }: MentionPickerPro
   const [query, setQuery] = useState("");
   const [pick, setPick] = useState(0);
   const box = useRef<HTMLDivElement>(null);
+  /** Shut already, and drawn a moment longer as it fades: it has nothing more to answer. */
+  const here = useIsPresent();
 
   useEffect(() => {
     let live = true;
@@ -48,6 +52,7 @@ export function MentionPicker({ at, exclude, onPick, onClose }: MentionPickerPro
 
   // Closed when the owner goes elsewhere: a press outside it, focus leaving it, or the window losing focus (a press back in the doc's frame does that).
   useEffect(() => {
+    if (!here) return undefined;
     const away = (e: PointerEvent): void => {
       if (!box.current?.contains(e.target as Node)) onClose(false);
     };
@@ -58,7 +63,7 @@ export function MentionPicker({ at, exclude, onPick, onClose }: MentionPickerPro
       document.removeEventListener("pointerdown", away, true);
       window.removeEventListener("blur", left);
     };
-  }, [onClose]);
+  }, [onClose, here]);
 
   /** Tab cycles within the picker while it is open: its field, then its rows. */
   const trap = (e: KeyboardEvent<HTMLDivElement>): void => {
@@ -75,15 +80,20 @@ export function MentionPicker({ at, exclude, onPick, onClose }: MentionPickerPro
 
   // On the page's body, as the other menus are: a scrolling ancestor isolates its stacking, and a later sibling (the composer) would draw over it.
   return createPortal(
-    <div
+    <m.div
       className="mention-picker"
+      variants={float}
+      initial="hidden"
+      animate="show"
+      exit="hidden"
+      transition={ease}
       ref={box}
       style={{ left, top }}
       role="dialog"
       aria-label="Mention an artifact"
       onKeyDown={trap}
       onBlur={(e) => {
-        if (!box.current?.contains(e.relatedTarget as Node | null) && e.relatedTarget !== null) onClose(false);
+        if (here && !box.current?.contains(e.relatedTarget as Node | null) && e.relatedTarget !== null) onClose(false);
       }}
     >
       <input
@@ -131,7 +141,7 @@ export function MentionPicker({ at, exclude, onPick, onClose }: MentionPickerPro
           </button>
         ))}
       </div>
-    </div>,
+    </m.div>,
     document.body,
   );
 }

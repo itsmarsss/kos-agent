@@ -23,7 +23,7 @@ function pull(sheet: Element): void {
 describe("a task's model sheet on a phone", () => {
   const sheet = (onClose = vi.fn(), onSave = vi.fn()) => {
     vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("max-width"), media: query, addEventListener() {}, removeEventListener() {} }));
-    render(<TaskSheet task={{ key: "reasoning", label: "Reasoning" }} setting={{}} route={undefined} providers={["openai"]} efforts={["low"]} models={[]} onClose={onClose} onSave={onSave} />);
+    render(<TaskSheet task={{ key: "reasoning", label: "Reasoning", setting: {}, route: undefined }} providers={["openai"]} efforts={["low"]} models={[]} onClose={onClose} onSave={onSave} />);
     return { onClose, onSave, box: screen.getByRole("dialog", { name: "Reasoning" }) };
   };
 

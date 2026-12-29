@@ -1,6 +1,7 @@
-import { CloseIcon, IconButton, openLayer, useAutoGrow, useSheetDrag, useSheetMode, When } from "@kos/kit";
+import { CloseIcon, fromFoot, IconButton, openLayer, spring, useAutoGrow, useSheetDrag, useSheetMode, When } from "@kos/kit";
 import { namesKos, sameAnchor, type ArtifactKind, type PartAnchor } from "@kos/shared";
 import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
+import { m, useIsPresent } from "motion/react";
 
 import { api, type AnchorPlace, type ArtifactNote, type NoteWritten } from "./api.js";
 import { useBackCloses } from "./backcloses.js";
@@ -70,9 +71,11 @@ export function ArtifactNotes({ id, kind, picked, onShow, onSent, onAnswered, on
   // On a phone the panel is a sheet from the foot, as every phone's sheet: over the page, which holds still under it (a layer), shut by Back and by a finger pulling it down.
   const panel = useRef<HTMLElement>(null);
   const sheet = useSheetMode();
-  useEffect(() => (sheet ? openLayer(() => panel.current).close : undefined), [sheet]);
-  useBackCloses(sheet, onClose);
-  useSheetDrag(panel, sheet, onClose);
+  // Shut, it is drawn a moment longer as it goes back down, and is over nothing by then.
+  const over = useIsPresent() && sheet;
+  useEffect(() => (over ? openLayer(() => panel.current).close : undefined), [over]);
+  useBackCloses(over, onClose);
+  useSheetDrag(panel, over, onClose);
 
   const load = useCallback((): void => {
     api
@@ -146,7 +149,7 @@ export function ArtifactNotes({ id, kind, picked, onShow, onSent, onAnswered, on
 
   const shown = showResolved ? [...open, ...resolved] : open;
   return (
-    <aside ref={panel} className={sheet ? "artifact-notes-panel kos-sheet kos-sheet--rise" : "artifact-notes-panel"} aria-label="Comments">
+    <m.aside ref={panel} className={sheet ? "artifact-notes-panel kos-sheet" : "artifact-notes-panel"} aria-label="Comments" {...(sheet ? { variants: fromFoot, initial: "hidden", animate: "show", exit: "hidden", transition: spring } : {})}>
       <header className="artifact-notes-head">
         <h2>
           Comments{open.length ? <span className="artifact-notes-count">{open.length}</span> : null}
@@ -221,7 +224,7 @@ export function ArtifactNotes({ id, kind, picked, onShow, onSent, onAnswered, on
           {showResolved ? "Hide resolved" : `Show resolved (${resolved.length})`}
         </button>
       )}
-    </aside>
+    </m.aside>
   );
 }
 

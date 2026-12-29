@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactElement } from "react";
-import { CalendarIcon, ChevronLeft, ChevronRight, Face, faceLookOf, IconButton, KOS_SEED, type Mood, Menu, NavIcon, RetryIcon, sheetOpen, useDismiss, useEdgeFade, useFocusTrap, useKosLook } from "@kos/kit";
+import { AnimatePresence, m } from "motion/react";
+import { CalendarIcon, ChevronLeft, ChevronRight, ease, Face, faceLookOf, IconButton, KOS_SEED, type Mood, Menu, NavIcon, RetryIcon, sheetOpen, useDismiss, useEdgeFade, useFocusTrap, useKosLook } from "@kos/kit";
 
 import type { KosVersion, Status } from "./api.js";
 import { useBackCloses } from "./backcloses.js";
@@ -222,7 +223,7 @@ export function Sidebar({
           <NavIcon name="search" />
         </IconButton>
       </header>
-      {open && <div className="side-backdrop" aria-hidden="true" onClick={() => setOpen(false)} />}
+      <AnimatePresence>{open && <m.div className="side-backdrop" aria-hidden="true" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={ease} onClick={() => setOpen(false)} />}</AnimatePresence>
       <aside
         ref={drawer}
         id={DRAWER_ID}
