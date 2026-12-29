@@ -202,7 +202,9 @@ export function clipped(text: string, max: number): string {
 
 /** Whether a page was written from claims, as noted then or by a line of it that was one: a page on something else has none to owe. */
 function hadClaims(s: TidyStores, page: string): boolean {
-  if (s.pages?.claimsOf(page) !== undefined) return true;
+  const said = s.pages?.said(page);
+  if (said) return said.length > 0;
+  if ((s.pages?.claimsOf(page) ?? pageClaims([])) !== pageClaims([])) return true;
   const scope = pageScope(page);
   return (readPage(s.workspace, page) ?? "").split("\n").some((line) => {
     const c = claimLine(line);
