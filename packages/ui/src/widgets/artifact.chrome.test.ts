@@ -1,9 +1,10 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import { createSocket, type Socket } from "node:dgram";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { devtoolsOf, startChrome } from "@kos/shared/testing";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { stopChrome } from "../chrometest.js";
@@ -216,14 +217,8 @@ describe.skipIf(!CHROME)("a page's frame in a real Chrome", () => {
     host = createServer((req, res) => res.writeHead(200, { "content-type": "text/html" }).end(pages.get(req.url ?? "") ?? ""));
     base = `http://127.0.0.1:${await listen(host)}`;
     profile = mkdtempSync(join(tmpdir(), "kos-artifact-chrome-"));
-    const port = 9400 + Math.floor(Math.random() * 400);
-    chrome = spawn(CHROME!, ["--headless=new", `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, "--no-first-run", "--use-mock-keychain", "about:blank"], { stdio: "ignore", detached: true });
-    let version: { webSocketDebuggerUrl: string } | undefined;
-    for (let i = 0; i < 450 && !version; i++) {
-      version = await fetch(`http://127.0.0.1:${port}/json/version`).then((r) => r.json() as Promise<{ webSocketDebuggerUrl: string }>).catch(() => undefined);
-      if (!version) await pause(100);
-    }
-    const ws = new WebSocket(version!.webSocketDebuggerUrl);
+    chrome = startChrome(CHROME!, profile);
+    const ws = new WebSocket(await devtoolsOf(chrome, profile, 45_000));
     await new Promise((r) => (ws.onopen = r));
     let n = 0;
     const wait = new Map<number, (m: { result?: Record<string, unknown> }) => void>();

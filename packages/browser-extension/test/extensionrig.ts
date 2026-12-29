@@ -1,12 +1,13 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import { createPublicKey, generateKeyPairSync, randomBytes, sign, verify, type KeyObject } from "node:crypto";
-import { cpSync, existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { removeTree, stopChromeGroup } from "@kos/browser/testing";
+import { devtoolsOf, startChrome as startChromeOn } from "@kos/shared/testing";
 import { expect } from "vitest";
 import { WebSocketServer, type WebSocket } from "ws";
 
@@ -331,17 +332,8 @@ export async function startFrom(dist: string): Promise<void> {
 /** A Chrome of its own with the extension of `dist` in it, its popup open (`popup`), paired with nothing yet. */
 export async function startChrome(dist = DIST): Promise<void> {
   profile = mkdtempSync(join(tmpdir(), "kos-extension-"));
-  // Chrome takes a port itself and writes it in its profile: one picked here can be another test's, and this one would then drive that test's Chrome.
-  const portFile = join(profile, "DevToolsActivePort");
-  chrome = spawn(CHROME!, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--enable-unsafe-extension-debugging", "--no-first-run", "--use-mock-keychain", "--mute-audio", "about:blank"], { stdio: "ignore", detached: true });
-  let version: { webSocketDebuggerUrl: string } | undefined;
-  // A CI machine can take a while to bring Chrome up; ten seconds once was not enough.
-  for (const end = Date.now() + 30_000; Date.now() < end && !version; ) {
-    const port = existsSync(portFile) ? readFileSync(portFile, "utf8").split("\n")[0] : "0";
-    version = await fetch(`http://127.0.0.1:${port}/json/version`).then((r) => r.json() as Promise<{ webSocketDebuggerUrl: string }>).catch(() => undefined);
-    if (!version) await pause(LOOK_MS);
-  }
-  devtools = await Devtools.open(version!.webSocketDebuggerUrl);
+  chrome = startChromeOn(CHROME!, profile, ["--enable-unsafe-extension-debugging", "--mute-audio"]);
+  devtools = await Devtools.open(await devtoolsOf(chrome, profile));
   // Developer mode is on, as wherever it is loaded unpacked: without it Chrome disables such an extension as it reloads itself.
   const { targetId } = (await devtools.send("Target.createTarget", { url: "chrome://extensions/" })) as { targetId: string };
   const chromes = await devtools.attach((u) => u.startsWith("chrome://extensions"));

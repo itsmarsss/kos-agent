@@ -1,9 +1,10 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import { existsSync, mkdtempSync } from "node:fs";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { devtoolsOf, startChrome } from "@kos/shared/testing";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { findChrome } from "@kos/browser";
@@ -66,15 +67,9 @@ describe.skipIf(!CHROME || !existsSync(join(DIST, "sw.js")))("the dashboard inst
     server = createDashboardServer(kernel, { staticDir: DIST, token: "owner-token", sessions: new BrowserSessions("owner-token", join(root, "sessions.json")) });
     await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-    const port = 9960 + Math.floor(Math.random() * 30);
     // The profile is the test's own, inside its folder, and goes with it. Chrome leads a group of its own, so its helpers can be waited for.
-    chrome = spawn(CHROME!, ["--headless=new", `--remote-debugging-port=${port}`, `--user-data-dir=${join(root, "chrome")}`, "--window-size=500,900", "--no-first-run", "--use-mock-keychain", "about:blank"], { stdio: "ignore", detached: true });
-    let version: { webSocketDebuggerUrl: string } | undefined;
-    for (let i = 0; i < 300 && !version; i++) {
-      version = await fetch(`http://127.0.0.1:${port}/json/version`).then((r) => r.json() as Promise<{ webSocketDebuggerUrl: string }>).catch(() => undefined);
-      if (!version) await pause(100);
-    }
-    ws = new WebSocket(version!.webSocketDebuggerUrl);
+    chrome = startChrome(CHROME!, join(root, "chrome"), ["--window-size=500,900"]);
+    ws = new WebSocket(await devtoolsOf(chrome, join(root, "chrome")));
     await new Promise((r) => (ws.onopen = r));
     ws.onmessage = (e) => {
       const m = JSON.parse(String(e.data)) as { id?: number };
