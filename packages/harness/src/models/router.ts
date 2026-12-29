@@ -4,7 +4,7 @@ import { OpenAIProvider } from "./providers/openai.js";
 import { OpenAICompatibleProvider } from "./providers/compat.js";
 import type { ModelSpec, Provider } from "./provider.js";
 import type { SpeechAudio, TranscribeRoute } from "./transcribe.js";
-import type { GenerateRequest, ModelResponse } from "./types.js";
+import type { GenerateRequest, ModelResponse, SpentOn } from "./types.js";
 import type { LiveOpen, LiveProvider, LiveSession } from "../live/types.js";
 
 /**
@@ -128,8 +128,8 @@ export class ModelRouter {
     outputTokens: number;
     cacheReadTokens?: number;
     cacheWriteTokens?: number;
-    /** The turn whose own model message it was (`GenerateRequest.turn`). */
-    turn?: string;
+    /** The chat and turn whose own model message it was (`GenerateRequest.spentOn`). */
+    spentOn?: SpentOn;
     /** Seconds of audio heard, where the provider bills a transcription by them. */
     audioSeconds?: number;
   }) => void;
@@ -363,7 +363,7 @@ export class ModelRouter {
         ...(response.usage?.cacheWriteTokens
           ? { cacheWriteTokens: response.usage.cacheWriteTokens }
           : {}),
-        ...(req.turn !== undefined ? { turn: req.turn } : {}),
+        ...(req.spentOn ? { spentOn: req.spentOn } : {}),
       });
     } catch {
       // Accounting must never be able to fail a turn that already succeeded.

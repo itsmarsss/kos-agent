@@ -950,7 +950,8 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
   // there was no way to answer "what is this costing me" from inside KOS.
   if (router) {
     router.onUsage = (event) => {
-      const conversationId = kernelRef?.callerConversationId ?? null;
+      // A turn's message is its own chat's, whatever else runs beside it; any other call is the caller's.
+      const conversationId = event.spentOn?.conversationId ?? kernelRef?.callerConversationId ?? null;
       spend.record({
         conversationId,
         task: event.task,
@@ -967,7 +968,7 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
           ? { cacheCreationTokens: event.cacheWriteTokens }
           : {}),
         ...(event.audioSeconds ? { audioSeconds: event.audioSeconds } : {}),
-        ...(event.turn !== undefined ? { turn: Number(event.turn), contextTokens: event.inputTokens } : {}),
+        ...(event.spentOn ? { turn: Number(event.spentOn.turn), contextTokens: event.inputTokens } : {}),
       });
       if (conversationId) kernelRef?.tokens.told(conversationId);
     };

@@ -270,15 +270,16 @@ export class SpendStore {
    * calls KOS makes for it (its name, what it is remembered by, a summary).
    * Its newest turn's rows alone, and what that chat's newest model message
    * was sent, where rows say so: those from before these columns do not.
+   * `since`, when the chat was made: rows from before are an older one's.
    */
-  ofChat(conversationId: string): { chat: TokenUse; turn?: { id: number; use: TokenUse }; context?: { provider: string; model: string; tokens: number } } {
+  ofChat(conversationId: string, since = 0): { chat: TokenUse; turn?: { id: number; use: TokenUse }; context?: { provider: string; model: string; tokens: number } } {
     const sums = `COALESCE(SUM(input_tokens - cache_read_tokens), 0) AS input, COALESCE(SUM(cache_read_tokens), 0) AS cached,
                   COALESCE(SUM(output_tokens), 0) AS output, COALESCE(SUM(agent_tokens), 0) AS agents`;
-    const { last, ...chat } = this.db.prepare(`SELECT ${sums}, MAX(turn) AS last FROM token_usage WHERE conversation_id = ?`).get(conversationId) as TokenUse & { last: number | null };
+    const { last, ...chat } = this.db.prepare(`SELECT ${sums}, MAX(turn) AS last FROM token_usage WHERE conversation_id = ? AND at >= ?`).get(conversationId, since) as TokenUse & { last: number | null };
     const turn = last === null ? undefined : { id: last, use: this.db.prepare(`SELECT ${sums} FROM token_usage WHERE conversation_id = ? AND turn = ?`).get(conversationId, last) as TokenUse };
     const context = this.db
-      .prepare(`SELECT provider, model, context_tokens AS tokens FROM token_usage WHERE conversation_id = ? AND context_tokens IS NOT NULL ORDER BY at DESC, id DESC LIMIT 1`)
-      .get(conversationId) as { provider: string; model: string; tokens: number } | undefined;
+      .prepare(`SELECT provider, model, context_tokens AS tokens FROM token_usage WHERE conversation_id = ? AND context_tokens IS NOT NULL AND at >= ? ORDER BY at DESC, id DESC LIMIT 1`)
+      .get(conversationId, since) as { provider: string; model: string; tokens: number } | undefined;
     return { chat, ...(turn ? { turn } : {}), ...(context ? { context } : {}) };
   }
 

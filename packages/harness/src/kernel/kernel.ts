@@ -158,7 +158,7 @@ import { AuditLog } from "../ops/audit.js";
 import { ApprovalQueue, approvalExpiry, keepOnRecord, type PendingAction, type TurnReach } from "../ops/approvals.js";
 import { PersistentKillSwitch } from "../ops/killswitch.js";
 import { priorForSdk, runSdkChat, sdkCallMessages, withoutCalls, type SdkChatResult, type SdkToolCall } from "../chat/sdkchat.js";
-import { turnUsed, usageRows, type TurnUsed } from "../chat/turnused.js";
+import { turnUsed, type TurnUsed } from "../chat/turnused.js";
 import type { StepTime } from "../chat/steptimes.js";
 import { HealthMonitor, type HealthNotice } from "../ops/health.js";
 import { ModelReach } from "../ops/reach.js";
@@ -1175,6 +1175,8 @@ export class Kernel {
     this.spend = args.spend;
     this.tokens = new ChatTokenMeter(
       this.spend,
+      // A chat made again under an old one's id (a blob's, its project's) starts at nothing.
+      (id) => this.conversations.get(id)?.createdAt ?? 0,
       (provider, model) => windowFor(provider, model, parseRates(this.settings.get(RATES_KEY)), contextWindowFor),
       (conversationId, tokens) => this.progress.emit({ kind: "tokens", conversationId, tokens }),
     );
@@ -1194,6 +1196,7 @@ export class Kernel {
     this.profile = args.profile;
     this.loadReport = args.loadReport;
     this.sessions = args.sessions;
+    this.sessions.onCut = (id) => this.tokens.cut(id);
     this.sessions.gone = (id) => this.deleted.has(id) && !this.hasChat(id);
     this.conversations = args.conversations;
     this.facts = args.facts;
@@ -2258,7 +2261,7 @@ export class Kernel {
           /** What the engine's stream has said it used, for a turn that fails before its account. */
           let seenUsed: TurnUsed | undefined;
           const settleUsed = (used: TurnUsed): void =>
-            this.tokens.settle(sessionId, runId, usageRows(used).map((row) => ({ ...row, task: opts.task ?? "reasoning", provider: SDK_PROVIDER })));
+this.tokens.settle(sessionId, runId, opts.task ?? "reasoning", SDK_PROVIDER, used);
           /** Each call as it is kept, its time and what became of it on its result: the same whether written as it landed or at the turn's end. */
           const steps = new Map<string, ModelMessage[]>();
           const stepOf = (call: SdkToolCall): ModelMessage[] => {
@@ -2439,7 +2442,7 @@ export class Kernel {
 
         const stepwise = (): Promise<AgentResult> => runAgent(this.inference, tools, input, {
           system,
-          turn: turnId,
+          spentOn: { conversationId: sessionId, turn: turnId },
           ...(this.screenRoute() ? { screen: true } : {}),
           ...(opts.task ? { task: opts.task } : {}),
           maxIterations: opts.maxIterations ?? this.behaviour().maxSteps,
@@ -3746,14 +3749,14 @@ export class Kernel {
       .slice(-60);
     if (turns.length === 0) throw new Error("nothing in this chat to hand on yet");
     const transcript = turns.map((t) => `${t.who}: ${t.text.slice(0, 1500)}`).join("\n\n");
-    const response = await this.inference.generate("cheap", {
+    const response = await caller.run(id, () => this.inference.generate("cheap", {
       system: [
         "You write the brief one chat hands to another. Say what the thread is about, what was decided, what is still open, and anything the next chat",
         "would have to go and find otherwise (names, numbers, paths as @file: references). Plain text, under 250 words, no headers, no account of how",
         "the conversation went. Write as the chat speaking to a colleague.",
       ].join(" "),
       messages: [{ role: "user", content: [{ type: "text", text: `Chat "${conversation.title}":\n\n${transcript.slice(-24_000)}` }] }],
-    });
+    }));
     const brief = textOf(response.content).trim();
     if (!brief) throw new Error("the model wrote nothing");
     return brief;
@@ -4557,17 +4560,10 @@ export class Kernel {
     return { conversationId: conversation.id, title };
   }
 
-  /** The chat's history was cut: how full its model's window is waits for its next message. */
-  private contextCut(conversationId: string): void {
-    this.spend.forgetContext(conversationId);
-    this.tokens.told(conversationId);
-  }
-
   clearSession(sessionId: string): void {
     const held = this.heldFromCut(sessionId, false);
     if (held) throw new Error(held);
     this.sessions.clear(sessionId);
-    this.contextCut(sessionId);
     this.chatTaints.clear(sessionId);
   }
 
@@ -4657,7 +4653,6 @@ export class Kernel {
         const held = this.heldFromCut(conversationId, false);
         if (held) return { reply: held };
         this.sessions.clear(conversationId);
-        this.contextCut(conversationId);
         // Out of the model's context, what it held is no longer in the chat's turns.
         this.trustChat(conversationId, `/clear on ${channel}`);
         // Careful about what this actually promises. Clearing takes the
@@ -4679,13 +4674,12 @@ export class Kernel {
       case "compact": {
         if (history.length === 0) return { reply: "Nothing to compact; this chat is empty." };
         const part = this.finishedPart(conversationId, history);
-        const result = await compactHistory(this.inference, forModel(part));
+        const result = await caller.run(conversationId, () => compactHistory(this.inference, forModel(part)));
         // A message said again meanwhile takes that part's place, or some of it.
         if (this.replacing.has(conversationId)) return { reply: CHAT_CHANGED };
         if (!result) return { reply: "Not enough here to be worth compacting yet." };
         // What was said while the summary was written stays after it.
         if (!this.sessions.fold(conversationId, part, result.messages)) return { reply: CHAT_CHANGED };
-        this.contextCut(conversationId);
         return {
           reply: [
             `Compacted ${result.compacted} messages into a summary; they stay above the line for you. Here is what I kept:`,
@@ -8098,7 +8092,7 @@ export class Kernel {
 
     if (opts.cut) {
       this.sessions.set(sessionId, history.slice(0, at));
-      this.contextCut(sessionId);
+      this.tokens.cut(sessionId);
       this.conversations.touch(sessionId);
       return Promise.resolve({ reply: "", halted: false, sessionId, conversationId: sessionId });
     }

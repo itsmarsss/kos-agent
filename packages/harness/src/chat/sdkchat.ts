@@ -739,6 +739,8 @@ async function runQueries(options: SdkChatOptions): Promise<SdkChatResult> {
     const seen = new UsedLedger();
     const tell = (): void => options.onUsed?.(turnUsed([...models, ...seen.models()], agents + seen.agents(), seen.context() ?? context));
     let accounted = false;
+    /** What it wrote in all, by its account. */
+    let wrote = 0;
 
     try {
       for await (const message of untilStopped(stream as AsyncIterable<SDKMessage>, leave.signal)) {
@@ -836,6 +838,7 @@ async function runQueries(options: SdkChatOptions): Promise<SdkChatResult> {
           // An account that names no model accounts for nothing: what its messages said stands.
           if (Object.keys(perModel ?? {}).length === 0) models.push(...seen.models());
           for (const [name, raw] of Object.entries(perModel ?? {})) {
+            wrote += Number(raw["outputTokens"] ?? 0);
             const canonical =
               typeof raw["canonicalModel"] === "string" ? raw["canonicalModel"] : name;
             models.push({
@@ -863,7 +866,7 @@ async function runQueries(options: SdkChatOptions): Promise<SdkChatResult> {
       if (options.signal?.aborted) ac.abort();
     }
 
-    agents += seen.agents();
+    agents += seen.agents(wrote);
     context = seen.context() ?? context;
     if (options.signal?.aborted) {
       stopped = true;
@@ -888,6 +891,8 @@ async function runQueries(options: SdkChatOptions): Promise<SdkChatResult> {
     options.onFreshQuery?.();
     prompt = asMessage(carryOn(options.prompt, calls), lastPicture ? [lastPicture] : []);
   }
+  // The accounts in place of what the stream said.
+  options.onUsed?.(turnUsed(models, agents, context));
   /*
    * The headline pair, for callers that want one number.
    *

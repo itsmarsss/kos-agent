@@ -239,9 +239,16 @@ export interface Usage {
   cacheWriteTokens?: number;
 }
 
+/** Whose a model message is: said with the call, since what runs beside it may be another chat's. */
+export interface SpentOn {
+  conversationId: string;
+  /** Its run's id. */
+  turn: string;
+}
+
 export interface GenerateRequest {
-  /** The turn this is a model message of, for what it used to be counted as; no provider is sent it. */
-  turn?: string;
+  /** The chat and the turn this is a model message of, which what it used is filed under; no provider is sent it. */
+  spentOn?: SpentOn;
   system?: string;
   messages: ModelMessage[];
   tools?: ToolDef[];

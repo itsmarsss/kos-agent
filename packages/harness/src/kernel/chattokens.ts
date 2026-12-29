@@ -1,9 +1,10 @@
 import type { ChatTokens, TokenUse } from "@kos/shared";
 
-import type { TurnUsed } from "../chat/turnused.js";
-import type { SpendStore, UsageRecord } from "../ops/spend.js";
+import { usageRows, type TurnUsed } from "../chat/turnused.js";
+import type { SpendStore } from "../ops/spend.js";
 
 type Running = Omit<TurnUsed, "models"> & { provider: string };
+type Context = NonNullable<TurnUsed["context"]>;
 
 const plus = (a: TokenUse, b: TokenUse): TokenUse => ({ input: a.input + b.input, cached: a.cached + b.cached, output: a.output + b.output, agents: a.agents + b.agents });
 
@@ -17,16 +18,20 @@ const plus = (a: TokenUse, b: TokenUse): TokenUse => ({ input: a.input + b.input
  */
 export class ChatTokenMeter {
   private readonly running = new Map<string, Map<number, Running>>();
+  /** By turn, the message its chat was cut after: how big it was says nothing of the chat now. */
+  private readonly before = new Map<number, Context>();
 
   constructor(
     private readonly spend: SpendStore,
+    /** When the chat was made. */
+    private readonly madeAt: (conversationId: string) => number,
     private readonly windowOf: (provider: string, model: string) => number | undefined,
     private readonly tell: (conversationId: string, tokens: ChatTokens) => void,
   ) {}
 
   /** A chat's use, or undefined before any. */
   of(conversationId: string): ChatTokens | undefined {
-    const written = this.spend.ofChat(conversationId);
+    const written = this.spend.ofChat(conversationId, this.madeAt(conversationId));
     const running = [...(this.running.get(conversationId) ?? [])];
     const chat = running.reduce((sum, [, used]) => plus(sum, used), written.chat);
     if (chat.input + chat.cached + chat.output === 0) return undefined;
@@ -53,20 +58,42 @@ export class ChatTokenMeter {
   ended(conversationId: string, turn: number): void {
     const turns = this.running.get(conversationId);
     turns?.delete(turn);
+    this.before.delete(turn);
     if (turns?.size === 0) this.running.delete(conversationId);
   }
 
   /** A running turn's use so far, its rows not written. */
   used(conversationId: string, turn: number, provider: string, used: Omit<TurnUsed, "models">): void {
-    this.set(conversationId, turn, { ...used, provider });
+    const { context, ...rest } = used;
+    const since = this.sinceCut(turn, context);
+    this.set(conversationId, turn, { ...rest, provider, ...(since ? { context: since } : {}) });
     this.told(conversationId);
   }
 
   /** The turn's rows, written in place of what it was said to have used. */
-  settle(conversationId: string, turn: number, rows: readonly Omit<UsageRecord, "at" | "turn" | "conversationId">[]): void {
+  settle(conversationId: string, turn: number, task: string, provider: string, used: TurnUsed): void {
+    const { context, ...rest } = used;
+    const since = this.sinceCut(turn, context);
     this.began(conversationId, turn);
-    this.spend.recordAll(rows.map((row) => ({ ...row, conversationId, turn })));
+    this.spend.recordAll(usageRows({ ...rest, ...(since ? { context: since } : {}) }).map((row) => ({ ...row, conversationId, turn, task, provider })));
     this.told(conversationId);
+  }
+
+  /** The chat's history was cut: how full its model's window is waits for its next message. */
+  cut(conversationId: string): void {
+    this.spend.forgetContext(conversationId);
+    for (const [turn, { context, ...used }] of this.running.get(conversationId) ?? []) {
+      if (!context) continue;
+      this.before.set(turn, context);
+      this.set(conversationId, turn, used);
+    }
+    this.told(conversationId);
+  }
+
+  /** A turn's newest message, unless the chat was cut after it. */
+  private sinceCut(turn: number, context: Context | undefined): Context | undefined {
+    const before = this.before.get(turn);
+    return context && before && context.tokens === before.tokens && context.model === before.model ? undefined : context;
   }
 
   private set(conversationId: string, turn: number, used: Running): void {

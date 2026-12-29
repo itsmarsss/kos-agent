@@ -62,7 +62,7 @@ describe("what a chat has used", () => {
     kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), chrome: { exists: () => false }, profileOverrides: { timezone: "UTC" } });
     answers = [];
     const generate = async (req: GenerateRequest): Promise<ModelResponse> =>
-      req.turn === undefined ? { content: [{ type: "text", text: '{"facts":[]}' }], stopReason: "end_turn", usage: { inputTokens: 0, outputTokens: 0 }, model: MODEL } : answers.shift()!(req);
+      req.spentOn === undefined ? { content: [{ type: "text", text: '{"facts":[]}' }], stopReason: "end_turn", usage: { inputTokens: 0, outputTokens: 0 }, model: MODEL } : answers.shift()!(req);
     router = (kernel as unknown as { inference: typeof router }).inference;
     const { providers } = router;
     for (const name of [...providers.keys()]) providers.set(name, { keyName: "NONE", optionalKey: true, generate });
@@ -106,10 +106,23 @@ describe("what a chat has used", () => {
       const seen = told.map((t) => [t.turn!.input, t.turn!.cached, t.turn!.output, t.turn!.agents]);
       expect(seen.slice(0, 6)).toEqual([[1000, 0, 1, 0], [1000, 0, 50, 0], [1100, 0, 51, 101], [1300, 1000, 52, 101], [1300, 1000, 81, 130], [1300, 1000, 150, 130]]);
       agrees();
-      // The account is the SDK's own, and ten of output more than its messages said.
-      expect(written().turn!.use).toEqual({ input: 1300, cached: 1000, output: 160, agents: 130 });
+      // The account is the SDK's own, and ten of output more than its messages said: the sub-agent's, whose words do not stream.
+      expect(written().turn!.use).toEqual({ input: 1300, cached: 1000, output: 160, agents: 140 });
       // The window is the turn's own newest message's, never the turn's sum.
       expect(told.at(-1)!.window?.used).toBe(1200);
+    });
+
+    it("puts a sub-agent's part right from the account, its messages never streamed", async () => {
+      onSdk(async function* () {
+        yield start("m1", usage(100, 0, 0, 1));
+        yield end(20);
+        yield { type: "assistant", parent_tool_use_id: "call-1", message: { id: "a1", model: MODEL, usage: usage(40, 0, 0, 1), content: [] } };
+        yield account(140, 0, 0, 97);
+      });
+      await say();
+      expect(told.find((t) => t.turn?.agents)!.turn!.agents).toBe(41);
+      expect(written().turn!.use).toEqual({ input: 140, cached: 0, output: 97, agents: 117 });
+      agrees();
     });
 
     it("counts a message that starts again once", async () => {
@@ -179,6 +192,39 @@ describe("what a chat has used", () => {
       agrees();
     });
 
+    it("files each chat's messages under it, two at once, whichever began last", async () => {
+      kernel.conversations.create({ id: "chat:b", userId: "owner", title: "B" });
+      let aGoes = (): void => undefined;
+      let bGoes = (): void => undefined;
+      let aHasIt = (): void => undefined;
+      const aAsked = new Promise<void>((r) => (aHasIt = r));
+      const later = (go: (r: () => void) => void, then: () => ModelResponse) => () => new Promise<ModelResponse>((r) => go(() => r(then())));
+      answers = [
+        later((r) => ((aGoes = r), aHasIt()), answer(1000, 0, 10)),
+        later((r) => ((bGoes = r), aGoes()), answer(70, 0, 7)),
+      ];
+      const a = say();
+      await aAsked;
+      const b = kernel.handleMessage("go", { owner: true, sessionId: "chat:b" });
+      await a;
+      bGoes();
+      await b;
+      expect(written().chat).toMatchObject({ input: 1000, output: 10 });
+      expect(kernel.spend.ofChat("chat:b")).toMatchObject({ chat: { input: 70, output: 7 }, turn: { use: { input: 70 } } });
+      agrees();
+    });
+
+    it("files what a turn does after the owner's yes under its chat", async () => {
+      kernel.registry.register({ name: "test.risk", description: "risk", inputSchema: { type: "object" } }, (() => "done") as never, { floor: "risky" } as never);
+      const risky: ModelResponse = { ...answer(1000, 0, 50)(), content: [{ type: "tool_use", id: "r1", name: "test.risk", input: {} }], stopReason: "tool_use" };
+      answers = [() => risky, answer(1200, 1000, 70)];
+      await say();
+      const [ask] = kernel.approvals.pending();
+      await kernel.approve(ask!.id, "owner", { surface: "dashboard" });
+      await vi.waitFor(() => expect(written().turn!.use).toEqual({ input: 1200, cached: 1000, output: 120, agents: 0 }));
+      agrees();
+    });
+
     it("counts an answer asked for again once, and a failed turn's messages", async () => {
       router.wait = async () => undefined;
       answers = [() => Promise.reject(new Error("529 overloaded")), answer(1000, 0, 50, true), () => Promise.reject(new Error("no"))];
@@ -210,6 +256,36 @@ describe("what a chat has used", () => {
     expect(told.at(-1)!.window).toBeDefined();
     kernel.clearSession(CHAT);
     expect(told.at(-1)).toEqual({ chat: { input: 100, cached: 0, output: 10, agents: 0 }, turn: { input: 100, cached: 0, output: 10, agents: 0 } });
+  });
+
+  it("does not once KOS folds the chat itself, nor when it is cut under a turn that says nothing after", async () => {
+    onSdk(async function* () {
+      yield start("m1", usage(100, 0, 0, 1));
+      yield end(10);
+      yield account(100, 0, 0, 10);
+    });
+    await say();
+    const had = kernel.sessions.get(CHAT);
+    expect(kernel.sessions.fold(CHAT, had, [{ role: "user", content: [{ type: "text", text: "A summary." }] }])).toBe(true);
+    expect(told.at(-1)!.window).toBeUndefined();
+
+    sdk.script = async function* () {
+      yield start("m2", usage(300, 0, 0, 1));
+      yield end(10);
+      kernel.sessions.clear(CHAT);
+      yield account(300, 0, 0, 10);
+    };
+    await say();
+    expect(told.at(-1)!.window).toBeUndefined();
+    expect(written().context).toBeUndefined();
+    agrees();
+  });
+
+  it("starts at nothing for a chat made again under an old one's id", () => {
+    kernel.spend.record({ conversationId: "agent:recap", task: "reasoning", provider: "anthropic", model: MODEL, inputTokens: 900, outputTokens: 1, turn: 1, contextTokens: 900, at: Date.now() - 60_000 });
+    expect(kernel.tokens.of("agent:recap")?.chat.input).toBe(900);
+    kernel.conversations.create({ id: "agent:recap", userId: "owner", title: "Recap" });
+    expect(kernel.tokens.of("agent:recap")).toBeUndefined();
   });
 
   it("is read by who holds the dashboard's token, one chat at a time", async () => {
