@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactElement } from "react";
 
+import { createPortal } from "react-dom";
 import { AnimatePresence, m } from "motion/react";
 import { Chips, EmptyState, heldItems, HoldMore, listItem, NewButton, PageBar, Pill, SheetFoot, Tile, useHeldMenu, type HeldMenu, type Tone, useSheetMode, Leaves } from "@kos/kit";
 
@@ -390,13 +391,16 @@ export function BuildsPage({
 
       {/* Presence so the drawer can animate out; returning null on close
           skips the exit entirely and it vanishes instead. */}
-      <AnimatePresence>
-        {reading !== null && (
-          <Leaves key={reading}>
-            <AgentTerminal id={reading} onClose={() => setReading(null)} onDecide={onDecide} deciding={deciding} />
-          </Leaves>
-        )}
-      </AnimatePresence>
+      {createPortal(
+        <AnimatePresence>
+          {reading !== null && (
+            <Leaves key={reading}>
+              <AgentTerminal id={reading} onClose={() => setReading(null)} onDecide={onDecide} deciding={deciding} />
+            </Leaves>
+          )}
+        </AnimatePresence>,
+        document.body,
+      )}
     </div>
   );
 }

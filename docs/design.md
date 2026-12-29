@@ -450,10 +450,13 @@ fingertip does not scale with the density setting.
   (kit `topstrip.ts`), and the strip is what they come to there: their own
   backgrounds over the page's, by layer, as faded and as far in as they are
   that frame. No colour is said a second time. It is told to Chrome by
-  `theme-color` and to Safari, which does not read that, by a narrow fixed
-  element that draws nothing (`.kos-top-strip`): Safari colours the bar after
-  such an element and never after one the window's size, so without it a
-  picture over the page left the bar in the page's colour. A pushed page
+  `theme-color` and to a Safari tab, which does not read that, by a narrow
+  fixed element that draws nothing (`.kos-top-strip`). An app on the Home
+  Screen shows the page itself there, so such a surface is drawn at the body
+  (`createPortal`), `data-phone` on its root: inside a page, a scroller's or a
+  pushed page's layer holds it under the page's own strip, whatever its
+  `z-index`. A picture opened in a chat was, and left the bar in the page's
+  colour. A pushed page
   is on the page's own ground and hands nothing in. `topstripowners.test.ts`
   asks every box fixed to the whole window for its ground, and
   `phonechecks/topstrip.chrome.test.ts` compares what is drawn there with what

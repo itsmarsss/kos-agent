@@ -1,4 +1,5 @@
 import { useCallback, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactElement, type ReactNode, type WheelEvent } from "react";
+import { createPortal } from "react-dom";
 import { AnimatePresence, m } from "motion/react";
 
 import { ChevronLeft, ChevronRight, CloseIcon, CopyIcon, DownloadIcon, ease, IconButton, PictureViewer, spring, useFocusTrap, Leaves, topGround } from "@kos/kit";
@@ -191,13 +192,14 @@ export function Lightbox({ pictures, index, onIndex, onClose }: { pictures: Show
       .then(() => setCopied(true), () => undefined);
   };
 
-  return (
+  return createPortal(
     <AnimatePresence>
       {open && picture && (
         <Leaves>
           <m.div
             ref={box}
             className="lightbox"
+            data-phone=""
             role="dialog"
             aria-modal="true"
             aria-label="Step picture"
@@ -265,6 +267,7 @@ export function Lightbox({ pictures, index, onIndex, onClose }: { pictures: Show
           </m.div>
         </Leaves>
       )}
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body,
   );
 }

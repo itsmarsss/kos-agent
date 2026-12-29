@@ -1,4 +1,5 @@
 import { Fragment, useRef, useState, type ReactElement, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { AnimatePresence, m } from "motion/react";
 
 import { ease, fromFoot, fromSide, Leaves, SheetHead, spring, useFocusTrap, useSheetDrag, useSheetMode, useTopGround } from "@kos/kit";
@@ -72,12 +73,12 @@ export function Drawer({
   useBackCloses(open && backCloses, onClose);
   useSheetDrag(box, open && sheet, onClose, dim);
 
-  return (
+  return createPortal(
     <AnimatePresence>
       {open && (
         <Leaves>
           {/* The frame holds the dim and the sheet side by side: a pull fades the dim alone, never the sheet over it. */}
-          <m.div className="drawer-backdrop" initial="hidden" animate="show" exit="hidden" onClick={onClose}>
+          <m.div className="drawer-backdrop" data-phone="" initial="hidden" animate="show" exit="hidden" onClick={onClose}>
             <m.div ref={dimTop} className="drawer-dim" aria-hidden="true" variants={DIM} transition={ease} />
             <m.aside
               ref={boxTop}
@@ -101,6 +102,7 @@ export function Drawer({
           </m.div>
         </Leaves>
       )}
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body,
   );
 }

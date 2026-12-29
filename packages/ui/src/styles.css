@@ -4616,8 +4616,6 @@ a.health {
 /* The dim, a layer of its own under the sheet: what fades it (a pull, its own fade) leaves the sheet whole. */
 .drawer-dim { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.45); }
 .drawer-backdrop > .drawer { position: relative; }
-/* A scroller is a layer of its own, which would hold the drawer opened in it under the page's bar. */
-.kos-scroll:has(.drawer-backdrop) { isolation: auto; }
 
 .drawer {
   width: min(40rem, 100vw);

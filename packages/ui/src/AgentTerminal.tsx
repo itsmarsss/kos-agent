@@ -227,7 +227,7 @@ export function AgentTerminal({
      * page, and going from one agent to the next meant closing and reopening.
      * Full screen is still a click away for when the log is the whole task.
      */
-    <m.div className={`term-wrap ${full ? "is-full" : ""}`} role="dialog" aria-label="Build log" initial="hidden" animate="show" exit="hidden">
+    <m.div className={`term-wrap ${full ? "is-full" : ""}`} data-phone="" role="dialog" aria-label="Build log" initial="hidden" animate="show" exit="hidden">
       <m.div ref={topGround} className="term-backdrop" onClick={onClose} variants={{ hidden: { opacity: 0 }, show: { opacity: 1 } }} transition={ease} />
       <m.div ref={topGround} className="term" variants={fromSide} transition={spring}>
         <header className="term-head">

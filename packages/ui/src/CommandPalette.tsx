@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
+import { createPortal } from "react-dom";
 import { AnimatePresence, m } from "motion/react";
 import { isSearchKind, marksOfLetters, SEARCH_KINDS, type HitKind, type SearchHit, type SearchKind, type SearchTarget, type Snippet } from "@kos/shared";
 import { announce, ease, EmptyState, float, Marked, useFocusTrap, Leaves, topGround } from "@kos/kit";
@@ -617,7 +618,7 @@ export function CommandPalette({
         ? "No message, file, memory, run or secret holds it."
         : null;
 
-  return (
+  return createPortal(
     <AnimatePresence>
       {open && (
         <Leaves>
@@ -630,7 +631,7 @@ export function CommandPalette({
             transition={ease}
             onClick={onClose}
           />
-          <div className="pal-wrap">
+          <div className="pal-wrap" data-phone="">
             <m.div
               ref={box}
               className="pal"
@@ -737,6 +738,7 @@ export function CommandPalette({
           </div>
         </Leaves>
       )}
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body,
   );
 }

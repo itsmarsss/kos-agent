@@ -13,11 +13,13 @@ import { useCallback, type Ref, type RefObject } from "react";
  *
  * It is told in two ways. `theme-color`, which Chrome colours its bars and an
  * installed app's title bar by. And an element of the strip's own
- * (`.kos-top-strip`), for Safari, which does not read that: since iOS 26 it
- * colours the bar after the fixed element at the window's top, and one the
- * window's size (a dialog's dim, a picture) never changes a colour a narrower
- * one gave it (WebKit's `fixedContainerEdges`). So KOS's own narrow strip has
- * to say the colour. It paints nothing: what covers the page already does.
+ * (`.kos-top-strip`), for a Safari tab, which does not read that: by WebKit's
+ * source (`fixedContainerEdges`) it colours its bar after the fixed element at
+ * the window's top, and one the window's size never changes a colour a
+ * narrower one gave. It paints nothing.
+ *
+ * What is drawn there is each surface's own doing, and only where nothing
+ * holds it under the page's strip: so it is drawn at the body.
  */
 
 /** Over everything, since Safari asks only what is on top; under no finger. */
