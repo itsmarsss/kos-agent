@@ -416,6 +416,9 @@ describe.skipIf(!CHROME)("asking KOS about a part, in a real Chrome", () => {
   it("sends a page's ask once however fast Send is pressed, and not at all once Don't send has answered", async () => {
     await open(1280, 900, false);
     await value(`(location.hash = "asker", true)`);
+    await until("document.querySelector('iframe.artifact-frame')?.title === 'Asker'");
+    // Its frame has loaded and handed over its channel.
+    await pause(1200);
     const send = ".artifact-ask-acts .btn--primary";
     const messages = (): Promise<string[]> => value(`window.sent.filter((s) => s.path.startsWith("/api/message")).map((s) => JSON.stringify(s.body))`);
     /** Real presses at the points, one behind the other, none waiting on what the one before it did. */

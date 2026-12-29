@@ -16,8 +16,9 @@ const KIT = join(HERE, "../../kit/src");
 /** The ones every other is made of. */
 const OVERS = ["Drawer", "Modal", "Menu", "AnimatePresence"];
 
-/** Drawn on a condition all the same: whether its place has a use for it at all, not whether it is open. By who draws what. */
-const MAY: Record<string, string> = {};
+/** The ones that may, each by its whole fault, condition and all, so it excuses that one alone. */
+const MAY: Record<string, string> = {
+};
 /** Backdrops whose `Leaves` is their caller's. */
 const LEFT_BY_CALLER = ["AgentTerminal"];
 
@@ -68,13 +69,15 @@ function rootsOf(e: ts.Expression): Element[] {
   return [];
 }
 
-/** Whether an element is drawn on a condition: up to the element that holds it, or the return. */
-function onCondition(e: ts.Node): boolean {
+/** The conditions an element is drawn on: up to the element that holds it, or the return. */
+function conditionsOf(e: ts.Node): string[] {
+  const out: string[] = [];
+  const say = (n: ts.Node): string => n.getText().replace(/\s+/g, " ");
   for (let n = e, up = e.parent; up && !isElement(up) && !isFunction(up) && !ts.isReturnStatement(up); n = up, up = up.parent) {
-    if (ts.isConditionalExpression(up) && up.condition !== n) return true;
-    if (ts.isBinaryExpression(up) && up.right === n) return true;
+    if (ts.isConditionalExpression(up) && up.condition !== n) out.push(up.whenTrue === n ? say(up.condition) : `not ${say(up.condition)}`);
+    if (ts.isBinaryExpression(up) && up.right === n) out.push(say(up.left));
   }
-  return false;
+  return out;
 }
 
 interface Source {
@@ -83,7 +86,7 @@ interface Source {
 }
 
 /** Every fault in these files, each as "file: Component > Tag, what". */
-function faults(files: Source[], may: Record<string, string> = MAY): string[] {
+function faults(files: Source[]): string[] {
   const all: { source: Source; el: Element }[] = [];
   const components = new Map<string, ts.FunctionLikeDeclaration>();
   /** A name a file gave an import: `Modal as Dialog`. */
@@ -112,19 +115,19 @@ function faults(files: Source[], may: Record<string, string> = MAY): string[] {
     const tag = named.get(`${source.name}:${tagOf(el)}`) ?? tagOf(el);
     if (!overs.has(tag)) continue;
     const by = `${source.name}: ${componentOf(el)?.name ?? "?"} > ${tag}`;
-    if (by in may) continue;
     if (tag !== "AnimatePresence") {
       const open = attrOf(el, "open");
       const value = open?.initializer && ts.isJsxExpression(open.initializer) ? open.initializer.expression?.getText() : undefined;
       if (open ? !open.initializer || value === "true" : OVERS.includes(tag)) out.push(`${by}, always open`);
     }
-    if (onCondition(el)) out.push(`${by}, drawn on a condition`);
+    const only = conditionsOf(el);
+    if (only.length) out.push(`${by}, drawn only if ${only.join(", ")}`);
   }
   for (const [name, fn] of components) {
     const returns = returnsOf(fn);
     const drawn = returns.flatMap(rootsOf).find((e) => overs.has(tagOf(e)));
     const source = files.find((f) => f.file === fn.getSourceFile())!;
-    if (drawn && returns.some(nothing) && !(`${source.name}: ${name} > null` in may)) out.push(`${source.name}: ${name} > null, returned instead of shutting ${tagOf(drawn)}`);
+    if (drawn && returns.some(nothing)) out.push(`${source.name}: ${name} > null, returned instead of shutting ${tagOf(drawn)}`);
   }
   return out.sort();
 }
@@ -138,7 +141,9 @@ const sources = [HERE, KIT].flatMap((dir) =>
 
 describe("what is over the page", () => {
   it("is always drawn, and opened and shut by its open", () => {
-    expect(faults(sources)).toEqual([]);
+    const found = faults(sources);
+    expect(found.filter((f) => !(f in MAY))).toEqual([]);
+    expect(Object.keys(MAY).filter((f) => !found.includes(f)), "excused, and no longer there").toEqual([]);
   });
 
   it("is dimmed by nothing that still takes a press as it leaves", () => {
@@ -159,21 +164,21 @@ describe("what is over the page", () => {
 
   const drawer = `function Drawer({ open }) { return <AnimatePresence>{open && <div />}</AnimatePresence>; }`;
   it.each([
-    ["an open beside the condition", `function Page({ x }) { return <main>{x && <Drawer open={x !== null} />}</main>; }`, "Page > Drawer, drawn on a condition"],
-    ["a condition's other branch", `function Page({ x }) { return <main>{x ? <p /> : <Drawer open={!x} />}</main>; }`, "Page > Drawer, drawn on a condition"],
+    ["an open beside the condition", `function Page({ x }) { return <main>{x && <Drawer open={x !== null} />}</main>; }`, "Page > Drawer, drawn only if x"],
+    ["a condition's other branch", `function Page({ x }) { return <main>{x ? <p /> : <Drawer open={!x} />}</main>; }`, "Page > Drawer, drawn only if not x"],
     ["an early return of nothing", `function Edit({ x }) { if (!x) return null; return <Drawer open={!!x} />; }`, "Edit > null, returned instead of shutting Drawer"],
-    ["a condition returned", `function Edit({ x }) { return x ? <Drawer open={!!x} /> : null; }`, "Edit > Drawer, drawn on a condition"],
+    ["a condition returned", `function Edit({ x }) { return x ? <Drawer open={!!x} /> : null; }`, "Edit > Drawer, drawn only if x"],
     ["open={true}", `function Page() { return <main><Drawer open={true} /></main>; }`, "Page > Drawer, always open"],
     ["a bare open", `function Page() { return <main><Drawer open /></main>; }`, "Page > Drawer, always open"],
     ["no open at all", `function Page() { return <main><Drawer /></main>; }`, "Page > Drawer, always open"],
-    ["a wrapper by another name", `const Rename = ({ x }) => <Drawer open={x} />; function Page({ x }) { return <main>{x && <Rename x={x} />}</main>; }`, "Page > Rename, drawn on a condition"],
-    ["an import by another name", `import { Drawer as Side } from "./Drawer.js"; function Page({ x }) { return <main>{x && <Side open={x} />}</main>; }`, "Page > Drawer, drawn on a condition"],
+    ["a wrapper by another name", `const Rename = ({ x }) => <Drawer open={x} />; function Page({ x }) { return <main>{x && <Rename x={x} />}</main>; }`, "Page > Rename, drawn only if x"],
+    ["an import by another name", `import { Drawer as Side } from "./Drawer.js"; function Page({ x }) { return <main>{x && <Side open={x} />}</main>; }`, "Page > Drawer, drawn only if x"],
     ["one right beside one wrong", `function Page({ x }) { return <main><Drawer open={false} /><Drawer open /></main>; }`, "Page > Drawer, always open"],
   ])("catches %s", (_, text, fault) => {
-    expect(faults([parse("t.tsx", `${drawer} ${text}`)], {})).toEqual([`t.tsx: ${fault}`]);
+    expect(faults([parse("t.tsx", `${drawer} ${text}`)])).toEqual([`t.tsx: ${fault}`]);
   });
 
   it("passes one always drawn, in a page that is itself on a condition", () => {
-    expect(faults([parse("t.tsx", `${drawer} function Page({ x }) { return x ? <main><Drawer open={x > 1} /></main> : null; }`)], {})).toEqual([]);
+    expect(faults([parse("t.tsx", `${drawer} function Page({ x }) { return x ? <main><Drawer open={x > 1} /></main> : null; }`)])).toEqual([]);
   });
 });
