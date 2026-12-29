@@ -50,6 +50,32 @@ function progress(status: UpdateStatus | null, requested: number | null): { tone
   return null;
 }
 
+const CHECKS = {
+  pending: { tone: "warn", words: "Checks running" },
+  none: { tone: "warn", words: "No checks yet" },
+  unreachable: { tone: "warn", words: "Checks not known" },
+  failure: { tone: "danger", words: "Checks failed" },
+  "full-failure": { tone: "danger", words: "Last full run failed" },
+} as const satisfies Record<string, { tone: Tone; words: string }>;
+
+/** How GitHub's checks stand on a newer commit that did not pass them; null when there is none. */
+function waitingChecks(status: UpdateStatus | null, version: UpdateView["version"]): { tone: Tone; words: string } | null {
+  const head = status?.available;
+  if (!head || head.ci === "success" || head.sha === version?.sha) return null;
+  return CHECKS[head.ci];
+}
+
+/** The updater looks every hour, and again within minutes of a look that failed: an older one says nothing of now. */
+const LOOK_STANDS_MS = 75 * 60_000;
+
+/** Whether the updater's last look saw origin, lately enough for what it saw to stand. */
+function seen({ running, status }: Pick<UpdateView, "running" | "status">): boolean {
+  return running && !!status?.checkedAt && !status.checkProblem && Date.now() - status.checkedAt < LOOK_STANDS_MS;
+}
+
+/** The updater's own words, as a sentence. */
+const sentence = (words: string): string => `${words.charAt(0).toUpperCase()}${words.slice(1).replace(/\.$/, "")}.`;
+
 /** The last update, in a line. */
 function lastWords(status: UpdateStatus): string | null {
   const last = status.last;
@@ -101,7 +127,7 @@ export function handSteps(host: string): string {
  * The version KOS runs, and on a VM with the updater, updating it
  * (docs/vm.md, Updates): Update now, the nightly hour, what happened last.
  * The dashboard cannot run anything on the VM; it leaves the updater a
- * request, and reads back what the updater says.
+ * request (to update, or only to look), and reads back what it says.
  */
 export function UpdatesCard({ contained }: { contained: boolean }): ReactElement {
   const [view, setView] = useState<UpdateView | null>(null);
@@ -144,13 +170,14 @@ export function UpdatesCard({ contained }: { contained: boolean }): ReactElement
   const busy = progress(status, view.requested);
   // An update the updater holds for the owner: one that changes Compose, an image, the updater or CI, or a Compose project it refused.
   const heldSha = heldCommit(view);
-  const updateNow = (): void => {
-    void api.updateNow().then(
+  // Nothing in it is the owner's to apply: a hold is then the Compose project's, and may be over.
+  const takeable = available !== null && available.held.length === 0;
+  const checks = outdated ? null : waitingChecks(status, version);
+  const ask = (request: Promise<UpdateView>, said: string, description?: string): void => {
+    void request.then(
       (v) => {
         setView(v);
-        if (available && !heldSha) toast.success("Update asked for", { description: "Within a minute, once main's checks passed and no chat is running." });
-        // The updater knows one request: a check that finds nothing held goes on to update.
-        else toast.success("Check asked for", { description: "Updates and restarts KOS if nothing is held." });
+        toast.success(said, description ? { description } : {});
       },
       (err: unknown) => toast.error(err),
     );
@@ -161,9 +188,10 @@ export function UpdatesCard({ contained }: { contained: boolean }): ReactElement
   const lastLine = status ? lastWords(status) : null;
 
   let note: ReactNode = null;
-  if (busy && status?.detail) note = <Note>{`Updating: ${status.detail}. KOS restarts when it is built; the page reconnects on its own.`}</Note>;
-  else if (status?.problem) note = <Note>{status.problem}</Note>;
+  if (busy && status?.detail) note = <Note>{`${sentence(status.detail)}${status.state === "building" ? " KOS restarts when it is built." : ""}`}</Note>;
   else if (view.installed && !view.running) note = <Note>{`The updater has not checked in since ${when(status?.tick ?? null)}. On the VM: sudo systemctl status kos-update.timer`}</Note>;
+  else if (status?.checkProblem) note = <Note>{sentence(`Not checked: ${status.checkProblem}`)}</Note>;
+  else if (status?.problem) note = <Note>{sentence(status.problem)}</Note>;
 
   return (
     <SettingsCard title={contained || view.installed ? "Version and updates" : "Version"} {...(note ? { note } : {})}>
@@ -184,6 +212,7 @@ export function UpdatesCard({ contained }: { contained: boolean }): ReactElement
         <>
           <Row
             label="Updates"
+            wide={takeable}
             pills={
               busy ? (
                 <Pill tone={busy.tone}>{busy.words}</Pill>
@@ -193,17 +222,19 @@ export function UpdatesCard({ contained }: { contained: boolean }): ReactElement
                 <Pill tone="accent">{`Update available: ${commitCount(available.count)}`}</Pill>
               ) : outdated ? (
                 <Pill>Updated since the check</Pill>
-              ) : (
+              ) : checks ? (
+                <Pill tone={checks.tone}>{checks.words}</Pill>
+              ) : seen(view) ? (
                 <Pill tone="ok">Up to date</Pill>
+              ) : (
+                <Pill>Not known</Pill>
               )
             }
             {...(heldSha
               ? {
                   below: (
                     <div className="update-hand">
-                      <p>
-                        Changes the VM's setup, or what builds or runs as root. Read it on the VM, from GitHub, not here.
-                      </p>
+                      <p>Read the change on the VM first, not here.</p>
                       <pre className="update-hand-steps">{handSteps(window.location.hostname)}</pre>
                     </div>
                   ),
@@ -220,18 +251,27 @@ export function UpdatesCard({ contained }: { contained: boolean }): ReactElement
               </>
             }
           >
-            <button type="button" className={`btn btn--sm${available && !heldSha ? " btn--primary" : ""}`} disabled={busy !== null} onClick={updateNow}>
-              {available && !heldSha ? "Update now" : "Check now"}
+            <button
+              type="button"
+              className="btn btn--sm"
+              disabled={view.requested !== null || status?.state === "building" || status?.state === "starting"}
+              onClick={() => ask(api.checkUpdate(), "Check asked for")}
+            >
+              Check now
             </button>
+            {takeable && (
+              <button type="button" className={`btn btn--sm${heldSha ? "" : " btn--primary"}`} disabled={busy !== null} onClick={() => ask(api.updateNow(), "Update asked for", "KOS restarts once no chat is running.")}>
+                Update now
+              </button>
+            )}
           </Row>
           <Row
             label="Update every night"
             description="Each update restarts KOS, which locks the vault."
-            about="Only to the head of the VM's branch, once every GitHub check on it passed and no chat is mid-turn. A build that fails leaves KOS as it is. You are told on your phone to unlock the vault."
           >
             <Switch label="Update every night" on={enabled.value} onChange={enabled.set} />
           </Row>
-          <Row label="Nightly hour" description={tz} about="It keeps trying for that hour while chats are mid-turn or main's checks are still running, then waits for the next night.">
+          <Row label="Nightly hour" description={tz} about="Tries for one hour, then waits for the next night.">
             <Select label="Nightly hour" value={String(hour.value)} options={HOURS} disabled={!enabled.value} onChange={(h) => hour.set(Number(h))} />
           </Row>
           {lastLine && <Row label="Last update" description={lastLine} />}

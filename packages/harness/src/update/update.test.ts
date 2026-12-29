@@ -82,6 +82,11 @@ describe("the updater's files, on KOS's side", () => {
     expect(s).toMatchObject({ tick: NOW - 60_000, enabled: true, hour: 4, tz: "Europe/Berlin", state: "idle", available: { sha: NEW, count: 3, ci: "success", held: [] } });
     expect(s?.last).toEqual({ result: "updated", from: null, to: NEW, started: 100_000, finished: 160_000, error: "line one line two" });
 
+    // An updater from before the fields says nothing of them.
+    expect(s).toMatchObject({ checkProblem: null, nextAsk: null, nextCheck: null });
+    hostStatus({ checkProblem: "GitHub could not be reached", available: { sha: NEW, count: 1, ci: "full-failure" } });
+    expect(readUpdateStatus(dir)).toMatchObject({ checkProblem: "GitHub could not be reached", available: { ci: "full-failure" } });
+
     hostStatus({ state: "rm -rf" });
     expect(readUpdateStatus(dir)).toBeNull();
     writeFileSync(join(dir, "status.json"), "null");
@@ -93,13 +98,19 @@ describe("the updater's files, on KOS's side", () => {
   });
 
   it("writes a request of one shape, whole, owner-only", () => {
-    requestUpdate(dir, NOW);
+    requestUpdate(dir, "update", NOW);
     // In a folder of its own, the one the host's path unit watches.
     const file = join(dir, "requests", "request.json");
     expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({ v: 1, action: "update", at: NOW, by: "dashboard" });
     expect(statSync(file).mode & 0o777).toBe(0o600);
     expect(statSync(dir).mode & 0o777).toBe(0o700);
     expect(updateView(version, dir, NOW).requested).toBe(NOW);
+    // A check does not take the place of an update the host has not read yet.
+    requestUpdate(dir, "check", NOW + 1);
+    expect(JSON.parse(readFileSync(file, "utf8"))).toMatchObject({ action: "update", at: NOW });
+    rmSync(file);
+    requestUpdate(dir, "check", NOW + 1);
+    expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({ v: 1, action: "check", at: NOW + 1, by: "dashboard" });
   });
 
   it("keeps the nightly setting in the host's shape, on at 04:00 until set", () => {
@@ -197,7 +208,20 @@ describe("/api/update", () => {
   it("answers the version, and refuses Update now where no updater is", () => {
     expect(call("GET", "/api/update")).toMatchObject({ status: 200, body: { version, installed: false } });
     expect(call("POST", "/api/update/now")).toMatchObject({ status: 409 });
+    expect(call("POST", "/api/update/check")).toMatchObject({ status: 409 });
     expect(existsSync(join(dir, "requests", "request.json"))).toBe(false);
+  });
+
+  it("asks for no update while the host takes none, and still for a look", () => {
+    hostStatus({ nextAsk: NOW / 1000 + 90 });
+    expect(call("POST", "/api/update/now")).toEqual({ status: 429, body: { error: "asked for too often in the last hour; again in 2 min" } });
+    expect(existsSync(join(dir, "requests", "request.json"))).toBe(false);
+    expect(call("POST", "/api/update/check")).toMatchObject({ status: 200, body: { requested: NOW } });
+    rmSync(join(dir, "requests", "request.json"));
+    hostStatus({ nextAsk: NOW / 1000 - 1, nextCheck: NOW / 1000 + 600 });
+    expect(call("POST", "/api/update/check")).toMatchObject({ status: 429 });
+    expect(existsSync(join(dir, "requests", "request.json"))).toBe(false);
+    expect(call("POST", "/api/update/now")).toMatchObject({ status: 200, body: { requested: NOW } });
   });
 
   it("asks the host to update, and keeps the nightly setting", () => {

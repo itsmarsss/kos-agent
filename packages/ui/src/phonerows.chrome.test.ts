@@ -222,7 +222,7 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
       const last = [...r.querySelectorAll(":scope > .setting-ctl > *")].filter((k) => k.getBoundingClientRect().width > 0).sort((a, b) => b.getBoundingClientRect().right - a.getBoundingClientRect().right)[0];
       // A borderless button and a switch end their drawing inside their finger's box: the edge is where the ink ends.
       const ink = !last ? null : last.matches(".btn--ghost, .switch") ? null : Math.round(last.getBoundingClientRect().right);
-      const at = name.getBoundingClientRect(), label = name.parentElement.getBoundingClientRect(), ctl = r.querySelector(":scope > .setting-ctl").getBoundingClientRect(), row = r.getBoundingClientRect();
+      const at = name.getBoundingClientRect(), label = name.closest(".setting-label").getBoundingClientRect(), ctl = r.querySelector(":scope > .setting-ctl").getBoundingClientRect(), row = r.getBoundingClientRect();
       const door = r.querySelector(".setting-about");
       // What the name would take on one line, and the room its line has beside its door and its control.
       const words = document.createRange();
