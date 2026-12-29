@@ -787,7 +787,8 @@ public struct KOSButtonStyle: ButtonStyle {
   /// `small` for one among words, as the extension's .btn--sm is; `large` for one a thumb presses, on a phone, at
   /// least 44 points high and as wide as it is given; `round` for a circle of that size holding a symbol, the send
   /// button, which with nothing to do greys on the line rather than fading, as the dashboard's .send does; `reach` for how far
-  /// above and below what is drawn a press still counts.
+  /// above and below what is drawn a press still counts: room the button takes, given back by negative padding outside
+  /// it, as none given back within it is pressed.
   public init(_ kind: Kind = .secondary, capsule: Bool = false, small: Bool = false, large: Bool = false, round: CGFloat? = nil, reach: CGFloat = 0) {
     self.kind = kind
     self.reach = reach
@@ -847,7 +848,6 @@ public struct KOSButtonStyle: ButtonStyle {
           .opacity(enabled ? 1 : 0.45)
           .padding(.vertical, reach)
           .contentShape(Rectangle())
-          .padding(.vertical, -reach)
           .onHover { hovering = $0 }
           .pointingHand(enabled)
           .animation(Theme.hover, value: lit)
