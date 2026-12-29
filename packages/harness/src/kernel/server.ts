@@ -2315,7 +2315,7 @@ export async function handleApiRequest(
     // Asked of the dashboard's handler: the dashboard, the CLI through the API, or the phone's relay, which decides its own asks through chat.decide.
     // A one-time code typed on the card goes to the host's memory with the yes, and nowhere else.
     const code = typeof body.code === "string" ? { code: body.code } : {};
-    return ok(await kernel.approve(id, undefined, { remember: body.remember === true, surface: apiSurface(body), ...code, ...(body.keyed === true ? { keyed: true } : {}) }));
+    return ok(await kernel.approve(id, undefined, { remember: body.remember === true, surface: apiSurface(body), ...code, ...(body.keyed === true ? { keyed: true } : {}), ...(typeof body.keyed !== "boolean" && apiSurface(body) === "dashboard" ? { unmarked: true } : {}) }));
   }
 
   if (method === "POST" && path === "/api/deny") {

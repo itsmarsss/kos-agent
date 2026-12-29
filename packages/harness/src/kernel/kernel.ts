@@ -732,6 +732,10 @@ function ownerWordsOf(message: ModelMessage): string[] {
   return words;
 }
 
+/** What to do where an app too old to mark a key's yes gave one for an ask only its button approves. */
+const UNMARKED: Readonly<Record<string, string>> = { chrome: "reload KOS for Chrome, or decide it on the dashboard", mac: "update KOS for Mac, or decide it on the dashboard" };
+
+
 export class Kernel {
   readonly workspace: Workspace;
   readonly secrets: SecretsRegistry;
@@ -4364,12 +4368,16 @@ export class Kernel {
   async approve(id: number, decidedBy: string | undefined, options: DecisionOptions): Promise<DecisionResult> {
     // A yes given by a key is judged again now, as the list judged it: a file that appeared since, or anything else
     // the host no longer finds safe for a key, is refused and stays asked, for its button.
-    if (options.keyed) {
+    // One that does not say whether a key gave it is judged as a key's. A one-time code typed with the yes is no stray key.
+    const { keyed, unmarked, ...given } = options;
+    if (keyed || unmarked) {
       const action = this.approvals.get(id);
-      const bar = action?.status === "pending" ? barredFor(this, action) : null;
-      if (bar) return { ok: false, message: `#${id} was not approved from a key: it ${bar.reason}. Decide it with its button.` };
+      const coded = action?.secret?.code === true && options.code !== undefined;
+      const bar = action?.status === "pending" && !coded ? barredFor(this, action) : null;
+      if (bar) return { ok: false, message: `#${id} was not approved${keyed ? ` from a key: it ${bar.reason}. Decide it with its button.` : `: ${UNMARKED[options.surface] ?? "reload the page, then decide it again"}.`}` };
     }
-    return this.takenUpBy(id, () => this.decisions.approve(id, decidedBy, options));
+    // An Always is its own button's, never a key's.
+    return this.takenUpBy(id, () => this.decisions.approve(id, decidedBy, keyed ? { ...given, keyed, remember: false } : given));
   }
 
   async deny(id: number, decidedBy: string | undefined, place: DecisionPlace): Promise<DecisionResult> {

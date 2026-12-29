@@ -129,6 +129,8 @@ export class DeviceLink {
   watch = 0;
   /** The version of a story in pieces it said it takes; 0 for a device told the whole each time. */
   story = 0;
+  /** The version of the mark it puts on a key's yes; 0 for an app that never says. */
+  keyed = 0;
   private here = false;
   state: DeviceState | undefined;
   /** The session the device said in its hello it holds, or lost while away and why. */
@@ -216,6 +218,7 @@ export class DeviceLink {
       this.grants = frame.grants ?? 0;
       this.watch = frame.watch ?? 0;
       this.story = frame.story ?? 0;
+      this.keyed = frame.keyed ?? 0;
       this.held = frame.session;
       // A Mac is reinstalled from here, so its word alone is not enough: it proves it can read this computer's secret.
       const mac = device.platform === "macos";

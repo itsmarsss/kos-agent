@@ -1471,6 +1471,30 @@ describe("a Chrome's side panel", () => {
     expect(asks()).toBe(before + 1);
   });
 
+  it("says a yes came from an app too old to mark a key's, asks again where it was not taken, and takes its no as ever", async () => {
+    const { hub, panel, pair, setChat } = setup();
+    const old = pair();
+    old.drop();
+    old.keyedVersion = 0;
+    hub.accept(old.socket);
+    old.hello({ app: { version: "0.0.9", platform: "chrome", os: "macOS" }, permissions: { tabs: true }, displays: [] });
+    setChat({ id: "chrome:owner", title: "Chrome" });
+    await panel.requestApproval("owner", { id: "3", text: "x", tool: "files.write", args: {}, asker: { name: "Chrome", conversationId: "chrome:owner" } });
+    const decided: unknown[] = [];
+    panel.onApproval((d) => void decided.push(d));
+    const asks = (): number => old.calls.filter((c) => c.method === "chat.ask").length;
+    const before = asks();
+    old.event("chat.decide", { approval: "3", approved: true });
+    await flush();
+    expect(asks()).toBe(before + 1);
+    old.event("chat.decide", { approval: "3", approved: false });
+    await flush();
+    expect(decided).toEqual([
+      { id: "3", approved: true, deciderId: old.id, unmarked: true },
+      { id: "3", approved: false, deciderId: old.id },
+    ]);
+  });
+
   it("lets a device decide only the asks its panel showed for the chat it shows", async () => {
     const { panel, pair, setChat } = setup();
     const chrome = pair();

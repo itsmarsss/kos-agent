@@ -56,6 +56,14 @@ function barShown(req: ToolRequest): AskBar | undefined {
   return req.secret || (req.asksAlways ?? usesSecret(req.tool, req.args ?? {})) ? { reason: "places a secret or shows your private data", category: "secret" } : undefined;
 }
 
+/** What a yes to it must weigh, as one line, for every surface that asks; a warning unless the host only cannot tell. */
+export function barLineOf(req: ToolRequest): { text: string; tone: "warn" | "quiet" } | undefined {
+  const bar = barShown(req);
+  if (!bar) return undefined;
+  const words = BAR_WORDS[bar.category];
+  return { text: SAYS_ONLY_ITS_KIND.has(bar.reason) ? `${words}.` : `${words}: ${bar.reason}.`, tone: bar.category === "other" || bar.category === "unknown" ? "quiet" : "warn" };
+}
+
 /**
  * The lines that must be on screen before a yes, in the order to draw them:
  * what it must weigh, why it asks, what a secret's place warns of, what was
@@ -65,14 +73,13 @@ function barShown(req: ToolRequest): AskBar | undefined {
  */
 function mustOf(req: ToolRequest, view: AskView, keeps: string | undefined): Must[] {
   const bar = barShown(req);
-  const words = bar ? BAR_WORDS[bar.category] : undefined;
-  const barLine = bar && (SAYS_ONLY_ITS_KIND.has(bar.reason) ? `${words}.` : `${words}: ${bar.reason}.`);
+  const barLine = barLineOf(req);
   const why = view.notice ?? view.risk;
   // The same reason once: the bar says it, with what it means.
   const said = bar !== undefined && why?.replace(/[.]$/, "") === upperFirst(bar.reason);
   const warnings = [...(view.secret?.warnings ?? []), ...(view.secret?.origin?.includes("xn--") ? ["The address is spelled in look-alike letters (punycode)."] : [])];
   return [
-    ...(barLine ? [{ id: "bar", role: "weigh", tone: bar.category === "other" || bar.category === "unknown" ? "quiet" : "warn", text: barLine } as const] : []),
+    ...(barLine ? [{ id: "bar", role: "weigh", ...barLine } as const] : []),
     ...warnings.map((text, i): Must => ({ id: `warn:${i}`, role: "weigh", tone: "warn", text })),
     ...(why && !(said && !view.warns) ? [{ id: "notice", role: "why", tone: view.warns ? "warn" : "quiet", text: why } as const] : []),
     ...(view.after ? [{ id: "after", role: "after", tone: "warn", text: view.after } as const] : []),

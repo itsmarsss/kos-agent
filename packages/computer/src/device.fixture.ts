@@ -52,6 +52,8 @@ export class FakeDevice {
   watchVersion = 0;
   /** The version of a story in pieces this device says it takes; 0 for one told the whole each time. */
   storyVersion = 0;
+  /** An app of today marks a key's yes; 0 is one from before that. */
+  keyedVersion = 1;
   /** The app in front is on the owner's hidden list: nothing of it is indexed or pictured. */
   hiddenApp = false;
   /** Its stream of the screen, while KOS watches: `tick` is the device looking at its own screen. */
@@ -221,6 +223,7 @@ export class FakeDevice {
       ...(this.grants ? { grants: this.grants } : {}),
       ...(this.watchVersion ? { watch: this.watchVersion } : {}),
       ...(this.storyVersion ? { story: this.storyVersion } : {}),
+      ...(this.keyedVersion ? { keyed: this.keyedVersion } : {}),
       ...this.state,
       ...over,
     });

@@ -2722,13 +2722,13 @@ export const api = {
   metaMemory: (key: string, change: { tags?: string[]; kind?: "fact" | "preference" }, scope?: string) => post<FactRow>("/api/memory/meta", { key, ...change, ...(scope ? { scope } : {}) }),
   /** A held forget taken back, by the hold its forget answered; a scope where the key was said again since keeps the new claim (`kept`). */
   restoreMemory: (hold: number) => post<{ hold: number; restored: number; kept: string[]; moved: { scope: string; to: string }[]; newerHeld?: string[] }>("/api/memory/restore", { hold }),
-  /** Approve; with remember, the same shape stops asking; with code, the one-time code typed on the card; `keyed` when a key gave the yes, which the host judges again. */
+  /** Approve; with remember, the same shape stops asking; with code, the one-time code typed on the card; `keyed` says whether a key gave the yes, which the host judges again, or its button did. */
   approve: (id: number, remember = false, code?: string, keyed = false) =>
     post<{ ok: boolean; message: string; reply?: string; remembered?: boolean; resumed?: false; resumeError?: string; waiting?: number[] }>("/api/approve", {
       id,
       ...(remember ? { remember: true } : {}),
       ...(code !== undefined ? { code } : {}),
-      ...(keyed ? { keyed: true } : {}),
+      keyed,
     }),
   callers: () => get<{ callers: CallerInfo[] }>("/api/callers"),
   createCaller: (name: string, readTags: string[], writeGlobal: boolean) =>

@@ -515,6 +515,8 @@ export interface ApprovalDecision {
   code?: string;
   /** The yes was a key's and not its button's: the host judges it again, and may leave it asked. */
   keyed?: true;
+  /** From an app too old to say whether a key gave the yes: judged as a key's. */
+  unmarked?: true;
 }
 
 /**

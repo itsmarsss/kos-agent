@@ -5,10 +5,13 @@ import { summarizeAction, usesSecret } from "@kos/shared";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import type { Inference } from "../agent/loop.js";
+import { approvalCard } from "../channels/askcard.js";
 import { cardOf } from "../channels/askview.js";
+import { approvalLines } from "../channels/imessage.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
 import { approvalRequest, barredFor } from "./askrequest.js";
 import { Kernel } from "./kernel.js";
+import { handleApiRequest } from "./server.js";
 
 let dir: string;
 let kernel: Kernel;
@@ -94,5 +97,52 @@ describe("what a key may approve", () => {
 
   it("is a new file or folder whose card names no payment, and nothing else of these", () => {
     expect(CASES.filter((c) => !judge(c).barred).map(([name]) => name)).toEqual(["a file written", "a plain file", "a plain folder"]);
+  });
+});
+
+describe("a yes to an ask only its button approves", () => {
+  const judged = { beyond: null, reached: false, checkout: null };
+  const barred = () => kernel.approvals.enqueue({ tool: "files.rm", args: { path: "invoices/2026-11" }, riskTier: "risky", conversationId: chat, assessed: judged });
+
+  it("is refused from an app or a page too old to mark a key's, says what to do, and stays asked; a no is taken", async () => {
+    for (const [surface, words] of [["chrome", /reload KOS for Chrome/], ["mac", /update KOS for Mac/], ["dashboard", /reload the page/]] as const) {
+      const { id } = barred();
+      const res = await kernel.approve(id, undefined, { surface, unmarked: true });
+      expect(res.ok).toBe(false);
+      expect(res.message).toMatch(words);
+      expect(kernel.approvals.get(id)?.status).toBe("pending");
+      await kernel.deny(id, undefined, { surface });
+      expect(kernel.approvals.get(id)?.status).toBe("denied");
+    }
+  });
+
+  it("is refused through the API with no word of what gave it, and taken as a press or from the command line", async () => {
+    const post = (body: Record<string, unknown>) => handleApiRequest(kernel, { method: "POST", path: "/api/approve", body });
+    const { id } = barred();
+    expect((await post({ id })).body).toMatchObject({ ok: false });
+    expect(kernel.approvals.get(id)?.status).toBe("pending");
+    // An ask nobody waits on lapses at a yes, where one refused stays asked.
+    await post({ id, keyed: false });
+    expect(kernel.approvals.get(id)?.status).not.toBe("pending");
+    const typed = barred();
+    await post({ id: typed.id, via: "cli" });
+    expect(kernel.approvals.get(typed.id)?.status).not.toBe("pending");
+  });
+
+  it("is never kept as an Always by a key, though a press keeps it", async () => {
+    for (const [keyed, kept] of [[true, false], [false, true]] as const) {
+      const a = kernel.approvals.enqueue({ tool: "files.write", args: { path: `menus/kept-${keyed}.md`, content: "Rye" }, riskTier: "risky", conversationId: chat, waits: true, assessed: judged, rule: { tool: "files.write", scope: `menus/kept-${keyed}.md`, project: null } });
+      const waiting = kernel.approvals.waitFor(a.id, 60_000);
+      const res = await kernel.approve(a.id, undefined, { surface: "dashboard", keyed, remember: true });
+      expect(res.ok).toBe(true);
+      expect(await waiting).toBe("approved");
+      expect((res as { remembered?: boolean }).remembered === true, String(keyed)).toBe(kept);
+    }
+  });
+
+  it("says what it must weigh on a Discord card and in a text too", () => {
+    const req = approvalRequest(kernel, barred(), false);
+    expect(approvalCard(req).content.split("\n")[0]).toMatch(/^⚠ It deletes or cancels something/);
+    expect(approvalLines(req)[0]).toMatch(/^It deletes or cancels something/);
   });
 });

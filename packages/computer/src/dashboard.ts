@@ -93,7 +93,7 @@ const ROUTES: readonly Route[] = [
   read("/api/secrets"),
   read("/api/secrets/<secret>/uses", ["limit"]),
   // A one-time code typed on the card rides with the yes; it is never written down with the rest.
-  action("/api/approve", { id: "integer", remember: "boolean?", code: "string?" }, "approve"),
+  action("/api/approve", { id: "integer", remember: "boolean?", code: "string?", keyed: "boolean?" }, "approve"),
   action("/api/deny", { id: "integer" }, "deny"),
   // A run can take minutes, longer than a phone waits: it is answered once it fires, or why it did not.
   { ...action("/api/crons/run", { id: "integer" }), adds: { wait: false } },
@@ -384,7 +384,7 @@ export class DashboardRelay {
     const id = body["id"] as number;
     const remember = approved && body["remember"] === true;
     const code = approved && typeof body["code"] === "string" ? { code: body["code"] } : {};
-    const deciding = this.deps.decide({ id: String(id), approved, deciderId: device, ...(remember ? { remember } : {}), ...code });
+    const deciding = this.deps.decide({ id: String(id), approved, deciderId: device, ...(remember ? { remember } : {}), ...code, ...(approved && body["keyed"] === true ? { keyed: true } : {}) });
     if (!deciding) {
       audit(this.refused.undecided, true);
       return { error: this.refused.undecided };

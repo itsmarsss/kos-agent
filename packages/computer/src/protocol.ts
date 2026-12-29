@@ -120,6 +120,8 @@ export interface Hello extends DeviceState {
   watch?: number;
   /** The version of `chat.status`'s story in pieces (`keep`, `more`) the device takes; absent for one told the whole each time. */
   story?: number;
+  /** The version of the mark a yes given by a key carries (`keyed` of `chat.decide`); absent for an app that never says. */
+  keyed?: number;
 }
 
 /** A session a device says in its hello it held: `ended` when it lost it while away (its worker restarted, its wait for the line ran out). */
@@ -587,6 +589,7 @@ export function readFrame(text: string): FromDevice | undefined {
         ...(typeof raw.grants === "number" && Number.isInteger(raw.grants) && raw.grants > 0 ? { grants: raw.grants } : {}),
         ...(typeof raw.watch === "number" && Number.isInteger(raw.watch) && raw.watch > 0 ? { watch: raw.watch } : {}),
         ...(typeof raw.story === "number" && Number.isInteger(raw.story) && raw.story > 0 ? { story: raw.story } : {}),
+        ...(typeof raw.keyed === "number" && Number.isInteger(raw.keyed) && raw.keyed > 0 ? { keyed: raw.keyed } : {}),
         consent,
         permissions,
         displays,

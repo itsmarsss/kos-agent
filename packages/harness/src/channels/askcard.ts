@@ -1,7 +1,7 @@
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle } from "discord.js";
 import { actionSteps, BROWSE_GRANT_TOOL, detailLines, secretFieldWords, summarizeAction, usesSecret, type AskView, type StepLine } from "@kos/shared";
 
-import { viewOf } from "./askview.js";
+import { barLineOf, viewOf } from "./askview.js";
 import { cut, discordTime, noPreviews, reachableUrl, splitSummary } from "./discordtext.js";
 import { HOST_KEYS } from "./hostkeys.js";
 import { literal } from "./mentions.js";
@@ -101,7 +101,9 @@ export function approvalCard(req: ApprovalRequest, options: { dashboardUrl?: str
   // the card titles itself by, is listed as steps, its keys as code.
   const steps = view.steps ?? actionSteps(tool, args, HOST_KEYS, req.targets);
   const { head, body } = steps ? { head: view.title } : splitSummary(view.title);
+  const weigh = barLineOf({ ...req, tool });
   const lead = [
+    ...(weigh ? [`${weigh.tone === "warn" ? "⚠" : "-#"} ${literal(weigh.text)}`] : []),
     ...said,
     `${asks} · ${literal(head)}`,
     // KOS's account of the step, smaller than what the step does.

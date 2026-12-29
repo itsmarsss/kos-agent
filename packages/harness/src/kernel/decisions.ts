@@ -274,6 +274,8 @@ export interface DecisionOptions extends DecisionPlace {
   code?: string;
   /** Given by a key, which approves only a new file or folder: a write is then made create-only, refusing a file that is there by the time it runs. */
   keyed?: boolean;
+  /** From a surface that marks a key's yes, by a page or an app too old to say which this was. */
+  unmarked?: boolean;
 }
 
 /** Said on a chat surface for an ask that places a secret, or shows the owner's private data, in place of its buttons or a typed decision. */

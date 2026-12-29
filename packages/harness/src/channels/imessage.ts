@@ -3,7 +3,7 @@ import { promisify } from "node:util";
 
 import { blocksToText, BROWSE_GRANT_TOOL, fullAccessElsewhere, showInvisible, stepText, timesInWords } from "@kos/shared";
 
-import { viewOf } from "./askview.js";
+import { barLineOf, viewOf } from "./askview.js";
 import { offersAlways } from "./offers.js";
 import { ThreadReader, type ThreadMessage } from "./imessagedb.js";
 import type {
@@ -192,7 +192,9 @@ export function approvalLines(req: ApprovalRequest): string[] {
     ? view.steps.map((line, n) => `${n + 1}. ${stepText(line)}`)
     : Object.entries(fields).map(([k, v]) => `${k}: ${whole(v)}`);
   // An ask is approved from its words: none of them a link Messages would fetch, whatever the chat read.
+  const weigh = req.tool !== undefined ? barLineOf({ ...req, tool: req.tool }) : undefined;
   const lines = [
+    ...(weigh ? [weigh.text] : []),
     ...(req.asker ? [`${who} needs your OK.`] : []),
     ...(req.why?.trim() ? [`${who}: ${req.why.trim()}`] : []),
     req.text,

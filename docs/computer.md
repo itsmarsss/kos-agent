@@ -1024,6 +1024,13 @@ takes (1): `keep` and `more` of `chat.status`
 ([browser-extension.md](browser-extension.md)). A device that sends none is
 told the whole story each time.
 
+`keyed` (1) says the device marks a yes given by a key (`keyed: true` on
+`chat.decide`), so one without the mark was a press of the button. From KOS
+for Mac or KOS for Chrome that sends none, a yes to an ask only its button
+approves is refused, with how to bring the app up to date, and the ask is
+sent again; a no is always taken. KOS for iPhone is not held to it: its card
+has no key.
+
 `session`, when the device sends it, is `{ "id", "ended"?, "paused"? }`: the
 session it held for this KOS when its line last dropped. Without `ended` it
 still holds it, and KOS goes on with it on the new line, taken over by the

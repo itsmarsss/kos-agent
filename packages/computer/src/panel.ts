@@ -852,10 +852,10 @@ export class DevicePanel implements ChannelAdapter {
     await mine;
   }
 
-  /** A decision from a device. A key's yes the host would not take leaves the ask waiting, so its card, gone at the press, is shown there again. */
+  /** A decision from a device. A key's yes, or one from an app too old to mark one, that the host would not take leaves the ask waiting, so its card, gone at the press, is shown there again. */
   private async decided(decision: ApprovalDecision): Promise<void> {
     const settled = await this.decisions?.(decision);
-    if (decision.keyed && !settled) await this.asksOf(decision.deciderId);
+    if ((decision.keyed || decision.unmarked) && !settled) await this.asksOf(decision.deciderId);
   }
 
   /** What waits on the owner in the chat a device shows, to decide there. */
@@ -1090,7 +1090,9 @@ export class DevicePanel implements ChannelAdapter {
           const remember = data["approved"] && data["remember"] === true;
           const code = data["approved"] && typeof data["code"] === "string" ? { code: data["code"] } : {};
           const keyed = data["approved"] && data["keyed"] === true;
-          void this.decided({ id: data["approval"], approved: data["approved"], deciderId: device, ...(remember ? { remember } : {}), ...code, ...(keyed ? { keyed } : {}) });
+          // A phone's card has no key; an app that has one and does not mark it may be sending a key's yes.
+          const unmarked = data["approved"] && this.place.kind !== "phone" && this.hub?.marksKeys(device) !== true;
+          void this.decided({ id: data["approval"], approved: data["approved"], deciderId: device, ...(remember ? { remember } : {}), ...code, ...(keyed ? { keyed } : {}), ...(unmarked ? { unmarked } : {}) });
         }
         return;
       case "chat.mode": {

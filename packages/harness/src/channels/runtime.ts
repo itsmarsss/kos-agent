@@ -100,6 +100,8 @@ export interface DecisionContext {
   code?: string;
   /** The yes was a key's and not its button's: the host judges it again, and may leave it asked. */
   keyed?: true;
+  /** From an app too old to say whether a key gave the yes: judged as a key's. */
+  unmarked?: true;
 }
 
 /** Handles an approve/deny decision that already passed the identity gate, and says how the ask went. */
@@ -418,6 +420,7 @@ export class ChannelRuntime {
         ...(decision.remember ? { remember: true } : {}),
         ...(decision.approved && decision.code !== undefined ? { code: decision.code } : {}),
         ...(decision.approved && decision.keyed ? { keyed: true } : {}),
+        ...(decision.approved && decision.unmarked ? { unmarked: true } : {}),
       });
     } catch {
       // The decision path has no reply channel of its own; never surface the
