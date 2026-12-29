@@ -818,6 +818,9 @@ A program that approves an ask as the dashboard does (`POST /api/approve
 {id}`) also says whether a key gave the yes: `keyed: false` for a press.
 Without `keyed` a yes to an ask only its button approves (money, a delete,
 something sent) is refused, and the ask stays. A no is always taken.
+One that approves without showing the whole ask says so (`from: "row"`,
+`"menu"` or `"push"`): only what nothing bars, or a plain command, is then
+taken, and it runs held as Auto holds one.
 
 Restart from the dashboard with Settings, System, Restart KOS: it waits
 until no chat is mid-turn and no build is running. From a terminal,
