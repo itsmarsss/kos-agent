@@ -261,7 +261,7 @@ describe("an ask, open", () => {
     settle();
     fireEvent.click(within(pane()!).getByRole("button", { name: "Approve" }));
     expect(onDecide.mock.calls[1]?.slice(0, 2)).toEqual([32, true]);
-    expect(onDecide.mock.calls[1]?.[4]).toBe(false);
+    expect(onDecide.mock.calls[1]?.[4]).toBeUndefined();
   });
 
   it("takes no key typed into the search or anything editable", () => {

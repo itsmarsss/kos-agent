@@ -90,7 +90,7 @@ export function HomePage({
 }: {
   onOpenChat: (id: string) => void;
   onGo: (to: "inbox" | "blobs" | "builds" | "history" | "projects" | "crons" | "chats" | "settings" | "memory" | "usage", section?: string) => void;
-  onDecide: (id: number, approved: boolean, remember?: boolean, code?: string) => void;
+  onDecide: (id: number, approved: boolean, remember?: boolean, code?: string, keyed?: boolean) => void;
   deciding: ReadonlySet<number>;
   onDismissFailure: (key: string) => void;
   onOpenFailure: (key: string) => void;

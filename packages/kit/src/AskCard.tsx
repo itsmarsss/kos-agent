@@ -41,8 +41,8 @@ export interface AskCardProps {
   expiresAt?: number | undefined;
   /** A decision is on its way: the pressed button says so and none takes another press. */
   busy?: boolean;
-  /** `code` is the one-time code typed on the card, for an ask for one. */
-  onDecide: (approved: boolean, remember?: boolean, code?: string) => void;
+  /** `code` is the one-time code typed on the card, for an ask for one; `keyed`, that a key gave the yes and not its button, which the host judges again. */
+  onDecide: (approved: boolean, remember?: boolean, code?: string, keyed?: boolean) => void;
   /** What yes and no are called when Approve and Deny are not the words: Done and Can't for a handoff. */
   labels?: { yes: string; no: string };
   /** No remembered yes, whatever the view offers: an ask that is its own each time. */
@@ -164,7 +164,7 @@ export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false,
   const codeForm = useRef<HTMLFormElement>(null);
   const [codeReady, setCodeReady] = useState(false);
   const [codeError, setCodeError] = useState<string>();
-  const decide = (which: "yes" | "always" | "no"): void => {
+  const decide = (which: "yes" | "always" | "no", byKey = false): void => {
     // One decision per card: a second press, or a key held down, sends nothing more.
     if (busy || pressed || unconfirmed) return;
     // Past its time it has lapsed, whatever the host has not yet said: no press decides it.
@@ -193,13 +193,14 @@ export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false,
     if (which === "no") onDecide(false);
     else if (which === "always") onDecide(true, true);
     else if (code !== undefined) onDecide(true, false, code);
+    else if (byKey) onDecide(true, false, undefined, true);
     else onDecide(true);
   };
   // A key presses what the buttons would: no yes where none is drawn or it waits on a code.
   useImperativeHandle(pressRef, () => ({
     press: (approved) => {
       if (approved && (view.tooLong === true || (asksCode && !codeReady))) return;
-      decide(approved ? "yes" : "no");
+      decide(approved ? "yes" : "no", true);
     },
   }));
   const onCodeInput = (e: FormEvent<HTMLFormElement>): void => {
@@ -231,7 +232,7 @@ export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false,
         setHeld(view.buttonNote ?? "Only its button approves it.");
         return;
       }
-      decide("yes");
+      decide("yes", true);
     } else if (e.key === "Backspace" && (e.metaKey || e.ctrlKey)) {
       e.preventDefault();
       e.stopPropagation();

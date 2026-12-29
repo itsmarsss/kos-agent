@@ -48,7 +48,7 @@ export function PendingAsk({
 }: {
   ask: PendingAction;
   deciding: ReadonlySet<number>;
-  onDecide: (id: number, approved: boolean, remember?: boolean, code?: string) => void;
+  onDecide: (id: number, approved: boolean, remember?: boolean, code?: string, keyed?: boolean) => void;
   bare?: boolean;
   meta?: ReactNode;
   extra?: ReactNode;
@@ -92,7 +92,7 @@ export function PendingAsk({
         asker={ask.asker}
         expiresAt={ask.expiresAt}
         busy={deciding.has(ask.id)}
-        onDecide={(approved, remember, code) => (request && approved ? setAdding(true) : code !== undefined ? onDecide(ask.id, approved, false, code) : remember ? onDecide(ask.id, approved, true) : onDecide(ask.id, approved))}
+        onDecide={(approved, ...how) => (request && approved ? setAdding(true) : onDecide(ask.id, approved, ...how))}
         {...(bare ? { bare } : {})}
         {...(headless ? { headless } : {})}
         {...(under !== undefined ? { under } : {})}

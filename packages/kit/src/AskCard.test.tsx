@@ -172,7 +172,7 @@ describe("the approval card", () => {
     fireEvent.keyDown(section, { key: "Enter" });
     fireEvent.keyDown(section, { key: "Enter" });
     expect(onDecide).toHaveBeenCalledTimes(1);
-    expect(onDecide).toHaveBeenLastCalledWith(true);
+    expect(onDecide).toHaveBeenLastCalledWith(true, false, undefined, true);
   });
 
   it("takes Enter to the Approve of an ask only its button approves, and says why; held down it is no yes", () => {
@@ -594,7 +594,7 @@ describe("the focus after a decision", () => {
     keyboard(one!);
     one!.focus();
     fireEvent.keyDown(one!, { key: "Enter" });
-    expect(first).toHaveBeenCalledWith(true);
+    expect(first).toHaveBeenCalledWith(true, false, undefined, true);
     rerender(<Two both={false} />);
     await frame();
     const two = container.querySelector<HTMLElement>(".kos-ask")!;
@@ -611,7 +611,7 @@ describe("the focus after a decision", () => {
     fireEvent.focus(approve);
     two.focus();
     fireEvent.keyDown(two, { key: "Enter" });
-    expect(next).toHaveBeenCalledWith(true);
+    expect(next).toHaveBeenCalledWith(true, false, undefined, true);
   });
   it("goes to the card after the one decided, not the first on the page", async () => {
     const titles = ["Run: ls", "Run: pwd", "Run: date"];

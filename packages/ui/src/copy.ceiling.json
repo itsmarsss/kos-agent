@@ -82,7 +82,7 @@
   "packages/ui/src/finder/TrashView.tsx": [14, 0],
   "packages/ui/src/finder/ops.ts": [12, 0],
   "packages/ui/src/finder/rows.tsx": [14, 0],
-  "packages/ui/src/inboxstate.ts": [90, 0],
+  "packages/ui/src/inboxstate.ts": [28, 0],
   "packages/ui/src/main.tsx": [7, 0],
   "packages/ui/src/memorydecide.tsx": [25, 0],
   "packages/ui/src/memoryforget.ts": [73, 0],

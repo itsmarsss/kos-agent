@@ -755,6 +755,9 @@ could have triggered.
 | Dec 28 | phone Inbox, consent | H | The Inbox's pane named an ask and never showed what it does when that is one action: "Pay on portal.example.com" with no "Click the button “Place order”", "Look in a table" for a DELETE, "Run a long command" for any long line. The act was in the card's aria-label and, for some, under the folded Details. | The card's title is drawn, except beside the list or in its sheet where the head has the same words. On the phone's page it always is, since the bar cuts a long one. Tested for every kind of ask in the Inbox, on Overview, in a chat and a build's terminal, and in a real Chrome at a phone's width. |
 | Dec 28 | phone Inbox, consent | M | KOS for Chrome's card left out what its list of fields did not name: a fixed post's own block, why it asks, "After reading", and that no turn waits on it. | The panel hands its card all the host sends (`askShown`). Tested, and in a real Chrome at the panel's width. |
 | Dec 28 | what an ask is titled, consent | H, open | A card is titled by the ask's title, which can say less than the act: code by its first lines, a long command cut, a request that sends a body as "Fetch", a server's tool by its name and a few of its arguments. The rest is under the folded Details. | Being mended apart: the title, or lines under it, says the whole act. |
+| Dec 28 | phone Inbox, consent | H | Enter on a card the focus had been brought to by Tab approved any ask, also one only its button approves (money, a delete, a secret), on every surface that draws the card. The yes went unmarked, so the host did not judge it again. | Enter approves only where the host found nothing barring, and is marked as a key's. On any other it goes to the Approve button and says why; held down, it presses nothing. Tested. |
+| Dec 28 | phone Inbox, consent | M | What an "Always" keeps was in a tooltip inside its button, which a finger cannot open. | One line on the card, as wide as the rule (`alwaysKeeps`). Tested. |
+| Dec 28 | consent, one reading | M | The dashboard worked an ask's card out again from its arguments, and a device's card was sent less than the dashboard's (no folder, no time it was first asked), so two surfaces could say different things of one ask. | The host lays it out once (`cardOf`) and names the lines that must be on screen (`must`); every surface is sent the same. Tested. |
 
 ## Connected accounts
 
@@ -1499,6 +1502,11 @@ are held to what a click on the card is held to, and more:
 - **A pressed Deny on a row** is steady-guarded like a card's buttons. Bulk
   is Deny only, behind a confirm, each ask on its own, with how many failed
   said and those left chosen; nothing is approved in bulk.
+- **What must be read is named by the host.** An ask is sent with its lines
+  (`must`, `cardOf` in `channels/askview.ts`): what a yes must weigh, why it
+  asks, what was read first, that no turn waits, what an Always keeps, what
+  becomes of it undecided. A page chooses how they look, never whether. A
+  test holds every warning of an ask to that list.
 - **Names are KOS's.** A row and the pane's head name an ask by `askLabel`
   (the host's `label`): a verb and its object from the tool and its
   arguments. The model's purpose is shown only as what KOS says, so a
@@ -1519,15 +1527,16 @@ Gaps, with defenses ranked:
    chat's own folder can still be a file something else reads later (a
    script a build runs); the defenses are that it reaches no one, is
    undone by deleting it, and is from an untainted turn.
-2. The words-and-amounts check in the dashboard (paying words, a checkout,
-   an amount) is a second net: a best-effort net that misses what it does
-   not name, never the line itself.
+2. The words-and-amounts check (paying words, a checkout, an amount) is the
+   host's (`barOf`), on what the call would do, so a key's yes is judged by
+   it again too. It is a second net: a best-effort one that misses what it
+   does not name, never the line itself.
 3. The page a browser step acts on is read when the ask is raised and kept
    (`assessed.checkout`); a page that changes after that is not seen. Every
    browser step is the button's anyway, so this only sharpens the pane's
    line.
-4. Other surfaces (Discord, the phone, KOS for Mac and Chrome) do not read
-   `barred` yet; they keep their own secret and private-data checks
+4. KOS for Chrome's card reads `barred`. Discord, the phone and KOS for Mac
+   do not yet; they keep their own secret and private-data checks
    (`usesSecret`, `asksAlways`) and decide only by a press.
 
 ## Prompt injection

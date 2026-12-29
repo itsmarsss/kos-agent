@@ -138,7 +138,7 @@ export interface AskKeyPress {
 export interface AskPaneProps extends PaneBase {
   w: Extract<Waiting, { kind: "ask" }>;
   deciding: ReadonlySet<number>;
-  onDecide: (id: number, approved: boolean, remember?: boolean, code?: string) => void;
+  onDecide: (id: number, approved: boolean, remember?: boolean, code?: string, keyed?: boolean) => void;
   onOpenBrowser?: (() => void) | undefined;
   /** The open ask's press, named by the ask it decides, for the page's keys. */
   pressRef: Ref<AskKeyPress | null>;
