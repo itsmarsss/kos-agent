@@ -108,11 +108,11 @@ export function turnUsed(models: SdkModelUsage[], agents: number, context: TurnU
   };
 }
 
-/** Which of the account's models a message's was: by its name, else the one named the same but for a date or a variant, else the only one. */
+/** Which of the account's models a message's was: by its name, else the one named the same but for a date, a variant or a provider's own form, else the only one. */
 function ownRow(names: string[], model: string): number {
   const exact = names.indexOf(model);
   if (exact >= 0 || names.length === 1) return Math.max(exact, 0);
-  const bare = (name: string): string => name.replace(/\[[^\]]*\]$/, "").replace(/-\d{8}$/, "");
+  const bare = (name: string): string => name.replace(/^.*\banthropic\./, "").replace(/\[[^\]]*\]$/, "").replace(/-v\d+(:\d+)?$/, "").replace(/[-@]\d{8}$/, "");
   const alike = names.flatMap((name, i) => (bare(name) === bare(model) ? [i] : []));
   return alike.length === 1 ? alike[0]! : -1;
 }

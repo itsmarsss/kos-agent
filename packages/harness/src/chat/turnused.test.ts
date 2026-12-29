@@ -10,6 +10,8 @@ describe("a turn's rows", () => {
   it("put the newest message's size on its own model's, named with a date or without, and on none they cannot tell", () => {
     expect(sizes(["claude-opus-4-8", "claude-haiku-4-5"], "claude-haiku-4-5")).toEqual([undefined, 9]);
     expect(sizes(["claude-opus-4-8", "claude-haiku-4-5"], "claude-haiku-4-5-20251001")).toEqual([undefined, 9]);
+    expect(sizes(["claude-opus-4-8", "claude-haiku-4-5"], "us.anthropic.claude-haiku-4-5-20251001-v1:0")).toEqual([undefined, 9]);
+    expect(sizes(["claude-opus-4-8", "claude-haiku-4-5"], "claude-haiku-4-5@20251001")).toEqual([undefined, 9]);
     expect(sizes(["claude-opus-4-8"], "another-name")).toEqual([9]);
     expect(sizes(["claude-opus-4-8", "claude-haiku-4-5"], "another-name")).toEqual([undefined, undefined]);
   });

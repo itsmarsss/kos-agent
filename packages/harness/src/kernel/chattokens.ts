@@ -18,8 +18,12 @@ const plus = (a: TokenUse, b: TokenUse): TokenUse => ({ input: a.input + b.input
  */
 export class ChatTokenMeter {
   private readonly running = new Map<string, Map<number, Running>>();
-  /** By turn, the message its chat was cut after: how big it was says nothing of the chat now. */
-  private readonly before = new Map<number, Context>();
+  /**
+   * The turns whose chat was cut under them, and the message each was at. What
+   * they go on to send is still the whole of it, said while they run; how big
+   * it was says nothing of the chat they leave, so no row keeps it.
+   */
+  private readonly before = new Map<number, Context | undefined>();
 
   constructor(
     private readonly spend: SpendStore,
@@ -73,21 +77,27 @@ export class ChatTokenMeter {
   /** The turn's rows, written in place of what it was said to have used. */
   settle(conversationId: string, turn: number, task: string, provider: string, used: TurnUsed): void {
     const { context, ...rest } = used;
-    const since = this.sinceCut(turn, context);
+    const rows = usageRows({ ...rest, ...(context && !this.wasCut(turn) ? { context } : {}) });
     this.began(conversationId, turn);
-    this.spend.recordAll(usageRows({ ...rest, ...(since ? { context: since } : {}) }).map((row) => ({ ...row, conversationId, turn, task, provider })));
+    // Of no row for sure: none is known, not an older turn's.
+    if (context && !rows.some((row) => row.contextTokens !== undefined)) this.spend.forgetContext(conversationId);
+    this.spend.recordAll(rows.map((row) => ({ ...row, conversationId, turn, task, provider })));
     this.told(conversationId);
   }
 
-  /** The chat's history was cut: how full its model's window is waits for its next message. */
+  /** The chat's history was cut: how full its model's window is waits for its next turn. */
   cut(conversationId: string): void {
     this.spend.forgetContext(conversationId);
     for (const [turn, { context, ...used }] of this.running.get(conversationId) ?? []) {
-      if (!context) continue;
       this.before.set(turn, context);
       this.set(conversationId, turn, used);
     }
     this.told(conversationId);
+  }
+
+  /** Whether a running turn's chat was cut under it. */
+  wasCut(turn: number): boolean {
+    return this.before.has(turn);
   }
 
   /** A turn's newest message, unless the chat was cut after it. */

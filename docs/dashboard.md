@@ -105,7 +105,9 @@ In a chat:
   messages and its sub-agents'. A sub-agent's messages are not streamed, so
   what it writes shows once the turn ends; until then its part is what it
   was sent. It is told as each model message starts and
-  ends, to the dashboard alone, never on a channel. The rows are `token_usage`'s.
+  ends, to the dashboard alone, never on a channel. A turn's messages
+  are filed under its own chat; a small call made with none named goes to
+  the chat KOS is in, which with two at once can be the other. The rows are `token_usage`'s.
 - On a phone the header is the one every surface has: KOS, or "Can't reach
   KOS" in its place, with an amber hand and count for what waits on you
   and an amber globe where the chat read outside text, over the chat's

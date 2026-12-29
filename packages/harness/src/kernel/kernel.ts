@@ -2261,7 +2261,7 @@ export class Kernel {
           /** What the engine's stream has said it used, for a turn that fails before its account. */
           let seenUsed: TurnUsed | undefined;
           const settleUsed = (used: TurnUsed): void =>
-this.tokens.settle(sessionId, runId, opts.task ?? "reasoning", SDK_PROVIDER, used);
+            this.tokens.settle(sessionId, runId, opts.task ?? "reasoning", SDK_PROVIDER, used);
           /** Each call as it is kept, its time and what became of it on its result: the same whether written as it landed or at the turn's end. */
           const steps = new Map<string, ModelMessage[]>();
           const stepOf = (call: SdkToolCall): ModelMessage[] => {

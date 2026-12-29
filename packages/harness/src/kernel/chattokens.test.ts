@@ -281,6 +281,40 @@ describe("what a chat has used", () => {
     agrees();
   });
 
+  it("keeps no size of a turn cut under it, whatever it sends after, nor an older turn's when its own is of no row", async () => {
+    onSdk(async function* () {
+      yield start("m1", usage(300, 0, 0, 1));
+      yield end(10);
+      kernel.sessions.clear(CHAT);
+      yield start("m2", usage(320, 0, 0, 1));
+      yield end(10);
+      yield account(620, 0, 0, 20);
+    });
+    await say();
+    // Said while it ran, true of what it sent.
+    expect(told.some((t) => t.window?.used === 320)).toBe(true);
+    expect(told.at(-1)!.window).toBeUndefined();
+
+    kernel.settings.set(BEHAVIOUR_KEY, { engine: "api" });
+    const reply = (inputTokens: number, content: ModelResponse["content"]): ModelResponse => ({ content, stopReason: content[0]!.type === "tool_use" ? "tool_use" : "end_turn", usage: { inputTokens, outputTokens: 1 }, model: MODEL });
+    answers = [() => reply(200, [{ type: "tool_use", id: "t1", name: "test.look", input: {} }]), () => (kernel.sessions.clear(CHAT), reply(210, [{ type: "text", text: "Done." }]))];
+    await say();
+    expect(told.at(-1)!.window).toBeUndefined();
+
+    onSdk(async function* () {
+      yield start("m3", usage(90, 0, 0, 1));
+      yield account(90, 0, 0, 1);
+    });
+    await say();
+    expect(told.at(-1)!.window?.used).toBe(90);
+    sdk.script = async function* () {
+      yield { type: "stream_event", parent_tool_use_id: null, event: { type: "message_start", message: { id: "m4", model: "someone-elses-name", usage: usage(150, 0, 0, 1) } } };
+      yield { ...account(150, 0, 0, 1), modelUsage: { [MODEL]: { inputTokens: 140, outputTokens: 1 }, "claude-haiku-4-5": { inputTokens: 10, outputTokens: 0 } } };
+    };
+    await say();
+    expect(told.at(-1)!.window).toBeUndefined();
+  });
+
   it("starts at nothing for a chat made again under an old one's id", () => {
     kernel.spend.record({ conversationId: "agent:recap", task: "reasoning", provider: "anthropic", model: MODEL, inputTokens: 900, outputTokens: 1, turn: 1, contextTokens: 900, at: Date.now() - 60_000 });
     expect(kernel.tokens.of("agent:recap")?.chat.input).toBe(900);
