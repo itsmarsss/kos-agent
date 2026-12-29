@@ -5267,7 +5267,6 @@ input[type="search"]::-webkit-search-decoration { display: none; -webkit-appeara
 .ask-list { gap: 0.6rem; position: relative; }
 .ask-list > li { border-bottom: 0; }
 .inbox-rows { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
-@media (max-width: 640px) { .inbox-rows { gap: var(--stack-gap, 14px); } }
 .inbox-missing { margin: 0; }
 .inbox-more { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem; margin: -10px 0 0 -0.5rem; }
 /* In the pane: the card's own words, then what the keys do, then when it lapses. */
@@ -6109,8 +6108,8 @@ input[type="search"]::-webkit-search-decoration { display: none; -webkit-appeara
 .agents-rows { display: flex; flex-direction: column; gap: 18px; }
 /* Runs: History's days and Schedules' groups, a run's project in its meta, its steps folded under it, its failure quoted. */
 .runs-rows { display: flex; flex-direction: column; gap: 18px; }
-/* On a phone, groups as far apart as every phone list's (and Blobs'). */
-@media (max-width: 640px) { .runs-rows, .agents-rows { gap: var(--stack-gap, 14px); } }
+/* On a phone, groups as far apart as every phone list's (Runs', Blobs' and the Inbox's). */
+@media (max-width: 640px) { .runs-rows, .agents-rows, .inbox-rows { gap: var(--stack-gap, 14px); } }
 /* A mark in a line of bits stands in its words, so they are cut and not the two together. */
 .list-row-bit :is(.project-mark, .face) { display: inline-grid; margin-right: 5px; vertical-align: middle; }
 .list-row-bit .project-mark { width: 14px; height: 14px; font-size: 8.5px; }
