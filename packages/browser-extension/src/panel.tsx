@@ -217,12 +217,14 @@ function useChat(windowId: number | undefined, online: boolean): {
     const next = went.current.next();
     if (next === undefined || !line.current) return;
     taking.current = setTimeout(() => {
-      for (const w of went.current.late(Date.now(), names.current?.ids === false)) notTaken(w, NOT_TAKEN);
+      for (const w of went.current.late(Date.now(), names.current?.ids === false || silent.current)) notTaken(w, NOT_TAKEN);
       askAbout(went.current.toAsk());
       waitOn();
     }, Math.max(0, next - Date.now()));
   };
   const line = useRef(online);
+  /** The chat is late, and what went before it was asked about: words KOS says nothing of come back in their own time, ids or not. */
+  const silent = useRef(false);
   /** When the line KOS was last heard on came up. */
   const lineSince = useRef<number | undefined>(undefined);
   useEffect(() => {
@@ -322,6 +324,7 @@ function useChat(windowId: number | undefined, online: boolean): {
           if (id === chosen.current && id !== null) return;
           chosen.current = id;
           names.current = undefined;
+          silent.current = false;
           lineSince.current = undefined;
           setMaking(false);
           // What went to this one before waits for its word from now.
@@ -359,6 +362,7 @@ function useChat(windowId: number | undefined, online: boolean): {
         case "chat.show": {
           setShownOnce(true);
           setUnshown(false);
+          silent.current = false;
           names.current = { taken: message["takesChat"] === true, ids: message["ids"] === true };
           const was = now.current.conversation;
           // The chat being made, shown, is the one the panel has been in since it was asked for.
@@ -535,12 +539,19 @@ function useChat(windowId: number | undefined, online: boolean): {
     if (!online || !kos || shownOnce) return;
     const timer = setTimeout(() => {
       setUnshown(true);
-      if (has) return;
+      if (has) {
+        askAbout(went.current.open());
+        silent.current = true;
+        return;
+      }
       // It answers for none either: what went is back in its time.
       idless();
       waitOn();
     }, SHOW_MS);
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      silent.current = false;
+    };
   }, [online, kos, shownOnce, has]);
   // What answers, asked for as soon as there is a KOS to ask, and again with each chat shown until it is known.
   useEffect(() => {
@@ -740,7 +751,8 @@ function useChat(windowId: number | undefined, online: boolean): {
 
   /** What became of messages with ids: asked now or not at all, as it is asked again. */
   function askAbout(mids: string[]): void {
-    if (!mids.length || !names.current?.ids) return;
+    // Before a chat was shown it is not known whether KOS knows ids: one that does not says nothing.
+    if (!mids.length || names.current?.ids === false) return;
     try {
       port.current?.postMessage({ type: "standing", mids });
     } catch {
