@@ -143,6 +143,8 @@ export interface ApiRequest {
   peer?: string;
   /** Asked for a device that draws no ask's blocks: each ask in the answer has them as steps. */
   plainAsks?: boolean;
+  /** Asked for a paired device's own page: an ask too long to lay out is marked as one it takes no yes for. */
+  onDevice?: boolean;
 }
 
 export interface ApiResponse {
@@ -465,7 +467,7 @@ function landingOf(kernel: Kernel, a: PendingAction, input: Record<string, unkno
   return { inHome, exists };
 }
 
-function pendingView(kernel: Kernel, a: PendingAction, plain = false): PendingCard {
+function pendingView(kernel: Kernel, a: PendingAction, { plainAsks: plain, onDevice }: Pick<ApiRequest, "plainAsks" | "onDevice"> = {}): PendingCard {
   const names = (kind: string, id: string): string | undefined => kernel.labelFor(kind, id);
   const where = kernel.actionHome(a.conversationId);
   const mechanics = stepMechanics(a.tool, a.args, HOST_KEYS);
@@ -487,6 +489,7 @@ function pendingView(kernel: Kernel, a: PendingAction, plain = false): PendingCa
     summary: summarizeAction(a.tool, a.args, names, where, HOST_KEYS, a.targets ?? undefined),
     ...(mechanics ? { mechanics } : {}),
     ...view,
+    ...(view.cut && onDevice ? { tooLong: true } : {}),
   };
 }
 
@@ -1372,7 +1375,7 @@ export async function handleApiRequest(
   if (method === "GET" && oneApproval) {
     const a = kernel.approvals.get(Number(oneApproval[1]));
     if (!a) return { status: 404, body: { error: "no such approval" } };
-    return ok(a.status === "pending" ? pendingView(kernel, a, req.plainAsks) : decidedView(kernel, a));
+    return ok(a.status === "pending" ? pendingView(kernel, a, req) : decidedView(kernel, a));
   }
 
   if (method === "POST" && path === "/api/approvals/again") {
@@ -1381,12 +1384,12 @@ export async function handleApiRequest(
     if (!Number.isInteger(id)) return { status: 400, body: { error: "id required" } };
     const asked = kernel.askAgain(id);
     if (!asked) return { status: 404, body: { error: "That ask is gone; nothing to ask again." } };
-    return "refused" in asked ? { status: 409, body: { error: asked.refused } } : ok(pendingView(kernel, asked.action, req.plainAsks));
+    return "refused" in asked ? { status: 409, body: { error: asked.refused } } : ok(pendingView(kernel, asked.action, req));
   }
 
   if (method === "GET" && path === "/api/approvals") {
     // With the ids named, so the inbox says #leetcode where the arguments say an id.
-    return ok(kernel.approvals.pending().map((a) => pendingView(kernel, a, req.plainAsks)));
+    return ok(kernel.approvals.pending().map((a) => pendingView(kernel, a, req)));
   }
 
   // What the browser showed after a step, for the thread's tool card.
@@ -2967,7 +2970,7 @@ export async function handleApiRequest(
       approvals: kernel.approvals
         .pending()
         .filter((a) => build.waitingOn.includes(a.id))
-        .map((a) => pendingView(kernel, a, req.plainAsks)),
+        .map((a) => pendingView(kernel, a, req)),
     });
   }
 
@@ -3074,7 +3077,7 @@ export async function handleApiRequest(
    */
   if (method === "GET" && path === "/api/inbox") {
     return ok({
-      approvals: kernel.approvals.pending().map((a) => pendingView(kernel, a, req.plainAsks)),
+      approvals: kernel.approvals.pending().map((a) => pendingView(kernel, a, req)),
       // With what each claim says: a key alone is not something to decide on.
       decisions: kernel.review.pending().map((i) => describeReview(kernel.facts, kernel.profile.ownerId, i)),
       failures: withFixes(kernel, kernel.health.report().failing),
@@ -3110,7 +3113,7 @@ export async function handleApiRequest(
       // Everything the panels draw from, in one round trip: home is the first
       // thing loaded and eight separate requests to render it is eight chances
       // to see it assemble itself.
-      approvals: kernel.approvals.pending().map((a) => pendingView(kernel, a, req.plainAsks)),
+      approvals: kernel.approvals.pending().map((a) => pendingView(kernel, a, req)),
       agents: kernel.builds.list().slice(0, 8),
       // The blobs as the Blobs page lists them, so a glance here
       // says what each is up to without opening that page.

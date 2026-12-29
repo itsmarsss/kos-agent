@@ -366,7 +366,7 @@ describe("KOS for iPhone's dashboard pages", () => {
       { call: 1, status: 200, body: [{ id: 41, tool: "files.write" }] },
       { call: 2, error: "A phone cannot ask the dashboard for that." },
     ]);
-    expect(asked).toEqual([{ method: "GET", path: "/api/approvals", url: "/api/approvals", plainAsks: true }]);
+    expect(asked).toEqual([{ method: "GET", path: "/api/approvals", url: "/api/approvals", onDevice: true, plainAsks: true }]);
   });
 
   it("asks for an ask's blocks only for a phone that draws them", async () => {
@@ -375,7 +375,7 @@ describe("KOS for iPhone's dashboard pages", () => {
     const phone = pair("ios", "device", { blocks: 1 });
     phone.event("dashboard.request", { call: 1, method: "GET", path: "/api/inbox" });
     await flush();
-    expect(asked).toEqual([{ method: "GET", path: "/api/inbox", url: "/api/inbox" }]);
+    expect(asked).toEqual([{ method: "GET", path: "/api/inbox", url: "/api/inbox", onDevice: true }]);
   });
 
   it("decides from a page as chat.decide does, the phone as decider, and writes each action down as the phone's", async () => {
