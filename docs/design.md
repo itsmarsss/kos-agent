@@ -332,6 +332,19 @@ and the dashboard's `styles.css` draw the same things.
   change, or the action's own word: Move, Ask KOS). Something that destroys
   sits apart at the far left. A confirm is Cancel, then what it confirms,
   last, in danger.
+- **Rows first.** A sheet on a thing that is there opens as rows, each its
+  name and its value (`ValueRows`), with nothing to fill in. A press opens
+  that row and no other, in place; a plain choice opens its list from the row
+  and a switch sits on it. What is unset and seldom set waits behind one More
+  row that names it; once saved with a value it has its own row, in its own
+  place. A new thing asks only for what it cannot be made without, open;
+  what stands as it is until pressed is rows under it. The foot is the
+  thing's own verbs, or none, until something differs, then Cancel and Save
+  at the same height. The ⋯ in the head has what is about the thing rather
+  than in it (Open its chat, Delete, which asks). A row that differs has the
+  accent's dot; every way out asks before a change is lost, naming the rows;
+  a refusal is said on its row, open, and nothing typed goes. A secret is
+  "Set" or "New token typed", never its value.
 - **Empty.** A list with nothing in it says so (the kit's `EmptyState`): a
   dashed box with a title and at most its one action on a page, no sentence
   under the title; one quiet line in a card or a rail, a row across a table. A search or filter that finds nothing says "No <things>
