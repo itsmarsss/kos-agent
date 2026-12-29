@@ -61,15 +61,16 @@ public struct AskBlockView: View {
   private let reach: CGFloat
   @State private var open: Bool
 
-  /// How far past its words, above and below, a press on the button counts: 44 points of it under a thumb.
+  /// How far past what is drawn, above and below, a press on the button counts under a thumb: 44 points of it.
+  public static let thumbs: CGFloat = 12
   #if os(iOS)
-    public static let thumb: CGFloat = 12
+    public static let reached = thumbs
   #else
-    public static let thumb: CGFloat = 0
+    public static let reached: CGFloat = 0
   #endif
 
   /// `open` to draw it unfolded, as a picture of it does.
-  public init(_ block: AskBlock, open: Bool = false, reach: CGFloat = Self.thumb) {
+  public init(_ block: AskBlock, open: Bool = false, reach: CGFloat = Self.reached) {
     self.block = block
     self.reach = reach
     _open = State(initialValue: open)

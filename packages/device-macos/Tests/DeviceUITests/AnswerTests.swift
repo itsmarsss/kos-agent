@@ -181,19 +181,23 @@ struct AnswerTests {
   /// A block's button takes a thumb's 44 points and is drawn no taller for it.
   @Test func aBlocksButtonReachesPastItsWords() async throws {
     let block = AskBlock(label: "Python", text: (1...20).map { "line \($0)" }.joined(separator: "\n"), size: "20 lines, 150 characters", code: true)
-    func drawn(_ reach: CGFloat) -> Drawn { Drawn(AskBlockView(block, reach: reach).padding(30).frame(width: 330)) }
-    let plain = drawn(0)
-    let words = "Show all, 20 lines, 150 characters"
-    let shown = try #require(plain.element(words)?.frame)
-    #expect(drawn(12).size == plain.size)
-    for y in [shown.midY - 21, shown.midY + 21] {
-      #expect(plain.element("Show less") == nil)
-      plain.click(CGPoint(x: shown.midX, y: y))
-      #expect(plain.element("Show less") == nil)
-      let phone = drawn(12)
-      phone.click(CGPoint(x: shown.midX, y: y))
-      await phone.until(turns: 40) { phone.element("Show less") != nil }
-      #expect(phone.element("Show less") != nil, "a press at \(y), the words at \(shown)")
+    func drawn(_ reach: CGFloat) -> Drawn {
+      let drawn = Drawn(AskBlockView(block, reach: reach).padding(30).frame(width: 330))
+      drawn.window.orderFront(nil)
+      return drawn
+    }
+    func opens(_ reach: CGFloat, at y: (CGRect) -> CGFloat) async throws -> Bool {
+      let drawn = drawn(reach)
+      let words = try #require(drawn.element("Show all, 20 lines, 150 characters")?.frame)
+      drawn.click(CGPoint(x: words.midX, y: y(words)))
+      await drawn.until(turns: 20) { drawn.element("Show less") != nil }
+      return drawn.element("Show less") != nil
+    }
+    #expect(drawn(AskBlockView.thumbs).size == drawn(0).size)
+    #expect(try await opens(0) { $0.midY })
+    for past: CGFloat in [-21, 21] {
+      #expect(try await !opens(0) { $0.midY + past })
+      #expect(try await opens(AskBlockView.thumbs) { $0.midY + past }, "\(past) from its middle")
     }
   }
 }
