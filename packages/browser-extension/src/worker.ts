@@ -2435,7 +2435,7 @@ async function fromPanel(panel: Panel, message: Record<string, unknown>): Promis
       if (!panel.kos) return;
       const approved = message["approved"] === true;
       const code = approved && typeof message["code"] === "string" ? message["code"] : undefined;
-      const decision = { approval: str(message["approval"]), approved, ...(message["remember"] === true ? { remember: true } : {}) };
+      const decision = { approval: str(message["approval"]), approved, ...(message["remember"] === true ? { remember: true } : {}), ...(approved && message["keyed"] === true ? { keyed: true } : {}) };
       // A one-time code goes to KOS now or not at all: never kept in storage to wait for the line.
       if (code !== undefined) {
         const link = links.get(panel.kos);

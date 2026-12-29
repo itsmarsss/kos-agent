@@ -489,6 +489,8 @@ function useChat(windowId: number | undefined, online: boolean): {
         case "chat.mentions":
           return setMentions({ q: String(message["q"] ?? ""), list: (message["mentions"] as Mention[]) ?? [] });
         case "chat.ask":
+          // Asked again: a yes KOS did not take is the owner's to give again.
+          answered.current.delete(String((message["approval"] as { id?: unknown } | undefined)?.id));
           return setChat((c) => asked(c, message));
         case "chat.settled":
           sentAsks.current.delete(String(message["approval"]));
@@ -1474,7 +1476,7 @@ function Thread({
       )}
       <AnimatePresence>
         {chat.asks.map((a) => (
-          <Ask key={`ask${a.id}`} approval={a} decide={(approved, remember, code) => answer({ type: "decide", approval: a.id, approved, ...(remember ? { remember: true } : {}), ...(code !== undefined ? { code } : {}) })} />
+          <Ask key={`ask${a.id}`} approval={a} decide={(approved, remember, code, keyed) => answer({ type: "decide", approval: a.id, approved, ...(remember ? { remember: true } : {}), ...(code !== undefined ? { code } : {}), ...(keyed ? { keyed: true } : {}) })} />
         ))}
         {chat.consent && <ConsentCard key={`consent${chat.consent.id}`} request={chat.consent} answer={(allowed, minutes, always) => answer({ type: "consent.answer", id: chat.consent!.id, allowed, minutes, ...(always ? { always: true } : {}) })} />}
         {reads.map((r) => (
@@ -1695,13 +1697,13 @@ function Extra({ extra }: { extra: Extra }): ReactElement {
 }
 
 /** An approval, as the dashboard draws it: the kit's AskCard, laid out by the host. */
-function Ask({ approval, decide }: { approval: Approval; decide: (approved: boolean, remember?: boolean, code?: string) => void }): ReactElement {
+function Ask({ approval, decide }: { approval: Approval; decide: (approved: boolean, remember?: boolean, code?: string, keyed?: boolean) => void }): ReactElement {
   const view = askShown(approval);
   // Decided once: the card waits for KOS to settle it, so a held key or a second press sends nothing more.
   const [busy, setBusy] = useState(false);
-  const once = (approved: boolean, remember?: boolean, code?: string): void => {
+  const once = (approved: boolean, remember?: boolean, code?: string, keyed?: boolean): void => {
     setBusy(true);
-    decide(approved, remember, code);
+    decide(approved, remember, code, keyed);
   };
   return (
     <m.div layout {...enter}>

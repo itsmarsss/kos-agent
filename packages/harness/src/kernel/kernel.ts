@@ -72,6 +72,7 @@ import {
   type Tab,
   type Then,
 } from "@kos/browser";
+import { barredFor } from "./askrequest.js";
 import { hostOf } from "../risk/rules.js";
 import { BrowseGrants } from "./browsegrants.js";
 import { ChatTaints } from "./chattaint.js";
@@ -4342,6 +4343,13 @@ export class Kernel {
 
   /** Carry out the owner's decision on a queued action. Every surface comes through here. */
   async approve(id: number, decidedBy: string | undefined, options: DecisionOptions): Promise<DecisionResult> {
+    // A yes given by a key is judged again now, as the list judged it: a file that appeared since, or anything else
+    // the host no longer finds safe for a key, is refused and stays asked, for its button.
+    if (options.keyed) {
+      const action = this.approvals.get(id);
+      const bar = action?.status === "pending" ? barredFor(this, action) : null;
+      if (bar) return { ok: false, message: `#${id} was not approved from a key: it ${bar.reason}. Decide it with its button.` };
+    }
     return this.takenUpBy(id, () => this.decisions.approve(id, decidedBy, options));
   }
 

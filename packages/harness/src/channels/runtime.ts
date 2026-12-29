@@ -98,6 +98,8 @@ export interface DecisionContext {
   remember?: boolean;
   /** The one-time code typed into the card of an ask for one. */
   code?: string;
+  /** The yes was a key's and not its button's: the host judges it again, and may leave it asked. */
+  keyed?: true;
 }
 
 /** Handles an approve/deny decision that already passed the identity gate, and says how the ask went. */
@@ -415,6 +417,7 @@ export class ChannelRuntime {
         approved: decision.approved,
         ...(decision.remember ? { remember: true } : {}),
         ...(decision.approved && decision.code !== undefined ? { code: decision.code } : {}),
+        ...(decision.approved && decision.keyed ? { keyed: true } : {}),
       });
     } catch {
       // The decision path has no reply channel of its own; never surface the

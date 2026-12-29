@@ -14,6 +14,20 @@ import type { RiskAssessment } from "./tiers.js";
 const PAYS = /(^|[^a-z])(pay|payment|purchase|checkout|charge|buy|order|transfer|send_money|refund|donate|subscribe)(?![a-z])/;
 /** Words of paying anywhere in what a call would do: a checkout, a card, an amount. A best-effort net, never the line itself. */
 const PAYS_IN_WORDS = /\b(check ?out|place (?:your |the )?order|buy(?: now)?|purchase|pay(?:s|ing|ment|ments)?|billing|subscribe|donate|refund|spends? money|card (?:field|number))\b|[$€£¥]\s?\d|\b\d+(?:[.,]\d+)?\s?(?:usd|eur|gbp|cad|aud)\b/i;
+
+/** Whether any of these texts names a payment or an amount. */
+export function paysInWords(texts: readonly (string | undefined)[]): boolean {
+  return PAYS_IN_WORDS.test(texts.filter(Boolean).join("\n"));
+}
+
+/** Every string in a call's arguments, names included, as it reads: in JSON a line's first word runs into the break before it (`\\nPay`). */
+function wordsOf(value: unknown): string[] {
+  if (typeof value === "string") return [value];
+  if (Array.isArray(value)) return value.flatMap(wordsOf);
+  if (value !== null && typeof value === "object") return Object.entries(value).flatMap(([key, v]) => [key, ...wordsOf(v)]);
+  return [];
+}
+
 const DELETES = /(^|[^a-z])(delete|remove|destroy|drop|purge|trash|erase|wipe|unlink|rm|cancel|revoke)(?![a-z])/;
 const SENDS = /(^|[^a-z])(send|post|message|email|mail|reply|publish|tweet|comment|invite|share)(?![a-z])/;
 
@@ -289,6 +303,8 @@ function newInHome(f: BarFacts): boolean {
   return j != null && j.beyond === null && !j.reached && j.checkout === null && f.tainted !== true && f.place?.inHome === true && !f.place.exists;
 }
 
+export const NAMES_A_PAYMENT: AskBar = { reason: "names a payment or an amount", category: "money" };
+
 /**
  * Why an ask is decided only by its button, whatever the chat's mode, or
  * null for one a key may decide. An allow-list: a key decides only a call
@@ -324,6 +340,6 @@ export function barOf(tool: string, input: Record<string, unknown>, facts: BarFa
     if (!facts.place.inHome) return { reason: "lands outside the asking chat's own folder", category: "other" };
     if (facts.place.exists) return { reason: tool === "files.write" ? "replaces a file that is there" : "a folder that is there already", category: tool === "files.write" ? "deletes" : "other" };
   }
-  if (KEYABLE[tool]?.(facts)) return PAYS_IN_WORDS.test(JSON.stringify(input)) ? { reason: "names a payment or an amount", category: "money" } : null;
+  if (KEYABLE[tool]?.(facts)) return paysInWords([JSON.stringify(input), ...wordsOf(input)]) ? NAMES_A_PAYMENT : null;
   return { reason: judged ? "KOS cannot tell this is safe to decide from a key" : "raised before KOS kept how the chat judged it", category: "unknown" };
 }

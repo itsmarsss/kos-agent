@@ -7,6 +7,7 @@ import {
   StoppedUnreadError,
   type SentAs,
   TurnNarrator,
+  type ApprovalDecision,
   type ApprovalHandler,
   type ApprovalOutcome,
   type ApprovalRequest,
@@ -851,6 +852,12 @@ export class DevicePanel implements ChannelAdapter {
     await mine;
   }
 
+  /** A decision from a device. A key's yes the host would not take leaves the ask waiting, so its card, gone at the press, is shown there again. */
+  private async decided(decision: ApprovalDecision): Promise<void> {
+    const settled = await this.decisions?.(decision);
+    if (decision.keyed && !settled) await this.asksOf(decision.deciderId);
+  }
+
   /** What waits on the owner in the chat a device shows, to decide there. */
   private async asksOf(device: string): Promise<void> {
     const chat = this.on(device)?.id;
@@ -1082,7 +1089,8 @@ export class DevicePanel implements ChannelAdapter {
           }
           const remember = data["approved"] && data["remember"] === true;
           const code = data["approved"] && typeof data["code"] === "string" ? { code: data["code"] } : {};
-          void this.decisions?.({ id: data["approval"], approved: data["approved"], deciderId: device, ...(remember ? { remember } : {}), ...code });
+          const keyed = data["approved"] && data["keyed"] === true;
+          void this.decided({ id: data["approval"], approved: data["approved"], deciderId: device, ...(remember ? { remember } : {}), ...code, ...(keyed ? { keyed } : {}) });
         }
         return;
       case "chat.mode": {

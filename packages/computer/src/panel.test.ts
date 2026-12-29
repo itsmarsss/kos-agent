@@ -1438,15 +1438,39 @@ describe("a Chrome's side panel", () => {
     // A one-time code typed on the card comes with a yes, and only a yes.
     chrome.event("chat.decide", { approval: "12", approved: true, code: "481926" });
     chrome.event("chat.decide", { approval: "14", approved: false, code: "481926" });
+    // A key's yes says it is one; a no needs no second look.
+    chrome.event("chat.decide", { approval: "10", approved: true, keyed: true });
+    chrome.event("chat.decide", { approval: "11", approved: false, keyed: true });
     await flush();
     expect(decided).toEqual([
       { id: "10", approved: true, deciderId: chrome.id, remember: true },
       { id: "11", approved: false, deciderId: chrome.id },
       { id: "12", approved: true, deciderId: chrome.id, code: "481926" },
       { id: "14", approved: false, deciderId: chrome.id },
+      { id: "10", approved: true, deciderId: chrome.id, keyed: true },
+      { id: "11", approved: false, deciderId: chrome.id },
     ]);
     await panel.settleApproval("10", "approved");
     expect(chrome.calls.filter((c) => c.method === "chat.settled").at(-1)).toEqual({ method: "chat.settled", params: { approval: "10", outcome: "approved" } });
+  });
+
+  it("shows an ask again where KOS did not take a key's yes to it, and not where it did", async () => {
+    const { panel, pair, setChat, held } = setup();
+    const chrome = pair();
+    setChat({ id: "chrome:owner", title: "Chrome" });
+    held.add("chrome:owner");
+    await panel.requestApproval("owner", { id: "3", text: "x", tool: "files.write", args: {}, asker: { name: "Chrome", conversationId: "chrome:owner" } });
+    const asks = (): number => chrome.calls.filter((c) => c.method === "chat.ask").length;
+    const before = asks();
+    let outcome: { outcome: "approved" } | undefined;
+    panel.onApproval(() => outcome);
+    chrome.event("chat.decide", { approval: "3", approved: true, keyed: true });
+    await flush();
+    expect(asks()).toBe(before + 1);
+    outcome = { outcome: "approved" };
+    chrome.event("chat.decide", { approval: "3", approved: true, keyed: true });
+    await flush();
+    expect(asks()).toBe(before + 1);
   });
 
   it("lets a device decide only the asks its panel showed for the chat it shows", async () => {

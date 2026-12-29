@@ -1,10 +1,11 @@
 import { existsSync } from "node:fs";
 
-import { placePath, usesSecret, type AskBar } from "@kos/shared";
+import { placePath, summarizeAction, usesSecret, type AskBar } from "@kos/shared";
 
-import type { ToolRequest } from "../channels/askview.js";
+import { viewOf, type ToolRequest } from "../channels/askview.js";
+import { HOST_KEYS } from "../channels/hostkeys.js";
 import { approvalExpiry, type PendingAction } from "../ops/approvals.js";
-import { barOf } from "../risk/beyondauto.js";
+import { barOf, NAMES_A_PAYMENT, paysInWords } from "../risk/beyondauto.js";
 import { detachedAs } from "./decisions.js";
 import type { Kernel } from "./kernel.js";
 
@@ -29,9 +30,21 @@ function parsedArgs(args: string): unknown {
  * decide (risk/beyondauto.ts, `barOf`, an allow-list): the asking turn's
  * own judgment kept on the ask, joined with the tool's rules read again now
  * (outside the turn, so a second look and never the only one). A tool KOS
- * does not know, or one whose rules cannot be read here, is barred.
+ * does not know, or one whose rules cannot be read here, is barred, and so
+ * is one whose card says a payment or an amount anywhere the owner reads.
  */
 export function barredFor(kernel: Kernel, a: PendingAction): AskBar | null {
+  return judgedFor(kernel, a) ?? (cardNamesAPayment(requestOf(kernel, a, false)) ? NAMES_A_PAYMENT : null);
+}
+
+/** Whether what the card says, and not only what the call holds, names a payment: its title, its reason, a place's own name. */
+export function cardNamesAPayment(req: ToolRequest): boolean {
+  const view = viewOf(req);
+  const args = req.args ?? {};
+  return paysInWords([typeof args === "string" ? args : JSON.stringify(args), view.title, summarizeAction(req.tool, args, req.names, req.where, HOST_KEYS, req.targets), req.reason ?? undefined, view.notice, view.detail, view.always]);
+}
+
+function judgedFor(kernel: Kernel, a: PendingAction): AskBar | null {
   const parsed = parsedArgs(a.args);
   const input = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {};
   const place = landingOf(kernel, a, input);
@@ -74,6 +87,10 @@ function landingOf(kernel: Kernel, a: PendingAction, input: Record<string, unkno
 
 /** `pictured` false leaves its picture unread, for a list that shows none. */
 export function approvalRequest(kernel: Kernel, action: PendingAction, pictured = true): ToolRequest & { barred: AskBar | null; expiresAt: number } {
+  return { ...requestOf(kernel, action, pictured), barred: barredFor(kernel, action) };
+}
+
+function requestOf(kernel: Kernel, action: PendingAction, pictured: boolean): ToolRequest & { expiresAt: number } {
   const picture = pictured && action.picture ? kernel.approvals.pictureOf(action.id) : undefined;
   const asker = kernel.askerOf(action.conversationId);
   const detached = detachedAs(action, kernel.registry.detached(action.tool));
@@ -89,7 +106,6 @@ export function approvalRequest(kernel: Kernel, action: PendingAction, pictured 
     // The card names what the ids are: #leetcode, not 1234567890123456789.
     names: (kind: string, id: string) => kernel.labelFor(kind, id),
     where: kernel.actionHome(action.conversationId),
-    barred: barredFor(kernel, action),
     ...(picture ? { picture } : {}),
     ...(action.why ? { why: action.why } : {}),
     ...(asker ? { asker } : {}),

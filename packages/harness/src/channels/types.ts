@@ -513,6 +513,8 @@ export interface ApprovalDecision {
   remember?: boolean;
   /** The one-time code typed into the card of an ask for one; held in memory, never stored or logged. */
   code?: string;
+  /** The yes was a key's and not its button's: the host judges it again, and may leave it asked. */
+  keyed?: true;
 }
 
 /**

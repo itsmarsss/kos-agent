@@ -1,0 +1,98 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { summarizeAction, usesSecret } from "@kos/shared";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import type { Inference } from "../agent/loop.js";
+import { cardOf } from "../channels/askview.js";
+import { SecretsRegistry } from "../secrets/secrets.js";
+import { approvalRequest, barredFor } from "./askrequest.js";
+import { Kernel } from "./kernel.js";
+
+let dir: string;
+let kernel: Kernel;
+let chat: string;
+beforeAll(async () => {
+  dir = mkdtempSync(join(tmpdir(), "kos-askrequest-"));
+  const never = { complete: () => Promise.reject(new Error("no model here")) } as unknown as Inference;
+  kernel = await Kernel.boot({ rootDir: dir, secrets: new SecretsRegistry(), inference: never, chrome: { exists: () => false } });
+  chat = kernel.ensureProjectConversation(kernel.manifest.createProject({ name: "Bakery", type: "tracker" }).slug).id;
+});
+afterAll(() => {
+  kernel.close();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+/** The check the dashboard made for itself before the host's covered it, word for word: what it stopped is still stopped. */
+function pageStopped(a: { tool: string; args: string; title: string; summary: string; reason: string | null; notice?: string; detail?: string; always?: string }): boolean {
+  const byName = /(^|[^a-z])(pay|payment|purchase|checkout|charge|buy|order|transfer|send_money|refund|donate|subscribe)(?![a-z])/;
+  const inWords = /\b(check ?out|place (?:your |the )?order|buy(?: now)?|purchase|pay(?:s|ing|ment|ments)?|billing|subscribe|donate|refund|spends? money|card (?:field|number))\b|[$€£¥]\s?\d|\b\d+(?:[.,]\d+)?\s?(?:usd|eur|gbp|cad|aud)\b/i;
+  if (usesSecret(a.tool, JSON.parse(a.args)) || a.tool === "browser.handoff") return true;
+  return byName.test(a.tool.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase()) || inWords.test([a.args, a.title, a.summary, a.reason, a.notice, a.detail, a.always].filter(Boolean).join("\n"));
+}
+
+type Case = [name: string, tool: string, args: Record<string, unknown>, reason?: string];
+const CASES: Case[] = [
+  // Every kind of ask the cards are tested with (packages/ui/src/askact.test.tsx).
+  ["one click", "browser.act", { actions: [{ click: "@e12" }], url: "https://portal.example.com/checkout" }],
+  ["a run of steps", "browser.act", { actions: [{ click: "@e1" }, { open: "https://portal.example.com/pay" }] }],
+  ["script in a page", "browser.eval", { code: "document.forms[0].submit()" }],
+  ["a handoff", "browser.handoff", { reason: "sign in to the portal" }],
+  ["keys on the Mac", "computer.act", { actions: [{ action: "type", text: "hello there" }, { action: "key", text: "cmd+q" }] }],
+  ["a long command", "shell.run", { command: `echo ${"flour ".repeat(12)}; rm -rf invoices` }],
+  ["a script", "shell.run", { command: "cd menus\nrm old.md" }],
+  ["python", "python.run", { code: "print(open('till.csv').read())" }],
+  ["a file written", "files.write", { path: "menus/new-year.md", content: "Rye" }],
+  ["a file deleted", "files.rm", { path: "invoices/2026-11" }],
+  ["a request", "http.fetch", { url: "https://supplier.example.com/order?sacks=20" }],
+  ["a table changed", "sql", { sql: "DELETE FROM orders" }],
+  ["an email", "mcp.mail.send_email", { to: "orders@mill.example", subject: "Saturday" }],
+  ["a server's tool", "mcp.shop.buy_now", { sku: "flour", qty: 2 }],
+  ["a message", "notify", { to: "discord:channel:12", text: "Rolls are out" }],
+  ["a fixed post", "notify", { template: true, post: "Open 8 to 2 this weekend." }],
+  ["a schedule", "cron.schedule", { name: "Morning count", cron: "0 9 * * *" }],
+  ["a build", "builds.run", { task: "Rewrite the till export", dir: "till" }],
+  ["a secret filled", "secrets.fill", { handle: "mill-login", ref: "e7" }],
+  ["a secret asked for", "secrets.request", { kind: "apikey", label: "Stripe", why: "to read the balance" }],
+  ["a clipboard read", "clipboard.read", { preview: "Sourdough, 2 loaves", length: 19 }],
+  // The asks the dashboard's own check was tested with (packages/ui/src/inboxstate.test.ts, as it was).
+  ["a payment by its name", "mcp.stripe.createPayment", {}],
+  ["a page of paying", "browser.act", { open: "https://portal.example.com/checkout" }],
+  ["a button of paying", "browser.act", { intent: "Click “Place order” on portal.example.com", actions: [{ click: "e4" }] }],
+  ["an amount in its words", "browser.act", { intent: "Order 20 kg of flour for $34.80", actions: [{ click: "e4" }] }],
+  ["a reason of money", "shell.run", { command: "ls" }, "asked though the chat is in Auto: may spend money"],
+  ["a secret in a step", "browser.act", { actions: [{ fill: "{{secret:visa}}" }] }],
+  ["a plain command", "shell.run", { command: "ls" }],
+  // The two a key may approve, with the words wherever they can stand.
+  ["a plain file", "files.write", { path: "menus/weekend.md" }],
+  ["a plain folder", "files.mkdir", { path: "menus/old" }],
+  ["an amount in a file", "files.write", { path: "a.md", content: "Flour, $34.80" }],
+  ["paying at the start of a later line", "files.write", { path: "b.md", content: "Notes\nPay the mill" }],
+  ["paying after a tab", "files.write", { path: "c.md", content: "1\tbuy flour" }],
+  ["a file named for it", "files.write", { path: "payments/list.md", content: "Rye" }],
+  ["a folder named for it", "files.mkdir", { path: "notes/billing" }],
+  ["a write asked for a reason of money", "files.write", { path: "d.md", content: "Rye" }, "it may spend money"],
+  ["a folder whose reason names an amount", "files.mkdir", { path: "menus/new" }, "the plan costs 40 usd"],
+];
+
+describe("what a key may approve", () => {
+  const judge = ([, tool, args, reason]: Case): { stopped: boolean; barred: boolean } => {
+    const a = kernel.approvals.enqueue({ tool, args, riskTier: "risky", conversationId: chat, assessed: { beyond: null, reached: false, checkout: null }, ...(reason ? { reason } : {}) });
+    const req = approvalRequest(kernel, a, false);
+    const card = cardOf(req);
+    return { stopped: pageStopped({ ...card, tool, args: a.args, reason: a.reason, summary: summarizeAction(tool, a.args, req.names, req.where) }), barred: barredFor(kernel, a) !== null };
+  };
+
+  it("is nothing the dashboard's own check stopped", () => {
+    const letThrough = CASES.filter((c) => {
+      const { stopped, barred } = judge(c);
+      return stopped && !barred;
+    }).map(([name]) => name);
+    expect(letThrough).toEqual([]);
+  });
+
+  it("is a new file or folder whose card names no payment, and nothing else of these", () => {
+    expect(CASES.filter((c) => !judge(c).barred).map(([name]) => name)).toEqual(["a file written", "a plain file", "a plain folder"]);
+  });
+});
