@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { MALFORMED, lookAtFrame, startedFrame } from "./artifactframe.js";
+import { MALFORMED, frameAfter, lookAtFrame, startedFrame } from "./artifactframe.js";
 
 /** A tab whose contexts answer from this list, by id, once a look; the last answer stands. An Error is a refusal. */
 function tab(answers: Record<number, unknown[]>): Parameters<typeof startedFrame>[0] {
@@ -56,5 +56,10 @@ describe("the artifact's frame", () => {
     let left = false;
     setTimeout(() => (left = true), 80);
     expect(await startedFrame(tab({ 1: [GONE] }), at(1), () => left)).toBeUndefined();
+  });
+
+  it("is read after a quiet while of its own, and is nothing once it has gone or does not come", async () => {
+    expect(await frameAfter(tab({ 1: [LOADED] }), at(1)[0]!, 1000, 5000)).toEqual({ at: { sessionId: "s", id: 1 }, ...LOADED });
+    for (const gone of [GONE, LATE]) expect(await frameAfter(tab({ 1: [gone] }), at(1)[0]!, 1000, 5000)).toBeUndefined();
   });
 });
