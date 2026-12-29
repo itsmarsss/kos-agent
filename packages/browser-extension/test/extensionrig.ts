@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { createPublicKey, generateKeyPairSync, randomBytes, sign, verify, type KeyObject } from "node:crypto";
-import { cpSync, existsSync, mkdtempSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -331,11 +331,13 @@ export async function startFrom(dist: string): Promise<void> {
 /** A Chrome of its own with the extension of `dist` in it, its popup open (`popup`), paired with nothing yet. */
 export async function startChrome(dist = DIST): Promise<void> {
   profile = mkdtempSync(join(tmpdir(), "kos-extension-"));
-  const port = 9800 + Math.floor(Math.random() * 100);
-  chrome = spawn(CHROME!, ["--headless=new", `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, "--enable-unsafe-extension-debugging", "--no-first-run", "--use-mock-keychain", "--mute-audio", "about:blank"], { stdio: "ignore", detached: true });
+  // Chrome takes a port itself and writes it in its profile: one picked here can be another test's, and this one would then drive that test's Chrome.
+  const portFile = join(profile, "DevToolsActivePort");
+  chrome = spawn(CHROME!, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--enable-unsafe-extension-debugging", "--no-first-run", "--use-mock-keychain", "--mute-audio", "about:blank"], { stdio: "ignore", detached: true });
   let version: { webSocketDebuggerUrl: string } | undefined;
   // A CI machine can take a while to bring Chrome up; ten seconds once was not enough.
   for (const end = Date.now() + 30_000; Date.now() < end && !version; ) {
+    const port = existsSync(portFile) ? readFileSync(portFile, "utf8").split("\n")[0] : "0";
     version = await fetch(`http://127.0.0.1:${port}/json/version`).then((r) => r.json() as Promise<{ webSocketDebuggerUrl: string }>).catch(() => undefined);
     if (!version) await pause(LOOK_MS);
   }
