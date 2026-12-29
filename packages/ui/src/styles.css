@@ -609,6 +609,8 @@ body:has(:where(.browserwin.is-max, .browserwin.is-fullscreen)) .kos-toasts {
   body:has(.list-layout--beside.has-pane) .kos-toasts { right: calc(var(--page-side) + 380px + 0.5rem); }
 }
 @media (max-width: 1099px) and (min-width: 641px) {
+  /* Below a wide desk Calendar's bar keeps the span whole: it is the sidebar's, so its crumb goes, as every bar's does on a phone. */
+  .page-bar.cal-bar-head .crumbs { display: none; }
   body:has(.list-pane--sheet) .kos-toasts { top: 1rem; bottom: auto; left: 1rem; right: auto; width: min(22.5rem, calc(100vw - min(420px, 100vw) - 2rem)); }
 }
 body:has(:where(.drawer)) .kos-toasts {
@@ -2291,6 +2293,9 @@ a.turn-via:hover { text-decoration: underline; color: var(--muted); }
   /* Its files are as long as they are: the sheet is the one thing that scrolls, not a box of files inside it. */
   .chats.is-project.is-panel-drawer .project-files .finder { max-height: none; }
   .chats.is-project.is-panel-drawer .project-files .finder-main { overflow: visible; }
+  /* A phone's chevron is a finger high, a row's whole height: a folder's row and a file's are as high, the first with no hairline too. */
+  .finder-list--compact .list-rows > .list-row.list-row--compact { min-height: 46px; }
+  .finder-list--compact .list-rows > .list-row > .list-row-trail { margin-top: 0; }
 }
 @keyframes panel-drawer-in { from { opacity: 0; transform: translateX(16px); } }
 @keyframes panel-backdrop-in { from { opacity: 0; } }
@@ -7144,11 +7149,6 @@ button.finder-col-label:focus-visible { outline: 2px solid var(--accent); outlin
   -webkit-box-orient: vertical;
 }
 .finder-list--compact .list-row:has(.fi--dir) .finder-name { font-weight: 500; }
-/* A phone's chevron is a finger high, a row's whole height: a folder's row and a file's are as high, the first with no hairline too. */
-@media (max-width: 640px) {
-  .finder-list--compact .list-rows > .list-row.list-row--compact { min-height: 46px; }
-  .finder-list--compact .list-row > .list-row-trail { margin-top: 0; }
-}
 
 /* The gallery: cards, because here files have pictures. */
 .finder-gallery { list-style: none; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(10.5rem, 1fr)); gap: 12px; align-content: start; padding: 14px; }
@@ -7479,8 +7479,6 @@ img.ov-shape { object-fit: fill; }
   .cal-page .list-filter-bar { flex-wrap: wrap; row-gap: 6px; }
   .cal-page .list-filter-bar > .chips--scroll { flex: 0 1 auto; flex-wrap: wrap; overflow: visible; contain: none; }
 }
-/* Below a wide desk the bar keeps the span whole: Calendar is the sidebar's, so its crumb goes. */
-@media (max-width: 1099px) { .cal-bar-head .crumbs { display: none; } }
 /* On the narrowest phones the span keeps its room: the one-tap view switch is in the menu with the rest. */
 @media (max-width: 340px) { .cal-view-switch { display: none; } }
 /* Alone in the row (a phone, whose layers are in the menu), the accounts start it. */

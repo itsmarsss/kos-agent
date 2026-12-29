@@ -58,6 +58,7 @@ beforeEach(() => {
   still = false;
   vi.stubGlobal("matchMedia", (q: string) => ({ matches: /reduced-motion/.test(q) ? still : /max-width/.test(q), addEventListener: () => undefined, removeEventListener: () => undefined }));
   vi.stubGlobal("innerWidth", 400);
+  vi.spyOn(document.documentElement, "clientWidth", "get").mockReturnValue(400);
   window.scrollTo = vi.fn();
   HTMLElement.prototype.animate = function () {
     let end = (): void => undefined;

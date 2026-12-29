@@ -1824,6 +1824,8 @@ button.list-row-lead:focus-visible { outline: 2px solid var(--accent); outline-o
 .list-page:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .list-page[aria-current="page"] { background: var(--panel); color: var(--text); box-shadow: 0 0 0 1px var(--line); }
 @media (max-width: 640px) {
+  /* A finger across the page is the pager's; up and down, the page's own scroll. */
+  .sub-pager { touch-action: pan-y pinch-zoom; }
   /* The tabs at the bar's top whatever is under them, so a tab with no filters (Builds) does not sit lower than one with them. */
   .list-filter-bar--pages { flex-wrap: wrap; row-gap: var(--filter-row-gap, 8px); align-content: flex-start; }
   .list-filter-bar--pages > .list-pages { flex: 1 1 100%; }
@@ -1835,14 +1837,11 @@ button.list-row-lead:focus-visible { outline: 2px solid var(--accent); outline-o
 .list-rows--leaving { position: absolute; left: 0; pointer-events: none; }
 /* The bar over chosen rows comes in as the filters it stands for go. */
 .list-bulk { animation: kos-wait-in 140ms ease-out; }
-/* Sub-pages moving past each other (SubPager.tsx): the one coming is over the page at rest, its bar and its tabs drawn by that one. Clipped at the window's edges, never a second scroller. */
+/* Sub-pages moving past each other (SubPager.tsx): the one coming is over the page at rest, its bar and its tabs drawn by that one. Clipped at the window's edges, never a second scroller. Only a phone's pages move: elsewhere the one changes at once. */
 .sub-pager, .sub-page { min-width: 0; }
-@media (max-width: 640px) {
-  .sub-pager { touch-action: pan-y pinch-zoom; }
-  .sub-pager.is-moving { position: relative; margin-inline: calc(-1 * var(--page-gutter, 0px)); padding-inline: var(--page-gutter, 0px); overflow-x: clip; }
-  .sub-page.is-over { position: absolute; top: 0; left: var(--page-gutter, 0px); right: var(--page-gutter, 0px); }
-  .sub-page.is-over .page-bar, .sub-pager:not([data-tabs-away]) .sub-page.is-over .list-pages { visibility: hidden; }
-}
+.sub-pager.is-moving { position: relative; margin-inline: calc(-1 * var(--page-gutter, 0px)); padding-inline: var(--page-gutter, 0px); overflow-x: clip; }
+.sub-page.is-over { position: absolute; top: 0; left: var(--page-gutter, 0px); right: var(--page-gutter, 0px); }
+.sub-page.is-over .page-bar, .sub-pager:not([data-tabs-away]) .sub-page.is-over .list-pages { visibility: hidden; }
 /* A toast never lies over the pane beside a list, where its verbs are: it sits to the pane's left, and moves there and back as the pane comes and goes. At the lowest weight, so
    a drawer's or a dialog's own place for toasts (the app's sheet) wins whenever one is open over the page. */
 :where(body:has(.list-layout--beside)) .kos-toasts { transition: right 180ms cubic-bezier(0.4, 0, 0.2, 1); }
@@ -1952,7 +1951,7 @@ button.list-row-lead:focus-visible { outline: 2px solid var(--accent); outline-o
   :where([data-phone]) .list-row--one > .list-row-trail .list-row-time { display: flex; align-items: center; justify-content: flex-end; min-width: var(--time-w, 40px); }
   :where([data-phone]) .list-row--one .list-row-time > .unread-dot { margin: 0 auto 0 0; }
   /* A row that opens says so by opening, not with a chevron. */
-  :where([data-phone]) .list-rows:not(.list-rows--bare) > .list-row:has(> .list-row-main:not(.list-row-main--still)) .list-row-fold-btn:not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { display: none; }
+  :where([data-phone]) .list-rows:not(.list-rows--bare) > .list-row:has(> button.list-row-main) .list-row-fold-btn:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { display: none; }
   :where([data-phone]) .list-rows:not(.list-rows--bare) > .list-row:has(> .list-row-trail > .list-row-fold-btn:only-child) > .list-row-main:not(.list-row-main--still):not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { margin-right: -12px; }
   :where([data-phone]) .list-rows:not(.list-rows--bare):has(> .list-row .list-row-fold-btn) > .list-row > .list-row-trail:not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *)::after { content: none; }
 
@@ -2017,7 +2016,7 @@ button.list-row-lead:focus-visible { outline: 2px solid var(--accent); outline-o
   :where([data-phone]) .card:not(.kblock, .tile) + .card:not(.kblock, .tile):not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { border-top: 1px solid var(--line); }
   :where([data-phone]) .empty:not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { padding-inline: 0; }
   /* A count is state and shows: a group's, a tab's, a chip's. Only one its page says is the very figure beside the page's title (Count's `said`) is left out, by what the page knows, never by where the count sits. */
-  :where([data-phone]) .count[data-said]:not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { display: none; }
+  :where([data-phone]) .count[data-said]:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { display: none; }
   /* A group's head is as tall with its count as without, so one coming back moves nothing under it. */
   :where([data-phone]) .group-head .group-title > .count:not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { margin-block: -0.25rem; }
   /* While rows are chosen the bulk bar has the chips' place, and with them the figure: a group says its own again. */
@@ -2032,7 +2031,7 @@ button.list-row-lead:focus-visible { outline: 2px solid var(--accent); outline-o
   /* What is kept opens to its height and closes from it (Settings.tsx), the room under it part of that height: the cards under it travel, never jump. */
   :where([data-phone]) .status-kept { margin-bottom: calc(-1 * var(--stack-gap, 1rem)); }
   :where([data-phone]) .status-kept > dl.status-strip { margin-bottom: var(--stack-gap, 1rem); }
-  :where([data-phone]) dl.status-strip:not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) > .status-tile:not(.status-tile--waits) { display: none; }
+  :where([data-phone]) dl.status-strip:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) > .status-tile:not(.status-tile--waits) { display: none; }
   :where([data-phone]) dl.status-strip:not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) > .status-tile { grid-template-columns: auto minmax(0, 1fr); column-gap: 0.6rem; row-gap: 0.1rem; border-top: 0; padding-block: 0.5rem; }
   :where([data-phone]) dl.status-strip:not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) > .status-tile > .status-tile-label { grid-row: 1; }
   :where([data-phone]) dl.status-strip:not(:where(.list-pane, .kos-sheet:not([data-phone]), .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) > .status-tile > .status-tile-detail { grid-column: 1 / -1; font-size: var(--text-base); white-space: normal; }

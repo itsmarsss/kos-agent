@@ -36,6 +36,9 @@ const NOT_FROM = ".chips, input, textarea, select, [contenteditable='true'], [ro
 const RESIST = 0.3;
 const FADE_MS = 140;
 
+/** The width a page goes to be one over: its scroller's, which on a phone is the window. */
+const pageWidth = (): number => document.documentElement.clientWidth;
+
 export type Axis = "across" | "down";
 
 /** Which way a finger is going, once it has gone far enough to say: the first to win keeps the touch. */
@@ -98,7 +101,7 @@ export function SubPager({ pages, current, onChange, held = false }: SubPagerPro
   /** Where a page's parts are drawn with the window at `pos`. */
   const placed = useCallback((id: string, pos: number): string => {
     const { base: b, pages: all } = now.current;
-    const across = (all.findIndex((p) => p.id === id) - pos) * window.innerWidth;
+    const across = (all.findIndex((p) => p.id === id) - pos) * pageWidth();
     return `translate3d(${across}px, ${id === b ? 0 : scroll.current.from - scroll.current.to}px, 0)`;
   }, []);
   const both = useCallback((): string[] => [now.current.base, ...(now.current.other === null ? [] : [now.current.other])], []);
@@ -220,7 +223,7 @@ export function SubPager({ pages, current, onChange, held = false }: SubPagerPro
       e.preventDefault();
       speed.current = -(t.clientX - last.x) / Math.max(1, e.timeStamp - last.t);
       last = { x: t.clientX, t: e.timeStamp };
-      gone = -(dx - Math.sign(dx) * PULL_START) / window.innerWidth;
+      gone = -(dx - Math.sign(dx) * PULL_START) / pageWidth();
       if (motionStill()) return;
       const { base: b, other: o, pages: all } = now.current;
       const from = all.findIndex((p) => p.id === b);
@@ -238,7 +241,7 @@ export function SubPager({ pages, current, onChange, held = false }: SubPagerPro
       const next = e.type === "touchcancel" ? undefined : all[from + turns(gone, speed.current)]?.id;
       dragging.current = false;
       // The spring's speed is in widths a second.
-      speed.current = (speed.current * 1000) / window.innerWidth;
+      speed.current = (speed.current * 1000) / pageWidth();
       if (next !== undefined && next !== b) change(next);
       if (motionStill()) return;
       if (o === null && next === b) return void go(from);
