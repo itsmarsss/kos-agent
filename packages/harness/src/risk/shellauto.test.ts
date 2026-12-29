@@ -288,7 +288,7 @@ describe("daily work, which a chat's Auto runs unasked", () => {
   const folders = new Set([".", "src", "docs"]);
   it.each([
     "git status", "git status --short", "git diff --stat", "git log --oneline -20", "git log -Sneedle --oneline", "git show HEAD@{1}", "git add src/*.ts", "git commit -am 'fix: a thing'", 'git commit -m "it\'s done (really)"', "git branch -a", "git branch feat/x", "git switch -", "git switch -c feat/x", "git stash", "git stash push -u -m wip",
-    "npm test", "npm test -- --coverage", "pnpm test src/a.test.ts", "pnpm run build 2>&1 | tail -20", "pnpm --filter=@kos/ui build", "npm run lint -- --fix", "node --test", "node scripts/x.mjs --all", "python3 -u tools/x.py --out '$HOME'", "python -m unittest discover", "pytest -q -k 'a and b' tests", "make -j8 test CI=1", "make -C sub", "cargo test -- --nocapture", "cargo build --release", "go test -run TestA -v ./...", "tsc -p . --noEmit",
+    "npm test", "npm test -- --coverage", "pnpm test src/a.test.ts", "pnpm run build 2>&1 | tail -20", "pnpm --filter=@kos/ui build", "npm run lint -- --fix", "node --test", "node --test src/*.test.js", "node scripts/x.mjs --all", "python3 -u tools/x.py --out '$HOME'", "python -m unittest discover", "pytest -q -k 'a and b' tests", "make -j8 test CI=1", "make -C sub", "cargo test -- --nocapture", "cargo build --release", "go test -run TestA -v ./...", "tsc -p . --noEmit",
     "ls | head", "ls *.md", "cat a b", "cat a b 2>/dev/null", "ls nope 2>&1", "ls >/dev/null 2>&1", "grep -r foo .", "grep -rn 'a$' src | wc -l", "grep -E '(a|b){2}' a", "rg -n foo src", "rg --pretty foo", "find . -name '*.ts' -not -path './node_modules/*'", "head -n 5 a; tail -n 5 b", "sort -u a | uniq -c | sort -rn", "sort -t, -k2 a", "wc -l src/*", "diff a b || true", "test -f a && echo yes", "[ -d src ] && ls src", "printf '%s\\n' \"$HOME\"", 'echo "exit $?"', "echo \"it's fine\"", "echo a#b", "ls \\\n  -la",
     "echo hi > new.txt", "echo hi > ~/docs/new.txt", "cp a docs/a", "cp a docs", "cp -r src lib", "cat a | tee docs/log.txt", "mkdir -p out/x && cp a out/x/",
   ])("%s", (line) => {
@@ -338,7 +338,7 @@ describe("what a line would do to what is there", () => {
 describe("a program's options, however they are written", () => {
   it.each([
     "git branch --del x", "git branch --forc x", "git branch -vd x", "git switch --discard x", "git switch --forc x", "git checkout -f -b x", "git checkout -b x --forc", "git diff --outp=x", "git log --out x", "git commit --ame", "git stash dro",
-    "rg --hostname-bin=./x foo", "sort *", "sort $DEBUG a", "TZ=-oimportant.txt sort $TZ a", "tree -Lo 2 important.txt", "uniq a -c b", "tee a -a b",
+    "rg --hostname-bin=./x foo", "sort *", "sort $DEBUG a", "TZ=-oimportant.txt sort $TZ a", "tree -Lo 2 important.txt", "uniq a -c b", "uniq sub/*", "tee a -a b",
     "make 'x:=$(shell rm a)'", "make CC='rm a;'", "make -f - ", "make --eval='$(shell rm a)'", "make -E x",
     "python3 -Bm pip install x", "python3 -u", "python3 /dev/stdin", "node --no-warnings", "node /dev/stdin", "node --test-reporter=./x --test", "node --cpu-prof x.js",
     "pytest --basetemp=src", "pytest --junitxml=a", "cargo test -- --logfile a", "cargo build --manifest-path=x", "go vet -vettool=x", "go build -ldflags", "npm test --script-shell=./x", "pnpm test -- --outputFile=a", "tsc @args", "tsc --build --clean",

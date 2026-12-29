@@ -209,6 +209,7 @@ function python(args: readonly string[]): Verdict {
 
 function node(args: readonly string[]): Verdict {
   // Its own test runner takes files, not one script.
+  if (args[0] === "--test" && args.slice(1).every((a) => !a.startsWith("-") && !mayBeOption(a) && inWorkspace(a))) return {};
   const ran = script("node", args, /^(--test|--test-only|--check|--version|-v|--no-warnings|--enable-source-maps|--trace-warnings|--experimental-strip-types|--max-old-space-size=\d+)$/);
   return typeof ran === "object" && "rest" in ran ? {} : ran;
 }
@@ -341,7 +342,8 @@ const SORT = withOptions(
 const UNIQ = withOptions(
   "uniq",
   { letters: "cdiuz", valued: "fsw", long: ["count", "repeated", "unique", "ignore-case", "zero-terminated"], longValued: ["skip-fields", "skip-chars", "check-chars"] },
-  (parsed) => (parsed.late ? asksFor("uniq with an option after its file") : { writes: parsed.operands.slice(1) }),
+  // One glob may be both the file it reads and the one it writes.
+  (parsed) => (parsed.late || parsed.operands.some(varies) ? asksFor("uniq with files the line does not show") : { writes: parsed.operands.slice(1) }),
 );
 
 /** An older tree reads -Lo 2 f as -L 2 -o f, so an option that takes a value ends its cluster. */

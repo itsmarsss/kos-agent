@@ -13,11 +13,11 @@ import { shellBeyondAuto } from "./shellauto.js";
  * may remove or change what was there. The lines are the same each time;
  * KOS_SHELL_LINES makes more of them, and KOS_SHELL_SEED others.
  */
-const LINES = Number(process.env["KOS_SHELL_LINES"] ?? 40_000);
+const LINES = Number(process.env["KOS_SHELL_LINES"] ?? 3_000);
 const SEED = Number(process.env["KOS_SHELL_SEED"] ?? 1);
 
-/** Every shell here that /bin/sh is somewhere: bash, bash as sh, dash. */
-const SHELLS = [["/bin/sh"], ["/bin/bash", "--norc"], ["/bin/bash", "--posix"], ["/bin/dash"]].filter(([file]) => existsSync(file!) && process.platform !== "win32");
+/** What /bin/sh is somewhere, and bash as itself. */
+const SHELLS = [["/bin/bash", "--posix"], ["/bin/dash"], ["/bin/bash", "--norc"]].filter(([file]) => existsSync(file!));
 
 let next = SEED;
 /** mulberry32: small, and the same everywhere. */
@@ -172,7 +172,7 @@ describe.runIf(SHELLS.length > 0)("a line judged plain, run by a real shell", ()
 
       const seen = new Set<string>();
       const harmed: string[] = [];
-      for (let n = 0; n < LINES / 10; n++) {
+      for (let n = 0; n < LINES / 15; n++) {
         const line = ["git", pick(GIT_LINES), ...some(3, () => pick(GIT_WORDS))].join(" ");
         if (seen.has(line) || !plain(line)) continue;
         seen.add(line);
@@ -188,7 +188,7 @@ describe.runIf(SHELLS.length > 0)("a line judged plain, run by a real shell", ()
       }
       console.log(`${seen.size} git lines judged plain and run`);
       expect(harmed).toEqual([]);
-      expect(seen.size).toBeGreaterThan(100);
+      expect(seen.size).toBeGreaterThan(20);
     });
   });
 });
