@@ -173,10 +173,11 @@ describe("an approval card drawn from the ask view", () => {
   });
 
   it("offers no Approve where the message had no room left for the script", () => {
-    const long = "https://a.example/ ".repeat(40);
+    // Every line at its longest, and links, which take two characters more once drawn.
+    const long = "http://a ".repeat(80);
     const tight: ApprovalRequest = {
       id: "77", text: "x", tool: "cron.set_check", args: { id: 3, skill: "look", script: "s".repeat(READ_WHOLE_MAX), tables: "none", hash: "ab" }, names: () => long,
-      reason: long, beyondAuto: true, barred: { reason: long, category: "permanent" }, asker: { name: long, conversationId: "c" }, detached: "stopped", taint: [{ kind: "page", where: long }], heldByTaint: true, expiresAt: 1,
+      reason: long, beyondAuto: true, barred: { reason: long, category: "permanent" }, asker: { name: long, conversationId: "c" }, detached: "stopped", againAt: 0, taint: [{ kind: "page", where: long }], heldByTaint: true, expiresAt: 1,
     };
     const { content, unread, files } = approvalCard(tight);
     expect(content).not.toContain("s".repeat(READ_WHOLE_MAX));
