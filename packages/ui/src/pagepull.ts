@@ -1,0 +1,237 @@
+import { useEffect, useRef, useSyncExternalStore, type RefObject } from "react";
+
+import { motionStill, movedAlready, pageMoved, PHONE_WIDTH, placePull, slide, watchPull } from "@kos/kit";
+
+import { onUnauthorized } from "./api.js";
+import { entryKey, onArrive, overPage, sender, type Sender } from "./navhistory.js";
+import { stillCopy, type StillCopy } from "./stillcopy.js";
+
+/**
+ * A whole page pulled back to the one that sent you to it, on a phone: the
+ * finger from the left edge has the page, on the motion a row's page has
+ * (kit, PagePush), over a still copy of the page before, taken as that was
+ * left. Let go far enough, the page's own Back is pressed, whatever it asks
+ * first, and the real page is drawn before the copy goes.
+ *
+ * With no copy (a reload, further back than KEPT, a page that shows a
+ * secret) the ground and the page's name are under it. Asked to move less,
+ * nothing slides: letting go is the press.
+ */
+
+/** Copies kept: the pages before this one, the nearest first to be needed. */
+const KEPT = 3;
+/** A Back that has gone nowhere in this long was refused, or asked first: the page is put back. */
+const REFUSED_MS = 300;
+/** The longest the copy stays over the real page as that arrives. */
+const ARRIVED_MS = 600;
+/** What a copy is never taken of: a field for a secret, or one shown. */
+const SECRET = "input[type='password'], .secret-revealed";
+
+interface Kept extends StillCopy {
+  scroll: number;
+  top: number;
+}
+
+/** By the entry each was left on, the last taken last. */
+const kept = new Map<string, Kept>();
+
+/** Every copy gone: signed out, or the window or the theme is not the one they were drawn in. */
+export function dropCopies(): void {
+  kept.clear();
+}
+
+const pageIn = (home: HTMLElement): HTMLElement | null => home.querySelector<HTMLElement>(":scope > .ops-page:not([aria-hidden])");
+
+/** The page as it is left by a link, kept for the way back to it. */
+function keepCopy(home: HTMLElement, from: Sender): void {
+  const page = pageIn(home);
+  const key = entryKey(from.at);
+  kept.delete(key);
+  if (!page || /^#\/secrets\b/.test(from.hash) || page.querySelector(SECRET)) return;
+  kept.set(key, { ...stillCopy(page), scroll: window.scrollY, top: Math.max(0, page.getBoundingClientRect().top + window.scrollY) });
+  for (const old of [...kept.keys()].slice(0, -KEPT)) kept.delete(old);
+}
+
+/** The page that sent you here, followed as the entry shown changes. */
+export function useSender(): Sender | undefined {
+  const key = useSyncExternalStore(onArrive, () => {
+    const from = sender();
+    return from ? `${from.at} ${from.hash}` : "";
+  });
+  return key ? sender() : undefined;
+}
+
+export interface PagePullOptions {
+  /** What holds the page: the shell's main. */
+  home: RefObject<HTMLElement | null>;
+  /** What the page's bar's Back does, while one shows. */
+  press: RefObject<(() => void) | null>;
+  /** The page it goes back to, by name. */
+  name: string;
+}
+
+export function usePagePull({ home, press, name }: PagePullOptions): void {
+  const latest = useRef({ press, name });
+  latest.current = { press, name };
+
+  useEffect(() => {
+    const el = home.current;
+    if (!el || typeof window.matchMedia !== "function") return undefined;
+    const phone = window.matchMedia(PHONE_WIDTH);
+    let width = window.innerWidth;
+    // The toolbar coming and going changes the height alone.
+    const resized = (): void => {
+      if (window.innerWidth === width) return;
+      width = window.innerWidth;
+      dropCopies();
+    };
+    window.addEventListener("resize", resized);
+    const theme = new MutationObserver(dropCopies);
+    theme.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    const signedOut = onUnauthorized(dropCopies);
+    // Told before the page draws the address it is going to, so what is there is the page being left.
+    const arrivals = onArrive((a) => {
+      if (!phone.matches || a.pos <= a.from || overPage()) return;
+      const from = sender();
+      if (from?.at === a.from) keepCopy(el, from);
+    });
+
+    let page: HTMLElement | null = null;
+    let under: HTMLElement | null = null;
+    let scroll = 0;
+    let at = 0;
+    let runs: Animation[] | undefined;
+
+    /** The page at rest again, where it was. */
+    const rest = (): void => {
+      runs?.forEach((r) => r.cancel());
+      runs = undefined;
+      page?.classList.remove("is-pulled");
+      page?.style.removeProperty("transform");
+      page?.style.removeProperty("--pulled-top");
+      page = null;
+    };
+    const put = (): void => {
+      const was = page;
+      rest();
+      under?.remove();
+      under = null;
+      el.style.minHeight = "";
+      if (was && window.scrollY !== scroll) window.scrollTo(0, scroll);
+    };
+    const back = (speed: number): void => go(0, -speed, put);
+    const go = (to: 0 | 1, speed: number, then: () => void): void => {
+      const mine = (runs = slide(page, under, at, to, speed / Math.max(0.05, Math.abs(to - at))));
+      if (!mine) {
+        at = to;
+        return then();
+      }
+      mine[0]!.finished.then(
+        () => {
+          if (runs !== mine) return;
+          at = to;
+          placePull(page, under, to);
+          mine.forEach((r) => r.cancel());
+          runs = undefined;
+          then();
+        },
+        () => undefined,
+      );
+    };
+
+    /** Off to the right: the page's own Back is pressed, and the copy stays over the real page until that is drawn. */
+    const leave = (): void => {
+      let gone = false;
+      const stop = onArrive(() => {
+        gone = true;
+        stop();
+        clearTimeout(refused);
+        under?.classList.add("is-landing");
+        rest();
+        placePull(null, under, 1);
+        landed();
+      });
+      const refused = setTimeout(() => {
+        if (gone) return;
+        stop();
+        back(0);
+      }, REFUSED_MS);
+      pageMoved();
+      (latest.current.press.current ?? (() => window.history.back()))();
+    };
+    const landed = (): void => {
+      const cover = under;
+      const since = performance.now();
+      let frames = 0;
+      const look = (): void => {
+        const arriving = pageIn(el)?.getAnimations?.().some((a) => a.playState === "running") ?? false;
+        frames += 1;
+        if ((frames < 4 || arriving) && performance.now() - since < ARRIVED_MS) return void requestAnimationFrame(look);
+        cover?.remove();
+        if (under === cover) {
+          under = null;
+          el.style.minHeight = "";
+        }
+      };
+      requestAnimationFrame(look);
+    };
+
+    const stopPull = watchPull(el, {
+      ready: () => phone.matches && page === null && under === null && latest.current.press.current !== null && (sender() !== undefined || overPage()),
+      start: () => {
+        if (motionStill()) return;
+        page = pageIn(el);
+        if (!page) return;
+        scroll = window.scrollY;
+        at = 0;
+        const from = sender();
+        const shot = from && kept.get(entryKey(from.at));
+        const top = Math.max(0, page.getBoundingClientRect().top + scroll);
+        // The document keeps its height, so the window stays where it is scrolled to.
+        el.style.minHeight = `${el.offsetHeight}px`;
+        under = document.createElement("div");
+        under.className = "page-under";
+        under.setAttribute("aria-hidden", "true");
+        under.inert = true;
+        if (shot) under.append(shot.copy);
+        else under.append(Object.assign(document.createElement("p"), { className: "page-under-name", textContent: from ? latest.current.name : "" }));
+        under.style.paddingTop = `${shot?.top ?? 0}px`;
+        page.before(under);
+        if (shot) {
+          under.scrollTop = shot.scroll;
+          for (const [e, y] of shot.scrolls) e.scrollTop = y;
+        }
+        page.style.setProperty("--pulled-top", `${top}px`);
+        page.classList.add("is-pulled");
+        page.scrollTop = scroll;
+        placePull(page, under, 0);
+      },
+      move: (to) => {
+        at = to;
+        placePull(page, under, to);
+      },
+      end: (over, speed) => {
+        if (!page) {
+          // Asked to move less: letting go is the press.
+          if (over) latest.current.press.current?.();
+          return;
+        }
+        if (over) go(1, speed, leave);
+        else back(speed);
+      },
+      taken: (pulling) => {
+        pageMoved();
+        if (pulling) put();
+      },
+    });
+    return () => {
+      stopPull();
+      put();
+      arrivals();
+      signedOut();
+      theme.disconnect();
+      window.removeEventListener("resize", resized);
+      dropCopies();
+    };
+  }, [home]);
+}

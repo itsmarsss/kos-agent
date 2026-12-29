@@ -104,7 +104,7 @@ import { ChatConfig } from "./ChatConfig.js";
 import { Modal } from "./Modal.js";
 import { HandoffForm } from "./HandoffForm.js";
 import { useFound } from "./found.js";
-import { goUp } from "./navhistory.js";
+import { goBack } from "./navhistory.js";
 import { hrefFor, parseRoute } from "./routes.js";
 import { useHashParam } from "./hashparams.js";
 import { composerKeyDown, unsentHome, useStickToBottom } from "./composer.js";
@@ -2783,7 +2783,7 @@ export function ChatsPage({
   };
 
   /** On a phone a project's chat goes back to the project's own page, which lists its chats: no list over the chat there. */
-  const projectBack = project && narrow ? { parents: [{ label: "Projects", href: "#/projects" }], label: `Back to ${projectName(project.slug)}`, onBack: () => goUp(hrefFor({ name: "project", slug: project.slug })) } : undefined;
+  const projectBack = project && narrow ? { parents: [{ label: "Projects", href: "#/projects" }], label: `Back to ${projectName(project.slug)}`, onBack: () => goBack(hrefFor({ name: "project", slug: project.slug })) } : undefined;
   const deskHead = `chats-view-head${reach.down ? " is-away" : ""}`;
   /** The list's show/hide at a desk, wherever the view is: a thread's head, or the landing. A blob's page has no list: its chats are in its panel. */
   const listToggle = agent ? undefined : (

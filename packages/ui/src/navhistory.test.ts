@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { arrivedByStep, atRest, closeTo, goBack, goUp, keepPlace, keptPlace, offOwnLayer, onArrive, onFreeLayer, position, previousHash, pushLayer, dropLayer, releaseLayer, replaceHash, startHistory, watchStepKeys } from "./navhistory.js";
+import { arrivedByStep, atRest, closeTo, goBack, keepPlace, keptPlace, offOwnLayer, onArrive, onFreeLayer, openRoot, overPage, position, previousHash, pushLayer, dropLayer, releaseLayer, replaceHash, sender, startHistory, watchStepKeys } from "./navhistory.js";
 
 /** Lets the browser's queued work (a step's popstate, a hashchange) run. */
 const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 20));
@@ -67,44 +67,57 @@ describe("the tab's history", () => {
     expect(window.location.hash).toBe("#/blobs/recap/c1");
   });
 
-  it("goes up to the place a back is named for: a step back only when the entry before is that place", async () => {
-    // From the project's page into one of its chats: up is a step back, the page as it was left.
-    await link("#/project/bakery");
-    const page = position();
+  it("goes back to the page that sent you, and to the parent where none did, which nothing sent you to either", async () => {
+    // Opened on its address: the parent, a root from then on, so the two do not send you to each other.
     await link("#/project/bakery/c1");
-    goUp("#/project/bakery");
+    stop();
+    window.history.replaceState(null, "");
+    stop = startHistory();
+    expect(sender()).toBeUndefined();
+    goBack("#/project/bakery");
     await settle();
     expect(window.location.hash).toBe("#/project/bakery");
-    expect(position()).toBe(page);
-    expect(arrivedByStep()).toBe(true);
-    // Arrived in the chat from the Inbox: up is still the project's page, a new entry, never the Inbox.
+    expect(previousHash()).toBe("#/project/bakery/c1");
+    expect(sender()).toBeUndefined();
+    // Sent there by a link: the page it was on, as a step back.
     await link("#/inbox");
+    const inbox = position();
     await link("#/project/bakery/c1");
-    const chat = position();
-    goUp("#/project/bakery");
+    expect(sender()).toEqual({ hash: "#/inbox", at: inbox, steps: 1 });
+    goBack("#/project/bakery");
     await settle();
-    expect(window.location.hash).toBe("#/project/bakery");
-    expect(position()).toBe(chat + 1);
-    // And from there, up again is Projects, not back into the chat.
-    goUp("#/projects");
-    await settle();
-    expect(window.location.hash).toBe("#/projects");
-    // Opened straight on an address: up goes there as well.
-    goUp("#/chats");
-    await settle();
-    expect(window.location.hash).toBe("#/chats");
+    expect([window.location.hash, position(), arrivedByStep()]).toEqual(["#/inbox", inbox, true]);
   });
 
-  it("goes back for a page's own back, or to its parent when there is nothing before", async () => {
-    goBack("#/artifacts");
+  it("keeps a root one through a replace, a reload and a step back, and marks no other page", async () => {
+    await link("#/inbox");
+    openRoot("#/projects");
     await settle();
-    // Opened straight on this address: nowhere to go back to, so the parent, as a new entry.
-    expect(window.location.hash).toBe("#/artifacts");
-    await link("#/artifacts/x");
-    goBack("#/artifacts");
+    expect(window.location.hash).toBe("#/projects");
+    expect(sender()).toBeUndefined();
+    window.history.replaceState(null, "", "#/projects?sort=name");
+    expect(sender()).toBeUndefined();
+    stop();
+    stop = startHistory();
+    expect(sender()).toBeUndefined();
+    await link("#/project/bakery");
+    expect(sender()?.hash).toBe("#/projects?sort=name");
+    window.history.back();
     await settle();
-    expect(window.location.hash).toBe("#/artifacts");
-    expect(arrivedByStep()).toBe(true);
+    expect(sender()).toBeUndefined();
+    // Chosen while it is shown: no entry, and the next page is not marked for it.
+    openRoot(window.location.hash);
+    await link("#/files");
+    expect(sender()?.hash).toBe("#/projects?sort=name");
+  });
+
+  it("has no sender while an overlay holds the entry, and passes over an entry of the same address", async () => {
+    await link("#/inbox");
+    await link("#/chats/a");
+    const layer = pushLayer();
+    expect([sender(), overPage()]).toEqual([undefined, true]);
+    releaseLayer(layer);
+    expect(sender()).toMatchObject({ hash: "#/inbox", steps: 2 });
   });
 
   it("shuts an addressed sheet back to the entry it opened over, else in place", async () => {

@@ -23,8 +23,8 @@ import { useDismiss } from "./useDismiss.js";
  * sizes and four heights; this is the one (docs/components.md, Page bar).
  *
  * On a phone it is the window's only bar: the shell hands it its menu button
- * (`PageBarShell`), which takes the leading place when there is no back, and
- * the parents fold away behind a long press on back.
+ * (`PageBarShell`), which stands after the back where there is one, and the
+ * parents fold away behind a long press on back.
  */
 
 /** A parent of the page, in the bar's breadcrumb: a link, or a press. */
@@ -71,8 +71,38 @@ export interface PageDetails {
 const DetailsShut = createContext<() => void>(() => undefined);
 export const useDetailsClose = (): (() => void) => useContext(DetailsShut);
 
-/** What the shell gives every bar: on a phone, the menu button that opens the sidebar. */
-export const PageBarShell = createContext<{ menu?: ReactNode }>({});
+/** A bar's Back. `leave` is a page's word before it goes (words not saved): it runs what it is given, or does not. */
+export interface PageBack {
+  label: string;
+  onBack: () => void;
+  leave?: (go: () => void) => void;
+}
+
+/**
+ * What the shell gives every bar on a phone: the menu button that opens the
+ * sidebar, and the page that sent you here (`sender`), which every bar's Back
+ * goes to in place of its own. `press` holds what that Back does, for the
+ * pull from the left edge to do the same.
+ */
+export const PageBarShell = createContext<{ menu?: ReactNode; sender?: PageBack | undefined; press?: RefObject<(() => void) | null> }>({});
+
+/** The Back a bar shows: to the page that sent you here, else the page's own. */
+export function useBarBack(own: PageBack | undefined): PageBack | undefined {
+  const { sender, press } = useContext(PageBarShell);
+  const back = sender ? { label: sender.label, onBack: () => (own?.leave ? own.leave(sender.onBack) : sender.onBack()) } : own;
+  const latest = useRef(back);
+  latest.current = back;
+  const has = back !== undefined;
+  useEffect(() => {
+    if (!press || !has) return undefined;
+    const mine = (): void => latest.current?.onBack();
+    press.current = mine;
+    return () => {
+      if (press.current === mine) press.current = null;
+    };
+  }, [press, has]);
+  return back;
+}
 
 /**
  * At this window width and under the bar draws no crumbs (kit.css): the
@@ -124,7 +154,7 @@ export interface PageBarProps {
   /** The page's parents, the root first; the title ends them. */
   crumbs?: Crumb[];
   /** Only when the page was opened from another. */
-  back?: { label: string; onBack: () => void };
+  back?: PageBack;
   /** The page's own control before the crumbs (the chats' list toggle). */
   lead?: ReactNode;
   /** Two only where neither may hide the other: a chat waits on you, and it read outside text. One of them opens the details. */
@@ -168,8 +198,9 @@ export function NewButton({ label, onClick }: { label: string; onClick: () => vo
 }
 
 export function PageBar(props: PageBarProps): ReactElement {
-  const { title, crumbs = [], back, details, onRename, menu = [] } = props;
+  const { title, crumbs = [], details, onRename, menu = [] } = props;
   const shell = useContext(PageBarShell);
+  const back = useBarBack(props.back);
   const bar = useRef<HTMLElement | null>(null);
   const chip = useRef<HTMLButtonElement>(null);
   const states = [props.status ?? []].flat();
@@ -202,7 +233,8 @@ export function PageBar(props: PageBarProps): ReactElement {
       data-narrow={narrow || undefined}
     >
       <div className="page-bar-lead">
-        {back ? <BackButton back={back} crumbs={crumbs} /> : shell.menu}
+        {back && <BackButton back={back} crumbs={crumbs} />}
+        {shell.menu}
         {props.lead}
       </div>
       <div className="page-bar-where">

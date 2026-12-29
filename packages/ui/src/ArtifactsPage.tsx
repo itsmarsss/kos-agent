@@ -18,7 +18,7 @@ import { ConfirmButton, ConfirmRow } from "./kit.js";
 import { NewArtifactDialog, type NewArtifactProps } from "./NewArtifact.js";
 import { DeckPresenter } from "./DeckPresenter.js";
 import { openAudience, presentSession } from "./presentlink.js";
-import { offOwnLayer, previousHash } from "./navhistory.js";
+import { offOwnLayer, sender } from "./navhistory.js";
 import { chatShown, hrefFor } from "./routes.js";
 import { ArtifactPage, type ArtifactHandle, type DeckView, type EditState } from "./widgets/ArtifactPage.js";
 import { ArtifactAsk, type AskHandle, type Picked } from "./ArtifactAsk.js";
@@ -863,7 +863,7 @@ export function ArtifactViewer({
           ownerMark={record.blob ? <Face seed={record.blob} size={16} /> : record.projectSlug ? <ProjectMark slug={record.projectSlug} name={owner} colour={projects.find((p) => p.slug === record.projectSlug)?.colour} /> : undefined}
           ownerName={owner}
           kind={older ? WIDGET_PAGE_TAG : KIND_WORD[record.artifactKind]}
-          {...((showBack ?? previousHash() !== undefined) ? { back: { label: `Back to ${backTo}`, onBack: () => then(leave) } } : {})}
+          {...((showBack ?? sender() !== undefined) ? { back: { label: `Back to ${backTo}`, onBack: () => then(leave), leave: then } } : {})}
           {...(!older ? { onRename: (title: string) => then(() => ops.rename(record, title)) } : {})}
           {...(whose && onOpenOwner && !record.blobRemoved ? { onOpenOwner: () => then(() => onOpenOwner(whose)) } : {})}
           history={history}
