@@ -510,6 +510,8 @@ describe("the owner's tabs, and an agent's second one", () => {
     let done = false;
     const closing = live.shutdown().then(() => (done = true));
     await flush();
+    // Its line gone it closes by itself: given the time to, before any signal.
+    expect(host.exited).toBe(1);
     expect(gone).toBeDefined();
     expect(done).toBe(false);
     // Nor does a turn still running start another meanwhile.

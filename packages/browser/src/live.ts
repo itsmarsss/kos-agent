@@ -943,18 +943,20 @@ export class BrowserLive {
    * KOS stopping: sign-ins kept, and Chrome closed properly and waited for,
    * since a Chrome killed with KOS loses what it had not yet written (the
    * cookies of the last half minute among it). A Chrome too busy to say what
-   * its cookies are is asked to close all the same. One this end had lost
-   * touch with is told to quit by signal, which it also takes as a proper
-   * close, and waited for too: in a container it ends when KOS does. No
-   * other is started meanwhile.
+   * its cookies are is asked to close all the same, and one this end
+   * had lost touch with is closing by itself, its line gone. Either is told
+   * to quit by signal only once that time is up: a signal cuts the close
+   * short, and now and then a cookie with it. KOS waits until it has gone,
+   * since in a container it ends when KOS does, and starts no other.
    */
   async shutdown(): Promise<void> {
     this.closed = true;
     if (this.cdp.open) {
       await within(this.keepLogins().catch(() => 0), LAST_KEEP_MS);
       void this.cdp.send("Browser.close", {}, undefined, CLOSE_MS).catch(() => undefined);
-      await this.options.chrome.waitExit(CLOSE_MS);
     }
+    // One still starting has nothing to write, and its line is not cut.
+    if (this.options.chrome.state !== "starting") await this.options.chrome.waitExit(CLOSE_MS);
     await this.options.chrome.stop();
     this.close();
   }

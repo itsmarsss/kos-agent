@@ -1,5 +1,5 @@
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readlinkSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readlinkSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -122,6 +122,17 @@ describe.skipIf(!CHROME)("KOS's own Chrome, spoken to over a pipe", { timeout: 6
     await visit(second);
     expect(holder()).not.toBe(before);
     expect(cookies.at(-1)).toBe("session=made-up");
+  });
+
+  it("lets a Chrome whose line was lost finish closing by itself, still signed in", async () => {
+    const first = kos();
+    await visit(first);
+    first["cdp"].close();
+    await first.shutdown();
+    // The hold on the profile is let go at the end of a close nothing cut short.
+    expect(lstatSync(join(profile, "SingletonLock"), { throwIfNoEntry: false })).toBeUndefined();
+    await visit(kos());
+    expect(cookies).toEqual([undefined, "session=made-up"]);
   });
 
   it("goes when KOS is gone without a word, leaving nothing signed in behind", async () => {
