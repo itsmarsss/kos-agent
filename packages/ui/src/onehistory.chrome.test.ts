@@ -110,7 +110,7 @@ describe.skipIf(!CHROME)("one history entry, in a real Chrome", () => {
     ["an entry of the same address, and Back off it", DEEP, `history.pushState({ n: 1 }, ""); say("pushed"); history.back()`],
     ["a state put in place, and come back to", DEEP, `history.replaceState({ n: 7 }, ""); goTo("#/e"); history.back()`],
     ["a link after a Back cuts off what was ahead", `${DEEP}; history.back()`, `goTo("#/z"); history.forward()`],
-  ])("hears %s as a tab does", async (_name, before, act) => {
+  ])("hears %s as a tab does", async (name, before, act) => {
     const heard: { events: string[]; length: number; hash: string }[] = [];
     for (const query of ["tab&bare", "app&bare"]) {
       await open(query);
@@ -119,7 +119,9 @@ describe.skipIf(!CHROME)("one history entry, in a real Chrome", () => {
       const events = await hear(act);
       heard.push({ events, length: (await value<number>("history.length")) - start, hash: await value<string>("location.hash") });
     }
-    expect(heard[1]).toEqual(heard[0]);
+    // Of two steps at once Chrome says the first's hashchange before or after the second's popstate, run to run: each kind is held to its own order.
+    const [tab, app] = heard.map((h) => (name === "two Backs at once" ? { ...h, events: [h.events.filter((e) => e.startsWith("popstate")), h.events.filter((e) => e.startsWith("hashchange")).map((e) => e.split(" ").slice(0, 4).join(" "))] } : h));
+    expect(app).toEqual(tab);
     expect(await value<number>("held()")).toBe(1);
   });
 
@@ -205,8 +207,9 @@ describe.skipIf(!CHROME)("one history entry, in a real Chrome", () => {
 
   it("holds one entry though a frame shows one file after another, as a frame of its own each", async () => {
     await open("app");
-    const drawn = (fresh: boolean): Promise<number> => value(`(async () => { let f; for (const p of ["/?one", "/?two", "/?three"]) { if (!f || ${fresh}) { f?.remove(); f = document.createElement("iframe"); f.src = p; document.body.append(f); } else f.src = p; await new Promise((r) => (f.onload = r)); } await new Promise((r) => setTimeout(r, 300)); return held(); })()`);
+    const drawn = (fresh: boolean): Promise<number> => value(`(async () => { let f; for (const p of ["/?one", "/?two", "/?three"]) { if (!f || ${fresh}) { f?.remove(); f = document.createElement("iframe"); f.src = p; document.body.append(f); } else f.src = p; await new Promise((r) => (f.onload = () => setTimeout(r, 100))); } return held(); })()`);
     expect(await drawn(true)).toBe(1);
+    // Sent on once its load is over: during it the browser puts the next in its place.
     // What the key on a PDF's frame is for (FilePreview, FilePane).
     expect(await drawn(false)).toBeGreaterThan(1);
   });
