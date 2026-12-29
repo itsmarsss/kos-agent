@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState, type ReactElement } from "react";
 
 import { pathsIn, stepAsked, stepEnd, stepLine, stepMechanics, stepTime, waitWords } from "@kos/shared";
-import { StepPicture, Steps, type StepsRow } from "@kos/kit";
+import { StepPicture, Steps, type StepsRow, useEdgeFade } from "@kos/kit";
 
 import type { ChatEvent } from "./api.js";
 import { ArtifactStep, writtenArtifact } from "./ArtifactStep.js";
@@ -156,6 +156,18 @@ function StepShot({ id, caption, at }: { id: number; caption: string; at: number
   return <StepPicture ref={frame} src={src} address={address} caption={caption} at={at} onError={again} />;
 }
 
+/** Every picture of a turn's: rows of them on a desk, one row on a phone, which scrolls and fades where there are more. */
+function StepShots({ of }: { of: readonly StepEvent[] }): ReactElement {
+  const row = useEdgeFade<HTMLDivElement>();
+  return (
+    <div ref={row} className="step-pictures">
+      {of.map((e) => (
+        <StepShot key={e.frameId} id={e.frameId!} caption={e.summary} at={e.startedAt} />
+      ))}
+    </div>
+  );
+}
+
 /**
  * A step as its row says it: how it ended from what came back, and never
  * from a hope. KOS.md: a held call must never look as if it ran, so one the
@@ -210,13 +222,7 @@ export function TurnSteps({ items, place, runs = false }: { items: readonly Turn
   const pictures = shown.filter((e) => e.frameId !== undefined);
   return (
     <Steps rows={rows} runs={runs} open={opened.has(place)} onOpen={() => toggle(place)} opened={{ has: (key) => opened.has(key), toggle }}>
-      {pictures.length > 0 && (
-        <div className="step-pictures">
-          {pictures.map((e) => (
-            <StepShot key={e.frameId} id={e.frameId!} caption={e.summary} at={e.startedAt} />
-          ))}
-        </div>
-      )}
+      {pictures.length > 0 && <StepShots of={pictures} />}
       {shown.map((e, i) => {
         const art = writtenArtifact(e);
         return art && <ArtifactStep key={i} art={art} />;

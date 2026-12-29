@@ -232,6 +232,24 @@ describe.skipIf(!CHROME)("a turn's steps on the dashboard, in a real Chrome", { 
     await until(`${asked}.includes(Number(document.querySelector(".step-picture").dataset.address.split("/").pop()))`, "the picture asked for");
   });
 
+  it("lays a phone's pictures in one row three across, the rest past its edge, and leaves the page its width", async () => {
+    const seen = (n: number): unknown[] => [Q, ...Array.from({ length: n }, (_, i) => tool("browser.open", `Open page ${i}`, { frameId: i + 1 })), OPEN];
+    const row = (): Promise<{ tops: number; within: number; ratio: string[]; high: number; page: number; more: string | null }> =>
+      value(`(() => { const r = document.querySelector(".step-pictures"), all = [...r.children].map((p) => p.getBoundingClientRect()); return { tops: new Set(all.map((b) => b.top)).size, within: all.filter((b) => b.right <= r.getBoundingClientRect().right + 0.5).length, ratio: [...new Set(all.map((b) => (b.width / b.height).toFixed(1)))], high: Math.round(all[0].height), page: document.documentElement.scrollWidth, more: r.dataset.more ?? null }; })()`);
+    for (const width of [380, 320]) {
+      await open(seen(3), { width });
+      const three = await row();
+      expect(three, `three at ${width}`).toMatchObject({ tops: 1, within: 3, ratio: ["1.6"], page: width, more: null });
+      expect(three.high).toBeGreaterThanOrEqual(44);
+      await open(seen(7), { width });
+      expect(await row(), `seven at ${width}`).toMatchObject({ tops: 1, within: 3, ratio: ["1.6"], page: width, more: "end" });
+      await value(`(() => { const r = document.querySelector(".step-pictures"); r.scrollLeft = r.scrollWidth; return true; })()`);
+      await until(`document.querySelector(".step-pictures").dataset.more === "start"`, "the row at its end");
+    }
+    await open(seen(7));
+    expect((await row()).tops, "a desk's wrap").toBeGreaterThan(1);
+  });
+
   it.skipIf(!process.env["KOS_SNAPSHOT_DIR"])("keeps a picture of each state", async () => {
     const out = process.env["KOS_SNAPSHOT_DIR"]!;
     mkdirSync(out, { recursive: true });
@@ -246,6 +264,7 @@ describe.skipIf(!CHROME)("a turn's steps on the dashboard, in a real Chrome", { 
       ["failed", failed, {}],
       ["failed-open", failed, { opens: true }],
       ["pictures", [Q, READ, ...[1, 2, 3].map((n) => tool("browser.open", `Open page ${n}`, { frameId: n })), OPEN], {}],
+      ["pictures-seven", [Q, ...[1, 2, 3, 4, 5, 6, 7].map((n) => tool("browser.open", `Open page ${n}`, { frameId: n })), OPEN], {}],
       ["denied", denied, {}],
       ["denied-open", denied, { opens: true }],
       ["asking", [you("Run the rollback test")], { also: waits, asks: ASKS }],
@@ -258,9 +277,9 @@ describe.skipIf(!CHROME)("a turn's steps on the dashboard, in a real Chrome", { 
             await value(`([...document.querySelectorAll('.steps-chip')].at(-1).click(), true)`);
             await pass(600);
           }
-          if (name === "pictures") {
+          if (name.startsWith("pictures")) {
             // A wide page, a tall one and a square, drawn here: the KOS played here keeps no pictures.
-            await value(`([...document.querySelectorAll('.step-picture img')].forEach((img, i) => { const c = document.createElement("canvas"), g = c.getContext("2d"); [c.width, c.height] = [[640, 360], [390, 780], [500, 500]][i]; g.fillStyle = "#dfe7ff"; g.fillRect(0, 0, c.width, c.height); g.fillStyle = "#3558d6"; g.fillRect(0, 0, c.width, 60); for (let y = 100; y < c.height; y += 60) g.fillRect(30, y, c.width - 60, 14); img.src = c.toDataURL(); }), true)`);
+            await value(`([...document.querySelectorAll('.step-picture img')].forEach((img, i) => { const c = document.createElement("canvas"), g = c.getContext("2d"); [c.width, c.height] = [[640, 360], [390, 780], [500, 500]][i % 3]; g.fillStyle = "#dfe7ff"; g.fillRect(0, 0, c.width, c.height); g.fillStyle = "#3558d6"; g.fillRect(0, 0, c.width, 60); for (let y = 100; y < c.height; y += 60) g.fillRect(30, y, c.width - 60, 14); img.src = c.toDataURL(); }), true)`);
             await pass(400);
           }
           if (name === "failed-open") {

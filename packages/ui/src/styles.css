@@ -3040,6 +3040,12 @@ li:hover .chats-more,
 /* What the steps saw, and what they made, under the chip. */
 .step-pictures { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .step-pictures .step-picture { margin: 0; }
+/* On a phone, one row three across; with more, the fourth begins at the edge and the row scrolls. */
+@media (max-width: 640px) {
+  .step-pictures { flex-wrap: nowrap; margin: 3px -3px -3px; padding: 3px; overflow-x: auto; scrollbar-width: none; }
+  .step-pictures .step-picture { flex: 0 0 calc((100% - 12px) / 3); }
+  .step-pictures:has(> :nth-child(4)) .step-picture { flex-basis: calc((100% - 18px) / 3.3); }
+}
 .steps > .artifact-step { margin-top: 6px; }
 
 /* —— an artifact a turn wrote, in place of its step (ArtifactStep.tsx) ——
