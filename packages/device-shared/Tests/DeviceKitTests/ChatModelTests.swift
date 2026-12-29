@@ -444,6 +444,9 @@ struct ChatModelTests {
     #expect(model.headState.link == .silent)
     #expect(!model.usable)
     model.silent = false
+    model.notShown(chats: true)
+    #expect(model.headState.link == .connecting && model.whyOff == "Connecting")
+    model.starting = false
     #expect(model.headName == "New chat")
     model.show(conversation: "mac:owner", title: "Q3 deck review", lines: [])
     #expect(model.headName == "Q3 deck review")
@@ -457,10 +460,11 @@ struct ChatModelTests {
     #expect(model.headState.held)
     model.readOutside(true)
     model.silent = true
+    model.starting = true
     model.chats([])
     #expect(model.listed)
     model.reset()
-    #expect(!model.silent && !model.outside && !model.listed)
+    #expect(!model.silent && !model.starting && !model.outside && !model.listed)
   }
 
   @Test func readsARunningTurnsStoryIntoItsStepsAndWords() {

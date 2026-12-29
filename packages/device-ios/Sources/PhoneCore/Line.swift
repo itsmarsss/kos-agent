@@ -11,6 +11,8 @@ public protocol Line: ProvingLine {
   var onTheme: ((DashboardTheme) -> Void)? { get set }
   var onUpdate: ((UpdateNotice) -> Void)? { get set }
   var state: () -> DeviceState { get set }
+  /// The KOS on the line says it shows devices its chats.
+  var chats: Bool { get }
 
   func redialNow()
   /// One frame; `done` is told once it went, or could not go.

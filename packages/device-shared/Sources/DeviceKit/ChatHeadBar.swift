@@ -12,7 +12,7 @@ extension ChatModel {
   var headLink: ChatHead.Link {
     guard paired else { return .unpaired }
     switch link {
-    case .connected: return silent ? .silent : .on
+    case .connected: return silent ? .silent : starting ? .connecting : .on
     case .connecting, nil: return .connecting
     case .offline: return .away
     case .disconnected: return .off

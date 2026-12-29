@@ -16,16 +16,17 @@ interface Held {
  * else KOS's signed address once it has answered (undefined until then).
  * A signature is asked for again shortly before it lapses (unless `renew` is
  * off: a player or a framed PDF would start over), and once when the
- * element fails with it: `again()` says whether it asked.
+ * element fails with it: `again()` says whether it asked. None is asked for
+ * while there is no `url`, nor, with a token held, until `wanted`.
  */
-export function useSignedUrl(url: string, renew = true): { src: string | undefined; again: () => boolean } {
+export function useSignedUrl(url: string | undefined, renew = true, wanted = true): { src: string | undefined; again: () => boolean } {
   const held = dashboardToken() !== undefined;
   const [signed, setSigned] = useState<Held>();
   const [round, setRound] = useState(0);
   // Signed again for a failure since the last renewal: another failure is the file's, not the signature's.
   const retried = useRef(false);
   useEffect(() => {
-    if (!held) return;
+    if (!held || !wanted || url === undefined) return;
     let live = true;
     void signedUrl(url).then(
       (got) => live && setSigned({ of: url, url: got.url, expiresAt: got.expiresAt }),
@@ -35,7 +36,7 @@ export function useSignedUrl(url: string, renew = true): { src: string | undefin
     return () => {
       live = false;
     };
-  }, [url, held, round]);
+  }, [url, held, wanted, round]);
   useEffect(() => {
     retried.current = false;
   }, [url]);

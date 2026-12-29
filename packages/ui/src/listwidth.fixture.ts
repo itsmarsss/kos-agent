@@ -158,7 +158,7 @@ export const open = async (width: number, route: string, query = "", height = 90
   const n = String(Math.random());
   do await raw("Page.navigate", { url: `${page.base()}/?n=${n}${query}#${route}` });
   while (!(await value<boolean>(`location.search.includes(${JSON.stringify(n)})`)));
-  await until(`!!document.querySelector(".list-layout .page-bar") && !document.querySelector(".list-rows--loading, .usage-loading, .empty[aria-busy='true']")`, `${route} at ${width}`);
+  await until(`!!document.querySelector(".page-bar") && !document.querySelector(".list-rows--loading, .usage-loading, .empty[aria-busy='true']")`, `${route} at ${width}`);
   await still();
 };
 export const still = (): Promise<void> => pass(180);
@@ -172,7 +172,7 @@ export const boxes = (): Promise<{ bar: Box; filter: Box | null; list: Box; firs
   value(`(() => {
     const box = (e) => { if (!e) return null; const r = e.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; };
     const q = (s) => box(document.querySelector(s));
-    return { bar: q(".list-layout .page-bar"), filter: q(".list-layout > .list-filter-bar, .list-layout > .inbox-filters"), list: q(".list-col"), first: q(".list-col .list-rows, .list-col .project-card, .list-col .usage-figures"), pane: q(".list-pane--beside"), room: q(".ops"), scroll: document.documentElement.scrollWidth - innerWidth };
+    return { bar: q(".list-layout .page-bar"), filter: q(".list-under > .list-filter-bar, .list-under > .inbox-filters"), list: q(".list-col"), first: q(".list-col .list-rows, .list-col .project-card, .list-col .usage-figures"), pane: q(".list-pane--beside"), room: q(".ops"), scroll: document.documentElement.scrollWidth - innerWidth };
   })()`);
 
 export const near = (a: number, b: number, what: string): void => expect(Math.abs(a - b), `${what}: ${a} for ${b}`).toBeLessThanOrEqual(0.6);

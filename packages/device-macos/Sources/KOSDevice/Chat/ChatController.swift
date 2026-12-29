@@ -42,6 +42,8 @@ final class ChatController {
   var send: ((String, Data) -> Void)?
   /// The KOS the window talks to: its id, what to call it when there are several, and where its line stands.
   var target: () -> (id: String, name: String?, link: LinkState)? = { nil }
+  /// Whether the KOS on that line says it shows devices its chats.
+  var shows: (_ origin: String) -> Bool = { _ in false }
   var faceOf: (String) -> FaceLook = { _ in .kos }
   var isHidden: (String?) -> Bool = { _ in false }
   /// The fields KOS typed a secret into this session: the selection is never read from them.
@@ -215,13 +217,13 @@ final class ChatController {
     }
   }
 
-  /// A KOS that is on and never shows the chat is one from before this window: said, rather than an empty window.
+  /// A KOS that is on and never shows the chat is one from before this window, or one still starting: said, rather than an empty window.
   private func waitForShow() {
     showing?.invalidate()
     showing = Timer.scheduledTimer(withTimeInterval: Self.showWithin, repeats: false) { [weak self] _ in
       MainActor.assumeIsolated {
         guard let self, self.model.online else { return }
-        self.model.silent = true
+        self.model.notShown(chats: self.talkingTo.map(self.shows) ?? false)
       }
     }
   }

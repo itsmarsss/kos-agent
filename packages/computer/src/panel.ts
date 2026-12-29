@@ -972,6 +972,14 @@ export class DevicePanel implements ChannelAdapter {
     await this.tell(device, "chat.status", this.statusOf(chat.id, {}));
   }
 
+  /** KOS is up. A device that asked for its chat while it was still starting was told nothing: each that is on is shown it now. */
+  kosUp(): void {
+    for (const device of this.online()) {
+      this.pin(device);
+      void this.opened(device);
+    }
+  }
+
   /** The turn running in the chat shown, to a device just shown it: whose words it is on, all it has said and done, and the newest pictures. */
   private async soFar(device: string): Promise<void> {
     const chat = this.on(device);

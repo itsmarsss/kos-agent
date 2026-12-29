@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactElement, type ReactNode } from "react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactElement, type ReactNode } from "react";
 
 import { BulkBar, DownloadIcon, EmptyState, FilterBar, IconButton, ListLayout, MoreIcon, toast, useChoice, useListKeys, useOverlayScroll, usePaneMode, type ChipOption, type OverflowItem } from "@kos/kit";
 
@@ -199,7 +199,12 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
   /** The row the focus is on while nothing is pointed at: where the keys go on from. */
   const [focused, setFocused] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
-  const [editing, setEditing] = useState<string | null>(null);
+  const [editing, setEditingAt] = useState<string | null>(null);
+  const newName = useRef<string | null>(null);
+  const setEditing = (at: string | null): void => {
+    newName.current = null;
+    setEditingAt(at);
+  };
   const [looking, setLooking] = useState(false);
   /** The file open in the file view, in the folder's place. */
   const [opened, setOpened] = useState<string | null>(null);
@@ -564,6 +569,13 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
   const besideRoom = !narrow && !opened && place.kind !== "trash" && (view === "columns" && listed ? true : page && paneMode === "beside" && previewOn);
   const beside = besideRoom && pointed && !(view === "columns" && listed && pointed.kind === "dir") ? pointed : undefined;
   const infoEntry: Pick<DirEntry, "path" | "name" | "kind"> | undefined = info === null ? undefined : (byPath.get(info) ?? { path: info, name: info === root ? rootName : nameOf(info), kind: "dir" });
+  // As on every list page, a window crossing the pane's width takes the pane with it: the preview is Info over the list, and Info of the row pointed at its preview. While a name is typed in the list the preview only goes: Info would take the focus from it.
+  const [paneWas, setPaneWas] = useState({ mode: paneMode, shown: beside?.path });
+  if (paneWas.mode !== paneMode || paneWas.shown !== beside?.path) {
+    setPaneWas({ mode: paneMode, shown: beside?.path });
+    if (paneWas.mode === "beside" && paneMode === "sheet" && paneWas.shown && view !== "columns" && info === null && !editing) setInfo(paneWas.shown);
+    if (beside && info === beside.path) setInfo(null);
+  }
   const closeInfo = (): void => {
     const was = info;
     setInfo(null);
@@ -788,6 +800,7 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
       }
     },
     choose,
+    newName,
     renamed: (entry, name, byKey) => {
       setEditing(null);
       // Ended by a press elsewhere, the focus is where the press put it (the search, say): what is typed next is not the list's.
@@ -1220,7 +1233,7 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
   );
 
   const pane = (entry: Pick<DirEntry, "path" | "name" | "kind">, mode: "beside" | "sheet" | "page", onClose: () => void): ReactElement => (
-    <FilePane key={mode} entry={entry} where={whereWords(parentOf(entry.path))} mode={mode} onClose={onClose} backLabel={title} paused={paused} {...paneActs(entry, mode === "page")} />
+    <FilePane entry={entry} where={whereWords(parentOf(entry.path))} mode={mode} onClose={onClose} backLabel={title} paused={paused} {...paneActs(entry, mode === "page")} />
   );
 
   /** While a file is open: the way to it, each folder a step back to, and the file. */
@@ -1275,8 +1288,9 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
     />
   );
 
+  // Keyed, so what is typed in one stays as the window crosses a phone's width.
   const overlays = (
-    <>
+    <Fragment key="overlays">
       <input
         ref={picker}
         type="file"
@@ -1329,7 +1343,7 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
         {...(focus && focusLine !== undefined ? { line: { path: focus, line: focusLine } } : {})}
         actions={lookPath ? fileActions(lookPath, true) : undefined}
       />
-    </>
+    </Fragment>
   );
   const shell = {
     ref: frame,
@@ -1364,9 +1378,9 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
           {viewBox}
         </div>
         {/* Put away, the preview is off until its toggle brings it back; the columns' last column goes with its file. */}
-        {beside && pane(beside, "beside", view === "columns" && listed ? clearChoice : () => setPreviewOn(false))}
+        {beside ? pane(beside, "beside", view === "columns" && listed ? clearChoice : () => setPreviewOn(false)) : infoEntry && pane(infoEntry, "sheet", closeInfo)}
+        {beside && infoEntry && pane(infoEntry, "sheet", closeInfo)}
       </div>
-      {infoEntry && pane(infoEntry, "sheet", closeInfo)}
       {overlays}
     </div>
   );

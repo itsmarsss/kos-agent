@@ -26,6 +26,7 @@ public enum ChatCalls {
     case .show:
       let p = try call.params(ChatShow.self)
       model.silent = false
+      model.starting = false
       let kept = p.messages.compactMap { m in line(m).map { (line: $0, at: m.said, mid: m.mid, named: m.line.map { ChatRewind.Line(number: $0, at: m.at, seen: m.mid) }) } }
       model.show(
         conversation: p.chat ?? p.conversation, title: p.title, lines: kept.map(\.line), times: kept.map(\.at), mids: kept.map(\.mid), named: kept.map(\.named),

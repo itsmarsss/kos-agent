@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactElement } from "react";
 
 import { api } from "./api.js";
 import { FileIcon, previewable } from "./FileIcon.js";
+import { useNear } from "./near.js";
 
 /** An SVG, by name: drawn as a picture, its markup a Raw away. */
 export function isSvgPath(path: string): boolean {
@@ -48,20 +49,7 @@ export function Thumb({ path, name, edge = 256, iconSize = 30, version }: { path
   const [url, setUrl] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const box = useRef<HTMLDivElement>(null);
-  const [near, setNear] = useState(false);
-
-  useEffect(() => {
-    const el = box.current;
-    if (!el || near) return;
-    const observer = new IntersectionObserver(
-      (records) => {
-        if (records.some((r) => r.isIntersecting)) setNear(true);
-      },
-      { rootMargin: "300px" },
-    );
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [near]);
+  const near = useNear(box, "300px");
 
   useEffect(() => {
     if (!near || !hasThumb(name) || UNDRAWN.has(path)) return;

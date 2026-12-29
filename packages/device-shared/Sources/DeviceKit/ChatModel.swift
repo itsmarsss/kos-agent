@@ -638,6 +638,12 @@ public final class ChatModel: ObservableObject {
   @Published public var silent = false {
     didSet { if silent, knowsIds == nil { noIds() } }
   }
+  /// The KOS is on, says it shows its chats here, and has not shown this one yet: it is still starting.
+  @Published public var starting = false
+  /// The chat did not come in its time, from a KOS that says it shows its `chats` here or does not.
+  public func notShown(chats: Bool) {
+    if chats { starting = true } else { silent = true }
+  }
   /// Which KOS this is, when the Mac is paired with more than one.
   @Published public var kosName: String?
   /// Every KOS this Mac is paired with, to choose which one the window talks to; one is no choice.
@@ -1806,6 +1812,7 @@ public final class ChatModel: ObservableObject {
     rewinds = false
     Thumbnails.shared.clear()
     silent = false
+    starting = false
     conversation = nil
     upcoming = nil
     unshown = false

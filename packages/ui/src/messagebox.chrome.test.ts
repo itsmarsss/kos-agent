@@ -1,3 +1,5 @@
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { CHROME, leap, pause } from "./chromepage.js";
@@ -130,6 +132,29 @@ describe.skipIf(!CHROME)("the message box in the dashboard's page, in a real Chr
       }
     }
   }, 90_000);
+
+  it("says a draft holds a card over what to do about it, on the box's own inset: whole words, a finger's 44 px", async () => {
+    for (const theme of ["dark", "light"])
+      for (const width of [320, 375, 1280]) {
+        await open(width, { also: `&theme=${theme}`, height: 600 });
+        await value(`(${FIELD}.focus(), true)`);
+        await raw("Input.insertText", { text: "buy it with 4242 4242 4242 4242" });
+        await until(`document.querySelectorAll(".secret-offer button").length === 2`);
+        await pass(500);
+        const out = process.env["KOS_SNAPSHOT_DIR"];
+        if (out) writeFileSync(join(out, `card-strip-${width}-${theme}.png`), Buffer.from(((await raw("Page.captureScreenshot", { format: "png" })) as { data: string }).data, "base64"));
+        const at = await value<{ lines: number; under: boolean; left: number; right: number; mid: number; past: number; taps: number[] }>(`(() => {
+          const box = document.querySelector(".secret-offer").getBoundingClientRect(), text = document.querySelector(".secret-offer-text"), field = document.querySelector(".composer-field").getBoundingClientRect(), r = document.createRange();
+          r.selectNodeContents(text);
+          const [save, x] = [...document.querySelectorAll(".secret-offer button")].map((b) => b.getBoundingClientRect());
+          const tap = (b) => { const cx = b.left + b.width / 2; let n = 0; for (let y = b.top - 30; y < b.bottom + 30; y++) if (document.elementFromPoint(cx, y)?.closest("button")?.getBoundingClientRect().left === b.left) n++; return n; };
+          return { lines: new Set([...r.getClientRects()].map((q) => Math.round(q.top))).size, under: save.top >= text.getBoundingClientRect().bottom, left: Math.abs(box.left - field.left), right: Math.abs(box.right - field.right), mid: Math.abs(save.top + save.height / 2 - x.top - x.height / 2), past: document.documentElement.scrollWidth - innerWidth, taps: [tap(save), tap(x)] };
+        })()`);
+        expect(at, `at ${width}`).toMatchObject({ lines: 1, under: width < 640, past: 0 });
+        for (const off of [at.left, at.right, at.mid]) expect(off, `at ${width}: ${JSON.stringify(at)}`).toBeLessThanOrEqual(0.5);
+        if (width < 640) for (const tap of at.taps) expect(tap, `a press at ${width}`).toBeGreaterThanOrEqual(43);
+      }
+  }, 60_000);
 
   it("shuts the / and @ lists on Escape, and they stay shut until more is typed", async () => {
     await open(1280);

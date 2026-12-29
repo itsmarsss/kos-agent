@@ -35,7 +35,7 @@ export function fromBase64(text: string): Uint8Array<ArrayBuffer> {
 
 export type KosFrame =
   | { t: "challenge"; protocol: number; nonce: string }
-  | { t: "welcome"; name: string; signature: string }
+  | { t: "welcome"; name: string; signature: string; chat?: true }
   | { t: "call"; id: number; method: string; params: Record<string, unknown> }
   | { t: "face"; face: FaceDrawing }
   | { t: "theme"; theme: DashboardTheme }
@@ -59,7 +59,7 @@ export function readFrame(text: string): KosFrame | undefined {
     case "challenge":
       return typeof raw["protocol"] === "number" && typeof raw["nonce"] === "string" ? { t: "challenge", protocol: raw["protocol"], nonce: raw["nonce"] } : undefined;
     case "welcome":
-      return typeof raw["name"] === "string" && typeof raw["signature"] === "string" ? { t: "welcome", name: raw["name"], signature: raw["signature"] } : undefined;
+      return typeof raw["name"] === "string" && typeof raw["signature"] === "string" ? { t: "welcome", name: raw["name"], signature: raw["signature"], ...(raw["chat"] === true ? { chat: true } : {}) } : undefined;
     case "call":
       return typeof raw["id"] === "number" && typeof raw["method"] === "string"
         ? { t: "call", id: raw["id"], method: raw["method"], params: isRecord(raw["params"]) ? raw["params"] : {} }

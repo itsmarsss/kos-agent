@@ -376,7 +376,7 @@ struct BoardTests {
     try await kos.answer("/api/crons", #"[{"id":3,"name":"Nightly backup","schedule":"0 3 * * *","type":"actions","enabled":false}]"#)
     try await kos.answer("/api/runs", "[]")
     await pause.value
-    #expect(runs.crons.value?.first?.enabled == false && rig.phone.board.toasts.shown?.words == "Nightly backup is paused")
+    #expect(runs.crons.value?.first?.enabled == false && rig.phone.board.toasts.shown?.words == "Paused Nightly backup")
     #expect(rig.haptics.felt == ["tap", "done", "tap", "done"])
   }
 

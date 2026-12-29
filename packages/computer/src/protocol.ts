@@ -140,6 +140,8 @@ export interface Welcome {
   t: "welcome";
   name: string;
   signature: string;
+  /** This KOS shows devices its chats: one that has not shown a device its chat yet is only slow to, as while it starts. */
+  chat: true;
   /** To a Mac that proved it is here: KOS's proof that it is the KOS on this computer (keys.ts, hostHereProof). */
   here?: string;
 }

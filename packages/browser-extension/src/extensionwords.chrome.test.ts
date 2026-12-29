@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { READY, base, call, clockIn, devtools, events, lines, openWithClock, popup, startExtension, stopExtension, until } from "../test/extensionrig.js";
+import { READY, base, call, clockIn, devtools, events, lines, openWithClock, popup, startExtension, stopExtension, until, welcoming } from "../test/extensionrig.js";
 import { MIC, chatting, extensionPage, restartWorker, shooting, slowed, toFront } from "../test/panelrig.js";
 import { TAKE_MS } from "./went.js";
 
@@ -468,6 +468,58 @@ describe.skipIf(!READY)("where the owner's words are", () => {
     await second.forward(4_000);
     // Looked for a moment only: the look itself goes by the same clock.
     await reads(second.page, "document.body.innerText", "This KOS cannot talk here yet", 30);
+  }, 40_000);
+
+  it("is Connecting, not a KOS that cannot talk, while one that says it shows its chats has not shown this one", async () => {
+    welcoming.chat = true;
+    const old = lines.get("dev_test");
+    old?.close();
+    await until(() => lines.get("dev_test") !== old);
+    const { page, forward } = await openWithClock(String(await devtools.evaluate(popup, "chrome.runtime.getURL('panel.html')")));
+    await until(() => events.some((e) => e.name === "chat.open"));
+    await until(() => false, 300);
+    const head = "document.querySelector('.chat-head').innerText";
+    const reads = async (wanted: boolean): Promise<void> => {
+      for (let i = 0; i < 30 && String(await devtools.evaluate(page, head)).includes("Connecting") !== wanted; i++) await until(() => false, 50);
+      expect(String(await devtools.evaluate(page, head)).includes("Connecting")).toBe(wanted);
+    };
+    await reads(false);
+    await forward(7_500);
+    await reads(true);
+    await shooting(page)("starting");
+    expect(await devtools.evaluate(page, "document.body.innerText")).not.toContain("cannot talk here yet");
+    expect(await call("chat.show", { conversation: "chrome:owner", title: "Chrome", messages: [] })).toMatchObject({ ok: true });
+    await reads(false);
+  }, 40_000);
+
+  it("asks a KOS that never shows the chat what became of words sent to it, and gives back in their time those it says nothing of", async () => {
+    welcoming.chat = true;
+    const old = lines.get("dev_test");
+    old?.close();
+    await until(() => lines.get("dev_test") !== old);
+    const { page, forward } = await openWithClock(String(await devtools.evaluate(popup, "chrome.runtime.getURL('panel.html')")));
+    await until(() => events.some((e) => e.name === "chat.open"));
+    const ids: string[] = [];
+    for (const text of ["it has these", "it says nothing of these"]) {
+      await devtools.evaluate(page, "document.querySelector('textarea').focus()");
+      await devtools.send("Input.insertText", { text }, page);
+      await devtools.evaluate(page, "void document.querySelector('textarea').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))");
+      await until(() => events.some((e) => e.name === "chat.send" && e.data["text"] === text));
+      ids.push(String(events.find((e) => e.name === "chat.send" && e.data["text"] === text)!.data["mid"]));
+    }
+    const box = (): Promise<unknown> => devtools.evaluate(page, "document.querySelector('textarea').value");
+    await forward(6_500);
+    await until(() => events.some((e) => e.name === "chat.standing"));
+    expect(events.find((e) => e.name === "chat.standing")!.data["mids"]).toEqual(ids);
+    expect(await call("chat.standing", { asked: [ids[0]], standings: { [ids[0]!]: { standing: "waiting" } } })).toMatchObject({ ok: true });
+    await until(() => false, 200);
+    expect(await box()).toBe("");
+    await forward(7_000);
+    for (let i = 0; i < 60 && (await box()) === ""; i++) await until(() => false, 50);
+    expect(await box()).toBe("it says nothing of these");
+    await forward(20_000);
+    await until(() => false, 200);
+    expect(await box()).toBe("it says nothing of these");
   }, 40_000);
 
   it("gives words back to the panel that sent them after the worker was started anew, whichever panel it finds first", async () => {
