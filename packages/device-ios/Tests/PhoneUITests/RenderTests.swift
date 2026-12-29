@@ -281,7 +281,8 @@ struct RenderTests {
       return told
     }
     let short = fit("weighed", 700)
-    #expect(short > 200 && short < 422 && abs(short - fit("weighed", 340)) <= 1)
+    #expect(short > 200 && short < 422 && AskSheet.height(short, told: fit("weighed", 340)) == short)
+    #expect([387, 386, 387, 400, 399, 0].reduce(into: [CGFloat(386)]) { $0.append(AskSheet.height($0.last!, told: $1)) } == [386, 386, 386, 386, 400, 400, 0])
     #expect(fit("blocks", 422) > 422)
     #expect(AskSheet.detents(fit: short, screen: 844) == [.height(short), .large])
     for fit: CGFloat in [0, 422, 900] { #expect(AskSheet.detents(fit: fit, screen: 844) == [.medium, .large]) }

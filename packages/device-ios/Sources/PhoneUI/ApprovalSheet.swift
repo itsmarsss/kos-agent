@@ -130,12 +130,14 @@ struct AskSheet: ViewModifier {
     content
       .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
       .background(Theme.panel)
-      // Past a rounding's difference only, which would move the sheet to and fro.
-      .onPreferenceChange(FitHeight.self) { if abs($0 - fit) > 1 { fit = $0 } }
+      .onPreferenceChange(FitHeight.self) { fit = Self.height(fit, told: $0) }
       .presentationBackground(Theme.panel)
       .presentationDetents(Self.detents(fit: fit, screen: Self.screen))
       .presentationDragIndicator(.visible)
   }
+
+  /// A new height past a rounding's difference only: that much would move the sheet to and fro.
+  static func height(_ now: CGFloat, told: CGFloat) -> CGFloat { abs(told - now) > 1 ? told : now }
 
   static func detents(fit: CGFloat, screen: CGFloat) -> Set<PresentationDetent> {
     fit > 0 && fit < screen / 2 ? [.height(fit), .large] : [.medium, .large]
