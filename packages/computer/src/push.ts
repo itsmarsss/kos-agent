@@ -128,14 +128,17 @@ export function askPush(req: ApprovalRequest, scrub: (text: string) => string): 
   const expires = req.expiresAt !== undefined ? Math.ceil(req.expiresAt / 1000) : 0;
   // The host's own words, kept whole under a line cut to leave them room.
   const warning = typeof card.detached === "string" ? clip(card.detached, BODY_MAX / 2) : undefined;
-  const body = warning ? `${clip(scrub(line), BODY_MAX - warning.length - 1)}\n${warning}` : clip(scrub(line), BODY_MAX);
+  // What its line leaves out is said, and such an ask is opened before a yes.
+  const more = card.blocks !== undefined || card.steps !== undefined || line.replace(/\s+/g, " ").trim().length > BODY_MAX;
+  const under = [...(more ? ["There is more to read in KOS."] : []), ...(warning ? [warning] : [])].join("\n");
+  const body = under ? `${clip(scrub(line), BODY_MAX - under.length - 1)}\n${under}` : clip(scrub(line), BODY_MAX);
   return {
     headers: { "apns-push-type": "alert", "apns-priority": "10", "apns-collapse-id": collapseId(req.id), "apns-expiration": String(expires) },
     payload: {
       aps: {
         alert: { title: clip(scrub(`${asker} asks`), TITLE_MAX), body },
         sound: "default",
-        category: card.tooLong === true || card.openFirst === true || warning ? ASK_OPEN_CATEGORY : ASK_CATEGORY,
+        category: card.tooLong === true || card.openFirst === true || warning || more ? ASK_OPEN_CATEGORY : ASK_CATEGORY,
         "thread-id": "kos.asks",
       },
       kos: { ask: req.id },

@@ -65,7 +65,7 @@ describe("a step's lines", () => {
         ],
       }),
     );
-    expect(steps).toEqual(["Click “Buy”", "Click a button", "Drag something on the page to something on the page", "Choose Blue in something on the page", "Tick something on the page", "Point at something on the page", "Scroll to something on the page"]);
+    expect(steps).toEqual(['Click something on the page (labelled “Buy” in the call): {"click":{"target":"@e5","label":"Buy"}}', 'Click a button: {"click":{"target":"@e6","role":"button"}}', "Drag something on the page to something on the page", "Choose “Blue” in something on the page", "Tick something on the page", "Point at something on the page", "Scroll to something on the page"]);
     const screen = text(
       actionSteps("computer.act", {
         actions: [

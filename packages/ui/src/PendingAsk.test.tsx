@@ -36,7 +36,7 @@ const ask: PendingAction = { id: 7, tool: "computer.act", args, reason: null, su
 function cardShown(): HTMLElement {
   // Titled by what it acts on; the model's account is KOS's words, apart; the steps lead.
   const said = screen.getByText(/Note: just closing the popup/);
-  expect(said.classList.contains("kos-ask-said")).toBe(true);
+  expect(said.closest(".kos-ask-said")).not.toBeNull();
   const card = said.closest<HTMLElement>(".kos-ask")!;
   expect(card.querySelector(".kos-ask-title")?.textContent).toBe("Use your Mac");
   const steps = card.querySelector(".kos-ask-steps")!;

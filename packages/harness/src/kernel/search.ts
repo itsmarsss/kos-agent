@@ -335,7 +335,7 @@ export function runSource(deps: RunSourceDeps): SearchSource {
         hits.push({
           kind: "run",
           id: `call:${call.id}`,
-          title: toolWords(call.tool),
+          title: toolWords(call.tool, call.args),
           hint: call.isError ? "Step, failed" : "Step",
           snippet: inArgs ? snippetOf(args, inArgs.marks) : snippetOf(summary, matchText(summary, query)?.marks ?? []),
           score: scoreOf((said ?? inArgs)!.quality, "body", call.createdAt),

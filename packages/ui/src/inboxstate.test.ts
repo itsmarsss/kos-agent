@@ -37,7 +37,7 @@ describe("what waits", () => {
   });
 
   it("takes unseen and bidi characters out of an ask's name, and never leaves them raw in the model's purpose", () => {
-    const [w] = waitingOf(inbox({ approvals: [ask({ label: "Delete a/b\u200b\u202etxt.exe", args: JSON.stringify({ intent: "tidy\u2066 up\ufeff" }) })] }));
+    const [w] = waitingOf(inbox({ approvals: [ask({ label: "Delete a/b\u200b\u202etxt.exe", tool: "browser.act", args: JSON.stringify({ intent: "tidy\u2066 up\ufeff" }) })] }));
     expect(waitTitle(w!)).toBe("Delete a/btxt.exe");
     // The purpose never carries them raw: shown as marks where they were, or taken out.
     expect(waitSaid(w!)).not.toMatch(/[\u2066\ufeff\u200b\u202e]/);

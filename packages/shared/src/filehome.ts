@@ -108,6 +108,25 @@ export function placePath(home: FileHome, requested: string, root?: string): Pla
   return { path, explicit: explicit || (fromRoot && home.folder !== ""), outside: outsideHome(home, path) };
 }
 
+/**
+ * Where a path written by a turn with this home really lands, its ".." steps
+ * taken: "../shop" from projects/garden is projects/shop, outside it. One
+ * that steps out of the workspace is left as written, for the jail to refuse.
+ */
+export function landing(home: FileHome, requested: string, root?: string): PlacedPath {
+  const placed = placePath(home, requested, root);
+  if (placed.path.startsWith("/")) return placed;
+  const path: string[] = [];
+  for (const step of placed.path.split("/")) {
+    if (step === "..") {
+      if (!path.length) return { ...placed, outside: true };
+      path.pop();
+    } else if (step !== "" && step !== ".") path.push(step);
+  }
+  const at = path.join("/");
+  return { ...placed, path: at, outside: outsideHome(home, at) };
+}
+
 /** What a path's first folders name, in words: "the resume project", "the blob noter", "skills/", "the workspace root". */
 export function placeWords(path: string): string {
   const [top, next] = path.split("/");
