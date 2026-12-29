@@ -5,7 +5,7 @@ import { clockOf, dayWords, foldWords, isFold, reminderWords, titleWords, wallOf
 
 import { api, type CalendarItemDetail, type LocalEvent } from "../api.js";
 import { scheduleWords } from "../schedule.js";
-import { itemWork, kindWords, PROVIDER_CALENDAR, sourceWords, whenWords, type Work, type WorkKind } from "./items.js";
+import { itemWork, kindWords, PROVIDER_CALENDAR, runError, sourceWords, whenWords, type Work, type WorkKind } from "./items.js";
 import { repeatSummary } from "./repeat.js";
 
 /**
@@ -71,8 +71,8 @@ export function useItemMore(item: CalendarItem | null): ItemMore {
 }
 
 /** A run's outcome in a word, or that it is still to come. */
-export function outcomeWords(state: CalendarItem["state"]): string {
-  return !state || state === "scheduled" ? "To come" : STATE_WORDS[stateOfRun(state)].word;
+export function outcomeWords({ state, error }: Pick<CalendarItem, "state" | "error">): string {
+  return !state || state === "scheduled" ? "To come" : STATE_WORDS[stateOfRun(state, error)].word;
 }
 
 const at = (iso: string, zone: string, now: number): string => {
@@ -116,7 +116,7 @@ export function itemFacts(item: CalendarItem, zone: string, more: ItemMore, now:
         add("Runs", foldWords(item));
         add("Next", item.nextRun ? at(item.nextRun, zone, now) : undefined);
       } else {
-        add("Outcome", outcomeWords(item.state), item.state === "error" || item.state === "interrupted" ? "danger" : undefined);
+        add("Outcome", outcomeWords(item), item.state === "error" || item.state === "interrupted" ? "danger" : undefined);
         const took = detail?.run?.durationMs ?? (item.end ? Date.parse(item.end) - Date.parse(item.start) : null);
         add("Took", took && took > 0 ? formatDuration(took) : undefined);
       }
@@ -177,11 +177,11 @@ export function fixedWords(item: CalendarItem): string | undefined {
 /** A schedule's last runs as small marks, newest last, each its outcome's colour and words. */
 export function RecentRuns({ recent, zone }: { recent: NonNullable<CalendarItemDetail["schedule"]>["recent"]; zone: string }): ReactElement | null {
   if (!recent.length) return null;
-  const words = recent.map((r) => `${dayWords(wallOf(Date.parse(r.start), zone).day)} ${clockOf(Date.parse(r.start), zone)}: ${outcomeWords(r.state)}`);
+  const words = recent.map((r) => `${dayWords(wallOf(Date.parse(r.start), zone).day)} ${clockOf(Date.parse(r.start), zone)}: ${outcomeWords(r)}`);
   return (
     <span className="cal-recent" role="img" aria-label={`Last ${recent.length} runs: ${[...words].reverse().join("; ")}`}>
       {[...recent].reverse().map((r, i) => (
-        <span key={r.runId} className={`cal-recent-mark cal-recent-mark--${stateOfRun(r.state)}`} title={[...words].reverse()[i]} />
+        <span key={r.runId} className={`cal-recent-mark cal-recent-mark--${stateOfRun(r.state, r.error)}`} title={[...words].reverse()[i]} />
       ))}
     </span>
   );
@@ -205,7 +205,7 @@ export function ItemCard({ item, zone }: { item: CalendarItem; zone: string }): 
   const more = useItemMore(item);
   const facts = itemFacts(item, zone, more, Date.now()).slice(0, 6);
   const fixed = fixedWords(item);
-  const error = more.detail?.run?.error ?? item.error;
+  const error = runError(item, more.detail?.run);
   const trust = trustWords(item);
   return (
     <span className="cal-card">

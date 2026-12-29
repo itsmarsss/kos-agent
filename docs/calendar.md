@@ -88,9 +88,9 @@ Every source gives items of one shape (`CalendarItem`, `calendar/types.ts`).
 | `cancelled` | true | google, microsoft | a cancelled occurrence |
 | `jobId` | number | cron | the schedule (`@schedule:<id>` on the dashboard) |
 | `runId` | number | cron, past | the run in the runs log |
-| `state` | `"scheduled" \| "running" \| "ok" \| "partial" \| "error" \| "skipped" \| "interrupted"` | cron | `scheduled` for one still to come |
+| `state` | `"scheduled" \| "running" \| "ok" \| "partial" \| "error" \| "skipped" \| "interrupted"` | cron | `scheduled` for one still to come; `skipped` with the error `nothing new` for one its check found nothing for |
 | `error` | string | cron, when the run failed | its first line, masked, at most 200 characters |
-| `tally` | `{ total, states, more? }` | cron, a busy day | one schedule's runs on one day, counted: `states` by outcome (`{ "ok": 9, "error": 1, "scheduled": 14 }`); `more` when there were more than KOS counted |
+| `tally` | `{ total, states, nothingNew?, more? }` | cron, a busy day | one schedule's runs on one day, counted: `states` by outcome (`{ "ok": 9, "error": 1, "scheduled": 14 }`); `nothingNew`, how many of the skipped had nothing new; `more` when there were more than KOS counted |
 | `nextRun` | instant | cron, a busy day | the first of that day's runs still to come |
 | `list`, `taskId`, `done` | string, number, boolean | task | the list's slug, the task's id, whether it is done |
 | `blob` | string | cron, local, when it is one's | the blob whose work it is: a schedule's role (`agent`), or the blob's own thread (`agent:<name>`) that last wrote a KOS event. Surfaces draw it as the blob's mention, its face and name, linking to the blob; a schedule titled `blob.<name>` is drawn as the mention alone |

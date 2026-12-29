@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { NOTHING_NEW } from "@kos/shared";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { Workspace } from "../store/workspace.js";
@@ -62,10 +63,16 @@ describe("RunsLog", () => {
     run("6", 10 * Q, "ok");
     run("1", 10 * Q, "ok");
     expect(runs.tally("cron", 0, 20 * Q, ["1"]).sort((a, b) => a.at - b.at || String(a.ref).localeCompare(String(b.ref)))).toEqual([
-      { ref: "5", status: "ok", at: 10 * Q, n: 2 },
-      { ref: "6", status: "ok", at: 10 * Q, n: 1 },
-      { ref: "5", status: "error", at: 11 * Q, n: 1 },
+      { ref: "5", status: "ok", at: 10 * Q, n: 2, nothingNew: 0 },
+      { ref: "6", status: "ok", at: 10 * Q, n: 1, nothingNew: 0 },
+      { ref: "5", status: "error", at: 11 * Q, n: 1, nothingNew: 0 },
     ]);
+    // A check's "nothing new" is counted within the skipped.
+    for (const error of [NOTHING_NEW, NOTHING_NEW, "the model was busy"]) {
+      clock = 12 * Q;
+      runs.finish(runs.start("cron", "7"), "skipped", error);
+    }
+    expect(runs.tally("cron", 12 * Q, 13 * Q)).toEqual([{ ref: "7", status: "skipped", at: 12 * Q, n: 3, nothingNew: 2 }]);
     expect(runs.withStatus("cron", 0, 20 * Q, ["error"], 10).map((r) => r.id)).toEqual([bad]);
     expect(runs.inWindows("cron", [{ ref: "6", from: 0, to: 20 * Q }, { ref: "5", from: 11 * Q, to: 12 * Q }], 10).map((r) => r.ref)).toEqual(["5", "6"]);
     expect(runs.inWindows("cron", [], 10)).toEqual([]);

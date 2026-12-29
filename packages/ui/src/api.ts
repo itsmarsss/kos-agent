@@ -387,7 +387,7 @@ export interface CalendarItemDetail {
     /** The whole prompt, masked; null for an actions job. */
     instructions: string | null;
     nextRun: string | null;
-    recent: { runId: number; state: CalendarRunState; start: string; durationMs: number | null }[];
+    recent: { runId: number; state: CalendarRunState; start: string; durationMs: number | null; error?: string }[];
   };
   run?: { runId: number; state: CalendarRunState; start: string; end: string | null; durationMs: number | null; error?: string };
   task?: { list: string; listName: string; due: string; done: boolean; createdAt: string | null };
