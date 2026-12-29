@@ -58,7 +58,8 @@ cut, its size and how many characters were left out; KOS's own words, small, as 
 why it asks, the tool, the number and when it lapses, a relative time
 Discord itself keeps counting down. Anything the card cuts goes with it
 whole, as `call.json` (and `steps.txt` for steps that do not fit), the keys
-the card hides hidden there too. The
+the card hides hidden there too. An ask past 100,000 characters takes no yes
+on Discord or by text: it is given on the dashboard, once Details is open. The
 buttons are Approve, Deny, and the remembered yes, "Always allow on
 <site>", only where the ask names a rule to keep and Auto or a secret does
 not rule it out. Decided, the card becomes one small line with how it
