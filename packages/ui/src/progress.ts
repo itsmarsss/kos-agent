@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import type { CallOutcome } from "@kos/shared";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import type { CallOutcome, ChatTokens, TokenUse } from "@kos/shared";
 
 import type { MessageOrigin } from "./api.js";
 import { socket } from "./socket.js";
@@ -48,6 +48,7 @@ export type ProgressEvent =
   | { kind: "heard"; conversationId: string; said: string; pendingId?: number; mid?: string; from?: string }
   | { kind: "renamed"; conversationId: string; title: string }
   | { kind: "archived"; conversationId: string }
+  | { kind: "tokens"; conversationId: string; tokens: ChatTokens }
   | { kind: "turn-end"; conversationId: string };
 
 /** One conversation a turn is waiting on, when it asked several at once. */
@@ -138,6 +139,8 @@ export interface Live {
    * working; it stays up while the combined reply streams in under it.
    */
   congregation?: { members: CongregationMember[] };
+  /** What it has used so far, once its first model message says. */
+  tokens?: TokenUse;
 }
 
 export type ProgressMap = Record<string, Live | undefined>;
@@ -264,6 +267,8 @@ export function browsingNow(map: ProgressMap): { id: string; doing?: string } | 
  */
 class ProgressStore {
   private map: ProgressMap = {};
+  /** What each chat has used, as last told; and how often the line has come back, since when what was told may be old. */
+  private used: ChatsUsed = { by: {}, since: 0 };
   private readonly listeners = new Set<(m: ProgressMap) => void>();
   private stop: (() => void) | null = null;
 
@@ -313,6 +318,8 @@ class ProgressStore {
     this.emit();
   }
 
+  tokens = (): ChatsUsed => this.used;
+
   private emit(): void {
     for (const listener of this.listeners) listener(this.map);
   }
@@ -337,6 +344,13 @@ class ProgressStore {
       if (event.kind === "archived") {
         for (const listener of endListeners) listener(id);
         return;
+      }
+      if (event.kind === "tokens") {
+        this.used = { ...this.used, by: { ...this.used.by, [id]: event.tokens } };
+        // The chat's, whether or not a turn is drawn for it: it starts none.
+        const live = this.map[id];
+        if (live && !live.ended && event.tokens.turn) this.map = { ...this.map, [id]: { ...live, tokens: event.tokens.turn } };
+        return this.emit();
       }
       if (event.kind === "turn-end") {
         // Marked rather than dropped: whoever is showing it swaps it for the
@@ -375,7 +389,7 @@ class ProgressStore {
       if (!up) return void (dropped = true);
       if (!dropped) return;
       dropped = false;
-      if (Object.keys(this.map).length === 0) return;
+      this.used = { by: {}, since: this.used.since + 1 };
       this.map = {};
       this.emit();
     });
@@ -389,6 +403,11 @@ class ProgressStore {
     this.stop?.();
     this.stop = null;
   }
+}
+
+export interface ChatsUsed {
+  by: Readonly<Record<string, ChatTokens | undefined>>;
+  since: number;
 }
 
 const store = new ProgressStore();
@@ -435,4 +454,10 @@ export function useProgress(): ProgressMap {
   const [map, setMap] = useState<ProgressMap>({});
   useEffect(() => store.subscribe(setMap), []);
   return map;
+}
+
+/** What a chat has used as the stream last told it, and the count to read it again by when the line has been away. */
+export function useChatUsed(conversationId: string | undefined): { told: ChatTokens | undefined; since: number } {
+  const { by, since } = useSyncExternalStore((changed) => store.subscribe(changed), store.tokens);
+  return { told: conversationId === undefined ? undefined : by[conversationId], since };
 }

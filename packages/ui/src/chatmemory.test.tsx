@@ -32,10 +32,9 @@ function Chat({ turn, compact }: { turn: number; compact?: () => void }): ReactE
 }
 
 describe("how full a chat is, in words", () => {
-  it("says the limit nearer to being spent, and the model's window where it is known", () => {
+  it("says the limit nearer to being spent, and nothing of the model's window, which the chat's tokens say", () => {
     expect(memoryWords(use({}))).toEqual({ kept: "Chat memory 10% used · 2 of 40 messages" });
     expect(memoryWords(use({ exchanges: 36, pictures: 1 }))).toEqual({ kept: "Chat memory 90% used · 36 of 40 messages · 1 picture", level: "high" });
-    expect(memoryWords(use({}, { window: 200_000, last: { inputTokens: 12_300, model: "m" } } as Partial<ContextUse>))?.kept).toBe("Chat memory 10% used · 2 of 40 messages · last message 12.3k of 200.0k tokens");
   });
 
   it("never says a percentage past the limit", () => {

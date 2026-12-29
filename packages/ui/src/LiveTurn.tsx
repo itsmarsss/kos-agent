@@ -2,7 +2,7 @@ import { type ReactElement, useContext } from "react";
 import { AnimatePresence, m } from "motion/react";
 
 import { turnFoot, workingLine } from "@kos/shared";
-import { Elapsed, KosLink, listItem, Markdown, Pill, stoppingWords, type Stopping, WorkingDots } from "@kos/kit";
+import { Elapsed, KosLink, listItem, Markdown, Pill, stoppingWords, type Stopping, TurnTokens, WorkingDots } from "@kos/kit";
 import { OriginLine } from "./OriginLine.js";
 import { hrefFor } from "./routes.js";
 import { TurnSteps, type TurnItem } from "./TurnSteps.js";
@@ -173,11 +173,12 @@ export function LiveFoot({
   const what = stopping ? stoppingWords(stopping) : live ? atNow(live, waiting, card) : waiting ? turnFoot({ step: false, words: false, waiting, card }) : "Sending";
   if (what === null) return null;
   return (
-    <div className="bubble bubble--kos live">
+    <div className="bubble bubble--kos live live--foot">
       <div className="live-head" data-stopping={stopping}>
         {line !== "words" && <WorkingDots still={line === "still"} />}
         <span className="live-what">{what}</span>
         {line !== "words" && live && <Elapsed since={live.since} still={line === "still"} />}
+        {line !== "words" && <TurnTokens use={live?.tokens} />}
       </div>
     </div>
   );
