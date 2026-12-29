@@ -112,6 +112,13 @@ function names(args: readonly string[], barred: readonly string[], own: readonly
 
 const PLAIN = (): Verdict => ({});
 
+/**
+ * A word that is the same to a second shell. A package manager puts a
+ * script's arguments into a line it hands to one (pnpm in double quotes,
+ * where $(…) still runs), and make puts names and values into its commands.
+ */
+const SAME_AGAIN = /^[\w@%+=:,./ -]*$/;
+
 /** Programs that change nothing but by a redirect, whatever their options, so a word only the shell knows is no matter either. mkdir and touch make what is not there. */
 const HARMLESS = new Set(["ls", "cat", "head", "wc", "grep", "egrep", "fgrep", "diff", "cmp", "comm", "echo", "pwd", "true", "false", "which", "stat", "du", "df", "date", "basename", "dirname", "realpath", "tr", "cut", "nl", "mkdir", "touch"]);
 
@@ -193,14 +200,20 @@ const PYTEST = withOptions(
     long: ["quiet", "verbose", "exitfirst", "lf", "last-failed", "ff", "failed-first", "nf", "new-first", "sw", "stepwise", "co", "collect-only", "no-header", "no-summary", "strict-markers", "strict-config", "showlocals"],
     longValued: ["tb", "maxfail", "durations", "color", "timeout", "deselect", "ignore", "cov"],
   },
-  (parsed) => (valuesOf(parsed, "-p").every((v) => v.startsWith("no:")) ? {} : "pytest loading a plugin named on the line"),
+  (parsed) => {
+    if (!valuesOf(parsed, "-p").every((v) => v.startsWith("no:"))) return "pytest loading a plugin named on the line";
+    // @file is more options, read from it.
+    if ([...parsed.operands, ...parsed.options.map((o) => o.value ?? "")].some((v) => v.startsWith("@"))) return "pytest reading its options from a file";
+    const away = parsed.operands.find((v) => !inWorkspace(v));
+    return away === undefined ? {} : `pytest testing ${shown(away)}, outside the workspace`;
+  },
 );
 
 function python(args: readonly string[]): Verdict {
   const m = args.findIndex((a) => !/^-[uBIsSEOqb]+$/.test(a));
   if (args[m] === "-m") {
     const rest = args.slice(m + 2);
-    if (args[m + 1] === "unittest") return {};
+    if (args[m + 1] === "unittest") return rest.every(inWorkspace) ? {} : "python testing outside the workspace";
     return args[m + 1] === "pytest" ? (hidesOption(rest) ? hidden("pytest") : PYTEST(rest)) : "python running a module";
   }
   const ran = script("python", args, /^(-[uBIsSEOqb]+|-V|--version)$/);
@@ -222,9 +235,9 @@ const makeCalled = withOptions(
       // A variable's value is put into the makefile's commands, or is a command itself.
       const set = /^([^=]*?)[:+?!]*=(.*)$/s.exec(operand);
       if (set && !(SAFE_ASSIGNMENTS.test(set[1]!) || /^(V|VERBOSE)$/.test(set[1]!))) return `make with ${shown(set[1]!)} set on the line`;
-      if (set ? !/^[\w.,:+-]*$/.test(set[2]!) || !operand.startsWith(`${set[1]}=`) : /[$%]/.test(operand)) return "make with more than a name on the line";
+      if (!SAME_AGAIN.test(operand) || (set && !operand.startsWith(`${set[1]}=`))) return "make with more than a name on the line";
     }
-    const from = valuesOf(parsed, "-C", "-f", "--file", "--makefile", "--directory").find((v) => v === "-" || !inWorkspace(v));
+    const from = valuesOf(parsed, "-C", "-f", "--file", "--makefile", "--directory").find((v) => v === "-" || !inWorkspace(v) || !SAME_AGAIN.test(v));
     return from === undefined ? {} : `make pointed at ${shown(from)}, outside the workspace`;
   },
 );
@@ -256,7 +269,7 @@ const packages = (manager: string) => (args: readonly string[]): Verdict => {
   const script = plain[0] === "run" ? plain[1] : plain[0];
   if (plain[0] !== undefined && ["install", "i", "add", "ci"].includes(plain[0])) return `${manager} ${plain[0]} needs the network, which a line Auto runs does not have`;
   if (!script || !SCRIPTS.has(script)) return asksFor(shown([manager, ...plain].join(" ")));
-  const strange = args.find((a) => (a.startsWith("-") ? !SCRIPT_OPTIONS.test(a) : !inWorkspace(a)));
+  const strange = args.find((a) => (a.startsWith("-") ? !SCRIPT_OPTIONS.test(a) : !inWorkspace(a) || !SAME_AGAIN.test(a)));
   return strange === undefined ? {} : asksFor(`${manager} ${script} with ${shown(strange)}`);
 };
 
@@ -297,7 +310,8 @@ function go(args: readonly string[]): Verdict {
     if (GO_FLAGS.has(name)) continue;
     const value = m[2] ?? args[++i] ?? "";
     if (name === "exec" || name === "toolexec") {
-      if (!value.includes("/") || !inWorkspace(value)) return `go running ${shown(value)}, a program outside the workspace`;
+      // go splits it into words, so a space would make it a program and its arguments.
+      if (!/^[\w./-]+$/.test(value) || !value.includes("/") || !inWorkspace(value)) return `go running ${shown(value)}, a program outside the workspace`;
     } else if (name === "o" || name === "coverprofile") writes.push(value);
     else if (!GO_VALUES.has(name)) return asksFor(`go ${args[0]} ${shown(given)}`);
   }
@@ -311,6 +325,12 @@ function moved(sources: readonly string[], target: string, there: There, cwd: st
   return { writes: [target, ...sources.filter((s) => !varies(s)).map((s) => `${target.replace(/\/+$/, "")}/${posix.basename(s)}`)] };
 }
 
+/** Whether two sources may have one last name, so the second is written over, or through, the first: named so, or found by globs. */
+function sharesName(sources: readonly string[]): boolean {
+  const names = sources.map((s) => foldName(posix.basename(s)));
+  return new Set(names).size < names.length || (sources.some(varies) && (sources.length > 1 || varies(posix.dirname(sources[0]!))));
+}
+
 const copies = (program: "cp" | "mv", there: There, cwd: string) =>
   withOptions(program, { letters: program === "cp" ? "rRpvnfiaPLH" : "fnvi", valued: "tS", longValued: ["target-directory"], long: ["verbose", "no-clobber", "force", "interactive", ...(program === "cp" ? ["recursive", "archive", "preserve"] : [])] }, (parsed) => {
     const into = valuesOf(parsed, "-t", "--target-directory");
@@ -320,6 +340,7 @@ const copies = (program: "cp" | "mv", there: There, cwd: string) =>
     if (typeof verdict === "string") return verdict;
     if (into.length > 1 || parsed.late || valuesOf(parsed, "-S").length) return asksFor(`${program} with options not every ${program} reads alike`);
     if (!sources.every(inWorkspace)) return `${program} to or from outside the workspace`;
+    if (sharesName(sources)) return `${program} of files that may share a name`;
     const deep = program === "mv" || parsed.options.some((o) => /^(-[rRa]|--recursive|--archive)$/.test(o.name));
     // What a folder holds lands on what a folder of that name there holds, or, named with a slash or a dot at its end, on the target's own.
     const onto = deep && there.folder(rootPath(target, cwd)) ? sources.find((s) => /(^|\/)\.{0,2}$/.test(s) || there.folder(rootPath(`${target}/${posix.basename(s)}`, cwd))) : undefined;
@@ -397,8 +418,9 @@ const hidden = (program: string): string => `${program} with a word only the she
 function judge(call: Call, there: There, cwd: string): Verdict {
   let words = call.words;
   // An assignment before the program changes its environment, and some (GIT_CONFIG_*, PATH, LD_PRELOAD) change what runs: only a few harmless ones are covered.
-  for (let set; (set = /^([A-Za-z_]\w*)=/.exec(words[0] ?? "")); words = words.slice(1)) {
-    if (!SAFE_ASSIGNMENTS.test(set[1]!)) return `sets ${set[1]}, which a chat's Auto does not set unasked`;
+  for (let set; (set = /^([A-Za-z_]\w*)=(.*)$/s.exec(words[0] ?? "")); words = words.slice(1)) {
+    // make reads its environment as variables, so a value is held to what is the same again; a * is DEBUG's.
+    if (!SAFE_ASSIGNMENTS.test(set[1]!) || !SAME_AGAIN.test(shown(set[2]!).replaceAll("*", ""))) return `sets ${set[1]}, which a chat's Auto does not set unasked`;
   }
   const [program, ...args] = words;
   if (program === undefined) return {};

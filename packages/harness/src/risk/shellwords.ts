@@ -79,10 +79,13 @@ export function namesVariable(program: string, args: readonly string[]): boolean
 const EXPANSION = /^\$(?:([A-Za-z_]\w*)|\{([A-Za-z_]\w*)\}|([?#$!]))/;
 /** Braces the shell leaves as they are: {} on its own, and git's @{1}. */
 const PLAIN_BRACES = /^\{[^\s,{}'"\\$`;&|<>()]*\}/;
+/** A line longer than this is not read: no command is, and reading it would hold the host. */
+const LONGEST = 100_000;
 const JOINS = new Set(["|", "||", "&&", ";", "&"]);
 
 /** The line's calls, or what in it cannot be surely read. */
 export function callsOf(line: string): Call[] | string {
+  if (line.length > LONGEST) return "a line of over 100 KB";
   if (UNSEEN.test(line)) return "an unseen character";
   const calls: Call[] = [];
   let call: Call = { words: [], redirects: [] };

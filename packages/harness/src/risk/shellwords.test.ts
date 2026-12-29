@@ -42,6 +42,12 @@ describe("a shell line read", () => {
     for (const line of lines) expect(typeof callsOf(line), JSON.stringify(line)).toBe("string");
   });
 
+  it("does not read a line of over 100 KB, however it is made", () => {
+    const began = performance.now();
+    for (const part of ["@{a}", "$A", "a ", "'"]) expect(callsOf(part.repeat(400_000))).toMatch(/100 KB/);
+    expect(performance.now() - began).toBeLessThan(1_000);
+  });
+
   it("leaves a word of the shell's grammar to be judged as a program, which it is not", () => {
     for (const line of ["if true", "! rm a", "time rm a", "coproc rm a", "function f", "alias ls=rm", "[[ -v a ]]", "eval rm"]) expect(words(line)[0], line).toBe(line.split(" ")[0]!.replace("[[", "\ue005\ue005"));
   });

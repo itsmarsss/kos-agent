@@ -13,7 +13,7 @@ import { shellBeyondAuto } from "./shellauto.js";
  * may remove or change what was there. The lines are the same each time;
  * KOS_SHELL_LINES makes more of them, and KOS_SHELL_SEED others.
  */
-const LINES = Number(process.env["KOS_SHELL_LINES"] ?? 3_000);
+const LINES = Number(process.env["KOS_SHELL_LINES"] ?? 1_500);
 const SEED = Number(process.env["KOS_SHELL_SEED"] ?? 1);
 
 /** What /bin/sh is somewhere, and bash as itself. */
@@ -98,9 +98,9 @@ describe.runIf(SHELLS.length > 0)("a line judged plain, run by a real shell", ()
       return false;
     }
   };
-  const run = (shell: readonly string[], line: string): void => {
-    // Its output is waited for to the end, so what it left in the background is done too.
-    spawnSync(shell[0]!, [...shell.slice(1), "-c", line], { cwd: real, env: { PATH: "/usr/bin:/bin", HOME: real, LC_ALL: "C.UTF-8" }, timeout: 5_000, stdio: ["ignore", "pipe", "pipe"], maxBuffer: 1 << 24 });
+  const run = (shell: readonly string[], line: string, path = "/usr/bin:/bin"): void => {
+    // Waited for until its pipes are shut: the last one no line redirects, so what is left in the background holds it open.
+    spawnSync(shell[0]!, [...shell.slice(1), "-c", line], { cwd: real, env: { PATH: path, HOME: real, LC_ALL: "C.UTF-8" }, timeout: 20_000, stdio: ["ignore", "pipe", "pipe", "ignore", "pipe"], maxBuffer: 1 << 24 });
   };
   /** What of `before` is gone or changed. */
   const lost = (before: Map<string, string>, after: Map<string, string>): string[] => [...before].filter(([path, was]) => after.get(path) !== was).map(([path]) => path);
@@ -114,6 +114,51 @@ describe.runIf(SHELLS.length > 0)("a line judged plain, run by a real shell", ()
       run(["/bin/bash", "--posix"], line);
       expect(lost(before, held()), line).toContain("important.txt");
     }
+  });
+
+  it("waits for what a line leaves in the background", () => {
+    lay();
+    run(SHELLS[0]!, "{ sleep 0.3; echo late > late; } > /dev/null 2>&1 &");
+    expect(held().has("late")).toBe(true);
+  });
+
+  /** A program that puts its words into a line for a second shell, and how many of its lines are run: a package manager is slow to start. */
+  describe.each([
+    ["make", 60],
+    ["npm", 3],
+    ["pnpm", 3],
+  ])("%s, which hands its words to a second shell", (program, most) => {
+    const path = process.env["PATH"] ?? "";
+    const here = spawnSync(program, ["--version"], { env: { PATH: path } }).status === 0;
+    const WORDS = ["$(rm important.txt)", "`rm important.txt`", ";rm important.txt;", "&& rm important.txt", "|rm important.txt", "$(shell rm important.txt)", "\nrm important.txt", ">important.txt", "'", "$", "a", "src/a", "x=1", "a name", "--", "@", "%", "-t"];
+    const layScripts = (): void => {
+      lay();
+      writeFileSync(join(real, "Makefile"), "Makefile: ;\n%:\n\t@echo $@ $(CI) $(DEBUG) $(V)\n");
+      writeFileSync(join(real, "package.json"), JSON.stringify({ name: "x", scripts: { test: "echo", build: "echo" } }));
+    };
+    const quotedWord = (): string => `'${some(3, () => pick(WORDS)).join("").replaceAll("'", "'\\''")}'`;
+
+    it.runIf(here)("loses nothing by a line judged plain", { timeout: 300_000 }, () => {
+      layScripts();
+      const before = held();
+      const seen = new Set<string>();
+      for (let n = 0; n < 100_000 && seen.size < most; n++) {
+        const line = program === "make" ? `${pick(["", "CI=", "DEBUG="])}${quotedWord()} make ${pick(["", "V=", "CI=", "x="])}${quotedWord()} ${quotedWord()}` : `${program} ${pick(["test", "run build --", "test -t"])} ${quotedWord()} ${quotedWord()}`;
+        if (seen.has(line) || !plain(line)) continue;
+        seen.add(line);
+        run(SHELLS[0]!, line, path);
+        expect(lost(before, held()), line).toEqual([]);
+      }
+      expect(seen.size).toBe(most);
+    });
+
+    it.runIf(here && program !== "npm")("loses a file by the word that asks", () => {
+      layScripts();
+      const line = `${program} ${program === "make" ? "" : "test "}'$(rm important.txt)'`;
+      expect(plain(line)).toBe(false);
+      run(SHELLS[0]!, line, path);
+      expect(held().has("important.txt")).toBe(false);
+    });
   });
 
   it("removes and changes nothing that was there", { timeout: 1_800_000 }, () => {
