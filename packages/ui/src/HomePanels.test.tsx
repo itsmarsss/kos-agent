@@ -89,7 +89,7 @@ describe("the blobs panel", () => {
     expect(screen.getByText("Price watch").closest("a")?.getAttribute("href")).toBe("#/blobs/price-watch");
     expect(screen.getByText("on request")).toBeTruthy();
     expect(screen.getByText("working")).toBeTruthy();
-    expect(screen.getByText("paused")).toBeTruthy();
+    expect(screen.getByText("off")).toBeTruthy();
     expect(screen.getByRole("img", { name: /recap/i })).toBeTruthy();
     expect(screen.getByText("1")).toBeTruthy();
   });

@@ -61,7 +61,7 @@ public final class RunsModel: ObservableObject {
     await act(id) {
       try await dashboard.post("/api/crons/enable", body: .object(["id": .number(Double(id)), "enabled": .bool(on)]))
       crons.edit { jobs in jobs = jobs.map { $0.id == id ? $0.with(enabled: on) : $0 } }
-      say(.init(on ? "\(name) runs on its schedule again" : "\(name) is paused"))
+      say(.init(on ? "\(name) runs on its schedule again" : "\(name) is off"))
     }
   }
 

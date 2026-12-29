@@ -56,7 +56,7 @@ when you hover, wobbles like jelly when poked and settles, fidgets now and
 then, looks at your cursor and leans in when you are close, blinks, and
 grins with its eyes. The face says what it is doing: it glances
 about while working, hops with a mark when it needs you, sags with slanted
-eyes on an error, and sleeps when its schedule is paused. With reduced
+eyes on an error, and sleeps when its schedule is off. With reduced
 motion on, it holds still.
 
 The silhouette grows from a word: the name, unless another is given. The

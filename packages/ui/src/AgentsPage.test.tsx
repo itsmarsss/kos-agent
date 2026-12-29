@@ -41,9 +41,9 @@ describe("a blob's line", () => {
     expect(line(blob({ job: { ...job, lastOutcome: { status: "ok", error: null } } }))).toMatch(/^“Done\./);
   });
 
-  it("says when it runs, paused after its schedule", () => {
+  it("says when it runs, off after its schedule", () => {
     expect(runsWhen(blob({}))).toBe("When asked");
-    expect(runsWhen(blob({ job: { ...job, enabled: false } }))).toMatch(/· paused$/);
+    expect(runsWhen(blob({ job: { ...job, enabled: false } }))).toMatch(/· off$/);
   });
 
   it("says how long a run took in a few words", () => {
@@ -52,12 +52,12 @@ describe("a blob's line", () => {
 });
 
 describe("a blob's state", () => {
-  it("is Working, Needs you, Failed or Paused, and nothing for a quiet one", () => {
+  it("is Working, Needs you, Failed or Off, and nothing for a quiet one", () => {
     const chip = (a: AgentInfo, crons: CronJob[] = []) => blobChip(view(a, crons).state);
     expect(chip(blob({ thread: thread("working") }))?.word).toBe("Working");
     expect(chip(blob({ thread: thread("needs-you") }))?.tone).toBe("needs");
     expect(chip(blob({ thread: thread("idle"), job: { ...job, lastOutcome: { status: "error", error: "x" } } }))?.word).toBe("Failed");
-    expect(chip(blob({ thread: thread("idle"), job: { ...job, enabled: false } }))?.word).toBe("Paused");
+    expect(chip(blob({ thread: thread("idle"), job: { ...job, enabled: false } }))?.word).toBe("Off");
     expect(chip(blob({ thread: thread("idle"), job }))).toBeNull();
   });
 

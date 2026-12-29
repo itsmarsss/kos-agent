@@ -215,8 +215,8 @@ export function AgentPanel({ name, onOpenFile, onAskAboutFiles, onChanged, onErr
           <>
             <Facts
               facts={[
-                { label: "Runs", value: paused ? `${scheduleWords(agent.job.schedule)}, paused` : scheduleWords(agent.job.schedule) },
-                { label: "Next", value: agent.job.nextRunAt ? momentWords(agent.job.nextRunAt) : paused ? "When it is resumed" : "On its schedule" },
+                { label: "Runs", value: paused ? `${scheduleWords(agent.job.schedule)}, off` : scheduleWords(agent.job.schedule) },
+                { label: "Next", value: agent.job.nextRunAt ? momentWords(agent.job.nextRunAt) : paused ? "None while off" : "On its schedule" },
                 { label: "Last run", value: lastRunFact(last) },
               ]}
             />

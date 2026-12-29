@@ -139,7 +139,7 @@ describe("picking a job for /run", () => {
   it("offers the jobs themselves by id, never run ones included, paused ones marked", () => {
     const all = jobCompletions(withJobs(), "");
     expect(all.map((c) => c.value)).toEqual(["7", "9", "12"]);
-    expect(all[1]?.name).toBe("\u23f1 School Evening Nudge (paused)");
+    expect(all[1]?.name).toBe("\u23f1 School Evening Nudge (off)");
     expect(jobCompletions(withJobs(), "digest").map((c) => c.value)).toEqual(["12"]);
     // The chat list leaves schedules out; the job list is its own.
     expect(completions(withJobs(), "").map((c) => c.value)).not.toContain("7");

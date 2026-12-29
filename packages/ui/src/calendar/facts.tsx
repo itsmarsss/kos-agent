@@ -124,9 +124,9 @@ export function itemFacts(item: CalendarItem, zone: string, more: ItemMore, now:
       mention("Blob", "blob", item.blob ?? s?.blob);
       mention("Project", "project", item.project ?? s?.project);
       if (s) {
-        add("Schedule", `${scheduleWords(s.schedule)}${s.enabled ? "" : ", paused"}`);
+        add("Schedule", `${scheduleWords(s.schedule)}${s.enabled ? "" : ", off"}`);
         add("Does", s.about);
-        if (!isFold(item)) add("Next run", s.nextRun ? at(s.nextRun, zone, now) : s.enabled ? undefined : "None while paused");
+        if (!isFold(item)) add("Next run", s.nextRun ? at(s.nextRun, zone, now) : s.enabled ? undefined : "None while off");
       }
       break;
     }
