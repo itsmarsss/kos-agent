@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { CHROME, chromeDriver, startHost, type Driver, type Host } from "./harness.js";
+import { CHROME, chromeDriver, needsChrome, startHost, type Driver, type Host } from "./harness.js";
 import { PAGES, pagesOf } from "./pages.js";
 import { counted, judge, madeBy, modeOf, readJson, writeJson, type Counts } from "./ratchet.js";
 import { CHECKS, emptied, scan, SHELL, type ScanReport, type Shown } from "./scan.js";
@@ -45,6 +45,7 @@ const sorted = <T>(pages: Record<string, T>): Record<string, T> => Object.fromEn
  * so a page that crashed or went empty never takes its violations out.
  */
 export function scanPart(part: number): void {
+  needsChrome();
   const mine = new Set([...pagesOf(part), ...(part === 1 ? [SHELL] : [])]);
   // A page that is gone is the first part's to tell.
   const of = (page: string): boolean => mine.has(page) || (part === 1 && page !== SHELL && !PAGES.includes(page));

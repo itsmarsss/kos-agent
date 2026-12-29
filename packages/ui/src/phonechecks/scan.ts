@@ -69,7 +69,8 @@ const act = (driver: Driver, how: string): Promise<Motion | null> => driver.eval
 
 /**
  * Text seen at a desk that a phone still holds and does not show: every
- * copy of it on the phone is hidden. `absent` is what the phone's document
+ * copy of it on the phone is hidden, and none names a button or a link
+ * that shows an icon for it. `absent` is what the phone's document
  * does not hold at all.
  */
 export function lostText(desktop: SeenText[], phone: SeenText[]): { page: string[]; shell: string[]; absent: number } {
@@ -83,7 +84,7 @@ export function lostText(desktop: SeenText[], phone: SeenText[]): { page: string
   for (const [text, region] of atDesk) {
     const copies = onPhone.get(text);
     if (!copies) absent++;
-    else if (copies.every((c) => c.hidden)) (region === "page" ? page : shell).push(`"${text}" (${(copies.find((c) => c.region === region) ?? copies[0]!).hidden})`);
+    else if (copies.every((c) => c.hidden && !c.named)) (region === "page" ? page : shell).push(`"${text}" (${(copies.find((c) => c.region === region) ?? copies[0]!).hidden})`);
   }
   return { page: page.sort(), shell: shell.sort(), absent };
 }

@@ -16,6 +16,11 @@ import type { Viewport } from "./pages.js";
 
 export const CHROME = ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/usr/bin/google-chrome", "/usr/bin/google-chrome-stable", "/usr/bin/chromium"].find((p) => existsSync(p));
 
+/** Without a Chrome a file skips itself, which on a runner would count as run: there it is a fault (a new image, a moved path). */
+export function needsChrome(found: string | undefined = CHROME, ci: string | undefined = process.env.CI): void {
+  if (ci && !found) throw new Error("No Chrome where CHROME looks (phonechecks/harness.ts), so the phone checks would not run at all.");
+}
+
 const BOUND_MS = 30_000;
 
 /** The fixture's day, noon in UTC, ticking from there (as phonetaps.chrome.test.ts pins it). */

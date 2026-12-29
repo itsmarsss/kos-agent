@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { INNER, SETTINGS, TABS } from "../settingsindex.js";
-import { CHROME, chromeDriver, startHost, type Driver, type Host } from "./harness.js";
+import { CHROME, chromeDriver, needsChrome, startHost, type Driver, type Host } from "./harness.js";
 import { DESKTOP } from "./pages.js";
 
 /**
@@ -16,6 +16,7 @@ const NARROW = { ...DESKTOP, name: "phone" as const, width: 375, height: 812 };
 /** Runs in the page: waits for `read` to give something. */
 const until = (read: string, ms = 4000): string => `(async () => { for (const end = Date.now() + ${ms}; Date.now() < end; await new Promise((r) => setTimeout(r, 40))) { const v = (() => { ${read} })(); if (v) return v; } return null; })()`;
 
+needsChrome();
 describe.skipIf(!CHROME)("the settings search on a phone", () => {
   let host: Host;
   let driver: Driver;

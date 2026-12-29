@@ -17,6 +17,8 @@ export interface SeenText {
   /** Inside `<main>` (the page) or outside it (the shell round every page). */
   region: "page" | "shell";
   hidden?: Hidden;
+  /** Kept for a screen reader as the name of a button or a link that shows an icon in its place. */
+  named?: true;
 }
 
 export interface Scrollers {
@@ -157,6 +159,16 @@ function unseen(state: State, r: DOMRect | undefined): Hidden | undefined {
   return state.hidden;
 }
 
+/** What a control says to a screen reader while it shows the eye an icon: hidden words, and not lost ones. */
+function namesAnIcon(parent: Element, hidden: Hidden | undefined, of: (e: Element) => State): boolean {
+  if (hidden !== "clipped" || of(parent).hidden !== "clipped") return false;
+  const control = parent.closest("button, a[href], [role='button'], [role='link']");
+  return [...(control?.querySelectorAll("svg, img") ?? [])].some((icon) => {
+    const why = unseen(of(icon), icon.getBoundingClientRect());
+    return why === undefined || why === "aria-hidden";
+  });
+}
+
 /** A box's right edge as far as it is drawn: what cuts it stops it. */
 const shownRight = (state: State, r: DOMRect): number => Math.min(r.right, state.clip.r);
 
@@ -177,7 +189,7 @@ function texts(of: (e: Element) => State): Array<SeenText & { node: Text; box?: 
     if (!parent || !text || !isWord(text) || parent.closest("script, style, noscript, template, option, [data-phone-probe]")) continue;
     const box = textBox(node);
     const hidden = unseen(of(parent), box);
-    out.push({ node, text: text.slice(0, 90), region: main?.contains(parent) ? "page" : "shell", ...(hidden ? { hidden } : {}), ...(box ? { box } : {}) });
+    out.push({ node, text: text.slice(0, 90), region: main?.contains(parent) ? "page" : "shell", ...(hidden ? { hidden } : {}), ...(namesAnIcon(parent, hidden, of) ? { named: true as const } : {}), ...(box ? { box } : {}) });
   }
   return out;
 }
@@ -419,7 +431,7 @@ export function facts(): PageFacts {
   const measured = {
     width: innerWidth,
     height: innerHeight,
-    texts: seen.map(({ text, region, hidden }) => ({ text, region, ...(hidden ? { hidden } : {}) })),
+    texts: seen.map(({ text, region, hidden, named }) => ({ text, region, ...(hidden ? { hidden } : {}), ...(named ? { named } : {}) })),
     scrollers: scrollers(list, seen),
     alignment: alignment(list, seen, of),
     smallTaps: found.small,

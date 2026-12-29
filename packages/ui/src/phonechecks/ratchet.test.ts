@@ -1,5 +1,8 @@
+import { readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
+import { needsChrome } from "./harness.js";
+import { PARTS } from "./pages.js";
 import type { PageFacts, SeenText } from "./probe.js";
 import { compare, counted, judge, madeBy, modeOf, shrunk } from "./ratchet.js";
 import { emptied, extraScrollers, lostText, misaligned, motionViolations } from "./scan.js";
@@ -62,6 +65,12 @@ describe("what the scan makes of a page", () => {
     expect(lostText(desktop, phone)).toEqual({ page: ['"Halted" (display-none)'], shell: ['"Runs" (off-screen)'], absent: 1 });
   });
 
+  it("does not call lost the words that name a button showing an icon for them", () => {
+    const named: SeenText = { ...seen("New blob", "clipped"), named: true };
+    expect(lostText([seen("New blob")], [named]).page).toEqual([]);
+    expect(lostText([seen("New blob")], [seen("New blob", "clipped")]).page).toEqual(['"New blob" (clipped)']);
+  });
+
   it("names the x values off the gutter by more than a pixel", () => {
     expect(misaligned({ gutter: 10, rows: 4, left: 10, right: 380, lefts: { "10": 2, "11": 1, "54": 1 }, rights: { "380": 3, "372": 1 } })).toEqual(["left x=54", "right x=372"]);
   });
@@ -89,5 +98,17 @@ describe("what the scan makes of a page", () => {
     expect(emptied(recorded, { "/runs": { rows: 12, words: 19 } })).toEqual(["/runs: 12 rows and 40 words recorded, 12 and 19 found"]);
     expect(emptied(recorded, { "/files": { rows: 0, words: 20 } })).toHaveLength(1);
     expect(emptied(recorded, { "/new": { rows: 3, words: 9 } })).toEqual(["/new: how much it shows is not recorded (3 rows, 9 words)"]);
+  });
+});
+
+describe("what CI runs of the scan", () => {
+  it("has a file for every part of the pages, no more and no fewer", () => {
+    expect(readdirSync(import.meta.dirname).filter((f) => /^phonescan\d+\.chrome\.test\.ts$/.test(f)).sort()).toEqual(Array.from({ length: PARTS }, (_, i) => `phonescan${i + 1}.chrome.test.ts`));
+  });
+
+  it("fails on a runner with no Chrome rather than skip itself, and skips on a computer without one", () => {
+    expect(() => needsChrome("", "true")).toThrow("No Chrome where CHROME looks");
+    expect(() => needsChrome("/usr/bin/google-chrome", "true")).not.toThrow();
+    expect(() => needsChrome("", "")).not.toThrow();
   });
 });
