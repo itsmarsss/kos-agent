@@ -298,6 +298,22 @@ describe.skipIf(!runnable)("scripts/vm/update.sh", { timeout: 60_000 }, () => {
     expect(status().last.error).toContain("did not all pass");
   });
 
+  it("waits when GitHub lists fewer check runs or suites than it counts", () => {
+    for (const kind of ["check-runs", "check-suites"]) {
+      passed(NEW);
+      idle();
+      const list = JSON.parse(readFileSync(stub(`ci/${NEW}.${kind}`), "utf8"));
+      const key = kind.replace("-", "_");
+      // One of 1200: past the pages that are read, and the rest unseen.
+      put(`ci/${NEW}.${kind}`, JSON.stringify({ total_count: 1200, [key]: list[key].slice(0, 1) }));
+      requestAgain();
+      tick();
+      expect(head(), kind).toBe(OLD);
+      expect(status().detail, kind).toContain("GitHub did not say");
+      writeFileSync(join(root, "var/lib/kos-update/state"), "");
+    }
+  });
+
   describe("a job the run left out", () => {
     const skipped = ["completed", "skipped", "device-ios"];
     const passedCheck = ["completed", "success", "check"];
@@ -355,7 +371,7 @@ describe.skipIf(!runnable)("scripts/vm/update.sh", { timeout: 60_000 }, () => {
         fullRun("failure");
         ask([passedCheck], suites);
         expect(head()).toBe(OLD);
-        expect(status().last.error).toContain("the last full run they rest on, did not all pass");
+        expect(status().last.error).toContain("the last full run of CI on main did not pass, and 2222222 rests on it");
       });
     });
 
@@ -384,7 +400,7 @@ describe.skipIf(!runnable)("scripts/vm/update.sh", { timeout: 60_000 }, () => {
       fullRun(conclusion);
       ask(skipping);
       expect(head()).toBe(OLD);
-      expect(status().last.error).toContain("the last full run they rest on, did not all pass");
+      expect(status().last.error).toContain("the last full run of CI on main did not pass, and 2222222 rests on it");
     });
 
     it("does not matter to a commit that ran every job", () => {
@@ -462,7 +478,8 @@ describe.skipIf(!runnable)("scripts/vm/update.sh", { timeout: 60_000 }, () => {
       put("remote", `${OLD}\n`);
       idle();
       tick();
-      expect(status().available).toBeNull();
+      expect(status()).toMatchObject({ available: null, checkProblem: null });
+      expect(status().checkedAt).not.toBeNull();
       put("remote", `${NEW}\n`);
       passed(NEW);
       tick();
@@ -498,19 +515,58 @@ describe.skipIf(!runnable)("scripts/vm/update.sh", { timeout: 60_000 }, () => {
     });
 
     it.each([
-      ["the checkout cannot be updated", "detached", "not checked: /srv/kos/src is pinned to a tag or commit"],
-      ["GitHub is not reached", "offline", "not checked: GitHub could not be reached"],
+      ["the checkout cannot be updated", "detached", "/srv/kos/src is pinned to a tag or commit"],
+      ["GitHub is not reached", "offline", "GitHub could not be reached"],
     ])("says why it saw nothing when %s, until a look does", (_what, file, words) => {
       passed(NEW);
       idle();
       put(file, "");
       requestCheck();
       tick();
-      expect(status().problem).toContain(words);
+      expect(status().checkProblem).toContain(words);
       expect(status().checkedAt).toBeNull();
       rmSync(stub(file));
       tick();
-      expect(status()).toMatchObject({ problem: null, available: { sha: NEW } });
+      expect(status()).toMatchObject({ checkProblem: null, available: { sha: NEW } });
+    });
+
+    it("says that the look failed though the nightly setting is wrong too, and that an update's own look did", () => {
+      config({ v: 1, enabled: true, hour: 4, command: "x" });
+      put("detached", "");
+      request();
+      tick();
+      expect(status().problem).toContain("not one KOS writes");
+      expect(status().checkProblem).toContain("pinned to a tag or commit");
+    });
+
+    it("says so by itself once the checkout is not as sealed", () => {
+      put("remote", `${OLD}\n`);
+      idle();
+      tick();
+      expect(status().checkProblem).toBeNull();
+      writeFileSync(join(root, "srv/kos/src/.git/config"), "[core]\n\tfsmonitor = x\n");
+      tick();
+      expect(status().checkProblem).toContain("changed since setup.sh sealed them");
+    });
+
+    it.each([
+      ["running", () => checks(NEW, [["in_progress", null]]), "pending"],
+      ["not begun", () => checks(NEW, []), "none"],
+      ["not told", () => checks(NEW, [], 403), "unreachable"],
+    ])("is not needed while the commit's checks are %s: asked again after five minutes, until they end", (_what, arrange, ci) => {
+      arrange();
+      idle();
+      tick();
+      expect(status().available.ci).toBe(ci);
+      tick();
+      expect(fetches()).toBe(1);
+      passed(NEW);
+      ago({ ci_at: 301 });
+      tick();
+      expect(status().available.ci).toBe("success");
+      ago({ ci_at: 301 });
+      tick();
+      expect(fetches()).toBe(2);
     });
 
     it("is not needed after an update by hand: the next tick looks again, once", () => {
@@ -534,6 +590,27 @@ describe.skipIf(!runnable)("scripts/vm/update.sh", { timeout: 60_000 }, () => {
     });
   });
 
+  it("takes twelve Check now requests an hour, and an update all the same", () => {
+    idle();
+    put("remote", `${OLD}\n`);
+    tick();
+    const now = Math.floor(Date.now() / 1000);
+    const path = join(root, "var/lib/kos-update/state");
+    writeFileSync(path, `${readFileSync(path, "utf8")}taken_check=${Array.from({ length: 11 }, (_, i) => now - 3000 + i).join(" ")}\n`);
+    requestCheck();
+    expect(tick().out).toContain("check asked for by dashboard");
+    expect(status().nextCheck).toBe(now + 600);
+    put("remote", `${NEW}\n`);
+    passed(NEW);
+    requestCheck();
+    expect(tick().out).toContain("refused a request to check by dashboard");
+    expect(existsSync(requestFile())).toBe(false);
+    expect(status()).toMatchObject({ available: null, nextAsk: null });
+    requestAgain();
+    tick();
+    expect(head()).toBe(NEW);
+  });
+
   it("takes six Update now requests an hour, says when the next is taken, and looks all the same", () => {
     checks(NEW, [["completed", "failure"]]);
     idle();
@@ -548,7 +625,7 @@ describe.skipIf(!runnable)("scripts/vm/update.sh", { timeout: 60_000 }, () => {
     ago({ ci_at: 3700 });
     requestAgain();
     const seventh = tick();
-    expect(seventh.out).toContain("6 were taken in the last hour");
+    expect(seventh.out).toContain("refused a request to update by dashboard: too many were taken in the last hour");
     expect(existsSync(requestFile())).toBe(false);
     expect(head()).toBe(OLD);
     requestCheck();
@@ -556,7 +633,7 @@ describe.skipIf(!runnable)("scripts/vm/update.sh", { timeout: 60_000 }, () => {
     expect(status().available).toMatchObject({ sha: NEW, ci: "success" });
     // An hour after the first of them, another is taken.
     const path = join(root, "var/lib/kos-update/state");
-    writeFileSync(path, readFileSync(path, "utf8").replace(/^asks=\d+/m, `asks=${Math.floor(Date.now() / 1000) - 3601}`));
+    writeFileSync(path, readFileSync(path, "utf8").replace(/^taken_update=\d+/m, `taken_update=${Math.floor(Date.now() / 1000) - 3601}`));
     requestAgain();
     tick();
     expect(head()).toBe(NEW);
