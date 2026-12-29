@@ -598,6 +598,10 @@ describe.runIf(jailed)("shell.run in its own jail", () => {
     const diff = await run({ command: "git diff" });
     expect(diff.stdout).not.toContain("EXTERNAL");
     expect(diff.stdout).toContain("+two");
+    // Nor on a line of Auto's that does more than read.
+    const auto = await underAuto.run(true, () => run({ command: "CI=1 git diff && touch made" }));
+    expect(auto.stdout).not.toContain("EXTERNAL");
+    expect(auto.stdout).toContain("+two");
   });
 
   it("lets an approved run init, clone and configure a repository", async () => {

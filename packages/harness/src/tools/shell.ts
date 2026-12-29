@@ -10,6 +10,7 @@ import { BACKUP_GIT_DIR, DB_SNAPSHOT } from "../ops/backup.js";
 import type { KosModule, ModuleContext } from "../modules/loader.js";
 import { requireServices } from "../modules/loader.js";
 import { CONTAINED_BEYOND_AUTO, destructiveCommand } from "../risk/beyondauto.js";
+import { withoutExtDiff } from "../risk/readers.js";
 import { readOnlyLine } from "../risk/readonly.js";
 import { shellBeyondAuto } from "../risk/shellauto.js";
 import { tooLong } from "../risk/shellwords.js";
@@ -373,7 +374,8 @@ export function createShellModule(options: ShellModuleOptions = {}): KosModule {
           const hidden = repairs ? undefined : DATABASE_FILES.map((name) => join(ws.root, name));
           // A line judged read-only ran unasked, so it runs where the judgement cannot matter, as the line that judgement gives.
           const line = outside(input) ? undefined : readOnly(command);
-          const result = await runShell(line ?? command, { workspaceRoot: ws.root, cwd, timeoutMs: seconds * 1000, maxOutput, readOnlyRun: line !== undefined, ...stopOf(turnStop.getStore()), ...(line === undefined && underAuto.getStore() ? { auto: true } : {}), ...(writes ? { writes } : {}), ...(outside(input) ? { outsideSockets: true } : {}), ...(hidden ? { hidden } : {}), ...(dirs ? { dirs } : {}) });
+          const auto = line === undefined && underAuto.getStore() === true;
+          const result = await runShell(line ?? (auto ? withoutExtDiff(command) : command), { workspaceRoot: ws.root, cwd, timeoutMs: seconds * 1000, maxOutput, readOnlyRun: line !== undefined, ...stopOf(turnStop.getStore()), ...(auto ? { auto } : {}), ...(writes ? { writes } : {}), ...(outside(input) ? { outsideSockets: true } : {}), ...(hidden ? { hidden } : {}), ...(dirs ? { dirs } : {}) });
           const said = `${result.stderr}\n${result.stdout}`;
           const failed = result.exitCode !== 0;
           const socket = onMac && !outside(input) && failed && refusedSocket(said) ? (turnTaint()?.tainted ? SOCKETS_SHUT : SOCKETS_HINT) : undefined;

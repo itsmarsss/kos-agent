@@ -1,4 +1,6 @@
-import { callsOf, namesVariable, shown } from "./shellwords.js";
+import { done, type Program } from "./argv.js";
+import { READERS, withoutExtDiff } from "./readers.js";
+import { callsOf, shown } from "./shellwords.js";
 
 /**
  * Which shell commands only look.
@@ -22,143 +24,17 @@ import { callsOf, namesVariable, shown } from "./shellwords.js";
  * sort -o, find -exec, git log --output) are read-only only without it.
  */
 
-/** Programs that read whatever their arguments say and change nothing. */
-const PLAIN = new Set([
-  "ls", "cat", "head", "tail", "wc", "pwd", "echo", "printf", "true", "false", "date", "cal",
-  "whoami", "id", "uname", "hostname", "which", "type", "stat", "du", "df", "nl",
-  "column", "cut", "tr", "paste", "fold", "fmt", "basename", "dirname", "realpath",
-  "readlink", "md5", "md5sum", "shasum", "sha1sum", "sha256sum", "cksum", "jq",
-  "printenv", "uptime", "sw_vers", "arch", "grep", "egrep", "fgrep", "diff",
-  "cmp", "comm", "strings", "od", "hexdump", "tac", "rev", "expand",
-  "unexpand", "seq", "expr", "test", "[", "cd", "tput", "locale", "nproc", "getconf",
-]);
+/** The programs that read, and cd, which takes the next of them elsewhere. */
+const PROGRAMS: Readonly<Record<string, Program>> = { ...READERS, cd: {} };
 
-/**
- * What of a reader's options make it run or write, and how its short
- * options read. Long options match by any prefix that could stand for
- * one, as getopt and git take `--outp` for `--output`, with or without
- * `=value`; short options are read through a cluster (`-uo`), where a
- * letter that takes a value ends it. Nothing after `--` is an option.
- */
-interface Danger {
-  long?: string[];
-  short?: string;
-  /** Short letters whose value is the rest of the cluster, or the next word. */
-  takes?: string;
+/** Nothing there to be written over: what writes at all is no read. */
+const NOWHERE = { file: () => false, folder: () => false, cwd: "." };
+
+/** Whether the call does nothing but read. */
+function readsOnly([name, ...args]: readonly string[]): boolean {
+  const does = name !== undefined && Object.hasOwn(PROGRAMS, name) ? done(name, PROGRAMS[name]!, args, NOWHERE) : name;
+  return typeof does === "object" && !does.acts && !does.writes?.length && !does.adds?.length && !does.removes?.length;
 }
-
-function hasDanger(args: string[], d: Danger): boolean {
-  for (let i = 0; i < args.length; i++) {
-    const a = args[i]!;
-    if (a === "--") return false;
-    if (a.startsWith("--")) {
-      const name = a.split("=")[0]!;
-      if (d.long?.some((l) => l.startsWith(name))) return true;
-      continue;
-    }
-    if (!a.startsWith("-") || a === "-") continue;
-    for (let j = 1; j < a.length; j++) {
-      const c = a[j]!;
-      if (d.short?.includes(c)) return true;
-      if (d.takes?.includes(c)) {
-        if (j === a.length - 1) i++;
-        break;
-      }
-    }
-  }
-  return false;
-}
-
-/**
- * Whether the first file named is one file and the last word: these programs
- * write the second, a glob may find two, and a Mac's take what follows a file
- * as a file though it looks like an option. Only a letter alone (-f 1) has the
- * next word as its value: xxd's -ps has none.
- */
-function oneFile(args: string[], takes: string): boolean {
-  let at = 0;
-  while (at < args.length && args[at] !== "--" && args[at]!.startsWith("-") && args[at] !== "-") at += args[at]!.length === 2 && takes.includes(args[at]![1]!) ? 2 : 1;
-  if (args[at] === "--") at++;
-  return at >= args.length - 1 && !args.some((arg) => /[*?[]/.test(arg));
-}
-
-/** Readers that run nothing and write nothing unless told to, and what tells them. */
-const GUARDED: Record<string, Danger> = {
-  rg: { long: ["--pre", "--pre-glob", "--hostname-bin"] },
-  ag: { long: ["--pager"] },
-  sort: { long: ["--output", "--compress-program"], short: "o", takes: "ktST" },
-  // -o names a file to write; -R writes an HTML page into every folder. Its -L takes the next word, so the letters after it count too.
-  tree: { long: ["--output"], short: "oR" },
-  file: { long: ["--compile"], short: "C", takes: "mfFeP" },
-  yq: { long: ["--inplace", "--in-place", "--split-exp"], short: "is", takes: "Iop" },
-};
-
-/** `git log`, `diff`, `show` and their kin: --output writes a file, --ext-diff runs diff.external. */
-const GIT_LOG: Danger = { long: ["--output", "--ext-diff"], short: "o", takes: "SGUnMCBlO" };
-
-const logReads = (args: string[]): boolean => !hasDanger(args, GIT_LOG);
-
-/** `git branch` options that only list, and those that take the next word as their value. */
-const BRANCH_LISTS = /^(-[arvil]+|--(all|remotes|verbose|list|show-current|ignore-case|no-color|no-abbrev|omit-empty)|--(color|sort|format|abbrev|column|contains|no-contains|merged|no-merged|points-at)(=.*)?|--no-column)$/;
-const BRANCH_VALUES = new Set(["--sort", "--format", "--contains", "--no-contains", "--merged", "--no-merged", "--points-at"]);
-
-/** A `git branch` that lists: listing options only, and names only as a pattern beside --list or as an option's value. */
-function branchLists(args: string[]): boolean {
-  const listing = args.some((a) => a === "--list" || /^-[arvi]*l[arvi]*$/.test(a));
-  for (let i = 0; i < args.length; i++) {
-    const a = args[i]!;
-    if (BRANCH_VALUES.has(a)) {
-      i++;
-      continue;
-    }
-    if (a.startsWith("-") ? !BRANCH_LISTS.test(a) : !listing) return false;
-  }
-  return true;
-}
-
-/** `git config` actions that change something; beside a read, git refuses the pair, but none is let through. */
-const CONFIG_WRITES = /^(--(add|replace-all|unset|unset-all|rename-section|remove-section|edit)|-e)$/;
-
-/** Options that make `find` act on what it finds. */
-const FIND_ACTS = new Set(["-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprint0", "-fprintf", "-fls"]);
-
-/** `git` subcommands that read, each with the options that keep them so. */
-const GIT_READS: Record<string, (args: string[]) => boolean> = {
-  status: () => true,
-  log: logReads,
-  diff: logReads,
-  show: logReads,
-  shortlog: logReads,
-  blame: () => true,
-  describe: () => true,
-  "rev-parse": () => true,
-  "ls-files": () => true,
-  "ls-tree": () => true,
-  "cat-file": () => true,
-  "name-rev": () => true,
-  "for-each-ref": () => true,
-  "check-ignore": () => true,
-  "count-objects": () => true,
-  // -O opens the matches in a pager it names.
-  grep: (args) => !hasDanger(args, { long: ["--open-files-in-pager"], short: "O", takes: "efABCm" }),
-  branch: branchLists,
-  // Listing only: a pattern is fine beside -l, a name on its own would make one.
-  tag: (args) => args.every((a) => a === "-l" || a === "--list" || /^-n\d*$/.test(a) || (!a.startsWith("-") && (args.includes("-l") || args.includes("--list")))),
-  // show asks the remote unless -n keeps it to what is known.
-  remote: (args) => args.every((a) => a === "-v" || a === "--verbose") || (args[0] === "show" && args.includes("-n")) || args[0] === "get-url",
-  // list and show take git log's options, --output among them.
-  stash: (args) => (args[0] === "list" || args[0] === "show") && logReads(args.slice(1)),
-  reflog: (args) => args.length === 0 || (args[0] === "show" && logReads(args.slice(1))),
-  config: (args) => args.some((a) => a === "-l" || a === "--list" || a.startsWith("--get")) && !args.some((a) => CONFIG_WRITES.test(a)),
-  worktree: (args) => args[0] === "list",
-};
-
-/**
- * `npm` subcommands that only report. Not pnpm or yarn: each may run a
- * program the workspace names on any command, the version a package.json
- * asks for, or a .yarnrc.yml's yarnPath.
- */
-const PACKAGE_READS = new Set(["ls", "list", "-v", "--version", "why", "root", "bin"]);
 
 /**
  * Paths a read of which is not harmless: KOS's own files (the database,
@@ -193,8 +69,6 @@ interface Word {
   text: string;
   /** Holds an unquoted < or >: a redirection, not an argument. */
   redirect: boolean;
-  /** Where the word ends in the line, so an option can be put after it. */
-  end: number;
 }
 
 type Token = { kind: "word"; word: Word } | { kind: "join" };
@@ -218,10 +92,10 @@ function tokens(command: string): Token[] | undefined {
   let globHead = false;
   let quote: string | null = null;
   let bad = false;
-  const flush = (end: number): void => {
+  const flush = (): void => {
     if (globHead && text !== "[") bad = true;
     if (glob && text.startsWith("-")) bad = true;
-    if (have) out.push({ kind: "word", word: { text, redirect, end } });
+    if (have) out.push({ kind: "word", word: { text, redirect } });
     text = "";
     redirect = false;
     have = false;
@@ -262,19 +136,19 @@ function tokens(command: string): Token[] | undefined {
       continue;
     }
     if (ch === "|" || ch === ";" || ch === "\n") {
-      flush(i);
+      flush();
       out.push({ kind: "join" });
       if (ch === "|" && next === "|") i++;
       continue;
     }
     if (/\s/.test(ch)) {
-      flush(i);
+      flush();
       continue;
     }
     if (ch === "`" || ch === "(" || ch === ")" || ch === "$" || ch === "{" || ch === "}") return undefined;
     if (ch === "&") {
       if (next === "&") {
-        flush(i);
+        flush();
         out.push({ kind: "join" });
         i++;
         continue;
@@ -296,7 +170,7 @@ function tokens(command: string): Token[] | undefined {
     have = true;
   }
   if (quote) return undefined;
-  flush(command.length);
+  flush();
   return bad ? undefined : out;
 }
 
@@ -319,8 +193,8 @@ function arguments_(words: Word[]): Word[] | undefined {
       if (namesProtected(w.text.slice(1))) return undefined;
       continue;
     }
-    // Output may be thrown away or merged into the other stream; nothing else.
-    if (/^\d?>&\d$/.test(w.text)) continue;
+    // Output may be shut, thrown away or merged into the other stream; nothing else.
+    if (/^\d?>&[\d-]$/.test(w.text)) continue;
     const bin = /^(\d?>|&>)(\/dev\/null)?$/.exec(w.text);
     if (!bin) return undefined;
     if (bin[2]) continue;
@@ -331,78 +205,6 @@ function arguments_(words: Word[]): Word[] | undefined {
     return undefined;
   }
   return args;
-}
-
-/** Where git's subcommand is among its arguments: after the leading options that pick where to look. */
-function gitSubcommand(args: string[]): number {
-  let i = 0;
-  while (i < args.length && (args[i] === "--no-pager" || args[i] === "-C" || args[i] === "-P")) i += args[i] === "-C" ? 2 : 1;
-  return i;
-}
-
-function readsOnly(program: string, args: string[]): boolean {
-  if (namesVariable(program, args)) return false;
-  if (PLAIN.has(program)) return true;
-  const guarded = GUARDED[program];
-  if (guarded) return !hasDanger(args, guarded);
-  switch (program) {
-    // Bare, it prints the environment; with words, it runs them.
-    case "env":
-      return args.length === 0;
-    // A second operand is the file it writes.
-    case "uniq":
-      return !hasDanger(args, { long: ["--output"] }) && oneFile(args, "fsw");
-    case "xxd":
-      return oneFile(args, "cglosn");
-    case "find":
-      return !args.some((a) => FIND_ACTS.has(a));
-    case "git": {
-      const i = gitSubcommand(args);
-      const sub = args[i];
-      if (!sub) return false;
-      const rule = GIT_READS[sub];
-      return rule ? rule(args.slice(i + 1)) : false;
-    }
-    case "npm":
-      return args.length > 0 && PACKAGE_READS.has(args[0]!);
-    // Its version and nothing else: any other word is a script it runs.
-    case "node":
-      return args.length === 1 && (args[0] === "-v" || args[0] === "--version");
-    case "sed":
-      return sedReadsOnly(args);
-    default:
-      return false;
-  }
-}
-
-/**
- * `sed` prints lines or substitutes on the way out, and that is all: no
- * -i, and only scripts of the two shapes that cannot name a file to write
- * (a print range, or a simple substitution without the w flag). Scripts are
- * the values of -e, or else the first word that is not an option; whatever
- * follows is the files to read.
- */
-function sedReadsOnly(args: string[]): boolean {
-  if (args.some((a) => /^-+i/.test(a) || a === "--in-place")) return false;
-  const scripts: string[] = [];
-  let first: string | undefined;
-  for (let i = 0; i < args.length; i++) {
-    const a = args[i]!;
-    if (a === "-e" || a === "--expression") {
-      const s = args[++i];
-      if (s === undefined) return false;
-      scripts.push(s);
-    } else if (!a.startsWith("-") && first === undefined) {
-      first = a;
-    } else if (a.startsWith("-") && !/^-+(n|E|r|quiet|silent|regexp-extended)$/.test(a)) {
-      return false;
-    }
-  }
-  if (scripts.length === 0) {
-    if (first === undefined) return false;
-    scripts.push(first);
-  }
-  return scripts.every((s) => /^[\d,$]*p$/.test(s) || /^s\/[^/]*\/[^/]*\/[gI\d]*$/.test(s));
 }
 
 export interface ReadOnlyOptions {
@@ -433,12 +235,11 @@ export function readOnlyLine(command: string, options: ReadOnlyOptions = {}): st
   if (commands.some((c) => c.length === 0) || commands.length !== calls.length) return undefined;
   // What a redirect names is the shell's reading too: written nowhere but to the bin, and no file a read must ask for.
   if (calls.some((call) => call.redirects.some(({ does, target }) => (does === "reads" ? namesProtected(shown(target)) : target !== "/dev/null")))) return undefined;
-  const inserts: number[] = [];
   for (const [n, words] of commands.entries()) {
     const argWords = arguments_(words);
     if (!argWords || argWords.length === 0) return undefined;
     const args = argWords.map((w) => w.text);
-    // Read twice, as the places here are the line's and the words there are the shell's: it is sure only where both agree.
+    // Read twice: it is sure only where both readers agree.
     if (JSON.stringify(args) !== JSON.stringify(calls[n]!.words.map(shown))) return undefined;
     const first = args[0]!;
     if (first.includes("=") || words[0]!.redirect) return undefined;
@@ -446,17 +247,9 @@ export function readOnlyLine(command: string, options: ReadOnlyOptions = {}): st
     if (first.includes("/")) return undefined;
     if (first === "git" && !options.gitHeld) return undefined;
     if (pathArgs(first, args.slice(1)).some(namesProtected)) return undefined;
-    if (!readsOnly(first, args.slice(1))) return undefined;
-    if (first === "git") {
-      const at = gitSubcommand(args.slice(1)) + 1;
-      const sub = args[at];
-      const diffs = sub === "diff" ? at : sub === "stash" && args[at + 1] === "show" ? at + 1 : -1;
-      if (diffs >= 0) inserts.push(argWords[diffs]!.end);
-    }
+    if (!readsOnly(calls[n]!.words)) return undefined;
   }
-  let line = command;
-  for (const at of inserts.reverse()) line = `${line.slice(0, at)} --no-ext-diff${line.slice(at)}`;
-  return line;
+  return withoutExtDiff(command);
 }
 
 /** True when every command on the line is a known read-only program used read-only. */
