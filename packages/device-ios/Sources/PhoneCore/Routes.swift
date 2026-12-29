@@ -53,18 +53,21 @@ public enum Routes {
     public let after: String?
     /// The whole of it in a few short lines, for a row that draws them all to approve from; else its card is opened.
     public let whole: [String]?
+    /// What a yes does that the title cannot hold, each whole.
+    public let blocks: [AskBlock]?
 
     public init(
       id: Int, tool: String, args: String? = nil, reason: String? = nil, summary: String? = nil, mechanics: String? = nil, title: String? = nil,
       steps: [StepLine]? = nil, said: String? = nil, place: String? = nil, risk: String? = nil, why: String? = nil,
       notice: String? = nil, detail: String? = nil, warns: Bool? = nil, conversationId: String? = nil, asker: String? = nil, requestedAt: Double, expiresAt: Double? = nil, always: String? = nil,
-      alwaysTip: String? = nil, alwaysNote: String? = nil, secret: ChatSecret? = nil, detached: String? = nil, after: String? = nil, whole: [String]? = nil
+      alwaysTip: String? = nil, alwaysNote: String? = nil, secret: ChatSecret? = nil, detached: String? = nil, after: String? = nil, whole: [String]? = nil, blocks: [AskBlock]? = nil
     ) {
       self.id = id
       self.secret = secret
       self.detached = detached
       self.after = after
       self.whole = whole
+      self.blocks = blocks
       self.tool = tool
       self.args = args
       self.reason = reason
@@ -94,7 +97,7 @@ public enum Routes {
     /// the accessibility sizes a row may be taller than the screen, and none is all in sight.
     public func rowYes(large: Bool = false) -> (label: String, symbol: String, opens: Bool) {
       if asksCode { return ("Type code", "key", true) }
-      return large || (whole ?? []).isEmpty ? ("Open to approve", "doc.text", true) : ("Approve", "checkmark", false)
+      return large || (whole ?? []).isEmpty || blocks?.isEmpty == false ? ("Open to approve", "doc.text", true) : ("Approve", "checkmark", false)
     }
   }
 

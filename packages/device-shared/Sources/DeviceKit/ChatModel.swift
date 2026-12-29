@@ -109,6 +109,8 @@ public final class ChatModel: ObservableObject {
     public let after: String?
     /// The whole of it in a few short lines, as KOS says; nil where there is more to it, or an older KOS did not say.
     public let whole: [String]?
+    /// What a yes does that the title cannot hold, each whole; none from an older KOS, whose arguments are under Details.
+    public let blocks: [AskBlock]
 
     /// Its card is opened before a yes: not all of it is in sight before, or there is a code to type.
     public var opensToApprove: Bool { whole == nil || secret?.asksCode == true }
@@ -117,13 +119,15 @@ public final class ChatModel: ObservableObject {
       id: String, tool: String, summary: String? = nil, title: String? = nil, args: String? = nil, mechanics: String? = nil,
       steps: [StepLine]? = nil, said: String? = nil, place: String? = nil, tooLong: Bool = false, risk: String? = nil, why: String? = nil, reason: String? = nil,
       notice: String? = nil, warns: Bool = false, detail: String? = nil, always: String? = nil, alwaysTip: String? = nil, alwaysNote: String? = nil, asker: String? = nil, expires: Date? = nil,
-      chat: String? = nil, secret: ChatSecret? = nil, detached: String? = nil, after: String? = nil, whole: [String]? = nil
+      chat: String? = nil, secret: ChatSecret? = nil, detached: String? = nil, after: String? = nil, whole: [String]? = nil, blocks: [AskBlock] = []
     ) {
       self.id = id
       self.secret = secret
       self.detached = detached
       self.after = after
-      self.whole = whole?.isEmpty == false ? whole : nil
+      // A block beside the title is not in a few lines, whatever was said of them.
+      self.whole = whole?.isEmpty == false && blocks.isEmpty ? whole : nil
+      self.blocks = blocks
       self.summary = summary
       self.title = title
       self.chat = chat

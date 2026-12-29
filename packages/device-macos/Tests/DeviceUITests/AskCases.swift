@@ -65,5 +65,11 @@ enum AskCases {
       notice: "KOS read this page's text, so it asks before clicking, even in Auto.", warns: true,
       detail: "Clicks, types or fills on the page, in your Chrome; acts on a page after reading text you did not write, so no saved yes or Auto covers it.",
       asker: "test", expires: Date().addingTimeInterval(30 * 60), after: "After reading: a page on platform.claude.com")),
+    ("blocks", .init(
+      id: "112", tool: "python.run", title: "Run Python", said: "Tidy the export", place: "In projects/kos", notice: "It runs code that may write.", asker: "Numbers", expires: expires,
+      blocks: [
+        .init(label: "Python", text: "import csv, pathlib\nrows = list(csv.reader(open(\"beds.csv\")))\nkept = [r for r in rows if r[2] != \"empty\"]\nout = pathlib.Path(\"notes/beds.md\")\nwith out.open(\"w\") as f:\n    for r in kept:\n        f.write(\" | \".join(r))\n        f.write(\"\\n\")\nfor old in pathlib.Path(\"notes\").glob(\"beds-*.md\"):\n    old.unlink()\nprint(len(kept))", size: "11 lines, 323 characters", code: true),
+        .init(label: "With", text: "timeout: 60"),
+      ])),
   ]
 }

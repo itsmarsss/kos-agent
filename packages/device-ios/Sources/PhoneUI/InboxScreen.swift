@@ -225,6 +225,6 @@ extension Routes.Pending {
     .init(
       id: String(id), tool: tool, summary: summary, title: title, args: args, mechanics: mechanics, steps: steps, said: said, place: place,
       risk: risk, why: why, reason: reason, notice: notice, warns: warns ?? false, detail: detail, always: always, alwaysTip: alwaysTip, alwaysNote: alwaysNote, asker: asker, expires: expiresAt?.at, chat: conversationId,
-      secret: secret, detached: detached, after: after, whole: whole)
+      secret: secret, detached: detached, after: after, whole: whole, blocks: blocks ?? [])
   }
 }

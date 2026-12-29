@@ -1,0 +1,36 @@
+/// Part of what a yes does that the ask's title cannot hold: code, a command, a message, a request, an argument. KOS
+/// sends it whole, its line breaks kept, a character that hides or reorders text as its code point.
+public struct AskBlock: Codable, Equatable, Sendable {
+  public let label: String
+  public let text: String
+  /// How much there is, said beside the label: "12 lines, 340 characters". Absent for one short line.
+  public let size: String?
+  /// Drawn in the code face.
+  public let code: Bool?
+
+  public init(label: String, text: String, size: String? = nil, code: Bool? = nil) {
+    self.label = label
+    self.text = text
+    self.size = size
+    self.code = code
+  }
+
+  /// The most a card draws of it before it is opened.
+  public static let faceLines = 8
+  public static let faceCharacters = 480
+
+  /// What the card draws of it folded, and how many characters are left, none when that is all of it.
+  public var face: (text: String, left: Int) {
+    var end = text.startIndex
+    var lines = 1, taken = 0
+    while end < text.endIndex, taken < Self.faceCharacters {
+      if text[end].isNewline {
+        lines += 1
+        if lines > Self.faceLines { break }
+      }
+      end = text.index(after: end)
+      taken += 1
+    }
+    return (String(text[..<end]), text.distance(from: end, to: text.endIndex))
+  }
+}

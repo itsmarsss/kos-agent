@@ -3,7 +3,7 @@ import Foundation
 import SwiftUI
 
 /// An approval as KOS for Mac and KOS for iPhone ask it, the web kit's AskCard in SwiftUI: what KOS wants to do,
-/// where, each action with its keys as keycaps, why it asks in one sentence on the warn's note, and the arguments
+/// where, each action with its keys as keycaps, what its title cannot hold in blocks (`AskBlockView`), why it asks in one sentence on the warn's note, and the arguments
 /// folded under Details. The buttons are the surface's own: Deny and Approve at one height, the remembered yes a
 /// quiet `AskAlwaysButton`.
 public struct AskSummary: View {
@@ -27,6 +27,7 @@ public struct AskSummary: View {
           Text(place).font(.kos(.detail)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
         }
       }
+      ForEach(Array(ask.blocks.enumerated()), id: \.offset) { _, block in AskBlockView(block) }
       if let said = ask.said {
         (Text("KOS says: ").foregroundStyle(Theme.faint) + Text("\u{201C}\(said)\u{201D}").foregroundStyle(Theme.muted))
           .font(.kos(.detail))
@@ -48,6 +49,42 @@ public struct AskSummary: View {
       if let detached = ask.detached { WarnNote(detached) }
     }
     .frame(maxWidth: .infinity, alignment: .leading)
+  }
+}
+
+/// Part of what a yes does, under what it is and how much there is: whole when short, else its start and a button that
+/// says how much more there is and opens it in place.
+public struct AskBlockView: View {
+  private let block: AskBlock
+  @State private var open: Bool
+
+  /// `open` to draw it unfolded, as a picture of it does.
+  public init(_ block: AskBlock, open: Bool = false) {
+    self.block = block
+    _open = State(initialValue: open)
+  }
+
+  public var body: some View {
+    let face = block.face
+    VStack(alignment: .leading, spacing: 6) {
+      HStack(alignment: .firstTextBaseline, spacing: 6) {
+        Text(block.label).font(.kos(.small, .semibold)).foregroundStyle(Theme.muted)
+        if let size = block.size { Text(size).font(.kos(.small)).foregroundStyle(Theme.faint) }
+      }
+      .accessibilityElement(children: .combine)
+      Text(open ? block.text : face.text)
+        .font(block.code == true ? .kos(.small, design: .monospaced) : .kos(.detail))
+        .foregroundStyle(Theme.text)
+        .textSelection(.enabled)
+        .fixedSize(horizontal: false, vertical: true)
+      if face.left > 0 {
+        Button(open ? "Show less" : "Show \(face.left.formatted()) more characters") { open.toggle() }.buttonStyle(KOSButtonStyle(.ghost, small: true))
+      }
+    }
+    .padding(10)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .background(Theme.bg, in: RoundedRectangle(cornerRadius: Theme.radiusSm, style: .continuous))
+    .overlay(RoundedRectangle(cornerRadius: Theme.radiusSm, style: .continuous).strokeBorder(Theme.line))
   }
 }
 

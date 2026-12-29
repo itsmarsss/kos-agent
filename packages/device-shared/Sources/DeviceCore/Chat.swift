@@ -261,12 +261,14 @@ public struct ChatApproval: Decodable, Equatable, Sendable {
   /// The whole ask in a few short lines: a row or a menu offers Approve only where it draws every one of them uncut.
   /// Absent, from an older KOS or for an ask with more to it, a yes there opens the card.
   public let whole: [String]?
+  /// What a yes does that the title cannot hold, each whole.
+  public let blocks: [AskBlock]?
 
   public init(
     id: String, tool: String, summary: String? = nil, title: String? = nil, args: String? = nil, mechanics: String? = nil,
     steps: [StepLine]? = nil, said: String? = nil, place: String? = nil, tooLong: Bool? = nil, risk: String? = nil, why: String? = nil, reason: String? = nil,
     notice: String? = nil, warns: Bool? = nil, detail: String? = nil, always: String? = nil, alwaysTip: String? = nil, alwaysNote: String? = nil, asker: String? = nil, expiresAt: Double? = nil,
-    secret: ChatSecret? = nil, detached: String? = nil, after: String? = nil, whole: [String]? = nil
+    secret: ChatSecret? = nil, detached: String? = nil, after: String? = nil, whole: [String]? = nil, blocks: [AskBlock]? = nil
   ) {
     self.id = id
     self.tool = tool
@@ -293,6 +295,7 @@ public struct ChatApproval: Decodable, Equatable, Sendable {
     self.detached = detached
     self.after = after
     self.whole = whole
+    self.blocks = blocks
   }
 }
 
