@@ -4,7 +4,7 @@ import { DETACHED_WORDS, momentWords } from "@kos/shared";
 
 import { approvalButtons, approvalCard, settledText } from "./askcard.js";
 import { DiscordAdapter } from "./discord.js";
-import { approvalLines } from "./imessage.js";
+import { approvalLines, textAsk } from "./imessage.js";
 import type { ApprovalRequest } from "./types.js";
 
 interface Button {
@@ -64,12 +64,102 @@ describe("an approval card drawn from the ask view", () => {
     const lines = approvalCard(browserAsk).content.split("\n");
     expect(lines).toEqual([
       "**Needs your OK** · Act on the page",
-      "-# KOS says: “submit the form”",
       "-# In KOS's browser on docs.google.com",
       "1. Click something on the page",
       "2. Press `⏎`",
+      "-# With",
+      "```",
+      "url: https://docs.google.com/forms/x",
+      "```",
+      "-# KOS says: “submit the form”",
       "-# ⚠ Clicks, types or fills on the page · browser.act · #40",
     ]);
+  });
+
+  it("draws a request whole under its method, its key said to be hidden", () => {
+    const req = { id: "60", text: "x", tool: "http.fetch", args: { url: "https://supplier.example.com/orders", method: "POST", headers: { Cookie: "c".repeat(20) }, body: '{"sacks":20}' } } satisfies ApprovalRequest;
+    const { content, files } = approvalCard(req);
+    expect(content).toContain("Send to");
+    expect(content).toMatch(/-# Request · 1 value hidden\n```\nPOST https:\/\/supplier\.example\.com\/orders\nCookie: \[hidden, 20 characters, ends “cccc”\]\n```/);
+    expect(content).toContain('-# Body\n```\n{"sacks":20}\n```');
+    expect(files).toBeUndefined();
+    const text = approvalLines(req).join("\n");
+    expect(text).toContain("Request (1 value hidden):\n| POST ");
+    expect(text).toContain('Body:\n| {"sacks":20}');
+    expect(text).not.toContain("c".repeat(20));
+  });
+
+  it("counts the parts and the characters a card leaves out, and attaches the whole call", () => {
+    const args = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`part_${i}`, `${i} ${"x".repeat(700)}`]));
+    const { content, files } = approvalCard({ id: "61", text: "x", tool: "mcp.lab.brew", args });
+    expect(content.length).toBeLessThanOrEqual(1900);
+    expect(content).toMatch(/characters left out where the … is, whole in call\.json/);
+    expect(content).toMatch(/-# \d+ more parts of this ask, whole in call\.json/);
+    expect(JSON.parse(files![0]!.attachment.toString("utf8"))).toEqual(args);
+  });
+
+  it("holds within Discord's length whatever is asked, says a cut title is cut, and attaches the call with its keys hidden", () => {
+    const long = (n: number): string => "*x_".repeat(n);
+    const asks: ApprovalRequest[] = [
+      { id: "63", text: "x", tool: "browser.visit", args: { urls: Array.from({ length: 30 }, (_, i) => `https://${i}.example/${long(20)}`) } },
+      { id: "64", text: "x", tool: "blobs.create", args: { name: "n", description: long(900) } },
+      { id: "65", text: "x", tool: "files.rm", args: { path: "a".repeat(100), more: long(900), and: long(900) } },
+      { id: "66", text: "x", tool: "browser.act", args: { intent: long(300), actions: [{ click: long(900) }, { open: long(900) }] } },
+      { id: "67", text: "x", tool: "notify", args: { template: true, post: long(900), to: "discord:channel:9" } },
+    ];
+    for (const req of asks) {
+      const { content, files } = approvalCard({ ...req, why: long(900), reason: long(900), asker: { name: long(300), conversationId: "c" }, detached: "stopped", taint: [{ kind: "page", where: long(300) }], heldByTaint: true, expiresAt: 1 });
+      expect(content.length, req.tool).toBeLessThanOrEqual(1950);
+      expect(files?.some((f) => f.name === "call.json"), req.tool).toBe(true);
+    }
+    expect(approvalCard(asks[0]!).content).toContain("This line is cut where the … is, whole in call.json");
+    expect(approvalCard(asks[4]!).content).toContain("discord:channel:9");
+    const { files } = approvalCard({ id: "68", text: "x", tool: "http.fetch", args: { url: "https://a.example", method: "POST", headers: { Cookie: "sid=abc123" }, body: "z".repeat(3000) } });
+    expect(files![0]!.attachment.toString("utf8")).toContain("sid=[hidden, 6 characters]");
+  });
+
+  it("holds an ask with no tool within a card, its words attached whole", () => {
+    const text = "rye *flour* ".repeat(400);
+    const card = approvalCard({ id: "70", text, reason: "r".repeat(3000), why: "w ".repeat(2000), asker: { name: "n".repeat(900), conversationId: "c" } });
+    expect(card.content.length).toBeLessThanOrEqual(1950);
+    expect(card.content).toContain("Cut where the … is, whole in ask.txt");
+    expect(card.files![0]!.attachment.toString("utf8")).toBe(`${text}\n`);
+  });
+
+  it("says under a list of steps what the steps do not hold, and attaches a call too long to lay out", () => {
+    const card = approvalCard({ id: "71", text: "x", tool: "browser.act", args: { actions: ["click #a", "click #b"], extra: "pay ".repeat(80_000) } });
+    expect(card.content).toMatch(/2\. Click .*#b[\s\S]*Not all shown[\s\S]*characters are shown here/);
+    expect(card.content.length).toBeLessThanOrEqual(1950);
+    expect(card.files!.map((f) => f.name)).toContain("call.json");
+  });
+
+  it("is never past Discord's length, whatever marks its words hold", () => {
+    for (const bit of ["\\", "*_`", "https://a.b/", "x "]) {
+      const long = bit.repeat(2000);
+      const told = { why: long, reason: long, asker: { name: long, conversationId: "c" }, detached: "stopped" as const, taint: [{ kind: "page" as const, where: long }], heldByTaint: true, expiresAt: 1 };
+      const calls: [string, Record<string, unknown>][] = [
+        ["browser.grant", { sites: ["a.example"], searches: Array.from({ length: 20 }, () => long), minutes: 5, purpose: long, extra: long }],
+        ["browser.act", { intent: long, actions: Array.from({ length: 40 }, () => ({ click: long })), extra: long, more: long }],
+        ["notify", { template: true, post: long, to: long, more: long }],
+        ["mcp.shop.buy", Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`${i}${long}`, long]))],
+        ["shell.run", { command: long, cwd: long }],
+        ["computer.end", { x: long }],
+        ["secrets.fill", { secret: long, label: long, intent: long, origin: "https://a.example", fields: Array.from({ length: 12 }, () => ({ field: long, target: "@e1" })) }],
+      ];
+      for (const [tool, args] of calls) expect(approvalCard({ id: "72", text: long, tool, args, ...told }).content.length, `${tool} ${bit}`).toBeLessThanOrEqual(1900);
+      expect(approvalCard({ id: "73", text: long, ...told }).content.length, bit).toBeLessThanOrEqual(1900);
+    }
+  });
+
+  it("takes no yes for a call too long to lay out, and says where one is given", () => {
+    const req: ApprovalRequest = { id: "74", text: "x", tool: "files.write", args: { path: "a.md", content: "y".repeat(150_000) }, rule: { tool: "files.write", scope: "folder:notes", project: null } };
+    expect(approvalButtons(req).components.map((b) => (b.toJSON() as { label?: string }).label)).toEqual(["Deny"]);
+    expect(approvalCard(req).content).toContain("Too long to approve here. Open it in the dashboard's Inbox, #74.");
+    expect(textAsk(req).approvable).toBe(false);
+  });
+
+  it("says where a fixed post goes beside the post", () => {
+    expect(approvalCard({ id: "62", text: "x", tool: "notify", args: { template: true, post: "Open 8 to 2.", to: "discord:channel:9" } }).content).toMatch(/Open 8 to 2\.[\s\S]*discord:channel:9/);
   });
 
   it("counts down to its lapse with Discord's own relative time, which Discord keeps current", () => {

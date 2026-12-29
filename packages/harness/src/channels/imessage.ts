@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
-import { blocksToText, BROWSE_GRANT_TOOL, fullAccessElsewhere, showInvisible, stepText, timesInWords } from "@kos/shared";
+import { askIsCut, blocksToText, BROWSE_GRANT_TOOL, fullAccessElsewhere, showInvisible, stepText, timesInWords } from "@kos/shared";
 
 import { barLineOf, viewOf } from "./askview.js";
 import { offersAlways } from "./offers.js";
@@ -188,18 +188,22 @@ export function approvalLines(req: ApprovalRequest): string[] {
       return { args };
     }
   })() : args;
+  // Each block whole, under its name: a text too long for it takes no yes (textAsk).
+  // A mark stands before each of its lines, so none reads as a line of KOS's.
+  const blocks = view?.blocks?.map((b) => `${b.label}${b.hidden ? ` (${b.hidden})` : ""}:\n${b.text.split("\n").map((l) => `| ${l}`).join("\n")}`);
   const body = view?.steps
-    ? view.steps.map((line, n) => `${n + 1}. ${stepText(line)}`)
-    : Object.entries(fields).map(([k, v]) => `${k}: ${whole(v)}`);
+    ? [...view.steps.map((line, n) => `${n + 1}. ${stepText(line)}`), ...(blocks ?? [])]
+    : blocks ?? Object.entries(fields).map(([k, v]) => `${k}: ${whole(v)}`);
   // An ask is approved from its words: none of them a link Messages would fetch, whatever the chat read.
-  const weigh = req.tool !== undefined ? barLineOf({ ...req, tool: req.tool }) : undefined;
+  const weigh = req.tool !== undefined && view ? barLineOf({ ...req, tool: req.tool }, view) : undefined;
   const lines = [
     ...(weigh ? [weigh.text] : []),
     ...(req.asker ? [`${who} needs your OK.`] : []),
-    ...(req.why?.trim() ? [`${who}: ${req.why.trim()}`] : []),
     req.text,
-    ...(view ? [view.title, ...(view.said ? [`KOS says: "${view.said}"`] : []), ...(view.place ? [view.place] : []), ...((req.heldByTaint || req.tool === BROWSE_GRANT_TOOL) && view.notice ? [view.notice] : []), ...(view.after ? [view.after] : []), ...(view.detached ? [view.detached] : [])] : []),
+    ...(view ? [view.title, ...(view.place ? [view.place] : []), ...((req.heldByTaint || req.tool === BROWSE_GRANT_TOOL) && view.notice ? [view.notice] : []), ...(view.after ? [view.after] : []), ...(view.detached ? [view.detached] : [])] : []),
     ...body,
+    ...(view?.said ? [`KOS says: "${view.said}"`] : []),
+    ...(req.why?.trim() ? [`${who} said before asking: ${req.why.trim()}`] : []),
     ...(req.reason ? [req.reason] : []),
   ];
   return lines.map(withoutLinks);
@@ -215,7 +219,7 @@ export interface TextAsk {
 
 /** An ask as a text carries it. */
 export function textAsk(req: ApprovalRequest): TextAsk {
-  return { approvable: approvalLines(req).join("\n").length <= APPROVAL_TEXT_MAX, elsewhere: req.fullAccess === true, remembers: offersAlways(req) };
+  return { approvable: !askIsCut(req.args ?? {}) && approvalLines(req).join("\n").length <= APPROVAL_TEXT_MAX, elsewhere: req.fullAccess === true, remembers: offersAlways(req) };
 }
 
 /** What a reply to an ask comes to: the decision to pass on, or why there is none. */
@@ -240,8 +244,8 @@ export function notTaken(why: "too long" | "elsewhere", id: string): string {
 export function approvalText(req: ApprovalRequest): string {
   const text = approvalLines(req).join("\n");
   if (req.fullAccess) return `${text.length > APPROVAL_TEXT_MAX ? `${text.slice(0, APPROVAL_TEXT_MAX)}\u2026` : text}\n${fullAccessElsewhere(req.id)}`;
-  if (text.length > APPROVAL_TEXT_MAX) {
-    return `${text.slice(0, APPROVAL_TEXT_MAX)}…\nToo long to approve here: open the dashboard Inbox to see it whole. Reply "deny ${req.id}" to refuse it.`;
+  if (!textAsk(req).approvable) {
+    return `${text.length > APPROVAL_TEXT_MAX ? `${text.slice(0, APPROVAL_TEXT_MAX)}…` : text}\nToo long to approve here: open the dashboard Inbox to see it whole. Reply "deny ${req.id}" to refuse it.`;
   }
   const answer = offersAlways(req) ? `Reply "approve ${req.id}", "always ${req.id}" to stop asking for this, or "deny ${req.id}".` : `Reply "approve ${req.id}" or "deny ${req.id}".`;
   return `${text}\n${answer}`;

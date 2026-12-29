@@ -23,7 +23,16 @@ public protocol Notifier: AnyObject {
   func withdraw(_ identifiers: [String])
   func withdrawAll()
   /// A decision from a notification that did not reach KOS: in its place, one that opens the ask.
-  func couldNotDecide(ask: String)
+  func post(_ note: PushNote.Undecided)
+}
+
+/// How a decision pressed on a notification went.
+public enum PushDecision: Equatable, Sendable {
+  case done
+  /// KOS was not reached, or did not settle it in time.
+  case unreached
+  /// Not taken from there, and why: it is decided on its card.
+  case refused(String)
 }
 
 /// Notifications where there are none: on a Mac, where the app runs only to be looked at, and in a build with no push.
@@ -35,7 +44,7 @@ public final class NoNotifier: Notifier {
   public func register() {}
   public func withdraw(_ identifiers: [String]) {}
   public func withdrawAll() {}
-  public func couldNotDecide(ask: String) {}
+  public func post(_ note: PushNote.Undecided) {}
 }
 
 /// KOS's asks on the lock screen: the owner's leave, asked once right after pairing or from Settings and never
@@ -123,8 +132,8 @@ public final class PushModel: ObservableObject {
     notifier.withdrawAll()
   }
 
-  func couldNotDecide(ask id: String) {
-    notifier.couldNotDecide(ask: id)
+  func couldNotDecide(ask id: String, why: String?) {
+    notifier.post(PushNote.Undecided(ask: id, why: why))
   }
 }
 
@@ -140,15 +149,12 @@ public final class PushModel: ObservableObject {
       PushEnvironment(apsEnvironment: Bundle.main.object(forInfoDictionaryKey: "KOSAPSEnvironment") as? String)
     }
 
-    /// The ask's actions: Approve only with the phone unlocked, Deny from the lock screen as it is. An ask too long
-    /// to approve unseen offers Deny alone, as the app's card does.
+    /// The ask's actions: Approve only with the phone unlocked, and only where the notification's words are the whole
+    /// ask; Deny from the lock screen as it is.
     public static var categories: Set<UNNotificationCategory> {
       let approve = UNNotificationAction(identifier: PushNote.approveAction, title: "Approve", options: [.authenticationRequired])
       let deny = UNNotificationAction(identifier: PushNote.denyAction, title: "Deny", options: [.destructive])
-      return [
-        UNNotificationCategory(identifier: PushNote.askCategory, actions: [approve, deny], intentIdentifiers: []),
-        UNNotificationCategory(identifier: PushNote.openCategory, actions: [deny], intentIdentifiers: []),
-      ]
+      return Set(PushNote.categories.map { UNNotificationCategory(identifier: $0.id, actions: $0.approves ? [approve, deny] : [deny], intentIdentifiers: []) })
     }
 
     public func permission() async -> PushPermission {
@@ -172,13 +178,13 @@ public final class PushModel: ObservableObject {
       center.removeAllDeliveredNotifications()
     }
 
-    public func couldNotDecide(ask id: String) {
+    public func post(_ note: PushNote.Undecided) {
       let content = UNMutableNotificationContent()
-      content.title = "KOS could not be reached"
-      content.body = "Open KOS to decide it."
-      content.userInfo = ["kos": ["ask": id]]
-      content.categoryIdentifier = PushNote.askCategory
-      center.add(UNNotificationRequest(identifier: PushNote.identifier(ask: id), content: content, trigger: nil))
+      content.title = note.title
+      content.body = note.body
+      content.userInfo = ["kos": ["ask": note.ask]]
+      content.categoryIdentifier = note.category
+      center.add(UNNotificationRequest(identifier: PushNote.identifier(ask: note.ask), content: content, trigger: nil))
     }
 
     private static func permission(_ status: UNAuthorizationStatus) -> PushPermission {

@@ -1,5 +1,5 @@
 import { EASE, SPRING } from "@kos/shared";
-import type { Transition, Variants } from "motion/react";
+import { useReducedMotionConfig, type Transition, type Variants } from "motion/react";
 
 /**
  * Shared motion vocabulary.
@@ -76,12 +76,15 @@ export const fromFoot: Variants = {
  * A page arriving in the window: there from its first frame (a fade from
  * most of the way, never from nothing) and an 8 px rise, on the one ease.
  * The page it replaces goes at once rather than fading out first, so a
- * switch never shows a frame with no page in it.
+ * switch never shows a frame with no page in it. Asked to move less, it
+ * only fades: MotionConfig drops the rise's time, not its start, so the page
+ * was drawn 8 px low for a frame and jumped.
  */
-export const pageArrive = {
-  initial: { opacity: 0.6, y: 8 },
-  animate: { opacity: 1, y: 0 },
-} as const;
+const PAGE_RISES = { initial: { opacity: 0.6, y: 8 }, animate: { opacity: 1, y: 0 } } as const;
+const PAGE_FADES = { initial: { opacity: 0.6 }, animate: { opacity: 1 } } as const;
+export function usePageArrive(): typeof PAGE_RISES | typeof PAGE_FADES {
+  return useReducedMotionConfig() === true ? PAGE_FADES : PAGE_RISES;
+}
 
 /**
  * Content arriving in a list or leaving it (an approval in the Inbox): a fade

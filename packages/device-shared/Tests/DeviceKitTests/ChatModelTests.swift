@@ -134,7 +134,7 @@ struct ChatModelTests {
     #expect(model.waitingOnOwner)
     // Its card says it.
     #expect(model.foot == nil)
-    model.answer("a1", approved: true)
+    model.answer("a1", approved: true, from: .card)
     #expect(!model.waitingOnOwner)
     #expect(model.foot == "Working")
   }
@@ -503,13 +503,13 @@ struct ChatModelTests {
   @Test func decidesOnceAndForgetsAnotherChatsAsks() {
     let model = ChatModel()
     var decided: [(String, Bool, Bool)] = []
-    model.decide = { id, approved, remember, _ in decided.append((id, approved, remember)) }
+    model.decide = { id, approved, remember, _, _, _ in decided.append((id, approved, remember)) }
     model.show(conversation: "mac:owner", title: "Mac", lines: [])
     model.ask(.init(id: "7", tool: "computer.act", always: "Always in Keynote"))
     model.ask(.init(id: "7", tool: "computer.act"))
     #expect(model.asks.count == 1)
-    model.answer("7", approved: true, remember: true)
-    model.answer("7", approved: true)
+    model.answer("7", approved: true, remember: true, from: .card)
+    model.answer("7", approved: true, from: .card)
     #expect(decided.count == 1)
     #expect(decided.first?.2 == true)
     model.ask(.init(id: "8", tool: "files.rm"))
@@ -517,16 +517,59 @@ struct ChatModelTests {
     #expect(model.asks.isEmpty)
   }
 
+  @Test func aYesGivenOffTheCardSaysWhereAndComesBackToItWhenRefused() {
+    let model = ChatModel()
+    var from: [DecidedFrom] = []
+    var opened: [String] = []
+    model.decide = { _, _, _, _, _, place in from.append(place) }
+    model.onRefused = { opened.append($0) }
+    model.show(conversation: "mac:owner", title: "Mac", lines: [])
+    let ask = ChatModel.Ask(id: "1", tool: "shell.run", whole: ["Run: git status"])
+    model.ask(ask)
+    #expect(!ask.opensToApprove && opened.isEmpty)
+    model.answer("1", approved: true, from: .menu)
+    let back = ChatModel.Ask(id: "1", tool: "shell.run", whole: ["Run: git status"], refused: "Not approved yet: runs a command on KOS's machine.")
+    model.ask(back)
+    #expect(opened == ["1"] && back.opensToApprove)
+    model.answer("1", approved: true, from: .card)
+    #expect(from == [.menu, .card])
+  }
+
+  @Test func aKOSThatReadsNoPlaceIsGivenAYesOnTheCardAlone() {
+    let model = ChatModel()
+    model.show(conversation: "mac:owner", title: "Mac", lines: [])
+    model.ask(.init(id: "1", tool: "shell.run", whole: ["Run: git status"]))
+    #expect(!model.opensToApprove("1", keyed: false))
+    model.places = { false }
+    #expect(model.opensToApprove("1", keyed: false))
+  }
+
+  @Test func aKeysYesGoesMarkedAndOnlyWhereKOSSaysAKeyMay() {
+    let model = ChatModel()
+    var decided: [(id: String, keyed: Bool)] = []
+    model.decide = { id, _, _, _, keyed, _ in decided.append((id, keyed)) }
+    model.show(conversation: "mac:owner", title: "Mac", lines: [])
+    model.ask(.init(id: "1", tool: "shell.run", whole: ["Run: git status"]))
+    model.ask(.init(id: "2", tool: "files.mkdir", whole: ["Make the folder notes"], keyApproves: true))
+    #expect(model.asks.map { $0.opensToApprove(keyed: true) } == [true, false])
+    #expect(model.asks.map { $0.opensToApprove(keyed: false) } == [false, false])
+    model.answer("1", approved: true, keyed: true, from: .card)
+    #expect(decided.isEmpty && model.asks.count == 2)
+    model.answer("2", approved: true, keyed: true, from: .card)
+    model.answer("1", approved: true, from: .card)
+    #expect(decided.map(\.id) == ["2", "1"] && decided.map(\.keyed) == [true, false])
+  }
+
   @Test func approvesAnAskForACodeOnlyWithACode() {
     let model = ChatModel()
     var decided: [(String, Bool, String?)] = []
-    model.decide = { id, approved, _, code in decided.append((id, approved, code)) }
+    model.decide = { id, approved, _, code, _, _ in decided.append((id, approved, code)) }
     model.show(conversation: "mac:owner", title: "Mac", lines: [])
     model.ask(.init(id: "9", tool: "secrets.fill", secret: .init(handle: "code", label: "One-time code", fields: [], code: true)))
-    model.answer("9", approved: true)
-    model.answer("9", approved: true, code: "12")
+    model.answer("9", approved: true, from: .card)
+    model.answer("9", approved: true, code: "12", from: .card)
     #expect(decided.isEmpty && model.asks.count == 1)
-    model.answer("9", approved: true, code: "123 456")
+    model.answer("9", approved: true, code: "123 456", from: .card)
     #expect(decided.count == 1 && decided.first?.2 == "123456" && model.asks.isEmpty)
   }
 
@@ -537,7 +580,7 @@ struct ChatModelTests {
     model.show(conversation: "mac:owner", title: "Mac", lines: [])
     model.summon()
     #expect(model.keys == .box && model.summons == 1 && model.boxTakesKeys(held: false) && !model.boxTakesKeys(held: true))
-    model.ask(.init(id: "1", tool: "shell.run", openFirst: true))
+    model.ask(.init(id: "1", tool: "shell.run"))
     model.summon()
     #expect(model.keys == .box)
     model.summon(to: "1")
@@ -591,11 +634,11 @@ struct ChatModelTests {
     model.summon(to: "1")
     model.settled("1")
     #expect(model.summons == 1)
-    model.answer("2", approved: false)
+    model.answer("2", approved: false, from: .card)
     #expect(model.summons == 2 && model.keys == .box)
     model.ask(.init(id: "9", tool: "secrets.fill", secret: .init(handle: "code", label: "One-time code", fields: [], code: true)))
     model.codeBegun(true, on: "9")
-    model.answer("3", approved: true)
+    model.answer("3", approved: true, from: .card)
     #expect(model.summons == 2)
   }
 

@@ -90,7 +90,7 @@ struct PushTests {
   @Test func approveOnTheLockScreenDialsDecidesAndHangsUpOnceKOSSettlesIt() async throws {
     let rig = Rig(paired: Rig.pairing, notifier: pushBuild(.allowed))
     rig.phone.background()
-    let decided = Task { await rig.phone.decide(fromNotification: "41", approved: true) }
+    let decided = Task { await rig.phone.decide(fromNotification: "41", category: PushNote.wholeCategory, approved: true) }
     try await until("the line dialled") { rig.lines.made.count == 1 }
     #expect(rig.line.started == Rig.pairing)
     rig.line.onStatus?(.connected(name: "iPhone"))
@@ -98,45 +98,83 @@ struct PushTests {
     let decide = try #require(rig.line.last("chat.decide"))
     #expect(decide["approval"] as? String == "41")
     #expect(decide["approved"] as? Bool == true)
-    #expect(decide["remember"] == nil)
+    #expect(decide["remember"] == nil && decide["from"] as? String == "push")
     _ = try await rig.line.call("chat.settled", #"{"approval":"41","outcome":"approved"}"#)
-    #expect(await decided.value)
+    #expect(await decided.value == .done)
     #expect(rig.line.held == 1)
     #expect(rig.notifier.withdrawn.contains("kos.ask.41"))
   }
 
   @Test func denyOnAPhoneAlreadyOnTheLineKeepsTheLine() async throws {
     let rig = try await Rig.online()
-    let decided = Task { await rig.phone.decide(fromNotification: "41", approved: false) }
+    let decided = Task { await rig.phone.decide(fromNotification: "41", category: PushNote.wholeCategory, approved: false) }
     try await until("the decision sent") { rig.line.events.contains("chat.decide") }
     #expect(rig.line.last("chat.decide")?["approved"] as? Bool == false)
     _ = try await rig.line.call("chat.settled", #"{"approval":"41","outcome":"denied"}"#)
-    #expect(await decided.value)
+    #expect(await decided.value == .done)
     #expect(rig.line.held == 0)
   }
 
   @Test func aDecisionThatCannotReachKOSIsSaidSoTheAppCanOfferIt() async throws {
     let rig = Rig(paired: Rig.pairing)
     rig.phone.background()
-    let decided = Task { await rig.phone.decide(fromNotification: "41", approved: true) }
+    let decided = Task { await rig.phone.decide(fromNotification: "41", category: PushNote.wholeCategory, approved: true) }
     try await until("the wait for the line") { rig.sleeps.pending == [.seconds(10)] }
     rig.sleeps.fire()
-    #expect(await !decided.value)
+    #expect(await decided.value == .unreached)
     #expect(!rig.line.events.contains("chat.decide"))
   }
 
   @Test func aDecisionKOSNeverSettlesIsNotTakenForDone() async throws {
     let rig = try await Rig.online()
-    let decided = Task { await rig.phone.decide(fromNotification: "41", approved: true) }
+    let decided = Task { await rig.phone.decide(fromNotification: "41", category: PushNote.wholeCategory, approved: true) }
     try await until("the decision sent") { rig.line.events.contains("chat.decide") }
     try await until("the wait for KOS") { rig.sleeps.pending.contains(.seconds(8)) }
     rig.sleeps.fire()
-    #expect(await !decided.value)
+    #expect(await decided.value == .unreached)
+  }
+
+  /// A notification put up before this app may still show Approve under words that are not the whole ask.
+  @Test func anApproveCountsOnlyFromANotificationOfTheWholeAsk() async throws {
+    let rig = try await Rig.online()
+    for category in [PushNote.openCategory, PushNote.cutCategory, "", "kos.other"] {
+      #expect(await rig.phone.decide(fromNotification: "41", category: category, approved: true) == .refused("Not approved yet: the notification may not show all of it."))
+    }
+    #expect(!rig.line.events.contains("chat.decide"))
+    let denied = Task { await rig.phone.decide(fromNotification: "41", category: PushNote.openCategory, approved: false) }
+    try await until("the no sent") { rig.line.events.contains("chat.decide") }
+    _ = try await rig.line.call("chat.settled", #"{"approval":"41","outcome":"denied"}"#)
+    #expect(await denied.value == .done)
+  }
+
+  /// KOS judges a notification's yes again; not taken, the ask says why on its card.
+  @Test func aYesKOSDoesNotTakeSaysWhy() async throws {
+    let rig = try await Rig.online()
+    let decided = Task { await rig.phone.decide(fromNotification: "41", category: PushNote.wholeCategory, approved: true) }
+    try await until("the decision sent") { rig.line.events.contains("chat.decide") }
+    _ = try await rig.line.call("chat.ask", #"{"chat":"c9","approval":{"id":"41","tool":"shell.run","refused":"Not approved yet: runs a command on KOS's machine."}}"#)
+    #expect(await decided.value == .refused("Not approved yet: runs a command on KOS's machine."))
+    #expect(rig.phone.board.inbox.refused == [41: "Not approved yet: runs a command on KOS's machine."])
+  }
+
+  /// What stands in an ask's place after a decision that did not go shows none of the ask, so it offers no Approve.
+  @Test func aDecisionThatDidNotGoLeavesANotificationWithNoApprove() throws {
+    let rig = Rig()
+    rig.phone.couldNotDecide("41")
+    rig.phone.couldNotDecide("42", why: "Not approved yet: runs a command on KOS's machine.")
+    let posted = rig.notifier.posted
+    #expect(posted.map(\.ask) == ["41", "42"])
+    #expect(posted.map(\.title) == ["KOS could not be reached", "Open to approve"])
+    #expect(posted.map(\.body) == ["Open KOS to decide it.", "Not approved yet: runs a command on KOS's machine."])
+    for note in posted {
+      let known = try #require(PushNote.categories.first { $0.id == note.category })
+      #expect(!known.approves)
+    }
   }
 
   @Test func unpairedThereIsNothingToDecideWith() async {
     let rig = Rig()
-    #expect(await !rig.phone.decide(fromNotification: "41", approved: true))
+    #expect(await rig.phone.decide(fromNotification: "41", category: PushNote.wholeCategory, approved: true) == .unreached)
     #expect(rig.lines.made.isEmpty)
   }
 
@@ -149,7 +187,7 @@ struct PushTests {
     #expect(rig.notifier.withdrawn == ["kos.ask.41"])
     // Decided in the app: its notification goes too.
     _ = try await rig.line.call("chat.ask", #"{"chat":"phone:owner","approval":{"id":"42","tool":"files.write"}}"#)
-    rig.phone.chat.answer("42", approved: false)
+    rig.phone.chat.answer("42", approved: false, from: .card)
     #expect(rig.notifier.withdrawn.last == "kos.ask.42")
   }
 

@@ -129,8 +129,12 @@ export class DeviceLink {
   watch = 0;
   /** The version of a story in pieces it said it takes; 0 for a device told the whole each time. */
   story = 0;
+  /** The version of an ask's blocks the device draws; 0 for one that draws none. */
+  blocks = 0;
   /** The version of the mark it puts on a key's yes; 0 for an app that never says. */
   keyed = 0;
+  /** Whether it says where every yes was given; 0 for an app that never says. */
+  places = 0;
   private here = false;
   state: DeviceState | undefined;
   /** The session the device said in its hello it holds, or lost while away and why. */
@@ -218,7 +222,9 @@ export class DeviceLink {
       this.grants = frame.grants ?? 0;
       this.watch = frame.watch ?? 0;
       this.story = frame.story ?? 0;
+      this.blocks = frame.blocks ?? 0;
       this.keyed = frame.keyed ?? 0;
+      this.places = frame.places ?? 0;
       this.held = frame.session;
       // A Mac is reinstalled from here, so its word alone is not enough: it proves it can read this computer's secret.
       const mac = device.platform === "macos";
@@ -227,7 +233,7 @@ export class DeviceLink {
       const signature = signText(this.deps.hostKey.privateKey, hostProof(frame.nonce, device.id));
       // A Mac proved here is told KOS is here too, with the same secret: it opens the vault only for this KOS.
       const here = mac && this.here && this.deps.localKey ? { here: hostHereProof(this.deps.localKey, frame.nonce, device.id) } : {};
-      this.socket.send(JSON.stringify({ t: "welcome", name: device.name, signature, chat: true, ...here }));
+      this.socket.send(JSON.stringify({ t: "welcome", name: device.name, signature, chat: true, places: 1, ...here }));
       this.deps.onReady(this);
       return;
     }

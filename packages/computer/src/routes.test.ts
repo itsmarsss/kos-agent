@@ -174,7 +174,7 @@ describe("the device socket", () => {
       }),
     );
     const welcome = await next();
-    expect(welcome).toMatchObject({ t: "welcome", chat: true });
+    expect(welcome).toMatchObject({ t: "welcome", chat: true, places: 1 });
     expect(verifyText(hostKey.publicKey, hostProof(myNonce, device), welcome.signature as string)).toBe(true);
 
     const begun = hub.begin({ conversation: "c1", device: hub.find(undefined)!, task: "t", requester: "r", minutes: 5 });

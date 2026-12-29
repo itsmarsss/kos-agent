@@ -112,6 +112,7 @@ export interface PagePush {
 export function usePagePush(on: boolean, open: boolean, pane: ReactNode): PagePush {
   const [stage, setStage] = useState<PushStage>(open ? "page" : "list");
   const [was, setWas] = useState(open);
+  const [wasOn, setWasOn] = useState(on);
   const kept = useRef<ReactNode>(open ? pane : null);
   if (open) kept.current = pane;
   const root = useRef<HTMLDivElement>(null);
@@ -128,6 +129,15 @@ export function usePagePush(on: boolean, open: boolean, pane: ReactNode): PagePu
   const taken = useRef(0);
   const shown = useRef(stage);
   shown.current = stage;
+
+  // The window came down to a phone's width with the pane open: it is the page from here, at its top, and the list is left where it was.
+  if (wasOn !== on) {
+    setWasOn(on);
+    if (on && stage === "page") {
+      listY.current = window.scrollY;
+      pageY.current = 0;
+    }
+  }
 
   // Derived as it renders, so the page is over the list from the commit after the tap and never a frame later.
   if (was !== open) {
@@ -188,9 +198,12 @@ export function usePagePush(on: boolean, open: boolean, pane: ReactNode): PagePu
   );
 
   const from = useRef<PushStage>(stage);
+  const fromOn = useRef(on);
   useLayoutEffect(() => {
     const before = from.current;
     from.current = stage;
+    const crossed = fromOn.current !== on;
+    fromOn.current = on;
     if (stage === "list" || stage === "page") {
       for (const a of moving.current) a.cancel();
       moving.current = [];
@@ -198,8 +211,8 @@ export function usePagePush(on: boolean, open: boolean, pane: ReactNode): PagePu
       if (over.current) over.current.style.transform = "";
       if (under.current) under.current.style.transform = "";
       // On a phone each is the window's again where it was: the page at its top when it is new, the list where it was left.
-      const y = stage === "page" ? pageY.current : listY.current;
-      if (on && before !== stage && window.scrollY !== y) window.scrollTo(0, y);
+      const y = on && stage === "page" ? pageY.current : listY.current;
+      if ((crossed ? stage === "page" : on && before !== stage) && window.scrollY !== y) window.scrollTo(0, y);
       return;
     }
     if (stage !== "in") letGo(over.current);

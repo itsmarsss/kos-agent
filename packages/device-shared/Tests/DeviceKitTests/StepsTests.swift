@@ -174,7 +174,7 @@ struct StepsTests {
       for told in turn.tells {
         if let story = told.story { tell(chat, story.joined(separator: "\n")) }
         if let id = told.ask { chat.ask(ChatModel.Ask(id: id, tool: "shell.run", summary: told.asked)) }
-        if let id = told.pressed { chat.answer(id, approved: true) }
+        if let id = told.pressed { chat.answer(id, approved: true, from: .card) }
         if let id = told.left { chat.settled(id, told.as == "lapsed" ? "expired" : told.as) }
       }
       #expect(ends(chat).map { $0?.rawValue } == turn.ends, "\(turn)")
@@ -200,7 +200,7 @@ struct StepsTests {
     let chat = chat()
     for id in ["a1", "a2"] { chat.ask(ChatModel.Ask(id: id, tool: "shell.run", summary: "Run c")) }
     // Pressed here, or on another of the phone's pages.
-    if pressed { chat.answer("a1", approved: true) } else { chat.settled("a1") }
+    if pressed { chat.answer("a1", approved: true, from: .card) } else { chat.settled("a1") }
     tell(chat, "› Run c · waiting on you")
     chat.settled("a1", "approved")
     tell(chat, "› Run c")
@@ -211,13 +211,13 @@ struct StepsTests {
   /// A press is not KOS's word: someone else's yes may have come first, and the step run.
   @Test func aDenialPressedHereEndsNothingUntilKOSSaysIt() {
     let chat = asking("› Run c · waiting on you", ("a1", "Run c"))
-    chat.answer("a1", approved: false)
+    chat.answer("a1", approved: false, from: .card)
     #expect(ends(chat) == [nil])
     chat.settled("a1", "approved")
     tell(chat, "› Run c")
     #expect(ends(chat) == [nil] && chat.stepAtWork == "Run c")
     let denied = asking("› Run c · waiting on you", ("a1", "Run c"))
-    denied.answer("a1", approved: false)
+    denied.answer("a1", approved: false, from: .card)
     denied.settled("a1", "denied")
     tell(denied, "› Run c")
     #expect(ends(denied) == [.denied] && denied.stepAtWork == nil)
@@ -230,7 +230,7 @@ struct StepsTests {
 
   @Test func ofTwoLikeAsksTheOneDeniedEnds() {
     let chat = asking("› Run c · waiting on you", ("a1", "Run c"))
-    chat.answer("a1", approved: true)
+    chat.answer("a1", approved: true, from: .card)
     tell(chat, "› Run c\n› Run c · waiting on you")
     chat.ask(ChatModel.Ask(id: "a2", tool: "shell.run", summary: "Run c"))
     chat.settled("a1", "approved")

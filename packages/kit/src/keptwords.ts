@@ -23,7 +23,12 @@ export interface KeptMessage extends Words {
   asked?: true;
 }
 
-export interface KeptBox extends Words {
+/** Words given back to a box; `id`, what they went with, where KOS never said how they stand and may have them yet. */
+export type GivenWords = Words & { id?: string };
+/** A box's words, and while they are words given back and no more, each as it came. */
+export type BoxWords = Words & { given?: readonly GivenWords[] };
+
+export interface KeptBox extends BoxWords {
   chat: string;
   /** When it was last changed, epoch ms. */
   at: number;
@@ -51,7 +56,7 @@ export interface PageLocks {
 /** What pages that are open no more left, and the KOS each is for. */
 export interface LeftWords {
   messages: [string, KeptMessage & { kos: string }][];
-  boxes: [string, Words & { kos: string }][];
+  boxes: [string, BoxWords & { kos: string }][];
 }
 
 /** A KOS the surface is with, and what it went by before it was paired again. */
@@ -143,12 +148,12 @@ export class KeptWords {
   }
 
   /** A chat's box with words given back in it, as it stands; `typed`, as the owner types in it: written once they pause. */
-  box(chat: string, { words, quote, mark, byHand }: Words, typed = false): void {
+  box(chat: string, { words, quote, mark, byHand, given }: BoxWords, typed = false): void {
     if (this.boxes.get(chat)?.words === words && typed) return;
     clearTimeout(this.pause);
     // Whose it is now: another KOS may answer here before it is written.
     const kos = this.ownerOf(chat);
-    if (words.trim()) this.boxes.set(chat, { chat, words, at: this.now(), ...(kos !== undefined ? { kos } : {}), ...(quote ? { quote } : {}), ...(mark ? { mark } : {}), ...(byHand ? { byHand } : {}) });
+    if (words.trim()) this.boxes.set(chat, { chat, words, at: this.now(), ...(kos !== undefined ? { kos } : {}), ...(quote ? { quote } : {}), ...(mark ? { mark } : {}), ...(byHand ? { byHand } : {}), ...(given ? { given } : {}) });
     else this.boxes.delete(chat);
     if (typed && words.trim() && mayKeep(words)) this.pause = setTimeout(() => this.write(), TYPED_MS);
     else this.write();
@@ -186,7 +191,7 @@ export class KeptWords {
       for (const [at, { page, ...b }] of Object.entries(kept.boxes)) {
         if (!gone({ page })) continue;
         const had = this.boxes.get(b.chat);
-        this.boxes.set(b.chat, had ? { ...b, ...had, words: `${b.words}\n${had.words}` } : b);
+        this.boxes.set(b.chat, had ? { ...b, ...had, words: `${b.words}\n${had.words}`, given: undefined } : b);
         delete kept.boxes[at];
         left.boxes.push([b.chat, b]);
       }
@@ -264,14 +269,14 @@ export class KeptWords {
   }
 }
 
-/** Without what it is said about, where that may hold a secret. */
-function quotable<T extends Words>(x: T): T {
-  if (!x.quote || (mayKeep(x.quote.text) && mayKeep(x.quote.from))) return x;
-  const { quote: _quote, ...rest } = x;
-  return rest as T;
+/** Without what it is said about, where that may hold a secret; nor is it then what KOS was sent. */
+function quotable<T extends BoxWords>(x: T): T {
+  const { quote, given, ...rest } = x;
+  const may = (q?: Quoted): boolean => !q || (mayKeep(q.text) && mayKeep(q.from));
+  return { ...rest, ...(quote && may(quote) ? { quote } : {}), ...(given?.every((g) => mayKeep(g.words) && may(g.quote)) ? { given } : {}) } as T;
 }
 
-const size = (x: Words): number => x.words.length + (x.quote?.text.length ?? 0);
+const size = (x: BoxWords): number => x.words.length + (x.quote?.text.length ?? 0) + (x.given ?? []).reduce((all, g) => all + size(g), 0);
 
 /** The newest, no more of them than are kept. */
 function capped({ messages, boxes }: Kept): Kept {
@@ -295,7 +300,7 @@ const isRecord = (x: unknown): x is Record<string, unknown> => typeof x === "obj
 const isMark = (x: unknown): x is HeardMark => isRecord(x) && typeof x["duringSession"] === "boolean" && Array.isArray(x["at"]);
 const isQuote = (x: unknown): x is Quoted => isRecord(x) && typeof x["text"] === "string" && typeof x["from"] === "string";
 const isWords = (x: unknown): x is Words => isRecord(x) && typeof x["words"] === "string" && (x["quote"] === undefined || isQuote(x["quote"])) && (x["mark"] === undefined || isMark(x["mark"]));
-const isBox = (x: unknown): x is Stored<KeptBox> => isWords(x) && ["page", "kos", "chat"].every((of) => typeof (x as unknown as Record<string, unknown>)[of] === "string") && "at" in x && typeof x.at === "number";
+const isBox = (x: unknown): x is Stored<KeptBox> => isWords(x) && ["page", "kos", "chat"].every((of) => typeof (x as unknown as Record<string, unknown>)[of] === "string") && "at" in x && typeof x.at === "number" && (!("given" in x) || (Array.isArray(x.given) && x.given.every((g: unknown) => isWords(g) && ["undefined", "string"].includes(typeof (g as GivenWords).id))));
 const isMessage = (x: unknown): x is Stored<KeptMessage> => isBox(x);
 type Check<T> = (x: unknown) => x is T;
 const valid = <T>(given: unknown, is: Check<T>): Record<string, T> => Object.fromEntries(Object.entries(isRecord(given) ? given : {}).filter((e): e is [string, T] => is(e[1])));

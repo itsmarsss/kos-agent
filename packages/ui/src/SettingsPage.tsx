@@ -1,6 +1,6 @@
 import { m } from "motion/react";
 import { marksOfLetters } from "@kos/shared";
-import { ChevronRight, Count, ease, EmptyState, Marked, NavIcon, pageArrive, PageBar, pointerMoved, SearchField, SettingsLoading, Unconfirmed, useOverlayScroll, usePaneMode, usePagePush } from "@kos/kit";
+import { ChevronRight, Count, ease, EmptyState, Marked, NavIcon, PageBar, pointerMoved, SearchField, SettingsLoading, Unconfirmed, useOverlayScroll, usePageArrive, usePagePush, useWindowMode } from "@kos/kit";
 import { useEffect, useRef, useState, type ReactElement } from "react";
 
 import { useHashParam } from "./hashparams.js";
@@ -71,7 +71,7 @@ export function SettingsPage({
  * skeletons in its own column, and nothing moves when it is read.
  */
 function SettingsShell({ data, error, stale = false, failed = false, onRetry, tab, sub, onPlace }: { data: SettingsData | null; error: string | null; stale?: boolean; failed?: boolean; onRetry?: () => void; tab?: SettingsTab; sub?: string; onPlace: (tab: SettingsTab | undefined, sub?: InnerTab) => void }): ReactElement {
-  const phone = usePaneMode() === "page";
+  const phone = useWindowMode() === "page";
   const active: SettingsTab = tab ?? "general";
   const inner = innerOf(active, sub);
   const [query, setQuery] = useState("");
@@ -90,6 +90,7 @@ function SettingsShell({ data, error, stale = false, failed = false, onRetry, ta
   const railScroll = useOverlayScroll(railRef);
   /** A pane has been drawn: only a later one, a change of tab, rises in. */
   const paneShown = useRef(false);
+  const arrives = usePageArrive();
   useEffect(() => {
     paneShown.current = true;
   });
@@ -134,6 +135,12 @@ function SettingsShell({ data, error, stale = false, failed = false, onRetry, ta
       }
       // A row folded away (Advanced) is opened first, so what was found can be seen.
       for (let fold = target.closest("details"); fold; fold = fold.parentElement?.closest("details") ?? null) fold.open = true;
+      // Not drawn at this width (a tile of the strip): a link opens what it is a link to, rather than the tab scrolling to nothing.
+      const leads = target.checkVisibility?.() === false ? target.closest<HTMLAnchorElement>("a[href]") : null;
+      if (leads) {
+        leads.click();
+        return;
+      }
       target.scrollIntoView({ block: "center", behavior: "smooth" });
       target.classList.remove("is-found");
       void target.offsetWidth;
@@ -274,7 +281,7 @@ function SettingsShell({ data, error, stale = false, failed = false, onRetry, ta
         {/* Kept from an earlier visit, the pane reads as it did but nothing in it can be changed until KOS answers. */}
         <Unconfirmed when={stale && data !== null} failed={failed} whole {...(onRetry ? { onRetry } : {})}>
           {/* Keyed on the tab, so moving between them is a change you can follow. Not on the page's first frame. */}
-          <m.div className="set-pane" key={active} aria-busy={data === null && !error ? true : undefined} initial={paneShown.current && !phone ? pageArrive.initial : false} animate={pageArrive.animate} transition={ease}>
+          <m.div className="set-pane" key={active} aria-busy={data === null && !error ? true : undefined} {...arrives} {...(paneShown.current && !phone ? {} : { initial: false })} transition={ease}>
             {data ? (
               <SettingsProvider data={data}>
                 <View sub={inner} />

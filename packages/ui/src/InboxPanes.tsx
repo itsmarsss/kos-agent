@@ -1,4 +1,4 @@
-import { useImperativeHandle, useRef, type ReactElement, type ReactNode, type Ref } from "react";
+import { useCallback, useImperativeHandle, useRef, useState, type ReactElement, type ReactNode, type Ref } from "react";
 
 import {
   AlertIcon,
@@ -29,7 +29,6 @@ import {
   type MenuItem,
   type PaneMode,
   type RowTone,
-  type StatusTone,
 } from "@kos/kit";
 import { errorWords, kindWord, usesSecret } from "@kos/shared";
 
@@ -37,7 +36,7 @@ import type { PendingAction, Suggestion } from "./api.js";
 import { capWords } from "./blobstate.js";
 import type { Action } from "./inbox/actions.js";
 import type { AskKeyPress } from "./inbox/model.js";
-import { buttonOnly, waitTitle, type Waiting } from "./inboxstate.js";
+import { buttonOnly, waitTitle, type WaitChip, type Waiting } from "./inboxstate.js";
 import { PictureGallery } from "./Lightbox.js";
 import { MemoryDecision } from "./MemoryPage.js";
 import { PendingAsk } from "./PendingAsk.js";
@@ -108,7 +107,7 @@ export function RowChat({ title, onOpen }: { title: string; onOpen: () => void }
 
 interface PaneBase {
   mode: PaneMode;
-  chip: { tone: StatusTone; word: string } | null;
+  chip: WaitChip | null;
   /** What can be done to it (inbox/actions.ts). */
   actions: Action[];
   onClose: () => void;
@@ -127,9 +126,10 @@ function buttonsOf(actions: Action[]): { primary?: ReactNode; actions?: ReactNod
   return { primary: button(lead), ...(rest.length ? { actions: <>{rest.map(button)}</>, menu: rest.map((a) => ({ label: a.label, act: a.run })) } : {}) };
 }
 
-/** A pane's state: under its title, where a long title keeps its line, and in a phone's bar. */
-function chipProps(chip: PaneBase["chip"]): { desc?: ReactNode; status?: { tone: StatusTone; word: string } } {
-  return chip ? { desc: <StatusChip tone={chip.tone} word={chip.word} quiet />, status: chip } : {};
+/** A pane's state, once: under its title, where a long title keeps its line, or in a phone's bar. */
+function chipProps({ chip, mode }: Pick<PaneBase, "chip" | "mode">): { desc?: ReactNode; status?: WaitChip } {
+  if (!chip) return {};
+  return mode === "page" ? { status: chip } : { desc: <StatusChip tone={chip.tone} word={chip.word} exact={chip.exact} quiet /> };
 }
 
 /** A key and what it does, kept on one line. */
@@ -158,15 +158,18 @@ export interface AskPaneProps extends PaneBase {
 
 /**
  * An ask, open: the kit's AskCard under the pane's head, which names it in
- * KOS's few words and says who asks and when; the card says what it does; then how the keys decide it, or why they do not;
- * then when it lapses. As the page, on a phone, the card draws its title even
- * where the bar has the same words, since the bar cuts a long one.
+ * KOS's few words and says who asks and when; the card says what it does;
+ * then the keys that work on it now; then when it lapses, unless the head
+ * says how long is left. As the page, on a phone, the card draws its title
+ * even where the bar has the same words, since the bar cuts a long one.
  */
 export function AskPane({ w, mode, chip, actions, onClose, deciding, onDecide, pressRef, keyNote }: AskPaneProps): ReactElement {
   const a = w.ask;
   const title = waitTitle(w);
-  const onlyButton = buttonOnly(a);
   const chat = actions.find((x) => x.id === "ask.chat"), browser = actions.find((x) => x.id === "ask.browser");
+  // What the card's press does now: a cut ask has no yes until its Details are open.
+  const [works, setWorks] = useState({ yes: false, no: false });
+  const onPresses = useCallback((yes: boolean, no: boolean) => setWorks({ yes, no }), []);
 
   // A key decides this ask only when it names this ask: never one that has since taken its place.
   const card = useRef<AskPress | null>(null);
@@ -185,7 +188,7 @@ export function AskPane({ w, mode, chip, actions, onClose, deciding, onDecide, p
           {capWords(a.asker ?? "KOS", 60)} asks · #{a.id} · <When at={a.requestedAt} />
         </>
       }
-      {...(mode === "page" ? (chip ? { status: chip } : {}) : chipProps(chip))}
+      {...chipProps({ chip, mode })}
       mode={mode}
       backLabel="Inbox"
       onClose={onClose}
@@ -209,6 +212,7 @@ export function AskPane({ w, mode, chip, actions, onClose, deciding, onDecide, p
             headless
             {...(mode === "page" ? {} : { under: title })}
             pressRef={card}
+            onPresses={onPresses}
             extra={
               browser ? (
                 <button type="button" className="btn" onClick={browser.run}>
@@ -221,18 +225,14 @@ export function AskPane({ w, mode, chip, actions, onClose, deciding, onDecide, p
           </PendingAsk>
         </PictureGallery>
       </PaneSection>
-      {/* Keys are a desk's: said beside the list they work in. Over the list (a sheet) only what its button must do. */}
-      {(mode === "beside" || (mode === "sheet" && onlyButton)) && (
+      {/* Keys are a desk's: said beside the list they work in. Over the list (a sheet) only what the last one came to. */}
+      {(mode === "beside" || (mode === "sheet" && keyNote)) && (
         <PaneSection>
-          <p className={`inbox-keys${onlyButton || keyNote ? " is-note" : ""}`} role="status">
-            {keyNote ?? (onlyButton ? (
+          <p className={`inbox-keys${keyNote ? " is-note" : ""}`} role="status">
+            {keyNote ?? (
               <>
-                {a.barred ? "Only its button approves it." : onlyButton} {mode === "beside" && <KeyHint keys={["d"]}>deny</KeyHint>}
-              </>
-            ) : null) ?? (
-              <>
-                <KeyHint keys={["a"]}>approve</KeyHint>
-                <KeyHint keys={["d"]}>deny</KeyHint>
+                {works.yes && <KeyHint keys={["a"]}>approve</KeyHint>}
+                {works.no && <KeyHint keys={["d"]}>deny</KeyHint>}
                 {chat && <KeyHint keys={["o"]}>open the chat</KeyHint>}
                 <KeyHint keys={["j", "k"]}>move</KeyHint>
               </>
@@ -240,8 +240,8 @@ export function AskPane({ w, mode, chip, actions, onClose, deciding, onDecide, p
           </p>
         </PaneSection>
       )}
-      {/* The card says it under its buttons, where the host sent it the line. */}
-      {a.expiresAt !== undefined && !(mode === "page" && a.must?.some((line) => line.role === "lapse")) && (
+      {/* While the head has no state to say: an ask with time to spare. */}
+      {!chip && a.expiresAt !== undefined && (
         <PaneSection label="Expires">
           <p className="inbox-pane-text">
             <Countdown until={a.expiresAt} lead="In" />, then it lapses and does not run.
@@ -262,7 +262,7 @@ export function MemoryPane({ w, mode, chip, onClose, onResolved }: PaneBase & { 
           Memory · asked <When at={w.item.createdAt} />
         </>
       }
-      {...chipProps(chip)}
+      {...chipProps({ chip, mode })}
       mode={mode}
       backLabel="Inbox"
       onClose={onClose}
@@ -285,7 +285,7 @@ export function FailurePane({ w, mode, chip, actions, onClose }: PaneBase & { w:
           Failing since <When at={f.since} />
         </>
       }
-      {...chipProps(chip)}
+      {...chipProps({ chip, mode })}
       mode={mode}
       backLabel="Inbox"
       onClose={onClose}
@@ -320,7 +320,7 @@ export function IdeaPane({ w, mode, chip, actions, onClose }: PaneBase & { w: Ex
           <When at={s.createdAt} />
         </>
       }
-      {...chipProps(chip)}
+      {...chipProps({ chip, mode })}
       mode={mode}
       backLabel="Inbox"
       onClose={onClose}

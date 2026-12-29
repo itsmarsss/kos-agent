@@ -17,11 +17,13 @@ interface Held {
  * A signature is asked for again shortly before it lapses (unless `renew` is
  * off: a player or a framed PDF would start over), and once when the
  * element fails with it: `again()` says whether it asked. None is asked for
- * while there is no `url`, nor, with a token held, until `wanted`.
+ * while there is no `url`, nor, with a token held, until `wanted`. `refused`
+ * is that the last asking got no address, and `afresh` starts over.
  */
-export function useSignedUrl(url: string | undefined, renew = true, wanted = true): { src: string | undefined; again: () => boolean } {
+export function useSignedUrl(url: string | undefined, renew = true, wanted = true): { src: string | undefined; again: () => boolean; refused: boolean; afresh: () => void } {
   const held = dashboardToken() !== undefined;
   const [signed, setSigned] = useState<Held>();
+  const [refused, setRefused] = useState(false);
   const [round, setRound] = useState(0);
   // Signed again for a failure since the last renewal: another failure is the file's, not the signature's.
   const retried = useRef(false);
@@ -29,9 +31,13 @@ export function useSignedUrl(url: string | undefined, renew = true, wanted = tru
     if (!held || !wanted || url === undefined) return;
     let live = true;
     void signedUrl(url).then(
-      (got) => live && setSigned({ of: url, url: got.url, expiresAt: got.expiresAt }),
+      (got) => {
+        if (!live) return;
+        setSigned({ of: url, url: got.url, expiresAt: got.expiresAt });
+        setRefused(false);
+      },
       // Refused or unreachable: nothing to point at, and the token prompt says why.
-      () => undefined,
+      () => live && setRefused(true),
     );
     return () => {
       live = false;
@@ -55,7 +61,12 @@ export function useSignedUrl(url: string | undefined, renew = true, wanted = tru
     setRound((r) => r + 1);
     return true;
   }, [current]);
-  return { src: held ? current?.url : url, again };
+  const afresh = useCallback((): void => {
+    retried.current = false;
+    setRefused(false);
+    setRound((r) => r + 1);
+  }, []);
+  return { src: held ? current?.url : url, again, refused, afresh };
 }
 
 /** What draws from `url` (an img, a player, a frame), drawn once the address is one the browser can fetch; `again` is for its onError. */

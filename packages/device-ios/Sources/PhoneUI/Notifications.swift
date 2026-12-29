@@ -50,18 +50,23 @@
     ) {
       guard case .ask(let id) = PushNote(userInfo: response.notification.request.content.userInfo) else { return completionHandler() }
       let action = response.actionIdentifier
+      let category = response.notification.request.content.categoryIdentifier
       Task { @MainActor in
-        await Self.answer(id, action: action)
+        await Self.answer(id, action: action, category: category)
         completionHandler()
       }
     }
 
     @MainActor
-    private static func answer(_ id: String, action: String) async {
+    private static func answer(_ id: String, action: String, category: String) async {
       let phone = Phone.shared
       switch action {
       case PushNote.approveAction, PushNote.denyAction:
-        if await !phone.decide(fromNotification: id, approved: action == PushNote.approveAction) { phone.couldNotDecide(id) }
+        switch await phone.decide(fromNotification: id, category: category, approved: action == PushNote.approveAction) {
+        case .done: break
+        case .unreached: phone.couldNotDecide(id)
+        case .refused(let why): phone.couldNotDecide(id, why: why)
+        }
       case UNNotificationDefaultActionIdentifier:
         phone.open(ask: id)
       default:

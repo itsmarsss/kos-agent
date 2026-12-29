@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { fullAccessElsewhere } from "@kos/shared";
+import { cutAskElsewhere, fullAccessElsewhere } from "@kos/shared";
 
 import type { PendingAction } from "../ops/approvals.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
 import { Taint } from "../risk/taint.js";
 import { watchCall } from "./aftercall.js";
-import { approvedAs, caller, isAttended, isOwnerTurn } from "./caller.js";
+import { approvedAs, caller, HELD_STOPPED, isAttended, isOwnerTurn, underAuto } from "./caller.js";
 import { askAgainRefusal, Decisions, decidedHow, decidedLine, detachedAs, jobConsent, orphanFate, type DecisionsDeps } from "./decisions.js";
 
 function pending(over: Partial<PendingAction> = {}): PendingAction {
@@ -543,5 +543,34 @@ describe("a yes from a key", () => {
     d.approvals.markCreateOnly = (id) => marked.push(id);
     await new Decisions(d).approve(5, undefined, { surface: "dashboard", keyed: true });
     expect(marked).toEqual([5]);
+  });
+});
+
+describe("an ask too long to lay out", () => {
+  const long = { tool: "files.write", args: JSON.stringify({ path: "a.md", content: "x".repeat(150_000) }) };
+  it("takes a yes only by the dashboard's own button, and a no anywhere", async () => {
+    for (const [surface, typed] of [["discord", false], ["discord", true], ["phone", false], ["chrome", false], ["dashboard", true], ["imessage", true]] as const) {
+      const { d } = deps(pending(long), true);
+      expect(await new Decisions(d).approve(5, "owner", { surface, typed }), surface).toEqual({ ok: false, message: cutAskElsewhere(5) });
+    }
+    const { d } = deps(pending(long), true);
+    expect((await new Decisions(d).approve(5, "owner", { surface: "dashboard" })).ok).toBe(true);
+    expect((await new Decisions(deps(pending(long), true).d).deny(5, "owner", { surface: "discord" })).ok).toBe(true);
+  });
+});
+
+describe("a yes given off the card", () => {
+  it("runs the call as Auto would where no turn waits, notes one its hold stopped, and leaves the card's own yes unheld", async () => {
+    for (const [from, held] of [["push", true], [undefined, false]] as const) {
+      const ran: boolean[] = [];
+      const stopped: number[] = [];
+      const { d } = deps(pending({ tool: "shell.run", args: JSON.stringify({ command: "npm test" }) }), false, {
+        registry: { execute: async () => (ran.push(underAuto.getStore() === true), { content: JSON.stringify({ exitCode: 1, held: HELD_STOPPED }), isError: false }), secretSlots: () => undefined },
+      });
+      d.approvals.noteStopped = (id) => stopped.push(id);
+      await new Decisions(d).approve(5, undefined, { surface: "dashboard", ...(from ? { from } : {}) });
+      expect(ran).toEqual([held]);
+      expect(stopped).toEqual(held ? [5] : []);
+    }
   });
 });

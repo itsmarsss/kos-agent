@@ -21,7 +21,7 @@ import { keepSafely, recordSafely, watchCall, type AfterCallDeps } from "./after
 import { LEAVES_PAGE, SeenRefs, SWITCHES_TAB } from "./seenrefs.js";
 import { hasSecretRef, placeSecrets, secretsNamed } from "../secrets/inject.js";
 import type { SecretsRegistry } from "../secrets/secrets.js";
-import { allowsTool, approvedAs, askOrder, askRaised, attendance, callKey, caller, guested, onGrant, onSite, onStepGate, origin, ownership, ranIn, scheduled, tainting, toolScope, turn, turnStop, underAuto, upkeepRun, type GuestOrigin, type StepGate, type TurnOrigin } from "./caller.js";
+import { allowsTool, approvedAs, askOrder, askRaised, HELD_STOPPED, attendance, callKey, caller, guested, onGrant, onSite, onStepGate, origin, ownership, ranIn, scheduled, tainting, toolScope, turn, turnStop, underAuto, upkeepRun, type GuestOrigin, type StepGate, type TurnOrigin } from "./caller.js";
 
 export interface GuardedToolsDeps extends AfterCallDeps {
   /** A big result set aside as it comes back: whole with its handle, or its start and an outline when huge (in an SDK query). */
@@ -1093,10 +1093,11 @@ export class GuardedTools implements ToolBox {
 
       // A key's yes creates only: the write refuses a file that has appeared since, and it holds no burst.
       const createOnly = approvals.takeCreateOnly(action.id);
+      const held = approvals.takeHeld(action.id);
       // The owner's yes holds for the same step in this chat a short while: a burst of one kind of work asks once.
       // Not in a run nobody started (a schedule's): there Approve is for this run alone, and Always is the job's.
-      // Nor for a key's yes: it was given for one new file, never for writes over the folder's others.
-      if (attended && conversationId && mayLearn && !assessment.reached && !bar && !createOnly) this.deps.permissions?.holdBurst?.(conversationId, name, input, context);
+      // Nor for one given off its card, nor for a key's yes: that was given for one new file, never for writes over the folder's others.
+      if (attended && conversationId && mayLearn && !assessment.reached && !bar && !createOnly && !held) this.deps.permissions?.holdBurst?.(conversationId, name, input, context);
       // The owner's yes to a step off the grant's sites adds them to it.
       if (adds) (this.deps.grantAdded ?? ((id, hosts) => this.deps.browseGrants?.addSites(id, hosts)))(adds.id, adds.sites);
       const unready = await readyNow();
@@ -1106,8 +1107,10 @@ export class GuardedTools implements ToolBox {
       const approvedInput = createOnly ? { ...input, createOnly: true } : input;
       // The owner's yes was to these steps on the page the card showed. A card that named a checkout covers one; a card that
       // named none, or whose page could not be read, is held to a reading at each step, the first too: the yes may be minutes old.
-      const approved = (): Promise<ToolExecution> => run(name, approvedInput, undefined, { id: action.id, by: decided?.decidedBy ?? userId ?? "owner", askedOrder: askOrder(action.id) });
+      const asOwner = (): Promise<ToolExecution> => run(name, approvedInput, undefined, { id: action.id, by: decided?.decidedBy ?? userId ?? "owner", askedOrder: askOrder(action.id) });
+      const approved = (): Promise<ToolExecution> => (held ? underAuto.run(true, asOwner) : asOwner());
       const approvedRun = await (namesCheckout(pageSays) ? approved() : stepGated(approved, pageSays !== undefined));
+      if (held && approvedRun.content.includes(HELD_STOPPED)) approvals.noteStopped(action.id);
       recorded({
         tool: name,
         ...audited(approvedRun),

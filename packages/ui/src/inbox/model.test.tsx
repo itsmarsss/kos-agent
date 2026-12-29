@@ -58,7 +58,7 @@ describe("what waits, with no layout", () => {
   });
 
   it("never gives a key's yes to an ask the host bars, or said nothing of, and says why", () => {
-    for (const over of [{ barred: { reason: "deletes a folder", category: "deletes" as const }, buttonNote: "It deletes something, so only its button approves it." }, { barred: undefined }]) {
+    for (const over of [{ barred: { reason: "deletes a folder", category: "deletes" as const }, buttonNote: "It deletes something, so only its button approves it." }, { barred: undefined, buttonNote: undefined }]) {
       const { model } = draw({ data: inbox({ approvals: [ask(1, over as Partial<PendingAction>)] }) });
       const press = vi.fn();
       model().press.current = { press };
@@ -66,7 +66,7 @@ describe("what waits, with no layout", () => {
       later += ASK_SETTLE_MS + 1;
       act(() => model().key(true));
       expect(press).not.toHaveBeenCalled();
-      expect(model().keyNote).toMatch(/only its button approves it/);
+      expect(model().keyNote).toBe(over.buttonNote ?? "Press Approve to approve.");
       act(() => model().key(false));
       expect(press.mock.calls).toEqual([[1, false]]);
       cleanup();

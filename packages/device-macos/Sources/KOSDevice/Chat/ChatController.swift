@@ -44,6 +44,8 @@ final class ChatController {
   var target: () -> (id: String, name: String?, link: LinkState)? = { nil }
   /// Whether the KOS on that line says it shows devices its chats.
   var shows: (_ origin: String) -> Bool = { _ in false }
+  /// Whether the KOS on that line says it reads where a yes was given.
+  var readsPlaces: (_ origin: String) -> Bool = { _ in false }
   var faceOf: (String) -> FaceLook = { _ in .kos }
   var isHidden: (String?) -> Bool = { _ in false }
   /// The fields KOS typed a secret into this session: the selection is never read from them.
@@ -134,7 +136,10 @@ final class ChatController {
     model.askStanding = { [weak self] ids in self?.ask(ids) }
     model.readSelection = { [weak self] in self?.readSelection() }
     model.sendClipboard = { [weak self] in self?.sendClipboard() }
-    model.decide = { [weak self] id, approved, remember, code in self?.tell(.decide(approval: id, approved: approved, remember: remember, code: code)) }
+    model.places = { [weak self] in self?.talkingTo.map { self?.readsPlaces($0) == true } ?? false }
+    model.decide = { [weak self] id, approved, remember, code, keyed, from in
+      self?.tell(.decide(approval: id, approved: approved, remember: remember, code: code, keyed: keyed, from: self?.model.places() == true ? from : nil))
+    }
     model.list = { [weak self] in self?.tell(.list) }
     model.keepWords(in: .file())
     model.hears(by: voice)

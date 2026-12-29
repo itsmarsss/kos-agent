@@ -1,3 +1,4 @@
+import { httpAct, sqlChanges } from "./callact.js";
 import { quietReason } from "./quiet.js";
 
 /**
@@ -163,6 +164,12 @@ export const TOOL_WORDS: Readonly<Record<string, string>> = {
   "files.reveal": "Show a file in Finder",
   "page.write": "Write to a page",
   "page.delete": "Delete from a page",
+  "connections.accounts": "List connected accounts",
+  "connections.mail_search": "Search mail",
+  "connections.mail_read": "Read a mail",
+  "connections.calendars": "List calendars",
+  "connections.files_search": "Search an account's files",
+  "connections.file_read": "Read an account's file",
   "calendar.add": "Add an event",
   "calendar.update": "Change an event",
   "calendar.remove": "Remove an event",
@@ -205,13 +212,30 @@ const FAMILY_WORDS: Readonly<Record<string, string>> = {
   permissions: "Change a saved yes",
 };
 
+/** What a call of a tool that does more than one thing does, where its arguments say so. */
+function actWords(tool: string, a: Record<string, unknown>): string | undefined {
+  switch (tool) {
+    case "http.fetch":
+      return { fetch: undefined, send: "Send to a web address", delete: "Delete at a web address", other: "Call a web address" }[httpAct(a).does];
+    case "sql":
+      return sqlChanges(a.sql) ? "Change a table" : undefined;
+    case "notify":
+      return typeof a.to === "string" && a.to.trim() && a.to.trim() !== "owner" ? "Post a message" : undefined;
+    case "chats.archive":
+      return a.archived === false ? "Bring back a chat" : undefined;
+    default:
+      return undefined;
+  }
+}
+
 /**
- * A step's tool as the owner would say it: from the table, else its
+ * A step's tool as the owner would say it: by what the call does where its
+ * arguments, given, say so, else from the table, else its
  * family's words, else a server's tool as "<tool> on <server>", else the
  * name with its dots and underscores read as spaces.
  */
-export function toolWords(tool: string): string {
-  const known = TOOL_WORDS[tool];
+export function toolWords(tool: string, args?: unknown): string {
+  const known = (args === undefined ? undefined : actWords(tool, objectOf(args))) ?? TOOL_WORDS[tool];
   if (known) return known;
   const mcp = /^mcp\.([^.]+)\.(.+)$/.exec(tool);
   if (mcp) return `${plain(mcp[2]!)} on ${mcp[1]}`;
@@ -235,11 +259,11 @@ const TARGET_MAX = 80;
  * themselves, the tool's name and any id are for Details.
  */
 export function stepLine(tool: string, args: unknown): { title: string; detail?: string } {
-  const a = typeof args === "string" ? parseObject(args) : args && typeof args === "object" && !Array.isArray(args) ? (args as Record<string, unknown>) : {};
+  const a = objectOf(args);
   // A scheduled run's quiet ending sent nothing: said as the choice it was, with why.
   const quiet = tool === "notify" ? quietReason(a) : undefined;
   if (quiet) return { title: "Chose not to post", detail: clipped(quiet) };
-  const title = toolWords(tool);
+  const title = toolWords(tool, a);
   for (const key of TARGET_KEYS) {
     const v = a[key];
     if (typeof v !== "string" || !v.trim()) continue;
@@ -251,6 +275,11 @@ export function stepLine(tool: string, args: unknown): { title: string; detail?:
 function clipped(text: string): string {
   const one = text.replace(/\s+/g, " ").trim();
   return one.length > TARGET_MAX ? `${one.slice(0, TARGET_MAX - 1)}…` : one;
+}
+
+function objectOf(args: unknown): Record<string, unknown> {
+  if (typeof args === "string") return parseObject(args);
+  return args && typeof args === "object" && !Array.isArray(args) ? (args as Record<string, unknown>) : {};
 }
 
 function parseObject(text: string): Record<string, unknown> {

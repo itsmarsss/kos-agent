@@ -652,6 +652,10 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
     standing: (mid, as) => kernel.sent.get(mid, as),
     takeBack: (id, mid, files) => kernel.takeBack(id, mid, files),
     waiting: (id) => kernel.approvals.pending().filter((a) => a.conversationId === id).map((a) => approvalRequest(kernel, a)),
+    asked: (id) => {
+      const action = kernel.approvals.get(Number(id));
+      return action?.status === "pending" ? approvalRequest(kernel, action) : undefined;
+    },
     outside: (id) => kernel.chatTaint(id).length > 0,
     trust: (id, by) => kernel.trustChat(id, by),
     // The panel's own chats, as /chats there lists them: the surface's stream and the chats made from it, nothing else of the owner's.
@@ -1036,8 +1040,8 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
   kernel.setHandsOn((device, conversation) => computer.handsOn(device, conversation));
   kernel.setHeardOverWork((ago) => computer.heardOverWork(ago));
 
-  // A phone on the Wi-Fi line connects while Kernel.boot runs, before there is a chat to show it.
-  computer.up();
+  // Phones on the Wi-Fi are let in from now on, as every device is on the port below.
+  await computer.up().catch((err: unknown) => console.error(`devices: the Wi-Fi listener did not open: ${err instanceof Error ? err.message : String(err)}`));
 
   // The two upgrades the dashboard server takes: the dashboard's own socket, and a paired device's.
   const live = createDashboardSocket(kernel, { ...owner, ...(writeKey ? { writeKey } : {}), hostNames });

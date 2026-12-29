@@ -28,6 +28,8 @@ type Count = [inline: number, about: number];
 function sources(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
     const path = join(dir, name);
+    // The phone checks speak to whoever runs them, never on a page.
+    if (name === "phonechecks") return [];
     if (statSync(path).isDirectory()) return sources(path);
     return /\.tsx?$/.test(name) && !/\.test\.|\.fixture\.|^copyscan\.ts$/.test(name) ? [path] : [];
   });

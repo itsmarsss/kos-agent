@@ -4,7 +4,10 @@
  */
 
 import { actionOf } from "./actionlines.js";
-import { placePath, reachWords, type FileHome } from "./filehome.js";
+import { askHead, askNamed } from "./askargs.js";
+import { PRESS_TIMES_MAX, readStep, type DragEnd, type Step } from "./browsersteps.js";
+import { httpAct, httpVerb, namedAsRead, secretsNamed, sqlChanges } from "./callact.js";
+import { landing, reachWords, type FileHome } from "./filehome.js";
 import { showInvisible } from "./invisible.js";
 import { keyCaps, keyPlatformOf, type KeyPlatform } from "./keys.js";
 import { quietReason } from "./quiet.js";
@@ -31,18 +34,20 @@ function truncate(s: string, n = MAX_VALUE): string {
   return `${t.slice(0, n - 1 - tail)}…${t.slice(t.length - tail)}`;
 }
 
+/** A call's arguments; what is not a list of them stands as it came. */
 function parseArgs(args: string | Record<string, unknown>): Record<string, unknown> {
   if (typeof args === "object" && args !== null) return args;
   try {
     const v = JSON.parse(args) as unknown;
-    if (v && typeof v === "object" && !Array.isArray(v)) {
-      return v as Record<string, unknown>;
-    }
+    if (v && typeof v === "object" && !Array.isArray(v)) return v as Record<string, unknown>;
   } catch {
     // fall through
   }
   return { raw: args };
 }
+
+/** A call's arguments to lay out: the head of ones too long to. */
+const headArgs = (args: string | Record<string, unknown>): Record<string, unknown> => parseArgs(askHead(args)?.args ?? args);
 
 /** ", open to Members, everyone" for an access list; nothing for one that lets nobody else in. */
 function whoOf(access: unknown): string {
@@ -72,6 +77,9 @@ function fmtVal(v: unknown): string {
   }
 }
 
+/** A value on one line and whole: a yes is given for all of it. */
+const uncut = (v: unknown): string => (v === undefined ? "—" : truncate(typeof v === "string" ? v : JSON.stringify(v), Infinity));
+
 /** What to call an id, where the caller knows: a channel's name for its id, a chat's title, a job's name. */
 export type ActionNames = (kind: string, id: string) => string | undefined;
 
@@ -85,7 +93,7 @@ export interface RefTarget {
 export type AskTargets = Readonly<Record<string, RefTarget>>;
 
 /** The kind of thing a field holds, so a name can stand beside its id. */
-function kindOfField(tool: string, key: string): string | undefined {
+export function kindOfField(tool: string, key: string): string | undefined {
   if (key === "channel" || key === "place") return "channel";
   if (key === "to") return tool === "notify" ? "target" : "chat";
   if (key === "id") return tool.startsWith("cron.") ? "schedule" : tool.startsWith("chats.") ? "chat" : undefined;
@@ -304,15 +312,15 @@ function computerAction(a: Record<string, unknown>, platform: KeyPlatform): Part
     case "fill":
       return withTyped("Fill in ", a.text, on ? ` into${on}` : "");
     case "open":
-      return words(`Open ${quotedName(typeof a.text === "string" ? a.text : "") || "an app"}`);
+      return words(`Open ${given(a.text) || "an app"}`);
     case "pick":
-      return words(`Pick “${quotedName(typeof a.text === "string" ? a.text : "")}” from ${on ? `${on.trim()}` : "the menu bar"}`);
+      return words(`Pick “${given(a.text)}” from ${on ? `${on.trim()}` : "the menu bar"}`);
     case "type":
       return withTyped("Type ", a.text, on ? ` into${on}` : "");
     case "key":
       return press(a.text, platform);
     case "wait":
-      return words(`Wait ${fmtVal(a.duration ?? 1)}s${typeof a.text === "string" && a.text ? ` for “${quotedName(a.text)}”` : ""}`);
+      return words(`Wait ${fmtVal(a.duration ?? 1)}s${typeof a.text === "string" && a.text ? ` for “${given(a.text)}”` : ""}`);
     default:
       return words(itself(action));
   }
@@ -341,6 +349,9 @@ export function quotedName(name: string): string {
   return truncate(name.replace(NAME_BREAKERS, " "), TARGET_MAX);
 }
 
+/** Words the model gave, as a card quotes them: as a name is, and whole. */
+const given = (v: unknown): string => (typeof v === "string" ? uncut(v.replace(NAME_BREAKERS, " ")) : "");
+
 /** The roles a look lists as controls (packages/browser's snapshot): the only ones a card says, so no role a page chose reads as a word of the title. */
 const CONTROL_ROLES = new Set(["button", "link", "textbox", "searchbox", "combobox", "listbox", "checkbox", "radio", "switch", "slider", "spinbutton", "menuitem", "menuitemcheckbox", "menuitemradio", "tab", "option", "treeitem"]);
 
@@ -358,7 +369,7 @@ function roleWord(role: unknown): string | undefined {
  */
 function refWords(ref: string, role: unknown, targets: AskTargets | undefined): string {
   const seen = Object.hasOwn(targets ?? {}, ref) ? targets![ref] : undefined;
-  const kind = roleWord(seen?.role ?? role);
+  const kind = roleWord(seen ? seen.role : role);
   const name = seen?.name ? quotedName(seen.name) : "";
   if (name) return kind ? ` the ${kind} “${name}”` : ` “${name}”`;
   if (!kind) return " something on the page";
@@ -366,84 +377,92 @@ function refWords(ref: string, role: unknown, targets: AskTargets | undefined): 
 }
 
 /**
- * What a browser.act step acts on, in words, always something: its label
- * ("“Submit”"), the element a ref names (refWords), or a selector as written.
+ * What a browser.act step acts on, in words, always something: the element a
+ * ref names (refWords), or a selector as written. A label the model wrote on
+ * it is said as the model's, beside what KOS knows it by, never as its name.
  */
 function targetWords(v: unknown, targets?: AskTargets): string {
   const o = v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined;
   const label = typeof o?.["label"] === "string" ? o["label"] : typeof o?.["name"] === "string" ? o["name"] : undefined;
-  if (label) return ` “${quotedName(label)}”`;
-  const t = o ? (o["target"] ?? o["selector"]) : v;
+  const itself = foundWords(o ? (o["target"] ?? o["selector"]) : v, o?.["role"], targets);
+  return label ? `${itself || " something on the page"} (labelled “${given(label)}” in the call)` : itself;
+}
+
+function foundWords(t: unknown, role: unknown, targets?: AskTargets): string {
   if (typeof t !== "string" || !t) return "";
-  if (t.startsWith("@")) return refWords(t.slice(1), o?.["role"], targets);
+  if (t.startsWith("@")) return refWords(t.slice(1), role, targets);
   // Every spelling the browser takes for a target by its words (packages/browser page.ts, textSelector), said as those words.
   const text = t.length > 300 ? undefined : (/^text=(["']?)(.+)\1$/.exec(t)?.[2] ?? /:(?:has-text|text|text-is)\((["'])(.+)\1\)$/.exec(t)?.[2]);
-  return text ? ` “${truncate(text, 40)}”` : ` ${truncate(t, 40)}`;
+  return text ? ` “${uncut(text)}”` : ` ${uncut(t)}`;
 }
 
-/** One browser.act step as words, naming what it acts on. */
-function browserStep(s: Record<string, unknown>, platform: KeyPlatform, targets?: AskTargets): Part {
-  const key = Object.keys(s)[0] ?? "";
-  const v = s[key];
-  const field = (name: string): unknown => (v && typeof v === "object" ? (v as Record<string, unknown>)[name] : undefined);
-  const into = (): string => {
-    const t = targetWords(v, targets);
-    return t ? ` into${t}` : "";
-  };
-  switch (key) {
-    case "click":
-      return words(`Click${targetWords(v, targets)}`);
-    case "dblclick":
-      return words(`Double-click${targetWords(v, targets)}`);
-    case "rightclick":
-      return words(`Right-click${targetWords(v, targets)}`);
-    case "hover":
-      return words(`Point at${targetWords(v, targets) || " something"}`);
-    case "drag": {
-      const from = targetWords(field("from"), targets);
-      const to = targetWords(field("to"), targets);
-      return words(`Drag${from ? `${from}` : ""}${to ? ` to${to}` : ""}`);
-    }
-    case "fill":
-      return withTyped("Fill in ", field("text"), into());
-    case "type":
-      return withTyped("Type ", field("text"), into());
-    case "press":
-      return press(typeof v === "string" ? v : field("key"), platform);
-    case "set": {
-      const t = targetWords(v, targets);
-      return words(`Set${t || " a control"} to ${fmtVal(field("value"))}`);
-    }
-    case "select": {
-      const values = field("values");
-      const t = targetWords(v, targets);
-      return words(`Choose ${fmtVal(Array.isArray(values) ? values.join(", ") : values)}${t ? ` in${t}` : ""}`);
-    }
-    case "check":
-      return words(`Tick${targetWords(v, targets)}`);
-    case "uncheck":
-      return words(`Untick${targetWords(v, targets)}`);
-    case "scroll":
-      return words(v === "up" || v === "down" ? `Scroll ${v}` : v === "top" || v === "bottom" ? `Scroll to the ${v}` : `Scroll to${targetWords(v, targets) || " something"}`);
-    case "open":
-      return words(`Open ${fmtVal(v)}`);
-    case "go":
-      return words(v === "reload" ? "Reload the page" : `Go ${fmtVal(v)}`);
-    case "wait":
-      return typeof field("text") === "string" ? withTyped("Wait for ", field("text")) : words("Wait");
-    case "read":
-      return words(typeof v === "string" ? `Read ${truncate(v, 40)}` : "Read the page");
-    case "dialog":
-      return words(v === "accept" ? "Accept the dialog" : "Dismiss the dialog");
-    case "":
-      return words("Act on the page");
-    default:
-      return words(itself(key));
+/** Where on an element a drag begins or ends, when it is not its middle. */
+function spotOf(end: DragEnd): string {
+  if (typeof end === "string" || (end.x === 0.5 && end.y === 0.5)) return "";
+  const share = (n: number): string => `${Number((n * 100).toFixed(2))}%`;
+  return ` at ${share(end.x)} across and ${share(end.y)} down`;
+}
+
+/**
+ * One browser.act step as words, naming what it acts on. The words are of
+ * the step as the browser reads it (readStep), so a yes is given for what it
+ * takes; a shape it would refuse is said by its name and shown as written.
+ */
+function browserStep(written: Record<string, unknown>, platform: KeyPlatform, targets?: AskTargets): Part {
+  let step: Step;
+  try {
+    step = readStep(written, 0);
+  } catch {
+    return unreadStep(written, targets);
   }
+  const on = (target: string): string => targetWords(target, targets);
+  // A target may be written with the role or the label a look gave it: said, since the ref alone names nothing.
+  const own = Object.values(written)[0];
+  const into = (target: string): string => ` into${targetWords(own && typeof own === "object" ? { ...own, target } : target, targets)}`;
+  if ("open" in step) return words(`Open ${uncut(step.open)}`);
+  if ("go" in step) return words(step.go === "reload" ? "Reload the page" : `Go ${step.go}`);
+  if ("click" in step) return words(`Click${on(step.click)}`);
+  if ("dblclick" in step) return words(`Double-click${on(step.dblclick)}`);
+  if ("rightclick" in step) return words(`Right-click${on(step.rightclick)}`);
+  if ("hover" in step) return words(`Point at${on(step.hover)}`);
+  if ("check" in step) return words(`Tick${on(step.check)}`);
+  if ("uncheck" in step) return words(`Untick${on(step.uncheck)}`);
+  if ("drag" in step) {
+    const end = (e: DragEnd): string => `${on(typeof e === "string" ? e : e.target)}${spotOf(e)}`;
+    return words(`Drag${end(step.drag.from)} to${end(step.drag.to)}`);
+  }
+  if ("fill" in step) return withTyped("Fill in ", step.fill.text, into(step.fill.target));
+  if ("type" in step) return withTyped("Type ", step.type.text, into(step.type.target));
+  if ("press" in step) return press(typeof step.press === "string" ? step.press : step.press.key, platform);
+  if ("set" in step) return words(`Set${into(step.set.target).slice(" into".length)} to ${uncut(step.set.value)}`);
+  if ("select" in step) return words(`Choose ${step.select.values.map((v) => `“${uncut(v.replace(/[“”]/g, '"'))}”`).join(", ")} in${into(step.select.target).slice(" into".length)}`);
+  if ("scroll" in step) {
+    const to = step.scroll;
+    return words(to === "up" || to === "down" ? `Scroll ${to}` : to === "top" || to === "bottom" ? `Scroll to the ${to}` : `Scroll to${on(to)}`);
+  }
+  if ("wait" in step) {
+    const { wait } = step;
+    if (typeof wait === "number") return words(`Wait ${wait / 1000}s`);
+    if ("sleep" in wait) return words(`Wait ${wait.sleep / 1000}s`);
+    if ("text" in wait) return withTyped("Wait for ", wait.text);
+    return "gone" in wait ? withTyped("Wait until ", wait.gone, " is gone") : words(`Wait for${on(wait.selector)}`);
+  }
+  if ("read" in step) return words(step.read.scope === undefined ? "Read the page" : `Read ${uncut(step.read.scope)}`);
+  return dialogWords(step.dialog);
 }
 
-/** The most one browser press step repeats its key (the step's own check, packages/browser steps.ts, reads this too). */
-export const PRESS_TIMES_MAX = 100;
+/** A page's dialog answered: what is typed in it is sent with its yes, and a no sends nothing. */
+function dialogWords(dialog: { accept: boolean; text?: string }): Part {
+  if (!dialog.accept) return words("Dismiss the dialog");
+  return dialog.text === undefined ? words("Accept the dialog") : withTyped("Accept the dialog with ", dialog.text);
+}
+
+/** A step the browser would refuse: its name, what it points at, and all of it as written. */
+function unreadStep(written: Record<string, unknown>, targets: AskTargets | undefined): Part {
+  const key = Object.keys(written)[0];
+  if (key === undefined) return words("Act on the page");
+  return words(`${itself(key)}${targetWords(written[key], targets)}: ${uncut(written)}`);
+}
 
 /** How often a browser step presses its key: its `times` when it is a press that gives one, within what a step may ask. */
 function pressTimes(step: Record<string, unknown>): number {
@@ -468,7 +487,9 @@ function actParts(tool: string, a: Record<string, unknown>, platform: KeyPlatfor
   const parts = list.flatMap((written: unknown) => {
     // A stored call holds what the model wrote: an action written as a line is read as the guard read it.
     const item = actionOf(tool, written);
-    const action = item && typeof item === "object" ? (item as Record<string, unknown>) : {};
+    // Not an action at all: shown as it came.
+    if (!item || typeof item !== "object") return [{ ...words(uncut(item)), raw: item }];
+    const action = item as Record<string, unknown>;
     const part = { ...(computer ? computerAction(action, keys) : browserStep(action, keys, targets)), raw: item };
     // A press repeated in one step reads as that many presses, counted like presses given one by one.
     return Array.from({ length: computer ? 1 : pressTimes(action) }, () => part);
@@ -484,7 +505,7 @@ function actParts(tool: string, a: Record<string, unknown>, platform: KeyPlatfor
  * elements its refs point at.
  */
 export function actionSteps(tool: string, args: string | Record<string, unknown>, platform: KeyPlatform = "mac", targets?: AskTargets): StepLine[] | undefined {
-  return ACTING.has(tool) ? linesOf(actParts(tool, parseArgs(args), platform, targets)) : undefined;
+  return ACTING.has(tool) ? linesOf(actParts(tool, headArgs(args), platform, targets)) : undefined;
 }
 
 /**
@@ -512,14 +533,14 @@ export function bothKeyboards(steps: StepLine[], tool: string, args: string | Re
  * mechanics.
  */
 export function stepActions(tool: string, args: string | Record<string, unknown>, platform: KeyPlatform = "mac"): string[] | undefined {
-  const a = parseArgs(args);
+  const a = headArgs(args);
   if (typeof a.intent !== "string" || !a.intent.trim()) return undefined;
   return actionSteps(tool, a, platform)?.map(stepText);
 }
 
 /** stepActions as one line. */
 export function stepMechanics(tool: string, args: string | Record<string, unknown>, platform: KeyPlatform = "mac"): string | undefined {
-  const a = parseArgs(args);
+  const a = headArgs(args);
   if (typeof a.intent !== "string" || !a.intent.trim()) return undefined;
   const lines = actionSteps(tool, a, platform);
   return lines ? sentence(lines) : undefined;
@@ -565,11 +586,11 @@ export function summarizeAction(
   platform: KeyPlatform = "mac",
   targets?: AskTargets,
 ): string {
-  const a = parseArgs(args);
+  const a = parseArgs(askNamed(args));
   // The path a file tool reaches from the turn's home, and where it is when that is outside it; as written at the root.
   const at = (raw: unknown, as: "read" | "change"): string => {
     if (!where || where.home.folder === "" || (raw !== undefined && typeof raw !== "string")) return fmtVal(raw);
-    const placed = placePath(where.home, raw ?? "", where.root);
+    const placed = landing(where.home, raw ?? "", where.root);
     const note = reachWords(where.home, placed, as);
     return `${fmtVal(placed.path)}${note ? ` (${note})` : ""}`;
   };
@@ -652,9 +673,9 @@ export function summarizeAction(
     case "files.mv":
       return `Move ${at(a.from, "change")} → ${at(a.to, "change")}`;
     case "sql":
-      return `SQL: ${fmtVal(a.sql)}`;
+      return `${sqlChanges(a.sql) ? "Change a table" : "Look in a table"}: ${fmtVal(a.sql)}`;
     case "http.fetch":
-      return `Fetch ${fmtVal(a.url)}`;
+      return `${httpVerb(a)} ${typeof a.url === "string" ? truncate(secretsNamed(a.url)) : fmtVal(a.url)}${httpAct(a).carries ? `: “${truncate(secretsNamed(typeof a.body === "string" ? a.body : JSON.stringify(a.body)))}”` : ""}`;
     case "cron.schedule":
       return `Set up the schedule “${fmtVal(a.name)}”`;
     case "artifacts.write":
@@ -786,7 +807,11 @@ export function summarizeAction(
   if (tool === "chrome.start") return `Work in your Chrome${typeof a.chrome === "string" ? ` (${a.chrome})` : ""}: ${fmtVal(a.task)}`;
   if (tool === "chrome.end") return "Give your Chrome back";
   if (tool === "chrome.page") return "Read the page beside the panel";
-  if (tool === "python.run") return `Run Python: ${fmtVal(typeof a.code === "string" ? (a.code.split("\n").find((l) => l.trim()) ?? "").trim() : a.code)}`;
+  if (tool === "python.run") {
+    if (typeof a.code !== "string") return `Run Python: ${fmtVal(a.code)}`;
+    const lines = a.code.split("\n").filter((l) => l.trim());
+    return `Run Python${lines.length > 1 ? `, ${lines.length} lines` : ""}: ${fmtVal((lines[0] ?? "").trim())}`;
+  }
   if (tool === "tex.pdf") return `Typeset ${at(a.path, "change")} as a PDF`;
   // KOS's own browser tools: a visit, a run of steps, or the owner's hands.
   if (tool === "browser.visit") {
@@ -844,13 +869,14 @@ export function summarizeAction(
     const to = Array.isArray(a.to) ? a.to.join(", ") : a.to;
     return `Email ${fmtVal(to)}${typeof a.subject === "string" && a.subject ? `: “${truncate(a.subject, 80)}”` : ""}`;
   }
-  const keys = Object.keys(a).slice(0, 3);
+  const given = Object.keys(a);
+  const keys = given.slice(0, 3);
   // A server's tool, named mcp.<server>.<tool>: say whose it is.
   const mcp = /^mcp\.([^.]+)\.(.+)$/.exec(tool);
-  const head = mcp ? `${mcp[2]} on ${mcp[1]}` : tool;
+  const head = mcp ? `${namedAsRead(mcp[2]!) ? "Use " : ""}${mcp[2]} on ${mcp[1]}` : tool;
   if (keys.length === 0) return head;
   const bits = keys.map((k) => `${k}=${fmtVal(a[k])}`).join(", ");
-  return `${head}: ${bits}`;
+  return `${head}: ${bits}${given.length > keys.length ? `, and ${given.length - keys.length} more` : ""}`;
 }
 
 /** Multi-line detail block for embeds / cards (key: value). */
@@ -860,7 +886,7 @@ export function detailLines(
   names?: ActionNames,
   where?: ActionHome,
 ): string[] {
-  const a = parseArgs(args);
+  const a = headArgs(args);
   const lines: string[] = [];
   // Prefer a short summary line first.
   lines.push(summarizeAction(tool, a, names, where));

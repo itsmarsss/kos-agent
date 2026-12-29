@@ -2724,7 +2724,7 @@ export const api = {
   restoreMemory: (hold: number) => post<{ hold: number; restored: number; kept: string[]; moved: { scope: string; to: string }[]; newerHeld?: string[] }>("/api/memory/restore", { hold }),
   /** Approve; with remember, the same shape stops asking; with code, the one-time code typed on the card; `keyed` says whether a key gave the yes, which the host judges again, or its button did. */
   approve: (id: number, remember = false, code?: string, keyed = false) =>
-    post<{ ok: boolean; message: string; reply?: string; remembered?: boolean; resumed?: false; resumeError?: string; waiting?: number[] }>("/api/approve", {
+    post<{ ok: boolean; message: string; refused?: string; reply?: string; remembered?: boolean; resumed?: false; resumeError?: string; waiting?: number[] }>("/api/approve", {
       id,
       ...(remember ? { remember: true } : {}),
       ...(code !== undefined ? { code } : {}),

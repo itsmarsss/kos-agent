@@ -1,7 +1,8 @@
-import { Fragment, useEffect, useImperativeHandle, useRef, useState, type FormEvent, type KeyboardEvent, type ReactElement, type ReactNode, type Ref } from "react";
+import { Fragment, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactElement, type ReactNode, type Ref } from "react";
 
-import { CODE_TTL_MS, codeProblem, registrableDomain, secretFieldWords, type AskCardWire, type AskSecret, type AskView, type Must, type StepLine } from "@kos/shared";
+import { CODE_TTL_MS, codeProblem, registrableDomain, secretFieldWords, showInvisible, type AskCardWire, type AskSecret, type AskView, type Must, type StepLine } from "@kos/shared";
 
+import { AskBlockList } from "./AskBlocks.js";
 import { CheckIcon, ChevronDown, ChevronRight, CopyIcon, GlobeIcon, HiddenIcon, MailIcon, PageIcon, ServerIcon, WindowIcon } from "./icons.js";
 import { Collapse, Countdown, Tag } from "./kit.js";
 import { readSecretValues, SecretField, clearSecretValues } from "./Secrets.js";
@@ -14,7 +15,8 @@ import { viewerKeys } from "./viewerkeys.js";
 /**
  * An approval, as every web surface asks it: who asks and when it lapses,
  * quietly; what KOS wants to do, where, each action of a run with its keys
- * as keycaps, why it asks in one plain sentence, then the rule's words and
+ * as keycaps and whatever else a yes does in blocks (AskBlocks.tsx), what KOS
+ * says of it, why it asks in one plain sentence (none under a line that warns), then the rule's words and
  * the arguments folded under Details; under it all Approve, Deny, and the
  * remembered yes as a quiet text button where one is offered. In a row on a
  * wide card, Deny and Approve side by side under the rest on a narrow one.
@@ -63,6 +65,10 @@ export interface AskCardProps {
    * ("Click the button “Place order”"). A fixed post is still drawn whole.
    */
   under?: string;
+  /** Why KOS did not take the last yes, while the ask still waits: "Not approved yet: replaces a file that is there." */
+  refused?: string | undefined;
+  /** Told what the card's own press does now, for a surface that names its keys: a yes, a no. */
+  onPresses?: ((yes: boolean, no: boolean) => void) | undefined;
   /** Given the card's own press, for a surface's keys: it meets every guard a click on the button meets. */
   pressRef?: Ref<AskPress | null>;
 }
@@ -120,7 +126,7 @@ function handFocusOn(next: HTMLElement | null): void {
   });
 }
 
-export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false, onDecide, labels, noRemember = false, bare = false, meta, extra, children, headless = false, under, pressRef }: AskCardProps): ReactElement {
+export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false, onDecide, labels, noRemember = false, bare = false, meta, extra, children, headless = false, under, refused, onPresses, pressRef }: AskCardProps): ReactElement {
   const [pressed, setPressed] = useState<"yes" | "always" | "no" | null>(null);
   // Drawn from a read not confirmed yet (Unconfirmed), the card waits: the ask may have been decided since.
   const unconfirmed = useUnconfirmed();
@@ -166,6 +172,10 @@ export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false,
   const codeForm = useRef<HTMLFormElement>(null);
   const [codeReady, setCodeReady] = useState(false);
   const [codeError, setCodeError] = useState<string>();
+  // Only a head of this one is drawn: a yes waits until Details, which has all of it, has been opened.
+  const given = typeof args === "string" ? args : JSON.stringify(args ?? "");
+  const [readFor, setReadFor] = useState<string>();
+  const unread = view.cut === true && readFor !== given;
   const decide = (which: "yes" | "always" | "no", byKey = false): void => {
     // One decision per card: a second press, or a key held down, sends nothing more.
     if (busy || pressed || unconfirmed) return;
@@ -198,10 +208,18 @@ export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false,
     else if (byKey) onDecide(true, false, undefined, true);
     else onDecide(true);
   };
+  // Too big for this surface to have been sent whole: no yes here, only a no and the way to the dashboard.
+  const tooLong = view.tooLong === true;
+  // Approved by a key only where the host judged it and found nothing barring.
+  const keyed = view.barred === null;
+  // Waiting on the owner, or past its time: plainly off, and still read.
+  const off = lapsed || unread || (asksCode && !codeReady);
+  const [yesNow, noNow] = [keyed && !tooLong && !off, !lapsed];
+  useLayoutEffect(() => onPresses?.(yesNow, noNow), [onPresses, yesNow, noNow]);
   // A key presses what the buttons would: no yes where none is drawn or it waits on a code.
   useImperativeHandle(pressRef, () => ({
     press: (approved) => {
-      if (approved && (view.tooLong === true || (asksCode && !codeReady))) return;
+      if (approved && (tooLong || unread || (asksCode && !codeReady))) return;
       decide(approved ? "yes" : "no", true);
     },
   }));
@@ -222,17 +240,17 @@ export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false,
   const onKeyDown = (e: KeyboardEvent<HTMLElement>): void => {
     if (busy || unconfirmed || e.repeat || e.target !== e.currentTarget) return;
     if (e.key === "Enter") {
-      if (tooLong || !keyboardFocused(e.currentTarget)) return;
+      if (tooLong || unread || !keyboardFocused(e.currentTarget)) return;
       e.preventDefault();
       if (e.currentTarget.dataset[HANDED]) {
         setHeld("The next ask. Read it, then Tab to decide.");
         return;
       }
-      // What a yes must weigh is approved by its button: the key goes to it, and says why.
+      // What a yes must weigh is approved by its button: the key goes to it, and says so.
       if (!keyed) {
         yesButton.current?.focus();
         setToButton((n) => n + 1);
-        setHeld(view.buttonNote ?? "Only its button approves it.");
+        setHeld(view.buttonNote ?? "Press Approve to approve.");
         return;
       }
       decide("yes", true);
@@ -242,18 +260,14 @@ export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false,
       decide("no");
     }
   };
-  // Too big for this surface to have been sent whole: no yes here, only a no and the way to the dashboard.
-  const tooLong = view.tooLong === true;
   const remembers = !noRemember && view.answer?.remember !== false;
-  const always = remembers && !tooLong ? view.always : undefined;
+  const always = remembers && !tooLong && !view.cut ? view.always : undefined;
   const yes = labels?.yes ?? view.answer?.yes ?? "Approve";
   const no = labels?.no ?? view.answer?.no ?? "Deny";
-  // Approved by a key only where the host judged it and found nothing barring.
-  const keyed = view.barred === null;
   const must = mustOf(view);
-  const weighed = must.filter((line) => line.id === "bar");
-  const before = must.filter((line) => line.id !== "bar" && line.role !== "scope" && line.role !== "lapse");
-  const lapse = must.find((line) => line.role === "lapse");
+  const weighs = (line: Must): boolean => line.id === "bar" && line.tone === "warn";
+  const weighed = must.filter(weighs);
+  const before = must.filter((line) => !weighs(line) && line.role !== "scope");
   const scope = always ? must.find((line) => line.role === "scope") : undefined;
   const working = (which: "yes" | "always" | "no", words: string): ReactNode =>
     busy && pressed === which ? (
@@ -290,32 +304,30 @@ export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false,
         {expiresAt !== undefined && <Countdown until={expiresAt} />}
       </div>
       )}
-      {/* What a yes must weigh comes first, on every surface: money, a delete, a secret. */}
+      {/* What a yes must weigh comes first, on every surface: money, a delete, a secret. One the host only cannot tell is quiet, with the rest. */}
       {weighed.map((line) => (
         <MustLine key={line.id} line={line} className="kos-ask-bar" />
       ))}
       {/* With steps, they are what is approved: the title says only what they act on, quieter. */}
-      {(under !== view.title || view.post) && (
+      {(!sameName(under, view.title) || view.post) && (
         <p className={`kos-ask-title${view.steps ? " kos-ask-title--quiet" : ""}`}>
           <Breakable text={view.post ? "Fixed post" : view.title} />
         </p>
       )}
-      {/* A job's fixed post: the post itself, whole, exactly as a yes sends it. */}
-      {view.post && <pre className="kos-ask-post">{view.post}</pre>}
+      {/* A job's fixed post from a host that sends no blocks: the post itself, whole. */}
+      {view.post && !view.blocks && <pre className="kos-ask-post">{view.post}</pre>}
       {view.place && (
         <p className="kos-ask-place">
           <PlaceMark tool={tool} />
-          <span>{view.place}</span>
-        </p>
-      )}
-      {view.said && (
-        <p className="kos-ask-said">
-          <span>KOS says:</span> “{view.said}”
+          <span><Breakable text={view.place} /></span>
         </p>
       )}
       {view.secret && <AskSecretBlock secret={view.secret} warned={view.must !== undefined} />}
-      {why && <p className="kos-ask-why">{why}</p>}
       {view.steps && <AskStepList steps={view.steps} />}
+      {view.blocks && <AskBlockList blocks={view.blocks} />}
+      {/* After what a yes does, never before it: KOS's own words, said to be its own. */}
+      {view.said && <KosWords lead="KOS says" words={view.said} />}
+      {why && <KosWords lead="KOS said before asking" words={why} />}
       {/* Before any yes: what its place warns of, why it asks, what the turn read that the owner did not write, and what becomes of a yes no turn waits on. The rule's own words are under Details. */}
       {before.map((line) => (
         <MustLine key={line.id} line={line} className={line.tone === "warn" ? `kos-ask-detached${line.role === "why" ? " kos-ask-notice" : line.role === "after" ? " kos-ask-after" : ""}` : "kos-ask-notice"} />
@@ -341,11 +353,12 @@ export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false,
           />
         </form>
       )}
-      {((args !== undefined && args !== "") || view.detail) && <AskDetails tool={tool} args={args} detail={view.detail} />}
+      {((args !== undefined && args !== "") || view.detail) && <AskDetails tool={tool} args={args} detail={view.detail} onOpen={() => setReadFor(given)} first={unread && !tooLong} />}
       {meta && <p className="kos-ask-meta">{meta}</p>}
-      {tooLong && <p className="kos-ask-meta">Too long to show here in full. Open it in the dashboard's Inbox to approve it.</p>}
+      {tooLong && <p className="kos-ask-meta">Too long to show here. Approve it in the dashboard's Inbox.</p>}
       {scope && <MustLine line={scope} className="kos-ask-meta" />}
-      {lapse && <MustLine line={lapse} className="kos-ask-meta" />}
+      {/* The line that warns has the reason already. */}
+      {refused && !busy && <p className="kos-ask-state" role="status">{weighed.length > 0 ? "Not approved yet." : refused}</p>}
       {/* In the order they are tabbed through: the remembered yes, quiet, then Deny, then Approve, last. */}
       <div className="kos-ask-actions">
         {/* Why there is no remembered yes, beside the buttons where it would have been. */}
@@ -371,12 +384,41 @@ export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false,
           {working("no", no)}
         </button>
         {!tooLong && (
-          <button ref={yesButton} type="button" className="btn btn--primary kos-ask-yes" disabled={busy || lapsed || unconfirmed || (asksCode && !codeReady)} aria-busy={unconfirmed || undefined} title={lapsed ? "This ask has lapsed. Nothing will run." : keyed ? "Approve (Enter)" : undefined} onKeyDown={noRepeat} onClick={() => decide("yes")}>
+          <button ref={yesButton} type="button" className={`btn btn--primary kos-ask-yes${off ? " kos-ask-yes--off" : ""}`} disabled={busy || unconfirmed || off} aria-busy={unconfirmed || undefined} title={lapsed ? "This ask has lapsed. Nothing will run." : unread ? "Open Details first" : keyed ? "Approve (Enter)" : undefined} onKeyDown={noRepeat} onClick={() => decide("yes")}>
             {lapsed ? "Lapsed" : working("yes", yes)}
           </button>
         )}
       </div>
     </section>
+  );
+}
+
+/** Whether a head's name for an ask is its title: a command's differs by a colon alone ("Run ls", "Run: ls"). */
+function sameName(head: string | undefined, title: string): boolean {
+  return head === title || head === title.replace(/^Run: /, "Run ");
+}
+
+/** KOS's words longer than this are folded. */
+const WORDS_MAX = 200;
+
+/** KOS's own words about an ask, quoted: no quote mark of theirs closes the card's, and long ones open in place. */
+function KosWords({ lead, words }: { lead: string; words: string }): ReactElement | null {
+  const [all, setAll] = useState(false);
+  const text = showInvisible(words.replace(/["“”„‟«»]/g, "").trim());
+  if (!text) return null;
+  const long = text.length > WORDS_MAX;
+  return (
+    <p className="kos-ask-said">
+      <span>{lead}:</span> “<bdi>{long && !all ? `${text.slice(0, WORDS_MAX - 1).trimEnd()}…` : text}</bdi>”
+      {long && (
+        <>
+          {" "}
+          <button type="button" className="ask-value-more" aria-expanded={all} onClick={() => setAll((v) => !v)}>
+            {all ? "Show less" : `Show all, ${charsOf(text)}`}
+          </button>
+        </>
+      )}
+    </p>
   );
 }
 
@@ -411,7 +453,7 @@ export function AskSecretBlock({ secret, warned = false }: { secret: AskSecret; 
       <p className="kos-ask-secret-what">
         <HiddenIcon size={14} title="" />
         <span>
-          <strong>{secret.label}</strong>
+          <strong><bdi>{secret.label}</bdi></strong>
           {!secret.code && <> <code>{secret.handle}</code></>}
           {secret.fields.length > 0 && <span className="kos-ask-secret-fields"> · {secret.fields.map(secretFieldWords).join(", ")}</span>}
         </span>
@@ -438,7 +480,7 @@ export function AskSecretBlock({ secret, warned = false }: { secret: AskSecret; 
           {secret.targets.map((t, i) => (
             <span key={i}>
               {i > 0 && ", "}
-              {secretFieldWords(t.field)} → “{t.label || "unlabelled"}” ({t.type})
+              {secretFieldWords(t.field)} → “<bdi>{t.label || "unlabelled"}</bdi>” ({t.type})
             </span>
           ))}
           {secret.formAction && <>, a form sending to {secret.formAction}</>}
@@ -519,10 +561,15 @@ function StepWords({ line }: { line: StepLine }): ReactElement {
   );
 }
 
+/** A run of letters read right to left, with the spaces and marks between them: split on, each falls at an odd place. */
+const RIGHT_TO_LEFT = /([\p{Script=Hebrew}\p{Script=Arabic}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}](?:[^\p{Script=Latin}\d“”]*[\p{Script=Hebrew}\p{Script=Arabic}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}])?)/u;
+
 /**
  * Words with a place to break after each slash, so a URL or a path on a
  * narrow card wraps at "/" ("…/api/v2/" over "summary.json") rather than
  * cutting a name mid-word; a word still too long for the line breaks anywhere.
+ * A name in letters read right to left stands apart, so it never turns the
+ * words, the slashes or the numbers beside it.
  */
 export function Breakable({ text }: { text: string }): ReactElement {
   const parts = text.split("/");
@@ -530,7 +577,7 @@ export function Breakable({ text }: { text: string }): ReactElement {
     <>
       {parts.map((part, i) => (
         <Fragment key={i}>
-          {part}
+          {part.split(RIGHT_TO_LEFT).map((run, n) => (n % 2 ? <bdi key={n}>{run}</bdi> : run))}
           {i < parts.length - 1 && (
             <>
               /<wbr />
@@ -556,7 +603,9 @@ function PlaceMark({ tool }: { tool: string }): ReactElement {
   return <GlobeIcon size={14} title="" />;
 }
 
-/** Strings longer than this are cut, with Show all. */
+const charsOf = (text: string): string => `${text.length.toLocaleString("en-US")} characters`;
+
+/** Strings longer than this are cut, with Show all and how much that is. */
 const LONG = 240;
 
 /** The arguments as JSON to copy, or the text as it came when it is not JSON (cut to fit by the host). */
@@ -578,7 +627,7 @@ function parsed(args: string | Record<string, unknown>): { value: unknown; json:
 /** About how long the details take to open, the spring settling. */
 const DETAILS_OPEN_MS = 320;
 
-export function AskDetails({ tool, args, detail }: { tool: string; args?: string | Record<string, unknown> | undefined; detail?: string | undefined }): ReactElement {
+export function AskDetails({ tool, args, detail, first = false, onOpen }: { tool: string; args?: string | Record<string, unknown> | undefined; detail?: string | undefined; first?: boolean; onOpen?: () => void }): ReactElement {
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const scroll = useOverlayScroll<HTMLDivElement>();
@@ -602,10 +651,17 @@ export function AskDetails({ tool, args, detail }: { tool: string; args?: string
   };
   return (
     <div className="ask-details" ref={box}>
-      <button type="button" className="ask-details-toggle" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+      <div className="ask-details-row">
+      <button type="button" className="ask-details-toggle" aria-expanded={open} onClick={() => {
+        if (!open) onOpen?.();
+        setOpen(!open);
+      }}>
         {open ? <ChevronDown size={12} title="" /> : <ChevronRight size={12} title="" />}
         Details
       </button>
+      {/* On the toggle's own line, over Approve: gone as it opens, it moves nothing. */}
+      {first && <span className="kos-ask-meta">Open Details to approve.</span>}
+      </div>
       <Collapse open={open}>
         <div className="ask-details-body">
           {/* Why it asks in the rule's own words, which the card's face said plainly. */}
@@ -678,7 +734,7 @@ function LongText({ text }: { text: string }): ReactElement {
       {long && !all ? `${text.slice(0, LONG)}…` : text}
       {long && (
         <button type="button" className="ask-value-more" onClick={() => setAll((v) => !v)}>
-          {all ? "Show less" : "Show all"}
+          {all ? "Show less" : `Show all, ${charsOf(text)}`}
         </button>
       )}
     </span>
