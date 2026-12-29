@@ -58,7 +58,7 @@ export { HoldMore, heldItems, useHeldMenu, type HeldMenu, type HeldMenuOf } from
 export { MenuMore } from "./MenuMore.js";
 export { PANE_ROOM, PaneRoom } from "./paneroom.js";
 export { pointerMoved } from "./pointer.js";
-export { DeskMenus, Menu, MenuFacts, menuPlace, useMenuSheet, type MenuAbout, type MenuItem, type MenuProps, type MenuSide } from "./Menu.js";
+export { DeskMenus, Menu, MenuFacts, menuPlace, useMenuSheet, useMenuSheets, type MenuAbout, type MenuItem, type MenuProps, type MenuSide } from "./Menu.js";
 export { useBoxVoice, VoiceNote, type HeardHow } from "./boxvoice.js";
 export { GivenBack } from "./givenback.js";
 export { backIn, changed, dictated, EMPTY_DRAFT, newDrafts, unquoted, useHeardBox, wordsIn, type Draft, type Drafts, type HeardBox, type HeardMark, type Quoted, type Words } from "./heardbox.js";

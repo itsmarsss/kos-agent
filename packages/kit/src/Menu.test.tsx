@@ -4,7 +4,7 @@ import { domMax, LazyMotion } from "motion/react";
 import { useRef, useState, type ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { Menu, menuPlace } from "./Menu.js";
+import { DeskMenus, Menu, menuPlace, type MenuProps } from "./Menu.js";
 
 afterEach(cleanup);
 
@@ -329,5 +329,56 @@ describe("the one menu", () => {
     expect(menuPlace({ width: 200, height: 150 }, low, undefined, "below", "end").top).toBe(544);
     // At a point near the right edge, kept inside the window.
     expect(menuPlace({ width: 200, height: 150 }, null, { x: 950, y: 50 }, "below", "start").left).toBe(792);
+  });
+});
+
+describe("the menu on a phone", () => {
+  const phone = (): void => void vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("max-width"), media: query, addEventListener: () => undefined, removeEventListener: () => undefined }));
+  afterEach(() => vi.unstubAllGlobals());
+  const draw = (props: Partial<MenuProps> = {}, desk = false): ReturnType<typeof vi.fn> => {
+    phone();
+    const onClose = vi.fn();
+    render(
+      <LazyMotion features={domMax}>
+        <DeskMenus.Provider value={desk}>
+          <Menu open onClose={onClose} label="Actions for Bread" items={[{ label: "Open", act: () => undefined }]} {...props} />
+        </DeskMenus.Provider>
+      </LazyMotion>,
+    );
+    return onClose;
+  };
+
+  it("is a sheet headed by what it is for, and a press on the dimmed page shuts it", () => {
+    const onClose = draw({ about: { name: "Bread", note: "12:38" } });
+    const menu = screen.getByRole("menu", { name: "Actions for Bread" });
+    expect(menu.classList.contains("kos-menu--sheet")).toBe(true);
+    expect(menu.querySelector(".kos-menu-about")!.textContent).toBe("Bread12:38");
+    fireEvent.click(document.querySelector(".kos-menu-dim")!);
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it("lights no row as a finger opens it, and the arrows go in from there", () => {
+    fireEvent.pointerDown(document.body);
+    draw();
+    const menu = screen.getByRole("menu");
+    expect(document.activeElement).toBe(menu);
+    fireEvent.keyDown(menu, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(screen.getByRole("menuitem", { name: "Open" }));
+  });
+
+  it("goes back by Escape where it took another's place, and does not shut", () => {
+    const onBack = vi.fn();
+    const onClose = draw({ about: { name: "Mode and model", onBack } });
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+    expect(onBack).toHaveBeenCalledOnce();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("stays a card where it is asked to, and on a desk's surface as narrow as a phone", () => {
+    draw({ card: true });
+    expect(screen.getByRole("menu").classList.contains("kos-menu--sheet")).toBe(false);
+    cleanup();
+    draw({}, true);
+    expect(screen.getByRole("menu").classList.contains("kos-menu--sheet")).toBe(false);
   });
 });

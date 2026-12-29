@@ -3,12 +3,13 @@ import { m } from "motion/react";
 import { flushSync } from "react-dom";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactElement, type ReactNode, type RefObject, type SyntheticEvent } from "react";
 
-import { BoxMenu, type BoxModel } from "./BoxMenu.js";
+import { BOX_MENU, BoxMenu, BoxMenuBody, type BoxModel } from "./BoxMenu.js";
 import { useSmoothHeight } from "./boxheight.js";
 import { useBoxSettle } from "./boxsettle.js";
 import { BoltIcon, ChipChevron, CloseIcon, HeardIcon, MicIcon, MicOffIcon, PlusIcon, RepeatIcon, SendIcon, StopIcon } from "./icons.js";
 import { IconButton, ListeningBars } from "./kit.js";
-import { Menu, type MenuItem } from "./Menu.js";
+import { Menu, useMenuSheets, type MenuItem } from "./Menu.js";
+import { useBackCloses } from "./backcloses.js";
 import { ease } from "./motion.js";
 import { motionStill } from "./still.js";
 
@@ -149,6 +150,13 @@ export function MessageBox({ children, hints, over, list, words, sendable, usabl
   const main = useRef<HTMLButtonElement>(null);
   useSmoothHeight(outer, inner);
   const [menu, setMenu] = useState<"add" | "model" | "send" | null>(null);
+  /** On a phone the plus's menu and the mode's are one sheet: the mode in the plus's place where it came from there, one Back from it. */
+  const sheets = useMenuSheets();
+  const [fromAdd, setFromAdd] = useState(false);
+  const inSheet = sheets && menu === "model";
+  const toAdd = inSheet && fromAdd;
+  const plusHead = { name: inSheet ? BOX_MENU : "Add", ...(toAdd ? { onBack: () => setMenu("add") } : {}) };
+  useBackCloses(toAdd, () => setMenu("add"));
 
   /** Where the field stood, from the box's foot, and how round the box was, the last time it was drawn. */
   const stood = useRef<{ lines: 1 | 2; left: number; foot: number; radius: number }>(undefined);
@@ -329,7 +337,10 @@ export function MessageBox({ children, hints, over, list, words, sendable, usabl
     setMenu((was) => (was === one ? null : was));
     home();
   };
-  const toggleModel = (): void => setMenu((was) => (was === "model" ? null : "model"));
+  const toggleModel = (): void => {
+    setFromAdd(false);
+    setMenu((was) => (was === "model" ? null : "model"));
+  };
   const MAIN = { mic: "Talk to KOS", mute: "Mute", unmute: "Unmute", send: mic === "dictating" || hearing ? "Send what was heard" : "Send", repeat: "", stop: "" }[control];
   const said = [model?.name, modeLabel(live, now)].filter(Boolean).join(", ");
   const opens = { "aria-haspopup": "menu", "aria-expanded": menu === "model", disabled: !usable, title: modeTip(live, now) } as const;
@@ -338,7 +349,7 @@ export function MessageBox({ children, hints, over, list, words, sendable, usabl
   const chipWords = row.left.includes("time") ? (usable ? last : undefined) : (row.left.includes("mode") ? forms.slice(fit).find((f) => !f.named) : forms[fit])?.words;
   const items: MenuItem[] = [
     ...plus,
-    ...(row.lines === 1 && !auto ? [{ label: "Mode and model", hint: said, act: () => setMenu("model") }] : []),
+    ...(row.lines === 1 && !auto ? [{ label: "Mode and model", hint: said, act: () => (setFromAdd(true), setMenu("model")) }] : []),
     ...(canAdd ? [{ ...more, divided: true }] : []),
   ];
 
@@ -485,9 +496,11 @@ export function MessageBox({ children, hints, over, list, words, sendable, usabl
           </div>
         </div>
       </div>
-      <Menu open={menu === "add"} onClose={() => shut("add")} label="Add" anchor={plusButton} clear={outer} side="above" align="start" items={items} />
-      <Menu open={menu === "send"} onClose={() => shut("send")} label="Send" anchor={main} clear={outer} side="above" align="end" items={[more]} />
-      <BoxMenu open={menu === "model"} onClose={() => shut("model")} box={outer} anchor={row.left.includes("plus") && row.lines === 1 && !auto ? plusButton : chip} mode={live} onMode={onMode} model={model} />
+      <Menu open={menu === "add" || inSheet} onClose={() => shut(inSheet ? "model" : "add")} label={plusHead.name} about={plusHead} anchor={inSheet && !toAdd ? chip : plusButton} clear={outer} side="above" align="start" items={inSheet ? [] : items}>
+        {inSheet && <BoxMenuBody onClose={() => shut("model")} mode={live} onMode={onMode} model={model} />}
+      </Menu>
+      <BoxMenu open={menu === "model" && !sheets} onClose={() => shut("model")} box={outer} anchor={row.left.includes("plus") && row.lines === 1 && !auto ? plusButton : chip} mode={live} onMode={onMode} model={model} />
+      <Menu open={menu === "send"} onClose={() => shut("send")} label="Send" anchor={main} clear={outer} side="above" align="end" card items={[more]} />
     </div>
   );
 }

@@ -170,7 +170,7 @@ export function ConfirmButton({ label, text, confirmLabel, onConfirm, className 
   const { at, open, toggle, close, wrap, pop } = useAnchoredPop({ width: 280, height: 96 }, button);
   const textId = useId();
   /** On a phone, a menu's row asks in the menu's own sheet, in place of its rows. */
-  const sheet = useMenuSheet(at !== null);
+  const sheet = useMenuSheet();
   // A modal choice while it is up: the keys stay in it, and go back to the button as it shuts.
   useFocusTrap(pop, at !== null, { onEscape: close });
   // Over a drawer, one Back takes the question away and leaves the drawer.
