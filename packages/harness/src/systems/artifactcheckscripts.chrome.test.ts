@@ -1,15 +1,17 @@
 import { existsSync, mkdtempSync, readdirSync, readlinkSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { CdpClient, findChrome } from "@kos/browser";
-import type { HtmlPage } from "@kos/shared";
+import { CdpClient, findChrome, type CdpEvent } from "@kos/browser";
+import { wrapperDocument, type HtmlPage } from "@kos/shared";
 
 import Database from "better-sqlite3";
 
-import { ArtifactChecker, reportWords } from "./artifactcheck.js";
+import { ArtifactChecker, hostDocument, reportWords } from "./artifactcheck.js";
 import { PLANTED, PROMPT, RM, checkerOf, expectPlanted, pageLib, scripted } from "./artifactchecktest.js";
+import { MALFORMED, startedFrame } from "./artifactframe.js";
+import { SealedTab } from "./exportrender.js";
 import { PageQueries } from "./pagequeries.js";
 
 /**
@@ -77,6 +79,77 @@ describe.skipIf(!chrome)("artifacts.check in Chrome", () => {
 
   it.each(SCRIPTED)("reports the planted problem in %s", async (id) => {
     expectPlanted(id, await checker.check(id));
+  }, 45_000);
+});
+
+/** A page with the bridge, and a frame of its own in it that has none. */
+const NESTING = `<!doctype html><html data-kind="page"><head><script>window.kos={}</script></head><body><iframe srcdoc="<p>Inside</p>"></iframe></body></html>`;
+
+/** Chrome's word of this kind heard a second late, as from a machine with no time for it. */
+function heardLate(late: (e: CdpEvent) => boolean): { mockRestore(): void } {
+  const on = CdpClient.prototype.on;
+  return vi.spyOn(CdpClient.prototype, "on").mockImplementation(function (this: CdpClient, listener) {
+    return on.call(this, (e) => (late(e) ? void setTimeout(() => listener(e), 1000) : listener(e)));
+  });
+}
+
+describe.skipIf(!chrome)("the artifact's frame on a slow machine", () => {
+  const pages: Record<string, HtmlPage> = {
+    good: { id: "good", title: "Garden log", html: GOOD },
+    leaving: { id: "leaving", title: "Leaving", html: PLANTED.leaving!.html },
+  };
+  let checker: ArtifactChecker;
+  let done: (() => Promise<void>) | undefined;
+  let late: { mockRestore(): void } | undefined;
+
+  beforeAll(() => {
+    ({ checker, done } = checkerOf(pages, PROMPT));
+  });
+  afterEach(() => late?.mockRestore());
+  afterAll(() => done?.());
+
+  it("waits for a frame that starts after its waits have passed, and finds nothing wrong with it", async () => {
+    late = heardLate((e) => e.method === "Runtime.executionContextCreated");
+    expect((await checker.check("good")).findings).toEqual([]);
+  }, 45_000);
+
+  it("says a page left, not that it is malformed, when the word of it comes late", async () => {
+    late = heardLate((e) => e.method === "Runtime.bindingCalled" && /"left"/.test(String((e.params as { payload?: unknown }).payload)));
+    expectPlanted("leaving", await checker.check("leaving"));
+  }, 45_000);
+
+  it("does not take a frame the page holds for the page, whose own context is heard of after it", async () => {
+    await checker.withBrowser(async ({ cdp }) => {
+      const tab = await SealedTab.open(cdp, { scripts: true, offline: true, track: () => undefined }, () => undefined);
+      try {
+        await tab.navigate(hostDocument(wrapperDocument(NESTING)));
+        const own = await startedFrame(cdp, tab.contexts, () => false);
+        const inside = 'location.href==="about:srcdoc"&&document.body.textContent==="Inside"&&document.readyState==="complete"';
+        await vi.waitFor(async () => {
+          const said = await Promise.all(tab.contexts.map((c) => cdp.send("Runtime.evaluate", { expression: inside, contextId: c.id, returnByValue: true }, c.sessionId).catch(() => undefined)));
+          expect(said.some((r) => (r?.["result"] as { value?: unknown } | undefined)?.value === true)).toBe(true);
+        }, 10_000);
+        const heard = tab.contexts.filter((c) => c.id !== own!.at.id || c.sessionId !== own!.at.sessionId);
+        setTimeout(() => heard.push(tab.contexts.find((c) => c.id === own!.at.id && c.sessionId === own!.at.sessionId)!), 500);
+        expect(await startedFrame(cdp, heard, () => false)).toMatchObject({ at: { id: own!.at.id }, loaded: true });
+      } finally {
+        await tab.close();
+      }
+    });
+  }, 45_000);
+
+  it("says malformed at once of a frame that has loaded without the bridge", async () => {
+    await checker.withBrowser(async ({ cdp }) => {
+      const tab = await SealedTab.open(cdp, { scripts: true, offline: true, track: () => undefined }, () => undefined);
+      try {
+        await tab.navigate(hostDocument(wrapperDocument("<!doctype html><html data-kind='page'><body>No bridge</body></html>")));
+        const started = Date.now();
+        await expect(startedFrame(cdp, tab.contexts, () => false)).rejects.toThrow(MALFORMED);
+        expect(Date.now() - started).toBeLessThan(10_000);
+      } finally {
+        await tab.close();
+      }
+    });
   }, 45_000);
 });
 

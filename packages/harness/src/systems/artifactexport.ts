@@ -22,6 +22,7 @@ import {
 
 import { writeZip } from "../files/zip.js";
 import { artifactFrame, defaultPageLib, hostDocument, loadAssets, type CheckBrowser, type FrameAssets, type Theme } from "./artifactcheck.js";
+import { ANSWER_MS, MALFORMED, NoFrame, lookAtFrame, startedFrame } from "./artifactframe.js";
 import { docMarkdown } from "./docmarkdown.js";
 import { SNAPSHOT, SealedTab, type RelayedCall } from "./exportrender.js";
 import { printDocument, withoutExits } from "./printsafe.js";
@@ -114,8 +115,6 @@ const BROWSER_QUEUE_MAX = 3;
 export const DRAW_MS = 30_000;
 /** What the CDP client says when the Chrome it talked to is gone. */
 const BROWSER_GONE = /hung up|connection closed|not connected to the browser|Target closed|could not reach the browser/i;
-/** How long a frame has to answer KOS's question about it; a frame that cannot is busy for good. */
-const ANSWER_MS = 3000;
 /** How long the frame must have been loaded with no read waiting or new before what it read is taken as all it reads. */
 const QUIET_MS = 1000;
 /** Past this the fonts stay out of an HTML file and their stacks fall back to the system's: four families are about half of it. */
@@ -521,7 +520,9 @@ export class ArtifactExporter {
         if (job.browserGone) throw new Error("the browser hung up");
         // A frame that left has nothing more to read; what to make of that is below.
         if (left) break;
-        const state = await this.frameState(cdp, tab);
+        const look = await lookAtFrame(cdp, tab.contexts);
+        if (look === "malformed") throw new ExportRefusal(MALFORMED);
+        const state = typeof look === "object" ? look : undefined;
         if (state?.loaded) loadedAt ??= Date.now();
         // The frame gave a read up before KOS heard of it: whatever it froze now would be without that read.
         if ((state?.dropped ?? 0) > 0) throw new ExportRefusal("the artifact gave up on a read before it reached KOS, as on a machine too busy to draw it, so KOS did not export it without its data; try again");
@@ -540,61 +541,34 @@ export class ArtifactExporter {
         await sleep(100);
       }
       if (!snapshot) return { answers };
+      const drawn = await this.snapshot(cdp, tab, job, () => left);
       // A frame that tried to leave is refused by its wrapper and left with nothing to print.
-      if (left) throw new ExportRefusal("the artifact tried to leave its frame, which KOS stops, so there is nothing to print; ask KOS to fix it");
-      return { answers, snapshot: await this.snapshot(cdp, tab, job) };
+      if (drawn === undefined) throw new ExportRefusal("the artifact tried to leave its frame, which KOS stops, so there is nothing to print; ask KOS to fix it");
+      return { answers, snapshot: drawn };
     } finally {
       await tab.close();
     }
   }
 
   /**
-   * The artifact's own frame as its bridge says it stands: loaded (its
-   * document complete, with the bridge and runtime in it), and how many of
-   * its calls are out or queued, and how many it gave up on unanswered.
-   * Undefined while no frame can say, or one is too busy to.
+   * The artifact's frame as drawn, read in the frame itself; undefined once
+   * the artifact has left it. A frame too busy to answer (a page spinning its
+   * renderer) is given up at once, its Chrome stopped with it, rather than
+   * waited on call after call.
    */
-  private async frameState(cdp: CdpClient, tab: SealedTab): Promise<{ loaded: boolean; pending: number; dropped: number } | undefined> {
-    for (const c of tab.contexts) {
-      const got = (await cdp
-        .send(
-          "Runtime.evaluate",
-          { expression: 'typeof window.kos==="object"&&!!document.documentElement.dataset.kind?{loaded:document.readyState==="complete",pending:Number(window.kos.pending),dropped:Number(window.kos.dropped)}:null', contextId: c.id, returnByValue: true },
-          c.sessionId,
-          ANSWER_MS,
-        )
-        .catch(() => undefined)) as { result?: { value?: { loaded: boolean; pending: number; dropped: number } | null } } | undefined;
-      const value = got?.result?.value;
-      const count = (n: number): number => (Number.isFinite(n) ? n : 0);
-      if (value && typeof value.loaded === "boolean") return { loaded: value.loaded, pending: count(value.pending), dropped: count(value.dropped) };
-    }
-    return undefined;
-  }
-
-  /**
-   * The artifact's frame as drawn, read in the frame itself. A frame too busy
-   * to answer (a page spinning its renderer) is given up at once, its Chrome
-   * stopped with it, rather than waited on call after call.
-   */
-  private async snapshot(cdp: CdpClient, tab: SealedTab, job: Job): Promise<string> {
-    let busy = false;
-    for (const c of tab.contexts) {
-      const is = (await cdp
-        .send("Runtime.evaluate", { expression: 'typeof window.kos==="object"&&!!document.documentElement.dataset.kind', contextId: c.id, returnByValue: true }, c.sessionId, ANSWER_MS)
-        .catch((err: unknown) => {
-          busy ||= /timed out/.test(String(err));
-          return undefined;
-        })) as { result?: { value?: unknown } } | undefined;
-      if (is?.result?.value !== true) continue;
-      await cdp.send("Runtime.evaluate", { expression: "document.fonts.ready.then(function(){return true})", contextId: c.id, awaitPromise: true }, c.sessionId, ANSWER_MS).catch(() => undefined);
-      const out = (await cdp.send("Runtime.evaluate", { expression: SNAPSHOT, contextId: c.id, returnByValue: true }, c.sessionId)) as { result: { value?: unknown } };
-      if (typeof out.result.value === "string") return out.result.value;
-    }
-    if (busy) {
+  private async snapshot(cdp: CdpClient, tab: SealedTab, job: Job, left: () => boolean): Promise<string | undefined> {
+    const frame = await startedFrame(cdp, tab.contexts, left, ANSWER_MS).catch((err: unknown) => {
+      if (!(err instanceof NoFrame)) throw err;
+      if (!err.busy) throw new ExportRefusal(err.message);
       job.abort();
-      throw new ExportRefusal("the artifact kept its frame too busy to finish drawing, so there is nothing to print; ask KOS to fix it");
-    }
-    throw new ExportRefusal("the artifact's frame never started: its document may be malformed");
+      throw new ExportRefusal(`${err.message}, so there is nothing to print; ask KOS to fix it`);
+    });
+    if (!frame) return undefined;
+    const { sessionId, id: contextId } = frame.at;
+    await cdp.send("Runtime.evaluate", { expression: "document.fonts.ready.then(function(){return true})", contextId, awaitPromise: true }, sessionId, ANSWER_MS).catch(() => undefined);
+    const out = (await cdp.send("Runtime.evaluate", { expression: SNAPSHOT, contextId, returnByValue: true }, sessionId)) as { result: { value?: unknown } };
+    if (typeof out.result.value !== "string") throw new ExportRefusal("the artifact's frame could not be read as it was drawn, so there is nothing to print; ask KOS to fix it");
+    return out.result.value;
   }
 
   /**

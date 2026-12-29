@@ -237,7 +237,7 @@ describe.skipIf(!chrome || !existsSync(join(BUILT, "kos-deck.js")))("artifact ex
     PAGES.spin = { id: "spin", title: "Spin", html: `<h1>Spin</h1><script>setTimeout(function(){for(;;){}},50)</script>` };
     const quick = new ArtifactExporter({ load: (id) => (PAGES[id] ? { page: PAGES[id]!, title: PAGES[id]!.title } : undefined), call: async () => ({ rows: [] }), browser: (work) => checker.withBrowser(work), pageLib: () => BUILT, timeoutMs: 4000 });
     const started = Date.now();
-    await expect(quick.export("spin", "pdf")).rejects.toThrow(/took too long|too busy|never started/);
+    await expect(quick.export("spin", "pdf")).rejects.toThrow(/took too long|too busy/);
     expect(Date.now() - started).toBeLessThan(10_000);
     const next = Date.now();
     const file = await exporter.export("deck", "pdf");
