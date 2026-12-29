@@ -7144,6 +7144,11 @@ button.finder-col-label:focus-visible { outline: 2px solid var(--accent); outlin
   -webkit-box-orient: vertical;
 }
 .finder-list--compact .list-row:has(.fi--dir) .finder-name { font-weight: 500; }
+/* A phone's chevron is a finger high, a row's whole height: a folder's row and a file's are as high, the first with no hairline too. */
+@media (max-width: 640px) {
+  .finder-list--compact .list-rows > .list-row.list-row--compact { min-height: 46px; }
+  .finder-list--compact .list-row > .list-row-trail { margin-top: 0; }
+}
 
 /* The gallery: cards, because here files have pictures. */
 .finder-gallery { list-style: none; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(10.5rem, 1fr)); gap: 12px; align-content: start; padding: 14px; }

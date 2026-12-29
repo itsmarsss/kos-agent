@@ -700,13 +700,13 @@ function BlobPane({ view, busy, running, onClose, onOpenChat, onRun, onSetOn, on
             <RowGroup bare label="Last runs">
               {runs.slice(0, 5).map((r) => {
                 const state = stateOfRun(r.status);
-                const took = r.durationMs ? capWords(tookWords(r.durationMs)) : state === "running" ? "Not over yet" : "Not timed";
+                const took = r.durationMs ? tookWords(r.durationMs).replace("took", "Took") : state === "running" ? "Not over yet" : "Not timed";
                 return (
                   <Row
                     key={r.id}
                     id={String(r.id)}
                     title={momentWords(r.startedAt)}
-                    meta={[state === "failed" && r.error && errorWords(r.error), took]}
+                    meta={[state === "failed" && r.error ? errorWords(r.error) : took]}
                     status={<StatusPill state={state} />}
                   />
                 );
