@@ -106,6 +106,10 @@ describe.skipIf(!READY)("an ask in the side panel", () => {
     await drawn(true);
     expect(await read("document.querySelector('.kos-ask-bar').innerText")).toContain("replaces a file that is there");
     await until(() => false, 700);
+    // The focus was handed to it: a key says so and decides nothing, until the owner has gone to it.
+    await enter();
+    expect(await read("document.querySelector('.kos-ask').innerText")).toContain("Read it, then Tab to decide.");
+    await read("void document.activeElement.blur()");
     await toCard();
     await enter();
     await enter();

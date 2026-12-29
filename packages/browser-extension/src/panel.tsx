@@ -1476,7 +1476,7 @@ function Thread({
       )}
       <AnimatePresence>
         {chat.asks.map((a) => (
-          <Ask key={`ask${a.id}`} approval={a} decide={(approved, remember, code, keyed) => answer({ type: "decide", approval: a.id, approved, ...(remember ? { remember: true } : {}), ...(code !== undefined ? { code } : {}), ...(keyed ? { keyed: true } : {}) })} />
+          <Ask key={`ask${a.id}:${a.came ?? 0}`} approval={a} decide={(approved, remember, code, keyed) => answer({ type: "decide", approval: a.id, approved, ...(remember ? { remember: true } : {}), ...(code !== undefined ? { code } : {}), ...(keyed ? { keyed: true } : {}) })} />
         ))}
         {chat.consent && <ConsentCard key={`consent${chat.consent.id}`} request={chat.consent} answer={(allowed, minutes, always) => answer({ type: "consent.answer", id: chat.consent!.id, allowed, minutes, ...(always ? { always: true } : {}) })} />}
         {reads.map((r) => (
