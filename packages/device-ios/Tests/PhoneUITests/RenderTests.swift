@@ -256,10 +256,10 @@ struct RenderTests {
     let phone = Phone.preview()
     conversation(phone)
     for (name, ask) in AskCases.all {
+      // As AskSheet stands it: what it holds, up to half the screen.
+      let tall = NSHostingView(rootView: AskBody(ask: ask, more: 0) { _, _, _ in }.frame(width: 390).fixedSize(horizontal: false, vertical: true)).fittingSize.height
       try render("approval-\(name)", only: ["390"]) {
-        SheetOver(height: 0.8) { Tabbed { ChatScreen(phone: phone) } } sheet: {
-          AskBody(ask: ask, more: 0) { _, _, _ in }.frame(maxHeight: .infinity, alignment: .top)
-        }
+        SheetOver(height: tall < 422 ? nil : 0.5) { Tabbed { ChatScreen(phone: phone) } } sheet: { AskBody(ask: ask, more: 0) { _, _, _ in } }
       }
     }
     for (name, ask) in AskCases.all where name == "email" || name == "owner" {
@@ -269,12 +269,38 @@ struct RenderTests {
     }
   }
 
+  /// The sheet stands as tall as the ask, however tall it is drawn, and at half the screen for a longer one.
+  @Test func anAsksSheetFitsWhatItHolds() throws {
+    let ask = { (name: String) in AskCases.all.first { $0.name == name }!.ask }
+    let fit = { (name: String, height: CGFloat) -> CGFloat in
+      var told: CGFloat = 0
+      let host = NSHostingView(rootView: AskBody(ask: ask(name), more: 0) { _, _, _ in }.frame(width: 390, height: height).onPreferenceChange(FitHeight.self) { told = $0 })
+      host.frame = CGRect(x: 0, y: 0, width: 390, height: height)
+      host.layoutSubtreeIfNeeded()
+      RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+      return told
+    }
+    let short = fit("weighed", 700)
+    #expect(short > 200 && short < 422 && AskSheet.height(short, told: fit("weighed", 340)) == short)
+    #expect([387, 386, 387, 400, 399, 0].reduce(into: [CGFloat(386)]) { $0.append(AskSheet.height($0.last!, told: $1)) } == [386, 386, 386, 386, 400, 400, 0])
+    #expect(fit("blocks", 422) > 422)
+    #expect(AskSheet.detents(fit: short, screen: 844) == [.height(short), .large])
+    for fit: CGFloat in [0, 422, 900] { #expect(AskSheet.detents(fit: fit, screen: 844) == [.medium, .large]) }
+  }
+
   /// One KOS sent the head of has no yes here, on its row or its card, whatever else was said of it.
   @Test func anInboxAskCutShortIsTheDashboards() throws {
     let row = #"{"id":32,"tool":"files.write","title":"Write file notes/a.md","requestedAt":1761800000000,"whole":["Write file notes/a.md"],"always":"Always allow","barred":null,"cut":true}"#
     let pending = try JSONDecoder().decode(Routes.Pending.self, from: Data(row.utf8))
     #expect(pending.rowYes().opens && pending.card().tooLong)
     #expect(!Routes.Pending(id: 33, tool: "files.rm", requestedAt: 1).card().tooLong)
+  }
+
+  /// An Inbox ask's card leads with what KOS says a yes must weigh, as the chat's does.
+  @Test func anInboxAskKeepsItsLines() throws {
+    let row = #"{"id":34,"tool":"shell.run","title":"Run: cp x/*.txt sub","requestedAt":1761800000000,"must":[{"id":"bar","role":"weigh","tone":"warn","text":"May write over files in “sub”."}]}"#
+    let card = try JSONDecoder().decode(Routes.Pending.self, from: Data(row.utf8)).card()
+    #expect(card.lines.map(\.text) == ["May write over files in “sub”."] && card.lines[0].leads)
   }
 
   /// An Inbox ask as `/api/approvals` sends it keeps the host's warning into the sheet that decides it.

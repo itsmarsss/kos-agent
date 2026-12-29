@@ -329,6 +329,43 @@ describe("an edit KOS refused", () => {
   });
 });
 
+describe("a chat come back to before the one opened over it was read", () => {
+  it("is there as it was, with its edit", async () => {
+    serve(() => ({ events: [you("Plan the weekend", 1), kos("Here is a plan.", 2)] }));
+    const garden = vi.mocked(api.conversation).getMockImplementation()!;
+    vi.mocked(api.conversation).mockImplementation((id, last) => (id === "c2" ? new Promise(() => undefined) : garden(id, last)));
+    const chats = [chat, { ...chat, id: "c2", title: "Kitchen" }];
+    const view = page("c1", chats);
+    await press("Plan the weekend", "Edit");
+    typeOver("Plan the week");
+    view.rerender(pageOf("c2", chats));
+    expect(theBox("Kitchen").value).toBe("");
+    view.rerender(pageOf("c1", chats));
+    await screen.findByText("Here is a plan.");
+    expect(theBox().value).toBe("Plan the week");
+    screen.getByRole("button", { name: "Stop editing" });
+  });
+});
+
+describe("opening a chat", () => {
+  it("reads it once, one read before too", async () => {
+    serve(() => ({ events: [you("Plan the weekend", 1), kos("Here is a plan.", 2)] }));
+    const chats = [chat, { ...chat, id: "c2", title: "Kitchen" }];
+    const readsOf = (id: string): number => vi.mocked(api.conversation).mock.calls.filter(([of]) => of === id).length;
+    const view = page("c1", chats);
+    await screen.findByText("Here is a plan.");
+    expect(readsOf("c1")).toBe(1);
+    view.rerender(pageOf("c2", chats));
+    await screen.findByText("Here is a plan.");
+    expect(readsOf("c2")).toBe(1);
+    // From its kept copy first, then as KOS has it.
+    view.rerender(pageOf("c1", chats));
+    await act(async () => undefined);
+    await screen.findByText("Here is a plan.");
+    expect([readsOf("c1"), readsOf("c2")]).toEqual([2, 1]);
+  });
+});
+
 describe("a message being changed as its chat moves on", () => {
   const before = [you("Plan the weekend", 1), kos("Here is a plan.", 2), you("And Monday", 3), kos("Rest.", 4)];
   const line: ChatEvent = { kind: "divider", at: at(5), text: "Past chat memory: what is above is kept for you, not for KOS" };

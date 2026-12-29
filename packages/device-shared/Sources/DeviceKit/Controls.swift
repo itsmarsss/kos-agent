@@ -503,23 +503,26 @@ extension Tag where Leading == EmptyView {
 }
 
 /// A warning to read before a choice, in the warn's words on its tint: the web kit's `.kos-ask-detached`, an ask's
-/// note that approving it runs it for no waiting turn.
+/// note that approving it runs it for no waiting turn. `leads` for what an ask must be weighed by, at its head: the web
+/// kit's `.kos-ask-bar`, larger and in the text's own color.
 public struct WarnNote: View {
   private let text: String
+  private let leads: Bool
 
-  public init(_ text: String) {
+  public init(_ text: String, leads: Bool = false) {
     self.text = text
+    self.leads = leads
   }
 
   public var body: some View {
     Text(text)
-      .font(.kos(.detail))
-      .foregroundStyle(Theme.warn)
+      .font(leads ? .kos(.body, .medium) : .kos(.detail))
+      .foregroundStyle(leads ? Theme.text : Theme.warn)
       .fixedSize(horizontal: false, vertical: true)
-      .padding(.horizontal, 8)
-      .padding(.vertical, 6)
+      .padding(.horizontal, leads ? 10 : 8)
+      .padding(.vertical, leads ? 8 : 6)
       .frame(maxWidth: .infinity, alignment: .leading)
-      .background(Theme.warn.opacity(Theme.tint), in: RoundedRectangle(cornerRadius: Theme.radiusXs, style: .continuous))
+      .background(Theme.warn.opacity(Theme.tint), in: RoundedRectangle(cornerRadius: leads ? Theme.radiusSm : Theme.radiusXs, style: .continuous))
       .accessibilityLabel("Warning: \(text)")
   }
 }
@@ -624,7 +627,7 @@ public struct ToastCard: View {
   }
 }
 
-/// Why an ask asks when nothing about it warns, quietly: the web kit's `.kos-ask-notice` on the raised panel, muted.
+/// Why an ask asks when nothing about it warns: quiet words with no box, as the web kit's `.kos-ask-notice` on a phone.
 public struct QuietNote: View {
   private let text: String
 
@@ -637,10 +640,6 @@ public struct QuietNote: View {
       .font(.kos(.detail))
       .foregroundStyle(Theme.muted)
       .fixedSize(horizontal: false, vertical: true)
-      .padding(.horizontal, 8)
-      .padding(.vertical, 6)
-      .frame(maxWidth: .infinity, alignment: .leading)
-      .background(Theme.panel2, in: RoundedRectangle(cornerRadius: Theme.radiusXs, style: .continuous))
   }
 }
 

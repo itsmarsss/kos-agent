@@ -49,6 +49,30 @@ struct AskWarningTests {
     #expect(height(ask) + 24 <= height(warned))
   }
 
+  @Test func aCommandsLineLeadsItsCardAndIsItsOneReason() throws {
+    let bar = #"{"id":"bar","role":"weigh","tone":"warn","text":"May write over files in “sub”."}"#
+    let json = #"{"id":"8","tool":"shell.run","title":"Run: cp x/*.txt sub","notice":"A command that may write.","refused":"Not approved yet: may write over files in “sub”.","must":[\#(bar)]}"#
+    let ask = ChatCalls.ask(try JSONDecoder().decode(ChatApproval.self, from: Data(json.utf8)), chat: nil)
+    #expect(ask.lines.map(\.text) == ["May write over files in “sub”."] && ask.lines.allSatisfy(\.leads))
+    #expect(ask.refusal == "Not approved yet.")
+    #expect(height(ask) > height(.init(id: "8", tool: "shell.run", title: ask.title, must: [])) + 30)
+  }
+
+  @Test func onlyAWarningLeads() {
+    let quiet = ChatModel.Ask(
+      id: "8", tool: "shell.run",
+      must: [.init(id: "bar", role: "weigh", tone: "quiet", text: "Adds to “old.md”."), .init(id: "scope", role: "scope", tone: "quiet", text: "Kept for this project.")],
+      refused: "Not approved yet: adds to a file.")
+    #expect(quiet.lines.map(\.text) == ["Adds to “old.md”."] && !quiet.lines[0].leads)
+    #expect(quiet.refusal == "Not approved yet: adds to a file.")
+  }
+
+  @Test func anOlderHostsCardIsDrawnFromItsFields() {
+    let ask = ChatModel.Ask(id: "8", tool: "notify", risk: "Sends a message", detached: Self.unwaited, after: "After reading: a page")
+    #expect(ask.lines.map(\.text) == ["Sends a message", "After reading: a page", Self.unwaited])
+    #expect(ask.lines.map(\.warns) == [false, true, true] && !ask.lines.contains(where: \.leads))
+  }
+
   @Test func theHostsWordsReachTheCard() throws {
     let json = #"{"id":"7","tool":"cron.schedule","title":"Schedule “Water the plants”","detached":"\#(Self.unwaited)"}"#
     let ask = ChatCalls.ask(try JSONDecoder().decode(ChatApproval.self, from: Data(json.utf8)), chat: "c1")
