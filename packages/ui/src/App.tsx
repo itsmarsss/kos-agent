@@ -492,9 +492,11 @@ export function App(): React.ReactElement {
         const now = await api.approval(id).catch(() => undefined);
         const stands = now && now.status !== "pending" ? { status: now.status, decidedVia: now.decidedVia ?? null, decidedAt: now.decidedAt, requestedAt: now.requestedAt } : undefined;
         const said = refusedWords(approved, what, stands, res.message);
-        toast.warning(said.title, { description: said.description });
+        // A yes not taken while the ask still waits says why on its card.
+        const waits = approved && !stands;
+        toast.warning(said.title, waits ? {} : { description: said.description });
         await refresh();
-        if (approved && !stands) setRefusals((before) => new Map(before).set(id, ("refused" in res && res.refused) || res.message));
+        if (waits) setRefusals((before) => new Map(before).set(id, ("refused" in res && res.refused) || res.message));
         return;
       }
       // The agent's continuation shows in the conversation it belongs to,
