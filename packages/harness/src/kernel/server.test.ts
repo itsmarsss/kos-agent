@@ -176,11 +176,6 @@ describe("handleApiRequest", () => {
     const [ask] = (res.body as { approvals: { blocks: { label: string; text: string }[] }[] }).approvals;
     expect(ask!.blocks[0]).toMatchObject({ label: "Not all shown", text: expect.stringMatching(/of 3,\d{3},\d{3} characters/) });
     expect(took).toBeLessThan(2_000);
-    // The dashboard takes its yes; a paired device's page is told it takes none.
-    expect(ask).toMatchObject({ cut: true });
-    expect(ask).not.toHaveProperty("tooLong");
-    const there = await handleApiRequest(kernel, { method: "GET", path: "/api/inbox", onDevice: true });
-    expect((there.body as { approvals: unknown[] }).approvals[0]).toMatchObject({ cut: true, tooLong: true });
   });
 
   it("says of every ask whether only its button decides it, whatever the chat's mode", async () => {

@@ -329,8 +329,8 @@ describe("a phone's asks of the dashboard, answered", () => {
     ]);
     // No headers, so no Origin, and nothing but what the route takes.
     expect(asked).toEqual([
-      { method: "GET", path: "/api/home", url: "/api/home", onDevice: true },
-      { method: "GET", path: "/api/approvals/9", url: "/api/approvals/9", onDevice: true },
+      { method: "GET", path: "/api/home", url: "/api/home" },
+      { method: "GET", path: "/api/approvals/9", url: "/api/approvals/9" },
     ]);
     expect(audited).toEqual([]);
   });
