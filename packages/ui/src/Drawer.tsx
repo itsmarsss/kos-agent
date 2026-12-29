@@ -1,7 +1,8 @@
 import { Fragment, useRef, useState, type ReactElement, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { AnimatePresence, m } from "motion/react";
 
-import { ease, fromFoot, fromSide, Leaves, SheetHead, spring, useFocusTrap, useSheetDrag, useSheetMode } from "@kos/kit";
+import { ease, fromFoot, fromSide, Leaves, SheetHead, spring, useFocusTrap, useSheetDrag, useSheetMode, useTopGround, useOverHost } from "@kos/kit";
 
 import { useBackCloses } from "./backcloses.js";
 
@@ -69,6 +70,8 @@ export function Drawer({
   const body = useRef<HTMLDivElement>(null);
   const dim = useRef<HTMLDivElement>(null);
   const sheet = useSheetMode();
+  const boxTop = useTopGround(box);
+  const dimTop = useTopGround(dim);
   // Opened again while it was still on its way out, it starts afresh rather than with what was typed before.
   const [round, setRound] = useState({ open, n: 0 });
   if (round.open !== open) setRound({ open, n: open ? round.n + 1 : round.n });
@@ -76,15 +79,16 @@ export function Drawer({
   useBackCloses(open && backCloses, onClose);
   useSheetDrag(box, open && sheet, onClose, dim);
 
-  return (
+  const host = useOverHost(open);
+  return createPortal(
     <AnimatePresence>
       {open && (
         <Leaves>
           {/* The frame holds the dim and the sheet side by side: a pull fades the dim alone, never the sheet over it. */}
-          <m.div className="drawer-backdrop" initial="hidden" animate="show" exit="hidden" onClick={onClose}>
-            <m.div ref={dim} className="drawer-dim" aria-hidden="true" variants={DIM} transition={ease} />
+          <m.div className="drawer-backdrop" data-phone="" initial="hidden" animate="show" exit="hidden" onClick={onClose}>
+            <m.div ref={dimTop} className="drawer-dim" aria-hidden="true" variants={DIM} transition={ease} />
             <m.aside
-              ref={box}
+              ref={boxTop}
               className={["drawer", wide && "drawer--wide", sheet && "kos-sheet", className].filter(Boolean).join(" ")}
               role="dialog"
               aria-modal="true"
@@ -105,6 +109,7 @@ export function Drawer({
           </m.div>
         </Leaves>
       )}
-    </AnimatePresence>
+    </AnimatePresence>,
+    host,
   );
 }

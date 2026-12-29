@@ -164,7 +164,7 @@ export const SKILL_MAX_FILES = 2_000;
  * or anything but a plain file or folder throws: a skill whose code could
  * be elsewhere has no one set of files to say yes to.
  */
-function skillFiles(ws: Workspace, dir: string): string[] {
+export function skillFiles(ws: Workspace, dir: string): string[] {
   const out: string[] = [];
   const walk = (rel: string): void => {
     for (const entry of readdirSync(ws.resolve(rel), { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) {

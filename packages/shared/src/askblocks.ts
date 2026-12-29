@@ -1,3 +1,4 @@
+import { argsOf } from "./askargs.js";
 import { BROWSE_GRANT_TOOL } from "./browsegrant.js";
 import { headerValue, httpAct, keysIn, secretsNamed } from "./callact.js";
 import { kindOfField, type ActionNames } from "./format-action.js";
@@ -21,6 +22,8 @@ export interface AskBlock {
   hidden?: string;
   /** Drawn in the code face. */
   code?: true;
+  /** A yes waits until it has been shown whole: opened, where the card draws only its start. */
+  mustRead?: true;
 }
 
 /** The arguments that are a block of their own, however short, and what each is called. */
@@ -36,7 +39,18 @@ const NAMED: Readonly<Record<string, { label: string; code?: true }>> = {
 };
 
 /** What an argument is called where its tool gives it another name. */
-const CALLED: Readonly<Record<string, string>> = { "python.run code": "Python", "browser.eval code": "Script", "cron.schedule schedule": "When", "notify post": "Post" };
+const CALLED: Readonly<Record<string, string>> = { "python.run code": "Python", "browser.eval code": "Script", "cron.schedule schedule": "When", "notify post": "Post", "cron.set_check script": "Script" };
+
+/** What the owner answers for by reading it: code that then runs unattended, with no ask of its own. */
+const MUST_READ: ReadonlySet<string> = new Set(["cron.set_check script"]);
+
+/** The longest such a part may run and still be shown whole on every surface: a chat's card has room for no more. */
+export const READ_WHOLE_MAX = 500;
+
+/** Whether a call has a part that must be read and is too long for a chat to show whole: approved only on an opened card. */
+export function askMustOpen(tool: string, args: string | Record<string, unknown>): boolean {
+  return Object.entries(argsOf(args)).some(([key, value]) => MUST_READ.has(`${tool} ${key}`) && askBlock("", value).text.length > READ_WHOLE_MAX);
+}
 
 /** Arguments a title says in full, when they are in it word for word; any other argument is always shown. */
 const TITLED: Readonly<Record<string, readonly string[]>> = {
@@ -82,6 +96,8 @@ const STEPPED: Readonly<Record<string, readonly string[]>> = {
   "secrets.type": SECRET_PLACED,
   "secrets.allow_site": SECRET_PLACED,
   "secrets.request": ["since"],
+  // The title names the job.
+  "cron.set_check": ["id", "hash"],
 };
 
 /** KOS's own tools whose `intent` is what KOS says of the call. A server's tool may mean anything by the word. */
@@ -184,7 +200,9 @@ export function askBlocks(tool: string, args: Record<string, unknown>, said: str
     const called = CALLED[`${tool} ${key}`];
     // Only KOS's own tools mean these words by these names; a server's "text" is what the server says it is.
     const named = tool.startsWith("mcp.") ? undefined : NAMED[key];
-    if (called !== undefined || named) own.push(askBlock(called ?? named!.label, value, named?.code === true || called === "Python"));
+    if (called !== undefined || named) {
+      own.push({ ...askBlock(called ?? named!.label, value, named?.code === true || called === "Python" || called === "Script"), ...(MUST_READ.has(`${tool} ${key}`) ? { mustRead: true as const } : {}) });
+    }
     else if ((typeof value === "object" && value !== null) || shown(value).length > LINE_MAX || /[\r\n]/.test(asText(value))) long.push(askBlock(nameWords(key), value, typeof value === "object"));
     else {
       // An id by its name too, where one is known: an id alone is no basis for a yes.

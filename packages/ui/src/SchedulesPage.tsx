@@ -6,7 +6,7 @@ import type { Conversation, CronJob, FaceLook, Project } from "./api.js";
 import type { FixDetail } from "./HistoryPage.js";
 import { ProjectMark } from "./ProjectMark.js";
 import { runsPages } from "./RunsTabs.js";
-import { errorLine, failingRuns, momentInLine, streakWords } from "./runview.js";
+import { checkedWords, errorLine, failingRuns, momentInLine, streakWords } from "./runview.js";
 import { scheduleWords } from "./schedule.js";
 import { jobTitle, nextRunWords } from "./schedulewords.js";
 import { Select } from "./Select.js";
@@ -263,6 +263,7 @@ const ScheduleRow = memo(function ScheduleRow({ job: c, face, narrow, open, held
   const failing = failingRuns(c) > 0;
   const why = failing ? errorLine(c.lastRuns?.[0]?.error, 160) : null;
   const chat = c.conversationId;
+  const checked = failing ? null : checkedWords(c);
   return (
     <Row
       id={id}
@@ -272,7 +273,7 @@ const ScheduleRow = memo(function ScheduleRow({ job: c, face, narrow, open, held
       tone={isUpkeep(c) ? "muted" : "violet"}
       {...(blob ? { bareLead: true } : {})}
       // Narrow, the next run is on the line under the name rather than in a column of its own, so the name keeps the row's width.
-      meta={narrow ? (failing ? [c.enabled ? "On" : "Off", why] : [scheduleWords(c.schedule), c.enabled && c.nextRunAt ? nextRunWords(c.nextRunAt) : null]) : [scheduleWords(c.schedule), outcomeWords(c), why, spendWords(c)]}
+      meta={narrow ? (failing ? [c.enabled ? "On" : "Off", why] : [checked ?? scheduleWords(c.schedule), !checked && c.enabled && c.nextRunAt ? nextRunWords(c.nextRunAt) : null]) : [scheduleWords(c.schedule), checked ?? outcomeWords(c), why, spendWords(c)]}
       status={
         running ? (
           <StatusPill state="running" />

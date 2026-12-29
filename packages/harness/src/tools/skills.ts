@@ -3,23 +3,19 @@ import { dirname, join } from "node:path";
 
 import type { KosModule, ModuleContext } from "../modules/loader.js";
 import { requireServices } from "../modules/loader.js";
-import { jailedProgram } from "../sandbox/jail.js";
-import { runSandbox, type SkillJail } from "../sandbox/runner.js";
+import { runSandbox } from "../sandbox/runner.js";
+import { KeptSkills, type SkillRules } from "../skills/kept.js";
 import {
   MANIFEST_FILE,
   SKILL_NAME,
   SKILLS_DIR,
   readSkills,
-  skillHash,
   skillHashNow,
   type SkillKind,
   type SkillRecord,
 } from "../skills/manifest.js";
-import { nodeTooOld, skillProblem, tableProblem } from "../skills/imports.js";
-import type { SkillPromoter } from "../skills/promote.js";
 import { runSkillLive } from "../skills/run.js";
 import { inSkillTurn } from "../skills/tables.js";
-import type { Workspace } from "../store/workspace.js";
 
 /**
  * The `skills` tools: making, testing, promoting, using and running skills.
@@ -39,18 +35,6 @@ import type { Workspace } from "../store/workspace.js";
  * calls it safe.
  */
 
-export interface SkillsModuleDeps {
-  promoter: SkillPromoter;
-  /** Names the owner has switched off, read fresh so a toggle takes effect at once. */
-  disabled: () => string[];
-  /** Script skills promoted, by the sandbox or an approved commit, with their files' hash then: these run without asking while it holds. */
-  promoted: () => Record<string, string>;
-  /** A skill just promoted, kept with the hash of the files that were. */
-  markPromoted: (name: string, hash: string) => void;
-  /** Where the jail comes from; the platform's own by default. */
-  jail?: SkillJail;
-}
-
 function str(input: Record<string, unknown>, key: string): string {
   const v = input[key];
   if (typeof v !== "string" || v.trim() === "") throw new Error(`${key} is required`);
@@ -60,23 +44,6 @@ function str(input: Record<string, unknown>, key: string): string {
 function strings(input: Record<string, unknown>, key: string): string[] | undefined {
   const v = input[key];
   return Array.isArray(v) ? v.filter((a): a is string => typeof a === "string") : undefined;
-}
-
-function find(ws: Workspace, name: string): SkillRecord {
-  if (!SKILL_NAME.test(name)) throw new Error(`not a skill name: ${name}`);
-  const { skills, invalid } = readSkills(ws);
-  const found = skills.find((s) => s.manifest.name === name);
-  if (found) return found;
-  const broken = invalid.find((i) => i.name === name);
-  if (broken) throw new Error(`skill ${name} is not usable: ${broken.reason}`);
-  throw new Error(`no skill named ${name}; skills.list shows what exists`);
-}
-
-function script(skill: SkillRecord): SkillRecord {
-  if (skill.manifest.kind !== "script") {
-    throw new Error(`${skill.manifest.name} is a prompt skill: read it with skills.use, there is nothing to run`);
-  }
-  return skill;
 }
 
 function sandboxReport(result: { ok: boolean; exitCode: number | null; timedOut: boolean; stdout: string; stderr: string; tables?: string }) {
@@ -90,7 +57,7 @@ function sandboxReport(result: { ok: boolean; exitCode: number | null; timedOut:
   };
 }
 
-export function createSkillsModule(deps: SkillsModuleDeps): KosModule {
+export function createSkillsModule(deps: SkillRules): KosModule {
   return {
     manifest: {
       name: "skills",
@@ -108,11 +75,11 @@ export function createSkillsModule(deps: SkillsModuleDeps): KosModule {
     },
     activate(ctx: ModuleContext) {
       const ws = requireServices(ctx).workspace;
-      const off = (): Set<string> => new Set(deps.disabled());
+      const kept = new KeptSkills(ws, deps);
       /** The script skill a call names, or nothing: for judging a call, which must not throw. */
       const scriptNamed = (input: Record<string, unknown>): SkillRecord | undefined => {
         try {
-          return script(find(ws, str(input, "name")));
+          return kept.script(str(input, "name"));
         } catch {
           return undefined;
         }
@@ -120,36 +87,9 @@ export function createSkillsModule(deps: SkillsModuleDeps): KosModule {
       /** Any skill by name, a prompt skill's included, or none. */
       const named = (input: Record<string, unknown>): SkillRecord | undefined => {
         try {
-          return find(ws, str(input, "name"));
+          return kept.find(str(input, "name"));
         } catch {
           return undefined;
-        }
-      };
-      const hashNow = (skill: SkillRecord): string | undefined => skillHashNow(ws, skill);
-      const isPromoted = (skill: SkillRecord): boolean => {
-        const hash = hashNow(skill);
-        return hash !== undefined && deps.promoted()[skill.manifest.name] === hash;
-      };
-      /** Why a script cannot run on this machine, refused before anyone is asked: an old Node, or no jail for it. */
-      const noRun = (): string | false => {
-        const old = nodeTooOld();
-        if (old) return old;
-        try {
-          jailedProgram(process.execPath, [], { workspaceRoot: ws.root, ...deps.jail });
-          return false;
-        } catch (err) {
-          return `a script skill runs only in a jail, and ${err instanceof Error ? err.message : String(err)}`;
-        }
-      };
-      /** Why this one is not run: the machine's reasons, or KOS's tables in its code. */
-      const noRunOf = (input: Record<string, unknown>): string | false => {
-        const skill = scriptNamed(input);
-        const problem = skill && tableProblem(ws, skill);
-        return noRun() || (problem ? `${skill.manifest.name} does not run: ${problem}` : false);
-      };
-      const assertOn = (skill: SkillRecord): void => {
-        if (off().has(skill.manifest.name)) {
-          throw new Error(`${skill.manifest.name} is switched off by the owner; it can be turned on in Settings`);
         }
       };
 
@@ -162,12 +102,11 @@ export function createSkillsModule(deps: SkillsModuleDeps): KosModule {
         },
         () => {
           const { skills, invalid } = readSkills(ws);
-          const disabled = off();
           return JSON.stringify({
             skills: skills.map((s) => ({
               ...s.manifest,
-              enabled: !disabled.has(s.manifest.name),
-              ...(s.manifest.kind === "script" ? { promoted: isPromoted(s) } : {}),
+              enabled: !kept.isOff(s),
+              ...(s.manifest.kind === "script" ? { promoted: kept.isPromoted(s) } : {}),
             })),
             invalid,
           });
@@ -232,11 +171,11 @@ export function createSkillsModule(deps: SkillsModuleDeps): KosModule {
           inputSchema: { type: "object", properties: { name: { type: "string" } }, required: ["name"] },
         },
         (input) => {
-          const skill = find(ws, str(input, "name"));
+          const skill = kept.find(str(input, "name"));
           if (skill.manifest.kind !== "prompt") {
             throw new Error(`${skill.manifest.name} is a script skill: run it with skills.run`);
           }
-          assertOn(skill);
+          kept.assertOn(skill);
           return readFileSync(ws.resolve(skill.file), "utf8");
         },
         {
@@ -244,7 +183,7 @@ export function createSkillsModule(deps: SkillsModuleDeps): KosModule {
           // Instructions the owner has not kept as they are now are text anyone with a write to the folder could have put there.
           untrusted: (input) => {
             const skill = named(input);
-            return skill && !isPromoted(skill) ? { kind: "file", where: `skill ${skill.manifest.name}, not kept as it is` } : undefined;
+            return skill && !kept.isPromoted(skill) ? { kind: "file", where: `skill ${skill.manifest.name}, not kept as it is` } : undefined;
           },
         },
       );
@@ -261,24 +200,15 @@ export function createSkillsModule(deps: SkillsModuleDeps): KosModule {
           },
         },
         async (input) => {
-          const skill = script(find(ws, str(input, "name")));
+          const skill = kept.script(str(input, "name"));
           const args = strings(input, "args");
           const result = await runSandbox({ workspaceRoot: ws.root, entry: skill.file, ...(args ? { args } : {}), ...(deps.jail ? { jail: deps.jail } : {}) });
           return JSON.stringify(sandboxReport(result));
         },
-        { floor: "safe", refuse: noRunOf },
+        { floor: "safe", refuse: (input) => kept.noRunOf(scriptNamed(input)) },
       );
 
-      /** The owner's yes holds for the files they were shown; changed since, it is not a yes to these. */
-      const assertAsked = (skill: SkillRecord, input: Record<string, unknown>): string => {
-        const hash = skillHash(ws, skill);
-        if (input["hash"] !== hash) {
-          throw new Error(`${skill.manifest.name} changed after the owner was asked, so that yes is not to this code. Run skills.promote again to test it and ask anew.`);
-        }
-        const problem = skillProblem(ws, skill);
-        if (problem) throw new Error(`${skill.manifest.name} cannot be kept: ${problem}`);
-        return hash;
-      };
+      const assertAsked = (skill: SkillRecord, input: Record<string, unknown>): string => kept.assertAsked(skill, input["hash"], "Run skills.promote again to test it and ask anew.");
       /** On the card, and asked every time: no Auto and no remembered decision keeps code to run. */
       const keepAsk = (verb: string) => ({
         floor: "risky" as const,
@@ -287,8 +217,7 @@ export function createSkillsModule(deps: SkillsModuleDeps): KosModule {
         refuse: (input: Record<string, unknown>) => {
           const skill = named(input);
           if (skill?.manifest.kind === "prompt") return false;
-          const problem = skill && skillProblem(ws, skill);
-          return noRun() || (problem ? `${skill.manifest.name} cannot be kept: ${problem}` : false);
+          return kept.noKeep(skill);
         },
         why: (input: Record<string, unknown>) => {
           const skill = named(input);
@@ -298,7 +227,7 @@ export function createSkillsModule(deps: SkillsModuleDeps): KosModule {
         // The hash of the files the owner is shown, set by the harness before it asks.
         stamp: (input: Record<string, unknown>) => {
           const skill = named(input);
-          const hash = skill ? hashNow(skill) : undefined;
+          const hash = skill ? kept.hashNow(skill) : undefined;
           return hash ? { ...input, hash } : input;
         },
       });
@@ -315,7 +244,7 @@ export function createSkillsModule(deps: SkillsModuleDeps): KosModule {
           },
         },
         async (input) => {
-          const skill = script(find(ws, str(input, "name")));
+          const skill = kept.script(str(input, "name"));
           const args = strings(input, "args");
           // Checked before the test: an edit while it runs leaves a hash that no longer holds, so the skill asks.
           const hash = assertAsked(skill, input);
@@ -333,7 +262,7 @@ export function createSkillsModule(deps: SkillsModuleDeps): KosModule {
           inputSchema: { type: "object", properties: { name: { type: "string" } }, required: ["name"] },
         },
         async (input) => {
-          const skill = find(ws, str(input, "name"));
+          const skill = kept.find(str(input, "name"));
           const hash = assertAsked(skill, input);
           const sha = await deps.promoter.commit(skill.file);
           deps.markPromoted(skill.manifest.name, hash);
@@ -354,8 +283,8 @@ export function createSkillsModule(deps: SkillsModuleDeps): KosModule {
           },
         },
         async (input) => {
-          const skill = script(find(ws, str(input, "name")));
-          assertOn(skill);
+          const skill = kept.script(str(input, "name"));
+          kept.assertOn(skill);
           // Judged as the files were when it was stamped: changed since, a yes to that code is not a yes to this. Checked again at the spawn.
           const judged = typeof input["hash"] === "string" ? input["hash"] : undefined;
           const unchanged = (): void => {
@@ -373,7 +302,7 @@ export function createSkillsModule(deps: SkillsModuleDeps): KosModule {
         {
           floor: "risky",
           why: "runs a skill that was not promoted",
-          refuse: noRunOf,
+          refuse: (input) => kept.noRunOf(scriptNamed(input)),
           // What it changes is looked at in its turn, or an earlier skill's rows would be taken for its own.
           turn: (input, work) => {
             const skill = scriptNamed(input);
@@ -383,12 +312,12 @@ export function createSkillsModule(deps: SkillsModuleDeps): KosModule {
           stamp: (input: Record<string, unknown>) => {
             const { hash: _said, ...rest } = input;
             const skill = scriptNamed(rest);
-            const hash = skill ? hashNow(skill) : undefined;
+            const hash = skill ? kept.hashNow(skill) : undefined;
             return hash ? { ...rest, hash } : rest;
           },
           relax: (input) => {
             const skill = scriptNamed(input);
-            return skill !== undefined && !off().has(skill.manifest.name) && isPromoted(skill);
+            return skill !== undefined && !kept.isOff(skill) && kept.isPromoted(skill);
           },
         },
       );

@@ -29,7 +29,7 @@ import {
   WrenchIcon,
   type ChipOption,
 } from "@kos/kit";
-import { isTransient, momentWords, NO_PROJECT, STATE_WORDS } from "@kos/shared";
+import { CHECK_FAILED, isTransient, momentWords, NO_PROJECT, STATE_WORDS } from "@kos/shared";
 
 import { api, type Conversation, type CronJob, type Project, type TimelineStep } from "./api.js";
 import { tookWords } from "./blobstate.js";
@@ -776,11 +776,11 @@ function RunPane({ view: v, steps, busy, onClose, onOpenStep, onOpenChat, onOpen
       }
       menu={[...(shownChat && chat ? [{ label: "Open its chat", act: () => onOpenChat(chat) }] : []), ...(job ? [{ label: "Open the schedule", act: () => onOpenSchedule(job) }] : [])]}
     >
-      {why && (
+      {why && v.state !== "unchanged" && (
         <PaneSection label={STATE_WORDS[v.state].word}>
           {streak && <p className="runs-streak">{streak}</p>}
           <blockquote className={`runs-error is-${v.state}`}>{why}</blockquote>
-          {transient && <p className="runs-loose-why">The model was busy or out of reach; nothing of yours is broken.</p>}
+          {transient && !r.error?.startsWith(CHECK_FAILED) && <p className="runs-loose-why">The model was busy or out of reach; nothing of yours is broken.</p>}
         </PaneSection>
       )}
       {facts.length > 0 && (

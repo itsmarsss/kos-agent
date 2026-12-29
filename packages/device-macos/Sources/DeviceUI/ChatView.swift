@@ -616,6 +616,8 @@ struct AskCard: View {
   let answer: (_ id: String, _ approved: Bool, _ remember: Bool, _ code: String?, _ keyed: Bool) -> Void
   /// What is typed in the code's box, for this card alone: sent with the yes, then emptied.
   @State private var code = ""
+  /// The ask whose script, or other part a yes waits on, has been opened.
+  @State private var read: String?
   @FocusState private var focused: Bool
   /// The focus came by the Tab key, not a click or the window's own first focus: only then does Return approve.
   @State private var byTab = false
@@ -640,7 +642,7 @@ struct AskCard: View {
       }
       .font(.kos(.small))
       .foregroundStyle(Theme.faint)
-      AskSummary(ask)
+      AskSummary(ask, read: $read)
       if let secret = ask.secret, secret.asksCode {
         AskCodeField(secret: secret, code: $code, summons: summons) { if returns() { decide(approved: true, remember: false) } }
           .background(FieldPresses(pressed: pressed))
@@ -700,8 +702,8 @@ struct AskCard: View {
     }
   }
 
-  /// Whether a yes may go now: not for an ask too long to show, nor for a code's ask before a code is in its box.
-  private var canApprove: Bool { !ask.tooLong && (ask.secret?.asksCode != true || OneTimeCode.typed(code) != nil) }
+  /// Whether a yes may go now: not for an ask too long to show, nor before the part it waits on is opened or a code asked for is in its box.
+  private var canApprove: Bool { !ask.tooLong && !ask.waits(read: read) && (ask.secret?.asksCode != true || OneTimeCode.typed(code) != nil) }
 
   private func decide(approved: Bool, remember: Bool, keyed: Bool = false) {
     guard !decided, !approved || canApprove else { return }

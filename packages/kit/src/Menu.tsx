@@ -8,11 +8,12 @@ import { IconButton } from "./kit.js";
 import { MenuMore } from "./MenuMore.js";
 import { Leaves } from "./Leaves.js";
 import { useBackCloses } from "./backcloses.js";
-import { openLayer } from "./layers.js";
+import { openLayer, useOverHost } from "./layers.js";
 import { ease, float, fromFoot, spring } from "./motion.js";
 import { openedByKeys } from "./useFocusTrap.js";
 import { useSheetDrag, useSheetMode } from "./sheetDrag.js";
 import { motionStill } from "./still.js";
+import { useTopGround } from "./topstrip.js";
 import { useDismiss } from "./useDismiss.js";
 
 /** One thing a menu does. */
@@ -220,6 +221,7 @@ export function menuPlace(box: { width: number; height: number }, anchor: DOMRec
  * shut it too.
  */
 export function Menu({ open, onClose, label, anchor, clear, at, over, side = "below", align = "end", head, about, card = false, items = [], lead, role = "menu", children, className }: MenuProps): ReactElement {
+  const host = useOverHost(open);
   return createPortal(
     <AnimatePresence>
       {open && (
@@ -230,7 +232,7 @@ export function Menu({ open, onClose, label, anchor, clear, at, over, side = "be
         </Leaves>
       )}
     </AnimatePresence>,
-    document.body,
+    host,
   );
 }
 
@@ -238,6 +240,7 @@ function MenuBox({ onClose, label, anchor, clear, at, over, side, align, head, a
   const box = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const dim = useRef<HTMLDivElement>(null);
+  const dimTop = useTopGround(dim);
   const sheet = useMenuSheets() && !card;
   const { name, note, mark, onBack } = about ?? { name: head ?? label };
   const [sized] = useState<SheetBox>(() => ({ box, tall: { now: 0 } }));
@@ -411,7 +414,7 @@ function MenuBox({ onClose, label, anchor, clear, at, over, side, align, head, a
   if (sheet) {
     return (
       <div className="kos-menu-over kos-pop" {...presses}>
-        <m.div ref={dim} className="kos-menu-dim" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={ease} onClick={() => shut(true)} />
+        <m.div ref={dimTop} className="kos-menu-dim" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={ease} onClick={() => shut(true)} />
         <m.div ref={box} className="kos-menu kos-menu--sheet kos-sheet" role={role} aria-modal={role === "dialog" || undefined} aria-label={label} tabIndex={-1} variants={fromFoot} initial="hidden" animate="show" exit="hidden" transition={spring} onKeyDown={keys}>
           <div className="kos-menu-about">
             {onBack ? (

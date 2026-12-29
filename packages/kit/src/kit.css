@@ -76,7 +76,7 @@ html, body { overscroll-behavior-y: none; }
    the kit's Menu, and the Select and the message box's menu,
    which hold more than rows. */
 /* What is over the page (Leaves.tsx) lays out as if it had no box of its own; leaving, it takes no press. */
-.kos-leaves { display: contents; }
+.kos-leaves, .kos-over-host { display: contents; }
 .kos-leaves[data-leaving] { pointer-events: none; }
 .kos-leaves[data-leaving] * { pointer-events: none !important; }
 .kos-menu, .sel-menu, .box-menu { position: fixed; z-index: 130; display: flex; flex-direction: column; gap: 1px; min-width: min(12rem, calc(100vw - 16px)); max-width: min(20rem, calc(100vw - 16px)); padding: 3px; border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--panel); box-shadow: var(--float); color: var(--text); font-size: var(--text-base); text-align: left; outline: none; }
@@ -1006,7 +1006,8 @@ p.list-loading { padding: 4px 0; }
 .kos-ask-block-text { --line-h: 1.25rem; box-sizing: border-box; max-height: calc(var(--line-h) * 9 + 16px); margin: 0; padding: 0; border: solid var(--panel-2); border-width: 8px 10px; border-radius: var(--r-sm); background: var(--panel-2); color: var(--text); font-family: inherit; font-size: var(--text-sm); line-height: var(--line-h); white-space: pre-wrap; overflow-wrap: anywhere; overflow: hidden; unicode-bidi: isolate; }
 .kos-ask-block-text--code { font-family: var(--mono); }
 .kos-ask-block-text.is-open { max-height: none; }
-.kos-ask-block-more { position: relative; margin: 4px 0 0; padding: 2px 0; border: 0; background: none; color: var(--accent); font: inherit; font-size: var(--text-sm); text-align: left; cursor: pointer; }
+.kos-ask-block-foot { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 12px; margin: 4px 0 0; }
+.kos-ask-block-more { position: relative; margin: 0; padding: 2px 0; border: 0; background: none; color: var(--accent); font: inherit; font-size: var(--text-sm); text-align: left; cursor: pointer; }
 .kos-ask-block-more:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--r-xs); }
 @media (pointer: coarse) { .kos-ask-block-more::after { content: ""; position: absolute; top: 50%; left: 0; width: 100%; min-width: 44px; height: var(--tap, 44px); transform: translateY(-50%); } }
 .kos-ask-steps { margin: 2px 0 0; padding: 0 0 0 1.4em; color: var(--text); font-size: var(--text-md); font-weight: 500; line-height: 1.6; overflow-wrap: break-word; }
@@ -1038,7 +1039,7 @@ p.list-loading { padding: 4px 0; }
 .kos-ask-tip { display: block; max-width: 18rem; text-align: left; font-size: var(--text-sm); font-weight: 400; line-height: 1.45; }
 /* Deny, the remembered yes, Approve: in the order of the markup, so the eye and Tab read them alike, at the right. */
 /* The card's one sentence of why: a rounded box, never a capsule, however many lines it takes; quiet unless it warns (.kos-ask-detached). */
-.kos-ask-notice { overflow-wrap: break-word; }
+.kos-ask-notice { overflow-wrap: break-word; white-space: pre-line; }
 .kos-ask-notice:not(.kos-ask-detached) { margin: 0; padding: 6px 8px; border-radius: var(--r-xs); background: var(--panel-2); color: var(--muted); font-size: var(--text-sm); line-height: 1.4; }
 /* Brought into sight as Details opens, it stops clear of the pane's faded edge. */
 .kos-ask-actions { display: flex; flex-flow: row wrap; align-items: center; justify-content: flex-end; gap: 6px; margin-top: 6px; scroll-margin-bottom: 48px; }
@@ -1904,7 +1905,7 @@ button.list-row-lead:focus-visible { outline: 2px solid var(--accent); outline-o
 .list-facts dt { color: var(--faint); }
 .list-facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; color: var(--text); }
 /* Between 640 and 1100, a sheet from the right over the list. */
-.list-pane-backdrop { position: fixed; inset: 0; z-index: 60; display: flex; justify-content: flex-end; }
+.list-pane-backdrop { position: fixed; inset: 0; z-index: var(--over, 60); display: flex; justify-content: flex-end; }
 .list-pane-dim { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.45); }
 .list-pane-sheet { position: relative; display: flex; width: min(420px, 100vw); height: 100%; }
 .list-pane--sheet { position: relative; flex: 1; border-left: 1px solid var(--line-strong); box-shadow: var(--float); }

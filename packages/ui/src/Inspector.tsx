@@ -151,7 +151,7 @@ export function Inspector(props: {
       const r = target.data;
       const job = props.crons?.find((c) => String(c.id) === r.ref);
       title = job ? jobTitle(job.name) : `${runKind(r.kind)} run`;
-      subtitle = `${runKind(r.kind)} · ${STATE_WORDS[stateOfRun(r.status)].word}`;
+      subtitle = `${runKind(r.kind)} · ${STATE_WORDS[stateOfRun(r.status, r.error)].word}`;
       // The error first, because on a failed run it is the only reason the
       // drawer was opened. It used to be last, under four rows of timing.
       body = (
@@ -195,7 +195,7 @@ export function Inspector(props: {
                   <div>
                     <dt>Status</dt>
                     <dd>
-                      <StatusPill state={stateOfRun(r.status)} />
+                      <StatusPill state={stateOfRun(r.status, r.error)} />
                     </dd>
                   </div>
                   <div>
@@ -214,7 +214,7 @@ export function Inspector(props: {
       );
       const chat = props.onOpenChat ? runChat(r, props.crons ?? [], props.chats ?? new Set()) : undefined;
       const fix =
-        stateOfRun(r.status) === "failed" && props.onFix ? (
+        stateOfRun(r.status, r.error) === "failed" && props.onFix ? (
           <button
             type="button"
             className="btn btn--primary"

@@ -124,7 +124,7 @@ public enum CalendarWords {
     if let location = item.location, !location.isEmpty { lines.append(CalendarText.line(location)) }
     if let rule = item.recurrence { lines.append(CalendarRepeatRule.summary(rule, start: item.occurrence ?? clock.key(item.start))) }
     if let next = item.nextRun { lines.append("Next at \(time(next, clock))") }
-    if let error = item.error, !error.isEmpty { lines.append(CalendarText.line(error)) }
+    if let error = item.error, !error.isEmpty, !item.nothingNew { lines.append(CalendarText.line(error)) }
     switch item.source {
     case .cron: lines.append("Moves with its schedule.")
     case .google, .microsoft:
@@ -146,7 +146,7 @@ public enum CalendarWords {
     case nil, "scheduled": "To come"
     case "running": "Running"
     case "ok": "Done"
-    case "skipped": "Skipped"
+    case "skipped": item.nothingNew ? "Nothing new" : "Skipped"
     case "partial": "Partly done"
     default: "Failed"
     }

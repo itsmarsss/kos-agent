@@ -29,18 +29,24 @@ public struct AskBlock: Codable, Equatable, Sendable {
   public let hidden: String?
   /// Drawn in the code face.
   public let code: Bool?
+  /// A yes waits until all of it has been on screen: opened, where the card draws only its start.
+  public let mustRead: Bool?
 
-  public init(label: String, text: String, size: String? = nil, hidden: String? = nil, code: Bool? = nil) {
+  public init(label: String, text: String, size: String? = nil, hidden: String? = nil, code: Bool? = nil, mustRead: Bool? = nil) {
     self.label = label
     self.text = text
     self.size = size
     self.hidden = hidden
     self.code = code
+    self.mustRead = mustRead
   }
 
   /// The most a card draws of it before it is opened.
   public static let faceLines = 8
   public static let faceCharacters = 480
+
+  /// Whether a yes waits on its being opened: one drawn whole has been read as it stands.
+  public var waits: Bool { mustRead == true && face.left > 0 }
 
   /// What the card draws of it folded, and how many characters are left, none when that is all of it.
   public var face: (text: String, left: Int) {

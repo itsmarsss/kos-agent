@@ -1,5 +1,5 @@
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle } from "discord.js";
-import { actionSteps, askIsCut, BROWSE_GRANT_TOOL, detailLines, secretFieldWords, keylessArgs, summarizeAction, usesSecret, type AskBlock, type AskView, type StepLine } from "@kos/shared";
+import { actionSteps, askIsCut, askMustOpen, BROWSE_GRANT_TOOL, detailLines, secretFieldWords, keylessArgs, READ_WHOLE_MAX, summarizeAction, usesSecret, type AskBlock, type AskView, type StepLine } from "@kos/shared";
 
 import { barLineOf, viewOf } from "./askview.js";
 import { cut, discordTime, noPreviews, reachableUrl, splitSummary } from "./discordtext.js";
@@ -50,6 +50,8 @@ const TEXT_FILE = "ask.txt";
 export interface ApprovalCard {
   content: string;
   files?: { attachment: Buffer; name: string }[];
+  /** A script that must be read is not whole here, or is too long for a chat: no Approve. */
+  unread?: true;
   /** It places a secret: decided only on the dashboard or a paired device, so it offers no Approve here. */
   secret?: boolean;
 }
@@ -62,8 +64,8 @@ export function placesSecret(req: ApprovalRequest): boolean {
 /** The model's words, all of it, made literal: a masked link or a mention in them reads as written and does nothing. */
 const words = (text: string, max = WHY_MAX): string => cut(literal(text.trim().replace(/\s*\n+\s*/g, " ").slice(0, 2 * max)), max);
 
-/** One of KOS's own lines about an ask, made literal and kept to a line's length. */
-const line = (text: string): string => cut(literal(text), LINE_MAX);
+/** One of KOS's own lines about an ask, made literal and kept to a line's length, on one line. */
+const line = (text: string): string => cut(literal(text.replace(/\n/g, " · ")), LINE_MAX);
 
 /** A step as a line of the numbered list: its words literal, each key as inline code. */
 function stepLine(line: StepLine): string {
@@ -155,6 +157,7 @@ export function approvalCard(req: ApprovalRequest, options: { dashboardUrl?: str
     ...(headCut ? [`-# This line is cut where the … is, whole in ${ARGS_FILE}`] : []),
     // No yes is taken here for what no card but the dashboard's can show all of.
     ...(askIsCut(args) ? [`-# Too long to approve here. Open it in the dashboard's Inbox, #${req.id}.`] : []),
+    ...(!askIsCut(args) && askMustOpen(tool, args) ? [`-# Its script is too long to approve here. Open it on the dashboard or a paired device: the Inbox, #${req.id}.`] : []),
     ...(view.place ? [`-# ${line(view.place)}`] : []),
     // Said before any yes: why it asks though the chat may be in Auto, then what the owner did not write that came first,
     // which may be what suggested this.
@@ -216,11 +219,13 @@ export function approvalCard(req: ApprovalRequest, options: { dashboardUrl?: str
 
   if (view.blocks) {
     const { blocks } = view;
+    // One that must be read, and takes a yes here, is never cut.
+    const room = (b: AskBlock, max: number): number => (b.mustRead ? Math.max(max, READ_WHOLE_MAX) : max);
     const text = (max: number, n = blocks.length): string => {
       const left = blocks.length - n;
       return join([
         ...lead,
-        ...blocks.slice(0, n).flatMap((b) => blockLines(b, max)),
+        ...blocks.slice(0, n).flatMap((b) => blockLines(b, room(b, max))),
         ...(left ? [`-# ${partsLeft(left)}`] : []),
         small,
       ]);
@@ -228,11 +233,16 @@ export function approvalCard(req: ApprovalRequest, options: { dashboardUrl?: str
     // As much of each as the card holds, then fewer of them; what is left out is counted, and all of it goes in a file.
     const max = [CODE_MAX, CODE_MAX / 2, DETAIL_MAX].find((m) => text(m).length <= CARD_MAX);
     let n = blocks.length;
+    // KOS's own account goes before any of what must be read.
+    if (max === undefined && blocks.some((b) => b.mustRead)) small = print;
     while (max === undefined && n > 0 && text(DETAIL_MAX, n).length > CARD_MAX) n -= 1;
     if (text(DETAIL_MAX, n).length > CARD_MAX) small = print;
     const content = max === undefined ? text(DETAIL_MAX, n) : text(max);
-    const whole = !partly && max !== undefined && blocks.every((b) => b.text.length <= max);
-    return { content, ...(whole ? {} : { files: [callFile] }) };
+    const drawn = (b: AskBlock, i: number): boolean => i < n && b.text.length <= room(b, max ?? DETAIL_MAX);
+    const whole = !partly && max !== undefined && blocks.every(drawn);
+    // Nor is a yes taken here for one longer than every chat has room for, though this card may hold it.
+    const unread = askMustOpen(tool, args) || blocks.some((b, i) => b.mustRead && !drawn(b, i));
+    return { content, ...(unread ? { unread } : {}), ...(whole ? {} : { files: [callFile] }) };
   }
 
   // The command itself, or failing that the arguments, in a code block: a
@@ -304,13 +314,13 @@ export function parseApprovalCustomId(customId: string): { id: string; approved:
 /**
  * The card's buttons: Approve, Deny, and the remembered yes only where the
  * one rule every surface keeps offers it, in the words of what it keeps. A
- * secret's card, and one too long to lay out, has no Approve: a link to the ask on the dashboard instead,
+ * secret's card, one too long to lay out, and one whose script is not read here (`unread`), has no Approve: a link to the ask on the dashboard instead,
  * where there is an address to link to, and Deny, which is always safe.
  */
 export function approvalButtons(req: ApprovalRequest, dashboardUrl?: string): ActionRowBuilder<ButtonBuilder> {
   const ids = approvalCustomIds(req.id);
   const deny = new ButtonBuilder().setCustomId(ids.deny).setLabel("Deny").setStyle(ButtonStyle.Danger);
-  if (placesSecret(req) || (req.tool !== undefined && askIsCut(req.args ?? {}))) {
+  if (placesSecret(req) || (req.tool !== undefined && (askIsCut(req.args ?? {}) || approvalCard(req).unread))) {
     const link = reachableUrl(dashboardUrl, `#/inbox/${encodeURIComponent(req.id)}`);
     return new ActionRowBuilder<ButtonBuilder>().addComponents(
       ...(link ? [new ButtonBuilder().setStyle(ButtonStyle.Link).setURL(link).setLabel("Decide on the dashboard")] : []),

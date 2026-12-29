@@ -68,6 +68,8 @@ export interface CalendarItem {
 export interface CalendarRunTally {
   total: number;
   states: Partial<Record<CalendarRunState, number>>;
+  /** How many of the skipped had nothing new. */
+  nothingNew?: number;
   more?: true;
 }
 

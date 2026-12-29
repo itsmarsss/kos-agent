@@ -17,6 +17,8 @@ vi.mock("../chat/sdkchat.js", async (actual) => ({
 const { Kernel, SDK_FAILED } = await import("./kernel.js");
 const { SecretsRegistry } = await import("../secrets/secrets.js");
 const { BEHAVIOUR_KEY } = await import("./behaviour.js");
+const { UNCHECKED } = await import("../cron/check.js");
+const { CHECK_QUOTE_HEAD } = await import("./origin.js");
 const { OVERHEARD_BLOCK } = await import("../models/heard.js");
 const { fixedPostNote, QUIET_ENDING_NOTE } = await import("../tools/notify.js");
 
@@ -180,6 +182,23 @@ describe("a turn on the SDK engine", () => {
     expect(prompt).toContain(fixedPostNote("discord:channel:42"));
     // KOS ran the template's query itself: with no row yet, there is nothing to post, and it says so.
     expect(posted).toMatch(/no row/);
+  });
+
+  it("hands a run what its check found, as outside text beside the job's prompt", async () => {
+    let prompt = "";
+    sdk.run = async (o) => {
+      prompt = o.prompt;
+      return answer([], "Noted.");
+    };
+    const job = kernel.crons.create({ name: "watch", schedule: "0 9 * * *", type: "self_prompt", prompt: "Note a change.", enabled: true });
+    kernel.crons.setCheck(job.id, "gone", { ...UNCHECKED, waiting: [{ at: 1, text: "kettles are back" }] });
+    // Its script is gone, so the run fails; what was found before goes to the turn all the same.
+    expect(await kernel.fireCron(job.id)).toMatchObject({ ok: false, error: expect.stringContaining("no skill named gone") });
+    expect(prompt).toContain("Note a change.");
+    expect(prompt).toContain(`${CHECK_QUOTE_HEAD}\n\`\`\`\nkettles are back\n\`\`\``);
+    expect(prompt).toContain("The script gone checks first for this job.");
+    expect(kernel.chatTaint(`cron:${job.id}`)).toEqual([{ kind: "program", where: "skill gone" }]);
+    expect(kernel.crons.checkState(job.id).waiting).toEqual([]);
   });
 
   /** A host whose job's fixed post reads a row a tainted run wrote, with that run's ask pending. */

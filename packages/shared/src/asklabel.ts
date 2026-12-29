@@ -2,6 +2,7 @@ import { argsOf } from "./askargs.js";
 import type { AskBar, AskRule } from "./ask.js";
 import type { AskSecret } from "./secrets.js";
 import { httpAct, namedAsRead } from "./callact.js";
+import type { ActionNames } from "./format-action.js";
 import { withoutUnseen } from "./invisible.js";
 import { toolWords } from "./toolwords.js";
 
@@ -18,6 +19,7 @@ export interface AskLabelInput {
   rule?: AskRule | null;
   secret?: AskSecret | null;
   barred?: AskBar | null;
+  names?: ActionNames;
 }
 
 /** A file tool's act as a verb. */
@@ -113,6 +115,10 @@ export function askLabel(input: AskLabelInput): string {
   if (tool === "shell.run" && typeof a.command === "string") {
     const named = commandName(a.command);
     if (named) return a.sockets === "outside" ? cut(named.replace(/^Run/, "Run outside the sandbox:")) : named;
+  }
+  if (tool === "cron.set_check") {
+    const schedule = clean(input.names?.("schedule", String(a.id)));
+    return cut(`${toolWords(tool, a)}${schedule ? `: ${schedule}` : ""}`);
   }
   if (tool === "python.run") return "Run Python";
   if (family === "mcp" && server && name) return cut(namedAsRead(name) ? `Use “${nameWords(name)}” on ${server}` : `${nameWords(name)} on ${server}`);

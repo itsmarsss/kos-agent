@@ -1,6 +1,7 @@
 import { useEffect, useRef, useSyncExternalStore, type RefObject } from "react";
 
 import { PHONE_WIDTH } from "./formfactor.js";
+import { followTop } from "./topstrip.js";
 
 /**
  * A sheet from the foot of a phone's window (docs/design.md, Touch): it
@@ -117,6 +118,7 @@ export function dragToShut(sheet: HTMLElement, onShut: () => void, dim?: () => H
     sheet.style.translate = `0 ${pulled}px`;
     // A filter, not its opacity: the dim's own fade in and out stays its animation's.
     const shade = dim?.();
+    followTop(shade ?? sheet);
     if (shade) shade.style.filter = `opacity(${Math.max(0, 1 - pulled / Math.max(1, sheet.offsetHeight))})`;
   };
   const up = (): void => {

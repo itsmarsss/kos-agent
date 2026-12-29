@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { cutAskElsewhere, fullAccessElsewhere } from "@kos/shared";
+import { cutAskElsewhere, fullAccessElsewhere, READ_WHOLE_MAX, unreadAskElsewhere } from "@kos/shared";
 
 import type { PendingAction } from "../ops/approvals.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
@@ -556,6 +556,19 @@ describe("an ask too long to lay out", () => {
     const { d } = deps(pending(long), true);
     expect((await new Decisions(d).approve(5, "owner", { surface: "dashboard" })).ok).toBe(true);
     expect((await new Decisions(deps(pending(long), true).d).deny(5, "owner", { surface: "discord" })).ok).toBe(true);
+  });
+});
+
+describe("an ask with a script to read", () => {
+  const ask = (length: number) => ({ tool: "cron.set_check", args: JSON.stringify({ id: 3, skill: "look", script: "s".repeat(length), tables: "none", hash: "ab" }) });
+  const approve = (length: number, surface: string, typed: boolean) => new Decisions(deps(pending(ask(length)), true).d).approve(5, "owner", { surface, typed });
+  it("takes a yes for a long one only by a press on the dashboard or a paired device, and a no anywhere", async () => {
+    for (const [surface, typed] of [["discord", false], ["discord", true], ["imessage", true], ["cli", false], ["dashboard", true], ["phone", true]] as const) {
+      expect(await approve(READ_WHOLE_MAX + 1, surface, typed), surface).toEqual({ ok: false, message: unreadAskElsewhere(5) });
+      expect((await approve(READ_WHOLE_MAX, surface, typed)).ok, surface).toBe(true);
+    }
+    for (const surface of ["dashboard", "chrome", "mac", "phone"]) expect((await approve(READ_WHOLE_MAX + 1, surface, false)).ok, surface).toBe(true);
+    expect((await new Decisions(deps(pending(ask(900)), true).d).deny(5, "owner", { surface: "discord" })).ok).toBe(true);
   });
 });
 

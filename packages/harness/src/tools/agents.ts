@@ -172,6 +172,7 @@ function defineAgentTools(deps: AgentToolDeps, ctx: ModuleContext): void {
         "Make a blob for a responsibility the owner wants kept: a folder of its own (blobs/<name>/, with blob.md in it, which the owner can read and edit) and a thread of its own. " +
         "Give it a brief in the second person saying what it is for, how to do the work, and when to tell the owner. " +
         "A schedule makes it run unattended with the prompt on each run; without one it works only when dispatched or spoken to. " +
+        "One that watches or compares, and mostly finds nothing, should have a script check first, so no model turn is spent on that: once made, a chat with the skills tools gives its job one (cron.set_check). " +
         "Leave tools unset unless the owner asked to limit them. Say what you made afterwards, in a line.",
       inputSchema: {
         type: "object",

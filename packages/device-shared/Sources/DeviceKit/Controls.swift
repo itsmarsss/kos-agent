@@ -1252,10 +1252,13 @@ public func elapsedWords(_ seconds: TimeInterval) -> String {
   return "\(minutes / 60)h \(minutes % 60)m"
 }
 
-/// What is left before an ask answers itself, as the prompt counts it: "42s", "2m 05s".
+/// What is left before an ask answers itself, as the prompt counts it: "42s", "2m 05s", "3h 20m", and days once past two.
 public func secondsLeft(until: Date, now: Date) -> String {
   let left = max(0, Int(until.timeIntervalSince(now).rounded(.up)))
-  return left < 60 ? "\(left)s" : "\(left / 60)m \(String(format: "%02d", left % 60))s"
+  if left < 60 { return "\(left)s" }
+  if left < 3600 { return "\(left / 60)m \(String(format: "%02d", left % 60))s" }
+  let day = 86_400
+  return left < 2 * day ? elapsedWords(TimeInterval(left)) : "\((left + day / 2) / day)d"
 }
 
 /// A text field on the page's own well, with its label above it when it has one. `secure` masks what is typed, as a

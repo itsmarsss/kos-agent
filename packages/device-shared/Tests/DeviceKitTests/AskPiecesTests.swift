@@ -81,6 +81,15 @@ struct AskPiecesTests {
     #expect(!ChatModel.Ask(id: "1", tool: "shell.run", whole: ["Run: git status"]).opensToApprove)
   }
 
+  @Test func aYesWaitsOnAScriptTooLongToBeDrawnWhole() throws {
+    let long = (1...20).map { "line \($0)" }.joined(separator: "\n")
+    let sent = try JSONDecoder().decode(AskBlock.self, from: JSONSerialization.data(withJSONObject: ["label": "Script", "text": long, "code": true, "mustRead": true]))
+    let ask = ChatModel.Ask(id: "7", tool: "cron.set_check", blocks: [sent])
+    #expect(ask.waits(read: nil) && ask.waits(read: "6") && !ask.waits(read: "7"))
+    let short = AskBlock(label: "Script", text: "one()", mustRead: true)
+    #expect(!ChatModel.Ask(id: "7", tool: "cron.set_check", blocks: [short, AskBlock(label: "Python", text: long)]).waits(read: nil))
+  }
+
   @Test func marksWhereItActs() {
     #expect(AskWords.placeSymbol("computer.act") == "desktopcomputer")
     #expect(AskWords.placeSymbol("shell.run") == "folder")

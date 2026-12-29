@@ -286,8 +286,8 @@ struct CalendarTests {
 
   // MARK: Runs
 
-  private func run(_ id: String, job: Int, _ start: String, _ end: String? = nil, state: String) -> CalendarItem {
-    CalendarItem(id: id, source: .cron, kind: .run, title: "Job \(job)", start: at(start), end: end.map(at), jobId: job, state: state)
+  private func run(_ id: String, job: Int, _ start: String, _ end: String? = nil, state: String, error: String? = nil) -> CalendarItem {
+    CalendarItem(id: id, source: .cron, kind: .run, title: "Job \(job)", start: at(start), end: end.map(at), jobId: job, state: state, error: error)
   }
 
   @Test func readsABusyDayAsCountedAndLeavesQuietRunsOut() throws {
@@ -306,6 +306,11 @@ struct CalendarTests {
     #expect(CalendarWords.source(busy) == "Schedule, 24 runs: 1 failed, 9 done, 14 to come")
     let cut = CalendarRunTally(total: 520, states: ["scheduled": 520], more: true)
     #expect(CalendarRuns.words(cut) == "520+ runs, all to come" && CalendarRuns.count(cut) == "520+")
+    // Runs a check found nothing new for are counted apart from the skipped, and so said on their own.
+    let checked = try decode(CalendarRunTally.self, #"{"total":24,"states":{"ok":2,"skipped":22},"nothingNew":21}"#)
+    #expect(CalendarRuns.words(checked) == "24 runs: 2 done, 21 with nothing new, 1 skipped")
+    #expect(CalendarWords.outcome(run("n", job: 2, "2026-12-03T14:00:00Z", state: "skipped", error: "nothing new")) == "Nothing new")
+    #expect(CalendarWords.outcome(run("s", job: 2, "2026-12-03T14:00:00Z", state: "skipped")) == "Skipped")
     // A quiet run is left out; a failed one, one to come and a busy day stay.
     let quiet = run("ok", job: 2, "2026-12-03T14:00:00Z", "2026-12-03T14:00:40Z", state: "ok")
     let next = run("next", job: 2, "2026-12-04T14:00:00Z", state: "scheduled")

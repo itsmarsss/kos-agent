@@ -719,7 +719,7 @@ function BlobPane({ view, busy, running, onClose, onOpenChat, onRun, onSetOn, on
           ) : (
             <RowGroup bare label="Last runs">
               {runs.slice(0, 5).map((r) => {
-                const state = stateOfRun(r.status);
+                const state = stateOfRun(r.status, r.error);
                 const took = r.durationMs ? tookWords(r.durationMs).replace("took", "Took") : state === "running" ? "Not over yet" : "Not timed";
                 return (
                   <Row

@@ -919,7 +919,8 @@ Auto never covers, whatever the chat is set to (`autoCovers` in
   guest's words, a dispatch, a handoff, an aside or a resumed approval.
 
 An ask raised in a chat set to Auto for one of these says so on every
-card: its reason reads "asked though the chat is in Auto: ..." and it
+card: its reason reads "asked though the chat is in Auto: ...", after the
+tool's own reason where it asks in every mode, and it
 carries `beyondAuto`, so no surface offers Always for it and the card's
 note says Auto never covers it.
 

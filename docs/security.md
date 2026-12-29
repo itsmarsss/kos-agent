@@ -1447,7 +1447,9 @@ The dashboard installed on a phone (docs/pwa.md), and what it adds:
 | Dec 29 | Memory jobs, marking past what was read (BA7) | M, injection | `memory.mark_read` took any number, so a mark far ahead left all said later unread. | It goes no further than the last event given in that run or chat; `memory.observe` likewise folds only what was given. Tested. |
 | Dec 29 | Memory pages, written from a part (BB1) | M | On main too: a page was rewritten from the first 20 claims recalled, so a longer one lost lines, and words of the owner's on it, and counted as done. | All of a page's claims are given by its name; a write that drops a standing claim's line or words not KOS's own is refused, and a page lacking a claim stays owed. Tested. |
 | Dec 29 | Memory pages, a line taken off (BD1, BD2; never released) | M, injection | Found in review: a rewrite the owner asked for could leave off claims nobody named, and a line gone from a page's file, which any chat may write, counted as the owner's removal. | A line comes off only by name, in the owner's own turn, and with the owner's yes once that turn read outside text; the answer and `memory.recall` say what is off. One gone from the file is owed. Tested. |
-| Dec 29 | A blob saved with None (CD1) | M | On main too: a blob set to None under Tools was saved with no `tools:` line, which its file reads as every tool, so the least reach gave the most. An edit in the form also dropped whose blob it is (`project`), handing a project's to KOS at the root. | Save waits until one tool is on, and the project is carried through. Tested. A file that can say none is still to do. |
+| Dec 29 | A schedule's check, set but not running (BF1, BF2; never released) | M | Found in review: the dashboard's change did not reach the running scheduler, so a check taken off went on deciding that nothing was new, and one set while the job looked by itself wrote over what that found. | A tick reads its job as it is then, and what waits is read as the new state is saved. Tested through the scheduler's own tick. |
+| Dec 29 | A schedule's check, why it failed (BF3, BF4; never released) | L, injection | Found in review: the reason can be a page's words, and `cron.run` and `kos.status` gave it to a chat as clean text; one that differs each time was told to the owner every run. | `cron.run` taints the chat that asked, `kos.status` and the notice leave the script's words out and keep KOS's own reason. Tested. |
+| Dec 29 | A schedule's check, tables past its card (BF5; never released) | L | Found in review: a table made later, of any name in the script's words, was given to it with no ask. | The tables on the card are kept with the check, and it is given no other. Tested. |
 
 ## The Secrets page
 
@@ -2144,6 +2146,46 @@ outside text. Now:
 - Recalled memory still taints a turn when a recalled claim is external,
   and does not set the private-read bit; its words are kept so a browsing
   grant's card can mark a search or a host that holds one.
+
+### A schedule's check
+
+A script that checks first for a schedule (`cron.set_check`, modules.md) runs
+unattended, with the network, and decides whether the model is woken.
+
+- The owner says yes to its words: the ask is made every time, by no Auto or
+  saved yes, in a tainted turn too, and carries the whole script, the tables
+  it is given and its hash. One over 40,000 characters, or with packages, is
+  refused rather than cut. The first real run and every one after is of that
+  hash.
+- It is held closer than a promoted script's own run: where KOS has a jail of
+  its own, or the container's Landlock holds it, it writes nothing but its
+  scratch folder and reads nothing of the workspace but its own folder's copy.
+  A container with neither bubblewrap nor Landlock does not hold its files:
+  there the card warns that it can read and change the workspace's, KOS's own
+  too, and send them out.
+  It has only the project tables on the card: one made later of a name its
+  code has is not given until the owner sets it again. The network and KOS's
+  ports are as for that run, and no secret is in its environment.
+- What it found is outside text: fenced beside the job's prompt, never in it,
+  and the turn is tainted by it. Why a check failed may be a page's words
+  too: it is on the run for the owner, not told to the turn, `kos.status` or
+  a notice, and a chat that runs the job by hand is tainted by it.
+- Approve on the dashboard, in KOS for Chrome, KOS for Mac and KOS for iPhone
+  waits until the script has been opened, where its card draws only the start.
+  That is the card's: an older app does not wait. Past 500 characters, more
+  than a chat's card shows whole, the host takes a yes only by a press on one of
+  those: not from Discord or a text, not typed, not from the terminal.
+- A guest, a chat with no script tools, and a project's chat for another
+  project's job cannot set one. It is not in a blob's file, where a file
+  write could set it.
+
+What it does not see: the card says a script "could send out what it reads" when its code names a project table and has a word for the network (`fetch`,
+`http`, `net`, `child_process` and the like). Both are read from the words of
+its own code. A script that builds the name of a module or a global
+(`globalThis["fe" + "tch"]`) is not told of so; the network is always named
+on the card, and a table whose name is built is not given at all. And a script
+that wrongly says "nothing new" is only seen by how long ago it last found
+something.
 
 ### Gaps
 

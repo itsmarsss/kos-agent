@@ -1,10 +1,10 @@
-import { ChevronLeft, ChevronRight, CloseIcon, IconButton, PauseIcon, Pill, PlayIcon, RetryIcon, useOverlayScroll } from "@kos/kit";
+import { ChevronLeft, ChevronRight, CloseIcon, IconButton, PauseIcon, Pill, PlayIcon, RetryIcon, useOverlayScroll, topGround, useTopGround } from "@kos/kit";
 import type { HtmlPage } from "@kos/shared";
 import { useCallback, useEffect, useRef, useState, type MouseEvent, type ReactElement, type RefObject } from "react";
 import { createPortal } from "react-dom";
 
 import type { PageSummary } from "./api.js";
-import { clampSlide, clockElapsed, clockRunning, clockWords, followDeck, moveSlide, pauseClock, presenterKey, resetClock, resumeClock, slideAfter, startClock, unfollowed, type Follow } from "./presenter.js";
+import { clampSlide, clockElapsed, clockRunning, clockWords, followDeck, moveSlide, pauseClock, PRESENTING, presenterKey, resetClock, resumeClock, slideAfter, startClock, unfollowed, type Follow } from "./presenter.js";
 import { openAudience, presentLink, type PresentLink } from "./presentlink.js";
 import { ArtifactPage, type ArtifactHandle, type DeckView } from "./widgets/ArtifactPage.js";
 
@@ -61,6 +61,7 @@ const WATCH_MS = 1000;
 
 export function DeckPresenter({ record, page, start, count: told, session, audience: opened, onEnd, onStale }: DeckPresenterProps): ReactElement {
   const root = useRef<HTMLDivElement>(null);
+  const rootTop = useTopGround(root);
   const current = useRef<ArtifactHandle>(null);
   const next = useRef<ArtifactHandle>(null);
   const [now, setNow] = useState(() => performance.now());
@@ -214,9 +215,9 @@ export function DeckPresenter({ record, page, start, count: told, session, audie
     const app = document.getElementById("root");
     app?.setAttribute("inert", "");
     root.current?.focus();
-    document.documentElement.classList.add("has-presenter");
+    document.documentElement.classList.add(PRESENTING);
     return () => {
-      document.documentElement.classList.remove("has-presenter");
+      document.documentElement.classList.remove(PRESENTING);
       app?.removeAttribute("inert");
       if (before?.isConnected && before !== document.body) before.focus();
     };
@@ -232,8 +233,8 @@ export function DeckPresenter({ record, page, start, count: told, session, audie
   };
 
   return createPortal(
-    <div className="presenter" ref={root} tabIndex={-1} role="dialog" aria-modal="true" aria-label={`Presenting ${record.title}`}>
-      <header className="presenter-head">
+    <div className="presenter" ref={rootTop} tabIndex={-1} role="dialog" aria-modal="true" aria-label={`Presenting ${record.title}`}>
+      <header className="presenter-head" ref={topGround}>
         <div className="presenter-title">
           <span className="label">Presenting</span>
           <h2>{record.title}</h2>

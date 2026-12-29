@@ -2,7 +2,7 @@ import { NO_PROJECT } from "@kos/shared";
 import { describe, expect, it } from "vitest";
 
 import type { Conversation, CronJob, Project, RunRecord, TimelineRun } from "./api.js";
-import { byDay, dayLabel, errorLine, failStreak, momentInLine, runContext, runKind, runShown, stepsWords, streakWords, viewOfRun } from "./runview.js";
+import { byDay, checkedWords, dayLabel, errorLine, failStreak, momentInLine, runContext, runKind, runShown, stepsWords, streakWords, viewOfRun } from "./runview.js";
 
 const DAY = 86_400_000;
 const at = Date.now();
@@ -48,6 +48,22 @@ describe("a run's view", () => {
     expect(view({ status: "partial" }).state).toBe("partial");
     expect(view({ status: "skipped" }).state).toBe("skipped");
     expect(view({ status: "running" }).state).toBe("running");
+  });
+});
+
+describe("how a schedule's check has gone", () => {
+  const at = new Date(2026, 11, 16, 12).getTime();
+  const words = (checked: { lookedAt: number | null; foundAt: number | null; inARow: number }) => checkedWords({ check: "stock", checked }, at);
+
+  it("says when it last ran and last had news, and when it always has some", () => {
+    const lookedAt = at - 60_000;
+    expect(words({ lookedAt, foundAt: new Date(2026, 11, 9, 18).getTime(), inARow: 0 })).toBe(`Checked ${momentInLine(lookedAt, at)}, last news Dec 9`);
+    expect(words({ lookedAt, foundAt: at - 86_400_000, inARow: 0 })).toMatch(/, last news yesterday$/);
+    expect(words({ lookedAt, foundAt: null, inARow: 0 })).toMatch(/, no news yet$/);
+    expect(words({ lookedAt, foundAt: lookedAt, inARow: 1 })).toMatch(/^News /);
+    expect(words({ lookedAt, foundAt: lookedAt, inARow: 12 })).toBe("News 12 times in a row");
+    expect(words({ lookedAt: null, foundAt: null, inARow: 0 })).toBeNull();
+    expect(checkedWords({ check: null })).toBeNull();
   });
 });
 

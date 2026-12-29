@@ -2,6 +2,7 @@
  * A finger and the keyboard on screen it types with (docs/design.md, Touch).
  * The sizes are touch.css's; this is what a stylesheet cannot do.
  */
+import { followTop } from "@kos/kit";
 
 /** A coarse pointer: a phone's or a tablet's finger. */
 export const COARSE = "(pointer: coarse)";
@@ -207,6 +208,7 @@ export function holdAcross(panel: HTMLElement, offset: number | null): void {
   }
   panel.style.transition = "none";
   panel.style.transform = `translateX(${acrossAt(offset, panel.offsetWidth)}px)`;
+  followTop(panel);
 }
 
 /**

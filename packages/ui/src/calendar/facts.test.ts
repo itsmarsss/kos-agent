@@ -3,6 +3,7 @@ import type { CalendarItem } from "@kos/shared/calendar";
 
 import type { LocalEvent } from "../api.js";
 import { fixedWords, itemFacts, trustWords } from "./facts.js";
+import { runError, runState } from "./items.js";
 
 const ZONE = "America/Toronto";
 const NOW = Date.parse("2026-12-03T15:00:00Z");
@@ -25,6 +26,15 @@ describe("what an item's sheet and card say", () => {
     const paused = facts(run, { detail: { ...detail, schedule: { ...detail.schedule, enabled: false } } });
     expect(paused.Schedule).toMatch(/, off$/);
     expect(paused["Next run"]).toBeUndefined();
+  });
+
+  it("says a run whose check found nothing had nothing new, as Runs does, and not as an error", () => {
+    const run: CalendarItem = { ...base, id: "cron:run/8", source: "cron", kind: "run", title: "Scan", start: "2026-12-03T14:07:00Z", end: null, jobId: 5, runId: 8, state: "skipped", error: "nothing new" };
+    expect(facts(run).Outcome).toBe("Nothing new");
+    expect(runState(run)).toBe("unchanged");
+    expect(runError(run)).toBeUndefined();
+    expect(facts({ ...run, error: "the model was busy" }).Outcome).not.toBe("Nothing new");
+    expect(runError({ ...run, error: "the model was busy" })).toBe("the model was busy");
   });
 
   it("tells a KOS event's repeat, reminders and who made it, and a task's list and status", () => {

@@ -82,8 +82,9 @@ export function memoryNote(mem: HomeData["memory"], on: string[], latest: number
 
 /** One run as a tick: its colour is its outcome, its title the rest, in the words Runs uses. */
 export function runTick(r: RunRecord): Tick {
-  const { word, tone } = STATE_WORDS[stateOfRun(r.status)];
-  const how = r.error ? `${word}: ${errorWords(r.error)}` : word;
+  const state = stateOfRun(r.status, r.error);
+  const { word, tone } = STATE_WORDS[state];
+  const how = r.error && state !== "unchanged" ? `${word}: ${errorWords(r.error)}` : word;
   return { tone, title: `${runKind(r.kind)} · ${how} · ${timeWords(r.startedAt)}` };
 }
 

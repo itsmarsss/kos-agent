@@ -18,7 +18,7 @@ import { CHAT_HEAD_WORDS, DASHBOARD_SENDER, fileRef, type HadMessage, mayBeginSe
 import { announce, backIn, type Draft, type Edit, type Edited, EMPTY_DRAFT, GivenBack, BoxLine, EditingLine, BrowserRecognizer, dictated, browserSpeech, ChatFlags, ChatHeadButton, ChatTokens, COMPOSER_ROWS, type Crumb, fromFoot, GrowMore, heldItems, holdWords, HEARD_MARK_ID, type HeardMark, keptInChat, saidOfChat, KosLink, Menu, MenuFacts, type MenuItem, MessageBox, MessageMark, MessageWord, type MenuMessage, micAccess, NavIcon, NotFound, type OverflowItem, PageBar, type PageStatus, rise, showAt, showWaiting, toast, TranscriptLoading, Unconfirmed, type KeptMessage, type Quoted, QuoteLine, unquoted, type Recognizer, turnWords, useAutoGrow, useBoxVoice, useEditing, useGrowing, useHeardBox, useMessageMenu, wordsIn, newDrafts, useHeldMenu, VoiceNote, useSheetDrag, useSheetMode, useStopping, Waiting, Leaves } from "@kos/kit";
 import { keep, peek } from "./resource.js";
 import { voiceConsent } from "./voiceconsent.js";
-import { ArchiveIcon, RowGroup, type BlockActions, ChatIcon, Chips, ClockIcon, Field, MessageTime, SearchField, SheetFoot, When, Timed, TimeLine, card, ChevronLeft, CloseIcon, ComposeIcon, Count, ease, EmptyChat, EmptyState, Face, faceLookOf, HashIcon, IconButton, KOS_SEED, listItem, Markdown, MentionNames, moodOf, MoreIcon, PanelIcon, RefChip, spring, stagger, StatusDot, StepPicture, useFocusTrap, useKosLook, useOverlayScroll, WrenchIcon } from "@kos/kit";
+import { ArchiveIcon, RowGroup, type BlockActions, ChatIcon, Chips, ClockIcon, Field, MessageTime, SearchField, SheetFoot, When, Timed, TimeLine, card, ChevronLeft, CloseIcon, ComposeIcon, Count, ease, EmptyChat, EmptyState, Face, faceLookOf, HashIcon, IconButton, KOS_SEED, listItem, Markdown, MentionNames, moodOf, MoreIcon, PanelIcon, RefChip, spring, stagger, StatusDot, StepPicture, useFocusTrap, useKosLook, useOverlayScroll, WrenchIcon, topGround, useTopGround } from "@kos/kit";
 
 import { PictureGallery } from "./Lightbox.js";
 import { PendingAsk } from "./PendingAsk.js";
@@ -880,6 +880,7 @@ export function ChatsPage({
   /** The keys go in with the sheet, onto the sheet itself: not its search, which would raise the keyboard over it. Stable, so a render does not take them back. */
   const sheetBox = useRef<HTMLDivElement | null>(null);
   const sheetDim = useRef<HTMLDivElement | null>(null);
+  const sheetDimTop = useTopGround(sheetDim);
   // Open, the sheet holds the keys and gives them back as it shuts; Back shuts it rather than leaving the chat, and a pull puts it down.
   const sheetOpen = narrow && hasView && listOpen && !agent && !project;
   useFocusTrap(sheetBox, sheetOpen, { onEscape: () => setListOpen(false), fieldsWait: true });
@@ -2843,7 +2844,7 @@ export function ChatsPage({
             <AnimatePresence>
               {listOpen && hasView && (
                 <Leaves key="shade">
-                  <m.div ref={sheetDim} className="chats-backdrop" aria-hidden="true" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={ease} onClick={() => setListOpen(false)} />
+                  <m.div ref={sheetDimTop} className="chats-backdrop" aria-hidden="true" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={ease} onClick={() => setListOpen(false)} />
                 </Leaves>
               )}
               {listOpen && hasView && (
@@ -3581,7 +3582,7 @@ export function ChatsPage({
           {(project || agent) && <ArtifactStrip {...railProps} />}
         </section>
 
-        <AnimatePresence>{(project || agent) && drawer.open && <Leaves><m.div className="chats-panel-backdrop" aria-hidden="true" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={ease} onClick={drawer.close} /></Leaves>}</AnimatePresence>
+        <AnimatePresence>{(project || agent) && drawer.open && <Leaves><m.div ref={topGround} className="chats-panel-backdrop" aria-hidden="true" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={ease} onClick={drawer.close} /></Leaves>}</AnimatePresence>
         {project && (
           /* Mounted while hidden, so hiding is the column sliding shut rather
              than the panel vanishing; it polls nothing until it is back. */

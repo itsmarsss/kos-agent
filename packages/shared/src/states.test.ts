@@ -18,7 +18,8 @@ describe("the state words", () => {
   });
 
   it("read a run's stored status as its state", () => {
-    expect(["ok", "partial", "error", "failed", "running", "skipped", "pending", "what"].map(stateOfRun)).toEqual(["ok", "partial", "failed", "failed", "running", "skipped", "waiting", "skipped"]);
+    expect(["ok", "partial", "error", "failed", "running", "skipped", "pending", "what"].map((s) => stateOfRun(s))).toEqual(["ok", "partial", "failed", "failed", "running", "skipped", "waiting", "skipped"]);
+    expect(["nothing new", "missed by 4h", null].map((error) => stateOfRun("skipped", error))).toEqual(["unchanged", "skipped", "skipped"]);
   });
 
   it("know a state from anything else", () => {

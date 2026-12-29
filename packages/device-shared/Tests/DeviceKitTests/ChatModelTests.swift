@@ -1001,6 +1001,8 @@ struct ChatModelTests {
     let now = Date(timeIntervalSince1970: 1_000)
     #expect(secondsLeft(until: now.addingTimeInterval(41.2), now: now) == "42s")
     #expect(secondsLeft(until: now.addingTimeInterval(125), now: now) == "2m 05s")
+    #expect(secondsLeft(until: now.addingTimeInterval(12_060), now: now) == "3h 21m")
+    #expect(secondsLeft(until: now.addingTimeInterval(1_162_740), now: now) == "13d")
     #expect(secondsLeft(until: now.addingTimeInterval(-3), now: now) == "0s")
   }
 

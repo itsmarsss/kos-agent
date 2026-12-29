@@ -162,6 +162,9 @@ public final class ChatModel: ObservableObject {
       self.expires = expires
     }
 
+    /// Whether a yes still waits on a part of it being opened; `read` is the ask whose part has been.
+    public func waits(read: String?) -> Bool { read != id && blocks.contains(where: \.waits) }
+
     /// The card's title: the host's, or the summary or tool an older host sent alone.
     public var heading: String { title ?? summary ?? tool }
     /// The words its step has in the running turn.

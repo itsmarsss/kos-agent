@@ -2,7 +2,7 @@ import { useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, 
 import { createPortal } from "react-dom";
 import { m, useIsPresent } from "motion/react";
 
-import { CloseIcon, Count, ease, EmptyState, float, fromFoot, IconButton, PinIcon, RefChip, SearchIcon, spring, Tag, useDismiss, useEdgeFade, useFocusTrap, useOverlayScroll, useSheetDrag, useSheetMode, When, Leaves } from "@kos/kit";
+import { CloseIcon, Count, ease, EmptyState, float, fromFoot, IconButton, PinIcon, RefChip, SearchIcon, spring, Tag, useDismiss, useEdgeFade, useFocusTrap, useOverlayScroll, useSheetDrag, useSheetMode, When, Leaves, useTopGround } from "@kos/kit";
 
 import type { TurnRecall as Recall } from "./api.js";
 import { useBackCloses } from "./backcloses.js";
@@ -217,6 +217,7 @@ export function RecallPanel({
   // As every phone's sheet: Back shuts it, and a finger pulls it down to.
   useBackCloses(over, onClose);
   const dim = useRef<HTMLDivElement>(null);
+  const dimTop = useTopGround(dim);
   useSheetDrag(pop, over, onClose, dim);
   const style = usePlacement(anchor);
   const fade = useEdgeFade<HTMLDivElement>(undefined, "y");
@@ -267,7 +268,7 @@ export function RecallPanel({
 
   return createPortal(
     <Leaves>
-      <m.div ref={dim} className="recall-scrim" aria-hidden="true" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={ease} onClick={onClose} />
+      <m.div ref={dimTop} className="recall-scrim" aria-hidden="true" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={ease} onClick={onClose} />
       <m.div className={`kos-pop recall-pop${sheet ? " kos-sheet" : ""}`} variants={sheet ? fromFoot : float} initial="hidden" animate="show" exit="hidden" transition={sheet ? spring : ease} ref={pop} style={style} role="dialog" aria-modal={sheet || undefined} aria-labelledby={titleId} tabIndex={-1} onKeyDown={rove} onBlur={blurred}>
         <header className="recall-head">
           <div className="recall-head-top">

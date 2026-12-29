@@ -1,4 +1,4 @@
-import { FullscreenIcon } from "@kos/kit";
+import { FullscreenIcon, topGround, useTopGround } from "@kos/kit";
 import type { HtmlPage } from "@kos/shared";
 import { useCallback, useEffect, useRef, useState, type MouseEvent, type ReactElement } from "react";
 
@@ -23,6 +23,7 @@ const FOCUS_MS = 500;
 
 export function AudienceWindow({ id, session }: { id: string; session: string }): ReactElement {
   const box = useRef<HTMLDivElement>(null);
+  const boxTop = useTopGround(box);
   const frame = useRef<ArtifactHandle>(null);
   const link = useRef<PresentLink>(null);
   const [got, setGot] = useState<{ record: PageSummary; page: HtmlPage }>();
@@ -171,9 +172,9 @@ export function AudienceWindow({ id, session }: { id: string; session: string })
   };
 
   return (
-    <div className={`audience${awake ? "" : " is-idle"}`} ref={box} onMouseMove={stir}>
+    <div className={`audience${awake ? "" : " is-idle"}`} ref={boxTop} onMouseMove={stir}>
       {!full && (
-        <header className="audience-bar" aria-hidden={!awake}>
+        <header ref={topGround} className="audience-bar" aria-hidden={!awake}>
           <span className="audience-words">
             <span className="label">Audience</span>
             <span className="audience-title">{got ? got.record.title : "Opening the deck"}</span>

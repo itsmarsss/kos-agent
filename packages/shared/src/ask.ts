@@ -69,7 +69,7 @@ export interface AskView {
   risk?: string;
   /** Why it asks, as the card says it: one plain sentence (askNotice). */
   notice?: string;
-  /** The notice warns (the turn read outside text, a control's name may mislead, or a yes is as good as full access): drawn on the warn's tint, else quietly. */
+  /** The notice warns (the turn read outside text, a control's name may mislead, a yes is as good as full access, or nothing holds what it runs): drawn on the warn's tint, else quietly. */
   warns?: boolean;
   /** Why it asks in the rule's own words, for Details, where the notice put it plainly. */
   detail?: string;
@@ -284,6 +284,9 @@ function destination(what: string, names?: ActionNames): string {
 /** The words a rule's reason uses when a yes to the call is worth the whole machine; the rule's fullAccess is what marks the ask. */
 export const FULL_ACCESS = "as good as full access";
 
+/** The words a reason leads with where nothing holds what a yes would let run: the card warns. */
+export const UNHELD = "Can read and change your workspace's files, KOS's own too, and send them out";
+
 /** Said where such an ask takes no yes (a typed one, a text message): where a yes is given, and that a no is taken anywhere. */
 export function fullAccessElsewhere(id: number | string): string {
   return `#${id} is ${FULL_ACCESS}. A yes needs its card opened, in its chat or the Inbox on the dashboard or a paired device. A no can be sent here: "/deny ${id}".`;
@@ -292,6 +295,11 @@ export function fullAccessElsewhere(id: number | string): string {
 /** Said where a call too long to lay out takes no yes: anywhere but the dashboard, whose card has all of it. */
 export function cutAskElsewhere(id: number | string): string {
   return `#${id} is too long to approve here. Open it in the dashboard's Inbox. A no can be sent here: "/deny ${id}".`;
+}
+
+/** Said where an ask whose script must be read is not shown whole, and takes no yes (askMustOpen). */
+export function unreadAskElsewhere(id: number | string): string {
+  return `#${id} has a script to read first, too long to approve here. Open it on the dashboard or a paired device. A no can be sent here: "/deny ${id}".`;
 }
 
 /** What a remembered yes covers, as its button says it: the site, the folder, the host, the program, where it sends. */
@@ -500,7 +508,7 @@ function softName(targets: AskTargets | null | undefined): string | undefined {
  * what was read and that it asks even in Auto, which holds whether or not
  * Auto or a saved yes would otherwise have covered it ("KOS read this
  * page's text, so it asks before clicking, even in Auto."). Otherwise the
- * rule's phrase, as a sentence, quietly unless it is as good as full access. A control a page named to sound
+ * rule's phrase, as a sentence, quietly unless it is as good as full access or nothing holds what would run. A control a page named to sound
  * harmless ("Cancel") on such an ask is said to be the page's own name.
  */
 export function askNotice(input: Pick<AskInput, "tool" | "args" | "reason" | "rule" | "yours" | "taint" | "heldByTaint" | "targets" | "fullAccess">): { words: string; warns: boolean } | undefined {
@@ -518,8 +526,11 @@ export function askNotice(input: Pick<AskInput, "tool" | "args" | "reason" | "ru
   }
   const risk = askRisk(input.reason);
   if (!risk) return caution ? { words: caution.trim(), warns: true } : undefined;
-  return { words: `${/[.!?]$/.test(risk) ? risk : `${risk}.`}${caution}`, warns: caution !== "" || input.fullAccess === true };
+  return { words: `${ended(risk)}${caution}`, warns: caution !== "" || input.fullAccess === true || risk.startsWith(UNHELD) };
 }
+
+/** A reason as the card ends it: a sentence with its full stop, a few short lines as they are. */
+const ended = (words: string): string => (/[.!?]$/.test(words) || words.includes("\n") ? words : `${words}.`);
 
 /** The longest single action a card is titled by; a longer one (a paragraph typed) is listed whole under its title. */
 const TITLE_STEP_MAX = 90;
@@ -697,8 +708,8 @@ function laidOut(given: AskInput): AskView {
   const after = taintLine(input.taint);
   const notice = askNotice(given);
   // The rule's own words go under Details wherever the notice said something else.
-  const said = reason?.trim() ? upperFirst(reason.trim()).replace(/[.]?$/, ".") : undefined;
-  const detail = said && notice && notice.words !== said && notice.words !== `${risk ?? ""}.` ? said : undefined;
+  const said = reason?.trim() ? ended(upperFirst(reason.trim())) : undefined;
+  const detail = said && notice && notice.words !== said && notice.words !== ended(risk ?? "") ? said : undefined;
   const secret = input.secret ?? undefined;
   // A secret whose policy is "site" offers its own remembered yes: a grant on this origin, or in this Mac app, kept in the vault.
   const host = secret?.origin ? hostOf(secret.origin) : undefined;
