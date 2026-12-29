@@ -233,9 +233,10 @@ describe.skipIf(!CHROME)("one history entry, in a real Chrome", () => {
     expect(await drawn(true, "src")).toBe(1);
     expect(await drawn(true, "srcdoc")).toBe(1);
     // Sent on once its load is over: during it the browser puts the next in its place.
-    // What the key on each of those frames is for (FilePreview, FilePane, OfficeView, CustomHtml).
+    // What the key on a PDF's frame is for (FilePreview, FilePane).
     const srcs = await drawn(false, "src");
     expect(srcs).toBeGreaterThan(1);
-    expect(await drawn(false, "srcdoc")).toBeGreaterThan(srcs);
+    // Chrome makes none of a srcdoc sent on, its address being the same; those frames have a key all the same, for Safari.
+    expect(await drawn(false, "srcdoc")).toBe(srcs);
   });
 });
