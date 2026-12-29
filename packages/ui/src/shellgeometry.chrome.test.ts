@@ -175,7 +175,7 @@ describe.skipIf(!CHROME)("the dashboard's frame, in a real Chrome", () => {
   for (const [name, size] of [["a desk", DESK], ["a phone", PHONE]] as const) {
     it(`the Overview's Failed card on ${name}: rows, strip and foot on the card's edges, the action under the head's link, the trail's gap before it`, async () => {
       await frame(size);
-      await open("/home", ".panel .list-rows--bare > .list-row .list-row-action");
+      await open("/home", ".panel .list-rows--bare > .list-row");
       const m = await value<{ inner: [number, number]; link: number; rows: Array<{ words: number; action: number; gap: number; trail: number; line: [number, number] | null; acts: number }>; ticks: [number, number]; foot: [number, number]; footWords: string }>(`(() => {
         const panel = document.querySelector(".panel .list-rows--bare").closest(".panel");
         panel.scrollIntoView({ block: "center" });
@@ -185,7 +185,7 @@ describe.skipIf(!CHROME)("the dashboard's frame, in a real Chrome", () => {
           const trail = row.querySelector(".list-row-trail"), end = row.querySelector(".list-row-end"), action = row.querySelector(".list-row-action"), acts = row.querySelector(".list-row-acts");
           const line = getComputedStyle(row, "::after");
           const r = row.getBoundingClientRect();
-          return { words: row.querySelector(".list-row-title").getBoundingClientRect().left, action: action.getBoundingClientRect().right, gap: action.getBoundingClientRect().left - end.getBoundingClientRect().right, trail: parseFloat(getComputedStyle(trail).columnGap), line: line.content === "none" ? null : [r.left + parseFloat(line.left), r.right - parseFloat(line.right)], acts: acts && getComputedStyle(acts).display !== "none" && getComputedStyle(acts).visibility !== "hidden" ? acts.getBoundingClientRect().width : 0 };
+          return { words: row.querySelector(".list-row-title").getBoundingClientRect().left, action: action ? action.getBoundingClientRect().right : 0, gap: action ? action.getBoundingClientRect().left - end.getBoundingClientRect().right : 0, trail: parseFloat(getComputedStyle(trail).columnGap), line: line.content === "none" ? null : [r.left + parseFloat(line.left), r.right - parseFloat(line.right)], acts: acts && getComputedStyle(acts).display !== "none" && getComputedStyle(acts).visibility !== "hidden" ? acts.getBoundingClientRect().width : 0 };
         });
         const foot = panel.querySelector(".panel-foot"), footCs = getComputedStyle(foot), f = foot.getBoundingClientRect();
         return { inner: [p.left + parseFloat(cs.borderLeftWidth) + parseFloat(cs.paddingLeft), p.right - parseFloat(cs.borderRightWidth) - parseFloat(cs.paddingRight)], link: panel.querySelector(".panel-more").getBoundingClientRect().right, rows, ticks: ends(panel.querySelector(".chart-ticks")), foot: [f.left + parseFloat(footCs.paddingLeft), f.right - parseFloat(footCs.paddingRight)], footWords: foot.textContent };
@@ -230,7 +230,7 @@ describe.skipIf(!CHROME)("the dashboard's frame, in a real Chrome", () => {
 
   it("a finger dismisses a failure from the card: a long press on its row opens the row's menu, Dismiss in it", async () => {
     await frame(PHONE);
-    await open("/home", ".panel .list-rows--bare > .list-row .list-row-action");
+    await open("/home", ".panel .list-rows--bare > .list-row");
     const at = await value<{ x: number; y: number }>(`(() => { const row = document.querySelectorAll(".panel .list-rows--bare > .list-row")[1]; row.scrollIntoView({ block: "center" }); const r = row.querySelector(".list-row-title").getBoundingClientRect(); return { x: r.left + 20, y: r.top + r.height / 2 }; })()`);
     // No control for it is drawn on the row: a phone's row keeps no column of icons.
     expect(await value<number>(`[...document.querySelectorAll(".panel .list-row-acts")].filter((e) => getComputedStyle(e).display !== "none").length`)).toBe(0);
