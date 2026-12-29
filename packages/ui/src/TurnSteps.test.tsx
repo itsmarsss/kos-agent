@@ -1,7 +1,10 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { Steps, type StepsRow } from "@kos/kit";
+
+import { PictureGallery } from "./Lightbox.js";
 import { headline, stretchesOf, TurnSteps, type StepEvent } from "./TurnSteps.js";
 
 afterEach(cleanup);
@@ -14,6 +17,86 @@ function opened(event: StepEvent, runs = false): HTMLElement {
   return container;
 }
 const rowOf = (c: HTMLElement): HTMLButtonElement => c.querySelector<HTMLButtonElement>("button.steps-row")!;
+
+describe("what a turn's steps saw", () => {
+  const shot = (id: number): StepEvent => ({ kind: "tool", name: "browser.open", summary: `Open ${id}`, args: {}, result: "ok", frameId: id });
+  let come: (of: Element) => void;
+  let signs: string[];
+  beforeEach(() => {
+    const watched = new Map<Element, () => void>();
+    come = (of) => act(() => watched.get(of)?.());
+    vi.stubGlobal("IntersectionObserver", class {
+      constructor(private readonly told: (r: { isIntersecting: boolean }[]) => void) {}
+      observe(el: Element): void { watched.set(el, () => this.told([{ isIntersecting: true }])); }
+      disconnect(): void {}
+    });
+    signs = [];
+    vi.stubGlobal("fetch", async (path: string) => {
+      signs.push(path);
+      return new Response(JSON.stringify({ url: `/signed/${signs.length}`, expiresAt: Date.now() + 900_000 }), { status: 200 });
+    });
+    sessionStorage.setItem("kos.dashboardToken", "s3cret");
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    sessionStorage.clear();
+  });
+  const frames = (c: HTMLElement): HTMLElement[] => [...c.querySelectorAll<HTMLElement>(".step-picture")];
+  const src = (of: HTMLElement): string | null | undefined => of.querySelector("img")?.getAttribute("src");
+
+  it("is asked for as each comes near, its frame there before, and afresh when its address has lapsed", async () => {
+    const { container: c } = render(<TurnSteps items={[shot(1), shot(2)]} place={`p${place++}`} />);
+    expect(frames(c)).toHaveLength(2);
+    expect([signs, c.querySelector("img")]).toEqual([[], null]);
+    const [first, second] = frames(c) as [HTMLElement, HTMLElement];
+    come(second);
+    await waitFor(() => expect(src(second)).toBe("/signed/1"));
+    expect(signs).toHaveLength(1);
+    expect(src(first)).toBeUndefined();
+    expect(frames(c)[1]).toBe(second);
+    fireEvent.error(second.querySelector("img")!);
+    await waitFor(() => expect(src(second)).toBe("/signed/2"));
+  });
+
+  it("all come for print", async () => {
+    const { container: c } = render(<TurnSteps items={[shot(1), shot(2)]} place={`p${place++}`} />);
+    act(() => void window.dispatchEvent(new Event("beforeprint")));
+    await waitFor(() => expect(frames(c).every((f) => src(f))).toBe(true));
+  });
+
+  it("open one after another in the viewer, those not yet asked for too", async () => {
+    const { container: c } = render(<PictureGallery><TurnSteps items={[shot(1), shot(2)]} place={`p${place++}`} /></PictureGallery>);
+    fireEvent.click(frames(c)[1]!);
+    expect(document.querySelector(".lightbox-count")?.textContent).toBe("2 of 2");
+    await waitFor(() => expect(document.querySelector(".lightbox-img")?.getAttribute("src")).toBe("/signed/1"));
+  });
+});
+
+describe("a turn of many steps", () => {
+  it("draws only the new one's row when one more comes", () => {
+    let drawn = 0;
+    // Counted as React draws it: words that say when they are.
+    const Words = ({ i }: { i: number }) => (drawn++, <>Step {i}</>);
+    const steps = Array.from({ length: 301 }, (_, i): StepsRow => ({ key: String(i), what: `Step ${i}`, words: <Words i={i} /> }));
+    const { rerender } = render(<Steps rows={steps.slice(0, 300)} open onOpen={() => undefined} />);
+    expect(drawn).toBeGreaterThanOrEqual(300);
+    drawn = 0;
+    // Told anew, as the side panel tells them: the same words in rows made again.
+    rerender(<Steps rows={steps.map((s) => ({ ...s }))} open onOpen={() => undefined} />);
+    expect(drawn).toBe(1);
+  });
+
+  it("makes no row again of a step that has no news", () => {
+    const items = Array.from({ length: 50 }, (_, i): StepEvent => ({ kind: "tool", name: "files.read", summary: `Read ${i}.md`, args: {}, result: "ok" }));
+    const at = `p${place++}`;
+    const { container, rerender } = render(<TurnSteps items={items} place={at} runs />);
+    fireEvent.click(container.querySelector(".steps-chip")!);
+    let read = 0;
+    for (const e of items) Object.defineProperty(e, "summary", { get: () => (read++, "Read it") });
+    rerender(<TurnSteps items={[...items]} place={at} runs />);
+    expect(read).toBe(0);
+  });
+});
 
 describe("a step's row", () => {
   const event: StepEvent = { kind: "tool", name: "files.read", summary: "Read notes.md", args: { path: "notes.md" }, result: "ok" };

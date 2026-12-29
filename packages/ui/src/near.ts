@@ -1,0 +1,20 @@
+import { useEffect, useState, type RefObject } from "react";
+
+/** Whether `of` has come within `margin` of the window, or the page is about to be printed: what it shows is worth asking KOS for. Once so, always. */
+export function useNear(of: RefObject<Element | null>, margin: string): boolean {
+  const [near, setNear] = useState(false);
+  useEffect(() => {
+    const el = of.current;
+    if (!el || near) return;
+    const come = (): void => setNear(true);
+    if (typeof IntersectionObserver === "undefined") return come();
+    const seen = new IntersectionObserver((records) => records.some((r) => r.isIntersecting) && come(), { rootMargin: margin });
+    seen.observe(el);
+    window.addEventListener("beforeprint", come);
+    return () => {
+      seen.disconnect();
+      window.removeEventListener("beforeprint", come);
+    };
+  }, [of, margin, near]);
+  return near;
+}
