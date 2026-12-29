@@ -135,6 +135,19 @@ describe("blobs tools", () => {
     expect(h.roles.exists("bad")).toBe(false);
   });
 
+  it("keeps no tools as none, and what a blob may reach and whose it is when it is rewritten without them", async () => {
+    const garden = await harness(ws, { scope: "garden" });
+    const kos = await harness(ws);
+    await garden.call("blobs.create", { name: "beds", description: "Plans", brief: "You plan.", tools: [] });
+    expect(garden.roles.get("beds")).toMatchObject({ tools: [], project: "garden" });
+    expect(((await kos.call("blobs.list")).json!["blobs"] as Record<string, unknown>[])[0]).toMatchObject({ tools: [], owner: "garden" });
+    // KOS at the root rewrites its brief alone.
+    expect((await kos.call("blobs.create", { name: "beds", description: "Plans", brief: "You plan well.", replace: true })).isError).toBe(false);
+    expect(kos.roles.get("beds")).toMatchObject({ brief: "You plan well.", tools: [], project: "garden" });
+    await garden.call("blobs.create", { name: "beds", description: "Plans", brief: "You plan.", tools: ["all"], replace: true });
+    expect(garden.roles.get("beds")!.tools).toBeUndefined();
+  });
+
   it("lists what a chooser needs, with whether each will run on its own", async () => {
     const h = await harness(ws);
     await h.call("blobs.create", { name: "research", description: "Looks things up", brief: "You look." });

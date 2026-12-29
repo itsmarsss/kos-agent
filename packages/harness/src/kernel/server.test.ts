@@ -777,6 +777,19 @@ describe("handleApiRequest", () => {
     }
   });
 
+  it("saves a blob's None as none, for its thread too, and never hands a project's blob to the root", async () => {
+    const save = (body: Record<string, unknown>) => handleApiRequest(kernel, { method: "POST", path: "/api/agents/save", body: { name: "beds", description: "Plans", brief: "You plan.", ...body } });
+    await save({ tools: ["memory"], project: "garden", create: true });
+    // A page that leaves the project out, as the sheet did.
+    expect((await save({ tools: [] })).body).toMatchObject({ agent: { tools: [], project: "garden" } });
+    expect(kernel.roles.get("beds")).toMatchObject({ tools: [], project: "garden" });
+    expect(kernel.ensureAgentConversation("beds").toolAllow).toEqual([]);
+    // Everything is asked for by no list at all.
+    await save({});
+    expect(kernel.roles.get("beds")!.tools).toBeUndefined();
+    expect(kernel.ensureAgentConversation("beds").toolAllow).toBeNull();
+  });
+
   it("lists, writes, runs and removes standing agents for the Agents page", async () => {
     const empty = (await handleApiRequest(kernel, { method: "GET", path: "/api/agents" })).body as { agents: unknown[]; invalid: unknown[] };
     expect(empty).toEqual({ agents: [], invalid: [] });

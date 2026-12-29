@@ -33,8 +33,9 @@ Never buy anything; that is the owner's press.
 The head says what it may reach and when it runs; the body is its brief.
 
 - `tools`: tool families it may use (`browser`, `memory`, `files`, ...).
-  Absent is the full toolkit. KOS leaves this unset unless you asked to
-  limit the blob.
+  Absent is the full toolkit; `none`, or a line with nothing on it, is no
+  tools at all. KOS leaves this unset unless you asked to limit the blob,
+  and a rewrite that says nothing of it leaves it as it was.
 - `memory`: `own` (the default) gives it a scope of its own, `blob:<name>`,
   read in its turns beside your global claims, so its working notes stay
   its own. `shared` is the ordinary rule: the project it is in, or global.
