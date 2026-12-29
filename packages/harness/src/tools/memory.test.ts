@@ -229,6 +229,9 @@ describe("memory tools: reading the log and citing it", () => {
     expect((await call("memory.observe", { id: "chat:short", note: "x" })).isError).toBe(true);
     // A second note joins the first in the prefix.
     sessions.set("chat:long", [...sessions.get("chat:long"), ...Array.from({ length: 5 }, (_, i) => say(i + 9)).flat()]);
+    // Not read since, and so not folded.
+    expect((await call("memory.observe", { id: "chat:long", note: "Then five more." })).isError).toBe(true);
+    await call("memory.thread", { id: "chat:long" });
     const again = (await call("memory.observe", { id: "chat:long", note: "Then five more." })).json!;
     expect(again).toMatchObject({ seq: 2 });
     expect((sessions.get("chat:long")[0]!.content[0] as { text: string }).text).toMatch(/all answered[\s\S]*Then five more/);
@@ -377,6 +380,7 @@ describe("memory tools: the project fence", () => {
     const root = await chatIn(undefined);
     expect((await root("memory.observe", { id: "chat:b", note: "mid-turn" })).isError).toBe(true);
     busy = [];
+    await root("memory.thread", { id: "chat:b" });
     expect((await root("memory.observe", { id: "chat:b", note: "after" })).isError).toBe(false);
     // What it covers is still there for the owner to read.
     const aside = sessions.earlier("chat:b");

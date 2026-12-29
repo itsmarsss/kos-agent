@@ -757,7 +757,7 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
       decideAbove: () => kernelRef?.behaviour().memoryDecideAbove ?? BEHAVIOUR_DEFAULTS.memoryDecideAbove,
       pages: pageLog,
       threads,
-      seen: () => kernelRef?.seenByJob(),
+      look: () => kernelRef?.lookOfRun(),
       watermark,
       // Attributed to the conversation that wrote it, so the owner can see
       // which agent believed what.
@@ -1004,7 +1004,7 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
     callers,
     secretUses,
     pageLog,
-    upkeepWork: (job, seen) => upkeepWork({ ownerId: profile.ownerId, facts, events, watermark, pages: pageLog, threads, workspace }, job, seen),
+    upkeepWork: (job) => upkeepWork({ ownerId: profile.ownerId, facts, events, watermark, pages: pageLog, threads, workspace }, job),
     permissions,
     workspace,
     secrets,

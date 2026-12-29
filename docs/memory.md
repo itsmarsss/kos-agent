@@ -54,17 +54,28 @@ has a brief you can read and edit on the Schedule page.
 - **Condense** (`kos.observe`, hourly): writes observations for threads past
   their budget.
 
-A scheduled run is not started when it would find nothing new: KOS reads
-from the store what the job's first tool would list (long threads; events
-since it last read; claims, pairs, stale claims and edited pages) and
-compares it with what was there at the job's last good run. Runs shows it as
-skipped, "nothing to do", and no model is asked. Run now always runs, and so
-does a job whose brief you changed.
+A scheduled run is not started when it would be handed nothing: KOS reads
+from the store what there is to do (long threads; events not read yet; pairs,
+stale claims, pages you edited, pages missing or behind their claims) and
+asks no model. Skipping saves tokens and settles nothing: a thing is done
+only when the store says so. One a run was handed and left as it was is
+handed to three runs, then rests and comes back about weekly, and at once
+when it changes (its words, its name, or a day named in it passing). Runs
+shows a skipped run as "nothing to do", or "nothing new; 2 left as they
+were" while something waits. Run now always runs, and so does a job whose
+brief you changed.
+
+A thing counts as handed over only in a run that ended by itself: not one
+that failed, was stopped or ran out of steps. Each answer of a job's tools is
+sized to reach the model whole on both engines, and says how much is left. A
+long conversation is read in parts, and `memory.observe` folds only the
+exchanges it was given; `memory.mark_read` goes no further than the last
+event it was given.
 
 A run that is started carries its brief, the job's own memory tools and the
-time: no other tool, recall, projects or skills. Tidy is asked only about
-what is new since its last good run. Run now asks about everything, and a
-job whose brief you changed is a whole turn, as any schedule's.
+time: no other tool, recall, projects or skills. It is handed what is due;
+Run now is handed everything. A job whose brief you changed is a whole turn,
+as any schedule's.
 
 `kos eval memory`, `kos eval dream` and `kos eval observe` score each job on
 a golden set, so a change to a brief is measured rather than felt. `kos eval

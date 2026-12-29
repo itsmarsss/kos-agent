@@ -69,11 +69,19 @@ export class PageLog {
     // The text too, added to a table that may be older: what changed since it was written is told line by line.
     const columns = new Set((this.db.prepare(`PRAGMA table_info(memory_pages)`).all() as { name: string }[]).map((c) => c.name));
     if (!columns.has("text")) this.db.exec(`ALTER TABLE memory_pages ADD COLUMN text TEXT`);
+    if (!columns.has("claims")) this.db.exec(`ALTER TABLE memory_pages ADD COLUMN claims TEXT`);
   }
 
-  record(name: string, markdown: string): void {
-    this.db.prepare(`INSERT INTO memory_pages (name, hash, written_at, text) VALUES (?, ?, ?, ?) ON CONFLICT (name) DO UPDATE SET hash = excluded.hash, written_at = excluded.written_at, text = excluded.text`)
-      .run(name, hashOf(markdown), this.now(), markdown);
+  /** `claims`: what the page's claims were as it was written from them (upkeep.ts, pageClaims); a page read back leaves that as it was. */
+  record(name: string, markdown: string, claims?: string): void {
+    this.db.prepare(`INSERT INTO memory_pages (name, hash, written_at, text, claims) VALUES (?, ?, ?, ?, ?) ON CONFLICT (name) DO UPDATE SET hash = excluded.hash, written_at = excluded.written_at, text = excluded.text, claims = COALESCE(excluded.claims, claims)`)
+      .run(name, hashOf(markdown), this.now(), markdown, claims ?? null);
+  }
+
+  /** The claims a page was last written from, when that was recorded. */
+  claimsOf(name: string): string | undefined {
+    const r = this.db.prepare(`SELECT claims FROM memory_pages WHERE name = ?`).get(name) as { claims: string | null } | undefined;
+    return r?.claims ?? undefined;
   }
 
   /** The page as last written or read back, when that was recorded. */

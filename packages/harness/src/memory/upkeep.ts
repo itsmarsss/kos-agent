@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 
+import type { Look } from "../cron/look.js";
 import type { CronJob } from "../cron/types.js";
 import { COMPACTED_PREFIX } from "../kernel/compact.js";
 import { historySize, toExchanges } from "../kernel/session.js";
@@ -12,24 +13,24 @@ import type { ObservationStore } from "./observations.js";
 import { listPages, readPage, type PageLog } from "./pages.js";
 
 /**
- * What each memory job would find to do, read from the store with no model:
- * the same lists its first tool gives it. A scheduled run whose whole list
- * was already in front of the job's last good run is not started
- * (kernel/cronservice.ts), so an idle hour costs nothing. One that is
- * started is asked only about what is new, with the job's own tools and
- * nothing else a chat's turn carries.
+ * What there is for each memory job to do, read from the store with no
+ * model, a key a thing: the key holds all that a decision on it hangs on,
+ * so one that changed is new. A thing is on the list until the store says it
+ * is done, whatever a run was shown of it; when it is handed to a run again
+ * is cron/look.ts's to say. The same lists, sized to be handed over whole,
+ * are what each job's first tool gives it.
  */
-
-/** What the last good run of the job was shown, by key; empty when all of it is to be shown. */
-export type Seen = ReadonlySet<string>;
-
-const NONE: Seen = new Set();
 
 /** The most recent exchanges of a conversation, which an observation leaves as they are. */
 export const KEEP_EXCHANGES = 4;
 /** Days without use before a claim counts as stale. */
 export const STALE_DAYS = 60;
-/** How much of each kind one look shows. */
+/**
+ * The most one answer of a job's tool holds: under what the SDK engine cuts
+ * and what the shelf sets aside, so what it hands over is handed over whole.
+ */
+export const LOOK_CHARS = 28_000;
+/** How much of each kind a chat's look shows. */
 const THREADS_SHOWN = 10;
 const STALE_SHOWN = 50;
 const PAIRS_SHOWN = 200;
@@ -61,11 +62,24 @@ function onlyNoted(covered: ModelMessage[][]): boolean {
 
 const digest = (text: string): string => createHash("sha256").update(text).digest("hex").slice(0, 12);
 
-/** The first `limit` items not seen: what one look shows. */
-const fresh = <T>(items: T[], key: (item: T) => string, seen: Seen, limit: number): T[] => items.filter((i) => !seen.has(key(i))).slice(0, limit);
+/**
+ * As many of these, whole, as `room` holds, and how many are left; one at
+ * least when there is any, so a list always gets on.
+ */
+export function fit<T>(items: T[], room: number, shown: (item: T) => unknown = (i) => i): { items: T[]; more: number } {
+  let used = 0;
+  let n = 0;
+  for (const item of items) {
+    used += JSON.stringify(shown(item)).length + 1;
+    if (n > 0 && used > room) break;
+    n += 1;
+  }
+  return { items: items.slice(0, n), more: items.length - n };
+}
 
-/** The keys of what a look had in front of it once it was over: what it was shown now, and what still stands from before. */
-const keysOf = <T>(items: T[], key: (item: T) => string, seen: Seen, limit: number): string[] => [...items.map(key).filter((k) => seen.has(k)), ...fresh(items, key, seen, limit).map(key)];
+/** The look a job's list is sized for; none for a chat, whose own tools read the rest of a long one. */
+type Sized = Look | undefined;
+const sizedLook = (look: Look | undefined): Sized => (look?.sized ? look : undefined);
 
 const threadKey = (t: LongThread): string => `thread:${t.id}:${t.messages}:${t.chars}`;
 
@@ -85,47 +99,147 @@ function longThreads(t: UpkeepThreads, ownerId: string, sees: (projectSlug: stri
   return { threads: threads.sort((a, b) => b.chars - a.chars), minChars };
 }
 
-/** What memory.threads lists. `sees`: which conversations the caller may know of. */
-export function threadsToNote(t: UpkeepThreads, ownerId: string, sees: (projectSlug: string | null) => boolean, seen: Seen = NONE): { threads: LongThread[]; minChars: number } {
+/** What memory.threads lists: in a job's run, only what is due. `sees`: which conversations the caller may know of. */
+export function threadsToNote(t: UpkeepThreads, ownerId: string, sees: (projectSlug: string | null) => boolean, run?: Look): { threads: LongThread[]; minChars: number } {
+  const look = sizedLook(run);
   const { threads, minChars } = longThreads(t, ownerId, sees);
-  return { threads: fresh(threads, threadKey, seen, THREADS_SHOWN), minChars };
+  const shown = threads.filter((x) => !look || look.due(threadKey(x))).slice(0, THREADS_SHOWN);
+  look?.hand(shown.map(threadKey));
+  return { threads: shown, minChars };
+}
+
+/** One part of a conversation's older exchanges, as memory.thread hands it over. */
+export interface ThreadPart {
+  key: string;
+  turns: { who: string; text: string }[];
+  /** How many exchanges are whole once this part and those before it are read. */
+  through: number;
+}
+
+/** What a part may hold beside its turns: the id, the counts, and an answer quoted as another chat's. */
+const PART_ROOM = LOOK_CHARS - 6_000;
+
+/** Older exchanges in parts that are each handed over whole, a long message going on in the next. */
+export function threadParts(exchanges: { who: string; text: string }[][]): ThreadPart[] {
+  const parts: ThreadPart[] = [];
+  let turns: ThreadPart["turns"] = [];
+  let used = 0;
+  let through = 0;
+  const close = (): void => {
+    parts.push({ key: `${parts.length}:${digest(JSON.stringify(turns))}`, turns, through });
+    turns = [];
+    used = 0;
+  };
+  for (const [i, exchange] of exchanges.entries()) {
+    for (const { who, text } of exchange) {
+      for (const piece of pieces(text)) {
+        const size = JSON.stringify({ who, text: piece }).length + 1;
+        if (turns.length && used + size > PART_ROOM) close();
+        turns.push({ who, text: piece });
+        used += size;
+      }
+    }
+    through = i + 1;
+  }
+  close();
+  return parts;
+}
+
+/** A text cut where it would not go into one part, however it is escaped. */
+function pieces(text: string): string[] {
+  if (JSON.stringify(text).length <= PART_ROOM - 100) return [text];
+  const half = Math.ceil(text.length / 2);
+  return [...pieces(text.slice(0, half)), ...pieces(text.slice(half))];
+}
+
+/** How many of the older exchanges the parts handed over hold, from the first on with none missed. */
+export function readThrough(parts: ThreadPart[], handed: ReadonlySet<string> | undefined): number {
+  const missed = parts.findIndex((p) => !handed?.has(p.key));
+  if (missed < 0) return parts.at(-1)?.through ?? 0;
+  return parts[missed - 1]?.through ?? 0;
 }
 
 type Pair = ReturnType<FactsStore["pairs"]>[number];
 type TidyStores = Pick<UpkeepStores, "ownerId" | "facts" | "workspace"> & { pages?: PageLog; staleDays?: number };
 
-const pairKey = (p: Pair): string => `pair:${p.a.id}:${p.b.id}`;
-const staleKey = (f: Fact): string => `stale:${f.id}`;
-const pageKey = (s: TidyStores) => (name: string): string => `page:${name}:${digest(readPage(s.workspace, name) ?? "")}`;
+const MONTHS = "jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec";
+const DATES = new RegExp(`\\b(\\d{4})-(\\d{2})-(\\d{2})\\b|\\b(${MONTHS})[a-z]*\\.? (\\d{1,2})(?:st|nd|rd|th)?\\b(?:,? (\\d{4})\\b)?|\\b(\\d{1,2})(?:st|nd|rd|th)? (${MONTHS})[a-z]*\\b(?:,? (\\d{4})\\b)?`, "gi");
 
-/** The pages there are claims for, by key: one whose claims changed, or that is gone, has a new key. */
-function pagesByClaims(s: TidyStores): Map<string, string> {
-  const there = new Set(listPages(s.workspace).map((p) => p.name));
-  const claims = new Map<string, number[]>();
-  for (const f of s.facts.all(s.ownerId)) {
-    const page = f.scope === GLOBAL_SCOPE ? "profile" : f.scope.startsWith("project:") ? f.scope.slice("project:".length) : undefined;
-    if (page) claims.set(page, [...(claims.get(page) ?? []), f.id]);
+/** How many of the days a claim names are over. One named with no year is the first after the claim was made. */
+export function daysOver(value: string, since: number, now: number): number {
+  let over = 0;
+  for (const m of value.matchAll(DATES)) {
+    const month = m[1] ? Number(m[2]) - 1 : MONTHS.split("|").indexOf((m[4] ?? m[8]!).toLowerCase());
+    const day = Number(m[3] ?? m[5] ?? m[7]);
+    const year = m[1] ?? m[6] ?? m[9];
+    const made = new Date(since).getUTCFullYear();
+    let end = Date.UTC(year ? Number(year) : made, month, day + 1);
+    if (!year && end <= since) end = Date.UTC(made + 1, month, day + 1);
+    if (end <= now) over += 1;
   }
-  return new Map([...claims].map(([page, ids]) => [`claims:${page}:${there.has(page) ? "" : "none:"}${digest(ids.sort((a, b) => a - b).join(","))}`, page]));
+  return over;
 }
 
-const toTidy = (s: TidyStores): { pairs: Pair[]; stale: Fact[]; edited: string[]; claims: Map<string, string> } => ({
-  pairs: s.facts.pairs(s.ownerId),
-  stale: s.facts.stale(s.ownerId, (s.staleDays ?? STALE_DAYS) * DAY_MS),
-  edited: s.pages?.edited(s.workspace) ?? [],
-  claims: pagesByClaims(s),
-});
+/** What a decision on a claim hangs on: which it is, its name, its words, and whether a day in them is over. */
+const claimKey = (f: Fact, now: number): string => `${f.id}.${digest(`${f.scope}\0${f.key}\0${f.value}\0${daysOver(f.value, f.createdAt, now)}`)}`;
 
-/** What memory.review lists; with `seen`, only what is new since, and which pages' claims changed. */
-export function tidyList(s: TidyStores, seen?: Seen): { pairs: Pair[]; stale: Fact[]; edited: string[]; changed?: string[] } {
-  const all = toTidy(s);
-  const known = seen ?? NONE;
+/** The page a claim is written on, if any. */
+const pageOf = (f: Fact): string | undefined => (f.scope === GLOBAL_SCOPE ? "profile" : f.scope.startsWith("project:") ? f.scope.slice("project:".length) : undefined);
+
+/** A page's claims as they stand, in a word: what a page written now is written from. */
+export function pageClaims(facts: FactsStore, ownerId: string, page: string): string {
+  return digest(facts.all(ownerId).filter((f) => pageOf(f) === page).map((f) => `${f.id}\0${f.key}\0${f.value}`).sort().join("\n"));
+}
+
+/** All there is to tidy, each with its key. */
+function toTidy(s: TidyStores): { pairs: Map<string, Pair>; stale: Map<string, Fact>; edited: Map<string, string>; owed: Map<string, string> } {
+  const now = Date.now();
+  const all = s.facts.all(s.ownerId);
+  const key = new Map(all.map((f) => [f.id, claimKey(f, now)]));
+  const there = new Set(listPages(s.workspace).map((p) => p.name));
+  const owed = new Map<string, string>();
+  for (const page of new Set(all.map(pageOf))) {
+    if (!page) continue;
+    const claims = pageClaims(s.facts, s.ownerId, page);
+    if (!there.has(page) || s.pages?.claimsOf(page) !== claims) owed.set(`claims:${page}:${there.has(page) ? "" : "none:"}${claims}`, page);
+  }
   return {
-    pairs: fresh(all.pairs, pairKey, known, PAIRS_SHOWN),
-    stale: fresh(all.stale, staleKey, known, STALE_SHOWN),
-    edited: fresh(all.edited, pageKey(s), known, Infinity),
-    ...(seen ? { changed: [...all.claims].filter(([key]) => !seen.has(key)).map(([, page]) => page) } : {}),
+    pairs: new Map(s.facts.pairs(s.ownerId).map((p) => [`pair:${key.get(p.a.id)}:${key.get(p.b.id)}`, p])),
+    stale: new Map(s.facts.stale(s.ownerId, (s.staleDays ?? STALE_DAYS) * DAY_MS).map((f) => [`stale:${key.get(f.id)}`, f])),
+    edited: new Map((s.pages?.edited(s.workspace) ?? []).map((name) => [`page:${name}:${digest(readPage(s.workspace, name) ?? "")}`, name])),
+    owed,
   };
+}
+
+/**
+ * What memory.review lists. In a job's run: every page the owner edited and
+ * not yet read back, whatever was shown before, and of the rest what is due,
+ * as much as fits, with how much is left. `room`: what the answer's other
+ * parts leave.
+ */
+export function tidyList(s: TidyStores, run: Look | undefined, shown: { pair: (p: Pair) => unknown; claim: (f: Fact) => unknown }, room: number): { pairs: Pair[]; stale: Fact[]; edited: string[]; toWrite?: string[]; more?: number } {
+  const all = toTidy(s);
+  const look = sizedLook(run);
+  if (!look) return { pairs: [...all.pairs.values()].slice(0, PAIRS_SHOWN), stale: [...all.stale.values()].slice(0, STALE_SHOWN), edited: [...all.edited.values()] };
+  const dueOf = <T>(items: Map<string, T>): [string, T][] => [...items].filter(([key]) => look.due(key));
+  const owed = dueOf(all.owed);
+  const left = room - JSON.stringify([[...all.edited.values()], owed.map(([, page]) => page)]).length;
+  const stale = fit(dueOf(all.stale), left / 2, ([, f]) => shown.claim(f));
+  const pairs = fit(dueOf(all.pairs), left - JSON.stringify(stale.items.map(([, f]) => shown.claim(f))).length, ([, p]) => shown.pair(p));
+  look.hand([...all.edited.keys(), ...[...owed, ...stale.items, ...pairs.items].map(([key]) => key)]);
+  return {
+    pairs: pairs.items.map(([, p]) => p),
+    stale: stale.items.map(([, f]) => f),
+    edited: [...all.edited.values()],
+    toWrite: owed.map(([, page]) => page),
+    more: stale.more + pairs.more,
+  };
+}
+
+/** What there is to read of the log: where it was read to, and the last thing said since. */
+export function unreadKey(events: EventLog, ownerId: string, from: number): string | undefined {
+  const last = events.lastSince(ownerId, from);
+  return last === undefined ? undefined : `unread:${from}:${last}`;
 }
 
 export interface UpkeepStores {
@@ -138,11 +252,7 @@ export interface UpkeepStores {
   workspace: Workspace;
 }
 
-/**
- * What there is to do, one key an item. A key is the item as it stands, so
- * one that changed is a new item, and one left as it was is the same.
- */
-type Work = (s: UpkeepStores, seen: Seen) => string[];
+type Work = (s: UpkeepStores) => string[];
 
 /** Each job: the brief KOS wrote it, the digests of its earlier ones, the tools that brief works with, and what there is for it to do. */
 const JOBS: Record<string, { brief: string; earlier: string[]; tools: string[]; work: Work }> = {
@@ -150,27 +260,22 @@ const JOBS: Record<string, { brief: string; earlier: string[]; tools: string[]; 
     brief: OBSERVE_JOB_PROMPT,
     earlier: [],
     tools: ["memory.threads", "memory.thread", "memory.observe"],
-    work: (s, seen) => keysOf(longThreads(s.threads, s.ownerId, () => true).threads, threadKey, seen, THREADS_SHOWN),
+    work: (s) => longThreads(s.threads, s.ownerId, () => true).threads.map(threadKey),
   },
   [MEMORY_JOB]: {
     brief: MEMORY_JOB_PROMPT,
     earlier: ["878fb8a1e619", "8021bf9861ab", "0c77567ef604", "89604397e79e"],
     tools: ["memory.unread", "memory.remember", "memory.mark_read"],
-    // From where it reads to the last thing said: a run that got only part way leaves the rest to do.
-    work: (s) => {
-      const from = s.watermark.get();
-      const last = s.events.since(s.ownerId, from).at(-1);
-      return last ? [`unread:${from}:${last.id}`] : [];
-    },
+    work: (s) => [unreadKey(s.events, s.ownerId, s.watermark.get()) ?? []].flat(),
   },
   [DREAM_JOB]: {
     brief: DREAM_JOB_PROMPT,
     earlier: ["17854efbb658", "9d18b8ec9950", "91524bdcb6af", "a098a9c0720c", "4be1632dbbce"],
     // Recall, for the claims a page is written from: a review lists only the ones to decide on.
     tools: ["memory.review", "memory.import_page", "memory.merge", "memory.archive", "memory.flag", "memory.pages", "memory.page", "memory.recall"],
-    work: (s, seen) => {
+    work: (s) => {
       const all = toTidy(s);
-      return [...keysOf(all.pairs, pairKey, seen, PAIRS_SHOWN), ...keysOf(all.stale, staleKey, seen, STALE_SHOWN), ...all.edited.map(pageKey(s)), ...all.claims.keys()];
+      return [all.pairs, all.stale, all.edited, all.owed].flatMap((m) => [...m.keys()]);
     },
   },
 };
@@ -182,9 +287,9 @@ function asShipped(job: Pick<CronJob, "name" | "type" | "prompt">): boolean {
   return known !== undefined && job.type === "self_prompt" && brief !== undefined && (brief === known.brief || known.earlier.includes(digest(brief)));
 }
 
-/** What a job would find to do now; undefined for a job KOS cannot answer for, which always runs. */
-export function upkeepWork(stores: UpkeepStores, job: Pick<CronJob, "name" | "type" | "prompt">, seen: Seen): string[] | undefined {
-  return asShipped(job) ? JOBS[job.name]!.work(stores, seen) : undefined;
+/** What there is for a job to do now, by key; undefined for a job KOS cannot answer for, which always runs. */
+export function upkeepWork(stores: UpkeepStores, job: Pick<CronJob, "name" | "type" | "prompt">): string[] | undefined {
+  return asShipped(job) ? JOBS[job.name]!.work(stores) : undefined;
 }
 
 /** The tools a job's run has, and no others; undefined for a job whose run is a turn like any other. */

@@ -40,12 +40,12 @@ export interface SchedulerOptions {
    */
   ready?: (job: CronJob) => Promise<string | null>;
   /**
-   * Whether a scheduled run would find nothing to do, so it is not started
+   * Whether a scheduled run would be handed nothing, so it is not started
    * and takes none of the hour's runs. Asked first, since that needs no
    * model, and never before Run now.
    */
   idle?: (job: CronJob) => boolean;
-  /** Told of a scheduled run not started because it had nothing to do. */
+  /** Told of a scheduled run not started for that. */
   onIdle?: (job: CronJob) => void;
   /** Why a run that fired was left for later (it never reached the model), or null when it ran. */
   deferredBy?: (result: unknown) => string | null;

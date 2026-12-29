@@ -1,6 +1,7 @@
 import { isReadOnlyQuery } from "@kos/shared";
 
 import type { Db } from "../store/db.js";
+import type { Handed } from "./look.js";
 import { TRUST_ROWS_OWNER_ONLY, type PostTemplate } from "./posttemplate.js";
 import type {
   CreateCronInput,
@@ -111,8 +112,8 @@ export class CronStore {
     if (!columns.has("post_template")) {
       this.db.exec(`ALTER TABLE crons ADD COLUMN post_template TEXT`);
     }
-    if (!columns.has("seen")) {
-      this.db.exec(`ALTER TABLE crons ADD COLUMN seen TEXT`);
+    if (!columns.has("handed")) {
+      this.db.exec(`ALTER TABLE crons ADD COLUMN handed TEXT`);
     }
   }
 
@@ -223,14 +224,14 @@ export class CronStore {
       .run(enabled ? 1 : 0, this.now(), id);
   }
 
-  /** What was there to do when the job last ran well, as its check gave it: see CronServiceDeps.work. */
-  seen(id: number): string[] {
-    const row = this.db.prepare(`SELECT seen FROM crons WHERE id = ?`).get(id) as { seen: string | null } | undefined;
-    return row?.seen ? (JSON.parse(row.seen) as string[]) : [];
+  /** What the job's runs were handed of what is still to do (cron/look.ts). */
+  handed(id: number): Handed {
+    const row = this.db.prepare(`SELECT handed FROM crons WHERE id = ?`).get(id) as { handed: string | null } | undefined;
+    return row?.handed ? (JSON.parse(row.handed) as Handed) : {};
   }
 
-  setSeen(id: number, items: string[]): void {
-    this.db.prepare(`UPDATE crons SET seen = ? WHERE id = ?`).run(JSON.stringify(items), id);
+  setHanded(id: number, handed: Handed): void {
+    this.db.prepare(`UPDATE crons SET handed = ? WHERE id = ?`).run(JSON.stringify(handed), id);
   }
 
   /** Told after a job is deleted, by any path, so what stood for it (its thread) can be let go. */

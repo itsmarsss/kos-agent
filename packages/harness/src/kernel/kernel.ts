@@ -112,6 +112,7 @@ import { CronService, type CronFireResult } from "./cronservice.js";
 import { MemoryExtractor, STUCK_TRIES, type ExtractionReport } from "../memory/extractor.js";
 import { estimateBackfill, planBackfill, runBackfill, type BackfillEstimate, type BackfillReport, type BackfillWindow, type ChatPlan, type PlanOptions } from "../memory/backfill.js";
 import { MEMORY_JOB } from "../memory/job.js";
+import type { Look } from "../cron/look.js";
 import { UPKEEP_SYSTEM, upkeepTools } from "../memory/upkeep.js";
 import type { ReviewQueue } from "../memory/review.js";
 import type { CallerStore } from "../memory/callers.js";
@@ -293,6 +294,8 @@ export interface HandleResult {
   sessionId?: string;
   /** The turn is waiting on an approval: the reply says so, and the rest of it runs behind. */
   suspended?: boolean;
+  /** Stopped, or out of steps, before the turn ended by itself, whatever its reply. */
+  cut?: true;
   /** How a suspended turn ended, once it did. */
   ended?: Promise<TurnEnd>;
   /** Taken into the turn already running in this chat, whose answer answers it too. */
@@ -308,7 +311,10 @@ export interface HandleResult {
 }
 
 /** How a turn that answered "waiting on you" ended: with its reply, or stopped short of it, and why. */
-export type TurnEnd = { reply: string } | { stopped: string };
+export type TurnEnd = { reply: string; cut?: true } | { stopped: string };
+
+/** Whether the loop ended short of the model's own end. */
+const cutShort = (r: Pick<AgentResult, "stopped" | "exhausted">): boolean => r.stopped === true || r.exhausted;
 
 /** Where words are the owner's own typing: the dashboard and each device's own chat. A chat's live setting speaks for these alone. */
 const TYPED_SURFACES: ReadonlySet<string> = new Set(["dashboard", "chrome", "mac", "phone"]);
@@ -1024,7 +1030,7 @@ export class Kernel {
     secretUses: SecretUses;
     pageLog: PageLog;
     /** What a job of KOS's upkeep would find to do (memory/upkeep.ts). */
-    upkeepWork: (job: CronJob, seen: ReadonlySet<string>) => string[] | undefined;
+    upkeepWork: (job: CronJob) => string[] | undefined;
     permissions: PermissionStore;
     settings: SettingsStore;
     memoryWriter: MemoryWriter;
@@ -1303,7 +1309,7 @@ export class Kernel {
         if (Number.isInteger(jobId)) this.bus.emit({ kind: "cron:fired", jobId, name: label, ok, error });
       },
       backup: args.backup,
-      run: (job, seen) => this.runScheduledJob(job, seen),
+      run: (job, look) => this.runScheduledJob(job, look),
       place: (job) => this.jobPlace(job),
       ready: (job) => this.reach.ready(job.task),
       work: args.upkeepWork,
@@ -2169,6 +2175,16 @@ export class Kernel {
           opts.live === true || liveBySetting
             ? () => this.liveTurn({ sessionId, text, tools, signal: stop.signal, mark, taint, barred: liveBarred })
             : undefined;
+        /** Set as the turn settles: it was stopped or ran out of steps, so its reply is not the end it would have come to. */
+        let cut = false;
+        /** How the turn ended, for whoever called it. */
+        const endOf = (outcome: { reply: string; ended?: Promise<TurnEnd> }): HandleResult => ({
+          reply: outcome.reply,
+          halted: false,
+          sessionId,
+          turnId,
+          ...(outcome.ended ? { suspended: true, ended: outcome.ended.then((end) => ("reply" in end && cut ? { ...end, cut: true as const } : end)) } : cut ? { cut: true } : {}),
+        });
         /** Set when the live session gave way: why, and what the stepwise turn after it is told. */
         let liveWhy: string | undefined;
         let liveNote: string | undefined;
@@ -2399,9 +2415,12 @@ export class Kernel {
           // as the owner takes to decide.
           // A failed SDK turn that took steps closes its chat with a line of its own (above).
           // A live session that ran to its own end is settled as the other engine's turn is: its calls are KOS's own messages.
-          const outcome = await this.raceWithApproval(sdkRun, waiting, (r, resumed) => ("messages" in r ? this.settleTurn(r, { ...settleCtx, ...(resumed || opts.replayed ? { resumed: true } : {}) }) : settleSdk(r, resumed)), { sessionId, runId, signal: stop.signal, closesOwnFailure: useSession });
+          const outcome = await this.raceWithApproval(sdkRun, waiting, (r, resumed) => {
+            cut = stop.signal.aborted || ("messages" in r ? cutShort(r) : r.stopped);
+            return "messages" in r ? this.settleTurn(r, { ...settleCtx, ...(resumed || opts.replayed ? { resumed: true } : {}) }) : settleSdk(r, resumed);
+          }, { sessionId, runId, signal: stop.signal, closesOwnFailure: useSession });
           later = outcome.ended;
-          return { reply: outcome.reply, halted: false, sessionId, turnId, ...(outcome.ended ? { suspended: true, ended: outcome.ended } : {}) };
+          return endOf(outcome);
         }
 
         const stepwise = (): Promise<AgentResult> => runAgent(this.inference, tools, input, {
@@ -2439,11 +2458,14 @@ export class Kernel {
         const outcome = await this.raceWithApproval(
           running,
           waiting,
-          (r, resumed) => this.settleTurn(r, { ...settleCtx, ...(resumed || opts.replayed ? { resumed: true } : {}) }),
+          (r, resumed) => {
+            cut = stop.signal.aborted || cutShort(r);
+            return this.settleTurn(r, { ...settleCtx, ...(resumed || opts.replayed ? { resumed: true } : {}) });
+          },
           { sessionId, runId, signal: stop.signal, closesOwnFailure: false },
         );
         later = outcome.ended;
-        return { reply: outcome.reply, halted: false, sessionId, turnId, ...(outcome.ended ? { suspended: true, ended: outcome.ended } : {}) };
+        return endOf(outcome);
       } catch (err) {
         const why = err instanceof Error ? err.message : String(err);
         this.runs.finish(runId, "error", why);
@@ -2907,11 +2929,11 @@ export class Kernel {
       const role = job.agent ? this.roles.get(job.agent) : undefined;
       const reported = role?.report === "always" && reply.trim() !== "";
       if (reported) this.caretaker.tell(reply, { from: this.senderFor(id) });
-      const ran: JobTurn = { reply, ...this.jobTurnCalls(id, mark, since, res.turnId), ...("stopped" in end ? { stopped: end.stopped } : {}) };
+      const ran: JobTurn = { reply, ...this.jobTurnCalls(id, mark, since, res.turnId), ...("stopped" in end ? { stopped: end.stopped } : end.cut ? { cut: true } : {}) };
       this.tellRun(job, id, ran, reported);
       return ran;
     };
-    if (!res.ended) return turn({ reply: res.reply });
+    if (!res.ended) return turn({ reply: res.reply, ...(res.cut ? { cut: true } : {}) });
     // Waiting on the owner: what it did so far now, and the rest when the turn ends.
     return { reply: res.reply, ...this.jobTurnCalls(id, mark, since, res.turnId), delivered: 0, quiet: 0, later: res.ended.then(turn) };
   }
@@ -7033,13 +7055,13 @@ export class Kernel {
     this.cron.start();
   }
 
-  /** What each scheduled run going on now is not shown again, by job. */
-  private readonly jobSeen = new Map<number, ReadonlySet<string>>();
+  /** What each job's last run is handed, by job: kept past the run, whose turn may go on once the owner answers. */
+  private readonly looks = new Map<number, Look>();
 
   /** That, for the run the current call is part of. */
-  seenByJob(): ReadonlySet<string> | undefined {
+  lookOfRun(): Look | undefined {
     const id = scheduled.getStore();
-    return id === undefined ? undefined : this.jobSeen.get(id);
+    return id === undefined ? undefined : this.looks.get(id);
   }
 
   /**
@@ -7052,7 +7074,7 @@ export class Kernel {
    * whatever happened: a run where every action failed is the one most
    * worth being able to read afterwards.
    */
-  private async runScheduledJob(job: CronJob, seen?: ReadonlySet<string>): Promise<CronExecResult> {
+  private async runScheduledJob(job: CronJob, look: Look): Promise<CronExecResult> {
     // A role's schedule with no role behind it: the owner deleted the file by
     // hand. Switched off and said so, rather than run as nobody in a thread
     // of its own.
@@ -7067,7 +7089,7 @@ export class Kernel {
     // turn's is: a claim the job makes is attributed to it and lands in the
     // job's project.
     const previousConversation = this.currentConversationId;
-    if (seen) this.jobSeen.set(job.id, seen);
+    this.looks.set(job.id, look);
     if (jobSession) {
       this.currentConversationId = jobSession;
       this.working.add(jobSession);
@@ -7106,7 +7128,6 @@ export class Kernel {
       }
       return result;
     } finally {
-      this.jobSeen.delete(job.id);
       this.currentConversationId = previousConversation;
       if (jobSession) this.endTurn(jobSession);
     }
