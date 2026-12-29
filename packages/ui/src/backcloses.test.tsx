@@ -98,6 +98,38 @@ describe("an overlay Back closes", () => {
     expect(position()).toBe(start);
   });
 
+  it("stays, opened as another shut by its own close is still stepping off its entry", async () => {
+    let first: (open: boolean) => void = () => {};
+    let second: (open: boolean) => void = () => {};
+    function Two(): ReactElement {
+      const [a, setA] = useState(false);
+      const [b, setB] = useState(false);
+      first = setA;
+      second = setB;
+      useBackCloses(a, () => setA(false));
+      useBackCloses(b, () => setB(false));
+      return <p>{b ? "open" : "shut"}</p>;
+    }
+    const view = render(<Two />);
+    const start = position();
+    act(() => first(true));
+    await settle();
+    const step = history.back.bind(history);
+    const slow = vi.spyOn(history, "back").mockImplementation(() => void setTimeout(step, 30));
+    act(() => first(false));
+    await act(() => new Promise<void>((r) => setTimeout(r, 10)));
+    act(() => second(true));
+    await settle();
+    await settle();
+    slow.mockRestore();
+    expect(view.getByText("open")).toBeTruthy();
+    expect(position()).toBe(start + 1);
+    history.back();
+    await settle();
+    expect(view.getByText("shut")).toBeTruthy();
+    expect(position()).toBe(start);
+  });
+
   it("makes one entry under React's dev mode, which mounts twice", async () => {
     render(
       <StrictMode>
