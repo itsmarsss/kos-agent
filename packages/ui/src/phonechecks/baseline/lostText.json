@@ -22,12 +22,16 @@
     "\"Thinks with\" (display-none)",
     "\"claude-opus-4-8\" (display-none)"
   ],
+  "/artifacts": [
+    "\"New artifact\" (clipped)"
+  ],
   "/artifacts?view=trash": [
     "\"Artifacts\" (display-none)"
   ],
   "/blobs": [
     "\"0\" (display-none)",
     "\"Needs you\" (display-none)",
+    "\"New blob\" (clipped)",
     "\"Working\" (display-none)",
     "shell: \"Runs\" (off-screen)",
     "shell: \"Usage\" (off-screen)"
@@ -43,7 +47,6 @@
     "\"Artifacts\" (display-none)",
     "\"Blobs\" (off-screen)",
     "\"Chats\" (display-none)",
-    "\"Delete\" (display-none)",
     "\"Edit\" (display-none)",
     "\"Every day at 6:00 PM\" (display-none)",
     "\"Everything KOS can do\" (display-none)",
@@ -59,11 +62,9 @@
     "\"Open in Files\" (display-none)",
     "\"Pause\" (display-none)",
     "\"Reach\" (display-none)",
-    "\"Reports each run\" (display-none)",
     "\"Runs\" (display-none)",
     "\"Schedule\" (display-none)",
     "\"Shared memory\" (display-none)",
-    "\"Thinking model\" (display-none)",
     "\"Tomorrow 11:00 PM\" (display-none)",
     "\"Writes a short recap of the day\" (display-none)",
     "\"claude-opus-4-8 · Ask\" (visibility-hidden)",
@@ -72,6 +73,7 @@
     "shell: \"Usage\" (off-screen)"
   ],
   "/builds": [
+    "\"New build\" (clipped)",
     "shell: \"Usage\" (off-screen)"
   ],
   "/calendar": [
@@ -125,13 +127,9 @@
     "\"no modules\" (display-none)",
     "\"quiet\" (display-none)"
   ],
-  "/inbox/decided": [
-    "\"#6\" (clipped)",
-    "\"#7\" (clipped)",
-    "\"#9\" (clipped)"
-  ],
   "/memory": [
     "\"0\" (display-none)",
+    "\"New claim\" (clipped)",
     "\"Pinned\" (display-none)",
     "\"Preferences\" (display-none)",
     "\"To decide\" (display-none)"
@@ -161,10 +159,14 @@
     "\"in 13h\" (display-none)",
     "\"in 3d\" (display-none)"
   ],
+  "/projects": [
+    "\"New project\" (clipped)"
+  ],
   "/schedule": [
     "\"0\" (display-none)",
     "\"Any project\" (display-none)",
     "\"Failing\" (display-none)",
+    "\"New schedule\" (clipped)",
     "\"On the calendar\" (display-none)",
     "shell: \"Usage\" (off-screen)"
   ],
@@ -172,10 +174,12 @@
     "\"0\" (display-none)",
     "\"Any project\" (display-none)",
     "\"Failing\" (display-none)",
+    "\"New schedule\" (clipped)",
     "\"On the calendar\" (display-none)",
     "shell: \"Usage\" (off-screen)"
   ],
   "/secrets": [
+    "\"New secret\" (clipped)",
     "shell: \"Runs\" (off-screen)",
     "shell: \"Usage\" (off-screen)"
   ],

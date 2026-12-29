@@ -1,7 +1,7 @@
 {
   "/artifacts": {
     "rows": 6,
-    "words": 29
+    "words": 28
   },
   "/artifacts?view=trash": {
     "rows": 2,
@@ -9,19 +9,19 @@
   },
   "/blobs": {
     "rows": 7,
-    "words": 18
+    "words": 17
   },
   "/blobs/new": {
     "rows": 31,
-    "words": 59
+    "words": 58
   },
   "/blobs/recap": {
-    "rows": 1,
-    "words": 2
+    "rows": 6,
+    "words": 9
   },
   "/builds": {
     "rows": 5,
-    "words": 17
+    "words": 16
   },
   "/calendar": {
     "rows": 39,
@@ -61,11 +61,11 @@
   },
   "/inbox/decided": {
     "rows": 7,
-    "words": 35
+    "words": 38
   },
   "/memory": {
     "rows": 5,
-    "words": 25
+    "words": 24
   },
   "/project/bakery": {
     "rows": 15,
@@ -77,15 +77,15 @@
   },
   "/projects": {
     "rows": 3,
-    "words": 13
+    "words": 12
   },
   "/schedule": {
     "rows": 13,
-    "words": 42
+    "words": 41
   },
   "/schedule/kos.backup": {
     "rows": 18,
-    "words": 52
+    "words": 51
   },
   "/secrets": {
     "rows": 7,
@@ -108,8 +108,8 @@
     "words": 38
   },
   "/settings/extensions": {
-    "rows": 7,
-    "words": 16
+    "rows": 8,
+    "words": 21
   },
   "/settings/general": {
     "rows": 10,

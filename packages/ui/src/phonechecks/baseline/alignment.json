@@ -17,6 +17,8 @@
     "right x=384"
   ],
   "/blobs/recap": [
+    "left x=233",
+    "left x=71",
     "left x=90",
     "right x=386"
   ],
@@ -128,6 +130,7 @@
   ],
   "/settings/extensions": [
     "left x=25",
+    "left x=253",
     "left x=64",
     "right x=309"
   ],

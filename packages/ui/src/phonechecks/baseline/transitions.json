@@ -21,7 +21,6 @@
     "tab: content arrives with no transition"
   ],
   "/schedule": [
-    "route: content arrives with no transition",
     "tab: content arrives with no transition"
   ],
   "/settings/connections": [
