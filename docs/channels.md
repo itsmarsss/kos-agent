@@ -55,7 +55,7 @@ numbered with the keys it presses as inline code, or each part of what a yes
 does (code, a message, a request, arguments) under its name and, where it is
 cut, its size and how many characters were left out; KOS's own words, small, as "KOS says" and
 "KOS said before asking"; and a small line with
-why it asks, the tool, the number and when it lapses, a relative time
+why it asks, the tool, the number and when it expires, a relative time
 Discord itself keeps counting down. Anything the card cuts goes with it
 whole, as `call.json` (and `steps.txt` for steps that do not fit), the keys
 the card hides hidden there too. An ask past 100,000 characters takes no yes

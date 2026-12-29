@@ -26,7 +26,7 @@ export async function runSessions(host: SessionsHost, rest: string[], say: (line
     const listed = await host.get<Listed>(ROUTE);
     if (!listed.on) return say("no dashboard token is set, so KOS remembers no browsers");
     if (listed.sessions.length === 0) return say("no remembered browsers");
-    for (const s of listed.sessions) say(terminalLine(`${s.id}  ${s.label}, signed in ${timeWords(s.createdAt, now)}, last used ${timeWords(s.lastUsedAt, now)}, lapses ${timeWords(s.expiresAt, now)}`));
+    for (const s of listed.sessions) say(terminalLine(`${s.id}  ${s.label}, signed in ${timeWords(s.createdAt, now)}, last used ${timeWords(s.lastUsedAt, now)}, expires ${timeWords(s.expiresAt, now)}`));
     return;
   }
   if (sub === "revoke" && id) {

@@ -138,7 +138,7 @@ chip you can open, and an approval the chat asks for is decided on its card.
   decide an approval, which the card says; "Paused, you have control", with Hand
   back and Stop, while you hold the chat's session. KOS says each as it
   changes. An approval reads as the dashboard's (Approve, Always, Deny),
-  with why KOS asks and how long until it lapses.
+  with why KOS asks and how long until it expires.
 - **The header.** KOS, or "Can't reach KOS" in its place, over the chat's
   name. An amber hand counts what waits on you and goes to it; an amber
   globe says the chat read outside text and opens Trust this chat again.

@@ -95,7 +95,7 @@ public struct ChatScreen: View {
     switch which {
     case .ask:
       ApprovalSheet(chat: chat) { sheet = nil }
-        .presentationDetents([.medium, .large])
+        .modifier(AskSheet())
     case .address:
       AddressSheet(phone: phone) { sheet = nil }
     case .chats:
