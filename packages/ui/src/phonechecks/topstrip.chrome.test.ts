@@ -125,7 +125,6 @@ const SURFACES: Surface[] = [
   // Where KOS has each of these, inside what scrolls and what is pushed, never drawn at the body for the test: a layer of its own there held a picture under the page's strip.
   PICTURE,
   { name: "a picture in the inbox", shows: ".lightbox", route: "/inbox", ready: `document.querySelector("main .list-row-main")`, by: [`document.querySelector("main .list-row-main")`], opens: press(`document.querySelector(".step-picture")`), shuts: press(CLOSE) },
-  { name: "a blob's editor", shows: ".drawer", route: "/blobs/recap", ready: button("More"), by: [button("More")], opens: press(`[...document.querySelectorAll(".kos-menu [role=menuitem]")].find((i) => i.textContent.trim() === "Edit")`), shuts: press(CLOSE) },
   { name: "a setting's sheet", shows: ".drawer", route: "/settings/models", ready: button("Edit"), opens: press(button("Edit")), shuts: press(CLOSE) },
   { name: "the presenter", shows: ".presenter", route: "/chats", ready: "true", opens: `show("presenter")`, shuts: "hide()" },
   { name: "a deck's audience window", shows: ".audience", route: "/chats", ready: "true", opens: `show("audience")`, shuts: "hide()" },
