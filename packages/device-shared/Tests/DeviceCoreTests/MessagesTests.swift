@@ -106,6 +106,8 @@ struct MessagesTests {
     #expect(body["story"] as? Int == 1)
     // Its yes by a key says so.
     #expect(body["keyed"] as? Int == 1)
+    // Both apps' cards draw an ask's blocks (AskSummary).
+    #expect(body["blocks"] as? Int == 1)
     // A device that indexes no screen says nothing of it, and KOS asks it for pictures alone.
     #expect(body["index"] == nil)
     var indexing = state

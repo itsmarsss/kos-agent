@@ -251,8 +251,10 @@ public enum Outbound {
     /// A yes a key gave goes as `keyed` on `chat.decide`, and only where KOS says a key may: an app that says nothing
     /// here is refused a yes to any other ask.
     let keyed = 1
+    /// Its card draws an ask's blocks: KOS gives any other the old title, which holds more.
+    let blocks = 1
     enum CodingKeys: String, CodingKey {
-      case t, device, nonce, signature, app, build, here, consent, permissions, displays, index, grants, story, keyed
+      case t, device, nonce, signature, app, build, here, consent, permissions, displays, index, grants, story, keyed, blocks
       case protocolVersion = "protocol"
     }
   }
