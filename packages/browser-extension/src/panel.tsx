@@ -98,8 +98,8 @@ function useChat(windowId: number | undefined, online: boolean): {
   error: string;
   /** It has shown a chat. */
   shownOnce: boolean;
-  /** This KOS never showed the chat: it has no side panel to talk to. */
-  silent: boolean;
+  /** KOS is on and has not shown the chat in its time: one from before the side panel, or one still starting. */
+  unshown: boolean;
   /** The chats KOS said it has here; none until it has answered. */
   chats: ChatItem[] | undefined;
   models: Models | undefined;
@@ -150,7 +150,7 @@ function useChat(windowId: number | undefined, online: boolean): {
   const [kos, setKos] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [shownOnce, setShownOnce] = useState(false);
-  const [silent, setSilent] = useState(false);
+  const [unshown, setUnshown] = useState(false);
   const [chats, setChats] = useState<ChatItem[]>();
   const [models, setModels] = useState<Models>();
   const [reads, setReads] = useState<ReadAsk[]>([]);
@@ -216,12 +216,14 @@ function useChat(windowId: number | undefined, online: boolean): {
     const next = went.current.next();
     if (next === undefined || !line.current) return;
     taking.current = setTimeout(() => {
-      for (const w of went.current.late(Date.now(), names.current?.ids === false)) notTaken(w, NOT_TAKEN);
+      for (const w of went.current.late(Date.now(), names.current?.ids === false || silent.current)) notTaken(w, NOT_TAKEN);
       askAbout(went.current.toAsk());
       waitOn();
     }, Math.max(0, next - Date.now()));
   };
   const line = useRef(online);
+  /** The chat is late, and what went before it was asked about: words KOS says nothing of come back in their own time, ids or not. */
+  const silent = useRef(false);
   /** When the line KOS was last heard on came up. */
   const lineSince = useRef<number | undefined>(undefined);
   useEffect(() => {
@@ -321,6 +323,7 @@ function useChat(windowId: number | undefined, online: boolean): {
           if (id === chosen.current && id !== null) return;
           chosen.current = id;
           names.current = undefined;
+          silent.current = false;
           lineSince.current = undefined;
           setMaking(false);
           // What went to this one before waits for its word from now.
@@ -329,7 +332,7 @@ function useChat(windowId: number | undefined, online: boolean): {
           setKos(id);
           setChat(() => EMPTY);
           setShownOnce(false);
-          setSilent(false);
+          setUnshown(false);
           setModels(undefined);
           setChats(undefined);
           setHears(false);
@@ -357,7 +360,8 @@ function useChat(windowId: number | undefined, online: boolean): {
           return setEnded({ conversation: String(message["conversation"] ?? ""), words: String(message["words"] ?? "") });
         case "chat.show": {
           setShownOnce(true);
-          setSilent(false);
+          setUnshown(false);
+          silent.current = false;
           names.current = { taken: message["takesChat"] === true, ids: message["ids"] === true };
           const was = now.current.conversation;
           // The chat being made, shown, is the one the panel has been in since it was asked for.
@@ -528,17 +532,26 @@ function useChat(windowId: number | undefined, online: boolean): {
     };
   }, [windowId]);
 
-  // A KOS that is on and never shows the chat is one without a side panel to talk to.
+  // A KOS that is on and never shows the chat is one without a side panel to talk to, unless it says it has one: that one is still starting.
+  const has = worker?.kos.find((x) => x.id === kos)?.chats === true;
   useEffect(() => {
     if (!online || !kos || shownOnce) return;
     const timer = setTimeout(() => {
-      setSilent(true);
+      setUnshown(true);
+      if (has) {
+        askAbout(went.current.open());
+        silent.current = true;
+        return;
+      }
       // It answers for none either: what went is back in its time.
       idless();
       waitOn();
     }, SHOW_MS);
-    return () => clearTimeout(timer);
-  }, [online, kos, shownOnce]);
+    return () => {
+      clearTimeout(timer);
+      silent.current = false;
+    };
+  }, [online, kos, shownOnce, has]);
   // What answers, asked for as soon as there is a KOS to ask, and again with each chat shown until it is known.
   useEffect(() => {
     if (online && kos && shownOnce && !models) port.current?.postMessage({ type: "models" });
@@ -675,7 +688,7 @@ function useChat(windowId: number | undefined, online: boolean): {
     },
     [say],
   );
-  return { chat, kos, error, shownOnce, silent, chats, models, reads, selection, mentions, quotes, worker, ended, hears, talks, heldHeard, transcribe, warn: setError, say, send, sayAgain, unqueue, forChat, newChat, chatLeft, turns, turned, answer, answerRead, paired };
+  return { chat, kos, error, shownOnce, unshown, chats, models, reads, selection, mentions, quotes, worker, ended, hears, talks, heldHeard, transcribe, warn: setError, say, send, sayAgain, unqueue, forChat, newChat, chatLeft, turns, turned, answer, answerRead, paired };
 
   /** This KOS knows messages by no ids: those sent before it was known go by their words. */
   function idless(): void {
@@ -737,7 +750,8 @@ function useChat(windowId: number | undefined, online: boolean): {
 
   /** What became of messages with ids: asked now or not at all, as it is asked again. */
   function askAbout(mids: string[]): void {
-    if (!mids.length || !names.current?.ids) return;
+    // Before a chat was shown it is not known whether KOS knows ids: one that does not says nothing.
+    if (!mids.length || names.current?.ids === false) return;
     try {
       port.current?.postMessage({ type: "standing", mids });
     } catch {
@@ -859,7 +873,7 @@ function Panel(): ReactElement {
   const reading = useReading();
   const [kosId, setKosId] = useState<string | null>(null);
   const [online, setOnline] = useState(false);
-  const { chat, kos, error, shownOnce, silent, chats, models, reads, selection, mentions, quotes, worker, ended, hears, talks, heldHeard, transcribe, warn, say, send, sayAgain, unqueue, forChat, newChat, chatLeft, turns, turned, answer, answerRead, paired } = useChat(windowId, online);
+  const { chat, kos, error, shownOnce, unshown, chats, models, reads, selection, mentions, quotes, worker, ended, hears, talks, heldHeard, transcribe, warn, say, send, sayAgain, unqueue, forChat, newChat, chatLeft, turns, turned, answer, answerRead, paired } = useChat(windowId, online);
   const state = useWorkerState(worker);
   const k = state?.kos.find((x) => x.id === kosId);
   useEffect(() => setOnline(!!k && k.link === "online" && !k.held), [k]);
@@ -973,6 +987,7 @@ function Panel(): ReactElement {
     calendarButton.current?.focus({ preventScroll: true });
   };
   const titleRef = useRef<HTMLButtonElement>(null);
+  const silent = unshown && k?.chats !== true;
   const usable = online && !silent;
   // What listens, if anything. The yes to Chrome's sending the voice to Google is the setting, given here or there.
   const chromeSpeech = state?.settings.chromeSpeech === true;
@@ -1013,7 +1028,7 @@ function Panel(): ReactElement {
         }
       : undefined;
   const pausedLine = pausedHere && online && !silent;
-  const link: ChatLink = !state ? "connecting" : !state.kos.length ? "unpaired" : silent && online ? "silent" : chatLink(k);
+  const link: ChatLink = !state ? "connecting" : !state.kos.length ? "unpaired" : unshown && online ? (silent ? "silent" : "connecting") : chatLink(k);
   const several = state !== undefined && state.kos.length > 1;
   return (
     <div className="panel">

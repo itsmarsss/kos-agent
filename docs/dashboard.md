@@ -498,7 +498,7 @@ The blobs, KOS's standing helpers, a row each on the kit's list
 ([components.md](components.md), Lists): its face (a blob drawn from its
 name that glances about while it works, bounces when it needs you, droops
 on an error and sleeps when paused), its name, what it is for and when it
-runs, then its state (Working, Needs you, Failed, Paused) and when it
+runs, then its state (Working, Needs you, Failed, Off) and when it
 last ran (its schedule's last run, failed or not; a blob with no schedule,
 when it last spoke). One reading of its state (`blobstate.ts`) is said by
 the row, the pane's head, its Now line and its Last run, and the blob

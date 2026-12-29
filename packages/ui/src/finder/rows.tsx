@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactElement, type ReactNode } from "react";
+import { useEffect, useRef, type ReactElement, type ReactNode, type RefObject } from "react";
 
 import { Row, Tooltip, type RowFoldControl, type RowSize, type RowTone } from "@kos/kit";
 import { bytesWords, timeWords } from "@kos/shared";
@@ -30,6 +30,8 @@ export interface RowHandlers {
   current: string | null;
   /** The row being renamed in place. */
   editing: string | null;
+  /** What is typed as its new name so far, for a row drawn anew under it, as when the window crosses a phone's width. */
+  newName: RefObject<string | null>;
   /** The folder something is being dragged over. */
   over: string | null;
   /** What this page is dragging, drawn faded where it was. */
@@ -130,7 +132,7 @@ export function EntryRow({ entry, h, size, cells = [], meta, note, fold, wrap = 
       {...(entry.reserved ? {} : { onChoose: h.choose })}
       onHold={h.hold}
       draggable={!entry.reserved && !editing}
-      {...(editing ? { edit: <RenameField entry={entry} onDone={(name, byKey) => h.renamed(entry, name, byKey)} /> } : {})}
+      {...(editing ? { edit: <RenameField entry={entry} newName={h.newName} onDone={(name, byKey) => h.renamed(entry, name, byKey)} /> } : {})}
       {...(fold ? { fold } : {})}
       className={[stateClass(entry, h), className].filter(Boolean).join(" ")}
     />
@@ -162,26 +164,30 @@ export function EntryName({ entry, wrap = false }: { entry: DirEntry; wrap?: boo
  * takes the focus on a phone unasked, as the phone's own Files does: the
  * owner asked to rename.
  */
-export function RenameField({ entry, onDone }: { entry: DirEntry; onDone: (name: string | null, byKey: boolean) => void }): ReactElement {
+export function RenameField({ entry, newName, onDone }: { entry: DirEntry; newName: RefObject<string | null>; onDone: (name: string | null, byKey: boolean) => void }): ReactElement {
   const field = useRef<HTMLInputElement>(null);
   const settled = useRef(false);
   useEffect(() => {
     const el = field.current;
     if (!el) return;
     el.focus();
+    // Typed in already: the caret after it, for the rest.
+    if (newName.current !== null) return el.setSelectionRange(el.value.length, el.value.length);
     const dot = entry.kind === "file" ? el.value.lastIndexOf(".") : -1;
     el.setSelectionRange(0, dot > 0 ? dot : el.value.length);
-  }, [entry.kind]);
+  }, [entry.kind, newName]);
   const settle = (name: string | null, byKey: boolean): void => {
     if (settled.current) return;
     settled.current = true;
+    newName.current = null;
     onDone(name, byKey);
   };
   return (
     <input
       ref={field}
       className="finder-rename"
-      defaultValue={entry.name}
+      defaultValue={newName.current ?? entry.name}
+      onChange={(e) => void (newName.current = e.currentTarget.value)}
       aria-label={`Rename ${entry.name}`}
       spellCheck={false}
       autoCapitalize="off"

@@ -2,9 +2,9 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:f
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { DeviceStore } from "@kos/computer";
+import { DevicePanel, DeviceStore } from "@kos/computer";
 import { AuditLog, isKernelTable, Workspace } from "@kos/harness";
 
 import { runHost, type RunningHost } from "./host.js";
@@ -29,6 +29,7 @@ describe("a host booting after a restart cut a Mac install short", () => {
   let host: RunningHost | undefined;
   let port: number;
   let device: string;
+  const shown = vi.spyOn(DevicePanel.prototype, "kosUp");
 
   beforeAll(async () => {
     home = realpathSync(mkdtempSync(join(tmpdir(), "kos-boot-")));
@@ -50,6 +51,10 @@ describe("a host booting after a restart cut a Mac install short", () => {
     await host?.stop();
     process.env = saved;
     rmSync(home, { recursive: true, force: true });
+  });
+
+  it("shows each app's devices their chat once it is up: one that asked during the boot was told nothing", () => {
+    expect(new Set(shown.mock.contexts.map((panel) => (panel as DevicePanel).name))).toEqual(new Set(["chrome", "mac", "phone"]));
   });
 
   it("leaves a second start on its port unbooted: refused before its kernel opens a workspace", async () => {

@@ -133,9 +133,9 @@ export function completions(ctx: SlashContext, typed: string): SlashChoice[] {
   );
 }
 
-/** A job as the /run picker shows it, marked when paused. */
+/** A job as the /run picker shows it, marked when it is off. */
 function jobLabel(job: { name: string; enabled: boolean }): string {
-  const name = `⏱ ${job.name}${job.enabled ? "" : " (paused)"}`;
+  const name = `⏱ ${job.name}${job.enabled ? "" : " (off)"}`;
   return name.length > 90 ? `${name.slice(0, 89)}…` : name;
 }
 

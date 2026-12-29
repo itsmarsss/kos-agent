@@ -188,7 +188,7 @@ describe.skipIf(!CHROME)("How wide a list page is, in a real Chrome", () => {
 
   // Without moveBefore (Safari), the pane is moved by hand.
   for (const by of ["moveBefore", "hand"])
-    it(`keeps what is typed in a pane, and where, as the window crosses 1100 px either way, moved by ${by}`, async () => {
+    it(`keeps what is typed in a pane, and where, as the window crosses 1100 and 640 px either way, moved by ${by}`, async () => {
       const cases = [
         { route: "/usage", opens: RATES, edit: null, field: `document.querySelector(".usage-rate-fields input")`, words: "4.25" },
         { route: "/secrets", opens: row(3), edit: `document.querySelector(".list-pane button[aria-label='Edit its label and values']")`, field: `document.querySelector(".list-pane .secret-form input")`, words: "Mill, new key" },
@@ -204,14 +204,74 @@ describe.skipIf(!CHROME)("How wide a list page is, in a real Chrome", () => {
         await typeInto(c.field, c.words);
         const kept = { same: true, words: c.words, focus: true, caret: [1, 2] };
         expect(await left(), `${c.route} as typed`).toEqual(kept);
-        for (const width of [1000, 1512, 756, 1100, 1099]) {
+        for (const width of [1000, 1512, 756, 1100, 1099, 641, 640, 600, 756, 640, 1512]) {
           await resize(width);
           expect(await left(), `${c.route} at ${width}`).toEqual(kept);
           expect(await value(`document.querySelectorAll(".list-pane").length`), `${c.route}'s panes at ${width}`).toBe(1);
-          expect(await value(`!!document.querySelector("body > .list-pane-seat .list-pane--sheet")`), `${c.route}, over the page at ${width}`).toBe(width < 1100);
+          expect(await value(`!!document.querySelector("body > .list-pane-seat .list-pane--sheet")`), `${c.route}, over the page at ${width}`).toBe(width < 1100 && width > 640);
         }
       }
     }, 90_000);
+
+  it("keeps a page's search, and what is typed in it, as the window crosses 640 px", async () => {
+    for (const route of ["/runs", "/memory", "/blobs", "/secrets"]) {
+      await open(700, route);
+      await typeInto(`document.querySelector(".page-bar input")`, "mill");
+      for (const width of [640, 700, 600]) {
+        await resize(width);
+        expect(await value(`window.FIELD.isConnected && window.FIELD.value`), `${route} at ${width}`).toBe("mill");
+      }
+    }
+  }, 60_000);
+
+  it("keeps the focus on the button that makes one as its bar narrows to a + and widens again", async () => {
+    await open(1000, "/artifacts");
+    await value(`(window.MAKE = [...document.querySelectorAll(".page-bar-acts button")].find((b) => b.textContent === "New artifact"), MAKE.focus(), true)`);
+    for (const [width, plus] of [[375, true], [1000, false]] as const) {
+      await resize(width);
+      expect(await value(`({ held: document.activeElement === MAKE, name: MAKE.textContent, plus: MAKE.getBoundingClientRect().width < 50 })`), `at ${width}`).toEqual({ held: true, name: "New artifact", plus });
+    }
+  });
+
+  it("gives each part of a row's second line whole, with four letters to read, or not at all, and no hole", async () => {
+    let bits = 0;
+    let cut = 0;
+    for (const theme of ["dark", "light"])
+      for (const width of [320, 375, 1280])
+        for (const route of ["artifacts", "projects", "blobs", "runs", "schedule", "memory", "inbox", "secrets"]) {
+          await open(width, `/${route}`, `&theme=${theme}`, 700);
+          await shoot(`meta-${route}-${width}-${theme}`);
+          const seen = await value<{ said: string; whole: boolean; start: boolean }[]>(`[...document.querySelectorAll(".list-row-meta, .tile-bits")].flatMap((line) => [...line.children].flatMap((b) => {
+            const at = b.getBoundingClientRect();
+            if (!at.width || at.top >= line.getBoundingClientRect().bottom - 1) return [];
+            const walk = document.createTreeWalker(b, NodeFilter.SHOW_TEXT), mark = b.querySelector(".project-mark");
+            let t, n = 0, right = at.left;
+            while (n < 4 && (t = walk.nextNode())) { if (mark?.contains(t)) continue; const r = document.createRange(), take = Math.min(4 - n, t.length); r.setStart(t, 0); r.setEnd(t, take); right = r.getBoundingClientRect().right; n += take; }
+            const whole = b.scrollWidth <= b.clientWidth + 1;
+            return [{ said: b.textContent, whole, start: whole || right <= at.right - 6 }];
+          }))`);
+          bits += seen.length;
+          cut += seen.filter((b) => !b.whole).length;
+          expect(seen.filter((b) => !b.start), `${route} at ${width}`).toEqual([]);
+          expect(await value<number>(`Math.max(0, ...[...document.querySelectorAll(".tile-meta")].map((m) => m.getBoundingClientRect().right - m.lastElementChild.getBoundingClientRect().right))`), `${route}'s times at ${width}`).toBeLessThanOrEqual(0.5);
+          // As far in from the tile's edge as its lead is from the other.
+          expect(await value<number>(`Math.max(0, ...[...document.querySelectorAll(".tile")].map((t) => { const at = t.getBoundingClientRect(); return Math.abs(at.right - t.querySelector(".tile-words").getBoundingClientRect().right - (t.querySelector(".tile-lead").getBoundingClientRect().left - at.left)); }))`), `${route}'s tiles at ${width}`).toBeLessThanOrEqual(1);
+        }
+    // Some were met, and some that had to be cut.
+    expect([bits > 100, cut > 0]).toEqual([true, true]);
+  }, 180_000);
+
+  it("cuts no page's title beside the button that makes one, down to 320", async () => {
+    for (const theme of ["dark", "light"])
+      for (const width of [375, 320])
+        for (const [name, make] of [["artifacts", "New artifact"], ["blobs", "New blob"], ["schedule", "New schedule"], ["projects", "New project"], ["builds", "New build"]] as const) {
+          await open(width, `/${name}`, `&theme=${theme}`, 700);
+          const cut = await value<number>(`(() => { const t = document.querySelector(".page-bar-title-text"); return t.scrollWidth - t.clientWidth; })()`);
+          expect(cut, `${name}'s title at ${width}`).toBeLessThanOrEqual(0);
+          expect(await value(`[...document.querySelectorAll(".page-bar .icon-btn")].some((b) => b.textContent === ${JSON.stringify(make)})`), `${name}'s + at ${width}`).toBe(true);
+          await shoot(`${name}-${width}-${theme}`);
+        }
+  }, 120_000);
 
   it("draws a sheet over the page and dimmed list, holds the focus in it, and gives it back to the row", async () => {
     await open(900, "/runs", "", 700);

@@ -1,6 +1,6 @@
 import { formatDuration, stepsChip, stepsShown, STEP_TONES, STEP_WORDS, type StepSaid } from "@kos/shared";
 import { AnimatePresence, m } from "motion/react";
-import { useContext, type ReactElement, type ReactNode } from "react";
+import { memo, useContext, type ReactElement, type ReactNode } from "react";
 
 import { ChevronDown, ChevronRight, StepsIcon } from "./icons.js";
 import { Collapse, KosLink, useNow } from "./kit.js";
@@ -23,7 +23,7 @@ export interface StepsRow extends StepSaid {
   detail?: ReactNode;
 }
 
-/** Which rows are open, where the surface keeps it. */
+/** Which rows are open, where the surface keeps it; `toggle` the same one each time, so a row is drawn again only for its own news. */
 export interface OpenRows {
   has: (key: string) => boolean;
   toggle: (key: string) => void;
@@ -67,7 +67,7 @@ export function Steps({ rows, runs = false, open, onOpen, opened = NONE_OPEN, ch
         {/* The role said again: with its numbers drawn off, Safari reads a list as none. */}
         <ol className="steps-rows" role="list" aria-label="Steps">
           {stepsShown(rows).map((r) => (
-            <Row key={r.key} row={r} open={opened.has(r.key)} onToggle={() => opened.toggle(r.key)} />
+            <Row key={r.key} row={r} open={opened.has(r.key)} toggle={opened.toggle} />
           ))}
         </ol>
       </Collapse>
@@ -82,7 +82,14 @@ function Running({ since }: { since: number }): ReactElement | null {
   return now - since >= 1_000 ? <span className="steps-row-time">{formatDuration(now - since, true)}</span> : null;
 }
 
-function Row({ row, open, onToggle }: { row: StepsRow; open: boolean; onToggle: () => void }): ReactElement {
+/** Whether two tellings of a row draw the same. */
+function sameRow(a: StepsRow, b: StepsRow): boolean {
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]) as Set<keyof StepsRow>;
+  return a === b || [...keys].every((k) => Object.is(a[k], b[k]));
+}
+
+/** One row, drawn again only when what it says changes: a turn of hundreds of steps takes one more without drawing them all. */
+const Row = memo(function Row({ row, open, toggle }: { row: StepsRow; open: boolean; toggle: (key: string) => void }): ReactElement {
   const line = (
     <>
       <span className="steps-row-words">{row.words ?? row.what}</span>
@@ -98,7 +105,7 @@ function Row({ row, open, onToggle }: { row: StepsRow; open: boolean; onToggle: 
   if (row.detail === undefined) return <li {...look}>{line}</li>;
   return (
     <li>
-      <button type="button" {...look} aria-expanded={open} onClick={onToggle}>
+      <button type="button" {...look} aria-expanded={open} onClick={() => toggle(row.key)}>
         {line}
         <m.span className="steps-icon" initial={false} animate={{ rotate: open ? 90 : 0 }} transition={spring}>
           <ChevronRight size={12} title="" />
@@ -107,4 +114,4 @@ function Row({ row, open, onToggle }: { row: StepsRow; open: boolean; onToggle: 
       <Collapse open={open}>{row.detail}</Collapse>
     </li>
   );
-}
+}, (a, b) => a.open === b.open && a.toggle === b.toggle && sameRow(a.row, b.row));

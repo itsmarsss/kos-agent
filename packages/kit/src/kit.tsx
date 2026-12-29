@@ -1,5 +1,5 @@
 import { AnimatePresence, m, useReducedMotionConfig, type HTMLMotionProps, type Transition } from "motion/react";
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type HTMLAttributes, type ReactElement, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type HTMLAttributes, type ReactElement, type ReactNode, type Ref } from "react";
 
 import { type ChatLink, STATE_WORDS, VOICE_BARS, VoiceBars, type State } from "@kos/shared";
 
@@ -367,19 +367,49 @@ export function DrawerRow({ icon, tone, title, detail, open, onToggle, trailing,
  * the dashboard's thread and KOS for Chrome's side panel show a step's
  * picture the same way.
  */
-export function StepPicture({ src, alt = "What this step saw", caption, at }: { src: string; alt?: string; caption?: string | undefined; at?: number | undefined }): ReactElement {
+export function StepPicture({
+  src,
+  address,
+  alt = "What this step saw",
+  caption,
+  at,
+  onLoad,
+  onError,
+  gone = false,
+  ref,
+}: {
+  /** None yet: its frame holds the place. */
+  src: string | undefined;
+  /** It is not to be had: its frame says so, and opens nothing. */
+  gone?: boolean;
+  /** Where KOS keeps it, for a viewer that asks for it itself. */
+  address?: string;
+  alt?: string;
+  caption?: string | undefined;
+  at?: number | undefined;
+  onLoad?: () => void;
+  onError?: () => void;
+  ref?: Ref<HTMLButtonElement>;
+}): ReactElement {
   const [open, setOpen] = useState(false);
   const view = useContext(PictureViewer);
+  if (gone)
+    return (
+      <button ref={ref} type="button" className="step-picture step-picture--gone" disabled>
+        Picture gone
+      </button>
+    );
+  const picture = src !== undefined && <img src={src} alt={alt} loading="lazy" onLoad={onLoad} onError={onError} />;
   if (view) {
     return (
-      <button type="button" className="step-picture" onClick={(e) => view(e.currentTarget)} title={alt} data-picture={src} data-caption={caption} data-at={at}>
-        <img src={src} alt={alt} loading="lazy" />
+      <button ref={ref} type="button" className="step-picture" onClick={(e) => view(e.currentTarget)} title={alt} aria-label={alt} data-picture={src ?? ""} data-address={address} data-caption={caption} data-at={at}>
+        {picture}
       </button>
     );
   }
   return (
-    <button type="button" className={`step-picture${open ? " is-open" : ""}`} onClick={() => setOpen((v) => !v)} title={open ? "Smaller" : alt} aria-expanded={open}>
-      <img src={src} alt={alt} loading="lazy" />
+    <button ref={ref} type="button" className={`step-picture${open ? " is-open" : ""}`} onClick={() => setOpen((v) => !v)} title={open ? "Smaller" : alt} aria-expanded={open}>
+      {picture}
     </button>
   );
 }
