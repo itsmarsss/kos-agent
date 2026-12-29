@@ -69,7 +69,7 @@ function App() {
     return () => window.removeEventListener("hashchange", on);
   }, []);
   const props = route.name === "settings" ? { ...(route.section ? { tab: route.section } : {}), ...(route.sub ? { sub: route.sub } : {}) } : {};
-  return h("main", { className: "ops-page ops-page--list ops-page--split" }, h(SettingsPage, { key: route.section ?? "root", ...props }), h(ToastHost));
+  return h("main", { className: "ops-page ops-page--list ops-page--split" }, h(SettingsPage, props), h(ToastHost));
 }
 createRoot(document.getElementById("root")).render(h(StrictMode, null, h(LazyMotion, { features: domMax, strict: true }, h(App))));
 `;
@@ -106,6 +106,30 @@ describe.skipIf(!CHROME)("Settings on a phone, in a real Chrome", () => {
     const at = await value<{ x: number; y: number }>(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); e.scrollIntoView({ block: "center" }); const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
     for (const type of ["mousePressed", "mouseReleased"]) await raw("Input.dispatchMouseEvent", { type, x: at.x, y: at.y, button: "left", clickCount: 1 });
   };
+
+  /** How far across the tab's page is, in px. */
+  const ACROSS = `new DOMMatrixReadOnly(getComputedStyle(document.querySelector(".list-over")).transform).m41`;
+  const AT_REST = `!document.querySelector(".list-over.is-floating")`;
+  /** The page at rest, and how far its bar is from where the last frame moving drew it. */
+  const SETTLED = `(() => ({ hash: location.hash, list: !!document.querySelector(".set-index-list"), sideways: document.documentElement.scrollWidth > innerWidth, step: Math.round(document.querySelector(".set-page .settings-page").getBoundingClientRect().top - window.LAST_TOP) }))()`;
+  interface Frame { x: number; list: boolean; title: string }
+  /** `act`, then each frame the page is drawn moving, until it is at rest. */
+  const film = (act: string): Promise<Frame[]> => value(`(async () => {
+    const frames = [];
+    const frame = () => new Promise(requestAnimationFrame);
+    ${act};
+    let moved = false;
+    for (const end = performance.now() + 3000; performance.now() < end; await frame()) {
+      const over = document.querySelector(".list-over.is-floating");
+      if (!over && (moved || performance.now() > end - 2600)) break;
+      if (!over) continue;
+      moved = true;
+      window.LAST_TOP = over.querySelector(".settings-page").getBoundingClientRect().top;
+      frames.push({ x: ${ACROSS}, list: !!document.querySelector(".list-under .set-index-list"), title: over.querySelector(".page-bar-title").textContent });
+    }
+    await frame();
+    return frames;
+  })()`);
 
   beforeAll(async () => {
     const { build } = await import("esbuild");
@@ -151,12 +175,72 @@ describe.skipIf(!CHROME)("Settings on a phone, in a real Chrome", () => {
     await until(`document.querySelector('.set-index-list')?.textContent.includes("Vault locked")`);
     await tap('.set-index-list a[href="#/settings/security"]');
     await until(`location.hash === "#/settings/security" && ${shown(".set-pane")} && document.querySelector(".set-bar .page-bar-title")?.textContent === "Security"`);
+    await until(AT_REST);
     expect(await value(shown(".set-index-list"))).toBe(false);
     expect(await value(shown(".set-bar .page-bar-back"))).toBe(true);
     // Nothing runs off the right edge.
     expect(await value<number>("document.documentElement.scrollWidth")).toBeLessThanOrEqual(390);
     await tap(".set-bar .page-bar-back");
-    await until(`location.hash === "#/settings" && ${shown(".set-index-list")}`);
+    await until(`location.hash === "#/settings" && ${shown(".set-index-list")} && !document.querySelector(".set-pane")`);
+  }, 30_000);
+
+  it.each(["general", "models", "security"])("pushes %s in over the list and takes it back off, by its back and by the browser's", async (tab) => {
+    const link = `.set-index-list a[href="#/settings/${tab}"]`;
+    const coming = await film(`document.querySelector(${JSON.stringify(link)}).click()`);
+    expect(coming.length, "the page on its way in").toBeGreaterThan(3);
+    expect(coming.every((f) => f.list), "the list under it").toBe(true);
+    expect(coming[0]!.x).toBeGreaterThan(195);
+    expect(coming.at(-1)!.x).toBeLessThan(40);
+    // Where it rests is where it stopped: no step as it becomes the window's own.
+    expect(await value(SETTLED)).toEqual({ hash: `#/settings/${tab}`, list: false, sideways: false, step: 0 });
+    for (const back of ["document.querySelector('.set-bar .page-bar-back').click()", "history.back()"]) {
+      const going = await film(back);
+      expect(going.length, "the page on its way out").toBeGreaterThan(3);
+      expect(going.every((f) => f.list), "the list under it").toBe(true);
+      expect(going.at(-1)!.x).toBeGreaterThan(195);
+      expect(new Set(going.map((f) => f.title)).size, "it keeps its title").toBe(1);
+      expect(await value("location.hash")).toBe("#/settings");
+      expect(await value("!!document.querySelector('.set-pane')")).toBe(false);
+      if (back !== "history.back()") await film(`document.querySelector(${JSON.stringify(link)}).click()`);
+    }
+  }, 30_000);
+
+  it("follows a finger pulled from the window's edge, and goes back to the list", async () => {
+    await film(`document.querySelector('.set-index-list a[href="#/settings/security"]').click()`);
+    const touch = (type: string, x: number): Promise<unknown> => raw("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y: 400 }] });
+    await touch("touchStart", 4);
+    for (let i = 1; i <= 10; i += 1) await touch("touchMove", 4 + 23 * i);
+    expect(await value(`${ACROSS} > 150 && !!document.querySelector(".list-under .set-index-list")`)).toBe(true);
+    await touch("touchEnd", 234);
+    await until(`location.hash === "#/settings" && ${shown(".set-index-list")} && !document.querySelector(".set-pane")`);
+  }, 30_000);
+
+  it("keeps what is typed in a tab as the phone is turned on its side and back", async () => {
+    await film(`document.querySelector('.set-index-list a[href="#/settings/general"]').click()`);
+    await value(`(() => { window.FIELD = document.querySelector(".set-pane input:not([type=checkbox])"); window.FIELD.focus(); window.FIELD.select(); })()`);
+    await raw("Input.insertText", { text: "Ada L" });
+    try {
+      await raw("Emulation.setDeviceMetricsOverride", { width: 844, height: 390, deviceScaleFactor: 2, mobile: true });
+      await until("innerWidth === 844");
+      expect(await value("window.FIELD.isConnected && window.FIELD.value === 'Ada L' && document.activeElement === window.FIELD")).toBe(true);
+    } finally {
+      await raw("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+    }
+    await until("innerWidth === 390");
+    expect(await value("window.FIELD.isConnected && window.FIELD.value === 'Ada L'")).toBe(true);
+  }, 30_000);
+
+  it("changes at once under reduced motion", async () => {
+    await raw("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+    try {
+      const link = `document.querySelector('.set-index-list a[href="#/settings/models"]').click()`;
+      expect((await film(link)).filter((f) => f.x !== 0)).toEqual([]);
+      expect(await value(shown(".set-pane"))).toBe(true);
+      expect(await film("history.back()")).toEqual([]);
+      expect(await value(shown(".set-index-list"))).toBe(true);
+    } finally {
+      await raw("Emulation.setEmulatedMedia", { features: [] });
+    }
   }, 30_000);
 
   it("saves a change at once, says what was kept, and puts it back on Undo", async () => {
