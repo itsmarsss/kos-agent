@@ -148,11 +148,11 @@ describe.skipIf(!CHROME)("the page bar on a phone, in a real Chrome", () => {
     expect(await value(shown(".side-backdrop"))).toBe(true);
   }, 30_000);
 
-  it("leads with back, the menu after it, on a page opened from another", async () => {
+  it("leads with back, not the menu, on a page opened from another", async () => {
     await raw("Page.navigate", { url: `${base}/?n=${Math.random()}#/deep` });
     await until("!!document.querySelector('.page-bar-back')");
     expect(await value(shown(".page-bar-back"))).toBe(true);
-    expect(await value(shown(".page-bar .page-bar-back + .page-bar-menu"))).toBe(true);
+    expect(await value(shown(".page-bar .page-bar-menu"))).toBe(false);
     // The parents fold away on a phone: the title alone.
     expect(await value(shown(".page-bar .crumb:not(.crumb--here)"))).toBe(false);
   }, 30_000);

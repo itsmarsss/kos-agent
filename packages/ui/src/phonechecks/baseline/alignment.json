@@ -56,8 +56,8 @@
     "left x=68"
   ],
   "/files/.": [
-    "left x=108",
-    "left x=60"
+    "left x=60",
+    "left x=64"
   ],
   "/history": [
     "left x=60",
@@ -82,15 +82,15 @@
     "left x=68"
   ],
   "/project/bakery": [
-    "left x=132",
     "left x=54",
-    "left x=60"
+    "left x=60",
+    "left x=88"
   ],
   "/project/bakery/project%3Abakery": [
     "left x=113",
-    "left x=134",
     "left x=202",
     "left x=50",
+    "left x=90",
     "right x=363",
     "right x=386"
   ],
@@ -116,43 +116,43 @@
     "left x=74"
   ],
   "/settings/behaviour": [
-    "left x=108",
+    "left x=64",
     "right x=367"
   ],
   "/settings/connections": [
-    "left x=108",
-    "left x=25"
+    "left x=25",
+    "left x=64"
   ],
   "/settings/devices": [
-    "left x=108",
     "left x=27",
+    "left x=64",
     "right x=328"
   ],
   "/settings/extensions": [
-    "left x=108",
     "left x=25",
     "left x=253",
+    "left x=64",
     "right x=309"
   ],
   "/settings/general": [
-    "left x=108",
+    "left x=64",
     "right x=302"
   ],
   "/settings/memory": [
-    "left x=108",
+    "left x=64",
     "right x=367"
   ],
   "/settings/models": [
-    "left x=108",
     "left x=27",
-    "left x=29"
+    "left x=29",
+    "left x=64"
   ],
   "/settings/security": [
-    "left x=108",
-    "left x=29"
+    "left x=29",
+    "left x=64"
   ],
   "/settings/system": [
-    "left x=108"
+    "left x=64"
   ],
   "/usage": [
     "left x=26",
@@ -160,6 +160,6 @@
     "left x=68"
   ],
   "/usage/rates": [
-    "left x=108"
+    "left x=64"
   ]
 }

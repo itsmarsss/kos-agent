@@ -49,7 +49,7 @@ describe("the page bar's crumbs", () => {
     expect(screen.queryByRole("navigation")).toBeNull();
   });
 
-  it("draws back only when given one, and the shell's menu always", () => {
+  it("draws back only when given one, and the shell's menu in its place otherwise", () => {
     const shell = { menu: <button type="button" className="page-bar-menu">Menu</button> };
     const { rerender } = render(
       <PageBarShell.Provider value={shell}>
@@ -64,7 +64,7 @@ describe("the page bar's crumbs", () => {
         <PageBar title="Ingredient costs" back={{ label: "Back to Artifacts", onBack }} />
       </PageBarShell.Provider>,
     );
-    expect(screen.getByRole("button", { name: "Menu" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Menu" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Back to Artifacts" }));
     expect(onBack).toHaveBeenCalledOnce();
   });

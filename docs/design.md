@@ -493,8 +493,8 @@ fingertip does not scale with the density setting.
   across a form with 300 px to show itself in. The messages kept 32 to
   163 px of such a window; they keep most of it.
 - **A phone's frame.** The bar at the top is under every sheet, drawer and
-  panel, which bring their own ×; the menu drawer opens by its button on every
-  page, and by a swipe in from the left edge (`watchEdgeSwipe`) where nothing
+  panel, which bring their own ×; the menu drawer opens by its button, on a page
+  with no Back, and by a swipe in from the left edge (`watchEdgeSwipe`) where nothing
   sent you to the page (chosen from the menu, or opened by its address: the
   entry's `kosRoot`); it shuts by a swipe back to it, and
   holds Refresh as a row of its own (the pages update live, so there is no

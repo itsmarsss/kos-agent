@@ -82,15 +82,16 @@ describe.skipIf(!CHROME)("Back to the page that sent you, at 390 px in a real Ch
     }
   }, 60_000);
 
-  it("has the menu's button beside Back on every page, and the menu at the edge where nothing sent you", async () => {
+  it("has Back alone where a page sent you, and the menu, by its button and at the edge, where none did", async () => {
     await open("/home");
     await link(BAKERY);
-    expect(await value(`!!document.querySelector(".ops-page .page-bar-back") && document.querySelector(".ops-page .page-bar-menu").getClientRects().length > 0`)).toBe(true);
+    expect(await value(`!!document.querySelector(".ops-page .page-bar-back") && !document.querySelector(".ops-page .page-bar-menu")`)).toBe(true);
     // Chosen from the menu: the edge is the menu's again.
     await value(`(document.querySelector('.side a[href="#/projects"]').click(), true)`);
     await at("#/projects");
     await drawn();
     expect(await backWords()).toBeNull();
+    expect(await value(`document.querySelector(".ops-page .page-bar-menu").getClientRects().length > 0`)).toBe(true);
     await pull();
     await finger("touchEnd");
     await until(`document.querySelector(".side").classList.contains("is-open")`);

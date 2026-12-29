@@ -24,8 +24,8 @@ import { goTo } from "./onehistory.js";
  * sizes and four heights; this is the one (docs/components.md, Page bar).
  *
  * On a phone it is the window's only bar: the shell hands it its menu button
- * (`PageBarShell`), which stands after the back where there is one, and the
- * parents fold away behind a long press on back.
+ * (`PageBarShell`), which takes the leading place when there is no back, and
+ * the parents fold away behind a long press on back.
  */
 
 /** A parent of the page, in the bar's breadcrumb: a link, or a press. */
@@ -243,8 +243,7 @@ export function PageBar(props: PageBarProps): ReactElement {
       data-narrow={narrow || undefined}
     >
       <div className="page-bar-lead">
-        {back && <BackButton back={back} crumbs={crumbs} />}
-        {shell.menu}
+        {back ? <BackButton back={back} crumbs={crumbs} /> : shell.menu}
         {props.lead}
       </div>
       <div className="page-bar-where">

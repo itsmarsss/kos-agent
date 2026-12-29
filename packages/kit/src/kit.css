@@ -1626,12 +1626,6 @@ button.status-chip:focus-visible { outline: 2px solid var(--accent); outline-off
   .page-bar-menu { display: inline-grid; place-items: center; flex: none; }
   /* A phone: the back or the menu, then the title alone; the parents are a long press on back. */
   .page-bar .crumbs { display: none; }
-  /* Back and the menu side by side leave a title half the row: their two boxes touch, and the chip gives its word up before the title gives a letter. */
-  .page-bar-lead > .page-bar-back + .page-bar-menu { margin-left: -8px; }
-  .page-bar-lead:has(> .page-bar-back) + .page-bar-where > :is(.status-chip, .status-chip-wrap),
-  .page-bar-lead:has(> .page-bar-back) + .page-bar-where > .status-chip-wrap > .status-chip { flex: 0 100 auto; min-width: 24px; overflow: hidden; }
-  .page-bar-lead:has(> .page-bar-back) + .page-bar-where > :is(.status-chip, .status-chip-wrap) { margin-left: 4px; }
-  .page-bar-lead:has(> .page-bar-back) + .page-bar-where .status-chip-word { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 }
 
 /* —— lists (List.tsx, DetailPane.tsx): one row, one group, one bar under the page bar, one pane —— */
