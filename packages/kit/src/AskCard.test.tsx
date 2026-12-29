@@ -652,7 +652,7 @@ describe("what a yes does past the title", () => {
     expect(said.at(-1)?.textContent).toMatch(/^KOS said before asking: “I will count\..*…” Show all, 313 characters$/);
     for (const words of said) expect(container.querySelector(".kos-ask-blocks")!.compareDocumentPosition(words) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     fireEvent.click(said.at(-1)!.querySelector("button")!);
-    expect(said.at(-1)?.textContent).toMatch(/So So”Show less$/);
+    expect(said.at(-1)?.textContent).toMatch(/So So” Show less$/);
   });
 
   it("says a value is hidden, and how much is out of sight while shut", () => {
