@@ -226,8 +226,14 @@ describe("a waiting message taken back", () => {
       kernel.pending.add(chat, "about the log", [], undefined, { ...flags, quote: { text: "x", from: "the log", log: true } }),
     ];
     for (const r of rows) expect(await take(r)).toMatchObject({ status: 409, body: { error: expect.stringContaining("your own words") } });
-    const view = (await handleApiRequest(kernel, { method: "GET", path: `/api/conversations/${chat}` })).body as { pending: { own?: true }[] };
+    const view = (await handleApiRequest(kernel, { method: "GET", path: `/api/conversations/${chat}` })).body as { pending: { own?: true; quote?: unknown }[] };
     expect(view.pending.map((p) => p.own)).toEqual([true, undefined, undefined, undefined, undefined]);
+    // How one was said, and about what, is told of the owner's own alone.
+    expect(view.pending.some((p) => p.quote !== undefined)).toBe(false);
+    const heard = kernel.pending.add(chat, "a heard one", [], undefined, { owner: true, spoken: true, duringSession: true, quote: { text: "x", from: "a page" } });
+    const { pending } = (await handleApiRequest(kernel, { method: "GET", path: `/api/conversations/${chat}` })).body as { pending: Record<string, unknown>[] };
+    expect(pending.at(-1)).toMatchObject({ own: true, heard: { duringSession: true }, quote: { text: "x", from: "a page" } });
+    await drop(heard);
     // What no box may hold can only be dropped.
     expect(await drop(rows[0]!, other)).toMatchObject({ status: 409 });
     for (const r of rows) expect((await drop(r)).status).toBe(200);

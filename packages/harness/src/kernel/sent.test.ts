@@ -78,6 +78,8 @@ describe("a message sent twice", () => {
     expect((await send("hello", A)).body).toMatchObject({ repeat: { standing: "answered" } });
     expect(asked).toHaveLength(1);
     expect(mine()).toEqual([expect.objectContaining({ text: "hello", mid: `dashboard:${A}` })]);
+    // By its whole key too, as one from another surface is asked about.
+    expect(await standings(`dashboard:${A}`, `chrome:dev:${A}`)).toEqual({ [`dashboard:${A}`]: expect.objectContaining({ standing: "answered" }) });
     expect(await standings(A, B, "bad")).toEqual({ [A]: { standing: "answered", chat } });
   });
 

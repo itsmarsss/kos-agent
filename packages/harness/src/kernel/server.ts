@@ -727,14 +727,15 @@ function withKeptPaths(kernel: Kernel, conversationId: string, events: ChatEvent
 }
 
 /** What waits in a chat, as a page draws it. `own`: the owner can take it back to their box. */
-function waitingIn(kernel: Kernel, chat: string): { id: number; text: string; attachments: { name: string }[]; origin?: MessageOrigin; mid?: string; own?: true; kos?: true }[] {
+function waitingIn(kernel: Kernel, chat: string): { id: number; text: string; attachments: { name: string }[]; origin?: MessageOrigin; mid?: string; own?: true; kos?: true; heard?: { duringSession: boolean }; quote?: Quote }[] {
   return kernel.pending.forConversation(chat).map((m) => ({
     id: m.id,
     text: m.text,
     attachments: m.attachments.map((a) => ({ name: a.name })),
     ...(m.origin ? { origin: m.origin } : {}),
     ...(m.flags?.mid ? { mid: m.flags.mid } : {}),
-    ...(kernel.isOwnersWait(m) ? { own: true as const } : {}),
+    // One the owner may take back says how it was said, and about what: the page keeps it from the press on.
+    ...(kernel.isOwnersWait(m) ? { own: true as const, ...(m.flags?.spoken ? { heard: { duringSession: m.flags.duringSession === true } } : {}), ...(m.flags?.quote ? { quote: m.flags.quote } : {}) } : {}),
     // KOS's own line, which nobody drops.
     ...(m.flags?.carriesOn ? { kos: true as const } : {}),
   }));
@@ -2486,7 +2487,8 @@ export async function handleApiRequest(
   if (method === "GET" && path === "/api/message/standing") {
     const ids = queryParams(req.url).getAll("mid").slice(0, STANDINGS_MAX);
     const standings = ids.flatMap((id) => {
-      const had = messageIdOf(id) ? kernel.sent.get(messageKey(DASHBOARD_SENDER, id)) : undefined;
+      // One from another surface goes by its whole key.
+      const had = kernel.sent.get(messageIdOf(id) ? messageKey(DASHBOARD_SENDER, id) : id);
       return had ? [[id, had] as const] : [];
     });
     return ok({ standings: Object.fromEntries(standings) });
