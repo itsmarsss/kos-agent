@@ -86,6 +86,12 @@ function operands(args: string[], takes: string): string[] {
   return out;
 }
 
+/** Whether at most one file is named: a glob may find a second, which these programs write. */
+const oneOperand = (args: string[], takes: string): boolean => {
+  const files = operands(args, takes);
+  return files.length < 2 && !files.some((file) => /[*?[]/.test(file));
+};
+
 /** Readers that run nothing and write nothing unless told to, and what tells them. */
 const GUARDED: Record<string, Danger> = {
   rg: { long: ["--pre", "--pre-glob", "--hostname-bin"] },
@@ -355,9 +361,9 @@ function readsOnly(program: string, args: string[]): boolean {
       return args.length === 0;
     // A second operand is the file it writes.
     case "uniq":
-      return !hasDanger(args, { long: ["--output"] }) && operands(args, "fsw").length < 2;
+      return !hasDanger(args, { long: ["--output"] }) && oneOperand(args, "fsw");
     case "xxd":
-      return operands(args, "cglosn").length < 2;
+      return oneOperand(args, "cglosn");
     case "find":
       return !args.some((a) => FIND_ACTS.has(a));
     case "git": {
