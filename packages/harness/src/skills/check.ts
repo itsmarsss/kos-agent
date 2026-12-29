@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 
 import { FINDING_MAX, type CheckAnswer } from "../cron/check.js";
-import { runSandbox, type SandboxResult, type SkillJail } from "../sandbox/runner.js";
+import { runSandbox, type SandboxResult } from "../sandbox/runner.js";
 import type { Db } from "../store/db.js";
 import type { Workspace } from "../store/workspace.js";
 import { readCode } from "./code.js";
@@ -82,7 +82,7 @@ export async function runKeptCheck(skills: KeptSkills, name: string, seen: unkno
 
 function answerOf(ran: Pick<SandboxResult, "ok" | "timedOut" | "exitCode" | "stdout" | "stderr">): CheckAnswer {
   if (ran.timedOut) throw new Error("it took too long");
-  if (!ran.ok) throw new Error(`it ended with ${ran.exitCode === null ? "an error" : `code ${ran.exitCode}`}${said(ran.stderr)}`);
+  if (!ran.ok) throw new Error(whyOf(ran.stderr) ?? `it ended with ${ran.exitCode === null ? "an error" : `code ${ran.exitCode}`}`);
   const line = ran.stdout.trimEnd().split("\n").at(-1) ?? "";
   let answer: unknown;
   try {
@@ -96,6 +96,20 @@ function answerOf(ran: Pick<SandboxResult, "ok" | "timedOut" | "exitCode" | "std
   if (JSON.stringify(seen).length > SEEN_MAX) throw new Error("its reading is over 64 KB: have it keep ids or hashes");
   const text = news?.trim() ?? "";
   return { news: text === "" ? null : text.length > FINDING_MAX ? `${text.slice(0, FINDING_MAX - CUT.length)}${CUT}` : text, seen };
+}
+
+/**
+ * Why a script ended badly, from what Node wrote: the error it threw and its
+ * cause, without the stack, whose paths differ from run to run. The same
+ * failure then reads the same each time, and is told once.
+ */
+function whyOf(stderr: string): string | undefined {
+  const lines = stderr.split("\n").map((line) => line.trim()).filter(Boolean);
+  const at = lines.findIndex((line) => /^(?:Uncaught )?[\w.]*(?:Error|Exception)\b/.test(line));
+  const thrown = at < 0 ? lines.at(-1) : lines[at];
+  const cause = at < 0 ? undefined : /^\[cause\]: (.+)$/.exec(lines.slice(at).find((line) => line.startsWith("[cause]:")) ?? "")?.[1];
+  const words = [thrown, cause && `(${cause})`].filter(Boolean).join(" ");
+  return words ? words.slice(0, SAID_MAX) : undefined;
 }
 
 const CUT = "\n(cut here: there is more at the source)";

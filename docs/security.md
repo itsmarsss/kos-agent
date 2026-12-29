@@ -2144,6 +2144,37 @@ outside text. Now:
   and does not set the private-read bit; its words are kept so a browsing
   grant's card can mark a search or a host that holds one.
 
+### A schedule's check
+
+A script that looks first for a schedule (`cron.set_check`, modules.md) runs
+unattended, with the network, and decides whether the model is woken.
+
+- The owner says yes to its words: the ask is made every time, by no Auto or
+  saved yes, in a tainted turn too, and carries the whole script, the tables
+  it is given and its hash. One over 40,000 characters, or with packages, is
+  refused rather than cut. The first real run and every one after is of that
+  hash.
+- It is held closer than a promoted script's own run: it writes nothing but
+  its scratch folder, and has only the project tables its code names. The
+  network, KOS's ports and the files shut to it are the same, and no secret
+  is in its environment.
+- What it found is outside text: fenced beside the job's prompt, never in it,
+  and the turn is tainted by it. Why a check failed is on the run, not told
+  to the turn.
+- A guest, a chat with no script tools, and a project's chat for another
+  project's job cannot set one. It is not in a blob's file, where a file
+  write could set it.
+
+What it does not see: the card says a script "can send what it reads out"
+when its code names a project table and has a word for the network (`fetch`,
+`http`, `net`, `child_process` and the like). Both are read from the words of
+its own code. A script that builds the name of a module or a global
+(`globalThis["fe" + "tch"]`) is not told of so; the network is always named
+on the card, and a table whose name is built is not given at all. It may also
+read the workspace's files, as any promoted script may, which the card does
+not say. And a script that wrongly says "nothing new" is only seen by how
+long ago it last found something.
+
 ### Gaps
 
 - Auto on the Mac holds a screen step by what its target is called (see

@@ -47,7 +47,15 @@ describe("a script that looks first for a schedule", () => {
   };
 
   const boot = (secrets = new SecretsRegistry()): Promise<Kernel> =>
-    Kernel.boot({ rootDir: root, secrets, inference, profileOverrides: { name: "Kenny", timezone: "UTC" }, chrome: { exists: () => false }, skillJail: { contained: process.platform !== "darwin" } });
+    Kernel.boot({
+      rootDir: root,
+      secrets,
+      inference,
+      profileOverrides: { name: "Kenny", timezone: "UTC" },
+      chrome: { exists: () => false },
+      // Its page is on this machine, which a run with a network of its own (bubblewrap) does not reach.
+      skillJail: { contained: process.platform !== "darwin", bubblewrap: false },
+    });
 
   beforeEach(async () => {
     root = mkdtempSync(join(tmpdir(), "kos-setcheck-"));
@@ -181,7 +189,8 @@ console.log(JSON.stringify({ news: last !== null && last !== now ? "was " + last
     kernel.setCheck(id, name);
     shown = 503;
     await tick(id);
-    expect(lastRun(id)).toMatchObject({ status: "error", error: expect.stringContaining("the page answered 503") });
+    // The same words each time, with no path of the run in them, so one failure is told once.
+    expect(lastRun(id)).toMatchObject({ status: "error", error: "Its check, look-page, failed: Error: the page answered 503" });
     shown = "kettles: 3";
     writeFileSync(join(kernel.workspace.root, "skills", name, "run.mjs"), 'console.log(JSON.stringify({ news: "wake up", seen: 1 }));');
     await tick(id);
