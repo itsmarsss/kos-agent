@@ -1,6 +1,6 @@
 import { m } from "motion/react";
 import { marksOfLetters } from "@kos/shared";
-import { ChevronRight, Count, ease, EmptyState, Marked, NavIcon, pageArrive, PageBar, pointerMoved, SearchField, SettingsLoading, Unconfirmed, useOverlayScroll } from "@kos/kit";
+import { ChevronRight, Count, ease, EmptyState, Marked, NavIcon, pageArrive, PageBar, pointerMoved, SearchField, SettingsLoading, Unconfirmed, useOverlayScroll, usePaneMode, usePagePush } from "@kos/kit";
 import { useEffect, useRef, useState, type ReactElement } from "react";
 
 import { useHashParam } from "./hashparams.js";
@@ -24,7 +24,8 @@ import { SystemTab } from "./settings/System.js";
  * Everything you would otherwise have opened a dotfile to change, in nine
  * tabs. The rail says what exists and which tab needs you (a dot, a count);
  * a search finds any row by a few letters. On a phone the tabs are a page
- * of their own, one line of state each, and a tab opens with a way back.
+ * of their own, one line of state each, and a tab is pushed over it, as a
+ * row's page is over its list (`usePagePush`).
  *
  * One save model throughout: a change is written as it is made, and its
  * toast carries Undo. Write-only secrets keep their own Save, flows keep
@@ -70,6 +71,7 @@ export function SettingsPage({
  * skeletons in its own column, and nothing moves when it is read.
  */
 function SettingsShell({ data, error, stale = false, failed = false, onRetry, tab, sub, onPlace }: { data: SettingsData | null; error: string | null; stale?: boolean; failed?: boolean; onRetry?: () => void; tab?: SettingsTab; sub?: string; onPlace: (tab: SettingsTab | undefined, sub?: InnerTab) => void }): ReactElement {
+  const phone = usePaneMode() === "page";
   const active: SettingsTab = tab ?? "general";
   const inner = innerOf(active, sub);
   const [query, setQuery] = useState("");
@@ -110,9 +112,11 @@ function SettingsShell({ data, error, stale = false, failed = false, onRetry, ta
     if (!found && paneRef.current) paneRef.current.scrollTop = 0;
   }, [active, inner, found]);
   const read = data !== null;
+  /** The tab's page is still on its way in, scrolling as itself and not yet as the window. */
+  const [arriving, setArriving] = useState(false);
   useEffect(() => {
     // The look begins once the settings are read: begun before, a slow read used up its tries on a pane of skeletons.
-    if (!found || !read) return;
+    if (!found || !read || arriving) return;
     let tries = 0;
     let timer = 0;
     // The tab may still be reading what the setting sits in; look again for a moment.
@@ -139,7 +143,7 @@ function SettingsShell({ data, error, stale = false, failed = false, onRetry, ta
     };
     timer = window.setTimeout(look, 60);
     return () => window.clearTimeout(timer);
-  }, [found, read]);
+  }, [found, read, arriving]);
 
   const meta = (id: SettingsTab): TabMeta | null => (data ? tabMeta(id, data) : null);
   const searching = query.trim() !== "";
@@ -190,14 +194,46 @@ function SettingsShell({ data, error, stale = false, failed = false, onRetry, ta
   );
   const View = TAB_VIEWS[active];
   const label = TABS.find((t) => t.id === active)!.label;
+  const back = (): void => goBack(hrefFor({ name: "settings" }));
 
-  return (
-    <>
+  /* The phone's list of tabs, the page itself until one is opened. */
+  const index = (
+    <div className="set-index">
+      <div className="set-search" data-heads="">{search}</div>
+      {searching ? (
+        <div className="set-index-found">{results}</div>
+      ) : (
+        <nav className="settings-card set-index-list" aria-label="All settings">
+          {TABS.map((t) => {
+            const tm = meta(t.id);
+            return (
+              <a key={t.id} href={hrefFor({ name: "settings", section: t.id })}>
+                <span className="set-index-mark">
+                  <NavIcon name={`set-${t.id}`} />
+                </span>
+                <span className="set-index-words">
+                  <span className="set-index-name">{t.label}</span>
+                  {/* Unread, the tab's own line holds the row; its state takes the line's place. */}
+                  <span className="set-index-sub">{tm ? tm.line : t.blurb}</span>
+                </span>
+                <span className="set-index-meta">
+                  <RailMeta meta={tm} />
+                </span>
+                <ChevronRight size={14} title="" />
+              </a>
+            );
+          })}
+        </nav>
+      )}
+    </div>
+  );
+  const pane = (
+    <div className="set-page">
       {/* One bar over the rail and the pane, as every page has: Settings / the tab; back to the list of tabs is a phone's. */}
       <PageBar
         className="set-bar"
         title={tab ? label : "Settings"}
-        {...(tab ? { crumbs: [{ label: "Settings", href: hrefFor({ name: "settings" }) }], back: { label: "Back to Settings", onBack: () => goBack(hrefFor({ name: "settings" })) } } : {})}
+        {...(tab ? { crumbs: [{ label: "Settings", href: hrefFor({ name: "settings" }) }], back: { label: "Back to Settings", onBack: back } } : {})}
       />
     <div className={`settings-page${tab ? "" : " settings-page--root"}`}>
       <div className="set-side">
@@ -232,41 +268,13 @@ function SettingsShell({ data, error, stale = false, failed = false, onRetry, ta
         </nav>
       </div>
 
-      {/* The phone's list of tabs, the page itself until one is opened. */}
-      <div className="set-index">
-        <div className="set-search" data-heads="">{search}</div>
-        {searching ? (
-          <div className="set-index-found">{results}</div>
-        ) : (
-          <nav className="settings-card set-index-list" aria-label="All settings">
-            {TABS.map((t) => {
-              const tm = meta(t.id);
-              return (
-                <a key={t.id} href={hrefFor({ name: "settings", section: t.id })}>
-                  <span className="set-index-mark">
-                    <NavIcon name={`set-${t.id}`} />
-                  </span>
-                  <span className="set-index-words">
-                    <span className="set-index-name">{t.label}</span>
-                    {/* Unread, the tab's own line holds the row; its state takes the line's place. */}
-                    <span className="set-index-sub">{tm ? tm.line : t.blurb}</span>
-                  </span>
-                  <span className="set-index-meta">
-                    <RailMeta meta={tm} />
-                  </span>
-                  <ChevronRight size={14} title="" />
-                </a>
-              );
-            })}
-          </nav>
-        )}
-      </div>
+      {!phone && index}
 
       <div className="set-pane-scroll" ref={paneScroll}>
         {/* Kept from an earlier visit, the pane reads as it did but nothing in it can be changed until KOS answers. */}
         <Unconfirmed when={stale && data !== null} failed={failed} whole {...(onRetry ? { onRetry } : {})}>
           {/* Keyed on the tab, so moving between them is a change you can follow. Not on the page's first frame. */}
-          <m.div className="set-pane" key={active} aria-busy={data === null && !error ? true : undefined} initial={paneShown.current ? pageArrive.initial : false} animate={pageArrive.animate} transition={ease}>
+          <m.div className="set-pane" key={active} aria-busy={data === null && !error ? true : undefined} initial={paneShown.current && !phone ? pageArrive.initial : false} animate={pageArrive.animate} transition={ease}>
             {data ? (
               <SettingsProvider data={data}>
                 <View sub={inner} />
@@ -283,6 +291,27 @@ function SettingsShell({ data, error, stale = false, failed = false, onRetry, ta
         </Unconfirmed>
       </div>
     </div>
-    </>
+    </div>
+  );
+
+  const push = usePagePush(phone, tab !== undefined, pane);
+  const { stage } = push;
+  push.close.current = back;
+  useEffect(() => setArriving(phone && stage === "in"), [phone, stage]);
+  const moving = phone && stage !== "list" && stage !== "page";
+  const cls = phone ? ["list-layout list-layout--page", stage === "page" && "has-pane", moving && "is-pushing"].filter(Boolean).join(" ") : "set-layout";
+  return (
+    <div className={cls} ref={push.root}>
+      {phone && stage !== "page" && (
+        <div className="list-under" ref={push.under} {...(moving ? { inert: true, "aria-hidden": true } : {})}>
+          <PageBar className="set-bar" title="Settings" />
+          {index}
+        </div>
+      )}
+      {/* One box at every width, so a phone turned on its side keeps what is typed in the tab. */}
+      <div className={`list-over${moving ? " is-floating" : ""}`} ref={push.over}>
+        {phone ? push.pane : pane}
+      </div>
+    </div>
   );
 }

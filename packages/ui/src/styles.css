@@ -5363,6 +5363,10 @@ input[type="search"]::-webkit-search-decoration { display: none; -webkit-appeara
 /* Settings on a phone: the tabs are a page of their own, one line of state
    each; a tab opens with a way back to them. At a desk, the list is not drawn. */
 .set-index { display: none; }
+/* At a desk the bar, the rail and the pane are the page's own; on a phone the tab's page is pushed over the list (kit, PagePush). */
+.set-layout, .set-layout > .list-over > .set-page { display: contents; }
+.list-layout--page > .list-under > .set-index { display: flex; flex-direction: column; gap: var(--stack-gap, 0.9rem); min-width: 0; }
+.list-over.is-floating > .set-page { flex: 1 0 auto; width: var(--over-width, 100%); margin: var(--over-top, 0px) 0 0 var(--over-left, 0px); }
 .set-bar .page-bar-back { display: none; }
 @media (max-width: 52rem) {
   .set-side { display: none; }
