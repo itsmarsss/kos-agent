@@ -7,7 +7,7 @@
  * tokens; each app loads it beside its own stylesheet.
  */
 
-export { arrive, card, ease, float, fromFoot, fromTop, hover, inPlace, listItem, pageArrive, pageMove, rise, spring, stagger } from "./motion.js";
+export { arrive, card, ease, float, fromFoot, fromTop, hover, inPlace, listItem, pageMove, rise, spring, stagger, usePageArrive } from "./motion.js";
 export {
   AgentFaces,
   EYES,
@@ -48,7 +48,7 @@ export { ChartLoading, PLACEHOLDER_DELAY_MS, PLACEHOLDER_MIN_MS, showAt, SLOW_MS
 export { useUnconfirmed } from "./unconfirmed.js";
 export { SheetFoot, SheetHead, type SheetFootProps } from "./Sheet.js";
 export { GroupHead, NotFound, PaneHead, SearchField } from "./PageParts.js";
-export { BackButton, Crumbs, CRUMBS_FOLD, DetailsCard, NARROW_BAR, OverflowMenu, PageBar, PageBarShell, StatusChip, useCrumbsFolded, useDetailsClose, type Crumb, type OverflowItem, type PageBarProps, type PageDetails, type PageSearch, type PageStatus, type StatusTone } from "./PageBar.js";
+export { BackButton, Crumbs, CRUMBS_FOLD, DetailsCard, NARROW_BAR, NewButton, OverflowMenu, PageBar, PageBarShell, StatusChip, useCrumbsFolded, useDetailsClose, type Crumb, type OverflowItem, type PageBarProps, type PageDetails, type PageSearch, type PageStatus, type StatusTone } from "./PageBar.js";
 export { PlacePicker, type Place } from "./PlacePicker.js";
 export { ASK_SETTLE_MS, AskCard, AskDetails, AskSecretBlock, AskStepList, type AskCardProps, type AskPress } from "./AskCard.js";
 export { useDismiss, type DismissOptions } from "./useDismiss.js";
@@ -60,7 +60,7 @@ export { Menu, MenuFacts, menuPlace, type MenuItem, type MenuProps, type MenuSid
 export { useBoxVoice, VoiceNote, type HeardHow } from "./boxvoice.js";
 export { GivenBack } from "./givenback.js";
 export { backIn, changed, dictated, EMPTY_DRAFT, newDrafts, unquoted, useHeardBox, wordsIn, type Draft, type Drafts, type HeardBox, type HeardMark, type Quoted, type Words } from "./heardbox.js";
-export { KEPT_MS, KeptWords, type KeptFor, type KeptMessage, type KeptStore, type LeftWords, type PageLocks } from "./keptwords.js";
+export { KEPT_MS, KeptWords, type GivenWords, type KeptFor, type KeptMessage, type KeptStore, type LeftWords, type PageLocks } from "./keptwords.js";
 export { micMeter, type MicMeter } from "./micmeter.js";
 export { BrowserRecognizer, browserSpeech, micAccess, type VoiceConsent } from "./speech.js";
 export { KEPT_IN, keptInChat, saidOfChat, VOICE_WORDS, type Recognizer, type SpeechAccess } from "./voice.js";

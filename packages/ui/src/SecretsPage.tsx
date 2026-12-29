@@ -5,18 +5,17 @@ import {
   EmptyState,
   FilterBar,
   hintWords,
-  IconButton,
   ListLayout,
   listState,
+  NewButton,
   PageBar,
-  pageArrive,
   ease,
-  PlusIcon,
   Row,
   RowGroup,
   RowsLoading,
   toast,
   useListKeys,
+  usePageArrive,
   usePaneMode,
   When,
   type ChipOption,
@@ -60,6 +59,7 @@ export function SecretsPage({ conversations = [] }: { conversations?: readonly {
   const [adding, setAdding] = useState(false);
   /** Opened from this page: the list arrives in the lock's place, rather than being there at once as on a visit. */
   const [justOpened, setJustOpened] = useState(false);
+  const arrives = usePageArrive();
   const list = useRef<HTMLDivElement>(null);
   const lock = useRef<HTMLElement>(null);
   const mode = usePaneMode();
@@ -220,18 +220,7 @@ export function SecretsPage({ conversations = [] }: { conversations?: readonly {
       {...(ready ? { status: { tone: "live", word: mode === "page" ? "Open" : "Vault open", onPress: () => void (window.location.hash = SECURITY) } } : {})}
       {...(locked ? { status: { tone: "needs", word: mode === "page" ? "Locked" : "Vault locked", ...(opensByPassphrase(status) ? { onPress: toPassphrase } : {}) } } : {})}
       {...(locked ? {} : { search: { value: query, onChange: setQuery, noun: "secrets", onEscape: () => focusRow(keyAt) } })}
-      primary={
-        // On a phone a + at the bar's end, so the title and the vault's state keep their room.
-        !ready ? undefined : mode === "page" ? (
-          <IconButton label="New secret" onClick={() => setAdding(true)}>
-            <PlusIcon size={16} title="" />
-          </IconButton>
-        ) : (
-          <button type="button" className="btn btn--primary" onClick={() => setAdding(true)}>
-            New secret
-          </button>
-        )
-      }
+      primary={ready && <NewButton label="New secret" onClick={() => setAdding(true)} />}
     />
   );
   const row = (s: SecretSummary): ReactElement => (
@@ -282,7 +271,7 @@ export function SecretsPage({ conversations = [] }: { conversations?: readonly {
           )
         }
       >
-        <m.div key={locked ? "locked" : "list"} ref={list} className="secret-rows" tabIndex={-1} {...(justOpened ? pageArrive : {})} transition={ease}>
+        <m.div key={locked ? "locked" : "list"} ref={list} className="secret-rows" tabIndex={-1} {...(justOpened ? arrives : {})} transition={ease}>
           {error && (
             <p className="ops-alert ops-alert--err" role="alert">
               {error}

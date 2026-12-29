@@ -1,16 +1,16 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
-import { BulkBar, ChatFlags, ChatIcon, type ChipOption, Count, DetailPane, EditIcon, EmptyState, Face, Facts, FilterBar, heldItems, IconButton, ListLayout, listState, moodOf, PageBar, PaneSection, PauseIcon, PlayIcon, ResumeIcon, Row, RowGroup, RowsLoading, StatusChip, StatusPill, Tag, toast, useChoice, useHeldMenu, useListKeys, usePaneMode, When } from "@kos/kit";
+import { BulkBar, ChatFlags, ChatIcon, type ChipOption, Count, DetailPane, EditIcon, EmptyState, Face, Facts, FilterBar, heldItems, IconButton, ListLayout, listState, moodOf, NewButton, PageBar, PaneSection, PauseIcon, PlayIcon, ResumeIcon, Row, RowGroup, RowsLoading, StatusChip, StatusPill, Tag, toast, useChoice, useHeldMenu, useListKeys, usePaneMode, When } from "@kos/kit";
 import { errorWords, momentWords, stateOfRun } from "@kos/shared";
 
 import { AgentEditor, titleOf } from "./AgentEditor.js";
 import { api, type AgentInfo, type CronJob, type InvalidAgent } from "./api.js";
-import { useBackCloses } from "./backcloses.js";
 import { lastRunFact, useRunNow } from "./blobparts.js";
 import { blobChip, blobStateOf, capWords, cronsById, lastRunOf, nowLine, STATE_RANK, tookWords, type BlobState, type LastRun } from "./blobstate.js";
 import { Drawer } from "./Drawer.js";
-import { useHashParam, withParams } from "./hashparams.js";
+import { hashParam } from "./hashparams.js";
 import { ConfirmButton, ConfirmRow } from "./kit.js";
-import { closeTo, onFreeLayer, replaceHash } from "./navhistory.js";
+import { closeTo, replaceHash } from "./navhistory.js";
+import { usePaneAddress } from "./paneaddress.js";
 import { hrefFor } from "./routes.js";
 import { scheduleWords } from "./schedule.js";
 import { groupsOf } from "./ToolPicker.js";
@@ -39,10 +39,10 @@ export interface AgentsPageProps {
 
 const POLL_MS = 5000;
 
-/** When it runs, in a few words: its schedule, or when asked; paused said after. */
+/** When it runs, in a few words: its schedule, or when asked; off said after. */
 export function runsWhen(a: AgentInfo): string {
   if (!a.job) return "When asked";
-  return a.job.enabled ? scheduleWords(a.job.schedule) : `${scheduleWords(a.job.schedule)} · paused`;
+  return a.job.enabled ? scheduleWords(a.job.schedule) : `${scheduleWords(a.job.schedule)} · off`;
 }
 
 export type BlobFilter = "all" | "working" | "needs" | "scheduled";
@@ -114,11 +114,7 @@ export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPagePr
   const [filter, setFilter] = useState<BlobFilter>("all");
   const [query, setQuery] = useState("");
   /** The blob in the pane: in the address too (`?open=`), so Back from its chat brings the pane back. */
-  const [openParam] = useHashParam("open");
-  const [shown, setShown] = useState<string | null>(openParam ?? null);
-  useEffect(() => {
-    if (openParam !== undefined) setShown(openParam);
-  }, [openParam]);
+  const [shown, setShown] = useState<string | null>(() => hashParam(window.location.hash, "open") ?? null);
   /** Where the keys are. */
   const [current, setCurrent] = useState<string | null>(null);
   const [editing, setEditing] = useState<AgentInfo | null>(null);
@@ -139,17 +135,6 @@ export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPagePr
   };
   const list = useRef<HTMLDivElement>(null);
   const mode = usePaneMode();
-  // Beside the list the address is the truth: Back onto the list's own entry (no `?open=`) shuts the pane it showed.
-  // Only the list's own address says so: New blob's (#/blobs/new) has no `?open=` either, and its pane stays for Cancel.
-  const hadParam = useRef(openParam);
-  const besideList = useRef(false);
-  besideList.current = mode === "beside" && open === undefined;
-  useEffect(() => {
-    const had = hadParam.current;
-    hadParam.current = openParam;
-    if (openParam === undefined && had !== undefined && besideList.current) setShown(null);
-  }, [openParam]);
-
   const load = useCallback(async (): Promise<void> => {
     try {
       const r = await api.agents();
@@ -196,9 +181,9 @@ export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPagePr
     clearChoice();
   }, [clearChoice]);
   const shownView = shown === null ? undefined : views.find((v) => v.blob.name === shown);
-  // A blob gone from the list (deleted elsewhere) takes its pane with it.
+  // A blob gone from the list (deleted elsewhere) takes its pane with it, never one pressed since.
   useEffect(() => {
-    if (shown !== null && agents !== null && !shownView) setShown(null);
+    if (shown !== null && agents !== null && !shownView) setShown((was) => (was === shown ? null : was));
   }, [shown, agents, shownView]);
   /** The focus onto a row, once the list is drawn again (after the pane or the search shut, which redraw it). */
   const focusFrame = useRef(0);
@@ -219,23 +204,18 @@ export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPagePr
     }
     setShown(null);
   }, [shown, focusRow]);
-  /*
-   * Over the list or in its place, the pane is somewhere Back returns from: an entry of its own over the list's, which
-   * alone says `?open=`, so Back lands on the plain list; left for the blob's chat, the entry stays for Back to come back to.
-   */
-  const index = open === undefined;
-  const layered = index && shownView !== undefined && mode !== "beside";
-  useEffect(() => {
-    if (layered && window.location.hash !== hrefFor({ name: "blobs" })) replaceHash(hrefFor({ name: "blobs" }));
-  }, [layered]);
-  useBackCloses(layered, close, { keep: true, stays: shownView !== undefined });
-  useEffect(() => {
-    if (!index) return;
-    const href = shown !== null ? withParams(hrefFor({ name: "blobs" }), { open: shown }) : hrefFor({ name: "blobs" });
-    // Shut beside the list on the blob's kept entry (the window widened while it was over it): back onto the list's own, even where the address is the list's already (a row with no address of its own).
-    if (shown === null && onFreeLayer()) closeTo(href);
-    else if (window.location.hash !== href) replaceHash(href);
-  }, [index, shown, layered]);
+  usePaneAddress({
+    list: hrefFor({ name: "blobs" }),
+    param: "open",
+    named: shown,
+    open: shown !== null,
+    drawn: shownView !== undefined,
+    beside: mode === "beside",
+    here: open === undefined,
+    onNamed: setShown,
+    onLeft: () => setShown(null),
+    close,
+  });
 
   // The counts follow the search, so a chip never offers more than it shows.
   const count = (f: BlobFilter): number => views.filter((v) => blobShown(v, f, query)).length;
@@ -246,7 +226,7 @@ export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPagePr
     ["all", <>All <Count n={allCount} said={agents !== null && allCount === agents.length + invalid.length} /></>],
     ["working", <>Working <Count n={count("working")} /></>],
     ["needs", <>Needs you <Count n={count("needs")} /></>, "Waiting on you, or failed"],
-    ["scheduled", <>On a schedule <Count n={count("scheduled")} /></>, "Each with a schedule, paused ones too"],
+    ["scheduled", <>On a schedule <Count n={count("scheduled")} /></>, "Each with a schedule, off ones too"],
   ];
 
   /** Act, then read the list again; a failure is said in a toast. */
@@ -302,7 +282,7 @@ export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPagePr
       onChanged();
       const gone = which.filter((_, i) => results[i]!.status === "fulfilled");
       const failed = results.filter((x): x is PromiseRejectedResult => x.status === "rejected");
-      if (shown !== null && gone.some((a) => a.name === shown)) setShown(null);
+      setShown((was) => (gone.some((a) => a.name === was) ? null : was));
       if (gone.length === 0) {
         toast.error(capWords(reasonOf(failed[0]!)));
         return;
@@ -401,11 +381,7 @@ export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPagePr
     if (keyAt !== null) setCurrent(keyAt);
     focusRow(keyAt);
   };
-  const newBlob = (
-    <button type="button" className="btn btn--primary" onClick={() => onOpen("new")}>
-      New blob
-    </button>
-  );
+  const newBlob = <NewButton label="New blob" onClick={() => onOpen("new")} />;
 
   const narrow = mode === "page";
   const bar = (
@@ -579,7 +555,7 @@ const BlobRow = memo(function BlobRow({ view, narrow, open, chosen, choosing, cu
   const a = view.blob;
   const title = titleOf(a.name);
   const chip = blobChip(view.state);
-  const paused = view.state === "paused" || Boolean(a.job && !a.job.enabled);
+  const paused = view.state === "off" || Boolean(a.job && !a.job.enabled);
   const at = narrow ? phoneRowTime(view) : rowTime(view);
   return (
     <Row
@@ -593,8 +569,8 @@ const BlobRow = memo(function BlobRow({ view, narrow, open, chosen, choosing, cu
       }
       lead={<Face seed={a.name} look={a.face ?? {}} size={30} mood={moodOf(a.thread?.activity, { paused })} label="" />}
       bareLead
-      // A phone's line is too short for both: when it runs is what tells one blob's row from another's; what it is for is in its page, paused in its pill.
-      meta={narrow ? [a.job ? scheduleWords(a.job.schedule) : runsWhen(a)] : [a.description, runsWhen(a)]}
+      // A phone's line is too short for both: when it runs is what tells one blob's row from another's; what it is for is in its page. Off is its pill's word, so the line leaves it out where the pill says it.
+      meta={narrow ? [a.job ? scheduleWords(a.job.schedule) : runsWhen(a)] : [a.description, view.state === "off" && a.job ? scheduleWords(a.job.schedule) : runsWhen(a)]}
       status={chip && <StatusChip tone={chip.tone} word={chip.word} quiet />}
       time={at !== null ? <When at={at} /> : ""}
       actions={
@@ -649,7 +625,7 @@ function BlobPane({ view, busy, running, onClose, onOpenChat, onRun, onSetOn, on
   const runs = job?.lastRuns ?? [];
   const facts = [
     { label: "Schedule", value: a.job ? scheduleWords(a.job.schedule) : "When asked" },
-    ...(a.job ? [{ label: "Next", value: a.job.nextRunAt ? momentWords(a.job.nextRunAt) : paused ? "When it is resumed" : "On its schedule" }] : []),
+    ...(a.job?.enabled ? [{ label: "Next", value: a.job.nextRunAt ? momentWords(a.job.nextRunAt) : "On its schedule" }] : []),
     ...(a.job ? [{ label: "Last run", value: lastRunFact(last) }] : []),
     { label: "Reports", value: a.report === "always" ? "Each run, to you" : "When it has news" },
     { label: "Model", value: a.task === "cheap" ? "Cheap model" : "Thinking model" },

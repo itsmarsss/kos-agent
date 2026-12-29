@@ -1,5 +1,5 @@
 import { memo, useCallback, useMemo, useRef, useState, type ReactElement } from "react";
-import { ChatIcon, ClockIcon, Count, EmptyState, Face, FilterBar, heldItems, IconButton, ListLayout, listState, PageBar, PlayIcon, PlusIcon, Row, RowGroup, RowsLoading, StatusPill, useHeldMenu, useListKeys, usePaneMode, When, WrenchIcon, type ChipOption } from "@kos/kit";
+import { ChatIcon, ClockIcon, Count, EmptyState, Face, FilterBar, heldItems, IconButton, ListLayout, listState, NewButton, PageBar, PlayIcon, Row, RowGroup, RowsLoading, StatusPill, useHeldMenu, useListKeys, usePaneMode, When, WrenchIcon, type ChipOption } from "@kos/kit";
 import { NO_PROJECT, stateOfRun } from "@kos/shared";
 
 import type { Conversation, CronJob, FaceLook, Project } from "./api.js";
@@ -179,19 +179,8 @@ export function SchedulesPage({ crons, projects, conversations, loading, editing
   ];
   const state = listState(!loading, crons.length, rows.length);
   const narrow = usePaneMode() === "page";
-  // Narrow, the bar's primary is a small plus and a word; the empty list keeps the words whole.
-  const newSchedule = (compact: boolean): ReactElement => (
-    <button type="button" className={`btn btn--primary${compact ? " btn--sm runs-new" : ""}`} onClick={onNew} {...(compact ? { "aria-label": "New schedule" } : {})}>
-      {compact ? (
-        <>
-          <PlusIcon size={14} title="" />
-          New
-        </>
-      ) : (
-        "New schedule"
-      )}
-    </button>
-  );
+  // In a narrow bar a plus alone; the empty list keeps its words.
+  const newSchedule = <NewButton label="New schedule" onClick={onNew} />;
 
   return (
     <div className="runs">
@@ -208,7 +197,7 @@ export function SchedulesPage({ crons, projects, conversations, loading, editing
                 </a>
               )
             }
-            primary={newSchedule(narrow)}
+            primary={newSchedule}
             // Narrow, the project leaves the filter row for the bar's menu, as on History.
             {...(narrow ? { menu: projectOptions.map((o) => ({ label: o.label, act: () => setProject(o.value), checked: project === o.value })) } : {})}
           />
@@ -218,7 +207,7 @@ export function SchedulesPage({ crons, projects, conversations, loading, editing
         <div ref={list} className="runs-rows" tabIndex={-1}>
           {state === "loading" && <RowsLoading label="Schedules" />}
           {state === "empty" && (
-            <EmptyState title="Nothing runs on its own yet" action={newSchedule(false)} />
+            <EmptyState title="Nothing runs on its own yet" action={newSchedule} />
           )}
           {state === "no-match" && (
             <EmptyState

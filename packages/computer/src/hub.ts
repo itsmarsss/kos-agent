@@ -331,6 +331,12 @@ export class DeviceHub {
     return link?.ready === true && link.story >= 1;
   }
 
+  /** Whether a device draws an ask's blocks, as its hello said. */
+  drawsBlocks(deviceId: string): boolean {
+    const link = this.links.get(deviceId);
+    return link?.ready === true && link.blocks >= 1;
+  }
+
   /** The words each device is still to be given back, in the store. */
   get debts(): Pick<DeviceStore, "owe" | "owed" | "settle"> {
     return this.deps.store;

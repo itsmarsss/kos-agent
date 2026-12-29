@@ -1,4 +1,4 @@
-import { type ChipOption, Chips, Count, EmptyState, Face, heldItems, HoldMore, NavIcon, NotFound, PageBar, PlusIcon, Skeleton, Tile, useHeldMenu, useSheetMode, When, type HeldMenu } from "@kos/kit";
+import { type ChipOption, Chips, Count, EmptyState, Face, heldItems, HoldMore, NavIcon, NotFound, NewButton, PageBar, Skeleton, Tile, useHeldMenu, useSheetMode, When, type HeldMenu } from "@kos/kit";
 import { SPAN_COLUMNS, WORKSPACE_SCOPE, sameAnchor, type ArtifactKind, type HtmlPage, type PartAnchor, type WidgetOutline, timeWords } from "@kos/shared";
 import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type Ref } from "react";
 
@@ -368,12 +368,7 @@ export function ArtifactsPage({
     clearFilters();
     setTrashed(undefined);
   };
-  const newArtifact = onAsked ? (
-    <button type="button" className="btn btn--primary artifacts-new" onClick={() => setMaking(true)}>
-      <PlusIcon size={13} title="" />
-      New artifact
-    </button>
-  ) : null;
+  const newArtifact = onAsked ? <NewButton label="New artifact" onClick={() => setMaking(true)} /> : null;
   const actions = inTrash ? (
     <>
       {trash && trash.length > 0 && (
@@ -381,9 +376,7 @@ export function ArtifactsPage({
         <ConfirmButton className="btn btn--danger" label="Empty trash" text={emptyWords(trash.length, trash.length - shown.length)} disabled={ops.busy} onConfirm={() => ops.empty(trash)} />
       )}
     </>
-  ) : (
-    newArtifact
-  );
+  ) : undefined;
 
   return (
     <div className={inTrash ? "artifacts is-trash" : "artifacts"}>
@@ -393,6 +386,7 @@ export function ArtifactsPage({
         {...(source ? { count: source.length } : {})}
         search={{ value: query, onChange: setQuery, noun: inTrash ? "the trash" : "artifacts" }}
         actions={actions}
+        primary={!inTrash && newArtifact}
       />
       {trashed && !inTrash && (
         <div className="ops-alert artifact-preview" role="status">

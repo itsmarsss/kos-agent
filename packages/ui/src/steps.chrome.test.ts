@@ -31,6 +31,8 @@ const style = document.createElement("style");
 style.textContent = kitCss + barsCss + appCss + touchCss;
 document.head.append(style);
 document.documentElement.dataset.theme = new URLSearchParams(location.search).get("theme") ?? "dark";
+if (new URLSearchParams(location.search).has("token")) sessionStorage.setItem("kos.dashboardToken", "s3cret");
+else sessionStorage.clear();
 const answers = window.ANSWERS;
 const byPath = {};
 for (const [key, value] of Object.entries(answers)) byPath[key.split("?")[0]] ??= value;
@@ -49,6 +51,7 @@ window.fetch = async (input, init) => {
     return json({ ok: true, message: "" });
   }
   if (url.pathname === ${JSON.stringify(MESSAGES)}) return json(kept);
+  if (url.pathname === "/api/sign") return json({ url: url.searchParams.get("url") + "?signed", expiresAt: Date.now() + 900_000 });
   if (url.pathname === "/api/approvals") return json(asks);
   const body = answers[url.pathname + url.search] ?? byPath[url.pathname];
   return body === undefined ? json({ error: "not found" }, 404) : json(body);
@@ -100,12 +103,12 @@ const RUNNING = `push({ kind: "turn-start", said: ${j(Q.text)}, from: "dashboard
 const ASKS = [{ id: 7, tool: "shell.run", args: '{"command":"./rollback.sh --box spare --release v2.3"}', reason: null, summary: ROLL.summary, conversationId: CHAT, requestedAt: Date.now() }];
 
 /** The chat, opened on `events`; `also` runs once it is drawn. */
-async function open(events: unknown[], { width = 1280, touch = width <= 640, theme = "dark", still = false, also = "", asks = [] }: { width?: number; touch?: boolean; theme?: string; still?: boolean; also?: string; asks?: unknown[] } = {}): Promise<void> {
+async function open(events: unknown[], { width = 1280, touch = width <= 640, theme = "dark", still = false, token = false, also = "", asks = [] }: { width?: number; touch?: boolean; theme?: string; still?: boolean; token?: boolean; also?: string; asks?: unknown[] } = {}): Promise<void> {
   opens = { events, activity: also ? "working" : "idle", asks };
   await raw("Emulation.setDeviceMetricsOverride", { width, height: touch ? 760 : 560, deviceScaleFactor: process.env["KOS_SNAPSHOT_DIR"] ? 2 : 1, mobile: touch });
   await raw("Emulation.setTouchEmulationEnabled", { enabled: touch, maxTouchPoints: touch ? 5 : 1 });
   await raw("Emulation.setEmulatedMedia", { features: [{ name: "pointer", value: touch ? "coarse" : "fine" }, { name: "hover", value: touch ? "none" : "hover" }, { name: "prefers-reduced-motion", value: still ? "reduce" : "no-preference" }] });
-  await raw("Page.navigate", { url: `${page.base()}/?n=${Math.random()}&theme=${theme}#/chats/primary%3Aowner` });
+  await raw("Page.navigate", { url: `${page.base()}/?n=${Math.random()}&theme=${theme}${token ? "&token" : ""}#/chats/primary%3Aowner` });
   await until("!!window.push && !!document.querySelector('.chats-composer textarea')");
   await until("!!document.querySelector('.chats-thread .bubble')");
   if (also) await value(`(() => { ${also}; return true; })()`);
@@ -202,6 +205,57 @@ describe.skipIf(!CHROME)("a turn's steps on the dashboard, in a real Chrome", { 
     expect(await value(`(() => { const e = document.querySelector('.steps-row-end').getBoundingClientRect(); return e.width > 0 && e.right <= 380; })()`)).toBe(true);
   });
 
+  it("reads how a step failed at 4.5:1 or better on the chip, under a pointer and in its row, dark and light", async () => {
+    for (const theme of ["dark", "light"]) {
+      await open([Q, READ, FAILED, OPEN], { theme, still: true });
+      // Colours as Chrome draws them, through a canvas, whatever a stylesheet mixed them from.
+      const ratio = (over: string, under: string): Promise<number> =>
+        value(`(() => {
+          const c = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+          const lum = (colour) => { c.clearRect(0, 0, 1, 1); c.fillStyle = colour; c.fillRect(0, 0, 1, 1); const [r, g, b] = [...c.getImageData(0, 0, 1, 1).data].map((v) => { const s = v / 255; return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+          const [a, b] = [lum(getComputedStyle(${over}).color), lum(getComputedStyle(document.documentElement).getPropertyValue(${j(under)}))];
+          return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+        })()`);
+      const said = `document.querySelector('.steps-chip [data-tone="danger"]')`;
+      for (const under of ["--panel-2", "--line"]) expect(await ratio(said, under), `the chip on ${under}, ${theme}`).toBeGreaterThanOrEqual(4.5);
+      await value(`(${CHIP}.click(), true)`);
+      await until("!!document.querySelector('.steps-row-end')");
+      for (const under of ["--panel", "--panel-2"]) expect(await ratio("document.querySelector('.steps-row-end')", under), `the row on ${under}, ${theme}`).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  // With no token its address is Chrome's to fetch as it comes near; with one it is signed first, as the page sees it come.
+  it.each([["no token", false], ["a token", true]])("asks for a step's picture only as it comes near, in room kept for it, and a jump to it finds it, with %s held", async (_, token) => {
+    const shots = Array.from({ length: 24 }, (_, i) => [you(`Look ${i}`), tool("browser.open", `Open page ${i}`, { frameId: i + 1 }), kos("Line.\n\n".repeat(30))]).flat();
+    await open(shots, { still: true, token });
+    const asked = `[...new Set(performance.getEntriesByType("resource").filter((r) => r.name.includes("/api/frames/")).map((r) => Number(new URL(r.name).pathname.split("/").pop())))]`;
+    expect(await value(`document.querySelectorAll(".step-picture").length`)).toBeGreaterThan(5);
+    const first = await value<number>(`Number(document.querySelector(".step-picture").dataset.address.split("/").pop())`);
+    expect(await value<number[]>(asked)).not.toContain(first);
+    expect(await value(`[...new Set([...document.querySelectorAll(".step-picture")].map((p) => { const r = p.getBoundingClientRect(); return (r.width / r.height).toFixed(2); }))]`)).toEqual(["1.60"]);
+    await value(`(document.querySelector(".step-picture").scrollIntoView({ block: "center" }), true)`);
+    await until(`${asked}.includes(${first})`, "the picture asked for");
+    await until(`document.querySelector(".step-picture img")?.naturalWidth > 0`, "the picture drawn");
+  });
+
+  it("lays a phone's pictures in one row three across, the rest past its edge, and leaves the page its width", async () => {
+    const seen = (n: number): unknown[] => [Q, ...Array.from({ length: n }, (_, i) => tool("browser.open", `Open page ${i}`, { frameId: i + 1 })), OPEN];
+    const row = (): Promise<{ tops: number; within: number; ratio: string[]; high: number; page: number; more: string | null }> =>
+      value(`(() => { const r = document.querySelector(".step-pictures"), all = [...r.children].map((p) => p.getBoundingClientRect()); return { tops: new Set(all.map((b) => b.top)).size, within: all.filter((b) => b.right <= r.getBoundingClientRect().right + 0.5).length, ratio: [...new Set(all.map((b) => (b.width / b.height).toFixed(1)))], high: Math.round(all[0].height), page: document.documentElement.scrollWidth, more: r.dataset.more ?? null }; })()`);
+    for (const width of [380, 320]) {
+      await open(seen(3), { width });
+      const three = await row();
+      expect(three, `three at ${width}`).toMatchObject({ tops: 1, within: 3, ratio: ["1.6"], page: width, more: null });
+      expect(three.high).toBeGreaterThanOrEqual(44);
+      await open(seen(7), { width });
+      expect(await row(), `seven at ${width}`).toMatchObject({ tops: 1, within: 3, ratio: ["1.6"], page: width, more: "end" });
+      await value(`(() => { const r = document.querySelector(".step-pictures"); r.scrollLeft = r.scrollWidth; return true; })()`);
+      await until(`document.querySelector(".step-pictures").dataset.more === "start"`, "the row at its end");
+    }
+    await open(seen(7));
+    expect((await row()).tops, "a desk's wrap").toBeGreaterThan(1);
+  });
+
   it.skipIf(!process.env["KOS_SNAPSHOT_DIR"])("keeps a picture of each state", async () => {
     const out = process.env["KOS_SNAPSHOT_DIR"]!;
     mkdirSync(out, { recursive: true });
@@ -215,6 +269,8 @@ describe.skipIf(!CHROME)("a turn's steps on the dashboard, in a real Chrome", { 
       ["done-open", [Q, READ, { kind: "reasoning", text: "The plan names two files, so the notes folder next." }, LIST, CHECK, OPEN], { opens: true }],
       ["failed", failed, {}],
       ["failed-open", failed, { opens: true }],
+      ["pictures", [Q, READ, ...[1, 2, 3].map((n) => tool("browser.open", `Open page ${n}`, { frameId: n })), OPEN], {}],
+      ["pictures-seven", [Q, ...[1, 2, 3, 4, 5, 6, 7].map((n) => tool("browser.open", `Open page ${n}`, { frameId: n })), OPEN], {}],
       ["denied", denied, {}],
       ["denied-open", denied, { opens: true }],
       ["asking", [you("Run the rollback test")], { also: waits, asks: ASKS }],
@@ -226,6 +282,11 @@ describe.skipIf(!CHROME)("a turn's steps on the dashboard, in a real Chrome", { 
           if (opened) {
             await value(`([...document.querySelectorAll('.steps-chip')].at(-1).click(), true)`);
             await pass(600);
+          }
+          if (name.startsWith("pictures")) {
+            // A wide page, a tall one and a square, drawn here: the KOS played here keeps no pictures.
+            await value(`([...document.querySelectorAll('.step-picture img')].forEach((img, i) => { const c = document.createElement("canvas"), g = c.getContext("2d"); [c.width, c.height] = [[640, 360], [390, 780], [500, 500]][i % 3]; g.fillStyle = "#dfe7ff"; g.fillRect(0, 0, c.width, c.height); g.fillStyle = "#3558d6"; g.fillRect(0, 0, c.width, 60); for (let y = 100; y < c.height; y += 60) g.fillRect(30, y, c.width - 60, 14); img.src = c.toDataURL(); }), true)`);
+            await pass(400);
           }
           if (name === "failed-open") {
             await value(`([...document.querySelectorAll('.steps-row')].at(-1).click(), true)`);

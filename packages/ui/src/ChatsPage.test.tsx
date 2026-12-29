@@ -510,7 +510,11 @@ describe("a queued message in the box", () => {
     await screen.findByText("Editing");
     return shown;
   };
-  const away = (down: boolean): Promise<void> => act(async () => (down ? missed(true) : reached()));
+  const away = (down: boolean): Promise<void> => {
+    // Away, it answers none of the page's own reads either: one that it did would say it is back.
+    vi.mocked(fetch).mockImplementation(async () => (down ? Promise.reject(new TypeError("Failed to fetch")) : new Response("{}", { status: 404 })));
+    return act(async () => (down ? missed(true) : reached()));
+  };
   const stop = (): Promise<void> => act(async () => void fireEvent.click(screen.getByRole("button", { name: "Stop editing" })));
   /** The page anew: what it held in memory is gone. */
   const reload = async (): Promise<void> => {

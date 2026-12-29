@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, u
 import { createPortal } from "react-dom";
 import { AnimatePresence, m } from "motion/react";
 
-import { ChevronDown, ChevronLeft, MoreIcon, SearchIcon } from "./icons.js";
+import { ChevronDown, ChevronLeft, MoreIcon, PlusIcon, SearchIcon } from "./icons.js";
 import { Count, IconButton, type DotState } from "./kit.js";
 import { Menu, menuPlace, type MenuItem } from "./Menu.js";
 import { ease, float } from "./motion.js";
@@ -144,6 +144,25 @@ export interface PageBarProps {
   ref?: Ref<HTMLElement>;
 }
 
+/** Whether the bar is narrow, for the button in it that makes something. */
+const InNarrowBar = createContext(false);
+
+/**
+ * The button that makes a new one of what a page lists, as the bar's
+ * `primary`: its words, and in a narrow bar a + alone, so the title keeps its
+ * room beside it. The same one with its words in the page's EmptyState.
+ */
+export function NewButton({ label, onClick }: { label: string; onClick: () => void }): ReactElement {
+  const narrow = useContext(InNarrowBar);
+  // One button at both widths, its words there though not seen: the focus on it stays as the bar narrows.
+  return (
+    <button type="button" className={narrow ? "icon-btn" : "btn btn--primary"} title={narrow ? label : undefined} onClick={onClick}>
+      {narrow && <PlusIcon size={16} title="" />}
+      <span className={narrow ? "sr-only" : undefined}>{label}</span>
+    </button>
+  );
+}
+
 export function PageBar(props: PageBarProps): ReactElement {
   const { title, crumbs = [], back, details, onRename, menu = [] } = props;
   const shell = useContext(PageBarShell);
@@ -207,7 +226,7 @@ export function PageBar(props: PageBarProps): ReactElement {
           ))}
         {props.actions}
         {(items.length > 0 || props.menuRows) && <OverflowMenu items={items}>{props.menuRows}</OverflowMenu>}
-        {props.primary}
+        <InNarrowBar.Provider value={narrow}>{props.primary}</InNarrowBar.Provider>
       </div>
     </header>
   );

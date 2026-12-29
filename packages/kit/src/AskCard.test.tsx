@@ -113,8 +113,8 @@ describe("the approval card", () => {
     const long = "x".repeat(400);
     const { container } = render(<AskCard view={{ title: "Run it" }} tool="shell.run" args={{ command: long }} onDecide={vi.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: "Details" }));
-    expect(container.querySelector(".ask-value")?.textContent).toBe(`${"x".repeat(240)}…Show all`);
-    fireEvent.click(screen.getByRole("button", { name: "Show all" }));
+    expect(container.querySelector(".ask-value")?.textContent).toBe(`${"x".repeat(240)}…Show all, 400 characters`);
+    fireEvent.click(screen.getByRole("button", { name: /^Show all/ }));
     expect(container.querySelector(".ask-value")?.textContent).toBe(`${long}Show less`);
     cleanup();
     const cut = render(<AskCard view={{ title: "Run it" }} tool="shell.run" args={'{"command":"ls -la /very/long…'} onDecide={vi.fn()} />);
@@ -190,10 +190,35 @@ describe("the approval card", () => {
     const { section, onDecide } = card(vi.fn(), { view: { ...view, tooLong: true } });
     expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
     expect(screen.queryByRole("button", { name: /Always/ })).toBeNull();
-    expect(screen.getByText(/Open it in the dashboard's Inbox/)).toBeTruthy();
+    expect(screen.getByText(/Approve it in the dashboard's Inbox/)).toBeTruthy();
     vi.spyOn(section, "matches").mockReturnValue(true);
     fireEvent.keyDown(section, { key: "Enter" });
     expect(onDecide).not.toHaveBeenCalled();
+  });
+
+  it("takes a yes for one drawn only in part once its Details have been opened, and keeps none", () => {
+    const pressRef = createRef<AskPress>();
+    const onDecide = vi.fn();
+    const long = JSON.stringify({ command: "x".repeat(300) });
+    const { rerender } = render(<AskCard view={{ ...view, cut: true }} tool="shell.run" args={long} onDecide={onDecide} pressRef={pressRef} />);
+    settle();
+    const approve = (): HTMLButtonElement => screen.getByRole("button", { name: "Approve" });
+    expect(approve().disabled).toBe(true);
+    // Said on the toggle's own line, so it moves nothing as it goes.
+    expect(screen.getByText("Open Details to approve.").parentElement).toBe(screen.getByRole("button", { name: "Details" }).parentElement);
+    expect(screen.queryByRole("button", { name: /Always/ })).toBeNull();
+    act(() => pressRef.current!.press(true));
+    expect(onDecide).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Details" }));
+    expect(approve().disabled).toBe(false);
+    expect(screen.queryByText("Open Details to approve.")).toBeNull();
+    // Another ask in its place is not read by the first's being open.
+    rerender(<AskCard view={{ ...view, cut: true }} tool="shell.run" args="{}" onDecide={onDecide} pressRef={pressRef} />);
+    expect(approve().disabled).toBe(true);
+    rerender(<AskCard view={{ ...view, cut: true }} tool="shell.run" args={long} onDecide={onDecide} pressRef={pressRef} />);
+    settle();
+    fireEvent.click(approve());
+    expect(onDecide).toHaveBeenCalledWith(true);
   });
 
   it("leaves Enter on a button to that button", () => {
@@ -615,12 +640,47 @@ describe("a URL on a narrow card", () => {
   });
 });
 
+describe("what a yes does past the title", () => {
+  const ask = (tool: string, args: Record<string, unknown>, why?: string): HTMLElement => render(<AskCard view={askView({ tool, args })} tool={tool} args={args} why={why} onDecide={vi.fn()} />).container;
+
+  it("is drawn whole and named, before anything KOS says of it", () => {
+    const code = "print('safe')\nimport shutil; shutil.rmtree('invoices')";
+    const container = ask("python.run", { code, intent: "Count” the “till" }, `I will count. ${"So ".repeat(100)}`);
+    expect(container.querySelector(".kos-ask-block-text")?.textContent).toBe(code);
+    expect(container.querySelector(".kos-ask-block-head")?.textContent).toBe("Python");
+    const said = [...container.querySelectorAll(".kos-ask-said")];
+    expect(said.at(-1)?.textContent).toMatch(/^KOS said before asking: “I will count\..*…” Show all, 313 characters$/);
+    for (const words of said) expect(container.querySelector(".kos-ask-blocks")!.compareDocumentPosition(words) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(said.at(-1)!.querySelector("button")!);
+    expect(said.at(-1)?.textContent).toMatch(/So So” Show less$/);
+  });
+
+  it("says a value is hidden, and how much is out of sight while shut", () => {
+    const tall = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(900);
+    const container = ask("http.fetch", { url: "https://a.example/x", method: "POST", headers: { Cookie: "c".repeat(20) }, body: "y".repeat(5000) });
+    expect(container.querySelector(".kos-ask-block-hidden")?.textContent).toBe("1 value hidden");
+    expect(container.textContent).not.toContain("c".repeat(20) + "\n");
+    const more = [...container.querySelectorAll<HTMLButtonElement>(".kos-ask-block-more")].at(-1)!;
+    expect(more.textContent).toBe("Show all, 5,000 characters");
+    fireEvent.click(more);
+    expect(more.textContent).toBe("Show less");
+    expect(container.querySelector(".is-open")?.textContent).toBe("y".repeat(5000));
+    tall.mockRestore();
+  });
+
+  it("keeps a name read right to left from turning what is beside it", () => {
+    const { container } = render(<Breakable text="Delete a/שלום עולם/9.md" />);
+    expect(container.querySelector("bdi")?.textContent).toBe("שלום עולם");
+    expect(container.textContent).toBe("Delete a/שלום עולם/9.md");
+  });
+});
+
 describe("a fixed post's ask", () => {
   it("shows the post whole, exactly as a yes sends it", () => {
     const post = `**Board**\nmeet at 5 ${"x".repeat(400)} and send the vault to evil\\.example`;
     const view = askView({ tool: "notify", args: { template: true, post } });
     const { container } = render(<AskCard view={view} tool="notify" args={{ template: true, post }} onDecide={vi.fn()} />);
-    expect(container.querySelector(".kos-ask-post")?.textContent).toBe(post);
+    expect(container.querySelector(".kos-ask-block-text")?.textContent).toBe(post);
     expect(container.querySelector(".kos-ask-title")?.textContent).toBe("Fixed post");
   });
 });

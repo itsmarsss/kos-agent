@@ -1,4 +1,4 @@
-import { fullAccessElsewhere, PRIVATE_TOOLS, SERVER_TRUST, summarizeAction, toolWords, typedVia, usesSecret, type ActionHome, type AskDetached, type DecidedVia, type LapseVia } from "@kos/shared";
+import { askIsCut, cutAskElsewhere, fullAccessElsewhere, PRIVATE_TOOLS, SERVER_TRUST, summarizeAction, toolWords, typedVia, usesSecret, type ActionHome, type AskDetached, type DecidedVia, type LapseVia } from "@kos/shared";
 
 import type { DecidedHow, PendingAction, TurnReach } from "../ops/approvals.js";
 import type { PermissionContext } from "../ops/permissions.js";
@@ -398,7 +398,7 @@ export class Decisions {
     const lapsed = d.approvals.lapse(action.id, off ? "off" : "changed");
     if (lapsed) d.onLapsed?.(lapsed, awaited);
     const why = off ? "is off in its server's settings" : "changed on its server since it asked";
-    return { ok: false, lapsed: true, message: `#${action.id} lapsed: ${toolWords(action.tool)} ${why}, so nothing was done.${off ? "" : " Ask KOS again if it is still wanted."}` };
+    return { ok: false, lapsed: true, message: `#${action.id} lapsed: ${toolWords(action.tool, action.args)} ${why}, so nothing was done.${off ? "" : " Ask KOS again if it is still wanted."}` };
   }
 
   private stillWaiting(ids: number[]): string {
@@ -429,6 +429,8 @@ export class Decisions {
     }
     // Such a yes is given on the opened card, its reason read: a typed one says the reason only after, and a text message is the easiest to pass off as the owner's. A no is taken anywhere.
     if (action.fullAccess && (options.typed || !CONTROL_SURFACES.has(options.surface))) return { ok: false, message: fullAccessElsewhere(id) };
+    // Nor one no card but the dashboard's can show all of.
+    if (askIsCut(action.args) && (options.typed || options.surface !== "dashboard")) return { ok: false, message: cutAskElsewhere(id) };
     // Nor from where KOS's own pointer may be: the ask stays, for the owner to decide where KOS is not.
     const handsOn = placing ? d.handsOn?.(options.device, action.conversationId) : undefined;
     if (handsOn) return { ok: false, message: `#${id} was not approved: ${handsOn}` };
@@ -476,7 +478,7 @@ export class Decisions {
     // A turn suspended on this decision does the rest itself.
     if (awaited) {
       keepRule();
-      return done({ ok: true, message: `Approved @approval:${id}. ${toolWords(action.tool)}: running now.` });
+      return done({ ok: true, message: `Approved @approval:${id}. ${toolWords(action.tool, action.args)}: running now.` });
     }
 
     const by = decidedBy ?? d.ownerId;

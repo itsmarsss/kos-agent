@@ -3040,6 +3040,12 @@ li:hover .chats-more,
 /* What the steps saw, and what they made, under the chip. */
 .step-pictures { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .step-pictures .step-picture { margin: 0; }
+/* On a phone, one row three across; with more, the fourth begins at the edge and the row scrolls. */
+@media (max-width: 640px) {
+  .step-pictures { flex-wrap: nowrap; margin: 3px -3px -3px; padding: 3px; overflow-x: auto; scrollbar-width: none; }
+  .step-pictures .step-picture { flex: 0 0 calc((100% - 12px) / 3); }
+  .step-pictures:has(> :nth-child(4)) .step-picture { flex-basis: calc((100% - 18px) / 3.3); }
+}
 .steps > .artifact-step { margin-top: 6px; }
 
 /* —— an artifact a turn wrote, in place of its step (ArtifactStep.tsx) ——
@@ -3905,8 +3911,8 @@ li:hover .chats-more,
 .ext-row-form .kos-input.ext-name { flex: 1 1 11rem; }
 .ext-row-form .ext-risk { flex: 0 1 auto; width: auto; }
 .ext-row-form > .btn { align-self: stretch; height: auto; }
-.ext-filter { display: flex; gap: 0.6rem; align-items: center; margin: 0 0 0.3rem; }
-.ext-filter .kos-input { max-width: 18rem; }
+.ext-filter { display: flex; flex-wrap: wrap; gap: 0.4rem 0.6rem; align-items: center; margin: 0 0 0.3rem; }
+.ext-filter .kos-input { flex: 1 1 10rem; min-width: 0; max-width: 18rem; }
 .ext-install-all { margin-left: auto; }
 .ext-list, .ext-picks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .ext-item {
@@ -5261,7 +5267,6 @@ input[type="search"]::-webkit-search-decoration { display: none; -webkit-appeara
 .ask-list { gap: 0.6rem; position: relative; }
 .ask-list > li { border-bottom: 0; }
 .inbox-rows { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
-@media (max-width: 640px) { .inbox-rows { gap: var(--stack-gap, 14px); } }
 .inbox-missing { margin: 0; }
 .inbox-more { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem; margin: -10px 0 0 -0.5rem; }
 /* In the pane: the card's own words, then what the keys do, then when it lapses. */
@@ -6103,10 +6108,11 @@ input[type="search"]::-webkit-search-decoration { display: none; -webkit-appeara
 .agents-rows { display: flex; flex-direction: column; gap: 18px; }
 /* Runs: History's days and Schedules' groups, a run's project in its meta, its steps folded under it, its failure quoted. */
 .runs-rows { display: flex; flex-direction: column; gap: 18px; }
-/* On a phone, groups as far apart as every phone list's (and Blobs'). */
-@media (max-width: 640px) { .runs-rows, .agents-rows { gap: var(--stack-gap, 14px); } }
-.runs-project-bit { display: inline-flex; align-items: center; gap: 5px; vertical-align: bottom; }
-.runs-project-bit .project-mark { width: 14px; height: 14px; font-size: 8.5px; flex: none; }
+/* On a phone, groups as far apart as every phone list's (Runs', Blobs' and the Inbox's). */
+@media (max-width: 640px) { .runs-rows, .agents-rows, .inbox-rows { gap: var(--stack-gap, 14px); } }
+/* A mark in a line of bits stands in its words, so they are cut and not the two together. */
+.list-row-bit :is(.project-mark, .face) { display: inline-grid; margin-right: 5px; vertical-align: middle; }
+.list-row-bit .project-mark { width: 14px; height: 14px; font-size: 8.5px; }
 .runs-project .sel-button { height: var(--control-h-sm); box-sizing: border-box; }
 .runs-step-detail { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--faint); }
 .runs-step-dot { display: block; width: 5px; height: 5px; border-radius: 50%; background: var(--line-strong); }
@@ -6120,7 +6126,6 @@ input[type="search"]::-webkit-search-decoration { display: none; -webkit-appeara
 .runs-end { align-self: center; margin: 0; color: var(--faint); font-size: var(--text-sm); }
 .runs-menu-note { margin: 0; padding: 6px 9px 4px; border-top: 1px solid var(--line); color: var(--faint); font-size: var(--text-sm); }
 .runs-fix { color: var(--accent); }
-.runs-new { gap: 4px; }
 .runs-ask-again { display: flex; flex-direction: column; gap: 6px; }
 .runs-ask-again + .runs-ask-again { padding-top: 10px; border-top: 1px solid var(--line); }
 .runs-ask-again-what { margin: 0; color: var(--text); font-size: var(--text-base); }
@@ -6562,7 +6567,6 @@ html.has-presenter { overflow: hidden; }
    title, a line of description when there is one, and one quiet line of
    kind, owner and time pinned to the foot. The card answers the pointer as a
    row does: lighter, its line stronger, never a shadow. */
-.artifacts-new { display: inline-flex; align-items: center; gap: 0.35rem; }
 .artifacts { --stack: var(--stack-gap, 14px); gap: var(--stack); }
 .artifacts-bar { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; min-width: 0; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
 .artifacts-bar > .chips { flex: 1 1 auto; }
@@ -6581,7 +6585,7 @@ html.has-presenter { overflow: hidden; }
 .artifact-tile .artifact-thumb img { border-radius: 0; }
 .artifact-tile .artifact-thumb-mark svg { width: 20px; height: 20px; }
 .artifact-tile .tile-words { align-self: center; }
-.artifact-tile .artifact-card-owner { display: inline-flex; vertical-align: bottom; }
+.artifact-tile .artifact-card-owner { display: inline; }
 .artifact-tile .artifact-card-owner::before { content: none; }
 @media (max-width: 640px) {
   .artifacts-bar { border-bottom: 0; padding-bottom: 4px; }
@@ -7402,9 +7406,13 @@ img.ov-shape { object-fit: fill; }
 .secret-revealed-acts .secret-line-meta { margin-right: auto; }
 
 /* Over the composer: a secret in the draft, and the offer to keep it as one. */
-.secret-offer { display: flex; align-items: center; gap: 0.5rem; padding: 0.3rem 0.3rem 0.3rem 0.6rem; border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent); border-radius: var(--r-sm); background: var(--warn-dim); color: var(--warn); font-size: var(--text-sm); }
-.secret-offer-text { flex: 1; min-width: 0; }
+.secret-offer { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.5rem; padding: 0.3rem 0.3rem 0.3rem 0.6rem; border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent); border-radius: var(--r-sm); background: var(--warn-dim); color: var(--warn); font-size: var(--text-sm); }
+/* Whole words or a row of their own: narrower than both, what to do about it goes under them, at the right. */
+.secret-offer-text { flex: 1 1 14rem; min-width: 0; }
+.secret-offer-acts { display: flex; align-items: center; gap: 0.5rem; margin-left: auto; }
 .chats-welcome-form > .secret-offer { margin-bottom: 0.5rem; }
+/* In the box it is as wide as the field: what is said over the line starts with the field's words, a strip with its edge. */
+.composer-over > .secret-offer { margin-left: calc(-0.1rem - 1px); }
 
 @media (max-width: 640px) {
   .secret-billing { grid-template-columns: 1fr; }

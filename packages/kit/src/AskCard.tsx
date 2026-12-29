@@ -1,7 +1,8 @@
 import { Fragment, useEffect, useImperativeHandle, useRef, useState, type FormEvent, type KeyboardEvent, type ReactElement, type ReactNode, type Ref } from "react";
 
-import { CODE_TTL_MS, codeProblem, registrableDomain, secretFieldWords, type AskSecret, type AskView, type StepLine } from "@kos/shared";
+import { CODE_TTL_MS, codeProblem, registrableDomain, secretFieldWords, showInvisible, type AskSecret, type AskView, type StepLine } from "@kos/shared";
 
+import { AskBlockList } from "./AskBlocks.js";
 import { CheckIcon, ChevronDown, ChevronRight, CopyIcon, GlobeIcon, HiddenIcon, MailIcon, PageIcon, ServerIcon, WindowIcon } from "./icons.js";
 import { Collapse, Countdown, Tag } from "./kit.js";
 import { readSecretValues, SecretField, clearSecretValues } from "./Secrets.js";
@@ -13,7 +14,8 @@ import { useUnconfirmed } from "./unconfirmed.js";
 /**
  * An approval, as every web surface asks it: who asks and when it lapses,
  * quietly; what KOS wants to do, where, each action of a run with its keys
- * as keycaps, why it asks in one plain sentence, then the rule's words and
+ * as keycaps and whatever else a yes does in blocks (AskBlocks.tsx), what KOS
+ * says of it, why it asks in one plain sentence, then the rule's words and
  * the arguments folded under Details; under it all Approve, Deny, and the
  * remembered yes as a quiet text button where one is offered. In a row on a
  * wide card, Deny and Approve side by side under the rest on a narrow one.
@@ -148,6 +150,10 @@ export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false,
   const codeForm = useRef<HTMLFormElement>(null);
   const [codeReady, setCodeReady] = useState(false);
   const [codeError, setCodeError] = useState<string>();
+  // Only a head of this one is drawn: a yes waits until Details, which has all of it, has been opened.
+  const given = typeof args === "string" ? args : JSON.stringify(args ?? "");
+  const [readFor, setReadFor] = useState<string>();
+  const unread = view.cut === true && readFor !== given;
   const decide = (which: "yes" | "always" | "no"): void => {
     // One decision per card: a second press, or a key held down, sends nothing more.
     if (busy || pressed || unconfirmed) return;
@@ -182,7 +188,7 @@ export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false,
   // A key presses what the buttons would: no yes where none is drawn or it waits on a code.
   useImperativeHandle(pressRef, () => ({
     press: (approved) => {
-      if (approved && (view.tooLong === true || (asksCode && !codeReady))) return;
+      if (approved && (view.tooLong === true || unread || (asksCode && !codeReady))) return;
       decide(approved ? "yes" : "no");
     },
   }));
@@ -202,7 +208,7 @@ export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false,
   const onKeyDown = (e: KeyboardEvent<HTMLElement>): void => {
     if (busy || unconfirmed || e.repeat || e.target !== e.currentTarget) return;
     if (e.key === "Enter") {
-      if (tooLong || !keyboardFocused(e.currentTarget)) return;
+      if (tooLong || unread || !keyboardFocused(e.currentTarget)) return;
       e.preventDefault();
       if (e.currentTarget.dataset[HANDED]) {
         setHeld("The next ask. Read it, then Tab to decide.");
@@ -217,7 +223,9 @@ export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false,
   };
   // Too big for this surface to have been sent whole: no yes here, only a no and the way to the dashboard.
   const tooLong = view.tooLong === true;
-  const always = noRemember || tooLong ? undefined : view.always;
+  // Waiting on the owner, or past its time: plainly off, and still read.
+  const off = lapsed || unread || (asksCode && !codeReady);
+  const always = noRemember || tooLong || view.cut ? undefined : view.always;
   const working = (which: "yes" | "always" | "no", words: string): ReactNode =>
     busy && pressed === which ? (
       <>
@@ -259,22 +267,20 @@ export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false,
           <Breakable text={view.post ? "Fixed post" : view.title} />
         </p>
       )}
-      {/* A job's fixed post: the post itself, whole, exactly as a yes sends it. */}
-      {view.post && <pre className="kos-ask-post">{view.post}</pre>}
+      {/* A job's fixed post from a host that sends no blocks: the post itself, whole. */}
+      {view.post && !view.blocks && <pre className="kos-ask-post">{view.post}</pre>}
       {view.place && (
         <p className="kos-ask-place">
           <PlaceMark tool={tool} />
-          <span>{view.place}</span>
-        </p>
-      )}
-      {view.said && (
-        <p className="kos-ask-said">
-          <span>KOS says:</span> “{view.said}”
+          <span><Breakable text={view.place} /></span>
         </p>
       )}
       {view.secret && <AskSecretBlock secret={view.secret} />}
-      {why && <p className="kos-ask-why">{why}</p>}
       {view.steps && <AskStepList steps={view.steps} />}
+      {view.blocks && <AskBlockList blocks={view.blocks} />}
+      {/* After what a yes does, never before it: KOS's own words, said to be its own. */}
+      {view.said && <KosWords lead="KOS says" words={view.said} />}
+      {why && <KosWords lead="KOS said before asking" words={why} />}
       {/* Why it asks, in one plain sentence, on the warn's tint when the turn read outside text; the rule's own words are under Details. */}
       {(view.notice ?? view.risk) && (
         <p className={`kos-ask-notice${view.warns ? " kos-ask-detached" : ""}`} role="note">
@@ -314,9 +320,9 @@ export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false,
           />
         </form>
       )}
-      {((args !== undefined && args !== "") || view.detail) && <AskDetails tool={tool} args={args} detail={view.detail} />}
+      {((args !== undefined && args !== "") || view.detail) && <AskDetails tool={tool} args={args} detail={view.detail} onOpen={() => setReadFor(given)} first={unread && !tooLong} />}
       {meta && <p className="kos-ask-meta">{meta}</p>}
-      {tooLong && <p className="kos-ask-meta">Too long to show here in full. Open it in the dashboard's Inbox to approve it.</p>}
+      {tooLong && <p className="kos-ask-meta">Too long to show here. Approve it in the dashboard's Inbox.</p>}
       {/* In the order they are tabbed through: the remembered yes, quiet, then Deny, then Approve, last. */}
       <div className="kos-ask-actions">
         {/* Why there is no remembered yes, beside the buttons where it would have been. */}
@@ -342,12 +348,36 @@ export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false,
           {working("no", labels?.no ?? "Deny")}
         </button>
         {!tooLong && (
-          <button type="button" className="btn btn--primary kos-ask-yes" disabled={busy || lapsed || unconfirmed || (asksCode && !codeReady)} aria-busy={unconfirmed || undefined} title={lapsed ? "This ask has lapsed. Nothing will run." : "Approve (Enter)"} onClick={() => decide("yes")}>
+          <button type="button" className={`btn btn--primary kos-ask-yes${off ? " kos-ask-yes--off" : ""}`} disabled={busy || unconfirmed || off} aria-busy={unconfirmed || undefined} title={lapsed ? "This ask has lapsed. Nothing will run." : unread ? "Open Details first" : "Approve (Enter)"} onClick={() => decide("yes")}>
             {lapsed ? "Lapsed" : working("yes", labels?.yes ?? "Approve")}
           </button>
         )}
       </div>
     </section>
+  );
+}
+
+/** KOS's words longer than this are folded. */
+const WORDS_MAX = 200;
+
+/** KOS's own words about an ask, quoted: no quote mark of theirs closes the card's, and long ones open in place. */
+function KosWords({ lead, words }: { lead: string; words: string }): ReactElement | null {
+  const [all, setAll] = useState(false);
+  const text = showInvisible(words.replace(/["“”„‟«»]/g, "").trim());
+  if (!text) return null;
+  const long = text.length > WORDS_MAX;
+  return (
+    <p className="kos-ask-said">
+      <span>{lead}:</span> “<bdi>{long && !all ? `${text.slice(0, WORDS_MAX - 1).trimEnd()}…` : text}</bdi>”
+      {long && (
+        <>
+          {" "}
+          <button type="button" className="ask-value-more" aria-expanded={all} onClick={() => setAll((v) => !v)}>
+            {all ? "Show less" : `Show all, ${charsOf(text)}`}
+          </button>
+        </>
+      )}
+    </p>
   );
 }
 
@@ -382,7 +412,7 @@ export function AskSecretBlock({ secret }: { secret: AskSecret }): ReactElement 
       <p className="kos-ask-secret-what">
         <HiddenIcon size={14} title="" />
         <span>
-          <strong>{secret.label}</strong>
+          <strong><bdi>{secret.label}</bdi></strong>
           {!secret.code && <> <code>{secret.handle}</code></>}
           {secret.fields.length > 0 && <span className="kos-ask-secret-fields"> · {secret.fields.map(secretFieldWords).join(", ")}</span>}
         </span>
@@ -409,7 +439,7 @@ export function AskSecretBlock({ secret }: { secret: AskSecret }): ReactElement 
           {secret.targets.map((t, i) => (
             <span key={i}>
               {i > 0 && ", "}
-              {secretFieldWords(t.field)} → “{t.label || "unlabelled"}” ({t.type})
+              {secretFieldWords(t.field)} → “<bdi>{t.label || "unlabelled"}</bdi>” ({t.type})
             </span>
           ))}
           {secret.formAction && <>, a form sending to {secret.formAction}</>}
@@ -476,10 +506,15 @@ function StepWords({ line }: { line: StepLine }): ReactElement {
   );
 }
 
+/** A run of letters read right to left, with the spaces and marks between them: split on, each falls at an odd place. */
+const RIGHT_TO_LEFT = /([\p{Script=Hebrew}\p{Script=Arabic}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}](?:[^\p{Script=Latin}\d“”]*[\p{Script=Hebrew}\p{Script=Arabic}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}])?)/u;
+
 /**
  * Words with a place to break after each slash, so a URL or a path on a
  * narrow card wraps at "/" ("…/api/v2/" over "summary.json") rather than
  * cutting a name mid-word; a word still too long for the line breaks anywhere.
+ * A name in letters read right to left stands apart, so it never turns the
+ * words, the slashes or the numbers beside it.
  */
 export function Breakable({ text }: { text: string }): ReactElement {
   const parts = text.split("/");
@@ -487,7 +522,7 @@ export function Breakable({ text }: { text: string }): ReactElement {
     <>
       {parts.map((part, i) => (
         <Fragment key={i}>
-          {part}
+          {part.split(RIGHT_TO_LEFT).map((run, n) => (n % 2 ? <bdi key={n}>{run}</bdi> : run))}
           {i < parts.length - 1 && (
             <>
               /<wbr />
@@ -513,7 +548,9 @@ function PlaceMark({ tool }: { tool: string }): ReactElement {
   return <GlobeIcon size={14} title="" />;
 }
 
-/** Strings longer than this are cut, with Show all. */
+const charsOf = (text: string): string => `${text.length.toLocaleString("en-US")} characters`;
+
+/** Strings longer than this are cut, with Show all and how much that is. */
 const LONG = 240;
 
 /** The arguments as JSON to copy, or the text as it came when it is not JSON (cut to fit by the host). */
@@ -535,7 +572,7 @@ function parsed(args: string | Record<string, unknown>): { value: unknown; json:
 /** About how long the details take to open, the spring settling. */
 const DETAILS_OPEN_MS = 320;
 
-export function AskDetails({ tool, args, detail }: { tool: string; args?: string | Record<string, unknown> | undefined; detail?: string | undefined }): ReactElement {
+export function AskDetails({ tool, args, detail, first = false, onOpen }: { tool: string; args?: string | Record<string, unknown> | undefined; detail?: string | undefined; first?: boolean; onOpen?: () => void }): ReactElement {
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const scroll = useOverlayScroll<HTMLDivElement>();
@@ -559,10 +596,17 @@ export function AskDetails({ tool, args, detail }: { tool: string; args?: string
   };
   return (
     <div className="ask-details" ref={box}>
-      <button type="button" className="ask-details-toggle" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+      <div className="ask-details-row">
+      <button type="button" className="ask-details-toggle" aria-expanded={open} onClick={() => {
+        if (!open) onOpen?.();
+        setOpen(!open);
+      }}>
         {open ? <ChevronDown size={12} title="" /> : <ChevronRight size={12} title="" />}
         Details
       </button>
+      {/* On the toggle's own line, over Approve: gone as it opens, it moves nothing. */}
+      {first && <span className="kos-ask-meta">Open Details to approve.</span>}
+      </div>
       <Collapse open={open}>
         <div className="ask-details-body">
           {/* Why it asks in the rule's own words, which the card's face said plainly. */}
@@ -635,7 +679,7 @@ function LongText({ text }: { text: string }): ReactElement {
       {long && !all ? `${text.slice(0, LONG)}…` : text}
       {long && (
         <button type="button" className="ask-value-more" onClick={() => setAll((v) => !v)}>
-          {all ? "Show less" : "Show all"}
+          {all ? "Show less" : `Show all, ${charsOf(text)}`}
         </button>
       )}
     </span>

@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactElement } from "react";
 
 import { AnimatePresence, m } from "motion/react";
-import { Chips, EmptyState, heldItems, HoldMore, listItem, PageBar, Pill, SheetFoot, Tile, useHeldMenu, type HeldMenu, type Tone, useSheetMode } from "@kos/kit";
+import { Chips, EmptyState, heldItems, HoldMore, listItem, NewButton, PageBar, Pill, SheetFoot, Tile, useHeldMenu, type HeldMenu, type Tone, useSheetMode } from "@kos/kit";
 
 import { AgentTerminal } from "./AgentTerminal.js";
 import { Drawer } from "./Drawer.js";
@@ -273,13 +273,7 @@ export function BuildsPage({
         primary={
           /* Starting one was only possible by asking KOS to, which is a long
              way round when you already know the folder and the job. */
-          <button
-            type="button"
-            className="btn btn--primary"
-            onClick={() => setStarting(true)}
-          >
-            New build
-          </button>
+          <NewButton label="New build" onClick={() => setStarting(true)} />
         }
       />
       <RunsTabs current="builds" />

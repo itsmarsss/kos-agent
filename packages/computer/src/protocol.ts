@@ -120,6 +120,8 @@ export interface Hello extends DeviceState {
   watch?: number;
   /** The version of `chat.status`'s story in pieces (`keep`, `more`) the device takes; absent for one told the whole each time. */
   story?: number;
+  /** The version of an ask's `blocks` the device draws; one that says none is sent them as steps, under a title that says all it can. */
+  blocks?: number;
 }
 
 /** A session a device says in its hello it held: `ended` when it lost it while away (its worker restarted, its wait for the line ran out). */
@@ -134,6 +136,8 @@ export interface Welcome {
   t: "welcome";
   name: string;
   signature: string;
+  /** This KOS shows devices its chats: one that has not shown a device its chat yet is only slow to, as while it starts. */
+  chat: true;
   /** To a Mac that proved it is here: KOS's proof that it is the KOS on this computer (keys.ts, hostHereProof). */
   here?: string;
 }
@@ -587,6 +591,7 @@ export function readFrame(text: string): FromDevice | undefined {
         ...(typeof raw.grants === "number" && Number.isInteger(raw.grants) && raw.grants > 0 ? { grants: raw.grants } : {}),
         ...(typeof raw.watch === "number" && Number.isInteger(raw.watch) && raw.watch > 0 ? { watch: raw.watch } : {}),
         ...(typeof raw.story === "number" && Number.isInteger(raw.story) && raw.story > 0 ? { story: raw.story } : {}),
+        ...(typeof raw.blocks === "number" && Number.isInteger(raw.blocks) && raw.blocks > 0 ? { blocks: raw.blocks } : {}),
         consent,
         permissions,
         displays,

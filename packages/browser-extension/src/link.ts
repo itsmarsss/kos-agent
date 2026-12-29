@@ -31,6 +31,8 @@ export interface Hello {
   displays: never[];
   /** The version of a running turn's story in pieces the panel takes (`keep` and `more` of `chat.status`). */
   story: 1;
+  /** The version of an ask's `blocks` the panel draws. */
+  blocks: 1;
   /** The build this extension is, from the stamp in its folder; none when it has no stamp. */
   build?: Build;
   /** How Chrome says it was installed: `development` (Load unpacked) is the one kind a reload brings new code to. */
@@ -97,6 +99,8 @@ export class Link {
   private ws: WebSocket | null = null;
   private ours = "";
   private welcomed = false;
+  /** The KOS on the line says it shows its chats here. */
+  chats = false;
   /** When the line last came up. */
   onlineSince = 0;
   /** Something that is not KOS answers at the address. */
@@ -301,6 +305,7 @@ export class Link {
         return this.options.onState("not-kos", "The KOS at that address could not prove it is the one this extension paired with.");
       }
       this.welcomed = true;
+      this.chats = frame.chat === true;
       this.onlineSince = Date.now();
       this.retry = 0;
       this.ping = setInterval(() => this.beat(ws), PING_MS);

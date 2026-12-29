@@ -4,10 +4,13 @@ import { AnimatePresence, m } from "motion/react";
 import { ChevronLeft, ChevronRight, CloseIcon, CopyIcon, DownloadIcon, ease, IconButton, PictureViewer, spring, useFocusTrap } from "@kos/kit";
 
 import { useBackCloses } from "./backcloses.js";
+import { useSignedUrl } from "./signed.js";
 
 /** One picture the viewer shows: where it is, the step's words, and when. */
 export interface Shown {
   src: string;
+  /** `src` is its address at KOS, not yet one the browser can fetch by itself. */
+  unsigned?: boolean;
   caption?: string;
   at?: number;
 }
@@ -17,7 +20,8 @@ function picturesIn(root: HTMLElement): { pictures: Shown[]; buttons: HTMLElemen
   const buttons = [...root.querySelectorAll<HTMLElement>("[data-picture]")];
   const pictures = buttons.map((b) => {
     const at = Number(b.dataset["at"]);
-    return { src: b.dataset["picture"]!, ...(b.dataset["caption"] ? { caption: b.dataset["caption"] } : {}), ...(Number.isFinite(at) && at > 0 ? { at } : {}) };
+    const address = b.dataset["address"];
+    return { src: address ?? b.dataset["picture"]!, ...(address ? { unsigned: true } : {}), ...(b.dataset["caption"] ? { caption: b.dataset["caption"] } : {}), ...(Number.isFinite(at) && at > 0 ? { at } : {}) };
   });
   return { pictures, buttons };
 }
@@ -122,6 +126,8 @@ export function Lightbox({ pictures, index, onIndex, onClose }: { pictures: Show
     onIndex(to);
   };
   const picture = index !== null ? pictures[index] : undefined;
+  const signed = useSignedUrl(picture?.unsigned ? picture.src : undefined);
+  const src = picture?.unsigned ? signed.src : picture?.src;
 
   const onKeyDown = (e: KeyboardEvent): void => {
     if (e.key === "ArrowRight") go((index ?? 0) + 1);
@@ -179,8 +185,8 @@ export function Lightbox({ pictures, index, onIndex, onClose }: { pictures: Show
   };
 
   const copy = (): void => {
-    if (!picture) return;
-    void pngOf(picture.src)
+    if (!src) return;
+    void pngOf(src)
       .then((png) => navigator.clipboard.write([new ClipboardItem({ "image/png": png })]))
       .then(() => setCopied(true), () => undefined);
   };
@@ -208,7 +214,7 @@ export function Lightbox({ pictures, index, onIndex, onClose }: { pictures: Show
               {pictures.length > 1 ? `${index! + 1} of ${pictures.length}` : ""}
             </span>
             <div className="lightbox-actions">
-              <a className="icon-btn" href={picture.src} download={downloadName(picture.at)} aria-label="Download" title="Download">
+              <a className="icon-btn" href={src} download={downloadName(picture.at)} aria-label="Download" title="Download">
                 <DownloadIcon title="" />
               </a>
               <IconButton label={copied ? "Copied" : "Copy image"} onClick={copy}>
@@ -223,7 +229,8 @@ export function Lightbox({ pictures, index, onIndex, onClose }: { pictures: Show
             <m.div key={picture.src} className="lightbox-frame" initial={{ opacity: 0, scale: 0.98 }} animate={{ opacity: 1, scale: 1 }} transition={spring}>
             <img
               className={`lightbox-img${view.scale > 1 ? " is-zoomed" : ""}`}
-              src={picture.src}
+              src={src}
+              onError={() => picture.unsigned && signed.again()}
               alt={picture.caption ?? "What this step saw"}
               draggable={false}
               onPointerDown={down}

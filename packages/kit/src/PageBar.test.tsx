@@ -7,7 +7,7 @@ import { createRef, type ReactElement } from "react";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { CRUMBS_FOLD, PageBar, PageBarShell, StatusChip, useDetailsClose } from "./PageBar.js";
+import { CRUMBS_FOLD, NewButton, PageBar, PageBarShell, StatusChip, useDetailsClose } from "./PageBar.js";
 
 afterEach(cleanup);
 
@@ -225,6 +225,21 @@ describe("renaming in place", () => {
 });
 
 describe("a narrow bar", () => {
+  it("draws the button that makes one as a + of the same name, and its words where there is room", () => {
+    const make = vi.fn();
+    const bar = <PageBar title="Artifacts" primary={<NewButton label="New artifact" onClick={make} />} />;
+    const { rerender } = render(<div key="wide">{bar}</div>);
+    const wide = screen.getByRole("button", { name: "New artifact" });
+    expect(wide.querySelector("svg, .sr-only")).toBeNull();
+    const box = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ width: 360, height: 52, top: 0, left: 0, right: 360, bottom: 52, x: 0, y: 0, toJSON: () => ({}) });
+    rerender(<div key="narrow">{bar}</div>);
+    const plus = screen.getByRole("button", { name: "New artifact" });
+    expect([plus.querySelector("svg") !== null, plus.querySelector(".sr-only")?.textContent]).toEqual([true, "New artifact"]);
+    fireEvent.click(plus);
+    expect(make).toHaveBeenCalledOnce();
+    box.mockRestore();
+  });
+
   it("keeps one line: the narrow items in its menu, the search a button that opens the field in the title's place", () => {
     const box = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ width: 360, height: 52, top: 0, left: 0, right: 360, bottom: 52, x: 0, y: 0, toJSON: () => ({}) });
     const onChange = vi.fn();

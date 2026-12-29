@@ -72,8 +72,8 @@ export {
   summarizeAction,
   type StepLine,
   type StepPiece,
-  PRESS_TIMES_MAX,
 } from "./format-action.js";
+export { PRESS_TIMES_MAX, STEP_KEYS, WAIT_FOR_MS, WAIT_MAX_MS, actsOnPage, readStep, touchesPage, type DragEnd, type Step, type StepKey, type WaitFor } from "./browsersteps.js";
 
 export { formatDuration, waitWords } from "./duration.js";
 export { decidedWords, typedVia, type DecidedFacts, type DecidedVia, type LapseVia } from "./decided.js";
@@ -112,7 +112,7 @@ export {
   sentInClear,
 } from "./secrets.js";
 
-export { BIDI, showInvisible, withoutUnseen } from "./invisible.js";
+export { BIDI, seenLine, showInvisible, withoutUnseen } from "./invisible.js";
 export { RATE_PRICE_MAX, RATE_WINDOW_MAX } from "./rates.js";
 
 export { keyCap, keyCaps, keyPlatformOf, type KeyPlatform } from "./keys.js";
@@ -125,6 +125,7 @@ export {
   folded,
   askView,
   FULL_ACCESS,
+  cutAskElsewhere,
   fullAccessElsewhere,
   CLIPBOARD_PREVIEW_MAX,
   CLIPBOARD_READ,
@@ -138,6 +139,9 @@ export {
   type AskRule,
   type AskView,
 } from "./ask.js";
+export type { AskBlock } from "./askblocks.js";
+export { ASK_MAX, askIsCut } from "./askargs.js";
+export { keylessArgs } from "./callact.js";
 export { askLabel, clean as unseenOut, type AskLabelInput } from "./asklabel.js";
 
 export {

@@ -192,7 +192,7 @@ struct ChatRow: View {
   }
 }
 
-/// A schedule in a list: whether it is on, running or paused, when it runs next or ran last, and its cron line;
+/// A schedule in a list: whether it is on, running or off, when it runs next or ran last, and its cron line;
 /// Pause or Resume and Run now at its right, one height, and on a swipe and a long press too, as on the dashboard.
 struct CronRow: View {
   let job: Routes.Cron
@@ -204,7 +204,7 @@ struct CronRow: View {
 
   private var state: (symbol: String, tint: Color, words: String) {
     if job.running == true { return ("bolt.fill", Theme.accent, "Running now") }
-    if !job.enabled { return ("pause.fill", Theme.muted, "Paused") }
+    if !job.enabled { return ("pause.fill", Theme.muted, "Off") }
     if let next = job.nextRunAt { return ("clock", Theme.violet, "Next \(GlanceWords.next(next.at, now: now))") }
     return ("clock", Theme.muted, "On")
   }

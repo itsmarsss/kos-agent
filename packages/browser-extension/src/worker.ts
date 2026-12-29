@@ -66,6 +66,8 @@ export interface KosState {
   link: LinkState;
   detail?: string;
   askFirst: boolean;
+  /** It says it shows its chats here: until it has shown this one, it is only slow to. */
+  chats: boolean;
   /** The owner disconnected it: no line until Connect. */
   held: boolean;
   /** Its ids from before it was paired again. */
@@ -405,6 +407,7 @@ function hello(id: string): Hello {
     permissions: { tabs: true },
     displays: [],
     story: 1,
+    blocks: 1,
     ...(build ? { build } : {}),
     ...(installType ? { install: installType } : {}),
     ...(live ? { session: live } : {}),
@@ -1939,6 +1942,7 @@ function popupState(): PopupState {
         link: line.state,
         ...(line.detail ? { detail: line.detail } : {}),
         askFirst: asksFirst(settings, p.device),
+        chats: links.get(p.device)?.chats === true,
         held: held.has(p.device),
         ...(p.was ? { was: p.was } : {}),
         ...(p.face ? { face: p.face } : {}),
@@ -2426,7 +2430,7 @@ async function fromPanel(panel: Panel, message: Record<string, unknown>): Promis
       if (again) {
         const { line, at, seen } = message;
         link.event("chat.rewind", { mid: message["mid"], ...named, line, ...(seen !== undefined ? { seen } : { at }), ...(text ? { text } : {}), ...(message["new"] === true ? { new: true } : {}), ...(page.beside ? { beside: page.beside } : {}), ...spoken });
-      } else link.event("chat.send", { text, ...(typeof message["mid"] === "string" ? { mid: message["mid"] } : {}), ...named, ...page, ...spoken });
+      } else link.event("chat.send", { text, ...(typeof message["mid"] === "string" ? { mid: message["mid"], ...(message["again"] === true ? { again: true } : {}) } : {}), ...named, ...page, ...spoken });
       // Heard hands-free while the owner's hand holds the session: the words went, and the pause stays theirs to end.
       if (message["voice"] === true && message["hand"] !== true && worksFor(panel) && session!.paused && !voiceHold.holding) panel.port.postMessage({ type: "chat.held" });
       return;

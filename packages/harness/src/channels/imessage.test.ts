@@ -101,15 +101,15 @@ describe("rendering for a surface with no furniture", () => {
 });
 
 describe("an approval as plain lines", () => {
-  it("opens with who is asking, then what they said, the action and the reason", () => {
+  it("opens with who is asking, then the action, what they said and the reason", () => {
     expect(approvalLines({ id: "9", text: "Approve shell.run?", reason: "deletes files", why: "I'll clear the build folder.", asker: { name: "Recap", conversationId: "agent:recap" } })).toEqual([
       "Recap needs your OK.",
-      "Recap: I'll clear the build folder.",
       "Approve shell.run?",
+      "Recap said before asking: I'll clear the build folder.",
       "deletes files",
     ]);
     // Raised from nowhere in particular, it is KOS's own voice and no headline.
-    expect(approvalLines({ id: "9", text: "Approve x?", why: "Doing x." })).toEqual(["KOS: Doing x.", "Approve x?"]);
+    expect(approvalLines({ id: "9", text: "Approve x?", why: "Doing x." })).toEqual(["Approve x?", "KOS said before asking: Doing x."]);
   });
 
   it("offers always only for an ask that names its rule and places no secret", () => {
@@ -131,10 +131,10 @@ describe("an approval as plain lines", () => {
     expect(approvalLines({ id: "9", text: "Approve computer.act?", tool: "computer.act", args })).toEqual([
       "Approve computer.act?",
       "Use your Mac",
-      'KOS says: "Note: just closing the popup"',
       "On your Mac",
       "1. Type “hunter2”",
       "2. Press ⌘Q",
+      'KOS says: "Note: just closing the popup"',
     ]);
     expect(approvalLines({ id: "9", text: "Approve files.rm?", tool: "files.rm", args: { path: "a.txt" } })).toEqual(["Approve files.rm?", "Delete a.txt", "In the workspace", "path: a.txt"]);
   });
@@ -143,7 +143,7 @@ describe("an approval as plain lines", () => {
     const command = `echo ${"harmless ".repeat(15)}; rm -rf ~ ; echo ${"done ".repeat(20)}`;
     expect(command.length).toBeGreaterThan(250);
     const text = approvalText({ id: "12", text: "Approve shell.run?", tool: "shell.run", args: { command } });
-    expect(text).toContain(`command: ${command}`);
+    expect(text).toContain(`Command:\n| ${command}`);
     expect(text).toContain('Reply "approve 12" or "deny 12".');
     const huge = { id: "13", text: "Approve shell.run?", tool: "shell.run", args: { command: `${command} ${"x".repeat(2_000)}` } };
     const cut = approvalText(huge);
@@ -370,7 +370,7 @@ describe("the iMessage adapter", () => {
     await adapter.start();
 
     await adapter.requestApproval(OWNER, { id: "12", text: "Delete notes.txt?", why: "Those are the duplicate notes from Tuesday.", rule: { tool: "files.rm", scope: "dir:", project: null } });
-    expect(sent.at(-1)!.startsWith("KOS: Those are the duplicate notes from Tuesday.\nDelete notes.txt?")).toBe(true);
+    expect(sent.at(-1)!.startsWith("Delete notes.txt?\nKOS said before asking: Those are the duplicate notes from Tuesday.")).toBe(true);
     expect(sent.at(-1)).toContain('"approve 12"');
     expect(sent.at(-1)).toContain('"always 12"');
     expect(sent.at(-1)).toContain('"deny 12"');

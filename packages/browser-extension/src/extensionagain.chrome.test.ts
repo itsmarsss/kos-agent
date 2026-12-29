@@ -193,6 +193,7 @@ describe.skipIf(!READY)("a message's menu in the side panel", () => {
     await call("chat.status", { chat: "chrome:owner", conversation: "chrome:owner", held: false, said: "And gift wrap?", mid, story: QUEUED_STORY });
     await becomes("document.querySelector('.msg-word')?.textContent ?? ''", "Queued");
     await shot("queued");
+    await still();
     await choose("And gift wrap", "Edit");
     expect(await went("chat.unqueue", 1)).toMatchObject({ chat: "chrome:owner", mid });
     await call("chat.unqueued", { chat: "chrome:owner", mid, taken: true, text: "And gift wrap?" });
@@ -319,9 +320,31 @@ describe.skipIf(!READY)("a message's menu in the side panel", () => {
     expect(await page("document.querySelector('.composer-quote').innerText")).toContain("red paper");
     await clear();
 
-    // The panel shut before KOS answered: its answer, or how the message stands, brings the words.
+    // The panel shut before KOS answered. The answer there before the next panel has read what this one left says nothing
+    // to it, so it asks, and how the message stands brings the words.
+    const early = await ask("Wrap up", "Edit");
+    await devtools.send("Page.enable", {}, panel);
+    const { identifier } = (await devtools.send("Page.addScriptToEvaluateOnNewDocument", { source: `{ const query = LockManager.prototype.query, read = new Promise((go) => (window.READ = go)); LockManager.prototype.query = async function () { await read; return query.call(this); }; }` }, panel)) as { identifier: string };
+    let asking = events.filter((e) => e.name === "chat.standing").length;
+    await reopen();
+    await call("chat.unqueued", { chat: "chrome:owner", mid: early, taken: true, text: "Wrap up" });
+    await page("void READ()");
+    expect(await went("chat.standing", ++asking)).toEqual({ mids: [early] });
+    expect(await page(`${BOX}.value`)).toBe("");
+    await call("chat.standing", { asked: [early], standings: { [early as string]: { standing: "dropped", chat: "chrome:owner" } } });
+    await becomes(`${BOX}.value`, "Wrap up");
+    expect(await page(LINE)).toBe("Editing");
+    await press(".composer-editing-x");
+    await went("chat.send", ++sends);
+    await call("chat.status", { chat: "chrome:owner", conversation: "chrome:owner", held: false, said: "Wrap up", mid: last("chat.send")!["mid"], unread: "Wrap up", error: "Not sent: Stop was pressed before KOS read this.", back: "w4" });
+    await becomes(`${BOX}.value`, "Wrap up");
+    await clear();
+    await devtools.send("Page.removeScriptToEvaluateOnNewDocument", { identifier }, panel);
+
+    // The answer there once it has read it, as its asking says, brings them itself.
     const late = await ask("Wrap four", "Edit");
     await reopen();
+    expect(await went("chat.standing", ++asking)).toEqual({ mids: [late] });
     await call("chat.unqueued", { chat: "chrome:owner", mid: late, taken: true, text: "Wrap four" });
     await becomes(`${BOX}.value`, "Wrap four");
     expect(await page(LINE)).toBe("Editing");

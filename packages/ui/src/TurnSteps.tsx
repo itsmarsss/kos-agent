@@ -1,13 +1,15 @@
-import { useState, type ReactElement } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
 
 import { pathsIn, stepAsked, stepEnd, stepLine, stepMechanics, stepTime, waitWords } from "@kos/shared";
-import { StepPicture, Steps, type StepsRow } from "@kos/kit";
+import { StepPicture, Steps, type StepsRow, useEdgeFade } from "@kos/kit";
 
 import type { ChatEvent } from "./api.js";
 import { ArtifactStep, writtenArtifact } from "./ArtifactStep.js";
 import { viewerKeys } from "./PendingAsk.js";
+import { useNear } from "./near.js";
 import { hrefFor } from "./routes.js";
-import { Signed } from "./signed.js";
+import { useSignedUrl } from "./signed.js";
+import { socket } from "./socket.js";
 import { Thinking, ThoughtLines, thoughtPeek } from "./Thinking.js";
 
 /**
@@ -125,6 +127,72 @@ function StepDetail({ event }: { event: StepEvent }): ReactElement {
   );
 }
 
+/** A row as it was last made of an event, kept while the event is: events are never changed in place, so the same one makes the same row. */
+const made = new WeakMap<TurnItem, { key: string; runs: boolean; row: StepsRow }>();
+function rowOf(event: TurnItem, key: string, runs: boolean): StepsRow {
+  const last = made.get(event);
+  if (last?.key === key && last.runs === runs) return last.row;
+  const row = event.kind === "tool" ? stepRow(event, key, runs) : thoughtRow(event.text, key);
+  made.set(event, { key, runs, row });
+  return row;
+}
+
+const thoughtRow = (text: string, key: string): StepsRow => ({
+  key,
+  what: text,
+  thought: true,
+  words: (
+    <>
+      Thought<span className="step-peek">{thoughtPeek(text)}</span>
+    </>
+  ),
+  detail: <ThoughtLines text={text} />,
+});
+
+/** What a step saw, asked of KOS as it comes near the window. */
+function StepShot({ id, caption, at }: { id: number; caption: string; at: number | undefined }): ReactElement {
+  const frame = useRef<HTMLButtonElement>(null);
+  const address = `/api/frames/${id}`;
+  const [loaded, setLoaded] = useState(false);
+  /** The address that failed: not drawn while a fresh one is asked for. */
+  const [failed, setFailed] = useState<string>();
+  const [lost, setLost] = useState(false);
+  // Once it is here its address may lapse: one drawn again later asks for its own.
+  const { src, again, refused, afresh } = useSignedUrl(address, !loaded && !lost, useNear(frame, "600px"));
+  const drawn = src === failed ? undefined : src;
+  const gone = lost || (refused && drawn === undefined);
+  const onError = (): void => {
+    setFailed(src);
+    setLost(!again());
+  };
+  // KOS may only have been away, as through a restart: asked again once it is back, whether or not it was said to be gone by then.
+  useEffect(() => {
+    if (loaded) return;
+    let up: boolean | undefined;
+    return socket.onState((now) => {
+      const back = now && up === false;
+      up = now;
+      if (!back) return;
+      setFailed(undefined);
+      setLost(false);
+      afresh();
+    });
+  }, [loaded, afresh]);
+  return <StepPicture ref={frame} src={drawn} gone={gone} address={address} caption={caption} at={at} onLoad={() => setLoaded(true)} onError={onError} />;
+}
+
+/** Every picture of a turn's: rows of them on a desk, one row on a phone, which scrolls and fades where there are more. */
+function StepShots({ of }: { of: readonly StepEvent[] }): ReactElement {
+  const row = useEdgeFade<HTMLDivElement>();
+  return (
+    <div ref={row} className="step-pictures">
+      {of.map((e) => (
+        <StepShot key={e.frameId} id={e.frameId!} caption={e.summary} at={e.startedAt} />
+      ))}
+    </div>
+  );
+}
+
 /**
  * A step as its row says it: how it ended from what came back, and never
  * from a hope. KOS.md: a held call must never look as if it ran, so one the
@@ -161,10 +229,10 @@ const opened = new Set<string>();
  */
 export function TurnSteps({ items, place, runs = false }: { items: readonly TurnItem[]; place: string; runs?: boolean }): ReactElement {
   const [, draw] = useState(0);
-  const toggle = (key: string): void => {
+  const toggle = useCallback((key: string): void => {
     if (!opened.delete(key)) opened.add(key);
     draw((n) => n + 1);
-  };
+  }, []);
   const shown = items.filter((e): e is StepEvent => e.kind === "tool" && !isHeld(e));
   if (!shown.length) {
     return (
@@ -175,32 +243,11 @@ export function TurnSteps({ items, place, runs = false }: { items: readonly Turn
   }
   let step = 0;
   let thought = 0;
-  const rows = items.map((e): StepsRow => {
-    if (e.kind === "tool") return stepRow(e, `${place}/${step++}`, runs);
-    return {
-      key: `${place}/${step}t${thought++}`,
-      what: e.text,
-      thought: true,
-      words: (
-        <>
-          Thought<span className="step-peek">{thoughtPeek(e.text)}</span>
-        </>
-      ),
-      detail: <ThoughtLines text={e.text} />,
-    };
-  });
+  const rows = items.map((e) => rowOf(e, e.kind === "tool" ? `${place}/${step++}` : `${place}/${step}t${thought++}`, runs));
   const pictures = shown.filter((e) => e.frameId !== undefined);
   return (
     <Steps rows={rows} runs={runs} open={opened.has(place)} onOpen={() => toggle(place)} opened={{ has: (key) => opened.has(key), toggle }}>
-      {pictures.length > 0 && (
-        <div className="step-pictures">
-          {pictures.map((e) => (
-            <Signed key={e.frameId} url={`/api/frames/${e.frameId}`}>
-              {(src) => <StepPicture src={src} caption={e.summary} at={e.startedAt} />}
-            </Signed>
-          ))}
-        </div>
-      )}
+      {pictures.length > 0 && <StepShots of={pictures} />}
       {shown.map((e, i) => {
         const art = writtenArtifact(e);
         return art && <ArtifactStep key={i} art={art} />;
