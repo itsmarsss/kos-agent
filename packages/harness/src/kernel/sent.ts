@@ -5,6 +5,7 @@ import { dirname } from "node:path";
 import { oneLine, type HadMessage } from "@kos/shared";
 
 import { readPrivate, writeAtomic } from "../secrets/vaultfs.js";
+import type { Quote } from "../models/types.js";
 import type { Db } from "../store/db.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -51,8 +52,9 @@ export interface Left {
   why: string;
 }
 
-/** A message's words and files as one hash. */
-export const printOf = (text: string, files: readonly unknown[] = []): string => createHash("sha256").update(JSON.stringify([text, files])).digest("base64url");
+/** A message's words, files and quote as one hash; without a quote, as it was before one counted. */
+export const printOf = (text: string, files: readonly unknown[] = [], quote?: Quote): string =>
+  createHash("sha256").update(JSON.stringify([text, files, ...(quote ? [quote.text, quote.from] : [])])).digest("base64url");
 
 /**
  * What is kept of a message's words to know them again: an HMAC under a key
@@ -150,6 +152,11 @@ export class SentMessages {
     return { standing: row.standing, ...(row.chat ? { chat: row.chat } : {}), ...(row.why ? { why: row.why } : {}), ...(other ? { other: true as const } : {}) };
   }
 
+  /** Taken back by its sender before it came: it is not run when it does. */
+  never(mid: string): void {
+    this.db.prepare(`INSERT OR IGNORE INTO sent_messages (mid, standing, at) VALUES (?, 'dropped', ?)`).run(mid, this.now());
+  }
+
   /** The chat it went to. */
   went(mid: string, chat: string): void {
     this.db.prepare(`UPDATE sent_messages SET chat = ? WHERE mid = ?`).run(chat, mid);
@@ -169,14 +176,12 @@ export class SentMessages {
   }
 
   /** One message through whatever runs it: how that ends is how it stands. One that began nothing did not run. */
-  async through<T extends { halted?: boolean; dropped?: boolean; steered?: boolean; notRun?: boolean; sessionId?: string; ended?: Promise<{ reply: string } | { stopped: string }> }>(mid: string, run: () => Promise<T>): Promise<T> {
+  async through<T extends { halted?: boolean; dropped?: boolean; steered?: boolean; notRun?: boolean; ended?: Promise<{ reply: string } | { stopped: string }> }>(mid: string, run: () => Promise<T>): Promise<T> {
     const began = (): boolean => this.db.open && this.get(mid)?.standing !== "waiting";
     try {
       const res = await run();
-      if (res.dropped) {
-        // Forked away, it is another chat's now, and stands as it does there.
-        if (!this.db.open || this.get(mid)?.chat === res.sessionId) this.stands(mid, "dropped");
-      } else if (res.notRun || (res.halted && !began())) this.stands(mid, "notrun", res.halted ? HALTED : undefined);
+      if (res.dropped) this.stands(mid, "dropped");
+      else if (res.notRun || (res.halted && !began())) this.stands(mid, "notrun", res.halted ? HALTED : undefined);
       else if (res.ended) void res.ended.then((end) => ("stopped" in end ? this.stands(mid, "failed", end.stopped) : this.stands(mid, "answered")));
       else if (!res.steered) this.stands(mid, "answered");
       return res;

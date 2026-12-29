@@ -234,6 +234,7 @@ export type PanelMethod =
   | "chat.ask"
   | "chat.settled"
   | "chat.standing"
+  | "chat.unqueued"
   | "chat.chats"
   | "chat.models"
   | "chat.mentions"
@@ -250,10 +251,13 @@ export type PanelMethod =
  * epoch milliseconds, absent for one kept before lines kept their time. A
  * step's `end` is how it ended when it did not simply run; `failed`
  * goes beside every `end`, for an app from before it, which would draw the
- * step as one that ran; an app that knows `end` reads it first.
+ * step as one that ran; an app that knows `end` reads it first. `line` is the
+ * number `chat.rewind` names one of the owner's own messages by, beside its
+ * `at`; absent for one that may not be said again: a guest's, one another
+ * chat passed on, one from before lines kept their time.
  */
 export type PanelMessage =
-  | { role: "you"; text: string; mid?: string; files?: string[]; quote?: { text: string; from: string }; at?: number }
+  | { role: "you"; text: string; line?: number; mid?: string; files?: string[]; quote?: { text: string; from: string }; at?: number }
   | { role: "kos"; text: string; at?: number }
   | { role: "note"; text: string; at?: number }
   | { role: "steps"; steps: { summary: string; failed?: true; end?: StepEnd; frame?: number; ms?: number }[] };

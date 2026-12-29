@@ -98,7 +98,20 @@ export function connectChannel(
     handleTurn: async (ctx) => {
       // The kernel owns conversation resolution and the /new, /chats, /switch
       // verbs, so every adapter behaves the same without implementing any of it.
-      const turn = (): ReturnType<Kernel["handleChannelTurn"]> => kernel.handleChannelTurn({
+      const { rewind, conversationId } = ctx;
+      const turn = (): ReturnType<Kernel["handleChannelTurn"]> => rewind && conversationId !== undefined ? kernel.rewindFrom({
+        conversationId,
+        channel: ctx.channel,
+        rewind,
+        text: ctx.text,
+        ...(ctx.context ? { context: ctx.context } : {}),
+        ...(ctx.contextRides ? { contextRides: true } : {}),
+        ...(ctx.contextTaint ? { contextTaint: ctx.contextTaint } : {}),
+        ...(ctx.spoken ? { spoken: true } : {}),
+        ...(ctx.spoken && ctx.duringSession ? { duringSession: true } : {}),
+        ...(ctx.mid !== undefined ? { mid: ctx.mid } : {}),
+        ...(adapter.takesBack ? { takesBack: true } : {}),
+      }) : kernel.handleChannelTurn({
         text: ctx.text,
         userId: ctx.userId,
         channel: ctx.channel,
@@ -132,7 +145,7 @@ export function connectChannel(
       // its story until the rest of it has run.
       // Taken into the turn already running here: that turn answers it.
       if (res.steered) return { text: "", steered: true };
-      // Dropped or forked away on the dashboard while it waited.
+      // Taken back while it waited.
       if (res.dropped) return { text: "", dropped: true };
       const waiting = res.suspended ? { suspended: true as const } : {};
       // A chat in Auto went ahead without asking: its answer says so where no chip shows it.

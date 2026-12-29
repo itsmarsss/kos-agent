@@ -55,7 +55,7 @@ struct MessageSaidTests {
     typealias W = MessageSaid.Words
     typealias L = MessageSaid.Look
     let table = try Self.table().message
-    #expect(table.words == ["queued": W.queued, "unsent": W.unsent, "edit": W.edit, "retry": W.retry, "took": W.took, "files": W.files])
+    #expect(table.words == ["queued": W.queued, "unsent": W.unsent, "edit": W.edit, "retry": W.retry, "took": W.took, "started": W.started, "files": W.files])
     let look = table.look
     #expect([look.size, look.height, look.gap, look.tap, look.dim] == [L.size, L.height, L.gap, L.tap, L.dim])
     #expect(table.queuedStory == MessageSaid.queuedStory)

@@ -78,7 +78,8 @@ POST /api/message           { "sessionId": "<chat>", "text": "...", "live": true
   `"again": true`, which a program sends for the owner's own press and never by
   itself. Other words, files or another chat by an id KOS has is a 409. After a line that was cut,
   `GET /api/message/standing?mid=<id>&mid=<id>` answers `{ standings }` by
-  id; one left out never reached KOS and may be sent again. Ids are kept 30 days.
+  id; one left out never reached KOS and may be sent again. One from another surface
+  is asked about by its whole `mid`, as its chat gives it. Ids are kept 30 days.
 
 - The route needs a provider and a model both, and the provider must be
   one that can hold a live session (`GET /api/settings/live` lists them).

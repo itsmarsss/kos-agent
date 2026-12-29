@@ -127,6 +127,8 @@ final class ChatController {
         self?.onMic?(now)
       }
     model.send = { [weak self] text, quote, said, id in self?.say(text, quote: quote, said: said, id: id) }
+    model.rewind = { [weak self] again in self?.rewind(again) }
+    model.unqueue = { [weak self] chat, id in self?.tell(.unqueue(chat: chat, mid: id)) }
     model.askStanding = { [weak self] ids in self?.ask(ids) }
     model.readSelection = { [weak self] in self?.readSelection() }
     model.sendClipboard = { [weak self] in self?.sendClipboard() }
@@ -276,6 +278,13 @@ final class ChatController {
       for part in AttachmentPart.parts(id: file.id, name: Self.pictureName, mediaType: "image/png", bytes: file.png) { tell(.attach(part)) }
     }
     tell(.send(text: text, to: model.target, beside: beside(), quote: quote.map { Quote(text: $0.text, from: $0.from) }, files: files.map(\.id), said: said, mid: id))
+    waitToBeTaken()
+  }
+
+  /// One of the owner's messages again: their own press, so it lifts a Stop as words they type do, unless they were heard.
+  private func rewind(_ again: ChatRewind) {
+    if VoiceCommand.liftsStop(spoken: again.said.spoken, words: again.text ?? ""), let kos = talkingTo { saidAt[kos] = Date() }
+    tell(.rewind(again, beside: beside()))
     waitToBeTaken()
   }
 

@@ -1,42 +1,13 @@
 import { memo, useEffect, useState, useSyncExternalStore, type ReactElement } from "react";
 
-import { clockWords } from "@kos/shared";
-import { type BlockActions, Fold, type FoldRule, MessageTime, QuoteLine, Timed } from "@kos/kit";
+import { clockWords, type MessageMenuState } from "@kos/shared";
+import { type BlockActions, Fold, type FoldRule, holdWords, MessageMark, type MessageMenuWays, MessageTime, QuoteLine, Timed, turnWords } from "@kos/kit";
 
 import type { ChatEvent } from "./api.js";
 import { AttachmentStrip } from "./AttachmentStrip.js";
 import { ChatWords } from "./ChatWords.js";
 import { MentionedFiles } from "./MentionedFiles.js";
-import { MessageActions } from "./MessageActions.js";
 import { OriginLine } from "./OriginLine.js";
-
-/** What the owner can do to one of their own turns. */
-export type TurnAction = "edit" | "retry" | "fork";
-
-const SAID: Record<"you" | "kos" | "system", { said: string; thing: string }> = {
-  you: { said: "You said", thing: "your message" },
-  kos: { said: "KOS said", thing: "KOS's reply" },
-  system: { said: "Note", thing: "the note" },
-};
-
-/**
- * Who said a message and when, as a screen reader hears it ("KOS said,
- * 6:52 PM"), and what its buttons act on ("KOS's reply, 6:52 PM"), so a
- * list of buttons is not a column of Copy, Copy, Copy.
- */
-export function turnWords(role: "you" | "kos" | "system", at?: number, text = ""): { label: string; of: string } {
-  const when = at ? `, ${clockWords(at)}` : "";
-  const start = excerpt(text);
-  return { label: `${SAID[role].said}${when}`, of: `${SAID[role].thing}${start ? ` “${start}”` : ""}${when}` };
-}
-
-/** A message's first words, plain, for telling its buttons from the next message's said in the same minute. */
-export function excerpt(text: string, most = 32): string {
-  const plain = text.replace(/[`*_#>[\]()]/g, "").replace(/\s+/g, " ").trim();
-  if (plain.length <= most) return plain;
-  const cut = plain.slice(0, most);
-  return `${cut.slice(0, cut.lastIndexOf(" ") > most / 2 ? cut.lastIndexOf(" ") : most)}…`;
-}
 
 /** A message sent before ones above it, answered after them: its turn waited (on an approval, say) while they went through. */
 export function answeredLate(at: number | undefined, before: number | undefined): boolean {
@@ -96,50 +67,54 @@ function OwnerWords({ text, at, found, children }: { text: string; at?: number; 
 
 /**
  * One message in the thread: the owner's bubble, KOS's words or a note,
- * where it came from, what came with it, and what can be done with it. Its
- * time shows on hover, focus or a tap: the owner's left of their bubble (on a
- * narrow window, at the start of its actions row), a note's after it, KOS's
- * at the end of its actions row.
+ * where it came from, and what came with it. Nothing stands under it at
+ * rest: a finger's hold on its words opens its menu, and under a pointer or
+ * the keyboard its mark and its time show in room there is already, the
+ * owner's left of their bubble, KOS's under its words, a note's time after it
+ * (kit `MessageMenu`).
  */
 export const MessageTurn = memo(function MessageTurn({
   event: e,
-  turn,
+  id,
+  state,
+  own = false,
+  changed = false,
+  replaced = false,
+  held = false,
+  opened = false,
+  ways,
   actions,
   linkFor,
-  busy,
-  changeable = true,
-  onTurn,
   found = false,
   lateAfter,
-  undoTurn,
-  onUndo,
   word,
 }: {
   event: Extract<ChatEvent, { kind: "message" }>;
-  /** Which of the owner's turns it is, by position, or -1 for one that is not theirs to change. */
-  turn: number;
+  /** What the thread's menus know it by. */
+  id: string;
+  /** What its menu holds, as `messageMenu` takes it. */
+  state: MessageMenuState;
+  own?: boolean;
+  changed?: boolean;
+  /** An edit in the box stands to replace it. */
+  replaced?: boolean;
+  /** A finger holds its menu open; its mark's is open. */
+  held?: boolean;
+  opened?: boolean;
+  ways: MessageMenuWays;
   /** What a typed block in KOS's words may do here. */
   actions: BlockActions;
   linkFor: Parameters<typeof OriginLine>[0]["linkFor"];
-  busy: boolean;
-  /** Whether it can be edited or asked again now: not while the chat works. */
-  changeable?: boolean;
-  /** Edit, retry or fork one of the owner's turns. Kept to one identity by the thread, so a message redraws only when it changes. */
-  onTurn: (what: TurnAction, turn: number) => void;
   /** The message a search opened the chat at: lit where it sits. */
   found?: boolean;
   /** When the message above it was said, to tell one sent earlier and answered late. */
   lateAfter?: number;
-  /** The turn this reply ends, when it changed something the owner can undo. */
-  undoTurn?: string;
-  /** Opens a turn's undo sheet; one identity for the thread, as onTurn. */
-  onUndo?: (turn: string) => void;
-  /** What became of it (kit `MessageWord`), in place of its actions. */
+  /** What became of it (kit `MessageWord`), under it. */
   word?: ReactElement;
 }): ReactElement {
-  const words = turnWords(e.role, e.at, e.text);
+  const words = turnWords(e.role, e.at, e.text, e.attachments);
   const bubble = e.text && (
-    <div className={`bubble bubble--${e.role}${found ? " is-found" : ""}`}>
+    <div className={`bubble bubble--${e.role}${found ? " is-found" : ""}`} {...(e.role === "system" ? {} : holdWords(id, e.role === "you" ? "owner" : "kos", held))}>
       {e.quote && <QuoteLine text={e.quote.text} from={e.quote.from} />}
       {e.role === "you" ? (
         <OwnerWords text={e.text} {...(e.at ? { at: e.at } : {})} found={found}>
@@ -150,13 +125,28 @@ export const MessageTurn = memo(function MessageTurn({
       )}
     </div>
   );
+  const time = e.at ? <MessageTime at={e.at} /> : null;
+  const files = e.attachments?.length ? <AttachmentStrip items={e.attachments} /> : null;
+  // Files alone are held, and have their mark, as words do.
+  const alone = !e.text && e.role === "you" && files !== null;
+  const mark = (e.text || alone) && e.role !== "system" ? <MessageMark id={id} message={{ state, own, changed, replaced, wordless: alone, of: words.of }} opened={opened} ways={ways} /> : null;
   return (
     <Timed className={`turn turn--${e.role}`} label={words.label}>
-      {bubble && e.role !== "kos" ? (
+      {(bubble || alone) && e.role !== "kos" ? (
         <div className="turn-said">
-          {e.role === "you" && e.at ? <MessageTime at={e.at} /> : null}
-          {bubble}
-          {e.role === "system" && e.at ? <MessageTime at={e.at} /> : null}
+          {bubble || (
+            <div className="turn-files" {...holdWords(id, "owner", held, true)}>
+              {files}
+            </div>
+          )}
+          {e.role === "you" ? (
+            <div className="turn-side">
+              {time}
+              {mark}
+            </div>
+          ) : (
+            time
+          )}
         </div>
       ) : (
         bubble
@@ -168,20 +158,14 @@ export const MessageTurn = memo(function MessageTurn({
       {/* Outside the bubble, under it: an attachment is a thing that came
           with the message, not part of the sentence. The files the message
           mentions sit there too, for the same reason. */}
-      {e.attachments && e.attachments.length > 0 && <AttachmentStrip items={e.attachments} />}
+      {!alone && files}
       {e.text && e.role !== "system" && <MentionedFiles text={e.text} />}
       {word}
-      {!word && e.text && e.role !== "system" && (
-        <MessageActions
-          text={e.text}
-          of={words.of}
-          busy={busy}
-          {...(e.at ? { at: e.at } : {})}
-          {...(turn >= 0
-            ? { ...(changeable ? { onEdit: () => onTurn("edit", turn), onRetry: () => onTurn("retry", turn) } : {}), onFork: () => onTurn("fork", turn) }
-            : {})}
-          {...(e.role === "kos" && undoTurn && onUndo ? { onUndo: () => onUndo(undoTurn) } : {})}
-        />
+      {e.role === "kos" && mark && (
+        <div className="turn-foot">
+          {mark}
+          {time}
+        </div>
       )}
     </Timed>
   );

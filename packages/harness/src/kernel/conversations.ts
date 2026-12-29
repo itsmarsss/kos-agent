@@ -120,6 +120,8 @@ interface Row {
   titled_by?: string | null;
   settings_version?: number | null;
   quick?: number | null;
+  /** A copy made for words not in it yet: the mark of its history as it was made. */
+  bare?: string | null;
 }
 
 function toConversation(row: Row): Conversation {
@@ -360,6 +362,7 @@ export class ConversationStore {
     if (!has("settings_version")) this.db.exec(`ALTER TABLE conversations ADD COLUMN settings_version INTEGER NOT NULL DEFAULT 0`);
     // A chat from before the mark is never taken for one of KOS's own quick ones.
     if (!has("quick")) this.db.exec(`ALTER TABLE conversations ADD COLUMN quick INTEGER NOT NULL DEFAULT 0`);
+    if (!has("bare")) this.db.exec(`ALTER TABLE conversations ADD COLUMN bare TEXT`);
   }
 
   /** A setting of the chat kept outside its row (its mode, its model) was written: the count moves as for one kept here. */
@@ -436,14 +439,11 @@ export class ConversationStore {
     return row ? toConversation(row) : undefined;
   }
 
-  list(userId: string, options: { includeArchived?: boolean } = {}): Conversation[] {
+  list(userId: string, options: { includeArchived?: boolean; includeBare?: boolean } = {}): Conversation[] {
     // rowid breaks ties: two conversations started in the same millisecond
     // would otherwise come back in whatever order SQLite felt like, and the
     // positions people type into /switch have to be stable.
-    const sql = options.includeArchived
-      ? `SELECT * FROM conversations WHERE user_id = ?
-         ORDER BY updated_at DESC, rowid DESC`
-      : `SELECT * FROM conversations WHERE user_id = ? AND archived = 0
+    const sql = `SELECT * FROM conversations WHERE user_id = ?${options.includeArchived ? "" : " AND archived = 0"}${options.includeBare ? "" : " AND bare IS NULL"}
          ORDER BY updated_at DESC, rowid DESC`;
     return (this.db.prepare(sql).all(userId) as Row[]).map(toConversation);
   }
@@ -537,6 +537,15 @@ export class ConversationStore {
   /** One of KOS's quick chats is asked more, by KOS or a guest: in the list again, its day started over. */
   askQuick(id: string): void {
     this.db.prepare(`UPDATE conversations SET archived = 0, updated_at = ? WHERE id = ? AND quick = 1`).run(this.now(), id);
+  }
+
+  /** A copy made for words that are not in it yet, by the mark of its history: listed once that is null. */
+  bare(id: string, mark: string | null): void {
+    this.db.prepare(`UPDATE conversations SET bare = ? WHERE id = ?`).run(mark, id);
+  }
+
+  bareOnes(): { id: string; mark: string }[] {
+    return this.db.prepare(`SELECT id, bare AS mark FROM conversations WHERE bare IS NOT NULL`).all() as { id: string; mark: string }[];
   }
 
   /** A chat to be kept: no longer one KOS puts away. */

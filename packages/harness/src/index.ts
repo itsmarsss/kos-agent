@@ -70,7 +70,7 @@ export { SettingsStore } from "./store/settings.js";
 export { TurnNarrator, storyTail } from "./channels/narrate.js";
 export type { ProgressEvent, ProgressListener } from "./kernel/progress.js";
 export { printOf, type SentAs } from "./kernel/sent.js";
-export { StoppedUnreadError, type Sender } from "./channels/types.js";
+export { RefusedError, StoppedUnreadError, type SentAgain, type Sender } from "./channels/types.js";
 export type { MessageFrom, MessageOrigin, MessageRoom, Quote } from "./models/types.js";
 export { FILE_MAX_BYTES, isReadable, type Attachment } from "./kernel/attachments.js";
 export { imageTypeOf } from "./files/images.js";

@@ -34,7 +34,7 @@ struct ChatCallsTests {
     #expect(model.times == [nil, nil, at(t), nil, at(t + 60_000), at(t + 20 * 60_000)])
     // The old lines carry no time and no line over them; the first with a time is under its day, the note after a pause.
     #expect(model.items.map(\.id) == ["l0", "l1", "m2", "l2", "l3", "l4", "m5", "l5"])
-    #expect(model.items.contains(.line(2, .you("now", files: []), at(t))))
+    #expect(model.items.contains(.line(2, .you("now", files: []), at(t), named: nil)))
     model.reset()
     #expect(model.times.isEmpty)
   }

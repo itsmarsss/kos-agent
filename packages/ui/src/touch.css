@@ -191,7 +191,7 @@
   /* An attachment's ×: a 24 px circle on its tile's corner, centred on it,
      inside a clear 44 px box, so the box takes a corner of the picture and
      not the half of it a 44 px circle on top did. */
-  .strip {
+  .strip:has(.strip-x) {
     padding: 0.6rem 0.6rem 0 0;
   }
   .icon-btn.strip-x {
@@ -376,33 +376,11 @@
   .cal-page .list-filter-tail {
     padding-block: calc((var(--tap) - var(--control-h-sm)) / 2);
   }
-  /* Under words a finger's box reaches down and to the sides, never up into them: a long press on the last line still selects it. A message's actions under its words. */
-  .acts > .icon-btn::after {
-    top: 0;
-    transform: translateX(-50%);
-  }
-  /* A message's actions: glyphs a finger wide and drawn low, the outer one on the words' edge with its box inside the column. */
-  .acts > .icon-btn {
-    height: var(--control-h-sm);
-  }
-  .turn--kos > .acts {
-    margin-left: 0;
-  }
-  .turn--kos > .acts > .icon-btn:first-child {
-    justify-content: flex-start;
-  }
-  .turn--you > .acts {
-    margin-right: 0;
-  }
-  .turn--you > .acts > .icon-btn:last-child {
-    justify-content: flex-end;
-  }
 }
 
 @media (hover: none) {
-  /* What the pointer reveals on a row or a message is always there. */
-  .chats-more,
-  .acts {
+  /* What the pointer reveals on a row is always there. */
+  .chats-more {
     opacity: 1;
   }
   .chats-row > .chats-item {

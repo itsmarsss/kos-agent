@@ -442,9 +442,9 @@ Discord channel or thread too, under your name, when you said them on the
 dashboard. Words
 that arrive after the turn's last step, a message with files, and a guest's
 message run as a turn of their own once the running one ends. Until then
-the waiting message is the one on the dashboard: edited there, it is heard
-or run as edited; dropped or forked away, it does not run in this chat,
-and its line on Discord says "dropped".
+the waiting message is the one on the dashboard, whoever sent it and from
+wherever: your own can be edited or dropped there, a guest's only dropped.
+Either way it does not run, and its line on Discord says "dropped".
 
 Every message is kept by the id its surface gave it, under who sent it, and
 an id runs once: one that comes again, from a surface that lost its line or

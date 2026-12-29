@@ -62,3 +62,4 @@ export {
   type CommandResult,
 } from "./chatcommands.js";
 export { createPressHandler, pressMessage, type PressHandlerDeps } from "./press.js";
+export { quoteOf } from "./origin.js";

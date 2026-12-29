@@ -259,8 +259,7 @@ button.chip-ref:hover, a.chip-ref:hover { border-color: color-mix(in srgb, curre
 
 /* When a chat's messages were said: a quiet line where the day changes or
    after a pause, and each message's own time, hidden until the message is
-   hovered, has focus inside it, or was tapped (.is-timed, by Timed or
-   useTimeReveal). Hidden by
+   hovered or has focus inside it (.is-timed, by Timed or useTimeReveal). Hidden by
    opacity, not display, so nothing moves when it shows. */
 .chat-mark {
   align-self: stretch;
@@ -1506,10 +1505,39 @@ button.status-chip:focus-visible { outline: 2px solid var(--accent); outline-off
 .msg-word-btn::after { content: ""; position: absolute; inset: -14px 0; }
 .msg-word-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--r-xs); }
 .msg-word-btn:disabled { color: var(--faint); cursor: default; }
+/* The one mark of a message under a pointer (MessageMark): hidden until its message is hovered, focused or its menu is open. Its press
+   reaches over the gap to the words, so it does not hide on the way to it; under a finger the words are held instead, and it is a keyboard's
+   and a screen reader's alone. Sizes held to MESSAGE_MENU_LOOK (shared chatpieces.ts) by MessageMenu.test.tsx. */
+.msg-mark { all: unset; position: relative; box-sizing: border-box; flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; color: var(--muted); cursor: pointer; opacity: 0; transition: opacity var(--hover), color var(--hover), background var(--hover); }
+.msg-mark::after { content: ""; position: absolute; inset: -6px; }
+.is-timed .msg-mark, .msg-mark[aria-expanded="true"], .msg-mark[data-copied], .msg-mark:focus-visible { opacity: 1; }
+.msg-mark:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; color: var(--text); }
+.msg-mark[aria-expanded="true"] { background: var(--panel-2); box-shadow: inset 0 0 0 1px var(--line); color: var(--text); }
+@media (hover: hover) { .msg-mark:hover { background: var(--panel-2); box-shadow: inset 0 0 0 1px var(--line); color: var(--text); } }
+@media (hover: none) {
+  .msg-mark { pointer-events: none; }
+  /* A finger's hold on a chat's words is their menu's: it selects none of them until the menu says to. Code keeps its own. */
+  [data-hold-hang]:not([data-selecting]) { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+  [data-hold-hang] pre { user-select: text; -webkit-user-select: text; }
+  [data-hold-hang]:not([data-hold-whole]) :is(a, img) { -webkit-touch-callout: default; }
+}
+/* A message whose menu a finger holds open: the owner's bubble in more of the accent, KOS's words on a ground of their own. */
+[data-hold-hang] { transition: background-color var(--hover), box-shadow var(--hover); }
+:root [data-hold-hang="end"][data-held] { background: color-mix(in srgb, var(--accent) 28%, var(--panel-2)); }
+:root[data-theme="light"] [data-hold-hang="end"][data-held] { background: color-mix(in srgb, var(--accent) 20%, var(--panel)); }
+:root [data-hold-hang="start"][data-held] { border-radius: var(--r-sm); background: var(--panel-2); box-shadow: 0 0 0 7px var(--panel-2); }
 /* A message KOS has yet to read, its word at full strength under it. */
 .msg-waits { opacity: 0.6; }
 /* One quiet line over the box, where the words typed start. */
 .box-line { margin: 0 0 6px; padding-inline: 13px; color: var(--muted); font-size: var(--text-sm); line-height: 16px; overflow-wrap: anywhere; }
+
+/* The first line in the box while a message is edited there, on the words' own edge: MessageActs.swift's measures. */
+.composer-editing { display: flex; align-items: center; gap: 8px; min-height: 20px; margin: 0 0 4px; color: var(--muted); font-size: var(--text-sm); line-height: 16px; }
+.composer-editing > span { flex: 1; min-width: 0; }
+.composer-editing-x { all: unset; position: relative; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; color: var(--muted); cursor: pointer; transition: color var(--hover), background var(--hover); }
+.composer-editing-x::after { content: ""; position: absolute; inset: -12px; }
+.composer-editing-x:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+@media (hover: hover) { .composer-editing-x:hover { background: var(--panel-2); color: var(--text); } }
 
 /* —— a chat with nothing in it (EmptyChat): sizes held to CHAT_EMPTY_LOOK (shared chatpieces.ts) by EmptyChat.test.tsx —— */
 .chat-empty { position: relative; display: flex; flex-direction: column; align-items: center; gap: 20px; margin: auto; padding: 24px 16px; max-width: 100%; box-sizing: border-box; }

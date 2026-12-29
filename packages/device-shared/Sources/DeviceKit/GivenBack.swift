@@ -45,6 +45,15 @@ struct GivenBack {
     return leave(mine.given + theirs.given, [mine.typed, theirs.typed])
   }
 
+  /// What the words in it are said about, ahead of them in the box that reads `now`: the box with it, its first words
+  /// given back known by it from here on.
+  mutating func lead(_ quoted: String, _ now: String) -> String {
+    guard !quoted.isEmpty, !now.allSatisfy(\.isWhitespace) else { return now }
+    let (standing, typed) = parts(of: now)
+    guard let first = standing.first else { return "\(quoted)\(now)" }
+    return leave([(first.n, "\(quoted)\(first.words)")] + standing.dropFirst(), [typed])
+  }
+
   private mutating func leave(_ given: [(n: Int, words: String)], _ typed: [String]) -> String {
     self.given = given.sorted { $0.n < $1.n }
     text = (self.given.map(\.words) + typed.filter { !$0.allSatisfy(\.isWhitespace) }).joined(separator: "\n")

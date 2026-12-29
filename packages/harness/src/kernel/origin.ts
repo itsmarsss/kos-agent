@@ -37,6 +37,20 @@ export const QUOTE_HEAD = "[The owner quoted this from ";
 /** A surface's quote as it may come in: its words and where from, never the log's flag, which KOS alone sets. */
 export const surfaceQuote = (quote: Quote): Quote => ({ text: quote.text, from: quote.from });
 
+/** As much of what the owner quoted (selected on a page) as rides with their words, and of where it came from. */
+const QUOTE_MAX = 4_000;
+const QUOTE_FROM_MAX = 300;
+
+/** What the owner quoted with their words, as a device or the dashboard sent it: the text and where from, cut to fit; none when either is missing. */
+export function quoteOf(v: unknown): Quote | undefined {
+  const { text, from } = typeof v === "object" && v !== null ? (v as Record<string, unknown>) : {};
+  const quote = {
+    text: typeof text === "string" ? text.trim().slice(0, QUOTE_MAX) : "",
+    from: typeof from === "string" ? from.replace(/\s+/g, " ").trim().slice(0, QUOTE_FROM_MAX) : "",
+  };
+  return quote.text && quote.from ? quote : undefined;
+}
+
 /** Where a fix chat's recorded error comes from, as its quote names it: no page, and nobody's words. */
 export const LOG_QUOTE_FROM = "KOS's log";
 

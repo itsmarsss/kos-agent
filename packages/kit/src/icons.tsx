@@ -184,14 +184,6 @@ export const RetryIcon = ({ size, title = "Retry" }: IconProps = {}): ReactEleme
   </Icon>
 );
 
-/** Put back what a turn changed: an arrow turning back on itself. */
-export const UndoIcon = ({ size, title = "Undo" }: IconProps = {}): ReactElement => (
-  <Icon title={title} size={size}>
-    <path d="M9 14 4 9l5-5" />
-    <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
-  </Icon>
-);
-
 export const DiceIcon = ({ size, title = "Another shape" }: IconProps = {}): ReactElement => (
   <Icon title={title} size={size}>
     <rect x="4" y="4" width="16" height="16" rx="4.5" />
@@ -199,15 +191,6 @@ export const DiceIcon = ({ size, title = "Another shape" }: IconProps = {}): Rea
     <circle cx="15" cy="15" r="1.1" fill="currentColor" stroke="none" />
     <circle cx="15" cy="9" r="1.1" fill="currentColor" stroke="none" />
     <circle cx="9" cy="15" r="1.1" fill="currentColor" stroke="none" />
-  </Icon>
-);
-
-export const ForkIcon = ({ size, title = "Fork" }: IconProps = {}): ReactElement => (
-  <Icon title={title} size={size}>
-    <circle cx="7" cy="19" r="2.2" />
-    <circle cx="7" cy="5" r="2.2" />
-    <circle cx="17" cy="9" r="2.2" />
-    <path d="M7 7.2v9.6M7 12h5a3 3 0 0 0 3-3" />
   </Icon>
 );
 

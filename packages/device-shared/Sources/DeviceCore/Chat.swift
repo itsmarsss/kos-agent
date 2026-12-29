@@ -9,6 +9,7 @@ public enum ChatMethod: String, CaseIterable, Sendable {
   case ask = "chat.ask"
   case settled = "chat.settled"
   case standing = "chat.standing"
+  case unqueued = "chat.unqueued"
   case chats = "chat.chats"
   case models = "chat.models"
   case mentions = "chat.mentions"
@@ -51,8 +52,10 @@ public struct ChatMessage: Decodable, Equatable, Sendable {
   public let at: Double?
   /// The id it was sent with, for one sent from this device.
   public let mid: String?
+  /// KOS's own number for one of the owner's messages that may be said again (`ChatRewind`).
+  public let line: Int?
 
-  public init(role: String, text: String? = nil, files: [String]? = nil, steps: [ChatStep]? = nil, quote: Quote? = nil, at: Double? = nil, mid: String? = nil) {
+  public init(role: String, text: String? = nil, files: [String]? = nil, steps: [ChatStep]? = nil, quote: Quote? = nil, at: Double? = nil, mid: String? = nil, line: Int? = nil) {
     self.role = role
     self.text = text
     self.files = files
@@ -60,6 +63,7 @@ public struct ChatMessage: Decodable, Equatable, Sendable {
     self.quote = quote
     self.at = at
     self.mid = mid
+    self.line = line
   }
 
   /// When it was said, as a date; none for a line kept before lines kept their time.
@@ -92,6 +96,8 @@ public struct ChatShow: Decodable, Equatable, Sendable {
   public let takesChat: Bool?
   /// This KOS knows messages by the ids they are sent with, and says how one stands.
   public let ids: Bool?
+  /// This KOS says one of the owner's messages again, and gives back one that waits.
+  public let rewind: Bool?
   /// The chat read text the owner did not write.
   public let outside: Bool?
   /// A turn runs in it now. Absent where none does, and from a KOS that tells of one only after, by its status.
@@ -363,6 +369,15 @@ public struct ChatStandings: Decodable, Equatable, Sendable {
   public let standings: [String: ChatStanding]
 }
 
+/// Whether a message the owner took back is theirs again (`ChatEvent.unqueue`).
+public struct ChatUnqueued: Decodable, Equatable, Sendable {
+  public let chat: String
+  public let mid: String
+  public let taken: Bool
+  /// Its words as they stood, when KOS had them.
+  public let text: String?
+}
+
 public struct ChatStanding: Decodable, Equatable, Sendable {
   /// waiting, running, heard, answered, failed, dropped, or notrun.
   public let standing: String
@@ -482,6 +497,41 @@ public enum ChatTarget: Encodable, Equatable, Sendable {
   }
 }
 
+/// One of the owner's messages said again (docs/browser-extension.md, Said again): the chat goes back to it, or with
+/// `new` a copy of the chat does.
+public struct ChatRewind: Equatable, Sendable {
+  /// Which message, as KOS showed it: its number, and what the owner saw there, by when it was said and by its id.
+  public struct Line: Equatable, Sendable {
+    public let number: Int
+    public let at: Double?
+    public let seen: String?
+
+    public init(number: Int, at: Double?, seen: String? = nil) {
+      self.number = number
+      self.at = at
+      self.seen = seen
+    }
+  }
+
+  public let chat: String
+  public let line: Line
+  /// The owner's words in its place; nil says its own again.
+  public let text: String?
+  public let new: Bool
+  public let said: Said
+  /// The id it goes with, a new one.
+  public let mid: String
+
+  public init(chat: String, line: Line, text: String?, new: Bool = false, said: Said = .typed, mid: String) {
+    self.chat = chat
+    self.line = line
+    self.text = text
+    self.new = new
+    self.said = said
+    self.mid = mid
+  }
+}
+
 /// What the window tells KOS: it opened, the owner's words, a decision, and what to show next.
 public enum ChatEvent: Sendable {
   case open
@@ -491,6 +541,10 @@ public enum ChatEvent: Sendable {
   /// box, they say how long ago they were heard (`heardAgo`), for KOS to look back at its sessions then. `to` nil names
   /// no chat, for a KOS that has said of none that it may be named. `mid` is the message's id: KOS runs it once.
   case send(text: String, to: ChatTarget?, beside: Beside, quote: Quote? = nil, files: [String] = [], said: Said = .typed, mid: String? = nil)
+  /// One of the owner's messages again, in other words or its own.
+  case rewind(ChatRewind, beside: Beside)
+  /// The owner takes back a message of this device's that waits.
+  case unqueue(chat: String, mid: String)
   /// How do these messages of this device's stand?
   case standing([String])
   /// One part of a file, ahead of the words it goes with.
@@ -530,6 +584,13 @@ public enum ChatEvent: Sendable {
         "chat.send",
         data: Send(text: text, chat: chat, beside: beside, quote: quote, files: files.isEmpty ? nil : files, voice: said.spoken ? true : nil, duringSession: said.duringSession ? true : nil,
           heardAgo: said.heardAgo(now), mid: mid))
+    case .rewind(let again, let beside):
+      let line = again.line, said = again.said
+      return try Outbound.chatEvent(
+        "chat.rewind",
+        data: Rewind(chat: again.chat, line: line.number, at: line.at, seen: line.seen, text: again.text, new: again.new ? true : nil, beside: beside, voice: said.spoken ? true : nil,
+          duringSession: said.duringSession ? true : nil, heardAgo: said.heardAgo(now), mid: again.mid))
+    case .unqueue(let chat, let mid): return try Outbound.chatEvent("chat.unqueue", data: Unqueue(chat: chat, mid: mid))
     case .standing(let mids): return try Outbound.chatEvent("chat.standing", data: Standing(mids: mids))
     case .attach(let part): return try Outbound.chatEvent("chat.attach", data: part)
     case .stop(let chat): return try Outbound.chatEvent("chat.stop", data: Stop(chat: chat))
@@ -578,6 +639,23 @@ public enum ChatEvent: Sendable {
     let duringSession: Bool?
     let heardAgo: [Int]?
     let mid: String?
+  }
+  private struct Rewind: Encodable {
+    let chat: String
+    let line: Int
+    let at: Double?
+    let seen: String?
+    let text: String?
+    let new: Bool?
+    let beside: Beside
+    let voice: Bool?
+    let duringSession: Bool?
+    let heardAgo: [Int]?
+    let mid: String
+  }
+  private struct Unqueue: Encodable {
+    let chat: String
+    let mid: String
   }
   private struct Standing: Encodable { let mids: [String] }
   private struct Open: Encodable {

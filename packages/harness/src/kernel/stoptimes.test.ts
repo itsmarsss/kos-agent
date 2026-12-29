@@ -279,23 +279,21 @@ describe("how long Stop takes", () => {
       expect(noted).toEqual(["Sent before you stopped KOS, and not run:\n> and call Ann"]);
     });
 
-    it("gives back a waiting message as the owner last edited it, and nothing of one they dropped", async () => {
+    it("gives back a waiting message, and nothing of one taken back", async () => {
       const { chat, first, lines } = await underway();
-      const edited = kernel.handleMessage("book the 9am", { sessionId: chat, owner: true }).catch((err: unknown) => err);
+      const waiting = kernel.handleMessage("book the 9am", { sessionId: chat, owner: true }).catch((err: unknown) => err);
       const dropped = kernel.handleMessage("and tell Sam", { sessionId: chat, owner: true }).catch((err: unknown) => err);
       await sleep(10);
-      const [one, two] = kernel.pending.forConversation(chat);
-      kernel.pending.edit(one!.id, "book the 10am");
-      kernel.pending.remove(two!.id);
+      kernel.pending.remove(kernel.pending.forConversation(chat)[1]!.id);
       kernel.stop(chat);
-      const back = await edited;
+      const back = await waiting;
       expect(back).toBeInstanceOf(StoppedUnreadError);
-      expect((back as InstanceType<typeof StoppedUnreadError>).words).toBe("book the 10am");
-      // Dropped while it waited: not sent, so not given back either.
+      expect((back as InstanceType<typeof StoppedUnreadError>).words).toBe("book the 9am");
+      // Taken back while it waited: not sent, so not given back either.
       expect(await dropped).toMatchObject({ dropped: true });
       await first;
       await sleep(20);
-      expect(lines()).toContain("> book the 10am");
+      expect(lines()).toContain("> book the 9am");
       expect(lines()).not.toContain("tell Sam");
       expect(model.asked).toBe(1);
     });

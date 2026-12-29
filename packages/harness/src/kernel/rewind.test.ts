@@ -57,6 +57,10 @@ describe.each(["api", "sdk"] as const)("a chat's history changed, on the %s engi
           return { content: [{ type: "text", text: "They grow herbs." }], stopReason: "end_turn", usage, model: "stub" };
         }
         if (last.content.some((b) => b.type === "text" && b.text === "run the risky one")) return { content: [{ type: "tool_use", id: "t1", name: "danger.run", input: {} }], stopReason: "tool_use", usage, model: "stub" };
+        if (says(last).endsWith("wipe the lot")) {
+          asking = (req.tools ?? []).map((t) => t.name).sort();
+          return { content: [{ type: "tool_use", id: "t1", name: "memory.wipe", input: {} }], stopReason: "tool_use", usage, model: "stub" };
+        }
         const text = await turn(says(last), last.content.flatMap((b) => (b.type === "image" ? [b.data] : [])), req.tools ?? []);
         return { content: [{ type: "text", text }], stopReason: "end_turn", usage, model: "stub" };
       },
@@ -79,6 +83,8 @@ describe.each(["api", "sdk"] as const)("a chat's history changed, on the %s engi
   });
 
   let summarised = "";
+  /** The tools of the last turn that asked. */
+  let asking: string[] = [];
   const command = (text: string): Promise<string> => kernel.runCommandIn(chat, kernel.profile.ownerId, text).then((r) => r!.reply);
   const SUMMARY = "[Earlier in this conversation]\n\nThey grow herbs.";
   const aside = (): string[] => kernel.sessions.earlier(chat).flatMap((e) => e.messages.map(says).filter((s) => !s.startsWith("tool_")));
@@ -283,6 +289,22 @@ describe.each(["api", "sdk"] as const)("a chat's history changed, on the %s engi
     expect(spoken()).toEqual([SUMMARY, "and chives", "answer 5"]);
   });
 
+  it("says a command as words, in place and in a copy, and makes no copy while KOS is halted", async () => {
+    await say("plant basil");
+    const chats = (): number => kernel.conversations.list(kernel.profile.ownerId).length;
+    const made = chats();
+    const rewind = (body: object): Promise<ApiResponse> => handleApiRequest(kernel, { method: "POST", path: "/api/conversations/rewind", body: { sessionId: chat, index: 0, ...body } });
+    for (const text of ["/clear", "/new"]) {
+      expect(await rewind({ text })).toMatchObject({ status: 200, body: { conversationId: chat } });
+      expect([spoken()[0], sent.at(-1)!.words.includes(text), chats()]).toEqual([text, true, made]);
+    }
+    const copy = (await rewind({ text: "/stop", forkTitle: "" })).body as { conversationId: string };
+    expect([spoken(copy.conversationId)[0], spoken()[0], chats()]).toEqual(["/stop", "/new", made + 1]);
+    kernel.killSwitch.halt();
+    expect(await rewind({ text: "plant dill", forkTitle: "" })).toMatchObject({ status: 400, body: { error: "KOS is halted: resume it, then try again." } });
+    expect(chats()).toBe(made + 1);
+  });
+
   it("carries on after a decision nobody waited for with the tools of the turn that asked", async () => {
     const ownerId = kernel.profile.ownerId;
     const decide = async (asks: object[], how: "approve" | "deny"): Promise<string[]> => {
@@ -321,6 +343,66 @@ describe.each(["api", "sdk"] as const)("a chat's history changed, on the %s engi
     expect(run).not.toContain("chats.create");
     expect(await decide([{ conversationId: `cron:${job.id}`, owner: false, attended: false, job: job.id }], "approve")).toEqual(run);
   });
+
+  if (engine === "api")
+    it("gives a turn carried on what the one that asked had, and never more", async () => {
+      const ownerId = kernel.profile.ownerId;
+      kernel.registry.register({ name: "memory.wipe", description: "d", inputSchema: { type: "object" } }, () => "cleared", { floor: "risky", detached: "runs" });
+      const { slug } = kernel.standUpProject({ name: "Bakery", type: "project" });
+      const own = (await kernel.handleChannelTurn({ text: "hello", userId: ownerId, channel: "phone" })).conversationId;
+      const yes = async (...ids: number[]): Promise<string[]> => {
+        const n = sent.length;
+        for (const id of ids) await kernel.approve(id, undefined, { surface: "dashboard" });
+        expect(sent).toHaveLength(n + 1);
+        return sent.at(-1)!.tools;
+      };
+      /** An ask of a turn begun so, asked again once that turn is gone; and the tools it had. */
+      const held = async (begin: () => Promise<unknown>): Promise<{ id: number; had: string[] }> => {
+        const over = begin();
+        const ask = await vi.waitFor(() => {
+          expect(kernel.approvals.pending()).toHaveLength(1);
+          return kernel.approvals.pending()[0]!;
+        });
+        const had = asking;
+        await kernel.deny(ask.id, undefined, { surface: "dashboard" });
+        await over;
+        await vi.waitFor(() => expect(kernel.busyConversations()).toEqual([]));
+        return { id: ask.id, had };
+      };
+      const again = ({ id }: { id: number }): number => kernel.approvals.again(id)!.id;
+      const passedOn = (id: string) => () => kernel.dispatchTo(id, "wipe the lot", chat, { attended: false, owner: false });
+      const said = () => kernel.handleChannelTurn({ text: "wipe the lot", userId: ownerId, channel: "phone" });
+
+      const theirs = await held(passedOn(own));
+      expect(theirs.had).not.toContain("chats.create");
+      expect(await yes(again(theirs))).toEqual(theirs.had);
+      const mine = await held(said);
+      expect(mine.had).toContain("chats.create");
+      expect(await yes(again(mine))).toEqual(mine.had);
+      // Decided together, what both had.
+      expect(await yes(again(theirs), again(mine))).toEqual(theirs.had);
+      expect(await yes(again(mine), again(theirs))).toEqual(theirs.had);
+      // One from before this was kept.
+      const old = kernel.approvals.enqueue({ tool: "memory.wipe", args: {}, riskTier: "risky", conversationId: own, owner: true, attended: true });
+      expect(await yes(old.id)).toEqual(theirs.had);
+
+      for (const [id, first] of [[orchestratorId(ownerId), () => kernel.handleOrchestratorTurn("wipe the lot", { owner: true })], [`project:${slug}`, () => kernel.handleProjectTurn(slug, "wipe the lot", { owner: true })]] as const)
+        for (const begin of [first, passedOn(id)]) {
+          const ask = await held(begin);
+          expect(ask.had).toContain("chats.create");
+          expect(await yes(again(ask))).toEqual(ask.had);
+        }
+
+      // No more than a turn there is given now.
+      const wide = kernel.approvals.enqueue({ tool: "memory.wipe", args: {}, riskTier: "risky", conversationId: chat, reach: { grant: ["chats.create"] } });
+      expect(await yes(wide.id)).not.toContain("chats.create");
+
+      // A schedule's, its job gone since.
+      const job = kernel.crons.create({ name: "nightly", schedule: "0 3 * * *", type: "self_prompt", prompt: "wipe the lot", enabled: true, toolAllow: ["memory"] });
+      const run = await held(() => (kernel as unknown as { runJobTurn: (p: string, j: typeof job) => Promise<unknown> }).runJobTurn("wipe the lot", job));
+      kernel.crons.delete(job.id);
+      expect(await yes(again(run))).toEqual(run.had);
+    });
 
   it("names a file it came with as kept only while it is", async () => {
     mkdirSync(join(kernel.workspace.root, "uploads"), { recursive: true });
@@ -404,5 +486,194 @@ describe.each(["api", "sdk"] as const)("a chat's history changed, on the %s engi
     ]);
     await kernel.handleChannelTurn({ text: "/retry", userId: kernel.profile.ownerId, channel: "discord", conversationId: chat });
     await vi.waitFor(() => expect(spoken()).toEqual(["plant basil", "answer 1"]));
+  });
+
+  describe("before the new words are written", () => {
+    /** The next turn held where it gathers what it remembers, before it writes anything, till let go or made to fail. */
+    const gathering = (): { begun: Promise<void>; go: () => void; fail: () => void } => {
+      const memory = (kernel as unknown as { memoryRetriever: { recall: (...a: unknown[]) => Promise<unknown> } }).memoryRetriever;
+      let begin = (): void => undefined;
+      let go = (): void => undefined;
+      let fail = (): void => undefined;
+      const begun = new Promise<void>((r) => (begin = r));
+      const until = new Promise<void>((r, no) => ((go = r), (fail = () => no(new Error("the index is gone")))));
+      vi.spyOn(memory, "recall").mockImplementationOnce(async () => (begin(), await until, { facts: [], events: [] }));
+      return { begun, go: () => go(), fail: () => fail() };
+    };
+    const chats = (): number => kernel.conversations.list(kernel.profile.ownerId).length;
+    /** One said again from a surface, by an id of its own. */
+    const again = (mid: string, rewind: object, text = ""): Promise<unknown> => {
+      kernel.sent.claim(mid, { print: mid, chat });
+      return kernel.sent.through(mid, () => kernel.rewindFrom({ conversationId: chat, channel: "mac", mid, text, takesBack: true, rewind: { line: { index: 1 }, ...rewind } }));
+    };
+
+    beforeEach(async () => {
+      chat = kernel.conversations.create({ userId: kernel.profile.ownerId, title: "Garden", channel: "mac" }).id;
+      for (const text of ["plant basil", "and mint"]) await say(text);
+    });
+
+    it("shows the chat as it was to whoever opens it, and then the words in their place", async () => {
+      const read = async (): Promise<string[]> => ((await handleApiRequest(kernel, { method: "GET", path: `/api/conversations/${chat}` })).body as { messages: { text: string }[] }).messages.map((m) => m.text);
+      const before = await read();
+      expect(before).toHaveLength(4);
+      const { begun, go } = gathering();
+      const edit = kernel.rewind(chat, 1, { owner: true, text: "and dill" });
+      await begun;
+      expect(await read()).toEqual(before);
+      await expect(kernel.rewind(chat, 0, { owner: true })).rejects.toThrow(WORKING);
+      go();
+      await edit;
+      expect(spoken()).toEqual(["plant basil", "answer 1", "and dill", "answer 3"]);
+    });
+
+    it("leaves the chat as it was when it is stopped or fails, and says it did not run", async () => {
+      const before = kernel.sessions.get(chat);
+      for (const [n, [rewind, text]] of ([[{}, "and dill"], [{ retry: true }, ""], [{ copy: true }, "and dill"], [{ copy: true, retry: true }, ""]] as const).entries()) {
+        for (const how of ["stop", "fail"] as const) {
+          const made = chats();
+          const { begun, fail } = gathering();
+          const run = again(`${how}-${n}`, rewind, text);
+          const over = expect(run).rejects.toThrow(how === "stop" ? "Stopped before it began: the chat is as it was." : "the index is gone");
+          await begun;
+          if (how === "fail") fail();
+          else for (const id of kernel.busyConversations()) kernel.stop(id);
+          await over;
+          expect(kernel.sessions.get(chat)).toEqual(before);
+          expect(kernel.sent.get(`${how}-${n}`)).toMatchObject({ standing: "notrun", chat });
+          expect(chats()).toBe(made);
+        }
+      }
+      expect(sent).toHaveLength(2);
+      await again("then", {}, "and dill");
+      expect(spoken()).toEqual(["plant basil", "answer 1", "and dill", "answer 3"]);
+    });
+
+    it("lists a copy once its words stand in it, and removes a failed one only as it was made", async () => {
+      const made = chats();
+      const bare = () => kernel.conversations.bareOnes().map((c) => c.id);
+      const first = gathering();
+      const copy = kernel.rewind(chat, 1, { owner: true, text: "and dill", forkTitle: "" });
+      await first.begun;
+      expect([bare().length, chats()]).toEqual([1, made]);
+      first.go();
+      await copy;
+      expect([bare().length, chats()]).toEqual([0, made + 1]);
+
+      const next = gathering();
+      const failed = expect(kernel.rewind(chat, 1, { owner: true, text: "and sage", forkTitle: "" })).rejects.toThrow("the index is gone");
+      await next.begun;
+      const [id] = bare();
+      kernel.sessions.set(id!, [...kernel.sessions.get(id!), { role: "user", content: [{ type: "text", text: "and thyme" }] }]);
+      next.fail();
+      await failed;
+      expect([spoken(id).at(-1), bare().length, chats()]).toEqual(["and thyme", 0, made + 2]);
+    });
+
+    it("removes at the next start a copy the words never reached", async () => {
+      const made = chats();
+      const { begun } = gathering();
+      void kernel.rewind(chat, 1, { owner: true, text: "and dill", forkTitle: "" }).catch(() => undefined);
+      await begun;
+      const { id } = kernel.conversations.bareOnes()[0]!;
+      const written = kernel.conversations.create({ userId: kernel.profile.ownerId, title: "Written in" }).id;
+      kernel.conversations.bare(written, "as it was made");
+      kernel.close();
+      kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), chrome: { exists: () => false } });
+      expect(chats()).toBe(made);
+      kernel.markInterrupted();
+      expect([kernel.conversations.get(id), kernel.sessions.get(id), kernel.conversations.bareOnes()]).toEqual([undefined, [], []]);
+      expect([chats(), kernel.conversations.get(written)?.title]).toEqual([made + 1, "Written in"]);
+    });
+
+    it("moves a copy not listed yet out of a project that is deleted", async () => {
+      const { slug } = kernel.standUpProject({ name: "Bakery", type: "project" });
+      kernel.conversations.moveToProject(chat, slug);
+      const { begun, go } = gathering();
+      const copy = kernel.rewind(chat, 1, { owner: true, text: "and dill", forkTitle: "" });
+      await begun;
+      const { id } = kernel.conversations.bareOnes()[0]!;
+      expect(kernel.conversations.get(id)!.projectSlug).toBe(slug);
+      kernel.deleteProject(slug);
+      expect(kernel.conversations.get(id)!.projectSlug).toBeNull();
+      go();
+      await copy;
+      expect(spoken(id)).toContain("and dill");
+    });
+
+    it("claims nothing of the chat when it cannot begin", async () => {
+      vi.spyOn(kernel, "handleMessage").mockImplementationOnce(() => {
+        throw new Error("no");
+      });
+      await expect(kernel.rewind(chat, 1, { owner: true, text: "and dill" })).rejects.toThrow("no");
+      expect(await command("/compact")).not.toContain("dropped the summary");
+    });
+
+    it("keeps a summary asked for before it or during it from bringing back what it replaced", async () => {
+      const { begun, go } = gathering();
+      let edit: Promise<unknown> | undefined;
+      meanwhile = async () => {
+        edit = kernel.rewind(chat, 1, { owner: true, text: "and dill" });
+        await begun;
+      };
+      expect(await command("/compact")).toContain("dropped the summary");
+      meanwhile = () => undefined;
+      go();
+      await edit;
+      expect(spoken()).toEqual(["plant basil", "answer 1", "and dill", "answer 3"]);
+
+      await say("and thyme");
+      const next = gathering();
+      edit = kernel.rewind(chat, 2, { owner: true, text: "and sage" });
+      await next.begun;
+      meanwhile = async () => {
+        next.go();
+        await edit;
+      };
+      await command("/compact");
+      expect(summarised).not.toContain("and thyme");
+      expect(spoken().filter((s) => s === "and sage" || s === "and thyme")).toEqual(["and sage"]);
+    });
+  });
+
+  it("answers the page with a copy once the words stand there, its turn still at work", async () => {
+    await say("plant basil");
+    let go = (): void => undefined;
+    hold.set("plant dill", new Promise((r) => (go = r)));
+    const { status, body } = await handleApiRequest(kernel, { method: "POST", path: "/api/conversations/rewind", body: { sessionId: chat, index: 0, text: "plant dill", forkTitle: "" } });
+    const { conversationId } = body as { conversationId: string };
+    expect([status, spoken(conversationId), kernel.isWorking(conversationId)]).toEqual([200, ["plant dill"], true]);
+    go();
+    await vi.waitFor(() => expect(spoken(conversationId)).toEqual(["plant dill", "answer 2"]));
+  });
+
+  it("asks a message again in a copy of a surface's chat, and there says again only the owner's own words", async () => {
+    chat = kernel.conversations.create({ userId: kernel.profile.ownerId, title: "Garden", channel: "mac" }).id;
+    await say("plant basil");
+    const from = (index: number, rewind: object) => kernel.rewindFrom({ conversationId: chat, channel: "mac", text: "", rewind: { line: { index }, retry: true, ...rewind } });
+    const { conversationId } = await from(0, { copy: true });
+    expect([spoken(), spoken(conversationId)]).toEqual([["plant basil", "answer 1"], ["plant basil", "answer 2"]]);
+    await say("look round", { from: { kind: "chat", id: "other", name: "Other" } });
+    for (const copy of [{}, { copy: true }]) expect(() => from(1, copy)).toThrow("Only your own words");
+  });
+
+  it("has a surface's own thread's tools when said again there, and none of them for work another chat passed on", async () => {
+    const own = await kernel.handleChannelTurn({ text: "plan it", userId: kernel.profile.ownerId, channel: "mac" });
+    const had = sent.at(-1)!.tools;
+    expect(had).toContain("chats.create");
+    await kernel.rewindFrom({ conversationId: own.conversationId, channel: "mac", text: "plan it well", rewind: { line: { index: 0 } } });
+    expect(sent.at(-1)!.tools).toEqual(had);
+    await kernel.dispatchTo(own.conversationId, "look round");
+    expect(sent.at(-1)!.tools).not.toContain("chats.create");
+    await say("look again", { sessionId: own.conversationId, from: { kind: "chat", id: "other", name: "Other" } });
+    await kernel.rewind(own.conversationId, 2, { owner: true });
+    expect(sent.at(-1)!.words).toContain("look again");
+    expect(sent.at(-1)!.tools).not.toContain("chats.create");
+  });
+
+  it("is marked by what is beside it now and by the log it quotes, both", async () => {
+    chat = kernel.conversations.create({ userId: kernel.profile.ownerId, title: "Garden", channel: "mac" }).id;
+    kernel.sessions.set(chat, [{ role: "user", content: [{ type: "text", text: "fix it" }, { type: "text", text: "> it broke", quote: { text: "it broke", from: "the log", log: true } }] }]);
+    await kernel.rewindFrom({ conversationId: chat, channel: "mac", text: "fix this", contextTaint: { kind: "page", where: "shop.test" }, rewind: { line: { index: 0 } } });
+    expect(kernel.chatTaint(chat).map((t) => t.kind).sort()).toEqual(["log", "page"]);
   });
 });

@@ -98,15 +98,22 @@ describe("words heard by the dashboard's microphone", () => {
     expect(await status()).toMatchObject({ overWork: true });
   });
 
-  it("keeps both marks when a waiting one is asked in a copy of the chat, and the mark when it is asked again", async () => {
-    const waiting = kernel.pending.add(chat, "/mode auto", [], { via: "dashboard", spoken: true }, { owner: true, spoken: true, duringSession: true });
-    const fork = await kernel.forkPending(kernel.pending.get(waiting)!);
-    await expect.poll(() => spoken(fork)).toBe(1);
-    expect(kernel.chatTaint(fork)).toEqual([{ kind: "speech" }]);
-    expect(kernel.chatMode(fork).mode).toBe("ask");
-
+  it("keeps the mark when it is asked again", async () => {
     await send("/mode auto", { voice: true });
     await kernel.rewind(chat, 0, { owner: true });
     expect([spoken(), kernel.chatMode(chat).mode]).toEqual([1, "ask"]);
+  });
+
+  it("marks words said again as the page heard them, and leaves an overheard message's mark on an edit of it", async () => {
+    const again = (body: Record<string, unknown>) => handleApiRequest(kernel, { method: "POST", path: "/api/conversations/rewind", body: { sessionId: chat, index: 0, ...body } });
+    await send("open the report");
+    await again({ text: "open the other", voice: true });
+    expect([spoken(), kernel.chatTaint(chat)]).toEqual([1, []]);
+    await again({ text: "typed now" });
+    expect(spoken()).toBe(0);
+    await again({ text: "open it", voice: true, duringSession: true });
+    expect(kernel.chatTaint(chat)).toEqual([{ kind: "speech" }]);
+    await again({ text: "open it, please" });
+    expect([spoken(), asked.at(-1)]).toEqual([1, expect.stringContaining("Heard by the microphone while KOS worked")]);
   });
 });

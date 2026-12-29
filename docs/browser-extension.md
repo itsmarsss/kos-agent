@@ -155,7 +155,10 @@ chip you can open, and an approval the chat asks for is decided on its card.
   it here and on the dashboard, but it is not your words. It is read only on
   pages KOS may read, never on a hidden site, only by a panel open in that
   window, fresh each time a panel opens, and forgotten when the window's
-  last panel closes.
+  last panel closes. What a message was about stays with it, though: words
+  given back to the box, or taken out of the queue, keep their quote on this
+  device and go with it again, whatever is selected by then. × there takes it
+  off. A quote the page no longer held as you sent goes nowhere.
 - **/ and @.** Typing / lists the commands, @ the things KOS can name
   (projects, pages, files, chats, schedules), from the index the dashboard's
   @ menu asks; what you name shows as a chip in your message.
@@ -678,11 +681,12 @@ beside it when the chat asks.
 
 | Method | Params | Result |
 | --- | --- | --- |
-| `chat.show` | `chat` and `conversation` (the chat shown, or null), `title`, `messages [{ role, text?, mid?, files?, quote? { text, from }, at?, steps? [{ summary, end?, failed?, ms?, frame? }] }]` (a step with no `end` ran; else `end` is `failed`, `denied`, `lapsed` or `not run`, and `failed` goes beside the first for an app from before `end`), `mode { mode, until?, sessions? }` (the chat's mode; `auto`, true in Auto, for a device from before modes), `notice? { text, from?, said?, mid?, waiting? }`, `pictures? { <frame id>: <base64 JPEG> }` (the newest four steps' pictures), `sites? { <frame id>: <host> }` (the page each shows), `takesChat` (true: `chat.send` and `chat.mode` may name their chat; missing from a host that would run the words in whichever is active), `ids` (true: it knows messages by the ids they are sent with; a device sends none to a host that does not say so), `gone?` (the chat this device showed until now, when it is shown another because that one is not there any more: what waits in its box, words and files, comes to the box in sight; never on a switch or a New chat), `outside?` (true: the chat read text the owner did not write, which its header marks), `running?` (true: a turn runs in the chat, told right after this, so nothing is offered to ask; left out otherwise) | `{}` |
+| `chat.show` | `chat` and `conversation` (the chat shown, or null), `title`, `messages [{ role, text?, line?, mid?, files?, quote? { text, from }, at?, steps? [{ summary, end?, failed?, ms?, frame? }] }]` (a step with no `end` ran; else `end` is `failed`, `denied`, `lapsed` or `not run`, and `failed` goes beside the first for an app from before `end`), `mode { mode, until?, sessions? }` (the chat's mode; `auto`, true in Auto, for a device from before modes), `notice? { text, from?, said?, mid?, waiting? }`, `pictures? { <frame id>: <base64 JPEG> }` (the newest four steps' pictures), `sites? { <frame id>: <host> }` (the page each shows), `takesChat` (true: `chat.send` and `chat.mode` may name their chat; missing from a host that would run the words in whichever is active), `ids` (true: it knows messages by the ids they are sent with; a device sends none to a host that does not say so), `rewind` (true: it takes `chat.rewind` and `chat.unqueue`; from a host that does not say so a device offers neither, and a message's menu is Copy alone), `gone?` (the chat this device showed until now, when it is shown another because that one is not there any more: what waits in its box, words and files, comes to the box in sight; never on a switch or a New chat), `outside?` (true: the chat read text the owner did not write, which its header marks), `running?` (true: a turn runs in the chat, told right after this, so nothing is offered to ask; left out otherwise) | `{}` |
 | `chat.status` | `chat` and `conversation` (the chat the turn runs in, learned when it starts, never the one the panel moved to), `since?` (with `taken`: when the turn began, epoch ms, so a panel opened mid-turn keeps its clock), `waiting?` (`consent`: a device asks the owner for this chat's session; `approval`: an approval waits), `held` (the owner has control of its session), `outside?` (true: the chat read text the owner did not write; on every status while it is so, and one is sent as the owner trusts it again), `said?` (the owner's words the turn is for), `mid?` (their id, to the device that sent them), `taken?` (KOS has those words, said at once; ones said elsewhere are drawn on their way), `story?` (the turn told from its start: its steps so far, `› ` before each, ` (done)` after one that finished and ` (failed)` after one that failed, ` · denied (done)`, ` · lapsed (done)` or ` · not run (done)` after one that never ran, ` · waiting on you` after one its ask holds, and what KOS says between them, from its first words; empty before it has said or done anything; null when done, sent after the `chat.show` that holds its reply; the sentence `QUEUED_STORY` for words that wait behind a running turn, which this panel and the device apps say as "Queued" under them), `from?` (whose words the story is, when not KOS's own: a blob asked by name), `keep?` and `more?` (the same story in pieces, to a device whose hello says `story`: it keeps the first `keep` characters, Unicode code points, of the one it has and puts `more` after them), `error?`, `gone?` (with `error`: the chat the words named is not this surface's, or no longer there; they are given back and ran nowhere, though `taken` was said before, and with `unread` where they were edited as they waited; a `chat.show` of a chat that is there comes first, and the words, with what waits in the gone chat's box, go in the box in sight), `frame? { id, image, mediaType, site? }` (what a step just saw, with `said`, sent on its own to every device of the kind; a device never draws one whose `site` is on its hidden list) | `{}` |
 | `chat.ask` | `chat`, `approval { id, tool, summary?, args?, mechanics?, why?, reason?, always?, expiresAt? }` (`summary`: the action in words with its ids named, as the Inbox titles it; `expiresAt`: when it lapses unanswered, epoch ms) | `{}` |
 | `chat.settled` | `approval`, `outcome` (`approved`, `denied`, `expired`) | `{}` |
 | `chat.standing` | `asked [mid]`, `standings { <mid>: { standing, chat?, why? } }`: how messages this device sent stand, after a `chat.standing` or a `chat.send` of one KOS has. One asked about and left out never reached KOS | `{}` |
+| `chat.unqueued` | `chat`, `mid`, `taken`, and `text?` (its words as they stood) or `standing` (how it stands): sent for `chat.unqueue` | `{}` |
 | `chat.chats` | `chats [{ id, title, updatedAt }]`, `current`; sent for `chat.list`, and unasked when one of the panel's chats gets a new title (with a `chat.show` too when it is the chat shown); `current` is the chat that device shows | `{}` |
 | `chat.models` | `current`, `choices`, `fixed?` (an engine that chooses its own), `error?` | `{}` |
 | `chat.mentions` | `q`, `mentions [{ kind, id, label, hint? }]` | `{}` |
@@ -763,7 +767,9 @@ Events, besides `session.paused`, `session.resumed` and `session.ended`
 | `tab.closed` | `session`, `tab` |
 | `tab.handed` | `tab`, `url`, `title`, `focus?` (sent outside a session too; `focus` when the owner spoke from the side panel beside it) |
 | `chat.open` | `{}`: a panel opened on this KOS, and asks to be shown the chat |
-| `chat.send` | `text`: the owner's words in the panel; `mid?`: a random id the device made for this message (never a counter; 8 to 80 letters, digits, `-` or `_`), kept under the device: KOS runs an id once, and answers a second send with `chat.standing`; other words, files or another chat by an id it has are given back, and a retry names the same `files`; `again? true`: the owner sent it again themselves, so one that stands `notrun` runs; `chat.status`, `chat.show`'s messages and words given back carry it as `mid`, to the device that sent it only; `chat`: the chat they are for, which must be one of this surface's own, or null for one the device has no id of yet: what its own newest `/new` makes, or the first. `/new` itself is taken whatever chat it names. Read as the message arrives; refused with a `chat.status` that says `gone`, never run in the chat shown instead. Missing, from an older app, the chat that device shows; `beside?`: the tab they were said beside, `{ kind: "page", url, title }`, `{ kind: "hidden" }`, `{ kind: "other" }` (not a web page) or `{ kind: "paused" }` (KOS is paused in this Chrome: nothing of the tab), told to that turn (and taken into a running one with the words) and not kept; `quote? { text, from }`: what they selected on that page and its address, kept with the message; `files? [id]`: files sent ahead with `chat.attach`, to go with the words ([computer.md](computer.md), A phone); `voice? true`: the words were heard by the microphone, so KOS reads no chat command in them and keeps the mark with the message; `duringSession? true`: heard while KOS worked this Chrome; `heardAgo? [ms]`: sent by hand from a box holding heard words, how long ago each was heard |
+| `chat.send` | `text`: the owner's words in the panel; `mid?`: a random id the device made for this message (never a counter; 8 to 80 letters, digits, `-` or `_`), kept under the device: KOS runs an id once, and answers a second send with `chat.standing`; other words, files or another chat by an id it has are given back, and a retry names the same `files`; `again? true`: the owner sent it again themselves, so one that stands `notrun` runs; `chat.status`, `chat.show`'s messages and words given back carry it as `mid`, to the device that sent it only; `chat`: the chat they are for, which must be one of this surface's own, or null for one the device has no id of yet: what its own newest `/new` makes, or the first. `/new` itself is taken whatever chat it names. Read as the message arrives; refused with a `chat.status` that says `gone`, never run in the chat shown instead. Missing, from an older app, the chat that device shows; `beside?`: the tab they were said beside, `{ kind: "page", url, title }`, `{ kind: "hidden" }`, `{ kind: "other" }` (not a web page) or `{ kind: "paused" }` (KOS is paused in this Chrome: nothing of the tab), told to that turn (and taken into a running one with the words) and not kept; `quote? { text, from }`: what they selected on that page and its address, kept with the message, and sent as it was with a message given back or taken out of the queue; `files? [id]`: files sent ahead with `chat.attach`, to go with the words ([computer.md](computer.md), A phone); `voice? true`: the words were heard by the microphone, so KOS reads no chat command in them and keeps the mark with the message; `duringSession? true`: heard while KOS worked this Chrome; `heardAgo? [ms]`: sent by hand from a box holding heard words, how long ago each was heard |
+| `chat.rewind` | One of the owner's messages said again (Said again, below): `chat`; `line`, `at` and `seen?`, the message's `line`, `at` and `mid` as `chat.show` gave them; `text?`, the owner's words in its place, or, left out, its own again; `new? true`: in a copy of the chat; `mid`, a fresh id, as `chat.send` has one; `again?`, `beside?`, `voice?`, `duringSession?` and `heardAgo?` as `chat.send` has them |
+| `chat.unqueue` | `chat`, `mid`: the owner takes back a message this device sent that waits or is still on its way (`chat.unqueued` answers) |
 | `chat.standing` | `mids`: how do these messages of this device's stand (at most 50)? Answered with a `chat.standing` call |
 | `chat.attach` | `id`, `name`, `mediaType`, `part`, `parts`, `data`: one part of a file's base64, ahead of the `chat.send` that names it |
 | `chat.stop` | `chat?`: the owner pressed Stop for that chat, or the one shown; `waited?`: how many ms ago it was pressed, when it waited on the way (KOS ignores it when the chat's running turn began after the press): its turn stops, its sessions end on every device, an ask for one is withdrawn, and the rest of the turn asks for none |
@@ -778,6 +784,54 @@ Events, besides `session.paused`, `session.resumed` and `session.ended`
 | `voice.transcribe` | `call` (a number the answer repeats), `audio` (base64, at most 4 MiB decoded), `type` (its media type): a recording of the owner talking, one at a time for a device, given to KOS's speech to text route and kept nowhere; refused while KOS is halted, before any provider is asked, and past thirty in ten minutes; one in flight when the kill switch is thrown is abandoned. The words come back as `chat.heard` and start no turn: the panel sends them as `chat.send`, as it does typed ones |
 | `chat.mode` | `mode` (`ask` or `auto`), `until?` (epoch ms, or `task`: until the chat's running or next turn ends), `sessions?` (true: Auto also starts sessions a device leaves to KOS's approvals): sets the mode of `chat`, named as `chat.send` names it, or of the one shown, made now if there is none yet; a chat that is not this surface's is refused by showing the panel its own again; anything else is ignored |
 | `chat.auto` | `on`: a device from before modes; ignored, since Auto now covers far more than that switch did |
+
+### Said again
+
+`chat.rewind` puts one of the owner's messages in the chat again, with other
+words or its own, and what followed it goes; with `new` the chat stays whole
+and a copy of it, up to that message, takes the words, other ones or, with no
+`text`, its own, and runs them. A message heard over a device at work keeps
+that mark however it is said again. What the message
+carried (pictures, files, a quote) goes with it, from KOS's own copy. The
+words are words: `/new` said so starts no chat. What may be offered where is
+the table every app draws from (`menu` in `chatpieces.json`).
+
+A `you` line of `chat.show` has a `line`, KOS's own count, when it may be
+named: not a guest's, not one another chat passed on, not one from before
+lines kept their time. A device draws the end of a long chat and could not
+count. A number alone names nothing: `at`, or `seen`, says which message the
+owner saw there, and KOS refuses one that is another by now. An event
+without a `chat`, a `line`, one of those two and a `mid` is let go.
+
+It is a message like any, by its `mid`: sent twice it runs once and is
+answered with `chat.standing`, after a restart too, and its `chat.status`,
+its `standing` and its line carry the new id. In order:
+
+- **In place.** `chat.status` with `taken`; `chat.show` once the new words
+  stand in the chat, with their `mid`, to every device that shows it; then
+  the turn as any other. None is sent with the old words gone and the new
+  ones nowhere.
+- **In a copy.** `chat.status` with `taken`, still about the chat it was
+  asked in; then, to that device, `chat.show` of the copy with the words in
+  it, and the turn, all about the copy. If the owner has moved the device to
+  a third chat by then it stays there, and only `chat.chats` tells of the
+  copy.
+- **Refused**, with nothing cut and no copy left: the chat works, waits on
+  a decision, has a message waiting, has changed, is gone, or KOS is halted
+  (that one refuses a copy too; the others do not); or the turn was stopped
+  or failed before the new words stood in the chat, which until then is as it
+  was for every reader. `chat.show` as the chat
+  stands, or, that one gone, of the chat the device goes to, then `chat.status` with `error`, KOS's words for the owner, and
+  `mid`. With `text`, they are words given back: `said` and `back` as for
+  `chat.send`. Without, no `said`: the words never left the chat. It stands
+  `notrun`.
+
+`chat.unqueue` takes back a message that waits behind a turn. `taken` true:
+it will not run, and its words are in `text`; without
+`text` it was taken back already, or had not come that far, and the
+device has the words itself: one that comes after it was taken back is
+answered with `chat.standing`, `dropped`. False: KOS has begun on it, or
+files came with it, and nothing moves. Its turn's story ends without a word.
 
 ### The chat's mode
 

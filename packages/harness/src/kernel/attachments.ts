@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import { IMAGE_MAX_BYTES, forModel, imageTypeOf } from "../files/images.js";
 import { officeKindOf, officeNote, officeText } from "../files/office.js";
 import { pdfPages, pdfText } from "../files/pdftext.js";
@@ -23,7 +25,14 @@ export interface Attachment {
   data: string;
   /** Where it is kept in the workspace, when it is, so a surface that cannot carry it can point at it. */
   path?: string;
+  /** The type it was sent with, where `data` is no longer the file but what a model takes of it. */
+  sentAs?: string;
+  /** A hash of it as it was sent, beside `sentAs`: what is kept at `path` may have been changed since. */
+  sum?: string;
 }
+
+/** A file's bytes as one hash. */
+export const sumOf = (bytes: Buffer): string => createHash("sha256").update(bytes).digest("base64url");
 
 /** A file kept from a message's attachments: what it was called, and where it now lives in the workspace. */
 export interface KeptFile {
@@ -138,7 +147,7 @@ export async function readAttachments(attachments: Attachment[]): Promise<Attach
 async function asPicture(file: Attachment, bytes: Buffer): Promise<Attachment> {
   try {
     const image = await forModel(bytes);
-    return { name: file.name, mediaType: image.mediaType, data: image.data.toString("base64"), ...(file.path ? { path: file.path } : {}) };
+    return madeOf(file, image.mediaType, image.data.toString("base64"));
   } catch (err) {
     const why = err instanceof Error ? err.message : String(err);
     return asText(file, `[${file.name}: ${file.path ? `kept at ${file.path}, but ` : ""}not shown to the model: ${why}.]`);
@@ -185,7 +194,14 @@ function keptNote(file: Attachment, bytes: Buffer, what: string, why: string, ho
 }
 
 function asText(file: Attachment, text: string): Attachment {
-  return { name: file.name, mediaType: "text/plain", data: Buffer.from(text, "utf8").toString("base64"), ...(file.path ? { path: file.path } : {}) };
+  return madeOf(file, "text/plain", Buffer.from(text, "utf8").toString("base64"));
+}
+
+/** What a model takes in a file's place. One replayed was made so before, and keeps the type it was first sent with. */
+function madeOf(file: Attachment, mediaType: string, data: string): Attachment {
+  const { name, path, sum } = file;
+  const sent = file.sentAs === undefined ? { sentAs: file.mediaType, sum: sumOf(Buffer.from(file.data, "base64")) } : { sentAs: file.sentAs, ...(sum ? { sum } : {}) };
+  return { name, mediaType, data, ...(path ? { path } : {}), ...sent };
 }
 
 export function isTextual(mediaType: string, name: string): boolean {

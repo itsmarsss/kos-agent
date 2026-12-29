@@ -234,8 +234,9 @@ Steps of 2: 2, 4, 6, 8, 10, 12, 14, 16, 20, 24.
 - **Long press.** A tap opens; a finger held 500 ms opens the row's menu
   at the finger: Open, the row's verbs, Select where rows can be chosen,
   what destroys last in red after a rule. Every list row and tile with a
-  verb has one, by the same handlers its desk buttons call; the calendar's
-  grid, a chat's message and the page bar's back do not. A keyboard and a
+  verb has one, by the same handlers its desk buttons call, and so has a
+  chat's message ([A message's menu](#a-messages-menu)); the calendar's
+  grid and the page bar's back do not. A keyboard and a
   screen reader reach it by the row's "More" button, in the Tab order and
   ringed on its row; the menu shut, the focus is back where it was. A desk
   keeps its hover buttons, ⋯ and right click.
@@ -428,7 +429,7 @@ fingertip does not scale with the density setting.
 - **A long press.** On something to tap (a button, a tab, a list's row,
   the menu's links) it opens no callout and selects nothing; words keep
   both: a field, even one inside a row, and a claim's text in Memory's
-  rows.
+  rows. A chat's words open their menu, whose Select text selects them.
 - **The page holds still.** No pull to refresh and no rubber band on the
   page (`overscroll-behavior-y: none`): KOS updates live. A phone's page
   never pans or rubber-bands sideways (`overflow-x: clip` and
@@ -472,8 +473,7 @@ fingertip does not scale with the density setting.
   under a finger does not put the focus in its first field, which would
   raise the keyboard over half of it unasked; a tap does.
 - **No hover.** What the pointer reveals is shown: a chat row's ⋯, a
-  message's actions (on a phone the last message's, and a tapped one's:
-  Chat), a claim's Pin, Edit and Forget (Forget set apart). A
+  claim's Pin, Edit and Forget (Forget set apart). A
   setting's words are whole, not cut at two lines. Keyboard shortcuts (⌘K,
   a menu row's keys, the search's key help) are not offered; the search has
   a Cancel instead of Escape.
@@ -693,13 +693,9 @@ the window draws it natively, and shows LaTeX as written.
 - **Type:** the words, the owner's and KOS's and the box's, at 15, line
   1.45; table cells 14; code blocks and table heads 13; chips, notes and
   a mark's count 12. KOS for Mac keeps them in `ChatType`.
-- **Spacing:** 10 between messages, 16 at the column's sides, 8 between
-  blocks of a reply; a list indents 19. A message's actions take a row
-  under it, kept while hidden, the row's room trimmed to the icons: never
-  over the words, and nothing moves when they show. On a phone the row is
-  the last message's alone, and any other's while it is tapped (a tap
-  again, a tap elsewhere or 4 s puts it away), drawn low and close under
-  its words, its room kept while hidden so a tap moves nothing below.
+- **Spacing:** 12 under the owner's words whatever follows, 24 over them
+  and under KOS's, 16 at the column's sides, 8 between blocks of a reply; a
+  list indents 19. No room is kept for what a message can do.
 - **A long chat:** KOS rereads its newest messages (chat memory); what it
   lets go stays in the thread for the owner, above a line, and a full chat
   memory is a quiet meter, not a warning. The thread opens on its newest
@@ -749,6 +745,48 @@ the window draws it natively, and shows LaTeX as written.
   10, 24 high; the accent's tint when on. A long one is cut at its end,
   never in its middle, and in KOS for Mac the app in front keeps its room
   longest.
+
+### A message's menu
+
+The same on the dashboard, in Chrome, on the Mac and the iPhone, its words,
+order and sizes held to `menu` in `packages/shared/fixtures/chatpieces.json`.
+
+- **At rest nothing stands under a message**, but the word of what became of
+  it (Queued, Not sent).
+- **A finger** holds the words 500 ms: they are lit, and the menu opens under
+  them, over them where there is no room, or at the finger where they are
+  taller than half the window. Links, pictures, files and code keep their own
+  presses. Its rows are 44, words only.
+- **A pointer or a keyboard** finds one round ⋯ of 26 beside the message, on
+  hover or by Tab: left of the owner's bubble, in the gap under KOS's words.
+  Its menu hangs from the ⋯ itself, edge on edge, 6 off, as a hold's does from
+  the bubble or the ground lit under KOS's words.
+  Where Copy is all there is, the mark is Copy itself.
+- **What it holds.** The owner's last: Copy, Edit, Retry. An earlier one:
+  Copy, Edit in new chat. Any while KOS works: Copy. Queued: Copy, Edit, Drop; another's, on
+  the dashboard: Copy, Drop. One of files alone has no Copy. Not
+  sent: Copy, Edit, Retry. A reply: Copy and, on the dashboard where its turn
+  changed something, Undo changes…. A finger's has Select text after Copy.
+- **Edit is in the message box**, its first line there "Editing" or "Editing
+  in a new chat", on the words' own edge, whose × (or Escape) puts everything
+  back; a quote and files are under it, then the words. Why KOS did not take
+  it stands over the box, as every line of KOS's there. The draft and files
+  there come back once it is sent or let go. What sending replaces is at 0.4
+  and has no menu.
+  The message's own files go along, named in the box. A command is words.
+- **Edit and Retry replace the last exchange at most.** Anything earlier goes
+  to a copy of the chat, and this one stays whole; so does the last once
+  another message has come after it.
+- **A queued message** edited leaves the queue for the box. The × sends it
+  back to wait as it was, whatever the box had come to; from the press on it
+  is kept on the device until it is sent, sent back or dropped. After a
+  reload, or while KOS is away, it is Not sent; on the Mac and iPhone its
+  words stand in the box. Drop, in red and last, lets it go
+  at one press. On a device one with files has neither.
+- **The time** heads the menu where it has no room beside the words: under a
+  finger, and for the owner's at 640 or narrower. Else it is beside the ⋯.
+- **Refused,** nothing is cut: why is over the box, and the words are an edit
+  in it again.
 
 ## Changing it
 

@@ -1,4 +1,4 @@
-import { backIn, becomes, changed, EMPTY_DRAFT, type HeardBox, type Words } from "./heardbox.js";
+import { backIn, becomes, besideQuote, changed, EMPTY_DRAFT, type HeardBox, type Words } from "./heardbox.js";
 import type { KeptWords, LeftWords } from "./keptwords.js";
 
 /**
@@ -42,8 +42,9 @@ export class GivenBack {
   }
 
   /** One given back, into the box named; "" is the one in sight, whatever its chat is called by now. */
-  put(box: HeardBox, name: string, n: number, words: Words): void {
+  put(box: HeardBox, name: string, n: number, said: Words): void {
     const at = name || box.chat;
+    const words = besideQuote(box.now(at).quote, said);
     const { given } = this.standing(box, at);
     const before = given.filter((g) => g.n < n);
     box.put(backIn(box.now(at), [words], headOf(before)), at);
@@ -54,14 +55,14 @@ export class GivenBack {
   move(box: HeardBox, from: string, to: string): void {
     const at = to || box.chat;
     const { given, typed } = this.standing(box, from);
-    const { mark, byHand } = box.now(from);
+    const { mark, byHand, quote } = box.now(from);
     box.put(EMPTY_DRAFT, from);
     this.write(box, from);
     this.held.delete(from);
     for (const { n, words } of given) this.put(box, at, n, words);
     if (!typed.trim()) return;
     const here = this.standing(box, at).given;
-    box.put(backIn(box.now(at), [{ words: typed, ...(mark ? { mark } : {}), ...(byHand ? { byHand } : {}) }], headOf(here)), at);
+    box.put(backIn(box.now(at), [{ words: typed, ...(quote && !given.some((g) => g.words.quote) ? { quote } : {}), ...(mark ? { mark } : {}), ...(byHand ? { byHand } : {}) }], headOf(here)), at);
     this.keep(box, at, here);
   }
 
@@ -73,7 +74,9 @@ export class GivenBack {
     if (touched) return this.held.get(at)!.given.some((g) => g.n === n && box.now(at).text.includes(g.words.words));
     if (!given.some((g) => g.n === n)) return false;
     const rest = given.filter((g) => g.n !== n);
-    box.put(changed(box.now(at), [headOf(rest), typed].filter((t) => t !== "").join("\n")), at);
+    const { quote, ...now } = box.now(at);
+    const its = given.some((g) => g.n === n && g.words.quote && g.words.quote === quote);
+    box.put(changed(quote && !its ? { ...now, quote } : now, [headOf(rest), typed].filter((t) => t !== "").join("\n")), at);
     this.keep(box, at, rest);
     return false;
   }
@@ -95,10 +98,10 @@ export class GivenBack {
   }
 
   private write(box: HeardBox, at: string, typed = false): void {
-    const { text, mark, byHand } = box.now(at);
+    const { text, mark, byHand, quote } = box.now(at);
     if (text.trim()) this.kept.add(at);
     else this.kept.delete(at);
-    this.store?.box(at, { words: text, ...(mark ? { mark } : {}), ...(byHand ? { byHand } : {}) }, typed);
+    this.store?.box(at, { words: text, ...(quote ? { quote } : {}), ...(mark ? { mark } : {}), ...(byHand ? { byHand } : {}) }, typed);
   }
 
   /** The box of no chat yet is the chat's once that is shown, as the box itself is. */

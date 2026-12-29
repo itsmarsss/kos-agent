@@ -143,6 +143,24 @@ struct PhoneTests {
     #expect(rig.phone.chat.sending == ["what's on today?"])
   }
 
+  @Test func aMessageSaidAgainGoesAndIsAskedAboutLikeAny() async throws {
+    let rig = try await Rig.online()
+    let chat = rig.phone.chat
+    _ = try await rig.line.call("chat.show", #"{"chat":"phone:owner","title":"T","messages":[{"role":"you","text":"water the basil","line":3,"at":1795000000000},{"role":"kos","text":"Done."}],"ids":true,"takesChat":true,"rewind":true}"#)
+    rig.phone.tray.addFile(Data("milk".utf8), name: "list.txt")
+    chat.edit(chat.items[1])
+    #expect(chat.draft == "water the basil" && rig.phone.tray.files.isEmpty)
+    chat.draft = "water the mint"
+    chat.sendDraft()
+    let sent = try #require(rig.line.last("chat.rewind")), mid = try #require(sent["mid"] as? String)
+    #expect(sent["line"] as? Int == 3 && sent["at"] as? Double == 1_795_000_000_000 && sent["text"] as? String == "water the mint" && sent["chat"] as? String == "phone:owner")
+    // The draft's own files are back with it, and went nowhere.
+    #expect(rig.phone.tray.files.map(\.name) == ["list.txt"] && !rig.line.events.contains("chat.attach"))
+    try await until("the wait for KOS to take the words") { rig.sleeps.pending == [.seconds(12)] }
+    rig.sleeps.fire()
+    try await until("KOS asked") { rig.line.last("chat.standing")?["mids"] as? [String] == [mid] }
+  }
+
   @Test func wordsKOSNeverTakesComeBackToTheBox() async throws {
     let rig = try await Rig.online()
     rig.phone.chat.say("hello?")

@@ -20,12 +20,25 @@ export interface Quote {
 /** One of the owner's messages, as everything here tells it apart: the id it went with, or its words, from a KOS that knows no ids. */
 export type Key = string;
 
-/** A line of the chat as KOS shows it; `at` is when a line of words was said, epoch ms, absent for one kept before lines kept their time. */
+/** A line of the chat as KOS shows it; `line` is KOS's count of the owner's messages, on one that may be said again (nameOf); `at` is when a line of words was said, epoch ms, absent for one kept before lines kept their time. */
 export type Line =
-  | { role: "you"; text: string; mid?: string; files?: string[]; quote?: Quote; at?: number }
+  | { role: "you"; text: string; mid?: string; line?: number; files?: string[]; quote?: Quote; at?: number }
   | { role: "kos"; text: string; at?: number }
   | { role: "note"; text: string; at?: number }
   | { role: "steps"; steps: Step[] };
+
+/** One of the owner's messages as KOS is told of it: its number, and the id or the time it was seen with. */
+export type Named = { line: number } & ({ seen: string } | { at: number });
+type Yours = Extract<Line, { role: "you" }>;
+
+/** What names a message to KOS; none for one it does not let be said again. */
+export function nameOf({ line, mid, at }: Yours): Named | undefined {
+  if (line === undefined) return undefined;
+  return mid !== undefined ? { line, seen: mid } : at ? { line, at } : undefined;
+}
+
+/** Where a message stands in the chat now, by what it was seen with: its number may have moved. */
+export const placeOf = (lines: Line[], of: Named): number => lines.findIndex((l) => l.role === "you" && ("seen" in of ? l.mid === of.seen : l.at === of.at));
 
 /** A step of a turn, with the frame id of what it saw when it kept a picture. */
 export interface Step {
@@ -83,6 +96,10 @@ export interface Chat {
   queued: Key[];
   /** Which of them were sent from this panel, and how: only these are given back here, and heard ones as heard. */
   own: Mine[];
+  /** One of those on its way is said in place of a message of the chat's: that one, and what followed it, is not drawn meanwhile. */
+  again?: { key: Key; of: Named };
+  /** KOS lets a message be said again, and one that waits taken back. */
+  rewinds?: true;
   /** While none is shown, the chat the first status about words on their way named: the one they are on their way to. */
   upcoming?: string;
   /** Words went since a chat was last shown: the next one shown from none is theirs, unless a status named another. */
@@ -172,6 +189,25 @@ export function sent(c: Chat, said: string, mark?: HeardMark, byHand?: boolean, 
   return { ...c, sending: [...c.sending, id ?? said], ...(id !== undefined ? { texts: { ...c.texts, [id]: said } } : {}), own: [...c.own, { words: said, ...(id !== undefined ? { id } : {}), ...(mark ? { mark } : {}), ...(mark && byHand ? { byHand: true } : {}) }], unshown: true, working: true, unsent: undefined };
 }
 
+/** One of the owner's messages said again in its place, with other `words` or its own, which are never given back: they are the chat's. */
+export function saidAgain(c: Chat, of: Named, id: string, words?: Words): Chat {
+  const was = c.lines[placeOf(c.lines, of)];
+  const text = words?.words ?? (was?.role === "you" ? was.text : "");
+  return { ...c, sending: [...c.sending, id], texts: { ...c.texts, [id]: text }, own: words ? [...c.own, { ...words, id }] : c.own, again: { key: id, of }, working: true, unsent: undefined };
+}
+
+/** The message another on its way is said in place of, where the chat holds it still. */
+export function replacedBy(c: Chat, key: Key): Yours | undefined {
+  const was = c.again?.key === key ? c.lines[placeOf(c.lines, c.again.of)] : undefined;
+  return was?.role === "you" ? was : undefined;
+}
+
+/** The chat as it is drawn: without what a message on its way replaces. */
+export function drawn(c: Chat): Chat {
+  const at = c.again && c.sending.includes(c.again.key) ? placeOf(c.lines, c.again.of) : -1;
+  return at < 0 ? c : { ...c, lines: c.lines.slice(0, at) };
+}
+
 /** The chat of a KOS that knows messages by no ids: those sent before it said so go by their words. */
 export function withoutIds(c: Chat): Chat {
   if (!c.own.some((o) => o.id !== undefined)) return c;
@@ -248,7 +284,9 @@ export function shown(c: Chat, message: Record<string, unknown>): Chat {
   const notice = message["notice"] as { text: string; from?: string; waiting?: true; said?: string; mid?: string } | undefined;
   const about = notice?.mid ?? notice?.said;
   // A wait said before is over once the chat is shown again: decided, or still asked in its own card.
-  const kept = fresh ? [] : c.extras.filter((x) => !x.waiting);
+  // What came with the exchanges a message was said in place of went with them.
+  const redone = c.again ? said.indexOf(c.again.key) : -1;
+  const kept = fresh ? [] : c.extras.filter((x) => !x.waiting && (redone < 0 || x.after <= redone || x.said === c.again?.key));
   const extras = [
     ...kept,
     // A new chat is its own answer: empty, with the things to ask.
@@ -275,6 +313,8 @@ export function shown(c: Chat, message: Record<string, unknown>): Chat {
     texts: Object.fromEntries(Object.entries(c.texts).filter(([key]) => sending.includes(key))),
     queued: c.queued.filter((t) => sending.includes(t)),
     own: c.own.filter((o) => sending.includes(mineKey(o))),
+    again: c.again && sending.includes(c.again.key) ? c.again : undefined,
+    rewinds: message["rewind"] === true ? true : undefined,
     extras,
     working: owed.length > 0 || (c.working && !answered && !elsewhere),
     // A turn of the chat left is not this one's; one this chat shows answered has its words there, never twice.
@@ -442,7 +482,7 @@ export function notSent(c: Chat, said: Key): Chat {
 
 /** Words that went from this panel and were never taken, back in the box for the owner to send again; nothing works on them. Another device's are that device's to give back. */
 export function givenBack(c: Chat): Chat {
-  return { ...c, working: false, stories: [], live: [], sending: [], queued: [], own: [], ...(c.own.length ? { unsent: [...(c.unsent ?? []), ...c.own] } : {}) };
+  return { ...c, working: false, stories: [], live: [], sending: [], again: undefined, queued: [], own: [], ...(c.own.length ? { unsent: [...(c.unsent ?? []), ...c.own] } : {}) };
 }
 
 /**
@@ -455,7 +495,7 @@ function without(c: Chat, said: string | undefined): { chat: Chat; own?: Words }
   if (at < 0) return { chat: c };
   const ours = c.own.filter((o) => mineKey(o) === said);
   const own = ours.filter((o) => o.mark).at(-1) ?? ours.at(-1);
-  return { chat: { ...c, sending: c.sending.filter((_, i) => i !== at), queued: c.queued.filter((t) => t !== said), own: c.own.filter((o) => o !== own) }, ...(own ? { own } : {}) };
+  return { chat: { ...c, sending: c.sending.filter((_, i) => i !== at), again: c.again?.key === said ? undefined : c.again, queued: c.queued.filter((t) => t !== said), own: c.own.filter((o) => o !== own) }, ...(own ? { own } : {}) };
 }
 
 /** The words on their way that nothing has answered: a blob's answer is a notice, and the words it answers never come to the chat. */

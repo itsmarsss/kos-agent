@@ -77,6 +77,19 @@ struct ChatTests {
     #expect(hidden["beside"] as? [String: String] == ["kind": "hidden"])
   }
 
+  @Test func writesAMessageSaidAgainAsKOSNamedIt() throws {
+    let line = ChatRewind.Line(number: 7, at: 1_795_000_000_123, seen: "a-message-id")
+    let retry = try object(ChatEvent.rewind(ChatRewind(chat: "c", line: line, text: nil, mid: "another-id"), beside: .none).frame())
+    #expect(retry["name"] as? String == "chat.rewind")
+    #expect(retry["data"] as? NSDictionary == ["chat": "c", "line": 7, "at": 1_795_000_000_123, "seen": "a-message-id", "mid": "another-id", "beside": ["kind": "none"]])
+    let heard = Date()
+    let edit = ChatRewind(chat: "c", line: .init(number: 0, at: 5), text: "in other words", new: true, said: .kept(HeardMark(duringSession: true, at: [heard])), mid: "m")
+    let data = try object(ChatEvent.rewind(edit, beside: .none).frame(now: heard.addingTimeInterval(2)))["data"]
+    #expect(data as? NSDictionary == ["chat": "c", "line": 0, "at": 5, "text": "in other words", "new": true, "voice": true, "duringSession": true, "heardAgo": [2000], "mid": "m", "beside": ["kind": "none"]])
+    let back = try object(ChatEvent.unqueue(chat: "c", mid: "m").frame())
+    #expect(back["name"] as? String == "chat.unqueue" && back["data"] as? NSDictionary == ["chat": "c", "mid": "m"])
+  }
+
   @Test func writesADecisionRememberedOnlyWhenTheOwnerSaidSo() throws {
     let once = try #require(object(ChatEvent.decide(approval: "7", approved: true, remember: false).frame())["data"] as? [String: Any])
     #expect(once["approval"] as? String == "7")

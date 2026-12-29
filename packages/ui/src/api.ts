@@ -1321,8 +1321,15 @@ export interface PendingMessage {
   attachments: { name: string }[];
   /** Where it came from, when not typed here: shown under the bubble as it will be once sent. */
   origin?: MessageOrigin;
+  /** It can be taken back to the box (`takePending`). */
+  own?: true;
+  /** KOS carrying on after a decision, and no message: it cannot be dropped. */
+  kos?: true;
   /** The id it was sent with, under who sent it. */
   mid?: string;
+  /** Of an `own` one: a microphone heard it, and what it was said about. */
+  heard?: { duringSession?: boolean };
+  quote?: { text: string; from: string };
 }
 
 /** How KOS behaves when nobody is telling it what to do. */
@@ -1685,6 +1692,9 @@ export class VaultShutError extends Error {}
 export function fieldErrorOf(err: unknown, field: string): string | null {
   return err instanceof FieldError && err.field === field ? err.message : null;
 }
+
+/** What a send says of words a microphone heard. */
+const heardAs = (heard: HeardMark | undefined): object => (heard ? { voice: true, ...(heard.duringSession ? { duringSession: true } : {}), heardAgo: heard.at.map((at) => Math.max(0, Date.now() - at)) } : {});
 
 /** Words a Stop took before KOS read them: `words` are the message as it stood, edited while it waited or not; `back`, what KOS is told once they are in a box again. */
 export class UnreadError extends Error {
@@ -2063,7 +2073,7 @@ async function post<T>(path: string, body: unknown = {}): Promise<T> {
 export interface MessageOrigin {
   via: string;
   room?: { kind: "channel" | "thread" | "dm"; id?: string; name?: string };
-  from?: { kind: "guest" | "chat" | "schedule" | "kos"; name: string; id?: string };
+  from?: { kind: "guest" | "chat" | "schedule" | "kos"; name: string; id?: string; /** Passed on by the owner's own hand: theirs. */ owner?: true };
 }
 
 /** An approval that was decided, or lapsed, kept so a reference to it still shows what it was. */
@@ -2523,19 +2533,11 @@ export const api = {
     post<{ rates: Record<string, ModelRate> }>("/api/spend/rates", { rates }),
   context: (conversationId: string) =>
     get<ContextUse>(`/api/context?conversationId=${encodeURIComponent(conversationId)}`),
-  editPending: (id: number, text: string, conversationId: string) =>
-    post<{ pending: PendingMessage[] }>("/api/pending/edit", {
-      id,
-      text,
-      conversationId,
-    }),
-  deletePending: (id: number, conversationId: string) =>
-    post<{ pending: PendingMessage[] }>("/api/pending/delete", {
-      id,
-      conversationId,
-    }),
-  forkPending: (id: number) =>
-    post<{ conversationId: string }>("/api/pending/fork", { id }),
+  /** A message that waits, back out of its queue, as it was sent: refused once its turn has begun. */
+  takePending: (id: number, conversationId: string) =>
+    post<{ text: string; attachments: Attachment[]; /** A microphone heard it. */ heard?: { duringSession?: boolean }; quote?: { text: string; from: string }; pending: PendingMessage[] }>("/api/pending/take", { id, conversationId }),
+  /** One that waits and is not the owner's to edit, dropped: refused once its turn has begun. */
+  dropPending: (id: number, conversationId: string) => post<{ pending: PendingMessage[] }>("/api/pending/drop", { id, conversationId }),
   home: () => get<HomeData>("/api/home"),
   inbox: () => get<InboxData>("/api/inbox"),
   resolveImprovement: (id: number, action: "accept" | "dismiss") =>
@@ -2648,16 +2650,17 @@ export const api = {
     ),
   stopConversation: (sessionId: string) =>
     post<{ stopping: boolean }>("/api/conversations/stop", { sessionId }),
-  /** Retry, edit and fork: rewind to an owner message and run from there; `cut` drops it and what followed, asking nothing again. */
+  /** A message of the owner's asked again from where it is, as `text` where that is given; with `forkTitle` in a copy of the chat, answered once that holds it. `cut` drops it and what followed, asking nothing again. */
   rewind: (
     sessionId: string,
     line: OwnerLine,
-    opts: { text?: string; forkTitle?: string; cut?: true } = {},
+    { heard, ...opts }: { text?: string; forkTitle?: string; cut?: true; heard?: HeardMark | undefined } = {},
   ) =>
     post<{ reply: string; conversationId: string }>("/api/conversations/rewind", {
       sessionId,
       ...line,
       ...opts,
+      ...heardAs(heard),
     }),
   /** A chat's turns with something to undo. */
   undoTurns: (conversationId: string) => get<{ turns: UndoTurn[] }>(`/api/undo/turns?conversationId=${encodeURIComponent(conversationId)}`),
@@ -2775,8 +2778,8 @@ export const api = {
   deny: (id: number) =>
     post<{ ok: boolean; message: string; reply?: string; resumed?: false; resumeError?: string; waiting?: number[] }>("/api/deny", { id }),
   setKill: (halted: boolean) => post<Status>("/api/kill", { halted }),
-  /** `sent`: the id it goes by, and `again` when the owner themselves sends it once more. `heard`, words a microphone heard rather than the owner typed: whether over KOS's work, and when, for KOS to look back at its own record. */
-  message: (text: string, sessionId?: string, attachments?: Attachment[], heard?: HeardMark, sent?: { mid: string; again?: boolean }) =>
+  /** `sent`: the id it goes by, and `again` when the owner themselves sends it once more; `quote`, what it was said about. `heard`, words a microphone heard rather than the owner typed: whether over KOS's work, and when, for KOS to look back at its own record. */
+  message: (text: string, sessionId?: string, attachments?: Attachment[], heard?: HeardMark, sent?: { mid: string; again?: boolean; quote?: { text: string; from: string } }) =>
     post<{
       reply: string;
       /** KOS is halted, and ran nothing. */
@@ -2796,7 +2799,7 @@ export const api = {
       ...sent,
       ...(sessionId ? { sessionId } : {}),
       ...(attachments?.length ? { attachments } : {}),
-      ...(heard ? { voice: true, ...(heard.duringSession ? { duringSession: true } : {}), heardAgo: heard.at.map((at) => Math.max(0, Date.now() - at)) } : {}),
+      ...heardAs(heard),
     }),
   /** How messages sent from the dashboard stand, by their ids; one left out never reached KOS. */
   standings: (mids: string[]) => get<{ standings: Record<string, HadMessage> }>(`/api/message/standing?${mids.map((mid) => `mid=${encodeURIComponent(mid)}`).join("&")}`),

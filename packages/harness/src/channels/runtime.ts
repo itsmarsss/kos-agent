@@ -8,7 +8,7 @@ import type { ToolRegistry } from "../agent/registry.js";
 import { scrubDeep } from "../secrets/scrub.js";
 import { SingleOwnerMapping, type UserMapping } from "./identity.js";
 import { TurnNarrator } from "./narrate.js";
-import { BindingGoneError, StoppedUnreadError } from "./types.js";
+import { BindingGoneError, RefusedError, StoppedUnreadError } from "./types.js";
 import { surfaceQuote } from "../kernel/origin.js";
 import { printOf, type SentAs } from "../kernel/sent.js";
 import type {
@@ -21,6 +21,7 @@ import type {
   Guest,
   InboundMessage,
   OutboundMessage,
+  SentAgain,
   StoryExtra,
   TurnPresence,
 } from "./types.js";
@@ -63,6 +64,8 @@ export interface TurnContext {
   sentAt?: number;
   /** The id it was sent with, under who sent it. */
   mid?: string;
+  /** One of the chat's own messages sent again, not a new one. */
+  rewind?: SentAgain;
   /** Several such, too old to run, for one note to list. */
   missed?: string[];
 }
@@ -81,7 +84,7 @@ export type TurnHandler = (ctx: TurnContext) => Promise<string | (OutboundMessag
 
 /** Said where a message was taken into the turn already running, whose answer answers it too. */
 export const STEERED_LINE = "-# taken in by the turn already running";
-/** Said where a waiting message was dropped, or forked away, before its turn came. */
+/** Said where a waiting message was taken back before its turn came. */
 export const DROPPED_LINE = "-# dropped";
 
 export interface DecisionContext {
@@ -437,7 +440,7 @@ export class ChannelRuntime {
       return;
     }
     const mid = msg.id !== undefined ? messageKey(`${msg.channel}:${msg.senderId}`, msg.id) : undefined;
-    const as = { print: msg.print ?? printOf(msg.text, msg.attachments), ...(msg.conversationId !== undefined ? { chat: msg.conversationId } : {}) };
+    const as = { print: msg.print ?? printOf(msg.text, msg.attachments, msg.quote), ...(msg.conversationId !== undefined ? { chat: msg.conversationId } : {}) };
     const had = mid !== undefined ? this.claim?.({ mid, as, ...(msg.again ? { again: true } : {}) }) : undefined;
     if (had) return void (await this.adapter.repeated?.(msg, had).catch(() => undefined));
     let presence: TurnPresence | undefined;
@@ -449,18 +452,21 @@ export class ChannelRuntime {
     const watch: TurnWatch = {
       userId,
       channel: msg.channel,
-      text: msg.text,
+      // Said again, words name no blob: they are the chat's own.
+      text: msg.rewind ? "" : msg.text,
       ...(msg.conversationKey ? { conversationKey: msg.conversationKey } : {}),
       ...(msg.conversationId ? { conversationId: msg.conversationId } : {}),
       ...(msg.guest ? { guest: true } : {}),
     };
     // Behind a turn already running there: said at once, so a message that
     // waits is not a message that was missed.
-    const queued = !!presence && (this.isBusy?.(watch) ?? false);
+    // One sent again never waits: a chat at work refuses it.
+    const queued = !!presence && !msg.rewind && (this.isBusy?.(watch) ?? false);
     if (presence && queued) {
       await presence.update(QUEUED_STORY).catch(() => undefined);
     }
-    const story = presence ? this.narrate(presence, watch, queued) : undefined;
+    // One that goes to a copy has its story there, in a chat not made yet: this one's is not its.
+    const story = presence && !msg.rewind?.copy ? this.narrate(presence, watch, queued) : undefined;
     const guest = msg.guest ? { guest: msg.guest } : {};
 
     try {
@@ -486,6 +492,7 @@ export class ChannelRuntime {
         ...(msg.sentAt !== undefined ? { sentAt: msg.sentAt } : {}),
         ...(msg.missed?.length ? { missed: msg.missed } : {}),
         ...(mid !== undefined ? { mid } : {}),
+        ...(msg.rewind ? { rewind: msg.rewind } : {}),
         ...guest,
       });
       const { suspended = false, steered = false, dropped = false, ...message } = typeof answer === "string" ? { text: answer } : answer;
@@ -531,8 +538,8 @@ export class ChannelRuntime {
        * took the host down with it. There is nowhere left to report to by
        * this point, so it goes to the log and the process stays up.
        */
-      // A room bound to something gone is told so, in the kernel's words; so are words a Stop took before they were read.
-      const said = err instanceof BindingGoneError || err instanceof StoppedUnreadError ? err.message : this.errorReply;
+      // A room bound to something gone is told so, in the kernel's words; so are words a Stop took before they were read, and what cannot be done now.
+      const said = err instanceof BindingGoneError || err instanceof StoppedUnreadError || err instanceof RefusedError ? err.message : this.errorReply;
       try {
         if (presence) {
           // Words a Stop took, or a chat deleted under them, go back as they stood, for a surface with a box to put them in.

@@ -22,6 +22,8 @@ public enum MessageSaid {
     public static let retry = "Retry"
     /// Over the box whose words KOS had after all.
     public static let took = "KOS took that after all."
+    /// Over the box where one that waited was to be taken back, and its turn had begun.
+    public static let started = "KOS already started on this."
     /// Over the box where files went with its words: they are not kept once the app is closed.
     public static let files = "Not sent. Attach the files again"
   }

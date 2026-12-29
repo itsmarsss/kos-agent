@@ -46,6 +46,13 @@ export type ProgressEvent =
       at?: number;
     }
   | {
+      /** The chat went back to one of the owner's messages, or is a copy that does: what stands there now, said again, is in it, and what followed is not. */
+      kind: "rewound";
+      conversationId: string;
+      /** The id it was sent again with, under who sent it. */
+      mid?: string;
+    }
+  | {
       kind: "tool-start";
       conversationId: string;
       tool: string;

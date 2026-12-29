@@ -12,6 +12,7 @@ import { parseHomeLayout,
   messageIdOf,
   OTHER_WORDS,
   messageKey,
+  MESSAGE_WORDS,
 } from "@kos/shared";
 import { SDK_ENGINE_NAME } from "../chat/sdkmodels.js";
 import { compressible, etagOf, holds, mixesOutsideText, packedFile, packJson } from "./wire.js";
@@ -39,7 +40,7 @@ import { browserLabel, overHttps, sessionCookie, sessionCookiesOf, type BrowserS
 import { signUrl, signedUrlValid, signingTtl } from "./signedurl.js";
 import { MAINTENANCE } from "./caretaker.js";
 import { HOST_KEYS } from "../channels/hostkeys.js";
-import { BindingGoneError, StoppedUnreadError } from "../channels/types.js";
+import { BindingGoneError, RefusedError, StoppedUnreadError } from "../channels/types.js";
 import {
   BEHAVIOUR_DEFAULTS,
   BEHAVIOUR_KEY,
@@ -85,7 +86,7 @@ import { applyResolution, describeReview } from "../memory/resolve.js";
 import type { ReviewItem } from "../memory/review.js";
 import { parseFaceLook, ROLE_NAME, type Role, type RoleRecord } from "../agents/roles.js";
 import type { BlobJob } from "../tools/agents.js";
-import { saidText, type ModelMessage } from "../models/types.js";
+import { saidText, type MessageOrigin, type ModelMessage, type Quote } from "../models/types.js";
 import { mayRead, oddGrantTags } from "../memory/callers.js";
 import { FORGET_HOLD_MS, GLOBAL_SCOPE, normalizeKey, RenameError, TAG_LONGEST, TAGS_MOST, tagOk, callerScope, type Fact } from "../memory/facts.js";
 import { MODULES_KEY, parseModuleSettings, pinModule, readWorkspaceModules, repinModule, runnableModules, withModuleEnabled, type ModulePin } from "../modules/workspace.js";
@@ -124,6 +125,7 @@ import { RETENTION_DEFAULTS, RETENTION_KEY, cronSessionId, historySize, pictures
 /** Where the owner's home arrangement lives. */
 export const HOME_LAYOUT_KEY = "home.layout";
 import { saveProfile } from "./profile.js";
+import { quoteOf } from "./origin.js";
 import { isInside, isWritableKey, WRITABLE_SETTINGS } from "../secrets/envfile.js";
 import { keyStoreOf, KeyStoreError, maskedKeys, saveSettingsKeys } from "../secrets/keystore.js";
 import type { Verifiers } from "../secrets/verifiers.js";
@@ -724,6 +726,21 @@ function withKeptPaths(kernel: Kernel, conversationId: string, events: ChatEvent
   );
 }
 
+/** What waits in a chat, as a page draws it. `own`: the owner can take it back to their box. */
+function waitingIn(kernel: Kernel, chat: string): { id: number; text: string; attachments: { name: string }[]; origin?: MessageOrigin; mid?: string; own?: true; kos?: true; heard?: { duringSession: boolean }; quote?: Quote }[] {
+  return kernel.pending.forConversation(chat).map((m) => ({
+    id: m.id,
+    text: m.text,
+    attachments: m.attachments.map((a) => ({ name: a.name })),
+    ...(m.origin ? { origin: m.origin } : {}),
+    ...(m.flags?.mid ? { mid: m.flags.mid } : {}),
+    // One the owner may take back says how it was said, and about what: the page keeps it from the press on.
+    ...(kernel.isOwnersWait(m) ? { own: true as const, ...(m.flags?.spoken ? { heard: { duringSession: m.flags.duringSession === true } } : {}), ...(m.flags?.quote ? { quote: m.flags.quote } : {}) } : {}),
+    // KOS's own line, which nobody drops.
+    ...(m.flags?.carriesOn ? { kos: true as const } : {}),
+  }));
+}
+
 /** A channel on the server as a thing to name: with whose home it is, in words, and where it opens. */
 export interface KnownChannel {
   id: string;
@@ -789,9 +806,9 @@ const STANDINGS_MAX = 50;
  * root, or any other (a blob's, a chat's). Only the owner holds the API, from
  * the dashboard, the extension or a device, so these are their own words.
  */
-async function ownerTurn(kernel: Kernel, sessionId: string, text: string, { userId = kernel.profile.ownerId, attachments, tainted, replyNote, live, heard, mid, takesBack }: { userId?: string; attachments?: ReturnType<typeof parseAttachments>; tainted?: TaintSource[]; replyNote?: { artifact: string; note: number }; live?: boolean; heard?: HeardHow | undefined; mid?: string | undefined; takesBack?: boolean } = {}): ReturnType<Kernel["handleMessage"]> {
+async function ownerTurn(kernel: Kernel, sessionId: string, text: string, { userId = kernel.profile.ownerId, attachments, quote, tainted, replyNote, live, heard, mid, takesBack }: { userId?: string; attachments?: ReturnType<typeof parseAttachments>; quote?: Quote | undefined; tainted?: TaintSource[]; replyNote?: { artifact: string; note: number }; live?: boolean; heard?: HeardHow | undefined; mid?: string | undefined; takesBack?: boolean } = {}): ReturnType<Kernel["handleMessage"]> {
   // Asked to be live, a thread still goes through its own door: a project's and KOS's own are run as theirs, never as a plain chat.
-  const extra = { ...(attachments ? { attachments } : {}), ...(tainted?.length ? { tainted } : {}), ...(replyNote ? { replyNote } : {}), ...(live ? { live: true } : {}), ...(takesBack ? { takesBack: true } : {}), ...(mid !== undefined ? { mid } : {}), ...heard };
+  const extra = { ...(attachments ? { attachments } : {}), ...(quote ? { quote } : {}), ...(tainted?.length ? { tainted } : {}), ...(replyNote ? { replyNote } : {}), ...(live ? { live: true } : {}), ...(takesBack ? { takesBack: true } : {}), ...(mid !== undefined ? { mid } : {}), ...heard };
   if (sessionId.startsWith("project:")) return kernel.handleProjectTurn(sessionId.slice("project:".length), text, { channel: "dashboard", ...extra, owner: true });
   if (sessionId === orchestratorId(kernel.profile.ownerId)) return kernel.handleOrchestratorTurn(text, { channel: "dashboard", ...extra, owner: true });
   return kernel.handleMessage(text, { sessionId, userId, ...extra, owner: true });
@@ -2434,7 +2451,7 @@ export async function handleApiRequest(
     const id = messageIdOf(body.mid);
     if (body.mid !== undefined && id === undefined) return { status: 400, body: { error: "a message's id is 8 to 80 letters, digits, - or _" } };
     const mid = id === undefined ? undefined : messageKey(DASHBOARD_SENDER, id);
-    const had = mid === undefined ? undefined : kernel.sent.claim(mid, { print: printOf(text, attachments), chat: sessionId }, body.again === true);
+    const had = mid === undefined ? undefined : kernel.sent.claim(mid, { print: printOf(text, attachments, quoteOf(body.quote)), chat: sessionId }, body.again === true);
     if (had?.other) return { status: 409, body: { error: OTHER_WORDS } };
     if (had) return ok({ reply: "", conversationId: had.chat ?? sessionId, repeat: had });
     const say = async (): Promise<Awaited<ReturnType<typeof ownerTurn>> | NonNullable<Awaited<ReturnType<Kernel["runCommandIn"]>>>> => {
@@ -2445,7 +2462,7 @@ export async function handleApiRequest(
       // Words a microphone heard are never one, whatever they begin with.
       const heard = heardIn(kernel, body);
       const command = heard ? null : await kernel.runCommandIn(sessionId, userId, text, "dashboard", mid);
-      return command ?? ownerTurn(kernel, sessionId, text, { userId, attachments, heard, mid, ...(body.live === true ? { live: true } : {}), takesBack: body.takesBack === true });
+      return command ?? ownerTurn(kernel, sessionId, text, { userId, attachments, quote: quoteOf(body.quote), heard, mid, ...(body.live === true ? { live: true } : {}), takesBack: body.takesBack === true });
     };
     try {
       return ok(await (mid === undefined ? say() : kernel.sent.through(mid, say)));
@@ -2454,7 +2471,7 @@ export async function handleApiRequest(
       // server fault, and they need to be told which file and why.
       return {
         status: 400,
-        // Words a Stop took before they were read, or whose chat was deleted, go back as they stood, edited while they waited or not.
+        // Words a Stop took before they were read, or whose chat was deleted, go back as they stood.
         body: { error: err instanceof Error ? err.message : String(err), ...((err instanceof StoppedUnreadError || err instanceof BindingGoneError) && err.words !== undefined ? { unread: err.words } : {}), ...(err instanceof StoppedUnreadError && err.back ? { back: err.back } : {}), ...(err instanceof BindingGoneError ? { gone: true } : {}) },
       };
     }
@@ -2470,7 +2487,8 @@ export async function handleApiRequest(
   if (method === "GET" && path === "/api/message/standing") {
     const ids = queryParams(req.url).getAll("mid").slice(0, STANDINGS_MAX);
     const standings = ids.flatMap((id) => {
-      const had = messageIdOf(id) ? kernel.sent.get(messageKey(DASHBOARD_SENDER, id)) : undefined;
+      // One from another surface goes by its whole key.
+      const had = kernel.sent.get(messageIdOf(id) ? messageKey(DASHBOARD_SENDER, id) : id);
       return had ? [[id, had] as const] : [];
     });
     return ok({ standings: Object.fromEntries(standings) });
@@ -2861,55 +2879,18 @@ export async function handleApiRequest(
     return ok({ retention: kernel.sessions.retention() });
   }
 
-  if (method === "POST" && path === "/api/pending/edit") {
+  // A waiting message goes from its queue and does not run: the owner's own back to their box, or any of them dropped for good.
+  if (method === "POST" && (path === "/api/pending/take" || path === "/api/pending/drop")) {
     const id = Number(body.id);
-    const text = typeof body.text === "string" ? body.text.trim() : "";
-    if (!Number.isInteger(id)) return { status: 400, body: { error: "id required" } };
-    if (!text) return { status: 400, body: { error: "text required" } };
-    // Only while it is still waiting. Once the turn has started the question
-    // has been asked, and rewriting it would change the record of something
-    // already answered.
-    if (!kernel.pending.edit(id, text)) {
-      return {
-        status: 409,
-        body: { error: "that message has already started running" },
-      };
-    }
-    return ok({ pending: kernel.pending.forConversation(String(body.conversationId ?? "")) });
-  }
-
-  if (method === "POST" && path === "/api/pending/delete") {
-    const id = Number(body.id);
-    if (!Number.isInteger(id)) return { status: 400, body: { error: "id required" } };
-    if (!kernel.pending.remove(id)) {
-      return {
-        status: 409,
-        body: { error: "that message has already started running" },
-      };
-    }
-    return ok({ pending: kernel.pending.forConversation(String(body.conversationId ?? "")) });
-  }
-
-  if (method === "POST" && path === "/api/pending/fork") {
-    const id = Number(body.id);
-    if (!Number.isInteger(id)) return { status: 400, body: { error: "id required" } };
-    const waiting = kernel.pending.get(id);
-    if (!waiting) {
-      return {
-        status: 409,
-        body: { error: "that message has already started running" },
-      };
-    }
+    const chat = typeof body.conversationId === "string" ? body.conversationId : "";
+    if (!Number.isInteger(id) || !chat) return { status: 400, body: { error: "id and conversationId required" } };
     try {
-      // The conversation as it stands, plus this message, in a thread of its
-      // own. The original keeps running whatever else is queued behind it.
-      const forked = await kernel.forkPending(waiting);
-      return ok({ conversationId: forked });
+      const taken = path === "/api/pending/take" ? kernel.takeWaiting(chat, id, FILES_BODY_MAX) : kernel.dropWaiting(chat, id);
+      if (!taken) return { status: 409, body: { error: MESSAGE_WORDS.started } };
+      return ok({ ...taken, pending: waitingIn(kernel, chat) });
     } catch (err) {
-      return {
-        status: 400,
-        body: { error: err instanceof Error ? err.message : String(err) },
-      };
+      if (!(err instanceof RefusedError)) throw err;
+      return { status: 409, body: { error: err.message } };
     }
   }
 
@@ -3478,15 +3459,19 @@ export async function handleApiRequest(
       return { status: 400, body: { error: "sessionId and index required" } };
     }
     try {
-      return ok(
-        await kernel.rewind(id, index, {
+      // In a copy it is answered once the words stand there: the page goes to it, and its turn is watched as any other.
+      let stands = (_conversationId: string): void => undefined;
+      const stood = new Promise<{ conversationId: string }>((resolve) => (stands = (conversationId) => resolve({ conversationId })));
+      const turn = kernel.rewind(id, index, {
           owner: true,
           ...(typeof body.text === "string" ? { text: body.text } : {}),
           ...(typeof body.forkTitle === "string" ? { forkTitle: body.forkTitle } : {}),
           ...(body.cut === true ? { cut: true } : {}),
           ...seenAs(body),
-        }),
-      );
+          ...heardIn(kernel, body),
+          stands,
+        });
+      return ok(await (typeof body.forkTitle === "string" ? Promise.race([stood, turn]) : turn));
     } catch (err) {
       return {
         status: 400,
@@ -3614,13 +3599,7 @@ export async function handleApiRequest(
       ownerAbove,
       // Sent but not yet run. Shown after the transcript because that is where
       // they will land, and separately because they have not happened yet.
-      pending: kernel.pending.forConversation(id).map((m) => ({
-        id: m.id,
-        text: m.text,
-        attachments: m.attachments.map((a) => ({ name: a.name })),
-        ...(m.origin ? { origin: m.origin } : {}),
-        ...(m.flags?.mid ? { mid: m.flags.mid } : {}),
-      })),
+      pending: waitingIn(kernel, id),
     });
   }
 

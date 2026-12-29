@@ -78,6 +78,8 @@ describe("a message sent twice", () => {
     expect((await send("hello", A)).body).toMatchObject({ repeat: { standing: "answered" } });
     expect(asked).toHaveLength(1);
     expect(mine()).toEqual([expect.objectContaining({ text: "hello", mid: `dashboard:${A}` })]);
+    // By its whole key too, as one from another surface is asked about.
+    expect(await standings(`dashboard:${A}`, `chrome:dev:${A}`)).toEqual({ [`dashboard:${A}`]: expect.objectContaining({ standing: "answered" }) });
     expect(await standings(A, B, "bad")).toEqual({ [A]: { standing: "answered", chat } });
   });
 
@@ -364,19 +366,14 @@ describe("a message sent twice", () => {
     expect(asked).toHaveLength(1);
   });
 
-  it("goes with a message moved to a copy of its chat, and forgets a chat that is deleted but not the id", async () => {
+  it("forgets a chat that is deleted but not the id", async () => {
     const first = send("first", A);
     await running();
-    const second = send("second", B);
-    await expect.poll(() => kernel.pending.forConversation(chat).length).toBe(1);
-    const copy = await kernel.forkPending(kernel.pending.forConversation(chat)[0]!);
-    await running(2);
-    release.splice(0).forEach((go) => go());
-    await Promise.all([first, second]);
-    await expect.poll(() => standings(B)).toEqual({ [B]: { standing: "answered", chat: copy } });
-    kernel.conversations.remove(copy);
-    expect(await standings(B)).toEqual({ [B]: { standing: "answered" } });
-    expect((await send("second", B, { again: true })).body).toMatchObject({ repeat: { standing: "answered" } });
+    next();
+    await first;
+    kernel.conversations.remove(chat);
+    expect(await standings(A)).toEqual({ [A]: { standing: "answered" } });
+    expect((await send("first", A, { again: true })).body).toMatchObject({ repeat: { standing: "answered" } });
   });
 
   it("runs no command again that a restart cut part way", async () => {
