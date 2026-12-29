@@ -52,7 +52,6 @@ import {
   type NotifyPayload,
   type NotifySent,
   type OutboundMessage,
-  type PendingAction,
   Verifiers,
   availableUpdate,
   failedNotice,
