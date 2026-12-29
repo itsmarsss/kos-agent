@@ -498,7 +498,7 @@ describe("the owner's tabs, and an agent's second one", () => {
     expect(order).toEqual(["Storage.setCookies", "Browser.close"]);
     // KOS waits for Chrome to be gone, so what it writes as it closes is written.
     expect(host.exited).toBe(1);
-    await expect(live.ensure()).rejects.toThrow(/closed/);
+    await expect(live.ensure()).rejects.toThrow("KOS is stopping");
   });
 
   it("stops the Chrome it started when KOS stops, even one it had lost touch with, and waits until it has", async () => {
@@ -515,7 +515,7 @@ describe("the owner's tabs, and an agent's second one", () => {
     expect(gone).toBeDefined();
     expect(done).toBe(false);
     // Nor does a turn still running start another meanwhile.
-    await expect(live.ensure()).rejects.toThrow(/closed/);
+    await expect(live.ensure()).rejects.toThrow("KOS is stopping");
     gone();
     await closing;
   });

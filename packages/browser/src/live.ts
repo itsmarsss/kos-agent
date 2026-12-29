@@ -362,7 +362,8 @@ export class BrowserLive {
   private readonly maxFps: number;
   private readonly now: () => number;
   private readonly report: (message: string) => void;
-  private closed = false;
+  /** Why no Chrome is started any more, once that is so. */
+  private closed?: string;
 
   constructor(private readonly options: BrowserLiveOptions) {
     this.maxFps = options.maxFps ?? 30;
@@ -420,7 +421,7 @@ export class BrowserLive {
 
   /** Chrome up and this end attached. */
   async ensure(): Promise<void> {
-    if (this.closed) throw new Error("the live view is closed");
+    if (this.closed) throw new Error(this.closed);
     if (this.cdp.open) return;
     if (this.dialing) return this.dialing;
     this.dialing = this.attach()
@@ -950,7 +951,7 @@ export class BrowserLive {
    * since in a container it ends when KOS does, and starts no other.
    */
   async shutdown(): Promise<void> {
-    this.closed = true;
+    this.closed = "KOS is stopping";
     if (this.cdp.open) {
       await within(this.keepLogins().catch(() => 0), LAST_KEEP_MS);
       void this.cdp.send("Browser.close", {}, undefined, CLOSE_MS).catch(() => undefined);
@@ -962,7 +963,7 @@ export class BrowserLive {
   }
 
   close(): void {
-    this.closed = true;
+    this.closed ??= "the live view is closed";
     this.stopKeeping();
     this.cdp.close();
     this.targets.clear();
