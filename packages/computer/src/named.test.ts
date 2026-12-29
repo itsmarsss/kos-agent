@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { activeOwnChat, connectChannel, conversationEvents, Kernel, openDatabase, SecretsRegistry, surfaceSessionId, type ApprovalRequest, type Inference } from "@kos/harness";
+import { activeOwnChat, approvalRequest, connectChannel, conversationEvents, Kernel, openDatabase, SecretsRegistry, surfaceSessionId, type ApprovalRequest, type Inference } from "@kos/harness";
 
 import { FakeDevice } from "./device.fixture.js";
 import { DeviceHub } from "./hub.js";
@@ -64,6 +64,10 @@ async function rig({ on, place, platform }: (typeof PLACES)[number], chats = tru
     takeBack: (id, mid, files) => kernel.takeBack(id, mid, files),
     titleOf: (id) => kernel.titleOf(id),
     waiting: (id) => waits.filter((w) => w.asker?.conversationId === id),
+    asked: (id) => {
+      const action = kernel.approvals.get(Number(id));
+      return action?.status === "pending" ? approvalRequest(kernel, action) : undefined;
+    },
     mode: (id) => kernel.chatMode(id),
     setMode: (id, mode) => kernel.setChatMode(id, mode),
     log: () => undefined,
@@ -138,6 +142,47 @@ async function rig({ on, place, platform }: (typeof PLACES)[number], chats = tru
 
 /** Answers what comes from here on, and nothing it was sent before. */
 const caughtUpQuietly = (device: FakeDevice): void => void device.answers.set("chat.status", () => ({ ok: true, result: {} }));
+
+describe.each(PLACES.filter((p) => p.on !== "chrome"))("a yes decided on the $on, by the real decision", (surface) => {
+  it("off the card is taken for what a few lines hold, and is otherwise sent back with why; the card's is taken", async () => {
+    const { device, kernel, panel, a, caughtUp } = await rig(surface);
+    caughtUp();
+    device.event("chat.switch", { conversation: a });
+    const from = surface.on === "mac" ? "menu" : "push";
+    const ask = async (tool: string, args: Record<string, unknown>) => {
+      const action = kernel.approvals.enqueue({ tool, args, riskTier: "risky", conversationId: a, waits: true, assessed: { beyond: null, reached: false, checkout: null } });
+      const answered = kernel.approvals.waitFor(action.id, 60_000);
+      await panel.requestApproval("owner", approvalRequest(kernel, action));
+      return { id: action.id, answered };
+    };
+    const decide = (id: number, place: string): void => device.event("chat.decide", { approval: String(id), approved: true, from: place });
+    const sentBack = (id: number) => device.calls.filter((c) => c.method === "chat.ask").map((c) => c.params["approval"] as { id: string; refused?: string }).filter((x) => x.id === String(id) && x.refused !== undefined);
+
+    const plain = await ask("shell.run", { command: "git status" });
+    decide(plain.id, from);
+    expect(await plain.answered).toBe("approved");
+    expect(kernel.approvals.takeHeld(plain.id)).toBe(true);
+
+    const barred = await ask("files.rm", { path: "beds/old.md" });
+    decide(barred.id, from);
+    await vi.waitFor(() => expect(sentBack(barred.id)).toHaveLength(1));
+    expect(sentBack(barred.id)[0]!.refused).toMatch(/^Not approved yet: .+[^.]\.$/);
+    expect(kernel.approvals.get(barred.id)?.status).toBe("pending");
+    decide(barred.id, "card");
+    expect(await barred.answered).toBe("approved");
+    expect(kernel.approvals.takeHeld(barred.id)).toBe(false);
+    expect(sentBack(barred.id)).toHaveLength(1);
+
+    // With the kill switch thrown a yes has no outcome: the ask, gone at the press, is shown there again.
+    const kept = await ask("shell.run", { command: "git status" });
+    kernel.killSwitch.halt();
+    const shown = () => device.calls.filter((c) => c.method === "chat.ask" && (c.params["approval"] as { id: string }).id === String(kept.id)).length;
+    const before = shown();
+    decide(kept.id, from);
+    await vi.waitFor(() => expect(shown()).toBe(before + 1));
+    expect(kernel.approvals.get(kept.id)?.status).toBe("pending");
+  });
+});
 
 for (const surface of PLACES) {
   for (const how of ["typed", "heard"]) {

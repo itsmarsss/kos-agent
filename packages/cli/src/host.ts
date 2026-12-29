@@ -23,7 +23,6 @@ import {
   verifyTwilioSignature,
   Kernel,
   activeOwnChat,
-  approvalExpiry,
   connectChannel,
   conversationEvents,
   conversationKind,
@@ -37,7 +36,7 @@ import {
   handleApiRequest,
   isContained,
   secretAskElsewhere,
-  detachedAs,
+  approvalRequest,
   SecretsRegistry,
   secretsRoutes,
   Vault,
@@ -49,12 +48,10 @@ import {
   surfaceSessionId,
   startSiteServer,
   SurfaceDownError,
-  type ApprovalRequest,
   type DashboardServerOptions,
   type NotifyPayload,
   type NotifySent,
   type OutboundMessage,
-  type PendingAction,
   Verifiers,
   availableUpdate,
   failedNotice,
@@ -566,38 +563,6 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
    * outside the workspace, so the agent never reads it, and outside the
    * KOS_SECRET_ names too, which the agent can put in a request.
    */
-  /** A held action as a surface asks about it; `pictured` false leaves its picture unread, for a list that shows none. */
-  const approvalRequest = (action: PendingAction, pictured = true): ApprovalRequest => {
-    const picture = pictured && action.picture ? kernel.approvals.pictureOf(action.id) : undefined;
-    const asker = kernel.askerOf(action.conversationId);
-    const detached = detachedAs(action, kernel.registry.detached(action.tool));
-    const againAt = action.againOf !== null ? kernel.approvals.firstAskedAt(action.id) : undefined;
-    return {
-      ...(againAt !== undefined ? { againAt, timeZone: kernel.profile.timezone } : {}),
-      id: String(action.id),
-      text: `Approve ${action.tool}?`,
-      tool: action.tool,
-      args: action.args,
-      reason: action.reason,
-      expiresAt: approvalExpiry(action, kernel.behaviour(), kernel.approvals.isAwaited(action.id)),
-      // The card names what the ids are: #leetcode, not 1234567890123456789.
-      names: (kind: string, id: string) => kernel.labelFor(kind, id),
-      where: kernel.actionHome(action.conversationId),
-      ...(picture ? { picture } : {}),
-      ...(action.why ? { why: action.why } : {}),
-      ...(asker ? { asker } : {}),
-      ...(action.rule ? { rule: action.rule } : {}),
-      ...(action.yours ? { yours: true } : {}),
-      ...(usesSecret(action.tool, JSON.parse(action.args)) ? { asksAlways: true } : {}),
-      ...(action.secret ? { secret: action.secret } : {}),
-      ...(action.beyondAuto ? { beyondAuto: true } : {}),
-      ...(action.fullAccess ? { fullAccess: true } : {}),
-      ...(detached ? { detached } : {}),
-      ...(action.taint ? { taint: action.taint } : {}),
-      ...(action.heldByTaint ? { heldByTaint: true } : {}),
-      ...(action.targets ? { targets: action.targets } : {}),
-    };
-  };
   /**
    * What answers the panel's chat, and what it may be changed to: on the chat
    * engine, the models it can run, the chat's own pick ("" is the default);
@@ -645,7 +610,7 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
       asks: pending.map((action) => ({
         ...(action.conversationId ? { chat: { id: action.conversationId, title: kernel.nameOf(action.conversationId) } } : {}),
         // A glance sends no picture, so none is read for it.
-        request: approvalRequest(action, false),
+        request: approvalRequest(kernel, action, false),
       })),
       failing: kernel.health.failing().slice(0, 10).map(({ label, streak, error, since }) => ({ label, streak, error, since })),
       next,
@@ -686,7 +651,11 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
     picture: (frameId) => kernel.frames.shown(frameId),
     standing: (mid, as) => kernel.sent.get(mid, as),
     takeBack: (id, mid, files) => kernel.takeBack(id, mid, files),
-    waiting: (id) => kernel.approvals.pending().filter((a) => a.conversationId === id).map((a) => approvalRequest(a)),
+    waiting: (id) => kernel.approvals.pending().filter((a) => a.conversationId === id).map((a) => approvalRequest(kernel, a)),
+    asked: (id) => {
+      const action = kernel.approvals.get(Number(id));
+      return action?.status === "pending" ? approvalRequest(kernel, action) : undefined;
+    },
     outside: (id) => kernel.chatTaint(id).length > 0,
     trust: (id, by) => kernel.trustChat(id, by),
     // The panel's own chats, as /chats there lists them: the surface's stream and the chats made from it, nothing else of the owner's.
@@ -941,7 +910,7 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
     },
     // Every surface the owner is on, and a device panel when its chat is the one asking. Not before boot returns.
     onApprovalRequested: (action) => boot.when(() => {
-      const request = approvalRequest(action);
+      const request = approvalRequest(kernel, action);
       // A secret's use is decided on the dashboard or a paired device: the chat surfaces are told, not asked.
       if (usesSecret(action.tool, JSON.parse(action.args))) {
         const notice = { text: secretAskElsewhere(action.id, action.tool) };
@@ -1242,7 +1211,7 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
       // Back from a drop: an ask made while the gateway was down, or whose
       // card never went out, gets one now.
       onConnected: async () => {
-        for (const action of unsentCards(kernel.approvals.pending(), (id) => adapter!.hasCard(id))) await adapter!.requestApproval(creds.ownerId, approvalRequest(action)).catch(() => undefined);
+        for (const action of unsentCards(kernel.approvals.pending(), (id) => adapter!.hasCard(id))) await adapter!.requestApproval(creds.ownerId, approvalRequest(kernel, action)).catch(() => undefined);
       },
     });
     /*
@@ -1292,7 +1261,7 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
         const res = await kernel.runCommandIn(conversationId, kernel.profile.ownerId, text, adapter!.name);
         return res ? { reply: res.reply, ...(res.switchedTo ? { switchedTo: res.switchedTo } : {}), ...(res.opens ? { opens: res.opens } : {}) } : { reply: `\`${text}\` is not a command.` };
       },
-      pending: () => kernel.approvals.pending().map((a) => approvalRequest(a, false)),
+      pending: () => kernel.approvals.pending().map((a) => approvalRequest(kernel, a, false)),
       // Where to read a thread: the same dashboard the replies link to.
       link: (id) => `${dashboardUrl.replace(/\/+$/, "")}/#/chats/${encodeURIComponent(id)}`,
     });

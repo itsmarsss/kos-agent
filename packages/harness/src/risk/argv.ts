@@ -1,3 +1,4 @@
+import { quotedIn } from "./words.js";
 import { hasVariable, inWorkspace, isNumber, mayBeName, mayBeOption, shown, varies } from "./shellwords.js";
 
 /**
@@ -170,6 +171,12 @@ export interface Program {
 
 export const asksFor = (what: string): string => `runs ${what}, which a chat's Auto does not run unasked`;
 
+/** Programs that put files where they are told: what KOS cannot read of their line may land on a file that is there. */
+const PLACES = new Set(["cp", "mv", "tee"]);
+
+/** Why a line KOS cannot surely read asks, by its program and what it did not read. */
+export const unread = (name: string, what: string): string => (PLACES.has(name) ? `may write over files: ${name} ${what}` : asksFor(`${name} ${what}`));
+
 /** What the program does with these words, or why that is not known. */
 export function done(name: string, program: Program, args: readonly string[], place: Place): Verdict {
   const acts = program.acts ? { acts: true } : {};
@@ -179,10 +186,10 @@ export function done(name: string, program: Program, args: readonly string[], pl
   }
   if (!program.grammar) return acts;
   const parsed = parse(args, program.grammar);
-  if (typeof parsed === "string") return asksFor(`${name} ${parsed}`);
+  if (typeof parsed === "string") return unread(name, parsed);
   const within = [...parsed.options.flatMap((o) => (o.what === "within" && o.value !== undefined ? [o.value] : [])), ...(program.operands === "within" ? parsed.operands : [])];
   const away = within.find((path) => !inWorkspace(path));
-  if (away !== undefined) return `${name} pointed at ${shown(away)}, outside the workspace`;
+  if (away !== undefined) return `${name} pointed at ${quotedIn(shown(away))}, outside the workspace`;
   const judged = program.judge?.(parsed, place) ?? {};
   if (typeof judged === "string") return judged;
   const written = parsed.options.flatMap((o) => (o.what === "write" ? [o.value ?? ""] : []));

@@ -16,6 +16,7 @@ final class FakeLine: Line {
   var onUpdate: ((UpdateNotice) -> Void)?
   var state: () -> DeviceState = { .phone }
   var chats = false
+  var places = true
 
   private(set) var started: Pairing?
   private(set) var sent: [[String: Any]] = []
@@ -207,7 +208,7 @@ final class FakeNotifier: Notifier {
   private(set) var registered = 0
   private(set) var withdrawn: [String] = []
   private(set) var withdrewAll = 0
-  private(set) var fallbacks: [String] = []
+  private(set) var posted: [PushNote.Undecided] = []
 
   func permission() async -> PushPermission { allowed }
   func requestPermission() async -> PushPermission {
@@ -218,7 +219,7 @@ final class FakeNotifier: Notifier {
   func register() { registered += 1 }
   func withdraw(_ identifiers: [String]) { withdrawn += identifiers }
   func withdrawAll() { withdrewAll += 1 }
-  func couldNotDecide(ask: String) { fallbacks.append(ask) }
+  func post(_ note: PushNote.Undecided) { posted.append(note) }
 }
 
 /// Pairing as a test plays KOS: the pin a probe sees, and what each pair was asked with.

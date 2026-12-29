@@ -2739,13 +2739,14 @@ export class DiscordAdapter implements ChannelAdapter {
     // Acknowledged first and labelled after: the button pressed is not
     // always how it went, since the ask may have been decided elsewhere.
     await interaction.deferUpdate().catch(() => undefined);
-    const how = await this.approvalHandler?.({
+    const settledAs = await this.approvalHandler?.({
       id: decision.id,
       approved: decision.approved,
       deciderId: interaction.user.id,
       ...(decision.remember ? { remember: true } : {}),
     });
-    // Nothing back is nothing decided: the ask was gone, never the button pressed.
+    // Nothing back is nothing decided: the ask was gone, never the button pressed. Its buttons are the card's own, so no yes here is refused for being off it.
+    const how = settledAs && "outcome" in settledAs ? settledAs : undefined;
     const outcome = how?.outcome ?? "gone";
     // Who pressed, and when, unless it was settled before the press.
     const presser = (interaction.user as { globalName?: string | null; username?: string }).globalName ?? (interaction.user as { username?: string }).username;

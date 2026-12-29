@@ -1,8 +1,9 @@
 import { posix } from "node:path";
 
 import { foldName } from "../kernel/files.js";
-import { asksFor, done, has, options, valuesOf, type Grammar, type Place, type Program, type Verdict } from "./argv.js";
+import { asksFor, done, has, options, unread, valuesOf, type Grammar, type Place, type Program, type Verdict } from "./argv.js";
 import { homeRest, inWorkspace, mayBeOption, shown, varies } from "./shellwords.js";
+import { quotedIn } from "./words.js";
 
 /**
  * The programs a chat's Auto runs beyond those that read (readers.ts):
@@ -28,10 +29,13 @@ export const SAFE_ASSIGNMENTS = /^(CI|NODE_ENV|FORCE_COLOR|NO_COLOR|TZ|LANG|LC_[
 /** The package managers' scripts that build, test or check. */
 const SCRIPTS = new Set(["build", "test", "lint", "typecheck", "check", "format"]);
 
+/** What a copy or a move into a folder may do to what the folder holds. */
+const overIn = (folder: string): string => `may write over files in ${quotedIn(shown(folder.replace(/(?<=.)\/+$/, "")))}`;
+
 /** Where cp and mv put each source: at the target, or in it where that is a folder. */
 function moved(sources: readonly string[], target: string, { folder, cwd }: Place): Verdict {
-  if (varies(target)) return "a target only the shell knows";
-  if (sources.some(varies) && folder(rootPath(target, cwd))) return `writes files only the shell knows into ${shown(target)}`;
+  if (varies(target)) return "may write over files in a place only the shell knows";
+  if (sources.some(varies) && folder(rootPath(target, cwd))) return overIn(target);
   return { writes: [target, ...sources.filter((s) => !varies(s)).map((s) => `${target.replace(/\/+$/, "")}/${posix.basename(s)}`)] };
 }
 
@@ -53,15 +57,16 @@ const copies = (name: "cp" | "mv"): Program => ({
     const target = into.at(-1) ?? parsed.operands.at(-1) ?? "";
     const does = moved(sources, target, place);
     if (typeof does === "string") return does;
-    if (into.length > 1 || parsed.late.length) return asksFor(`${name} with options not every ${name} reads alike`);
-    if (!sources.every(inWorkspace)) return `${name} to or from outside the workspace`;
-    if (sharesName(sources)) return `${name} of files that may share a name`;
+    if (into.length > 1 || parsed.late.length) return unread(name, `with options not every ${name} reads alike`);
+    const away = sources.find((s) => !inWorkspace(s));
+    if (away !== undefined) return !inWorkspace(target) ? `writes ${quotedIn(shown(target))}, outside the workspace` : name === "mv" ? `moves away ${quotedIn(shown(away))}` : `copies ${quotedIn(shown(away))}, from outside the workspace`;
+    if (sharesName(sources)) return `${overIn(target)}: two may share a name`;
     const deep = name === "mv" || has(parsed, "-r", "-R", "-a", "--recursive", "--archive");
     // What a folder holds lands on what a folder of that name there holds, or, named with a slash or a dot at its end, on the target's own.
     const onto = deep && place.folder(rootPath(target, place.cwd)) ? sources.find((s) => /(^|\/)\.{0,2}$/.test(s) || place.folder(rootPath(`${target}/${posix.basename(s)}`, place.cwd))) : undefined;
-    if (onto !== undefined) return `writes ${shown(onto)} into a folder that is there`;
+    if (onto !== undefined) return overIn(/(^|\/)\.{0,2}$/.test(onto) ? target : posix.join(target, posix.basename(onto)));
     if (name === "cp") return does;
-    return sources.some(varies) ? "moves files only the shell knows" : { ...does, removes: [...sources] };
+    return sources.some(varies) ? "moves away files only the shell knows" : { ...does, removes: [...sources] };
   },
 });
 
@@ -90,7 +95,7 @@ function script(name: string, args: readonly string[], own: RegExp): Verdict {
   if (file === undefined) return args.some((a) => /^(--test|--version|-[vV])$/.test(a)) ? {} : `${name} with no script`;
   if (file.startsWith("-")) return `${name} with code or a module on the line, or an option Auto does not know`;
   if (varies(file)) return `${name} with a script only the shell knows`;
-  return inWorkspace(file) ? {} : `runs ${shown(file)}, a program outside the workspace`;
+  return inWorkspace(file) ? {} : `runs ${quotedIn(shown(file))}, a program outside the workspace`;
 }
 
 function python(args: readonly string[], place: Place): Verdict {
@@ -171,7 +176,7 @@ const GO: Program = {
   judge: (parsed) => {
     // go splits it into words, so a space would make it a program and its arguments.
     const program = valuesOf(parsed, "-exec", "-toolexec").find((v) => !/^[\w./-]+$/.test(v) || !v.includes("/"));
-    return program === undefined ? {} : `go running ${shown(program)}, a program outside the workspace`;
+    return program === undefined ? {} : `go running ${quotedIn(shown(program))}, a program outside the workspace`;
   },
 };
 
@@ -184,7 +189,7 @@ export const WORKERS: Readonly<Record<string, Program>> = {
   tee: {
     acts: true,
     grammar: grammar("-ai --append --ignore-interrupts"),
-    judge: (parsed) => (parsed.late.length ? asksFor("tee with an option after its file") : { [has(parsed, "-a", "--append") ? "adds" : "writes"]: parsed.operands }),
+    judge: (parsed) => (parsed.late.length ? unread("tee", "with an option after its file") : { [has(parsed, "-a", "--append") ? "adds" : "writes"]: parsed.operands }),
   },
   cp: copies("cp"),
   mv: copies("mv"),

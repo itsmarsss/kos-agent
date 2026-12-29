@@ -23,6 +23,8 @@ struct MessagesTests {
     #expect(message == .welcome(name: "Studio", signature: "sig", here: nil))
     let here = try Inbound.decode(Data(#"{"t":"welcome","name":"Studio","signature":"sig","here":"proof","chat":true}"#.utf8))
     #expect(here == .welcome(name: "Studio", signature: "sig", here: "proof", chat: true))
+    let places = try Inbound.decode(Data(#"{"t":"welcome","name":"Studio","signature":"sig","chat":true,"places":1}"#.utf8))
+    #expect(places == .welcome(name: "Studio", signature: "sig", here: nil, chat: true, places: true))
   }
 
   @Test func readsACallAndItsParamsOnceTheMethodIsKnown() throws {
@@ -104,6 +106,12 @@ struct MessagesTests {
     #expect(app == ["version": "0.1.0", "platform": "macos", "os": "26.4.1"])
     // Its chat takes a running story in pieces.
     #expect(body["story"] as? Int == 1)
+    // Its yes by a key says so.
+    #expect(body["keyed"] as? Int == 1)
+    // Both apps' cards draw an ask's blocks (AskSummary).
+    #expect(body["blocks"] as? Int == 1)
+    // And every yes says where it was given.
+    #expect(body["places"] as? Int == 1)
     // A device that indexes no screen says nothing of it, and KOS asks it for pictures alone.
     #expect(body["index"] == nil)
     var indexing = state

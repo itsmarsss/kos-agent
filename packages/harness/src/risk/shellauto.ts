@@ -2,6 +2,7 @@ import { asksFor, done, type Place, type Verdict } from "./argv.js";
 import { READERS } from "./readers.js";
 import { callsOf, homeRest, inWorkspace, shown, varies, type Call } from "./shellwords.js";
 import { foldName } from "../kernel/files.js";
+import { quotedIn } from "./words.js";
 import { rootPath, SAFE_ASSIGNMENTS, SAME_AGAIN, WORKERS } from "./workers.js";
 
 /**
@@ -28,17 +29,17 @@ function judge(call: Call, place: Place): Verdict {
   const [name, ...args] = words;
   if (name === undefined) return {};
   // A program named by its path is not the one on the list, whatever it is called.
-  if (name.includes("/")) return `runs ${shown(name)}, a program by its path`;
+  if (name.includes("/")) return `runs ${quotedIn(shown(name))}, a program by its path`;
   return Object.hasOwn(PROGRAMS, name) ? done(name, PROGRAMS[name]!, args, place) : asksFor(shown(name));
 }
 
 /** Why a write to `path` is beyond Auto, or false. */
 function writeBeyond(path: string, { file, cwd }: Place, does: "overwrites" | "adds to"): string | false {
-  if (varies(path)) return `writes ${shown(path)}, a name only the shell knows`;
-  if (!inWorkspace(path)) return `writes ${shown(path)}, outside the workspace`;
+  if (varies(path)) return `${does === "adds to" ? does : "may write over"} ${quotedIn(shown(path))}, a name only the shell knows`;
+  if (!inWorkspace(path)) return `writes ${quotedIn(shown(path))}, outside the workspace`;
   // git's own folder holds config and hooks git runs: a line that writes there changes what runs next.
-  if ((homeRest(path) ?? path).split("/").some((part) => foldName(part) === ".git")) return `writes ${shown(path)}, inside git's own folder`;
-  return file(rootPath(path, cwd)) && `${does} ${shown(path)}`;
+  if ((homeRest(path) ?? path).split("/").some((part) => foldName(part) === ".git")) return `writes ${quotedIn(shown(path))}, inside git's own folder`;
+  return file(rootPath(path, cwd)) && `${does} ${quotedIn(shown(path))}`;
 }
 
 /** Whether a call puts a link where another write on the line would go through it. */
@@ -73,8 +74,8 @@ export function shellBeyondAuto(line: string, file: (path: string) => boolean, c
       if (beyond) return beyond;
     }
     const gone = removes.find((path) => file(rootPath(path, cwd)) || folder(rootPath(path, cwd)));
-    if (gone !== undefined) return `moves away ${shown(gone)}`;
+    if (gone !== undefined) return `moves away ${quotedIn(shown(gone))}`;
     if (targets.length || writes.length || adds.length) writing++;
   }
-  return writing > 1 && calls.some(placesLinks) ? "writes beside a copy or a move that may place a link" : false;
+  return writing > 1 && calls.some(placesLinks) ? "may write through a link it places" : false;
 }

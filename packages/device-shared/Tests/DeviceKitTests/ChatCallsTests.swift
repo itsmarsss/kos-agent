@@ -147,12 +147,42 @@ struct ChatCallsTests {
     #expect(ask.tooLong && ask.args == nil && ask.stepLines.isEmpty && ask.said == "Paste it")
   }
 
-  @Test func anAskAsGoodAsFullAccessIsOpenedBeforeAYes() throws {
+  @Test func aKeyApprovesOnlyAnAskKOSSaysItMay() throws {
+    let model = ChatModel()
+    model.show(conversation: "c1", title: "", lines: [])
+    for (id, barred) in [("1", #","barred":null"#), ("2", #","barred":{"reason":"deletes a file","category":"deletes"}"#), ("3", "")] {
+      try draw(model, "chat.ask", #"{"chat":"c1","approval":{"id":"\#(id)","tool":"files.write"\#(barred)}}"#)
+    }
+    #expect(model.asks.map(\.keyApproves) == [true, false, false])
+  }
+
+  /// KOS judges a key's yes again and may refuse it: the ask comes back with why, for its button.
+  @Test func anAskWhoseKeysYesWasRefusedComesBack() throws {
+    let model = ChatModel()
+    var decided: [Bool] = []
+    model.decide = { _, _, _, _, keyed, _ in decided.append(keyed) }
+    model.show(conversation: "c1", title: "", lines: [])
+    try draw(model, "chat.ask", #"{"chat":"c1","approval":{"id":"9","tool":"files.write","barred":null}}"#)
+    model.answer("9", approved: true, keyed: true, from: .card)
+    #expect(model.asks.isEmpty)
+    try draw(model, "chat.show", #"{"conversation":"c1","title":"","messages":[],"notice":{"text":"It was not approved from a key: it replaces a file that is there."}}"#)
+    try draw(model, "chat.ask", #"{"chat":"c1","approval":{"id":"9","tool":"files.write","barred":{"reason":"replaces a file that is there","category":"deletes"}}}"#)
+    #expect(model.asks.map(\.id) == ["9"] && !model.asks[0].keyApproves)
+    #expect(model.notices.contains { $0.text.contains("not approved from a key") })
+    model.answer("9", approved: true, keyed: true, from: .card)
+    #expect(decided == [true] && model.asks.count == 1)
+    model.answer("9", approved: true, from: .card)
+    #expect(decided == [true, false])
+  }
+
+  @Test func anAskIsOpenedBeforeAYesUnlessKOSSaysTheWholeOfIt() throws {
     let model = ChatModel()
     try draw(model, "chat.show", #"{"chat":"c1","title":"Chat","messages":[]}"#)
     try draw(model, "chat.ask", #"{"chat":"c1","approval":{"id":"17","tool":"shell.run","title":"Run outside the sandbox: docker ps","openFirst":true}}"#)
-    try draw(model, "chat.ask", #"{"chat":"c1","approval":{"id":"18","tool":"shell.run","title":"Run: make"}}"#)
-    #expect(model.asks.map(\.opensToApprove) == [true, false])
+    try draw(model, "chat.ask", #"{"chat":"c1","approval":{"id":"18","tool":"shell.run","title":"Run: git status","whole":["Run: git status","In projects/kos"],"openFirst":true}}"#)
+    try draw(model, "chat.ask", #"{"chat":"c1","approval":{"id":"20","tool":"shell.run","title":"Run: make"}}"#)
+    #expect(model.asks.map(\.opensToApprove) == [true, false, true])
+    #expect(model.asks[1].whole == ["Run: git status", "In projects/kos"])
     let code = ChatModel.Ask(id: "19", tool: "secrets.fill", secret: .init(handle: "code", label: "One-time code", fields: [], code: true))
     #expect(code.opensToApprove)
   }

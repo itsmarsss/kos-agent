@@ -122,6 +122,10 @@ export interface Hello extends DeviceState {
   story?: number;
   /** The version of an ask's `blocks` the device draws; one that says none is sent them as steps, under a title that says all it can. */
   blocks?: number;
+  /** The version of the mark a yes given by a key carries (`keyed` of `chat.decide`); absent for an app that never says. */
+  keyed?: number;
+  /** The device says where every yes was given (`from` of a decision); absent for an app that says none, whose silence is the card's. */
+  places?: number;
 }
 
 /** A session a device says in its hello it held: `ended` when it lost it while away (its worker restarted, its wait for the line ran out). */
@@ -138,6 +142,8 @@ export interface Welcome {
   signature: string;
   /** This KOS shows devices its chats: one that has not shown a device its chat yet is only slow to, as while it starts. */
   chat: true;
+  /** This KOS reads where a yes was given (`from`): to one that does not say so a device names none, and takes its yes on the card alone. */
+  places: 1;
   /** To a Mac that proved it is here: KOS's proof that it is the KOS on this computer (keys.ts, hostHereProof). */
   here?: string;
 }
@@ -592,6 +598,8 @@ export function readFrame(text: string): FromDevice | undefined {
         ...(typeof raw.watch === "number" && Number.isInteger(raw.watch) && raw.watch > 0 ? { watch: raw.watch } : {}),
         ...(typeof raw.story === "number" && Number.isInteger(raw.story) && raw.story > 0 ? { story: raw.story } : {}),
         ...(typeof raw.blocks === "number" && Number.isInteger(raw.blocks) && raw.blocks > 0 ? { blocks: raw.blocks } : {}),
+        ...(typeof raw.places === "number" && Number.isInteger(raw.places) && raw.places > 0 ? { places: raw.places } : {}),
+        ...(typeof raw.keyed === "number" && Number.isInteger(raw.keyed) && raw.keyed > 0 ? { keyed: raw.keyed } : {}),
         consent,
         permissions,
         displays,

@@ -5,6 +5,7 @@ import { needsChrome } from "./harness.js";
 import { PARTS } from "./pages.js";
 import type { PageFacts, SeenText } from "./probe.js";
 import { compare, counted, judge, madeBy, modeOf, shrunk } from "./ratchet.js";
+import { crept } from "./probe.js";
 import { emptied, extraScrollers, lostText, misaligned, motionViolations } from "./scan.js";
 
 describe("a ratchet", () => {
@@ -84,12 +85,22 @@ describe("what the scan makes of a page", () => {
   });
 
   it("tells a change of screen with no transition, and one that still moves under reduced motion", () => {
-    const motion = (over: Partial<{ kind: "sheet" | "nothing" | "content"; moved: boolean; faded: boolean; ran: string[] }>) => ({ entered: ["div"], kind: "sheet" as const, ran: [], moved: false, faded: false, ...over });
+    const motion = (over: Partial<{ kind: "sheet" | "nothing" | "content"; moved: boolean; slid: boolean; faded: boolean; ran: string[] }>) => ({ entered: ["div"], kind: "sheet" as const, ran: [], moved: false, slid: false, faded: false, ...over });
     expect(motionViolations("row", motion({}), null)).toEqual(["row: sheet arrives with no transition"]);
     expect(motionViolations("row", motion({ kind: "nothing" }), null)).toEqual(["row: the press changes nothing"]);
     expect(motionViolations("route", motion({ kind: "nothing" }), null)).toEqual([]);
     expect(motionViolations("row", motion({ moved: true }), motion({ faded: true }))).toEqual([]);
-    expect(motionViolations("row", motion({ moved: true }), motion({ moved: true }))).toEqual(["row: sheet still moves under reduced motion"]);
+    expect(motionViolations("row", motion({ moved: true }), motion({ moved: true, slid: true }))).toEqual(["row: sheet still moves under reduced motion"]);
+    // Reads landing apart lay it out again and again, and nothing slides.
+    expect(motionViolations("route", motion({ moved: true }), motion({ moved: true }))).toEqual([]);
+  });
+
+  it("tells a slide from reads that land one after another", () => {
+    const tall = (...heights: number[]): number[][] => heights.map((h) => [0, 0, 390, h]);
+    expect(crept(tall(0, 60, 120, 180, 240))).toBe(false);
+    expect(crept(tall(0, 10, 10, 10, 10, 20, 20, 20, 20, 30, 30))).toBe(false);
+    expect(crept(tall(0, 90, 130, 142, 147, 148))).toBe(true);
+    expect(crept(tall(0, 8, 8, 16, 16, 24))).toBe(true);
   });
 
   it("tells a page that shows less than half of what it did, and one with no record", () => {

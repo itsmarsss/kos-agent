@@ -74,7 +74,8 @@ public enum Inbound: Equatable {
   case challenge(protocol: Int, nonce: String)
   /// `here`: KOS's proof it runs on this computer, sent to a Mac that proved the same (HereProof.verifyHost).
   /// `chat`: KOS shows devices its chats, so one it has not shown yet is only slow to come.
-  case welcome(name: String, signature: String, here: String?, chat: Bool = false)
+  /// `places`: KOS reads where a yes was given (`DecidedFrom`).
+  case welcome(name: String, signature: String, here: String?, chat: Bool = false, places: Bool = false)
   case call(Call)
   case face(FaceDrawing)
   /// The dashboard's theme and the palette it is drawn in, after the welcome and whenever either changes.
@@ -91,7 +92,7 @@ public enum Inbound: Equatable {
       return .challenge(protocol: m.protocolVersion, nonce: m.nonce)
     case "welcome":
       let m = try decoder.decode(WelcomeBody.self, from: data)
-      return .welcome(name: m.name, signature: m.signature, here: m.here, chat: m.chat ?? false)
+      return .welcome(name: m.name, signature: m.signature, here: m.here, chat: m.chat ?? false, places: (m.places ?? 0) >= 1)
     case "call":
       let m = try decoder.decode(CallHeader.self, from: data)
       return .call(Call(id: m.id, method: m.method, raw: data))
@@ -133,6 +134,7 @@ public enum Inbound: Equatable {
     let signature: String
     let here: String?
     let chat: Bool?
+    let places: Int?
   }
 
   private struct FaceBody: Decodable {
@@ -250,8 +252,15 @@ public enum Outbound {
     let grants: Int?
     /// The version of a running turn's story in pieces (`keep` and `more` of `chat.status`) the chat takes.
     let story = 1
+    /// A yes a key gave goes as `keyed` on `chat.decide`, and only where KOS says a key may: an app that says nothing
+    /// here is refused a yes to any other ask.
+    let keyed = 1
+    /// Its card draws an ask's blocks: KOS gives any other the old title, which holds more.
+    let blocks = 1
+    /// Every yes says where it was given (`from`): KOS holds one that does not as a list's row's.
+    let places = 1
     enum CodingKeys: String, CodingKey {
-      case t, device, nonce, signature, app, build, here, consent, permissions, displays, index, grants, story
+      case t, device, nonce, signature, app, build, here, consent, permissions, displays, index, grants, story, keyed, blocks, places
       case protocolVersion = "protocol"
     }
   }

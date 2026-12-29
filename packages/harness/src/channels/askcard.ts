@@ -1,6 +1,7 @@
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle } from "discord.js";
-import { actionSteps, askIsCut, askView, BROWSE_GRANT_TOOL, detailLines, secretFieldWords, keylessArgs, summarizeAction, usesSecret, type AskBlock, type AskView, type StepLine } from "@kos/shared";
+import { actionSteps, askIsCut, BROWSE_GRANT_TOOL, detailLines, secretFieldWords, keylessArgs, summarizeAction, usesSecret, type AskBlock, type AskView, type StepLine } from "@kos/shared";
 
+import { barLineOf, viewOf } from "./askview.js";
 import { cut, discordTime, noPreviews, reachableUrl, splitSummary } from "./discordtext.js";
 import { HOST_KEYS } from "./hostkeys.js";
 import { literal } from "./mentions.js";
@@ -72,28 +73,6 @@ function stepLine(line: StepLine): string {
 /** The plain step, for steps.txt. */
 const plainStep = (line: StepLine): string => line.map((p) => ("key" in p ? p.key : p.text)).join("");
 
-function viewOf(req: ApprovalRequest & { tool: string }): AskView {
-  return askView({
-    tool: req.tool,
-    args: req.args ?? {},
-    ...(req.reason !== undefined ? { reason: req.reason } : {}),
-    ...(req.rule ? { rule: req.rule } : {}),
-    ...(req.yours ? { yours: true } : {}),
-    ...(req.asksAlways !== undefined ? { asksAlways: req.asksAlways } : {}),
-    ...(req.secret ? { secret: req.secret } : {}),
-    ...(req.beyondAuto ? { beyondAuto: true } : {}),
-    ...(req.fullAccess ? { fullAccess: true } : {}),
-    ...(req.detached ? { detached: req.detached } : {}),
-    ...(req.againAt !== undefined ? { againAt: req.againAt, ...(req.timeZone ? { timeZone: req.timeZone } : {}) } : {}),
-    ...(req.taint ? { taint: req.taint } : {}),
-    ...(req.heldByTaint ? { heldByTaint: true } : {}),
-    ...(req.targets ? { targets: req.targets } : {}),
-    ...(req.names ? { names: req.names } : {}),
-    ...(req.where ? { where: req.where } : {}),
-    platform: HOST_KEYS,
-  });
-}
-
 /**
  * The ask's reason when it says where, and the place line does not: "on
  * shop.example" for a browser step with no url or rule to read the site from.
@@ -163,12 +142,15 @@ export function approvalCard(req: ApprovalRequest, options: { dashboardUrl?: str
   // the card titles itself by, is listed as steps, its keys as code.
   const steps = view.steps ?? actionSteps(tool, args, HOST_KEYS, req.targets);
   const { head, body } = steps ? { head: view.title } : splitSummary(view.title);
+  const weigh = barLineOf({ ...req, tool }, view);
   const title = cut(literal(head), HEAD_MAX);
   // A title that is cut says so, and the call goes with it whole.
   const headCut = title !== literal(head);
   // Nor is a call too long to lay out drawn whole.
   const partly = headCut || askIsCut(args);
   const lead = [
+    // What a yes must weigh comes first, on every surface.
+    ...(weigh ? [`${weigh.tone === "warn" ? "⚠" : "-#"} ${line(weigh.text)}`] : []),
     `${asks} · ${title}`,
     ...(headCut ? [`-# This line is cut where the … is, whole in ${ARGS_FILE}`] : []),
     // No yes is taken here for what no card but the dashboard's can show all of.

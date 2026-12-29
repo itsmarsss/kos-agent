@@ -15,7 +15,7 @@ const LONG_SLOTS = new Set(["text", "placeholder", "confirmText", "body", "messa
 /** Elements whose children are a line of description. */
 const TAGS = new Set(["EmptyState", "Hint", "HowTo", "figcaption"]);
 /** Classes whose element holds a line of description. */
-const CLASSES = /(?:^|\s)(?:hint|muted|footnote|caption|inbox-bar|[\w-]+-(?:hint|sub|note|desc|about|blurb|steps|text|line|warn|tail|notice|detached|keys|reads|said|intro|why|context))(?:\s|$)/;
+const CLASSES = /(?:^|\s)(?:hint|muted|footnote|caption|kos-ask-bar|[\w-]+-(?:hint|sub|note|desc|about|blurb|steps|text|line|warn|tail|notice|detached|keys|reads|said|intro|why|context))(?:\s|$)/;
 /** Attributes whose words are a name or are not drawn on the page: a label, a tooltip, a screen reader's line. */
 const UNSEEN = /^(?:title|alt|className|keywords|label|field|name|aria-[\w-]+|data-[\w-]+)$/;
 /** Calls whose words are said for a moment: a toast. Counted as one line each, past four words. */

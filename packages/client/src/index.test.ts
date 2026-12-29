@@ -82,7 +82,7 @@ describe("KosClient", () => {
     await c.deny(5, { via: "cli" });
     await c.deny(6);
     expect(seen.map((s) => [s.url, JSON.parse(s.body)])).toEqual([
-      ["/api/approve", { id: 4, via: "cli" }],
+      ["/api/approve", { id: 4, keyed: false, via: "cli" }],
       ["/api/deny", { id: 5, via: "cli" }],
       ["/api/deny", { id: 6 }],
     ]);

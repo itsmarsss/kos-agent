@@ -91,22 +91,38 @@ struct ChatTests {
   }
 
   @Test func writesADecisionRememberedOnlyWhenTheOwnerSaidSo() throws {
-    let once = try #require(object(ChatEvent.decide(approval: "7", approved: true, remember: false).frame())["data"] as? [String: Any])
+    let once = try #require(object(ChatEvent.decide(approval: "7", approved: true, remember: false, from: .card).frame())["data"] as? [String: Any])
     #expect(once["approval"] as? String == "7")
     #expect(once["approved"] as? Bool == true)
     #expect(once["remember"] == nil)
-    let always = try #require(object(ChatEvent.decide(approval: "7", approved: true, remember: true).frame())["data"] as? [String: Any])
+    let always = try #require(object(ChatEvent.decide(approval: "7", approved: true, remember: true, from: .card).frame())["data"] as? [String: Any])
     #expect(always["remember"] as? Bool == true)
     #expect(try object(ChatEvent.open.frame())["name"] as? String == "chat.open")
   }
 
   @Test func writesAOneTimeCodeOnlyWithAYes() throws {
-    let yes = try #require(object(ChatEvent.decide(approval: "9", approved: true, remember: false, code: "123456").frame())["data"] as? [String: Any])
+    let yes = try #require(object(ChatEvent.decide(approval: "9", approved: true, remember: false, code: "123456", from: .card).frame())["data"] as? [String: Any])
     #expect(yes["code"] as? String == "123456")
-    let no = try #require(object(ChatEvent.decide(approval: "9", approved: false, remember: false, code: "123456").frame())["data"] as? [String: Any])
+    let no = try #require(object(ChatEvent.decide(approval: "9", approved: false, remember: false, code: "123456", from: .card).frame())["data"] as? [String: Any])
     #expect(no["code"] == nil)
-    let plain = try #require(object(ChatEvent.decide(approval: "9", approved: true, remember: false).frame())["data"] as? [String: Any])
-    #expect(plain["code"] == nil)
+    let plain = try #require(object(ChatEvent.decide(approval: "9", approved: true, remember: false, from: .card).frame())["data"] as? [String: Any])
+    #expect(plain["code"] == nil && plain["keyed"] == nil)
+  }
+
+  /// The host's own tests put these same decisions through its line (packages/shared/fixtures/decisions.json).
+  @Test func writesEveryDecisionAsTheHostsTestsTakeIt() throws {
+    let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../shared/fixtures/decisions.json").standardized
+    let table = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+    let cases = try #require(table["line"] as? [[String: Any]])
+    #expect(cases.count == 10)
+    for one in cases {
+      let name = one["name"] as? String ?? ""
+      let from = try #require(DecidedFrom(rawValue: one["from"] as? String ?? ""), "\(name)")
+      let event = ChatEvent.decide(
+        approval: "41", approved: one["approved"] as? Bool == true, remember: one["remember"] as? Bool == true, code: one["code"] as? String, keyed: one["keyed"] as? Bool == true, from: from)
+      let sent = try #require(object(event.frame())["data"] as? NSDictionary)
+      #expect(sent == one["data"] as? NSDictionary, "\(name)")
+    }
   }
 
   @Test func readsAnAskForAOneTimeCode() throws {

@@ -7,6 +7,7 @@ import { Count, IconButton, type DotState } from "./kit.js";
 import { Menu, menuPlace, type MenuItem } from "./Menu.js";
 import { ease, float } from "./motion.js";
 import { SearchField } from "./PageParts.js";
+import { Tooltip, type TooltipAnchorProps } from "./Tooltip.js";
 import { useDismiss } from "./useDismiss.js";
 
 /**
@@ -103,6 +104,8 @@ const FOCUSABLE = "a[href], button:not([disabled]), input:not([disabled]), selec
 export interface PageStatus {
   tone: StatusTone;
   word?: string;
+  /** The whole of what `word` rounds, as StatusChip's. */
+  exact?: string;
   /** The chip is a button that opens the details card, where the state's actions are (a chat's outside-text warning). */
   opensDetails?: boolean;
   /** The chip is a button that goes to what the state asks for on the page itself. */
@@ -210,7 +213,7 @@ export function PageBar(props: PageBarProps): ReactElement {
         )}
         {/* The state that asks for attention, right after what it is about; one that says more in the details opens them. */}
         {states.map((s) => (
-          <StatusChip key={s.word ?? s.tone} ref={s.opensDetails ? chip : undefined} tone={s.tone} word={s.word} {...(s.onPress ? { onOpen: s.onPress, inPage: true } : s.opensDetails && details ? { onOpen: () => setCardOpen(true) } : {})} />
+          <StatusChip key={s.word ?? s.tone} ref={s.opensDetails ? chip : undefined} tone={s.tone} word={s.word} exact={s.exact} {...(s.onPress ? { onOpen: s.onPress, inPage: true } : s.opensDetails && details ? { onOpen: () => setCardOpen(true) } : {})} />
         ))}
         {props.titleStill && details && <DetailsCard open={cardOpen} onClose={() => setCardOpen(false)} anchor={chip} title={title} details={details} />}
         {props.beside && <span className="page-bar-beside">{props.beside}</span>}
@@ -274,14 +277,21 @@ export function Crumbs({ crumbs, label = "Breadcrumb" }: { crumbs: Crumb[]; labe
  * One state that asks for attention, as a chip: a dot and its word, said to a
  * screen reader as it changes. `quiet` for a row's state at its trail: the
  * same chip, read with its row rather than announced, so a list that polls
- * does not talk over the page.
+ * does not talk over the page. `exact` is the whole of what the word rounds
+ * ("49m left", "Expires at 3:42 PM"): its tooltip, and said after its word.
  */
-export function StatusChip({ tone, word, onOpen, inPage = false, quiet = false, ref }: { tone: StatusTone; word?: string | undefined; onOpen?: () => void; /** `onOpen` goes somewhere on the page, and opens nothing over it. */ inPage?: boolean; quiet?: boolean; ref?: Ref<HTMLButtonElement> }): ReactElement {
+export function StatusChip({ tone, word, exact, onOpen, inPage = false, quiet = false, ref }: { tone: StatusTone; word?: string | undefined; exact?: string | undefined; onOpen?: () => void; /** `onOpen` goes somewhere on the page, and opens nothing over it. */ inPage?: boolean; quiet?: boolean; ref?: Ref<HTMLButtonElement> }): ReactElement {
   const inner = (
     <>
       <span className={`status-dot status-dot--${TONE_DOTS[tone]}`} aria-hidden="true" />
       <span className="status-chip-word">{word ?? TONE_WORDS[tone]}</span>
+      {exact && <span className="sr-only">, {exact}</span>}
     </>
+  );
+  const still = (
+    <span className={`status-chip status-chip--${tone}`} {...(quiet ? {} : { role: "status" })}>
+      {inner}
+    </span>
   );
   return onOpen ? (
     <span role="status" className="status-chip-wrap">
@@ -289,10 +299,10 @@ export function StatusChip({ tone, word, onOpen, inPage = false, quiet = false, 
         {inner}
       </button>
     </span>
+  ) : exact ? (
+    <Tooltip tip={exact}>{still as ReactElement<TooltipAnchorProps>}</Tooltip>
   ) : (
-    <span className={`status-chip status-chip--${tone}`} {...(quiet ? {} : { role: "status" })}>
-      {inner}
-    </span>
+    still
   );
 }
 

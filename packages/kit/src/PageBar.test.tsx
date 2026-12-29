@@ -284,6 +284,16 @@ describe("the status chip", () => {
     expect(screen.getByRole("status").textContent).toBe("Needs you");
   });
 
+  it("keeps the whole of what its word rounds in its tooltip, and says it after the word", () => {
+    render(<PageBar title="Weekend menu" status={{ tone: "needs", word: "49m left", exact: "Expires at 3:42 PM" }} />);
+    const chip = screen.getByRole("status");
+    expect(chip.querySelector(".status-chip-word")?.textContent).toBe("49m left");
+    expect(chip.querySelector(".sr-only")?.textContent).toBe(", Expires at 3:42 PM");
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    fireEvent.pointerEnter(chip);
+    expect(screen.getByRole("tooltip").textContent).toBe("Expires at 3:42 PM");
+  });
+
   it("is in the bar only when given one, and takes a word of the page's own", () => {
     const { rerender } = render(<PageBar title="Weekend menu" />);
     expect(screen.queryByRole("status")).toBeNull();

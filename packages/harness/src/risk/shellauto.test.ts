@@ -210,10 +210,10 @@ describe("which shell lines a chat's Auto runs", () => {
   it("judges an overwrite from the root, where ~ and $HOME are", () => {
     const exists = (p: string): boolean => p === "notes.md";
     expect(shellBeyondAuto("echo hi > notes.md", exists, "sub")).toBe(false);
-    expect(shellBeyondAuto("echo hi > ~/notes.md", exists, "sub")).toBe("overwrites ~/notes.md");
-    expect(shellBeyondAuto("echo hi > $HOME/notes.md", exists, "sub")).toBe("overwrites $HOME/notes.md");
+    expect(shellBeyondAuto("echo hi > ~/notes.md", exists, "sub")).toBe("overwrites “~/notes.md”");
+    expect(shellBeyondAuto("echo hi > $HOME/notes.md", exists, "sub")).toBe("overwrites “$HOME/notes.md”");
     expect(shellBeyondAuto("echo hi > ../notes.md", exists, "sub")).toMatch(/outside the workspace/);
-    expect(shellBeyondAuto("echo hi > notes.md", (p) => p === "sub/notes.md", "sub")).toBe("overwrites notes.md");
+    expect(shellBeyondAuto("echo hi > notes.md", (p) => p === "sub/notes.md", "sub")).toBe("overwrites “notes.md”");
   });
 
   it("says the network is why a line that needs it asks", () => {
@@ -224,19 +224,19 @@ describe("which shell lines a chat's Auto runs", () => {
   it("finds every way a line writes a file that is there", () => {
     const exists = (p: string): boolean => p === "notes.md";
     for (const line of ["echo hi &>notes.md", "sort -o notes.md a.txt", "sort -onotes.md a.txt", "uniq a.txt notes.md", "tree -o notes.md", "cp a.txt notes.md", "mv a.txt notes.md", "ls | tee notes.md", "sort -ro notes.md a.txt", "uniq -f 1 a.txt notes.md"]) {
-      expect(beyond(line, exists), line).toBe("overwrites notes.md");
+      expect(beyond(line, exists), line).toBe("overwrites “notes.md”");
     }
     for (const line of ["echo hi >&2", "echo hi 2>&1", "exec >&-", "cp a.txt new.md", "find . -fprint notes.md"]) {
-      expect(beyond(line, exists) === "overwrites notes.md", line).toBe(false);
+      expect(beyond(line, exists) === "overwrites “notes.md”", line).toBe(false);
     }
     expect(beyond("find . -fprint0 x", exists)).toMatch(/find/);
   });
 
   it("says a redirect onto a file that exists outside scratch overwrites it, and an append adds to it", () => {
     const exists = (p: string): boolean => p === "notes.md";
-    expect(beyond("echo hi > notes.md", exists)).toBe("overwrites notes.md");
-    expect(beyond("echo hi >notes.md", exists)).toBe("overwrites notes.md");
-    for (const line of ["echo hi >> notes.md", "ls | tee -a notes.md", "echo hi 1<>notes.md"]) expect(beyond(line, exists), line).toBe("adds to notes.md");
+    expect(beyond("echo hi > notes.md", exists)).toBe("overwrites “notes.md”");
+    expect(beyond("echo hi >notes.md", exists)).toBe("overwrites “notes.md”");
+    for (const line of ["echo hi >> notes.md", "ls | tee -a notes.md", "echo hi 1<>notes.md"]) expect(beyond(line, exists), line).toBe("adds to “notes.md”");
     expect(beyond("echo hi >> new.md", exists)).toBe(false);
     expect(beyond("echo hi > new.md", exists)).toBe(false);
   });
@@ -317,33 +317,33 @@ describe("what a line would do to what is there", () => {
   const judged = (line: string): string | false => shellBeyondAuto(line, (p) => files.has(p), ".", (p) => folders.has(p));
 
   it.each([
-    ["mv important.txt gone.txt", "moves away important.txt"],
-    ["mv sub gone", "moves away sub"],
+    ["mv important.txt gone.txt", "moves away “important.txt”"],
+    ["mv sub gone", "moves away “sub”"],
     ["mv sub --", /not every mv reads alike/],
     ["cp a.txt -- new.md", /not every cp reads alike/],
-    ["uniq a.txt -c important.txt", "overwrites important.txt"],
+    ["uniq a.txt -c important.txt", "overwrites “important.txt”"],
     ["echo hi >&important.txt", /descriptor/],
-    ["cp a.txt important.txt", "overwrites important.txt"],
-    ["cp x/a.txt sub", "overwrites sub/a.txt"],
-    ["cp x/a.txt sub/", "overwrites sub/a.txt"],
-    ["cp -t sub x/a.txt", "overwrites sub/a.txt"],
-    ["cp x/important.txt .", "overwrites ./important.txt"],
-    ["cp x/*.txt sub", /only the shell knows/],
+    ["cp a.txt important.txt", "overwrites “important.txt”"],
+    ["cp x/a.txt sub", "overwrites “sub/a.txt”"],
+    ["cp x/a.txt sub/", "overwrites “sub/a.txt”"],
+    ["cp -t sub x/a.txt", "overwrites “sub/a.txt”"],
+    ["cp x/important.txt .", "overwrites “./important.txt”"],
+    ["cp x/*.txt sub", "may write over files in “sub”"],
     ["mkdir out && cp -P links/to x/to out", /share a name/],
     ["mkdir out && cp -P links/to x/TO out", /share a name/],
     ["mkdir out && cp links/* x/* out", /share a name/],
     ["mkdir out && cp s*/to out", /share a name/],
-    ["cp -r x/sub docs", "writes x/sub into a folder that is there"],
-    ["cp -R x/. sub", "writes x/. into a folder that is there"],
-    ["cp -R x/ sub", "writes x/ into a folder that is there"],
+    ["cp -r x/sub docs", "may write over files in “docs/sub”"],
+    ["cp -R x/. sub", "may write over files in “sub”"],
+    ["cp -R x/ sub", "may write over files in “sub”"],
     ["mv x/* new", /only the shell knows/],
     ["cp a.txt $TZ", /only the shell knows/],
     ["echo hi > *.txt", /only the shell knows/],
     ["sort --out=important.txt a", /sort --out,/],
     ["cp -s important.txt l", /cp -s/],
-    ["cp -R links new && echo x > new/l", /may place a link/],
-    ["go test -coverprofile=important.txt ./...", "overwrites important.txt"],
-    ["tsc --outFile important.txt a.ts", "overwrites important.txt"],
+    ["cp -R links new && echo x > new/l", "may write through a link it places"],
+    ["go test -coverprofile=important.txt ./...", "overwrites “important.txt”"],
+    ["tsc --outFile important.txt a.ts", "overwrites “important.txt”"],
   ])("%s", (line, why) => {
     const said = judged(line);
     if (typeof why === "string") expect(said).toBe(why);
@@ -352,8 +352,8 @@ describe("what a line would do to what is there", () => {
 
   it("reads a quoted ~ or $HOME as the name it is", () => {
     const literal = (line: string): string | false => shellBeyondAuto(line, (p) => p === "~/x" || p === "$HOME/x");
-    expect(literal("echo hi > '~/x'")).toBe("overwrites ~/x");
-    expect(literal("echo hi > '$HOME/x'")).toBe("overwrites $HOME/x");
+    expect(literal("echo hi > '~/x'")).toBe("overwrites “~/x”");
+    expect(literal("echo hi > '$HOME/x'")).toBe("overwrites “$HOME/x”");
     expect(literal("echo hi > ~/x")).toBe(false);
   });
 });

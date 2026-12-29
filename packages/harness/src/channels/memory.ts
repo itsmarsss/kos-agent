@@ -103,6 +103,6 @@ export class InMemoryAdapter implements ChannelAdapter {
   /** Test helper: simulate an approval decision from the surface. */
   async decide(decision: ApprovalDecision): Promise<void> {
     const how = await this.approvalHandler?.(decision);
-    await how?.done;
+    if (how && "outcome" in how) await how.done;
   }
 }

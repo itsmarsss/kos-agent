@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { askLabel, askView, type AskBar, type AskSecret, type AskTargets, type TaintSource } from "@kos/shared";
+import { askLabel, type AskBar, type AskSecret, type AskTargets, type TaintSource } from "@kos/shared";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -8,6 +8,7 @@ import { api, type BuildRecord, type HomeData, type PendingAction } from "./api.
 import { Panel } from "./HomePanels.js";
 import { InboxPage } from "./InboxPage.js";
 import { PendingAsk } from "./PendingAsk.js";
+import { asSent } from "./sentask.fixture.js";
 
 /**
  * What a yes does is read before it is given: for every kind of ask, on
@@ -32,9 +33,6 @@ interface Kind {
   /** What the asking turn had read, for the asks it alone held. */
   taint?: TaintSource[];
 }
-
-/** No turn waits on any of them, and each was asked for a reason: said on every surface with the act. */
-const DETACHED = "stopped" as const;
 
 const mill: AskSecret = { handle: "mill-login", label: "Mill portal", kind: "login", fields: ["password"], origin: "https://portal.example.com", frameOrigins: [], surface: "kos-browser", warnings: [], remember: [] };
 const money: AskBar = { reason: "acts on a checkout or payment page", category: "money" };
@@ -88,26 +86,21 @@ const KINDS: Record<string, Kind> = {
 
 /** The ask as the host sends it: laid out, and named for a list. */
 function sent({ tool, args, targets, secret, barred, taint }: Kind): PendingAction {
-  const { title, notice, warns, after, detached, detail } = askView({ tool, args, reason: "a risky step", detached: DETACHED, ...(taint ? { taint, heldByTaint: true } : {}), ...(targets ? { targets } : {}), ...(secret ? { secret } : {}) });
-  return {
+  return asSent({
     id: 7,
     tool,
     args: JSON.stringify(args),
     reason: "a risky step",
     conversationId: "primary:owner",
     requestedAt: Date.now(),
-    title,
     label: askLabel({ tool, args: JSON.stringify(args), rule: null, secret: secret ?? null, barred: barred ?? null }),
     barred: barred ?? { reason: "a risky step", category: "other" },
-    ...(notice ? { notice } : {}),
-    ...(warns ? { warns } : {}),
-    ...(after ? { after } : {}),
-    ...(detached ? { detached } : {}),
-    ...(detail ? { detail } : {}),
-    ...(taint ? { heldByTaint: true } : {}),
+    stopped: true,
+    ...(taint ? { taint, heldByTaint: true } : {}),
     ...(targets ? { targets } : {}),
     ...(secret ? { secret } : {}),
-  };
+    ...(tool === "secrets.request" ? { answer: { kind: "add-secret", yes: "Add it", no: "Not now", remember: false } } : tool === "browser.handoff" ? { answer: { kind: "done", yes: "Done", no: "Can't", remember: false } } : {}),
+  });
 }
 
 /** The words on the screen in it: none that are folded away, hidden, or said to a screen reader alone. */
@@ -143,6 +136,7 @@ const SURFACES: Record<string, (ask: PendingAction) => Promise<Element>> = {
   },
 };
 
+// No turn waits on any of them, and each was asked for a reason: said on every surface with the act.
 describe.each(Object.entries(SURFACES))("what a yes does, read in %s", (_, open) => {
   it.each(Object.entries(KINDS))("%s", async (_name, kind) => {
     const ask = sent(kind);
