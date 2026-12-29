@@ -480,7 +480,7 @@ describe("a queued message in the box", () => {
   const WORDS = "Order flour";
   const quote = { text: "the third step", from: "Plan" };
   const other: Conversation = { ...chat, id: "c2", title: "Kitchen" };
-  const row = { id: 7, text: WORDS, attachments: [], own: true as const, mid: messageKey(DASHBOARD_SENDER, "mid-000007") };
+  const row = { id: 7, text: WORDS, attachments: [], own: true as const, mid: messageKey(DASHBOARD_SENDER, "mid-000007"), quote };
   /** What KOS holds: the row while it waits, and what was sent. */
   let host: { waits: boolean; sent: { text: string; mid: string; quote?: unknown }[]; gone: boolean };
   let notice: ReturnType<typeof vi.fn<(text: string) => void>>;
@@ -596,9 +596,9 @@ describe("a queued message in the box", () => {
     });
     await edit();
     expect(places()).toEqual({ ...NONE, box: 1 });
-    // How it was said only KOS knew.
+    // Typed, it is typed still, and about what it was.
     await enter();
-    await waitFor(() => expect(api.message).toHaveBeenCalledWith(WORDS, "c1", [], expect.objectContaining({ duringSession: true }), expect.anything()));
+    await waitFor(() => expect(api.message).toHaveBeenCalledWith(WORDS, "c1", [], undefined, expect.objectContaining({ quote })));
     cleanup();
     host.waits = true;
     vi.spyOn(api, "takePending").mockRejectedValue(new Unreached());
@@ -607,6 +607,27 @@ describe("a queued message in the box", () => {
     await waitFor(() => expect(document.querySelector(".box-line")).toBeTruthy());
     expect(screen.queryByText("Editing")).toBeNull();
     expect(screen.getAllByText("Queued")).toHaveLength(1);
+  });
+
+  it.each([["dropped", 1], ["answered", 0], [undefined, 0]] as const)("said on another surface, is kept from the press on: %s, it is here %i times after a reload", async (standing, times) => {
+    const mid = "chrome:dev:mid-000009";
+    vi.spyOn(api, "conversation").mockImplementation(async (id) => ({ id, messages: [], events: [], pending: id === "c1" && host.waits ? [{ ...row, mid, heard: { duringSession: true } }] : [] }));
+    const list: Record<string, HadMessage> = standing ? { [mid]: { standing } } : {};
+    vi.spyOn(api, "standings").mockImplementation(async (mids) => ({ standings: mids[0] === mid ? list : {} }));
+    vi.spyOn(api, "takePending").mockImplementation(() => ((host.waits = false), new Promise(() => undefined)));
+    render(open("c1"));
+    await press(WORDS, "Edit");
+    await reload();
+    await waitFor(() => expect(places()).toEqual({ ...NONE, thread: times }));
+    if (times) expect(chatUnsent.get("c1")!.values().next().value!.given).toMatchObject({ quote, heard: { duringSession: true } });
+  });
+
+  it("asks once of a chat that is not listed, however often the list changes", async () => {
+    const { rerender } = await edit();
+    const read = vi.spyOn(api, "conversation").mockClear();
+    for (let i = 0; i < 3; i++) await act(async () => rerender(open("c2", [{ ...other, updatedAt: i }])));
+    expect(read.mock.calls.filter(([id, last]) => id === "c1" && last === 1)).toHaveLength(1);
+    expect(chatEdits.size).toBe(1);
   });
 
   it("goes to the box in sight where its chat is gone, and that is said", async () => {

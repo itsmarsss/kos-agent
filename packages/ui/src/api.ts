@@ -1327,6 +1327,9 @@ export interface PendingMessage {
   kos?: true;
   /** The id it was sent with, under who sent it. */
   mid?: string;
+  /** Of an `own` one: a microphone heard it, and what it was said about. */
+  heard?: { duringSession?: boolean };
+  quote?: { text: string; from: string };
 }
 
 /** How KOS behaves when nobody is telling it what to do. */

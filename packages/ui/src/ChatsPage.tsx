@@ -353,8 +353,11 @@ const bubbleOf = (mid: string, text: string, files: Attachment[], quote?: Quoted
   ...(files.length ? { attachments: files.map((f) => ({ name: f.name, ...(f.mediaType.startsWith("image/") ? { src: `data:${f.mediaType};base64,${f.data}` } : {}) })) } : {}),
 });
 
-/** How a message was said that only KOS could tell: taken for heard, over its work. */
-const maybeHeard = (): HeardMark => ({ duringSession: true, at: [Date.now()] });
+/** The mark of one that waits, as KOS says it was heard. */
+const markOf = (heard: PendingMessage["heard"]): HeardMark | undefined => heard && { duringSession: heard.duringSession === true, at: [Date.now()] };
+
+/** Whether one asked back is out of its queue, by how it stands. KOS lists every message of this page's; one of another surface's that it does not list may have run. */
+const outOfQueue = (id: string, had: HadMessage | undefined): boolean => (had ? had.standing === "dropped" : !id.includes(":"));
 
 /** One out of its queue, kept as it stands in the box; as it was, where nothing is left of it there or what is may not be written. */
 function keepTaken(chat: string, was: Taken, now?: Draft): void {
@@ -571,8 +574,6 @@ export function ChatsPage({
     return was;
   };
   const progress = useProgress();
-  const progressRef = useRef(progress);
-  progressRef.current = progress;
   /** Threads with an approval waiting, from the same list the inbox shows. */
   const waitingOn = useMemo(
     () => new Set(approvals.map((a) => a.conversationId).filter((id): id is string => typeof id === "string")),
@@ -1739,7 +1740,7 @@ export function ChatsPage({
         else
           void standingOf(id).then((had) => {
             // Out of its queue for a page that never heard so: another message from here on, as KOS runs this one no more.
-            const back = !had || had.standing === "dropped";
+            const back = outOfQueue(id, had);
             const next = newMessageId();
             if (back) chatKept.message(next, message);
             chatKept.message(id, undefined);
@@ -1791,52 +1792,57 @@ export function ChatsPage({
     const chat = activeId;
     const row = pending.find((p) => p.id === id);
     if (!chat || !row) return;
-    const mine = ownMessageId(DASHBOARD_SENDER, row.mid);
+    const kept = ownMessageId(DASHBOARD_SENDER, row.mid) ?? row.mid;
     const start = (text: string, files: Attachment[], heard?: HeardMark, quote?: Quoted): void => {
       const queued: Taken = { id: newMessageId(), text, files, offered: true, ...(quote ? { quote } : {}), ...(heard ? { heard } : {}) };
       keepTaken(chat, queued);
       startEdit(chat, { queued }, { ...EMPTY_DRAFT, text, ...(heard ? { mark: heard } : {}) }, files);
     };
     // Kept from the press on: the page may go before KOS's answer comes.
-    if (mine) chatKept.message(mine, { chat, words: row.text, at: Date.now(), mark: maybeHeard(), ...(row.attachments.length ? { files: true } : {}), asked: true });
+    const mark = markOf(row.heard);
+    if (kept) chatKept.message(kept, { chat, words: row.text, at: Date.now(), ...(row.quote ? { quote: row.quote } : {}), ...(mark ? { mark } : {}), ...(row.attachments.length ? { files: true } : {}), asked: true });
     try {
       const { text, attachments: files, heard, quote, pending: waiting } = await api.takePending(id, chat);
       showPending(chat, waiting);
-      start(text, files, heard && { duringSession: heard.duringSession === true, at: [Date.now()] }, quote);
+      start(text, files, markOf(heard), quote);
     } catch (err) {
-      if (err instanceof Unreached && (await lostTo(chat, row, mine))) {
-        start(row.text, [], maybeHeard());
+      if (err instanceof Unreached && kept && (await lostTo(chat, row.id, kept))) {
+        start(row.text, [], mark, row.quote);
         if (row.attachments.length) setBoxLine(MESSAGE_WORDS.files, chat);
       } else {
         setBoxLine(err instanceof Error ? err.message : String(err), chat);
         void reloadPending(chat);
       }
     } finally {
-      if (mine) chatKept.message(mine, undefined);
+      if (kept) chatKept.message(kept, undefined);
     }
   };
   /** Whether one asked back is out of its queue, the answer that said so lost: not waiting there still, nor begun on. */
-  const lostTo = async (chat: string, { id, mid }: PendingMessage, mine: string | undefined): Promise<boolean> => {
+  const lostTo = async (chat: string, id: number, mid: string): Promise<boolean> => {
     const got = await readAnswered(chat).catch(() => undefined);
     if (!got) return false;
     showPending(chat, got.pending);
-    if (got.pending.some((p) => p.id === id)) return false;
-    const had = mine && (await standingOf(mine));
-    if (mine) return !had || had.standing === "dropped";
-    return mid !== undefined && progressRef.current[chat]?.mid !== mid && !got.events.some((e) => e.kind === "message" && e.mid === mid);
+    return !got.pending.some((p) => p.id === id) && outOfQueue(mid, await standingOf(mid));
   };
   // What the box holds of one out of its queue is kept as it is changed.
   useEffect(() => {
     if (activeId && waited) keepTaken(activeId, waited, box.now(activeId));
   }, [activeId, waited, draft]);
   // An edit goes with its chat, deleted from somewhere: its words are in the box in sight.
+  const unlisted = useRef(new Set<string>());
   useEffect(() => {
     if (!activeId) return;
     for (const chat of chatEdits.keys()) {
-      if (chat === activeId || conversations.some((c) => c.id === chat)) continue;
-      // Not listed, it may be archived.
+      if (chat === activeId || conversations.some((c) => c.id === chat)) {
+        unlisted.current.delete(chat);
+        continue;
+      }
+      // Not listed, it may be archived: asked once, until it is listed again.
+      if (unlisted.current.has(chat)) continue;
+      unlisted.current.add(chat);
       api.conversation(chat, 1).catch((err: unknown) => {
         const to = activeIdRef.current;
+        unlisted.current.delete(chat);
         if (!(err instanceof HttpError && err.status === 404) || !to || !chatEdits.has(chat)) return;
         const files = chatFiles.get(chat) ?? [];
         const was = takeEdit(chat);
