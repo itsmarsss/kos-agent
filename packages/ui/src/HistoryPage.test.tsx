@@ -376,6 +376,19 @@ describe("History", () => {
     expect(acts).toEqual(["Open its chat"]);
   });
 
+  it("says Nothing new of a check that found none, and blames no model for a check that failed", async () => {
+    const none = run({ id: 10, kind: "cron", ref: "9", status: "skipped", error: "nothing new" });
+    const failed = run({ id: 11, kind: "cron", ref: "9", status: "error", error: "Its check failed, saying: the page answered 503" });
+    setup({}, async () => ({ ...page, runs: [none, failed] }));
+    await screen.findByRole("list", { name: "Today" });
+    fireEvent.click(screen.getByRole("button", { name: "Invoice check, Nothing new" }));
+    const pane = (): string => document.querySelector(".list-pane")!.textContent!;
+    expect(pane().match(/nothing new/gi)).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Invoice check, Failed" }));
+    expect(pane()).toContain("the page answered 503");
+    expect(pane()).not.toContain("The model was busy");
+  });
+
   it("puts the open run in the address, and takes it off when the pane shuts, its time on one line", async () => {
     setup();
     await screen.findByRole("list", { name: "Today" });

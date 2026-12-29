@@ -1,11 +1,12 @@
 import { useEffect, useState, type KeyboardEvent, type ReactElement } from "react";
 
-import { checkName, errorWords, formatDuration, momentWords, stateOfRun, SYSTEM_SCHEDULE_ABOUT } from "@kos/shared";
+import { checkName, errorWords, formatDuration, momentWords, NOTHING_NEW, stateOfRun, SYSTEM_SCHEDULE_ABOUT } from "@kos/shared";
 import { Field, SheetFoot, StatusPill, When } from "@kos/kit";
 
 import { api, fieldErrorOf, type CronJob, type JobSpend, type RunRecord, type SkillInfo } from "./api.js";
 import { scriptIn, withScript } from "./cronscript.js";
 import { ConfirmButton } from "./kit.js";
+import { checkedWords } from "./runview.js";
 import { CronPostTemplate } from "./CronPostTemplate.js";
 import { cronProblem, describeCron } from "./schedule.js";
 import { SchedulePicker } from "./SchedulePicker.js";
@@ -132,6 +133,8 @@ export function notRunWords(job: Pick<CronJob, "enabled" | "nextRunAt">): string
 
 /** A run's line on its sheet: why it did not run, or what went wrong, in words. */
 export function runWhy(run: RunRecord): string | null {
+  // The pill says all there is to say of a check that found nothing.
+  if (run.error === NOTHING_NEW) return null;
   // A skip with a reason is a missed run left for the next; one without is its condition saying not now.
   if (run.status === "skipped") return run.error ? errorWords(run.error) : "Its condition said not now.";
   return run.error ? errorWords(run.error) : null;
@@ -151,7 +154,7 @@ function JobRuns({ job }: { job: CronJob }): ReactElement {
             const why = runWhy(r);
             return (
               <li key={r.id} className="cron-run">
-                <StatusPill state={stateOfRun(r.status)} />
+                <StatusPill state={stateOfRun(r.status, r.error)} />
                 <span className="cron-run-when">
                   <When at={r.startedAt} />
                   {r.durationMs ? ` · took ${formatDuration(r.durationMs)}` : ""}
@@ -210,6 +213,8 @@ export function CronEditor({
     job?.type === "actions" ? "actions" : "self_prompt",
   );
   const [task, setTask] = useState<"reasoning" | "cheap">(job?.task === "cheap" ? "cheap" : "reasoning");
+  const [check, setCheck] = useState(job?.check ?? "");
+  const checked = job ? checkedWords(job) : null;
   const [projectSlug, setProjectSlug] = useState(job?.projectSlug ?? defaultProject ?? "");
   // KOS's own jobs are nobody's project; the field would only mislead.
   const system = (job?.name ?? "").startsWith("kos.");
@@ -277,9 +282,21 @@ export function CronEditor({
     const call = job
       ? api.updateCron({ id: job.id, ...body })
       : api.createCron(body);
+    const checks = type === "self_prompt" ? check : "";
     void call
-      .then(() => {
-        onNotice?.(`${job ? "Saved" : "Made"} ${jobTitle(name.trim())}`);
+      .then(async (saved) => {
+        if (checks === (job?.check ?? "")) return "";
+        try {
+          await api.setCronCheck(saved.id, checks || null);
+          return "";
+        } catch (err) {
+          // One just made is there now: Save again would make a second.
+          if (job) throw err;
+          return `, without its check: ${err instanceof Error ? err.message : String(err)}`;
+        }
+      })
+      .then((but) => {
+        onNotice?.(`${job ? "Saved" : "Made"} ${jobTitle(name.trim())}${but}`);
         onDone();
       })
       .catch((err: unknown) => {
@@ -494,6 +511,21 @@ export function CronEditor({
                 { value: "cheap", label: "The cheap model" },
               ]}
               onChange={(v) => setTask(v === "cheap" ? "cheap" : "reasoning")}
+            />
+          </Field>
+        )}
+        {type === "self_prompt" && (scripts.length > 0 || check) && (
+          <Field label="Check first" hint={check ? (checked && check === job?.check ? checked : "KOS starts only when it has news.") : undefined}>
+            <Select
+              className="settings-select"
+              label="Script that checks first"
+              value={check}
+              options={[
+                { value: "", label: "None" },
+                ...scripts.map((s) => ({ value: s.name, label: s.name, hint: s.description })),
+                ...(check && !scripts.some((s) => s.name === check) ? [{ value: check, label: check, hint: "off or not promoted" }] : []),
+              ]}
+              onChange={setCheck}
             />
           </Field>
         )}

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { api, type CronJob, type RunRecord } from "./api.js";
@@ -37,6 +37,14 @@ describe("a schedule's last runs", () => {
     expect(list.textContent).toContain("Missed by 4h; next run at Wed, Nov 26, 9:00 AM");
   });
 
+  it("says Nothing new of a check that found none, on its pill alone", () => {
+    expect(runWhy(run({ status: "skipped", error: "nothing new" }))).toBeNull();
+    sheet({ id: 4, name: "Stock", schedule: "0 9 * * *", type: "self_prompt", enabled: true, lastRuns: [run({ id: 3, status: "skipped", error: "nothing new" })] });
+    const list = screen.getByRole("region", { name: "Last runs" });
+    expect(list.textContent).toContain("Nothing new");
+    expect(list.querySelector(".cron-run-why")).toBeNull();
+  });
+
   it("lists each run's outcome on the sheet, failures in words", () => {
     sheet({ id: 3, name: "Recap", schedule: "0 17 * * 5", type: "self_prompt", enabled: true, lastRuns: [run({ id: 2, status: "error", error: "Its one step failed. sql: no such table: notes" }), run({ id: 1, status: "partial", error: "1 of 3 steps failed." })] });
     const list = screen.getByRole("region", { name: "Last runs" });
@@ -57,6 +65,57 @@ describe("a blob's schedule", () => {
     const field = screen.getByDisplayValue("Recap") as HTMLInputElement;
     expect(field.readOnly).toBe(true);
     expect(screen.queryByDisplayValue("blob.recap")).toBeNull();
+  });
+});
+
+describe("a schedule's check", () => {
+  const job: CronJob = { id: 4, name: "Stock", schedule: "0 9 * * *", type: "self_prompt", enabled: true, prompt: "Say what changed." };
+  const skill = (name: string, over = {}): unknown => ({ name, description: `Reads ${name}`, kind: "script", promoted: true, enabled: true, ...over });
+  const open = async (given: CronJob | undefined, onNotice = vi.fn(), onDone = vi.fn()): Promise<{ onNotice: typeof onNotice; onDone: typeof onDone }> => {
+    vi.spyOn(api, "skills").mockResolvedValue({ skills: [skill("shelf"), skill("draft", { promoted: false })] } as unknown as Awaited<ReturnType<typeof api.skills>>);
+    render(<CronEditor {...(given ? { job: given } : {})} onDone={onDone} onCancel={() => {}} onNotice={onNotice} />);
+    await act(async () => undefined);
+    return { onNotice, onDone };
+  };
+  const pick = async (from: RegExp, option: RegExp): Promise<void> => {
+    fireEvent.click(screen.getByRole("button", { name: from }));
+    fireEvent.click(await screen.findByRole("option", { name: option }));
+  };
+
+  it("is picked among the promoted scripts and saved with the rest, or taken off", async () => {
+    const update = vi.spyOn(api, "updateCron").mockResolvedValue(job);
+    const set = vi.spyOn(api, "setCronCheck").mockResolvedValue({ id: 4, check: "shelf" });
+    const { onDone } = await open(job);
+    fireEvent.click(screen.getByRole("button", { name: /Script that checks first/ }));
+    expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["None", "shelfReads shelf"]);
+    fireEvent.click(screen.getByRole("option", { name: /shelf/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await vi.waitFor(() => expect(onDone).toHaveBeenCalled());
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(set).toHaveBeenCalledWith(4, "shelf");
+    cleanup();
+    await open({ ...job, check: "gone" });
+    await pick(/Script that checks first/, /^None/);
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await vi.waitFor(() => expect(set).toHaveBeenLastCalledWith(4, null));
+  });
+
+  it("is not sent again when it did not change, and a schedule just made without it is not made twice", async () => {
+    vi.spyOn(api, "updateCron").mockResolvedValue(job);
+    const create = vi.spyOn(api, "createCron").mockResolvedValue(job);
+    const set = vi.spyOn(api, "setCronCheck").mockRejectedValue(new Error("shelf is not promoted"));
+    const kept = await open({ ...job, check: "shelf" });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await vi.waitFor(() => expect(kept.onDone).toHaveBeenCalled());
+    expect(set).not.toHaveBeenCalled();
+    cleanup();
+    const made = await open(undefined);
+    fireEvent.change(screen.getByPlaceholderText("Morning summary"), { target: { value: "Stock" } });
+    await pick(/Script that checks first/, /shelf/);
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    await vi.waitFor(() => expect(made.onDone).toHaveBeenCalled());
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(made.onNotice).toHaveBeenCalledWith("Made Stock, without its check: shelf is not promoted");
   });
 });
 

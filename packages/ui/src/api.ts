@@ -752,6 +752,10 @@ export interface CronJob {
   lastRunAt?: number;
   /** When it fires next, while it is on and the scheduler holds it. */
   nextRunAt?: number;
+  /** The script skill that checks first, when it has one: its runs start the model only when that finds something. */
+  check?: string | null;
+  /** How that has gone: when it last ran and last found something, and how many in a row did. */
+  checked?: { lookedAt: number | null; foundAt: number | null; inARow: number };
   /** Which model class answers a self_prompt. */
   task?: "reasoning" | "cheap";
   /** What its runs have cost, once it has run at all. */
@@ -2272,6 +2276,8 @@ export const api = {
       id,
       enabled,
     }),
+  setCronCheck: (id: number, skill: string | null) =>
+    post<{ id: number; check: string | null }>("/api/crons/check", { id, skill }),
   runCron: (id: number) =>
     post<{ ok: boolean; error?: string }>("/api/crons/run", { id }),
   health: () => get<HealthReport>("/api/health/report"),

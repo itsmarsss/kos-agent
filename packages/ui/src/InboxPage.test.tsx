@@ -103,6 +103,10 @@ describe("when an ask lapses", () => {
     openRow("ask:52");
     expect(pane()!.querySelector(".status-chip")).toBeNull();
     expect(pane()!.textContent).toMatch(/In 5h 1m, then it expires and does not run/);
+    cleanup();
+    render(page(props({ data: inbox({ approvals: [ask({ id: 53, expiresAt: at + 322.98 * 3_600_000 })] }) })));
+    openRow("ask:53");
+    expect(pane()!.textContent).toMatch(/In 13d, then it expires and does not run/);
   });
 });
 

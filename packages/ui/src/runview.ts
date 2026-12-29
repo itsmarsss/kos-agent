@@ -62,7 +62,7 @@ export function viewOfRun(run: TimelineRun, ctx: RunContext): RunView {
     run,
     kind: place.kind,
     name: place.name,
-    state: stateOfRun(run.status),
+    state: stateOfRun(run.status, run.error),
     project: place.projectSlug ? ctx.projects.get(place.projectSlug) : undefined,
     job: place.job,
     chat: chat?.id,
@@ -205,6 +205,19 @@ export function failStreak(run: Pick<RunRecord, "id" | "status">, job: CronJob |
 export function momentInLine(at: number, now: number = Date.now()): string {
   const words = momentWords(at, now);
   return /^(Today|Yesterday|Tomorrow)\b/.test(words) ? words[0]!.toLowerCase() + words.slice(1) : words;
+}
+
+/** Checks in a row with news before it is said: a script that always has some saves nothing. */
+const ALWAYS_NEWS = 8;
+
+/** How a schedule's check has gone: "Checked 11:59 AM, last news Dec 9". Null for a schedule with none. */
+export function checkedWords({ check, checked }: Pick<CronJob, "check" | "checked">, now: number = Date.now()): string | null {
+  if (!check || !checked?.lookedAt) return null;
+  const { lookedAt, foundAt, inARow } = checked;
+  if (inARow >= ALWAYS_NEWS) return `News ${inARow} times in a row`;
+  if (foundAt === lookedAt) return `News ${momentInLine(lookedAt, now)}`;
+  const day = foundAt && dayLabel(foundAt, now);
+  return `Checked ${momentInLine(lookedAt, now)}, ${!foundAt ? "no news yet" : `last news ${day === "Today" ? momentInLine(foundAt, now) : day === "Yesterday" ? "yesterday" : day}`}`;
 }
 
 /** What went wrong, as words a list carries: the error read the way the owner reads one, and cut. */
