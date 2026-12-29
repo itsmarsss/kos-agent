@@ -518,8 +518,11 @@ export function askNotice(input: Pick<AskInput, "tool" | "args" | "reason" | "ru
   }
   const risk = askRisk(input.reason);
   if (!risk) return caution ? { words: caution.trim(), warns: true } : undefined;
-  return { words: `${/[.!?]$/.test(risk) ? risk : `${risk}.`}${caution}`, warns: caution !== "" || input.fullAccess === true };
+  return { words: `${ended(risk)}${caution}`, warns: caution !== "" || input.fullAccess === true };
 }
+
+/** A reason as the card ends it: a sentence with its full stop, a few short lines as they are. */
+const ended = (words: string): string => (/[.!?]$/.test(words) || words.includes("\n") ? words : `${words}.`);
 
 /** The longest single action a card is titled by; a longer one (a paragraph typed) is listed whole under its title. */
 const TITLE_STEP_MAX = 90;
@@ -697,8 +700,8 @@ function laidOut(given: AskInput): AskView {
   const after = taintLine(input.taint);
   const notice = askNotice(given);
   // The rule's own words go under Details wherever the notice said something else.
-  const said = reason?.trim() ? upperFirst(reason.trim()).replace(/[.]?$/, ".") : undefined;
-  const detail = said && notice && notice.words !== said && notice.words !== `${risk ?? ""}.` ? said : undefined;
+  const said = reason?.trim() ? ended(upperFirst(reason.trim())) : undefined;
+  const detail = said && notice && notice.words !== said && notice.words !== ended(risk ?? "") ? said : undefined;
   const secret = input.secret ?? undefined;
   // A secret whose policy is "site" offers its own remembered yes: a grant on this origin, or in this Mac app, kept in the vault.
   const host = secret?.origin ? hostOf(secret.origin) : undefined;

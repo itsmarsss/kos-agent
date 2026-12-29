@@ -246,7 +246,7 @@ export { actionOf, browserLine, computerLine, runRefusal, withLines } from "./ac
 export { APPROVED_PREFIX, DENIED_PREFIX, LAPSED_PREFIX, NOT_RUN_PREFIX, OLD_DENIED_PREFIX, isUndone, outcomeOf, type CallFate, type CallOutcome } from "./calloutcome.js";
 export { GAP_MS, clockWords, dayNumber, dayWords, markWords, momentWords, readerTime, timeMarks, type TimeMark } from "./chattime.js";
 export { TIME_TOKEN, formatTime, instantOf, relativeWords, styleOf, timeCard, timesInWords, timeWords, withUnixTimes, type TimeStyle } from "./time.js";
-export { isState, STATE_WORDS, stateOfRun, type State, type StateTone } from "./states.js";
+export { isState, NOTHING_NEW, STATE_WORDS, stateOfRun, type State, type StateTone } from "./states.js";
 export { KIND_WORDS, kindWord, providerWord, scheduleName, slugWords, SYSTEM_SCHEDULE_ABOUT, SYSTEM_SCHEDULES } from "./words.js";
 export { pathsIn, type PathPart } from "./workspacepath.js";
 export { CHANNEL_TOKEN, channelNamesIn, surfaceName } from "./channel.js";
@@ -405,7 +405,7 @@ export {
 export { assertName, checkName, NAME_MAX, NameError, nameRefusal, sameName, type FieldRefusal, type NameCheck, type NameProblem, type NameRules } from "./names.js";
 export { stepLine, TOOL_WORDS, toolWords } from "./toolwords.js";
 export { messageKeysIn, quietReason, quietWords } from "./quiet.js";
-export { errorWords, isTransient } from "./errorwords.js";
+export { CHECK_FAILED, errorWords, isTransient } from "./errorwords.js";
 export { ADMIN_CONSENT_REDIRECT, ADMIN_CONSENT_SCOPES, adminConsentUrl, deviceLoginUrl, googleSignInUrl, outlookEventUrl, signInUrlOf, terminalLine } from "./accountlinks.js";
 
 export type { OwnerLine, UndoChoice, UndoItem, UndoKind, UndoOutcome, UndoSheet, UndoState, UndoTurn } from "./undo.js";

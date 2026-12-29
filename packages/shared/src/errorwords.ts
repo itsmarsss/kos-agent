@@ -76,6 +76,9 @@ export function errorWords(raw: string | null | undefined, opts: { root?: string
  */
 const TRANSIENT = /connection error|econn(reset|refused)|etimedout|timed? ?out|fetch failed|socket hang up|network|rate limit|overloaded|is not connected|\b(429|502|503|504|529)\b/i;
 
+/** How a run whose schedule's check failed opens, before why. */
+export const CHECK_FAILED = "Its check failed";
+
 export function isTransient(error: string | null): boolean {
   return error !== null && TRANSIENT.test(error);
 }

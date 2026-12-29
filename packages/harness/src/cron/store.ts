@@ -243,7 +243,7 @@ export class CronStore {
     this.db.prepare(`UPDATE crons SET looks = ? WHERE id = ?`).run(JSON.stringify(looks), id);
   }
 
-  /** Set the script that looks first for a job, with what is known so far, or take it off; the caller has checked it is the owner's to run. */
+  /** Set the script that checks before a job's runs, with what is known so far, or take it off; the caller has checked it is the owner's to run. */
   setCheck(id: number, skill: string | null, state: CheckState = UNCHECKED): CronJob | undefined {
     this.db
       .prepare(`UPDATE crons SET check_skill = ?, check_state = ?, updated_at = ? WHERE id = ?`)

@@ -62,8 +62,8 @@ export function placesSecret(req: ApprovalRequest): boolean {
 /** The model's words, all of it, made literal: a masked link or a mention in them reads as written and does nothing. */
 const words = (text: string, max = WHY_MAX): string => cut(literal(text.trim().replace(/\s*\n+\s*/g, " ").slice(0, 2 * max)), max);
 
-/** One of KOS's own lines about an ask, made literal and kept to a line's length. */
-const line = (text: string): string => cut(literal(text), LINE_MAX);
+/** One of KOS's own lines about an ask, made literal and kept to a line's length, on one line. */
+const line = (text: string): string => cut(literal(text.replace(/\n/g, " · ")), LINE_MAX);
 
 /** A step as a line of the numbered list: its words literal, each key as inline code. */
 function stepLine(line: StepLine): string {

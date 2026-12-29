@@ -2797,7 +2797,7 @@ export class Kernel {
   }
 
   /**
-   * Set or clear the script that looks first for a job, as the owner, from
+   * Set or clear the script that checks first for a job, as the owner, from
    * the dashboard: one they have promoted already. Its next run takes the
    * first reading; what waits to be told stays.
    */
@@ -2806,7 +2806,7 @@ export class Kernel {
     if (!job) throw new Error(`no such job: ${id}`);
     let state: CheckState | undefined;
     if (name !== null) {
-      if (job.type !== "self_prompt" || job.name.startsWith("kos.")) throw new Error("only a schedule that asks KOS has a script look first");
+      if (job.type !== "self_prompt" || job.name.startsWith("kos.")) throw new Error("only a schedule that asks KOS has a script check first");
       const skill = this.skills.script(name);
       this.skills.assertOn(skill);
       if (!this.skills.isPromoted(skill)) throw new Error(`${name} is not promoted: ask KOS to set it, which shows you the script`);

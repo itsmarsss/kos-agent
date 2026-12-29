@@ -8,9 +8,12 @@ import SwiftUI
 /// quiet `AskAlwaysButton`.
 public struct AskSummary: View {
   private let ask: ChatModel.Ask
+  @Binding private var read: String?
 
-  public init(_ ask: ChatModel.Ask) {
+  /// `read` is the ask whose part a yes waits on (`Ask.waits`) the owner has opened.
+  public init(_ ask: ChatModel.Ask, read: Binding<String?> = .constant(nil)) {
     self.ask = ask
+    _read = read
   }
 
   public var body: some View {
@@ -31,7 +34,9 @@ public struct AskSummary: View {
       }
       if let secret = ask.secret { AskSecretBlock(secret, warned: ask.must != nil) }
       AskStepList(steps)
-      ForEach(Array(ask.blocks.enumerated()), id: \.offset) { _, block in AskBlockView(block) }
+      ForEach(Array(ask.blocks.enumerated()), id: \.offset) { _, block in
+        if block.waits { AskBlockView(block, unread: ask.waits(read: read)) { read = ask.id } } else { AskBlockView(block) }
+      }
       if let said = ask.said { quoted("KOS says: ", said) }
       if let why = ask.why { quoted("KOS said before asking: ", why) }
       // Before any yes: why it asks, what the turn read that the owner did not write, that no turn waits on it.
@@ -56,6 +61,8 @@ public struct AskSummary: View {
 public struct AskBlockView: View {
   private let block: AskBlock
   private let reach: CGFloat
+  private let unread: Bool
+  private let opened: () -> Void
   @State private var open: Bool
 
   /// How far past what is drawn, above and below, a press on the button counts under a thumb: 44 points of it.
@@ -66,10 +73,12 @@ public struct AskBlockView: View {
     public static let reached: CGFloat = 0
   #endif
 
-  /// `open` to draw it unfolded, as a picture of it does.
-  public init(_ block: AskBlock, open: Bool = false, reach: CGFloat = Self.reached) {
+  /// `open` to draw it unfolded, as a picture of it does; `unread` while a yes waits on its being opened, which `opened` is told.
+  public init(_ block: AskBlock, open: Bool = false, reach: CGFloat = Self.reached, unread: Bool = false, opened: @escaping () -> Void = {}) {
     self.block = block
     self.reach = reach
+    self.unread = unread
+    self.opened = opened
     _open = State(initialValue: open)
   }
 
@@ -87,10 +96,14 @@ public struct AskBlockView: View {
         .textSelection(.enabled)
         .fixedSize(horizontal: false, vertical: true)
       if face.left > 0 {
-        Button(open ? "Show less" : "Show all, \(block.size ?? "\(block.text.count.formatted()) characters")") { open.toggle() }.buttonStyle(KOSButtonStyle(.ghost, small: true, reach: reach))
+        Button(open ? "Show less" : "Show all, \(block.size ?? "\(block.text.count.formatted()) characters")") {
+          open.toggle()
+          if open { opened() }
+        }.buttonStyle(KOSButtonStyle(.ghost, small: true, reach: reach))
           .padding(.vertical, -reach)
           // Its words in line with the block's.
           .padding(.leading, -8)
+        if unread { Text("Open \(block.label) to approve.").font(.kos(.small)).foregroundStyle(Theme.faint) }
       }
     }
     .padding(10)

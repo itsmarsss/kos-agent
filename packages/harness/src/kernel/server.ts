@@ -1744,7 +1744,7 @@ export async function handleApiRequest(
     }
   }
 
-  // The script that looks first for a job, picked or taken off by the owner; a chat's way is cron.set_check, which asks them.
+  // The script that checks before a job's runs, picked or taken off by the owner; a chat's way is cron.set_check, which asks them.
   if (method === "POST" && path === "/api/crons/check") {
     const id = Number(body.id);
     if (!Number.isInteger(id)) return { status: 400, body: { error: "id required" } };

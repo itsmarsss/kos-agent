@@ -1,3 +1,5 @@
+import { CHECK_FAILED } from "@kos/shared";
+
 /**
  * What a schedule's check has said, kept with the job.
  *
@@ -58,8 +60,7 @@ export function told(state: CheckState, handed: readonly Finding[]): CheckState 
   return { ...state, waiting: state.waiting.filter((f) => !handed.some((h) => h.at === f.at)) };
 }
 
-const FAILED = "Its check failed";
-const SAYING = `${FAILED}, saying: `;
+const SAYING = `${CHECK_FAILED}, saying: `;
 
 /** A check that failed in its script's own words, which may be those of a page it read. */
 export class CheckSaid extends Error {}
@@ -67,7 +68,7 @@ export class CheckSaid extends Error {}
 /** How a run whose check failed says so, with why: KOS's reason, or the script's words, told apart. */
 export function checkFailure(err: unknown): string {
   const why = err instanceof Error ? err.message : String(err);
-  return err instanceof CheckSaid ? `${SAYING}${why}` : `${FAILED}: ${why}`;
+  return err instanceof CheckSaid ? `${SAYING}${why}` : `${CHECK_FAILED}: ${why}`;
 }
 
 /** Whether words hold what a failed check's script said. */
@@ -78,7 +79,7 @@ export const saysCheckSaid = (text: string): boolean => text.includes(SAYING);
  * takes no outside text, and for telling one failure from the next, as a
  * script's words may differ each time. KOS's own reasons stay.
  */
-export const withoutSaid = (error: string): string => (error.startsWith(SAYING) ? FAILED : error);
+export const withoutSaid = (error: string): string => (error.startsWith(SAYING) ? CHECK_FAILED : error);
 
 /** What a run's check is called among its steps in Runs: a step of KOS's own, not a tool. */
 export const CHECK_STEP = "cron.check";
@@ -90,5 +91,5 @@ export function checkNote({ skill, found, failed }: { skill: string; found: read
     : failed === undefined
       ? "It found nothing new; this run was asked for by hand, so do the job as it stands."
       : "";
-  return [`The script ${skill} looks first for this job.`, came, failed === undefined ? "" : "It failed this time, which the run says, so look for yourself at what it did not."].filter(Boolean).join(" ");
+  return [`The script ${skill} checks first for this job.`, came, failed === undefined ? "" : "It failed this time, which the run says, so look for yourself at what it did not."].filter(Boolean).join(" ");
 }

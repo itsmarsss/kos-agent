@@ -62,7 +62,7 @@ const OWN: Record<string, { kind: Shown["kind"]; name: (r: Row) => string; named
         const template = parsed<{ to?: string; trustRows?: boolean }>(cell);
         return `posts to ${template?.to ?? "?"}${template?.trustRows ? ", without asking even when its rows came from the web" : ""}`;
       },
-      check_skill: (cell) => (cell === null ? "starts a model turn on every run" : `${text(cell)} looks first`),
+      check_skill: (cell) => (cell === null ? "starts a model turn on every run" : `${text(cell)} checks first`),
       tool_allow: (cell) => `may use ${(parsed<string[]>(cell) ?? []).join(", ") || "no tools"}`,
       actions_json: (cell) => `runs ${(parsed<{ tool?: string }[]>(cell) ?? []).map((a) => a.tool ?? "?").join(", ") || "nothing"}`,
     },

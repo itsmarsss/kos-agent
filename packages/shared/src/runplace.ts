@@ -136,5 +136,5 @@ export function runPasses(place: Pick<RunPlace<unknown, unknown>, "kind" | "proj
 export function runHasWords(place: Pick<RunPlace<unknown, unknown>, "kind" | "name">, run: RunLike, projectName: string | undefined, query: string, steps: readonly string[] = []): boolean {
   const words = query.trim().toLowerCase();
   if (!words) return true;
-  return [place.name, RUN_KIND_WORDS[place.kind], projectName ?? "", run.error ? errorWords(run.error) : "", STATE_WORDS[stateOfRun(run.status)].word, ...steps].join("\n").toLowerCase().includes(words);
+  return [place.name, RUN_KIND_WORDS[place.kind], projectName ?? "", run.error ? errorWords(run.error) : "", STATE_WORDS[stateOfRun(run.status, run.error)].word, ...steps].join("\n").toLowerCase().includes(words);
 }

@@ -751,6 +751,37 @@ describe("what a yes does past the title", () => {
     tall.mockRestore();
   });
 
+  it("holds the yes to a script that will run unattended until all of it has been on screen", () => {
+    const args = { id: 3, skill: "look", script: "line();\n".repeat(90), tables: "none", hash: "ab" };
+    const onDecide = vi.fn();
+    const pressRef = createRef<AskPress>();
+    const card = (given: Record<string, unknown>): ReactElement => <AskCard view={askView({ tool: "cron.set_check", args: given })} tool="cron.set_check" args={given} onDecide={onDecide} pressRef={pressRef} />;
+    const tall = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(900);
+    const { rerender } = render(card(args));
+    const approve = (): HTMLButtonElement => screen.getByRole("button", { name: "Approve" });
+    settle();
+    expect(approve().disabled).toBe(true);
+    act(() => pressRef.current!.press(true));
+    expect(onDecide).not.toHaveBeenCalled();
+    const more = screen.getByRole("button", { name: /^Show all, 91 lines/ });
+    expect(screen.getByText("Open Script to approve.").parentElement).toBe(more.parentElement);
+    // Details has it too, cut: opening that is not reading it.
+    fireEvent.click(screen.getByRole("button", { name: "Details" }));
+    expect(approve().disabled).toBe(true);
+    fireEvent.click(more);
+    expect(approve().disabled).toBe(false);
+    expect(screen.queryByText("Open Script to approve.")).toBeNull();
+    fireEvent.click(more);
+    expect(approve().disabled).toBe(false);
+    // Another in its place is not read by the first's having been.
+    rerender(card({ ...args, script: "other();\n".repeat(90) }));
+    expect(approve().disabled).toBe(true);
+    // One drawn whole as it stands needs no press.
+    tall.mockRestore();
+    rerender(card({ ...args, script: "one();" }));
+    expect(approve().disabled).toBe(false);
+  });
+
   it("keeps a name read right to left from turning what is beside it", () => {
     const { container } = render(<Breakable text="Delete a/שלום עולם/9.md" />);
     expect(container.querySelector("bdi")?.textContent).toBe("שלום עולם");

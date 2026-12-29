@@ -1,4 +1,4 @@
-import type { CallFate } from "@kos/shared";
+import { NOTHING_NEW, type CallFate } from "@kos/shared";
 
 import { runAgent, type Inference, type ToolBox } from "../agent/loop.js";
 import { modelUnreachable, UNREACHABLE_REASON, unreachableReply } from "../models/unreachable.js";
@@ -245,7 +245,7 @@ function undeliveredBy(job: WrittenJob, turn: JobTurn): { undelivered?: string }
 export function cronOutcome(result: CronExecResult): RunOutcome | { status: "skipped"; error: string | null } {
   if (!result.ran) {
     if (result.reason === "check") return { status: "error", error: result.error };
-    return { status: "skipped", error: result.reason === "idle" ? idleWords(result.left, result.limit) : result.reason === "unchanged" ? "nothing new" : null };
+    return { status: "skipped", error: result.reason === "idle" ? idleWords(result.left, result.limit) : result.reason === "unchanged" ? NOTHING_NEW : null };
   }
   if (result.type === "self_prompt") {
     if (result.unreachable) return { status: "skipped", error: `${UNREACHABLE_REASON}: ${result.unreachable}` };

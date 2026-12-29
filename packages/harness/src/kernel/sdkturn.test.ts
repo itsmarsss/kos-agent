@@ -196,7 +196,7 @@ describe("a turn on the SDK engine", () => {
     expect(await kernel.fireCron(job.id)).toMatchObject({ ok: false, error: expect.stringContaining("no skill named gone") });
     expect(prompt).toContain("Note a change.");
     expect(prompt).toContain(`${CHECK_QUOTE_HEAD}\n\`\`\`\nkettles are back\n\`\`\``);
-    expect(prompt).toContain("The script gone looks first for this job.");
+    expect(prompt).toContain("The script gone checks first for this job.");
     expect(kernel.chatTaint(`cron:${job.id}`)).toEqual([{ kind: "program", where: "skill gone" }]);
     expect(kernel.crons.checkState(job.id).waiting).toEqual([]);
   });

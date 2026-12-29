@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactElement, type ReactNode, type Ref } from "react";
+import { Fragment, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactElement, type ReactNode, type Ref } from "react";
 
 import { CODE_TTL_MS, codeProblem, registrableDomain, secretFieldWords, showInvisible, type AskCardWire, type AskSecret, type AskView, type Must, type StepLine } from "@kos/shared";
 
@@ -175,7 +175,13 @@ export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false,
   // Only a head of this one is drawn: a yes waits until Details, which has all of it, has been opened.
   const given = typeof args === "string" ? args : JSON.stringify(args ?? "");
   const [readFor, setReadFor] = useState<string>();
-  const unread = view.cut === true && readFor !== given;
+  const cutUnread = view.cut === true && readFor !== given;
+  // Nor for one with a part that must be read, until all of that has been on screen.
+  const mustRead = view.blocks?.find((b) => b.mustRead);
+  const [blockReadFor, setBlockReadFor] = useState<string>();
+  const onBlockRead = useCallback(() => setBlockReadFor(given), [given]);
+  const blockUnread = mustRead !== undefined && blockReadFor !== given;
+  const unread = cutUnread || blockUnread;
   const decide = (which: "yes" | "always" | "no", byKey = false): void => {
     // One decision per card: a second press, or a key held down, sends nothing more.
     if (busy || pressed || unconfirmed) return;
@@ -324,7 +330,7 @@ export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false,
       )}
       {view.secret && <AskSecretBlock secret={view.secret} warned={view.must !== undefined} />}
       {view.steps && <AskStepList steps={view.steps} />}
-      {view.blocks && <AskBlockList blocks={view.blocks} />}
+      {view.blocks && <AskBlockList blocks={view.blocks} unread={blockUnread && !tooLong} onRead={onBlockRead} />}
       {/* After what a yes does, never before it: KOS's own words, said to be its own. */}
       {view.said && <KosWords lead="KOS says" words={view.said} />}
       {why && <KosWords lead="KOS said before asking" words={why} />}
@@ -353,7 +359,7 @@ export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false,
           />
         </form>
       )}
-      {((args !== undefined && args !== "") || view.detail) && <AskDetails tool={tool} args={args} detail={view.detail} onOpen={() => setReadFor(given)} first={unread && !tooLong} />}
+      {((args !== undefined && args !== "") || view.detail) && <AskDetails tool={tool} args={args} detail={view.detail} onOpen={() => setReadFor(given)} first={cutUnread && !tooLong} />}
       {meta && <p className="kos-ask-meta">{meta}</p>}
       {tooLong && <p className="kos-ask-meta">Too long to show here. Approve it in the dashboard's Inbox.</p>}
       {scope && <MustLine line={scope} className="kos-ask-meta" />}
@@ -384,7 +390,7 @@ export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false,
           {working("no", no)}
         </button>
         {!tooLong && (
-          <button ref={yesButton} type="button" className={`btn btn--primary kos-ask-yes${off ? " kos-ask-yes--off" : ""}`} disabled={busy || unconfirmed || off} aria-busy={unconfirmed || undefined} title={lapsed ? "This ask has lapsed. Nothing will run." : unread ? "Open Details first" : keyed ? "Approve (Enter)" : undefined} onKeyDown={noRepeat} onClick={() => decide("yes")}>
+          <button ref={yesButton} type="button" className={`btn btn--primary kos-ask-yes${off ? " kos-ask-yes--off" : ""}`} disabled={busy || unconfirmed || off} aria-busy={unconfirmed || undefined} title={lapsed ? "This ask has lapsed. Nothing will run." : cutUnread ? "Open Details first" : blockUnread ? `Open ${mustRead!.label} first` : keyed ? "Approve (Enter)" : undefined} onKeyDown={noRepeat} onClick={() => decide("yes")}>
             {lapsed ? "Lapsed" : working("yes", yes)}
           </button>
         )}

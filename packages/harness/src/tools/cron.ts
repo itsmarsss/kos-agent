@@ -42,7 +42,7 @@ export interface CronToolDeps {
    * otherwise, the way an agent started there is the project's agent.
    */
   projectOf?: (conversationId: string) => string | null;
-  /** The workspace's scripts, for one to look first for a job. Absent, no chat sets a check. */
+  /** The workspace's scripts, for one to check before a job's runs. Absent, no chat sets a check. */
   skills?: () => KeptSkills;
   /** The project whose job it is: its own, or its blob's. */
   homeOf?: (job: CronJob) => string | null;
@@ -205,7 +205,7 @@ function activate(ctx: ModuleContext, deps: CronToolDeps): void {
       {
         name: "cron.set_check",
         description:
-          "Have a script skill look first for a self_prompt job, a blob's included: its scheduled run starts the model only when the script finds something new, and is told what. Use it when the owner wants a job made cheaper, or makes one that mostly finds nothing; one sentence from them is enough. " +
+          "Have a script skill check before each run of a self_prompt job, a blob's included: its scheduled run starts the model only when the script finds something new, and is told what. Use it when the owner wants a job made cheaper, or makes one that mostly finds nothing; one sentence from them is enough. " +
           "Read the job (cron.list with its id), write the script (skills.create) and call this: it asks the owner once, showing the script; on their yes the script runs once for real, is kept as promoted, and its first reading is the start. The job's own prompt stays as it is. " +
           `${CHECK_HOW} skill null takes the check off.`,
         inputSchema: {
@@ -248,7 +248,7 @@ function activate(ctx: ModuleContext, deps: CronToolDeps): void {
           if (no) return no;
           const job = store.get(Number(input.id));
           if (!job) return `no such cron: ${String(input.id)}; cron.list shows what exists`;
-          if (/^\s*kos\./i.test(job.name)) return `${job.name} is KOS's own upkeep, which looks first already`;
+          if (/^\s*kos\./i.test(job.name)) return `${job.name} is KOS's own upkeep, which checks first already`;
           if (job.type !== "self_prompt") return `${job.name} runs fixed steps, which start no model turn`;
           // A script's reach is the owner's yes to it, but only a chat with scripts of its own may ask for one.
           if (!allowsTool(scopeAllow(), "skills.promote")) return "this chat has no script skills, so it sets no check; ask the owner in KOS's own chat";
@@ -288,13 +288,8 @@ function activate(ctx: ModuleContext, deps: CronToolDeps): void {
           if (input.skill === null) return `takes the check off ${job.name}, so every run starts the model`;
           const skill = named(input);
           if (!skill) return undefined;
-          const skills = skillsOf();
-          const { tables, fetches } = checkReach(skills.ws, db, skill);
-          return [
-            `runs this script before each run of ${job.name}, with the network, and starts the model only when it finds something`,
-            ...(skills.isPromoted(skill) ? [] : ["it is code of KOS's own writing, kept to run without asking from now on"]),
-            ...(tables.length && fetches ? [`it reads ${tables.join(", ")} and can send what it reads out`] : []),
-          ].join("; ");
+          const { tables, fetches } = checkReach(skillsOf().ws, db, skill);
+          return ["runs without asking again", "Uses the network", ...(tables.length && fetches ? [`Reads ${tables.join(", ")} and could send it out`] : [])].join("\n");
         },
         untrusted: (input) => (typeof input.skill === "string" ? { kind: "program", where: `skill ${input.skill}` } : undefined),
         detached: "runs",
@@ -310,7 +305,7 @@ function activate(ctx: ModuleContext, deps: CronToolDeps): void {
         'actions is a list of literal calls: [{"tool":"notify","args":{"text":"..."}}], run in order. An action cannot see what an earlier one returned. What it can see is the job\'s query: SQL whose first row is the scope, and {column} in any string argument (or in a self_prompt) is replaced by that column, read again before each action; the condition\'s test runs over the same row. ' +
         "So an action can say what an earlier action left in a table.\n" +
         "Anything that has to read data and reason about it is a self_prompt job. " +
-        (deps.skills ? "A self_prompt job that mostly finds nothing new (it watches, polls or compares) should not start a model turn to learn that: make it, then give it a script that looks first (cron.set_check). " : "") +
+        (deps.skills ? "A self_prompt job that mostly finds nothing new (it watches, polls or compares) should not start a model turn to learn that: make it, then give it a script that checks first (cron.set_check). " : "") +
         "A job that needs no judgment should not spend a model turn: write a script skill (skills.create) that leaves what it found in a table (process.env.KOS_DB holds the project tables, never KOS's own; node:sqlite reads and writes it, and what it wrote is kept when it exits 0), promote it once (skills.promote), and schedule one actions job: skills.run with its name, then the action that uses the row through the query, such as notify with {text}. A promoted skill runs without asking, so the run costs nothing but the script.",
       inputSchema: {
         type: "object",

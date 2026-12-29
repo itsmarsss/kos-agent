@@ -3,6 +3,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { askView } from "@kos/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Inference } from "../agent/loop.js";
@@ -17,7 +18,7 @@ import { SecretsRegistry } from "../secrets/secrets.js";
 
 /**
  * A schedule's check on a scratch host: a scripted model turns an ordinary
- * job and a blob's into ones a script looks first for, from one sentence,
+ * job and a blob's into ones a script checks first for, from one sentence,
  * and the runs after that wake it only when a made-up page changed.
  */
 
@@ -25,7 +26,7 @@ const usage = { inputTokens: 0, outputTokens: 0 };
 const text = (body: string): ModelResponse => ({ content: [{ type: "text", text: body }], stopReason: "end_turn", usage, model: "stub" });
 const call = (id: string, name: string, input: Record<string, unknown>): ModelResponse => ({ content: [{ type: "tool_use", id, name, input }], stopReason: "tool_use", usage, model: "stub" });
 
-describe("a script that looks first for a schedule", () => {
+describe("a script that checks first for a schedule", () => {
   let root: string;
   let kernel: Kernel;
   let page: Server;
@@ -130,7 +131,11 @@ console.log(JSON.stringify({ news: last !== null && last !== now ? "was " + last
     const [ask] = kernel.approvals.pending();
     const args = JSON.parse(ask!.args) as Record<string, unknown>;
     expect(args).toMatchObject({ id: j.id, skill: "look-page", script: code(), tables: "none", hash: expect.any(String) });
-    expect(ask!.reason).toMatch(/runs this script before each run of .*with the network.*code of KOS's own writing/);
+    expect(ask!.reason).toBe("runs without asking again\nUses the network");
+    const card = askView({ tool: ask!.tool, args: ask!.args, reason: ask!.reason, names: (kind, of) => (kind === "schedule" && of === String(j.id) ? "stock" : undefined) });
+    expect(card).toMatchObject({ title: "Check before each run of stock", notice: "Runs without asking again\nUses the network" });
+    // Said once: not again under Details.
+    expect(card.detail).toBeUndefined();
     expect(kernel.crons.get(j.id)!.check).toBeNull();
     await kernel.approve(ask!.id, undefined, { surface: "dashboard" });
     await turn.ended;
@@ -151,7 +156,7 @@ console.log(JSON.stringify({ news: last !== null && last !== now ? "was " + last
     expect(told()).toContain(CHECK_QUOTE_HEAD);
     expect(told()).toContain("was kettles: 3, is kettles: 0");
     expect(lastRun(j.id).status).toBe("ok");
-    expect(runSteps(kernel.workspace.db, lastRun(j.id).id)!.steps[0]).toMatchObject({ title: "Look first", detail: "was kettles: 3, is kettles: 0" });
+    expect(runSteps(kernel.workspace.db, lastRun(j.id).id)!.steps[0]).toMatchObject({ title: "Check first", detail: "was kettles: 3, is kettles: 0" });
     await tick(j.id);
     expect(asked).toHaveLength(1);
   }, 60_000);
@@ -245,7 +250,7 @@ console.log(JSON.stringify({ news: last !== null && last !== now ? "was " + last
     promoted(`${open} const n = db.prepare("SELECT n FROM shop_orders").get().n; await fetch(${JSON.stringify(url)}); console.log(JSON.stringify({ news: null, seen: [n, db.prepare("SELECT count(*) AS n FROM sqlite_master WHERE type = 'table'").get().n] }));`, "both");
     const input = await kernel.registry.stamp("cron.set_check", { id, skill: "both" });
     expect(input).toMatchObject({ tables: "shop_orders" });
-    expect(kernel.registry.classify("cron.set_check", input).reason).toContain("it reads shop_orders and can send what it reads out");
+    expect(kernel.registry.classify("cron.set_check", input).reason).toBe("runs without asking again\nUses the network\nReads shop_orders and could send it out");
     expect((await kernel.registry.execute("cron.set_check", input)).isError).toBe(false);
     expect(kernel.crons.checkState(id)).toMatchObject({ seen: [4, 1], tables: ["shop_orders"] });
     // A table made since, of a name its code has, is not given: the yes was to the ones on the card.
@@ -257,7 +262,7 @@ console.log(JSON.stringify({ news: last !== null && last !== now ? "was " + last
     kernel.setCheck(id, "both");
     expect(kernel.crons.checkState(id)).toMatchObject({ seen: [4, 1], tables: ["prepare", "shop_orders"] });
     promoted('console.log(JSON.stringify({ news: null, seen: 1 })); // shop_orders', "still");
-    expect(kernel.registry.classify("cron.set_check", await kernel.registry.stamp("cron.set_check", { id, skill: "still" })).reason).not.toContain("can send");
+    expect(kernel.registry.classify("cron.set_check", await kernel.registry.stamp("cron.set_check", { id, skill: "still" })).reason).not.toContain("could send");
   }, 60_000);
 
   it("sets nothing for a script changed after the ask, one whose answer is none, KOS's own jobs, fixed steps, or a chat with no scripts", async () => {
