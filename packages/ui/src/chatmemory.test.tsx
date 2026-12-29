@@ -22,9 +22,12 @@ const line = vi.hoisted(() => ({ used: { told: undefined as unknown, since: 0 } 
 vi.mock("./progress.js", async (actual) => ({ ...(await actual<object>()), useChatUsed: () => line.used }));
 
 let memory: ChatMemory;
+/** The chat's input at each render. */
+const drawn: (number | undefined)[] = [];
 function Chat({ turn, compact, id = "c1" }: { turn: number; compact?: () => void; id?: string }): ReactElement {
   const anchor = useRef<HTMLButtonElement>(null);
   memory = useChatMemory({ conversationId: id, refreshKey: turn, anchor, back: anchor, compact });
+  drawn.push(memory.tokens?.chat.input);
   return (
     <>
       <button type="button" ref={anchor}>
@@ -106,12 +109,11 @@ describe("what a chat has used, told and read", () => {
 
   it("never shows another chat's", async () => {
     vi.spyOn(api, "context").mockResolvedValueOnce(use({}, { tokens: tokens(5) })).mockReturnValue(new Promise(() => undefined));
-    const seen: (number | undefined)[] = [];
     const { rerender } = render(<Chat turn={1} />);
     await waitFor(() => expect(shown()).toBe(5));
-    const { Profiler } = await import("react");
-    rerender(<Profiler id="p" onRender={() => void seen.push(shown())}><Chat turn={1} id="c2" /></Profiler>);
-    expect(seen).not.toContain(5);
-    expect(shown()).toBeUndefined();
+    drawn.length = 0;
+    rerender(<Chat turn={1} id="c2" />);
+    expect(drawn.every((n) => n === undefined)).toBe(true);
+    expect(drawn.length).toBeGreaterThan(0);
   });
 });

@@ -64,7 +64,7 @@ describe("what a chat has used, in its head", () => {
     const button = screen.getByRole("button");
     fireEvent.click(button);
     const card = await screen.findByRole("dialog");
-    expect(within(card).getByRole("button", { name: /Compact this chat/ }).textContent).toContain("Clear the message box first");
+    expect(within(card).getByRole("button", { name: /Compact this chat/ }).textContent).toContain("Unsent draft");
     await waitFor(() => expect(card.contains(document.activeElement)).toBe(true));
     fireEvent.keyDown(document.activeElement!, { key: "Tab", shiftKey: true });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());

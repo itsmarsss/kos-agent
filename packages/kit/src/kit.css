@@ -1653,6 +1653,7 @@ button.status-chip:focus-visible { outline: 2px solid var(--accent); outline-off
 .chat-head .chat-head-btn { width: 44px; height: 44px; border: 0; }
 .chat-head .chat-head-btn svg { width: 20px; height: 20px; }
 .chat-head .chat-head-btn:nth-child(n + 2) { margin-left: -6px; }
+.chat-head .chat-tokens + .chat-head-btn { margin-left: 0; }
 @media (hover: hover) { .chat-head .chat-head-btn:hover:not(:disabled) { background: none; } }
 
 /* —— what a chat has used (ChatTokens): sizes held to TOKENS_LOOK (shared chattokens.ts) by ChatTokens.test.tsx; as in a phone's own bars, its words grow no further than a head has room for —— */

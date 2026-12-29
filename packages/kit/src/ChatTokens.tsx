@@ -42,7 +42,7 @@ export function ChatTokens({ tokens, onCompact }: { tokens: Tokens | undefined; 
         role="dialog"
         label={TOKEN_WORDS.title}
         anchor={button}
-        items={full ? [{ label: TOKEN_WORDS.compact, ...(onCompact ? {} : { hint: "Clear the message box first", disabled: true }), divided: true, act: () => onCompact?.() }] : []}
+        items={full ? [{ label: TOKEN_WORDS.compact, ...(onCompact ? {} : { hint: "Unsent draft", disabled: true }), divided: true, act: () => onCompact?.() }] : []}
         lead={<Opened tokens={tokens} />}
       />
     </>
