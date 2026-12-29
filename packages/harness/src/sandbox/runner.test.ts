@@ -7,8 +7,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { JailError } from "../jail/resolvePath.js";
 import { Workspace } from "../store/workspace.js";
-import { ownJail } from "./jail.js";
 import { runSandbox } from "./runner.js";
+
+/** Where a jail of KOS's own gives a run the network too: macOS, and the Linux job that installs a NAT beside bubblewrap. */
+const walled = process.platform === "darwin" || process.env.KOS_EXPECT_BWRAP !== undefined;
 
 describe("runSandbox", () => {
   let root: string;
@@ -63,10 +65,9 @@ describe("runSandbox", () => {
        console.log(JSON.stringify([JSON.parse(readFileSync(process.env.KOS_CHECK, "utf8")), process.env.KOS_DRY_RUN ?? null, note, db.prepare("SELECT group_concat(name) AS n FROM sqlite_master WHERE type = 'table'").get().n]));`,
     );
     // Where KOS has a jail of its own the workspace is shut, all but the check's own folder; the container alone does not hold that here.
-    const held = ownJail();
-    const res = await runSandbox({ workspaceRoot: root, entry, jail: held ? {} : jail, check: { last: '{"n":1}', tables: ["shop_a"], verify: () => undefined } });
-    expect(JSON.parse(res.stdout)).toEqual([{ n: 1 }, null, [held ? "refused" : expect.stringMatching(/^(refused|changed)$/), true], "shop_a"]);
-    if (held) expect(readFileSync(join(root, "note.txt"), "utf8")).toBe("the owner's");
+    const res = await runSandbox({ workspaceRoot: root, entry, jail: walled ? {} : { ...jail, bubblewrap: false }, check: { last: '{"n":1}', tables: ["shop_a"], verify: () => undefined } });
+    expect(JSON.parse(res.stdout)).toEqual([{ n: 1 }, null, [walled ? "refused" : expect.stringMatching(/^(refused|changed)$/), true], "shop_a"]);
+    if (walled) expect(readFileSync(join(root, "note.txt"), "utf8")).toBe("the owner's");
     const after = Workspace.open(root);
     expect(after.db.prepare("SELECT count(*) AS n FROM shop_a").get()).toEqual({ n: 0 });
     after.close();
@@ -74,7 +75,7 @@ describe("runSandbox", () => {
   });
 
   // It asks the outside world, so on a runner alone.
-  it.runIf(process.env.CI && ownJail())("gives a schedule's check the network, and neither KOS's ports nor the vault nor a secret of its environment", async () => {
+  it.runIf(process.env.CI && walled)("gives a schedule's check the network, and neither KOS's ports nor the vault nor a secret of its environment", async () => {
     const kos = createServer((_, res) => res.end("kos"));
     await new Promise<void>((done) => kos.listen(0, "0.0.0.0", done));
     const { port } = kos.address() as AddressInfo;
