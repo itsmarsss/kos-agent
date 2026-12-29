@@ -740,8 +740,9 @@ describe("DetailPane", () => {
     expect(onClose).toHaveBeenCalledTimes(2);
   });
 
-  it("as a sheet, stays while it leaves and takes nothing by then, and is not kept beside the list's room", () => {
+  it("as a sheet, stays while it leaves and takes nothing by then", () => {
     vi.useFakeTimers();
+    vi.stubGlobal("matchMedia", (media: string) => ({ matches: false, media, addEventListener: () => undefined, removeEventListener: () => undefined }));
     try {
       const onClose = vi.fn();
       const at = (open: boolean): ReactElement => (
@@ -765,6 +766,7 @@ describe("DetailPane", () => {
       act(() => void vi.advanceTimersByTime(2000));
       expect(document.querySelector(".list-pane")).toBeNull();
     } finally {
+      vi.unstubAllGlobals();
       vi.useRealTimers();
     }
   });
