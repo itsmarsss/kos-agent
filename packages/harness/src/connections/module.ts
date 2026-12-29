@@ -7,9 +7,10 @@ import { senderIn } from "../risk/untrusted.js";
 import { withoutQueries } from "../secrets/scrub.js";
 import type { ToolRisk } from "../risk/tiers.js";
 import type { McpStatus } from "../tools/mcp.js";
+import { NotUp } from "../tools/mcphttp.js";
 import type { Call } from "./adapter.js";
 import { serverName, type Connections } from "./manager.js";
-import type { AccountRecord, Capability, Provider } from "./types.js";
+import type { AccountRecord, AccountView, Capability, Provider } from "./types.js";
 
 /**
  * The owner's connected accounts as KOS's own tools: KOS is the MCP client
@@ -45,7 +46,7 @@ export interface ConnectionsModuleDeps {
   /** A tool of a server KOS runs, outside any turn (McpModule.call). */
   call: (server: string, tool: string, args: Record<string, unknown>) => Promise<string>;
   status: () => McpStatus;
-  /** Done once a server is up, started if need be; throws why it is not (McpModule.up). */
+  /** Done once a server is up, started if need be; throws NotUp, why it is not (McpModule.up). */
   up: (server: string) => Promise<void>;
 }
 
@@ -76,21 +77,31 @@ const ACCOUNT = { type: "string", description: "Which account: its label, addres
 export function createConnectionsModule(deps: ConnectionsModuleDeps): KosModule {
   const { connections } = deps;
 
-  /** The account a call names, connected, with the capability on and its server up, waited for while it starts: or why not, in KOS's words. */
-  async function reach(input: Record<string, unknown>, capability: Capability): Promise<{ account: AccountRecord; call: Call }> {
-    if (guestOrigin()) throw new Error(GUEST_REFUSAL);
-    const account = connections.resolve(str(input, "account"));
+  /** The account named, connected and with the capability on, as it is now: or why not. */
+  function readable(ref: string | undefined, capability: Capability): { account: AccountRecord; view: AccountView } {
+    const account = connections.resolve(ref);
     if (!account.capabilities[capability]) throw new Error(`${accountName(account)} is not read for ${capability}; the owner switches it on under Settings > Connections`);
     const view = connections.list(deps.status()).find((a) => a.id === account.id)!;
     if (view.status !== "connected") throw new Error(`${accountName(account)} is ${view.status.replace(/_/g, " ")}${view.error ? ` (${view.error})` : ""}; the owner sees to it under Settings > Connections`);
+    return { account, view };
+  }
+
+  /** The account a call names, readable, and its server up, waited for while it starts: or why not, in KOS's words. */
+  async function reach(input: Record<string, unknown>, capability: Capability): Promise<{ account: AccountRecord; call: Call }> {
+    if (guestOrigin()) throw new Error(GUEST_REFUSAL);
+    const found = readable(str(input, "account"), capability);
+    const { view } = found;
+    let { account } = found;
     if (!view.server?.connected) {
       const vault = view.server ? undefined : connections.vaultProblem();
       if (vault) throw new Error(`${accountName(account)} cannot be read now: ${vault}. Nothing was read; another try will not help until then`);
       const down = (why: string): Error => new Error(`${accountName(account)}'s server is not running: ${why}. Nothing was read; the owner can see more under Settings > Connections`);
       if (!view.server && view.jailProblem) throw down("KOS could not start it");
       await deps.up(serverName(account.id)).catch((err: unknown) => {
-        throw down(withoutQueries(err instanceof Error ? err.message : String(err)));
+        throw down(err instanceof NotUp ? err.message : "it would not start");
       });
+      // The owner may have switched it off, or signed it out, while it started.
+      account = readable(account.id, capability).account;
     }
     return { account, call: (tool, args) => callAs(account, tool, args) };
   }

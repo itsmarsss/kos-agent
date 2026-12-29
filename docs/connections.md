@@ -288,9 +288,13 @@ address.
 ambiguous or unknown name is refused, naming the accounts. A capability
 switched off or an account not connected is refused in KOS's words. An
 account's server that is starting, or down, is started and waited for, up to
-a minute or until Stop, one start for every call that asks; only then is the
-call sent, once. One that does not start is said with its account and why, and
-a locked vault is said at once. Every answer opens with KOS's line naming the account and its
+a minute or until Stop, one start for every call that asks; the account is then
+looked at again (switched off or signed out meanwhile, it is not read), and
+only then is the call sent, once. One that does not start is said with its
+account and what KOS saw (it stopped, with its code; no answer; not in time),
+any other reason, which may be the server's own words, being in Settings
+alone; asked for again within 15 seconds, it is not started again. A locked
+vault is said at once. Every answer opens with KOS's line naming the account and its
 service, then the provider's text fenced as outside text; the turn is
 tainted (mail by its sender, the rest by provider and label). All are safe
 private reads, run only where the owner alone reads the answer (the root

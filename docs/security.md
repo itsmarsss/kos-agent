@@ -752,6 +752,8 @@ could have triggered.
 | Dec 28 | steps chip audit | M, injection | A line break in what a call was given (a blob's description, a project's name, a fixed post) put a line of its own in the running story, which reads as a step that ran. | `stepWords` folds all white space, so a step is one line. |
 | Dec 28 | steps chip audit | M, injection | A step's end was read from its result's first words, so a file, page or server answering "The owner denied this" showed a call that ran as one that did not. | The guard says what became of each call (`CallFate`), kept with its result on both engines and sent with its end; words are read only in rows kept before that. |
 | Dec 28 | steps chip audit | M | A queued call the owner had approved and that ran read "Not run" while the chat's other ask waited, so it could be asked for twice. | Told by the ask's own record and the audit; one not known to have run says nothing. |
+| Dec 28 | schedule steps, audit (WW1) | M | An account's server that was starting is waited for, up to a minute, and what the owner had switched off or signed out in that minute was still read. Found before merge. | The account is looked at again, by its id, once its server is up. Tested. |
+| Dec 28 | schedule steps, audit (WW2) | L, injection | Why an account's server did not start reached the model unfenced, and could be the server's or its program's own words. Found before merge. | Only what KOS saw itself is said (`NotUp`); the rest is "it would not start", with the full reason in Settings. Tested. |
 
 ## Connected accounts
 

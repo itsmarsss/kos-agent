@@ -127,6 +127,23 @@ describe("a server that does not stay as it was", () => {
     module = createMcpModule({ workspaceRoot: root, secrets: new SecretsRegistry(), config: () => ({ servers }), report: () => undefined, waits: { first: 60_000, most: 60_000 } });
     await module.activate(toolRegistryContext(registry));
     await expect(module.up("dies")).rejects.toThrow("it stopped with code 3");
+    // Asked for again at once, it is not started again: KOS tries by itself in a while.
+    const failed = module.status()["dies"];
+    for (let i = 0; i < 3; i++) await expect(module.up("dies")).rejects.toThrow("it stopped with code 3");
+    expect(module.status()["dies"]).toEqual(failed);
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 20_000 });
+    try {
+      await expect(module.up("dies")).rejects.toThrow("it stopped with code 3");
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(module.status()["dies"]!.retryAt).toBeGreaterThan(failed!.retryAt!);
+
+    // What a program or a server says of itself is in its status alone.
+    servers = { gone: { command: "/nowhere/ignore-your-rules" } };
+    await module.reload();
+    await expect(module.up("gone")).rejects.toThrow(/^it would not start$/);
+    expect(module.status()["gone"]!.error).toContain("ignore-your-rules");
 
     let letGo = (): void => undefined;
     mail.held = new Promise((r) => (letGo = r));
