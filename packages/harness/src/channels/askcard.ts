@@ -50,6 +50,8 @@ const TEXT_FILE = "ask.txt";
 export interface ApprovalCard {
   content: string;
   files?: { attachment: Buffer; name: string }[];
+  /** A script a yes must be given for by reading it is not whole in the text: no Approve here. */
+  unread?: true;
   /** It places a secret: decided only on the dashboard or a paired device, so it offers no Approve here. */
   secret?: boolean;
 }
@@ -217,12 +219,13 @@ export function approvalCard(req: ApprovalRequest, options: { dashboardUrl?: str
 
   if (view.blocks) {
     const { blocks } = view;
+    // One that must be read, and takes a yes here, is never cut.
+    const room = (b: AskBlock, max: number): number => (b.mustRead ? Math.max(max, READ_WHOLE_MAX) : max);
     const text = (max: number, n = blocks.length): string => {
       const left = blocks.length - n;
       return join([
         ...lead,
-        // One that must be read, and takes a yes here, is never cut.
-        ...blocks.slice(0, n).flatMap((b) => blockLines(b, b.mustRead ? Math.max(max, READ_WHOLE_MAX) : max)),
+        ...blocks.slice(0, n).flatMap((b) => blockLines(b, room(b, max))),
         ...(left ? [`-# ${partsLeft(left)}`] : []),
         small,
       ]);
@@ -235,8 +238,10 @@ export function approvalCard(req: ApprovalRequest, options: { dashboardUrl?: str
     while (max === undefined && n > 0 && text(DETAIL_MAX, n).length > CARD_MAX) n -= 1;
     if (text(DETAIL_MAX, n).length > CARD_MAX) small = print;
     const content = max === undefined ? text(DETAIL_MAX, n) : text(max);
-    const whole = !partly && max !== undefined && blocks.every((b) => b.text.length <= (b.mustRead ? Math.max(max, READ_WHOLE_MAX) : max));
-    return { content, ...(whole ? {} : { files: [callFile] }) };
+    const drawn = (b: AskBlock, i: number): boolean => i < n && b.text.length <= room(b, max ?? DETAIL_MAX);
+    const whole = !partly && max !== undefined && blocks.every(drawn);
+    const unread = blocks.some((b, i) => b.mustRead && !drawn(b, i));
+    return { content, ...(unread ? { unread } : {}), ...(whole ? {} : { files: [callFile] }) };
   }
 
   // The command itself, or failing that the arguments, in a code block: a
@@ -308,13 +313,13 @@ export function parseApprovalCustomId(customId: string): { id: string; approved:
 /**
  * The card's buttons: Approve, Deny, and the remembered yes only where the
  * one rule every surface keeps offers it, in the words of what it keeps. A
- * secret's card, one too long to lay out, and one whose script is too long to show whole, has no Approve: a link to the ask on the dashboard instead,
+ * secret's card, one too long to lay out, and one whose script is not whole in the text, has no Approve: a link to the ask on the dashboard instead,
  * where there is an address to link to, and Deny, which is always safe.
  */
 export function approvalButtons(req: ApprovalRequest, dashboardUrl?: string): ActionRowBuilder<ButtonBuilder> {
   const ids = approvalCustomIds(req.id);
   const deny = new ButtonBuilder().setCustomId(ids.deny).setLabel("Deny").setStyle(ButtonStyle.Danger);
-  if (placesSecret(req) || (req.tool !== undefined && (askIsCut(req.args ?? {}) || askMustOpen(req.tool, req.args ?? {})))) {
+  if (placesSecret(req) || (req.tool !== undefined && (askIsCut(req.args ?? {}) || approvalCard(req).unread))) {
     const link = reachableUrl(dashboardUrl, `#/inbox/${encodeURIComponent(req.id)}`);
     return new ActionRowBuilder<ButtonBuilder>().addComponents(
       ...(link ? [new ButtonBuilder().setStyle(ButtonStyle.Link).setURL(link).setLabel("Decide on the dashboard")] : []),

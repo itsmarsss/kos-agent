@@ -172,6 +172,20 @@ describe("an approval card drawn from the ask view", () => {
     expect(textAsk(long).approvable).toBe(false);
   });
 
+  it("offers no Approve where the message had no room left for the script", () => {
+    const long = "https://a.example/ ".repeat(40);
+    const tight: ApprovalRequest = {
+      id: "77", text: "x", tool: "cron.set_check", args: { id: 3, skill: "look", script: "s".repeat(READ_WHOLE_MAX), tables: "none", hash: "ab" }, names: () => long,
+      reason: long, beyondAuto: true, barred: { reason: long, category: "permanent" }, asker: { name: long, conversationId: "c" }, detached: "stopped", taint: [{ kind: "page", where: long }], heldByTaint: true, expiresAt: 1,
+    };
+    const { content, unread, files } = approvalCard(tight);
+    expect(content).not.toContain("s".repeat(READ_WHOLE_MAX));
+    expect(content.length).toBeLessThanOrEqual(1900);
+    expect(unread).toBe(true);
+    expect(files?.map((f) => f.name)).toContain("call.json");
+    expect(buttons(tight, "https://kos.example").map((b) => b.label)).toEqual(["Decide on the dashboard", "Deny"]);
+  });
+
   it("keeps what could leave on a cut line, and cuts the tables' names", () => {
     const reason = checkGives({ tables: ["shop_orders", "shop_customers", "shop_suppliers", "shop_stock_levels"], fetches: true }, true);
     const { content } = approvalCard({ id: "76", text: "x", tool: "cron.set_check", args: { id: 3, skill: "look", script: "s", tables: "shop_orders", hash: "ab" }, reason });
