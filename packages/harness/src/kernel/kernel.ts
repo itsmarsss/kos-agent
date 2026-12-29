@@ -4215,7 +4215,8 @@ export class Kernel {
           return this.conversations.get(id)?.title;
         case "schedule": {
           const job = this.crons.list().find((j) => String(j.id) === id || j.name === id);
-          return job && scheduleName(job.name);
+          // Beside a schedule of the owner's with the same name.
+          return job && `${scheduleName(job.name)}${job.name.startsWith("blob.") ? " (blob)" : ""}`;
         }
         case "blob":
         case "agent": {

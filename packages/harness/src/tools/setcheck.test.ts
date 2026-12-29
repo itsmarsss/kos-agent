@@ -132,9 +132,9 @@ console.log(JSON.stringify({ news: last !== null && last !== now ? "was " + last
     const [ask] = kernel.approvals.pending();
     const args = JSON.parse(ask!.args) as Record<string, unknown>;
     expect(args).toMatchObject({ id: j.id, skill: "look-page", script: code(), tables: "none", hash: expect.any(String) });
-    expect(ask!.reason).toBe("runs without asking again\nUses the network");
+    expect(ask!.reason).toBe("Uses the network\nRuns without asking again");
     const card = askView({ tool: ask!.tool, args: ask!.args, reason: ask!.reason, names: (kind, of) => kernel.labelFor(kind, of) });
-    expect(card).toMatchObject({ title: `Check before each run of ${whose === "a job" ? "stock" : "Stock"}`, notice: "Runs without asking again\nUses the network" });
+    expect(card).toMatchObject({ title: `Check before each run of ${whose === "a job" ? "stock" : "Stock (blob)"}`, notice: "Uses the network\nRuns without asking again" });
     // Said once: not again under Details.
     expect(card.detail).toBeUndefined();
     expect(kernel.crons.get(j.id)!.check).toBeNull();
@@ -251,7 +251,7 @@ console.log(JSON.stringify({ news: last !== null && last !== now ? "was " + last
     promoted(`${open} const n = db.prepare("SELECT n FROM shop_orders").get().n; await fetch(${JSON.stringify(url)}); console.log(JSON.stringify({ news: null, seen: [n, db.prepare("SELECT count(*) AS n FROM sqlite_master WHERE type = 'table'").get().n] }));`, "both");
     const input = await kernel.registry.stamp("cron.set_check", { id, skill: "both" });
     expect(input).toMatchObject({ tables: "shop_orders" });
-    expect(kernel.registry.classify("cron.set_check", input).reason).toBe("runs without asking again\nUses the network\nReads shop_orders and could send it out");
+    expect(kernel.registry.classify("cron.set_check", input).reason).toBe("Uses the network, could send out what it reads\nRuns without asking again\nReads shop_orders");
     expect((await kernel.registry.execute("cron.set_check", input)).isError).toBe(false);
     expect(kernel.crons.checkState(id)).toMatchObject({ seen: [4, 1], tables: ["shop_orders"] });
     // A table made since, of a name its code has, is not given: the yes was to the ones on the card.
@@ -267,7 +267,7 @@ console.log(JSON.stringify({ news: last !== null && last !== now ? "was " + last
   }, 60_000);
 
   it("says on the card when nothing here holds what a script reads", () => {
-    expect(checkGives({ tables: [], fetches: true }, false)).toBe("runs without asking again\nCan read your workspace's files, KOS's own too, and use the network");
+    expect(checkGives({ tables: [], fetches: true }, false)).toBe("Can read your workspace's files, KOS's own too, and send them out\nRuns without asking again");
   });
 
   it("sets nothing for a script changed after the ask, one whose answer is none, KOS's own jobs, fixed steps, or a chat with no scripts", async () => {

@@ -127,6 +127,7 @@ export {
   askView,
   FULL_ACCESS,
   cutAskElsewhere,
+  unreadAskElsewhere,
   fullAccessElsewhere,
   CLIPBOARD_PREVIEW_MAX,
   CLIPBOARD_READ,
@@ -143,7 +144,7 @@ export {
   type AskRule,
   type AskView,
 } from "./ask.js";
-export type { AskBlock } from "./askblocks.js";
+export { askMustOpen, READ_WHOLE_MAX, type AskBlock } from "./askblocks.js";
 export { ASK_MAX, askIsCut } from "./askargs.js";
 export { ASK_WHOLE_MAX, askWhole } from "./askwhole.js";
 export { keylessArgs } from "./callact.js";

@@ -1,3 +1,4 @@
+import { argsOf } from "./askargs.js";
 import { BROWSE_GRANT_TOOL } from "./browsegrant.js";
 import { headerValue, httpAct, keysIn, secretsNamed } from "./callact.js";
 import { kindOfField, type ActionNames } from "./format-action.js";
@@ -21,7 +22,7 @@ export interface AskBlock {
   hidden?: string;
   /** Drawn in the code face. */
   code?: true;
-  /** A yes waits until all of it has been on screen: opened, where the card draws only its start. */
+  /** A yes waits until it has been shown whole: opened, where the card draws only its start. */
   mustRead?: true;
 }
 
@@ -42,6 +43,14 @@ const CALLED: Readonly<Record<string, string>> = { "python.run code": "Python", 
 
 /** What the owner answers for by reading it: code that then runs unattended, with no ask of its own. */
 const MUST_READ: ReadonlySet<string> = new Set(["cron.set_check script"]);
+
+/** The longest such a part may run and still be shown whole on every surface: a chat's card has room for no more. */
+export const READ_WHOLE_MAX = 500;
+
+/** Whether a call has a part that must be read and is too long for a chat to show whole: approved only on an opened card. */
+export function askMustOpen(tool: string, args: string | Record<string, unknown>): boolean {
+  return Object.entries(argsOf(args)).some(([key, value]) => MUST_READ.has(`${tool} ${key}`) && askBlock("", value).text.length > READ_WHOLE_MAX);
+}
 
 /** Arguments a title says in full, when they are in it word for word; any other argument is always shown. */
 const TITLED: Readonly<Record<string, readonly string[]>> = {

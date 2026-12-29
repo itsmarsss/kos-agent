@@ -2169,15 +2169,16 @@ unattended, with the network, and decides whether the model is woken.
   and the turn is tainted by it. Why a check failed may be a page's words
   too: it is on the run for the owner, not told to the turn, `kos.status` or
   a notice, and a chat that runs the job by hand is tainted by it.
-- Approve on the dashboard, in KOS for Mac and in KOS for iPhone waits until
-  all of the script has been on screen. That is the card's: the host takes the
-  yes as any other, so an older app, or Discord, whose card has the script in a
-  file, does not wait.
+- Approve on the dashboard, in KOS for Chrome, KOS for Mac and KOS for iPhone
+  waits until the script has been opened, where its card draws only the start.
+  That is the card's: an older app does not wait. Past 500 characters, more
+  than a chat's card shows whole, the host takes a yes only by a press on one of
+  those: not from Discord or a text, not typed, not from the terminal.
 - A guest, a chat with no script tools, and a project's chat for another
   project's job cannot set one. It is not in a blob's file, where a file
   write could set it.
 
-What it does not see: the card says a script "could send it out" when its code names a project table and has a word for the network (`fetch`,
+What it does not see: the card says a script "could send out what it reads" when its code names a project table and has a word for the network (`fetch`,
 `http`, `net`, `child_process` and the like). Both are read from the words of
 its own code. A script that builds the name of a module or a global
 (`globalThis["fe" + "tch"]`) is not told of so; the network is always named

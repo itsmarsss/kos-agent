@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
-import { askIsCut, blocksToText, BROWSE_GRANT_TOOL, fullAccessElsewhere, showInvisible, stepText, timesInWords } from "@kos/shared";
+import { askIsCut, askMustOpen, blocksToText, BROWSE_GRANT_TOOL, fullAccessElsewhere, showInvisible, stepText, timesInWords } from "@kos/shared";
 
 import { barLineOf, viewOf } from "./askview.js";
 import { offersAlways } from "./offers.js";
@@ -219,7 +219,7 @@ export interface TextAsk {
 
 /** An ask as a text carries it. */
 export function textAsk(req: ApprovalRequest): TextAsk {
-  return { approvable: !askIsCut(req.args ?? {}) && approvalLines(req).join("\n").length <= APPROVAL_TEXT_MAX, elsewhere: req.fullAccess === true, remembers: offersAlways(req) };
+  return { approvable: !askIsCut(req.args ?? {}) && !(req.tool !== undefined && askMustOpen(req.tool, req.args ?? {})) && approvalLines(req).join("\n").length <= APPROVAL_TEXT_MAX, elsewhere: req.fullAccess === true, remembers: offersAlways(req) };
 }
 
 /** What a reply to an ask comes to: the decision to pass on, or why there is none. */

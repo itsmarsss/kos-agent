@@ -294,6 +294,11 @@ export function cutAskElsewhere(id: number | string): string {
   return `#${id} is too long to approve here. Open it in the dashboard's Inbox. A no can be sent here: "/deny ${id}".`;
 }
 
+/** Said where an ask whose script must be read is not shown whole, and takes no yes (askMustOpen). */
+export function unreadAskElsewhere(id: number | string): string {
+  return `#${id} has a script to read first, too long to approve here. Open it on the dashboard or a paired device. A no can be sent here: "/deny ${id}".`;
+}
+
 /** What a remembered yes covers, as its button says it: the site, the folder, the host, the program, where it sends. */
 export function alwaysWords(scope: string | null, names?: ActionNames): string {
   const parts = scopeParts(scope);

@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { DETACHED_WORDS, momentWords } from "@kos/shared";
+import { DETACHED_WORDS, momentWords, READ_WHOLE_MAX } from "@kos/shared";
 
 import { approvalButtons, approvalCard, settledText } from "./askcard.js";
 import { DiscordAdapter } from "./discord.js";
 import { approvalLines, textAsk } from "./imessage.js";
+import { checkGives } from "../skills/check.js";
 import type { ApprovalRequest } from "./types.js";
 
 interface Button {
@@ -156,6 +157,25 @@ describe("an approval card drawn from the ask view", () => {
     expect(approvalButtons(req).components.map((b) => (b.toJSON() as { label?: string }).label)).toEqual(["Deny"]);
     expect(approvalCard(req).content).toContain("Too long to approve here. Open it in the dashboard's Inbox, #74.");
     expect(textAsk(req).approvable).toBe(false);
+  });
+
+  it("takes a yes for a script that must be read only where all of it is shown", () => {
+    const ask = (script: string): ApprovalRequest => ({ id: "75", text: "x", tool: "cron.set_check", args: { id: 3, skill: "look", script, tables: "none", hash: "ab" }, reason: "Uses the network\nRuns without asking again" });
+    const short = ask("s".repeat(READ_WHOLE_MAX));
+    expect(buttons(short).map((b) => b.label)).toEqual(["Approve", "Deny"]);
+    // Whole, however little room the rest leaves.
+    expect(approvalCard({ ...short, why: "w ".repeat(900), asker: { kind: "blob", id: "stock", name: "n".repeat(200) } as ApprovalRequest["asker"] }).content).toContain("s".repeat(READ_WHOLE_MAX));
+    expect(textAsk(short).approvable).toBe(true);
+    const long = ask("s".repeat(READ_WHOLE_MAX + 1));
+    expect(buttons(long, "https://kos.example").map((b) => b.label)).toEqual(["Decide on the dashboard", "Deny"]);
+    expect(approvalCard(long).content).toContain("Its script is too long to approve here. Open it on the dashboard or a paired device: the Inbox, #75.");
+    expect(textAsk(long).approvable).toBe(false);
+  });
+
+  it("keeps what could leave on a cut line, and cuts the tables' names", () => {
+    const reason = checkGives({ tables: ["shop_orders", "shop_customers", "shop_suppliers", "shop_stock_levels"], fetches: true }, true);
+    const { content } = approvalCard({ id: "76", text: "x", tool: "cron.set_check", args: { id: 3, skill: "look", script: "s", tables: "shop_orders", hash: "ab" }, reason });
+    expect(content).toContain("Uses the network, could send out what it reads · Runs without asking again · Reads shop");
   });
 
   it("says where a fixed post goes beside the post", () => {

@@ -417,7 +417,7 @@ function pendingView(kernel: Kernel, a: PendingAction, plain = false): PendingCa
     // It places a secret: asked about every time, never remembered.
     ...(req.asksAlways ? { asksAlways: true } : {}),
     ...(req.asker ? { asker: req.asker.name } : {}),
-    label: askLabel({ tool: a.tool, args: a.args, rule: a.rule, secret: a.secret, barred: req.barred }),
+    label: askLabel({ tool: a.tool, args: a.args, rule: a.rule, secret: a.secret, barred: req.barred, names: req.names }),
     expiresAt: req.expiresAt,
     summary: summarizeAction(a.tool, a.args, req.names, req.where, HOST_KEYS, a.targets ?? undefined),
     ...(mechanics ? { mechanics } : {}),
@@ -431,7 +431,7 @@ function decidedView(kernel: Kernel, a: PendingAction): Omit<PendingAction, "arg
   return {
     ...rest,
     asker: kernel.askerOf(a.conversationId)?.name,
-    label: askLabel({ tool: a.tool, args, rule: a.rule, secret: a.secret }),
+    label: askLabel({ tool: a.tool, args, rule: a.rule, secret: a.secret, names: (kind, id) => kernel.labelFor(kind, id) }),
     summary: summarizeAction(a.tool, args, (kind, id) => kernel.labelFor(kind, id), kernel.actionHome(a.conversationId)),
   };
 }

@@ -47,12 +47,12 @@ export function checkReach(ws: Workspace, db: Db, skill: SkillRecord): { tables:
   return { tables: tablesFor(db, code, []).tables.flatMap((t) => (t.named ? [t.name] : [])), fetches: NETWORK.some((word) => code.words.has(word)) };
 }
 
-/** What a yes to a check gives, a short line each. Where nothing holds its files (a container with neither bubblewrap nor Landlock), it says so. */
+/** What a yes to a check gives, a short line each: what could leave first and the tables' names last, as a chat's card cuts the end. Where nothing holds its files (a container with neither bubblewrap nor Landlock), it says so. */
 export function checkGives({ tables, fetches }: ReturnType<typeof checkReach>, held: boolean): string {
   return [
-    "runs without asking again",
-    held ? "Uses the network" : "Can read your workspace's files, KOS's own too, and use the network",
-    ...(tables.length && fetches ? [`Reads ${tables.join(", ")} and could send it out`] : []),
+    !held ? "Can read your workspace's files, KOS's own too, and send them out" : tables.length && fetches ? "Uses the network, could send out what it reads" : "Uses the network",
+    "Runs without asking again",
+    ...(tables.length && fetches ? [`Reads ${tables.join(", ")}`] : []),
   ].join("\n");
 }
 
