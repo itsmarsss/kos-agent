@@ -57,36 +57,38 @@ describe.runIf(jailed)("a yes for a command, from the press to the jail", () => 
     rmSync(base, { recursive: true, force: true });
   });
 
-  /** A turn that asks to run a command and waits for the owner. */
-  const asked = async (command: string) => {
+  /** The ask of a turn that would run a command, which waits for the owner. */
+  const asked = async (command: string): Promise<number> => {
     next = command;
-    const turn = kernel.handleMessage("go on", { sessionId: chat, userId: kernel.profile.ownerId, owner: true });
+    void kernel.handleMessage("go on", { sessionId: chat, userId: kernel.profile.ownerId, owner: true });
     await vi.waitFor(() => expect(kernel.approvals.pending()).toHaveLength(1), { timeout: 10_000 });
-    return { id: kernel.approvals.pending()[0]!.id, turn };
+    return kernel.approvals.pending()[0]!.id;
   };
+  /** The turn that waited has run its command and ended. */
+  const over = () => vi.waitFor(() => expect(kernel.isWorking(chat)).toBe(false), { timeout: 20_000 });
   const yes = async (id: number, from: string) => (await handleApiRequest(kernel, { method: "POST", path: "/api/approve", body: { id, keyed: false, from } })).body as { ok: boolean; refused?: string };
   const staged = (): string[] => execFileSync("git", ["diff", "--cached", "--name-only"], { cwd: folder, encoding: "utf8" }).trim().split("\n");
   const hookRan = (): boolean => existsSync(join(folder, "hook-ran"));
 
   it("runs a row's without the repository's hooks, and the card's with them", { timeout: 60_000 }, async () => {
     const row = await asked("git add one.md");
-    expect(await yes(row.id, "row")).toMatchObject({ ok: true });
-    await row.turn;
+    expect(await yes(row, "row")).toMatchObject({ ok: true });
+    await over();
     expect([staged(), hookRan()]).toEqual([["one.md"], false]);
 
     const card = await asked("git add two.md");
-    expect(await yes(card.id, "card")).toMatchObject({ ok: true });
-    await card.turn;
+    expect(await yes(card, "card")).toMatchObject({ ok: true });
+    await over();
     expect([staged(), hookRan()]).toEqual([["one.md", "two.md"], true]);
   });
 
   it("does not take a row's for a file that came to be there as it waited", { timeout: 60_000 }, async () => {
-    const { id, turn } = await asked("echo hi > new.md");
+    const id = await asked("echo hi > new.md");
     writeFileSync(join(folder, "new.md"), "kept");
     expect(await yes(id, "row")).toMatchObject({ ok: false, refused: "Not approved yet: overwrites “new.md”." });
     expect(readFileSync(join(folder, "new.md"), "utf8")).toBe("kept");
     expect(await yes(id, "card")).toMatchObject({ ok: true });
-    await turn;
+    await over();
     expect(readFileSync(join(folder, "new.md"), "utf8")).toBe("hi\n");
   });
 });
