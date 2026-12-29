@@ -3,13 +3,13 @@ import { describe, expect, it } from "vitest";
 import { askView, type AskInput } from "./ask.js";
 import { ASK_WHOLE_MAX, askWhole } from "./askwhole.js";
 
-const whole = (tool: string, args: Record<string, unknown>, over: Partial<AskInput> = {}, why?: string): string[] | undefined => askWhole(askView({ tool, args, ...over }), args, why);
+const whole = (tool: string, args: Record<string, unknown>, over: Partial<AskInput> = {}): string[] | undefined => askWhole(askView({ tool, args, ...over }), args);
 
 describe("an ask said whole in a few short lines", () => {
   it("is its act, where, and every line its card says beside it", () => {
     expect(whole("files.rm", { path: "notes/old.md" })).toEqual(["Delete notes/old.md"]);
     expect(whole("shell.run", { command: "git push origin main", cwd: "projects/kos" }, { reason: "runs a command that may write" })).toEqual(["Run: git push origin main", "In projects/kos", "Runs a command that may write."]);
-    expect(whole("files.rm", { path: "notes/old.md", intent: "Tidy up" }, {}, "It is empty")).toEqual(["Delete notes/old.md", "KOS says: “Tidy up”", "“It is empty”"]);
+    expect(whole("files.rm", { path: "notes/old.md", intent: "Tidy up" })).toEqual(["Delete notes/old.md", "KOS says: “Tidy up”"]);
     expect(whole("chats.list", {})).toEqual(["List conversations"]);
   });
 

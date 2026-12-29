@@ -16,7 +16,7 @@ import { parseHomeLayout,
 } from "@kos/shared";
 import { SDK_ENGINE_NAME } from "../chat/sdkmodels.js";
 import { compressible, etagOf, holds, mixesOutsideText, packedFile, packJson } from "./wire.js";
-import { KOS_HEADER, anchorOf, askLabel, askView, checkName, namesKos, placePath, type ArtifactKind, type PartAnchor, type TaintSource, isExportFormat, NameError, nameRefusal, isSearchKind, outlineOf, parseChatMode, parseModelPick, placeRun, runHasWords, runPasses, stepMechanics, summarizeAction, taintLine, usesSecret, type AskBar, type AskView, type ChatMode, type FieldRefusal, type RunFilter, type WidgetOutline } from "@kos/shared";
+import { KOS_HEADER, anchorOf, askLabel, askView, askWhole, checkName, namesKos, placePath, type ArtifactKind, type PartAnchor, type TaintSource, isExportFormat, NameError, nameRefusal, isSearchKind, outlineOf, parseChatMode, parseModelPick, placeRun, runHasWords, runPasses, stepMechanics, summarizeAction, taintLine, usesSecret, type AskBar, type AskView, type ChatMode, type FieldRefusal, type RunFilter, type WidgetOutline } from "@kos/shared";
 import { approvalExpiry, type PendingAction } from "../ops/approvals.js";
 import { detachedAs } from "./decisions.js";
 import type { ClaudeCodeStatus, MutationTarget, PageSpec, Widget } from "@kos/shared";
@@ -474,6 +474,7 @@ function pendingView(kernel: Kernel, a: PendingAction): PendingCard {
   const barred = barredFor(kernel, a);
   const againAt = a.againOf !== null ? kernel.approvals.firstAskedAt(a.id) : undefined;
   const view = askView({ ...(againAt !== undefined ? { againAt, timeZone: kernel.profile.timezone } : {}), tool: a.tool, args: a.args, reason: a.reason, rule: a.rule, ...(a.yours ? { yours: true } : {}), asksAlways, ...(a.beyondAuto ? { beyondAuto: true } : {}), ...(a.fullAccess ? { fullAccess: true } : {}), ...(detached ? { detached } : {}), taint: a.taint, heldByTaint: a.heldByTaint, targets: a.targets, secret, names, where, platform: HOST_KEYS });
+  const whole = askWhole(view, parsedArgs(a.args));
   return {
     ...action,
     // It places a secret: asked about every time, never remembered.
@@ -485,6 +486,9 @@ function pendingView(kernel: Kernel, a: PendingAction): PendingCard {
     summary: summarizeAction(a.tool, a.args, names, where, HOST_KEYS, a.targets ?? undefined),
     ...(mechanics ? { mechanics } : {}),
     ...view,
+    ...(whole ? { whole } : {}),
+    // An iPhone from before `whole` draws an ask cut in its row: it opens every one before a yes.
+    openFirst: true,
   };
 }
 

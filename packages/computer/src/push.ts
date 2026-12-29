@@ -21,11 +21,11 @@ import type { DeviceStore, PushEnv, PushSettings } from "./store.js";
 export const PUSH_TOKEN_EVENT = "push.token";
 
 /**
- * The notification categories KOS for iPhone registers: an ask to approve or
- * deny, and one to deny or open only: too long to approve unseen, or one that
- * runs for no waiting turn, whose warning is read on its card first.
+ * The notification categories KOS for iPhone registers: an ask whose words are
+ * the whole of it, to approve or deny, and any other, to deny or open. An app
+ * from before the first does not know it, and shows no buttons.
  */
-export const ASK_CATEGORY = "kos.ask";
+export const ASK_WHOLE_CATEGORY = "kos.ask.whole";
 export const ASK_OPEN_CATEGORY = "kos.ask.open";
 
 const TITLE_MAX = 60;
@@ -113,13 +113,12 @@ const clip = (text: string, max: number): string => {
 };
 
 /**
- * An ask as its notification: who asks, and the card's own line (askView's
- * title, as the dashboard's card is titled), scrubbed of every secret value
- * and cut short. No arguments, no steps, no page content: the phone opens
- * the ask for those. An ask that runs for no waiting turn says so under its
- * line and is not approved from the notification, nor is one as good as full
- * access. It lapses from APNs with
- * the ask, and one of the same ask replaces it on the phone.
+ * An ask as its notification: who asks, and the whole of the ask where a few
+ * short lines are that (askWhole), with Approve; else the card's own line
+ * (askView's title), scrubbed of every secret value and cut short, and no
+ * Approve: the phone opens the ask for the rest. An ask that runs for no
+ * waiting turn says so under its line. It lapses from APNs with the ask, and
+ * one of the same ask replaces it on the phone.
  */
 export function askPush(req: ApprovalRequest, scrub: (text: string) => string): Omit<ApnsPush, "token" | "env"> {
   const card = approvalOf(req);
@@ -128,14 +127,17 @@ export function askPush(req: ApprovalRequest, scrub: (text: string) => string): 
   const expires = req.expiresAt !== undefined ? Math.ceil(req.expiresAt / 1000) : 0;
   // The host's own words, kept whole under a line cut to leave them room.
   const warning = typeof card.detached === "string" ? clip(card.detached, BODY_MAX / 2) : undefined;
-  const body = warning ? `${clip(scrub(line), BODY_MAX - warning.length - 1)}\n${warning}` : clip(scrub(line), BODY_MAX);
+  const whole = Array.isArray(card.whole) ? card.whole.join("\n") : undefined;
+  // Scrubbed of anything, it is not what a yes would run.
+  const told = whole !== undefined && whole.length <= BODY_MAX && scrub(whole) === whole ? whole : undefined;
+  const body = told ?? (warning ? `${clip(scrub(line), BODY_MAX - warning.length - 1)}\n${warning}` : clip(scrub(line), BODY_MAX));
   return {
     headers: { "apns-push-type": "alert", "apns-priority": "10", "apns-collapse-id": collapseId(req.id), "apns-expiration": String(expires) },
     payload: {
       aps: {
         alert: { title: clip(scrub(`${asker} asks`), TITLE_MAX), body },
         sound: "default",
-        category: card.tooLong === true || card.openFirst === true || warning ? ASK_OPEN_CATEGORY : ASK_CATEGORY,
+        category: told !== undefined ? ASK_WHOLE_CATEGORY : ASK_OPEN_CATEGORY,
         "thread-id": "kos.asks",
       },
       kos: { ask: req.id },

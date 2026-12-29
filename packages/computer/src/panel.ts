@@ -19,7 +19,7 @@ import {
   type TurnPresence,
   type UserMapping,
 } from "@kos/harness";
-import { ASK, askView, MESSAGE_WORDS, messageIdOf, messageKey, OTHER_WORDS, ownMessageId, parseChatMode, pickLabel, runningTail, stepAsked, stepEnd, stepMechanics, summarizeAction, TRUSTED_AGAIN, usesSecret, ownWords, type ChatMode, type OwnerLine, type EngineChoice, type ModelPick, type HadMessage, type TaintSource } from "@kos/shared";
+import { ASK, askView, askWhole, MESSAGE_WORDS, messageIdOf, messageKey, OTHER_WORDS, ownMessageId, parseChatMode, pickLabel, runningTail, stepAsked, stepEnd, stepMechanics, summarizeAction, TRUSTED_AGAIN, usesSecret, ownWords, type ChatMode, type OwnerLine, type EngineChoice, type ModelPick, type HadMessage, type TaintSource } from "@kos/shared";
 
 import { ArtifactReader, type PanelArtifacts } from "./artifacts.js";
 import { DashboardRelay, type PanelDashboard, type RelayScope } from "./dashboard.js";
@@ -1587,7 +1587,8 @@ export function approvalOf(req: ApprovalRequest): Record<string, unknown> {
       ? askView({ tool: req.tool, args: req.args, reason: req.reason ?? null, rule: req.rule ?? null, ...(req.yours ? { yours: true } : {}), asksAlways, ...(req.beyondAuto ? { beyondAuto: true } : {}), ...(req.fullAccess ? { fullAccess: true } : {}), ...(req.detached ? { detached: req.detached } : {}), ...(req.taint ? { taint: req.taint } : {}), ...(req.heldByTaint ? { heldByTaint: true } : {}), ...(req.targets ? { targets: req.targets } : {}), ...(req.secret ? { secret: req.secret } : {}), ...(req.names ? { names: req.names } : {}), platform: HOST_KEYS })
       : undefined;
   const mechanics = req.tool && req.args !== undefined ? stepMechanics(req.tool, req.args, HOST_KEYS) : undefined;
-  const whole = args.length + JSON.stringify(view?.steps ?? []).length + (mechanics?.length ?? 0) > ASK_MAX;
+  const tooLong = args.length + JSON.stringify(view?.steps ?? []).length + (mechanics?.length ?? 0) > ASK_MAX;
+  const lines = view && !tooLong ? askWhole(view, req.args) : undefined;
   const { steps, ...rest } = view ?? {};
   return {
     id: req.id,
@@ -1595,7 +1596,10 @@ export function approvalOf(req: ApprovalRequest): Record<string, unknown> {
     // In words, with its ids named: a phone lists the ask by its summary, and a card leads with its title.
     ...(req.tool && req.args !== undefined ? { summary: summarizeAction(req.tool, req.args, req.names, undefined, HOST_KEYS, req.targets) } : {}),
     ...rest,
-    ...(whole
+    ...(lines ? { whole: lines } : {}),
+    // An app from before `whole` draws an ask cut in its rows and menus: it opens every one before a yes.
+    ...(view ? { openFirst: true } : {}),
+    ...(tooLong
       ? { tooLong: true, title: middle(view?.title ?? req.tool ?? "An ask", 200), ...(view?.said ? { said: middle(view.said, 400) } : {}) }
       : { ...(steps ? { steps } : {}), ...(args ? { args } : {}), ...(mechanics ? { mechanics } : {}) }),
     ...(req.why ? { why: req.why } : {}),

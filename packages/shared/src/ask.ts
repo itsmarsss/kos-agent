@@ -86,6 +86,12 @@ export interface AskView {
    * row's swipe or menu, a menu bar, or a typed /approve.
    */
   openFirst?: boolean;
+  /**
+   * Set by the host on a device's copy: the whole ask in a few short lines
+   * (askWhole). A row, a menu or a notification offers Approve only where it
+   * draws every one of them uncut; absent, a yes there opens the ask.
+   */
+  whole?: string[];
   /** A job's fixed post, exactly as a yes sends it: drawn whole in a block under the title. */
   post?: string;
 }

@@ -168,6 +168,16 @@ describe("handleApiRequest", () => {
     expect(body.suggestions).toEqual([]);
   });
 
+  it("sends an ask whole in a few lines where a phone's row may approve it, and tells an older phone to open every one", async () => {
+    kernel.approvals.enqueue({ tool: "files.rm", args: { path: "notes/old.md" }, riskTier: "risky" });
+    kernel.approvals.enqueue({ tool: "files.write", args: { path: "notes/old.md", content: "all of it" }, riskTier: "risky" });
+    const { approvals } = (await handleApiRequest(kernel, { method: "GET", path: "/api/inbox" })).body as { approvals: { tool: string; whole?: string[]; openFirst?: boolean }[] };
+    const of = (tool: string) => approvals.find((a) => a.tool === tool)!;
+    expect(of("files.rm").whole?.[0]).toBe("Delete notes/old.md");
+    expect(of("files.write")).not.toHaveProperty("whole");
+    expect(approvals.map((a) => a.openFirst)).toEqual([true, true]);
+  });
+
   it("says of every ask whether only its button decides it, whatever the chat's mode", async () => {
     // A new note in a project chat's own folder, judged so by its turn: the one kind a key may approve.
     const garden = kernel.ensureProjectConversation(kernel.manifest.createProject({ name: "Notes", type: "tracker" }).slug);
