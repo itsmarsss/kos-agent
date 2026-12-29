@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { Gutter } from "./Gutter.js";
 
@@ -37,9 +37,11 @@ describe("Gutter", () => {
     const right = handle("left", 72);
     fireEvent.keyDown(right.el, { key: "ArrowLeft" });
     fireEvent.keyDown(right.el, { key: "ArrowUp" });
+    fireEvent.blur(right.el);
     expect(right.done).toEqual([88]);
     const low = handle("left", 70);
     fireEvent.keyDown(low.el, { key: "ArrowRight" });
+    fireEvent.blur(low.el);
     fireEvent.dblClick(low.el);
     expect(low.done).toEqual([64, 160]);
   });
@@ -59,15 +61,40 @@ describe("Gutter", () => {
     const step = (value: number, collapsed: boolean, key: string): string[] => {
       const { el, heard } = folding(value, collapsed);
       fireEvent.keyDown(el, { key });
+      fireEvent.blur(el);
       return heard;
     };
-    expect(step(70, false, "ArrowLeft")).toEqual(["done 64"]);
+    expect(step(70, false, "ArrowLeft")).toEqual(["to 64", "done 64"]);
     expect(step(64, false, "ArrowLeft")).toEqual(["fold", "leave"]);
     expect(step(200, true, "ArrowLeft")).toEqual([]);
     expect(step(200, true, "ArrowRight")).toEqual(["open", "leave"]);
     const { el, heard } = folding(200, true);
     fireEvent.dblClick(el);
     expect(heard).toEqual(["open", "done 160"]);
+  });
+
+  it("keeps nothing by a key that cannot move it, at its widest", () => {
+    const { el, heard } = folding(480, false);
+    fireEvent.keyDown(el, { key: "ArrowRight" });
+    fireEvent.blur(el);
+    expect(heard).toEqual(["leave"]);
+  });
+
+  it("settles the keys once, a second after the last of them", () => {
+    vi.useFakeTimers();
+    try {
+      const { el, heard } = folding(200, false);
+      fireEvent.keyDown(el, { key: "ArrowRight" });
+      vi.advanceTimersByTime(900);
+      fireEvent.keyDown(el, { key: "ArrowRight" });
+      vi.advanceTimersByTime(900);
+      expect(heard.splice(0)).toEqual(["to 216", "to 216"]);
+      vi.advanceTimersByTime(200);
+      fireEvent.blur(el);
+      expect(heard).toEqual(["done 216"]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("settles nothing by a press that does not move, nor a drag let go folded", () => {

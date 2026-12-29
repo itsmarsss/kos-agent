@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactElement } from "react";
+import { useEffect, useRef, useState, type ReactElement } from "react";
 
 /**
  * A drag handle between two columns.
@@ -20,9 +20,9 @@ export interface GutterProps {
    * the handle moves right; one on the right grows as it moves left.
    */
   grows: "right" | "left";
-  /** Every move, while dragging. */
+  /** Every move, while dragging or by a key. */
   onChange: (width: number) => void;
-  /** Once, when a drag that moved it ends, or a key or double-click settles it. */
+  /** Once, when a drag that moved it ends, a double-click resets it, or the keys that moved it are done: the handle left, or QUIET_MS gone by. */
   onDone: (width: number) => void;
   /** Once, where nothing was settled: a press that did not move, a drag let go folded or taken away, a key that folded or opened it. The column is as wide as it was before. */
   onLeave: () => void;
@@ -43,6 +43,8 @@ export interface GutterProps {
 }
 
 const STEP = 16;
+/** Between two arrow keys of one resize. Settled at each, what the new width moves elsewhere (a pane that goes over its list, and takes the focus) would end it. */
+const QUIET_MS = 1000;
 /**
  * How far past the minimum the pointer goes before the column folds. Well
  * past it: the column stops shrinking at its minimum, and the fold comes
@@ -58,6 +60,16 @@ export function Gutter({ label, value, min, max, fallback, grows, onChange, onDo
   const start = useRef<{ x: number; width: number; shut: boolean; moved: boolean } | null>(null);
   /** Folded right now, by this drag or from before it. */
   const folded = useRef(false);
+  /** The width the keys have moved it to, still to be settled. */
+  const keyed = useRef<{ timer: ReturnType<typeof setTimeout>; settle: () => void } | null>(null);
+  const settleKeys = (): void => {
+    const last = keyed.current;
+    if (!last) return;
+    clearTimeout(last.timer);
+    keyed.current = null;
+    last.settle();
+  };
+  useEffect(() => settleKeys, []);
   const clamp = (w: number): number => Math.min(max, Math.max(min, Math.round(w)));
   const sign = grows === "right" ? 1 : -1;
 
@@ -77,6 +89,7 @@ export function Gutter({ label, value, min, max, fallback, grows, onChange, onDo
         if (e.button !== 0) return;
         e.preventDefault();
         e.currentTarget.setPointerCapture(e.pointerId);
+        settleKeys();
         // Shut, the column grows from nothing.
         start.current = { x: e.clientX, width: collapsed ? 0 : value, shut: collapsed, moved: false };
         folded.current = collapsed;
@@ -129,10 +142,20 @@ export function Gutter({ label, value, min, max, fallback, grows, onChange, onDo
         // Shut, it opens at the width it had; at its narrowest, one more folds it.
         const turn = collapsed ? (grown > 0 ? onExpand : undefined) : grown < 0 && value <= min ? onCollapse : undefined;
         if (turn) {
+          settleKeys();
           turn();
           onLeave();
-        } else if (!collapsed) onDone(clamp(value + grown));
+          return;
+        }
+        if (collapsed) return;
+        const width = clamp(value + grown);
+        // At its widest a key moves nothing, so it keeps nothing: the width kept may be one this window has no room for.
+        if (width === value) return keyed.current ? undefined : onLeave();
+        clearTimeout(keyed.current?.timer);
+        keyed.current = { timer: setTimeout(settleKeys, QUIET_MS), settle: () => onDone(width) };
+        onChange(width);
       }}
+      onBlur={settleKeys}
     />
   );
 }

@@ -101,6 +101,9 @@ describe.skipIf(!CHROME)("The sidebar's edge, in a real Chrome", () => {
     // A press that does not move, there, keeps the width it had.
     await down(HANDLE);
     await mouse("mouseReleased", await lineOf(HANDLE), 0);
+    // Nor does a key with no room to widen it.
+    await key("ArrowRight");
+    await value(`(${HANDLE}.blur(), true)`);
     await raw("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
     await until(`${SIDE} === 352`, "as wide as it was");
   }, 60_000);
@@ -233,6 +236,20 @@ describe.skipIf(!CHROME)("The sidebar's edge, in a real Chrome", () => {
     await open(1140, "/inbox");
     await openRow();
     expect(await value(MODE)).toBe("over");
+  }, 60_000);
+
+  it("keeps the handle under the keys until they are done, and only then moves the pane", async () => {
+    const MODE = `document.querySelector(".list-pane--beside") ? "beside" : document.querySelector(".list-pane--sheet") ? "over" : "shut"`;
+    await fresh(1140, "/inbox");
+    await value(`(document.querySelectorAll(".list-col [data-row-main]")[2].click(), true)`);
+    await still();
+    await value(`(${HANDLE}.focus(), true)`);
+    // 184 to 248: past the 224 the pane has room beside.
+    for (let i = 0; i < 4; i++) await raw("Input.dispatchKeyEvent", { type: "keyDown", key: "ArrowRight", code: "ArrowRight", windowsVirtualKeyCode: 39 });
+    await until(`${SIDE} === 248`, "four steps wider");
+    expect(await value(`[${MODE}, document.activeElement === ${HANDLE}]`)).toEqual(["beside", true]);
+    await until(`(${MODE}) === "over"`, "the pane over the list");
+    expect(await value(`localStorage.getItem("kos.sidebar.w")`)).toBe("248");
   }, 60_000);
 
   it("undoes a drag taken away, a fold with it", async () => {
