@@ -754,7 +754,9 @@ could have triggered.
 | Dec 28 | steps chip audit | M | A queued call the owner had approved and that ran read "Not run" while the chat's other ask waited, so it could be asked for twice. | Told by the ask's own record and the audit; one not known to have run says nothing. |
 | Dec 28 | phone Inbox, consent | H | The Inbox's pane named an ask and never showed what it does when that is one action: "Pay on portal.example.com" with no "Click the button “Place order”", "Look in a table" for a DELETE, "Run a long command" for any long line. The act was in the card's aria-label and, for some, under the folded Details. | The card's title is drawn, except beside the list or in its sheet where the head has the same words. On the phone's page it always is, since the bar cuts a long one. Tested for every kind of ask in the Inbox, on Overview, in a chat and a build's terminal, and in a real Chrome at a phone's width. |
 | Dec 28 | phone Inbox, consent | M | KOS for Chrome's card left out what its list of fields did not name: a fixed post's own block, why it asks, "After reading", and that no turn waits on it. | The panel hands its card all the host sends (`askShown`). Tested, and in a real Chrome at the panel's width. |
-| Dec 28 | what an ask is titled, consent | H, open | A card is titled by the ask's title, which can say less than the act: code by its first lines, a long command cut, a request that sends a body as "Fetch", a server's tool by its name and a few of its arguments. The rest is under the folded Details. | Being mended apart: the title, or lines under it, says the whole act. |
+| Dec 28 | what an ask is titled, consent | H, mended | A card was titled by the ask's title, which could say less than the act: code by its first lines, a long command cut, a request that sends a body as "Fetch", a server's tool by its name and a few of its arguments. The rest was under the folded Details. KOS's own account stood before the steps, uncapped, and a quote mark in it could close the card's. | The title comes from what the call does, and every argument a title does not hold whole is in a block on the card's face (`AskView.blocks`, `askblocks.ts`), with its size; a tool with no words of its own has all its arguments there. Steps and blocks stand first, then what KOS says, capped or folded, its quote marks out. |
+| Dec 28 | hidden and turning characters | M, mended | A character that hides or reorders text was drawn raw in a page's address, a secret's label, a blob's description, a brief, a folder on the place line and a fixed post. | `askView` shows them in all it lays out; names in letters read right to left are isolated (`Breakable`, `bdi`). |
+| Dec 28 | a key in an ask | L, mended | A block would draw a value shaped like a key. | Hidden with its length, and the block says so beside its label ("1 value hidden"). Details still holds the arguments as given. |
 
 ## Connected accounts
 
@@ -1509,9 +1511,13 @@ are held to what a click on the card is held to, and more:
   title, its steps and a fixed post on lines of their own. The title is left
   out only beside the list or in its sheet, where the head has the very same
   words (`AskCard`'s `under`), never on the phone's page. `askact.test.tsx`
-  holds every kind of ask to it, with its warnings. The title itself can
-  still say less than the act (code, a long command, a request, a server's
-  tool): open, in the log.
+  holds every kind of ask to it, with its warnings. What the
+  title cannot hold is under it in blocks: code, a command, a request with its
+  method and body, a message, a server's arguments. One taller than nine lines
+  is shut at a line's edge with "Show all" and how much it is. Discord cuts to
+  fit, says how many characters it left out and attaches the whole call;
+  iMessage takes no yes for an ask it cannot show whole; a notification says
+  there is more to read in KOS, and still offers Approve.
 
 Gaps, with defenses ranked:
 

@@ -689,12 +689,14 @@ one push to each phone with a token, over HTTP/2 to `api.push.apple.com` or
 `api.sandbox.push.apple.com` as the token's `env` says:
 
 ```json
-{ "aps": { "alert": { "title": "Garden asks", "body": "Write notes/list.md" }, "sound": "default", "category": "kos.ask", "thread-id": "kos.asks" }, "kos": { "ask": "41" } }
+{ "aps": { "alert": { "title": "Garden asks", "body": "Write file notes/list.md\nThere is more to read in KOS." }, "sound": "default", "category": "kos.ask", "thread-id": "kos.asks" }, "kos": { "ask": "41" } }
 ```
 
 `title` is who asks and `body` the card's own line (the dashboard card's
 title, `askView`), both scrubbed of every secret value and cut to 60 and 180
-characters: never the arguments, the steps or anything a page holds.
+characters: never the arguments, the steps or anything a page holds. Where
+the ask has steps or blocks, or its line was cut, the body ends by saying
+there is more to read in KOS.
 Headers: `apns-push-type: alert`, `apns-priority: 10`, `apns-collapse-id:
 kos.ask.<id>` (the notification's id on the phone), `apns-expiration` the
 ask's lapse in seconds. An ask too long to show whole on the phone is
