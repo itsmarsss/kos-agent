@@ -84,7 +84,7 @@ struct InboxScreen: View {
         }
         .contextMenu {
           yes(ask)
-          if let always = ask.always, !rowYes(ask).opens {
+          if let always = ask.rowAlways(large: size.isAccessibilitySize) {
             Button { decide(ask, true, remember: true) } label: { Label(always, systemImage: "checkmark.seal") }
           }
           Button(role: .destructive) { decide(ask, false) } label: { Label("Deny", systemImage: "xmark") }

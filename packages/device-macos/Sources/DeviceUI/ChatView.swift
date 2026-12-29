@@ -609,6 +609,8 @@ struct AskCard: View {
   /// The owner pressed into the code's field; and whether Return in it is a yes.
   var pressed: () -> Void = {}
   var returns: () -> Bool = { true }
+  /// Whether the focus just now came by the Tab key.
+  var tabbed: () -> Bool = { AskKeys.cameByTab(NSApp.currentEvent) }
   let answer: (_ id: String, _ approved: Bool, _ remember: Bool, _ code: String?, _ keyed: Bool) -> Void
   /// What is typed in the code's box, for this card alone: sent with the yes, then emptied.
   @State private var code = ""
@@ -676,7 +678,7 @@ struct AskCard: View {
     .onChange(of: summons, initial: true) { if summons != nil, ask.secret?.asksCode != true { focused = true } }
     .onChange(of: code.isEmpty) { codeBegun(!code.isEmpty) }
     .onDisappear { codeBegun(false) }
-    .onChange(of: focused) { _, now in byTab = now && AskKeys.cameByTab(NSApp.currentEvent) }
+    .onChange(of: focused) { _, now in byTab = now && tabbed() }
     // Down only: a held key's repeats are other phases, and are not heard.
     .onKeyPress(keys: [.return, .escape, .delete], phases: .down) { press in
       switch AskKeys.decision(

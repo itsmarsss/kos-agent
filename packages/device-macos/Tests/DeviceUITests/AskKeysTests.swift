@@ -40,17 +40,14 @@ struct AskKeysTests {
     #expect(!AskKeys.cameByTab(nil))
   }
 
-  /// A card in a window, brought the focus as the Tab key brings it, and the yeses it gave.
+  /// A card in a window, its focus taken as one the Tab key brought, and the yeses it gave.
   @MainActor private final class Card: ObservableObject {
     @Published var summons: Int?
     var yeses: [Bool] = []
     var drawn: Drawn!
 
-    init(_ ask: ChatModel.Ask) async throws {
+    init(_ ask: ChatModel.Ask) async {
       drawn = Drawn(Holder(card: self, ask: ask), size: CGSize(width: 340, height: 260))
-      // The event the focus comes with is the app's current one.
-      NSApp.postEvent(try key(48, "\t"), atStart: true)
-      _ = NSApp.nextEvent(matching: .keyDown, until: Date().addingTimeInterval(1), inMode: .default, dequeue: true)
       summons = 1
       await drawn.turns()
     }
@@ -70,20 +67,20 @@ struct AskKeysTests {
       @ObservedObject var card: Card
       let ask: ChatModel.Ask
       var body: some View {
-        AskCard(ask: ask, summons: card.summons) { [weak card] _, approved, _, _, keyed in if approved { card?.yeses.append(keyed) } }
+        AskCard(ask: ask, summons: card.summons, tabbed: { true }) { [weak card] _, approved, _, _, keyed in if approved { card?.yeses.append(keyed) } }
       }
     }
   }
 
   @Test @MainActor func returnOnACardAKeyMayApproveIsAMarkedYes() async throws {
-    let card = try await Card(.init(id: "1", tool: "files.write", keyApproves: true))
+    let card = await Card(.init(id: "1", tool: "files.write", keyApproves: true))
     try card.press(36, "\r")
     #expect(card.yeses == [true], "the keys are with \(card.drawn.keysWith)")
   }
 
   /// A quick second Return pays for nothing: Approve has to have had the focus a moment.
   @Test @MainActor func returnTwiceOnABarredCardApprovesNothing() async throws {
-    let card = try await Card(.init(id: "1", tool: "browser.act"))
+    let card = await Card(.init(id: "1", tool: "browser.act"))
     try card.press(36, "\r")
     try card.press(36, "\r")
     try card.press(49, " ")

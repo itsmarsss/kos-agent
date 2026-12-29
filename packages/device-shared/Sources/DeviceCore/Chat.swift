@@ -224,7 +224,7 @@ public enum AskBarred: Decodable, Equatable, Sendable {
 
 extension KeyedDecodingContainer {
   /// A key left out and a null are not the same here, as they are for an optional.
-  func decode(_: AskBarred.Type, forKey key: Key) throws -> AskBarred {
+  public func decode(_: AskBarred.Type, forKey key: Key) throws -> AskBarred {
     guard contains(key) else { return .unsaid }
     return try decodeNil(forKey: key) ? .no : .yes
   }

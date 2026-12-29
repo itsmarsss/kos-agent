@@ -121,6 +121,12 @@ struct InboxTests {
     let whole = try read(#","whole":["Run: git push"],"openFirst":true"#)
     #expect(!whole.rowYes().opens && whole.rowYes().label == "Approve")
     #expect(whole.rowYes(large: true).opens)
+    // Always, from its row, only of an ask KOS bars from nothing.
+    for (barred, offered) in [(#","barred":null"#, true), (#","barred":{"reason":"r","category":"other"}"#, false), ("", false)] {
+      let ask = try read(#","whole":["Run: git status"],"always":"Always allow git"\#(barred)"#)
+      #expect(!ask.rowYes().opens && (ask.rowAlways() != nil) == offered)
+      #expect(ask.rowAlways(large: true) == nil)
+    }
     let code = Routes.Pending(id: 43, tool: "secrets.fill", requestedAt: 1, secret: .init(handle: "code", label: "One-time code", fields: [], code: true), whole: ["Fill it"]).rowYes()
     #expect(code.opens && code.label == "Type code")
   }
