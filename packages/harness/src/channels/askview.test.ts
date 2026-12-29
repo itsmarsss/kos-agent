@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { askLabel } from "@kos/shared";
+
 import { barOf } from "../risk/beyondauto.js";
 import { shellBeyondAuto } from "../risk/shellauto.js";
 import { cardOf, type ToolRequest } from "./askview.js";
@@ -55,6 +57,36 @@ describe("the lines a card must show", () => {
     expect(card.must).toEqual([tone === "general" ? { id: "notice", role: "why", tone: "quiet", text } : { id: "bar", role: "weigh", tone, text }]);
     // The general words are never lost, nor said twice.
     expect(card.detail).toBe(tone === "general" ? undefined : "A command that may write.");
+  });
+
+  it.each([
+    ["git checkout -- .", "warn", "It deletes or cancels something: git checkout, which can throw work away."],
+    ["git checkout main", "warn", "It deletes or cancels something: git checkout, which can throw work away."],
+    ["echo x > /t/checkout.md", "warn", "Writes “/t/checkout.md”, outside the workspace."],
+    ["cp /t/invoice.md payment.md", "quiet", "Copies “/t/invoice.md”, from outside the workspace."],
+    ["./checkout", "quiet", "Runs “./checkout”, a program by its path."],
+    ["cat checkout.md", "quiet", "Names a payment or an amount."],
+  ])("does not say that %s pays", (command, tone, text) => {
+    const barred = barOf("shell.run", { command }, { judged: { beyond: shellBeyondAuto(command, () => false) || null, reached: false, checkout: null } });
+    expect(cardOf(req({ tool: "shell.run", args: { command }, reason: "a command that may write", barred })).must).toEqual([{ id: "bar", role: "weigh", tone, text }]);
+    expect(askLabel({ tool: "shell.run", args: { command }, barred })).toMatch(/^Run /);
+  });
+
+  it("still says that a page's checkout pays", () => {
+    const args = { actions: [{ click: "@e1" }], open: "https://shop.example/checkout" };
+    const barred = barOf("browser.act", args);
+    expect(lines({ tool: "browser.act", args, reason: "clicks on the page", barred })[0]).toBe("bar: It may spend money: acts on a checkout or payment page.");
+    expect(askLabel({ tool: "browser.act", args, barred })).toMatch(/^Pay on /);
+  });
+
+  it.each([
+    ["may write anywhere in the workspace", { writes: "workspace" }, "a command that may write, may write anywhere in the workspace"],
+    ["outside this project, in the bakery project", {}, "outside this project, in the bakery project"],
+  ])("does not take a path for its own words: %s", (words, more, reason) => {
+    const command = `echo x > '/t/${words}'`;
+    const barred = barOf("shell.run", { command }, { judged: { beyond: shellBeyondAuto(command, () => false) || null, reached: false, checkout: null } });
+    const card = cardOf(req({ tool: "shell.run", args: { command, ...more }, reason, barred }));
+    expect(card.must?.map((m) => m.text.replace(/\.$/, "").toLowerCase())).toEqual([`writes “/t/${words}”, outside the workspace`, words]);
   });
 
   it("keeps every warning, note and tail the view holds, for any ask", () => {

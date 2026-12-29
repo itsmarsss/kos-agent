@@ -83,6 +83,16 @@ const whyOf = (view: AskView): string | undefined => view.notice ?? view.risk;
 /** A reason that says only what kind of call it is; how far it reaches may follow it. */
 const GENERAL = /^an? (?:command|script) that may write(?:, |\.?$)/i;
 
+/** Whether a card's lines say this in KOS's own words: what they quote (a path, a button's name) is the call's, and says nothing for KOS. */
+function says(lines: string, what: string): boolean {
+  const [text, sought] = [lines.toLowerCase(), what.replace(/\.$/, "").toLowerCase()];
+  for (let at = text.indexOf(sought); at >= 0; at = text.indexOf(sought, at + 1)) {
+    const before = text.slice(0, at);
+    if (before.lastIndexOf("“") <= before.lastIndexOf("”")) return true;
+  }
+  return false;
+}
+
 /**
  * Why it asks beside the bar's line: one reason is enough, so one that says
  * only its kind goes, how far it reaches stays, and any other stays whole
@@ -90,7 +100,7 @@ const GENERAL = /^an? (?:command|script) that may write(?:, |\.?$)/i;
  */
 function besideBar(why: string, bar: string): string | undefined {
   const rest = why.replace(GENERAL, "");
-  return rest && !bar.toLowerCase().includes(rest.replace(/\.$/, "").toLowerCase()) ? upperFirst(rest) : undefined;
+  return rest && !says(bar, rest) ? upperFirst(rest) : undefined;
 }
 
 /**
@@ -139,8 +149,8 @@ export function cardOf(req: ToolRequest, plain = false): AskView & AskCardWire {
   const must = mustOf(req, view, alwaysKeeps);
   // A reason no line says is under Details: the ask's own, or what KOS found.
   const found = req.barred && barSaid(req.barred);
-  const lines = [...must.map((line) => line.text), ...(must.some((line) => line.id === "bar") && req.barred ? [req.barred.reason] : [])].join("\n").toLowerCase();
-  const unsaid = [whyOf(view), found?.tells ? sentence(found.words) : undefined].filter((s): s is string => s !== undefined && !lines.includes(s.replace(/\.$/, "").toLowerCase()));
+  const lines = [...must.map((line) => line.text), ...(must.some((line) => line.id === "bar") && req.barred ? [req.barred.reason] : [])].join("\n");
+  const unsaid = [whyOf(view), found?.tells ? sentence(found.words) : undefined].filter((s): s is string => s !== undefined && !says(lines, s));
   const detail = [...new Set([...(view.detail ? [view.detail] : []), ...unsaid])].join(" ");
   return {
     ...laid,
