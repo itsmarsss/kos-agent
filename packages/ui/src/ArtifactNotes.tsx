@@ -1,4 +1,4 @@
-import { CloseIcon, fromFoot, IconButton, openLayer, spring, useAutoGrow, useSheetDrag, useSheetMode, When } from "@kos/kit";
+import { CloseIcon, fromFoot, IconButton, openLayer, spring, useAutoGrow, useSheetDrag, useRaise, useSheetMode, When } from "@kos/kit";
 import { namesKos, sameAnchor, type ArtifactKind, type PartAnchor } from "@kos/shared";
 import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
 import { m, useIsPresent } from "motion/react";
@@ -74,6 +74,7 @@ export function ArtifactNotes({ id, kind, picked, onShow, onSent, onAnswered, on
   // Shut, it is drawn a moment longer as it goes back down, and is over nothing by then.
   const over = useIsPresent() && sheet;
   useEffect(() => (over ? openLayer(() => panel.current).close : undefined), [over]);
+  useRaise(panel, over, sheet);
   useBackCloses(over, onClose);
   useSheetDrag(panel, over, onClose);
 

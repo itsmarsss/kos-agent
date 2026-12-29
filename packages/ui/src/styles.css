@@ -1787,7 +1787,7 @@ body:has(.modal-wrap, .pal-wrap, .preview-wrap) .kos-toasts {
 
 /* —— overflow menu —— */
 /* A doc's @ mention: the dashboard's own picker of artifacts, over the doc. */
-.mention-picker { position: fixed; z-index: 60; width: 320px; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line-strong); border-radius: var(--r-md); box-shadow: var(--float); padding: 3px; }
+.mention-picker { position: fixed; z-index: var(--over, 60); width: 320px; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line-strong); border-radius: var(--r-md); box-shadow: var(--float); padding: 3px; }
 .mention-picker-search { all: unset; box-sizing: border-box; padding: 8px 10px; margin-bottom: 3px; border-bottom: 1px solid var(--line); font-size: var(--text-base); color: var(--text); }
 .mention-picker-search::placeholder { color: var(--muted); }
 .mention-picker [role="listbox"] { display: flex; flex-direction: column; gap: 1px; max-height: 280px; overflow-y: auto; }
@@ -2278,10 +2278,10 @@ a.turn-via:hover { text-decoration: underline; color: var(--muted); }
 .chats-panel-backdrop { position: absolute; inset: 0; z-index: 30; background: rgb(0 0 0 / 0.35); }
 /* A phone: the panel is a sheet from the foot (kit.css's .kos-sheet), as every drawer is there, the chat's bar still in sight over it; its backdrop is every pixel beside it, so a tap anywhere off it shuts it. */
 @media (max-width: 640px) {
-  .chats-panel-backdrop { position: fixed; z-index: 69; bottom: auto; height: var(--window-h); }
+  .chats-panel-backdrop { position: fixed; z-index: var(--over, 60); bottom: auto; height: var(--window-h); }
   .chats.is-project.is-panel-drawer .project-panel {
     position: fixed;
-    z-index: 70;
+    z-index: var(--over, 60);
     top: auto;
     left: 0;
     width: auto;
@@ -3004,7 +3004,7 @@ li:hover .chats-more,
 .chats-sheet {
   position: fixed;
   inset: auto 0 0;
-  z-index: 70;
+  z-index: var(--over, 60);
   display: flex;
   flex-direction: column;
   /* As tall as its chats, up to the header they were opened from. */
@@ -3019,7 +3019,7 @@ li:hover .chats-more,
 .chats-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 69;
+  z-index: var(--over, 60);
   background: rgba(0, 0, 0, 0.45);
 }
 
@@ -3144,12 +3144,12 @@ li:hover .chats-more,
   position: fixed;
   inset: 0;
   background: rgba(0, 0, 0, 0.55);
-  z-index: 60;
+  z-index: var(--over, 60);
 }
 .modal-wrap {
   position: fixed;
   inset: 0;
-  z-index: 61;
+  z-index: var(--over, 60);
   display: grid;
   place-items: center;
   padding: 1rem;
@@ -3389,7 +3389,7 @@ li:hover .chats-more,
   justify-content: center;
   align-items: flex-start;
   padding: 12vh 1rem 1rem;
-  z-index: 60;
+  z-index: var(--over, 60);
   pointer-events: none;
 }
 .pal {
@@ -4238,7 +4238,7 @@ button.panel-row:hover .panel-row-main { color: var(--accent); }
 .term-wrap {
   position: fixed;
   inset: 0;
-  z-index: 70;
+  z-index: var(--over, 60);
   display: flex;
   /* A drawer, not a dialog in the middle of the page: a build log is read
      alongside the list it was opened from, and a centred box covered it. */
@@ -4609,7 +4609,7 @@ a.health {
 .drawer-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 60;
+  z-index: var(--over, 60);
   display: flex;
   justify-content: flex-end;
 }
@@ -5196,7 +5196,7 @@ input[type="search"]::-webkit-search-decoration { display: none; -webkit-appeara
   .side {
     position: fixed;
     inset: 0 22% 0 0;
-    z-index: 80;
+    z-index: var(--over, 60);
     height: auto;
     transform: translateX(-100%);
     transition: transform 220ms cubic-bezier(0.32, 0.72, 0, 1);
@@ -5207,7 +5207,7 @@ input[type="search"]::-webkit-search-decoration { display: none; -webkit-appeara
     display: block;
     position: fixed;
     inset: 0;
-    z-index: 79;
+    z-index: var(--over, 60);
     background: rgba(0, 0, 0, 0.45);
   }
   @media (prefers-reduced-motion: reduce) {
@@ -5971,8 +5971,8 @@ input[type="search"]::-webkit-search-decoration { display: none; -webkit-appeara
    mixed things scans as a column rather than a ragged list. */
 
 /* A file in a window over the page: the folder stays put behind it. */
-.preview-backdrop { position: fixed; inset: 0; z-index: 70; background: rgba(0, 0, 0, 0.6); backdrop-filter: blur(2px); }
-.preview-wrap { position: fixed; inset: 0; z-index: 71; display: flex; align-items: center; justify-content: center; padding: 1.25rem; pointer-events: none; }
+.preview-backdrop { position: fixed; inset: 0; z-index: var(--over, 60); background: rgba(0, 0, 0, 0.6); backdrop-filter: blur(2px); }
+.preview-wrap { position: fixed; inset: 0; z-index: var(--over, 60); display: flex; align-items: center; justify-content: center; padding: 1.25rem; pointer-events: none; }
 .preview {
   pointer-events: auto;
   width: min(72rem, 100%);
@@ -6797,7 +6797,7 @@ html.has-presenter { overflow: hidden; }
 }
 @container artifact-view (max-width: 56rem) {
   .artifact-view-body.has-notes { grid-template-columns: minmax(0, 1fr); }
-  .artifact-notes-panel { position: fixed; inset: auto 0.5rem 0.5rem; z-index: 70; max-height: 70dvh; box-shadow: var(--float); border-color: var(--line-strong); }
+  .artifact-notes-panel { position: fixed; inset: auto 0.5rem 0.5rem; z-index: var(--over, 60); max-height: 70dvh; box-shadow: var(--float); border-color: var(--line-strong); }
 }
 /* A phone's comments are a sheet from the foot (kit .kos-sheet), edge to edge, over the home indicator's strip. */
 @media (max-width: 640px) {
@@ -6866,7 +6866,7 @@ html.has-presenter { overflow: hidden; }
 
 /* —— a step's picture full size (Lightbox.tsx): over a dimmed page, its words under it, the turn's others a step away —— */
 .picture-gallery { display: contents; }
-.lightbox { position: fixed; inset: 0; z-index: 200; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; outline: none; }
+.lightbox { position: fixed; inset: 0; z-index: var(--over, 60); display: grid; grid-template-rows: auto minmax(0, 1fr) auto; outline: none; }
 .lightbox-dim { position: absolute; inset: 0; background: color-mix(in srgb, #000 78%, transparent); }
 .lightbox-bar { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: max(0.75rem, env(safe-area-inset-top)) 1rem 0.5rem; color: #f2f4f8; }
 .lightbox-count { font-size: var(--text-sm); font-variant-numeric: tabular-nums; color: color-mix(in srgb, #fff 75%, transparent); }

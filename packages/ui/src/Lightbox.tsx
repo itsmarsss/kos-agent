@@ -2,7 +2,7 @@ import { useCallback, useRef, useState, type KeyboardEvent, type PointerEvent, t
 import { createPortal } from "react-dom";
 import { AnimatePresence, m } from "motion/react";
 
-import { ChevronLeft, ChevronRight, CloseIcon, CopyIcon, DownloadIcon, ease, IconButton, PictureViewer, spring, useFocusTrap, Leaves, topGround } from "@kos/kit";
+import { ChevronLeft, ChevronRight, CloseIcon, CopyIcon, DownloadIcon, ease, IconButton, PictureViewer, spring, useFocusTrap, Leaves, topGround, useOverHost } from "@kos/kit";
 
 import { useBackCloses } from "./backcloses.js";
 import { useSignedUrl } from "./signed.js";
@@ -192,6 +192,7 @@ export function Lightbox({ pictures, index, onIndex, onClose }: { pictures: Show
       .then(() => setCopied(true), () => undefined);
   };
 
+  const host = useOverHost(open);
   return createPortal(
     <AnimatePresence>
       {open && picture && (
@@ -268,6 +269,6 @@ export function Lightbox({ pictures, index, onIndex, onClose }: { pictures: Show
         </Leaves>
       )}
     </AnimatePresence>,
-    document.body,
+    host,
   );
 }

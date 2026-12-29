@@ -1,6 +1,7 @@
 import { useInsertionEffect, useLayoutEffect, useRef, type ReactElement, type ReactNode, type SyntheticEvent } from "react";
 import { useIsPresent } from "motion/react";
 
+import { useRaise } from "./layers.js";
 import { followTop } from "./topstrip.js";
 import { openerOf, restoreFocus } from "./useFocusTrap.js";
 
@@ -21,6 +22,8 @@ export function Leaves({ children, back = true, here: told }: { children: ReactN
   const here = told ?? present;
   const box = useRef<HTMLDivElement>(null);
   const opener = useRef<HTMLElement | null>(null);
+  // Over all that is open; on its way out it keeps its place.
+  useRaise(box, here, true);
   // Opened again before it had gone: let go before what is in it asks for the focus, which its own layout effects do ahead of this one's.
   useInsertionEffect(() => {
     if (here) box.current?.removeAttribute("inert");
@@ -28,7 +31,7 @@ export function Leaves({ children, back = true, here: told }: { children: ReactN
   useLayoutEffect(() => {
     const el = box.current!;
     // It comes and fades, or goes: the strip at the top with it.
-    followTop();
+    followTop(el);
     if (here) {
       opener.current = openerOf(el);
       return;

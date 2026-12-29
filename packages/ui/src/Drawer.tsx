@@ -2,7 +2,7 @@ import { Fragment, useRef, useState, type ReactElement, type ReactNode } from "r
 import { createPortal } from "react-dom";
 import { AnimatePresence, m } from "motion/react";
 
-import { ease, fromFoot, fromSide, Leaves, SheetHead, spring, useFocusTrap, useSheetDrag, useSheetMode, useTopGround } from "@kos/kit";
+import { ease, fromFoot, fromSide, Leaves, SheetHead, spring, useFocusTrap, useSheetDrag, useSheetMode, useTopGround, useOverHost } from "@kos/kit";
 
 import { useBackCloses } from "./backcloses.js";
 
@@ -73,6 +73,7 @@ export function Drawer({
   useBackCloses(open && backCloses, onClose);
   useSheetDrag(box, open && sheet, onClose, dim);
 
+  const host = useOverHost(open);
   return createPortal(
     <AnimatePresence>
       {open && (
@@ -103,6 +104,6 @@ export function Drawer({
         </Leaves>
       )}
     </AnimatePresence>,
-    document.body,
+    host,
   );
 }

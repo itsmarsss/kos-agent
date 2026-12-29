@@ -8,7 +8,7 @@ import { IconButton } from "./kit.js";
 import { MenuMore } from "./MenuMore.js";
 import { Leaves } from "./Leaves.js";
 import { useBackCloses } from "./backcloses.js";
-import { openLayer } from "./layers.js";
+import { openLayer, useOverHost } from "./layers.js";
 import { ease, float, fromFoot, spring } from "./motion.js";
 import { openedByKeys } from "./useFocusTrap.js";
 import { useSheetDrag, useSheetMode } from "./sheetDrag.js";
@@ -217,6 +217,7 @@ export function menuPlace(box: { width: number; height: number }, anchor: DOMRec
  * shut it too.
  */
 export function Menu({ open, onClose, label, anchor, clear, at, over, side = "below", align = "end", head, about, card = false, items = [], children, className }: MenuProps): ReactElement {
+  const host = useOverHost(open);
   return createPortal(
     <AnimatePresence>
       {open && (
@@ -227,7 +228,7 @@ export function Menu({ open, onClose, label, anchor, clear, at, over, side = "be
         </Leaves>
       )}
     </AnimatePresence>,
-    document.body,
+    host,
   );
 }
 

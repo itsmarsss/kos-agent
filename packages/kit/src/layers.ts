@@ -1,3 +1,5 @@
+import { useLayoutEffect, useRef, useState, type RefObject } from "react";
+
 import { lockScroll } from "./scrollLock.js";
 
 /**
@@ -50,4 +52,64 @@ export function openLayer(box: () => HTMLElement | null): Layer {
 /** Some sheet is open: a page's own keys (a list's arrows, its letters) leave the keys to it. */
 export function sheetOpen(): boolean {
   return open.length > 0;
+}
+
+/** The lowest layer over the page: what floats beside it (KOS's browser) is under, toasts and menus over all of them. */
+const LOWEST = 60;
+/** What is over the page now, the one opened last at the end. */
+const over: HTMLElement[] = [];
+const order = (): void => over.forEach((el, i) => el.style.setProperty("--over", String(LOWEST + i)));
+
+/**
+ * What opened last lies on top, whatever it was opened from: `el` is given
+ * the next place over the page as `--over`, which its own stylesheet rule
+ * draws it at (`z-index: var(--over, 60)`), until what is returned is called.
+ */
+function raise(el: HTMLElement): () => void {
+  over.push(el);
+  order();
+  return () => {
+    over.splice(over.indexOf(el), 1);
+    el.style.removeProperty("--over");
+    order();
+  };
+}
+
+/**
+ * Raises what opens over the page each time it does (`here`), and lets its
+ * place go once it is no longer `drawn`: on its way out it stays where it
+ * was, under what opened since. `Leaves` does it for all that comes and goes
+ * in one; what is a drawer only at times (a project's panel, the menu, an
+ * artifact's comments) does it itself.
+ */
+export function useRaise(ref: RefObject<HTMLElement | null>, here: boolean, drawn = here): void {
+  const lower = useRef<(() => void) | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (!here || !ref.current) return;
+    lower.current?.();
+    lower.current = raise(ref.current);
+  }, [here, ref]);
+  useLayoutEffect(() => {
+    if (!drawn) return undefined;
+    return () => {
+      lower.current?.();
+      lower.current = undefined;
+    };
+  }, [drawn]);
+}
+
+/** An element that shows nothing put inside it. */
+const HOLDS_NONE = "iframe, video, img, canvas";
+const hostNow = (): HTMLElement => {
+  const full = document.fullscreenElement;
+  return full instanceof HTMLElement && !full.matches(HOLDS_NONE) ? full : document.body;
+};
+
+/** Where a layer is drawn (`createPortal`): the body, or what had the whole screen as it opened, since nothing outside that is seen. Kept until it opens again. */
+export function useOverHost(open: boolean): HTMLElement {
+  const [held, setHeld] = useState(() => ({ open, at: hostNow() }));
+  if (held.open === open) return held.at;
+  const next = { open, at: open ? hostNow() : held.at };
+  setHeld(next);
+  return next.at;
 }

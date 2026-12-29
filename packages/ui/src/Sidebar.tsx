@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type MouseEvent, type ReactElement } from "react";
 import { AnimatePresence, m } from "motion/react";
-import { CalendarIcon, ChevronLeft, ChevronRight, ease, Face, faceLookOf, IconButton, KOS_SEED, type Mood, Menu, NavIcon, RetryIcon, sheetOpen, useDismiss, useEdgeFade, useFocusTrap, useKosLook, Leaves, topGround, useTopGround } from "@kos/kit";
+import { CalendarIcon, ChevronLeft, ChevronRight, ease, Face, faceLookOf, IconButton, KOS_SEED, type Mood, Menu, NavIcon, RetryIcon, sheetOpen, useDismiss, useEdgeFade, useFocusTrap, useKosLook, useRaise, Leaves, topGround, useTopGround } from "@kos/kit";
 
 import type { KosVersion, Status } from "./api.js";
 import { useBackCloses } from "./backcloses.js";
@@ -153,6 +153,7 @@ export function Sidebar({
     phone.addEventListener?.("change", widened);
     return () => phone.removeEventListener?.("change", widened);
   }, [open, setOpen]);
+  useRaise(drawer, open);
   // Back shuts it, as every sheet over the page, rather than leaving the page under it.
   useBackCloses(open, () => setOpen(false));
   // Escape closes the drawer; its backdrop takes the press away.

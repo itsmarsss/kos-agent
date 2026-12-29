@@ -2,7 +2,7 @@ import { useRef, type ReactElement, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, m } from "motion/react";
 
-import { ease, float, Leaves, SheetHead, useFocusTrap, topGround } from "@kos/kit";
+import { ease, float, Leaves, SheetHead, useFocusTrap, topGround, useOverHost } from "@kos/kit";
 
 
 /**
@@ -35,6 +35,7 @@ export function Modal({
   const body = useRef<HTMLDivElement>(null);
   useFocusTrap(box, open, { start: body, onEscape: onClose, fieldsWait });
 
+  const host = useOverHost(open);
   return createPortal(
     <AnimatePresence>
       {open && (
@@ -77,6 +78,6 @@ export function Modal({
         </Leaves>
       )}
     </AnimatePresence>,
-    document.body,
+    host,
   );
 }

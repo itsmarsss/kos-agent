@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactElement } from "react";
 
 import { createPortal } from "react-dom";
 import { AnimatePresence, m } from "motion/react";
-import { Chips, EmptyState, heldItems, HoldMore, listItem, NewButton, PageBar, Pill, SheetFoot, Tile, useHeldMenu, type HeldMenu, type Tone, useSheetMode, Leaves } from "@kos/kit";
+import { Chips, EmptyState, heldItems, HoldMore, listItem, NewButton, PageBar, Pill, SheetFoot, Tile, useHeldMenu, type HeldMenu, type Tone, useSheetMode, Leaves, useOverHost } from "@kos/kit";
 
 import { AgentTerminal } from "./AgentTerminal.js";
 import { Drawer } from "./Drawer.js";
@@ -202,6 +202,7 @@ export function BuildsPage({
   const [error, setError] = useState<string | null>(null);
   /** The build being read as a terminal, if any. */
   const [reading, setReading] = useState<number | null>(openId ?? null);
+  const logHost = useOverHost(reading !== null);
   const [starting, setStarting] = useState(false);
   const [busy, setBusy] = useState(false);
   const [draft, setDraft] = useState({ dir: "", task: "" });
@@ -399,7 +400,7 @@ export function BuildsPage({
             </Leaves>
           )}
         </AnimatePresence>,
-        document.body,
+        logHost,
       )}
     </div>
   );

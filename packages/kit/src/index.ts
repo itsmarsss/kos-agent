@@ -82,9 +82,9 @@ export { clearToasts, toast, TOAST_ACTION_MS, toastDuration, TOAST_MS, ToastHost
 export { springCurve } from "./springCurve.js";
 export { motionStill } from "./still.js";
 export { Leaves } from "./Leaves.js";
-export { setPageGround, startTopStrip, topGround, useTopGround } from "./topstrip.js";
+export { followTop, setPageGround, startTopStrip, topGround, useTopGround } from "./topstrip.js";
 export { restoreFocus, tabStops, useFocusTrap, type FocusTrapOptions } from "./useFocusTrap.js";
-export { openLayer, sheetOpen, type Layer } from "./layers.js";
+export { openLayer, sheetOpen, useOverHost, useRaise, type Layer } from "./layers.js";
 export { markChanged, useSheetDrag, useSheetMode } from "./sheetDrag.js";
 export { useSteadyPress } from "./useSteadyPress.js";
 export { STOP_LATE_MS, stoppingWords, useStopping, type Stopping } from "./stopping.js";

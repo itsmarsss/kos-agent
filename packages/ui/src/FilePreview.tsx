@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactElement, typ
 import { createPortal } from "react-dom";
 
 import { AnimatePresence, m } from "motion/react";
-import { ChevronLeft, ChevronRight, Chips, CloseIcon, ease, IconButton, Markdown, openLayer, Skeleton, spring, useSheetDrag, useSheetMode, Leaves, useTopGround } from "@kos/kit";
+import { ChevronLeft, ChevronRight, Chips, CloseIcon, ease, IconButton, Markdown, openLayer, Skeleton, spring, useSheetDrag, useSheetMode, Leaves, useTopGround, useOverHost } from "@kos/kit";
 import { bytesWords, errorWords, timeWords } from "@kos/shared";
 
 import { api, type FileContent, type FileText } from "./api.js";
@@ -433,6 +433,7 @@ export function FilePreview({ path, siblings = [], onStep, onClose, actions, pau
   const drawn = !!shown && !local && drawnFromText(shown);
   const canRaw = !!shown && !local && rawable(shown);
 
+  const host = useOverHost(!!path);
   return createPortal(
     <AnimatePresence>
       {path && (
@@ -504,6 +505,6 @@ export function FilePreview({ path, siblings = [], onStep, onClose, actions, pau
         </Leaves>
       )}
     </AnimatePresence>,
-    document.body,
+    host,
   );
 }
