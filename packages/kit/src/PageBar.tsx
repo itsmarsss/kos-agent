@@ -10,6 +10,7 @@ import { SearchField } from "./PageParts.js";
 import { Leaves } from "./Leaves.js";
 import { Tooltip, type TooltipAnchorProps } from "./Tooltip.js";
 import { useDismiss } from "./useDismiss.js";
+import { goTo } from "./onehistory.js";
 
 /**
  * The one head every page has: a 48 px bar (52 on a phone) that says where
@@ -560,7 +561,7 @@ export function BackButton({ back, crumbs }: { back: { label: string; onBack: ()
         label="Go to"
         anchor={button}
         align="start"
-        items={links.map((c) => ({ label: c.label, act: () => (c.onClick ? c.onClick() : void (window.location.hash = c.href!.replace(/^#/, ""))) }))}
+        items={links.map((c) => ({ label: c.label, act: () => (c.onClick ? c.onClick() : goTo(c.href!.replace(/^#/, ""))) }))}
       />
     </>
   );

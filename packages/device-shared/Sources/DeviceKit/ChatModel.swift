@@ -109,6 +109,8 @@ public final class ChatModel: ObservableObject {
     public let after: String?
     /// The whole of it in a few short lines, as KOS says; nil where there is more to it, or an older KOS did not say.
     public let whole: [String]?
+    /// The lines that must be in sight before a yes, as KOS sends them; nil from an older one.
+    public let must: [AskLine]?
     /// What a yes does that the title cannot hold, each whole; none from an older KOS, whose arguments are under Details.
     public let blocks: [AskBlock]
     /// KOS says a key may approve it; else only its button does.
@@ -125,7 +127,7 @@ public final class ChatModel: ObservableObject {
       id: String, tool: String, summary: String? = nil, title: String? = nil, args: String? = nil, mechanics: String? = nil,
       steps: [StepLine]? = nil, said: String? = nil, place: String? = nil, tooLong: Bool = false, risk: String? = nil, why: String? = nil, reason: String? = nil,
       notice: String? = nil, warns: Bool = false, detail: String? = nil, always: String? = nil, alwaysTip: String? = nil, alwaysNote: String? = nil, asker: String? = nil, expires: Date? = nil,
-      chat: String? = nil, secret: ChatSecret? = nil, detached: String? = nil, after: String? = nil, whole: [String]? = nil, keyApproves: Bool = false, blocks: [AskBlock] = [], refused: String? = nil
+      chat: String? = nil, secret: ChatSecret? = nil, detached: String? = nil, after: String? = nil, whole: [String]? = nil, must: [AskLine]? = nil, keyApproves: Bool = false, blocks: [AskBlock] = [], refused: String? = nil
     ) {
       self.id = id
       self.secret = secret
@@ -133,6 +135,7 @@ public final class ChatModel: ObservableObject {
       self.after = after
       // A block beside the title is not in a few lines, whatever was said of them.
       self.whole = whole?.isEmpty == false && blocks.isEmpty ? whole : nil
+      self.must = must
       self.blocks = blocks
       self.keyApproves = keyApproves
       self.refused = refused
@@ -166,6 +169,20 @@ public final class ChatModel: ObservableObject {
 
     /// Why it asks, as the card says it: the host's sentence, or an older host's risk or reason.
     public var warning: String? { notice ?? risk ?? reason.flatMap(AskWords.risk) }
+
+    /// The lines the card draws before a yes: the host's, or an older host's as its own fields say them. Not what an
+    /// Always keeps, which goes with its button.
+    public var lines: [AskLine] {
+      if let must { return must.filter { $0.role != "scope" } }
+      return [
+        warning.map { AskLine(id: "notice", role: "why", tone: warns ? "warn" : "quiet", text: $0) },
+        after.map { AskLine(id: "after", role: "after", tone: "warn", text: $0) },
+        detached.map { AskLine(id: "detached", role: "detached", tone: "warn", text: $0) },
+      ].compactMap { $0 }
+    }
+
+    /// Why KOS did not take the last yes, as the card says it: the line that leads has the reason already.
+    public var refusal: String? { refused.map { must?.contains(where: \.leads) == true ? "Not approved yet." : $0 } }
 
     /// The steps the card lists: the host's lines, or an older host's mechanics as one line.
     public var stepLines: [StepLine] {

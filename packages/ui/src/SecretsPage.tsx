@@ -33,6 +33,7 @@ import { SecretSheet } from "./SecretSheet.js";
 import { SetupForm } from "./VaultGate.js";
 import { VaultLocked } from "./VaultUnlock.js";
 import { inUse, KIND_FILTERS, kindCounts, opensByPassphrase, secretShown, whereWords, withSecret, type KindFilter } from "./secretstate.js";
+import { goTo } from "./navhistory.js";
 
 /**
  * Secrets: the passwords, cards and keys KOS uses without seeing them.
@@ -217,7 +218,7 @@ export function SecretsPage({ conversations = [] }: { conversations?: readonly {
       title="Secrets"
       // On a phone the chips count them, and a group that is only some of them: the title and the vault's state keep the bar's room.
       {...(ready && secrets && mode !== "page" ? { count: all.length } : {})}
-      {...(ready ? { status: { tone: "live", word: mode === "page" ? "Open" : "Vault open", onPress: () => void (window.location.hash = SECURITY) } } : {})}
+      {...(ready ? { status: { tone: "live", word: mode === "page" ? "Open" : "Vault open", onPress: () => goTo(SECURITY) } } : {})}
       {...(locked ? { status: { tone: "needs", word: mode === "page" ? "Locked" : "Vault locked", ...(opensByPassphrase(status) ? { onPress: toPassphrase } : {}) } } : {})}
       {...(locked ? {} : { search: { value: query, onChange: setQuery, noun: "secrets", onEscape: () => focusRow(keyAt) } })}
       primary={ready && <NewButton label="New secret" onClick={() => setAdding(true)} />}

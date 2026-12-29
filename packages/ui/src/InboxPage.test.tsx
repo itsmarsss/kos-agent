@@ -99,10 +99,10 @@ describe("when an ask lapses", () => {
     openRow("ask:34");
     expect(pane()!.querySelector(".pane-head .status-chip-word")?.textContent).toBe("49m left");
     expect(pane()!.querySelector(".pane-head .status-chip")?.textContent).toMatch(/, Expires at \d/);
-    expect(pane()!.textContent).not.toMatch(/then it lapses/);
+    expect(pane()!.textContent).not.toMatch(/then it expires/);
     openRow("ask:52");
     expect(pane()!.querySelector(".status-chip")).toBeNull();
-    expect(pane()!.textContent).toMatch(/In 5h 1m, then it lapses and does not run/);
+    expect(pane()!.textContent).toMatch(/In 5h 1m, then it expires and does not run/);
   });
 });
 

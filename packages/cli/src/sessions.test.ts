@@ -21,7 +21,7 @@ describe("kos sessions", () => {
   it("lists the remembered browsers", async () => {
     const said: string[] = [];
     await runSessions(host(), [], (l) => said.push(l), NOW);
-    expect(said).toEqual(["a1b2c3d4e5f6  Chrome on macOS, signed in 2d ago, last used 2h ago, lapses in 90d"]);
+    expect(said).toEqual(["a1b2c3d4e5f6  Chrome on macOS, signed in 2d ago, last used 2h ago, expires in 90d"]);
     const off: string[] = [];
     await runSessions(host(false), ["list"], (l) => off.push(l), NOW);
     expect(off[0]).toMatch(/no dashboard token/);

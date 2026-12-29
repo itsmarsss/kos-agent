@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { Drawer } from "./Drawer.js";
 import { ConfirmButton } from "./kit.js";
 import { Modal } from "./Modal.js";
-import { closeTo, startHistory } from "./navhistory.js";
+import { closeTo, goTo, startHistory } from "./navhistory.js";
 
 afterEach(cleanup);
 
@@ -152,7 +152,7 @@ function ByAddress(): ReactElement {
 function ByRow(): ReactElement {
   return (
     <>
-      <button type="button" onClick={() => (location.hash = "#/schedule/backup")}>
+      <button type="button" onClick={() => goTo("#/schedule/backup")}>
         Backup row
       </button>
       <ByAddress />
@@ -180,7 +180,7 @@ describe("a drawer the address opens", () => {
     history.replaceState(null, "", pages[0]);
     stop = startHistory(window);
     for (const page of pages.slice(1)) {
-      location.hash = page;
+      goTo(page);
       await settle(20);
     }
   };
@@ -291,9 +291,9 @@ describe("a confirm inside a drawer the address opens", () => {
     sessionStorage.clear();
     history.replaceState(null, "", "#/home");
     const stop = startHistory(window);
-    location.hash = "#/schedule";
+    goTo("#/schedule");
     await act(() => new Promise<void>((r) => setTimeout(r, 20)));
-    location.hash = "#/schedule/backup";
+    goTo("#/schedule/backup");
     await act(() => new Promise<void>((r) => setTimeout(r, 20)));
     function Deleting(): ReactElement {
       const open = useHash() === "#/schedule/backup";

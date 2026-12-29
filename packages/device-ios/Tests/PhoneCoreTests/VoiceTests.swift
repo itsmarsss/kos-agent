@@ -251,10 +251,10 @@ struct GlanceWordsTests {
 
   @Test func howLongAnAskHasLeft() {
     let now = Date(timeIntervalSince1970: 1_800_000_000)
-    #expect(GlanceWords.lapses(now.addingTimeInterval(40), now: now) == "lapses in 40s")
-    #expect(GlanceWords.lapses(now.addingTimeInterval(4 * 60), now: now) == "lapses in 4m")
-    #expect(GlanceWords.lapses(now.addingTimeInterval(4 * 60 + 1), now: now) == "lapses in 5m")
-    #expect(GlanceWords.lapses(now.addingTimeInterval(23 * 3600), now: now) == "lapses in 23h")
-    #expect(GlanceWords.lapses(now.addingTimeInterval(-5), now: now) == "lapses now")
+    #expect(GlanceWords.expires(now.addingTimeInterval(40), now: now) == "expires in 40s")
+    #expect(GlanceWords.expires(now.addingTimeInterval(4 * 60), now: now) == "expires in 4m")
+    #expect(GlanceWords.expires(now.addingTimeInterval(4 * 60 + 1), now: now) == "expires in 5m")
+    #expect(GlanceWords.expires(now.addingTimeInterval(23 * 3600), now: now) == "expires in 23h")
+    #expect(GlanceWords.expires(now.addingTimeInterval(-5), now: now) == "expires now")
   }
 }

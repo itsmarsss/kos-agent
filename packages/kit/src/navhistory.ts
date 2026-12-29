@@ -24,6 +24,8 @@
  * then read as a new page.
  */
 
+import { goTo } from "./onehistory.js";
+
 interface Stamp {
   kosPos: number;
   /**
@@ -327,7 +329,7 @@ export function previousHash(): string | undefined {
 export function goBack(fallback: string): void {
   const w = win ?? window;
   if (previousHash() !== undefined) w.history.back();
-  else w.location.hash = fallback;
+  else goTo(fallback);
 }
 
 /**
@@ -338,7 +340,7 @@ export function goBack(fallback: string): void {
 export function goUp(href: string): void {
   const w = win ?? window;
   if (previousHash() === href) w.history.back();
-  else w.location.hash = href;
+  else goTo(href);
 }
 
 /**

@@ -8,7 +8,7 @@ import { PHONE, SAFE, box, frame, open, page, touch } from "./shell.fixture.js";
  * (shellgeometry.chrome.test.ts): the menu follows it out and back and stops
  * dead at open and at shut, no page pans sideways or goes Back under it, and
  * an installed app (said to the page as iOS says it, navigator.standalone)
- * takes its left edge from the system. Skipped without Chrome.
+ * takes its left edge from the system while the browser holds another entry. Skipped without Chrome.
  */
 
 const { value, pass, until } = page;
@@ -52,7 +52,7 @@ describe.skipIf(!CHROME)("the dashboard's frame, in a real Chrome", () => {
 
   it("an installed app takes its left edge from the system: the touch is prevented, and still opens the menu, pulls a pushed page back, taps a row and scrolls", async () => {
     await frame(PHONE, SAFE);
-    await open("/chats", ".chats-foot-btn", "light", true);
+    await open("/chats", ".chats-foot-btn", "light", 2);
     const last = (): Promise<{ x: number; prevented: boolean }> => value(`starts().at(-1)`);
 
     // From the left edge across: the menu comes out with the finger, as in a tab.
@@ -77,7 +77,7 @@ describe.skipIf(!CHROME)("the dashboard's frame, in a real Chrome", () => {
     await until(`location.hash !== ${JSON.stringify(row.hash)}`, "the row under the edge pressed");
 
     // A drag down from the strip scrolls the page by the finger's travel (the page's own, so with no glide after).
-    await open("/home", ".panel", "light", true);
+    await open("/home", ".panel", "light", 2);
     expect(await value<number>(`document.scrollingElement.scrollHeight - innerHeight`)).toBeGreaterThan(300);
     await touch("touchStart", 5, 600);
     for (let i = 1; i <= 10; i++) {
@@ -89,9 +89,26 @@ describe.skipIf(!CHROME)("the dashboard's frame, in a real Chrome", () => {
     expect(await value<number>(`document.scrollingElement.scrollTop`)).toBeCloseTo(300, 0);
   }, 60_000);
 
+  it("an installed app with nowhere to slide to leaves both edges to the page: the menu and a pushed page still come with the finger", async () => {
+    await frame(PHONE, SAFE);
+    await open("/chats", ".chats-foot-btn", "light", 1);
+    const out = await drag(5, 370);
+    expect(out.after).toMatchObject({ open: true, left: 0, held: "" });
+    await drag(250, -300);
+    await drag(PHONE.width - 5, 200);
+    await open("/runs", '[data-row-id="13"] [data-row-main]', "light", 1);
+    await value(`(document.querySelector('[data-row-id="13"] [data-row-main]').click(), true)`);
+    await until(`location.hash !== "#/runs"`, "the run's page pushed");
+    await pass(700);
+    const pushed = await value<string>(`location.hash`);
+    await drag(20, 370);
+    await until(`location.hash !== ${JSON.stringify(pushed)}`, "the pushed page pulled back");
+    expect(await value<boolean>(`starts().length > 0 && starts().every((s) => !s.prevented)`)).toBe(true);
+  }, 60_000);
+
   it("an installed app's left edge on a pushed page: the touch is prevented though the page keeps it from going up, and the pull brings the list back", async () => {
     await frame(PHONE, SAFE);
-    await open("/runs", '[data-row-id="13"] [data-row-main]', "light", true);
+    await open("/runs", '[data-row-id="13"] [data-row-main]', "light", 2);
     await value(`(document.querySelector('[data-row-id="13"] [data-row-main]').click(), true)`);
     await until(`location.hash !== "#/runs"`, "the run's page pushed");
     await pass(700);
@@ -106,7 +123,7 @@ describe.skipIf(!CHROME)("the dashboard's frame, in a real Chrome", () => {
 
   it("an installed app's left edge under a long press: the row's menu stays open as the finger lifts, and nothing in it is chosen", async () => {
     await frame(PHONE, SAFE);
-    await open("/home", ".panel .list-rows--bare > .list-row", "light", true);
+    await open("/home", ".panel .list-rows--bare > .list-row", "light", 2);
     const at = await value<{ x: number; y: number; left: number }>(`(() => { const row = document.querySelectorAll(".panel .list-rows--bare > .list-row")[1]; row.scrollIntoView({ block: "center" }); const r = row.getBoundingClientRect(); return { x: Math.max(r.left + 2, 20), y: r.top + r.height / 2, left: r.left }; })()`);
     // The row's left end is in the strip.
     expect(at.x).toBeLessThanOrEqual(24);

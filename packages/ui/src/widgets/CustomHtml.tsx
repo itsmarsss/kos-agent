@@ -111,6 +111,8 @@ export function CustomHtml({ widget }: WidgetProps): ReactElement {
     <div className="kos-widget kos-custom-html">
       {w.title ? <div className="kos-widget-title">{w.title}</div> : null}
       <iframe
+        // Another document is another frame, so no browser can make an entry in its history of it.
+        key={doc}
         className="kos-custom-frame"
         title={w.title ?? "custom html"}
         sandbox="allow-scripts"

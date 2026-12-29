@@ -10,6 +10,7 @@ import { hrefFor } from "./routes.js";
 import { scheduleWords } from "./schedule.js";
 import { jobTitle } from "./schedulewords.js";
 import { Select } from "./Select.js";
+import { goTo } from "./navhistory.js";
 
 /**
  * A project's details, as the Projects list opens them: the kit's pane.
@@ -150,7 +151,7 @@ export function ProjectPane({ project: p, detail, crons, failing, attention, bus
                 title={a.title}
                 time={<When at={a.updatedAt} />}
                 onOpen={() => {
-                  window.location.hash = hrefFor({ name: "artifacts", id: a.id });
+                  goTo(hrefFor({ name: "artifacts", id: a.id }));
                 }}
               />
             ))}

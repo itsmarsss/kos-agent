@@ -54,11 +54,7 @@ struct InboxScreen: View {
         open = nil
         Task { await inbox.decide(ask, approved: approved, remember: remember, code: code, from: .card) }
       }
-      .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-      .background(Theme.panel)
-      .presentationBackground(Theme.panel)
-      .presentationDetents([.medium, .large])
-      .presentationDragIndicator(.visible)
+      .modifier(AskSheet())
     }
   }
 
@@ -166,7 +162,7 @@ struct AskRow: View {
   var busy = false
 
   private var foot: String {
-    [ask.asker, ask.expiresAt.map { GlanceWords.lapses($0.at, now: now) }].compactMap { $0 }.joined(separator: " · ")
+    [ask.asker, ask.expiresAt.map { GlanceWords.expires($0.at, now: now) }].compactMap { $0 }.joined(separator: " · ")
   }
 
   var body: some View {
@@ -227,6 +223,6 @@ extension Routes.Pending {
     .init(
       id: String(id), tool: tool, summary: summary, title: title, args: args, mechanics: mechanics, steps: steps, said: said, place: place, tooLong: cut ?? false,
       risk: risk, why: why, reason: reason, notice: notice, warns: warns ?? false, detail: detail, always: always, alwaysTip: alwaysTip, alwaysNote: alwaysNote, asker: asker, expires: expiresAt?.at, chat: conversationId,
-      secret: secret, detached: detached, after: after, whole: whole, blocks: blocks ?? [], refused: refused)
+      secret: secret, detached: detached, after: after, whole: whole, must: must, blocks: blocks ?? [], refused: refused)
   }
 }

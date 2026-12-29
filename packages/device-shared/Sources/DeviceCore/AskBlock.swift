@@ -1,3 +1,23 @@
+/// A line that must be on an ask's card before a yes, as KOS words it (Must, packages/shared/src/wire/inbox.ts): the
+/// card chooses only how it looks.
+public struct AskLine: Codable, Equatable, Sendable {
+  public let id: String
+  public let role: String
+  public let tone: String
+  public let text: String
+
+  public init(id: String, role: String, tone: String, text: String) {
+    self.id = id
+    self.role = role
+    self.tone = tone
+    self.text = text
+  }
+
+  public var warns: Bool { tone == "warn" }
+  /// What a yes must weigh (a delete, a send, money), which leads the card.
+  public var leads: Bool { id == "bar" && warns }
+}
+
 /// Part of what a yes does that the ask's title cannot hold: code, a command, a message, a request, an argument. KOS
 /// sends it whole, its line breaks kept, a character that hides or reorders text as its code point.
 public struct AskBlock: Codable, Equatable, Sendable {
