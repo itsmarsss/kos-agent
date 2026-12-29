@@ -2,10 +2,12 @@ import { foldName, placePath, type FileHome } from "@kos/shared";
 
 import type { AuditEntry } from "./audit.js";
 import type { Db } from "../store/db.js";
-import { hostOf, isSqlWrite, programOf, writtenTables } from "../risk/rules.js";
+import type { Place } from "../risk/argv.js";
+import { hostOf, isSqlWrite, programOf, rememberable, writtenTables } from "../risk/rules.js";
 import { parseMentions } from "../kernel/mentions.js";
 import { placeOnDisk } from "../tools/home.js";
 import { parseTarget } from "../tools/notify.js";
+import { shellPlace } from "../tools/shellplace.js";
 
 /**
  * Decisions the owner has made before, kept.
@@ -42,8 +44,9 @@ function cleanDir(path: string): string {
 
 /**
  * Whether any call could match a kept rule. A rule for the workspace's root
- * (`dir:`), a directory spelled as calls never name one (`dir:./x`), or a
- * yes to skills.commit, which asks every time, matches nothing.
+ * (`dir:`), a directory spelled as calls never name one (`dir:./x`), a yes
+ * to skills.commit, which asks every time, or one to a program no yes is
+ * kept for (`cmd:rm`) matches nothing.
  */
 export function ruleMatches(rule: { tool: string; scope: string | null }): boolean {
   if (rule.tool === "skills.commit") return false;
@@ -51,6 +54,7 @@ export function ruleMatches(rule: { tool: string; scope: string | null }): boole
     const dir = rule.scope.slice(4);
     return dir !== "" && cleanDir(dir) === dir;
   }
+  if (rule.scope?.startsWith("cmd:")) return rememberable(rule.scope.slice(4));
   return true;
 }
 
@@ -152,6 +156,12 @@ function reaches(tool: string, input: Record<string, unknown>, context?: Permiss
   return home !== undefined && tool.startsWith("files.") && filePaths(input).some((p) => (context?.root ? placeOnDisk(context.root, home, p) : placePath(home, p)).outside);
 }
 
+/** Where a shell call runs, for its judge: nothing where no workspace is known. */
+function placeOf(input: Record<string, unknown>, { home, root }: PermissionContext): Place | undefined {
+  const asked = typeof input["cwd"] === "string" ? input["cwd"].trim() : "";
+  return home && root ? shellPlace(root, placePath(home, asked || ".", root).path || ".") : undefined;
+}
+
 function browserTool(tool: string, context?: PermissionContext): boolean {
   const browser = context?.browser;
   return browser !== undefined && tool.startsWith(browser.prefix);
@@ -198,13 +208,13 @@ export function scopeOf(tool: string, input: Record<string, unknown>, context?: 
     return table ? `table:${table}` : undefined;
   }
   if (tool === "shell.run") {
-    // One plain command is named by its program, as Claude Code does with
-    // Bash(git:*). A chain or a pipeline is not: a remembered "git" must not
-    // let "git status && rm -rf ." through on the strength of its first word.
+    // One command Auto's judge finds harmless is named by its program
+    // (programOf): a remembered "git" must not let "git status && rm -rf ."
+    // through on the strength of its first word, nor "git push --force".
     // A command allowed to write the whole workspace is asked about every time: no rule names it, so none is made from it.
     // So is one allowed to reach programs outside the sandbox.
     if (input["writes"] === "workspace" || input["sockets"] === "outside") return undefined;
-    const program = typeof input["command"] === "string" ? programOf(input["command"]) : undefined;
+    const program = typeof input["command"] === "string" ? programOf(input["command"], placeOf(input, context ?? {})) : undefined;
     return program ? `cmd:${program}` : undefined;
   }
   if (tool === "chats.handoff") {

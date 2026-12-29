@@ -15,8 +15,8 @@ import { hasVariable, inWorkspace, isNumber, mayBeName, mayBeOption, shown, vari
  * reading of the two is the one in it.
  */
 
-/** What a word is to the program: text it uses, a file or folder it reads, one it must find in the workspace, or a file it writes. */
-export type What = "text" | "read" | "within" | "write";
+/** What a word is to the program: text it uses, a file or folder it reads, one it must find in the workspace, one there it makes files in, or a file it writes. */
+export type What = "text" | "read" | "within" | "into" | "write";
 
 /** Where an option's value comes from: there is none; stuck to it or the next word; only the next word; stuck to it if there is one; the next word, if there is one. */
 type Takes = "none" | "either" | "next" | "maybe" | "last";
@@ -34,7 +34,7 @@ const TAKES: Readonly<Record<string, Takes>> = { "=": "either", ":": "next", "~"
 export function options(form: string, whole = false): Options {
   const out = new Map<string, { takes: Takes; what: What }>();
   for (const word of form.split(/\s+/).filter(Boolean)) {
-    const m = /^(-#|--?[\w-]+)(?:\?|([=:~])(text|read|within|write))?$/.exec(word);
+    const m = /^(-#|--?[\w-]+)(?:\?|([=:~])(text|read|within|into|write))?$/.exec(word);
     if (!m) throw new Error(`${word} is no option's form`);
     const [, name, by, what] = m as unknown as [string, string, string?, What?];
     const option = { takes: by ? TAKES[by]! : word.endsWith("?") ? ("maybe" as const) : ("none" as const), what: what ?? "text" };
@@ -78,7 +78,7 @@ export function parse(args: readonly string[], grammar: Grammar): Parsed | strin
     if (stuck !== undefined) {
       if (takes === "none" || takes === "next") return `${name} with ${shown(stuck)} stuck to it`;
       // The shell may make several of it, each the same option with a value of its own: that is all it can come to, but by a variable.
-      if (varies(stuck) && (hasVariable(stuck) || what === "write" || what === "within")) return `${name} with a value only the shell knows`;
+      if (varies(stuck) && (hasVariable(stuck) || what === "write" || what === "within" || what === "into")) return `${name} with a value only the shell knows`;
       out.options.push({ name, what, value: stuck });
       return 0;
     }
@@ -143,6 +143,8 @@ export interface Done {
   writes?: readonly string[];
   adds?: readonly string[];
   removes?: readonly string[];
+  /** What it makes, or makes files in, and never empties: harm only where the name itself is held (sandbox/topkept.ts). */
+  makes?: readonly string[];
   acts?: boolean;
 }
 
@@ -154,6 +156,8 @@ export interface Place {
   file: (path: string) => boolean;
   folder: (path: string) => boolean;
   cwd: string;
+  /** Where a path leads once its links are followed, from the root; undefined where that cannot be told. */
+  leads: (path: string) => string | undefined;
 }
 
 /** A program of the table. */
@@ -187,11 +191,11 @@ export function done(name: string, program: Program, args: readonly string[], pl
   if (!program.grammar) return acts;
   const parsed = parse(args, program.grammar);
   if (typeof parsed === "string") return unread(name, parsed);
-  const within = [...parsed.options.flatMap((o) => (o.what === "within" && o.value !== undefined ? [o.value] : [])), ...(program.operands === "within" ? parsed.operands : [])];
+  const valued = (...what: What[]): string[] => parsed.options.flatMap((o) => (what.includes(o.what) && o.value !== undefined ? [o.value] : []));
+  const within = [...valued("within", "into"), ...(program.operands === "within" ? parsed.operands : [])];
   const away = within.find((path) => !inWorkspace(path));
   if (away !== undefined) return `${name} pointed at ${quotedIn(shown(away))}, outside the workspace`;
   const judged = program.judge?.(parsed, place) ?? {};
   if (typeof judged === "string") return judged;
-  const written = parsed.options.flatMap((o) => (o.what === "write" ? [o.value ?? ""] : []));
-  return { ...acts, ...judged, ...(written.length ? { writes: [...written, ...(judged.writes ?? [])] } : {}) };
+  return { ...acts, ...judged, writes: [...valued("write"), ...(judged.writes ?? [])], makes: valued("into") };
 }
