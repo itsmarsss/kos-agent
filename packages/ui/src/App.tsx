@@ -497,7 +497,7 @@ export function App(): React.ReactElement {
         if (waits) toast.warning(said.title);
         else toast.warning(said.title, { description: said.description });
         await refresh();
-        if (waits) setRefusals((before) => new Map(before).set(id, ("refused" in res && res.refused) || res.message));
+        if (waits) setRefusals((before) => new Map(before).set(id, "refused" in res && typeof res.refused === "string" ? res.refused : res.message));
         return;
       }
       // The agent's continuation shows in the conversation it belongs to,
