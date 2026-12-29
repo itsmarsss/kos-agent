@@ -60,6 +60,12 @@ let hashes = new Map<string, string>();
 const places = new Map<string, unknown>();
 /** The wait on a Forward past a gone overlay's entry, cleared when history stops being kept. */
 let stepPast: ReturnType<typeof setTimeout> | undefined;
+/** A step off or past an overlay's entry is on its way: the tab does not rest where it is. */
+let passing = false;
+/** The wait on the step off an overlay's entry, given up on should it never land. */
+let stepOff: ReturnType<typeof setTimeout> | undefined;
+/** What waits for the tab to rest; each runs once, and not once it is called off. */
+const waiting = new Set<() => void>();
 const listeners = new Set<(a: Arrival) => void>();
 const layers = new Set<number>();
 /** The overlays' entries an open overlay holds: one shown and not held (shut by Back, left by a link) is free to be taken up again. */
@@ -122,19 +128,29 @@ function note(w: Window, p: number, fresh = false): void {
   }
 }
 
+/** Runs `fn`: its throw does not keep the rest from their turn, and is reported as its own task's. */
+function guarded(fn: () => void): void {
+  try {
+    fn();
+  } catch (err) {
+    setTimeout(() => {
+      throw err;
+    }, 0);
+  }
+}
+
 function arrive(a: Arrival): void {
+  clearTimeout(stepOff);
+  passing = false;
   arrival += 1;
   traversed = a.traversed;
-  for (const fn of [...listeners]) {
-    // One listener's throw does not keep the arrival from the rest; it is reported as its own task's.
-    try {
-      fn(a);
-    } catch (err) {
-      setTimeout(() => {
-        throw err;
-      }, 0);
-    }
-  }
+  for (const fn of [...listeners]) guarded(() => fn(a));
+  rest();
+}
+
+/** Runs what waited for the tab to rest. One that pushes an entry arrives there, and that runs the others: so each is taken off before it runs. */
+function rest(): void {
+  for (const then of [...waiting]) if (!passing && waiting.delete(then)) guarded(then);
 }
 
 /**
@@ -187,6 +203,8 @@ export function startHistory(w: Window = window): () => void {
     if (stamp.kosLayer !== undefined && !layers.has(stamp.kosLayer)) {
       // An overlay's entry whose overlay has gone: step over it. The entry it lands on is the arrival.
       const back = pos < from;
+      clearTimeout(stepOff);
+      passing = true;
       h.go(back ? -1 : 1);
       if (!back) {
         // Forward at the end of history has nowhere past it: the entry stays, as a page view of its own.
@@ -209,6 +227,9 @@ export function startHistory(w: Window = window): () => void {
     w.removeEventListener("hashchange", onStep);
     clearTimeout(stepPast);
     stepPast = undefined;
+    clearTimeout(stepOff);
+    passing = false;
+    waiting.clear();
     // Own properties over the prototype's: deleting them puts the browser's back.
     delete (h as Partial<History>).pushState;
     delete (h as Partial<History>).replaceState;
@@ -229,6 +250,20 @@ export function startHistory(w: Window = window): () => void {
 export function onArrive(fn: (a: Arrival) => void): () => void {
   listeners.add(fn);
   return () => listeners.delete(fn);
+}
+
+/**
+ * Runs `then` where the tab rests: at once, or as the step off or past an
+ * overlay's entry lands. An entry pushed before that would be the one the
+ * step takes the tab off. Returns what calls it off.
+ */
+export function atRest(then: () => void): () => void {
+  if (!passing) {
+    then();
+    return () => undefined;
+  }
+  waiting.add(then);
+  return () => waiting.delete(then);
 }
 
 /** How long, in ms, a wait for the step off an overlay's entry lasts before it is given up on. */
@@ -367,7 +402,14 @@ export function dropLayer(layer: number): void {
   const w = win ?? window;
   layers.delete(layer);
   held.delete(layer);
-  if (pos === layer) w.history.back();
+  if (pos !== layer) return;
+  passing = true;
+  clearTimeout(stepOff);
+  stepOff = setTimeout(() => {
+    passing = false;
+    rest();
+  }, STEP_OFF_MS);
+  w.history.back();
 }
 
 /**
