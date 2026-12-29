@@ -26,7 +26,6 @@ import { startTopStrip } from "@kos/kit";
 import { App } from "./App.js";
 import { AudienceWindow } from "./AudienceWindow.js";
 import { DeckPresenter } from "./DeckPresenter.js";
-import { Lightbox } from "./Lightbox.js";
 import { startHistory } from "./navhistory.js";
 import { applyTheme } from "./theme.js";
 import { RecallPanel } from "./TurnRecall.js";
@@ -41,6 +40,10 @@ const theme = new URLSearchParams(location.search).get("theme");
 localStorage.setItem("kos.theme", theme);
 const answers = window.ANSWERS;
 Object.assign(answers["/api/status"], { theme, drawn: theme });
+// Two of the asks that wait have a picture: one in the owner's chat, one read in the inbox.
+const asks = answers["/api/inbox"].approvals;
+for (const ask of asks) ask.picture = ask.id === 1 || ask.conversationId === "primary:owner";
+answers["/api/approvals"] = asks;
 const byPath = {};
 for (const [key, value] of Object.entries(answers)) byPath[key.split("?")[0]] ??= value;
 window.fetch = async (input, init) => {
@@ -57,7 +60,6 @@ startHistory();
 const drawn = (el) => h(LazyMotion, { features: domMax, strict: true }, el);
 createRoot(document.getElementById("root")).render(drawn(h(App)));
 
-const picture = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200"><rect width="300" height="200" fill="teal"/></svg>');
 const deck = { id: "pitch", title: "Garden pitch", kind: "deck", html: "<main data-deck><section><h1>Garden</h1></section></main>" };
 const record = { id: "pitch", projectSlug: null, title: "Garden pitch", path: "", updatedAt: 1, kind: "html", artifactKind: "deck" };
 function Recall() {
@@ -65,7 +67,6 @@ function Recall() {
   return h(Fragment, null, h("i", { ref: anchor }), h(RecallPanel, { recalled: { at: 1, projectSlug: null, facts: [{ id: 1, key: "timezone", value: "UTC", scope: "global", pinned: false, trust: "owner" }], events: [] }, counts: "1 claim", anchor, onClose: hide, onLeave: hide }));
 }
 const over = {
-  picture: (on) => h(Lightbox, { pictures: [{ src: picture, caption: "A made-up picture" }], index: on ? 0 : null, onIndex: () => {}, onClose: hide }),
   presenter: (on) => on && h(DeckPresenter, { record, page: deck, start: 0, count: 1, session: "0123456789abcdef01234567", audience: null, onEnd: hide }),
   audience: (on) => on && h(AudienceWindow, { id: "pitch", session: "0123456789abcdef01234567" }),
   recall: (on) => h(AnimatePresence, null, on && h(Recall, { key: "recall" })),
@@ -73,10 +74,9 @@ const over = {
 const box = document.createElement("div");
 document.body.append(box);
 const above = createRoot(box);
-let shownNow = "picture";
+let shownNow = "presenter";
 window.show = (name) => above.render(drawn(over[(shownNow = name)](true)));
 const hide = (window.hide = () => above.render(drawn(over[shownNow](false))));
-hide();
 
 window.strip = () => document.querySelector(".kos-top-strip").dataset.colour;
 window.barColour = () => document.querySelector('meta[name="theme-color"]').content;
@@ -118,8 +118,13 @@ interface Surface {
   shuts: string;
 }
 
+const PICTURE: Surface = { name: "a picture in a chat", shows: ".lightbox", route: "/chats/primary%3Aowner", ready: `document.querySelector(".step-picture")`, opens: press(`document.querySelector(".step-picture")`), shuts: press(CLOSE) };
 const SURFACES: Surface[] = [
-  { name: "a picture", shows: ".lightbox", route: "/chats", ready: "true", opens: `show("picture")`, shuts: "hide()" },
+  // Where KOS has each of these, inside what scrolls and what is pushed, never drawn at the body for the test: a layer of its own there held a picture under the page's strip.
+  PICTURE,
+  { name: "a picture in the inbox", shows: ".lightbox", route: "/inbox/1", ready: `document.querySelector(".step-picture")`, opens: press(`document.querySelector(".step-picture")`), shuts: press(CLOSE) },
+  { name: "a blob's editor", shows: ".drawer", route: "/blobs/recap", ready: button("Edit"), opens: press(button("Edit")), shuts: press(CLOSE) },
+  { name: "a setting's sheet", shows: ".drawer", route: "/settings/models", ready: button("Edit"), opens: press(button("Edit")), shuts: press(CLOSE) },
   { name: "the presenter", shows: ".presenter", route: "/chats", ready: "true", opens: `show("presenter")`, shuts: "hide()" },
   { name: "a deck's audience window", shows: ".audience", route: "/chats", ready: "true", opens: `show("audience")`, shuts: "hide()" },
   { name: "what a turn recalled", shows: ".recall-scrim", route: "/chats", ready: "true", opens: `show("recall")`, shuts: "hide()" },
@@ -183,8 +188,8 @@ describe.skipIf(!CHROME)("the strip at the window's top, in a real Chrome", () =
     }, 60_000);
 
     it("fades with a picture, in and out, and never jumps", async () => {
-      await open({ route: "/chats", ready: "true" }, theme);
-      for (const act of [`show("picture")`, "hide()"]) {
+      await open(PICTURE, theme);
+      for (const act of [`(${PICTURE.opens}, true)`, `(${PICTURE.shuts}, true)`]) {
         const said = await during<string>(act, "strip()");
         const way = said.map((hex) => rgb(hex)[0]!);
         expect(Math.abs(way.at(-1)! - way[0]!)).toBeGreaterThan(5);
