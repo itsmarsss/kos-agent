@@ -125,7 +125,8 @@ function useChat(windowId: number | undefined, online: boolean): {
   warn: (why: string) => void;
   say: (message: Record<string, unknown>) => void;
   /** `left`, the chat they were said in, when another is shown by now. */
-  send: (text: string, selection?: Going, heard?: HeardHow, left?: string) => void;
+  /** `givenBack`: words given back from that place, sent again as they were. */
+  send: (text: string, selection?: Going, heard?: HeardHow, left?: string, givenBack?: number) => void;
   /** One of the chat's messages said again: with these words, or as it was; `copy`, in a copy of the chat. Its place among all that went. */
   sayAgain: (of: Named, words: Words | undefined, copy: boolean) => number;
   /** Takes a message that waits back out of KOS's queue: it comes to its box as an edit, or is let go. */
@@ -216,13 +217,13 @@ function useChat(windowId: number | undefined, online: boolean): {
     const next = went.current.next();
     if (next === undefined || !line.current) return;
     taking.current = setTimeout(() => {
-      for (const w of went.current.late(Date.now(), names.current?.ids === false || silent.current)) notTaken(w, NOT_TAKEN);
+      for (const w of went.current.late(Date.now(), silent.current)) notTaken(w, NOT_TAKEN);
       askAbout(went.current.toAsk());
       waitOn();
     }, Math.max(0, next - Date.now()));
   };
   const line = useRef(online);
-  /** The chat is late, and what went before it was asked about: words KOS says nothing of come back in their own time, ids or not. */
+  /** The chat is late: words KOS was asked about and says nothing of come back in their own time, ids or not. */
   const silent = useRef(false);
   /** When the line KOS was last heard on came up. */
   const lineSince = useRef<number | undefined>(undefined);
@@ -539,7 +540,7 @@ function useChat(windowId: number | undefined, online: boolean): {
     const timer = setTimeout(() => {
       setUnshown(true);
       if (has) {
-        askAbout(went.current.open());
+        askAbout(went.current.toAskEarly());
         silent.current = true;
         return;
       }
@@ -602,14 +603,15 @@ function useChat(windowId: number | undefined, online: boolean): {
     post(message);
   }, []);
   const send = useCallback(
-    (text: string, going?: Going, heard?: HeardHow, left?: string) => {
+    (text: string, going?: Going, heard?: HeardHow, left?: string, givenBack?: number) => {
       const said = text.trim();
       if (!said) return;
       const about = going && { text: going.text, from: going.from };
       const named = left === undefined ? forChat() : { chat: left };
       const mark = heard && { duringSession: heard.duringSession, at: heard.at ?? [Date.now()] };
       // Before this KOS has shown a chat it is not known whether it reads ids: one that does not leaves it be.
-      const id = names.current?.ids === false ? undefined : newMessageId();
+      const again = givenBack === undefined ? undefined : went.current.again(givenBack, { words: said, ...(about ? { quote: about } : {}) });
+      const id = names.current?.ids === false ? undefined : (again ?? newMessageId());
       if (about) setQuotes((q) => new Map(q).set(quoteKey(left ?? now.current.conversation, id ?? said), about));
       const words: Words = { words: said, ...(about ? { quote: about } : {}), ...(mark ? { mark } : {}), ...(heard?.edited ? { byHand: true as const } : {}) };
       went.current.add(named.chat ?? null, words, Date.now(), id);
@@ -623,7 +625,7 @@ function useChat(windowId: number | undefined, online: boolean): {
       // Typed in the box, or heard by the microphone: said which, since only typed words lift a Stop and KOS reads no command in heard ones.
       // Heard while KOS worked this Chrome says that too: KOS taints the turn that takes it, as with a page's text.
       const how = heard ? { voice: true, ...(heard.duringSession ? { duringSession: true } : {}), ...(heard.byHand ? { hand: true } : {}), ...(heard.at ? { heardAt: heard.at } : {}) } : { typed: true };
-      say({ type: "send", ...(chosen.current ? { kos: chosen.current } : {}), ...how, ...named, text: said, ...(id !== undefined ? { mid: id } : {}), ...(going ? { quote: going } : {}) });
+      say({ type: "send", ...(chosen.current ? { kos: chosen.current } : {}), ...how, ...named, text: said, ...(id !== undefined ? { mid: id, ...(id === again ? { again: true } : {}) } : {}), ...(going ? { quote: going } : {}) });
       if (!heard && startsChat(said)) setMaking(true);
     },
     [say],
@@ -767,7 +769,11 @@ function useChat(windowId: number | undefined, online: boolean): {
     // A Drop still waited on lets the words go whenever KOS answers it.
     if (asks !== "drop" || had?.standing !== "waiting") asking.current.delete(id);
     if (asks === "edit" || before) panelKept.message(id, undefined);
-    if (!mine) return;
+    if (!mine) {
+      const late = had && had.standing !== "notrun" && had.standing !== "dropped" ? went.current.hadAfterAll(id) : undefined;
+      if (late) turn({ box: boxFor(late.chat), had: late.n });
+      return;
+    }
     // Out of its queue, the answer that said so lost with the line or the panel.
     if ((asks || before) && (had ? had.standing === "dropped" : !mine.there)) {
       went.current.forget(mine.n);
@@ -900,9 +906,9 @@ function Panel(): ReactElement {
   // heard under their press or hold. KOS takes them at its next step, and nobody has to press Hand back first. A
   // command of the chat's hands nothing back, and nor does what hands-free heard: a voice in the room does not end
   // a pause their hand made (the worker says so in the panel, and ends a pause that was only the voice's own).
-  const sendOn = (text: string, about?: Quote, heard?: HeardHow, left?: string): void => {
+  const sendOn: typeof send = (text, about, heard, left, givenBack) => {
     if (!heard && MOVES.test(text)) moving();
-    send(text, about, heard, left);
+    send(text, about, heard, left, givenBack);
     // The session held is the shown chat's, not the one these go to.
     if (left !== undefined) return;
     if (session?.paused && text.trim() && (heard ? heard.byHand : !isCommand(text))) say({ type: "handback" });
@@ -1829,7 +1835,7 @@ function Composer({
 }: {
   online: boolean;
   /** `heard` marks words the microphone heard, which KOS reads no command in, and whether KOS worked this Chrome meanwhile. */
-  send: (t: string, selection?: Going, heard?: HeardHow, left?: string) => void;
+  send: (t: string, selection?: Going, heard?: HeardHow, left?: string, givenBack?: number) => void;
   sayAgain: (of: Named, words: Words | undefined, copy: boolean) => number;
   /** The box of the chat its words are for, and the message edited in it. */
   words: HeardBox;
@@ -1963,7 +1969,10 @@ function Composer({
     // Heard words left in the box go as heard, though the owner sent them: never a command, and lifting no Stop.
     // A command is about the chat, not the page: it goes without the selection.
     const about = quoting && (mark || !isCommand(text)) ? quoting : undefined;
-    send(text, about, howOf({ ...(mark ? { mark } : {}), ...(edited ? { byHand: edited } : {}) }, byHand));
+    // Words given back that nobody touched go as they first went, each its own message: KOS may have them yet.
+    const back = editing ? [] : given.whole(edits.under);
+    if (back.length && back.find((g) => g.words.quote)?.words.quote?.text === about?.text) for (const { n, words: was } of back) send(was.words, keptOf(was), howOf(was, byHand), undefined, n);
+    else send(text, about, howOf({ ...(mark ? { mark } : {}), ...(edited ? { byHand: edited } : {}) }, byHand));
     setReturned("");
     chipWent(about);
     if (editing) endEdit();

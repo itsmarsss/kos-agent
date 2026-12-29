@@ -51,6 +51,17 @@ describe("words given back to a chat's box", () => {
     expect(box.now("b").mark).toBeUndefined();
   });
 
+  it("are told each as it came while they are all the box holds, untouched", () => {
+    const given = new GivenBack();
+    const box = boxes();
+    expect(given.whole(box)).toEqual([]);
+    given.put(box, "a", 2, { words: "two" });
+    given.put(box, "a", 1, { words: "one" });
+    expect(given.whole(box)).toEqual([{ n: 1, words: { words: "one" } }, { n: 2, words: { words: "two" } }]);
+    box.type("one\ntwo\nmore");
+    expect(given.whole(box)).toEqual([]);
+  });
+
   it("bring what they were said about, which a box has one of: another's goes in the words", () => {
     const given = new GivenBack();
     const box = boxes();

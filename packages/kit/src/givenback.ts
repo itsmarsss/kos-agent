@@ -81,6 +81,12 @@ export class GivenBack {
     return false;
   }
 
+  /** What the box in sight holds where that is words given back and no more, untouched since: each as it came. */
+  whole(box: HeardBox): readonly Given[] {
+    const { given, typed, touched } = this.standing(box, box.chat);
+    return touched || typed.trim() ? [] : given;
+  }
+
   /** What of it stands at the head of a box still, untouched, and what follows. */
   private standing(box: HeardBox, at: string): { given: Given[]; typed: string; touched: boolean } {
     this.named(box);

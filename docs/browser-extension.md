@@ -378,7 +378,10 @@ where another is shown ("Herbs: The model failed."). A KOS that knows messages b
 their ids is asked, 12 s after one it said nothing of and 2 s after a line
 that was out is back: nothing is said of a message until it answers, and one
 it never had, or did not run, comes back ("Whether KOS has a message" in
-[computer.md](computer.md)). With a KOS from before ids, words it never says
+[computer.md](computer.md)). One that has not shown its chat after 6 s may be
+too busy to answer: words it was asked about and said nothing of for 12 s come
+back, and sent again untouched each goes under the id it had, so KOS runs it
+once. With a KOS from before ids, words it never says
 it took come back after 12 s, the line up. They go to the box of the chat they were said in,
 and the panel says "Not sent: kept in" and its title where another is shown (one KOS refused says
 why first: "Not run. Kept in Herbs."); that chat gone, to
