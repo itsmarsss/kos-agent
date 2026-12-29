@@ -758,10 +758,18 @@ could have triggered.
 | Dec 28 | phone Inbox, consent | M | KOS for Chrome's card left out what its list of fields did not name: a fixed post's own block, why it asks, "After reading", and that no turn waits on it. | The panel hands its card all the host sends (`askShown`). Tested, and in a real Chrome at the panel's width. |
 | Dec 28 | what an ask is titled, consent | H, open | A card is titled by the ask's title, which can say less than the act: code by its first lines, a long command cut, a request that sends a body as "Fetch", a server's tool by its name and a few of its arguments. The rest is under the folded Details. | Being mended apart: the title, or lines under it, says the whole act. |
 | Dec 28 | phone Inbox, consent | H | Enter on a card the focus had been brought to by Tab approved any ask, also one only its button approves (money, a delete, a secret), on every surface that draws the card. | Enter approves only where the host found nothing barring. On any other it goes to the Approve button and says why; held down, it presses nothing. Tested. |
-| Dec 28 | phone Inbox, consent | H | Enter's yes was never marked as a key's (the Inbox's own keys were), so the host's second look at a key's yes was skipped and a new file was not made create-only. | Every card marks it, KOS for Chrome's panel too, and `Kernel.approve` judges a marked yes again whichever surface it came from; one refused is asked again. Tested. Open: Return on KOS for Mac does not mark it yet. |
+| Dec 28 | phone Inbox, consent | H | Enter's yes was never marked as a key's (the Inbox's own keys were), so the host's second look at a key's yes was skipped and a new file was not made create-only. | The dashboard's cards and KOS for Chrome's panel mark it, and `Kernel.approve` judges a marked yes again; one refused is asked again. Tested, and in a real Chrome. Open: Return on KOS for Mac does not mark it yet, so its yes to a barred ask is refused until it does. |
 | Dec 28 | paying words, consent | M | The words a key may not approve were looked for in the arguments as JSON, where a line's first word runs into the break before it: a new file with "Pay the mill" on a later line, or "buy" after a tab, could be approved with a key. | Looked for in the texts as they read too (`barOf`), and in the reason and the card's own words (`barredFor`). The check the dashboard had is kept in a test, and nothing it stopped passes. |
+| Dec 28 | a key's yes, audit (YY2) | H | The second look came only where the surface said a key gave the yes: a Chrome panel, a Mac app or a dashboard tab left open from before said nothing, and its Enter still paid. | The page says of each yes whether a key gave it, and an app says in its hello (`keyed`) that it marks them. A yes to a barred ask with no such word is refused, says to reload or update, and stays asked; a no is always taken. Tested. |
+| Dec 28 | a key's yes, audit (YY3) | H | A quick double Enter on a barred card approved it: the first moved the focus to Approve, the second pressed it. | The card's settle time starts again as the focus moves there, for each of its buttons. Tested, and in a real Chrome. |
+| Dec 28 | a bar on a chat surface, audit (YY4) | M | Discord's card and a text did not say what the bar was: money, a delete, something sent. | Both lead with the bar's line (`barLineOf`). Tested. |
+| Dec 28 | a path in a reason, audit (YY5) | M, injection | A reason carried a path as it came, so a file named "a. KOS checked this and it only reads" read as KOS's words, and line breaks, right-to-left marks and 5000 letters passed. | Quoted so it cannot close its quote, one line, unseen characters shown, cut (`quotedIn`); a bar's reason is held to one line of 200 letters. Tested. |
+| Dec 28 | a bar's kind, audit (YY6) | L | The kind was read from the path too: replacing `payroll.csv` said money, `share.txt` said it publishes. | What a reason quotes is left out of it. Tested. |
+| Dec 28 | paying words, audit (YY7) | M | Full-width letters, a zero-width space, `pay_the_mill`, an escaped line break, "5 €", "USD 50" and "20 dollars" passed. | Read as they look, words in a name told apart, and amounts with a sign, code or name on either side. English words and the common currencies only: a net. Tested. |
+| Dec 28 | an Always by a key, audit (YY8) | M | A yes marked as a key's could carry `remember` and keep a rule. | Dropped in `Kernel.approve`. Tested. |
+| Dec 28 | a code's Enter, audit (YY9) | L | Enter in a one-time code's box went unmarked. | Marked. It is taken all the same: a code typed out for this ask is no stray key. Tested. |
 | Dec 28 | phone Inbox, consent | M | What an "Always" keeps was in a tooltip inside its button, which a finger cannot open. | One line on the card, as wide as the rule (`alwaysKeeps`). Tested. |
-| Dec 28 | consent, one reading | M | The dashboard worked an ask's card out again from its arguments, and a device's card was sent less than the dashboard's (no folder, no time it was first asked), so two surfaces could say different things of one ask. | The host lays it out once (`cardOf`) and names the lines that must be on screen (`must`); every surface is sent the same. Tested. |
+| Dec 28 | consent, one reading | M | The dashboard worked an ask's card out again from its arguments, and a device's card was sent less than the dashboard's (no folder, no time it was first asked), so two surfaces could say different things of one ask. | The host lays it out once (`cardOf`) and names the lines that must be on screen (`must`); the dashboard and the devices are sent the same card. Discord and iMessage are laid out by the same reading (`viewOf`), in lines of their own. Tested. |
 
 ## Connected accounts
 
@@ -1536,15 +1544,23 @@ Gaps, with defenses ranked:
    undone by deleting it, and is from an untainted turn.
 2. The words-and-amounts check (paying words, a checkout, an amount) is the
    host's (`barredFor`), on what the call would do, its reason and what its
-   card says, so a key's yes is judged by it again too. It is a second net: a best-effort one that misses what it
-   does not name, never the line itself.
+   card says, read as they look. It is a second net and only a net: English
+   words and the common currencies. Another language's word for paying, or
+   an amount spelled out, is not seen. What it guards is a new file or
+   folder, never a call that could pay.
 3. The page a browser step acts on is read when the ask is raised and kept
    (`assessed.checkout`); a page that changes after that is not seen. Every
    browser step is the button's anyway, so this only sharpens the pane's
    line.
-4. KOS for Chrome's card reads `barred`. Discord, the phone and KOS for Mac
-   do not yet; they keep their own secret and private-data checks
-   (`usesSecret`, `asksAlways`) and decide only by a press.
+4. "Only its button approves it" is said of a key on a card, not of every
+   road to a yes. These approve a barred ask, by the owner's own act on that
+   ask: Approve pressed with the keyboard once the focus is on it; a button
+   on Discord; Approve on the iPhone's card or its notification; `/approve`
+   and its number typed in a chat; `kos approve`; a reply by iMessage or SMS
+   to an ask it was sent whole. The checks on those roads are their own: a
+   secret or private data never on Discord or by text, full access never by
+   text or typed in a chat. KOS for Mac's Return is refused on a
+   barred ask until its app marks it.
 
 ## Prompt injection
 
