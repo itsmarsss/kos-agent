@@ -204,11 +204,14 @@ describe("the approval card", () => {
     settle();
     const approve = (): HTMLButtonElement => screen.getByRole("button", { name: "Approve" });
     expect(approve().disabled).toBe(true);
+    // Said on the toggle's own line, so it moves nothing as it goes.
+    expect(screen.getByText("Open Details to approve.").parentElement).toBe(screen.getByRole("button", { name: "Details" }).parentElement);
     expect(screen.queryByRole("button", { name: /Always/ })).toBeNull();
     act(() => pressRef.current!.press(true));
     expect(onDecide).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Details" }));
     expect(approve().disabled).toBe(false);
+    expect(screen.queryByText("Open Details to approve.")).toBeNull();
     // Another ask in its place is not read by the first's being open.
     rerender(<AskCard view={{ ...view, cut: true }} tool="shell.run" args="{}" onDecide={onDecide} pressRef={pressRef} />);
     expect(approve().disabled).toBe(true);
@@ -646,10 +649,10 @@ describe("what a yes does past the title", () => {
     expect(container.querySelector(".kos-ask-block-text")?.textContent).toBe(code);
     expect(container.querySelector(".kos-ask-block-head")?.textContent).toBe("Python");
     const said = [...container.querySelectorAll(".kos-ask-said")];
-    expect(said.at(-1)?.textContent).toMatch(/^KOS said before asking: “I will count\..*…”Show all, 313 characters$/);
+    expect(said.at(-1)?.textContent).toMatch(/^KOS said before asking: “I will count\..*…” Show all, 313 characters$/);
     for (const words of said) expect(container.querySelector(".kos-ask-blocks")!.compareDocumentPosition(words) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     fireEvent.click(said.at(-1)!.querySelector("button")!);
-    expect(said.at(-1)?.textContent).toMatch(/So So”Show less$/);
+    expect(said.at(-1)?.textContent).toMatch(/So So” Show less$/);
   });
 
   it("says a value is hidden, and how much is out of sight while shut", () => {
