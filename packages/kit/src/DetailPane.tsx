@@ -15,6 +15,7 @@ import { PaneRoom } from "./paneroom.js";
 import { usePaneShift } from "./paneShift.js";
 import { PaneStayContext, usePaneStay } from "./paneStay.js";
 import { usePaneMoves, useRowMoves } from "./rowMoves.js";
+import { topGround } from "./topstrip.js";
 import { useFocusTrap } from "./useFocusTrap.js";
 
 /**
@@ -181,6 +182,7 @@ export function DetailPane(props: DetailPaneProps): ReactElement {
   // Opened as the sheet it comes in from the side; not a window crossing to it, nor the pane that takes another's place in it.
   const [from] = useState(() => (sheet && !stay?.stood.current ? "hidden" : false));
   const at = leaving ? "hidden" : "show";
+  useLayoutEffect(() => (sheet ? topGround(box.current) : undefined), [sheet]);
   useFocusTrap(box, sheet && !leaving, { onEscape: props.onClose, stays: !sheet });
   const top = usePaneTop(box, mode === "beside");
   const body = useEdgeFade<HTMLDivElement>(undefined, "y");
@@ -231,7 +233,7 @@ export function DetailPane(props: DetailPaneProps): ReactElement {
     <Seat at={sheet ? "body" : "here"} into={() => (sheet ? document.body : null)}>
       <Leaves here={!leaving}>
         <div className={sheet ? "list-pane-backdrop" : "list-pane-seat"} {...(sheet ? { onClick: props.onClose } : {})}>
-          {sheet && <m.div className="list-pane-dim" aria-hidden="true" variants={DIM} initial={from} animate={at} transition={ease} />}
+          {sheet && <m.div ref={topGround} className="list-pane-dim" aria-hidden="true" variants={DIM} initial={from} animate={at} transition={ease} />}
           <m.div className={sheet ? "list-pane-sheet" : "list-pane-seat"} variants={fromSide} initial={from} animate={at} transition={spring} {...(sheet ? { onClick: (e) => e.stopPropagation() } : {})}>
             {pane}
           </m.div>

@@ -555,6 +555,18 @@ body::before {
   background: var(--bg);
   pointer-events: none;
 }
+/* What tells Safari the strip's colour (kit topstrip.ts), over everything and drawn by nothing: its background is clipped to words it has
+   not. Past 10px tall, or Safari takes it for a line. */
+.kos-top-strip {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 2147483647;
+  height: max(var(--safe-top), 12px);
+  background-color: var(--bg);
+  -webkit-background-clip: text;
+  background-clip: text;
+  pointer-events: none;
+}
 .side {
   top: var(--safe-top);
   height: calc(var(--window-h) - var(--safe-top));

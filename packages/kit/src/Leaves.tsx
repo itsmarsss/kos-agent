@@ -1,6 +1,7 @@
 import { useInsertionEffect, useLayoutEffect, useRef, type ReactElement, type ReactNode, type SyntheticEvent } from "react";
 import { useIsPresent } from "motion/react";
 
+import { followTop } from "./topstrip.js";
 import { openerOf, restoreFocus } from "./useFocusTrap.js";
 
 /**
@@ -26,6 +27,8 @@ export function Leaves({ children, back = true, here: told }: { children: ReactN
   }, [here]);
   useLayoutEffect(() => {
     const el = box.current!;
+    // It comes and fades, or goes: the strip at the top with it.
+    followTop();
     if (here) {
       opener.current = openerOf(el);
       return;

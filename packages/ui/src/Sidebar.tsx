@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type MouseEvent, type ReactElement } from "react";
 import { AnimatePresence, m } from "motion/react";
-import { CalendarIcon, ChevronLeft, ChevronRight, ease, Face, faceLookOf, IconButton, KOS_SEED, type Mood, Menu, NavIcon, RetryIcon, sheetOpen, useDismiss, useEdgeFade, useFocusTrap, useKosLook, Leaves } from "@kos/kit";
+import { CalendarIcon, ChevronLeft, ChevronRight, ease, Face, faceLookOf, IconButton, KOS_SEED, type Mood, Menu, NavIcon, RetryIcon, sheetOpen, useDismiss, useEdgeFade, useFocusTrap, useKosLook, Leaves, topGround, useTopGround } from "@kos/kit";
 
 import type { KosVersion, Status } from "./api.js";
 import { useBackCloses } from "./backcloses.js";
@@ -101,6 +101,7 @@ export function Sidebar({
   const kosMood: Mood = inboxCount > 0 ? "needs-you" : status?.halted ? "asleep" : "idle";
   const { spec, column, railed, setRailed } = useSide();
   const drawer = useRef<HTMLElement>(null);
+  const drawerTop = useTopGround(drawer);
   /** Where a finger came down on the drawer, and whether it has it: a swipe back toward the edge takes it along and shuts it, as a phone's drawers do. */
   const swipe = useRef<{ x: number; y: number; across?: boolean } | null>(null);
   const [moreOpen, setMoreOpen] = useState(false);
@@ -210,9 +211,9 @@ export function Sidebar({
           <NavIcon name="search" />
         </IconButton>
       </header>
-      <AnimatePresence>{open && <Leaves><m.div className="side-backdrop" aria-hidden="true" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={ease} onClick={() => setOpen(false)} /></Leaves>}</AnimatePresence>
+      <AnimatePresence>{open && <Leaves><m.div ref={topGround} className="side-backdrop" aria-hidden="true" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={ease} onClick={() => setOpen(false)} /></Leaves>}</AnimatePresence>
       <aside
-        ref={drawer}
+        ref={drawerTop}
         id={DRAWER_ID}
         className={`side${open ? " is-open" : ""}`}
         aria-label={open ? "Menu" : "Sidebar"}

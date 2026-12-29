@@ -1,7 +1,7 @@
 import { useRef, type ReactElement, type ReactNode } from "react";
 import { AnimatePresence, m } from "motion/react";
 
-import { ease, float, Leaves, SheetHead, useFocusTrap } from "@kos/kit";
+import { ease, float, Leaves, SheetHead, useFocusTrap, topGround } from "@kos/kit";
 
 
 /**
@@ -39,6 +39,7 @@ export function Modal({
       {open && (
         <Leaves>
           <m.div
+            ref={topGround}
             className="modal-backdrop"
             onClick={onClose}
             initial={{ opacity: 0 }}

@@ -13,6 +13,7 @@ import { ease, float, fromFoot, spring } from "./motion.js";
 import { openedByKeys } from "./useFocusTrap.js";
 import { useSheetDrag, useSheetMode } from "./sheetDrag.js";
 import { motionStill } from "./still.js";
+import { useTopGround } from "./topstrip.js";
 import { useDismiss } from "./useDismiss.js";
 
 /** One thing a menu does. */
@@ -234,6 +235,7 @@ function MenuBox({ onClose, label, anchor, clear, at, over, side, align, head, a
   const box = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const dim = useRef<HTMLDivElement>(null);
+  const dimTop = useTopGround(dim);
   const sheet = useMenuSheets() && !card;
   const { name, note, mark, onBack } = about ?? { name: head ?? label };
   const [sized] = useState<SheetBox>(() => ({ box, tall: { now: 0 } }));
@@ -398,7 +400,7 @@ function MenuBox({ onClose, label, anchor, clear, at, over, side, align, head, a
   if (sheet) {
     return (
       <div className="kos-menu-over kos-pop" {...presses}>
-        <m.div ref={dim} className="kos-menu-dim" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={ease} onClick={() => shut(true)} />
+        <m.div ref={dimTop} className="kos-menu-dim" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={ease} onClick={() => shut(true)} />
         <m.div ref={box} className="kos-menu kos-menu--sheet kos-sheet" role="menu" aria-label={label} tabIndex={-1} variants={fromFoot} initial="hidden" animate="show" exit="hidden" transition={spring} onKeyDown={keys}>
           <div className="kos-menu-about">
             {onBack ? (

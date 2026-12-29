@@ -2,6 +2,8 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { domMax, LazyMotion, MotionConfig } from "motion/react";
 
+import { startTopStrip } from "@kos/kit";
+
 import { App } from "./App.js";
 import { AudienceWindow } from "./AudienceWindow.js";
 import { audienceRoute } from "./presentlink.js";
@@ -23,6 +25,8 @@ import "./touch.css";
 applyTheme(readTheme());
 applyDensity(readDensity());
 followOtherTabs();
+// A phone's status bar in the colour of whatever covers the window's top.
+startTopStrip();
 // A field typed into on a phone stays above the keyboard on screen.
 watchKeyboard();
 watchZoom();

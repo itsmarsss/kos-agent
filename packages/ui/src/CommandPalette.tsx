@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { AnimatePresence, m } from "motion/react";
 import { isSearchKind, marksOfLetters, SEARCH_KINDS, type HitKind, type SearchHit, type SearchKind, type SearchTarget, type Snippet } from "@kos/shared";
-import { announce, ease, EmptyState, float, Marked, useFocusTrap, Leaves } from "@kos/kit";
+import { announce, ease, EmptyState, float, Marked, useFocusTrap, Leaves, topGround } from "@kos/kit";
 
 import { api } from "./api.js";
 import { withParams } from "./hashparams.js";
@@ -622,6 +622,7 @@ export function CommandPalette({
       {open && (
         <Leaves>
           <m.div
+            ref={topGround}
             className="modal-backdrop"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
