@@ -419,6 +419,10 @@ function failure(name: string, server: McpServerConfig, err: unknown): string {
 async function orStopped<T>(work: Promise<T>): Promise<T> {
   const stop = turnStop.getStore();
   if (!stop) return work;
+  if (stop.aborted) {
+    work.catch(() => undefined);
+    throw new Error("stopped");
+  }
   const over = new AbortController();
   try {
     return await Promise.race([work, new Promise<never>((_, reject) => stop.addEventListener("abort", () => reject(new Error("stopped")), { signal: over.signal }))]);
@@ -641,6 +645,12 @@ export interface McpModule extends KosModule {
   printed(name: string): string | undefined;
   /** No server is connecting, and the vault their tokens are in is not locked; a minute at most. */
   ready(): Promise<void>;
+  /**
+   * Done once a server that is wanted is up, started if need be: one start,
+   * whoever asks. Throws why it did not start, or that it took over a
+   * minute, when the start goes on for the next to ask.
+   */
+  up(name: string): Promise<void>;
   /** The servers that are wanted and have no tools here, as they never were up: by name, and whether for the vault. KOS's own are not among them. */
   absent(): { name: string; locked: boolean }[];
   /** The servers a chat may use, or could were they up; none that is off, nor one KOS reads for its own tools. */
@@ -1014,6 +1024,37 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
     while (Date.now() < until && (vaultDue || locked() || [...slots.values()].some((slot) => slot.coming))) await sleep(READY_LOOK_MS, undefined, { ref: false });
   }
 
+  async function up(name: string): Promise<void> {
+    const over = new AbortController();
+    const late = sleep(options.readyMs ?? READY_MS, undefined, { ref: false, signal: over.signal }).then(() => {
+      throw new Error("it did not start in time; it may be up on another try");
+    });
+    late.catch(() => undefined);
+    const waited = <T>(work: Promise<T>): Promise<T> => orStopped(Promise.race([work, late]));
+    try {
+      while (!stopping) {
+        // An unlock has just told of it, and its entry is not read yet.
+        if (vaultDue) {
+          await waited(sleep(READY_LOOK_MS, undefined, { ref: false }));
+          continue;
+        }
+        const slot = slots.get(name);
+        if (!slot) throw new Error("it is not set up to run");
+        if (slot.link) return;
+        try {
+          await waited(comeUp(name, slot));
+          return;
+        } catch (err) {
+          // Its entry changed as it started: the new one is what is waited for.
+          if (slots.get(name) === slot || !slots.has(name)) throw slot.coming ? err : new Error(status[name]?.error ?? "it was turned off");
+        }
+      }
+      throw new Error("KOS is stopping");
+    } finally {
+      over.abort();
+    }
+  }
+
   return {
     manifest: {
       name: "mcp",
@@ -1058,6 +1099,7 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
           ...(slot.server.untrusted ? { outside: true } : {}),
         })),
     ready,
+    up,
     absent: () =>
       [...slots]
         .filter(([, slot]) => !slot.link && slot.offered === undefined && !slot.server.module && !slot.server.hidden)

@@ -45,6 +45,8 @@ export interface ConnectionsModuleDeps {
   /** A tool of a server KOS runs, outside any turn (McpModule.call). */
   call: (server: string, tool: string, args: Record<string, unknown>) => Promise<string>;
   status: () => McpStatus;
+  /** Done once a server is up, started if need be; throws why it is not (McpModule.up). */
+  up: (server: string) => Promise<void>;
 }
 
 function str(input: Record<string, unknown>, key: string): string | undefined {
@@ -74,14 +76,22 @@ const ACCOUNT = { type: "string", description: "Which account: its label, addres
 export function createConnectionsModule(deps: ConnectionsModuleDeps): KosModule {
   const { connections } = deps;
 
-  /** The account a call names, connected, with the capability on and its server up: or why not, in KOS's words. */
-  function reach(input: Record<string, unknown>, capability: Capability): { account: AccountRecord; call: Call } {
+  /** The account a call names, connected, with the capability on and its server up, waited for while it starts: or why not, in KOS's words. */
+  async function reach(input: Record<string, unknown>, capability: Capability): Promise<{ account: AccountRecord; call: Call }> {
     if (guestOrigin()) throw new Error(GUEST_REFUSAL);
     const account = connections.resolve(str(input, "account"));
     if (!account.capabilities[capability]) throw new Error(`${accountName(account)} is not read for ${capability}; the owner switches it on under Settings > Connections`);
     const view = connections.list(deps.status()).find((a) => a.id === account.id)!;
     if (view.status !== "connected") throw new Error(`${accountName(account)} is ${view.status.replace(/_/g, " ")}${view.error ? ` (${view.error})` : ""}; the owner sees to it under Settings > Connections`);
-    if (!view.server?.connected) throw new Error(`${accountName(account)}'s server is ${view.server?.error || view.jailProblem ? "not running; the owner can see why under Settings > Connections" : "starting; try again in a moment"}`);
+    if (!view.server?.connected) {
+      const vault = view.server ? undefined : connections.vaultProblem();
+      if (vault) throw new Error(`${accountName(account)} cannot be read now: ${vault}. Nothing was read; another try will not help until then`);
+      const down = (why: string): Error => new Error(`${accountName(account)}'s server is not running: ${why}. Nothing was read; the owner can see more under Settings > Connections`);
+      if (!view.server && view.jailProblem) throw down("KOS could not start it");
+      await deps.up(serverName(account.id)).catch((err: unknown) => {
+        throw down(withoutQueries(err instanceof Error ? err.message : String(err)));
+      });
+    }
     return { account, call: (tool, args) => callAs(account, tool, args) };
   }
 
@@ -160,7 +170,7 @@ export function createConnectionsModule(deps: ConnectionsModuleDeps): KosModule 
         inputSchema: { type: "object", properties: { account: ACCOUNT, query: { type: "string" }, max: { type: "number", description: "1 to 50, default 10." } } },
       },
       async (input) => {
-        const { account, call } = reach(input, "mail");
+        const { account, call } = await reach(input, "mail");
         const text = await connections.providerOf(account).reads.mailSearch(call, { address: account.address!, query: str(input, "query") ?? "", max: count(input, 10) });
         return answer(account, "mail", text);
       },
@@ -177,7 +187,7 @@ export function createConnectionsModule(deps: ConnectionsModuleDeps): KosModule 
       async (input) => {
         const id = str(input, "id");
         if (!id) throw new Error("id is required: a message's id from connections.mail_search");
-        const { account, call } = reach(input, "mail");
+        const { account, call } = await reach(input, "mail");
         return answer(account, "mail", await connections.providerOf(account).reads.mailRead(call, { address: account.address!, id }));
       },
       readRisk("mail"),
@@ -191,7 +201,7 @@ export function createConnectionsModule(deps: ConnectionsModuleDeps): KosModule 
         inputSchema: { type: "object", properties: { account: ACCOUNT } },
       },
       async (input) => {
-        const { account, call } = reach(input, "calendar");
+        const { account, call } = await reach(input, "calendar");
         return answer(account, "calendar", await connections.providerOf(account).reads.calendars(call, { address: account.address! }));
       },
       readRisk("calendar"),
@@ -207,7 +217,7 @@ export function createConnectionsModule(deps: ConnectionsModuleDeps): KosModule 
       async (input) => {
         const query = str(input, "query");
         if (!query) throw new Error("query is required: words to search the files for");
-        const { account, call } = reach(input, "files");
+        const { account, call } = await reach(input, "files");
         return answer(account, "files", await connections.providerOf(account).reads.filesSearch(call, { address: account.address!, query, max: count(input, 10) }));
       },
       readRisk("files"),
@@ -223,7 +233,7 @@ export function createConnectionsModule(deps: ConnectionsModuleDeps): KosModule 
       async (input) => {
         const id = str(input, "id");
         if (!id) throw new Error("id is required: a file's id from connections.files_search");
-        const { account, call } = reach(input, "files");
+        const { account, call } = await reach(input, "files");
         return answer(account, "files", await connections.providerOf(account).reads.fileRead(call, { address: account.address!, id }));
       },
       readRisk("files"),

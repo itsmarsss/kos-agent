@@ -286,8 +286,11 @@ address.
 
 `account` is a label, an address or an id; the primary when left out; an
 ambiguous or unknown name is refused, naming the accounts. A capability
-switched off, an account not connected or a server not up is refused in
-KOS's words. Every answer opens with KOS's line naming the account and its
+switched off or an account not connected is refused in KOS's words. An
+account's server that is starting, or down, is started and waited for, up to
+a minute or until Stop, one start for every call that asks; only then is the
+call sent, once. One that does not start is said with its account and why, and
+a locked vault is said at once. Every answer opens with KOS's line naming the account and its
 service, then the provider's text fenced as outside text; the turn is
 tainted (mail by its sender, the rest by provider and label). All are safe
 private reads, run only where the owner alone reads the answer (the root

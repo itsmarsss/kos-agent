@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ToolRegistry } from "../agent/registry.js";
+import { turnStop } from "../kernel/caller.js";
 import { mailServer, type MailServer } from "../kernel/mcptestserver.js";
 import { toolRegistryContext } from "../modules/loader.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
@@ -94,6 +95,50 @@ describe("a server that does not stay as it was", () => {
       expect(times("initialize")).toBe(2);
     },
   );
+
+  it("waits for one that is starting: one start for all who ask, let go by a Stop, and out of time in the end", async () => {
+    let letGo = (): void => undefined;
+    mail.held = new Promise((r) => (letGo = r));
+    await start();
+    const stop = new AbortController();
+    const stopped = turnStop.run(stop.signal, () => module.up("mail"));
+    const both = Promise.all([module.up("mail"), module.up("mail")]);
+    stop.abort();
+    await expect(stopped).rejects.toThrow("stopped");
+    letGo();
+    await both;
+    expect(state().connected).toBe(true);
+    expect(times("initialize")).toBe(1);
+    await module.up("mail");
+    expect(times("initialize")).toBe(1);
+    await expect(module.up("post")).rejects.toThrow("it is not set up to run");
+
+    await module.deactivate!();
+    mail.held = new Promise(() => undefined);
+    module = createMcpModule({ workspaceRoot: root, secrets: new SecretsRegistry(), config: () => ({ servers }), report: () => undefined, readyMs: 80 });
+    await module.activate(toolRegistryContext(new ToolRegistry()));
+    await expect(module.up("mail")).rejects.toThrow("it did not start in time");
+    // A Stop pressed before it is asked for.
+    await expect(turnStop.run(AbortSignal.abort(), () => module.up("mail"))).rejects.toThrow("stopped");
+  });
+
+  it("says why one that dies as it starts did, and goes on with its new entry where that was changed", async () => {
+    servers = { dies: { command: process.execPath, args: ["-e", "process.exit(3)"] } };
+    module = createMcpModule({ workspaceRoot: root, secrets: new SecretsRegistry(), config: () => ({ servers }), report: () => undefined, waits: { first: 60_000, most: 60_000 } });
+    await module.activate(toolRegistryContext(registry));
+    await expect(module.up("dies")).rejects.toThrow("it stopped with code 3");
+
+    let letGo = (): void => undefined;
+    mail.held = new Promise((r) => (letGo = r));
+    servers = { mail: { url: mail.url, headers: { Authorization: "Bearer old" } } };
+    void module.reload();
+    const up = module.up("mail");
+    servers = { mail: { url: mail.url, headers: { Authorization: "Bearer k" } } };
+    void module.reload();
+    letGo();
+    await up;
+    expect(state().connected).toBe(true);
+  });
 
   it("does not send a call again that the server may have done", async () => {
     mail.sessions = new Set();
