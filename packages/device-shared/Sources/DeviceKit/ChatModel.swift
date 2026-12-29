@@ -107,23 +107,35 @@ public final class ChatModel: ObservableObject {
     public let detached: String?
     /// What the asking turn read that the owner did not write, as the host words it: warned of before any yes.
     public let after: String?
-    /// A yes is as good as full access: given only on the opened card.
-    public let openFirst: Bool
+    /// The whole of it in a few short lines, as KOS says; nil where there is more to it, or an older KOS did not say.
+    public let whole: [String]?
+    /// What a yes does that the title cannot hold, each whole; none from an older KOS, whose arguments are under Details.
+    public let blocks: [AskBlock]
+    /// KOS says a key may approve it; else only its button does.
+    public let keyApproves: Bool
+    /// Why KOS did not take a yes given off the card: said there, and no other is offered but there.
+    public let refused: String?
 
-    /// Its card is opened before a yes: there is a code to type on it, or a reason to read under it.
-    public var opensToApprove: Bool { openFirst || secret?.asksCode == true }
+    /// Its card is opened before a yes: not all of it is in sight before, or there is a code to type.
+    public var opensToApprove: Bool { whole == nil || refused != nil || secret?.asksCode == true }
+    /// The same of a press by a key, which approves no ask that is its button's.
+    public func opensToApprove(keyed: Bool) -> Bool { opensToApprove || (keyed && !keyApproves) }
 
     public init(
       id: String, tool: String, summary: String? = nil, title: String? = nil, args: String? = nil, mechanics: String? = nil,
       steps: [StepLine]? = nil, said: String? = nil, place: String? = nil, tooLong: Bool = false, risk: String? = nil, why: String? = nil, reason: String? = nil,
       notice: String? = nil, warns: Bool = false, detail: String? = nil, always: String? = nil, alwaysTip: String? = nil, alwaysNote: String? = nil, asker: String? = nil, expires: Date? = nil,
-      chat: String? = nil, secret: ChatSecret? = nil, detached: String? = nil, after: String? = nil, openFirst: Bool = false
+      chat: String? = nil, secret: ChatSecret? = nil, detached: String? = nil, after: String? = nil, whole: [String]? = nil, keyApproves: Bool = false, blocks: [AskBlock] = [], refused: String? = nil
     ) {
       self.id = id
       self.secret = secret
       self.detached = detached
       self.after = after
-      self.openFirst = openFirst
+      // A block beside the title is not in a few lines, whatever was said of them.
+      self.whole = whole?.isEmpty == false && blocks.isEmpty ? whole : nil
+      self.blocks = blocks
+      self.keyApproves = keyApproves
+      self.refused = refused
       self.summary = summary
       self.title = title
       self.chat = chat
@@ -524,6 +536,8 @@ public final class ChatModel: ObservableObject {
   @Published public private(set) var asks: [Ask] = []
   /// An ask this model was showing was answered: by the owner here, or, as KOS says, somewhere else.
   public var onAnswered: ((String) -> Void)?
+  /// KOS did not take a yes given off the card: the ask is back, to be opened.
+  public var onRefused: ((String) -> Void)?
   @Published public private(set) var chats: [Pick] = []
   /// KOS has said which chats there are: with none, there are none.
   @Published public private(set) var listed = false
@@ -650,7 +664,10 @@ public final class ChatModel: ObservableObject {
   /// What the owner copied, read once as they asked and sent as their message.
   public var sendClipboard: () -> Void = {}
   /// `code` is the one-time code typed on the card of an ask for one.
-  public var decide: (_ approval: String, _ approved: Bool, _ remember: Bool, _ code: String?) -> Void = { _, _, _, _ in }
+  /// `keyed` for a yes a key gave, `from` where it was given.
+  public var decide: (_ approval: String, _ approved: Bool, _ remember: Bool, _ code: String?, _ keyed: Bool, _ from: DecidedFrom) -> Void = { _, _, _, _, _, _ in }
+  /// Whether KOS reads where a yes was given: one that does not is given it on the card alone.
+  public var places: () -> Bool = { true }
   public var list: () -> Void = {}
   public var switchTo: (String) -> Void = { _ in }
   public var chooseModel: (String) -> Void = { _ in }
@@ -822,16 +839,24 @@ public final class ChatModel: ObservableObject {
     return "> \(quote.text.replacingOccurrences(of: "\n", with: "\n> "))\n\n"
   }
 
+  /// Whether a yes to this ask, given off its card, opens the card instead.
+  public func opensToApprove(_ id: String, keyed: Bool) -> Bool {
+    guard let ask = asks.first(where: { $0.id == id }) else { return false }
+    return !places() || ask.opensToApprove(keyed: keyed)
+  }
+
   /// An approval answered: its card goes at once, and a yes goes on working. A yes to an ask for a one-time code
-  /// goes only with a code the card takes; without one it is no answer, and the card stays to type it in.
-  public func answer(_ id: String, approved: Bool, remember: Bool = false, code: String? = nil) {
+  /// goes only with a code the card takes; without one it is no answer, and the card stays to type it in. Nor is a yes
+  /// by a key (`keyed`) to an ask that is its button's.
+  public func answer(_ id: String, approved: Bool, remember: Bool = false, code: String? = nil, keyed: Bool = false, from: DecidedFrom) {
     guard let ask = asks.first(where: { $0.id == id }) else { return }
     let typed = code.flatMap(OneTimeCode.typed)
     if approved && ask.secret?.asksCode == true && typed == nil { return }
+    if approved && keyed && !ask.keyApproves { return }
     asks.removeAll { $0.id == id }
     if approved { working = true }
     leave(ask)
-    decide(id, approved, remember, approved ? typed : nil)
+    decide(id, approved, remember, approved ? typed : nil, approved && keyed, from)
     // Their own answer brings them back to the box, but not from another code begun.
     if !asks.contains(where: { $0.id == codeBegun }) {
       summoned = .box
@@ -1679,6 +1704,7 @@ public final class ChatModel: ObservableObject {
     untold.removeAll { $0.id == approval.id }
     end(approval.id, nil)
     tie()
+    if approval.refused != nil { onRefused?(approval.id) }
   }
 
   /// Asks gone from here that KOS has not said the end of: answered here, or on another page. Their steps wait still, so

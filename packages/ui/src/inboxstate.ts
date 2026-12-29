@@ -1,11 +1,10 @@
 import { useLayoutEffect, useRef, type RefObject } from "react";
 
 import { ASK_SETTLE_MS, type StatusTone } from "@kos/kit";
-import { askLabel, errorWords, unseenOut, kindWord, usesSecret, type AskBarCategory } from "@kos/shared";
+import { askLabel, clockWords, errorWords, unseenOut, kindWord } from "@kos/shared";
 
 import type { FailingJob, InboxData, PendingAction, ReviewItem, Suggestion } from "./api.js";
 import { capWords } from "./blobstate.js";
-import { pendingView } from "./PendingAsk.js";
 import { jobTitle } from "./schedulewords.js";
 
 /**
@@ -93,7 +92,7 @@ export function waitTitle(w: Waiting): string {
  */
 export function waitSaid(w: Waiting): string | undefined {
   if (w.kind !== "ask") return undefined;
-  const said = unseenOut(pendingView(w.ask).said);
+  const said = unseenOut(w.ask.said);
   return said ? capWords(said, 80) : undefined;
 }
 
@@ -130,72 +129,39 @@ export function leftWords(ms: number): string {
   return `${Math.floor(ms / 60_000)}m left`;
 }
 
+/** A state as its chip draws it; `exact`, the whole of what its word rounds. */
+export interface WaitChip {
+  tone: StatusTone;
+  word: string;
+  exact?: string;
+}
+
 /**
  * The one state a row, its pane and the page say: an ask being decided, an
  * ask about to lapse, a failure KOS is looking into or not. A quiet row (a
  * memory question, an idea, an ask with time) draws none.
  */
-export function waitChip(w: Waiting, busy: ReadonlySet<number>, now: number): { tone: StatusTone; word: string } | null {
+export function waitChip(w: Waiting, busy: ReadonlySet<number>, now: number): WaitChip | null {
   if (w.kind === "ask") {
     if (busy.has(w.ask.id)) return { tone: "working", word: "Deciding" };
-    const left = w.ask.expiresAt !== undefined ? w.ask.expiresAt - now : Number.POSITIVE_INFINITY;
+    const until = w.ask.expiresAt;
+    if (until === undefined) return null;
+    const left = until - now;
     // Past its time it has lapsed, before the sweep says so.
     if (left <= 0) return { tone: "off", word: "Lapsed" };
-    return left < LAPSE_SOON_MS ? { tone: "needs", word: leftWords(Math.max(0, left)) } : null;
+    return left < LAPSE_SOON_MS ? { tone: "needs", word: leftWords(left), exact: `Expires at ${clockWords(until)}` } : null;
   }
   if (w.kind === "failure") return w.failure.fixing ? { tone: "working", word: "KOS is on it" } : { tone: "failed", word: "Failed" };
   return null;
 }
 
-/** A tool whose name says it pays, as the host's Auto rule reads a name it did not write. */
-const PAYS_BY_NAME = /(^|[^a-z])(pay|payment|purchase|checkout|charge|buy|order|transfer|send_money|refund|donate|subscribe)(?![a-z])/;
-/** Words of paying anywhere in what the ask would do or why it asks: a checkout, a card, an amount. */
-const PAYS_IN_WORDS = /\b(check ?out|place (?:your |the )?order|buy(?: now)?|purchase|pay(?:s|ing|ment|ments)?|billing|subscribe|donate|refund|spends? money|card (?:field|number))\b|[$€£¥]\s?\d|\b\d+(?:[.,]\d+)?\s?(?:usd|eur|gbp|cad|aud)\b/i;
-
-/** What the pane says of an ask the host bars, by its kind. */
-const BAR_WORDS: Record<AskBarCategory, string> = {
-  secret: "It places a secret or shows your private data",
-  money: "It may spend money",
-  deletes: "It deletes or cancels something",
-  sends: "It sends or publishes something others see",
-  permanent: "It changes something for good",
-  access: "It changes who may see something",
-  other: "KOS never lets it run on its own",
-  unknown: "KOS cannot say what it touches",
-};
-
-/** An ask's arguments as JSON, or the text as it came when it is not. */
-function argsOf(args: string): unknown {
-  try {
-    return JSON.parse(args) as unknown;
-  } catch {
-    return args;
-  }
-}
-
-/** What an ask the host bars, or one placing a secret, does that a yes must weigh: the line its pane leads with. */
-export function barLine(a: PendingAction): string | null {
-  if (a.barred) return `${BAR_WORDS[a.barred.category]}: ${capWords(a.barred.reason, 160)}.`;
-  if (a.secret || a.asksAlways || usesSecret(a.tool, argsOf(a.args))) return "It places a secret or shows your private data.";
-  return null;
-}
-
 /**
- * Why a key may not decide an ask, in a sentence the pane says; null for one
- * it may. A key decides only an ask the host has judged and found nothing
- * barring (`barred: null`): one from a host that does not say is the
- * button's. Words of paying, a secret and a handoff are a second net.
+ * What to press where a key may not approve an ask, in the host's words; null
+ * for one it may. The host judges (barOf) and the page only asks: a key approves what
+ * the host found nothing barring (`barred: null`), and nothing else.
  */
 export function buttonOnly(a: PendingAction): string | null {
-  if (a.secret || a.asksAlways || usesSecret(a.tool, argsOf(a.args))) return "It places a secret or shows your private data, so only its button approves it.";
-  if (a.barred === undefined) return "This host does not say what the ask touches, so only its button approves it.";
-  if (a.barred) return `${BAR_WORDS[a.barred.category]}, so only its button approves it.`;
-  const name = a.tool.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase();
-  const words = [a.args, a.title, a.summary, a.reason, a.notice, a.detail, a.always].filter(Boolean).join("\n");
-  if (PAYS_BY_NAME.test(name) || PAYS_IN_WORDS.test(words)) return `${BAR_WORDS.money}, so only its button approves it.`;
-  if (a.beyondAuto) return `${BAR_WORDS.other}, so only its button approves it.`;
-  if (a.tool === "browser.handoff") return "Say it is done with its button, once you have done it.";
-  return null;
+  return a.barred === null ? null : (a.buttonNote ?? "Press Approve to approve.");
 }
 
 /** What a or d does, given where the keys are and what the pane shows. */

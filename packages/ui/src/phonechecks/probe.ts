@@ -79,6 +79,8 @@ export interface Motion {
   ran: string[];
   /** What entered was drawn in three or more places or sizes on its way in. */
   moved: boolean;
+  /** It went there by a transition or animation of place or size, or in small steps one after another: not at a stroke, as reads landing apart lay a page out again. */
+  slid: boolean;
   /** What entered was drawn at three or more opacities on its way in. */
   faded: boolean;
 }
@@ -497,6 +499,35 @@ const BIG = 0.02;
 /** What a transition or animation changes when it is one of arrival: place, size or opacity, not a colour answering a press. */
 const ARRIVES = /^(opacity|transform|translate|scale|rotate|clip-path|inset|top|right|bottom|left|width|height|max-height|max-width|grid-template-rows|grid-template-columns|margin.*|offset.*)$/i;
 
+/** Those of them that carry it from place to place or size to size. */
+const CARRIES = /^(transform|translate|scale|rotate|inset|top|right|bottom|left|width|height|max-height|max-width|grid-template-rows|grid-template-columns|margin.*)$/i;
+function carries(a: Animation): boolean {
+  if ("transitionProperty" in a) return CARRIES.test(String(a.transitionProperty));
+  return ((a.effect as KeyframeEffect | null)?.getKeyframes() ?? []).some((f) => Object.keys(f).some((k) => CARRIES.test(k)));
+}
+
+/** The most px a step of a script's slide is at its slow end, and how many of them in a row are one. A read lands by a row at a time, and then stands. */
+const STEP_PX = 16;
+const STEPS = 3;
+/** Samples it may stand still between two: one frame seen more than once. */
+const HELD = 2;
+
+/** Whether something seen at these places and sizes, a sample each, went from one to the next in small steps. */
+export function crept(samples: readonly (readonly number[])[]): boolean {
+  let steps = 0, still = 0;
+  for (let i = 1; i < samples.length; i++) {
+    const step = Math.max(...samples[i]!.map((n, k) => Math.abs(n - samples[i - 1]![k]!)));
+    if (step === 0) {
+      if (++still > HELD) steps = 0;
+      continue;
+    }
+    still = 0;
+    steps = step <= STEP_PX ? steps + 1 : 0;
+    if (steps >= STEPS) return true;
+  }
+  return false;
+}
+
 function arrives(a: Animation): boolean {
   if ("transitionProperty" in a) return ARRIVES.test(String(a.transitionProperty));
   const frames = (a.effect as KeyframeEffect | null)?.getKeyframes() ?? [];
@@ -542,17 +573,21 @@ export async function act(how: string): Promise<Motion | undefined> {
   else location.hash = how;
 
   const places = new Map<Element, Set<string>>(), opacities = new Map<Element, Set<string>>();
+  const ways = new Map<Element, number[][]>(), carried = new Set<Element>();
   const note = (into: Map<Element, Set<string>>, e: Element, value: string): void => void into.set(e, (into.get(e) ?? new Set()).add(value));
   for (const end = performance.now() + WATCH_MS; performance.now() < end; await new Promise((r) => setTimeout(r, SAMPLE_MS))) {
     for (const e of [...entered].flatMap((n) => (n.isConnected ? [n, ...n.children] : []))) {
       const r = e.getBoundingClientRect();
-      note(places, e, `${Math.round(r.left)},${Math.round(r.top)},${Math.round(r.width)},${Math.round(r.height)}`);
+      const place = [r.left, r.top, r.width, r.height].map(Math.round);
+      note(places, e, String(place));
+      ways.set(e, [...(ways.get(e) ?? []), place]);
       note(opacities, e, getComputedStyle(e).opacity);
     }
     for (const a of document.getAnimations()) {
       const effect = a.effect as KeyframeEffect | null;
       const timing = effect?.getComputedTiming();
       if (!effect?.target || !timing || timing.iterations === Infinity || Number(timing.duration) < 20) continue;
+      if (carries(a)) carried.add(effect.target);
       if (effect.pseudoElement?.startsWith("::view-transition")) ran.add("view transition");
       else if (arrives(a)) pending.push([effect.target, `script animation on ${describe(effect.target)}`]);
     }
@@ -576,7 +611,7 @@ export async function act(how: string): Promise<Motion | undefined> {
   const kind: Motion["kind"] = !first ? "nothing" : first.closest('[role="dialog"], .kos-sheet, .drawer, .modal') || first.querySelector('[role="dialog"]') ? "sheet" : first.closest('[role="menu"], [role="listbox"], .kos-pop') || first.querySelector('[role="menu"]') ? "menu" : "content";
   // Three or more: two is a read arriving and the layout answering it, not a move.
   const drawn = (seen: Map<Element, Set<string>>): boolean => [...seen].some(([e, values]) => onEntered(e) && values.size >= 3);
-  return { entered: top.slice(0, 3).map(describe), kind, ran: [...ran].sort().slice(0, 4), moved: drawn(places), faded: drawn(opacities) };
+  return { entered: top.slice(0, 3).map(describe), kind, ran: [...ran].sort().slice(0, 4), moved: drawn(places), slid: [...carried].some(onEntered) || [...ways].some(([e, way]) => onEntered(e) && crept(way)), faded: drawn(opacities) };
 }
 
 /**

@@ -1,4 +1,4 @@
-import type { ActionHome, AskDetached, AskSecret, AskTargets, HadMessage, OwnerLine, TaintSource } from "@kos/shared";
+import type { ActionHome, AskBar, AskDetached, AskSecret, AskTargets, HadMessage, OffCard, OwnerLine, TaintSource } from "@kos/shared";
 
 import type { Attachment } from "../kernel/attachments.js";
 import type { MessageRoom, Quote } from "../models/types.js";
@@ -471,6 +471,8 @@ export interface ApprovalRequest {
   asksAlways?: boolean;
   /** It asks even in a chat set to act on its own; a surface may say so. */
   beyondAuto?: boolean;
+  /** Why only a press of its button approves it, as the host judged it; null for one a key may. */
+  barred?: AskBar | null;
   /** A yes is as good as full access: a surface that shows less than the whole card offers no Approve for it. */
   fullAccess?: boolean;
   /** The secret a secrets tool's ask places, and where, for a card's secret block; never a value. */
@@ -511,6 +513,12 @@ export interface ApprovalDecision {
   remember?: boolean;
   /** The one-time code typed into the card of an ask for one; held in memory, never stored or logged. */
   code?: string;
+  /** The yes was a key's and not its button's: the host judges it again, and may leave it asked. */
+  keyed?: true;
+  /** From an app too old to say whether a key gave the yes: judged as a key's. */
+  unmarked?: true;
+  /** Given away from the opened card: judged again as it is given, and its call runs as Auto would run it. */
+  from?: OffCard;
 }
 
 /**
@@ -568,9 +576,14 @@ export interface ApprovalSettled {
   done?: Promise<void>;
 }
 
+/** A yes given off its card that only the card may give: the ask still waits, and this is why, in a sentence. */
+export interface ApprovalRefused {
+  refused: string;
+}
+
 export type ApprovalHandler = (
   decision: ApprovalDecision,
-) => Promise<ApprovalSettled | void> | ApprovalSettled | void;
+) => Promise<ApprovalSettled | ApprovalRefused | void> | ApprovalSettled | ApprovalRefused | void;
 export type ButtonPressHandler = (
   press: ButtonPress,
   respond: PressResponder,

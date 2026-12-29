@@ -282,7 +282,7 @@ describe("the leak suite: no secret or code escapes any surface", { timeout: 90_
         send(text);
       };
       hub.accept(fake.socket);
-      if (platform === "chrome") fake.hello({ app: { version: "0.1.0", platform: "chrome", os: "macOS" }, permissions: { tabs: true }, displays: [] });
+      if (platform === "chrome") fake.hello({ app: { version: "0.1.0", platform: "chrome", os: "macOS" }, keyed: 1, permissions: { tabs: true }, displays: [] });
       else fake.hello();
       return fake;
     };
@@ -463,9 +463,9 @@ describe("the leak suite: no secret or code escapes any surface", { timeout: 90_
         const code = ask.secret?.code ? (ask.conversationId === chats.kos ? codes.kos : ask.conversationId === chats.chrome ? codes.chrome : codes.mac) : undefined;
         const withCode = code !== undefined ? { code } : {};
         if (ask.secret && ask.conversationId === chats.chrome) chrome.event("chat.decide", { approval: String(ask.id), approved: true, ...withCode });
-        else if (ask.secret && ask.conversationId === chats.mac) phone.event("dashboard.request", { call: ++call, method: "POST", path: "/api/approve", body: { id: ask.id, ...withCode } });
+        else if (ask.secret && ask.conversationId === chats.mac) phone.event("dashboard.request", { call: ++call, method: "POST", path: "/api/approve", body: { id: ask.id, keyed: false, ...withCode } });
         // The dashboard's own request, over HTTP as its page sends it.
-        else void fetch(`http://${at}/api/approve`, { method: "POST", headers: { origin: `http://${at}`, "content-type": "application/json", "x-kos-write": WRITE_KEY }, body: JSON.stringify({ id: ask.id, ...withCode }) });
+        else void fetch(`http://${at}/api/approve`, { method: "POST", headers: { origin: `http://${at}`, "content-type": "application/json", "x-kos-write": WRITE_KEY }, body: JSON.stringify({ id: ask.id, keyed: false, ...withCode }) });
       }
     }, 25);
     return () => clearInterval(timer);

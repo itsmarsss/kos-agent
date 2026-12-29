@@ -7,6 +7,7 @@ import { useOverlayScroll } from "./OverlayScroll.js";
 import { PageBar, type OverflowItem, type StatusTone } from "./PageBar.js";
 import { PagePushContext, usePagePush } from "./PagePush.js";
 import { PaneHead } from "./PageParts.js";
+import { PaneRoom } from "./paneroom.js";
 import { usePaneShift } from "./paneShift.js";
 import { useFocusTrap } from "./useFocusTrap.js";
 
@@ -14,9 +15,10 @@ import { useFocusTrap } from "./useFocusTrap.js";
  * What a row opens: one pane, drawn by how much room there is
  * (docs/components.md, Lists).
  *
- * - `beside`: 380 px at the list's right, from 1100 px wide, the list giving
- *   way (`usePaneShift`) and still there to step through with j and k.
- * - `sheet`: from the right over the list, between 640 and 1100, the focus
+ * - `beside`: 380 px at the list's right, from 1100 px wide (or where the
+ *   shell says the page has the room, `PaneRoom`), the list giving way
+ *   (`usePaneShift`) and still there to step through with j and k.
+ * - `sheet`: from the right over the list, between 640 and that, the focus
  *   held in it and Escape shutting it.
  * - `page`: below 640, the pane is the page: the PageBar's back returns to
  *   the list, and the primary pair sits in a bar at the thumb.
@@ -54,7 +56,9 @@ export function usePaneMode(): PaneMode {
       for (const q of queries) q.removeEventListener("change", change);
     };
   }, []);
-  return mode;
+  const roomy = useContext(PaneRoom);
+  if (mode === "page" || roomy === null) return mode;
+  return roomy ? "beside" : "sheet";
 }
 
 const PaneModeContext = createContext<PaneMode | null>(null);
@@ -129,7 +133,7 @@ export interface DetailPaneProps {
   /** The state, as a Pill, beside the title. */
   pill?: ReactNode;
   /** The same state as the phone's PageBar says it, while it asks for attention. */
-  status?: { tone: StatusTone; word?: string };
+  status?: { tone: StatusTone; word?: string; exact?: string };
   /** What it is for, under the head. */
   desc?: ReactNode;
   /** Small verbs in the head's row beside its state and ×: Edit, as an icon. */

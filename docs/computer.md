@@ -241,8 +241,9 @@ While KOS is in control:
   Stop there stops the turn too;
 - the menu bar says it too: the plain icon when nothing runs; the accent and
   the step, cut to about 24 characters, while KOS works; a badge and
-  "Waiting on you" while an approval waits, its menu offering Approve and
-  Deny for the first one of the chat that waits and Open chat; what is typed
+  "Waiting on you" while an approval waits, its menu offering Deny for the
+  first one of the chat that waits, and Approve where the menu says the whole
+  of it (`whole`), else Open to approve, which opens its card; what is typed
   is never said there ("Typing"); amber while you have control, with
   Hand back. Its menu always has Stop, which ends the session and the chat
   window's turn;
@@ -533,8 +534,8 @@ The reads, each with the query keys it takes and no other:
   ([calendar.md](calendar.md)).
 
 And the actions, `POST`, each with exactly its body: `/api/approve` (`{
-"id": 41, "remember"?: true, "code"?: "123456" }`, `code` the one-time
-code typed on the card of an ask for one, never written to the audit), `/api/deny` (`{ "id": 41 }`),
+"id": 41, "remember"?: true, "code"?: "123456", "from"?: "row" }`, `code` the one-time
+code typed on the card of an ask for one, never written to the audit; `from` where the yes was given, below), `/api/deny` (`{ "id": 41 }`; the apps send no `from` with a no, so any KOS takes it, and one that comes is read past),
 `/api/crons/run` (`{ "id": 3 }`), `/api/crons/enable` (`{ "id": 3,
 "enabled": false }`, pause and resume), `/api/artifacts/<id>/restore`
 (`{}`, out of the trash), and the calendar's: `/api/calendar/refresh`
@@ -549,7 +550,22 @@ whole numbers. The calendar's settings are the dashboard's to change. An approva
 it is decided as `chat.decide` decides one, the phone as its decider, so it
 settles everywhere as a phone's decision does, and answers `{ "id",
 "approved", "outcome" }`; one with no outcome (no such ask waiting, or not
-the owner's to decide) is an `error`. Run now does not wait on the run,
+the owner's to decide) is an `error`.
+
+A yes says where it was given: `from`, `"card"`, `"row"`, `"menu"` or
+`"push"`, here and on `chat.decide`. Off the card, KOS judges that ask again
+then, and takes the yes only where it has a `whole` ([below](#push)) and nothing
+bars it, or `barred.plain` says it is a command the chat's Auto would have run.
+A KOS that reads `from` says `places` in its welcome; to any other an app
+sends none, and takes its yes on the card alone.
+A place KOS does not know is a row's, and so is none named by an app whose
+hello says `places`. Else the ask waits: `/api/approve` answers
+`error` with why, a sentence, and `chat.decide` gets that ask again as
+`chat.ask`, whichever chat the device shows, with `refused` (why) on its
+`approval`, that once. The call runs as Auto runs one: no network past this
+machine, no git hooks, git's settings read-only; a new file is only created.
+
+Run now does not wait on the run,
 which can outlast a phone's wait: it answers `202 { "accepted": true, "id"
 }` once the job is under way, or at once `{ "ok": false, "error" }` with why
 it did not fire (`halted`, `rate_limited`, already running), which is
@@ -671,7 +687,7 @@ device's does.
 ## Push
 
 A phone whose app is not open hears of a new ask by a notification, with
-Approve and Deny on it. It is code that waits for an APNs key: without one
+Deny on it, and Approve where its words are the whole ask. It is code that waits for an APNs key: without one
 nothing is sent, and Settings, Devices says each phone's push is not
 configured.
 
@@ -690,22 +706,54 @@ one push to each phone with a token, over HTTP/2 to `api.push.apple.com` or
 `api.sandbox.push.apple.com` as the token's `env` says:
 
 ```json
-{ "aps": { "alert": { "title": "Garden asks", "body": "Write file notes/list.md\nThere is more to read in KOS." }, "sound": "default", "category": "kos.ask", "thread-id": "kos.asks" }, "kos": { "ask": "41" } }
+{ "aps": { "alert": { "title": "Garden asks", "body": "Delete notes/old.md" }, "sound": "default", "category": "kos.ask.whole", "thread-id": "kos.asks" }, "kos": { "ask": "41" } }
 ```
 
-`title` is who asks and `body` the card's own line (the dashboard card's
-title, `askView`), both scrubbed of every secret value and cut to 60 and 180
-characters: never the arguments, the steps or anything a page holds. Where
-the ask has steps or blocks, or its line was cut, the body ends by saying
-there is more to read in KOS.
+`title` is who asks. `body` is the whole ask where a few short lines are that
+(`whole`, below), and the category is then `kos.ask.whole`, with Approve and
+Deny. Else it is the card's own line (`askView`'s title), scrubbed of every
+secret value and cut to 180 characters, and the category is `kos.ask.open`,
+with Deny alone: a tap opens the ask. Where that ask has steps or blocks, or
+its line was cut, the body ends by saying there is more to read in KOS.
 Headers: `apns-push-type: alert`, `apns-priority: 10`, `apns-collapse-id:
 kos.ask.<id>` (the notification's id on the phone), `apns-expiration` the
-ask's lapse in seconds. An ask with more to read than its notification
-holds, or too long to show on the phone, is `kos.ask.open`: Deny alone, so a
-yes is given on the opened card. A token APNs
+ask's lapse in seconds. `kos.ask`, which an older KOS sends with a line it may
+have cut, has Deny alone too; an older app does not know `kos.ask.whole` and
+shows no buttons on it. A token APNs
 answers `410` or `BadDeviceToken` is dropped until the phone gives one
 again; any refusal is in the host's log as its status and reason, never the
 token.
+
+**The whole ask.** A yes is given only where all of what it does, and every
+notice and warning, is in sight. KOS says when a few lines are that: `whole`,
+a list of lines on `chat.ask`, the glance and the Inbox's asks
+(`shared/src/askwhole.ts`), 180 characters at most. It is read from the ask,
+never from which tool it is: every argument stands in the title or the place
+as written, and the card holds nothing else, no warning, block or steps, nor
+any field the rule does not know. An ask with `barred`, or one nobody judged, has
+none, but for one KOS says is `plain`, which the chat's Auto would have run: it
+is weighed on its card. A row or a
+menu offers no Always: that is its card's, and KOS keeps none given elsewhere. A row (the iPhone's Inbox), a menu (the
+Mac's) or a notification approves only with `whole`, every line drawn uncut;
+without it the yes there opens the card, as it does in the iPhone's Inbox at
+the accessibility text sizes. An app from before `whole` is told `openFirst`
+of every ask, which it opens. Deny is offered everywhere. A row that approves
+leaves out KOS's own words for it (`why`), and a swipe draws its Approve to be
+pressed, never pressing it. A yes says where it was given, as `from`
+(`card`, `row`, `menu` or `push`) on `chat.decide` and `/api/approve`, a no
+never: KOS judges one given off the card again, and one it does not take opens the card with why (the
+route's `error`, or the ask again with `refused`). The opened card
+draws what the title cannot hold as `blocks`, a long one with how much
+there is and a press that opens it in place.
+
+**A key's yes.** On the Mac, Return on a card reached by Tab, and Return or
+Space on the menu's Approve, approve only where KOS says a key may (the ask's
+`barred` is null), and `chat.decide` then carries `"keyed": true` for KOS to
+judge again. Where `barred` says why not, or nothing is said, Return on the
+card goes to its Approve button and approves nothing, nor does a second press
+within half a second; after it, Return on Approve is a press of that button, as
+Space or a click is. VoiceOver is told of the move. The menu's opens the card. The iPhone's card takes no
+key of its own: a keyboard there presses the buttons. A key's yes KOS refuses brings the ask back.
 
 **Settled.** However an ask settles (decided anywhere, or lapsed), each phone
 it was pushed to gets a background push, `apns-push-type: background`,
@@ -714,7 +762,8 @@ it was pushed to gets a background push, `apns-push-type: background`,
 the line, and a decision in the app, take it down too.
 
 **Deciding from it.** Deny works from the lock screen as it is; Approve only
-with the phone unlocked (`.authenticationRequired`). Either wakes the app,
+with the phone unlocked (`.authenticationRequired`), and only from a
+`kos.ask.whole`: one pressed on any other notification opens the ask. Either wakes the app,
 which dials its line if it is down, proves itself as ever, sends
 `chat.decide` (never remembered), waits for KOS's `chat.settled`, and hangs
 up again if the app is still off screen. The decision is a phone's like any
@@ -991,7 +1040,7 @@ with a pin.
 }
 ```
 
-3. KOS: `{ "t": "welcome", "name": "<device name>", "signature": "<Ed25519 over 'kos-device/1|host|<device nonce>|<device id>'>", "chat": true, "here"?: "<HMAC-SHA256 under the local secret over 'kos-device/1|host-here|<device nonce>|<device id>'>" }`.
+3. KOS: `{ "t": "welcome", "name": "<device name>", "signature": "<Ed25519 over 'kos-device/1|host|<device nonce>|<device id>'>", "chat": true, "places": 1, "here"?: "<HMAC-SHA256 under the local secret over 'kos-device/1|host-here|<device nonce>|<device id>'>" }`.
    `chat` says this KOS shows devices its chats, so one whose chat has not
    come in 6 seconds is still starting ("Connecting"), not one that cannot
    talk there.
@@ -1034,6 +1083,17 @@ told the whole story each time.
 `blocks` is the version of an ask's `blocks` the device draws (1). A device
 that sends none gets them as lines of the ask's `steps`, in `chat.ask`, a
 glance and what it reads of the dashboard, and the ask's title says all it can.
+
+`places` (1) says the device names where every yes was given (`from`): one
+without it is held as a row's. From an app that does not say it, a yes with no
+`from` is the card's.
+
+`keyed` (1) says the device marks a yes given by a key (`keyed: true` on
+`chat.decide`), so one without the mark was a press of the button. From KOS
+for Mac or KOS for Chrome that sends none, a yes to an ask only its button
+approves is refused, with how to bring the app up to date, and the ask is
+sent again; a no is always taken. KOS for iPhone is not held to it: its card
+has no key.
 
 `session`, when the device sends it, is `{ "id", "ended"?, "paused"? }`: the
 session it held for this KOS when its line last dropped. Without `ended` it

@@ -63,6 +63,7 @@ export {
 
 export {
   actionSteps,
+  bothKeyboards,
   detailLines,
   formatApprovalPrompt,
   secretFieldWords,
@@ -131,6 +132,9 @@ export {
   CLIPBOARD_READ,
   SERVER_TRUST,
   DETACHED_WORDS,
+  OFF_CARD,
+  offCardOf,
+  type OffCard,
   type AskBar,
   type AskBarCategory,
   type AskDetached,
@@ -141,7 +145,9 @@ export {
 } from "./ask.js";
 export type { AskBlock } from "./askblocks.js";
 export { ASK_MAX, askIsCut } from "./askargs.js";
+export { ASK_WHOLE_MAX, askWhole } from "./askwhole.js";
 export { keylessArgs } from "./callact.js";
+export type { AskAnswer, AskCardWire, Must, MustRole } from "./wire/inbox.js";
 export { askLabel, clean as unseenOut, type AskLabelInput } from "./asklabel.js";
 
 export {

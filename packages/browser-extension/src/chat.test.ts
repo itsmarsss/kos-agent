@@ -339,11 +339,23 @@ describe("the side panel's chat", () => {
   });
 });
 
+describe("an ask asked again", () => {
+  const ask = { chat: "c1", approval: { id: "a1", tool: "files.write" } };
+  const shown = { ...EMPTY, conversation: "c1" };
+
+  it("is the same card while it is up, and a new one once it was answered: the old may still be leaving, pressed", () => {
+    const first = asked(shown, ask);
+    expect(asked(first, ask).asks[0]!.came).toBe(first.asks[0]!.came);
+    const answered = { ...first, asks: [] };
+    expect(asked(answered, ask).asks[0]!.came).not.toBe(first.asks[0]!.came);
+  });
+});
+
 describe("an ask given back", () => {
   const ask = { id: "9", tool: "secrets.fill", title: "Fill a one-time code you type on this card" };
   it("comes back once, with nothing running for it", () => {
     const back = givenBackAsk({ ...EMPTY, working: true }, ask);
-    expect(back.asks).toEqual([ask]);
+    expect(back.asks).toEqual([{ ...ask, came: expect.any(Number) }]);
     expect(back.working).toBe(false);
     expect(givenBackAsk(back, ask)).toBe(back);
     expect(givenBackAsk(EMPTY, undefined)).toBe(EMPTY);

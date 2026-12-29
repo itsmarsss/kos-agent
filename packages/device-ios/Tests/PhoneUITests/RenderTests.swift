@@ -234,6 +234,24 @@ struct RenderTests {
     }
   }
 
+  /// A keyboard on the phone approves nothing by Return or Space on the card: only its button, pressed.
+  @Test func aKeyOnTheAskSheetApprovesNothing() throws {
+    var answers = 0
+    let host = NSHostingView(rootView: AskBody(ask: Self.ask, more: 0) { _, _, _ in answers += 1 }.frame(width: 390, height: 600))
+    let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 390, height: 600), styleMask: .borderless, backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = host
+    host.layoutSubtreeIfNeeded()
+    for (code, characters) in [(UInt16(36), "\r"), (UInt16(49), " ")] {
+      let key = try #require(NSEvent.keyEvent(
+        with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+        characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code))
+      if !window.performKeyEquivalent(with: key) { window.sendEvent(key) }
+      RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+    }
+    #expect(answers == 0)
+  }
+
   @Test func theAskCases() throws {
     let phone = Phone.preview()
     conversation(phone)
@@ -251,15 +269,23 @@ struct RenderTests {
     }
   }
 
+  /// One KOS sent the head of has no yes here, on its row or its card, whatever else was said of it.
+  @Test func anInboxAskCutShortIsTheDashboards() throws {
+    let row = #"{"id":32,"tool":"files.write","title":"Write file notes/a.md","requestedAt":1761800000000,"whole":["Write file notes/a.md"],"always":"Always allow","barred":null,"cut":true}"#
+    let pending = try JSONDecoder().decode(Routes.Pending.self, from: Data(row.utf8))
+    #expect(pending.rowYes().opens && pending.card().tooLong)
+    #expect(!Routes.Pending(id: 33, tool: "files.rm", requestedAt: 1).card().tooLong)
+  }
+
   /// An Inbox ask as `/api/approvals` sends it keeps the host's warning into the sheet that decides it.
   @Test func anInboxAskKeepsItsDetachedWarning() throws {
     let words = "The chat that asked has stopped; approving runs it now and the result goes to its chat."
     let row = #"{"id":31,"tool":"notify","title":"Message you","requestedAt":1761800000000,"detached":"\#(words)"}"#
     let pending = try JSONDecoder().decode(Routes.Pending.self, from: Data(row.utf8))
-    #expect(pending.detached == words && pending.ask.detached == words)
+    #expect(pending.detached == words && pending.card().detached == words)
     try render("approval-inbox-detached", only: ["390"]) {
       SheetOver(height: 0.6) { Tabbed { ChatScreen(phone: Phone.preview()) } } sheet: {
-        AskBody(ask: pending.ask, more: 0) { _, _, _ in }.frame(maxHeight: .infinity, alignment: .top)
+        AskBody(ask: pending.card(), more: 0) { _, _, _ in }.frame(maxHeight: .infinity, alignment: .top)
       }
     }
   }

@@ -11,7 +11,7 @@ import { SecretsRegistry } from "../secrets/secrets.js";
 import { vaultDir } from "../secrets/vault.js";
 import { Workspace } from "../store/workspace.js";
 import { bubblewrap, natTool } from "../sandbox/bwrap.js";
-import { tainting, underAuto } from "../kernel/caller.js";
+import { approvedAs, HELD_STOPPED, tainting, underAuto } from "../kernel/caller.js";
 import { Taint } from "../risk/taint.js";
 import { programOf } from "../risk/rules.js";
 import { CONTAINED_BEYOND_AUTO } from "../risk/beyondauto.js";
@@ -135,9 +135,12 @@ describe("shell.run in the container", () => {
     try {
       const registry = new ToolRegistry();
       await createShellModule({ contained: true }).activate(toolRegistryContext(registry, { workspace: ws, db: ws.db, secrets: new SecretsRegistry() }));
-      for (const command of ["pnpm build", "make test", "curl https://example.com"]) {
+      for (const command of ["pnpm build", "make test"]) {
         expect(registry.classify("shell.run", { command }).beyondAuto).toBe(CONTAINED_BEYOND_AUTO);
       }
+      // What a line does besides is what its card says.
+      expect(registry.classify("shell.run", { command: "curl https://example.com" }).beyondAuto).toMatch(/^runs curl/);
+      expect(registry.classify("shell.run", { command: "git push --force" }).beyondAuto).toBe("force-pushes");
       const jailed = new ToolRegistry();
       await createShellModule({ contained: false }).activate(toolRegistryContext(jailed, { workspace: ws, db: ws.db, secrets: new SecretsRegistry() }));
       expect(jailed.classify("shell.run", { command: "pnpm build" }).beyondAuto).toBeUndefined();
@@ -216,6 +219,13 @@ describe.runIf(jailed)("shell.run in its own jail", () => {
     expect(existsSync(join(ws.root, "hook-ran"))).toBe(false);
     const net = await underAuto.run(true, () => run({ command: "curl -s -m 3 https://example.com >/dev/null && echo reached || echo refused" }));
     expect(net.stdout.trim()).toBe("refused");
+    // On a yes given off its card, one stopped so says how it was held; Auto's own run and one that failed for itself do not.
+    writeFileSync(join(repo, "Makefile"), "lose:\n\t@curl -sS -m 3 https://example.com\nfail:\n\t@false\n");
+    const lost = { command: "make lose", cwd: "repo" };
+    const yes = <T>(work: () => Promise<T>): Promise<T> => underAuto.run(true, () => approvedAs.run({ id: 1, by: "owner" }, work));
+    expect(await yes(() => run(lost))).toMatchObject({ held: HELD_STOPPED });
+    expect(await underAuto.run(true, () => run(lost))).not.toHaveProperty("held");
+    expect(await yes(() => run({ command: "make fail", cwd: "repo" }))).not.toHaveProperty("held");
     // A line the owner allowed keeps the repository's hooks, which Auto keeps out; the fsmonitor is pinned for every run.
     await run({ command: "touch new && git add new", cwd: "repo" });
     expect(existsSync(join(ws.root, "hook-ran"))).toBe(true);
@@ -598,6 +608,10 @@ describe.runIf(jailed)("shell.run in its own jail", () => {
     const diff = await run({ command: "git diff" });
     expect(diff.stdout).not.toContain("EXTERNAL");
     expect(diff.stdout).toContain("+two");
+    // Nor on a line of Auto's that does more than read.
+    const auto = await underAuto.run(true, () => run({ command: "CI=1 git diff && touch made" }));
+    expect(auto.stdout).not.toContain("EXTERNAL");
+    expect(auto.stdout).toContain("+two");
   });
 
   it("lets an approved run init, clone and configure a repository", async () => {

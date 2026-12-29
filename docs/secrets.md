@@ -684,7 +684,7 @@ Approve is off until what is typed, spaces taken out, is 6 to 32 letters,
 digits or dashes; there is no "always". The code goes with the yes and the
 box is emptied:
 
-- the dashboard: `POST /api/approve {id, code}`;
+- the dashboard: `POST /api/approve {id, code, keyed}`;
 - a device's panel (KOS for Chrome's side panel, KOS for Mac): `chat.decide
   {approval, approved: true, code}`; KOS for Chrome sends it only while its
   line to KOS is up, never kept in storage to wait for it: with the line

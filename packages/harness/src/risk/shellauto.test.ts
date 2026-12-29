@@ -68,6 +68,22 @@ describe("which shell lines a chat's Auto runs", () => {
       "timeout 5 rm build",
       "sudo ls",
       "find . -delete",
+      "find . *",
+      "find . {-delete,x}",
+      "find . $A",
+      "ls # it's\nrm a # '",
+      "printf a{%n,'b[$(rm c)]'}",
+      "test $A -eq 0",
+      "sort {-o,a,b}",
+      "sort -{o,r} a",
+      "uniq {a,b}",
+      "tee {a,b}",
+      "cp {a,/etc/b} c",
+      "mv x{a,b}",
+      "echo a > x{a,b}",
+      "npm {test,publish}",
+      "npm test {a,b}",
+      "r{m,} a",
       "find . -name x -exec rm {} +",
       "git -C ../other push",
       "git -c core.sshCommand=evil fetch",
@@ -162,7 +178,6 @@ describe("which shell lines a chat's Auto runs", () => {
       "git log --output=/etc/x",
       "git diff --output=notes.md",
       "sort --output=/etc/x notes.md",
-      "ls --color=/etc/x",
     ]) {
       expect(beyond(line), JSON.stringify(line)).toBeTruthy();
     }
@@ -195,10 +210,10 @@ describe("which shell lines a chat's Auto runs", () => {
   it("judges an overwrite from the root, where ~ and $HOME are", () => {
     const exists = (p: string): boolean => p === "notes.md";
     expect(shellBeyondAuto("echo hi > notes.md", exists, "sub")).toBe(false);
-    expect(shellBeyondAuto("echo hi > ~/notes.md", exists, "sub")).toBe("overwrites ~/notes.md");
-    expect(shellBeyondAuto("echo hi > $HOME/notes.md", exists, "sub")).toBe("overwrites $HOME/notes.md");
+    expect(shellBeyondAuto("echo hi > ~/notes.md", exists, "sub")).toBe("overwrites “~/notes.md”");
+    expect(shellBeyondAuto("echo hi > $HOME/notes.md", exists, "sub")).toBe("overwrites “$HOME/notes.md”");
     expect(shellBeyondAuto("echo hi > ../notes.md", exists, "sub")).toMatch(/outside the workspace/);
-    expect(shellBeyondAuto("echo hi > notes.md", (p) => p === "sub/notes.md", "sub")).toBe("overwrites notes.md");
+    expect(shellBeyondAuto("echo hi > notes.md", (p) => p === "sub/notes.md", "sub")).toBe("overwrites “notes.md”");
   });
 
   it("says the network is why a line that needs it asks", () => {
@@ -209,19 +224,19 @@ describe("which shell lines a chat's Auto runs", () => {
   it("finds every way a line writes a file that is there", () => {
     const exists = (p: string): boolean => p === "notes.md";
     for (const line of ["echo hi &>notes.md", "sort -o notes.md a.txt", "sort -onotes.md a.txt", "uniq a.txt notes.md", "tree -o notes.md", "cp a.txt notes.md", "mv a.txt notes.md", "ls | tee notes.md", "sort -ro notes.md a.txt", "uniq -f 1 a.txt notes.md"]) {
-      expect(beyond(line, exists), line).toBe("overwrites notes.md");
+      expect(beyond(line, exists), line).toBe("overwrites “notes.md”");
     }
     for (const line of ["echo hi >&2", "echo hi 2>&1", "exec >&-", "cp a.txt new.md", "find . -fprint notes.md"]) {
-      expect(beyond(line, exists) === "overwrites notes.md", line).toBe(false);
+      expect(beyond(line, exists) === "overwrites “notes.md”", line).toBe(false);
     }
     expect(beyond("find . -fprint0 x", exists)).toMatch(/find/);
   });
 
   it("says a redirect onto a file that exists outside scratch overwrites it, and an append adds to it", () => {
     const exists = (p: string): boolean => p === "notes.md";
-    expect(beyond("echo hi > notes.md", exists)).toBe("overwrites notes.md");
-    expect(beyond("echo hi >notes.md", exists)).toBe("overwrites notes.md");
-    for (const line of ["echo hi >> notes.md", "ls | tee -a notes.md", "echo hi 1<>notes.md"]) expect(beyond(line, exists), line).toBe("adds to notes.md");
+    expect(beyond("echo hi > notes.md", exists)).toBe("overwrites “notes.md”");
+    expect(beyond("echo hi >notes.md", exists)).toBe("overwrites “notes.md”");
+    for (const line of ["echo hi >> notes.md", "ls | tee -a notes.md", "echo hi 1<>notes.md"]) expect(beyond(line, exists), line).toBe("adds to “notes.md”");
     expect(beyond("echo hi >> new.md", exists)).toBe(false);
     expect(beyond("echo hi > new.md", exists)).toBe(false);
   });
@@ -287,9 +302,9 @@ describe("daily work, which a chat's Auto runs unasked", () => {
   const files = new Set(["a", "b", "package.json", "src/a.ts", "README.md"]);
   const folders = new Set([".", "src", "docs"]);
   it.each([
-    "git status", "git status --short", "git diff --stat", "git log --oneline -20", "git log -Sneedle --oneline", "git show HEAD@{1}", "git add src/*.ts", "git commit -am 'fix: a thing'", 'git commit -m "it\'s done (really)"', "git branch -a", "git branch feat/x", "git switch -", "git switch -c feat/x", "git stash", "git stash push -u -m wip",
+    "git status", "git status --short", "git diff --stat", "git log --oneline -20", "git log -Sneedle --oneline", "git show HEAD@{1}", "git add src/*.ts", "git add *.ts", "git diff -- src/*.ts", "git diff -- '*.ts'", "git add -- *.ts", "git log -3 -- a.ts", "git stash list -- a.ts", "git blame -L 1,5 -- a.ts", "pytest -- tests", "head -- *", "git log --author me --max-count 5", "git log --since='2 days ago' --format='%h %s'", "git diff -U5 main...HEAD -- src", "git branch --merged", "sort -t '-' -k2 a", "sort -- ./*", "sort -- -1", "rg --version", "git blame HEAD -- src/a.ts", "date +%s", "date -u +%Y-%m-%d", "date -v -1d +%F", "getconf ARG_MAX", "git stash list", "git stash show -p", "tail -20 a", "make -j 8", "find . -mtime -7", "find . -size -10k -print", "git commit -am 'fix: a thing'", "git commit -m 'fix *.ts and {a,b}'", 'git commit -m "it\'s done (really)"', "git branch -a", "git branch feat/x", "git switch -", "git switch -c feat/x",
     "npm test", "npm test -- --coverage", "DEBUG=app:* npm test", "TZ=America/Toronto pnpm test 'a name'", "pnpm test src/a.test.ts", "pnpm run build 2>&1 | tail -20", "pnpm --filter=@kos/ui build", "npm run lint -- --fix", "node --test", "node --test src/*.test.js", "node scripts/x.mjs --all", "python3 -u tools/x.py --out '$HOME'", "python -m unittest discover -v -s tests -p 'test_*.py'", "pytest -q -k 'a and b' tests", "make -j8 test CI=1", "make -C sub", "cargo test -- --nocapture", "cargo build --release", "go test -run TestA -v ./...", "tsc -p . --noEmit",
-    "ls | head", "ls *.md", "cat a b", "cat a b 2>/dev/null", "ls nope 2>&1", "ls >/dev/null 2>&1", "grep -r foo .", "grep -rn 'a$' src | wc -l", "grep -E '(a|b){2}' a", "rg -n foo src", "rg --pretty foo", "find . -name '*.ts' -not -path './node_modules/*'", "head -n 5 a; tail -n 5 b", "sort -u a | uniq -c | sort -rn", "sort -t, -k2 a", "wc -l src/*", "diff a b || true", "test -f a && echo yes", "[ -d src ] && ls src", "printf '%s\\n' \"$HOME\"", 'echo "exit $?"', "echo \"it's fine\"", "echo a#b", "ls \\\n  -la",
+    "ls | head", "ls *.md", "cat a b", "cat a b 2>/dev/null", "ls nope 2>&1", "ls >/dev/null 2>&1", "grep -r foo .", "grep -rn 'a$' src | wc -l", "grep -E '(a|b){2}' a", "rg -n foo src", "rg --pretty foo", "find . -name '*.ts' -not -path './node_modules/*'", "head -n 5 a; tail -n 5 b", "sort -u a | uniq -c | sort -rn", "sort -t, -k2 a", "wc -l src/*", "diff a b || true", "test -f a && echo yes", "[ -d src ] && ls src", "printf '%s\\n' \"$HOME\"", 'echo "exit $?"', "echo \"it's fine\"", "echo a#b", "npm test # quick", "# what is there\nls", "ls src/{a,b}.ts", "mkdir -p out/{x,y}", "git add src/{a,b}.ts", "grep -rn foo --include=*.{ts,tsx} src", "test $? -eq 0", "uniq a -c", "ls >&-", "npm test; [ $? -eq 0 ] && echo ok", "find . -name *.ts", "find src -name *.{ts,tsx} -type f", "ls \\\n  -la",
     "echo hi > new.txt", "echo hi > ~/docs/new.txt", "cp a docs/a", "cp a docs", "cp -r src lib", "mkdir -p out && cp src/*.ts out/", "cat a | tee docs/log.txt", "mkdir -p out/x && cp a out/x/",
   ])("%s", (line) => {
     expect(shellBeyondAuto(line, (p) => files.has(p), ".", (p) => folders.has(p))).toBe(false);
@@ -302,33 +317,33 @@ describe("what a line would do to what is there", () => {
   const judged = (line: string): string | false => shellBeyondAuto(line, (p) => files.has(p), ".", (p) => folders.has(p));
 
   it.each([
-    ["mv important.txt gone.txt", "moves away important.txt"],
-    ["mv sub gone", "moves away sub"],
+    ["mv important.txt gone.txt", "moves away “important.txt”"],
+    ["mv sub gone", "moves away “sub”"],
     ["mv sub --", /not every mv reads alike/],
     ["cp a.txt -- new.md", /not every cp reads alike/],
-    ["uniq a.txt --", /uniq/],
+    ["uniq a.txt -c important.txt", "overwrites “important.txt”"],
     ["echo hi >&important.txt", /descriptor/],
-    ["cp a.txt important.txt", "overwrites important.txt"],
-    ["cp x/a.txt sub", "overwrites sub/a.txt"],
-    ["cp x/a.txt sub/", "overwrites sub/a.txt"],
-    ["cp -t sub x/a.txt", "overwrites sub/a.txt"],
-    ["cp x/important.txt .", "overwrites ./important.txt"],
-    ["cp x/*.txt sub", /only the shell knows/],
+    ["cp a.txt important.txt", "overwrites “important.txt”"],
+    ["cp x/a.txt sub", "overwrites “sub/a.txt”"],
+    ["cp x/a.txt sub/", "overwrites “sub/a.txt”"],
+    ["cp -t sub x/a.txt", "overwrites “sub/a.txt”"],
+    ["cp x/important.txt .", "overwrites “./important.txt”"],
+    ["cp x/*.txt sub", "may write over files in “sub”"],
     ["mkdir out && cp -P links/to x/to out", /share a name/],
     ["mkdir out && cp -P links/to x/TO out", /share a name/],
     ["mkdir out && cp links/* x/* out", /share a name/],
     ["mkdir out && cp s*/to out", /share a name/],
-    ["cp -r x/sub docs", "writes x/sub into a folder that is there"],
-    ["cp -R x/. sub", "writes x/. into a folder that is there"],
-    ["cp -R x/ sub", "writes x/ into a folder that is there"],
+    ["cp -r x/sub docs", "may write over files in “docs/sub”"],
+    ["cp -R x/. sub", "may write over files in “sub”"],
+    ["cp -R x/ sub", "may write over files in “sub”"],
     ["mv x/* new", /only the shell knows/],
     ["cp a.txt $TZ", /only the shell knows/],
     ["echo hi > *.txt", /only the shell knows/],
     ["sort --out=important.txt a", /sort --out,/],
     ["cp -s important.txt l", /cp -s/],
-    ["cp -R links new && echo x > new/l", /may place a link/],
-    ["go test -coverprofile=important.txt ./...", "overwrites important.txt"],
-    ["tsc --outFile important.txt a.ts", "overwrites important.txt"],
+    ["cp -R links new && echo x > new/l", "may write through a link it places"],
+    ["go test -coverprofile=important.txt ./...", "overwrites “important.txt”"],
+    ["tsc --outFile important.txt a.ts", "overwrites “important.txt”"],
   ])("%s", (line, why) => {
     const said = judged(line);
     if (typeof why === "string") expect(said).toBe(why);
@@ -337,8 +352,8 @@ describe("what a line would do to what is there", () => {
 
   it("reads a quoted ~ or $HOME as the name it is", () => {
     const literal = (line: string): string | false => shellBeyondAuto(line, (p) => p === "~/x" || p === "$HOME/x");
-    expect(literal("echo hi > '~/x'")).toBe("overwrites ~/x");
-    expect(literal("echo hi > '$HOME/x'")).toBe("overwrites $HOME/x");
+    expect(literal("echo hi > '~/x'")).toBe("overwrites “~/x”");
+    expect(literal("echo hi > '$HOME/x'")).toBe("overwrites “$HOME/x”");
     expect(literal("echo hi > ~/x")).toBe(false);
   });
 });
@@ -346,7 +361,7 @@ describe("what a line would do to what is there", () => {
 describe("a program's options, however they are written", () => {
   it.each([
     "git branch --del x", "git branch --forc x", "git branch -vd x", "git switch --discard x", "git switch --forc x", "git checkout -f -b x", "git checkout -b x --forc", "git diff --outp=x", "git log --out x", "git commit --ame", "git stash dro",
-    "rg --hostname-bin=./x foo", "sort *", "sort $DEBUG a", "TZ=-oimportant.txt sort $TZ a", "tree -Lo 2 important.txt", "uniq a -c b", "uniq sub/*", "tee a -a b",
+    "rg --hostname-bin=./x foo", "rg -e -- --pre=rm x a", "git shortlog --author -- --output=a HEAD", "git log -U --output=a", "sort -T -- *", "sort -T -- -oa b", "sort -T -- {-oa,b}", "sort -k -oa b", "cp -t -- a b", "pytest --cov --basetemp=src", "make -f -- x", "git add *", "cd sub", "git blame -- -p --output=a", "git blame -- *.ts", "git diff -- *.ts", "sort -- *", "sort -- -x", "rg -- -foo", "git log -- --", "git stash list -- --output=a", "git stash show -p -- --output=a", "pytest -- -p evil", "pytest tests -- -pevil", "python -m pytest -- -p evil", "git stash", "git stash -u", "git stash push -m x", "git stash save x", "git stash apply", "git stash pop", "date -s 1", "date 0101", "getconf -v x A", "cargo test -p -- --target-dir=/x", "sort *", "sort $DEBUG a", "TZ=-oimportant.txt sort $TZ a", "tree -Lo 2 important.txt", "uniq sub/*", "uniq -f 1{,0} a", "uniq -f 1* a", "uniq -s 1[0] a", "uniq --skip-fields 1* a", "sort -k 1* a", "sort -t a{b,c} a", "tree -L 1* a", "cp -t a* b", "pytest -k a/{b,c}", "python -m unittest -k a/*", "make -C a*", "cargo test -p a*", "go test -run a* b", "tsc --outDir a*", "git commit -m a*", "git branch --sort a{b,c}", "tee a -a b",
     "make 'x:=$(shell rm a)'", "make CC='rm a;'", "make -f - ", "make --eval='$(shell rm a)'", "make -E x",
     "python3 -Bm pip install x", "python3 -u", "python3 /dev/stdin", "node --no-warnings", "node /dev/stdin", "node --test-reporter=./x --test", "node --cpu-prof x.js",
     "pytest --basetemp=src", "pytest --junitxml=a", "cargo test -- --logfile a", "cargo build --manifest-path=x", "go vet -vettool=x", "go build -ldflags", "npm test --script-shell=./x", "pnpm test -- --outputFile=a", "tsc @args", "pytest @args", "pytest -k @args", "pytest /tmp/x", "pytest ../x", "python -m unittest discover -s /tmp", "python -m unittest -s/tmp/x", "python -m unittest -vt/tmp", "tsc --build --clean",

@@ -781,13 +781,17 @@ public struct KOSButtonStyle: ButtonStyle {
   private let small: Bool
   private let large: Bool
   private let round: CGFloat?
+  private let reach: CGFloat
 
   /// `capsule` for a button inside something round, such as the session bar, whose corners a small radius would fight;
   /// `small` for one among words, as the extension's .btn--sm is; `large` for one a thumb presses, on a phone, at
   /// least 44 points high and as wide as it is given; `round` for a circle of that size holding a symbol, the send
-  /// button, which with nothing to do greys on the line rather than fading, as the dashboard's .send does.
-  public init(_ kind: Kind = .secondary, capsule: Bool = false, small: Bool = false, large: Bool = false, round: CGFloat? = nil) {
+  /// button, which with nothing to do greys on the line rather than fading, as the dashboard's .send does; `reach` for how far
+  /// above and below what is drawn a press still counts: room the button takes, given back by negative padding outside
+  /// it, as none given back within it is pressed.
+  public init(_ kind: Kind = .secondary, capsule: Bool = false, small: Bool = false, large: Bool = false, round: CGFloat? = nil, reach: CGFloat = 0) {
     self.kind = kind
+    self.reach = reach
     self.capsule = capsule
     self.small = small
     self.large = large
@@ -795,7 +799,7 @@ public struct KOSButtonStyle: ButtonStyle {
   }
 
   public func makeBody(configuration: Configuration) -> some View {
-    StyledButton(kind: kind, radius: capsule ? StyledButton.capsule : large ? Theme.radiusMd : Theme.radiusSm, small: small, large: large, round: round, configuration: configuration)
+    StyledButton(kind: kind, radius: capsule ? StyledButton.capsule : large ? Theme.radiusMd : Theme.radiusSm, small: small, large: large, round: round, reach: reach, configuration: configuration)
   }
 
   private struct StyledButton: View {
@@ -804,6 +808,7 @@ public struct KOSButtonStyle: ButtonStyle {
     let small: Bool
     let large: Bool
     let round: CGFloat?
+    let reach: CGFloat
     let configuration: ButtonStyleConfiguration
     @Environment(\.isEnabled) private var enabled
     @Environment(\.kosLabelsGiveWay) private var givesWay
@@ -841,6 +846,7 @@ public struct KOSButtonStyle: ButtonStyle {
           .overlay(shape.strokeBorder(border(lit)))
           .scaleEffect(configuration.isPressed ? 0.97 : 1)
           .opacity(enabled ? 1 : 0.45)
+          .padding(.vertical, reach)
           .contentShape(Rectangle())
           .onHover { hovering = $0 }
           .pointingHand(enabled)

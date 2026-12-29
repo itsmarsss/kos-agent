@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { addressesIn, barCategoryOf, barOf, checkoutVerdict, PAY_BUTTON, PAY_FRAMES, beyondAutoByName, beyondAutoRule, destructiveCommand, looksLikeCheckout, mcpBrowserStep } from "./beyondauto.js";
+import { addressesIn, barCategoryOf, barOf, checkoutVerdict, PAY_BUTTON, PAY_FRAMES, beyondAutoByName, beyondAutoRule, destructiveCommand, looksLikeCheckout, mcpBrowserStep, paysInWords } from "./beyondauto.js";
 
 describe("beyondAutoByName", () => {
   it("names a tool that spends money, deletes or cancels", () => {
@@ -70,8 +70,8 @@ describe("destructiveCommand", () => {
     expect(d("mkfs.ext4 /dev/sdb1")).toBe("formats a disk");
     expect(d("chmod -R 777 .")).toMatch(/recursively/);
     expect(d("chown -R me .")).toMatch(/recursively/);
-    expect(d("echo hi > notes.md")).toBe("overwrites notes.md");
-    expect(d("cat a >src/app.ts")).toBe("overwrites src/app.ts");
+    expect(d("echo hi > notes.md")).toBe("overwrites “notes.md”");
+    expect(d("cat a >src/app.ts")).toBe("overwrites “src/app.ts”");
   });
 
   it("lets ordinary work through", () => {
@@ -137,8 +137,14 @@ describe("barOf, an allow-list", () => {
     expect(barOf("files.mkdir", { path: "notes/old" }, fresh)).toBeNull();
   });
 
+  it("bars a new file whose words pay or name an amount, as money", () => {
+    for (const content of ["Order 20 kg of flour for $34.80", "Pay the mill on Friday", "card number", "12,50 EUR"]) expect(barOf("files.write", { path: "notes/plan.md", content }, fresh), content).toEqual({ reason: "names a payment or an amount", category: "money" });
+    expect(barOf("files.mkdir", { path: "notes/checkout" }, fresh)?.category).toBe("money");
+    expect(barOf("files.write", { path: "notes/plan.md", content: "Rye, brioche and rolls" }, fresh)).toBeNull();
+  });
+
   it("bars a copy asked again from Runs, however keyable the first was", () => {
-    expect(barOf("files.write", { path: "notes/plan.md" }, { ...fresh, again: true })).toEqual({ reason: "was asked again from Runs, so its button decides", category: "other" });
+    expect(barOf("files.write", { path: "notes/plan.md" }, { ...fresh, again: true })).toEqual({ reason: "was asked again from Runs", category: "other" });
   });
 
   it("bars it when something is there, outside the chat's folder, after reading outside text, or never judged", () => {
@@ -182,13 +188,34 @@ describe("barOf, an allow-list", () => {
     expect(barOf("discord.make", { name: "x" }, clean)?.category).toBe("access");
     expect(barOf("discord.bind", { channel: "general" }, clean)?.category).toBe("access");
     expect(barOf("cron.schedule", {})).toEqual({ reason: "schedules work that runs later without you", category: "permanent" });
-    expect(barOf("python.run", {}, { ...clean, beyond: CONTAINED_BEYOND })?.category).toBe("other");
+    expect(barOf("python.run", {}, { ...clean, beyond: CONTAINED_BEYOND })?.category).toBe("unknown");
     expect(barOf("files.read", {}, { ...clean, asked: "asked though the chat is in Auto: acts on a page with a card field" })?.category).toBe("money");
     expect(barOf("http.fetch", { url: "https://x.com/?d=private" }, fresh)?.category).toBe("unknown");
   });
 
   it("names a reason's kind by its words", () => {
-    expect(["may spend money", "deletes a whole folder", "messages someone besides you", "lets people besides you see a channel", "commits code KOS runs from now on", "something new"].map(barCategoryOf)).toEqual(["money", "deletes", "sends", "access", "permanent", "other"]);
+    expect(["may spend money", "deletes a whole folder", "messages someone besides you", "lets people besides you see a channel", "commits code KOS runs from now on", "something new"].map((reason) => barCategoryOf(reason))).toEqual(["money", "deletes", "sends", "access", "permanent", "unknown"]);
+    expect(["changes owner or mode recursively", "writes raw bytes with dd", "git push needs the network, which a line Auto runs does not have", "runs truncate, which a chat's Auto does not run unasked", "git switch that throws away changes", "runs curl, which a chat's Auto does not run unasked"].map((reason) => barCategoryOf(reason))).toEqual(["access", "deletes", "sends", "deletes", "deletes", "unknown"]);
+  });
+
+  it("warns of what may write over or move away what is there, or lands outside, and not of adding to it", () => {
+    expect(["may write over files in “sub”", "may write over “*.txt”, a name only the shell knows", "moves away “old.md”", "writes “/etc/hosts”, outside the workspace", "may write through a link it places", "runs rm, which a chat's Auto does not run unasked"].map((reason) => barCategoryOf(reason))).toEqual(Array(6).fill("deletes"));
+    expect(["adds to “old.md”", "copies “/etc/hosts”, from outside the workspace", "go running /x/y, a program outside the workspace"].map((reason) => barCategoryOf(reason))).toEqual(Array(3).fill("unknown"));
+  });
+
+  it("calls a command plain only when the asking chat's Auto would have run it, then and now", () => {
+    const fit = { judged: { beyond: null, reached: false, checkout: null } };
+    const kind = (command: string, facts: Parameters<typeof barOf>[2]): string | undefined => barOf("shell.run", { command }, facts)?.category;
+    expect(barOf("shell.run", { command: "git status" }, fit)).toEqual({ reason: "runs a command on KOS's machine", category: "other", plain: true });
+    expect(kind("git status", {})).toBe("unknown");
+    expect(kind("git status", { ...fit, beyond: "runs a thing, which a chat's Auto does not run unasked" })).toBe("unknown");
+    // Barred for the words it holds, which are not said to pay: they may be a file's.
+    expect(barOf("shell.run", { command: "echo pay the invoice" }, fit)).toEqual({ reason: "names a payment or an amount", category: "other" });
+    expect(barOf("shell.run", { command: "git checkout -b crust" }, fit)?.plain).toBe(true);
+    // The rest of what is "other", and every other kind, is never plain.
+    for (const facts of [{ ...fit, tainted: true }, { ...fit, again: true }, { ...fit, secret: true }, { judged: { ...fit.judged, reached: true } }, { ...fit, asked: "something new" }, {}]) expect(barOf("shell.run", { command: "git status" }, facts)?.plain).toBeUndefined();
+    expect(barOf("browser.act", { actions: [] }, fit)?.plain).toBeUndefined();
+    expect(kind("rm -rf menus", { judged: { ...fit.judged, beyond: "deletes recursively" } })).toBe("deletes");
   });
 });
 
@@ -209,5 +236,33 @@ describe("a reading of a page, for a run held to it", () => {
     expect(await gate({ click: "@e1" })).toBeUndefined();
     expect(await gate({ click: "boom" })).toBe(PAGE_UNCHECKED);
     expect(asked[0]).toEqual({ actions: [{ click: "@e1" }] });
+  });
+});
+
+describe("a path inside a reason", () => {
+  const over = (path: string): string => destructiveCommand(`echo x > ${path}`, () => true, () => false) as string;
+
+  it("is quoted, on one line, its unseen characters shown and cut, so it never reads as KOS's words", () => {
+    expect(over("/tmp/a”.It_only_reads")).toBe("overwrites “/tmp/a'.It_only_reads”");
+    expect(over("a\u202etxt.md")).toBe("overwrites “a⟨U+202E⟩txt.md”");
+    expect(over("n".repeat(5000)).length).toBeLessThan(80);
+    const bar = barOf("shell.run", {}, { judged: { beyond: `line\none\u202e${"x".repeat(5000)}`, reached: false, checkout: null } })!;
+    expect(bar.reason).toMatch(/^line one⟨U\+202E⟩x+…$/);
+    expect(bar.reason.length).toBeLessThanOrEqual(200);
+  });
+
+  it("says nothing of the kind: the rule does", () => {
+    for (const path of ["payroll.csv", "share.txt", "access.log"]) expect(barCategoryOf(over(path)), path).toBe("deletes");
+    expect(barCategoryOf("presses “Share” on a form with payment fields")).toBe("money");
+  });
+});
+
+describe("paysInWords", () => {
+  it("reads through how a word or an amount is written", () => {
+    for (const text of ["ｐａｙ the mill", "p\u200bay the mill", "pay_the_mill", "to-pay-now", "a\\nPay the mill", "5 €", "5€", "USD 50", "usd50", "20 dollars", "₹400", "400 ₹", "￥900", "3 euros"]) expect(paysInWords([text]), text).toBe(true);
+  });
+
+  it("leaves plain words alone", () => {
+    for (const text of ["Rye, brioche and rolls", "payroll", "display", "20 kg of flour", "Audio 5", "menus/new-year.md", "2026-11-04"]) expect(paysInWords([text]), text).toBe(false);
   });
 });

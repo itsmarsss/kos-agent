@@ -118,8 +118,8 @@ const upperFirst = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1)
 /** A name the formatter does not know, as words: "hold_key" is "Hold key". */
 const itself = (name: string): string => upperFirst(name.replace(/_/g, " ").trim());
 
-/** A piece of a step's line: words, or one key chord as its keycap (⌘−), which a surface may draw as a key. */
-export type StepPiece = { text: string } | { key: string };
+/** A piece of a step's line: words, or one key chord as its keycap (⌘−), which a surface may draw as a key; `caps`, where they differ, is that keycap on each keyboard, so a surface says its reader's. */
+export type StepPiece = { text: string } | { key: string; caps?: Record<KeyPlatform, string> };
 /** One line of a step, in pieces: "Press ", ⌘−, " 4 times, then ", ⌘Home. */
 export type StepLine = StepPiece[];
 
@@ -506,6 +506,23 @@ function actParts(tool: string, a: Record<string, unknown>, platform: KeyPlatfor
  */
 export function actionSteps(tool: string, args: string | Record<string, unknown>, platform: KeyPlatform = "mac", targets?: AskTargets): StepLine[] | undefined {
   return ACTING.has(tool) ? linesOf(actParts(tool, headArgs(args), platform, targets)) : undefined;
+}
+
+/**
+ * An ask's steps with each key as both keyboards have it, for a surface that
+ * is not the host's: the host cannot know whose keyboard its card is read
+ * on. As they are where the two do not line up piece for piece.
+ */
+export function bothKeyboards(steps: StepLine[], tool: string, args: string | Record<string, unknown>, targets?: AskTargets): StepLine[] {
+  const mac = actionSteps(tool, args, "mac", targets);
+  const other = actionSteps(tool, args, "other", targets);
+  if (!mac || !other) return steps;
+  return steps.map((line, i) =>
+    line.map((piece, j) => {
+      const m = mac[i]?.[j], o = other[i]?.[j];
+      return "key" in piece && m && o && "key" in m && "key" in o && m.key !== o.key ? { ...piece, caps: { mac: m.key, other: o.key } } : piece;
+    }),
+  );
 }
 
 /**

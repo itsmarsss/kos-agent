@@ -18,8 +18,9 @@ import { findProgram } from "./env.js";
  * approved with the commit.
  *
  * Not pinned: diff.external. Set empty, git tries to run "" and every
- * `git diff` fails; it cannot be unset. A read-only line's `git diff` is
- * run with --no-ext-diff instead (risk/readonly.ts readOnlyLine), and the
+ * `git diff` fails; it cannot be unset. In a line that
+ * nobody approved, read-only or Auto's, it is run with --no-ext-diff
+ * instead (risk/readers.ts withoutExtDiff), and the
  * file tools never write a repository's config (gitControlRefusal).
  */
 
@@ -29,6 +30,8 @@ const PINNED: ReadonlyArray<readonly [string, string]> = [
   ["core.pager", "cat"],
   ["core.editor", "true"],
   ["core.attributesFile", "/dev/null"],
+  // Told to show a submodule's changes, git runs another in it, which reads that repository's config without these.
+  ["diff.submodule", "short"],
   ["sequence.editor", "true"],
   ["commit.gpgSign", "false"],
   ["tag.gpgSign", "false"],

@@ -205,7 +205,8 @@ export class KosClient {
    * `via` "cli" records the decision as the command line's; else it is the dashboard's.
    */
   approve(id: number, opts: { remember?: boolean; via?: DecisionVia } = {}): Promise<{ ok: boolean; message: string }> {
-    return this.post("/api/approve", { id, ...opts }, this.turnTimeoutMs);
+    // Called for, never a stray key.
+    return this.post("/api/approve", { id, keyed: false, ...opts }, this.turnTimeoutMs);
   }
 
   deny(id: number, opts: { via?: DecisionVia } = {}): Promise<{ ok: boolean; message: string }> {

@@ -1,6 +1,6 @@
-import { Fragment, useEffect, useImperativeHandle, useRef, useState, type FormEvent, type KeyboardEvent, type ReactElement, type ReactNode, type Ref } from "react";
+import { Fragment, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactElement, type ReactNode, type Ref } from "react";
 
-import { CODE_TTL_MS, codeProblem, registrableDomain, secretFieldWords, showInvisible, type AskSecret, type AskView, type StepLine } from "@kos/shared";
+import { CODE_TTL_MS, codeProblem, registrableDomain, secretFieldWords, showInvisible, type AskCardWire, type AskSecret, type AskView, type Must, type StepLine } from "@kos/shared";
 
 import { AskBlockList } from "./AskBlocks.js";
 import { CheckIcon, ChevronDown, ChevronRight, CopyIcon, GlobeIcon, HiddenIcon, MailIcon, PageIcon, ServerIcon, WindowIcon } from "./icons.js";
@@ -10,16 +10,18 @@ import { useOverlayScroll } from "./OverlayScroll.js";
 import { Tooltip } from "./Tooltip.js";
 import { useSteadyPress } from "./useSteadyPress.js";
 import { useUnconfirmed } from "./unconfirmed.js";
+import { viewerKeys } from "./viewerkeys.js";
 
 /**
  * An approval, as every web surface asks it: who asks and when it lapses,
  * quietly; what KOS wants to do, where, each action of a run with its keys
  * as keycaps and whatever else a yes does in blocks (AskBlocks.tsx), what KOS
- * says of it, why it asks in one plain sentence, then the rule's words and
+ * says of it, why it asks in one plain sentence (none under a line that warns), then the rule's words and
  * the arguments folded under Details; under it all Approve, Deny, and the
  * remembered yes as a quiet text button where one is offered. In a row on a
  * wide card, Deny and Approve side by side under the rest on a narrow one.
- * Focused, Enter approves and ⌘⌫ denies;
+ * Focused, Enter approves an ask the host found nothing barring, and on any
+ * other goes to its Approve button; ⌘⌫ denies;
  * Escape never decides (it means back off everywhere else). The
  * dashboard's Inbox, Home, chat and builds and KOS for
  * Chrome's side panel all draw this one (docs/components.md). An ask for a
@@ -28,8 +30,8 @@ import { useUnconfirmed } from "./unconfirmed.js";
  * never kept in state.
  */
 export interface AskCardProps {
-  /** The ask laid out (askView, or as the host sent it). */
-  view: AskView;
+  /** The ask as the host sent it: its words, the lines that must be on screen, and how it is answered. */
+  view: AskView & AskCardWire;
   tool: string;
   /** The arguments, for Details: an object, JSON, or text cut to fit. */
   args?: string | Record<string, unknown> | undefined;
@@ -41,8 +43,8 @@ export interface AskCardProps {
   expiresAt?: number | undefined;
   /** A decision is on its way: the pressed button says so and none takes another press. */
   busy?: boolean;
-  /** `code` is the one-time code typed on the card, for an ask for one. */
-  onDecide: (approved: boolean, remember?: boolean, code?: string) => void;
+  /** `code` is the one-time code typed on the card, for an ask for one; `keyed`, that a key gave the yes and not its button, which the host judges again. */
+  onDecide: (approved: boolean, remember?: boolean, code?: string, keyed?: boolean) => void;
   /** What yes and no are called when Approve and Deny are not the words: Done and Can't for a handoff. */
   labels?: { yes: string; no: string };
   /** No remembered yes, whatever the view offers: an ask that is its own each time. */
@@ -63,8 +65,26 @@ export interface AskCardProps {
    * ("Click the button “Place order”"). A fixed post is still drawn whole.
    */
   under?: string;
+  /** Why KOS did not take the last yes, while the ask still waits: "Not approved yet: replaces a file that is there." */
+  refused?: string | undefined;
+  /** Told what the card's own press does now, for a surface that names its keys: a yes, a no. */
+  onPresses?: ((yes: boolean, no: boolean) => void) | undefined;
   /** Given the card's own press, for a surface's keys: it meets every guard a click on the button meets. */
   pressRef?: Ref<AskPress | null>;
+}
+
+/**
+ * The lines a card must show, for an ask from a host that sends none
+ * (AskCardWire): the same ones, from the ask's own fields.
+ */
+function mustOf(view: AskView & AskCardWire): Must[] {
+  if (view.must) return view.must;
+  const why = view.notice ?? view.risk;
+  return [
+    ...(why ? [{ id: "notice", role: "why", tone: view.warns ? "warn" : "quiet", text: why } as const] : []),
+    ...(view.after ? [{ id: "after", role: "after", tone: "warn", text: view.after } as const] : []),
+    ...(view.detached ? [{ id: "detached", role: "detached", tone: "warn", text: view.detached } as const] : []),
+  ];
 }
 
 /** A card's Approve or Deny pressed by a surface's key: let go, as a click would be, while the card is busy, just moved, or its yes not offered. */
@@ -106,7 +126,7 @@ function handFocusOn(next: HTMLElement | null): void {
   });
 }
 
-export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false, onDecide, labels, noRemember = false, bare = false, meta, extra, children, headless = false, under, pressRef }: AskCardProps): ReactElement {
+export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false, onDecide, labels, noRemember = false, bare = false, meta, extra, children, headless = false, under, refused, onPresses, pressRef }: AskCardProps): ReactElement {
   const [pressed, setPressed] = useState<"yes" | "always" | "no" | null>(null);
   // Drawn from a read not confirmed yet (Unconfirmed), the card waits: the ask may have been decided since.
   const unconfirmed = useUnconfirmed();
@@ -137,7 +157,9 @@ export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false,
     [],
   );
   // A card just arrived, just moved or just changed is not decided by a press meant for what was there.
-  const steady = useSteadyPress(box, ASK_SETTLE_MS, `${tool}\n${JSON.stringify(view)}`);
+  // Nor is one Enter took to its Approve: a second Enter meant for the first is let go, and any button's press with it.
+  const [toButton, setToButton] = useState(0);
+  const steady = useSteadyPress(box, ASK_SETTLE_MS, `${toButton}\n${tool}\n${JSON.stringify(view)}`);
   // A press let go because the card had just moved, said so for a moment beside the buttons.
   const [held, setHeld] = useState<string | null>(null);
   useEffect(() => {
@@ -154,7 +176,7 @@ export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false,
   const given = typeof args === "string" ? args : JSON.stringify(args ?? "");
   const [readFor, setReadFor] = useState<string>();
   const unread = view.cut === true && readFor !== given;
-  const decide = (which: "yes" | "always" | "no"): void => {
+  const decide = (which: "yes" | "always" | "no", byKey = false): void => {
     // One decision per card: a second press, or a key held down, sends nothing more.
     if (busy || pressed || unconfirmed) return;
     // Past its time it has lapsed, whatever the host has not yet said: no press decides it.
@@ -163,7 +185,7 @@ export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false,
       return;
     }
     if (!steady()) {
-      setHeld("This card just moved. Press again.");
+      setHeld(toButton ? "Read it, then press again." : "This card just moved. Press again.");
       return;
     }
     const code = asksCode && which === "yes" && codeForm.current ? (readSecretValues(codeForm.current)["code"] ?? "") : undefined;
@@ -182,14 +204,23 @@ export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false,
     nextCard.current = at >= 0 ? (cards[at + 1] ?? cards[at - 1] ?? null) : null;
     if (which === "no") onDecide(false);
     else if (which === "always") onDecide(true, true);
-    else if (code !== undefined) onDecide(true, false, code);
+    else if (code !== undefined) onDecide(true, false, code, ...(byKey ? [true] : []));
+    else if (byKey) onDecide(true, false, undefined, true);
     else onDecide(true);
   };
+  // Too big for this surface to have been sent whole: no yes here, only a no and the way to the dashboard.
+  const tooLong = view.tooLong === true;
+  // Approved by a key only where the host judged it and found nothing barring.
+  const keyed = view.barred === null;
+  // Waiting on the owner, or past its time: plainly off, and still read.
+  const off = lapsed || unread || (asksCode && !codeReady);
+  const [yesNow, noNow] = [keyed && !tooLong && !off, !lapsed];
+  useLayoutEffect(() => onPresses?.(yesNow, noNow), [onPresses, yesNow, noNow]);
   // A key presses what the buttons would: no yes where none is drawn or it waits on a code.
   useImperativeHandle(pressRef, () => ({
     press: (approved) => {
-      if (approved && (view.tooLong === true || unread || (asksCode && !codeReady))) return;
-      decide(approved ? "yes" : "no");
+      if (approved && (tooLong || unread || (asksCode && !codeReady))) return;
+      decide(approved ? "yes" : "no", true);
     },
   }));
   const onCodeInput = (e: FormEvent<HTMLFormElement>): void => {
@@ -205,6 +236,7 @@ export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false,
    * the focus was handed to after the last was decided says so instead.
    * Escape is not a no: it passes on, as it does everywhere.
    */
+  const yesButton = useRef<HTMLButtonElement>(null);
   const onKeyDown = (e: KeyboardEvent<HTMLElement>): void => {
     if (busy || unconfirmed || e.repeat || e.target !== e.currentTarget) return;
     if (e.key === "Enter") {
@@ -214,18 +246,29 @@ export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false,
         setHeld("The next ask. Read it, then Tab to decide.");
         return;
       }
-      decide("yes");
+      // What a yes must weigh is approved by its button: the key goes to it, and says so.
+      if (!keyed) {
+        yesButton.current?.focus();
+        setToButton((n) => n + 1);
+        setHeld(view.buttonNote ?? "Press Approve to approve.");
+        return;
+      }
+      decide("yes", true);
     } else if (e.key === "Backspace" && (e.metaKey || e.ctrlKey)) {
       e.preventDefault();
       e.stopPropagation();
       decide("no");
     }
   };
-  // Too big for this surface to have been sent whole: no yes here, only a no and the way to the dashboard.
-  const tooLong = view.tooLong === true;
-  // Waiting on the owner, or past its time: plainly off, and still read.
-  const off = lapsed || unread || (asksCode && !codeReady);
-  const always = noRemember || tooLong || view.cut ? undefined : view.always;
+  const remembers = !noRemember && view.answer?.remember !== false;
+  const always = remembers && !tooLong && !view.cut ? view.always : undefined;
+  const yes = labels?.yes ?? view.answer?.yes ?? "Approve";
+  const no = labels?.no ?? view.answer?.no ?? "Deny";
+  const must = mustOf(view);
+  const weighs = (line: Must): boolean => line.id === "bar" && line.tone === "warn";
+  const weighed = must.filter(weighs);
+  const before = must.filter((line) => !weighs(line) && line.role !== "scope");
+  const scope = always ? must.find((line) => line.role === "scope") : undefined;
   const working = (which: "yes" | "always" | "no", words: string): ReactNode =>
     busy && pressed === which ? (
       <>
@@ -242,7 +285,7 @@ export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false,
       className={`kos-ask${bare ? " kos-ask--bare" : ""}`}
       tabIndex={0}
       aria-label={`${asker ?? "KOS"} asks: ${view.title}`}
-      aria-keyshortcuts="Enter Meta+Backspace"
+      aria-keyshortcuts={keyed ? "Enter Meta+Backspace" : "Meta+Backspace"}
       onKeyDown={onKeyDown}
       onBlur={(e) => {
         // Gone to on purpose from here on: Tab to a button, or away and back.
@@ -261,8 +304,12 @@ export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false,
         {expiresAt !== undefined && <Countdown until={expiresAt} />}
       </div>
       )}
+      {/* What a yes must weigh comes first, on every surface: money, a delete, a secret. One the host only cannot tell is quiet, with the rest. */}
+      {weighed.map((line) => (
+        <MustLine key={line.id} line={line} className="kos-ask-bar" />
+      ))}
       {/* With steps, they are what is approved: the title says only what they act on, quieter. */}
-      {(under !== view.title || view.post) && (
+      {(!sameName(under, view.title) || view.post) && (
         <p className={`kos-ask-title${view.steps ? " kos-ask-title--quiet" : ""}`}>
           <Breakable text={view.post ? "Fixed post" : view.title} />
         </p>
@@ -275,30 +322,16 @@ export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false,
           <span><Breakable text={view.place} /></span>
         </p>
       )}
-      {view.secret && <AskSecretBlock secret={view.secret} />}
+      {view.secret && <AskSecretBlock secret={view.secret} warned={view.must !== undefined} />}
       {view.steps && <AskStepList steps={view.steps} />}
       {view.blocks && <AskBlockList blocks={view.blocks} />}
       {/* After what a yes does, never before it: KOS's own words, said to be its own. */}
       {view.said && <KosWords lead="KOS says" words={view.said} />}
       {why && <KosWords lead="KOS said before asking" words={why} />}
-      {/* Why it asks, in one plain sentence, on the warn's tint when the turn read outside text; the rule's own words are under Details. */}
-      {(view.notice ?? view.risk) && (
-        <p className={`kos-ask-notice${view.warns ? " kos-ask-detached" : ""}`} role="note">
-          {view.notice ?? view.risk}
-        </p>
-      )}
-      {/* Before any yes: the turn read what the owner did not write first, which may be what suggested this. */}
-      {view.after && (
-        <p className="kos-ask-detached kos-ask-after" role="note">
-          {view.after}
-        </p>
-      )}
-      {/* Before any yes: no turn waits on this one, so its result goes to its chat unread. */}
-      {view.detached && (
-        <p className="kos-ask-detached" role="note">
-          {view.detached}
-        </p>
-      )}
+      {/* Before any yes: what its place warns of, why it asks, what the turn read that the owner did not write, and what becomes of a yes no turn waits on. The rule's own words are under Details. */}
+      {before.map((line) => (
+        <MustLine key={line.id} line={line} className={line.tone === "warn" ? `kos-ask-detached${line.role === "why" ? " kos-ask-notice" : line.role === "after" ? " kos-ask-after" : ""}` : "kos-ask-notice"} />
+      ))}
       {children}
       {asksCode && (
         <form
@@ -308,7 +341,7 @@ export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false,
           onInput={onCodeInput}
           onSubmit={(e) => {
             e.preventDefault();
-            decide("yes");
+            decide("yes", true);
           }}
         >
           <SecretField
@@ -323,10 +356,13 @@ export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false,
       {((args !== undefined && args !== "") || view.detail) && <AskDetails tool={tool} args={args} detail={view.detail} onOpen={() => setReadFor(given)} first={unread && !tooLong} />}
       {meta && <p className="kos-ask-meta">{meta}</p>}
       {tooLong && <p className="kos-ask-meta">Too long to show here. Approve it in the dashboard's Inbox.</p>}
+      {scope && <MustLine line={scope} className="kos-ask-meta" />}
+      {/* The line that warns has the reason already. */}
+      {refused && !busy && <p className="kos-ask-state" role="status">{weighed.length > 0 ? "Not approved yet." : refused}</p>}
       {/* In the order they are tabbed through: the remembered yes, quiet, then Deny, then Approve, last. */}
       <div className="kos-ask-actions">
         {/* Why there is no remembered yes, beside the buttons where it would have been. */}
-        {!always && !noRemember && view.alwaysNote && <span className="kos-ask-note">{view.alwaysNote}</span>}
+        {!always && remembers && view.alwaysNote && <span className="kos-ask-note">{view.alwaysNote}</span>}
         {held && (
           <span className="kos-ask-held" role="status">
             {held}
@@ -345,16 +381,21 @@ export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false,
         )}
         {extra}
         <button type="button" className="btn kos-ask-no" disabled={busy || lapsed || unconfirmed} aria-busy={unconfirmed || undefined} title="Deny (⌘⌫)" onClick={() => decide("no")}>
-          {working("no", labels?.no ?? "Deny")}
+          {working("no", no)}
         </button>
         {!tooLong && (
-          <button type="button" className={`btn btn--primary kos-ask-yes${off ? " kos-ask-yes--off" : ""}`} disabled={busy || unconfirmed || off} aria-busy={unconfirmed || undefined} title={lapsed ? "This ask has lapsed. Nothing will run." : unread ? "Open Details first" : "Approve (Enter)"} onClick={() => decide("yes")}>
-            {lapsed ? "Lapsed" : working("yes", labels?.yes ?? "Approve")}
+          <button ref={yesButton} type="button" className={`btn btn--primary kos-ask-yes${off ? " kos-ask-yes--off" : ""}`} disabled={busy || unconfirmed || off} aria-busy={unconfirmed || undefined} title={lapsed ? "This ask has lapsed. Nothing will run." : unread ? "Open Details first" : keyed ? "Approve (Enter)" : undefined} onKeyDown={noRepeat} onClick={() => decide("yes")}>
+            {lapsed ? "Lapsed" : working("yes", yes)}
           </button>
         )}
       </div>
     </section>
   );
+}
+
+/** Whether a head's name for an ask is its title: a command's differs by a colon alone ("Run ls", "Run: ls"). */
+function sameName(head: string | undefined, title: string): boolean {
+  return head === title || head === title.replace(/^Run: /, "Run ");
 }
 
 /** KOS's words longer than this are folded. */
@@ -401,11 +442,11 @@ function hostParts(origin: string): { scheme: string; sub: string; domain: strin
  * the fields, and the page's real origin large, its registrable domain in
  * bold, with the browser it goes into when it is the owner's Chrome, the frames the fields sit in and what to weigh (a page that
  * is not encrypted, a site it was never filled on, a name in look-alike
- * letters). Never a value.
+ * letters), unless the card around it already says those. Never a value.
  */
-export function AskSecretBlock({ secret }: { secret: AskSecret }): ReactElement {
+export function AskSecretBlock({ secret, warned = false }: { secret: AskSecret; warned?: boolean }): ReactElement {
   const parts = secret.origin ? hostParts(secret.origin) : undefined;
-  const warnings = [...secret.warnings, ...(secret.origin?.includes("xn--") ? ["The address is spelled in look-alike letters (punycode)."] : [])];
+  const warnings = warned ? [] : [...secret.warnings, ...(secret.origin?.includes("xn--") ? ["The address is spelled in look-alike letters (punycode)."] : [])];
   const frames = secret.frameOrigins.map((o) => o.replace(/^https?:\/\//, ""));
   return (
     <div className="kos-ask-secret">
@@ -458,6 +499,20 @@ export function AskSecretBlock({ secret }: { secret: AskSecret }): ReactElement 
   );
 }
 
+/** A line that must be read before a yes: on the warn's tint where it warns. */
+function MustLine({ line, className }: { line: Must; className: string }): ReactElement {
+  return (
+    <p className={className} data-must={line.id} role="note">
+      {line.text}
+    </p>
+  );
+}
+
+/** Enter held down as the focus came here from the card is still that press, not one of this button. */
+function noRepeat(e: KeyboardEvent<HTMLButtonElement>): void {
+  if (e.repeat) e.preventDefault();
+}
+
 /** The focus came by the keyboard, not a click or a script. */
 function keyboardFocused(el: HTMLElement): boolean {
   try {
@@ -494,7 +549,7 @@ function StepWords({ line }: { line: StepLine }): ReactElement {
       {line.map((piece, i) =>
         "key" in piece ? (
           <kbd key={i} className="keycap">
-            {piece.key}
+            {piece.caps?.[viewerKeys()] ?? piece.key}
           </kbd>
         ) : (
           <span key={i}>

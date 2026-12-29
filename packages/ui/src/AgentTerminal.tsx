@@ -144,7 +144,7 @@ export function AgentTerminal({
 }: {
   id: number;
   onClose: () => void;
-  onDecide: (pendingId: number, approved: boolean, remember?: boolean, code?: string) => void;
+  onDecide: (pendingId: number, approved: boolean, remember?: boolean, code?: string, keyed?: boolean) => void;
   deciding: ReadonlySet<number>;
 }): ReactElement {
   const here = useIsPresent();
