@@ -59,7 +59,10 @@ struct AskWarningTests {
   }
 
   @Test func onlyAWarningLeads() {
-    let quiet = ChatModel.Ask(id: "8", tool: "shell.run", refused: "Not approved yet: adds to a file.", must: [.init(id: "bar", role: "weigh", tone: "quiet", text: "Adds to “old.md”."), .init(id: "scope", role: "scope", tone: "quiet", text: "Kept for this project.")])
+    let quiet = ChatModel.Ask(
+      id: "8", tool: "shell.run",
+      must: [.init(id: "bar", role: "weigh", tone: "quiet", text: "Adds to “old.md”."), .init(id: "scope", role: "scope", tone: "quiet", text: "Kept for this project.")],
+      refused: "Not approved yet: adds to a file.")
     #expect(quiet.lines.map(\.text) == ["Adds to “old.md”."] && !quiet.lines[0].leads)
     #expect(quiet.refusal == "Not approved yet: adds to a file.")
   }
