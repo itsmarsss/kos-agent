@@ -31,7 +31,7 @@ public enum MessageMenu {
     public static let retry = "Retry"
     public static let undo = "Undo changes…"
     public static let drop = "Drop"
-    /// Over the box while a message is edited, and where it goes to a new chat; then its ×, to VoiceOver.
+    /// At the head of the box while a message is edited, and where it goes to a new chat; then its ×, to VoiceOver.
     public static let editing = "Editing"
     public static let editingNew = "Editing in a new chat"
     public static let cancel = "Stop editing"

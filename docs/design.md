@@ -779,8 +779,9 @@ order and sizes held to `menu` in `packages/shared/fixtures/chatpieces.json`.
   another message has come after it.
 - **A queued message** edited leaves the queue for the box. The × sends it
   back to wait as it was, whatever the box had come to; from the press on it
-  is kept on the device until it is sent, sent back or dropped, and is Not
-  sent after a reload or while KOS is away. Drop, in red and last, lets it go
+  is kept on the device until it is sent, sent back or dropped. After a
+  reload, or while KOS is away, it is Not sent; on the Mac and iPhone its
+  words stand in the box. Drop, in red and last, lets it go
   at one press. On a device one with files has neither.
 - **The time** heads the menu where it has no room beside the words: under a
   finger, and for the owner's at 640 or narrower. Else it is beside the ⋯.

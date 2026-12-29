@@ -213,7 +213,7 @@ export interface MessageMenuFor {
   wordless?: boolean;
 }
 
-/** The words of a message's menu, by entry; then the line over the box while one is edited, its ×, the ⋯ beside a message, and Copy once pressed. */
+/** The words of a message's menu, by entry; then the line at the head of the box while one is edited, its ×, the ⋯ beside a message, and Copy once pressed. */
 export const MESSAGE_MENU_WORDS = {
   copy: "Copy",
   select: "Select text",
