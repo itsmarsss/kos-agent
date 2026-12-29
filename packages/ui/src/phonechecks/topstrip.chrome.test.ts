@@ -40,9 +40,9 @@ const theme = new URLSearchParams(location.search).get("theme");
 localStorage.setItem("kos.theme", theme);
 const answers = window.ANSWERS;
 Object.assign(answers["/api/status"], { theme, drawn: theme });
-// Two of the asks that wait have a picture: one in the owner's chat, one read in the inbox.
+// What waits to be asked has a picture, in the chat and in the inbox.
 const asks = answers["/api/inbox"].approvals;
-for (const ask of asks) ask.picture = ask.id === 1 || ask.conversationId === "primary:owner";
+for (const ask of asks) ask.picture = true;
 answers["/api/approvals"] = asks;
 const byPath = {};
 for (const [key, value] of Object.entries(answers)) byPath[key.split("?")[0]] ??= value;
@@ -114,6 +114,8 @@ interface Surface {
   route: string;
   /** What has to be there before it can be opened. */
   ready: string;
+  /** Presses that come before, each waited for: a row, a menu. */
+  by?: string[];
   opens: string;
   shuts: string;
 }
@@ -122,8 +124,8 @@ const PICTURE: Surface = { name: "a picture in a chat", shows: ".lightbox", rout
 const SURFACES: Surface[] = [
   // Where KOS has each of these, inside what scrolls and what is pushed, never drawn at the body for the test: a layer of its own there held a picture under the page's strip.
   PICTURE,
-  { name: "a picture in the inbox", shows: ".lightbox", route: "/inbox/1", ready: `document.querySelector(".step-picture")`, opens: press(`document.querySelector(".step-picture")`), shuts: press(CLOSE) },
-  { name: "a blob's editor", shows: ".drawer", route: "/blobs/recap", ready: button("Edit"), opens: press(button("Edit")), shuts: press(CLOSE) },
+  { name: "a picture in the inbox", shows: ".lightbox", route: "/inbox", ready: `document.querySelector("main .list-row-main")`, by: [`document.querySelector("main .list-row-main")`], opens: press(`document.querySelector(".step-picture")`), shuts: press(CLOSE) },
+  { name: "a blob's editor", shows: ".drawer", route: "/blobs/recap", ready: button("More"), by: [button("More")], opens: press(`[...document.querySelectorAll(".kos-menu [role=menuitem]")].find((i) => i.textContent.trim() === "Edit")`), shuts: press(CLOSE) },
   { name: "a setting's sheet", shows: ".drawer", route: "/settings/models", ready: button("Edit"), opens: press(button("Edit")), shuts: press(CLOSE) },
   { name: "the presenter", shows: ".presenter", route: "/chats", ready: "true", opens: `show("presenter")`, shuts: "hide()" },
   { name: "a deck's audience window", shows: ".audience", route: "/chats", ready: "true", opens: `show("audience")`, shuts: "hide()" },
@@ -176,7 +178,12 @@ describe.skipIf(!CHROME)("the strip at the window's top, in a real Chrome", () =
   ])("in the $theme theme", ({ theme, ground }) => {
     it.each(SURFACES)("$name has it while it is up, and the page again after", async (surface) => {
       await open(surface, theme);
-      expect(await strip()).toEqual(ground);
+      for (const step of surface.by ?? []) {
+        await until(`!!(${step})`, "the press before");
+        await value(`(${press(step)}, true)`);
+        await pass(1500);
+      }
+      if (!surface.by) expect(await strip()).toEqual(ground);
       await value(`(${surface.opens}, true)`);
       await until(`!!document.querySelector(${JSON.stringify(surface.shows)})`, surface.name);
       await pass(1500);
