@@ -41,8 +41,10 @@ export interface UpdateStatus {
   detail: string | null;
   checkedAt: number | null;
   requested: number | null;
+  /** Why its last look at origin saw nothing. */
+  checkProblem: string | null;
   /** `held`: files in it the updater never takes unattended. */
-  available: { sha: string; count: number | null; ci: "success" | "pending" | "failure" | "none" | "unreachable"; held: string[] } | null;
+  available: { sha: string; count: number | null; ci: "success" | "pending" | "failure" | "full-failure" | "none" | "unreachable"; held: string[] } | null;
   last: { result: "updated" | "built" | "refused" | "failed" | "skipped" | "held"; from: string | null; to: string | null; started: number | null; finished: number | null; error: string | null } | null;
 }
 
@@ -55,7 +57,7 @@ export interface UpdateView {
   running: boolean;
   status: UpdateStatus | null;
   config: { enabled: boolean; hour: number };
-  /** An Update now the host has not taken yet. */
+  /** An Update now or a Check now the host has not taken yet. */
   requested: number | null;
   available: { sha: string; count: number | null; held: string[] } | null;
 }
@@ -182,6 +184,8 @@ export interface PendingAction {
   after?: string;
   /** The host's one plain sentence saying why it asks. */
   notice?: string;
+  /** That sentence warns: the turn read outside text, or a yes is as good as full access. */
+  warns?: boolean;
   /** Why it asks in the rule's own words, for Details, where the notice said it plainly. */
   detail?: string;
   /** The elements a browser call's refs point at, as the asking turn's looks named them. */
@@ -2124,6 +2128,8 @@ export const api = {
   update: () => get<UpdateView>("/api/update"),
   /** Asks the VM's updater to update now, with the nightly update's rules. */
   updateNow: () => post<UpdateView>("/api/update/now", {}),
+  /** The updater looks at origin, and changes nothing. */
+  checkUpdate: () => post<UpdateView>("/api/update/check", {}),
   /** The nightly update on or off, and its hour; one value at a time. */
   saveUpdateConfig: (patch: { enabled?: boolean; hour?: number }) => post<UpdateView>("/api/update/config", patch),
   approvals: () => get<PendingAction[]>("/api/approvals"),
