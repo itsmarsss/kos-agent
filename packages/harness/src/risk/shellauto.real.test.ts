@@ -154,7 +154,7 @@ describe.runIf(SHELLS.length > 0)("a line judged plain, run by a real shell", ()
 
     it.runIf(here && program !== "npm")("loses a file by the word that asks", () => {
       layScripts();
-      const line = `${program} ${program === "make" ? "" : "test "}'$(rm important.txt)'`;
+      const line = `${program} ${program === "make" ? "" : "test "}'\`rm important.txt\`'`;
       expect(plain(line)).toBe(false);
       run(SHELLS[0]!, line, path);
       expect(held().has("important.txt")).toBe(false);
