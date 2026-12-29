@@ -49,10 +49,12 @@ const HOW: Behaviour = { engine: "api", autoFix: false, jobsPostUnasked: false, 
 const LIMITS = { maxSteps: [1, 100] as [number, number], catchUpHours: [0, 24] as [number, number] };
 
 let host: HostFacts = MAC;
+let onPhone = false;
 let stored = "Ada";
 beforeAll(() => {
   vi.stubGlobal("ResizeObserver", class { observe(): void {} unobserve(): void {} disconnect(): void {} });
-  vi.stubGlobal("matchMedia", (q: string) => ({ matches: false, media: q, addEventListener: () => undefined, removeEventListener: () => undefined, addListener: () => undefined, removeListener: () => undefined }));
+  // A desk, unless a test says a phone.
+  vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.startsWith("(min-width") && !onPhone, media: q, addEventListener: () => undefined, removeEventListener: () => undefined, addListener: () => undefined, removeListener: () => undefined }));
 });
 
 beforeEach(() => {
@@ -484,10 +486,17 @@ describe("on a VM", () => {
 });
 
 describe("on a phone", () => {
+  beforeEach(() => {
+    onPhone = true;
+  });
+  afterEach(() => {
+    onPhone = false;
+  });
+
   it("lists the tabs as a page with a line of state each, and each opens with a way back", async () => {
     page();
     expect(await screen.findByRole("navigation", { name: "All settings" })).toBeTruthy();
-    expect(document.querySelector(".settings-page--root")).toBeTruthy();
+    expect(document.querySelector(".set-pane")).toBeNull();
     const index = document.querySelector(".set-index-list")!;
     expect([...index.querySelectorAll("a")].map((a) => a.getAttribute("href"))).toEqual(TABS.map((t) => `#/settings/${t.id}`));
     await waitFor(() => expect(index.textContent).toContain("Vault locked"));

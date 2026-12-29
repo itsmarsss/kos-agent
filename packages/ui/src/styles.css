@@ -606,7 +606,7 @@ body:has(:where(.browserwin.is-max, .browserwin.is-fullscreen)) .kos-toasts {
 /* A list's pane beside the list: toasts in the corner left of it, never over its verbs; with a sheet, at the top left, over the dimmed list. */
 body:has(.finder-body .list-pane--beside) .kos-toasts { right: calc(380px + 2rem); }
 body:has(.list-layout--beside.has-pane) .kos-toasts { right: calc(var(--page-side) + 380px + 0.5rem); }
-body:has(.list-pane--sheet) .kos-toasts { top: 1rem; bottom: auto; left: 1rem; right: auto; width: min(22.5rem, calc(100vw - min(420px, 100vw) - 2rem)); }
+body:has(.kos-leaves:not([data-leaving]) .list-pane--sheet) .kos-toasts { top: 1rem; bottom: auto; left: 1rem; right: auto; width: min(22.5rem, calc(100vw - min(420px, 100vw) - 2rem)); }
 body:has(:where(.drawer)) .kos-toasts {
   top: auto;
   bottom: calc(var(--kb-inset, 0px) + var(--safe-bottom, 0px) + var(--control-h) + 2rem);
@@ -5352,6 +5352,10 @@ input[type="search"]::-webkit-search-decoration { display: none; -webkit-appeara
 /* Settings on a phone: the tabs are a page of their own, one line of state
    each; a tab opens with a way back to them. At a desk, the list is not drawn. */
 .set-index { display: none; }
+/* At a desk the bar, the rail and the pane are the page's own; on a phone the tab's page is pushed over the list (kit, PagePush). */
+.set-layout, .set-layout > .list-over > .set-page { display: contents; }
+.list-layout--page > .list-under > .set-index { display: flex; flex-direction: column; gap: var(--stack-gap, 0.9rem); min-width: 0; }
+.list-over.is-floating > .set-page { flex: 1 0 auto; width: var(--over-width, 100%); margin: var(--over-top, 0px) 0 0 var(--over-left, 0px); }
 .set-bar .page-bar-back { display: none; }
 @media (max-width: 52rem) {
   .set-side { display: none; }

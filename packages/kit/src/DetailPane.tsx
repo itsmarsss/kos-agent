@@ -1,15 +1,19 @@
 import { Component, createContext, createRef, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactElement, type ReactNode, type RefCallback, type RefObject } from "react";
 import { createPortal } from "react-dom";
+import { m } from "motion/react";
 
 import { useEdgeFade } from "./edgefade.js";
 import { BESIDE_WIDTH, SHEET_WIDTH } from "./formfactor.js";
 import { sheetOpen } from "./layers.js";
+import { Leaves } from "./Leaves.js";
+import { ease, fromSide, spring } from "./motion.js";
 import { useOverlayScroll } from "./OverlayScroll.js";
 import { PageBar, type OverflowItem, type StatusTone } from "./PageBar.js";
 import { PagePushContext, usePagePush } from "./PagePush.js";
 import { PaneHead } from "./PageParts.js";
 import { PaneRoom } from "./paneroom.js";
 import { usePaneShift } from "./paneShift.js";
+import { PaneStayContext, usePaneStay } from "./paneStay.js";
 import { usePaneMoves, useRowMoves } from "./rowMoves.js";
 import { useFocusTrap } from "./useFocusTrap.js";
 
@@ -90,6 +94,7 @@ export function ListLayout({ bar, filter, pane, mode: given, className, children
   const open = pane !== undefined && pane !== null && pane !== false;
   const push = usePagePush(mode === "page", open, pane);
   const shift = usePaneShift(mode === "beside", open, pane);
+  const stay = usePaneStay(open, mode === "sheet", pane);
   const aside = useRef<HTMLDivElement>(null);
   const col = useRef<HTMLDivElement>(null);
   useRowMoves(col);
@@ -119,12 +124,22 @@ export function ListLayout({ bar, filter, pane, mode: given, className, children
       {room === "over" && <div className={`list-over${moving ? " is-floating" : ""}`} ref={push.over} />}
       <Seat at={room} into={() => (room === "over" ? push.over.current : aside.current)}>
         <PagePushContext.Provider value={page ? push.close : null}>
-          <PaneModeContext.Provider value={mode}>{page ? push.pane : shift.pane}</PaneModeContext.Provider>
+          <PaneModeContext.Provider value={mode}>
+            <PaneStayContext.Provider value={stay}>{page ? push.pane : mode === "sheet" ? stay.pane : shift.pane}</PaneStayContext.Provider>
+          </PaneModeContext.Provider>
         </PagePushContext.Provider>
       </Seat>
     </div>
   );
 }
+
+/** A DetailPane drawn over a page that has no `ListLayout` (the Files browser's), kept while it leaves; `over` is that it is the sheet. */
+export function PaneSheet({ over, children }: { over: boolean; children: ReactNode }): ReactElement {
+  const stay = usePaneStay(Boolean(children), over, children);
+  return <PaneStayContext.Provider value={stay}>{stay.pane}</PaneStayContext.Provider>;
+}
+
+const DIM = { hidden: { opacity: 0 }, show: { opacity: 1 } };
 
 export interface DetailPaneProps {
   title: string;
@@ -161,7 +176,12 @@ export function DetailPane(props: DetailPaneProps): ReactElement {
   const box = useRef<HTMLElement>(null);
   const sheet = mode === "sheet";
   const page = mode === "page";
-  useFocusTrap(box, sheet, { onEscape: props.onClose, stays: !sheet });
+  const stay = useContext(PaneStayContext);
+  const leaving = sheet && stay?.leaving === true;
+  // Opened as the sheet it comes in from the side; not a window crossing to it, nor the pane that takes another's place in it.
+  const [from] = useState(() => (sheet && !stay?.stood.current ? "hidden" : false));
+  const at = leaving ? "hidden" : "show";
+  useFocusTrap(box, sheet && !leaving, { onEscape: props.onClose, stays: !sheet });
   const top = usePaneTop(box, mode === "beside");
   const body = useEdgeFade<HTMLDivElement>(undefined, "y");
   const scrolls = useOverlayScroll(body);
@@ -209,11 +229,14 @@ export function DetailPane(props: DetailPaneProps): ReactElement {
   // The same boxes at every width, unstyled but for a sheet's, so a window crossing one keeps what was typed.
   return (
     <Seat at={sheet ? "body" : "here"} into={() => (sheet ? document.body : null)}>
-      <div className={sheet ? "list-pane-backdrop" : "list-pane-seat"} {...(sheet ? { onClick: props.onClose } : {})}>
-        <div className={sheet ? "list-pane-sheet" : "list-pane-seat"} {...(sheet ? { onClick: (e) => e.stopPropagation() } : {})}>
-          {pane}
+      <Leaves here={!leaving}>
+        <div className={sheet ? "list-pane-backdrop" : "list-pane-seat"} {...(sheet ? { onClick: props.onClose } : {})}>
+          {sheet && <m.div className="list-pane-dim" aria-hidden="true" variants={DIM} initial={from} animate={at} transition={ease} />}
+          <m.div className={sheet ? "list-pane-sheet" : "list-pane-seat"} variants={fromSide} initial={from} animate={at} transition={spring} {...(sheet ? { onClick: (e) => e.stopPropagation() } : {})}>
+            {pane}
+          </m.div>
         </div>
-      </div>
+      </Leaves>
     </Seat>
   );
 }

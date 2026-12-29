@@ -51,6 +51,8 @@ interface Over {
 
 const CLOSE = (box: string): string => `document.querySelector(${JSON.stringify(box)}).querySelector('button[aria-label^="Close"]')`;
 const DRAWER = ".drawer";
+/** Get Info by its keys, once the folder is read. */
+const INFO = `document.querySelector(".finder-main [data-path], .finder-main [data-row-id]") && ({ click: () => document.querySelector(".finder-main").dispatchEvent(new KeyboardEvent("keydown", { key: "i", metaKey: true, bubbles: true, cancelable: true })) })`;
 const EVERY: Over[] = [
   { name: "a task's model, in Settings", width: 1280, page: "/settings/models", opens: press("Edit"), box: DRAWER, shuts: CLOSE(DRAWER), way: "x" },
   { name: "a task's model, on a phone", width: 375, page: "/settings/models", opens: press("Edit"), box: DRAWER, shuts: CLOSE(DRAWER), way: "y" },
@@ -60,6 +62,8 @@ const EVERY: Over[] = [
   { name: "a build's log", width: 1280, page: "/builds", opens: `document.querySelector("main .agent")`, box: ".term", shuts: `document.querySelector(".term-close")`, way: "x" },
   { name: "a project's panel over its chat", width: 820, page: "/project/bakery/project%3Abakery", opens: `document.querySelector(".chats-panel-toggle")`, box: PANEL, shuts: `document.querySelector(".chats-panel-backdrop")`, way: "x" },
   { name: "a project's panel, on a phone", width: 390, page: "/project/bakery/project%3Abakery", opens: `document.querySelector(".chats-panel-toggle")`, box: PANEL, shuts: `document.querySelector(".chats-panel-backdrop")`, way: "y" },
+  { name: "a blob's own pane, over its list", width: 820, page: "/blobs", opens: `document.querySelector("main [data-row-id] .list-row-main")`, box: ".list-pane--sheet", shuts: CLOSE(".list-pane--sheet"), way: "x" },
+  { name: "a file's own pane, over its folder", width: 820, page: "/files", opens: INFO, box: ".list-pane--sheet", shuts: CLOSE(".list-pane--sheet"), way: "x" },
   { name: "a new folder's name", width: 1280, page: "/files", opens: press("New folder"), box: ".modal", shuts: CLOSE(".modal"), way: "fade" },
 ];
 
@@ -170,6 +174,30 @@ describe.skipIf(!CHROME)("what is over the page, coming and going, in a real Chr
       return { leaving, first, second, shut: !document.querySelector(".kos-leaves:not([data-leaving]) > .kos-menu") };
     })()`);
     expect(rows).toEqual({ leaving: true, first: true, second: true, shut: true });
+  }, 60_000);
+
+  it("a pane that takes another's place in the sheet stands where that one did", async () => {
+    await driver.viewport({ name: "desktop", width: 820, height: 844 });
+    await driver.open(`${host.base}/?n=${Math.random()}#/inbox`);
+    const seen = await driver.evaluate<{ titles: number; made: boolean; lefts: number[]; rest: number }>(`(async () => {
+      const until = async (f) => { for (let i = 0; i < 300; i++) { const e = f(); if (e) return e; await new Promise((r) => setTimeout(r, 40)); } return null; };
+      const rows = () => [...document.querySelectorAll("main [data-row-id] .list-row-main")];
+      const pane = () => document.querySelector(".list-pane--sheet");
+      await until(() => rows().length > 1);
+      rows()[0].click();
+      await until(() => pane() && Math.round(pane().getBoundingClientRect().right) === innerWidth);
+      await new Promise((r) => setTimeout(r, 300));
+      const first = pane(), rest = Math.round(first.getBoundingClientRect().left), titles = new Set([first.getAttribute("aria-label")]), lefts = new Set();
+      rows()[1].click();
+      for (let i = 0; i < 30; i++) {
+        await new Promise(requestAnimationFrame);
+        lefts.add(pane() ? Math.round(pane().getBoundingClientRect().left) : -1);
+        if (pane()) titles.add(pane().getAttribute("aria-label"));
+      }
+      return { titles: titles.size, made: pane() !== first, lefts: [...lefts], rest };
+    })()`);
+    // Another element, so it had an arrival of its own to make.
+    expect(seen).toEqual({ titles: 2, made: true, lefts: [seen.rest], rest: seen.rest });
   }, 60_000);
 
   it("is there and gone at once when asked to move less", async () => {
