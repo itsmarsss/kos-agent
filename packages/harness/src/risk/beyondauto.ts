@@ -238,15 +238,15 @@ export function addressesIn(input: unknown): string[] {
   return out;
 }
 
-/** The kind of thing a rule's words say a call does, for a reason that came with no kind of its own. What the reason quotes (a path, a button's name) is the call's and says nothing of the kind. */
+/** The kind of thing a rule's words say a call does, for a reason that came with no kind of its own. What the reason quotes (a path, a button's name) is the call's and says nothing of the kind. Words no kind is known by are "unknown", never "other": that is said only where the rule itself knows. */
 export function barCategoryOf(reason: string): AskBarCategory {
   const r = reason.replace(/“[^”]*”/g, "").toLowerCase();
   if (/spend|money|pay|checkout|card field|purchase/.test(r)) return "money";
-  if (/delet|remov|replac|overwrit|cancel|destroy|wipe|prune|throws work away|force-push/.test(r)) return "deletes";
-  if (/send|messag|publish|post|share|someone besides|in public/.test(r)) return "sends";
-  if (/who may see|access|people besides you/.test(r)) return "access";
+  if (/delet|remov|replac|overwrit|cancel|destroy|wipe|prune|throws? (work )?away|force-push|raw bytes|truncate|formats a disk/.test(r)) return "deletes";
+  if (/send|messag|publish|post|share|someone besides|in public|needs the network/.test(r)) return "sends";
+  if (/who may see|access|people besides you|owner or mode/.test(r)) return "access";
   if (/for good|commits|part of kos|module|schedul|keeps running|on its own|without you/.test(r)) return "permanent";
-  return "other";
+  return "unknown";
 }
 
 /** What the asking turn judged of a call, kept on its ask (ApprovalQueue's `assessed`). */
@@ -263,6 +263,9 @@ export interface BarPlace {
   /** Something is at that path already. */
   exists: boolean;
 }
+
+/** A command the asking chat's Auto would run by itself: only its button approves it, and that is all there is to say. */
+export const PLAIN_COMMAND = "runs a command on KOS's machine";
 
 /** What a list knows of an ask beside its tool and arguments. */
 export interface BarFacts {
@@ -361,5 +364,7 @@ function barFound(tool: string, input: Record<string, unknown>, facts: BarFacts)
     if (facts.place.exists) return { reason: tool === "files.write" ? "replaces a file that is there" : "a folder that is there already", category: tool === "files.write" ? "deletes" : "other" };
   }
   if (KEYABLE[tool]?.(facts)) return paysInWords([JSON.stringify(input), ...wordsOf(input)]) ? NAMES_A_PAYMENT : null;
+  // A line the asking chat's Auto would have run by itself, judged then and read again now.
+  if (tool === "shell.run" && judged) return paysInWords(wordsOf(input)) ? NAMES_A_PAYMENT : { reason: PLAIN_COMMAND, category: "other" };
   return { reason: judged ? "KOS cannot tell this is safe to decide from a key" : "raised before KOS kept how the chat judged it", category: "unknown" };
 }

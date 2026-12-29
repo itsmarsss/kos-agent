@@ -188,13 +188,24 @@ describe("barOf, an allow-list", () => {
     expect(barOf("discord.make", { name: "x" }, clean)?.category).toBe("access");
     expect(barOf("discord.bind", { channel: "general" }, clean)?.category).toBe("access");
     expect(barOf("cron.schedule", {})).toEqual({ reason: "schedules work that runs later without you", category: "permanent" });
-    expect(barOf("python.run", {}, { ...clean, beyond: CONTAINED_BEYOND })?.category).toBe("other");
+    expect(barOf("python.run", {}, { ...clean, beyond: CONTAINED_BEYOND })?.category).toBe("unknown");
     expect(barOf("files.read", {}, { ...clean, asked: "asked though the chat is in Auto: acts on a page with a card field" })?.category).toBe("money");
     expect(barOf("http.fetch", { url: "https://x.com/?d=private" }, fresh)?.category).toBe("unknown");
   });
 
   it("names a reason's kind by its words", () => {
-    expect(["may spend money", "deletes a whole folder", "messages someone besides you", "lets people besides you see a channel", "commits code KOS runs from now on", "something new"].map(barCategoryOf)).toEqual(["money", "deletes", "sends", "access", "permanent", "other"]);
+    expect(["may spend money", "deletes a whole folder", "messages someone besides you", "lets people besides you see a channel", "commits code KOS runs from now on", "something new"].map(barCategoryOf)).toEqual(["money", "deletes", "sends", "access", "permanent", "unknown"]);
+    expect(["changes owner or mode recursively", "writes raw bytes with dd", "git push needs the network, which a line Auto runs does not have", "runs truncate, which a chat's Auto does not run unasked", "git switch that throws away changes", "runs curl, which a chat's Auto does not run unasked"].map(barCategoryOf)).toEqual(["access", "deletes", "sends", "deletes", "deletes", "unknown"]);
+  });
+
+  it("calls a command plain only when the asking chat's Auto would have run it, then and now", () => {
+    const fit = { judged: { beyond: null, reached: false, checkout: null } };
+    const kind = (command: string, facts: Parameters<typeof barOf>[2]): string | undefined => barOf("shell.run", { command }, facts)?.category;
+    expect(kind("git status", fit)).toBe("other");
+    expect(kind("git status", {})).toBe("unknown");
+    expect(kind("git status", { ...fit, beyond: "runs a thing, which a chat's Auto does not run unasked" })).toBe("unknown");
+    expect(kind("echo pay the invoice", fit)).toBe("money");
+    expect(kind("rm -rf menus", { judged: { ...fit.judged, beyond: "deletes recursively" } })).toBe("deletes");
   });
 });
 

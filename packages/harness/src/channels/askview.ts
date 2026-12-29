@@ -1,5 +1,6 @@
 import { askView, bothKeyboards, usesSecret, type AskAnswer, type AskBar, type AskBarCategory, type AskCardWire, type AskView, type Must } from "@kos/shared";
 
+import { PLAIN_COMMAND } from "../risk/beyondauto.js";
 import { HOST_KEYS } from "./hostkeys.js";
 import type { ApprovalRequest } from "./types.js";
 
@@ -60,6 +61,7 @@ function barShown(req: ToolRequest): AskBar | undefined {
 export function barLineOf(req: ToolRequest): { text: string; tone: "warn" | "quiet" } | undefined {
   const bar = barShown(req);
   if (!bar) return undefined;
+  if (bar.reason === PLAIN_COMMAND) return { text: `It ${bar.reason}.`, tone: "quiet" };
   const words = BAR_WORDS[bar.category];
   return { text: SAYS_ONLY_ITS_KIND.has(bar.reason) ? `${words}.` : `${words}: ${bar.reason}.`, tone: bar.category === "other" || bar.category === "unknown" ? "quiet" : "warn" };
 }
