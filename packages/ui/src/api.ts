@@ -41,10 +41,10 @@ export interface UpdateStatus {
   detail: string | null;
   checkedAt: number | null;
   requested: number | null;
-  /** When it takes another Update now; null when it takes one now. */
-  nextAsk: number | null;
+  /** Why its last look at origin saw nothing. */
+  checkProblem: string | null;
   /** `held`: files in it the updater never takes unattended. */
-  available: { sha: string; count: number | null; ci: "success" | "pending" | "failure" | "none" | "unreachable"; held: string[] } | null;
+  available: { sha: string; count: number | null; ci: "success" | "pending" | "failure" | "full-failure" | "none" | "unreachable"; held: string[] } | null;
   last: { result: "updated" | "built" | "refused" | "failed" | "skipped" | "held"; from: string | null; to: string | null; started: number | null; finished: number | null; error: string | null } | null;
 }
 

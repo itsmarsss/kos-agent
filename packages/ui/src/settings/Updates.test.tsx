@@ -23,7 +23,7 @@ const status = (extra: Partial<UpdateStatus> = {}): UpdateStatus => ({
   detail: null,
   checkedAt: Date.now() - 600_000,
   requested: null,
-  nextAsk: null,
+  checkProblem: null,
   available: null,
   last: null,
   ...extra,
@@ -78,10 +78,11 @@ describe("Settings, System's version and updates", () => {
   });
 
   it.each([
-    ["running", "pending", "New commit: checks running"],
-    ["not begun", "none", "New commit: checks running"],
-    ["failed", "failure", "New commit: checks failed"],
-    ["not known", "unreachable", "New commit: checks not known"],
+    ["running", "pending", "Checks running"],
+    ["not begun", "none", "No checks yet"],
+    ["failed", "failure", "Checks failed"],
+    ["resting on a full run that failed", "full-failure", "Last full run failed"],
+    ["not known", "unreachable", "Checks not known"],
   ] as const)("does not call KOS up to date, nor offer the update, while a newer commit's checks are %s", async (_, ci, words) => {
     await show(view({ installed: true, running: true, status: status({ available: { sha: NEW, count: 1, ci, held: [] } }) }));
     expect(screen.getByText(words)).toBeTruthy();
@@ -110,9 +111,17 @@ describe("Settings, System's version and updates", () => {
     expect((screen.getByRole("button", { name: "Update now" }) as HTMLButtonElement).disabled).toBe(false);
   });
 
-  it("says why the updater saw nothing", async () => {
-    await show(view({ installed: true, running: true, status: status({ problem: "not checked: GitHub could not be reached" }) }));
-    expect(screen.getByText("Not checked: GitHub could not be reached.")).toBeTruthy();
+  const HOUR = 3_600_000;
+  it.each<[string, Partial<UpdateView>, Partial<UpdateStatus>, RegExp | null]>([
+    ["the first look failed", {}, { checkedAt: null, checkProblem: "GitHub could not be reached" }, /^Not checked: GitHub could not be reached\.$/],
+    ["the checkout is detached", {}, { checkProblem: "/srv/kos/src is pinned to a tag or commit (a detached HEAD), not on a branch", problem: "the nightly setting is too long" }, /^Not checked: .*a detached HEAD/],
+    ["the last look that saw is old, from an updater that does not say why", {}, { checkedAt: Date.now() - 3 * HOUR }, null],
+    ["the updater stopped ticking", { running: false }, { tick: Date.now() - HOUR / 2 }, /has not checked in since/],
+  ])("does not call KOS up to date when %s", async (_, of, extra, says) => {
+    await show(view({ installed: true, running: true, ...of, status: status(extra) }));
+    expect(screen.getByText("Not known")).toBeTruthy();
+    expect(screen.queryByText("Up to date")).toBeNull();
+    if (says) expect(screen.getByText(says)).toBeTruthy();
   });
 
   it("says up to date, and keeps the nightly switch and hour as they change", async () => {

@@ -50,13 +50,27 @@ function progress(status: UpdateStatus | null, requested: number | null): { tone
   return null;
 }
 
+const CHECKS = {
+  pending: { tone: "warn", words: "Checks running" },
+  none: { tone: "warn", words: "No checks yet" },
+  unreachable: { tone: "warn", words: "Checks not known" },
+  failure: { tone: "danger", words: "Checks failed" },
+  "full-failure": { tone: "danger", words: "Last full run failed" },
+} as const satisfies Record<string, { tone: Tone; words: string }>;
+
 /** How GitHub's checks stand on a newer commit that did not pass them; null when there is none. */
 function waitingChecks(status: UpdateStatus | null, version: UpdateView["version"]): { tone: Tone; words: string } | null {
   const head = status?.available;
   if (!head || head.ci === "success" || head.sha === version?.sha) return null;
-  if (head.ci === "failure") return { tone: "danger", words: "New commit: checks failed" };
-  if (head.ci === "unreachable") return { tone: "warn", words: "New commit: checks not known" };
-  return { tone: "warn", words: "New commit: checks running" };
+  return CHECKS[head.ci];
+}
+
+/** The updater looks every hour, and again within minutes of a look that failed: an older one says nothing of now. */
+const LOOK_STANDS_MS = 75 * 60_000;
+
+/** Whether the updater's last look saw origin, lately enough for what it saw to stand. */
+function seen({ running, status }: Pick<UpdateView, "running" | "status">): boolean {
+  return running && !!status?.checkedAt && !status.checkProblem && Date.now() - status.checkedAt < LOOK_STANDS_MS;
 }
 
 /** The updater's own words, as a sentence. */
@@ -176,6 +190,7 @@ export function UpdatesCard({ contained }: { contained: boolean }): ReactElement
   let note: ReactNode = null;
   if (busy && status?.detail) note = <Note>{`${sentence(status.detail)}${status.state === "building" ? " KOS restarts when it is built." : ""}`}</Note>;
   else if (view.installed && !view.running) note = <Note>{`The updater has not checked in since ${when(status?.tick ?? null)}. On the VM: sudo systemctl status kos-update.timer`}</Note>;
+  else if (status?.checkProblem) note = <Note>{sentence(`Not checked: ${status.checkProblem}`)}</Note>;
   else if (status?.problem) note = <Note>{sentence(status.problem)}</Note>;
 
   return (
@@ -209,8 +224,10 @@ export function UpdatesCard({ contained }: { contained: boolean }): ReactElement
                 <Pill>Updated since the check</Pill>
               ) : checks ? (
                 <Pill tone={checks.tone}>{checks.words}</Pill>
-              ) : (
+              ) : seen(view) ? (
                 <Pill tone="ok">Up to date</Pill>
+              ) : (
+                <Pill>Not known</Pill>
               )
             }
             {...(heldSha

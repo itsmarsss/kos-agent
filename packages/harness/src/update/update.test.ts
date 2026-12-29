@@ -82,6 +82,11 @@ describe("the updater's files, on KOS's side", () => {
     expect(s).toMatchObject({ tick: NOW - 60_000, enabled: true, hour: 4, tz: "Europe/Berlin", state: "idle", available: { sha: NEW, count: 3, ci: "success", held: [] } });
     expect(s?.last).toEqual({ result: "updated", from: null, to: NEW, started: 100_000, finished: 160_000, error: "line one line two" });
 
+    // An updater from before the fields says nothing of them.
+    expect(s).toMatchObject({ checkProblem: null, nextAsk: null, nextCheck: null });
+    hostStatus({ checkProblem: "GitHub could not be reached", available: { sha: NEW, count: 1, ci: "full-failure" } });
+    expect(readUpdateStatus(dir)).toMatchObject({ checkProblem: "GitHub could not be reached", available: { ci: "full-failure" } });
+
     hostStatus({ state: "rm -rf" });
     expect(readUpdateStatus(dir)).toBeNull();
     writeFileSync(join(dir, "status.json"), "null");
@@ -213,7 +218,9 @@ describe("/api/update", () => {
     expect(existsSync(join(dir, "requests", "request.json"))).toBe(false);
     expect(call("POST", "/api/update/check")).toMatchObject({ status: 200, body: { requested: NOW } });
     rmSync(join(dir, "requests", "request.json"));
-    hostStatus({ nextAsk: NOW / 1000 - 1 });
+    hostStatus({ nextAsk: NOW / 1000 - 1, nextCheck: NOW / 1000 + 600 });
+    expect(call("POST", "/api/update/check")).toMatchObject({ status: 429 });
+    expect(existsSync(join(dir, "requests", "request.json"))).toBe(false);
     expect(call("POST", "/api/update/now")).toMatchObject({ status: 200, body: { requested: NOW } });
   });
 

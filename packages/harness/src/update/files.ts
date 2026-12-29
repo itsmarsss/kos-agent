@@ -43,7 +43,7 @@ export const DEFAULT_UPDATE_HOUR = 4;
 
 export type UpdaterState = "idle" | "waiting" | "building" | "starting";
 export type UpdateResult = "updated" | "built" | "refused" | "failed" | "skipped" | "held";
-export type ChecksState = "success" | "pending" | "failure" | "none" | "unreachable";
+export type ChecksState = "success" | "pending" | "failure" | "full-failure" | "none" | "unreachable";
 
 export interface UpdateStatus {
   /** When the host last ticked, ms. */
@@ -52,15 +52,18 @@ export interface UpdateStatus {
   hour: number;
   tz: string;
   branch: string | null;
-  /** Why the host did not take the nightly setting, or could not look at origin. */
+  /** Why the host did not take the nightly setting. */
   problem: string | null;
   state: UpdaterState;
   detail: string | null;
   checkedAt: number | null;
   /** An Update now the host took and is still working on, since when, ms. */
   requested: number | null;
-  /** When the host takes another Update now, ms: it takes a few an hour. Null when it takes one now. */
+  /** Why the host's last look at origin saw nothing; null when it saw it, and from an updater that does not say. */
+  checkProblem: string | null;
+  /** When the host takes another Update now, and another Check now, ms: it takes a few of each an hour. Null when it takes one now. */
   nextAsk: number | null;
+  nextCheck: number | null;
   /** The head of the branch on origin, when it is not what KOS runs. */
   /** `held`: the files in it that the host never takes unattended (Compose, images, the updater, workflows). */
   available: { sha: string; count: number | null; ci: ChecksState; held: string[] } | null;
@@ -79,7 +82,7 @@ const RESULTS: readonly UpdateResult[] = ["updated", "built", "refused", "failed
 const REPO_FILE = /^[A-Za-z0-9._/-]{1,200}( \(a symlink\))?$/;
 /** What stands for a held file whose name is not plain: it is still held, and still counted. */
 export const ODD_NAME = "(a file with an unusual name)";
-const CHECKS: readonly ChecksState[] = ["success", "pending", "failure", "none", "unreachable"];
+const CHECKS: readonly ChecksState[] = ["success", "pending", "failure", "full-failure", "none", "unreachable"];
 
 const oneOf = <T extends string>(list: readonly T[], v: unknown): T | undefined => (list.includes(v as T) ? (v as T) : undefined);
 const line = (v: unknown): string | null => (typeof v === "string" && v ? v.replace(/[\u0000-\u001f\u007f‪-‮⁦-⁩]/g, " ").slice(0, LINE_MAX) : null);
@@ -126,7 +129,9 @@ export function readUpdateStatus(dir: string): UpdateStatus | null {
     detail: line(raw.detail),
     checkedAt: when(raw.checkedAt),
     requested: when(raw.requested),
+    checkProblem: line(raw.checkProblem),
     nextAsk: when(raw.nextAsk),
+    nextCheck: when(raw.nextCheck),
     available: availSha
       ? {
           sha: availSha,
