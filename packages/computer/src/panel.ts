@@ -861,20 +861,21 @@ export class DevicePanel implements ChannelAdapter {
     return approvalOf(req, this.hub?.drawsBlocks(device) === true);
   }
 
-  /** A decision from a device. A key's yes, or one from an app too old to mark one, that the host would not take leaves the ask waiting, so its card, gone at the press, is shown there again. */
+  /** A decision from a device. A yes with no outcome (a key's the host would not take, or any under the kill switch) leaves the ask waiting, so its card, gone at the press, is shown there again. */
   private async decided(decision: ApprovalDecision): Promise<void> {
     const settled = await this.decisions?.(decision);
-    if (settled && "refused" in settled) return this.askAgain(decision.deciderId, decision.id, settled.refused);
-    if ((decision.keyed || decision.unmarked) && !settled) await this.asksOf(decision.deciderId);
+    if (settled && "refused" in settled) return void (await this.askAgain(decision.deciderId, decision.id, settled.refused));
+    if (decision.approved && !settled && !(await this.askAgain(decision.deciderId, decision.id))) await this.asksOf(decision.deciderId);
   }
 
-  /** A yes given off its card that only the card may give: that ask is sent again with why, whichever chat the device shows. */
-  private async askAgain(device: string, id: string, refused: string): Promise<void> {
+  /** An ask whose yes was not taken, sent again whichever chat the device shows: with why, where only its card may give one. False for one that no longer waits. */
+  private async askAgain(device: string, id: string, refused?: string): Promise<boolean> {
     const req = this.deps.asked?.(id);
-    if (!req) return;
+    if (!req) return false;
     const chat = req.asker?.conversationId;
     if (chat) this.showAsk(req.id, chat);
-    await this.tell(device, "chat.ask", { ...(chat ? { chat } : {}), approval: { ...this.askFor(device, req), refused } });
+    await this.tell(device, "chat.ask", { ...(chat ? { chat } : {}), approval: { ...this.askFor(device, req), ...(refused !== undefined ? { refused } : {}) } });
+    return true;
   }
 
   /** What waits on the owner in the chat a device shows, to decide there. */

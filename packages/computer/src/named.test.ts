@@ -158,10 +158,10 @@ describe.each(PLACES.filter((p) => p.on !== "chrome"))("a yes decided on the $on
     const decide = (id: number, place: string): void => device.event("chat.decide", { approval: String(id), approved: true, from: place });
     const sentBack = (id: number) => device.calls.filter((c) => c.method === "chat.ask").map((c) => c.params["approval"] as { id: string; refused?: string }).filter((x) => x.id === String(id) && x.refused !== undefined);
 
-    const folder = await ask("files.mkdir", { path: "beds" });
-    decide(folder.id, from);
-    expect(await folder.answered).toBe("approved");
-    expect(kernel.approvals.takeHeld(folder.id)).toBe(true);
+    const plain = await ask("shell.run", { command: "git status" });
+    decide(plain.id, from);
+    expect(await plain.answered).toBe("approved");
+    expect(kernel.approvals.takeHeld(plain.id)).toBe(true);
 
     const barred = await ask("files.rm", { path: "beds/old.md" });
     decide(barred.id, from);
@@ -172,6 +172,15 @@ describe.each(PLACES.filter((p) => p.on !== "chrome"))("a yes decided on the $on
     expect(await barred.answered).toBe("approved");
     expect(kernel.approvals.takeHeld(barred.id)).toBe(false);
     expect(sentBack(barred.id)).toHaveLength(1);
+
+    // With the kill switch thrown a yes has no outcome: the ask, gone at the press, is shown there again.
+    const kept = await ask("shell.run", { command: "git status" });
+    kernel.killSwitch.halt();
+    const shown = () => device.calls.filter((c) => c.method === "chat.ask" && (c.params["approval"] as { id: string }).id === String(kept.id)).length;
+    const before = shown();
+    decide(kept.id, from);
+    await vi.waitFor(() => expect(shown()).toBe(before + 1));
+    expect(kernel.approvals.get(kept.id)?.status).toBe("pending");
   });
 });
 
