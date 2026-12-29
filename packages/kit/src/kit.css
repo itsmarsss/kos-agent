@@ -1324,6 +1324,8 @@ p.list-loading { padding: 4px 0; }
 .setting-row:has(> .setting-face) .setting-desc { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; -webkit-line-clamp: none; }
 .setting-note { margin: 0; overflow: hidden; color: var(--warn); font-size: var(--text-sm); text-overflow: ellipsis; white-space: nowrap; }
 .setting-label { display: flex; align-items: center; flex-wrap: wrap; gap: 0.45rem; font-weight: 500; color: var(--text); }
+/* A name and its mark are one: a pill that does not fit beside them goes under, and the name keeps the row. */
+.setting-title { display: inline-flex; align-items: center; gap: 0.45rem; min-width: 0; }
 .setting-name { min-width: 0; overflow-wrap: anywhere; }
 .setting-pills { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; }
 .setting-desc { margin: 0.15rem 0 0; color: var(--muted); font-size: var(--text-base); line-height: 1.4; }
@@ -1338,8 +1340,6 @@ p.list-loading { padding: 4px 0; }
 .setting-ctl .kos-input.setting-num { width: 5.5rem; text-align: right; font-variant-numeric: tabular-nums; }
 .setting-numbox { display: contents; }
 /* The door to how a setting or a group works, beside its name at every width: a small mark in a finger's box. Explanation is drawn nowhere else. */
-/* The mark is a control beside the name on its line, never wrapped under it: the name's own words wrap. */
-.setting-label:has(> .setting-about) { flex-wrap: nowrap; }
 /* Steps done elsewhere: one disclosure, shut until asked for (Settings.tsx, HowTo). */
 .howto-head { display: inline-flex; align-items: center; gap: 0.35rem; box-sizing: border-box; min-height: var(--control-h-sm, 2rem); cursor: pointer; color: var(--accent); font: inherit; font-size: var(--text-sm); font-weight: 500; text-align: left; padding: 0; border: 0; background: none; position: relative; }
 .howto-head::after { content: ""; width: 0.4rem; height: 0.4rem; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: translateY(-0.12rem) rotate(45deg); transition: transform var(--hover); }
@@ -1985,7 +1985,9 @@ button.list-row-lead:focus-visible { outline: 2px solid var(--accent); outline-o
   :where([data-phone]) .settings-card-head:has(> .settings-card-action > .btn):not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { flex-direction: column; align-items: stretch; }
   :where([data-phone]) .settings-card-head:has(> .settings-card-action > .btn):not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) > .settings-card-words { flex: none; }
   :where([data-phone]) .settings-card-head:has(> .settings-card-action > .btn):not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) > .settings-card-action { margin-left: 0; }
-  :where([data-phone]) .settings-card-head:has(> .settings-card-action > .btn):not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) > .settings-card-action > .btn { flex: 1 1 0; justify-content: center; }
+  /* They share the row where each has room for its words; else they stand under one another. */
+  :where([data-phone]) .settings-card-head:has(> .settings-card-action > .btn):not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) > .settings-card-action { flex-wrap: wrap; }
+  :where([data-phone]) .settings-card-head:has(> .settings-card-action > .btn):not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) > .settings-card-action > .btn { flex: 1 1 0; min-width: max-content; justify-content: center; }
   /* A page's tabs, then its filters, each a row with room of its own: a finger's box on one never reaches the other. */
   :where([data-phone]) { --filter-row-gap: 16px; }
   /* Nothing in a row or a tile is read under 13: a state's pill and a key in code are the meta line's size. */

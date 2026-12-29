@@ -96,8 +96,10 @@ export function SettingRow({ label, field, pills, description, about, mark, wide
       {mark !== undefined && <span className="setting-mark">{mark}</span>}
       <div className="setting-text">
         <div className="setting-label">
-          <span className="setting-name">{label}</span>
-          {door.mark}
+          <span className="setting-title">
+            <span className="setting-name">{label}</span>
+            {door.mark}
+          </span>
           {/* One group: past the name's line they wrap together, never one by one. */}
           {pills && <span className="setting-pills">{pills}</span>}
         </div>

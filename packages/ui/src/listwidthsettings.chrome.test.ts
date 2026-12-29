@@ -145,6 +145,43 @@ describe.skipIf(!CHROME)("How wide a list page is, in a real Chrome", () => {
     expect(under).toBeGreaterThan(5);
   }, 120_000);
 
+  it.each([320, 375])("cuts no button's words and breaks no word of a name in Settings, %i wide", async (width) => {
+    const wrong: string[] = [];
+    let buttons = 0;
+    let names = 0;
+    for (const [tab, choose] of FORMS) {
+      await opened(width, tab, choose);
+      const at = await value<{ buttons: number; names: number; wrong: string[] }>(`(() => {
+        const wrong = [];
+        const shown = (s) => [...document.querySelectorAll(".set-pane :is(" + s + ")")].filter((e) => e.getClientRects().length && e.textContent.trim());
+        const buttons = shown(".btn"), names = shown(".setting-name, .settings-card-title");
+        for (const b of buttons) {
+          const words = document.createRange();
+          words.selectNodeContents(b);
+          const css = getComputedStyle(b), inside = b.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight);
+          if (words.getBoundingClientRect().width > inside + 1) wrong.push(b.textContent.trim() + " is cut");
+        }
+        for (const name of names) {
+          const walk = document.createTreeWalker(name, NodeFilter.SHOW_TEXT);
+          for (let text = walk.nextNode(); text; text = walk.nextNode())
+            for (const w of text.data.matchAll(/\\S+/g)) {
+              const one = document.createRange();
+              one.setStart(text, w.index);
+              one.setEnd(text, w.index + w[0].length);
+              if (new Set([...one.getClientRects()].map((q) => Math.round(q.top))).size > 1) wrong.push(name.textContent.trim() + " breaks in " + w[0]);
+            }
+        }
+        return { buttons: buttons.length, names: names.length, wrong };
+      })()`);
+      buttons += at.buttons;
+      names += at.names;
+      wrong.push(...at.wrong.map((w) => `${tab} ${choose}: ${w}`));
+    }
+    expect(wrong).toEqual([]);
+    expect(buttons).toBeGreaterThan(20);
+    expect(names).toBeGreaterThan(40);
+  }, 120_000);
+
   it.runIf(SHOTS)("draws every tab of Settings", async () => {
     for (const width of [1280, 1512, 1920])
       for (const tab of SETTINGS)
