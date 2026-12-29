@@ -1022,7 +1022,8 @@ in the review before the move:
   socket. The updater (`scripts/vm/update.sh`, docs/vm.md, Updates) runs
   on the host as root under systemd and meets KOS through files in KOS's
   home, which it touches only as KOS's uid: a request of one fixed shape
-  that can ask only for what the timer would do anyway, sooner (read and
+  that can ask only for what the timer would do anyway, sooner: an update,
+  six an hour at most, or a look at origin that changes nothing (read and
   parsed as KOS, in a folder of its own the path unit watches); a nightly
   setting of two checked fields; a status it writes back, which is shown
   and never obeyed. It moves `main` only by fast-forward, only to a commit
@@ -1369,6 +1370,8 @@ The dashboard installed on a phone (docs/pwa.md), and what it adds:
 | Dec 28 | a taken-back file read from uploads (UU4) | M | A PDF or picture that had been converted came back from where it was kept, which a turn may have changed: the owner would send other bytes as their own. | A hash of what was sent waits with it, and a file that differs is not given back. All are sized before any is read. Tested. |
 | Dec 28 | a decided ask's own line dropped from the queue (VV1) | M | Once the owner had decided, the turn that tells the chat what was done waited there as any message and could be dropped: the action had run and the chat never heard of it. | The line is marked as KOS's own, and neither taken back nor dropped. Tested. |
 | Dec 28 | where a quote came from (VV2) | M | The passage was masked and its address was not, so a secret in a page's address was kept, and shown on every device. | Both are masked before either is kept. Tested. |
+| Dec 28 | updater, design | L | A second word in the container's request, `check`, and a suite skipped whole on `main`'s commit, which the updater read as a failure. | `check` runs only the hourly look: a fetch and a read of GitHub's checks, and no merge, build, tag or restart. A skipped suite is taken by the rule of a skipped job: only when Actions' own `check` passed on that commit every time it ran, and the newest full run too; with none, a failed, a skipped or another App's `check` it refuses. Tested. |
+| Dec 28 | updater, design | L | A container could ask for updates without end: each asks GitHub up to four times of the 60 an hour it answers (so the night's update could find no answer), and builds a commit that failed again. | Six Update now requests an hour are taken, counted by the host in its own state; the rest are removed and logged. `kos-update now`, root's, is not counted. A check reuses GitHub's answer for five minutes, and systemd holds the starts to 12 in 10 minutes. Tested. |
 
 ## The Secrets page
 
