@@ -1,3 +1,5 @@
+import { callsOf, namesVariable } from "./shellwords.js";
+
 /**
  * Which shell commands only look.
  *
@@ -9,7 +11,8 @@
  * allow-list, never a deny-list: a program it does not know is a program
  * that asks.
  *
- * The shape it accepts: plain commands joined by pipes, `&&`, `||`, `;` or
+ * First the line must be one that can be surely read (shellwords.ts). The
+ * shape it accepts: plain commands joined by pipes, `&&`, `||`, `;` or
  * newlines, each one a known read-only program with arguments that keep
  * it so. No substitutions, no subshells, no redirection that writes
  * anywhere but /dev/null, no backgrounding, no environment assignments in
@@ -85,11 +88,11 @@ function operands(args: string[], takes: string): string[] {
 
 /** Readers that run nothing and write nothing unless told to, and what tells them. */
 const GUARDED: Record<string, Danger> = {
-  rg: { long: ["--pre", "--pre-glob"] },
+  rg: { long: ["--pre", "--pre-glob", "--hostname-bin"] },
   ag: { long: ["--pager"] },
   sort: { long: ["--output", "--compress-program"], short: "o", takes: "ktST" },
-  // -o names a file to write; -R writes an HTML page into every folder.
-  tree: { long: ["--output"], short: "oR", takes: "LPIHT" },
+  // -o names a file to write; -R writes an HTML page into every folder. Its -L takes the next word, so the letters after it count too.
+  tree: { long: ["--output"], short: "oR" },
   file: { long: ["--compile"], short: "C", takes: "mfFeP" },
   yq: { long: ["--inplace", "--in-place", "--split-exp"], short: "is", takes: "Iop" },
 };
@@ -252,6 +255,11 @@ function tokens(command: string): Token[] | undefined {
       continue;
     }
     if (ch === "\\") {
+      // Between words, where alone it can be read (callsOf): the line goes on.
+      if (next === "\n") {
+        i++;
+        continue;
+      }
       text += next ?? "";
       have = true;
       i++;
@@ -337,6 +345,7 @@ function gitSubcommand(args: string[]): number {
 }
 
 function readsOnly(program: string, args: string[]): boolean {
+  if (namesVariable(program, args)) return false;
   if (PLAIN.has(program)) return true;
   const guarded = GUARDED[program];
   if (guarded) return !hasDanger(args, guarded);
@@ -417,7 +426,7 @@ export interface ReadOnlyOptions {
  * config names) unless told not to: they are told, with --no-ext-diff.
  */
 export function readOnlyLine(command: string, options: ReadOnlyOptions = {}): string | undefined {
-  const toks = tokens(command);
+  const toks = typeof callsOf(command) === "string" ? undefined : tokens(command);
   if (!toks) return undefined;
   const commands: Word[][] = [[]];
   for (const t of toks) {
