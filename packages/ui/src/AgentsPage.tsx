@@ -2,11 +2,11 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactElem
 import { BulkBar, ChatFlags, ChatIcon, type ChipOption, Count, DetailPane, EditIcon, EmptyState, Face, Facts, FilterBar, heldItems, IconButton, ListLayout, listState, moodOf, NewButton, PageBar, PaneSection, PauseIcon, PlayIcon, ResumeIcon, Row, RowGroup, RowsLoading, StatusChip, StatusPill, Tag, toast, useChoice, useHeldMenu, useListKeys, usePaneMode, When } from "@kos/kit";
 import { errorWords, momentWords, stateOfRun } from "@kos/shared";
 
-import { AgentEditor, titleOf } from "./AgentEditor.js";
+import { BlobSheet, NewBlobSheet, titleOf } from "./AgentEditor.js";
 import { api, type AgentInfo, type CronJob, type InvalidAgent } from "./api.js";
-import { lastRunFact, useRunNow } from "./blobparts.js";
+import { deleteAsks, lastRunFact, useRunNow } from "./blobparts.js";
 import { blobChip, blobStateOf, capWords, cronsById, lastRunOf, nowLine, STATE_RANK, tookWords, type BlobState, type LastRun } from "./blobstate.js";
-import { Drawer } from "./Drawer.js";
+import type { SheetAction } from "./DraftDrawer.js";
 import { hashParam } from "./hashparams.js";
 import { ConfirmButton, ConfirmRow } from "./kit.js";
 import { closeTo, goTo, replaceHash } from "./navhistory.js";
@@ -360,9 +360,32 @@ export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPagePr
         ],
         { select: () => choice.toggle(id) },
       ),
-      rows: <ConfirmRow label="Delete" confirmLabel="Delete for good" text={`Delete ${titleOf(a.name)}? Its thread stays as a chat.`} onConfirm={() => remove([a])} />,
+      rows: <ConfirmRow label="Delete" confirmLabel="Delete for good" text={deleteAsks(titleOf(a.name))} onConfirm={() => remove([a])} />,
     };
   });
+  /** The open blob's ⋯: its hover's and its pane's verbs. */
+  const sheetActions = (a: AgentInfo): SheetAction[] => [
+    {
+      label: "Open its chat",
+      leaves: true,
+      act: () => {
+        setEditing(null);
+        onOpen(a.name);
+      },
+    },
+    { label: "Run now", act: () => runNow(a.name), disabled: busy || running.has(a.name) },
+    ...(a.job ? [{ label: a.job.enabled ? "Pause" : "Resume", act: () => void setOn([a], !a.job!.enabled), disabled: busy }] : []),
+    {
+      label: "Delete",
+      danger: true,
+      disabled: busy || running.has(a.name),
+      confirm: { text: deleteAsks(titleOf(a.name)), yes: "Delete for good" },
+      act: () => {
+        setEditing(null);
+        remove([a]);
+      },
+    },
+  ];
   const rowActs = useMemo<RowActs>(
     () => ({
       hold: (id, at) => held.onHold(id, at),
@@ -500,30 +523,26 @@ export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPagePr
 
       {/* A drawer, as the schedule editor has: the list stays beside it. */}
       {/* Opened by its address (#/blobs/new): shut by going back to the list's, made in place of it, so Back never comes back to it. */}
-      <Drawer open={open === "new"} title="New blob" wide backCloses={false} onClose={shutNew}>
-        <AgentEditor
-          onSaved={(agent) => {
-            toast.success(`Made ${titleOf(agent.name)}`);
-            onChanged();
-            replaceHash(hrefFor({ name: "blobs", blob: agent.name }));
-          }}
-          onCancel={shutNew}
-        />
-      </Drawer>
-      <Drawer open={editing !== null} title={editing ? `Edit ${titleOf(editing.name)}` : "Edit"} wide onClose={() => setEditing(null)}>
-        {editing && (
-          <AgentEditor
-            initial={editing}
-            onSaved={(saved) => {
-              setEditing(null);
-              void load();
-              onChanged();
-              toast.success(`Saved ${titleOf(saved.name)}`);
-            }}
-            onCancel={() => setEditing(null)}
-          />
-        )}
-      </Drawer>
+      <NewBlobSheet
+        open={open === "new"}
+        onMade={(agent) => {
+          toast.success(`Made ${titleOf(agent.name)}`);
+          onChanged();
+          replaceHash(hrefFor({ name: "blobs", blob: agent.name }));
+        }}
+        onClose={shutNew}
+      />
+      <BlobSheet
+        agent={editing && (byName(editing.name) ?? editing)}
+        actions={editing ? sheetActions(byName(editing.name) ?? editing) : []}
+        onSaved={(saved) => {
+          setEditing(null);
+          void load();
+          onChanged();
+          toast.success(`Saved ${titleOf(saved.name)}`);
+        }}
+        onClose={() => setEditing(null)}
+      />
     </div>
   );
 }
@@ -667,7 +686,7 @@ function BlobPane({ view, busy, running, onClose, onOpenChat, onRun, onSetOn, on
       danger={
         <>
           <span>For good; its thread stays as a chat.</span>
-          <ConfirmButton label="Delete" confirmLabel="Delete for good" text={`Delete ${title}? Its thread stays as a chat.`} disabled={busy || running} {...(running ? { title: "Wait for the run to finish" } : {})} onConfirm={onDelete} />
+          <ConfirmButton label="Delete" confirmLabel="Delete for good" text={deleteAsks(title)} disabled={busy || running} {...(running ? { title: "Wait for the run to finish" } : {})} onConfirm={onDelete} />
         </>
       }
     >

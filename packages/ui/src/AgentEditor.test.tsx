@@ -2,7 +2,8 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { AgentEditor } from "./AgentEditor.js";
+import type { AgentInfo } from "./api.js";
+import { BlobSheet, NewBlobSheet } from "./AgentEditor.js";
 import { groupsOf, scopeWords, ToolPicker, type ToolsRead } from "./ToolPicker.js";
 
 const TOOLS = [
@@ -39,7 +40,7 @@ const fill = (label: string, value: string): void => {
 
 describe("the new blob form", () => {
   it("says a taken or odd name under the field, and keeps Create off", async () => {
-    render(<AgentEditor onSaved={() => undefined} onCancel={() => undefined} />);
+    render(<NewBlobSheet open onMade={() => undefined} onClose={() => undefined} />);
     await waitFor(() => expect(vi.mocked(fetch)).toHaveBeenCalledWith("/api/agents", expect.anything()));
     fill("What it is for", "Writes a recap");
     fireEvent.change(screen.getByPlaceholderText(/You watch one listing/), { target: { value: "You recap." } });
@@ -55,7 +56,7 @@ describe("the new blob form", () => {
 
   it("puts the server's refusal of the name on the name, and submits on Enter", async () => {
     saved = () => new Response(JSON.stringify({ error: "There is already a blob called “ghost”. Pick another name.", field: "name", problem: "taken" }), { status: 409 });
-    render(<AgentEditor onSaved={() => undefined} onCancel={() => undefined} />);
+    render(<NewBlobSheet open onMade={() => undefined} onClose={() => undefined} />);
     fill("Name", "ghost");
     fill("What it is for", "Haunts");
     fireEvent.change(screen.getByPlaceholderText(/You watch one listing/), { target: { value: "You haunt." } });
@@ -66,10 +67,78 @@ describe("the new blob form", () => {
   });
 
   it("keeps its looks folded away until asked", () => {
-    render(<AgentEditor onSaved={() => undefined} onCancel={() => undefined} />);
+    render(<NewBlobSheet open onMade={() => undefined} onClose={() => undefined} />);
     expect(screen.queryByText(/Eyes/)).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: /Change its looks/ }));
+    fireEvent.click(screen.getByRole("button", { name: "More Model, memory, looks" }));
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Model");
+    fireEvent.click(screen.getByRole("button", { name: "Looks From the name" }));
     expect(screen.queryAllByText(/Eyes/).length).toBeGreaterThan(0);
+  });
+});
+
+describe("a blob opened", () => {
+  const blob = (over: Partial<AgentInfo> = {}): AgentInfo => ({ name: "price-watch", description: "Flags a jump", brief: "You watch.", memory: "own", tools: ["files", "memory"], project: "garden", path: "blobs/price-watch/blob.md", folder: "blobs/price-watch", updatedAt: 0, conversationId: "c1", ...over });
+  const sheet = (agent: AgentInfo, over: { onClose?: () => void; onSaved?: () => void } = {}) => <BlobSheet agent={agent} actions={[]} onSaved={over.onSaved ?? (() => undefined)} onClose={over.onClose ?? (() => undefined)} />;
+  const row = (name: RegExp): HTMLElement => screen.getByRole("button", { name });
+
+  it("is rows, with nothing to fill in and no foot, and no Save until something differs", () => {
+    render(sheet(blob()));
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+    row(/^Brief You watch\.$/);
+    row(/^When Only when asked$/);
+    fireEvent.click(row(/^Brief/));
+    fireEvent.change(screen.getByRole("textbox", { name: "Brief" }), { target: { value: "You watch closely." } });
+    expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.change(screen.getByRole("textbox", { name: "Brief" }), { target: { value: "You watch." } });
+    expect(document.querySelector("form")!.hasAttribute("data-changed")).toBe(false);
+  });
+
+  it("saves over what became of the rest meanwhile, and keeps whose it is", async () => {
+    const sent = vi.fn();
+    saved = (body) => (sent(body), new Response(JSON.stringify({ agent: { name: "price-watch" } })));
+    const { rerender } = render(sheet(blob()));
+    fireEvent.click(row(/^Brief/));
+    fireEvent.change(screen.getByRole("textbox", { name: "Brief" }), { target: { value: "Mine." } });
+    rerender(sheet(blob({ brief: "Theirs.", description: "Flags a drop" })));
+    expect((screen.getByRole("textbox", { name: "Brief" }) as HTMLTextAreaElement).value).toBe("Mine.");
+    row(/^What it is for Flags a drop$/);
+    expect(screen.getByRole("status").textContent).toBe("Changed elsewhere: Brief. Save keeps yours.");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(sent).toHaveBeenCalledWith(expect.objectContaining({ brief: "Mine.", description: "Flags a drop", project: "garden", tools: ["files", "memory"] })));
+  });
+
+  it("opens the row a refusal is about, with all that was typed", async () => {
+    saved = () => new Response(JSON.stringify({ error: "That isn't a schedule.", field: "schedule", problem: "invalid" }), { status: 400 });
+    render(sheet(blob({ schedule: "0 9 * * *", prompt: "Look." })));
+    fireEvent.click(row(/^Brief/));
+    fireEvent.change(screen.getByRole("textbox", { name: "Brief" }), { target: { value: "Mine." } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("That isn't a schedule.");
+    expect(row(/^When/).getAttribute("aria-expanded")).toBe("true");
+    row(/^Brief, changed Mine\.$/);
+  });
+
+  it("asks before a changed draft is lost, naming what changed", () => {
+    const onClose = vi.fn();
+    render(sheet(blob(), { onClose }));
+    fireEvent.click(row(/^Brief/));
+    fireEvent.change(screen.getByRole("textbox", { name: "Brief" }), { target: { value: "Mine." } });
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    const asks = screen.getByRole("dialog", { name: "Discard changes?" });
+    expect(asks.querySelector(".modal-body")!.textContent).toBe("Brief");
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Discard changes" }));
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it("will not save a blob with no tools, which its file would keep as every tool", async () => {
+    render(sheet(blob()));
+    fireEvent.click(row(/^Tools/));
+    fireEvent.click(await screen.findByRole("switch", { name: "Files and folders" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Memory" }));
+    expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
+    screen.getByText("Leave it one tool at least.");
   });
 });
 

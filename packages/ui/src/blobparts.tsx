@@ -11,6 +11,9 @@ import { lastRunWords } from "./schedulewords.js";
  * run fact, and Run now, with the one toast that says how the run went.
  */
 
+/** What a blob's Delete asks. */
+export const deleteAsks = (title: string): string => `Delete ${title}? Its thread stays as a chat.`;
+
 /** The Last run fact: when, and that it failed when it did. */
 export function lastRunFact(last: LastRun | null): ReactNode {
   if (!last || last.at === null) return last?.failed ? "Failed" : lastRunWords(null);
