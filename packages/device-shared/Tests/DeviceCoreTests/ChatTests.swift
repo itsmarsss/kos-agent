@@ -91,37 +91,37 @@ struct ChatTests {
   }
 
   @Test func writesADecisionRememberedOnlyWhenTheOwnerSaidSo() throws {
-    let once = try #require(object(ChatEvent.decide(approval: "7", approved: true, remember: false).frame())["data"] as? [String: Any])
+    let once = try #require(object(ChatEvent.decide(approval: "7", approved: true, remember: false, from: .card).frame())["data"] as? [String: Any])
     #expect(once["approval"] as? String == "7")
     #expect(once["approved"] as? Bool == true)
     #expect(once["remember"] == nil)
-    let always = try #require(object(ChatEvent.decide(approval: "7", approved: true, remember: true).frame())["data"] as? [String: Any])
+    let always = try #require(object(ChatEvent.decide(approval: "7", approved: true, remember: true, from: .card).frame())["data"] as? [String: Any])
     #expect(always["remember"] as? Bool == true)
     #expect(try object(ChatEvent.open.frame())["name"] as? String == "chat.open")
   }
 
   @Test func writesAOneTimeCodeOnlyWithAYes() throws {
-    let yes = try #require(object(ChatEvent.decide(approval: "9", approved: true, remember: false, code: "123456").frame())["data"] as? [String: Any])
+    let yes = try #require(object(ChatEvent.decide(approval: "9", approved: true, remember: false, code: "123456", from: .card).frame())["data"] as? [String: Any])
     #expect(yes["code"] as? String == "123456")
-    let no = try #require(object(ChatEvent.decide(approval: "9", approved: false, remember: false, code: "123456").frame())["data"] as? [String: Any])
+    let no = try #require(object(ChatEvent.decide(approval: "9", approved: false, remember: false, code: "123456", from: .card).frame())["data"] as? [String: Any])
     #expect(no["code"] == nil)
-    let plain = try #require(object(ChatEvent.decide(approval: "9", approved: true, remember: false).frame())["data"] as? [String: Any])
+    let plain = try #require(object(ChatEvent.decide(approval: "9", approved: true, remember: false, from: .card).frame())["data"] as? [String: Any])
     #expect(plain["code"] == nil && plain["keyed"] == nil)
   }
 
-  @Test func saysWhereADecisionOffTheCardWasGiven() throws {
-    for (from, word) in [(DecidedFrom.row, "row"), (.menu, "menu"), (.push, "push")] {
-      let said = try #require(object(ChatEvent.decide(approval: "9", approved: true, remember: false, from: from).frame())["data"] as? [String: Any])
-      #expect(said["from"] as? String == word)
+  @Test func aYesSaysWhereItWasGivenAndANoNever() throws {
+    for (from, word) in [(DecidedFrom.card, "card"), (.row, "row"), (.menu, "menu"), (.push, "push")] {
+      let yes = try #require(object(ChatEvent.decide(approval: "9", approved: true, remember: false, from: from).frame())["data"] as? [String: Any])
+      #expect(yes["from"] as? String == word)
+      let no = try #require(object(ChatEvent.decide(approval: "9", approved: false, remember: false, from: from).frame())["data"] as? [String: Any])
+      #expect(no as NSDictionary == ["approval": "9", "approved": false])
     }
-    let card = try #require(object(ChatEvent.decide(approval: "9", approved: true, remember: false).frame())["data"] as? [String: Any])
-    #expect(card["from"] == nil)
   }
 
   @Test func saysAYesWasAKeys() throws {
-    let yes = try #require(object(ChatEvent.decide(approval: "9", approved: true, remember: false, keyed: true).frame())["data"] as? [String: Any])
+    let yes = try #require(object(ChatEvent.decide(approval: "9", approved: true, remember: false, keyed: true, from: .card).frame())["data"] as? [String: Any])
     #expect(yes["keyed"] as? Bool == true)
-    let no = try #require(object(ChatEvent.decide(approval: "9", approved: false, remember: false, keyed: true).frame())["data"] as? [String: Any])
+    let no = try #require(object(ChatEvent.decide(approval: "9", approved: false, remember: false, keyed: true, from: .card).frame())["data"] as? [String: Any])
     #expect(no["keyed"] == nil)
   }
 

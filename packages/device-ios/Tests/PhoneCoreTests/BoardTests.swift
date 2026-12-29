@@ -137,9 +137,9 @@ struct InboxTests {
     let inbox = rig.phone.board.inbox
     let ask = Routes.Pending(id: 43, tool: "secrets.fill", requestedAt: 1_761_800_000_000, secret: .init(handle: "code", label: "One-time code", fields: [], code: true))
     // No code, no yes: nothing goes to KOS.
-    await inbox.decide(ask, approved: true)
+    await inbox.decide(ask, approved: true, from: .card)
     #expect(kos.request("/api/approve") == nil)
-    let decide = Task { await inbox.decide(ask, approved: true, code: "654 321") }
+    let decide = Task { await inbox.decide(ask, approved: true, code: "654 321", from: .card) }
     await kos.await(1)
     let sent = try #require(kos.request("/api/approve"))
     #expect((sent["body"] as? [String: Any])?["code"] as? String == "654321")
@@ -160,7 +160,7 @@ struct InboxTests {
     try await kos.answer("/api/inbox", #"{"approvals":[\#(pending)],"failures":[]}"#)
     await read.value
     let ask = try #require(inbox.waiting.value?.approvals.first)
-    let decide = Task { await inbox.decide(ask, approved: true, remember: true) }
+    let decide = Task { await inbox.decide(ask, approved: true, remember: true, from: .card) }
     await kos.await(2)
     let sent = try #require(kos.request("/api/approve"))
     #expect(sent["method"] as? String == "POST")
@@ -184,7 +184,7 @@ struct InboxTests {
     await kos.await(1)
     try await kos.answer("/api/inbox", #"{"approvals":[\#(pending)],"failures":[]}"#)
     await read.value
-    let decide = Task { await inbox.decide(inbox.waiting.value!.approvals[0], approved: false) }
+    let decide = Task { await inbox.decide(inbox.waiting.value!.approvals[0], approved: false, from: .card) }
     await kos.await(2)
     #expect((kos.request("/api/deny")?["body"] as? [String: Any])?.keys.sorted() == ["id"])
     try await kos.refuse("/api/deny", "That is not one a phone does.")

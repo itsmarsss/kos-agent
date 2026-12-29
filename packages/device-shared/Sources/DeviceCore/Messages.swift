@@ -253,8 +253,10 @@ public enum Outbound {
     let keyed = 1
     /// Its card draws an ask's blocks: KOS gives any other the old title, which holds more.
     let blocks = 1
+    /// Every yes says where it was given (`from`): KOS holds one that does not as a list's row's.
+    let places = 1
     enum CodingKeys: String, CodingKey {
-      case t, device, nonce, signature, app, build, here, consent, permissions, displays, index, grants, story, keyed, blocks
+      case t, device, nonce, signature, app, build, here, consent, permissions, displays, index, grants, story, keyed, blocks, places
       case protocolVersion = "protocol"
     }
   }

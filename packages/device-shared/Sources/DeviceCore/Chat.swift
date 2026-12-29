@@ -323,9 +323,10 @@ public struct ChatApproval: Decodable, Equatable, Sendable {
   }
 }
 
-/// Where an ask is decided other than on its card: KOS judges a yes from there again, and may send it to its card.
+/// Where an ask is decided, said with every yes: KOS judges one given off its card again, and may send it to its card.
+/// Never said with a no, which no KOS refuses.
 public enum DecidedFrom: String, Encodable, Sendable {
-  case row, menu, push
+  case card, row, menu, push
 }
 
 /// A secret's ask as every card shows it (AskSecret, docs/secrets.md): the secret by label and handle, its fields,
@@ -587,8 +588,8 @@ public enum ChatEvent: Sendable {
   /// What an @ may name, by the start of it.
   case mentions(String)
   /// `code` is the one-time code typed on the card of an ask for one; it goes only with a yes.
-  /// `from` is where it was given, when not on the card.
-  case decide(approval: String, approved: Bool, remember: Bool, code: String? = nil, keyed: Bool = false, from: DecidedFrom? = nil)
+  /// `keyed` (a key gave it) and `from` (where) go only with a yes too.
+  case decide(approval: String, approved: Bool, remember: Bool, code: String? = nil, keyed: Bool = false, from: DecidedFrom)
   case list
   case switchTo(conversation: String)
   case models
@@ -630,7 +631,7 @@ public enum ChatEvent: Sendable {
     case .stop(let chat): return try Outbound.chatEvent("chat.stop", data: Stop(chat: chat))
     case .mentions(let q): return try Outbound.chatEvent("chat.mentions", data: Mentions(q: q))
     case .decide(let approval, let approved, let remember, let code, let keyed, let from):
-      return try Outbound.chatEvent("chat.decide", data: Decide(approval: approval, approved: approved, remember: remember ? true : nil, code: approved ? code : nil, keyed: approved && keyed ? true : nil, from: from))
+      return try Outbound.chatEvent("chat.decide", data: Decide(approval: approval, approved: approved, remember: remember ? true : nil, code: approved ? code : nil, keyed: approved && keyed ? true : nil, from: approved ? from : nil))
     case .list: return try Outbound.chatEvent("chat.list", data: Empty())
     case .switchTo(let conversation): return try Outbound.chatEvent("chat.switch", data: Switch(conversation: conversation))
     case .models: return try Outbound.chatEvent("chat.models", data: Empty())

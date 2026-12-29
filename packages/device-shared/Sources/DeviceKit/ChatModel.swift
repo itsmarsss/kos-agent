@@ -658,8 +658,8 @@ public final class ChatModel: ObservableObject {
   /// What the owner copied, read once as they asked and sent as their message.
   public var sendClipboard: () -> Void = {}
   /// `code` is the one-time code typed on the card of an ask for one.
-  /// `keyed` for a yes a key gave, `from` where it was given when not on the card.
-  public var decide: (_ approval: String, _ approved: Bool, _ remember: Bool, _ code: String?, _ keyed: Bool, _ from: DecidedFrom?) -> Void = { _, _, _, _, _, _ in }
+  /// `keyed` for a yes a key gave, `from` where it was given.
+  public var decide: (_ approval: String, _ approved: Bool, _ remember: Bool, _ code: String?, _ keyed: Bool, _ from: DecidedFrom) -> Void = { _, _, _, _, _, _ in }
   public var list: () -> Void = {}
   public var switchTo: (String) -> Void = { _ in }
   public var chooseModel: (String) -> Void = { _ in }
@@ -834,7 +834,7 @@ public final class ChatModel: ObservableObject {
   /// An approval answered: its card goes at once, and a yes goes on working. A yes to an ask for a one-time code
   /// goes only with a code the card takes; without one it is no answer, and the card stays to type it in. Nor is a yes
   /// by a key (`keyed`) to an ask that is its button's.
-  public func answer(_ id: String, approved: Bool, remember: Bool = false, code: String? = nil, keyed: Bool = false, from: DecidedFrom? = nil) {
+  public func answer(_ id: String, approved: Bool, remember: Bool = false, code: String? = nil, keyed: Bool = false, from: DecidedFrom) {
     guard let ask = asks.first(where: { $0.id == id }) else { return }
     let typed = code.flatMap(OneTimeCode.typed)
     if approved && ask.secret?.asksCode == true && typed == nil { return }

@@ -432,15 +432,15 @@ public final class Phone: ObservableObject {
     chat.unqueue = { [weak self] chat, id in self?.tell(.unqueue(chat: chat, mid: id)) }
     chat.askStanding = { [weak self] ids in self?.ask(ids) }
     // Decided in the chat, the glance or the Inbox, by its id each way; the others drop it too.
-    chat.decide = { [weak self] id, approved, remember, code, _, _ in
+    chat.decide = { [weak self] id, approved, remember, code, keyed, from in
       self?.glance.settled(id)
       self?.board.inbox.settledElsewhere(id)
-      self?.decided(id, approved: approved, remember: remember, code: code)
+      self?.decided(.decide(approval: id, approved: approved, remember: remember, code: code, keyed: keyed, from: from), id)
     }
-    glance.decide = { [weak self] id, approved, remember, code in
+    glance.decide = { [weak self] id, approved, remember, code, from in
       self?.chat.settled(id)
       self?.board.inbox.settledElsewhere(id)
-      self?.decided(id, approved: approved, remember: remember, code: code)
+      self?.decided(.decide(approval: id, approved: approved, remember: remember, code: code, from: from), id)
     }
     board.inbox.settled = { [weak self] id in
       self?.chat.settled(id)
@@ -538,10 +538,10 @@ public final class Phone: ObservableObject {
     Task { await push.offer() }
   }
 
-  private func decided(_ id: String, approved: Bool, remember: Bool, code: String?) {
+  private func decided(_ decision: ChatEvent, _ id: String) {
     haptics.tap()
     push.withdraw(ask: id)
-    tell(.decide(approval: id, approved: approved, remember: remember, code: code))
+    tell(decision)
   }
 
   // MARK: Notifications

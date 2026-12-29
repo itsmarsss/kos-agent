@@ -172,7 +172,7 @@ struct PushTests {
     #expect(rig.notifier.withdrawn == ["kos.ask.41"])
     // Decided in the app: its notification goes too.
     _ = try await rig.line.call("chat.ask", #"{"chat":"phone:owner","approval":{"id":"42","tool":"files.write"}}"#)
-    rig.phone.chat.answer("42", approved: false)
+    rig.phone.chat.answer("42", approved: false, from: .card)
     #expect(rig.notifier.withdrawn.last == "kos.ask.42")
   }
 

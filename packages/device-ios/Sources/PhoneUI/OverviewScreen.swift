@@ -67,7 +67,7 @@ struct OverviewScreen: View {
     }
     .sheet(item: $deciding) { waiting in
       AskBody(ask: waiting.ask, more: 0, from: waiting.chat) { approved, remember, code in
-        glance.answer(waiting.id, approved: approved, remember: remember, code: code)
+        glance.answer(waiting.id, approved: approved, remember: remember, code: code, from: .card)
         deciding = nil
       }
       .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)

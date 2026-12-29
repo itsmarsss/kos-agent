@@ -108,6 +108,8 @@ struct MessagesTests {
     #expect(body["keyed"] as? Int == 1)
     // Both apps' cards draw an ask's blocks (AskSummary).
     #expect(body["blocks"] as? Int == 1)
+    // And every yes says where it was given.
+    #expect(body["places"] as? Int == 1)
     // A device that indexes no screen says nothing of it, and KOS asks it for pictures alone.
     #expect(body["index"] == nil)
     var indexing = state

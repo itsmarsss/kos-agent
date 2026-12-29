@@ -52,7 +52,7 @@ struct InboxScreen: View {
     .sheet(item: $open) { ask in
       AskBody(ask: ask.card(refused: inbox.refused[ask.id]), more: 0, from: ask.asker) { approved, remember, code in
         open = nil
-        Task { await inbox.decide(ask, approved: approved, remember: remember, code: code) }
+        Task { await inbox.decide(ask, approved: approved, remember: remember, code: code, from: .card) }
       }
       .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
       .background(Theme.panel)

@@ -124,9 +124,9 @@ public final class InboxModel: ObservableObject {
 
   /// The owner's decision on one waiting: felt, sent, and the row gone once KOS has it; said when it did not go.
   /// A yes to an ask for a one-time code goes only with a code the card takes, in the body and nowhere else.
-  /// `from` is where it was given, when not on the card; false for a yes from there that did not go, to open the card with why.
+  /// A yes says where it was given; a no never does, and any KOS takes it. False for a yes off the card that did not go, to open the card with why.
   @discardableResult
-  public func decide(_ ask: Routes.Pending, approved: Bool, remember: Bool = false, code: String? = nil, from: DecidedFrom? = nil) async -> Bool {
+  public func decide(_ ask: Routes.Pending, approved: Bool, remember: Bool = false, code: String? = nil, from: DecidedFrom) async -> Bool {
     let typed = code.flatMap(OneTimeCode.typed)
     guard !deciding.contains(ask.id), !(approved && ask.asksCode && typed == nil) else { return true }
     deciding.insert(ask.id)
@@ -136,7 +136,7 @@ public final class InboxModel: ObservableObject {
       var body: [String: JSONValue] = ["id": .number(Double(ask.id))]
       if approved && remember { body["remember"] = .bool(true) }
       if approved, let typed { body["code"] = .string(typed) }
-      if let from { body["from"] = .string(from.rawValue) }
+      if approved { body["from"] = .string(from.rawValue) }
       try await dashboard.post(approved ? "/api/approve" : "/api/deny", body: .object(body))
       waiting.edit { $0 = $0.without(ask.id) }
       refused[ask.id] = nil
@@ -144,7 +144,7 @@ public final class InboxModel: ObservableObject {
       await readDecided(after: nil)
     } catch {
       haptics.attention()
-      if approved, from != nil, let why = (error as? Dashboard.Refusal)?.message {
+      if approved, from != .card, let why = (error as? Dashboard.Refusal)?.message {
         refused[ask.id] = why
         return false
       }

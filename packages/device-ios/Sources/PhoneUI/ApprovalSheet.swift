@@ -14,7 +14,7 @@ struct ApprovalSheet: View {
     Group {
       if let ask = chat.asks.first {
         AskBody(ask: ask, more: chat.asks.count - 1) { approved, remember, code in
-          chat.answer(ask.id, approved: approved, remember: remember, code: code)
+          chat.answer(ask.id, approved: approved, remember: remember, code: code, from: .card)
           if chat.asks.isEmpty { close() }
         }
         .id(ask.id)
