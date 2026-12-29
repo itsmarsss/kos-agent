@@ -52,6 +52,7 @@ describe("what a chat has used", () => {
   let root: string;
   let kernel: InstanceType<typeof Kernel>;
   let told: ChatTokens[];
+  let router: { providers: Map<string, object>; wait: () => Promise<void> };
   /** What the API engine's model answers, in order; a cheap call answers with no use. */
   let answers: ((req: GenerateRequest) => Promise<ModelResponse> | ModelResponse)[];
 
@@ -61,7 +62,8 @@ describe("what a chat has used", () => {
     answers = [];
     const generate = async (req: GenerateRequest): Promise<ModelResponse> =>
       req.turn === undefined ? { content: [{ type: "text", text: '{"facts":[]}' }], stopReason: "end_turn", usage: { inputTokens: 0, outputTokens: 0 }, model: MODEL } : answers.shift()!(req);
-    const { providers } = kernel.inference as unknown as { providers: Map<string, object> };
+    router = (kernel as unknown as { inference: typeof router }).inference;
+    const { providers } = router;
     for (const name of [...providers.keys()]) providers.set(name, { keyName: "NONE", optionalKey: true, generate });
     kernel.registry.register({ name: "test.look", description: "look", inputSchema: { type: "object" } }, (() => "seen") as never, { floor: "safe" } as never);
     told = [];
@@ -177,7 +179,7 @@ describe("what a chat has used", () => {
     });
 
     it("counts an answer asked for again once, and a failed turn's messages", async () => {
-      (kernel.inference as unknown as { wait: () => Promise<void> }).wait = async () => undefined;
+      router.wait = async () => undefined;
       answers = [() => Promise.reject(new Error("529 overloaded")), answer(1000, 0, 50, true), () => Promise.reject(new Error("no"))];
       await say().catch(() => undefined);
       expect(written().turn!.use).toEqual({ input: 1000, cached: 0, output: 50, agents: 0 });
