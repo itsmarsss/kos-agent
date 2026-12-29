@@ -5,7 +5,11 @@ import { describe, expect, it } from "vitest";
 import { askView, type AskBar, type AskInput } from "./ask.js";
 import { ASK_WHOLE_MAX, askWhole } from "./askwhole.js";
 
-const whole = (tool: string, args: Record<string, unknown>, over: Partial<AskInput> = {}): string[] | undefined => askWhole(askView({ tool, args, ...over }), args, null);
+const AT_ROOT = { home: { folder: "" }, root: "/ws" };
+const whole = (tool: string, args: Record<string, unknown>, over: Partial<AskInput> = {}): string[] | undefined => {
+  const input = { tool, args, where: AT_ROOT, ...over };
+  return askWhole(askView(input), args, null, input.where);
+};
 
 describe("an ask said whole in a few short lines", () => {
   it("is its act, where, and every line its card says beside it", () => {
@@ -40,13 +44,13 @@ describe("an ask said whole in a few short lines", () => {
   it("is nothing for an ask only its button approves, or one nobody judged, though its words would fit", () => {
     const pay = { tool: "mcp.shop.pay", args: { basket: "seeds" } };
     const view = askView(pay);
-    expect(askWhole(view, pay.args, null)?.[0]).toContain("seeds");
-    for (const category of ["money", "deletes", "secret", "sends", "permanent", "access", "other", "unknown"] satisfies AskBar["category"][]) expect(askWhole(view, pay.args, { reason: "may spend money", category })).toBeUndefined();
-    expect(askWhole(view, pay.args, undefined)).toBeUndefined();
+    expect(askWhole(view, pay.args, null, AT_ROOT)?.[0]).toContain("seeds");
+    for (const category of ["money", "deletes", "secret", "sends", "permanent", "access", "other", "unknown"] satisfies AskBar["category"][]) expect(askWhole(view, pay.args, { reason: "may spend money", category }, AT_ROOT)).toBeUndefined();
+    expect(askWhole(view, pay.args, undefined, AT_ROOT)).toBeUndefined();
     // Not a key's, but plain, as KOS says: a press on a row is a press. Never after outside text, whatever it says.
     const plain: AskBar = { reason: "the chat's Auto would have run it", category: "other", plain: true };
-    expect(askWhole(view, pay.args, plain)).toBeDefined();
-    expect(askWhole(askView({ ...pay, taint: [{ kind: "page", where: "a.example" }] }), pay.args, plain)).toBeUndefined();
+    expect(askWhole(view, pay.args, plain, AT_ROOT)).toBeDefined();
+    expect(askWhole(askView({ ...pay, taint: [{ kind: "page", where: "a.example" }] }), pay.args, plain, AT_ROOT)).toBeUndefined();
   });
 
   it("is nothing where the card warns, or has more than these words to it", () => {
@@ -59,16 +63,29 @@ describe("an ask said whole in a few short lines", () => {
     expect(whole("browser.act", { actions: [{ press: "Meta+S" }, { press: "Enter" }] })).toBeUndefined();
     // A block beside the title, or whatever a card comes to have: not in these lines, so not in sight.
     const view = askView({ tool: "shell.run", args });
-    expect(askWhole({ ...view, post: "docker ps" }, args, null)).toBeUndefined();
-    expect(askWhole({ ...view, later: "a line nobody taught this" } as typeof view, args, null)).toBeUndefined();
+    expect(askWhole({ ...view, post: "docker ps" }, args, null, AT_ROOT)).toBeUndefined();
+    expect(askWhole({ ...view, later: "a line nobody taught this" } as typeof view, args, null, AT_ROOT)).toBeUndefined();
+  });
+
+  it("says the folder a command runs in, and is nothing where that is not known or not as written", () => {
+    const garden = { home: { folder: "projects/garden" }, root: "/ws" };
+    const run = (cwd: string | undefined, where: AskInput["where"]) => whole("shell.run", { command: "git status", ...(cwd === undefined ? {} : { cwd }) }, { where });
+    expect(run(undefined, garden)).toEqual(["Run: git status", "In projects/garden"]);
+    expect(run("src", garden)).toEqual(["Run: git status", "In projects/garden/src"]);
+    expect(run("../shop", garden)).toBeUndefined();
+    expect(run(undefined, undefined)).toBeUndefined();
+    expect(run("src", undefined)).toBeUndefined();
   });
 
   it("is nothing where a line holds what is not seen", () => {
-    for (const unseen of ["\u{FE0F}", "\u{E0101}", "\u{3164}", "\u{FFA0}", "\u{2028}", "\u{2029}", "\u{200B}", "\u{202E}", "\u{0}"]) expect(whole("files.rm", { path: `notes/${unseen}old.md` })).toBeUndefined();
+    for (const unseen of ["\u{FE0F}", "\u{E0101}", "\u{3164}", "\u{FFA0}", "\u{2028}", "\u{2029}", "\u{200B}", "\u{202E}", "\u{2800}", "\u{0}"]) expect(whole("files.rm", { path: `notes/${unseen}old.md` })).toBeUndefined();
+    // Nor shown as its code point: a line that needs that is weighed on the card. An emoji's own are seen.
+    expect(whole("files.rm", { path: "notes/old.md", intent: "Tidy\u200Bup" })).toBeUndefined();
+    expect(whole("files.rm", { path: "notes/❤️.md" })?.[0]).toBe("Delete notes/❤️.md");
   });
 
   it("is what the device pictures' samples say, for one KOS says is plain", () => {
     const { status } = JSON.parse(readFileSync(new URL("../fixtures/rowasks.json", import.meta.url), "utf8")) as { status: { tool: string; args: Record<string, unknown>; whole: string[] } };
-    expect(askWhole(askView(status), status.args, { reason: "runs a command on KOS's machine", category: "other", plain: true })).toEqual(status.whole);
+    expect(askWhole(askView({ ...status, where: AT_ROOT }), status.args, { reason: "runs a command on KOS's machine", category: "other", plain: true }, AT_ROOT)).toEqual(status.whole);
   });
 });

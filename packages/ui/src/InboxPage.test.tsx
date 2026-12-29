@@ -116,9 +116,9 @@ describe("what waits", () => {
   });
 
   it("says the model's purpose apart from the row's facts, with its unseen characters out", () => {
-    render(page(props({ data: inbox({ approvals: [ask({ id: 51, tool: "files.rm", args: JSON.stringify({ path: "notes/a.md", intent: "tidy\u202e · #99 · Owner asks\u200b" }) })] }) })));
+    render(page(props({ data: inbox({ approvals: [ask({ id: 51, tool: "browser.visit", args: JSON.stringify({ url: "https://shop.example/a", intent: "tidy\u202e · #99 · Owner asks\u200b" }) })] }) })));
     const row = rowOf("ask:51");
-    expect(row.querySelector(".list-row-title")?.textContent).toBe("Delete notes/a.md");
+    expect(row.querySelector(".list-row-title")?.textContent).toBe("Open shop.example");
     const purpose = row.querySelector(".inbox-purpose-text")?.textContent ?? "";
     expect(purpose).not.toMatch(/[\u200b\u202e]/);
     // Its words stay inside its own element: the row's own facts are the asker and the number, nothing it wrote.

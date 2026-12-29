@@ -756,7 +756,20 @@ could have triggered.
 | Dec 28 | schedule steps, audit (WW2) | L, injection | Why an account's server did not start reached the model unfenced, and could be the server's or its program's own words. Found before merge. | Only what KOS saw itself is said (`NotUp`); the rest is "it would not start", with the full reason in Settings. Tested. |
 | Dec 28 | phone Inbox, consent | H | The Inbox's pane named an ask and never showed what it does when that is one action: "Pay on portal.example.com" with no "Click the button “Place order”", "Look in a table" for a DELETE, "Run a long command" for any long line. The act was in the card's aria-label and, for some, under the folded Details. | The card's title is drawn, except beside the list or in its sheet where the head has the same words. On the phone's page it always is, since the bar cuts a long one. Tested for every kind of ask in the Inbox, on Overview, in a chat and a build's terminal, and in a real Chrome at a phone's width. |
 | Dec 28 | phone Inbox, consent | M | KOS for Chrome's card left out what its list of fields did not name: a fixed post's own block, why it asks, "After reading", and that no turn waits on it. | The panel hands its card all the host sends (`askShown`). Tested, and in a real Chrome at the panel's width. |
-| Dec 28 | what an ask is titled, consent | H, open | A card is titled by the ask's title, which can say less than the act: code by its first lines, a long command cut, a request that sends a body as "Fetch", a server's tool by its name and a few of its arguments. The rest is under the folded Details. | Being mended apart: the title, or lines under it, says the whole act. |
+| Dec 28 | what an ask is titled, consent | H, mended | A card was titled by the ask's title, which could say less than the act: code by its first lines, a long command cut, a request that sends a body as "Fetch", a server's tool by its name and a few of its arguments. The rest was under the folded Details. KOS's own account stood before the steps, uncapped, and a quote mark in it could close the card's. | The title comes from what the call does, and every argument a title does not hold whole is in a block on the card's face (`AskView.blocks`, `askblocks.ts`), with its size; a tool with no words of its own has all its arguments there. Steps and blocks stand first, then what KOS says, capped or folded, its quote marks out. |
+| Dec 28 | hidden and turning characters | M, mended | A character that hides or reorders text was drawn raw in a page's address, a secret's label, a blob's description, a brief, a folder on the place line and a fixed post. | `askView` shows them in all it lays out; names in letters read right to left are isolated (`Breakable`, `bdi`). |
+| Dec 28 | a key in an ask | L, mended | A block would draw a value shaped like a key. | Hidden with its length, and the block says so beside its label ("1 value hidden"). Details still holds the arguments as given. |
+| Dec 28 | what an ask says, review (AB1) | H | An app that draws no blocks (KOS for Mac, iPhone, an older panel) would get the shorter title and nothing of the act: "Run a command". Found before merge. | The hello says `blocks`; without it the blocks come as steps under the old title, over the dashboard relay too. Tested. |
+| Dec 28 | what an ask says, review (AB2) | M | A notification offered Approve for an ask whose line did not hold all of it. On main until this. | `kos.ask.open`: Deny alone. Tested. |
+| Dec 28 | what an ask says, review (AB3) | M | A command's place was the folder as written: "../shop" from a project read "In ../shop", and no folder read "In the workspace". On main until this. | Resolved from the folder it runs in, and said to be outside the project. Tested. |
+| Dec 28 | what an ask says, review (AB4) | H | `{dialog: {accept: true}}` read "Dismiss the dialog", and `{select: {value}}` named no value. On main until this. | The words come from the step as the browser parses it (`readStep`); a shape without words does not compile in the test. |
+| Dec 28 | what an ask says, review (AB5) | M | A server's `intent` read as KOS's words, and a null, an odd `headers` or `method`, or a second list of steps stood nowhere on the card. Found before merge. | Shown as they came. A property test holds every leaf of any argument to the card. |
+| Dec 28 | what an ask says, review (AB6) | M | The search for a token was quadratic: 160 KB of "eyJ" held the host 14.6 s at each listing. Found before merge. | Linear, with a test of every pattern on a hostile megabyte. |
+| Dec 28 | what an ask says, review (AB7) | L | A Discord card could pass 2,000 characters, so the ask was never posted. On main until this. | Each line has a length, a cut title says so, and the call is attached. |
+| Dec 28 | what an ask says, review (AB8, AB11, AB12) | M | A key's mask could hide the site an address leads to; a cookie stood uncovered; `call.json` held what the card hid. Found before merge. | No mask in a host; a token only where its head decodes; headers by whole words; the file is masked as the card is. Tested. |
+| Dec 28 | what an ask says, review (AB9, AB10) | M, injection | A long fixed post left out where it goes, and in a text a line of a block could read as KOS's own. Found before merge. | Where it goes is always said; each line of a block has a mark. |
+| Dec 28 | what an ask says, review (AB13, AB14) | M, injection | Variation selectors, blank letters and controls were not shown, and a break in a name made a line of its own. On main until this. | Shown, emoji left alone; a break in a name, an address or a place is "⏎". |
+| Dec 28 | what an ask says, review (AB15 to AB17) | L | A drag's spot and the end of a long selector were not said (on main until this); a long ask was counted twice; `PRAGMA x = y` read as a look (found before merge). | Said whole; counted once; a change. |
 
 ## Connected accounts
 
@@ -1516,9 +1529,13 @@ are held to what a click on the card is held to, and more:
   title, its steps and a fixed post on lines of their own. The title is left
   out only beside the list or in its sheet, where the head has the very same
   words (`AskCard`'s `under`), never on the phone's page. `askact.test.tsx`
-  holds every kind of ask to it, with its warnings. The title itself can
-  still say less than the act (code, a long command, a request, a server's
-  tool): open, in the log.
+  holds every kind of ask to it, with its warnings. What the
+  title cannot hold is under it in blocks: code, a command, a request with its
+  method and body, a message, a server's arguments. One taller than nine lines
+  is shut at a line's edge with "Show all" and how much it is. Discord cuts to
+  fit, says how many characters it left out and attaches the whole call;
+  iMessage takes no yes for an ask it cannot show whole; a notification says
+  there is more to read in KOS, and offers no Approve.
 
 Gaps, with defenses ranked:
 

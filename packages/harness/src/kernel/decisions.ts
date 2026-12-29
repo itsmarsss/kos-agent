@@ -398,7 +398,7 @@ export class Decisions {
     const lapsed = d.approvals.lapse(action.id, off ? "off" : "changed");
     if (lapsed) d.onLapsed?.(lapsed, awaited);
     const why = off ? "is off in its server's settings" : "changed on its server since it asked";
-    return { ok: false, lapsed: true, message: `#${action.id} lapsed: ${toolWords(action.tool)} ${why}, so nothing was done.${off ? "" : " Ask KOS again if it is still wanted."}` };
+    return { ok: false, lapsed: true, message: `#${action.id} lapsed: ${toolWords(action.tool, action.args)} ${why}, so nothing was done.${off ? "" : " Ask KOS again if it is still wanted."}` };
   }
 
   private stillWaiting(ids: number[]): string {
@@ -476,7 +476,7 @@ export class Decisions {
     // A turn suspended on this decision does the rest itself.
     if (awaited) {
       keepRule();
-      return done({ ok: true, message: `Approved @approval:${id}. ${toolWords(action.tool)}: running now.` });
+      return done({ ok: true, message: `Approved @approval:${id}. ${toolWords(action.tool, action.args)}: running now.` });
     }
 
     const by = decidedBy ?? d.ownerId;

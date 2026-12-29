@@ -130,7 +130,10 @@ export function askPush(req: ApprovalRequest, scrub: (text: string) => string): 
   const whole = Array.isArray(card.whole) ? card.whole.join("\n") : undefined;
   // Scrubbed of anything, it is not what a yes would run.
   const told = whole !== undefined && whole.length <= BODY_MAX && scrub(whole) === whole ? whole : undefined;
-  const body = told ?? (warning ? `${clip(scrub(line), BODY_MAX - warning.length - 1)}\n${warning}` : clip(scrub(line), BODY_MAX));
+  // What its line leaves out is said.
+  const more = card.blocks !== undefined || card.steps !== undefined || line.replace(/\s+/g, " ").trim().length > BODY_MAX;
+  const under = [...(more ? ["There is more to read in KOS."] : []), ...(warning ? [warning] : [])].join("\n");
+  const body = told ?? (under ? `${clip(scrub(line), BODY_MAX - under.length - 1)}\n${under}` : clip(scrub(line), BODY_MAX));
   return {
     headers: { "apns-push-type": "alert", "apns-priority": "10", "apns-collapse-id": collapseId(req.id), "apns-expiration": String(expires) },
     payload: {

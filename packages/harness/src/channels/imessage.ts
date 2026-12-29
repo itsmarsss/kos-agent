@@ -188,16 +188,20 @@ export function approvalLines(req: ApprovalRequest): string[] {
       return { args };
     }
   })() : args;
+  // Each block whole, under its name: a text too long for it takes no yes (textAsk).
+  // A mark stands before each of its lines, so none reads as a line of KOS's.
+  const blocks = view?.blocks?.map((b) => `${b.label}${b.hidden ? ` (${b.hidden})` : ""}:\n${b.text.split("\n").map((l) => `| ${l}`).join("\n")}`);
   const body = view?.steps
     ? view.steps.map((line, n) => `${n + 1}. ${stepText(line)}`)
-    : Object.entries(fields).map(([k, v]) => `${k}: ${whole(v)}`);
+    : blocks ?? Object.entries(fields).map(([k, v]) => `${k}: ${whole(v)}`);
   // An ask is approved from its words: none of them a link Messages would fetch, whatever the chat read.
   const lines = [
     ...(req.asker ? [`${who} needs your OK.`] : []),
-    ...(req.why?.trim() ? [`${who}: ${req.why.trim()}`] : []),
     req.text,
-    ...(view ? [view.title, ...(view.said ? [`KOS says: "${view.said}"`] : []), ...(view.place ? [view.place] : []), ...((req.heldByTaint || req.tool === BROWSE_GRANT_TOOL) && view.notice ? [view.notice] : []), ...(view.after ? [view.after] : []), ...(view.detached ? [view.detached] : [])] : []),
+    ...(view ? [view.title, ...(view.place ? [view.place] : []), ...((req.heldByTaint || req.tool === BROWSE_GRANT_TOOL) && view.notice ? [view.notice] : []), ...(view.after ? [view.after] : []), ...(view.detached ? [view.detached] : [])] : []),
     ...body,
+    ...(view?.said ? [`KOS says: "${view.said}"`] : []),
+    ...(req.why?.trim() ? [`${who} said before asking: ${req.why.trim()}`] : []),
     ...(req.reason ? [req.reason] : []),
   ];
   return lines.map(withoutLinks);

@@ -1,13 +1,14 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import { createPublicKey, generateKeyPairSync, randomBytes, sign, verify, type KeyObject } from "node:crypto";
 import { existsSync, mkdtempSync } from "node:fs";
 import { createServer, type Server } from "node:http";
-import { createServer as createNetServer, type AddressInfo } from "node:net";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { echoPatterns } from "@kos/browser";
 import { removeTree, stopChromeGroup } from "@kos/browser/testing";
+import { devtoolsOf, startChrome } from "@kos/shared/testing";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { WebSocketServer, type WebSocket } from "ws";
 
@@ -101,14 +102,6 @@ const SW = "self.addEventListener('install', () => self.skipWaiting()); self.add
 
 function rawKey(raw: Buffer): KeyObject {
   return createPublicKey({ key: Buffer.concat([Buffer.from("302a300506032b6570032100", "hex"), raw]), format: "der", type: "spki" });
-}
-
-async function freePort(): Promise<number> {
-  const probe = createNetServer();
-  await new Promise<void>((r) => probe.listen(0, "127.0.0.1", r));
-  const port = (probe.address() as AddressInfo).port;
-  await new Promise<void>((r) => probe.close(() => r()));
-  return port;
 }
 
 class Devtools {
@@ -294,18 +287,8 @@ describe.skipIf(!CHROME || !BUILT)("a saved secret filled into the owner's Chrom
     });
 
     profile = mkdtempSync(join(tmpdir(), "kos-secretfill-"));
-    const port = await freePort();
-    chrome = spawn(CHROME!, ["--headless=new", `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, "--enable-unsafe-extension-debugging", "--no-first-run", "--use-mock-keychain", "about:blank"], {
-      stdio: "ignore",
-      detached: true,
-      env: { ...process.env, HOME: "/tmp" },
-    });
-    let version: { webSocketDebuggerUrl: string } | undefined;
-    for (let i = 0; i < 300 && !version; i++) {
-      version = await fetch(`http://127.0.0.1:${port}/json/version`).then((r) => r.json() as Promise<{ webSocketDebuggerUrl: string }>).catch(() => undefined);
-      if (!version) await new Promise((r) => setTimeout(r, 100));
-    }
-    devtools = await Devtools.open(version!.webSocketDebuggerUrl);
+    chrome = startChrome(CHROME!, profile, ["--enable-unsafe-extension-debugging"], { ...process.env, HOME: "/tmp" });
+    devtools = await Devtools.open(await devtoolsOf(chrome, profile));
     const { id } = (await devtools.send("Extensions.loadUnpacked", { path: DIST })) as { id: string };
     await devtools.send("Target.createTarget", { url: `chrome-extension://${id}/popup.html` });
     popup = await devtools.attach((u) => u.endsWith("/popup.html"));

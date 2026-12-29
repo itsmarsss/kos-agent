@@ -141,6 +141,8 @@ export interface ApiRequest {
   headers?: Record<string, string | string[] | undefined>;
   /** The address of the socket the request came on: the client's, or a proxy's in front of KOS. */
   peer?: string;
+  /** Asked for a device that draws no ask's blocks: each ask in the answer has them as steps. */
+  plainAsks?: boolean;
 }
 
 export interface ApiResponse {
@@ -463,7 +465,7 @@ function landingOf(kernel: Kernel, a: PendingAction, input: Record<string, unkno
   return { inHome, exists };
 }
 
-function pendingView(kernel: Kernel, a: PendingAction): PendingCard {
+function pendingView(kernel: Kernel, a: PendingAction, plain = false): PendingCard {
   const names = (kind: string, id: string): string | undefined => kernel.labelFor(kind, id);
   const where = kernel.actionHome(a.conversationId);
   const mechanics = stepMechanics(a.tool, a.args, HOST_KEYS);
@@ -473,8 +475,8 @@ function pendingView(kernel: Kernel, a: PendingAction): PendingCard {
   const detached = detachedAs(a, kernel.registry.detached(a.tool));
   const barred = barredFor(kernel, a);
   const againAt = a.againOf !== null ? kernel.approvals.firstAskedAt(a.id) : undefined;
-  const view = askView({ ...(againAt !== undefined ? { againAt, timeZone: kernel.profile.timezone } : {}), tool: a.tool, args: a.args, reason: a.reason, rule: a.rule, ...(a.yours ? { yours: true } : {}), asksAlways, ...(a.beyondAuto ? { beyondAuto: true } : {}), ...(a.fullAccess ? { fullAccess: true } : {}), ...(detached ? { detached } : {}), taint: a.taint, heldByTaint: a.heldByTaint, targets: a.targets, secret, names, where, platform: HOST_KEYS });
-  const whole = askWhole(view, parsedArgs(a.args), barred);
+  const view = askView({ ...(againAt !== undefined ? { againAt, timeZone: kernel.profile.timezone } : {}), tool: a.tool, args: a.args, reason: a.reason, rule: a.rule, ...(a.yours ? { yours: true } : {}), asksAlways, ...(a.beyondAuto ? { beyondAuto: true } : {}), ...(a.fullAccess ? { fullAccess: true } : {}), ...(detached ? { detached } : {}), taint: a.taint, heldByTaint: a.heldByTaint, targets: a.targets, secret, names, where, ...(plain ? { plain } : {}), platform: HOST_KEYS });
+  const whole = askWhole(view, parsedArgs(a.args), barred, where);
   return {
     ...action,
     // It places a secret: asked about every time, never remembered.
@@ -1374,7 +1376,7 @@ export async function handleApiRequest(
   if (method === "GET" && oneApproval) {
     const a = kernel.approvals.get(Number(oneApproval[1]));
     if (!a) return { status: 404, body: { error: "no such approval" } };
-    return ok(a.status === "pending" ? pendingView(kernel, a) : decidedView(kernel, a));
+    return ok(a.status === "pending" ? pendingView(kernel, a, req.plainAsks) : decidedView(kernel, a));
   }
 
   if (method === "POST" && path === "/api/approvals/again") {
@@ -1383,12 +1385,12 @@ export async function handleApiRequest(
     if (!Number.isInteger(id)) return { status: 400, body: { error: "id required" } };
     const asked = kernel.askAgain(id);
     if (!asked) return { status: 404, body: { error: "That ask is gone; nothing to ask again." } };
-    return "refused" in asked ? { status: 409, body: { error: asked.refused } } : ok(pendingView(kernel, asked.action));
+    return "refused" in asked ? { status: 409, body: { error: asked.refused } } : ok(pendingView(kernel, asked.action, req.plainAsks));
   }
 
   if (method === "GET" && path === "/api/approvals") {
     // With the ids named, so the inbox says #leetcode where the arguments say an id.
-    return ok(kernel.approvals.pending().map((a) => pendingView(kernel, a)));
+    return ok(kernel.approvals.pending().map((a) => pendingView(kernel, a, req.plainAsks)));
   }
 
   // What the browser showed after a step, for the thread's tool card.
@@ -2969,7 +2971,7 @@ export async function handleApiRequest(
       approvals: kernel.approvals
         .pending()
         .filter((a) => build.waitingOn.includes(a.id))
-        .map((a) => pendingView(kernel, a)),
+        .map((a) => pendingView(kernel, a, req.plainAsks)),
     });
   }
 
@@ -3076,7 +3078,7 @@ export async function handleApiRequest(
    */
   if (method === "GET" && path === "/api/inbox") {
     return ok({
-      approvals: kernel.approvals.pending().map((a) => pendingView(kernel, a)),
+      approvals: kernel.approvals.pending().map((a) => pendingView(kernel, a, req.plainAsks)),
       // With what each claim says: a key alone is not something to decide on.
       decisions: kernel.review.pending().map((i) => describeReview(kernel.facts, kernel.profile.ownerId, i)),
       failures: withFixes(kernel, kernel.health.report().failing),
@@ -3112,7 +3114,7 @@ export async function handleApiRequest(
       // Everything the panels draw from, in one round trip: home is the first
       // thing loaded and eight separate requests to render it is eight chances
       // to see it assemble itself.
-      approvals: kernel.approvals.pending().map((a) => pendingView(kernel, a)),
+      approvals: kernel.approvals.pending().map((a) => pendingView(kernel, a, req.plainAsks)),
       agents: kernel.builds.list().slice(0, 8),
       // The blobs as the Blobs page lists them, so a glance here
       // says what each is up to without opening that page.

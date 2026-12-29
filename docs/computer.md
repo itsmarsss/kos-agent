@@ -697,7 +697,8 @@ one push to each phone with a token, over HTTP/2 to `api.push.apple.com` or
 (`whole`, below), and the category is then `kos.ask.whole`, with Approve and
 Deny. Else it is the card's own line (`askView`'s title), scrubbed of every
 secret value and cut to 180 characters, and the category is `kos.ask.open`,
-with Deny alone: a tap opens the ask.
+with Deny alone: a tap opens the ask. Where that ask has steps or blocks, or
+its line was cut, the body ends by saying there is more to read in KOS.
 Headers: `apns-push-type: alert`, `apns-priority: 10`, `apns-collapse-id:
 kos.ask.<id>` (the notification's id on the phone), `apns-expiration` the
 ask's lapse in seconds. `kos.ask`, which an older KOS sends with a line it may
@@ -1060,8 +1061,9 @@ takes (1): `keep` and `more` of `chat.status`
 ([browser-extension.md](browser-extension.md)). A device that sends none is
 told the whole story each time.
 
-`blocks` (1) says the device's card draws an ask's `blocks`. One that does not
-say it is sent the act in the title and steps as before.
+`blocks` is the version of an ask's `blocks` the device draws (1). A device
+that sends none gets them as lines of the ask's `steps`, in `chat.ask`, a
+glance and what it reads of the dashboard, and the ask's title says all it can.
 
 `keyed` (1) says a yes the device's key gave goes as `"keyed": true` on
 `chat.decide`, and only where the ask's `barred` is null

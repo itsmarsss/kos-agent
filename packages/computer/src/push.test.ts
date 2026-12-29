@@ -60,6 +60,7 @@ const ask = (over: Partial<ApprovalRequest> = {}): ApprovalRequest => ({
   args: { path: "notes/list.md", content: "the list" },
   expiresAt: 1_761_800_000_500,
   asker: { name: "Garden", conversationId: "c_2" },
+  where: { home: { folder: "" }, root: "/ws" },
   ...over,
 });
 
@@ -113,6 +114,11 @@ describe("an ask's notification", () => {
     const aps = (r: ApprovalRequest, scrub = (t: string) => t) => askPush(r, scrub).payload.aps as { alert: { body: string }; category: string };
     const run = ask({ tool: "shell.run", args: { command: "git push origin main", cwd: "projects/kos" }, reason: "runs a command that may write", barred: null });
     expect(aps(run)).toMatchObject({ alert: { body: "Run: git push origin main\nIn projects/kos\nRuns a command that may write." }, category: ASK_WHOLE_CATEGORY });
+    // Where it runs is the asking chat's own folder, and with that not known nothing says so.
+    const garden = { home: { folder: "projects/garden" }, root: "/ws" };
+    const status = { ...run, args: { command: "git status" }, reason: undefined };
+    expect(aps({ ...status, where: garden })).toMatchObject({ alert: { body: "Run: git status\nIn projects/garden" }, category: ASK_WHOLE_CATEGORY });
+    expect(aps({ ...status, where: undefined }).category).toBe(ASK_OPEN_CATEGORY);
     // Cut, or scrubbed of anything, they are not.
     expect(aps(ask({ tool: "shell.run", args: { command: `echo ${"x".repeat(400)}` }, barred: null })).category).toBe(ASK_OPEN_CATEGORY);
     // Its button's, or judged by nobody, it is opened, however short.
@@ -138,7 +144,7 @@ describe("an ask's notification", () => {
   it("offers Deny alone for an ask as good as full access, and leads with where it runs", () => {
     const aps = askPush(ask({ tool: "shell.run", args: { command: "x".repeat(400), writes: "workspace", sockets: "outside" }, reason: `a command that may write, can reach Docker, ${FULL_ACCESS} to this Mac`, fullAccess: true }), (t) => t).payload.aps as { alert: { body: string }; category: string };
     expect(aps.category).toBe(ASK_OPEN_CATEGORY);
-    expect(aps.alert.body).toMatch(/^Run outside the sandbox: x/);
+    expect(aps.alert.body).toMatch(/^Run a command outside the sandbox/);
   });
 
   it("offers Deny alone for an ask that runs detached, its warning under the line", () => {
@@ -154,8 +160,11 @@ describe("an ask's notification", () => {
 
   it("says nothing of running detached for an ask a turn waits on, and for a secret's, which never does", () => {
     const aps = (r: ApprovalRequest) => askPush(r, (t) => t).payload.aps as { alert: { body: string }; category: string };
+    // One with more to read than its line is opened before a yes.
     const held = aps(ask());
-    expect(held.alert.body).not.toContain("\n");
+    expect(held.category).toBe(ASK_OPEN_CATEGORY);
+    // The file's content is not in it, and it says so.
+    expect(held.alert.body).toMatch(/list\.md\nThere is more to read in KOS\.$/);
     const secret = aps(ask({ tool: "secrets.fill", args: { secret: "visa", fields: [] }, asksAlways: true }));
     expect(secret.category).toBe(ASK_OPEN_CATEGORY);
     expect(secret.alert.body).not.toMatch(/approving runs it now/);

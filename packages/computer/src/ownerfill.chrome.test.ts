@@ -1,13 +1,14 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdtempSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { createServer as createNetServer, type AddressInfo } from "node:net";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { removeTree, stopChromeGroup } from "@kos/browser/testing";
+import { devtoolsOf, startChrome } from "@kos/shared/testing";
 import { Kernel, SecretsRegistry, Vault, type GenerateRequest, type Inference, type ModelMessage, type ModelResponse } from "@kos/harness";
 import { drawingOf, lookOf } from "@kos/shared";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -39,14 +40,6 @@ const LOGIN = `<!doctype html><meta charset=utf-8><title>Sign in</title>
 <label>Password <input id=pw type=password autocomplete=current-password></label>
 <p>You typed <span id=echo></span></p>
 <script>document.getElementById('pw').addEventListener('input', (e) => { document.getElementById('echo').textContent = e.target.value; document.title = 'typed ' + e.target.value; });</script>`;
-
-async function freePort(): Promise<number> {
-  const probe = createNetServer();
-  await new Promise<void>((r) => probe.listen(0, "127.0.0.1", r));
-  const port = (probe.address() as AddressInfo).port;
-  await new Promise<void>((r) => probe.close(() => r()));
-  return port;
-}
 
 /** Chrome's DevTools, for the test's own hands on the browser: loading the extension and talking to its popup. */
 class Devtools {
@@ -189,18 +182,8 @@ describe.skipIf(!CHROME || !BUILT)("a saved secret filled into the owner's Chrom
     kernel.setBrowserElsewhere(computer.chrome);
 
     profile = mkdtempSync(join(tmpdir(), "kos-ownerfill-chrome-"));
-    const port = await freePort();
-    chrome = spawn(CHROME!, ["--headless=new", `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, "--enable-unsafe-extension-debugging", "--no-first-run", "--use-mock-keychain", "about:blank"], {
-      stdio: "ignore",
-      detached: true,
-      env: { ...process.env, HOME: "/tmp" },
-    });
-    let version: { webSocketDebuggerUrl: string } | undefined;
-    for (let i = 0; i < 300 && !version; i++) {
-      version = await fetch(`http://127.0.0.1:${port}/json/version`).then((r) => r.json() as Promise<{ webSocketDebuggerUrl: string }>).catch(() => undefined);
-      if (!version) await new Promise((r) => setTimeout(r, 100));
-    }
-    devtools = await Devtools.open(version!.webSocketDebuggerUrl);
+    chrome = startChrome(CHROME!, profile, ["--enable-unsafe-extension-debugging"], { ...process.env, HOME: "/tmp" });
+    devtools = await Devtools.open(await devtoolsOf(chrome, profile));
     const { id } = (await devtools.send("Extensions.loadUnpacked", { path: DIST })) as { id: string };
     await devtools.send("Target.createTarget", { url: `chrome-extension://${id}/popup.html` });
     const popup = await devtools.attach((u) => u.endsWith("/popup.html"));

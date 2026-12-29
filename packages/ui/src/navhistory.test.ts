@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { arrivedByStep, closeTo, goBack, goUp, keepPlace, keptPlace, offOwnLayer, onArrive, onFreeLayer, position, previousHash, pushLayer, dropLayer, releaseLayer, replaceHash, startHistory, watchStepKeys } from "./navhistory.js";
+import { arrivedByStep, atRest, closeTo, goBack, goUp, keepPlace, keptPlace, offOwnLayer, onArrive, onFreeLayer, position, previousHash, pushLayer, dropLayer, releaseLayer, replaceHash, startHistory, watchStepKeys } from "./navhistory.js";
 
 /** Lets the browser's queued work (a step's popstate, a hashchange) run. */
 const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 20));
@@ -329,5 +329,66 @@ describe("waiting off an overlay's entry", () => {
     expect(acted).toHaveBeenCalledOnce();
     await back();
     expect(acted).toHaveBeenCalledOnce();
+  });
+});
+
+describe("an overlay opened as a step off another's entry is on its way", () => {
+  /** An overlay shut by its own close, its step back asked for and not landed. */
+  const shutting = async (): Promise<number> => {
+    const layer = pushLayer();
+    await settle();
+    dropLayer(layer);
+    return layer;
+  };
+
+  it("has its entry once the step lands, not one the step takes the tab off", async () => {
+    const start = position();
+    await shutting();
+    let opened: number | undefined;
+    atRest(() => (opened = pushLayer()));
+    expect(opened).toBeUndefined();
+    await settle();
+    expect(opened).toBe(start + 1);
+    expect(position()).toBe(start + 1);
+    dropLayer(opened!);
+    await settle();
+  });
+
+  it("has one entry though another waited for the same step and made its own first", async () => {
+    const start = position();
+    await shutting();
+    const opened: number[] = [];
+    atRest(() => opened.push(pushLayer()));
+    atRest(() => opened.push(pushLayer()));
+    await settle();
+    // The first's push arrives, and that arrival opens the second, over it.
+    expect([...opened].sort()).toEqual([start + 1, start + 2]);
+    expect(position()).toBe(start + 2);
+  });
+
+  it("has none when it is called off, in the very arrival it waited for too", async () => {
+    await shutting();
+    const second = vi.fn();
+    let callOff = (): void => undefined;
+    atRest(() => callOff());
+    callOff = atRest(second);
+    await settle();
+    expect(second).not.toHaveBeenCalled();
+    await link("#/inbox");
+    expect(second).not.toHaveBeenCalled();
+  });
+
+  it("has its entry all the same should the step never land", async () => {
+    const layer = pushLayer();
+    await settle();
+    const lost = vi.spyOn(history, "back").mockImplementation(() => undefined);
+    dropLayer(layer);
+    lost.mockRestore();
+    const opened = vi.fn();
+    atRest(opened);
+    await settle();
+    expect(opened).not.toHaveBeenCalled();
+    await new Promise((r) => setTimeout(r, 450));
+    expect(opened).toHaveBeenCalledOnce();
   });
 });

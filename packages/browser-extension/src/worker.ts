@@ -405,6 +405,7 @@ function hello(id: string): Hello {
     permissions: { tabs: true },
     displays: [],
     story: 1,
+    blocks: 1,
     ...(build ? { build } : {}),
     ...(installType ? { install: installType } : {}),
     ...(live ? { session: live } : {}),

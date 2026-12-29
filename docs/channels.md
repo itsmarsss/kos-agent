@@ -45,18 +45,20 @@ bot needs the `applications.commands` scope for this; without it the
 host says so in its log and everything else works.
 
 **Approval cards.** A card is drawn from the same view of the ask as the
-dashboard, KOS for Chrome and KOS for Mac draw theirs: what KOS was
-saying when it reached for the tool, quoted; a title saying what the call
-acts on ("Act on the page", "Run"), the asker's name in it; KOS's own
-words for the step, small, as "KOS says"; the place line ("In your Chrome
+dashboard, KOS for Chrome and KOS for Mac draw theirs: a title saying what the call
+acts on ("Act on the page", "Run"), the asker's name in it; the place line ("In your Chrome
 on docs.google.com", "In /w"); for an ask nothing waits on (a schedule's),
 a line warning that a yes runs it now and the result goes to its chat; for
 an ask raised after the turn read text the owner did not write, a line
-naming it ("After reading: an email from x@y"); the command in a code block, or each step
-numbered with the keys it presses as inline code; and a small line with
+naming it ("After reading: an email from x@y"); the command in a code block, each step
+numbered with the keys it presses as inline code, or each part of what a yes
+does (code, a message, a request, arguments) under its name and, where it is
+cut, its size and how many characters were left out; KOS's own words, small, as "KOS says" and
+"KOS said before asking"; and a small line with
 why it asks, the tool, the number and when it lapses, a relative time
 Discord itself keeps counting down. Anything the card cuts goes with it
-whole, as `call.json` (and `steps.txt` for steps that do not fit). The
+whole, as `call.json` (and `steps.txt` for steps that do not fit), the keys
+the card hides hidden there too. The
 buttons are Approve, Deny, and the remembered yes, "Always allow on
 <site>", only where the ask names a rule to keep and Auto or a secret does
 not rule it out. Decided, the card becomes one small line with how it
@@ -66,7 +68,8 @@ decided on Discord: its card names the secret, the site and the fields
 with no Approve, a "Decide on the dashboard" button opening that very ask
 in the Inbox (at `KOS_PUBLIC_URL`, or the dashboard's own address when
 another device can reach it; the way there in words otherwise), and Deny.
-iMessage and SMS prompts and the dashboard's Inbox carry the same words.
+iMessage and SMS prompts and the dashboard's Inbox carry the same words; in a
+text each line of a part stands after a `|`, so none reads as KOS's.
 
 **A turn as it runs.** While a turn runs, a silent "thinking…" line stands in
 for it, as KOS or as the blob, and becomes the story of the turn, the

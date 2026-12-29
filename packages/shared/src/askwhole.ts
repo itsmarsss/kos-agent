@@ -1,4 +1,5 @@
 import type { AskBar, AskView } from "./ask.js";
+import type { ActionHome } from "./format-action.js";
 import { showInvisible } from "./invisible.js";
 
 /** The most its lines hold together, line breaks among them: what a phone's notification shows in full once held open. */
@@ -6,9 +7,6 @@ export const ASK_WHOLE_MAX = 180;
 
 /** A value shorter than this may stand in a sentence by chance. */
 const TELLING = 3;
-
-/** What a row would not show as written: controls, line breaks, and what Unicode says is drawn as nothing. */
-const UNSEEN = /[\p{C}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/u;
 
 /**
  * What a card may hold and still be said in a few lines: these are in the
@@ -25,9 +23,11 @@ const SAID: ReadonlySet<string> = new Set(["title", "place", "said", "risk", "no
  * never from which tool it is: each of its arguments has to be in its title or
  * its place, as it stands and by itself, and its card may warn of nothing.
  * An ask KOS bars from keys, or has not judged, is weighed on its card
- * however few its words, but for one it says is plain.
+ * however few its words, but for one it says is plain. `where`, the folder the
+ * asking turn is in: not known, a card may name the wrong one.
  */
-export function askWhole(view: AskView, args: unknown, barred: AskBar | null | undefined): string[] | undefined {
+export function askWhole(view: AskView, args: unknown, barred: AskBar | null | undefined, where: ActionHome | undefined): string[] | undefined {
+  if (!where) return undefined;
   if (barred !== null && barred?.plain !== true) return undefined;
   if (Object.entries(view).some(([key, value]) => value !== undefined && !SAID.has(key))) return undefined;
   if (typeof args !== "object" || args === null || Array.isArray(args)) return undefined;
@@ -38,7 +38,7 @@ export function askWhole(view: AskView, args: unknown, barred: AskBar | null | u
   const why = view.notice ?? view.risk;
   const lines = [...does, ...(view.said ? [`KOS says: “${view.said}”`] : []), ...(why ? [why] : [])];
   const text = lines.join("\n");
-  return text.length <= ASK_WHOLE_MAX && lines.every((line) => line.trim() !== "" && !UNSEEN.test(line) && showInvisible(line) === line) ? lines : undefined;
+  return text.length <= ASK_WHOLE_MAX && lines.every((line) => line.trim() !== "" && !/[\t\n\r]|⟨U\+/.test(line) && showInvisible(line) === line) ? lines : undefined;
 }
 
 /** Whether every value stands in the words, each in a place of its own. A list is its values; anything but words is not said by its value alone. */
