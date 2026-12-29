@@ -85,7 +85,7 @@ describe("every argument", () => {
 
   it.each(TOOLS)("of %s stands in the title, the place, a step or a block", (tool) => {
     // What the host stamps on these, and the one word of KOS's own (its purpose), are said elsewhere.
-    const elsewhere = new Set([...(/^(?:browser|computer|secrets)\./.test(tool) ? ["intent"] : []), ...(tool === "computer.act" ? ["text"] : [])]);
+    const elsewhere = new Set([...(/^(?:browser|computer|clipboard|secrets)\./.test(tool) ? ["intent"] : []), ...(tool === "computer.act" ? ["text"] : [])]);
     for (let round = 0; round < 60; round++) {
       const args = Object.fromEntries(KEYS.filter((k, i) => !elsewhere.has(k) && (round * 7 + i * 5) % 3 !== 0).map((k, i) => [k, VALUES[(round + i * 3) % VALUES.length]!()]));
       const drawn = seen(tool, args).replace(/\s+/g, " ");
@@ -125,9 +125,11 @@ describe("where a call runs", () => {
     ["shell.run", "/ws/projects/garden/a", "In projects/garden/a"],
     ["python.run", undefined, "In projects/garden"],
   ])("%s with the folder %s: %s", (tool, cwd, place) => {
-    const view = askView({ tool, args: { command: "ls", code: "1", ...(cwd === undefined ? {} : { cwd }) }, where });
+    const view = askView({ tool, args: { ...(tool === "shell.run" ? { command: "ls" } : { code: "1" }), ...(cwd === undefined ? {} : { cwd }) }, where });
     expect(view.place).toBe(place);
     expect(view.title).not.toContain("(in ");
+    // Said once, as the folder it is.
+    expect(view.blocks).toBeUndefined();
   });
 
   it("is as given with no home known, and names a file past its ..", () => {

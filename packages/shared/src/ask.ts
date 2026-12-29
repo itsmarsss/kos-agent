@@ -575,12 +575,14 @@ function titleAndBlocks(input: AskInput, a: Record<string, unknown>, place: stri
         ? summary.replace(/^((?:Use )?[^\s:]+ on [^\s:]+): .*$/s, "$1")
         : summary;
   const said = (title: string): string => `${title}\n${place ?? ""}`;
-  const blocks = askBlocks(tool, a, said(whole), names);
+  // A folder the place line resolved is not said again as it was written.
+  const given = tool === "shell.run" && where?.home && typeof a.cwd === "string" ? { ...a, cwd: undefined } : a;
+  const blocks = askBlocks(tool, given, said(whole), names);
   if (input.plain) return { title: summary, blocks };
   // A fixed post is its own title, as a phone's notice carries that alone.
   if (!ENDS_WITH_IT.has(tool) || a.template === true || !blocks.some((b) => HOLDS_IT.has(b.label))) return { title: whole, blocks };
   const title = headAlone(tool, whole);
-  return { title, blocks: askBlocks(tool, a, said(title), names) };
+  return { title, blocks: askBlocks(tool, given, said(title), names) };
 }
 
 /** What the blocks that hold the thing itself are called. */

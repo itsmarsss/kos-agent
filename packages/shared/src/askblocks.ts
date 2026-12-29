@@ -85,7 +85,7 @@ const STEPPED: Readonly<Record<string, readonly string[]>> = {
 };
 
 /** KOS's own tools whose `intent` is what KOS says of the call. A server's tool may mean anything by the word. */
-export const saysIntent = (tool: string): boolean => /^(?:browser|computer|chrome|secrets)\./.test(tool);
+export const saysIntent = (tool: string): boolean => /^(?:browser|computer|chrome|clipboard|secrets)\./.test(tool);
 
 /** The arguments the card says elsewhere than in a block. */
 function saidElsewhere(tool: string, a: Record<string, unknown>): Set<string> {
