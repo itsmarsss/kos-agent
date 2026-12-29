@@ -4,7 +4,7 @@ import type { EventLog, MemoryEvent } from "../memory/events.js";
 import { BATCH_CHARS, relatedClaims, takeBatch, trustOf } from "../memory/extractor.js";
 import { GLOBAL_SCOPE, normalizeKey, projectScope, RECALL_MIN_SCORE, tokenize, type Fact, type FactsStore } from "../memory/facts.js";
 import { groundedIn } from "../memory/grounded.js";
-import { importPage, listPages, pageGaps, pageScope, readPage, writePage, type PageLog } from "../memory/pages.js";
+import { importPage, listPages, pageGaps, pageScope, readPage, saysMore, writePage, type PageLog } from "../memory/pages.js";
 import { applyResolution, parseLean } from "../memory/resolve.js";
 import type { ReviewQueue } from "../memory/review.js";
 import { clipped, fit, inParts, KEEP_EXCHANGES, LOOK_CHARS, onlyNoted, readThrough, threadParts, threadsToNote, tidyList, unreadKey, type ThreadPart, type UpkeepThreads } from "../memory/upkeep.js";
@@ -693,7 +693,7 @@ function defineMemoryTools(deps: MemoryToolDeps, ctx: ModuleContext): void {
   ctx.registerTool(
     {
       name: "memory.page",
-      description: "Write a page the owner can read: memory/<name>.md, rendered from current claims. profile for the owner everywhere, a project slug for that project. Read all its claims first with memory.recall's page, and an existing page with memory.pages: each claim is a line \"- key: value\", and what the page says that is no claim stays, word for word. The answer names what came off it and the claims still missing from it.",
+      description: "Write a page the owner can read: memory/<name>.md, rendered from current claims. profile for the owner everywhere, a project slug for that project. Read all its claims first with memory.recall's page, and an existing page with memory.pages: each claim is a line \"- key: value\", and what the page says that is no claim stays, word for word. The answer names what came off it the claims still missing from it and those gone whose line is still there.",
       inputSchema: {
         type: "object",
         properties: { name: { type: "string" }, markdown: { type: "string" }, off: { type: "array", items: { type: "string" }, description: "only what the owner asked in this chat to have off the page: the claims' keys, or a line that is no claim word for word" } },
@@ -703,7 +703,8 @@ function defineMemoryTools(deps: MemoryToolDeps, ctx: ModuleContext): void {
     (input) => {
       if (heldUpkeep()) throw new Error(PAGES_WAIT);
       const ws = requireServices(ctx).workspace;
-      const markdown = str(input, "markdown");
+      // Empty is a page with nothing left to say.
+      const markdown = input.markdown === "" ? "" : str(input, "markdown");
       const name = str(input, "name");
       const now = readPage(ws, name);
       const claims = claimsOf(name);
@@ -718,12 +719,13 @@ function defineMemoryTools(deps: MemoryToolDeps, ctx: ModuleContext): void {
       if (now !== undefined && deps.pages?.edited(ws).includes(name)) throw new Error(`${name} was edited since it was written: read it back with memory.import_page first`);
       if (dropped.length) throw new Error(`not written: these are on the page and still stand, so each keeps its line: ${listed(dropped)}`);
       if (lines.length) throw new Error(`not written: these lines of the page are no claim's, so they stay as they are:\n${listed(lines, "\n")}`);
+      if (markdown === "" && !off.length && saysMore(now ?? "")) throw new Error(`not written: ${name} says more than its claims; take only the lines of the gone ones off`);
       const taken = gaps.missing.filter(named);
       const gone = [...taken, ...gaps.lines];
       const missing = gaps.missing.filter((key) => !named(key));
       const page = writePage(ws, name, markdown);
-      deps.pages?.wrote(name, markdown, facts.all(ownerId, [pageScope(name)]), taken, notOurs.filter((line) => !gaps.lines.includes(line)));
-      return JSON.stringify({ wrote: page.path, bytes: page.bytes, ...(gone.length ? { off: gone } : {}), ...(missing.length ? { missing: listed(missing), note: "each needs its line \"- key: value\", the value as it stands; the page is not up to date until then" } : {}) });
+      const stale = deps.pages?.wrote(name, markdown, facts.all(ownerId, [pageScope(name)]), taken, notOurs.filter((line) => !gaps.lines.includes(line))) ?? [];
+      return JSON.stringify({ wrote: page.path, bytes: page.bytes, ...(gone.length ? { off: gone } : {}), ...(missing.length ? { missing: listed(missing), note: "each needs its line \"- key: value\", the value as it stands; the page is not up to date until then" } : {}), ...(stale.length ? { gone: listed(stale), take: "no claim says these lines any more: write the page without them" } : {}) });
     },
     { floor: "safe" },
     { tags: ["memory"] },
