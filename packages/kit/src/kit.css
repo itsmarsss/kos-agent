@@ -1774,7 +1774,8 @@ button.list-row-lead:focus-visible { outline: 2px solid var(--accent); outline-o
 .list-pane--page { flex: 1; background: none; }
 .list-pane--page:has(> .list-pane-bottom) { padding-bottom: calc(88px + var(--safe-bottom, 0px)); }
 .list-pane--page .list-pane-body { overflow: visible; }
-.list-pane--page .list-pane-body > .pane-head { padding-inline: 0; padding-top: 0; }
+/* The page bar's own gap is above it: 4px more keeps its buttons' 44px boxes off the bar's. */
+.list-pane--page .list-pane-body > .pane-head { padding-inline: 0; padding-top: 4px; }
 .list-pane--page .list-pane-section { padding-inline: 0; }
 .list-pane--page .list-pane-danger { padding-inline: 0; margin-top: auto; }
 .list-pane-bottom { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; display: flex; gap: 8px; padding: 10px var(--page-gutter, 12px) calc(10px + var(--safe-bottom, 0px)); border-top: 1px solid var(--line); background: var(--panel); }
