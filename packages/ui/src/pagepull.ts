@@ -66,8 +66,8 @@ export interface PagePullOptions {
   home: RefObject<HTMLElement | null>;
   /** The window is a phone's: nowhere else is there an edge to pull from. */
   phone: boolean;
-  /** What the page's bar's Back does, while one shows. */
-  press: RefObject<BarPress | null>;
+  /** What the page's bars' Backs do, while they show: the last is the one on top. */
+  press: RefObject<BarPress[]>;
   /** The page it goes back to, by name. */
   name: string;
 }
@@ -165,7 +165,7 @@ export function usePagePull({ home, phone, press, name }: PagePullOptions): void
         back(0);
       }, REFUSED_MS);
       pageMoved();
-      latest.current.press.current?.go();
+      latest.current.press.current.at(-1)?.go();
     };
     const landed = (): void => {
       const cover = under;
@@ -185,13 +185,13 @@ export function usePagePull({ home, phone, press, name }: PagePullOptions): void
     };
 
     const stopPull = watchPull(el, {
-      ready: () => page === null && under === null && latest.current.press.current !== null && (sender() !== undefined || overPage()),
+      ready: () => page === null && under === null && latest.current.press.current.length > 0 && (sender() !== undefined || overPage()),
       start: () => {
         if (motionStill()) return;
         page = el;
         scroll = window.scrollY;
         at = 0;
-        const from = latest.current.press.current?.toSender ? sender() : undefined;
+        const from = latest.current.press.current.at(-1)?.toSender ? sender() : undefined;
         const shot = from && kept.get(entryKey(from.at));
         const top = Math.max(0, el.getBoundingClientRect().top + scroll);
         // The document keeps its height, so the window stays where it is scrolled to.
@@ -204,7 +204,8 @@ export function usePagePull({ home, phone, press, name }: PagePullOptions): void
           shot.copy.style.marginTop = `${shot.top}px`;
           under.append(shot.copy);
         } else under.append(Object.assign(document.createElement("p"), { className: "page-under-name", textContent: from ? latest.current.name : "" }));
-        page.before(under);
+        // After the page: what looks for the page's own parts (its heading, for the focus) finds the real one first.
+        page.after(under);
         if (shot) {
           under.scrollTop = shot.scroll;
           for (const [e, y] of shot.scrolls) e.scrollTop = y;
@@ -221,7 +222,7 @@ export function usePagePull({ home, phone, press, name }: PagePullOptions): void
       end: (over, speed) => {
         if (!page) {
           // Asked to move less: letting go is the press.
-          if (over) latest.current.press.current?.go();
+          if (over) latest.current.press.current.at(-1)?.go();
           return;
         }
         if (over) go(1, speed, leave);

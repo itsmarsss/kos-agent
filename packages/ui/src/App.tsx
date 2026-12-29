@@ -855,7 +855,7 @@ export function App(): React.ReactElement {
   const from = useSender();
   const phone = useSheetMode();
   const main = useRef<HTMLElement>(null);
-  const press = useRef<BarPress | null>(null);
+  const press = useRef<BarPress[]>([]);
   const fromName = from ? placeNamed(from.hash) : "";
   usePagePull({ home: main, phone, press, name: fromName });
   const barShell = {

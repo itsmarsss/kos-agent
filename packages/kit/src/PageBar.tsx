@@ -88,10 +88,11 @@ export interface BarPress {
 /**
  * What the shell gives every bar on a phone: the menu button that opens the
  * sidebar, and the page that sent you here (`sender`), which every bar's Back
- * goes to in place of its own, but for one that is `inPlace`. `press` holds what that Back does, for the
+ * goes to in place of its own, but for one that is `inPlace`. `press` holds what each bar's Back does, the last
+ * drawn last (a row's page has a bar of its own over its list's), for the
  * pull from the left edge to do the same.
  */
-export const PageBarShell = createContext<{ menu?: ReactNode; sender?: PageBack | undefined; press?: RefObject<BarPress | null> }>({});
+export const PageBarShell = createContext<{ menu?: ReactNode; sender?: PageBack | undefined; press?: RefObject<BarPress[]> }>({});
 
 /** The Back a bar shows: to the page that sent you here, else the page's own. */
 export function useBarBack(own: PageBack | undefined): PageBack | undefined {
@@ -104,9 +105,9 @@ export function useBarBack(own: PageBack | undefined): PageBack | undefined {
   useEffect(() => {
     if (!press || !has) return undefined;
     const mine = { go: () => latest.current?.onBack(), toSender };
-    press.current = mine;
+    press.current = [...press.current, mine];
     return () => {
-      if (press.current === mine) press.current = null;
+      press.current = press.current.filter((p) => p !== mine);
     };
   }, [press, has, toSender]);
   return back;

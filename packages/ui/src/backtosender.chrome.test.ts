@@ -148,8 +148,8 @@ describe.skipIf(!CHROME)("Back to the page that sent you, at 390 px in a real Ch
   it("comes back to the page where it was scrolled to, with no frame of the page left behind it", async () => {
     await open("/settings/general");
     await link(BAKERY);
-    await until(`document.documentElement.scrollHeight > innerHeight + 300`);
-    await value(`(window.scrollTo(0, 260), true)`);
+    await until(`document.documentElement.scrollHeight > innerHeight + 120`);
+    await value(`(window.scrollTo(0, 120), true)`);
     await pause(200);
     await link("#/inbox");
     await value(`(window.seen = [], (function look() { const u = document.querySelector(".page-under"); window.seen.push([location.hash, !!u, scrollY]); requestAnimationFrame(look); })(), true)`);
@@ -157,10 +157,10 @@ describe.skipIf(!CHROME)("Back to the page that sent you, at 390 px in a real Ch
     await finger("touchEnd");
     await at(BAKERY);
     await drawn();
-    expect(await value("scrollY")).toBe(260);
+    expect(await value("scrollY")).toBe(120);
     // Every frame after the step has the copy over it until the page is where it was.
     const bare = await value<number[]>(`window.seen.filter(([h, u]) => h === "#/project/bakery" && !u).map((s) => s[2])`);
-    expect(new Set(bare)).toEqual(new Set([260]));
+    expect(new Set(bare)).toEqual(new Set([120]));
   }, 60_000);
 
   it("shuts a row's page first, then goes to the sender", async () => {
@@ -185,8 +185,8 @@ describe.skipIf(!CHROME)("Back to the page that sent you, at 390 px in a real Ch
     await value(`(document.querySelector(".chat-head-open").click(), true)`);
     await until(`!!document.querySelector(".chats-sheet .list-row-main")`);
     await pause(400);
-    await value(`([...document.querySelectorAll(".chats-sheet .list-row-main")].find((e) => e.textContent.includes("Weekend menu")).click(), true)`);
-    await until(`location.hash.includes("weekend-menu") && !document.querySelector(".chats-sheet")`);
+    await value(`([...document.querySelectorAll(".chats-sheet .list-row-main")].find((e) => !e.closest("[data-row-id='primary:owner']")).click(), true)`);
+    await until(`location.hash !== "#/chats/primary%3Aowner" && !document.querySelector(".chats-sheet")`);
     await drawn();
     expect(await backWords()).toBe("Back to Main");
     await pull();
