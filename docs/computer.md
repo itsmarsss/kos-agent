@@ -718,7 +718,7 @@ Mac's) or a notification approves only with `whole`, every line drawn uncut;
 without it the yes there opens the card, as it does in the iPhone's Inbox at
 the accessibility text sizes. An app from before `whole` is told `openFirst`
 of every ask, which it opens. Deny is offered everywhere. The opened card
-draws what the title cannot hold as `blocks`, a long one with how much more
+draws what the title cannot hold as `blocks`, a long one with how much
 there is and a press that opens it in place.
 
 **A key's yes.** On the Mac, Return on a card reached by Tab, and Return or
