@@ -50,13 +50,16 @@ export interface ChatMemory {
 
 /** `refreshKey` is bumped when a turn finishes, so the figures keep up; `compact` puts /compact in the box, or is absent while the box holds something. */
 export function useChatMemory({ conversationId, refreshKey, anchor, back, compact }: { conversationId: string | undefined; refreshKey: number; anchor: RefObject<HTMLElement | null>; /** Where the focus goes once it is shut; under a finger, where it would bring the keyboard up, what it hangs from. */ back: RefObject<HTMLElement | null>; compact?: (() => void) | undefined }): ChatMemory {
-  const [use, setUse] = useState<ContextUse | null>(null);
+  /** The last read, whose it is and when: one that fails takes nothing away. */
+  const [read, setRead] = useState<{ use: ContextUse; id: string; since: number } | null>(null);
   const { told, since } = useChatUsed(conversationId);
   // Open for the recall it was opened on: the next turn's, or none, shuts it.
   const [openAt, setOpenAt] = useState<number | null>(null);
 
+  const use = read && read.id === conversationId ? read.use : null;
+  const tokens = told && (told.at === since || !use || read?.since !== since) ? told.tokens : use?.tokens;
+
   useEffect(() => {
-    setUse(null);
     setOpenAt(null);
   }, [conversationId]);
   useEffect(() => {
@@ -65,11 +68,9 @@ export function useChatMemory({ conversationId, refreshKey, anchor, back, compac
     void api
       .context(conversationId)
       .then((r) => {
-        if (!cancelled) setUse(r);
+        if (!cancelled) setRead({ use: r, id: conversationId, since });
       })
-      .catch(() => {
-        if (!cancelled) setUse(null);
-      });
+      .catch(() => undefined);
     return () => {
       cancelled = true;
     };
@@ -85,7 +86,7 @@ export function useChatMemory({ conversationId, refreshKey, anchor, back, compac
   if (items[0]) items[0].divided = true;
   return {
     items,
-    tokens: told ?? use?.tokens,
+    tokens,
     ...(memory?.level ? { note: { words: FULL[memory.level], tone: memory.level === "full" ? "warn" : "muted" } } : {}),
     panel: (
       <AnimatePresence>

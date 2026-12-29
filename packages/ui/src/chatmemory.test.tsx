@@ -17,10 +17,14 @@ beforeAll(() => {
 const use = (history: Partial<NonNullable<ContextUse["history"]>>, more: Partial<ContextUse> = {}): ContextUse =>
   ({ conversationId: "c1", history: { historyChars: 100, maxChars: 1000, exchanges: 2, maxExchanges: 40, ...history }, ...more }) as ContextUse;
 
+/** What the stream has told of the chat, and how often it has come back. */
+const line = vi.hoisted(() => ({ used: { told: undefined as unknown, since: 0 } }));
+vi.mock("./progress.js", async (actual) => ({ ...(await actual<object>()), useChatUsed: () => line.used }));
+
 let memory: ChatMemory;
-function Chat({ turn, compact }: { turn: number; compact?: () => void }): ReactElement {
+function Chat({ turn, compact, id = "c1" }: { turn: number; compact?: () => void; id?: string }): ReactElement {
   const anchor = useRef<HTMLButtonElement>(null);
-  memory = useChatMemory({ conversationId: "c1", refreshKey: turn, anchor, back: anchor, compact });
+  memory = useChatMemory({ conversationId: id, refreshKey: turn, anchor, back: anchor, compact });
   return (
     <>
       <button type="button" ref={anchor}>
@@ -68,5 +72,46 @@ describe("a chat's memory in the message box's plus", () => {
     render(<Chat turn={1} />);
     await waitFor(() => expect(memory.items).toHaveLength(2));
     expect(memory.items.map((i) => [i.hint, i.disabled])).toEqual([["Nothing matched the last message", true], ["Chat memory 10% used · 2 of 40 messages", true]]);
+  });
+});
+
+describe("what a chat has used, told and read", () => {
+  const tokens = (input: number): ContextUse["tokens"] => ({ chat: { input, cached: 0, output: 0, agents: 0 } });
+  const shown = (): number | undefined => memory.tokens?.chat.input;
+  afterEach(() => void (line.used = { told: undefined, since: 0 }));
+
+  it("keeps the newest it was told while the line is away and back, until a read made since, and when that fails", async () => {
+    const context = vi.spyOn(api, "context").mockResolvedValueOnce(use({}, { tokens: tokens(5) }));
+    const { rerender } = render(<Chat turn={1} />);
+    await waitFor(() => expect(shown()).toBe(5));
+    line.used = { told: { tokens: tokens(9), at: 0 }, since: 0 };
+    rerender(<Chat turn={1} />);
+    expect(shown()).toBe(9);
+
+    let fails = (_: Error): void => undefined;
+    context.mockReturnValueOnce(new Promise((_, no) => (fails = no)));
+    line.used = { ...line.used, since: 1 };
+    rerender(<Chat turn={1} />);
+    expect(shown()).toBe(9);
+    await act(async () => fails(new Error("away")));
+    expect(shown()).toBe(9);
+
+    context.mockResolvedValueOnce(use({}, { tokens: tokens(12) }));
+    rerender(<Chat turn={2} />);
+    await waitFor(() => expect(shown()).toBe(12));
+    line.used = { told: { tokens: tokens(14), at: 1 }, since: 1 };
+    rerender(<Chat turn={2} />);
+    expect(shown()).toBe(14);
+  });
+
+  it("never shows another chat's", async () => {
+    vi.spyOn(api, "context").mockResolvedValueOnce(use({}, { tokens: tokens(5) })).mockReturnValue(new Promise(() => undefined));
+    const seen: (number | undefined)[] = [];
+    const { rerender } = render(<Chat turn={1} />);
+    await waitFor(() => expect(shown()).toBe(5));
+    const { Profiler } = await import("react");
+    rerender(<Profiler id="p" onRender={() => void seen.push(shown())}><Chat turn={1} id="c2" /></Profiler>);
+    expect(seen).not.toContain(5);
+    expect(shown()).toBeUndefined();
   });
 });

@@ -316,6 +316,8 @@ function MenuBox({ onClose, label, anchor, clear, at, over, side, align, head, a
     const stops = [...(box.current?.querySelectorAll<HTMLElement>(ROWS) ?? [])];
     const now = stops.indexOf(document.activeElement as HTMLElement);
     const go = (i: number): void => {
+      // Only to be read: the arrows scroll it.
+      if (stops.length === 0) return;
       e.preventDefault();
       stops[(i + stops.length) % stops.length]?.focus();
     };
@@ -331,7 +333,10 @@ function MenuBox({ onClose, label, anchor, clear, at, over, side, align, head, a
       else shut(true);
     } else if (e.key === "Tab") {
       if (role === "dialog" && !e.shiftKey && now < stops.length - 1) go(now + 1);
-      else shut(false);
+      else if (role === "dialog" && e.shiftKey) {
+        e.preventDefault();
+        shut(true);
+      } else shut(false);
     }
   };
 
@@ -407,7 +412,7 @@ function MenuBox({ onClose, label, anchor, clear, at, over, side, align, head, a
     return (
       <div className="kos-menu-over kos-pop" {...presses}>
         <m.div ref={dim} className="kos-menu-dim" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={ease} onClick={() => shut(true)} />
-        <m.div ref={box} className="kos-menu kos-menu--sheet kos-sheet" role={role} aria-label={label} tabIndex={-1} variants={fromFoot} initial="hidden" animate="show" exit="hidden" transition={spring} onKeyDown={keys}>
+        <m.div ref={box} className="kos-menu kos-menu--sheet kos-sheet" role={role} aria-modal={role === "dialog" || undefined} aria-label={label} tabIndex={-1} variants={fromFoot} initial="hidden" animate="show" exit="hidden" transition={spring} onKeyDown={keys}>
           <div className="kos-menu-about">
             {onBack ? (
               <IconButton className="kos-menu-back" label="Back" onClick={onBack}>
@@ -440,7 +445,7 @@ function MenuBox({ onClose, label, anchor, clear, at, over, side, align, head, a
       className={["kos-menu", "kos-pop", className].filter(Boolean).join(" ")}
       role={role}
       aria-label={label}
-      tabIndex={-1}
+      tabIndex={role === "dialog" ? -1 : undefined}
       style={spot ? { left: spot.left, top: spot.top, transformOrigin: spot.origin } : { left: 0, top: 0, visibility: "hidden" }}
       variants={float}
       initial="hidden"

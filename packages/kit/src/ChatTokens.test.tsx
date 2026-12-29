@@ -59,11 +59,30 @@ describe("what a chat has used, in its head", () => {
     expect(onCompact).toHaveBeenCalledOnce();
   });
 
+  it("says why it cannot compact, and goes back to the figure by Shift and Tab", async () => {
+    render(<ChatTokens tokens={full} />);
+    const button = screen.getByRole("button");
+    fireEvent.click(button);
+    const card = await screen.findByRole("dialog");
+    expect(within(card).getByRole("button", { name: /Compact this chat/ }).textContent).toContain("Clear the message box first");
+    await waitFor(() => expect(card.contains(document.activeElement)).toBe(true));
+    fireEvent.keyDown(document.activeElement!, { key: "Tab", shiftKey: true });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(document.activeElement).toBe(button);
+  });
+
+  it("leaves the arrows to scroll what has nothing to choose", async () => {
+    render(<ChatTokens tokens={tokens} />);
+    fireEvent.click(screen.getByRole("button"));
+    const card = await screen.findByRole("dialog");
+    expect(fireEvent.keyDown(card, { key: "ArrowDown" })).toBe(true);
+  });
+
   it("keeps a running turn's count from a screen reader, who has the chat's", () => {
-    const { container } = render(<><TurnTokens use={use(2_200, 88_000, 900)} /><TurnTokens use={use(2_600, 0, 800)} /></>);
-    const [cached, plain] = [...container.querySelectorAll(".live-tokens")];
+    const { container } = render(<>{[use(2_200, 88_000, 900), use(2_600, 0, 800)].map((u) => <span key={u.input} className="live-end"><TurnTokens use={u} /></span>)}</>);
+    const [cached, plain] = [...container.querySelectorAll(".live-end")];
     expect([cached!.textContent, plain!.textContent]).toEqual(["3.1k new · 88.0k cached", "3.4k tokens"]);
-    expect(cached!.getAttribute("aria-hidden")).toBe("true");
+    expect([...cached!.children].map((e) => e.getAttribute("aria-hidden"))).toEqual(["true", "true"]);
   });
 
   it("is drawn at the contract's sizes", () => {

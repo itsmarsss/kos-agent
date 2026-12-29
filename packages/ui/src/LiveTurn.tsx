@@ -177,8 +177,12 @@ export function LiveFoot({
       <div className="live-head" data-stopping={stopping}>
         {line !== "words" && <WorkingDots still={line === "still"} />}
         <span className="live-what">{what}</span>
-        {line !== "words" && live && <Elapsed since={live.since} still={line === "still"} />}
-        {line !== "words" && <TurnTokens use={live?.tokens} />}
+        {line !== "words" && live && (
+          <span className="live-end">
+            <Elapsed since={live.since} still={line === "still"} />
+            <TurnTokens use={live.tokens} />
+          </span>
+        )}
       </div>
     </div>
   );

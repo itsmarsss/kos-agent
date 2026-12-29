@@ -46,19 +46,26 @@ describe.skipIf(!CHROME)("what a chat has used, in a real Chrome", () => {
     await open();
     await tell({ kind: "turn-start", conversationId: "bakery:weekend-menu", said: "go" });
     await until(`!!document.querySelector(".live-head")`);
-    expect(await value(`!!document.querySelector(".live-tokens")`)).toBe(false);
+    expect(await value(`!!document.querySelector(".live-end > b")`)).toBe(false);
     const line = await box(".live-head");
     const use = (input: number, cached: number) => ({ input, cached, output: 100, agents: 0 });
     await tell({ kind: "tokens", conversationId: "bakery:weekend-menu", tokens: { chat: use(41_200, 700_000), turn: use(3_000, 88_000) } });
-    await until(`!!document.querySelector(".live-tokens")`);
-    expect(await value(`[document.querySelector(".live-tokens").textContent, document.querySelector(".chat-tokens").textContent]`)).toEqual(["3.1k new · 88.0k cached", "41.3k new700k cached"]);
+    await until(`!!document.querySelector(".live-end > b")`);
+    expect(await value(`[[...document.querySelectorAll(".live-end > :not(.live-elapsed)")].map((e) => e.textContent).join(""), document.querySelector(".chat-tokens").textContent]`)).toEqual(["3.1k new · 88.0k cached", "41.3k new700k cached"]);
     expect((await box(".live-head")).height).toBe(line.height);
     /** Whether a part of the figure is within the line. */
-    const seen = (part: string): Promise<boolean> => value(`(() => { const l = document.querySelector(".live-tokens").getBoundingClientRect(), p = document.querySelector(".live-tokens ${part}").getBoundingClientRect(); return p.width > 0 && p.right <= l.right + 1 && p.right <= innerWidth; })()`);
-    expect([await seen("b"), await seen("span")]).toEqual([true, true]);
+    const seen = (part: string): Promise<boolean> => value(`(() => { const l = document.querySelector(".live-end").getBoundingClientRect(), p = document.querySelector(".live-end > ${part}").getBoundingClientRect(); return p.top >= l.top - 2 && p.bottom <= l.bottom + 2 && p.left >= l.left - 1 && p.right <= Math.min(l.right + 1, innerWidth); })()`);
+    expect([await seen("b"), await seen("i")]).toEqual([true, true]);
     await value(`(document.documentElement.style.fontSize = "200%", true)`);
     await pause(50);
-    expect([await seen("b"), await seen("span")]).toEqual([true, false]);
+    expect([await seen(".live-elapsed"), await seen("b"), await seen("i")]).toEqual([true, true, false]);
+    // The longest it gets, on the narrowest phone.
+    await size(320, 640);
+    await value(`(document.documentElement.style.fontSize = "", true)`);
+    await tell({ kind: "tokens", conversationId: "bakery:weekend-menu", tokens: { chat: use(41_200, 700_000), turn: use(888_000, 88_800_000) } });
+    await pause(100);
+    expect([await seen(".live-elapsed"), await seen("b")]).toEqual([true, true]);
+    expect((await box(".live-head")).height).toBe(line.height);
   }, 60_000);
 
   it("opens as a sheet on a phone and a card at a desk, whole in the window", async () => {

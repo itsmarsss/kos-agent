@@ -169,11 +169,12 @@ html, body { overscroll-behavior-y: none; }
 @media (prefers-reduced-motion: reduce) {
   .live-dots i { animation: none; opacity: 0.7; }
 }
-.live-elapsed { flex: none; color: var(--faint); font-variant-numeric: tabular-nums; white-space: nowrap; }
-/* The turn's tokens at its line's end: new, then cached, which goes where a line (ui's .live--foot) has no room for both. */
-.live-tokens { flex: none; margin-left: 6px; color: var(--muted); font-size: var(--text-sm); font-variant-numeric: tabular-nums; white-space: pre; }
-@container live-foot (max-width: 21rem) { .live-tokens b + span { display: none; } }
-.live-tokens b { font-weight: 500; color: var(--text); }
+.live-elapsed { color: var(--faint); font-variant-numeric: tabular-nums; }
+/* The working line's end: how long, then the turn's tokens, new and cached. The cached wraps out of sight where the line has no room for all three. */
+.live-end { flex: 0 1 auto; display: flex; flex-wrap: wrap; justify-content: flex-end; height: 1.5em; line-height: 1.5em; overflow: hidden; font-variant-numeric: tabular-nums; white-space: pre; }
+.live-end > :is(b, i) { color: var(--muted); font-size: var(--text-sm); font-style: normal; font-weight: 400; }
+.live-end > b { font-weight: 500; color: var(--text); }
+.live-end > .live-elapsed + b { margin-left: 14px; }
 .countdown { color: var(--faint); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
 .countdown[data-soon] { color: var(--warn); }
 
@@ -1660,8 +1661,8 @@ button.status-chip:focus-visible { outline: 2px solid var(--accent); outline-off
 .chat-tokens[aria-expanded="true"] { background: var(--panel-2); }
 @media (hover: hover) { .chat-tokens:hover { background: var(--panel-2); } }
 .chat-tokens-words { display: grid; flex: 1; justify-items: end; }
-.chat-tokens-words b { font-size: min(0.8125rem, 16px); line-height: 20px; font-weight: 500; color: var(--text); }
-.chat-tokens-words span { font-size: min(0.75rem, 15px); line-height: 18px; }
+.chat-tokens-words b { font-size: min(var(--text-base), 16px); line-height: 20px; font-weight: 500; color: var(--text); }
+.chat-tokens-words span { font-size: min(var(--text-sm), 15px); line-height: 18px; }
 .chat-tokens-ring { flex: none; width: 16px; height: 16px; border-radius: 50%; mask: radial-gradient(circle, transparent 5px, #000 5.5px); }
 /* A desk's bar is 48 with a hairline. */
 .page-bar .chat-tokens { height: 40px; padding: 0 6px; }
@@ -1680,8 +1681,8 @@ button.status-chip:focus-visible { outline: 2px solid var(--accent); outline-off
 .token-window { margin: 0 6px; padding: 8px 3px 7px; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
 .token-window p { display: flex; justify-content: space-between; gap: 2px 16px; flex-wrap: wrap; margin: 0; }
 .token-window p span + span { color: var(--muted); }
-.token-bar { display: block; height: 4px; margin-top: 8px; border-radius: 2px; background: var(--panel-2); overflow: hidden; }
-.token-bar i { display: block; height: 100%; border-radius: 2px; background: var(--muted); }
+.token-bar { display: block; height: 4px; margin-top: 8px; border-radius: 999px; background: var(--panel-2); overflow: hidden; }
+.token-bar i { display: block; height: 100%; border-radius: 999px; background: var(--muted); }
 .token-window[data-full] p span + span { color: var(--warn); }
 .token-window[data-full] .token-bar i { background: var(--warn); }
 .kos-menu--sheet .token-table { width: calc(100% - 2 * var(--menu-x)); min-width: 0; margin: 8px var(--menu-x) 10px; font-size: var(--text-lg); }

@@ -58,23 +58,23 @@ describe("progress handover", () => {
     const { since } = result.current.used;
     // Beside no turn: the chat's figure, and no turn is drawn for it.
     tell(5, 5);
-    expect([result.current.used.told?.chat.input, result.current.map["c1"]]).toEqual([5, undefined]);
+    expect([result.current.used.told?.tokens.chat.input, result.current.map["c1"]]).toEqual([5, undefined]);
     // A new turn's line says nothing until its first message does.
     deliver({ kind: "turn-start", conversationId: "c1" });
     expect(result.current.map["c1"]!.tokens).toBeUndefined();
     tell(9, 4);
     tell(9, 4);
-    expect([result.current.used.told?.chat.input, result.current.map["c1"]!.tokens?.input]).toEqual([9, 4]);
+    expect([result.current.used.told?.tokens.chat.input, result.current.map["c1"]!.tokens?.input]).toEqual([9, 4]);
     // What came after its end is the chat's: the line that has gone still is left as it was.
     deliver({ kind: "turn-end", conversationId: "c1" });
     tell(11, 4);
-    expect(result.current.used).toMatchObject({ told: { chat: { input: 11 } }, since });
+    expect(result.current.used).toEqual({ told: { tokens: { chat: use(11), turn: use(4) }, at: since }, since });
     vi.useFakeTimers();
     act(() => source.onclose?.());
     act(() => vi.advanceTimersByTime(60_000));
     act(() => source.onopen?.());
     vi.useRealTimers();
-    expect(result.current.used).toEqual({ told: undefined, since: since + 1 });
+    expect(result.current.used).toMatchObject({ told: { tokens: { chat: { input: 11 } }, at: since }, since: since + 1 });
   });
 
   it("keeps what the owner said elsewhere, so the page can show it at once", () => {

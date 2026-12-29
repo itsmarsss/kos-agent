@@ -346,7 +346,7 @@ class ProgressStore {
         return;
       }
       if (event.kind === "tokens") {
-        this.used = { ...this.used, by: { ...this.used.by, [id]: event.tokens } };
+        this.used = { ...this.used, by: { ...this.used.by, [id]: { tokens: event.tokens, at: this.used.since } } };
         // The chat's, whether or not a turn is drawn for it: it starts none.
         const live = this.map[id];
         if (live && !live.ended && event.tokens.turn) this.map = { ...this.map, [id]: { ...live, tokens: event.tokens.turn } };
@@ -389,7 +389,7 @@ class ProgressStore {
       if (!up) return void (dropped = true);
       if (!dropped) return;
       dropped = false;
-      this.used = { by: {}, since: this.used.since + 1 };
+      this.used = { ...this.used, since: this.used.since + 1 };
       this.map = {};
       this.emit();
     });
@@ -406,7 +406,7 @@ class ProgressStore {
 }
 
 export interface ChatsUsed {
-  by: Readonly<Record<string, ChatTokens | undefined>>;
+  by: Readonly<Record<string, { tokens: ChatTokens; at: number } | undefined>>;
   since: number;
 }
 
@@ -456,8 +456,8 @@ export function useProgress(): ProgressMap {
   return map;
 }
 
-/** What a chat has used as the stream last told it, and the count to read it again by when the line has been away. */
-export function useChatUsed(conversationId: string | undefined): { told: ChatTokens | undefined; since: number } {
+/** What a chat has used as the stream last told it, `at` which coming back of the line, and how often it has come back `since`: told before the last, a read made after it is newer. */
+export function useChatUsed(conversationId: string | undefined): { told: { tokens: ChatTokens; at: number } | undefined; since: number } {
   const { by, since } = useSyncExternalStore((changed) => store.subscribe(changed), store.tokens);
   return { told: conversationId === undefined ? undefined : by[conversationId], since };
 }

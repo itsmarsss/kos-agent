@@ -42,7 +42,7 @@ export function ChatTokens({ tokens, onCompact }: { tokens: Tokens | undefined; 
         role="dialog"
         label={TOKEN_WORDS.title}
         anchor={button}
-        items={full ? [{ label: TOKEN_WORDS.compact, disabled: !onCompact, divided: true, act: () => onCompact?.() }] : []}
+        items={full ? [{ label: TOKEN_WORDS.compact, ...(onCompact ? {} : { hint: "Clear the message box first", disabled: true }), divided: true, act: () => onCompact?.() }] : []}
         lead={<Opened tokens={tokens} />}
       />
     </>
@@ -94,14 +94,14 @@ function Opened({ tokens }: { tokens: Tokens }): ReactElement {
   );
 }
 
-/** What the running turn has used so far, on its working line. A screen reader has it from the chat's figure, and is not told at every step. */
+/** What the running turn has used so far, in its working line's end (`.live-end`). A screen reader has it from the chat's figure, and is not told at every step. */
 export function TurnTokens({ use }: { use: TokenUse | undefined }): ReactElement | null {
   const figure = use && tokenFigure(use);
   if (!figure) return null;
   return (
-    <span className="live-tokens" aria-hidden="true">
-      <b>{[figure.count, figure.word].filter(Boolean).join(" ")}</b>
-      <span>{figure.word ? ` · ${figure.under}` : ` ${figure.under}`}</span>
-    </span>
+    <>
+      <b aria-hidden="true">{[figure.count, figure.word].filter(Boolean).join(" ")}</b>
+      <i aria-hidden="true">{figure.word ? ` · ${figure.under}` : ` ${figure.under}`}</i>
+    </>
   );
 }
