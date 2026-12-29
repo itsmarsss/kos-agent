@@ -295,6 +295,8 @@ export function landlockCommand(wall: Landlock, file: string, args: string[], op
 export interface CommandWall {
   holds: "all" | "part" | "none" | "refused";
   detail?: string;
+  /** Where it holds in part, what a program in it can still do, as words after "can still". */
+  leaves?: string;
   /** Daemons it stopped, by name, and what each was refused (kernel/hostfacts.ts). */
   refused?: { name: string; why: string }[];
 }
@@ -304,5 +306,6 @@ export function commandWall(wall: Landlock | NoLandlock): CommandWall {
   if ("why" in wall && wall.unsure) return { holds: "refused", detail: `Commands do not run: ${wall.why}. The next one tries again` };
   if ("why" in wall) return { holds: "none", detail: `Commands can read KOS's keys: ${wall.why}` };
   if (wall.abi >= 6) return { holds: "all" };
-  return { holds: "part", detail: `Commands, daemons, modules and accounts can still stop KOS${wall.abi < 3 ? " and empty its files" : ""}: this kernel's Landlock is ${wall.abi}, and 6 is needed` };
+  const leaves = wall.abi < 3 ? "stop KOS and empty its files" : "stop KOS";
+  return { holds: "part", leaves, detail: `Commands, daemons, modules and accounts can still ${leaves}: this kernel's Landlock is ${wall.abi}, and 6 is needed` };
 }

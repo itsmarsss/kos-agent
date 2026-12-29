@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { alwaysTip, alwaysWords, askNotice, askPlace, askRisk, askView, BEYOND_AUTO_NOTE, FULL_ACCESS, UNHELD } from "./ask.js";
+import { alwaysTip, alwaysWords, askNotice, askPlace, askRisk, askView, BEYOND_AUTO_NOTE, FULL_ACCESS, HELD_IN_PART, UNHELD } from "./ask.js";
 import { actionSteps, stepText, summarizeAction, type StepLine } from "./format-action.js";
 
 const text = (lines: StepLine[] | undefined): string[] | undefined => lines?.map(stepText);
@@ -315,6 +315,7 @@ describe("why an ask asks, as the card says it", () => {
   it("warns where nothing holds the script a yes would keep, and is quiet where its jail does", () => {
     const ask = (reason: string) => askView({ tool: "cron.set_check", args: { id: 3, skill: "look", script: "one();", tables: "none", hash: "ab" }, reason });
     expect(ask(`${UNHELD}\nRuns without asking again`)).toMatchObject({ warns: true, notice: `${UNHELD}\nRuns without asking again` });
+    expect(ask(`${HELD_IN_PART}stop KOS\nUses the network`).warns).toBe(true);
     expect(ask("Uses the network\nRuns without asking again").warns).toBeUndefined();
   });
 

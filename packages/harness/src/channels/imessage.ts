@@ -196,15 +196,18 @@ export function approvalLines(req: ApprovalRequest): string[] {
     : blocks ?? Object.entries(fields).map(([k, v]) => `${k}: ${whole(v)}`);
   // An ask is approved from its words: none of them a link Messages would fetch, whatever the chat read.
   const weigh = req.tool !== undefined && view ? barLineOf({ ...req, tool: req.tool }, view) : undefined;
+  // What warns is said before what it would run, and marked; the reason it was made from is not said twice.
+  const notice = view?.notice && (view.warns || req.tool === BROWSE_GRANT_TOOL) ? `${view.warns ? "⚠ " : ""}${view.notice}` : undefined;
+  const told = !!req.reason && notice?.toLowerCase().includes(req.reason.toLowerCase()) === true;
   const lines = [
     ...(weigh ? [weigh.text] : []),
     ...(req.asker ? [`${who} needs your OK.`] : []),
     req.text,
-    ...(view ? [view.title, ...(view.place ? [view.place] : []), ...((req.heldByTaint || req.tool === BROWSE_GRANT_TOOL) && view.notice ? [view.notice] : []), ...(view.after ? [view.after] : []), ...(view.detached ? [view.detached] : [])] : []),
+    ...(view ? [view.title, ...(view.place ? [view.place] : []), ...(notice ? [notice] : []), ...(view.after ? [view.after] : []), ...(view.detached ? [view.detached] : [])] : []),
     ...body,
     ...(view?.said ? [`KOS says: "${view.said}"`] : []),
     ...(req.why?.trim() ? [`${who} said before asking: ${req.why.trim()}`] : []),
-    ...(req.reason ? [req.reason] : []),
+    ...(req.reason && !told ? [req.reason] : []),
   ];
   return lines.map(withoutLinks);
 }

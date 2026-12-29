@@ -2160,9 +2160,11 @@ unattended, with the network, and decides whether the model is woken.
 - It is held closer than a promoted script's own run: where KOS has a jail of
   its own, or the container's Landlock holds it, it writes nothing but its
   scratch folder and reads nothing of the workspace but its own folder's copy.
-  A container with neither bubblewrap nor Landlock does not hold its files:
-  there the card warns that it can read and change the workspace's, KOS's own
-  too, and send them out.
+  In a container on an older kernel Landlock holds less of it: before 6 it can
+  stop KOS, and before 3 it can also empty any file KOS may write, the
+  workspace's and KOS's own. With neither bubblewrap nor Landlock its files are
+  not held at all: it can read and change the workspace's, KOS's own too, and
+  send them out. The card warns of each.
   It has only the project tables on the card: one made later of a name its
   code has is not given until the owner sets it again. The network and KOS's
   ports are as for that run, and no secret is in its environment.

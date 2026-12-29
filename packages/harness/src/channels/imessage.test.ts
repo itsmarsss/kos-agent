@@ -1,4 +1,4 @@
-import { fullAccessElsewhere } from "@kos/shared";
+import { UNHELD, fullAccessElsewhere } from "@kos/shared";
 import Database from "better-sqlite3";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -119,6 +119,19 @@ describe("an approval as plain lines", () => {
     expect(offersAlways({ ...secret, args: { url: "https://a.example" } })).toBe(true);
     expect(offersAlways({ ...secret, args: { url: "https://a.example" }, beyondAuto: true })).toBe(false);
     expect(offersAlways({ id: "3", text: "x" })).toBe(false);
+  });
+
+  it("says what warns before what would run, marked and once, and leaves a quiet reason at the end", () => {
+    const ask = { id: "9", text: "Approve cron.set_check?", tool: "cron.set_check", args: { id: 3, skill: "look", script: "one();", tables: "none", hash: "ab" } };
+    const warned = approvalLines({ ...ask, reason: `${UNHELD}\nRuns without asking again` });
+    const script = (lines: string[]): number => lines.findIndex((line) => line.includes("one();"));
+    const at = warned.findIndex((line) => line.startsWith(`⚠ ${UNHELD}`));
+    expect(at).toBeGreaterThan(0);
+    expect(at).toBeLessThan(script(warned));
+    expect(warned.join("\n").split(UNHELD)).toHaveLength(2);
+    const quiet = approvalLines({ ...ask, reason: "Uses the network" });
+    expect(quiet.at(-1)).toBe("Uses the network");
+    expect(quiet.join("\n")).not.toContain("⚠");
   });
 
   it("lists every step, however many", () => {

@@ -14,6 +14,7 @@ import { Kernel } from "../kernel/kernel.js";
 import { CHECK_QUOTE_HEAD } from "../kernel/origin.js";
 import type { GenerateRequest, ModelResponse } from "../models/types.js";
 import { runSteps } from "../ops/timeline.js";
+import { commandWall } from "../sandbox/landlock.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
 import { checkGives } from "../skills/check.js";
 
@@ -266,8 +267,12 @@ console.log(JSON.stringify({ news: last !== null && last !== now ? "was " + last
     expect(kernel.registry.classify("cron.set_check", await kernel.registry.stamp("cron.set_check", { id, skill: "still" })).reason).not.toContain("could send");
   }, 60_000);
 
-  it("says on the card when nothing here holds what a script reads", () => {
-    expect(checkGives({ tables: [], fetches: true }, false)).toBe("Can read and change your workspace's files, KOS's own too, and send them out\nRuns without asking again");
+  it("says on the card what the wall here does not hold of a script, as doctor does", () => {
+    const wall = (abi: number) => commandWall({ python: "p", abi });
+    expect(checkGives({ tables: [], fetches: true }, wall(6))).toBe("Uses the network\nRuns without asking again");
+    expect(checkGives({ tables: [], fetches: true }, wall(4))).toBe("Can still stop KOS\nUses the network\nRuns without asking again");
+    expect(checkGives({ tables: ["shop_orders"], fetches: true }, wall(2))).toBe("Can still stop KOS and empty its files\nUses the network, could send out what it reads\nRuns without asking again\nReads shop_orders");
+    expect(checkGives({ tables: [], fetches: true }, commandWall({ why: "this kernel has no Landlock" }))).toBe("Can read and change your workspace's files, KOS's own too, and send them out\nRuns without asking again");
   });
 
   it("sets nothing for a script changed after the ask, one whose answer is none, KOS's own jobs, fixed steps, or a chat with no scripts", async () => {
