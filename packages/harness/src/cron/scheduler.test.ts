@@ -58,6 +58,30 @@ describe("CronScheduler", () => {
     expect(ran).toEqual([7]);
   });
 
+  it("does not start a scheduled run with nothing to do, nor count it against the hour, but Run now does", async () => {
+    let work = false;
+    const ran: string[] = [];
+    const idle: string[] = [];
+    const asked: string[] = [];
+    const j = store.create({ name: "tidy", schedule: "0 0 1 1 *", type: "self_prompt", prompt: "tidy" });
+    const sched = new CronScheduler(store, async (x) => void ran.push(x.name), {
+      maxSelfPromptsPerHour: 1,
+      idle: () => !work,
+      onIdle: (x) => void idle.push(x.name),
+      ready: async (x) => { asked.push(x.name); return null; },
+    });
+    const tick = () => (sched as unknown as { fireScheduled: (j: CronJob, slot: number) => Promise<unknown> }).fireScheduled(j, Date.now());
+    expect(await tick()).toEqual({ fired: false, reason: "idle" });
+    expect({ ran, idle, asked }).toEqual({ ran: [], idle: ["tidy"], asked: [] });
+    expect(store.get(j.id)!.lastRunAt).toBeGreaterThan(0);
+    work = true;
+    expect(await tick()).toMatchObject({ fired: true });
+    work = false;
+    expect(await sched.fire(j)).toEqual({ fired: false, reason: "rate_limited" });
+    expect(await new CronScheduler(store, async (x) => void ran.push(x.name), { idle: () => true }).fire(j)).toMatchObject({ fired: true });
+    expect(ran).toEqual(["tidy", "tidy"]);
+  });
+
   it("does not fire when the kill switch is halted", async () => {
     const killSwitch: KillSwitch = { halted: true };
     let called = false;

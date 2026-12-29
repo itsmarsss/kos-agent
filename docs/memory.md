@@ -54,6 +54,13 @@ has a brief you can read and edit on the Schedule page.
 - **Condense** (`kos.observe`, hourly): writes observations for threads past
   their budget.
 
+A scheduled run is not started when it would find nothing new: KOS reads
+from the store what the job's first tool would list (long threads; events
+since it last read; claims, pairs, stale claims and edited pages) and
+compares it with what was there at the job's last good run. Runs shows it as
+skipped, "nothing to do", and no model is asked. Run now always runs, and so
+does a job whose brief you changed.
+
 `kos eval memory`, `kos eval dream` and `kos eval observe` score each job on
 a golden set, so a change to a brief is measured rather than felt. `kos eval
 recall` scores what a turn is then given from a fixed store, with no model.

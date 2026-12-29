@@ -6,12 +6,12 @@ import { groundedIn } from "../memory/grounded.js";
 import { importPage, listPages, pageScope, readPage, writePage, type PageLog } from "../memory/pages.js";
 import { applyResolution, parseLean } from "../memory/resolve.js";
 import type { ReviewQueue } from "../memory/review.js";
-import type { ObservationStore } from "../memory/observations.js";
+import { KEEP_EXCHANGES, longThreads, staleClaims, type UpkeepThreads } from "../memory/upkeep.js";
 import { heardWith, ownerLines } from "../models/heard.js";
 import type { ModelMessage } from "../models/types.js";
 import { isAnswer, quoteAnswer } from "../kernel/answers.js";
 import { COMPACTED_PREFIX } from "../kernel/compact.js";
-import { historySize, toExchanges } from "../kernel/session.js";
+import { toExchanges } from "../kernel/session.js";
 import type { KosModule, ModuleContext } from "../modules/loader.js";
 import { requireServices } from "../modules/loader.js";
 import { isUpkeepRun, turnTaint } from "../kernel/caller.js";
@@ -94,12 +94,7 @@ export interface MemoryToolDeps {
   /** Days without use before a claim counts as stale. */
   staleDays?: number;
   /** Threads, for observations: the transcripts, the conversations, where notes go, and who is busy. */
-  threads?: {
-    sessions: { get: (id: string) => ModelMessage[]; fold: (id: string, part: ModelMessage[], summary: ModelMessage[]) => boolean; retention: () => { maxChars: number } };
-    conversations: { list: (userId: string) => { id: string; title: string; projectSlug: string | null }[] };
-    observations: ObservationStore;
-    busy: () => string[];
-  };
+  threads?: UpkeepThreads & { sessions: { fold: (id: string, part: ModelMessage[], summary: ModelMessage[]) => boolean } };
 }
 
 function str(input: Record<string, unknown>, key: string): string {
@@ -507,10 +502,9 @@ function defineMemoryTools(deps: MemoryToolDeps, ctx: ModuleContext): void {
     },
     () => {
       const ws = requireServices(ctx).workspace;
-      const staleMs = (deps.staleDays ?? 60) * 86_400_000;
       return JSON.stringify({
         pairs: facts.pairs(ownerId).map((p) => ({ why: p.why, a: brief(p.a), b: brief(p.b) })),
-        stale: facts.stale(ownerId, staleMs).slice(0, 50).map(brief),
+        stale: staleClaims(facts, ownerId, deps.staleDays).map(brief),
         pages: listPages(ws).map((p) => ({ name: p.name, updated: new Date(p.updatedAt).toISOString().slice(0, 10) })),
         // The owner edited these since they were written: read them back first.
         editedPages: deps.pages ? deps.pages.edited(ws) : [],
@@ -675,7 +669,6 @@ function defineMemoryTools(deps: MemoryToolDeps, ctx: ModuleContext): void {
     { tags: ["memory"] },
   );
 
-  const KEEP_EXCHANGES = 4;
   const turnText = (m: ModelMessage): string =>
     m.content
       .map((b) =>
@@ -698,27 +691,14 @@ function defineMemoryTools(deps: MemoryToolDeps, ctx: ModuleContext): void {
       name: "memory.threads",
       description:
         "Conversations whose transcript has grown past the budget and are not busy right now: candidates for an observation. For the observe job.",
-      // No knobs: a reader that could pass a number could talk itself out of
-      // the work. Long is 40% of the history budget, decided here.
+      // No knobs: a reader that could pass a number could talk itself out of the work.
       inputSchema: { type: "object", properties: {} },
     },
     () => {
       const t = deps.threads;
       if (!t) throw new Error("memory.threads needs the conversations");
-      const budget = t.sessions.retention().maxChars;
-      const minChars = Math.round((budget > 0 ? budget : 60_000) * 0.4);
-      const busy = new Set(t.busy());
-      const out = [];
       const who = caller();
-      for (const c of t.conversations.list(ownerId)) {
-        if (busy.has(c.id)) continue;
-        if (!who.everywhere && (who.guest || c.projectSlug !== (who.project ?? null))) continue;
-        const history = t.sessions.get(c.id);
-        const chars = historySize(history);
-        if (chars < minChars || toExchanges(history).length <= KEEP_EXCHANGES) continue;
-        out.push({ id: c.id, title: c.title, ...(c.projectSlug ? { project: c.projectSlug } : {}), messages: history.length, chars, observations: t.observations.count(c.id) });
-      }
-      return JSON.stringify({ threads: out.sort((a, b) => b.chars - a.chars).slice(0, 10), minChars });
+      return JSON.stringify(longThreads(t, ownerId, (project) => who.everywhere || (!who.guest && project === (who.project ?? null))));
     },
     { floor: "safe" },
     { tags: ["memory"] },

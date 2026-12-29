@@ -1022,6 +1022,8 @@ export class Kernel {
     callers: CallerStore;
     secretUses: SecretUses;
     pageLog: PageLog;
+    /** What a job of KOS's upkeep would find to do (memory/upkeep.ts). */
+    upkeepWork: (job: CronJob) => string[] | undefined;
     permissions: PermissionStore;
     settings: SettingsStore;
     memoryWriter: MemoryWriter;
@@ -1303,6 +1305,7 @@ export class Kernel {
       run: (job) => this.runScheduledJob(job),
       place: (job) => this.jobPlace(job),
       ready: (job) => this.reach.ready(job.task),
+      work: args.upkeepWork,
       unreachable: (job, detail) => this.reach.unreachable(job.task, detail),
       reached: (job) => this.reach.reached(job.task),
     });

@@ -111,6 +111,9 @@ export class CronStore {
     if (!columns.has("post_template")) {
       this.db.exec(`ALTER TABLE crons ADD COLUMN post_template TEXT`);
     }
+    if (!columns.has("seen")) {
+      this.db.exec(`ALTER TABLE crons ADD COLUMN seen TEXT`);
+    }
   }
 
   create(input: CreateCronInput): CronJob {
@@ -218,6 +221,16 @@ export class CronStore {
     this.db
       .prepare(`UPDATE crons SET enabled = ?, updated_at = ? WHERE id = ?`)
       .run(enabled ? 1 : 0, this.now(), id);
+  }
+
+  /** What was there to do when the job last ran well, as its check gave it: see CronServiceDeps.work. */
+  seen(id: number): string[] {
+    const row = this.db.prepare(`SELECT seen FROM crons WHERE id = ?`).get(id) as { seen: string | null } | undefined;
+    return row?.seen ? (JSON.parse(row.seen) as string[]) : [];
+  }
+
+  setSeen(id: number, items: string[]): void {
+    this.db.prepare(`UPDATE crons SET seen = ? WHERE id = ?`).run(JSON.stringify(items), id);
   }
 
   /** Told after a job is deleted, by any path, so what stood for it (its thread) can be let go. */

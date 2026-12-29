@@ -48,8 +48,11 @@ export interface SelfPromptResult {
   later?: Promise<SelfPromptResult>;
 }
 
+/** Why a scheduled run was not started when KOS could tell it had nothing to do, as Runs says it. */
+export const NOTHING_TO_DO = "nothing to do";
+
 export type CronExecResult =
-  | { ran: false; reason: "condition" | "no-agent" }
+  | { ran: false; reason: "condition" | "no-agent" | "idle" }
   | { ran: true; type: "actions"; results: CronActionResult[] }
   | SelfPromptResult;
 
@@ -217,7 +220,7 @@ function undeliveredBy(job: WrittenJob, turn: JobTurn): { undelivered?: string }
  * run-it-now path must agree on what "failed" means, and they did not.
  */
 export function cronOutcome(result: CronExecResult): RunOutcome | { status: "skipped"; error: string | null } {
-  if (!result.ran) return { status: "skipped", error: null };
+  if (!result.ran) return { status: "skipped", error: result.reason === "idle" ? NOTHING_TO_DO : null };
   if (result.type === "self_prompt") {
     if (result.unreachable) return { status: "skipped", error: `${UNREACHABLE_REASON}: ${result.unreachable}` };
     if (result.stopped) return { status: "error", error: `Stopped before it finished: ${result.stopped}` };

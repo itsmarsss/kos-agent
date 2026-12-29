@@ -39,6 +39,14 @@ export interface SchedulerOptions {
    * scheduled run, never before Run now, which the owner is there to see.
    */
   ready?: (job: CronJob) => Promise<string | null>;
+  /**
+   * Whether a scheduled run would find nothing to do, so it is not started
+   * and takes none of the hour's runs. Asked first, since that needs no
+   * model, and never before Run now.
+   */
+  idle?: (job: CronJob) => boolean;
+  /** Told of a scheduled run not started because it had nothing to do. */
+  onIdle?: (job: CronJob) => void;
   /** Why a run that fired was left for later (it never reached the model), or null when it ran. */
   deferredBy?: (result: unknown) => string | null;
   /** A scheduled run left for later without starting, and why: noted, never judged. */
@@ -49,7 +57,7 @@ export interface SchedulerOptions {
 
 export type FireOutcome =
   | { fired: true; result: unknown; deferred?: string }
-  | { fired: false; reason: "halted" | "rate_limited" | "deferred" | "error"; error?: string };
+  | { fired: false; reason: "halted" | "rate_limited" | "deferred" | "idle" | "error"; error?: string };
 
 const DEFAULT_MAX_SELF_PROMPTS_PER_HOUR = 10;
 const DEFAULT_CATCH_UP_GAP_MS = 5_000;
@@ -282,6 +290,13 @@ export class CronScheduler {
    */
   private async fireScheduled(job: CronJob, slot: number, retry = false): Promise<FireOutcome> {
     if (this.options.killSwitch?.halted) return { fired: false, reason: "halted" };
+    if (!this.firing.has(job.id) && this.options.idle?.(job)) {
+      this.deferred.delete(job.id);
+      // Looked at, so it is not missed: a restart does not find it again.
+      this.store.markRun(job.id, this.now());
+      this.options.onIdle?.(job);
+      return { fired: false, reason: "idle" };
+    }
     // Stored actions call no model: the backup and the like run whatever the model's state.
     const wait = job.type === "self_prompt" ? ((await this.options.ready?.(job)) ?? null) : null;
     if (wait) {
