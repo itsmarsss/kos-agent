@@ -758,6 +758,10 @@ export function summarizeAction(
       return "List knowledge tags";
     case "cron.list":
       return "List schedules";
+    case "cron.check":
+      return a.found === undefined ? `${fmtVal(a.skill)} looked first` : `${fmtVal(a.skill)} found: ${fmtVal(a.found)}`;
+    case "cron.set_check":
+      return a.skill === null ? `Take the check off ${named("schedule", a.id, `#${fmtVal(a.id)}`)}` : `Have ${fmtVal(a.skill)} look first for ${named("schedule", a.id, `#${fmtVal(a.id)}`)}`;
     case "cron.remove":
       return `Delete the schedule ${named("schedule", a.id, `#${fmtVal(a.id)}`)}`;
     case "skills.run":

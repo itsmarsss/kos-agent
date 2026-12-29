@@ -1683,6 +1683,7 @@ export async function handleApiRequest(
          * The nightly backup had run since July and reported "never".
          */
         // When it fires next, from the scheduler that will fire it.
+        const { lookedAt, foundAt, inARow } = kernel.crons.checkState(job.id);
         const [nextRunAt] = job.enabled ? kernel.cronNextRuns(job.id, 1) : [];
         return {
           ...job,
@@ -1691,6 +1692,8 @@ export async function handleApiRequest(
             : {}),
           ...(nextRunAt !== undefined ? { nextRunAt } : {}),
           ...(spend ? { spend } : {}),
+          // When its check last looked and last found something: one long quiet may be broken, one that always finds saves nothing.
+          ...(job.check ? { checked: { lookedAt, foundAt, inARow } } : {}),
           // Its last few runs, newest first, so its sheet says how each went and why.
           lastRuns: kernel.runs.finishedFor("cron", String(job.id), JOB_RUNS_SHOWN),
         };
@@ -1738,6 +1741,18 @@ export async function handleApiRequest(
         status: 400,
         body: { error: err instanceof Error ? err.message : String(err) },
       };
+    }
+  }
+
+  // The script that looks first for a job, picked or taken off by the owner; a chat's way is cron.set_check, which asks them.
+  if (method === "POST" && path === "/api/crons/check") {
+    const id = Number(body.id);
+    if (!Number.isInteger(id)) return { status: 400, body: { error: "id required" } };
+    if (body.skill !== null && (typeof body.skill !== "string" || !body.skill)) return { status: 400, body: { error: "skill required; null takes the check off" } };
+    try {
+      return ok(kernel.setCheck(id, body.skill));
+    } catch (err) {
+      return { status: 400, body: { error: err instanceof Error ? err.message : String(err) } };
     }
   }
 

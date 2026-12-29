@@ -133,15 +133,15 @@ const has = (db: Db, table: string): boolean => db.prepare("SELECT 1 FROM sqlite
 /** Whether the run of this id put its changes in. */
 const landed = (db: Db, id: string): boolean => has(db, LANDINGS) && db.prepare(`SELECT 1 FROM ${LANDINGS} WHERE id = ?`).get(id) !== undefined;
 
-/** Which tables a skill of this code and these projects is given. */
-export function tablesFor(db: Db, code: Pick<SkillCode, "words" | "strings">, projects: readonly string[]): Pick<CopyPlan, "tables" | "shut"> {
+/** Which tables a skill of this code and these projects is given; `named`, those its code names alone. */
+export function tablesFor(db: Db, code: Pick<SkillCode, "words" | "strings">, projects: readonly string[], only?: "named"): Pick<CopyPlan, "tables" | "shut"> {
   const all = tableNames(db).filter((t) => !t.toLowerCase().startsWith("sqlite_"));
   const owners = slugs(db);
   const tables = all.flatMap((name) => {
     if (isKernelTable(name)) return [];
     const named = code.words.has(fold(name));
     const owner = ownerOf(name, owners);
-    return named || !projects.length || !owner || projects.includes(owner.slug) ? [{ name, named }] : [];
+    return named || (only === "named" ? false : !projects.length || !owner || projects.includes(owner.slug)) ? [{ name, named }] : [];
   });
   const given = new Set(tables.map((t) => t.name));
   // Only those the code has a word for: a view that answers with why stops SQLite renaming anything beside it.
@@ -277,7 +277,7 @@ export interface TablesLimits {
 }
 
 /** Makes a skill's copy, of the tables as they are now: a real run's is made in its turn (`inSkillTurn`). */
-export async function openTables(root: string, skillDir: string, entry: string, kind: "run" | "test", limits: TablesLimits = {}): Promise<OpenedTables> {
+export async function openTables(root: string, skillDir: string, entry: string, kind: "run" | "test" | "check", limits: TablesLimits = {}): Promise<OpenedTables> {
   if (kind === "run" && !inTurnOf(skillDir)) throw new Error("a skill's tables are opened in its turn");
   const code = codeIn(skillDir, entry);
   const live = join(realpathSync(root), DB_FILENAME);
@@ -295,7 +295,7 @@ export async function openTables(root: string, skillDir: string, entry: string, 
     going.delete(dir);
   };
   const plan = read(live, (reader): CopyPlan => {
-    const { tables, shut } = tablesFor(reader, code, projectsOf(skillDir));
+    const { tables, shut } = tablesFor(reader, code, projectsOf(skillDir), kind === "check" ? "named" : undefined);
     return {
       live,
       copy: db,

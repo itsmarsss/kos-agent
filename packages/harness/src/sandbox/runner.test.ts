@@ -1,10 +1,11 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { JailError } from "../jail/resolvePath.js";
 import { Workspace } from "../store/workspace.js";
+import { ownJail } from "./jail.js";
 import { runSandbox } from "./runner.js";
 
 describe("runSandbox", () => {
@@ -41,6 +42,32 @@ describe("runSandbox", () => {
     expect(res.exitCode).toBe(0);
     expect(res.stdout).toContain("DRY=1");
     expect(res.stdout).toContain("kos.sqlite");
+  });
+
+  it("runs a schedule's check with its last reading and the tables its code names, for real but keeping no write", async () => {
+    const ws = Workspace.open(root);
+    ws.db.exec("CREATE TABLE shop_a (id INTEGER PRIMARY KEY); CREATE TABLE shop_b (id INTEGER PRIMARY KEY)");
+    ws.close();
+    writeFileSync(join(root, "note.txt"), "as it was");
+    const entry = script(
+      "look.mjs",
+      `import { readFileSync, writeFileSync } from "node:fs";
+       import { DatabaseSync } from "node:sqlite";
+       const db = new DatabaseSync(process.env.KOS_DB);
+       db.exec("INSERT INTO shop_a DEFAULT VALUES");
+       const note = readFileSync("note.txt", "utf8");
+       try { writeFileSync("note.txt", "changed"); } catch {}
+       console.log(JSON.stringify([JSON.parse(readFileSync(process.env.KOS_CHECK, "utf8")), process.env.KOS_DRY_RUN ?? null, note, db.prepare("SELECT group_concat(name) AS n FROM sqlite_master WHERE type = 'table'").get().n]));`,
+    );
+    // Where KOS has a jail of its own, the workspace is held too; the container alone does not hold that here.
+    const held = ownJail();
+    const res = await runSandbox({ workspaceRoot: root, entry, jail: held ? {} : jail, check: { last: '{"n":1}', verify: () => undefined } });
+    expect(JSON.parse(res.stdout)).toEqual([{ n: 1 }, null, "as it was", "shop_a"]);
+    if (held) expect(readFileSync(join(root, "note.txt"), "utf8")).toBe("as it was");
+    const after = Workspace.open(root);
+    expect(after.db.prepare("SELECT count(*) AS n FROM shop_a").get()).toEqual({ n: 0 });
+    after.close();
+    await expect(runSandbox({ workspaceRoot: root, entry, jail, check: { last: "null", verify: () => { throw new Error("changed"); } } })).rejects.toThrow("changed");
   });
 
   it("reports a non-zero exit as not ok", async () => {

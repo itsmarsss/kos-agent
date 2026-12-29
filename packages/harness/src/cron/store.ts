@@ -1,6 +1,7 @@
 import { isReadOnlyQuery } from "@kos/shared";
 
 import type { Db } from "../store/db.js";
+import { UNCHECKED, type CheckState } from "./check.js";
 import type { Looks } from "./look.js";
 import { TRUST_ROWS_OWNER_ONLY, type PostTemplate } from "./posttemplate.js";
 import type {
@@ -43,6 +44,7 @@ interface Row {
   agent: string | null;
   tool_allow: string | null;
   post_template: string | null;
+  check_skill: string | null;
   enabled: number;
   created_at: number;
   updated_at: number;
@@ -68,6 +70,7 @@ function toJob(row: Row): CronJob {
     agent: row.agent ?? null,
     toolAllow: row.tool_allow ? (JSON.parse(row.tool_allow) as string[]) : null,
     postTemplate: row.post_template ? (JSON.parse(row.post_template) as PostTemplate) : null,
+    check: row.check_skill ?? null,
     enabled: row.enabled === 1,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -114,6 +117,12 @@ export class CronStore {
     }
     if (!columns.has("looks")) {
       this.db.exec(`ALTER TABLE crons ADD COLUMN looks TEXT`);
+    }
+    if (!columns.has("check_skill")) {
+      this.db.exec(`ALTER TABLE crons ADD COLUMN check_skill TEXT`);
+    }
+    if (!columns.has("check_state")) {
+      this.db.exec(`ALTER TABLE crons ADD COLUMN check_state TEXT`);
     }
   }
 
@@ -232,6 +241,25 @@ export class CronStore {
 
   setLooks(id: number, looks: Looks): void {
     this.db.prepare(`UPDATE crons SET looks = ? WHERE id = ?`).run(JSON.stringify(looks), id);
+  }
+
+  /** Set the script that looks first for a job, with what is known so far, or take it off; the caller has checked it is the owner's to run. */
+  setCheck(id: number, skill: string | null, state: CheckState = UNCHECKED): CronJob | undefined {
+    this.db
+      .prepare(`UPDATE crons SET check_skill = ?, check_state = ?, updated_at = ? WHERE id = ?`)
+      .run(skill, skill === null ? null : JSON.stringify(state), this.now(), id);
+    return this.get(id);
+  }
+
+  /** What a job's check has said (cron/check.ts). */
+  checkState(id: number): CheckState {
+    const row = this.db.prepare(`SELECT check_state FROM crons WHERE id = ?`).get(id) as { check_state: string | null } | undefined;
+    return row?.check_state ? (JSON.parse(row.check_state) as CheckState) : UNCHECKED;
+  }
+
+  /** Keep what a check said, unless the job has another by now. */
+  setCheckState(id: number, skill: string, state: CheckState): void {
+    this.db.prepare(`UPDATE crons SET check_state = ? WHERE id = ? AND check_skill = ?`).run(JSON.stringify(state), id, skill);
   }
 
   /** Told after a job is deleted, by any path, so what stood for it (its thread) can be let go. */

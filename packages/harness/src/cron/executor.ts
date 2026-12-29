@@ -48,6 +48,8 @@ export interface SelfPromptResult {
   unreachable?: string;
   /** Stopped, or out of steps, before it ended by itself. */
   cut?: Cut;
+  /** Its check failed and the turn ran all the same: the run failed, however the turn went. */
+  checkFailed?: string;
   /** The turn is waiting on the owner: how it ends, once it does. The run is judged on that, not on this. */
   later?: Promise<SelfPromptResult>;
 }
@@ -65,6 +67,9 @@ export type CronExecResult =
   | { ran: false; reason: "condition" | "no-agent" }
   /** Nothing due to hand over; `left`, how many things wait that its runs were handed and left. `limit`: it rests after this many runs in a row that ran out of steps. */
   | { ran: false; reason: "idle"; left: number; limit?: number }
+  /** Its check found nothing new, or failed with nothing waiting to be told. */
+  | { ran: false; reason: "unchanged" }
+  | { ran: false; reason: "check"; error: string }
   | { ran: true; type: "actions"; results: CronActionResult[] }
   | SelfPromptResult;
 
@@ -88,6 +93,11 @@ export interface CronExecutorDeps {
   maxIterations?: number;
 }
 
+/** Whether a job's condition lets it run now. */
+export function conditionHolds(job: CronJob, deps: Pick<CronExecutorDeps, "db" | "check">): boolean {
+  return evaluateCondition(readerOf(deps.db, deps.check), job.condition?.test ?? null, job.query);
+}
+
 /**
  * Execute one cron job. Runs its named query to build the variable scope,
  * evaluates the condition, then either runs the stored tool calls (actions, no
@@ -99,7 +109,7 @@ export async function runCronJob(
 ): Promise<CronExecResult> {
   const read = readerOf(deps.db, deps.check);
   const scope = queryScope(read, job.query);
-  if (!evaluateCondition(read, job.condition?.test ?? null, job.query)) {
+  if (!conditionHolds(job, deps)) {
     return { ran: false, reason: "condition" };
   }
 
@@ -233,16 +243,25 @@ function undeliveredBy(job: WrittenJob, turn: JobTurn): { undelivered?: string }
  * run-it-now path must agree on what "failed" means, and they did not.
  */
 export function cronOutcome(result: CronExecResult): RunOutcome | { status: "skipped"; error: string | null } {
-  if (!result.ran) return { status: "skipped", error: result.reason === "idle" ? idleWords(result.left, result.limit) : null };
+  if (!result.ran) {
+    if (result.reason === "check") return { status: "error", error: result.error };
+    return { status: "skipped", error: result.reason === "idle" ? idleWords(result.left, result.limit) : result.reason === "unchanged" ? "nothing new" : null };
+  }
   if (result.type === "self_prompt") {
     if (result.unreachable) return { status: "skipped", error: `${UNREACHABLE_REASON}: ${result.unreachable}` };
     if (result.stopped) return { status: "error", error: `Stopped before it finished: ${result.stopped}` };
     if (result.undelivered) return { status: "error", error: result.undelivered };
+    if (result.checkFailed) return { status: "error", error: result.checkFailed };
     return outcomeOf(result.steps, true);
   }
   // A stored action is a step the job was written to take: any that fails, fails the run.
   const failed = result.results.find((r) => r.isError);
   return failed ? { status: "error", error: `${failed.tool}: ${failed.content}` } : { status: "ok", error: null };
+}
+
+/** Whether a turn ended by itself and did not fail, whatever its check did: only then was it handed anything for good. */
+export function endedWell({ checkFailed: _its, ...turn }: SelfPromptResult): boolean {
+  return cronOutcome(turn).status !== "error" && !turn.cut && !turn.unreachable;
 }
 
 /** The failure of a run that failed, for the run-it-now answer and the health report; null for any other. */

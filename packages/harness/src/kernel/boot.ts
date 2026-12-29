@@ -80,6 +80,8 @@ import { outlinerFor } from "../context/outliner.js";
 import { join } from "node:path";
 import { createSkillsModule } from "../tools/skills.js";
 import { SKILLS_KEY, parseSkillSettings, withSkillPromoted } from "../skills/settings.js";
+import { KeptSkills } from "../skills/kept.js";
+import { runSandbox } from "../sandbox/runner.js";
 import { migratePromoted } from "../skills/migrate.js";
 import { answerCard } from "../tools/blobnotes.js";
 import { createChatsModule } from "../tools/chats.js";
@@ -348,6 +350,15 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
   const promoter = new SkillPromoter({
     workspaceRoot: workspace.root,
     backup,
+    ...(options.skillJail ? { runSandbox: (o) => runSandbox({ ...o, jail: options.skillJail! }) } : {}),
+  });
+  const skills = new KeptSkills(workspace, {
+    promoter,
+    // Read on every call, so a toggle in Settings takes effect at once.
+    disabled: () => parseSkillSettings(settings.get(SKILLS_KEY)).disabled,
+    promoted: () => parseSkillSettings(settings.get(SKILLS_KEY)).promoted,
+    markPromoted: (name, hash) => settings.set(SKILLS_KEY, withSkillPromoted(parseSkillSettings(settings.get(SKILLS_KEY)), name, hash)),
+    ...(options.skillJail ? { jail: options.skillJail } : {}),
   });
   const sessions = new SessionStore(workspace.db);
   const conversations = new ConversationStore(workspace.db);
@@ -594,6 +605,9 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
       },
       projectOf: (conversationId) => kernelRef!.conversations.get(conversationId)?.projectSlug ?? null,
       postDeps: () => kernelRef!.jobPostDeps,
+      skills: () => skills,
+      homeOf: (job) => (job.agent ? (roles.get(job.agent)?.project ?? null) : job.projectSlug),
+      scrub: (text) => secrets.scrub(text),
     }),
     createHttpModule({
       // Passed through as given: the host supplies a function that reads
@@ -729,13 +743,7 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
       rates: () => parseRates(settings.get(RATES_KEY)),
       jobName: (id) => crons.get(id)?.name,
     }),
-    createSkillsModule({
-      promoter,
-      // Read on every call, so a toggle in Settings takes effect at once.
-      disabled: () => parseSkillSettings(settings.get(SKILLS_KEY)).disabled,
-      promoted: () => parseSkillSettings(settings.get(SKILLS_KEY)).promoted,
-      markPromoted: (name, hash) => settings.set(SKILLS_KEY, withSkillPromoted(parseSkillSettings(settings.get(SKILLS_KEY)), name, hash)),
-    }),
+    createSkillsModule(skills.rules),
     createImproveModule({ suggestions }),
     createMemoryModule({
       facts,
@@ -1028,6 +1036,7 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
     queue,
     backup,
     promoter,
+    skills,
     profile,
     loadReport,
     sessions,

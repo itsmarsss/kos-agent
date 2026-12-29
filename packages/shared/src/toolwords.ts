@@ -41,6 +41,8 @@ export const TOOL_WORDS: Readonly<Record<string, string>> = {
   "tex.pdf": "Make a PDF",
   "cron.schedule": "Set up a schedule",
   "cron.list": "List schedules",
+  "cron.set_check": "Set a schedule's check",
+  "cron.check": "Look first",
   "cron.remove": "Delete a schedule",
   "cron.run": "Run a schedule now",
   "artifacts.write": "Write an artifact",

@@ -1,4 +1,4 @@
-import { cpSync, mkdirSync, realpathSync } from "node:fs";
+import { cpSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
 
 import { RESERVED } from "../kernel/files.js";
@@ -23,6 +23,8 @@ export interface SandboxOptions {
   timeoutMs?: number;
   jail?: SkillJail;
   limits?: TablesLimits;
+  /** Run as a schedule's check rather than a test (skills/check.ts). */
+  check?: { last: string; verify: () => void };
 }
 
 export interface SandboxResult {
@@ -81,6 +83,12 @@ export async function runJailedNode(
  * script's good manners, makes so. The database and KOS's own files are not
  * even readable. With no jail on this machine it is refused: the throw says
  * how to get one.
+ *
+ * A schedule's check runs the same, with three differences: the network is
+ * open, as for a promoted skill's run; it starts in the workspace, which it
+ * reads and cannot write; and its tables are only those its code names, so
+ * the owner's yes to it was to all it can read of them. What it said last
+ * time is in the file KOS_CHECK names.
  */
 export async function runSandbox(options: SandboxOptions): Promise<SandboxResult> {
   const entryAbs = resolvePath(options.workspaceRoot, options.entry);
@@ -89,7 +97,7 @@ export async function runSandbox(options: SandboxOptions): Promise<SandboxResult
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
 
   await readyJail(options.jail);
-  const tables = await openTables(options.workspaceRoot, skillDir, entryAbs, "test", options.limits);
+  const tables = await openTables(options.workspaceRoot, skillDir, entryAbs, options.check ? "check" : "test", options.limits);
   const tmp = tables.folder;
   const copy = join(tmp, "skill");
 
@@ -98,24 +106,29 @@ export async function runSandbox(options: SandboxOptions): Promise<SandboxResult
     mkdirSync(scratch);
     // A scratch copy, so whatever the skill writes beside itself is thrown away with it.
     cpSync(skillDir, copy, { recursive: true, verbatimSymlinks: true });
+    const last = join(tmp, "last.json");
+    if (options.check) writeFileSync(last, options.check.last);
+    options.check?.verify();
     const ran = await runJailedNode(join(copy, basename(entryAbs)), options.args ?? [], {
-      cwd: copy,
+      cwd: options.check ? options.workspaceRoot : copy,
       // An allow-list, not the host's environment: see childEnv.
-      env: childEnv({ home: tmp, tmp: scratch }, { KOS_SANDBOX: "1", KOS_DRY_RUN: "1", KOS_DB: tables.db }),
+      env: childEnv({ home: tmp, tmp: scratch }, { ...(options.check ? { KOS_CHECK: last } : { KOS_SANDBOX: "1", KOS_DRY_RUN: "1" }), KOS_DB: tables.db }),
       timeoutMs,
       jail: {
         workspaceRoot: options.workspaceRoot,
         writes: [tmp],
         hidden: unreadBySkill(options.workspaceRoot),
         reads: nodeReads(),
-        network: false,
+        network: options.check !== undefined,
         sealed: true,
+        // Names are resolved for a check alone: under test a lookup would be a way out.
+        ...(options.check ? { services: ["com.apple.dnssd.service"] } : {}),
         landlock: true,
         ...options.jail,
       },
     });
     // What a real run could not keep fails here first.
-    if (ran.ok && tables.wrote()) {
+    if (!options.check && ran.ok && tables.wrote()) {
       try {
         await tables.judge();
       } catch (err) {

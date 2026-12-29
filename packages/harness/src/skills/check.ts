@@ -1,0 +1,106 @@
+import { readFileSync } from "node:fs";
+
+import { FINDING_MAX, type CheckAnswer } from "../cron/check.js";
+import { runSandbox, type SandboxResult, type SkillJail } from "../sandbox/runner.js";
+import type { Db } from "../store/db.js";
+import type { Workspace } from "../store/workspace.js";
+import { readCode } from "./code.js";
+import type { KeptSkills } from "./kept.js";
+import { MANIFEST_FILE, skillFiles, type SkillRecord } from "./manifest.js";
+import { tablesFor } from "./tables.js";
+
+/** Longest reading KOS keeps for a check, as JSON. */
+const SEEN_MAX = 64_000;
+/** As much of what a failed check wrote as its run says. */
+const SAID_MAX = 400;
+
+/** How a check is written, as the tools tell the model. */
+export const CHECK_HOW =
+  "It reads its last reading, JSON or null the first time, from the file process.env.KOS_CHECK names, looks, and prints one line of JSON last: " +
+  '{"news": what changed in words, or null for nothing new, "seen": the reading to compare with next time (ids or hashes, under 64 KB)}. ' +
+  "It has the network and process.env.KOS_DB (the project tables its code names), and writes nothing: KOS keeps the reading. " +
+  "Compare only what matters, never a clock or a counter, and let it fail (throw) when it cannot read what it looks at or finds it in another shape: a failed check is told, a wrong null is not.";
+
+/** Longest script a card carries: the owner reads all of it before a yes. */
+const SCRIPT_MAX = 40_000;
+
+/** Every word of a script skill, its helpers under their names, for the owner to read. Throws for one no card can carry. */
+export function skillText(ws: Workspace, skill: SkillRecord): string {
+  const files = skillFiles(ws, skill.dir).filter((file) => file !== `${skill.dir}/${MANIFEST_FILE}`);
+  const texts = files.map((file) => ({ name: file.slice(skill.dir.length + 1), text: readFileSync(ws.resolve(file), "utf8") }));
+  const size = texts.reduce((n, { text }) => n + text.length, 0);
+  if (size > SCRIPT_MAX || texts.some(({ text }) => text.includes("\0"))) {
+    throw new Error(`${skill.manifest.name} is too much to read on a card: a check is a small script of its own, with no packages, under ${SCRIPT_MAX.toLocaleString("en-US")} characters`);
+  }
+  return texts.length === 1 ? texts[0]!.text : texts.map(({ name, text }) => `// ${name}\n${text}`).join("\n");
+}
+
+/** Words of code that reaches the network, or starts a program that could. */
+const NETWORK = ["fetch", "http", "https", "http2", "net", "tls", "dgram", "dns", "websocket", "eventsource", "child_process"];
+
+/** The project tables a script's code names, which are all a check is given, and whether it looks to use the network: read from its words, so one that hides them is not seen (docs/security.md). */
+export function checkReach(ws: Workspace, db: Db, skill: SkillRecord): { tables: string[]; fetches: boolean } {
+  const code = readCode(ws.resolve(skill.dir), ws.resolve(skill.file));
+  return { tables: tablesFor(db, code, [], "named").tables.map((t) => t.name), fetches: NETWORK.some((word) => code.words.has(word)) };
+}
+
+export interface CheckRun {
+  /** The hash its files must still have at the last moment: the ones the owner said yes to. */
+  hash: string;
+  /** Its last reading. */
+  seen: unknown;
+}
+
+/** Run a script skill as a check and read what it said. Throws for a run that failed, or an answer that is none. */
+export async function runCheck(skills: KeptSkills, skill: SkillRecord, { hash, seen }: CheckRun): Promise<CheckAnswer> {
+  const { jail } = skills.rules;
+  return answerOf(
+    await runSandbox({
+      workspaceRoot: skills.ws.root,
+      entry: skill.file,
+      check: {
+        last: JSON.stringify(seen),
+        verify: () => {
+          if (skills.hashNow(skill) !== hash) throw new Error(`${skill.manifest.name} changed after it was approved`);
+        },
+      },
+      ...(jail ? { jail } : {}),
+    }),
+  );
+}
+
+/** A promoted script's check, as a schedule runs it: refused when it is gone, off, or not as the owner approved it. */
+export async function runKeptCheck(skills: KeptSkills, name: string, seen: unknown): Promise<CheckAnswer> {
+  const skill = skills.script(name);
+  skills.assertOn(skill);
+  const hash = skills.hashNow(skill);
+  if (hash === undefined || !skills.isPromoted(skill)) throw new Error(`${name} is not as you approved it, so it did not run`);
+  const problem = skills.noRunOf(skill);
+  if (problem) throw new Error(problem);
+  return runCheck(skills, skill, { hash, seen });
+}
+
+function answerOf(ran: Pick<SandboxResult, "ok" | "timedOut" | "exitCode" | "stdout" | "stderr">): CheckAnswer {
+  if (ran.timedOut) throw new Error("it took too long");
+  if (!ran.ok) throw new Error(`it ended with ${ran.exitCode === null ? "an error" : `code ${ran.exitCode}`}${said(ran.stderr)}`);
+  const line = ran.stdout.trimEnd().split("\n").at(-1) ?? "";
+  let answer: unknown;
+  try {
+    answer = JSON.parse(line);
+  } catch {
+    throw new Error(`its last line is not JSON${said(line)}`);
+  }
+  const { news, seen } = (typeof answer === "object" && answer !== null ? answer : {}) as { news?: unknown; seen?: unknown };
+  if (news !== null && typeof news !== "string") throw new Error('its last line must be {"news": text or null, "seen": its reading}: news is missing');
+  if (seen === undefined) throw new Error('its last line must be {"news": text or null, "seen": its reading}: seen is missing');
+  if (JSON.stringify(seen).length > SEEN_MAX) throw new Error("its reading is over 64 KB: have it keep ids or hashes");
+  const text = news?.trim() ?? "";
+  return { news: text === "" ? null : text.length > FINDING_MAX ? `${text.slice(0, FINDING_MAX - CUT.length)}${CUT}` : text, seen };
+}
+
+const CUT = "\n(cut here: there is more at the source)";
+
+const said = (text: string): string => {
+  const words = text.trim();
+  return words ? `: ${words.length > SAID_MAX ? `${words.slice(0, SAID_MAX)}…` : words}` : "";
+};

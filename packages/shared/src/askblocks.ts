@@ -36,7 +36,7 @@ const NAMED: Readonly<Record<string, { label: string; code?: true }>> = {
 };
 
 /** What an argument is called where its tool gives it another name. */
-const CALLED: Readonly<Record<string, string>> = { "python.run code": "Python", "browser.eval code": "Script", "cron.schedule schedule": "When", "notify post": "Post" };
+const CALLED: Readonly<Record<string, string>> = { "python.run code": "Python", "browser.eval code": "Script", "cron.schedule schedule": "When", "notify post": "Post", "cron.set_check script": "Script" };
 
 /** Arguments a title says in full, when they are in it word for word; any other argument is always shown. */
 const TITLED: Readonly<Record<string, readonly string[]>> = {
@@ -57,6 +57,7 @@ const TITLED: Readonly<Record<string, readonly string[]>> = {
   "files.mv": ["from", "to"],
   "files.cp": ["from", "to"],
   "cron.schedule": ["name"],
+  "cron.set_check": ["skill"],
   "builds.run": ["dir", "task"],
   "blobs.create": ["name", "description"],
   "blobs.remove": ["name"],
@@ -184,7 +185,7 @@ export function askBlocks(tool: string, args: Record<string, unknown>, said: str
     const called = CALLED[`${tool} ${key}`];
     // Only KOS's own tools mean these words by these names; a server's "text" is what the server says it is.
     const named = tool.startsWith("mcp.") ? undefined : NAMED[key];
-    if (called !== undefined || named) own.push(askBlock(called ?? named!.label, value, named?.code === true || called === "Python"));
+    if (called !== undefined || named) own.push(askBlock(called ?? named!.label, value, named?.code === true || called === "Python" || called === "Script"));
     else if ((typeof value === "object" && value !== null) || shown(value).length > LINE_MAX || /[\r\n]/.test(asText(value))) long.push(askBlock(nameWords(key), value, typeof value === "object"));
     else {
       // An id by its name too, where one is known: an id alone is no basis for a yes.

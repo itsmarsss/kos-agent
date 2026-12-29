@@ -93,6 +93,7 @@ const PERMANENT: Record<string, string> = {
   "daemons.create": "sets up a program that keeps running",
   "daemons.start": "starts a program that keeps running",
   "sites.create": "publishes a site",
+  "cron.set_check": "keeps a script that runs before each of a schedule's runs",
   "cron.schedule": "schedules work that runs later without you",
   "builds.run": "starts a coding agent that runs on its own",
   // Seen by everyone on the server: a role hands out access, a reaction speaks in public.
