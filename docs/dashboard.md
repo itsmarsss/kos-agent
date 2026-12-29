@@ -352,7 +352,7 @@ lapses with it. An ask nobody ever waited on, from a scheduled job, keeps
 for the hours set there (a day by default) and then lapses too. Either
 way it leaves the Inbox, the prompt for it on Discord or iMessage settles
 as lapsed, and the chat that asked is told nothing was done. Each card
-says when it lapses.
+says when it expires.
 
 An ask whose turn has gone (a restart or shutdown under it, a Stop, the
 kill switch) never runs later for nobody: it lapses, and its chat is told

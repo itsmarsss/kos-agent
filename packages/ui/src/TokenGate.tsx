@@ -153,7 +153,7 @@ function RememberedRow({ session, current, onChanged }: { session: RememberedBro
 
 /** When a remembered browser signed in, was last used, and lapses, and the start of its id, which tells two of one name apart. */
 export function rememberedWords(s: RememberedBrowser, now = Date.now()): string {
-  return `Signed in ${timeWords(s.createdAt, now)} · last used ${timeWords(s.lastUsedAt, now)} · lapses ${timeWords(s.expiresAt, now)} unused · ${s.id.slice(0, 6)}`;
+  return `Signed in ${timeWords(s.createdAt, now)} · last used ${timeWords(s.lastUsedAt, now)} · expires ${timeWords(s.expiresAt, now)} unused · ${s.id.slice(0, 6)}`;
 }
 
 type Gate = "checking" | "open" | "locked";

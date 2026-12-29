@@ -233,7 +233,7 @@ export function AskPane({ w, mode, chip, onClose, onOpenChat, deciding, onDecide
       {!chip && a.expiresAt !== undefined && (
         <PaneSection label="Expires">
           <p className="inbox-pane-text">
-            <Countdown until={a.expiresAt} lead="In" />, then it lapses and does not run.
+            <Countdown until={a.expiresAt} lead="In" />, then it expires and does not run.
           </p>
         </PaneSection>
       )}

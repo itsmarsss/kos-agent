@@ -108,7 +108,7 @@ function callJson(tool: string, args: string | Record<string, unknown>): string 
 
 /** What the card's small print says last: why it asks, what it is, and when it lapses. */
 function smallPrint(req: ApprovalRequest, risk: string | undefined, note: string | undefined): string {
-  const lapse = req.expiresAt !== undefined ? [`lapses ${discordTime(req.expiresAt, "R")}`] : [];
+  const lapse = req.expiresAt !== undefined ? [`expires ${discordTime(req.expiresAt, "R")}`] : [];
   const parts = [...(risk ? [`⚠ ${line(risk)}`] : []), ...(req.tool ? [cut(req.tool, LINE_MAX)] : []), `#${req.id}`, ...lapse, ...(note ? [line(note)] : [])];
   return `-# ${parts.join(" · ")}`;
 }
@@ -124,7 +124,7 @@ export function approvalCard(req: ApprovalRequest, options: { dashboardUrl?: str
   // Who is asking, in the headline: "Recap needs your OK", not a bare command.
   const who = req.asker ? line(req.asker.name) : undefined;
   if (req.tool === undefined) {
-    const small = `-# #${req.id}${req.reason ? ` · ${line(req.reason)}` : ""}${req.expiresAt !== undefined ? ` · lapses ${discordTime(req.expiresAt, "R")}` : ""}`;
+    const small = `-# #${req.id}${req.reason ? ` · ${line(req.reason)}` : ""}${req.expiresAt !== undefined ? ` · expires ${discordTime(req.expiresAt, "R")}` : ""}`;
     const text = cut(req.text, TEXT_MAX);
     const whole = text === req.text;
     return {
