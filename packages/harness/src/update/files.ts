@@ -11,10 +11,11 @@ import type { KosVersion } from "./version.js";
  * it has no Docker socket. They meet in a folder of KOS's home, which the
  * host reads and writes as KOS's own uid:
  *
- * - `requests/request.json`, written here: "update now". One fixed shape,
- *   no field that names a repository, branch, commit or command; the host
- *   checks it, removes it, and does what its nightly update would do,
- *   sooner. A folder of its own, which the host's path unit watches.
+ * - `requests/request.json`, written here: "update now" or "check now". One
+ *   fixed shape, no field that names a repository, branch, commit or
+ *   command; the host checks it, removes it, and does what its nightly
+ *   update, or its hourly look, would do, sooner. A folder of its own, which
+ *   the host's path unit watches.
  * - `config.json`, written here: the nightly update on or off, and its hour.
  * - `status.json`, written by the host: what it is doing and did last, and
  *   whether a newer commit whose checks passed waits. Shown, never obeyed.
@@ -51,13 +52,15 @@ export interface UpdateStatus {
   hour: number;
   tz: string;
   branch: string | null;
-  /** Why the host did not take the nightly setting. */
+  /** Why the host did not take the nightly setting, or could not look at origin. */
   problem: string | null;
   state: UpdaterState;
   detail: string | null;
   checkedAt: number | null;
   /** An Update now the host took and is still working on, since when, ms. */
   requested: number | null;
+  /** When the host takes another Update now, ms: it takes a few an hour. Null when it takes one now. */
+  nextAsk: number | null;
   /** The head of the branch on origin, when it is not what KOS runs. */
   /** `held`: the files in it that the host never takes unattended (Compose, images, the updater, workflows). */
   available: { sha: string; count: number | null; ci: ChecksState; held: string[] } | null;
@@ -123,6 +126,7 @@ export function readUpdateStatus(dir: string): UpdateStatus | null {
     detail: line(raw.detail),
     checkedAt: when(raw.checkedAt),
     requested: when(raw.requested),
+    nextAsk: when(raw.nextAsk),
     available: availSha
       ? {
           sha: availSha,
@@ -147,15 +151,18 @@ function writeWhole(dir: string, name: string, body: string): void {
 }
 
 /**
- * Asks the host's updater to update now. The request says only that, when,
- * and by whom: the host updates the branch its checkout is on, to the head
- * whose checks passed, once no chat is mid-turn, as at night.
+ * Asks the host's updater to update now, or to look at origin and change
+ * nothing. The request says only that, when, and by whom: the host updates
+ * the branch its checkout is on, to the head whose checks passed, once no
+ * chat is mid-turn, as at night.
  */
-export function requestUpdate(dir: string, now: number = Date.now()): void {
-  writeWhole(join(dir, "requests"), "request.json", `${JSON.stringify({ v: 1, action: "update", at: now, by: "dashboard" })}\n`);
+export function requestUpdate(dir: string, action: "update" | "check", now: number = Date.now()): void {
+  // The host reads one request, and an update looks first: a check never takes its place.
+  if (action === "check" && pendingRequest(dir) !== null) return;
+  writeWhole(join(dir, "requests"), "request.json", `${JSON.stringify({ v: 1, action, at: now, by: "dashboard" })}\n`);
 }
 
-/** When an Update now was asked for that the host has not yet taken, ms; null when none waits. */
+/** When an Update now or a Check now was asked for that the host has not yet taken, ms; null when none waits. */
 export function pendingRequest(dir: string): number | null {
   const text = readSmall(join(dir, "requests", "request.json"), 1024);
   if (text === null) return null;
@@ -276,7 +283,7 @@ export interface UpdateView {
   running: boolean;
   status: UpdateStatus | null;
   config: UpdateConfig;
-  /** An Update now not yet taken by the host, ms. */
+  /** An Update now or a Check now not yet taken by the host, ms. */
   requested: number | null;
   available: { sha: string; count: number | null } | null;
 }

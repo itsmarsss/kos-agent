@@ -23,6 +23,7 @@ const status = (extra: Partial<UpdateStatus> = {}): UpdateStatus => ({
   detail: null,
   checkedAt: Date.now() - 600_000,
   requested: null,
+  nextAsk: null,
   available: null,
   last: null,
   ...extra,
@@ -76,6 +77,44 @@ describe("Settings, System's version and updates", () => {
     expect((screen.getByRole("button", { name: "Update now" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
+  it.each([
+    ["running", "pending", "New commit: checks running"],
+    ["not begun", "none", "New commit: checks running"],
+    ["failed", "failure", "New commit: checks failed"],
+    ["not known", "unreachable", "New commit: checks not known"],
+  ] as const)("does not call KOS up to date, nor offer the update, while a newer commit's checks are %s", async (_, ci, words) => {
+    await show(view({ installed: true, running: true, status: status({ available: { sha: NEW, count: 1, ci, held: [] } }) }));
+    expect(screen.getByText(words)).toBeTruthy();
+    expect(screen.queryByText("Up to date")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Update now" })).toBeNull();
+  });
+
+  it("looks, and only looks, on Check now: with an update to take, and while one waits for a chat", async () => {
+    const passed = { sha: NEW, count: 3, ci: "success" as const, held: [] };
+    await show(view({ installed: true, running: true, status: status({ state: "waiting", detail: "1 chat or build mid-turn", requested: Date.now(), available: passed }), available: passed }));
+    expect((screen.getByRole("button", { name: "Update now" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText("1 chat or build mid-turn.")).toBeTruthy();
+    const looked = vi.spyOn(api, "checkUpdate").mockResolvedValue(view({ installed: true, running: true, status: status() }));
+    const updated = vi.spyOn(api, "updateNow");
+    fireEvent.click(screen.getByRole("button", { name: "Check now" }));
+    await waitFor(() => expect(screen.getByText("Up to date")).toBeTruthy());
+    expect(looked).toHaveBeenCalledOnce();
+    expect(updated).not.toHaveBeenCalled();
+  });
+
+  it("lets a hold of the Compose project be tried again, as nothing in the commit is held", async () => {
+    const passed = { sha: NEW, count: 3, ci: "success" as const, held: [] };
+    const last = { result: "held" as const, from: OLD, to: NEW, started: 1, finished: Date.now(), error: "needs a hand update: the Compose project is not the one setup.sh deployed" };
+    await show(view({ installed: true, running: true, status: status({ available: passed, last }), available: passed }));
+    expect(screen.getByText("Needs a hand update")).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Update now" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("says why the updater saw nothing", async () => {
+    await show(view({ installed: true, running: true, status: status({ problem: "not checked: GitHub could not be reached" }) }));
+    expect(screen.getByText("Not checked: GitHub could not be reached.")).toBeTruthy();
+  });
+
   it("says up to date, and keeps the nightly switch and hour as they change", async () => {
     const quiet = view({ installed: true, running: true, status: status() });
     await show(quiet);
@@ -92,7 +131,7 @@ describe("Settings, System's version and updates", () => {
   it("shows an update under way, and the last one's result", async () => {
     await show(view({ installed: true, running: true, status: status({ state: "building", detail: "building 2222222", last: { result: "failed", from: OLD, to: NEW, started: 1, finished: Date.now(), error: "the build of 2222222 failed; KOS runs as it was" } }) }));
     expect(screen.getByText("Building")).toBeTruthy();
-    expect(screen.getByText(/Updating: building 2222222/)).toBeTruthy();
+    expect(screen.getByText("Building 2222222. KOS restarts when it is built.")).toBeTruthy();
     expect(screen.getByText(/Failed, .*the build of 2222222 failed; KOS runs as it was/)).toBeTruthy();
     expect((screen.getByRole("button", { name: "Check now" }) as HTMLButtonElement).disabled).toBe(true);
   });
@@ -114,7 +153,7 @@ describe("Settings, System's version and updates", () => {
     expect(steps).toContain("setup.sh --print-deploy");
     expect(steps).toMatch(/setup\.sh --auto-update\n/);
     expect(steps).not.toContain("--yes");
-    expect(screen.getByText(/Changes the VM's setup, or what builds or runs as root/)).toBeTruthy();
+    expect(screen.getByText("Read the change on the VM first, not here.")).toBeTruthy();
   });
 
   const HELD = { sha: NEW, count: 2, ci: "success" as const, held: ["Dockerfile"] };
@@ -129,10 +168,10 @@ describe("Settings, System's version and updates", () => {
     expect(document.querySelector(".update-hand")).toBeNull();
     expect(screen.queryByText("Up to date")).toBeNull();
     expect(screen.getByText("Updated since the check")).toBeTruthy();
-    const asked = vi.spyOn(api, "updateNow").mockResolvedValue(view({ installed: true, running: true, status: status() }));
+    const asked = vi.spyOn(api, "checkUpdate").mockResolvedValue(view({ installed: true, running: true, status: status() }));
     const said = vi.spyOn(toast, "success");
     fireEvent.click(screen.getByRole("button", { name: "Check now" }));
-    await waitFor(() => expect(said).toHaveBeenCalledWith("Check asked for", { description: "Updates and restarts KOS if nothing is held." }));
+    await waitFor(() => expect(said).toHaveBeenCalledWith("Check asked for", {}));
     expect(asked).toHaveBeenCalledOnce();
   });
 
