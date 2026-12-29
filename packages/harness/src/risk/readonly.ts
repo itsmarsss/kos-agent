@@ -1,3 +1,5 @@
+import { callsOf, namesVariable, shown } from "./shellwords.js";
+
 /**
  * Which shell commands only look.
  *
@@ -9,7 +11,8 @@
  * allow-list, never a deny-list: a program it does not know is a program
  * that asks.
  *
- * The shape it accepts: plain commands joined by pipes, `&&`, `||`, `;` or
+ * First the line must be one that can be surely read (shellwords.ts). The
+ * shape it accepts: plain commands joined by pipes, `&&`, `||`, `;` or
  * newlines, each one a known read-only program with arguments that keep
  * it so. No substitutions, no subshells, no redirection that writes
  * anywhere but /dev/null, no backgrounding, no environment assignments in
@@ -66,30 +69,26 @@ function hasDanger(args: string[], d: Danger): boolean {
   return false;
 }
 
-/** The words that are not options, with the values of `takes` letters set aside. */
-function operands(args: string[], takes: string): string[] {
-  const out: string[] = [];
-  for (let i = 0; i < args.length; i++) {
-    const a = args[i]!;
-    if (a === "--") return [...out, ...args.slice(i + 1)];
-    if (!a.startsWith("-") || a === "-") {
-      out.push(a);
-      continue;
-    }
-    if (a.startsWith("--")) continue;
-    const at = [...a.slice(1)].findIndex((c) => takes.includes(c));
-    if (at === a.length - 2) i++;
-  }
-  return out;
+/**
+ * Whether the first file named is one file and the last word: these programs
+ * write the second, a glob may find two, and a Mac's take what follows a file
+ * as a file though it looks like an option. Only a letter alone (-f 1) has the
+ * next word as its value: xxd's -ps has none.
+ */
+function oneFile(args: string[], takes: string): boolean {
+  let at = 0;
+  while (at < args.length && args[at] !== "--" && args[at]!.startsWith("-") && args[at] !== "-") at += args[at]!.length === 2 && takes.includes(args[at]![1]!) ? 2 : 1;
+  if (args[at] === "--") at++;
+  return at >= args.length - 1 && !args.some((arg) => /[*?[]/.test(arg));
 }
 
 /** Readers that run nothing and write nothing unless told to, and what tells them. */
 const GUARDED: Record<string, Danger> = {
-  rg: { long: ["--pre", "--pre-glob"] },
+  rg: { long: ["--pre", "--pre-glob", "--hostname-bin"] },
   ag: { long: ["--pager"] },
   sort: { long: ["--output", "--compress-program"], short: "o", takes: "ktST" },
-  // -o names a file to write; -R writes an HTML page into every folder.
-  tree: { long: ["--output"], short: "oR", takes: "LPIHT" },
+  // -o names a file to write; -R writes an HTML page into every folder. Its -L takes the next word, so the letters after it count too.
+  tree: { long: ["--output"], short: "oR" },
   file: { long: ["--compile"], short: "C", takes: "mfFeP" },
   yq: { long: ["--inplace", "--in-place", "--split-exp"], short: "is", takes: "Iop" },
 };
@@ -252,6 +251,11 @@ function tokens(command: string): Token[] | undefined {
       continue;
     }
     if (ch === "\\") {
+      // Between words, where alone it can be read (callsOf): the line goes on.
+      if (next === "\n") {
+        i++;
+        continue;
+      }
       text += next ?? "";
       have = true;
       i++;
@@ -337,6 +341,7 @@ function gitSubcommand(args: string[]): number {
 }
 
 function readsOnly(program: string, args: string[]): boolean {
+  if (namesVariable(program, args)) return false;
   if (PLAIN.has(program)) return true;
   const guarded = GUARDED[program];
   if (guarded) return !hasDanger(args, guarded);
@@ -346,9 +351,9 @@ function readsOnly(program: string, args: string[]): boolean {
       return args.length === 0;
     // A second operand is the file it writes.
     case "uniq":
-      return !hasDanger(args, { long: ["--output"] }) && operands(args, "fsw").length < 2;
+      return !hasDanger(args, { long: ["--output"] }) && oneFile(args, "fsw");
     case "xxd":
-      return operands(args, "cglosn").length < 2;
+      return oneFile(args, "cglosn");
     case "find":
       return !args.some((a) => FIND_ACTS.has(a));
     case "git": {
@@ -417,19 +422,24 @@ export interface ReadOnlyOptions {
  * config names) unless told not to: they are told, with --no-ext-diff.
  */
 export function readOnlyLine(command: string, options: ReadOnlyOptions = {}): string | undefined {
-  const toks = tokens(command);
-  if (!toks) return undefined;
+  const calls = callsOf(command);
+  const toks = typeof calls === "string" ? undefined : tokens(command);
+  if (typeof calls === "string" || !toks) return undefined;
   const commands: Word[][] = [[]];
   for (const t of toks) {
     if (t.kind === "join") commands.push([]);
     else commands[commands.length - 1]!.push(t.word);
   }
-  if (commands.some((c) => c.length === 0)) return undefined;
+  if (commands.some((c) => c.length === 0) || commands.length !== calls.length) return undefined;
+  // What a redirect names is the shell's reading too: written nowhere but to the bin, and no file a read must ask for.
+  if (calls.some((call) => call.redirects.some(({ does, target }) => (does === "reads" ? namesProtected(shown(target)) : target !== "/dev/null")))) return undefined;
   const inserts: number[] = [];
-  for (const words of commands) {
+  for (const [n, words] of commands.entries()) {
     const argWords = arguments_(words);
     if (!argWords || argWords.length === 0) return undefined;
     const args = argWords.map((w) => w.text);
+    // Read twice, as the places here are the line's and the words there are the shell's: it is sure only where both agree.
+    if (JSON.stringify(args) !== JSON.stringify(calls[n]!.words.map(shown))) return undefined;
     const first = args[0]!;
     if (first.includes("=") || words[0]!.redirect) return undefined;
     // A program named by a path is whatever was put there, not the reader of that name.
