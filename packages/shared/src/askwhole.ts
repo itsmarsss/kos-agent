@@ -22,10 +22,10 @@ const SAID: ReadonlySet<string> = new Set(["title", "place", "said", "risk", "no
  * never from which tool it is: each of its arguments has to be in its title or
  * its place, as it stands and by itself, and its card may warn of nothing.
  * An ask KOS bars from keys, or has not judged, is weighed on its card
- * however few its words.
+ * however few its words, but for one it says is plain.
  */
 export function askWhole(view: AskView, args: unknown, barred: AskBar | null | undefined): string[] | undefined {
-  if (barred !== null) return undefined;
+  if (barred !== null && barred?.plain !== true) return undefined;
   if (Object.entries(view).some(([key, value]) => value !== undefined && !SAID.has(key))) return undefined;
   if (typeof args !== "object" || args === null || Array.isArray(args)) return undefined;
   const { intent, ...act } = args as Record<string, unknown>;

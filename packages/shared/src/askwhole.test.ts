@@ -41,6 +41,10 @@ describe("an ask said whole in a few short lines", () => {
     expect(askWhole(view, pay.args, null)?.[0]).toContain("seeds");
     for (const category of ["money", "deletes", "secret", "sends", "permanent", "access", "other", "unknown"] satisfies AskBar["category"][]) expect(askWhole(view, pay.args, { reason: "may spend money", category })).toBeUndefined();
     expect(askWhole(view, pay.args, undefined)).toBeUndefined();
+    // Not a key's, but plain, as KOS says: a press on a row is a press. Never after outside text, whatever it says.
+    const plain: AskBar = { reason: "the chat's Auto would have run it", category: "other", plain: true };
+    expect(askWhole(view, pay.args, plain)).toBeDefined();
+    expect(askWhole(askView({ ...pay, taint: [{ kind: "page", where: "a.example" }] }), pay.args, plain)).toBeUndefined();
   });
 
   it("is nothing where the card warns, or has more than these words to it", () => {

@@ -42,6 +42,8 @@ export type AskBarCategory = "secret" | "money" | "deletes" | "sends" | "permane
 export interface AskBar {
   reason: string;
   category: AskBarCategory;
+  /** A plain command or act the asking chat's Auto would have run: its own folder, no page, nothing read from outside, not asked again. */
+  plain?: true;
 }
 
 /** An ask, as a card lays it out. */
