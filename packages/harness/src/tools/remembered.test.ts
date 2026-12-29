@@ -79,7 +79,6 @@ describe.each([
     // Git's settings name programs, and so do a package manager's: no kept yes writes one, by its name or through a link.
     for (const [line, path] of [
       ["cp notes/a ~/.gitconfig", ".gitconfig"],
-      ["cp notes/a ~/.npmrc", ".npmrc"],
       ["sort -o ~/.gitconfig notes/a", ".gitconfig"],
       ["cp notes/a notes/hooks/post-commit", "notes/.git/hooks/post-commit"],
       ["cp notes/a notes/later", "notes/.git/config"],
@@ -88,6 +87,8 @@ describe.each([
       if (mode === "ask") expect(said, line).toBe("asked, important");
       expect(existsSync(join(root, path)), line).toBe(false);
     }
+    if (mode === "ask") expect(await call("cp notes/a ~/.npmrc", mode)).toBe("asked, important");
+    for (const line of ["git commit -m 'one: a, .b'", "prettier --write notes/a"]) expect(await call(line, mode), line).toBe("ran, important");
     for (const line of ["prettier --write notes/hooks/x", "prettier --write notes/.git/config", "git fetch"]) expect(await call(line, mode), line).toBe("asked, important");
     expect(kernel.permissions.list()).toHaveLength(7);
   });

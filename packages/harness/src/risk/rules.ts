@@ -167,7 +167,7 @@ export interface KeptPlace extends Place {
 const ALL_THERE: KeptPlace = { file: () => true, folder: () => true, cwd: ".", leads: (path) => path };
 
 /** A name no kept line may touch: a hidden one or one of KOS's own, anywhere, or one kept at the workspace's top. */
-const outOfReach = (path: string): boolean => namesProtected(path) || keptAtTop(foldName(path.split("/")[0]!));
+const outOfReach = (path: string): boolean => namesProtected(path) || (path !== "." && keptAtTop(foldName(path.split("/")[0]!)));
 
 /**
  * Whether a word is, holds or leads to a name out of reach. Git's config, the
