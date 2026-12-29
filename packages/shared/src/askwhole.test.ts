@@ -65,6 +65,9 @@ describe("an ask said whole in a few short lines", () => {
     expect(whole("shell.run", args, { taint: [{ kind: "page", where: "a.example" }] })).toBeUndefined();
     expect(whole("shell.run", args, { taint: [{ kind: "page", where: "a.example" }], heldByTaint: true })).toBeUndefined();
     expect(whole("browser.act", { actions: [{ press: "Meta+S" }, { press: "Enter" }] })).toBeUndefined();
+    // A head of an ask is not it, though its words would fit.
+    expect(askView({ tool: "files.write", args: { path: "a.md", content: "y".repeat(150_000) } }).cut).toBe(true);
+    expect(askWhole({ title: "Run: docker ps", cut: true }, args, null, AT_ROOT)).toBeUndefined();
     // A block beside the title, or whatever a card comes to have: not in these lines, so not in sight.
     const view = askView({ tool: "shell.run", args });
     expect(askWhole({ ...view, post: "docker ps" }, args, null, AT_ROOT)).toBeUndefined();
