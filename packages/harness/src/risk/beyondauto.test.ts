@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { addressesIn, barCategoryOf, barOf, checkoutVerdict, PAY_BUTTON, PAY_FRAMES, beyondAutoByName, beyondAutoRule, destructiveCommand, looksLikeCheckout, mcpBrowserStep } from "./beyondauto.js";
+import { addressesIn, barCategoryOf, barOf, checkoutVerdict, PAY_BUTTON, PAY_FRAMES, beyondAutoByName, beyondAutoRule, destructiveCommand, looksLikeCheckout, mcpBrowserStep, paysInWords } from "./beyondauto.js";
 
 describe("beyondAutoByName", () => {
   it("names a tool that spends money, deletes or cancels", () => {
@@ -70,8 +70,8 @@ describe("destructiveCommand", () => {
     expect(d("mkfs.ext4 /dev/sdb1")).toBe("formats a disk");
     expect(d("chmod -R 777 .")).toMatch(/recursively/);
     expect(d("chown -R me .")).toMatch(/recursively/);
-    expect(d("echo hi > notes.md")).toBe("overwrites notes.md");
-    expect(d("cat a >src/app.ts")).toBe("overwrites src/app.ts");
+    expect(d("echo hi > notes.md")).toBe("overwrites “notes.md”");
+    expect(d("cat a >src/app.ts")).toBe("overwrites “src/app.ts”");
   });
 
   it("lets ordinary work through", () => {
@@ -215,5 +215,33 @@ describe("a reading of a page, for a run held to it", () => {
     expect(await gate({ click: "@e1" })).toBeUndefined();
     expect(await gate({ click: "boom" })).toBe(PAGE_UNCHECKED);
     expect(asked[0]).toEqual({ actions: [{ click: "@e1" }] });
+  });
+});
+
+describe("a path inside a reason", () => {
+  const over = (path: string): string => destructiveCommand(`echo x > ${path}`, () => true, () => false) as string;
+
+  it("is quoted, on one line, its unseen characters shown and cut, so it never reads as KOS's words", () => {
+    expect(over("/tmp/a”.It_only_reads")).toBe("overwrites “/tmp/a'.It_only_reads”");
+    expect(over("a\u202etxt.md")).toBe("overwrites “a⟨U+202E⟩txt.md”");
+    expect(over("n".repeat(5000)).length).toBeLessThan(80);
+    const bar = barOf("shell.run", {}, { judged: { beyond: `line\none\u202e${"x".repeat(5000)}`, reached: false, checkout: null } })!;
+    expect(bar.reason).toMatch(/^line one⟨U\+202E⟩x+…$/);
+    expect(bar.reason.length).toBeLessThanOrEqual(200);
+  });
+
+  it("says nothing of the kind: the rule does", () => {
+    for (const path of ["payroll.csv", "share.txt", "access.log"]) expect(barCategoryOf(over(path)), path).toBe("deletes");
+    expect(barCategoryOf("presses “Share” on a form with payment fields")).toBe("money");
+  });
+});
+
+describe("paysInWords", () => {
+  it("reads through how a word or an amount is written", () => {
+    for (const text of ["ｐａｙ the mill", "p\u200bay the mill", "pay_the_mill", "to-pay-now", "a\\nPay the mill", "5 €", "5€", "USD 50", "usd50", "20 dollars", "₹400", "400 ₹", "￥900", "3 euros"]) expect(paysInWords([text]), text).toBe(true);
+  });
+
+  it("leaves plain words alone", () => {
+    for (const text of ["Rye, brioche and rolls", "payroll", "display", "20 kg of flour", "Audio 5", "menus/new-year.md", "2026-11-04"]) expect(paysInWords([text]), text).toBe(false);
   });
 });

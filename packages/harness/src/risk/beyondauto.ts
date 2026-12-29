@@ -1,6 +1,7 @@
 import { usesSecret, type AskBar, type AskBarCategory } from "@kos/shared";
 
 import type { RiskAssessment } from "./tiers.js";
+import { oneLine, quotedIn } from "./words.js";
 
 /**
  * What a chat's Auto mode never lets through without the owner, decided
@@ -15,9 +16,20 @@ const PAYS = /(^|[^a-z])(pay|payment|purchase|checkout|charge|buy|order|transfer
 /** Words of paying anywhere in what a call would do: a checkout, a card, an amount. A best-effort net, never the line itself. */
 const PAYS_IN_WORDS = /\b(check ?out|place (?:your |the )?order|buy(?: now)?|purchase|pay(?:s|ing|ment|ments)?|billing|subscribe|donate|refund|spends? money|card (?:field|number))\b|[$€£¥]\s?\d|\b\d+(?:[.,]\d+)?\s?(?:usd|eur|gbp|cad|aud)\b/i;
 
-/** Whether any of these texts names a payment or an amount. */
+/** An amount the way anyone writes one: any currency's sign or code on either side of the number, or its name after it. */
+const CODES = "usd|eur|gbp|cad|aud|nzd|jpy|cny|rmb|chf|inr|krw|sek|nok|dkk|pln|brl|mxn|sgd|hkd|zar";
+const AMOUNT = new RegExp(`\\p{Sc}\\s?\\d|\\d\\s?\\p{Sc}|\\b(?:${CODES})\\s?\\d|\\d\\s?(?:${CODES})\\b|\\d\\s?(?:dollars?|euros?|pounds?|cents?|bucks?|yen|yuan|francs?|rupees?|pesos?|won|crowns?|kron(?:er|or|a))\\b`, "iu");
+
+/** Text as it is read, whatever it was written with: one form for each letter, nothing unseen, and words told apart where a name joins them or a line break came escaped. */
+function asRead(text: string): string {
+  return text.normalize("NFKC").replace(/\p{Cf}/gu, "").replace(/\\+[nrt]/g, " ").replace(/[_-]+/g, " ");
+}
+
+/** Whether any of these texts names a payment or an amount, as written or as read. English words and the common currencies: a net, not the line. */
 export function paysInWords(texts: readonly (string | undefined)[]): boolean {
-  return PAYS_IN_WORDS.test(texts.filter(Boolean).join("\n"));
+  const written = texts.filter(Boolean).join("\n");
+  const read = asRead(written);
+  return PAYS_IN_WORDS.test(written) || PAYS_IN_WORDS.test(read) || AMOUNT.test(read);
 }
 
 /** Every string in a call's arguments, names included, as it reads: in JSON a line's first word runs into the break before it (`\\nPay`). */
@@ -130,7 +142,7 @@ export function destructiveCommand(command: string, exists: (path: string) => bo
   for (const m of line.matchAll(/(?:^|[^>&0-9])[01]?>\|?\s*([^\s;&|<>()]+)/g)) {
     const target = m[1]!.replace(/^["']|["']$/g, "");
     if (target.startsWith("/dev/") || target.startsWith("&")) continue;
-    if (!scratch(target) && exists(target)) return `overwrites ${target}`;
+    if (!scratch(target) && exists(target)) return `overwrites ${quotedIn(target)}`;
   }
   return false;
 }
@@ -226,9 +238,9 @@ export function addressesIn(input: unknown): string[] {
   return out;
 }
 
-/** The kind of thing a rule's words say a call does, for a reason that came with no kind of its own. */
+/** The kind of thing a rule's words say a call does, for a reason that came with no kind of its own. What the reason quotes (a path, a button's name) is the call's and says nothing of the kind. */
 export function barCategoryOf(reason: string): AskBarCategory {
-  const r = reason.toLowerCase();
+  const r = reason.replace(/“[^”]*”/g, "").toLowerCase();
   if (/spend|money|pay|checkout|card field|purchase/.test(r)) return "money";
   if (/delet|remov|replac|overwrit|cancel|destroy|wipe|prune|throws work away|force-push/.test(r)) return "deletes";
   if (/send|messag|publish|post|share|someone besides|in public/.test(r)) return "sends";
@@ -303,6 +315,9 @@ function newInHome(f: BarFacts): boolean {
   return j != null && j.beyond === null && !j.reached && j.checkout === null && f.tainted !== true && f.place?.inHome === true && !f.place.exists;
 }
 
+/** The longest a bar's reason is said. */
+const REASON_MAX = 200;
+
 export const NAMES_A_PAYMENT: AskBar = { reason: "names a payment or an amount", category: "money" };
 
 /**
@@ -314,6 +329,11 @@ export const NAMES_A_PAYMENT: AskBar = { reason: "names a payment or an amount",
  * step acts on is what the turn read when it asked (`judged.checkout`).
  */
 export function barOf(tool: string, input: Record<string, unknown>, facts: BarFacts = {}): AskBar | null {
+  const bar = barFound(tool, input, facts);
+  return bar && { ...bar, reason: oneLine(bar.reason, REASON_MAX) };
+}
+
+function barFound(tool: string, input: Record<string, unknown>, facts: BarFacts): AskBar | null {
   const { judged, beyond, asked } = facts;
   if (facts.again) return { reason: "was asked again from Runs, so its button decides", category: "other" };
   if (facts.secret || usesSecret(tool, input)) return { reason: "places a secret or shows your private data", category: "secret" };
