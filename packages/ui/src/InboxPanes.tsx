@@ -29,13 +29,12 @@ import {
   type AskPress,
   type PaneMode,
   type RowTone,
-  type StatusTone,
 } from "@kos/kit";
 import { errorWords, kindWord, usesSecret } from "@kos/shared";
 
 import { api, type FailingJob, type PendingAction, type Suggestion } from "./api.js";
 import { capWords } from "./blobstate.js";
-import { buttonOnly, waitTitle, type Waiting } from "./inboxstate.js";
+import { buttonOnly, waitTitle, type WaitChip, type Waiting } from "./inboxstate.js";
 import { PictureGallery } from "./Lightbox.js";
 import { MemoryDecision } from "./MemoryPage.js";
 import { PendingAsk } from "./PendingAsk.js";
@@ -106,15 +105,15 @@ export function RowChat({ title, onOpen }: { title: string; onOpen: () => void }
 
 interface PaneBase {
   mode: PaneMode;
-  chip: { tone: StatusTone; word: string } | null;
+  chip: WaitChip | null;
   onClose: () => void;
   onOpenChat: (id: string) => void;
 }
 
 /** A pane's state, once: under its title, where a long title keeps its line, or in a phone's bar. */
-function chipProps({ chip, mode }: Pick<PaneBase, "chip" | "mode">): { desc?: ReactNode; status?: { tone: StatusTone; word: string } } {
+function chipProps({ chip, mode }: Pick<PaneBase, "chip" | "mode">): { desc?: ReactNode; status?: WaitChip } {
   if (!chip) return {};
-  return mode === "page" ? { status: chip } : { desc: <StatusChip tone={chip.tone} word={chip.word} quiet /> };
+  return mode === "page" ? { status: chip } : { desc: <StatusChip tone={chip.tone} word={chip.word} exact={chip.exact} quiet /> };
 }
 
 /** A key and what it does, kept on one line. */
@@ -149,9 +148,10 @@ export interface AskPaneProps extends PaneBase {
 
 /**
  * An ask, open: the kit's AskCard under the pane's head, which names it in
- * KOS's few words and says who asks and when; the card says what it does; then the keys that work on it now;
- * then when it lapses. As the page, on a phone, the card draws its title even
- * where the bar has the same words, since the bar cuts a long one.
+ * KOS's few words and says who asks and when; the card says what it does;
+ * then the keys that work on it now; then when it lapses, unless the head
+ * says how long is left. As the page, on a phone, the card draws its title
+ * even where the bar has the same words, since the bar cuts a long one.
  */
 export function AskPane({ w, mode, chip, onClose, onOpenChat, deciding, onDecide, onOpenBrowser, pressRef, keyNote }: AskPaneProps): ReactElement {
   const a = w.ask;
@@ -229,7 +229,8 @@ export function AskPane({ w, mode, chip, onClose, onOpenChat, deciding, onDecide
           </p>
         </PaneSection>
       )}
-      {a.expiresAt !== undefined && (
+      {/* While the head has no state to say: an ask with time to spare. */}
+      {!chip && a.expiresAt !== undefined && (
         <PaneSection label="Expires">
           <p className="inbox-pane-text">
             <Countdown until={a.expiresAt} lead="In" />, then it lapses and does not run.

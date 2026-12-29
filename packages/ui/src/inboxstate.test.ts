@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { ASK_SETTLE_MS } from "@kos/kit";
+import { clockWords } from "@kos/shared";
 
 import type { InboxData, PendingAction } from "./api.js";
 import { askKey, askKeyVerdict, buttonOnly, waitChip, waitingOf, waitSaid, waitShown, waitTitle, type AskKeyState } from "./inboxstate.js";
@@ -52,7 +53,7 @@ describe("what waits", () => {
 describe("the one state a row, its pane and the page say", () => {
   it("is Deciding while an ask is on its way, how long is left when it lapses soon, and nothing with time to spare", () => {
     const [soon, later] = waitingOf(inbox({ approvals: [ask({ id: 1, expiresAt: NOW + 49 * 60_000 }), ask({ id: 2, expiresAt: NOW + 3 * 3_600_000 })] }));
-    expect(waitChip(soon!, new Set(), NOW)).toEqual({ tone: "needs", word: "49m left" });
+    expect(waitChip(soon!, new Set(), NOW)).toEqual({ tone: "needs", word: "49m left", exact: `Expires at ${clockWords(NOW + 49 * 60_000)}` });
     expect(waitChip(soon!, new Set([1]), NOW)).toEqual({ tone: "working", word: "Deciding" });
     expect(waitChip(later!, new Set(), NOW)).toBeNull();
     // Past its time it reads Lapsed at once, before the sweep says so.

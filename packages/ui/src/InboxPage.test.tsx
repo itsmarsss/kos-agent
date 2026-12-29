@@ -93,6 +93,19 @@ const openRow = (key: string): void => {
 };
 const pane = (): HTMLElement | null => document.querySelector(".list-pane");
 
+describe("when an ask lapses", () => {
+  it("is said once: in the head's pill while little is left, else in a section of its own", () => {
+    render(page(props({ data: inbox({ approvals: [SPEND, ask({ id: 52, expiresAt: at + 5 * 3_600_000 + 90_000 })] }) })));
+    openRow("ask:34");
+    expect(pane()!.querySelector(".pane-head .status-chip-word")?.textContent).toBe("49m left");
+    expect(pane()!.querySelector(".pane-head .status-chip")?.textContent).toMatch(/, Expires at \d/);
+    expect(pane()!.textContent).not.toMatch(/then it lapses/);
+    openRow("ask:52");
+    expect(pane()!.querySelector(".status-chip")).toBeNull();
+    expect(pane()!.textContent).toMatch(/In 5h 1m, then it lapses and does not run/);
+  });
+});
+
 describe("what waits", () => {
   it("is one list, the soonest to lapse first, each kind by its row, with its kinds as filters", () => {
     const data = inbox({
