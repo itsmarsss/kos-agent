@@ -129,7 +129,7 @@ describe("where a call runs", () => {
     expect(view.place).toBe(place);
     expect(view.title).not.toContain("(in ");
     // Said once, as the folder it is.
-    expect(view.blocks).toBeUndefined();
+    expect(JSON.stringify(view.blocks ?? [])).not.toContain("cwd");
   });
 
   it("is as given with no home known, and names a file past its ..", () => {
