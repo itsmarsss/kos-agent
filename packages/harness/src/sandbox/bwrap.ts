@@ -9,6 +9,7 @@ import type { JailedCommand, JailOptions, Released } from "./jail.js";
 import type { JailNat, JailPlan } from "./jailrun.js";
 import { holdPlaces, type Place } from "./placeholder.js";
 import { seccompFilter } from "./seccomp.js";
+import { keptAtTop } from "./topkept.js";
 import { findTrusted } from "./trusted.js";
 import { walledEnv } from "./walledenv.js";
 
@@ -300,8 +301,10 @@ export function bwrapCommand(bwrap: string, file: string, args: string[], option
   const visible = (path: string): boolean => !hidden.some((h) => under(path, h)) || (writes ?? []).some((w) => under(path, w));
   const secret = (path: string): boolean => secrets.some((s) => under(path, s));
 
+  // The names kept at the top that are there. A link is not one: it cannot be held, and would refuse every run.
+  const top = options.keptTop ? readdirSync(ws, { withFileTypes: true }).filter((entry) => entry.name !== ".kos" && keptAtTop(entry.name) && (entry.isFile() || entry.isDirectory())).map((entry) => join(ws, entry.name)) : [];
   // Read-only paths in reach of the run; one named with a trailing slash is a folder.
-  const readOnly: Place[] = (options.readOnly ?? []).map((p) => ({ path: rebase(p), dir: p.endsWith("/") })).filter((p) => bound.some((root) => under(p.path, root)));
+  const readOnly: Place[] = [...new Set([...(options.readOnly ?? []), ...top])].map((p) => ({ path: rebase(p), dir: p.endsWith("/") })).filter((p) => bound.some((root) => under(p.path, root)));
   for (const { path } of readOnly) {
     if (inWs(path) && !unlinked(path)) throw new Error(`${path} is reached through a link, which this jail cannot hold read-only`);
     if (kindOf(path) === "link") throw new Error(`${path} is a link, which this jail cannot hold read-only`);

@@ -28,7 +28,10 @@ describe("naming a call's scope", () => {
 
   it("names a shell call by its program, and only when it is one program", () => {
     expect(scopeOf("shell.run", { command: "git status" })).toBe("cmd:git");
-    expect(scopeOf("shell.run", { command: "/opt/homebrew/bin/pnpm test" })).toBe("cmd:pnpm");
+    // By its path it may be anything, whatever it is called.
+    expect(scopeOf("shell.run", { command: "/opt/homebrew/bin/pnpm test" })).toBeUndefined();
+    expect(ruleMatches({ tool: "shell.run", scope: "cmd:git" })).toBe(true);
+    expect(ruleMatches({ tool: "shell.run", scope: "cmd:rm" })).toBe(false);
     // A remembered git must not carry a chained rm with it.
     expect(scopeOf("shell.run", { command: "git status && rm -rf ." })).toBeUndefined();
     expect(scopeOf("shell.run", { command: "cat x | sh" })).toBeUndefined();

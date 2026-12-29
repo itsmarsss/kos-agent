@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { homedir, userInfo } from "node:os";
-import { dirname, resolve, sep } from "node:path";
+import { dirname, join, resolve, sep } from "node:path";
 
 import { envFilePath } from "../secrets/envpath.js";
 import { realOf, vaultDir } from "../secrets/vault.js";
@@ -8,6 +8,7 @@ import { bubblewrap, bwrapCommand } from "./bwrap.js";
 import type { JailNat } from "./jailrun.js";
 import { commandWall, landlock, landlockCommand, landlockForRun, type CommandWall } from "./landlock.js";
 import { OWN_PROCESSES_ONLY } from "./processes.js";
+import { BUT, KEPT_AT_TOP_RE } from "./topkept.js";
 import { SET_AND_RUN } from "./walledenv.js";
 import { backupFile, connectionsDir, registryFile } from "../connections/registry.js";
 import { googleDir, googlePort } from "../google/account.js";
@@ -70,6 +71,8 @@ export interface JailOptions {
   hidden?: string[];
   /** Under the workspace yet not to be written: KOS's own settings and database, whatever path, glob or link names them; a folder ends in a slash. */
   readOnly?: string[];
+  /** Whether the names kept at the workspace's top (topkept.ts) are not to be written, .kos aside, which readOnly names: on a Mac one not there yet either, under bubblewrap one there when the run starts and no link. Landlock holds them for every run. */
+  keptTop?: boolean;
   /** Inside a read-only folder yet writable again: KOS's temp and caches under its own state. Or beside the workspace, or holding it: what is read-only in it stays so. */
   writableWithin?: string[];
   /** Regexes over absolute paths not to be written, wherever they fall: a repository's config and hooks. */
@@ -280,6 +283,18 @@ function upTo(outer: string, path: string): string[] {
   return at === path || !holds(outer, at) ? [] : [at, ...upTo(outer, at)];
 }
 
+/** The names kept at the workspace's top, there yet or not, but for those a run may write and KOS's own folder. */
+function topRule(root: string): string {
+  const roots = spellings(realOf(root));
+  const top = roots.map((at) => `(regex #"^${regexOf(at)}/${KEPT_AT_TOP_RE}(/|$)")`).join(" ");
+  return `(deny file-write* (require-all (require-any ${top}) (require-not (require-any ${subpaths([...BUT, ".kos"].map((name) => join(realOf(root), name)))}))))`;
+}
+
+/** A path as a regex matching it exactly, for the jail's rules. */
+export function regexOf(path: string): string {
+  return path.replace(/[.^$*+?()[\]{}|\\]/g, "\\$&");
+}
+
 export function sandboxProfile(options: JailOptions): string {
   const homes = options.homes ?? shutFolders();
   const ws = subpaths([options.workspaceRoot]);
@@ -305,6 +320,7 @@ export function sandboxProfile(options: JailOptions): string {
     ...(options.readOnly?.length ? [`(deny file-write* ${subpaths(options.readOnly)})`] : []),
     ...(above.length ? [`(deny file-write* ${above.flatMap(spellings).map((p) => `(literal ${sb(p)})`).join(" ")})`] : []),
     ...(inside.length ? [`(allow file-write* ${subpaths(inside)})`] : []),
+    ...(options.keptTop ? [topRule(options.workspaceRoot)] : []),
     ...(options.unwritable?.length ? [`(deny file-write* ${options.unwritable.map((r) => `(regex #"${r}")`).join(" ")})`] : []),
     ...(options.unreadable?.length ? [`(deny file-read* ${options.unreadable.map((r) => `(regex #"${r}")`).join(" ")})`] : []),
     // Last, so no allow above carves them back out.

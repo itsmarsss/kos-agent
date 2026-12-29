@@ -1,5 +1,5 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, statSync } from "node:fs";
-import { join, relative } from "node:path";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { join } from "node:path";
 
 import { FULL_ACCESS } from "@kos/shared";
 
@@ -10,7 +10,7 @@ import { BACKUP_GIT_DIR, DB_SNAPSHOT } from "../ops/backup.js";
 import type { KosModule, ModuleContext } from "../modules/loader.js";
 import { requireServices } from "../modules/loader.js";
 import { CONTAINED_BEYOND_AUTO, destructiveCommand } from "../risk/beyondauto.js";
-import { withoutExtDiff } from "../risk/readers.js";
+import { keepingIgnored, withoutExtDiff } from "../risk/readers.js";
 import { readOnlyLine } from "../risk/readonly.js";
 import { shellBeyondAuto } from "../risk/shellauto.js";
 import { tooLong } from "../risk/shellwords.js";
@@ -20,6 +20,7 @@ import { GIT_CONTROL_WRITES, GIT_INFO_ATTRIBUTES, gitGlobalConfig, gitHeldOn, gi
 import { containerWall, isContained, jailedCommand, kosSecretFiles, ownJailHolds, readyJail, shutHomes, type JailOptions } from "../sandbox/jail.js";
 import { outsideScratch } from "./files.js";
 import { homeDirs, INTO_ANOTHER, placeFor, reachOutside, writeScope } from "./home.js";
+import { shellPlace } from "./shellplace.js";
 
 /**
  * shell.run: a command, in the workspace, jailed.
@@ -184,16 +185,22 @@ export function topHint(said: string): string | undefined {
  */
 export function cacheEnv(cache: string): Record<string, string> {
   return {
+    ...writtenCaches(cache),
     XDG_CACHE_HOME: cache,
-    npm_config_cache: join(cache, "npm"),
-    PIP_CACHE_DIR: join(cache, "pip"),
     PYTHONUSERBASE: join(cache, "python"),
     PIP_BREAK_SYSTEM_PACKAGES: "1",
-    GOCACHE: join(cache, "go", "build"),
     GOMODCACHE: join(cache, "go", "mod"),
     CARGO_HOME: join(cache, "cargo"),
   };
 }
+
+/**
+ * The caches a tool must write to work, and loses nothing by finding empty:
+ * all that a line Auto runs at the root is given. An approved run there
+ * installs in HOME, and Auto, with no network, must find it: Python's user
+ * folder, Go's and Cargo's, and XDG's cache, where corepack keeps pnpm.
+ */
+const writtenCaches = (cache: string): Record<string, string> => ({ npm_config_cache: join(cache, "npm"), PIP_CACHE_DIR: join(cache, "pip"), GOCACHE: join(cache, "go", "build") });
 
 /**
  * What a command Landlock holds is given besides, for what worked before it
@@ -217,7 +224,7 @@ const UNREAD = [...RESERVED, ".env"];
  * of its home would, and no further: none of KOS's own state but its temp
  * and caches, no .env, no repository's config or hooks and no git global
  * config, where a planted program would run on the owner's next approved
- * git command. It reads none of KOS's settings or a .env, reaches this
+ * git command, and no other name kept at the workspace's top. It reads none of KOS's settings or a .env, reaches this
  * machine's loopback and nothing past it, and is sealed: no app opened, no
  * other process signalled, no preference written.
  */
@@ -228,6 +235,7 @@ function autoJail(root: string, writes: string[] | undefined, hidden: string[] |
     ...(writes ? { writes } : {}),
     hidden: [...UNREAD.filter((name) => name !== ".kos").map((name) => join(root, name)), ...(hidden ?? [])],
     readOnly: [...UNWRITTEN.map((name) => ownEntry(root, name)), `${kos}/`, join(root, ".env"), ...gitGlobalConfig(root)],
+    keptTop: true,
     writableWithin: [join(kos, "tmp"), join(kos, "cache")],
     unwritable: GIT_CONTROL_WRITES,
     unreadable: [GIT_INFO_ATTRIBUTES],
@@ -260,6 +268,8 @@ export async function runShell(
     hidden?: string[];
     /** A home's own temp and caches, in place of the workspace's shared temp. */
     dirs?: { tmp: string; cache: string };
+    /** With no dirs of its own, where only the caches it must write go. */
+    cache?: string;
     /**
      * True for a line a chat's Auto let run unasked. It writes as an
      * approved run does (Auto must be able to build), but the jail, not the
@@ -271,7 +281,7 @@ export async function runShell(
 ): Promise<ShellResult> {
   // A home's own temp and caches, or the workspace's shared temp at the root; a read-only run's fresh temp inside it.
   const shared = opts.dirs?.tmp ?? join(opts.workspaceRoot, ".kos", "tmp");
-  for (const dir of [shared, ...(opts.dirs ? [opts.dirs.cache] : [])]) mkdirSync(dir, { recursive: true });
+  for (const dir of [shared, opts.dirs?.cache ?? opts.cache]) if (dir) mkdirSync(dir, { recursive: true });
   await readyJail();
   const tmp = opts.readOnlyRun ? mkdtempSync(join(shared, "read-")) : shared;
   const jail: JailOptions = opts.readOnlyRun
@@ -293,7 +303,7 @@ export async function runShell(
           ...(opts.hidden ? { hidden: opts.hidden } : {}),
         };
   // A read-only run writes no cache; an approved one keeps its home's own.
-  const extra: Record<string, string> = opts.readOnlyRun ? { NPM_CONFIG_UPDATE_NOTIFIER: "false" } : { ...(opts.dirs ? cacheEnv(opts.dirs.cache) : {}), ...landlockEnv(tmp, opts.dirs?.cache) };
+  const extra: Record<string, string> = opts.readOnlyRun ? { NPM_CONFIG_UPDATE_NOTIFIER: "false" } : { ...(opts.dirs ? cacheEnv(opts.dirs.cache) : opts.cache ? writtenCaches(opts.cache) : {}), ...landlockEnv(tmp, opts.dirs?.cache) };
   try {
     return await runCaptured(jailedCommand(command, { ...jail, landlock: true }), {
       cwd: opts.cwd,
@@ -341,23 +351,13 @@ export function createShellModule(options: ShellModuleOptions = {}): KosModule {
         } catch {
           return outside(input) ? SOCKETS_REACH : "runs in a folder the jail refuses";
         }
-        // What is there outside scratch, by its path from the root, a link in scratch to what is not included: what the jail would not let the line reach is not there for it.
-        const there = (path: string): "file" | "folder" | undefined => {
-          try {
-            const real = realpathSync(ws.resolve(path));
-            if (!outsideScratch(path) && !outsideScratch(relative(ws.root, real))) return undefined;
-            return statSync(real).isDirectory() ? "folder" : "file";
-          } catch {
-            return undefined;
-          }
-        };
-        const exists = (path: string): boolean => there(path) === "file";
+        const place = shellPlace(ws.root, cwd);
         // A target as the line names it, from the root: ~ and $HOME are the root, the child's home.
         const fromRoot = (path: string): string => {
           const home = /^(?:~|\$HOME|\$\{HOME\})(?:\/(.*))?$/.exec(path);
           return home ? home[1] || "." : join(cwd, path);
         };
-        const own = destructiveCommand(command, (path) => exists(fromRoot(path)), (path) => !outsideScratch(fromRoot(path))) || shellBeyondAuto(command, exists, cwd, (path) => there(path) === "folder");
+        const own = destructiveCommand(command, (path) => place.file(fromRoot(path)), (path) => !outsideScratch(fromRoot(path))) || shellBeyondAuto(command, place.file, cwd, place.folder, place.leads);
         // Both are said: what it destroys, and what it reaches.
         return outside(input) ? [own, SOCKETS_REACH].filter(Boolean).join(", ") : own;
       };
@@ -419,7 +419,7 @@ export function createShellModule(options: ShellModuleOptions = {}): KosModule {
           const beyond = offCard && line === undefined && beyondAuto(input);
           if (beyond) throw new Error(`Not run: ${beyond}. The yes was given off its card and does not cover that. Call it again: the owner is asked, on the card.`);
           const auto = line === undefined && underAuto.getStore() === true;
-          const result = await runShell(line ?? (auto ? withoutExtDiff(command) : command), { workspaceRoot: ws.root, cwd, timeoutMs: seconds * 1000, maxOutput, readOnlyRun: line !== undefined, ...stopOf(turnStop.getStore()), ...(auto ? { auto } : {}), ...(writes ? { writes } : {}), ...(outside(input) ? { outsideSockets: true } : {}), ...(hidden ? { hidden } : {}), ...(dirs ? { dirs } : {}) });
+          const result = await runShell(line ?? (auto ? keepingIgnored(withoutExtDiff(command)) : command), { workspaceRoot: ws.root, cwd, timeoutMs: seconds * 1000, maxOutput, readOnlyRun: line !== undefined, ...stopOf(turnStop.getStore()), ...(auto ? { auto } : {}), ...(writes ? { writes } : {}), ...(outside(input) ? { outsideSockets: true } : {}), ...(hidden ? { hidden } : {}), ...(dirs ? { dirs } : auto ? { cache: homeDirs(ws, ctx).cache } : {}) });
           const said = `${result.stderr}\n${result.stdout}`;
           const failed = result.exitCode !== 0;
           const socket = onMac && !outside(input) && failed && refusedSocket(said) ? (turnTaint()?.tainted ? SOCKETS_SHUT : SOCKETS_HINT) : undefined;

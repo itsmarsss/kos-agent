@@ -41,6 +41,7 @@ describe("the lines a card must show", () => {
     ["echo x > old.md", "warn", "It deletes or cancels something: overwrites “old.md”."],
     ["echo x > /etc/hosts", "warn", "Writes “/etc/hosts”, outside the workspace."],
     ["rm old.md", "warn", "It deletes or cancels something: runs rm."],
+    ["git push", "warn", "It sends or publishes something others see: git push needs the network."],
     ["echo x >> old.md", "quiet", "Adds to “old.md”."],
     ["cp /etc/hosts new.md", "quiet", "Copies “/etc/hosts”, from outside the workspace."],
     ["PATH=x ls", "quiet", "Sets PATH."],
