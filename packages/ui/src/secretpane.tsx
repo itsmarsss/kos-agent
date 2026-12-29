@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type MutableRefObject, type ReactElement } from "react";
-import { Chips, Countdown, DetailPane, EditIcon, EmptyState, Facts, Field, hintWords, IconButton, PaneSection, Pill, RowGroup, SecretField, toast, When, clearSecretValues, readSecretValues, takeSecretValues, type Tone } from "@kos/kit";
+import { Chips, Countdown, DetailPane, EditIcon, EmptyState, Facts, Field, hintWords, IconButton, PaneSection, Pill, RowGroup, SecretField, SHOWN_ONCE, toast, When, clearSecretValues, readSecretValues, takeSecretValues, type Tone } from "@kos/kit";
 import { checkName, type SecretFieldName, type SecretSummary, type SecretUse, type SecretUseRow, type VaultStatus } from "@kos/shared";
 
 import { fieldErrorOf } from "./api.js";
@@ -598,7 +598,7 @@ function Reveal({ secret, status }: { secret: SecretSummary; status: VaultStatus
 
   if (until) {
     return (
-      <div className="secret-revealed">
+      <div className="secret-revealed" {...SHOWN_ONCE}>
         <code ref={out} className="secret-revealed-value" aria-label={`${FIELD_LABEL[field]}, shown for 30 seconds`} />
         <div className="secret-revealed-acts">
           <span className="secret-line-meta">

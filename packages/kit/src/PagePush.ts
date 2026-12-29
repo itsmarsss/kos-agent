@@ -95,6 +95,8 @@ export function slide(over: HTMLElement | null, under: HTMLElement | null, from:
 export interface Pull {
   /** Asked as a finger comes down at the edge: whether there is a page here for it to pull. */
   ready: () => boolean;
+  /** Asked where it is not: whether the edge is this page's all the same (one is on its way), and the touch nobody's. */
+  holds?: () => boolean;
   start: () => void;
   move: (at: number) => void;
   /** Let go: whether far or fast enough to go over, and the finger's speed in widths a second. */
@@ -117,7 +119,11 @@ export function watchPull(el: HTMLElement, pull: Pull): () => void {
   let last = { x: 0, t: 0 };
   const down = (e: TouchEvent): void => {
     const t = e.touches[0];
-    if (e.touches.length !== 1 || !t || t.clientX > PULL_EDGE || sheetOpen() || !pull.ready()) return;
+    if (e.touches.length !== 1 || !t || t.clientX > PULL_EDGE || sheetOpen()) return;
+    if (!pull.ready()) {
+      if (pull.holds?.()) e.stopPropagation();
+      return;
+    }
     start = { x: t.clientX, y: t.clientY };
     last = { x: t.clientX, t: e.timeStamp };
     e.stopPropagation();

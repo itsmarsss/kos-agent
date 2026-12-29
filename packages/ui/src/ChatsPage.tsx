@@ -104,7 +104,7 @@ import { ChatConfig } from "./ChatConfig.js";
 import { Modal } from "./Modal.js";
 import { HandoffForm } from "./HandoffForm.js";
 import { useFound } from "./found.js";
-import { goBack, goTo } from "./navhistory.js";
+import { goBack, goTo, openRoot } from "./navhistory.js";
 import { hrefFor, parseRoute } from "./routes.js";
 import { useHashParam } from "./hashparams.js";
 import { composerKeyDown, unsentHome, useStickToBottom } from "./composer.js";
@@ -2250,7 +2250,7 @@ export function ChatsPage({
                 heldHead.close();
                 void api.deleteConversation(c.id).then(() => {
                   onChanged();
-                  if (c.id === activeId) goTo("#/");
+                  if (c.id === activeId) openRoot("#/");
                 });
               }}
             />
@@ -2286,7 +2286,7 @@ export function ChatsPage({
       void api.archiveConversation(c.id).then(() => {
         onChanged();
         sayArchived({ id: c.id, title: c.title, reopen: true });
-        goTo("#/");
+        openRoot("#/");
       });
     return {
       canRename: !kosOwn && c.renamable !== false,

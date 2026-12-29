@@ -1,13 +1,22 @@
+import { HOLDS_SECRET } from "@kos/kit";
+
 /**
  * A still copy of a page or a layer as it is on screen, to be drawn while
  * the real one goes or comes: a chat sliding off a phone's stack, the page
  * a pull from the left edge goes back to (pagepull.ts). Only what is in the
  * window is copied whole: a box above or below it is copied empty at its own
  * size, so a chat of hundreds of messages costs what is seen of it.
+ *
+ * It never carries what was typed: a field is drawn empty, whatever it is
+ * for. Of a page that holds a secret there is no copy at all.
  */
 
 /** What is not copied, only its room: a frame would load its page again, a video play, a canvas come up blank. */
 const HEAVY = "iframe, video, audio, canvas, object, embed";
+/** What is typed into, and what draws the same words under it (HighlightedInput's mirror): copied empty. */
+const TYPED = "input, textarea, [contenteditable]:not([contenteditable='false']), [data-typed]";
+/** Inputs that are pressed, not typed into: their value is the page's. */
+const CHOICES = new Set(["checkbox", "radio", "button", "submit", "reset"]);
 /** A box that takes the size it is given. */
 const BOX = /^(block|flex|grid|list-item|flow-root)$/;
 /** Attributes that name another element by its id (`url(#…)`, `#…`): a drawing's gradients and masks. */
@@ -19,29 +28,36 @@ export interface StillCopy {
   scrolls: Array<[Element, number]>;
 }
 
-export function stillCopy(el: HTMLElement, copies = "copy"): StillCopy {
+export function stillCopy(el: HTMLElement, copies = "copy"): StillCopy | undefined {
+  if (el.matches(HOLDS_SECRET) || el.querySelector(HOLDS_SECRET)) return undefined;
   const scrolls: StillCopy["scrolls"] = [];
   const height = window.innerHeight;
 
   const of = (e: Element): Element => {
     if (e.matches(HEAVY)) return roomOf(e);
     const twin = e.cloneNode(false) as Element;
-    if (e instanceof HTMLInputElement && twin instanceof HTMLInputElement) {
-      // A radio in the copy has a group of its own, or checking it would uncheck the original.
-      if (twin.type === "radio" && twin.name) twin.name = `${twin.name}-${copies}`;
-      if (twin.type === "checkbox" || twin.type === "radio") twin.checked = e.checked;
-      // A file field's value is the browser's to set, and not one to copy.
-      else if (twin.type !== "file") twin.value = e.value;
-    }
     const box = e.getBoundingClientRect();
+    if (e.matches(TYPED)) {
+      if (twin instanceof HTMLInputElement) {
+        // Attributes too: React writes the value there as it is typed.
+        if (!CHOICES.has(twin.type)) {
+          twin.removeAttribute("value");
+          twin.value = "";
+        }
+        // A radio in the copy has a group of its own, or checking it would uncheck the original.
+        if (twin.type === "radio" && twin.name) twin.name = `${twin.name}-${copies}`;
+        twin.checked = (e as HTMLInputElement).checked;
+      } else if (twin instanceof HTMLElement && box.height > 0) Object.assign(twin.style, { boxSizing: "border-box", height: `${box.height}px` });
+      return twin;
+    }
     if (e !== el && box.height > 0 && (box.bottom < 0 || box.top > height) && BOX.test(getComputedStyle(e).display)) {
       Object.assign((twin as HTMLElement).style, { boxSizing: "border-box", width: `${box.width}px`, height: `${box.height}px`, minHeight: "0", padding: "0", overflow: "hidden" });
       return twin;
     }
     for (const child of e.childNodes) twin.append(child instanceof Element ? of(child) : child.cloneNode(false));
     if (e.scrollTop > 0) scrolls.push([twin, e.scrollTop]);
-    // Once their words and options are in them.
-    if (e instanceof HTMLTextAreaElement || e instanceof HTMLSelectElement) (twin as HTMLTextAreaElement | HTMLSelectElement).value = e.value;
+    // Once its options are in it.
+    if (e instanceof HTMLSelectElement) (twin as HTMLSelectElement).value = e.value;
     return twin;
   };
 

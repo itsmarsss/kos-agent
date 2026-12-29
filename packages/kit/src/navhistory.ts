@@ -153,7 +153,6 @@ function arrive(a: Arrival): void {
   clearTimeout(stepOff);
   passing = false;
   arrival += 1;
-  rootNext = false;
   traversed = a.traversed;
   for (const fn of [...listeners]) guarded(() => fn(a));
   rest();
@@ -190,6 +189,7 @@ export function startHistory(w: Window = window): () => void {
     const layer = stampOf(data).kosLayer;
     // An overlay's entry is its page's: what sent you to that is what sent you here.
     push(stamped(data, pos, layer === undefined ? rootNext : stampOf(h.state).kosRoot === true, layer), unused, url);
+    if (layer === undefined) rootNext = false;
     note(w, pos, true);
     arrive({ pos, from, traversed: false });
   };
@@ -206,6 +206,7 @@ export function startHistory(w: Window = window): () => void {
       // A new entry, by a link or the address: the next place.
       pos = from + 1;
       replace(stamped(h.state, pos, rootNext), "");
+      rootNext = false;
       note(w, pos, true);
       arrive({ pos, from, traversed: false });
       return;
@@ -334,6 +335,14 @@ export function previousHash(): string | undefined {
   return pos > 0 ? hashes.get(at(pos - 1)) : undefined;
 }
 
+/** Whether Back goes past the page at `hash`, from the one at `here`. */
+let over: (hash: string, here: string) => boolean = () => false;
+
+/** Says which pages Back goes past: the dashboard knows whose thing is gone. */
+export function passOver(which: (hash: string, here: string) => boolean): void {
+  over = which;
+}
+
 /** The page that sent you to this one: its address, its entry's place, and how many entries back that is. */
 export interface Sender {
   hash: string;
@@ -346,15 +355,16 @@ export interface Sender {
  * None where nothing did: opened on its address, chosen from the sidebar, or
  * reached as a parent; and none while something open over the page has an
  * entry of its own, which is what shuts first. An entry of this same address
- * (a sheet's, reloaded into a page of its own) is not the page before it.
+ * (a sheet's, reloaded into a page of its own) is not the page before it, and
+ * one that `passOver` names is gone past.
  */
 export function sender(): Sender | undefined {
-  const w = win ?? window;
-  if (held.has(pos) || stampOf(w.history.state).kosRoot) return undefined;
+  const here = (win ?? window).location.hash;
+  if (held.has(pos) || stampOf((win ?? window).history.state).kosRoot) return undefined;
   for (let p = pos - 1; p >= 0; p -= 1) {
     const hash = hashes.get(at(p));
     if (hash === undefined) return undefined;
-    if (hash !== w.location.hash) return { hash, at: p, steps: pos - p };
+    if (hash !== here && !over(hash, here)) return { hash, at: p, steps: pos - p };
   }
   return undefined;
 }

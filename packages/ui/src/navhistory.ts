@@ -18,6 +18,7 @@ export {
   onFreeLayer,
   openRoot,
   overPage,
+  passOver,
   position,
   previousHash,
   pushLayer,

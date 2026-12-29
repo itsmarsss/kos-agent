@@ -34,7 +34,7 @@ export {
 export { KindMark, Markdown, Mention, MentionNames, RefChip, RefLinks } from "./Markdown.js";
 export { BlockActions, KosBlockView, type BlockText } from "./KosBlock.js";
 export { Field, Req, type FieldProps } from "./Field.js";
-export { checkOrigin, hintWords, masksText, OriginList, PassphraseField, PAYMENT_FRAMES, SecretField, clearSecretValues, readSecretValues, takeSecretValues, type OriginListProps, type OriginMode, type PassphraseFieldProps, type SecretFieldProps } from "./Secrets.js";
+export { checkOrigin, hintWords, masksText, OriginList, PassphraseField, PAYMENT_FRAMES, SecretField, clearSecretValues, HOLDS_SECRET, readSecretValues, SHOWN_ONCE, takeSecretValues, type OriginListProps, type OriginMode, type PassphraseFieldProps, type SecretFieldProps } from "./Secrets.js";
 export { Tex } from "./Tex.js";
 export { MessageTime, TimeCard, TimeLine, Timed, useTimeReveal, useToday, type TimeRevealProps } from "./ChatTime.js";
 export { Tooltip, type TooltipAnchorProps, type TooltipProps } from "./Tooltip.js";
@@ -121,6 +121,7 @@ export {
   onArrive,
   onFreeLayer,
   overPage,
+  passOver,
   openRoot,
   position,
   previousHash,

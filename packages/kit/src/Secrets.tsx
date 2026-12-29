@@ -54,6 +54,12 @@ export function hintWords(hint: string): string {
 /** Where a SecretField is in the DOM, so a form's values can be read and cleared without passing through state. */
 const SECRET_ATTR = "data-secret";
 
+/** Put on what is shown once or for a moment: an app's key, a pairing code, a secret revealed. */
+export const SHOWN_ONCE = { "data-shown-once": "" } as const;
+
+/** What a page that holds a secret has in it, typed or shown: no copy of such a page is taken. */
+export const HOLDS_SECRET = `[${SECRET_ATTR}], [data-shown-once], input[type='password'], input[autocomplete='one-time-code']`;
+
 /**
  * A secret's value, masked as it is typed. Blank means unchanged when one
  * is kept; paste works; the browser is told not to remember, fill or check

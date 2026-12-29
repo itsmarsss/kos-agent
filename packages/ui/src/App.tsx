@@ -70,6 +70,7 @@ import { KeysSheet } from "./KeysSheet.js";
 import { isLooseKey } from "./shortcuts.js";
 import { useReach } from "./reach.js";
 import { closeTo, goBack, goTo, openRoot, replaceHash, sender } from "./navhistory.js";
+import { listRead } from "./gonepages.js";
 import { usePagePull, useSender } from "./pagepull.js";
 import { jobTitle } from "./schedulewords.js";
 
@@ -340,10 +341,23 @@ export function App(): React.ReactElement {
       setApprovalsRead(true);
     });
     apply(ag, (v) => setAgents(v.builds));
-    apply(p, setProjects);
-    apply(c, setCrons);
-    apply(pg, setPages);
-    apply(convos, setConversations);
+    // Before each is drawn: a page whose thing has gone is not one to go back to.
+    apply(p, (v) => {
+      listRead("project", v.map((x) => x.slug));
+      setProjects(v);
+    });
+    apply(c, (v) => {
+      listRead("job", v.map((x) => String(x.id)));
+      setCrons(v);
+    });
+    apply(pg, (v) => {
+      listRead("artifact", v.map((x) => x.id));
+      setPages(v);
+    });
+    apply(convos, (v) => {
+      listRead("chat", v.map((x) => x.id));
+      setConversations(v);
+    });
     // The sheet's transcript is the orchestrator's own thread, not whichever
     // chat happens to be newest.
   }, [refreshes]);
@@ -862,7 +876,7 @@ export function App(): React.ReactElement {
     menu: <PhoneMenuButton className="phonebar-menu page-bar-menu" inboxCount={inboxCount} open={menuOpen} onOpen={() => setMenuOpen(true)} />,
     press,
     // Nothing to fall back on: with no page before this one, the page's own Back stands.
-    ...(phone && from ? { sender: { label: `Back to ${fromName}`, onBack: () => goBack(hrefFor({ name: "home" })) } } : {}),
+    ...(from ? { sender: { label: `Back to ${fromName}`, onBack: () => goBack(hrefFor({ name: "home" })), always: phone } } : {}),
   };
   const shell = (body: React.ReactNode): React.ReactElement => (
     <ErrorBoundary label="dashboard">

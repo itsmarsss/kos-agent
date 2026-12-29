@@ -5,6 +5,7 @@ import { KOS_HEADER } from "@kos/shared";
 import type { AskCardWire, AskView, BrowsingGrant, CallOutcome, ChatMode, ClaudeCodeStatus, ChatSetBy, ChatSettings, ChatSettingsChange, ChatSettingsRefusal, DrawnTheme, EngineChoice, HadMessage, ModelPick, ExportFormat, HtmlPage, NameProblem, OfficeView, OwnerLine, PartAnchor, SearchKind, SearchResults, ThemeMode as Theme, UndoChoice, UndoOutcome, UndoSheet, UndoTurn } from "@kos/shared";
 import type { AccountColor, AccountProvider, CalendarAccountStatus, CalendarFeed, CalendarItem, CalendarRunState, CalendarSource } from "@kos/shared/calendar";
 
+import { fileGone } from "./gonepages.js";
 import { missed, reached, StalePage, Unreached, wentStale } from "./reach.js";
 import { changed, dropAll, SHARE_MS } from "./resource.js";
 
@@ -2485,9 +2486,17 @@ export const api = {
   /** Show a workspace file or folder in the host Mac's Finder. */
   revealFile: (path: string) => post<{ path: string }>("/api/files/reveal", { path }),
   copyFile: (from: string, to?: string) => post<{ path: string }>("/api/files/copy", to ? { from, to } : { from }),
-  trashFile: (path: string) => post<TrashedFile>("/api/files/trash", { path }),
+  trashFile: (path: string) =>
+    post<TrashedFile>("/api/files/trash", { path }).then((r) => {
+      fileGone(path);
+      return r;
+    }),
   fileTrash: () => get<{ items: TrashedFile[] }>("/api/files/trash"),
-  restoreFile: (id: string) => post<{ path: string }>("/api/files/restore", { id }),
+  restoreFile: (id: string) =>
+    post<{ path: string }>("/api/files/restore", { id }).then((r) => {
+      fileGone(r.path, false);
+      return r;
+    }),
   /** Gone for good: the items named, or everything. */
   emptyFileTrash: (ids?: string[]) => post<{ removed: number }>("/api/files/empty-trash", { confirm: true, ...(ids ? { ids } : {}) }),
   makeDir: (path: string) => post<{ path: string }>("/api/files/mkdir", { path }),

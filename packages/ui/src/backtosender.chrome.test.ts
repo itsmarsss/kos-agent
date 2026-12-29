@@ -195,6 +195,46 @@ describe.skipIf(!CHROME)("Back to the page that sent you, at 390 px in a real Ch
     await at("#/chats/primary%3Aowner");
   }, 60_000);
 
+  it("keeps the edge from the menu while a pull is on its way", async () => {
+    await open("/inbox");
+    await link(BAKERY);
+    await link("#/history");
+    for (let n = 0; n < 2; n += 1) {
+      await pull();
+      await finger("touchEnd");
+    }
+    await pause(1200);
+    expect(await menuOut()).toBe(false);
+  }, 60_000);
+
+  it("goes past a chat that was deleted, to the page before it", async () => {
+    await open("/inbox");
+    await link("#/chats/agent%3Aprice-watch");
+    await link(BAKERY);
+    expect(await backWords()).not.toBe("Back to Inbox");
+    await value(`(window.ANSWERS["/api/conversations"] = window.ANSWERS["/api/conversations"].filter((c) => c.id !== "agent:price-watch"), document.dispatchEvent(new Event("visibilitychange")), true)`);
+    await until(`document.querySelector(".ops-page .page-bar-back").getAttribute("aria-label") === "Back to Inbox"`);
+    await pull();
+    await finger("touchEnd");
+    await at("#/inbox");
+  }, 60_000);
+
+  it("names where it goes between a phone's width and a desk's too", async () => {
+    await raw("Emulation.setDeviceMetricsOverride", { width: 800, height: 844, deviceScaleFactor: 1, mobile: true });
+    try {
+      await open("/inbox");
+      for (const to of [MENU, BAKERY, "#/settings/security"]) {
+        await link(to);
+        expect(await backWords(), to).toBe("Back to Inbox");
+        await value(`(document.querySelector(".ops-page .page-bar-back").click(), true)`);
+        await at("#/inbox");
+        await drawn();
+      }
+    } finally {
+      await raw("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+    }
+  }, 60_000);
+
   it("puts the page back when its Back is refused", async () => {
     await open("/home");
     await link(BAKERY);

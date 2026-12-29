@@ -651,8 +651,12 @@ export function ArtifactViewer({
   };
   /** Whatever the doc has not saved is saved before the frame goes. */
   const settle = (ask = true): Promise<boolean> => frame.current?.settle(ask) ?? Promise.resolve(true);
-  /** Go on once whatever the doc has not saved is saved, unless the owner chose to stay with an edit that was not. */
-  const then = (go: () => unknown): void => void settle().then((ok) => ok && go());
+  /** Goes on, and answers true, once whatever the doc has not saved is saved, unless the owner chose to stay with an edit that was not. */
+  const then = (go: () => unknown): Promise<boolean> =>
+    settle().then((ok) => {
+      if (ok) go();
+      return ok;
+    });
   /** Leaves the artifact: the comments shut with it, a phone's sheet of them and its Back entry, in the one press. */
   const leave = (): void => {
     if (!notesOpen) return onBack();
@@ -863,7 +867,7 @@ export function ArtifactViewer({
           ownerMark={record.blob ? <Face seed={record.blob} size={16} /> : record.projectSlug ? <ProjectMark slug={record.projectSlug} name={owner} colour={projects.find((p) => p.slug === record.projectSlug)?.colour} /> : undefined}
           ownerName={owner}
           kind={older ? WIDGET_PAGE_TAG : KIND_WORD[record.artifactKind]}
-          {...((showBack ?? sender() !== undefined) ? { back: { label: `Back to ${backTo}`, onBack: () => then(leave), leave: then } } : {})}
+          {...((showBack ?? sender() !== undefined) ? { back: { label: `Back to ${backTo}`, onBack: leave, leave: then } } : {})}
           {...(!older ? { onRename: (title: string) => then(() => ops.rename(record, title)) } : {})}
           {...(whose && onOpenOwner && !record.blobRemoved ? { onOpenOwner: () => then(() => onOpenOwner(whose)) } : {})}
           history={history}

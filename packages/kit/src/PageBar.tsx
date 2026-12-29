@@ -72,46 +72,54 @@ export interface PageDetails {
 const DetailsShut = createContext<() => void>(() => undefined);
 export const useDetailsClose = (): (() => void) => useContext(DetailsShut);
 
-/** A bar's Back. `leave` is a page's word before it goes (words not saved): it runs what it is given, or does not. `inPlace`: it shuts something on the page itself (a file over its folder), and goes nowhere. */
+/** A bar's Back. `leave` is asked first (words not saved): it runs what it is given and answers true, or answers that the owner stays. */
 export interface PageBack {
   label: string;
   onBack: () => void;
-  leave?: (go: () => void) => void;
-  inPlace?: boolean;
+  leave?: (go: () => void) => Promise<boolean>;
 }
 
-/** What a bar's Back does now, and whether it goes to the page that sent you here. */
+/** What a bar's Back does now, for the pull from the left edge to do the same. */
 export interface BarPress {
+  /** Goes, asking nothing. */
   go: () => void;
+  /** The page's `leave`, where it has one. */
+  ask: PageBack["leave"];
   toSender: boolean;
 }
 
 /**
- * What the shell gives every bar on a phone: the menu button that opens the
- * sidebar, and the page that sent you here (`sender`), which every bar's Back
- * goes to in place of its own, but for one that is `inPlace`. `press` holds what each bar's Back does, the last
- * drawn last (a row's page has a bar of its own over its list's), for the
- * pull from the left edge to do the same.
+ * What the shell gives every bar: on a phone the menu button that opens the
+ * sidebar, and the page that sent you here (`sender`), which a bar's Back is
+ * named for and goes to in place of its own. `always` gives one to a bar with
+ * no Back of its own (a phone's). `press` holds what each bar's Back does, the
+ * last drawn last (a row's page has a bar of its own over its list's).
  */
-export const PageBarShell = createContext<{ menu?: ReactNode; sender?: PageBack | undefined; press?: RefObject<BarPress[]> }>({});
+export const PageBarShell = createContext<{ menu?: ReactNode; sender?: (Omit<PageBack, "leave"> & { always: boolean }) | undefined; press?: RefObject<BarPress[]> }>({});
 
 /** The Back a bar shows: to the page that sent you here, else the page's own. */
 export function useBarBack(own: PageBack | undefined): PageBack | undefined {
   const { sender, press } = useContext(PageBarShell);
-  const toSender = sender !== undefined && !own?.inPlace;
-  const back = toSender ? { label: sender.label, onBack: () => (own?.leave ? own.leave(sender.onBack) : sender.onBack()) } : own;
-  const latest = useRef(back);
-  latest.current = back;
-  const has = back !== undefined;
+  const toSender = sender !== undefined && (own !== undefined || sender.always);
+  const to = toSender ? sender : own;
+  const latest = useRef<Omit<BarPress, "toSender"> | undefined>(undefined);
+  latest.current = to && { go: to.onBack, ask: own?.leave };
+  const has = to !== undefined;
   useEffect(() => {
     if (!press || !has) return undefined;
-    const mine = { go: () => latest.current?.onBack(), toSender };
+    const mine: BarPress = {
+      go: () => latest.current?.go(),
+      get ask() {
+        return latest.current?.ask;
+      },
+      toSender,
+    };
     press.current = [...press.current, mine];
     return () => {
       press.current = press.current.filter((p) => p !== mine);
     };
   }, [press, has, toSender]);
-  return back;
+  return to && { label: to.label, onBack: () => (own?.leave ? void own.leave(to.onBack) : to.onBack()) };
 }
 
 /**

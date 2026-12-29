@@ -20,12 +20,10 @@ import { stillCopy, type StillCopy } from "./stillcopy.js";
 
 /** Copies kept: the pages before this one, the nearest first to be needed. */
 const KEPT = 3;
-/** A Back that has gone nowhere in this long was refused, or asked first: the page is put back. */
+/** A Back that has gone nowhere in this long was refused: the page is put back. One asked first has as long to answer before the page goes back to wait. */
 const REFUSED_MS = 300;
 /** The longest the copy stays over the real page as that arrives. */
 const ARRIVED_MS = 600;
-/** What a copy is never taken of: a field for a secret, or one shown. */
-const SECRET = "input[type='password'], .secret-revealed";
 
 interface Kept extends StillCopy {
   scroll: number;
@@ -47,8 +45,9 @@ function keepCopy(home: HTMLElement, from: Sender): void {
   const page = pageIn(home);
   const key = entryKey(from.at);
   kept.delete(key);
-  if (!page || /^#\/secrets\b/.test(from.hash) || page.querySelector(SECRET)) return;
-  kept.set(key, { ...stillCopy(page), scroll: window.scrollY, top: Math.max(0, page.getBoundingClientRect().top + window.scrollY) });
+  const still = page && !/^#\/secrets\b/.test(from.hash) ? stillCopy(page) : undefined;
+  if (!page || !still) return;
+  kept.set(key, { ...still, scroll: window.scrollY, top: Math.max(0, page.getBoundingClientRect().top + window.scrollY) });
   for (const old of [...kept.keys()].slice(0, -KEPT)) kept.delete(old);
 }
 
@@ -104,6 +103,9 @@ export function usePagePull({ home, phone, press, name }: PagePullOptions): void
     let scroll = 0;
     let at = 0;
     let runs: Animation[] | undefined;
+    /** The page's own word is waited for, before it goes. */
+    let asking = false;
+    const bar = (): BarPress | undefined => latest.current.press.current.at(-1);
 
     /** The page at rest again, where it was. */
     const rest = (): void => {
@@ -124,6 +126,9 @@ export function usePagePull({ home, phone, press, name }: PagePullOptions): void
     };
     const back = (speed: number): void => go(0, -speed, put);
     const go = (to: 0 | 1, speed: number, then: () => void): void => {
+      // Turned round on its way: from where it is drawn.
+      if (runs && page) at = Math.max(0, page.getBoundingClientRect().left / page.offsetWidth);
+      runs?.forEach((r) => r.cancel());
       const mine = (runs = slide(page, under, at, to, speed / Math.max(0.05, Math.abs(to - at))));
       if (!mine) {
         at = to;
@@ -165,7 +170,7 @@ export function usePagePull({ home, phone, press, name }: PagePullOptions): void
         back(0);
       }, REFUSED_MS);
       pageMoved();
-      latest.current.press.current.at(-1)?.go();
+      bar()?.go();
     };
     const landed = (): void => {
       const cover = under;
@@ -184,50 +189,84 @@ export function usePagePull({ home, phone, press, name }: PagePullOptions): void
       requestAnimationFrame(look);
     };
 
+    /**
+     * Let go far enough. A page with a word to say first (an edit being
+     * saved, or one refused) says it where it was let go, or back where it
+     * lay once that takes a moment: what it asks is drawn on it.
+     */
+    const over = (speed: number): void => {
+      const ask = bar()?.ask;
+      if (!ask) return go(1, speed, leave);
+      asking = true;
+      const wait = setTimeout(() => back(0), REFUSED_MS);
+      const said = (goes: boolean): void => {
+        asking = false;
+        clearTimeout(wait);
+        if (goes) {
+          if (!page) lift();
+          go(1, 0, leave);
+        } else if (page) back(0);
+      };
+      ask(() => said(true)).then(
+        (goes) => {
+          if (!goes) said(false);
+        },
+        () => said(false),
+      );
+    };
+
+    /** The page taken off the ground, what it goes back to under it. */
+    const lift = (): void => {
+      if (motionStill()) return;
+      page = el;
+      scroll = window.scrollY;
+      at = 0;
+      const from = bar()?.toSender ? sender() : undefined;
+      const shot = from && kept.get(entryKey(from.at));
+      const top = Math.max(0, el.getBoundingClientRect().top + scroll);
+      // The document keeps its height, so the window stays where it is scrolled to.
+      shell.style.minHeight = `${shell.offsetHeight}px`;
+      under = document.createElement("div");
+      under.className = "page-under";
+      under.setAttribute("aria-hidden", "true");
+      under.inert = true;
+      if (shot) {
+        shot.copy.style.marginTop = `${shot.top}px`;
+        under.append(shot.copy);
+      } else under.append(Object.assign(document.createElement("p"), { className: "page-under-name", textContent: from ? latest.current.name : "" }));
+      // After the page: what looks for the page's own parts (its heading, for the focus) finds the real one first.
+      page.after(under);
+      if (shot) {
+        under.scrollTop = shot.scroll;
+        for (const [e, y] of shot.scrolls) e.scrollTop = y;
+      }
+      page.style.setProperty("--pulled-top", `${top}px`);
+      page.classList.add("is-pulled");
+      page.scrollTop = scroll;
+      placePull(page, under, 0);
+    };
+
+    const theirs = (): boolean => sender() !== undefined || overPage();
     const stopPull = watchPull(el, {
-      ready: () => page === null && under === null && latest.current.press.current.length > 0 && (sender() !== undefined || overPage()),
-      start: () => {
-        if (motionStill()) return;
-        page = el;
-        scroll = window.scrollY;
-        at = 0;
-        const from = latest.current.press.current.at(-1)?.toSender ? sender() : undefined;
-        const shot = from && kept.get(entryKey(from.at));
-        const top = Math.max(0, el.getBoundingClientRect().top + scroll);
-        // The document keeps its height, so the window stays where it is scrolled to.
-        shell.style.minHeight = `${shell.offsetHeight}px`;
-        under = document.createElement("div");
-        under.className = "page-under";
-        under.setAttribute("aria-hidden", "true");
-        under.inert = true;
-        if (shot) {
-          shot.copy.style.marginTop = `${shot.top}px`;
-          under.append(shot.copy);
-        } else under.append(Object.assign(document.createElement("p"), { className: "page-under-name", textContent: from ? latest.current.name : "" }));
-        // After the page: what looks for the page's own parts (its heading, for the focus) finds the real one first.
-        page.after(under);
-        if (shot) {
-          under.scrollTop = shot.scroll;
-          for (const [e, y] of shot.scrolls) e.scrollTop = y;
-        }
-        page.style.setProperty("--pulled-top", `${top}px`);
-        page.classList.add("is-pulled");
-        page.scrollTop = scroll;
-        placePull(page, under, 0);
-      },
+      ready: () => page === null && under === null && !asking && bar() !== undefined && theirs(),
+      // One on its way, or its copy still over the page come to: a second pull is not the menu's.
+      holds: () => page !== null || under !== null || asking || theirs(),
+      start: lift,
       move: (to) => {
         at = to;
         placePull(page, under, to);
       },
-      end: (over, speed) => {
+      end: (far, speed) => {
         if (!page) {
           // Asked to move less: letting go is the press.
-          if (over) latest.current.press.current.at(-1)?.go();
+          const to = bar();
+          if (far && to) void (to.ask ? to.ask(to.go) : to.go());
           return;
         }
-        if (over) go(1, speed, leave);
+        if (far) over(speed);
         else back(speed);
       },
+      // Before a pull began as well: Safari's own swipe takes the finger so, and slides the page itself.
       taken: (pulling) => {
         pageMoved();
         if (pulling) put();

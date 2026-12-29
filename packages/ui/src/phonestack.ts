@@ -21,10 +21,10 @@ export const STACK_MS = 280;
 
 const still = (): boolean => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 
-/** The chat as it was, to slide away. */
-export function leavingCopy(el: HTMLElement): StillCopy {
+/** The chat as it was, to slide away; none of one that holds a secret, which goes at once. */
+export function leavingCopy(el: HTMLElement): StillCopy | undefined {
   const still = stillCopy(el, "leaving");
-  still.copy.classList.add("is-leaving");
+  still?.copy.classList.add("is-leaving");
   return still;
 }
 
@@ -35,7 +35,7 @@ export function leavingCopy(el: HTMLElement): StillCopy {
  */
 export function usePhoneStack(layer: RefObject<HTMLElement | null>, on: boolean, shown: boolean, closes: (hash: string) => boolean): void {
   const was = useRef(shown);
-  const leaving = useRef<ReturnType<typeof leavingCopy> | null>(null);
+  const leaving = useRef<StillCopy | undefined>(undefined);
   const closesNow = useRef(closes);
   closesNow.current = closes;
 
@@ -56,7 +56,7 @@ export function usePhoneStack(layer: RefObject<HTMLElement | null>, on: boolean,
       answered = e.type === "popstate" ? hash : null;
       const el = layer.current;
       const theirs = (e as PopStateEvent).hasUAVisualTransition === true || movedAlready();
-      leaving.current = el && was.current && !theirs && !still() && closesNow.current(hash) ? leavingCopy(el) : null;
+      leaving.current = el && was.current && !theirs && !still() && closesNow.current(hash) ? leavingCopy(el) : undefined;
     };
     window.addEventListener("popstate", take, true);
     window.addEventListener("hashchange", take, true);
@@ -71,7 +71,7 @@ export function usePhoneStack(layer: RefObject<HTMLElement | null>, on: boolean,
     const before = was.current;
     was.current = shown;
     const gone = leaving.current;
-    leaving.current = null;
+    leaving.current = undefined;
     const el = layer.current;
     if (!on || before === shown || still() || !el) return undefined;
     const timing: KeyframeAnimationOptions = { duration: STACK_MS, easing: `cubic-bezier(${EASE.curve.join(", ")})` };
