@@ -139,7 +139,7 @@ private struct MarkedMenu: ViewModifier {
   }
 
   /// Not there to the eye; at none at all it would be out of the keyboard's reach too.
-  private static let unseen = 0.01
+  private static let unseen = 0.001
 
   /// How long Copy says that it did.
   private static let said: Duration = .seconds(1.4)
