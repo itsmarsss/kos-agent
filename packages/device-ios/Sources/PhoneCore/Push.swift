@@ -23,7 +23,7 @@ public protocol Notifier: AnyObject {
   func withdraw(_ identifiers: [String])
   func withdrawAll()
   /// A decision from a notification that did not reach KOS: in its place, one that opens the ask.
-  func couldNotDecide(ask: String, why: String?)
+  func post(_ note: PushNote.Undecided)
 }
 
 /// How a decision pressed on a notification went.
@@ -44,7 +44,7 @@ public final class NoNotifier: Notifier {
   public func register() {}
   public func withdraw(_ identifiers: [String]) {}
   public func withdrawAll() {}
-  public func couldNotDecide(ask: String, why: String?) {}
+  public func post(_ note: PushNote.Undecided) {}
 }
 
 /// KOS's asks on the lock screen: the owner's leave, asked once right after pairing or from Settings and never
@@ -133,7 +133,7 @@ public final class PushModel: ObservableObject {
   }
 
   func couldNotDecide(ask id: String, why: String?) {
-    notifier.couldNotDecide(ask: id, why: why)
+    notifier.post(PushNote.Undecided(ask: id, why: why))
   }
 }
 
@@ -178,13 +178,13 @@ public final class PushModel: ObservableObject {
       center.removeAllDeliveredNotifications()
     }
 
-    public func couldNotDecide(ask id: String, why: String?) {
+    public func post(_ note: PushNote.Undecided) {
       let content = UNMutableNotificationContent()
-      content.title = why == nil ? "KOS could not be reached" : "Open to approve"
-      content.body = why ?? "Open KOS to decide it."
-      content.userInfo = ["kos": ["ask": id]]
-      content.categoryIdentifier = PushNote.openCategory
-      center.add(UNNotificationRequest(identifier: PushNote.identifier(ask: id), content: content, trigger: nil))
+      content.title = note.title
+      content.body = note.body
+      content.userInfo = ["kos": ["ask": note.ask]]
+      content.categoryIdentifier = note.category
+      center.add(UNNotificationRequest(identifier: PushNote.identifier(ask: note.ask), content: content, trigger: nil))
     }
 
     private static func permission(_ status: UNAuthorizationStatus) -> PushPermission {

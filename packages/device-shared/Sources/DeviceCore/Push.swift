@@ -62,6 +62,21 @@ public enum PushNote: Equatable, Sendable {
   public static let approveAction = "kos.approve"
   public static let denyAction = "kos.deny"
 
+  /// What stands in place of an ask's notification whose decision did not go: words that are not the ask, so never an Approve.
+  public struct Undecided: Equatable, Sendable {
+    public let ask: String
+    public let title: String
+    public let body: String
+    public let category = PushNote.openCategory
+
+    /// `why` when KOS answered and did not take it.
+    public init(ask: String, why: String?) {
+      self.ask = ask
+      title = why == nil ? "KOS could not be reached" : "Open to approve"
+      body = why ?? "Open KOS to decide it."
+    }
+  }
+
   /// An ask's notification by its id on the phone: KOS sends it as the collapse id, which becomes the id.
   public static func identifier(ask: String) -> String { String("kos.ask.\(ask)".prefix(64)) }
 

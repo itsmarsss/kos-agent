@@ -157,6 +157,21 @@ struct PushTests {
     #expect(rig.phone.board.inbox.refused == [41: "Not approved yet: runs a command on KOS's machine."])
   }
 
+  /// What stands in an ask's place after a decision that did not go shows none of the ask, so it offers no Approve.
+  @Test func aDecisionThatDidNotGoLeavesANotificationWithNoApprove() throws {
+    let rig = Rig()
+    rig.phone.couldNotDecide("41")
+    rig.phone.couldNotDecide("42", why: "Not approved yet: runs a command on KOS's machine.")
+    let posted = rig.notifier.posted
+    #expect(posted.map(\.ask) == ["41", "42"])
+    #expect(posted.map(\.title) == ["KOS could not be reached", "Open to approve"])
+    #expect(posted.map(\.body) == ["Open KOS to decide it.", "Not approved yet: runs a command on KOS's machine."])
+    for note in posted {
+      let known = try #require(PushNote.categories.first { $0.id == note.category })
+      #expect(!known.approves)
+    }
+  }
+
   @Test func unpairedThereIsNothingToDecideWith() async {
     let rig = Rig()
     #expect(await rig.phone.decide(fromNotification: "41", category: PushNote.wholeCategory, approved: true) == .unreached)
