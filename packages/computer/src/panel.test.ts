@@ -176,7 +176,7 @@ describe("KOS for iPhone", () => {
     mac.event("chat.glance", {});
     await flush();
     // Each waiting ask goes as chat.ask carries one, in words, with the chat it is for.
-    const asks = [{ chat: { id: "c2", title: "Inbox sweep" }, approval: { id: "7", tool: "files.write", summary: "Write file notes/list.md", title: "Write file notes/list.md", args: '{"path":"notes/list.md"}', place: "In notes", why: "Saving the list.", expiresAt: 9 } }];
+    const asks = [{ chat: { id: "c2", title: "Inbox sweep" }, approval: { id: "7", tool: "files.write", summary: "Write file notes/list.md", title: "Write file notes/list.md", args: '{"path":"notes/list.md"}', place: "In notes", why: "Saving the list.", expiresAt: 9, must: [{ id: "lapse", role: "lapse", tone: "quiet", text: "Undecided, it does not run." }], answer: { kind: "decide", yes: "Approve", no: "Deny", remember: false } } }];
     expect(phone.calls.filter((c) => c.method === "chat.glance").map((c) => c.params)).toEqual([{ ...glance, asks }]);
     expect(mac.calls.filter((c) => c.method === "chat.glance")).toEqual([]);
   });
@@ -1397,6 +1397,11 @@ describe("a Chrome's side panel", () => {
           alwaysTip: "Approves this, and from now on clicking, typing and going to pages on shop.example in your Chrome stop asking. Running script in the page still asks. Undo it in Settings, Permissions.",
           asker: "Chrome",
           expiresAt: 1_800_000,
+          must: [
+            { id: "scope", role: "scope", tone: "quiet", text: "Clicking, typing and opening pages on shop.example in your Chrome stop asking. Running script there still asks." },
+            { id: "lapse", role: "lapse", tone: "quiet", text: "Undecided, it does not run." },
+          ],
+          answer: { kind: "decide", yes: "Approve", no: "Deny", remember: true },
         },
       },
     });

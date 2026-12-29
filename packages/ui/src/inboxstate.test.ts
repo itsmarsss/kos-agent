@@ -37,9 +37,9 @@ describe("what waits", () => {
   });
 
   it("takes unseen and bidi characters out of an ask's name, and never leaves them raw in the model's purpose", () => {
-    const [w] = waitingOf(inbox({ approvals: [ask({ label: "Delete a/b\u200b\u202etxt.exe", args: JSON.stringify({ intent: "tidy\u2066 up\ufeff" }) })] }));
+    const [w] = waitingOf(inbox({ approvals: [ask({ label: "Delete a/b\u200b\u202etxt.exe", said: "tidy\u2066 up\ufeff" })] }));
     expect(waitTitle(w!)).toBe("Delete a/btxt.exe");
-    // The purpose never carries them raw: shown as marks where they were, or taken out.
+    expect(waitSaid(w!)).toMatch(/tidy/);
     expect(waitSaid(w!)).not.toMatch(/[\u2066\ufeff\u200b\u202e]/);
   });
 
@@ -67,38 +67,14 @@ describe("the one state a row, its pane and the page say", () => {
 });
 
 describe("an ask only its button decides", () => {
-  it("is one the host bars, by its kind, and one from a host that does not say", () => {
-    expect(buttonOnly(ask({ barred: { reason: "deletes a whole folder", category: "deletes" } }))).toMatch(/^It deletes or cancels something/);
-    expect(buttonOnly(ask({ barred: { reason: "schedules work that runs later without you", category: "permanent" } }))).toMatch(/for good/);
-    const { barred: _, ...older } = ask();
-    expect(buttonOnly(older)).toMatch(/does not say/);
-  });
-
-  it("is one that places a secret or shows private data, however it says so", () => {
-    expect(buttonOnly(ask({ tool: "secrets.fill" }))).toMatch(/secret/);
-    expect(buttonOnly(ask({ tool: "clipboard.read" }))).toMatch(/secret/);
-    expect(buttonOnly(ask({ tool: "browser.act", args: JSON.stringify({ actions: [{ fill: "{{secret:visa}}" }] }) }))).toMatch(/secret/);
-    expect(buttonOnly(ask({ asksAlways: true }))).toMatch(/secret/);
-    expect(buttonOnly(ask({ secret: { handle: "visa", label: "Visa", kind: "card", fields: ["number"], frameOrigins: [], surface: "kos-browser", warnings: [], remember: [] } }))).toMatch(/secret/);
-  });
-
-  it("is one that may spend money, by its name, its page or an amount", () => {
-    expect(buttonOnly(ask({ tool: "mcp.shop.buy_now" }))).toMatch(/money/);
-    expect(buttonOnly(ask({ tool: "mcp.stripe.createPayment" }))).toMatch(/money/);
-    expect(buttonOnly(ask({ tool: "browser.act", args: JSON.stringify({ open: "https://portal.example.com/checkout" }) }))).toMatch(/money/);
-    expect(buttonOnly(ask({ tool: "browser.act", title: "Click “Place order” on portal.example.com" }))).toMatch(/money/);
-    expect(buttonOnly(ask({ tool: "browser.act", summary: "Order 20 kg of flour for $34.80" }))).toMatch(/money/);
-    expect(buttonOnly(ask({ reason: "asked though the chat is in Auto: may spend money" }))).toMatch(/money/);
-  });
-
-  it("is one beyond Auto, and a handoff, which says it is done", () => {
-    expect(buttonOnly(ask({ beyondAuto: true }))).toMatch(/on its own/);
-    expect(buttonOnly(ask({ tool: "browser.handoff", args: "{}" }))).toMatch(/done/);
-  });
-
-  it("is not a plain command, a file write or a post to the owner", () => {
+  it("is every one the host did not find free of a bar, said in the host's sentence", () => {
+    const note = "It deletes or cancels something, so only its button approves it.";
+    expect(buttonOnly(ask({ barred: { reason: "deletes a whole folder", category: "deletes" }, buttonNote: note }))).toBe(note);
     expect(buttonOnly(ask())).toBeNull();
-    expect(buttonOnly(ask({ tool: "files.write", args: JSON.stringify({ path: "menus/weekend.md" }), summary: "Write menus/weekend.md" }))).toBeNull();
+    // Barred with no sentence, or never judged: still the button's.
+    expect(buttonOnly(ask({ barred: { reason: "deletes a whole folder", category: "deletes" } }))).toMatch(/only its button/);
+    const { barred: _, ...unjudged } = ask();
+    expect(buttonOnly(unjudged)).toMatch(/only its button/);
   });
 });
 

@@ -30,13 +30,13 @@ const args = JSON.stringify({
   intent: "Zoom the browser out so more of the document fits per screen",
   actions: [{ press: "Meta+Minus" }, { press: "Meta+Minus" }, { press: "Meta+Minus" }, { press: "Meta+Minus" }, { press: "Meta+Home" }],
 });
-const view = askView({
+const view = { barred: null, ...askView({
   tool: "browser.act",
   args,
   reason: "clicks, types or fills on the page, in your Chrome",
   rule: { tool: "browser.*", scope: "your-chrome:docs.google.com", project: null },
   yours: true,
-});
+}) };
 
 function card(onDecide = vi.fn(), extra: Partial<Parameters<typeof AskCard>[0]> = {}) {
   const rendered = render(<AskCard view={view} tool="browser.act" args={args} asker="Docs" onDecide={onDecide} {...extra} />);
@@ -171,6 +171,33 @@ describe("the approval card", () => {
     fireEvent.keyDown(section, { key: "Enter" });
     expect(onDecide).toHaveBeenCalledTimes(1);
     expect(onDecide).toHaveBeenLastCalledWith(true);
+  });
+
+  it("takes Enter to the Approve of an ask only its button approves, and says why; held down it is no yes", () => {
+    for (const barred of [{ reason: "may spend money", category: "money" as const }, undefined]) {
+      const { section, onDecide } = card(vi.fn(), { view: { ...view, barred, ...(barred ? { buttonNote: "It may spend money, so only its button approves it." } : {}) } as typeof view });
+      settle();
+      section.focus();
+      vi.spyOn(section, "matches").mockImplementation((q: string) => q === ":focus-visible");
+      fireEvent.keyDown(section, { key: "Enter" });
+      const approve = screen.getByRole("button", { name: "Approve" });
+      expect(onDecide).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(approve);
+      expect(screen.getByRole("status").textContent).toMatch(/only its button approves it/i);
+      expect(section.getAttribute("aria-keyshortcuts")).toBe("Meta+Backspace");
+      // The browser turns a key held down on a button into presses of it, unless told not to.
+      expect(fireEvent.keyDown(approve, { key: "Enter", repeat: true })).toBe(false);
+      expect(fireEvent.keyDown(approve, { key: "Enter" })).toBe(true);
+      cleanup();
+    }
+  });
+
+  it("says a key as this keyboard has it, where the host sent both", () => {
+    const pieces = [[{ text: "Press " }, { key: "⌘T", caps: { mac: "⌘T", other: "Ctrl+T" } }]];
+    const on = vi.spyOn(navigator, "platform", "get").mockReturnValue("Win32");
+    const { container } = render(<AskCard view={{ title: "On this page", steps: pieces }} tool="browser.act" onDecide={vi.fn()} />);
+    expect(container.querySelector("kbd")?.textContent).toBe("Ctrl+T");
+    on.mockRestore();
   });
 
   it("denies on ⌘⌫ on the card itself, never on Escape", () => {
@@ -554,8 +581,8 @@ describe("the focus after a decision", () => {
     const next = vi.fn();
     const Two = ({ both }: { both: boolean }) => (
       <>
-        {both && <AskCard view={{ title: "Run: ls" }} tool="shell.run" onDecide={first} />}
-        <AskCard view={{ title: "Run: rm -rf build" }} tool="shell.run" onDecide={next} />
+        {both && <AskCard view={{ title: "Run: ls", barred: null }} tool="shell.run" onDecide={first} />}
+        <AskCard view={{ title: "Run: rm -rf build", barred: null }} tool="shell.run" onDecide={next} />
       </>
     );
     const { rerender, container } = render(<Two both />);

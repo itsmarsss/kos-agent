@@ -6,6 +6,7 @@ import { ASK_SETTLE_MS, clearToasts, ToastHost } from "@kos/kit";
 
 import { api, type InboxData, type PendingAction } from "./api.js";
 import { InboxPage, type InboxPageProps } from "./InboxPage.js";
+import { asSent } from "./sentask.fixture.js";
 import { useShownSince } from "./inboxstate.js";
 
 /**
@@ -42,11 +43,12 @@ function settle(): void {
 }
 
 const at = REAL_NOW();
-const ask = (over: Partial<PendingAction>): PendingAction => ({ id: 1, tool: "shell.run", args: '{"command":"ls"}', reason: "a command that may write", summary: "Run: ls", conversationId: "c1", requestedAt: at - 60_000, asker: "KOS", barred: null, ...over });
+const ask = (over: Partial<PendingAction>): PendingAction => asSent({ id: 1, tool: "shell.run", args: '{"command":"ls"}', reason: "a command that may write", summary: "Run: ls", conversationId: "c1", requestedAt: at - 60_000, asker: "KOS", barred: null, ...over });
+const bar = (text: string): Pick<PendingAction, "must" | "buttonNote"> => ({ must: [{ id: "bar", role: "weigh", tone: "warn", text }], buttonNote: `${text.replace(/[:.].*/, "")}, so only its button approves it.` });
 const PLAIN = ask({ id: 31, title: "List the menus folder", requestedAt: at - 5 * 60_000 });
 const FILE = ask({ id: 32, tool: "files.write", args: '{"path":"menus/weekend.md"}', title: "Write menus/weekend.md", conversationId: "c2", requestedAt: at - 2 * 60_000 });
-const SECRET = ask({ id: 33, tool: "secrets.fill", args: '{"handle":"mill"}', title: "Fill the Rogers Mill login", requestedAt: at - 3 * 60_000 });
-const SPEND = ask({ id: 34, tool: "browser.act", args: '{"actions":[{"click":"e4"}],"url":"https://portal.example.com/checkout"}', title: "Click “Place order” on portal.example.com", summary: "Order 20 kg flour for $34.80", barred: { reason: "acts on a checkout or payment page", category: "money" }, expiresAt: at + 49 * 60_000 + 30_000, requestedAt: at - 60_000 });
+const SECRET = ask({ id: 33, tool: "secrets.fill", args: '{"handle":"mill"}', title: "Fill the Rogers Mill login", barred: { reason: "places a secret or shows your private data", category: "secret" }, ...bar("It places a secret or shows your private data."), requestedAt: at - 3 * 60_000 });
+const SPEND = ask({ id: 34, tool: "browser.act", args: '{"actions":[{"click":"e4"}],"url":"https://portal.example.com/checkout"}', title: "Click “Place order” on portal.example.com", summary: "Order 20 kg flour for $34.80", barred: { reason: "acts on a checkout or payment page", category: "money" }, ...bar("It may spend money: acts on a checkout or payment page."), expiresAt: at + 49 * 60_000 + 30_000, requestedAt: at - 60_000 });
 
 function inbox(over: Partial<InboxData> = {}): InboxData {
   return { approvals: [PLAIN, FILE, SECRET, SPEND], decisions: [], failures: [], suggestions: [], decided: { total: 0, latest: null }, ...over };
@@ -152,7 +154,7 @@ describe("an ask, open", () => {
     // The pane's head says who asks and the ask's name in KOS's words; the card its own title, which says more.
     expect(p.querySelector(".kos-ask-who")).toBeNull();
     expect(p.querySelector(".kos-ask-title")?.textContent).not.toBe("Pay on portal.example.com");
-    expect(p.querySelector(".inbox-bar")?.textContent).toBe("It may spend money: acts on a checkout or payment page.");
+    expect(p.querySelector(".kos-ask-bar")?.textContent).toBe("It may spend money: acts on a checkout or payment page.");
     // The model's purpose, if it gave one, is never the row's name.
     expect(rowOf("ask:34").querySelector(".list-row-title")?.textContent).toBe("Pay on portal.example.com");
     expect(rowOf("ask:34").classList.contains("is-open")).toBe(true);
@@ -240,7 +242,7 @@ describe("an ask, open", () => {
       settle();
       expect(within(pane()!).getByRole("status").textContent).toMatch(/only its button approves it/i);
       // What a yes must weigh leads the pane, on every layout, not only beside the keys.
-      expect(pane()!.querySelector(".inbox-bar")?.textContent).toMatch(/^It (may spend money|places a secret)/);
+      expect(pane()!.querySelector(".kos-ask-bar")?.textContent).toMatch(/^It (may spend money|places a secret)/);
       press("a");
       expect(onDecide).not.toHaveBeenCalled();
     }
