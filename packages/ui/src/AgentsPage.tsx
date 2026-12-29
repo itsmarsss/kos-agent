@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
-import { BulkBar, ChatFlags, ChatIcon, type ChipOption, Count, DetailPane, EditIcon, EmptyState, Face, Facts, FilterBar, heldItems, IconButton, ListLayout, listState, moodOf, PageBar, PaneSection, PauseIcon, PlayIcon, ResumeIcon, Row, RowGroup, RowsLoading, StatusChip, StatusPill, Tag, toast, useChoice, useHeldMenu, useListKeys, usePaneMode, When } from "@kos/kit";
+import { BulkBar, ChatFlags, ChatIcon, type ChipOption, Count, DetailPane, EditIcon, EmptyState, Face, Facts, FilterBar, heldItems, IconButton, ListLayout, listState, moodOf, NewButton, PageBar, PaneSection, PauseIcon, PlayIcon, ResumeIcon, Row, RowGroup, RowsLoading, StatusChip, StatusPill, Tag, toast, useChoice, useHeldMenu, useListKeys, usePaneMode, When } from "@kos/kit";
 import { errorWords, momentWords, stateOfRun } from "@kos/shared";
 
 import { AgentEditor, titleOf } from "./AgentEditor.js";
@@ -39,10 +39,10 @@ export interface AgentsPageProps {
 
 const POLL_MS = 5000;
 
-/** When it runs, in a few words: its schedule, or when asked; paused said after. */
+/** When it runs, in a few words: its schedule, or when asked; off said after. */
 export function runsWhen(a: AgentInfo): string {
   if (!a.job) return "When asked";
-  return a.job.enabled ? scheduleWords(a.job.schedule) : `${scheduleWords(a.job.schedule)} · paused`;
+  return a.job.enabled ? scheduleWords(a.job.schedule) : `${scheduleWords(a.job.schedule)} · off`;
 }
 
 export type BlobFilter = "all" | "working" | "needs" | "scheduled";
@@ -246,7 +246,7 @@ export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPagePr
     ["all", <>All <Count n={allCount} said={agents !== null && allCount === agents.length + invalid.length} /></>],
     ["working", <>Working <Count n={count("working")} /></>],
     ["needs", <>Needs you <Count n={count("needs")} /></>, "Waiting on you, or failed"],
-    ["scheduled", <>On a schedule <Count n={count("scheduled")} /></>, "Each with a schedule, paused ones too"],
+    ["scheduled", <>On a schedule <Count n={count("scheduled")} /></>, "Each with a schedule, off ones too"],
   ];
 
   /** Act, then read the list again; a failure is said in a toast. */
@@ -401,11 +401,7 @@ export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPagePr
     if (keyAt !== null) setCurrent(keyAt);
     focusRow(keyAt);
   };
-  const newBlob = (
-    <button type="button" className="btn btn--primary" onClick={() => onOpen("new")}>
-      New blob
-    </button>
-  );
+  const newBlob = <NewButton label="New blob" onClick={() => onOpen("new")} />;
 
   const narrow = mode === "page";
   const bar = (
@@ -579,7 +575,7 @@ const BlobRow = memo(function BlobRow({ view, narrow, open, chosen, choosing, cu
   const a = view.blob;
   const title = titleOf(a.name);
   const chip = blobChip(view.state);
-  const paused = view.state === "paused" || Boolean(a.job && !a.job.enabled);
+  const paused = view.state === "off" || Boolean(a.job && !a.job.enabled);
   const at = narrow ? phoneRowTime(view) : rowTime(view);
   return (
     <Row
@@ -593,7 +589,7 @@ const BlobRow = memo(function BlobRow({ view, narrow, open, chosen, choosing, cu
       }
       lead={<Face seed={a.name} look={a.face ?? {}} size={30} mood={moodOf(a.thread?.activity, { paused })} label="" />}
       bareLead
-      // A phone's line is too short for both: when it runs is what tells one blob's row from another's; what it is for is in its page, paused in its pill.
+      // A phone's line is too short for both: when it runs is what tells one blob's row from another's; what it is for is in its page, off in its pill.
       meta={narrow ? [a.job ? scheduleWords(a.job.schedule) : runsWhen(a)] : [a.description, runsWhen(a)]}
       status={chip && <StatusChip tone={chip.tone} word={chip.word} quiet />}
       time={at !== null ? <When at={at} /> : ""}

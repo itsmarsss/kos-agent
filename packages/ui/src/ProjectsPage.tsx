@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement } from "react";
-import { EmptyState, GroupHead, heldItems, HoldMore, ListLayout, PageBar, StatusChip, Tile, useHeldMenu, useListKeys, usePaneMode, When, useSheetMode } from "@kos/kit";
+import { EmptyState, GroupHead, heldItems, HoldMore, ListLayout, NewButton, PageBar, StatusChip, Tile, useHeldMenu, useListKeys, usePaneMode, When, useSheetMode } from "@kos/kit";
 import { kindWord } from "@kos/shared";
 
 import { api, type Conversation, type CronJob, type PageSummary, type Project, type ProjectDetail } from "./api.js";
@@ -259,13 +259,7 @@ export function ProjectsPage({ projects, pagesByProject, conversations, crons, o
             title="Projects"
             {...(loading ? {} : { count: barCount })}
             search={{ value: query, onChange: setQuery, noun: "projects", onEscape: () => focusCard(keyAt) }}
-            primary={
-              onCreate && (
-                <button type="button" className="btn btn--primary" onClick={() => setMaking(true)}>
-                  New project
-                </button>
-              )
-            }
+            primary={onCreate && <NewButton label="New project" onClick={() => setMaking(true)} />}
           />
         }
         pane={

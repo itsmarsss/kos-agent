@@ -10,6 +10,7 @@ import {
   IconButton,
   ListLayout,
   listState,
+  NewButton,
   PageBar,
   Pill,
   PinIcon,
@@ -602,11 +603,7 @@ export function MemoryClaims({ pages, menu, projectNames, titles, onChanged }: M
       <FilterBar pages={pages} {...(facts && facts.length + pending.length > 0 ? { chips: { options: chips, value: filter, onChange: (f: ClaimFilter) => setFilter(f === filter ? "all" : f), label: "Show" } } : {})} select={subjectSelect || undefined} {...(tail !== undefined ? { tail } : {})} />
     );
 
-  const newClaim = (
-    <button type="button" className="btn btn--primary" onClick={() => setAdding(true)}>
-      New claim
-    </button>
-  );
+  const newClaim = <NewButton label="New claim" onClick={() => setAdding(true)} />;
   const bar = <PageBar title="Memory" search={{ value: query, onChange: setQuery, noun: "what KOS knows", onEscape: () => focusRow(keyAt) }} primary={newClaim} menu={menu} />;
   const state = listState(facts !== null, visible.length + pending.length, filter === "decide" ? 1 : shownCount + decisions.length);
 
