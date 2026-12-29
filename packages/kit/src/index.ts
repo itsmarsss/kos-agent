@@ -51,6 +51,7 @@ export { GroupHead, NotFound, PaneHead, SearchField } from "./PageParts.js";
 export { BackButton, Crumbs, CRUMBS_FOLD, DetailsCard, NARROW_BAR, NewButton, OverflowMenu, PageBar, PageBarShell, StatusChip, useCrumbsFolded, useDetailsClose, type Crumb, type OverflowItem, type PageBarProps, type PageDetails, type PageSearch, type PageStatus, type StatusTone } from "./PageBar.js";
 export { PlacePicker, type Place } from "./PlacePicker.js";
 export { ASK_SETTLE_MS, AskCard, AskDetails, AskSecretBlock, AskStepList, type AskCardProps, type AskPress } from "./AskCard.js";
+export { viewerKeys } from "./viewerkeys.js";
 export { useDismiss, type DismissOptions } from "./useDismiss.js";
 export { Tile, type TileProps } from "./Tile.js";
 export { HoldMore, heldItems, useHeldMenu, type HeldMenu, type HeldMenuOf } from "./HeldMenu.js";

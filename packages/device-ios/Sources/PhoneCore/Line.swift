@@ -13,6 +13,8 @@ public protocol Line: ProvingLine {
   var state: () -> DeviceState { get set }
   /// The KOS on the line says it shows devices its chats.
   var chats: Bool { get }
+  /// The KOS on the line says it reads where a yes was given.
+  var places: Bool { get }
 
   func redialNow()
   /// One frame; `done` is told once it went, or could not go.

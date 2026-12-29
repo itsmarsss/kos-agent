@@ -1,9 +1,9 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
-import { askIsCut, askView, blocksToText, BROWSE_GRANT_TOOL, fullAccessElsewhere, showInvisible, stepText, timesInWords } from "@kos/shared";
+import { askIsCut, blocksToText, BROWSE_GRANT_TOOL, fullAccessElsewhere, showInvisible, stepText, timesInWords } from "@kos/shared";
 
-import { HOST_KEYS } from "./hostkeys.js";
+import { barLineOf, viewOf } from "./askview.js";
 import { offersAlways } from "./offers.js";
 import { ThreadReader, type ThreadMessage } from "./imessagedb.js";
 import type {
@@ -180,7 +180,7 @@ function whole(v: unknown): string {
 export function approvalLines(req: ApprovalRequest): string[] {
   const who = req.asker?.name ?? "KOS";
   const args = req.args ?? {};
-  const view = req.tool !== undefined ? askView({ tool: req.tool, args, reason: req.reason ?? null, ...(req.detached ? { detached: req.detached } : {}), ...(req.againAt !== undefined ? { againAt: req.againAt, ...(req.timeZone ? { timeZone: req.timeZone } : {}) } : {}), ...(req.taint ? { taint: req.taint } : {}), ...(req.heldByTaint ? { heldByTaint: true } : {}), ...(req.targets ? { targets: req.targets } : {}), ...(req.names ? { names: req.names } : {}), ...(req.where ? { where: req.where } : {}), platform: HOST_KEYS }) : undefined;
+  const view = req.tool !== undefined ? viewOf({ ...req, tool: req.tool }) : undefined;
   const fields = typeof args === "string" ? ((): Record<string, unknown> => {
     try {
       return JSON.parse(args) as Record<string, unknown>;
@@ -195,7 +195,9 @@ export function approvalLines(req: ApprovalRequest): string[] {
     ? [...view.steps.map((line, n) => `${n + 1}. ${stepText(line)}`), ...(blocks ?? [])]
     : blocks ?? Object.entries(fields).map(([k, v]) => `${k}: ${whole(v)}`);
   // An ask is approved from its words: none of them a link Messages would fetch, whatever the chat read.
+  const weigh = req.tool !== undefined && view ? barLineOf({ ...req, tool: req.tool }, view) : undefined;
   const lines = [
+    ...(weigh ? [weigh.text] : []),
     ...(req.asker ? [`${who} needs your OK.`] : []),
     req.text,
     ...(view ? [view.title, ...(view.place ? [view.place] : []), ...((req.heldByTaint || req.tool === BROWSE_GRANT_TOOL) && view.notice ? [view.notice] : []), ...(view.after ? [view.after] : []), ...(view.detached ? [view.detached] : [])] : []),

@@ -1,6 +1,7 @@
 import { usesSecret, type AskBar, type AskBarCategory } from "@kos/shared";
 
 import type { RiskAssessment } from "./tiers.js";
+import { oneLine, quotedIn } from "./words.js";
 
 /**
  * What a chat's Auto mode never lets through without the owner, decided
@@ -12,6 +13,33 @@ import type { RiskAssessment } from "./tiers.js";
  */
 
 const PAYS = /(^|[^a-z])(pay|payment|purchase|checkout|charge|buy|order|transfer|send_money|refund|donate|subscribe)(?![a-z])/;
+/** Words of paying anywhere in what a call would do: a checkout, a card, an amount. A best-effort net, never the line itself. */
+const PAYS_IN_WORDS = /\b((?<!\bgit )check ?out|place (?:your |the )?order|buy(?: now)?|purchase|pay(?:s|ing|ment|ments)?|billing|subscribe|donate|refund|spends? money|card (?:field|number))\b|[$€£¥]\s?\d|\b\d+(?:[.,]\d+)?\s?(?:usd|eur|gbp|cad|aud)\b/i;
+
+/** An amount the way anyone writes one: any currency's sign or code on either side of the number, or its name after it. */
+const CODES = "usd|eur|gbp|cad|aud|nzd|jpy|cny|rmb|chf|inr|krw|sek|nok|dkk|pln|brl|mxn|sgd|hkd|zar";
+const AMOUNT = new RegExp(`\\p{Sc}\\s?\\d|\\d\\s?\\p{Sc}|\\b(?:${CODES})\\s?\\d|\\d\\s?(?:${CODES})\\b|\\d\\s?(?:dollars?|euros?|pounds?|cents?|bucks?|yen|yuan|francs?|rupees?|pesos?|won|crowns?|kron(?:er|or|a))\\b`, "iu");
+
+/** Text as it is read, whatever it was written with: one form for each letter, nothing unseen, and words told apart where a name joins them or a line break came escaped. */
+function asRead(text: string): string {
+  return text.normalize("NFKC").replace(/\p{Cf}/gu, "").replace(/\\+[nrt]/g, " ").replace(/[_-]+/g, " ");
+}
+
+/** Whether any of these texts names a payment or an amount, as written or as read. English words and the common currencies: a net, not the line. */
+export function paysInWords(texts: readonly (string | undefined)[]): boolean {
+  const written = texts.filter(Boolean).join("\n");
+  const read = asRead(written);
+  return PAYS_IN_WORDS.test(written) || PAYS_IN_WORDS.test(read) || AMOUNT.test(read);
+}
+
+/** Every string in a call's arguments, names included, as it reads: in JSON a line's first word runs into the break before it (`\\nPay`). */
+function wordsOf(value: unknown): string[] {
+  if (typeof value === "string") return [value];
+  if (Array.isArray(value)) return value.flatMap(wordsOf);
+  if (value !== null && typeof value === "object") return Object.entries(value).flatMap(([key, v]) => [key, ...wordsOf(v)]);
+  return [];
+}
+
 const DELETES = /(^|[^a-z])(delete|remove|destroy|drop|purge|trash|erase|wipe|unlink|rm|cancel|revoke)(?![a-z])/;
 const SENDS = /(^|[^a-z])(send|post|message|email|mail|reply|publish|tweet|comment|invite|share)(?![a-z])/;
 
@@ -114,7 +142,7 @@ export function destructiveCommand(command: string, exists: (path: string) => bo
   for (const m of line.matchAll(/(?:^|[^>&0-9])[01]?>\|?\s*([^\s;&|<>()]+)/g)) {
     const target = m[1]!.replace(/^["']|["']$/g, "");
     if (target.startsWith("/dev/") || target.startsWith("&")) continue;
-    if (!scratch(target) && exists(target)) return `overwrites ${target}`;
+    if (!scratch(target) && exists(target)) return `overwrites ${quotedIn(target)}`;
   }
   return false;
 }
@@ -210,15 +238,15 @@ export function addressesIn(input: unknown): string[] {
   return out;
 }
 
-/** The kind of thing a rule's words say a call does, for a reason that came with no kind of its own. */
-export function barCategoryOf(reason: string): AskBarCategory {
-  const r = reason.toLowerCase();
-  if (/spend|money|pay|checkout|card field|purchase/.test(r)) return "money";
-  if (/delet|remov|replac|overwrit|cancel|destroy|wipe|prune|throws work away|force-push/.test(r)) return "deletes";
-  if (/send|messag|publish|post|share|someone besides|in public/.test(r)) return "sends";
-  if (/who may see|access|people besides you/.test(r)) return "access";
+/** The kind of thing a rule's words say a call does, for a reason that came with no kind of its own. What the reason quotes (a path, a button's name) is the call's and says nothing of the kind. Words no kind is known by are "unknown", never "other": that is said only where the rule itself knows. A shell line's reason (`shell`) names programs and git's commands and never a payment: "git checkout" is none. */
+export function barCategoryOf(reason: string, shell = false): AskBarCategory {
+  const r = reason.replace(/“[^”]*”/g, "").toLowerCase();
+  if (!shell && /spend|money|pay|checkout|card field|purchase/.test(r)) return "money";
+  if (/delet|remov|replac|overwrit|cancel|destroy|wipe|prune|throws? (work )?away|force-push|raw bytes|truncate|formats a disk/.test(r) || /write over|moves away|through a link|\b(writes?|pointed at) .*outside the workspace|^runs (rm|rmdir|unlink|shred)\b/.test(r)) return "deletes";
+  if (/send|messag|publish|post|share|someone besides|in public|needs the network/.test(r)) return "sends";
+  if (/who may see|access|people besides you|owner or mode/.test(r)) return "access";
   if (/for good|commits|part of kos|module|schedul|keeps running|on its own|without you/.test(r)) return "permanent";
-  return "other";
+  return "unknown";
 }
 
 /** What the asking turn judged of a call, kept on its ask (ApprovalQueue's `assessed`). */
@@ -287,6 +315,12 @@ function newInHome(f: BarFacts): boolean {
   return j != null && j.beyond === null && !j.reached && j.checkout === null && f.tainted !== true && f.place?.inHome === true && !f.place.exists;
 }
 
+/** The longest a bar's reason is said. */
+const REASON_MAX = 200;
+
+/** The bar of a call whose words name a payment. A command's may as well be a file's or a program's: it is barred the same, and not said to pay. */
+export const namesAPayment = (tool: string): AskBar => ({ reason: "names a payment or an amount", category: tool === "shell.run" ? "other" : "money" });
+
 /**
  * Why an ask is decided only by its button, whatever the chat's mode, or
  * null for one a key may decide. An allow-list: a key decides only a call
@@ -296,8 +330,13 @@ function newInHome(f: BarFacts): boolean {
  * step acts on is what the turn read when it asked (`judged.checkout`).
  */
 export function barOf(tool: string, input: Record<string, unknown>, facts: BarFacts = {}): AskBar | null {
+  const bar = barFound(tool, input, facts);
+  return bar && { ...bar, reason: oneLine(bar.reason, REASON_MAX) };
+}
+
+function barFound(tool: string, input: Record<string, unknown>, facts: BarFacts): AskBar | null {
   const { judged, beyond, asked } = facts;
-  if (facts.again) return { reason: "was asked again from Runs, so its button decides", category: "other" };
+  if (facts.again) return { reason: "was asked again from Runs", category: "other" };
   if (facts.secret || usesSecret(tool, input)) return { reason: "places a secret or shows your private data", category: "secret" };
   const checkout = looksLikeCheckout(addressesIn(input), undefined) || judged?.checkout;
   if (checkout) return { reason: checkout, category: "money" };
@@ -314,7 +353,7 @@ export function barOf(tool: string, input: Record<string, unknown>, facts: BarFa
   if (tool.startsWith("browser.") || mcpBrowserStep(tool)) return { reason: "acts on a page", category: "other" };
   if (tool.startsWith("mcp.")) return { reason: "a tool KOS did not write", category: "unknown" };
   for (const said of [judged?.beyond, beyond || undefined, asked]) {
-    if (said !== undefined && said !== null) return { reason: said || "beyond what Auto covers", category: barCategoryOf(said) };
+    if (said !== undefined && said !== null) return { reason: said || "beyond what Auto covers", category: barCategoryOf(said, tool === "shell.run") };
   }
   if (judged?.reached) return { reason: "reaches past the asking chat's own folder", category: "other" };
   if (facts.tainted) return { reason: "asked after reading what you did not write", category: "other" };
@@ -322,6 +361,30 @@ export function barOf(tool: string, input: Record<string, unknown>, facts: BarFa
     if (!facts.place.inHome) return { reason: "lands outside the asking chat's own folder", category: "other" };
     if (facts.place.exists) return { reason: tool === "files.write" ? "replaces a file that is there" : "a folder that is there already", category: tool === "files.write" ? "deletes" : "other" };
   }
-  if (KEYABLE[tool]?.(facts)) return null;
-  return { reason: judged ? "KOS cannot tell this is safe to decide from a key" : "raised before KOS kept how the chat judged it", category: "unknown" };
+  if (KEYABLE[tool]?.(facts)) return paysInWords([JSON.stringify(input), ...wordsOf(input)]) ? namesAPayment(tool) : null;
+  // A line the asking chat's Auto would have run by itself, judged then and read again now.
+  if (tool === "shell.run" && judged) return paysInWords(wordsOf(input)) ? namesAPayment(tool) : { reason: "runs a command on KOS's machine", category: "other", plain: true };
+  return { reason: "KOS can't tell what it changes", category: "unknown" };
+}
+
+/** A reason's own words of Auto, which mean nothing to a reader of a card. */
+const OF_AUTO = /, (?:which a chat's Auto does not (?:run|set) unasked|which a line Auto runs does not have|or an option Auto does not know)/g;
+
+/** The reasons that tell a card's reader nothing its title, its place or its other lines do not. */
+const ADDS_NOTHING: ReadonlySet<string> = new Set([
+  "KOS can't tell what it changes",
+  "runs a command on KOS's machine",
+  "beyond what Auto covers",
+  "acts on a page",
+  "a tool KOS did not write",
+  "reaches past the asking chat's own folder",
+  "asked after reading what you did not write",
+  "writes into another project",
+  CONTAINED_BEYOND_AUTO,
+]);
+
+/** A bar's reason as a card says it, and whether it tells its reader anything: "runs curl" is only the title again, "runs git stash that moves changes" is not. */
+export function barSaid(bar: AskBar): { words: string; tells: boolean } {
+  const words = bar.reason.replace(OF_AUTO, "");
+  return { words, tells: !bar.plain && !ADDS_NOTHING.has(bar.reason) && !(words !== bar.reason && /^runs (?!.* (?:that|making) )/.test(words)) };
 }

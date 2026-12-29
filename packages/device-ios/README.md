@@ -140,7 +140,7 @@ page), runs, blobs, files, memory and the phone's settings. Each tab keeps its
 place while another is shown, and pressing the shown tab goes back to its top.
 Every page reads the dashboard's own routes over the line, so it says what the
 dashboard says; pulling one reads it again. What a phone does better is there
-too: swipe an ask right to approve and left to deny, with a tap felt; long
+too: swipe an ask right for its Approve and left to deny, with a tap felt; long
 press for the remembered yes, to run a schedule now or pause it, or to share an
 artifact as its PDF, Markdown, CSV or HTML; search on the Inbox's decided,
 the artifacts, the projects and memory; files open as what they are, a
@@ -198,8 +198,8 @@ behind in Settings, Devices. Everything on the KOS side is live already.
 ## Push
 
 KOS's asks reach the lock screen while the app is closed: who asks and the
-card's line, with Approve (only once the phone is unlocked) and Deny (from
-the lock screen as it is). Either opens the line, decides as the app does,
+card's line, with Deny (from the lock screen as it is) and, where the words
+are the whole ask, Approve (only once the phone is unlocked). Either opens the line, decides as the app does,
 and closes it again; one that cannot reach KOS leaves a notification that
 opens the ask. A tap opens the ask in the Inbox. An ask settled anywhere
 comes down. The app asks the owner's leave right after pairing, or from

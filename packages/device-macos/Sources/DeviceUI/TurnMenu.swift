@@ -84,11 +84,14 @@ public struct MenuTurn: Equatable {
     }
   }
 
+  /// The line under it is the whole of an ask that is approved from the menu: it is never cut.
+  public var saysWhole: Bool { state == .waiting && ask?.opensToApprove == false }
+
   /// The line under it: the ask to decide, the step at work, or what the session is for.
   public var detail: String? {
     let what: String?
     switch state {
-    case .waiting: what = ask.map { $0.summary ?? $0.tool } ?? task
+    case .waiting: what = ask.map { $0.whole?.joined(separator: "\n") ?? $0.summary ?? $0.tool } ?? task
     case .working: what = step ?? task
     case .paused: what = task
     case .idle: what = nil

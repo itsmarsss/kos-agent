@@ -3,7 +3,7 @@ import Foundation
 import SwiftUI
 
 /// An approval as KOS for Mac and KOS for iPhone ask it, the web kit's AskCard in SwiftUI: what KOS wants to do,
-/// where, each action with its keys as keycaps, why it asks in one sentence on the warn's note, and the arguments
+/// where, each action with its keys as keycaps, what its title cannot hold in blocks (`AskBlockView`), why it asks in one sentence on the warn's note, and the arguments
 /// folded under Details. The buttons are the surface's own: Deny and Approve at one height, the remembered yes a
 /// quiet `AskAlwaysButton`.
 public struct AskSummary: View {
@@ -27,16 +27,11 @@ public struct AskSummary: View {
           Text(place).font(.kos(.detail)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
         }
       }
-      if let said = ask.said {
-        (Text("KOS says: ").foregroundStyle(Theme.faint) + Text("\u{201C}\(said)\u{201D}").foregroundStyle(Theme.muted))
-          .font(.kos(.detail))
-          .fixedSize(horizontal: false, vertical: true)
-      }
-      if let why = ask.why {
-        Text("\u{201C}\(why)\u{201D}").font(.kos(.detail)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
-      }
       if let secret = ask.secret { AskSecretBlock(secret) }
       AskStepList(steps)
+      ForEach(Array(ask.blocks.enumerated()), id: \.offset) { _, block in AskBlockView(block) }
+      if let said = ask.said { quoted("KOS says: ", said) }
+      if let why = ask.why { quoted("KOS said before asking: ", why) }
       // Why it asks, in a sentence; the technical reason waits under Details.
       // Why it asks: on the warn's tint when the turn read outside text or a name may mislead, else quietly.
       if let warning = ask.warning {
@@ -46,8 +41,65 @@ public struct AskSummary: View {
       if let after = ask.after { WarnNote(after) }
       // Before any yes: no turn waits on this one, so its result goes to its chat unread.
       if let detached = ask.detached { WarnNote(detached) }
+      if let refused = ask.refused { WarnNote(refused) }
     }
     .frame(maxWidth: .infinity, alignment: .leading)
+  }
+
+  /// The model's own words, after what the yes does and never as it.
+  private func quoted(_ who: String, _ words: String) -> some View {
+    (Text(who).foregroundStyle(Theme.faint) + Text("\u{201C}\(words)\u{201D}").foregroundStyle(Theme.muted))
+      .font(.kos(.detail))
+      .fixedSize(horizontal: false, vertical: true)
+  }
+}
+
+/// Part of what a yes does, under what it is and what KOS left out: whole when short, else its start and a button that says how
+/// much there is and opens it in place.
+public struct AskBlockView: View {
+  private let block: AskBlock
+  private let reach: CGFloat
+  @State private var open: Bool
+
+  /// How far past what is drawn, above and below, a press on the button counts under a thumb: 44 points of it.
+  public static let thumbs: CGFloat = 12
+  #if os(iOS)
+    public static let reached = thumbs
+  #else
+    public static let reached: CGFloat = 0
+  #endif
+
+  /// `open` to draw it unfolded, as a picture of it does.
+  public init(_ block: AskBlock, open: Bool = false, reach: CGFloat = Self.reached) {
+    self.block = block
+    self.reach = reach
+    _open = State(initialValue: open)
+  }
+
+  public var body: some View {
+    let face = block.face
+    VStack(alignment: .leading, spacing: 6) {
+      HStack(alignment: .firstTextBaseline, spacing: 6) {
+        Text(block.label).font(.kos(.small, .semibold)).foregroundStyle(Theme.muted)
+        if let hidden = block.hidden { Text(hidden).font(.kos(.small)).foregroundStyle(Theme.warn) }
+      }
+      .accessibilityElement(children: .combine)
+      Text(open ? block.text : face.text)
+        .font(block.code == true ? .kos(.small, design: .monospaced) : .kos(.detail))
+        .foregroundStyle(Theme.text)
+        .textSelection(.enabled)
+        .fixedSize(horizontal: false, vertical: true)
+      if face.left > 0 {
+        Button(open ? "Show less" : "Show all, \(block.size ?? "\(block.text.count.formatted()) characters")") { open.toggle() }.buttonStyle(KOSButtonStyle(.ghost, small: true, reach: reach))
+          .padding(.vertical, -reach)
+          // Its words in line with the block's.
+          .padding(.leading, -8)
+      }
+    }
+    .padding(10)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .background(Theme.bg, in: RoundedRectangle(cornerRadius: Theme.radiusSm, style: .continuous))
+    .overlay(RoundedRectangle(cornerRadius: Theme.radiusSm, style: .continuous).strokeBorder(Theme.line))
   }
 }
 

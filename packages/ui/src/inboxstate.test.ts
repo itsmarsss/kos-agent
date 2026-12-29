@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { ASK_SETTLE_MS } from "@kos/kit";
+import { clockWords } from "@kos/shared";
 
 import type { InboxData, PendingAction } from "./api.js";
 import { askKey, askKeyVerdict, buttonOnly, waitChip, waitingOf, waitSaid, waitShown, waitTitle, type AskKeyState } from "./inboxstate.js";
@@ -37,9 +38,9 @@ describe("what waits", () => {
   });
 
   it("takes unseen and bidi characters out of an ask's name, and never leaves them raw in the model's purpose", () => {
-    const [w] = waitingOf(inbox({ approvals: [ask({ label: "Delete a/b\u200b\u202etxt.exe", tool: "browser.act", args: JSON.stringify({ intent: "tidy\u2066 up\ufeff" }) })] }));
+    const [w] = waitingOf(inbox({ approvals: [ask({ label: "Delete a/b\u200b\u202etxt.exe", said: "tidy\u2066 up\ufeff" })] }));
     expect(waitTitle(w!)).toBe("Delete a/btxt.exe");
-    // The purpose never carries them raw: shown as marks where they were, or taken out.
+    expect(waitSaid(w!)).toMatch(/tidy/);
     expect(waitSaid(w!)).not.toMatch(/[\u2066\ufeff\u200b\u202e]/);
   });
 
@@ -52,7 +53,7 @@ describe("what waits", () => {
 describe("the one state a row, its pane and the page say", () => {
   it("is Deciding while an ask is on its way, how long is left when it lapses soon, and nothing with time to spare", () => {
     const [soon, later] = waitingOf(inbox({ approvals: [ask({ id: 1, expiresAt: NOW + 49 * 60_000 }), ask({ id: 2, expiresAt: NOW + 3 * 3_600_000 })] }));
-    expect(waitChip(soon!, new Set(), NOW)).toEqual({ tone: "needs", word: "49m left" });
+    expect(waitChip(soon!, new Set(), NOW)).toEqual({ tone: "needs", word: "49m left", exact: `Expires at ${clockWords(NOW + 49 * 60_000)}` });
     expect(waitChip(soon!, new Set([1]), NOW)).toEqual({ tone: "working", word: "Deciding" });
     expect(waitChip(later!, new Set(), NOW)).toBeNull();
     // Past its time it reads Lapsed at once, before the sweep says so.
@@ -67,38 +68,14 @@ describe("the one state a row, its pane and the page say", () => {
 });
 
 describe("an ask only its button decides", () => {
-  it("is one the host bars, by its kind, and one from a host that does not say", () => {
-    expect(buttonOnly(ask({ barred: { reason: "deletes a whole folder", category: "deletes" } }))).toMatch(/^It deletes or cancels something/);
-    expect(buttonOnly(ask({ barred: { reason: "schedules work that runs later without you", category: "permanent" } }))).toMatch(/for good/);
-    const { barred: _, ...older } = ask();
-    expect(buttonOnly(older)).toMatch(/does not say/);
-  });
-
-  it("is one that places a secret or shows private data, however it says so", () => {
-    expect(buttonOnly(ask({ tool: "secrets.fill" }))).toMatch(/secret/);
-    expect(buttonOnly(ask({ tool: "clipboard.read" }))).toMatch(/secret/);
-    expect(buttonOnly(ask({ tool: "browser.act", args: JSON.stringify({ actions: [{ fill: "{{secret:visa}}" }] }) }))).toMatch(/secret/);
-    expect(buttonOnly(ask({ asksAlways: true }))).toMatch(/secret/);
-    expect(buttonOnly(ask({ secret: { handle: "visa", label: "Visa", kind: "card", fields: ["number"], frameOrigins: [], surface: "kos-browser", warnings: [], remember: [] } }))).toMatch(/secret/);
-  });
-
-  it("is one that may spend money, by its name, its page or an amount", () => {
-    expect(buttonOnly(ask({ tool: "mcp.shop.buy_now" }))).toMatch(/money/);
-    expect(buttonOnly(ask({ tool: "mcp.stripe.createPayment" }))).toMatch(/money/);
-    expect(buttonOnly(ask({ tool: "browser.act", args: JSON.stringify({ open: "https://portal.example.com/checkout" }) }))).toMatch(/money/);
-    expect(buttonOnly(ask({ tool: "browser.act", title: "Click “Place order” on portal.example.com" }))).toMatch(/money/);
-    expect(buttonOnly(ask({ tool: "browser.act", summary: "Order 20 kg of flour for $34.80" }))).toMatch(/money/);
-    expect(buttonOnly(ask({ reason: "asked though the chat is in Auto: may spend money" }))).toMatch(/money/);
-  });
-
-  it("is one beyond Auto, and a handoff, which says it is done", () => {
-    expect(buttonOnly(ask({ beyondAuto: true }))).toMatch(/on its own/);
-    expect(buttonOnly(ask({ tool: "browser.handoff", args: "{}" }))).toMatch(/done/);
-  });
-
-  it("is not a plain command, a file write or a post to the owner", () => {
+  it("is every one the host did not find free of a bar, with what to press instead", () => {
+    const note = "Press Done once you have done it.";
+    expect(buttonOnly(ask({ barred: { reason: "deletes a whole folder", category: "deletes" }, buttonNote: note }))).toBe(note);
     expect(buttonOnly(ask())).toBeNull();
-    expect(buttonOnly(ask({ tool: "files.write", args: JSON.stringify({ path: "menus/weekend.md" }), summary: "Write menus/weekend.md" }))).toBeNull();
+    // Barred with no sentence, or never judged: still the button's.
+    expect(buttonOnly(ask({ barred: { reason: "deletes a whole folder", category: "deletes" } }))).toBe("Press Approve to approve.");
+    const { barred: _, ...unjudged } = ask();
+    expect(buttonOnly(unjudged)).toBe("Press Approve to approve.");
   });
 });
 
@@ -131,7 +108,7 @@ describe("the keys a and d", () => {
   });
 
   it("never approve an ask that places a secret, may spend money, or the host bars, however long it has been open; d denies any", () => {
-    for (const a of [ask({ id: 5, tool: "secrets.fill" }), ask({ id: 5, tool: "mcp.shop.checkout" }), ask({ id: 5, summary: "Pay $12 to the mill" }), ask({ id: 5, barred: { reason: "acts on a page", category: "other" } })]) {
+    for (const a of [ask({ id: 5, barred: { reason: "places a secret or shows your private data", category: "secret" } }), ask({ id: 5, barred: { reason: "names a payment or an amount", category: "money" } }), ask({ id: 5, barred: { reason: "acts on a page", category: "other" } })]) {
       expect(askKeyVerdict(true, state({ openAsk: a, shownAt: 0 })).act).toBe("button");
       expect(askKeyVerdict(false, state({ openAsk: a, shownAt: 0 }))).toEqual({ act: "decide", id: 5, approved: false });
     }

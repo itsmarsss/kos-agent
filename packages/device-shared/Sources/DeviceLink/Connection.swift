@@ -68,6 +68,8 @@ public final class Connection: NSObject {
   public private(set) var isHere = false
   /// The KOS on this line said, in its welcome, that it shows devices its chats.
   public private(set) var chats = false
+  /// The KOS on this line said, in its welcome, that it reads where a yes was given.
+  public private(set) var places = false
   /// What to tell KOS about this device in the hello.
   public var state: () -> DeviceState = { DeviceState(consent: .device, permissions: Permissions(screen: false, input: false), displays: []) }
 
@@ -411,7 +413,7 @@ public final class Connection: NSObject {
       greeted = true
       if let hello { task.send(.string(String(decoding: hello, as: UTF8.self))) { _ in } }
 
-    case .welcome(let name, let signature, let hereProof, let chats):
+    case .welcome(let name, let signature, let hereProof, let chats, let places):
       guard !proven else { return }
       let payload = Handshake.hostPayload(deviceNonce: deviceNonce, deviceId: pairing.deviceId)
       guard let hostKey = try? pairing.pinnedHostKey(), hostKey.verify(signature: signature, payload: payload) else {
@@ -425,6 +427,7 @@ public final class Connection: NSObject {
       }
       proven = true
       self.chats = chats
+      self.places = places
       isHere = hereProof.map { hostHere?(deviceNonce, pairing.deviceId, $0) == true } ?? false
       handshakeTimer?.invalidate()
       backoff.reset()

@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
 
 import { pathsIn, stepAsked, stepEnd, stepLine, stepMechanics, stepTime, waitWords } from "@kos/shared";
-import { StepPicture, Steps, type StepsRow, useEdgeFade } from "@kos/kit";
+import { StepPicture, Steps, type StepsRow, useEdgeFade, viewerKeys } from "@kos/kit";
 
 import type { ChatEvent } from "./api.js";
 import { ArtifactStep, writtenArtifact } from "./ArtifactStep.js";
-import { viewerKeys } from "./PendingAsk.js";
 import { useNear } from "./near.js";
 import { hrefFor } from "./routes.js";
 import { useSignedUrl } from "./signed.js";

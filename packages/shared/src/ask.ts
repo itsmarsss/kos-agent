@@ -9,6 +9,7 @@ import { argsOf, askHead, askNamed, cutText, type AskHead } from "./askargs.js";
 import { askBlock, askBlocks, saysIntent, type AskBlock } from "./askblocks.js";
 import { BROWSE_GRANT_TOOL, GRANT_COVERS, GRANT_NEVER, grantMinutes, grantTitle, listWords } from "./browsegrant.js";
 import { actionSteps, quotedName, stepText, summarizeAction, type ActionHome, type ActionNames, type AskTargets, type StepLine } from "./format-action.js";
+import { alwaysKeeps } from "./askkeeps.js";
 import { httpAct, httpVerb, namedAsRead, sqlChanges } from "./callact.js";
 import { homeWords, landing } from "./filehome.js";
 import { seenLine, showInvisible } from "./invisible.js";
@@ -45,6 +46,13 @@ export type AskBarCategory = "secret" | "money" | "deletes" | "sends" | "permane
 export interface AskBar {
   reason: string;
   category: AskBarCategory;
+  /**
+   * An act the asking chat's Auto would have run by itself, judged then and
+   * now, from a turn that read nothing from outside and reached past no
+   * folder of its own. Set for no other bar: a surface that takes a press
+   * away from the card asks for this, never for a kind.
+   */
+  plain?: true;
 }
 
 /** An ask, as a card lays it out. */
@@ -69,6 +77,8 @@ export interface AskView {
   always?: string;
   /** What that yes keeps, exactly, and where to take it back. */
   alwaysTip?: string;
+  /** What it keeps in one short line, for the card itself (alwaysKeeps). */
+  alwaysKeeps?: string;
   /** Why there is no remembered yes, when the ask could otherwise have one: "Secrets always ask". */
   alwaysNote?: string;
   /** The secret a secrets tool would place, and where: drawn as its own block on the card. */
@@ -95,6 +105,12 @@ export interface AskView {
    * row's swipe or menu, a menu bar, or a typed /approve.
    */
   openFirst?: boolean;
+  /**
+   * Set by the host on a device's copy: the whole ask in a few short lines
+   * (askWhole). A row, a menu or a notification offers Approve only where it
+   * draws every one of them uncut; absent, a yes there opens the ask.
+   */
+  whole?: string[];
   /**
    * What the yes does that the title and the steps do not hold, each part
    * whole: drawn on the card's face under them, before what KOS says of it.
@@ -710,13 +726,33 @@ function laidOut(given: AskInput): AskView {
           alwaysTip: secret!.app
             ? `Approves this, and from now on ${secret!.label} is typed into password fields ${site} without asking; each use is still recorded. Take it back on the Secrets page.`
             : `Approves this, and from now on ${secret!.label} is filled on ${secret!.origin} without asking; each use is still recorded. Take it back on the Secrets page.`,
+          alwaysKeeps: secret!.app ? `${secret!.label} is typed into password fields ${site} without asking.` : `${secret!.label} is filled on ${secret!.origin} without asking.`,
         }
       : !always
         ? { alwaysNote: PRIVATE_TOOLS.includes(tool) ? "Asks every time" : "Secrets always ask" }
         : input.beyondAuto
           ? { alwaysNote: BEYOND_AUTO_NOTE }
           : rule && !input.heldByTaint
-            ? { always: rule.job !== undefined && rule.job !== null ? `${alwaysWords(rule.scope, names)} for this schedule` : alwaysWords(rule.scope, names), alwaysTip: alwaysTip(rule, names) }
+            ? { always: rule.job !== undefined && rule.job !== null ? `${alwaysWords(rule.scope, names)} for this schedule` : alwaysWords(rule.scope, names), alwaysTip: alwaysTip(rule, names), alwaysKeeps: alwaysKeeps(rule, (what) => destination(what, names)) }
             : {}),
   };
+}
+
+/**
+ * Where a yes was given, when not on the opened card: a list's row, a row's
+ * or a message's menu, a notification. The host judges such a yes again as
+ * it is given, and runs it as tightly as the chat's Auto would have.
+ */
+export const OFF_CARD = ["row", "menu", "push"] as const;
+export type OffCard = (typeof OFF_CARD)[number];
+
+/**
+ * The place a yes names, or none for the card's own ("card"). A place KOS
+ * does not know is held as a row's is, and so is none named by an app that
+ * says it names every one (`names`, its hello's `places`): only from an app
+ * of before that is a yes with no word of it the card's.
+ */
+export function offCardOf(from: unknown, names = false): { from?: OffCard } {
+  if (from === "card" || (!names && (from === undefined || from === null))) return {};
+  return { from: OFF_CARD.find((place) => place === from) ?? "row" };
 }

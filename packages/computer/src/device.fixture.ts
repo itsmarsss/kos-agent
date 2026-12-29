@@ -54,6 +54,10 @@ export class FakeDevice {
   storyVersion = 0;
   /** The version of an ask's blocks this device says it draws; 0 for one that draws none. */
   blocksVersion = 0;
+  /** An app of today marks a key's yes; 0 is one from before that. */
+  keyedVersion = 1;
+  /** It says where every yes was given; 0 for one that says none. */
+  placesVersion = 0;
   /** The app in front is on the owner's hidden list: nothing of it is indexed or pictured. */
   hiddenApp = false;
   /** Its stream of the screen, while KOS watches: `tick` is the device looking at its own screen. */
@@ -224,6 +228,8 @@ export class FakeDevice {
       ...(this.watchVersion ? { watch: this.watchVersion } : {}),
       ...(this.storyVersion ? { story: this.storyVersion } : {}),
       ...(this.blocksVersion ? { blocks: this.blocksVersion } : {}),
+      ...(this.placesVersion ? { places: this.placesVersion } : {}),
+      ...(this.keyedVersion ? { keyed: this.keyedVersion } : {}),
       ...this.state,
       ...over,
     });

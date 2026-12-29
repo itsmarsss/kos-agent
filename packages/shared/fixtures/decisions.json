@@ -1,0 +1,23 @@
+{
+  "about": "Every decision the apps send, as they send it: the Swift tests hold KOS for iPhone and KOS for Mac to these, and the host's tests put them through the real routes. relay is the iPhone's Inbox (admit, dashboard.ts), line is chat.decide (panel.ts); kept is what KOS then decides by, beside the id, the answer and the device.",
+  "relay": [
+    {"name": "the card's yes", "from": "card", "approved": true, "path": "/api/approve", "body": {"id": 41, "from": "card"}, "kept": {}},
+    {"name": "an Always on the card", "from": "card", "approved": true, "remember": true, "path": "/api/approve", "body": {"id": 41, "remember": true, "from": "card"}, "kept": {"remember": true}},
+    {"name": "a one-time code on the card", "from": "card", "approved": true, "code": "654321", "path": "/api/approve", "body": {"id": 41, "code": "654321", "from": "card"}, "kept": {"code": "654321"}},
+    {"name": "a row's yes", "from": "row", "approved": true, "path": "/api/approve", "body": {"id": 41, "from": "row"}, "kept": {"from": "row"}},
+    {"name": "the card's no", "from": "card", "approved": false, "path": "/api/deny", "body": {"id": 41}, "kept": {}},
+    {"name": "a row's no", "from": "row", "approved": false, "path": "/api/deny", "body": {"id": 41}, "kept": {}}
+  ],
+  "line": [
+    {"name": "the card's yes", "from": "card", "approved": true, "data": {"approval": "41", "approved": true, "from": "card"}, "kept": {}},
+    {"name": "an Always on the card", "from": "card", "approved": true, "remember": true, "data": {"approval": "41", "approved": true, "remember": true, "from": "card"}, "kept": {"remember": true}},
+    {"name": "a one-time code on the card", "from": "card", "approved": true, "code": "654321", "data": {"approval": "41", "approved": true, "code": "654321", "from": "card"}, "kept": {"code": "654321"}},
+    {"name": "Return on the Mac's card", "from": "card", "approved": true, "keyed": true, "data": {"approval": "41", "approved": true, "keyed": true, "from": "card"}, "kept": {"keyed": true}},
+    {"name": "the Mac's menu", "from": "menu", "approved": true, "data": {"approval": "41", "approved": true, "from": "menu"}, "kept": {"from": "menu"}},
+    {"name": "Return in the Mac's menu", "from": "menu", "approved": true, "keyed": true, "data": {"approval": "41", "approved": true, "keyed": true, "from": "menu"}, "kept": {"keyed": true, "from": "menu"}},
+    {"name": "a notification's yes", "from": "push", "approved": true, "data": {"approval": "41", "approved": true, "from": "push"}, "kept": {"from": "push"}},
+    {"name": "the card's no", "from": "card", "approved": false, "data": {"approval": "41", "approved": false}, "kept": {}},
+    {"name": "the menu's no", "from": "menu", "approved": false, "keyed": true, "data": {"approval": "41", "approved": false}, "kept": {}},
+    {"name": "a notification's no", "from": "push", "approved": false, "data": {"approval": "41", "approved": false}, "kept": {}}
+  ]
+}

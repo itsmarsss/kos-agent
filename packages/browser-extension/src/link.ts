@@ -33,6 +33,8 @@ export interface Hello {
   story: 1;
   /** The version of an ask's `blocks` the panel draws. */
   blocks: 1;
+  /** A yes given by a key says so (`keyed` of `chat.decide`). */
+  keyed: 1;
   /** The build this extension is, from the stamp in its folder; none when it has no stamp. */
   build?: Build;
   /** How Chrome says it was installed: `development` (Load unpacked) is the one kind a reload brings new code to. */

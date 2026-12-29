@@ -111,13 +111,17 @@ struct InboxTests {
     #expect(inbox.decided.count == 26 && !inbox.more)
   }
 
-  @Test func aRowOpensAnAskThatIsAsGoodAsFullAccessRatherThanApprovingIt() throws {
+  @Test func aRowOpensAnAskItDoesNotSayWholeRatherThanApprovingIt() throws {
     let read = { (more: String) in try JSONDecoder().decode(Routes.Pending.self, from: Data(#"{"id":44,"tool":"shell.run","requestedAt":1\#(more)}"#.utf8)) }
-    let full = try read(#","openFirst":true"#).rowYes
-    #expect(full.opens && full.label == "Open to approve")
-    let plain = try read("").rowYes
-    #expect(!plain.opens && plain.label == "Approve")
-    let code = Routes.Pending(id: 43, tool: "secrets.fill", requestedAt: 1, secret: .init(handle: "code", label: "One-time code", fields: [], code: true)).rowYes
+    // From an older KOS, or with more to it.
+    for more in ["", #","openFirst":true"#, #","whole":[]"#] {
+      let yes = try read(more).rowYes()
+      #expect(yes.opens && yes.label == "Open to approve")
+    }
+    let whole = try read(#","whole":["Run: git status"],"openFirst":true"#)
+    #expect(!whole.rowYes().opens && whole.rowYes().label == "Approve")
+    #expect(whole.rowYes(onCard: true).opens)
+    let code = Routes.Pending(id: 43, tool: "secrets.fill", requestedAt: 1, secret: .init(handle: "code", label: "One-time code", fields: [], code: true), whole: ["Fill it"]).rowYes()
     #expect(code.opens && code.label == "Type code")
   }
 
@@ -127,9 +131,9 @@ struct InboxTests {
     let inbox = rig.phone.board.inbox
     let ask = Routes.Pending(id: 43, tool: "secrets.fill", requestedAt: 1_761_800_000_000, secret: .init(handle: "code", label: "One-time code", fields: [], code: true))
     // No code, no yes: nothing goes to KOS.
-    await inbox.decide(ask, approved: true)
+    await inbox.decide(ask, approved: true, from: .card)
     #expect(kos.request("/api/approve") == nil)
-    let decide = Task { await inbox.decide(ask, approved: true, code: "654 321") }
+    let decide = Task { await inbox.decide(ask, approved: true, code: "654 321", from: .card) }
     await kos.await(1)
     let sent = try #require(kos.request("/api/approve"))
     #expect((sent["body"] as? [String: Any])?["code"] as? String == "654321")
@@ -150,7 +154,7 @@ struct InboxTests {
     try await kos.answer("/api/inbox", #"{"approvals":[\#(pending)],"failures":[]}"#)
     await read.value
     let ask = try #require(inbox.waiting.value?.approvals.first)
-    let decide = Task { await inbox.decide(ask, approved: true, remember: true) }
+    let decide = Task { await inbox.decide(ask, approved: true, remember: true, from: .card) }
     await kos.await(2)
     let sent = try #require(kos.request("/api/approve"))
     #expect(sent["method"] as? String == "POST")
@@ -174,7 +178,7 @@ struct InboxTests {
     await kos.await(1)
     try await kos.answer("/api/inbox", #"{"approvals":[\#(pending)],"failures":[]}"#)
     await read.value
-    let decide = Task { await inbox.decide(inbox.waiting.value!.approvals[0], approved: false) }
+    let decide = Task { await inbox.decide(inbox.waiting.value!.approvals[0], approved: false, from: .card) }
     await kos.await(2)
     #expect((kos.request("/api/deny")?["body"] as? [String: Any])?.keys.sorted() == ["id"])
     try await kos.refuse("/api/deny", "That is not one a phone does.")
@@ -182,6 +186,61 @@ struct InboxTests {
     #expect(rig.haptics.felt == ["tap", "attention"])
     #expect(inbox.waiting.value?.approvals.count == 1)
     #expect(rig.phone.board.toasts.shown?.words == "Couldn't deny files.write. That is not one a phone does.")
+  }
+
+  /// The host's own tests put these same requests through its routes (packages/shared/fixtures/decisions.json).
+  @Test func sendsEveryDecisionAsTheHostsTestsTakeIt() async throws {
+    let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../shared/fixtures/decisions.json").standardized
+    let table = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+    let cases = try #require(table["relay"] as? [[String: Any]])
+    #expect(cases.count == 6)
+    for one in cases {
+      let name = one["name"] as? String ?? ""
+      let from = try #require(DecidedFrom(rawValue: one["from"] as? String ?? ""), "\(name)")
+      let path = try #require(one["path"] as? String)
+      let approved = one["approved"] as? Bool == true, remember = one["remember"] as? Bool == true, code = one["code"] as? String
+      let rig = try await Rig.online()
+      let kos = Routed(rig: rig)
+      let ask = Routes.Pending(id: 41, tool: "shell.run", requestedAt: 1)
+      let decide = Task { await rig.phone.board.inbox.decide(ask, approved: approved, remember: remember, code: code, from: from) }
+      await kos.await(1)
+      #expect(kos.request(path)?["body"] as? NSDictionary == one["body"] as? NSDictionary, "\(name)")
+      try await kos.refuse(path, "No.")
+      _ = await decide.value
+    }
+  }
+
+  @Test func aRowsYesSaysSoAndOpensItsCardWhenKOSDoesNotTakeIt() async throws {
+    let rig = try await Rig.online()
+    let kos = Routed(rig: rig)
+    let inbox = rig.phone.board.inbox
+    let ask = Routes.Pending(id: 41, tool: "shell.run", requestedAt: 1, whole: ["Run: git status"])
+    let decide = Task { await inbox.decide(ask, approved: true, from: .row) }
+    await kos.await(1)
+    #expect((kos.request("/api/approve")?["body"] as? [String: Any])?["from"] as? String == "row")
+    try await kos.refuse("/api/approve", "Not approved yet: runs a command on KOS's machine.")
+    #expect(await decide.value == false)
+    // The card says why, no toast over it; and the row offers no second yes.
+    #expect(inbox.refused == [41: "Not approved yet: runs a command on KOS's machine."] && rig.phone.board.toasts.shown == nil)
+    #expect(ask.rowYes(onCard: true).opens)
+  }
+
+  /// A KOS from before `from` refuses a body that has it: its card's yes is sent as it knows it, and a row's opens the card.
+  @Test func anOlderKOSIsToldNoPlaceAndARowOpensTheCard() async throws {
+    let rig = try await Rig.online()
+    rig.line.places = false
+    let kos = Routed(rig: rig)
+    let inbox = rig.phone.board.inbox
+    let ask = Routes.Pending(id: 41, tool: "shell.run", requestedAt: 1, whole: ["Run: git status"])
+    #expect(await inbox.decide(ask, approved: true, from: .row) == false)
+    #expect(kos.request("/api/approve") == nil && inbox.refused.isEmpty)
+    let decide = Task { await inbox.decide(ask, approved: true, from: .card) }
+    await kos.await(1)
+    #expect(kos.request("/api/approve")?["body"] as? NSDictionary == ["id": 41])
+    try await kos.refuse("/api/approve", "No.")
+    _ = await decide.value
+    #expect(await rig.phone.decide(fromNotification: "41", category: PushNote.wholeCategory, approved: true) == .refused("Not approved yet: the notification may not show all of it."))
+    #expect(!rig.line.events.contains("chat.decide"))
   }
 
   @Test func decidedInTheChatTheRowGoesHereToo() async throws {

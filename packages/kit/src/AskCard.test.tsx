@@ -30,13 +30,15 @@ const args = JSON.stringify({
   intent: "Zoom the browser out so more of the document fits per screen",
   actions: [{ press: "Meta+Minus" }, { press: "Meta+Minus" }, { press: "Meta+Minus" }, { press: "Meta+Minus" }, { press: "Meta+Home" }],
 });
-const view = askView({
+const laid = askView({
   tool: "browser.act",
   args,
   reason: "clicks, types or fills on the page, in your Chrome",
   rule: { tool: "browser.*", scope: "your-chrome:docs.google.com", project: null },
   yours: true,
 });
+/** As the host sends one a key may approve. */
+const view = { ...laid, barred: null };
 
 function card(onDecide = vi.fn(), extra: Partial<Parameters<typeof AskCard>[0]> = {}) {
   const rendered = render(<AskCard view={view} tool="browser.act" args={args} asker="Docs" onDecide={onDecide} {...extra} />);
@@ -44,6 +46,40 @@ function card(onDecide = vi.fn(), extra: Partial<Parameters<typeof AskCard>[0]> 
 }
 
 describe("the approval card", () => {
+  it("warns on the tint only where the host does, and says a yes was not taken: with why, but where the warning has it", () => {
+    const line = (tone: "warn" | "quiet", text: string) => ({ ...view, must: [{ id: "bar", role: "weigh" as const, tone, text }] });
+    const warned = card(vi.fn(), { view: line("warn", "It deletes or cancels something: replaces a file that is there."), refused: "Not approved yet: replaces a file that is there." });
+    expect(warned.container.querySelector(".kos-ask-bar")?.textContent).toMatch(/replaces a file/);
+    expect(warned.container.querySelector(".kos-ask-state")?.textContent).toBe("Not approved yet.");
+    cleanup();
+    const quiet = card(vi.fn(), { view: line("quiet", "KOS can't tell what it changes."), refused: "The kill switch is thrown." });
+    expect(quiet.container.querySelector(".kos-ask-bar")).toBeNull();
+    expect(quiet.container.querySelector(".kos-ask-notice")?.textContent).toBe("KOS can't tell what it changes.");
+    expect(quiet.container.querySelector(".kos-ask-state")?.textContent).toBe("The kill switch is thrown.");
+  });
+
+  it("leaves out a command's title only under a head that names the whole of it", () => {
+    const title = (under: string) => {
+      const shown = card(vi.fn(), { view: { ...view, title: "Run: git status" }, under }).container.querySelector(".kos-ask-title");
+      cleanup();
+      return shown?.textContent;
+    };
+    expect([title("Run git status"), title("Run git"), title("Run a long command")]).toEqual([undefined, "Run: git status", "Run: git status"]);
+  });
+
+  it("says what its press does now: no yes for what only its button approves, neither once it has lapsed", () => {
+    const told = (extra: Partial<Parameters<typeof AskCard>[0]>) => {
+      const onPresses = vi.fn();
+      card(vi.fn(), { onPresses, ...extra });
+      cleanup();
+      return onPresses.mock.lastCall;
+    };
+    expect(told({})).toEqual([true, true]);
+    expect(told({ view: laid })).toEqual([false, true]);
+    expect(told({ view: { ...view, cut: true } })).toEqual([false, true]);
+    expect(told({ expiresAt: Date.now() - 1 })).toEqual([false, false]);
+  });
+
   it("leads with what, where, the steps as keycaps and why", () => {
     const { container } = card();
     expect(container.querySelector(".kos-ask-who")?.textContent).toBe("Docs asks");
@@ -170,7 +206,53 @@ describe("the approval card", () => {
     fireEvent.keyDown(section, { key: "Enter" });
     fireEvent.keyDown(section, { key: "Enter" });
     expect(onDecide).toHaveBeenCalledTimes(1);
-    expect(onDecide).toHaveBeenLastCalledWith(true);
+    expect(onDecide).toHaveBeenLastCalledWith(true, false, undefined, true);
+  });
+
+  it("takes Enter to the Approve of an ask only its button approves, and says so; held down it is no yes", () => {
+    for (const barred of [{ reason: "may spend money", category: "money" as const }, undefined]) {
+      const { section, onDecide } = card(vi.fn(), { view: { ...laid, ...(barred ? { barred, buttonNote: "Press Approve to approve." } : {}) } });
+      settle();
+      section.focus();
+      vi.spyOn(section, "matches").mockImplementation((q: string) => q === ":focus-visible");
+      fireEvent.keyDown(section, { key: "Enter" });
+      const approve = screen.getByRole("button", { name: "Approve" });
+      expect(onDecide).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(approve);
+      expect(screen.getByRole("status").textContent).toBe("Press Approve to approve.");
+      expect(section.getAttribute("aria-keyshortcuts")).toBe("Meta+Backspace");
+      // The browser turns a key held down on a button into presses of it, unless told not to.
+      expect(fireEvent.keyDown(approve, { key: "Enter", repeat: true })).toBe(false);
+      expect(fireEvent.keyDown(approve, { key: "Enter" })).toBe(true);
+      // A second Enter right behind the first, as the browser sends it to the button, is let go. After a moment it is the button's press.
+      fireEvent.click(approve);
+      expect(onDecide).not.toHaveBeenCalled();
+      settle();
+      fireEvent.click(approve);
+      expect(onDecide).toHaveBeenLastCalledWith(true);
+      cleanup();
+    }
+  });
+
+  it("lets go of an Always pressed right after Enter went to the buttons", () => {
+    const { section, onDecide } = card(vi.fn(), { view: { ...laid, always: "Always allow", barred: { reason: "acts on a page", category: "other" as const } } });
+    settle();
+    section.focus();
+    vi.spyOn(section, "matches").mockImplementation((q: string) => q === ":focus-visible");
+    fireEvent.keyDown(section, { key: "Enter" });
+    fireEvent.click(screen.getByRole("button", { name: "Always allow" }));
+    expect(onDecide).not.toHaveBeenCalled();
+    settle();
+    fireEvent.click(screen.getByRole("button", { name: "Always allow" }));
+    expect(onDecide).toHaveBeenLastCalledWith(true, true);
+  });
+
+  it("says a key as this keyboard has it, where the host sent both", () => {
+    const pieces = [[{ text: "Press " }, { key: "⌘T", caps: { mac: "⌘T", other: "Ctrl+T" } }]];
+    const on = vi.spyOn(navigator, "platform", "get").mockReturnValue("Win32");
+    const { container } = render(<AskCard view={{ title: "On this page", steps: pieces }} tool="browser.act" onDecide={vi.fn()} />);
+    expect(container.querySelector("kbd")?.textContent).toBe("Ctrl+T");
+    on.mockRestore();
   });
 
   it("denies on ⌘⌫ on the card itself, never on Escape", () => {
@@ -536,7 +618,8 @@ describe("an ask for a one-time code", () => {
     settle();
     fireEvent.input(box(container), { target: { value: "481926" } });
     fireEvent.submit(box(container).form!);
-    expect(onDecide).toHaveBeenCalledWith(true, false, "481926");
+    // A code typed out is no stray key, and its Enter is still said to be one.
+    expect(onDecide).toHaveBeenCalledWith(true, false, "481926", true);
     cleanup();
     const again = asked();
     settle();
@@ -579,8 +662,8 @@ describe("the focus after a decision", () => {
     const next = vi.fn();
     const Two = ({ both }: { both: boolean }) => (
       <>
-        {both && <AskCard view={{ title: "Run: ls" }} tool="shell.run" onDecide={first} />}
-        <AskCard view={{ title: "Run: rm -rf build" }} tool="shell.run" onDecide={next} />
+        {both && <AskCard view={{ title: "Run: ls", barred: null }} tool="shell.run" onDecide={first} />}
+        <AskCard view={{ title: "Run: rm -rf build", barred: null }} tool="shell.run" onDecide={next} />
       </>
     );
     const { rerender, container } = render(<Two both />);
@@ -590,7 +673,7 @@ describe("the focus after a decision", () => {
     keyboard(one!);
     one!.focus();
     fireEvent.keyDown(one!, { key: "Enter" });
-    expect(first).toHaveBeenCalledWith(true);
+    expect(first).toHaveBeenCalledWith(true, false, undefined, true);
     rerender(<Two both={false} />);
     await frame();
     const two = container.querySelector<HTMLElement>(".kos-ask")!;
@@ -607,7 +690,7 @@ describe("the focus after a decision", () => {
     fireEvent.focus(approve);
     two.focus();
     fireEvent.keyDown(two, { key: "Enter" });
-    expect(next).toHaveBeenCalledWith(true);
+    expect(next).toHaveBeenCalledWith(true, false, undefined, true);
   });
   it("goes to the card after the one decided, not the first on the page", async () => {
     const titles = ["Run: ls", "Run: pwd", "Run: date"];

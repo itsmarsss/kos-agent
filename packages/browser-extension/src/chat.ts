@@ -53,6 +53,8 @@ export interface Step {
 
 export interface Approval extends Partial<Omit<AskView, "title">> {
   id: string;
+  /** Which card of this ask's it is, when it was answered and came back. */
+  came?: number;
   /** The chat it is asked in, as KOS says: what keeps it up once that chat is shown. */
   chat?: string;
   tool: string;
@@ -69,6 +71,8 @@ export interface Approval extends Partial<Omit<AskView, "title">> {
   reason?: string;
   /** When it lapses if nobody decides, epoch ms. */
   expiresAt?: number;
+  /** Why KOS did not take the last yes to it. */
+  refused?: string;
 }
 
 /**
@@ -354,8 +358,14 @@ export function asked(c: Chat, message: Record<string, unknown>): Chat {
   if (!isShown(c, message)) return c;
   const chat = typeof message["chat"] === "string" ? message["chat"] : undefined;
   const approval: Approval = { ...(message["approval"] as Approval), ...(chat !== undefined ? { chat } : {}) };
-  return cameIn({ ...c, asks: [...c.asks.filter((a) => a.id !== approval.id), approval] }, approval);
+  const up = c.asks.find((a) => a.id === approval.id);
+  const card = up ? { ...approval, came: up.came } : newCard(approval);
+  return cameIn({ ...c, asks: [...c.asks.filter((a) => a.id !== approval.id), card] }, card);
 }
+
+let cards = 0;
+/** An ask whose card is not up, as a card of its own: the one it had may still be leaving, answered, and takes no more presses. */
+const newCard = (ask: Approval): Approval => ({ ...ask, came: ++cards });
 
 /** An ask's card came, or came back: tied to its step while that waits. */
 const cameIn = (c: Chat, ask: Approval): Chat => tied({ ...c, stepAsks: askCame(c.stepAsks, ask.id, ask.summary ?? ask.title ?? "") });
@@ -560,5 +570,5 @@ function answeredWith(lines: Line[], n: number): number {
 /** An ask given back to the panel (a yes with a code that could not go): shown again once, nothing running for it. */
 export function givenBackAsk(chat: Chat, ask: Approval | undefined): Chat {
   if (!ask || chat.asks.some((a) => a.id === ask.id)) return chat;
-  return cameIn({ ...chat, asks: [...chat.asks, ask], working: false }, ask);
+  return cameIn({ ...chat, asks: [...chat.asks, newCard(ask)], working: false }, ask);
 }

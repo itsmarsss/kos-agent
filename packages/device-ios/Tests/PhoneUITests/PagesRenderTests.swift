@@ -27,12 +27,14 @@ extension RenderTests {
   }
 
   static func inbox() throws -> Routes.Inbox {
-    try read(
+    let row = try RowAsk.samples().status
+    let whole = String(decoding: try JSONEncoder().encode(row.whole), as: UTF8.self)
+    return try read(
       Routes.Inbox.self,
       #"""
       {"approvals":[
         {"id":41,"tool":"email.send","args":"{\"to\":\"sam@example.com\"}","reason":null,"summary":"Email Sam: Saturday at 4 works","why":"Reply to Sam that Saturday at 4 works.","conversationId":"c3","asker":"Inbox sweep","requestedAt":\#(ago(3)),"expiresAt":\#(ago(-52)),"rule":{"tool":"email.send","scope":"host:example.com","project":null}},
-        {"id":42,"tool":"shell.run","args":"{\"command\":\"git push\"}","reason":null,"summary":"Run git push in garden","why":"Push the garden plan you approved this morning.","conversationId":"c1","asker":"Garden","requestedAt":\#(ago(20)),"expiresAt":\#(ago(-9)),"rule":null}
+        {"id":42,"tool":"shell.run","args":"{\"command\":\"git status\"}","reason":null,"summary":"\#(row.summary)","whole":\#(whole),"why":"Look at what changed in the garden plan.","conversationId":"c1","asker":"Garden","requestedAt":\#(ago(20)),"expiresAt":\#(ago(-9)),"rule":null}
       ],
       "failures":[{"key":"cron:3","label":"Nightly backup","streak":3,"error":"rsync: write failed: No space left on device","since":\#(ago(2880)),"lastAt":\#(ago(400))}]}
       """#)
@@ -93,7 +95,7 @@ extension RenderTests {
     let ask = try #require(phone.board.inbox.waiting.value?.approvals.first)
     try render("inbox-ask", only: ["390"]) {
       SheetOver(height: 0.62) { Tabbed(tab: .inbox, badges: [.inbox: 2]) { InboxScreen(inbox: phone.board.inbox) } } sheet: {
-        AskBody(ask: ask.ask, more: 0, from: ask.asker) { _, _, _ in }.frame(maxHeight: .infinity, alignment: .top)
+        AskBody(ask: ask.card(), more: 0, from: ask.asker) { _, _, _ in }.frame(maxHeight: .infinity, alignment: .top)
       }
     }
   }

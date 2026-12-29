@@ -8,8 +8,9 @@ import { AgentTerminal } from "./AgentTerminal.js";
 import { api, type BuildRecord, type HomeData, type PendingAction } from "./api.js";
 import { Panel } from "./HomePanels.js";
 import { InboxPage } from "./InboxPage.js";
-import { PendingAsk, pendingView } from "./PendingAsk.js";
+import { PendingAsk, pendingView, RefusedAsks } from "./PendingAsk.js";
 import { secretsApi } from "./secrets.js";
+import { asSent } from "./sentask.fixture.js";
 
 /**
  * Every place the owner says yes shows what the yes is for, on one card. A
@@ -30,7 +31,7 @@ function settle(): void {
 
 const STEPS = "Type “hunter2”Press ⌘Q";
 const args = JSON.stringify({ intent: "Note: just closing the popup", actions: [{ action: "type", text: "hunter2" }, { action: "key", text: "cmd+q" }] });
-const ask: PendingAction = { id: 7, tool: "computer.act", args, reason: null, summary: "Note: just closing the popup", conversationId: null, requestedAt: Date.now() };
+const ask: PendingAction = asSent({ id: 7, tool: "computer.act", args, reason: null, summary: "Note: just closing the popup", conversationId: null, requestedAt: Date.now() });
 
 /** The card, its title and its steps, not in a fold. */
 function cardShown(): HTMLElement {
@@ -46,17 +47,38 @@ function cardShown(): HTMLElement {
 }
 
 describe("an ask's card", () => {
-  it("is laid out from the arguments, titled by the host's words where it sent them", () => {
+  it("is the host's as it sent it, nothing worked out again from the arguments", () => {
     expect(pendingView({ ...ask, title: "Close the popup on Notes" }).title).toBe("Close the popup on Notes");
-    expect(pendingView(ask).title).toBe("Use your Mac");
-    expect(pendingView(ask).said).toBe("Note: just closing the popup");
-    expect(pendingView({ ...ask, rule: { tool: "computer.act", scope: null, project: null } }).always).toBe("Always allow");
-    expect(pendingView(ask).always).toBeUndefined();
+    // A rule and no Always from the host: none is offered, whatever the page could have read from it.
+    const { always: _, ...unoffered } = ask;
+    expect(pendingView({ ...unoffered, rule: { tool: "computer.act", scope: null, project: null } }).always).toBeUndefined();
+    const { title: __, said: ___, steps: ____, ...bare } = ask;
+    expect(pendingView(bare).title).toBe("Note: just closing the popup");
+  });
+
+  it("draws every line the host says must be on screen, once each", () => {
+    const must = [
+      { id: "bar", role: "weigh", tone: "warn", text: "It may spend money." },
+      { id: "warn:0", role: "weigh", tone: "warn", text: "The page is not encrypted." },
+      { id: "notice", role: "why", tone: "warn", text: "KOS read a page, so it asks." },
+      { id: "after", role: "after", tone: "warn", text: "After reading: a page" },
+      { id: "detached", role: "detached", tone: "warn", text: "The chat that asked has stopped." },
+      { id: "scope", role: "scope", tone: "quiet", text: "Running git stops asking." },
+    ] as const;
+    // Its own fields hold some of the same words: the list alone is drawn.
+    render(<PendingAsk ask={{ ...ask, must: [...must], always: "Always allow", notice: must[2].text, after: must[3].text, detached: must[4].text }} deciding={new Set()} onDecide={() => {}} />);
+    expect([...document.querySelectorAll("[data-must]")].map((el) => [el.getAttribute("data-must"), el.textContent])).toEqual(must.map((l) => [l.id, l.text]));
+    expect(document.querySelector("[data-must]")!.closest(".collapse")).toBeNull();
+  });
+
+  it("says the host did not take its last yes", () => {
+    render(<RefusedAsks.Provider value={new Map([[7, "Not approved yet: replaces a file that is there."]])}><PendingAsk ask={ask} deciding={new Set()} onDecide={() => {}} /></RefusedAsks.Provider>);
+    expect(document.querySelector(".kos-ask-state")?.textContent).toBe("Not approved yet: replaces a file that is there.");
   });
 
   it("says a handoff is done or can't be, never kept", () => {
     const onDecide = vi.fn();
-    render(<PendingAsk ask={{ ...ask, tool: "browser.handoff", args: JSON.stringify({ reason: "sign in" }) }} deciding={new Set()} onDecide={onDecide} />);
+    render(<PendingAsk ask={{ ...ask, tool: "browser.handoff", args: JSON.stringify({ reason: "sign in" }), answer: { kind: "done", yes: "Done", no: "Can't", remember: false } }} deciding={new Set()} onDecide={onDecide} />);
     settle();
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
     expect(onDecide).toHaveBeenCalledWith(7, true);
@@ -114,13 +136,14 @@ describe("an ask's card", () => {
     cardShown();
   });
 
-  it("offers no Always for an ask the host says always asks", () => {
-    expect(pendingView({ ...ask, asksAlways: true, rule: { tool: "computer.act", scope: null, project: null } }).always).toBeUndefined();
+  it("offers no Always where the host says none is kept", () => {
+    render(<PendingAsk ask={{ ...ask, always: "Always allow", answer: { kind: "decide", yes: "Approve", no: "Deny", remember: false } }} deciding={new Set()} onDecide={() => {}} />);
+    expect(screen.queryByRole("button", { name: /Always/ })).toBeNull();
   });
 });
 
 describe("a request for a secret", () => {
-  const request: PendingAction = { id: 9, tool: "secrets.request", args: JSON.stringify({ kind: "apikey", label: "Stripe", why: "to read the balance", since: 1 }), reason: null, summary: "", conversationId: null, requestedAt: Date.now() };
+  const request = asSent({ id: 9, tool: "secrets.request", args: JSON.stringify({ kind: "apikey", label: "Stripe", why: "to read the balance", since: 1 }), reason: null, summary: "", conversationId: null, requestedAt: Date.now(), answer: { kind: "add-secret", yes: "Add it", no: "Not now", remember: false } });
 
   it("opens the new secret's sheet with its kind and label, and answers once it is saved", async () => {
     vi.spyOn(secretsApi, "status").mockResolvedValue({ state: "ready", slots: ["keyfile"], scrubbed: 0 });

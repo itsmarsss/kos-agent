@@ -69,7 +69,8 @@ public struct StatusPanelActions {
   public var stop: () -> Void = {}
   public var toggleMute: () -> Void = {}
   public var stopListening: () -> Void = {}
-  public var approve: (String) -> Void = { _ in }
+  /// `keyed` where a key pressed the row.
+  public var approve: (_ ask: String, _ keyed: Bool) -> Void = { _, _ in }
   public var deny: (String) -> Void = { _ in }
   public var takeOver: () -> Void = {}
   public var handBack: () -> Void = {}
@@ -150,7 +151,8 @@ public struct StatusRow: Equatable, Identifiable {
     switch turn.state {
     case .waiting:
       if let ask = turn.ask {
-        out.append(StatusRow(kind: .approve(ask.id), title: "Approve", symbol: "checkmark", tone: .accent))
+        // Only where the head over it says the whole of it (`MenuTurn.detail`): else a press opens its card.
+        out.append(ask.opensToApprove ? StatusRow(kind: .approve(ask.id), title: "Open to approve", symbol: "doc.text", tone: .accent) : StatusRow(kind: .approve(ask.id), title: "Approve", symbol: "checkmark", tone: .accent))
         out.append(StatusRow(kind: .deny(ask.id), title: "Deny", symbol: "xmark"))
       }
     case .paused:
@@ -339,7 +341,7 @@ public struct StatusPanel: View {
         VStack(alignment: .leading, spacing: 1) {
           Text(turn.headline).font(.kos(.control, .semibold)).foregroundStyle(Theme.text)
           if let detail = turn.detail {
-            Text(detail).font(.kos(.detail)).foregroundStyle(Theme.muted).lineLimit(2).truncationMode(.tail)
+            Text(detail).font(.kos(.detail)).foregroundStyle(Theme.muted).lineLimit(turn.saysWhole ? nil : 2).truncationMode(.tail)
               .fixedSize(horizontal: false, vertical: true)
           }
         }
@@ -374,7 +376,7 @@ public struct StatusPanel: View {
   }
 
   /// A row pressed, by the pointer or Return. The pause is a switch and leaves the panel up; any other is done with.
-  private func press(_ row: StatusRow) {
+  private func press(_ row: StatusRow, keyed: Bool = false) {
     // A row that decides, pressed before it has stood where it is: the press was aimed at what was there before.
     guard StatusPanelRule.mayPress(row, placed: placed[row.id], ask: ask, now: Date()) else { return }
     switch row.kind {
@@ -382,7 +384,7 @@ public struct StatusPanel: View {
     case .stop: actions.stop()
     case .mute: actions.toggleMute()
     case .stopListening: actions.stopListening()
-    case .approve(let id): actions.approve(id)
+    case .approve(let id): actions.approve(id, keyed)
     case .deny(let id): actions.deny(id)
     case .takeOver: actions.takeOver()
     case .handBack: actions.handBack()
@@ -406,7 +408,7 @@ public struct StatusPanel: View {
     case .upArrow: picked = Self.step(picked, by: -1, of: rows.count)
     case .return, .space:
       guard let picked, rows.indices.contains(picked) else { return .ignored }
-      self.press(rows[picked])
+      self.press(rows[picked], keyed: true)
     case .escape: actions.close()
     default: return .ignored
     }

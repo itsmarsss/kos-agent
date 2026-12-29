@@ -17,7 +17,7 @@ import { RISKY } from "../risk/tiers.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
 import { openDatabase } from "../store/db.js";
 import { Workspace } from "../store/workspace.js";
-import { caller, isAttended, isOwnerTurn, onGrant, onSite, onStepGate, turnStop, turnTaint } from "./caller.js";
+import { caller, isAttended, isOwnerTurn, onGrant, onSite, onStepGate, turnStop, turnTaint, underAuto } from "./caller.js";
 import { AUTO_PREFIX, GuardedTools, STOPPED_RESULT, STOPPED_UNRUN, approvedResult, autoCovers, finishedAfterStop, isUndone, undoneResult, type GuardedToolsDeps } from "./guarded.js";
 
 describe("GuardedTools", () => {
@@ -977,6 +977,20 @@ describe("GuardedTools", () => {
     approvals.approve(id, "owner", { via: "dashboard" });
     await call;
     expect(given).toMatchObject({ path: "notes/new.md", createOnly: true });
+  });
+
+  it("runs a yes given off its card as Auto would, for the turn that held for it, and the card's own as ever", async () => {
+    const ran: boolean[] = [];
+    registry.register({ name: "danger", description: "d", inputSchema: { type: "object" } }, () => (ran.push(underAuto.getStore() === true), "ran"), RISKY);
+    for (const held of [true, false]) {
+      const call = guarded().execute("danger", {});
+      await vi.waitFor(() => expect(approvals.pending()).toHaveLength(1));
+      const id = approvals.pending()[0]!.id;
+      if (held) approvals.markHeld(id);
+      approvals.approve(id, "owner", { via: "dashboard" });
+      await call;
+    }
+    expect(ran).toEqual([true, false]);
   });
 
   it("does not run it when the owner says no", async () => {
