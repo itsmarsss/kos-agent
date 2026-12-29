@@ -17,7 +17,7 @@ describe("a widget's markup frame", () => {
     expect(doc.indexOf(HISTORY_GUARD)).toBeLessThan(doc.indexOf("history.pushState(1"));
   });
 
-  it("is a frame of its own for other markup, which sent on would be an entry in the browser's history", () => {
+  it("is a frame of its own for other markup, so no browser makes an entry in its history of it", () => {
     const widget = (html: string) => <CustomHtml widget={{ type: "custom_html", html }} rows={[]} />;
     const { container, rerender } = render(widget("one"));
     const first = container.querySelector("iframe");

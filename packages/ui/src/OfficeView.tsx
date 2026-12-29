@@ -96,7 +96,7 @@ function DocFrame({ view }: { view: DocView }): ReactElement {
   const theme = useDashboardTheme();
   const doc = useMemo(() => docDocument(view.html, getComputedStyle(document.documentElement).getPropertyValue("--bg").trim(), frameScrollbars()), [view.html, theme]);
   // No allow-* at all: no script, no forms, no popups, no same origin.
-  // Another document is another frame: one sent on is an entry in the browser's history.
+  // Another document is another frame, so no browser can make an entry in its history of it.
   return <iframe key={doc} className="office-doc" sandbox="" srcDoc={doc} title="Document" />;
 }
 

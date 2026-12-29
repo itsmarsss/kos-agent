@@ -69,7 +69,7 @@ describe("the file preview", () => {
     expect(frame.getAttribute("srcdoc")).toContain("<p>Resume of Kenny</p>");
   });
 
-  it("draws another theme's document in a frame of its own, which sent on would be an entry in the browser's history", async () => {
+  it("draws another theme's document in a frame of its own, so no browser makes an entry in its history of it", async () => {
     vi.spyOn(api, "officeView").mockResolvedValue({ kind: "doc", format: "docx", html: "<p>Resume of Kenny</p>", notes: [] });
     const { container } = render(<FileBody file={{ path: "cv.docx", size: 9, modifiedAt: 0, text: "Resume of Kenny", language: "", extracted: "docx, 1 paragraph" }} />);
     const first = await waitFor(() => container.querySelector("iframe.office-doc") ?? Promise.reject(new Error("no document yet")));
