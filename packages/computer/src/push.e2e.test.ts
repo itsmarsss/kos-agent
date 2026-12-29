@@ -137,7 +137,7 @@ describe("push, end to end against a fake phone and a fake APNs", () => {
     expect((await listed()).devices[0]?.push).toEqual({ on: true, env: "sandbox" });
     expect((await listed()).push).toMatchObject({ configured: true, source: "env" });
 
-    use.push.asked({ id: "41", text: "Approve files.write?", tool: "files.write", args: { path: "notes/list.md", content: "the list" }, asker: { name: "Garden", conversationId: "c_2" } });
+    use.push.asked({ id: "41", text: "Approve files.rm?", tool: "files.rm", args: { path: "notes/list.md" }, asker: { name: "Garden", conversationId: "c_2" } });
     await until("the ask pushed", () => apns.seen.length === 1);
     expect(apns.seen[0]!.headers).toMatchObject({ ":path": `/3/device/${TOKEN}`, "apns-topic": "com.owner.kos-phone", "apns-push-type": "alert", "apns-collapse-id": "kos.ask.41" });
     expect(JSON.parse(apns.seen[0]!.body)).toMatchObject({ aps: { alert: { title: "Garden asks" }, category: "kos.ask" }, kos: { ask: "41" } });

@@ -689,16 +689,19 @@ one push to each phone with a token, over HTTP/2 to `api.push.apple.com` or
 `api.sandbox.push.apple.com` as the token's `env` says:
 
 ```json
-{ "aps": { "alert": { "title": "Garden asks", "body": "Write notes/list.md" }, "sound": "default", "category": "kos.ask", "thread-id": "kos.asks" }, "kos": { "ask": "41" } }
+{ "aps": { "alert": { "title": "Garden asks", "body": "Write file notes/list.md\nThere is more to read in KOS." }, "sound": "default", "category": "kos.ask", "thread-id": "kos.asks" }, "kos": { "ask": "41" } }
 ```
 
 `title` is who asks and `body` the card's own line (the dashboard card's
 title, `askView`), both scrubbed of every secret value and cut to 60 and 180
-characters: never the arguments, the steps or anything a page holds.
+characters: never the arguments, the steps or anything a page holds. Where
+the ask has steps or blocks, or its line was cut, the body ends by saying
+there is more to read in KOS.
 Headers: `apns-push-type: alert`, `apns-priority: 10`, `apns-collapse-id:
 kos.ask.<id>` (the notification's id on the phone), `apns-expiration` the
-ask's lapse in seconds. An ask too long to show whole on the phone is
-`kos.ask.open`: Deny alone, as its card offers no Approve. A token APNs
+ask's lapse in seconds. An ask with more to read than its notification
+holds, or too long to show on the phone, is `kos.ask.open`: Deny alone, so a
+yes is given on the opened card. A token APNs
 answers `410` or `BadDeviceToken` is dropped until the phone gives one
 again; any refusal is in the host's log as its status and reason, never the
 token.
@@ -1026,6 +1029,10 @@ ask.
 takes (1): `keep` and `more` of `chat.status`
 ([browser-extension.md](browser-extension.md)). A device that sends none is
 told the whole story each time.
+
+`blocks` is the version of an ask's `blocks` the device draws (1). A device
+that sends none gets them as lines of the ask's `steps`, in `chat.ask`, a
+glance and what it reads of the dashboard, and the ask's title says all it can.
 
 `session`, when the device sends it, is `{ "id", "ended"?, "paused"? }`: the
 session it held for this KOS when its line last dropped. Without `ended` it

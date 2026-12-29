@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { fullAccessElsewhere } from "@kos/shared";
+import { cutAskElsewhere, fullAccessElsewhere } from "@kos/shared";
 
 import type { PendingAction } from "../ops/approvals.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
@@ -543,5 +543,18 @@ describe("a yes from a key", () => {
     d.approvals.markCreateOnly = (id) => marked.push(id);
     await new Decisions(d).approve(5, undefined, { surface: "dashboard", keyed: true });
     expect(marked).toEqual([5]);
+  });
+});
+
+describe("an ask too long to lay out", () => {
+  const long = { tool: "files.write", args: JSON.stringify({ path: "a.md", content: "x".repeat(150_000) }) };
+  it("takes a yes only by the dashboard's own button, and a no anywhere", async () => {
+    for (const [surface, typed] of [["discord", false], ["discord", true], ["phone", false], ["chrome", false], ["dashboard", true], ["imessage", true]] as const) {
+      const { d } = deps(pending(long), true);
+      expect(await new Decisions(d).approve(5, "owner", { surface, typed }), surface).toEqual({ ok: false, message: cutAskElsewhere(5) });
+    }
+    const { d } = deps(pending(long), true);
+    expect((await new Decisions(d).approve(5, "owner", { surface: "dashboard" })).ok).toBe(true);
+    expect((await new Decisions(deps(pending(long), true).d).deny(5, "owner", { surface: "discord" })).ok).toBe(true);
   });
 });

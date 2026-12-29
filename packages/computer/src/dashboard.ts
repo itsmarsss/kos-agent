@@ -289,6 +289,8 @@ export interface DashboardDeps {
   ask: PanelDashboard;
   /** The routes this line may ask; a phone's when absent. */
   scope?: RelayScope;
+  /** Whether a device draws an ask's blocks; one that does not is answered with them as steps. */
+  drawsBlocks?(device: string): boolean;
   /** The panel's approval handler, as chat.decide reaches it; undefined while there is none to decide with. */
   decide(decision: ApprovalDecision): Promise<Awaited<ReturnType<ApprovalHandler>>> | undefined;
   audit?(entry: AuditEntry): void;
@@ -352,7 +354,7 @@ export class DashboardRelay {
     try {
       if (kind === "approve" || kind === "deny") return await this.decide(device, ask.body!, kind === "approve", audit);
       if (FILE_BYTES.has(request.path) && !(await this.fits(new URLSearchParams(request.url.split("?")[1]).get("path") ?? ""))) return { error: this.refused.tooBig };
-      const response = await this.deps.ask(request);
+      const response = await this.deps.ask({ ...request, ...(this.deps.drawsBlocks?.(device) === false ? { plainAsks: true } : {}) });
       // An action the route answered as not done (Run now on a halted KOS, say) is written down as not done.
       audit(JSON.stringify(response.body ?? null), response.status >= 400 || (isRecord(response.body) && response.body["ok"] === false));
       return this.fitted(response);

@@ -61,6 +61,17 @@ describe.skipIf(!READY)("an ask in the side panel", () => {
     await ask({ ...ASK, id: "a2" });
     for (const line of ["Last line of the post.", ASK.notice, ASK.after, ASK.detached]) expect(await reached(line), line).toEqual(whole);
 
+    // Blocks take the post's place: the long one opens in place, to its last line.
+    await call("chat.settled", { approval: "a2" });
+    for (let i = 0; i < 100 && (await read("!!document.querySelector('.kos-ask')")); i++) await until(() => false, 100);
+    const size = `${ASK.post.length} characters`;
+    await ask({ ...ASK, id: "a3", blocks: [{ label: "Post", text: ASK.post, size }, { label: "With", text: "to: shop", hidden: "1 value hidden", code: true }] });
+    expect(await read("document.querySelectorAll('.kos-ask-post').length")).toBe(0);
+    expect(await read("document.querySelector('.kos-ask-block-more').textContent")).toBe(`Show all, ${size}`);
+    expect(await read("document.querySelector('.kos-ask-block-hidden').textContent")).toBe("1 value hidden");
+    await read("void document.querySelector('.kos-ask-block-more').click()");
+    for (const line of ["Last line of the post.", "to: shop", ASK.said, ASK.notice]) expect(await reached(line), line).toEqual(whole);
+
     // Its own words for why are a press away, and Approve is reached under it all.
     await read("void document.querySelector('.ask-details-toggle').click()");
     await until(() => false, 600);
