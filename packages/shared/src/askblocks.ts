@@ -57,7 +57,7 @@ const TITLED: Readonly<Record<string, readonly string[]>> = {
   "files.mv": ["from", "to"],
   "files.cp": ["from", "to"],
   "cron.schedule": ["name"],
-  "cron.set_check": ["skill", "id", "hash"],
+  "cron.set_check": ["skill"],
   "builds.run": ["dir", "task"],
   "blobs.create": ["name", "description"],
   "blobs.remove": ["name"],
@@ -83,6 +83,8 @@ const STEPPED: Readonly<Record<string, readonly string[]>> = {
   "secrets.type": SECRET_PLACED,
   "secrets.allow_site": SECRET_PLACED,
   "secrets.request": ["since"],
+  // The title names the job.
+  "cron.set_check": ["id", "hash"],
 };
 
 /** KOS's own tools whose `intent` is what KOS says of the call. A server's tool may mean anything by the word. */

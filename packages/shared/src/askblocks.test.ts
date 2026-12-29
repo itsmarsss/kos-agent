@@ -92,6 +92,11 @@ describe("an ask's blocks", () => {
     expect(mail.blocks![0]!.text).toContain("cc: o@example.com\nsubject: Hi\nbody: All of it");
   });
 
+  it("hold a schedule's check: its script whole and its tables, and neither the id its title names nor the hash", () => {
+    const script = "line();\n".repeat(90);
+    expect(view("cron.set_check", { id: 3, skill: "look", script, tables: "shop_a, shop_b", hash: "ab12" }).blocks).toMatchObject([{ label: "Script", text: script }, { label: "With", text: "tables: shop_a, shop_b" }]);
+  });
+
   it("show a character that hides text, and never take a part of a word for the whole", () => {
     expect(block("python.run", { code: "a = 'x\u202ey'" }, "Python")).toContain("⟨U+202E⟩");
     expect(block("files.mv", { from: "a.txt", to: "aa.txt", extra: "a" }, "With")).toBe("extra: a");

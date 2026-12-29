@@ -244,7 +244,7 @@ console.log(JSON.stringify({ news: last !== null && last !== now ? "was " + last
     const open = 'import { DatabaseSync } from "node:sqlite"; const db = new DatabaseSync(process.env.KOS_DB);';
     promoted(`${open} const n = db.prepare("SELECT n FROM shop_orders").get().n; await fetch(${JSON.stringify(url)}); console.log(JSON.stringify({ news: null, seen: [n, db.prepare("SELECT count(*) AS n FROM sqlite_master WHERE type = 'table'").get().n] }));`, "both");
     const input = await kernel.registry.stamp("cron.set_check", { id, skill: "both" });
-    expect(input).toMatchObject({ tables: ["shop_orders"] });
+    expect(input).toMatchObject({ tables: "shop_orders" });
     expect(kernel.registry.classify("cron.set_check", input).reason).toContain("it reads shop_orders and can send what it reads out");
     expect((await kernel.registry.execute("cron.set_check", input)).isError).toBe(false);
     expect(kernel.crons.checkState(id)).toMatchObject({ seen: [4, 1], tables: ["shop_orders"] });

@@ -226,7 +226,9 @@ function activate(ctx: ModuleContext, deps: CronToolDeps): void {
         const hash = skills.assertAsked(skill, input["hash"], "Call cron.set_check again to ask anew.");
         // Another script reads other things: only the same one goes on from its last reading. What waits to be told is told either way.
         const same = job.check === name;
-        const tables = Array.isArray(input["tables"]) ? (input["tables"] as string[]) : [];
+        // Those the card named, and no other.
+        const asked = str(input, "tables").split(", ");
+        const tables = checkReach(skills.ws, db, skill).tables.filter((t) => asked.includes(t));
         const answer = await runCheck(skills, skill, { hash, tables, seen: same ? store.checkState(job.id).seen : null });
         const news = answer.news === null ? null : scrub(answer.news);
         if (!skills.isPromoted(skill)) {
@@ -274,7 +276,7 @@ function activate(ctx: ModuleContext, deps: CronToolDeps): void {
           const skills = skillsOf();
           try {
             const { tables } = checkReach(skills.ws, db, skill);
-            return { id, skill: name, script: skillText(skills.ws, skill), tables: tables.length ? tables : "none", hash: skillHash(skills.ws, skill) };
+            return { id, skill: name, script: skillText(skills.ws, skill), tables: tables.join(", ") || "none", hash: skillHash(skills.ws, skill) };
           } catch {
             // What cannot be read is refused, with why.
             return { id, skill: name };
