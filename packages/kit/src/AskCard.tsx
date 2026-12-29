@@ -370,9 +370,12 @@ function KosWords({ lead, words }: { lead: string; words: string }): ReactElemen
     <p className="kos-ask-said">
       <span>{lead}:</span> “<bdi>{long && !all ? `${text.slice(0, WORDS_MAX - 1).trimEnd()}…` : text}</bdi>”
       {long && (
-        <button type="button" className="ask-value-more" aria-expanded={all} onClick={() => setAll((v) => !v)}>
-          {all ? "Show less" : `Show all, ${charsOf(text)}`}
-        </button>
+        <>
+          {" "}
+          <button type="button" className="ask-value-more" aria-expanded={all} onClick={() => setAll((v) => !v)}>
+            {all ? "Show less" : `Show all, ${charsOf(text)}`}
+          </button>
+        </>
       )}
     </p>
   );

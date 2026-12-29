@@ -1003,7 +1003,9 @@ p.list-loading { padding: 4px 0; }
 .ask-value-list { margin: 0; padding-left: 1.4em; }
 .ask-value-list > li::marker { color: var(--faint); font-size: var(--text-xs); }
 .ask-value-list .ask-fields { gap: 0; }
-.ask-value-more { margin-left: 6px; padding: 0; text-align: left; border: 0; background: none; color: var(--accent); font: inherit; cursor: pointer; }
+/* After KOS's words it goes on their line; in Details it has its own, on the edge of the text above it. */
+.ask-value > .ask-value-more { display: block; }
+.ask-value-more { padding: 0; text-align: left; border: 0; background: none; color: var(--accent); font: inherit; cursor: pointer; }
 
 /* A row's More (List.tsx, HeldMenu.tsx) is drawn for no eye: focused by the keyboard, the row or tile it opens the menu of shows the ring. */
 :is(.list-row:has(> .list-row-more:focus-visible), [data-hold-id]:has(.hold-more:focus-visible)) { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--r-md); }
