@@ -15,7 +15,8 @@ describe("an ask said whole in a few short lines", () => {
   it("is its act, where, and every line its card says beside it", () => {
     expect(whole("files.rm", { path: "notes/old.md" })).toEqual(["Delete notes/old.md", "In notes"]);
     expect(whole("shell.run", { command: "git push origin main", cwd: "projects/kos" }, { reason: "runs a command that may write" })).toEqual(["Run: git push origin main", "In projects/kos", "Runs a command that may write."]);
-    expect(whole("files.rm", { path: "notes/old.md", intent: "Tidy up" })).toEqual(["Delete notes/old.md", "In notes", "KOS says: “Tidy up”"]);
+    const typed = { secret: "mill", target: "#key", intent: "Sign in" };
+    expect(askWhole({ title: "Type mill into #key", place: "On your Mac", said: "Sign in" }, typed, null, AT_ROOT)).toEqual(["Type mill into #key", "On your Mac", "KOS says: “Sign in”"]);
     expect(whole("chats.list", {})).toEqual(["List conversations"]);
     // As the host keeps them, a line of JSON; one that does not read says nothing.
     const kept = askView({ tool: "chats.list", args: "{}" });
@@ -26,9 +27,8 @@ describe("an ask said whole in a few short lines", () => {
   it("is nothing where any of what it would do is unsaid", () => {
     expect(whole("files.write", { path: "notes/list.md", content: "the list" })).toBeUndefined();
     expect(whole("mcp.gmail.send_email", { to: ["ana@example.com"], subject: "Friday", body: "Hi" })).toBeUndefined();
-    // A server's tool names its first three arguments; a fourth is not said.
-    expect(whole("mcp.board.move", { card: "beds", from: "todo", to: "done" })?.[0]).toContain("card=beds, from=todo, to=done");
-    expect(whole("mcp.board.move", { card: "beds", from: "todo", to: "done", purge: "archive" })).toBeUndefined();
+    // A server's tool has its arguments in a block.
+    expect(whole("mcp.board.move", { card: "beds", from: "todo", to: "done" })).toBeUndefined();
     // Said once is not said for two.
     expect(whole("files.rm", { path: "notes/old.md", also: "notes/old.md" })).toBeUndefined();
     // A flag, a number, an empty value or one short enough to be in the words by chance says nothing of itself.
@@ -46,15 +46,15 @@ describe("an ask said whole in a few short lines", () => {
   });
 
   it("is nothing for an ask only its button approves, or one nobody judged, though its words would fit", () => {
-    const pay = { tool: "mcp.shop.pay", args: { basket: "seeds" } };
-    const view = askView(pay);
-    expect(askWhole(view, pay.args, null, AT_ROOT)?.[0]).toContain("seeds");
-    for (const category of ["money", "deletes", "secret", "sends", "permanent", "access", "other", "unknown"] satisfies AskBar["category"][]) expect(askWhole(view, pay.args, { reason: "may spend money", category }, AT_ROOT)).toBeUndefined();
-    expect(askWhole(view, pay.args, undefined, AT_ROOT)).toBeUndefined();
+    const act = { tool: "files.rm", args: { path: "notes/seeds.md" } };
+    const view = askView(act);
+    expect(askWhole(view, act.args, null, AT_ROOT)?.[0]).toContain("seeds");
+    for (const category of ["money", "deletes", "secret", "sends", "permanent", "access", "other", "unknown"] satisfies AskBar["category"][]) expect(askWhole(view, act.args, { reason: "may spend money", category }, AT_ROOT)).toBeUndefined();
+    expect(askWhole(view, act.args, undefined, AT_ROOT)).toBeUndefined();
     // Not a key's, but plain, as KOS says: a press on a row is a press. Never after outside text, whatever it says.
     const plain: AskBar = { reason: "the chat's Auto would have run it", category: "other", plain: true };
-    expect(askWhole(view, pay.args, plain, AT_ROOT)).toBeDefined();
-    expect(askWhole(askView({ ...pay, taint: [{ kind: "page", where: "a.example" }] }), pay.args, plain, AT_ROOT)).toBeUndefined();
+    expect(askWhole(view, act.args, plain, AT_ROOT)).toBeDefined();
+    expect(askWhole(askView({ ...act, taint: [{ kind: "page", where: "a.example" }] }), act.args, plain, AT_ROOT)).toBeUndefined();
   });
 
   it("is nothing where the card warns, or has more than these words to it", () => {
@@ -84,7 +84,8 @@ describe("an ask said whole in a few short lines", () => {
   it("is nothing where a line holds what is not seen", () => {
     for (const unseen of ["\u{FE0F}", "\u{E0101}", "\u{3164}", "\u{FFA0}", "\u{2028}", "\u{2029}", "\u{200B}", "\u{202E}", "\u{2800}", "\u{0}"]) expect(whole("files.rm", { path: `notes/${unseen}old.md` })).toBeUndefined();
     // Nor shown as its code point: a line that needs that is weighed on the card. An emoji's own are seen.
-    expect(whole("files.rm", { path: "notes/old.md", intent: "Tidy\u200Bup" })).toBeUndefined();
+    expect(whole("files.rm", { path: "notes/old.md", run: "a\u200Bb" })).toBeUndefined();
+    expect(askWhole({ title: "Delete a.md", notice: "Has ⟨U+200B⟩ in it." }, { path: "a.md" }, null, AT_ROOT)).toBeUndefined();
     expect(whole("files.rm", { path: "notes/❤️.md" })?.[0]).toBe("Delete notes/❤️.md");
   });
 
