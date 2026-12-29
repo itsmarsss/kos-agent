@@ -1,5 +1,6 @@
-import { useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useInsertionEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 
+import { moveInto } from "./moveInto.js";
 import { lockScroll } from "./scrollLock.js";
 
 /**
@@ -100,16 +101,38 @@ export function useRaise(ref: RefObject<HTMLElement | null>, here: boolean, draw
 
 /** An element that shows nothing put inside it. */
 const HOLDS_NONE = "iframe, video, img, canvas";
-const hostNow = (): HTMLElement => {
+/** Where a layer opening now is drawn: `at`, the body, or a box of its own in `full`, what has the whole screen. */
+const hostNow = (): { at: HTMLElement; full?: HTMLElement } => {
   const full = document.fullscreenElement;
-  return full instanceof HTMLElement && !full.matches(HOLDS_NONE) ? full : document.body;
+  if (!(full instanceof HTMLElement) || full.matches(HOLDS_NONE)) return { at: document.body };
+  const at = document.createElement("div");
+  at.className = "kos-over-host";
+  return { at, full };
 };
 
-/** Where a layer is drawn (`createPortal`): the body, or what had the whole screen as it opened, since nothing outside that is seen. Kept until it opens again. */
+/**
+ * Where a layer is drawn (`createPortal`): the body, or in what had the whole
+ * screen as it opened, since nothing outside that is seen. Kept until it
+ * opens again; one still open as full screen is left moves to the body with
+ * what is typed in it, where nothing of the page's lies over it.
+ */
 export function useOverHost(open: boolean): HTMLElement {
-  const [held, setHeld] = useState(() => ({ open, at: hostNow() }));
-  if (held.open === open) return held.at;
-  const next = { open, at: open ? hostNow() : held.at };
-  setHeld(next);
-  return next.at;
+  const [held, setHeld] = useState(() => ({ open, ...hostNow() }));
+  let now = held;
+  if (held.open !== open) setHeld((now = open ? { open, ...hostNow() } : { ...held, open }));
+  const { at, full } = held;
+  // Ahead of the layout effects of what is drawn in it, which take the focus.
+  useInsertionEffect(() => {
+    if (!full) return undefined;
+    full.append(at);
+    const left = (): void => {
+      if (!document.fullscreenElement?.contains(at)) moveInto(document.body, at);
+    };
+    document.addEventListener("fullscreenchange", left);
+    return () => {
+      document.removeEventListener("fullscreenchange", left);
+      at.remove();
+    };
+  }, [at, full]);
+  return now.at;
 }

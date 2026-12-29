@@ -44,13 +44,13 @@ describe("a dialog to fill", () => {
 describe("where a dialog is drawn", () => {
   const asked = (open: boolean, title = "Asks"): ReturnType<typeof Modal> => (
     <Modal open={open} title={title} onClose={() => undefined}>
-      <p>Words</p>
+      <input aria-label="Words" />
     </Modal>
   );
   const fullScreen = (el: Element | null): void => void Object.defineProperty(document, "fullscreenElement", { configurable: true, value: el });
   afterEach(() => fullScreen(null));
 
-  it("is inside what has the whole screen, and stays there as that is left", async () => {
+  it("is inside what has the whole screen, and over the page with what is typed once that is left", async () => {
     pointer(false);
     const deck = document.createElement("div");
     document.body.append(deck);
@@ -60,7 +60,15 @@ describe("where a dialog is drawn", () => {
     await frame();
     const dialog = screen.getByRole("dialog", { name: "Asks" });
     expect(deck.contains(dialog)).toBe(true);
+    const field = screen.getByRole<HTMLInputElement>("textbox", { name: "Words" });
+    field.value = "half a line";
+    field.focus();
     fullScreen(null);
+    act(() => void document.dispatchEvent(new Event("fullscreenchange")));
+    expect(deck.contains(dialog)).toBe(false);
+    expect(document.body.contains(dialog)).toBe(true);
+    expect(field.value).toBe("half a line");
+    expect(document.activeElement).toBe(field);
     rerender(asked(true));
     expect(screen.getByRole("dialog", { name: "Asks" })).toBe(dialog);
     deck.remove();

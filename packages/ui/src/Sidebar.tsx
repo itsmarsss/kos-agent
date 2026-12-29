@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type MouseEvent, type ReactElement } from "react";
+import { useEffect, useRef, useState, type MouseEvent, type ReactElement, type RefObject } from "react";
 import { AnimatePresence, m } from "motion/react";
 import { CalendarIcon, ChevronLeft, ChevronRight, ease, Face, faceLookOf, IconButton, KOS_SEED, type Mood, Menu, NavIcon, RetryIcon, sheetOpen, useDismiss, useEdgeFade, useFocusTrap, useKosLook, useRaise, Leaves, topGround, useTopGround } from "@kos/kit";
 
@@ -50,6 +50,28 @@ const MORE_ITEMS: { action: MoreAction; label: string; hint?: string; keys?: str
   { action: "open", label: "Open workspace folder" },
   { action: "copy", label: "Copy workspace path" },
 ];
+
+/** Whether the drawer is drawn: open, or still sliding back out by its own transition. */
+function useDrawn(drawer: RefObject<HTMLElement | null>, open: boolean): boolean {
+  const [drawn, setDrawn] = useState(open);
+  if (open && !drawn) setDrawn(true);
+  useEffect(() => {
+    if (open) return undefined;
+    let again = false;
+    // A finger's hold on it is let go in this same frame, and the slide sets off from there.
+    const frame = requestAnimationFrame(() => {
+      const slides = drawer.current?.getAnimations?.() ?? [];
+      void Promise.allSettled(slides.map((a) => a.finished)).then(() => {
+        if (!again) setDrawn(false);
+      });
+    });
+    return () => {
+      again = true;
+      cancelAnimationFrame(frame);
+    };
+  }, [open, drawer]);
+  return drawn;
+}
 
 export function Sidebar({
   route,
@@ -153,7 +175,7 @@ export function Sidebar({
     phone.addEventListener?.("change", widened);
     return () => phone.removeEventListener?.("change", widened);
   }, [open, setOpen]);
-  useRaise(drawer, open);
+  useRaise(drawer, open, useDrawn(drawer, open));
   // Back shuts it, as every sheet over the page, rather than leaving the page under it.
   useBackCloses(open, () => setOpen(false));
   // Escape closes the drawer; its backdrop takes the press away.

@@ -10,7 +10,7 @@ import { overPage, press } from "./overpage.js";
  */
 
 const page = overPage("kos-layers-chrome-");
-const { raw, value, pass, until } = page;
+const { raw, value, pass, during, until } = page;
 
 const PANEL = `document.querySelector(".chats-panel-toggle")`;
 const IN_PANEL = (words: string): string => `[...document.querySelectorAll(".project-panel button")].find((b) => b.offsetWidth > 0 && b.textContent.trim() === ${JSON.stringify(words)})`;
@@ -31,6 +31,7 @@ const CASES: Case[] = [
   { name: "a blob's editor over its panel, and search over that", route: "/blobs/recap", deskFrom: 1, steps: [{ opens: PANEL, box: ".project-panel" }, { opens: IN_PANEL("Edit"), box: ".drawer" }, PALETTE] },
   { name: "a schedule's editor over a project's panel", route: "/project/bakery/project%3Abakery", deskFrom: 1, steps: [{ opens: PANEL, box: ".project-panel" }, { opens: IN_PANEL("New"), box: ".drawer" }] },
   { name: "a menu over a project's panel", route: "/project/bakery/project%3Abakery", deskFrom: 1, steps: [{ opens: PANEL, box: ".project-panel" }, { opens: `document.querySelector('.project-panel button[aria-label="More"]')`, box: ".kos-menu" }] },
+  { name: "a picture over Quick ask", route: "/chats/primary%3Aowner", steps: [{ opens: `({ click: () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", metaKey: true, shiftKey: true })) })`, box: ".quickask" }, { opens: `document.querySelector(".step-picture")`, box: ".lightbox" }] },
   { name: "a dialog over a drawer from a menu", route: "/project/bakery", steps: [{ opens: `document.querySelector(".page-bar-more")`, box: ".kos-menu" }, { opens: `[...document.querySelectorAll(".kos-menu [role=menuitem]")].find((i) => i.textContent.trim() === "Edit")`, box: ".drawer" }, { opens: `(() => { const f = document.querySelector(".drawer input"); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(f, "Another"); f.dispatchEvent(new Event("input", { bubbles: true })); return document.querySelector('.drawer button[aria-label^="Close"]'); })()`, box: ".modal" }] },
 ];
 
@@ -53,7 +54,7 @@ describe.skipIf(!CHROME)("what lies over the page, in a real Chrome", () => {
     it.each(CASES)("$name", async ({ route, deskFrom = 0, steps }) => {
       await open(route, width);
       for (const step of steps.slice(width > 640 ? deskFrom : 0)) {
-        await until(`!!(${step.box === ".pal" || step.box === ".modal" ? "true" : step.opens})`, `what opens ${step.box}`);
+        await until(`!!(${/^\(/.test(step.opens) ? "true" : step.opens})`, `what opens ${step.box}`);
         await value(`(${press(step.opens)}, true)`);
         await until(`!!document.querySelector(${JSON.stringify(step.box)})`, step.box);
         await pass(1500);
@@ -78,4 +79,16 @@ describe.skipIf(!CHROME)("what lies over the page, in a real Chrome", () => {
       expect(await value(`document.querySelector(".presenter-count").textContent`)).toMatch(/^Slide 2 of/);
     }, 60_000);
   });
+
+  it("keeps a phone's menu in its place until it has slid out", async () => {
+    await open("/chats", 390);
+    await value(`(${press('document.querySelector(".phonebar-menu")')}, true)`);
+    await pass(1500);
+    const seen = await during<{ left: number; over: string }>(press('document.querySelector(".side-backdrop")'), `(() => { const side = document.querySelector(".side"); return { left: side.getBoundingClientRect().left, over: side.style.getPropertyValue("--over") }; })()`);
+    const sliding = seen.filter((s) => s.left < 0 && s.left > -250);
+    expect(sliding.length).toBeGreaterThan(2);
+    expect(sliding.filter((s) => s.over === "")).toEqual([]);
+    await pass(1000);
+    expect(await value(`document.querySelector(".side").style.getPropertyValue("--over")`)).toBe("");
+  }, 60_000);
 });
