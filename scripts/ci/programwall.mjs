@@ -52,7 +52,8 @@ const secretsThere = () => {
 };
 const daemonOut = join(root, "projects/wall/data/out.json");
 const moduleOut = join(root, "modules/wall/data/out.json");
-const serverOut = join(root, "projects/wall/server.json");
+// In a folder of its own: in the daemon's it is a change of the daemon's code, which KOS then does not start.
+const serverOut = join(root, "projects/wallserver/out.json");
 const preloaded = join(root, "modules/wallpreload/data");
 const marks = join(root, "wall-before.json");
 
@@ -86,6 +87,7 @@ if (mode === "before") {
   ws.close();
   const { upsertMcpServers } = await import(`${dist}/tools/mcp.js`);
   const { approveServers } = await import(`${dist}/tools/mcpgate.js`);
+  mkdirSync(join(serverOut, ".."), { recursive: true });
   const servers = { wallserver: { command: "node", args: ["-e", `${probe(serverOut)}\nsetInterval(() => {}, 1000);`] } };
   approveServers(root, servers);
   upsertMcpServers(root, servers);
