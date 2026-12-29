@@ -106,6 +106,7 @@ describe("a call's words", () => {
     for (const sql of ["UPDATE a SET b = 1", "WITH x AS (SELECT 1) DELETE FROM a", "/* read */ DELETE FROM a"]) expect(toolWords("sql", { sql }), sql).toBe("Change a table");
     expect(askLabel({ tool: "sql", args: { sql: "DELETE FROM a" } })).toBe("Change a table");
     expect(stepLine("http.fetch", { url: "https://a.example", method: "POST" }).title).toBe("Send to a web address");
+    expect(stepLine("cron.check", { skill: "look-page", found: "3 left" })).toEqual({ title: "Look first", detail: "3 left" });
     expect(askLabel({ tool: "notify", args: { to: "discord:channel:1", text: "x" } })).toBe("Post a message");
     expect(askLabel({ tool: "browser.visit", args: { url: "https://a.example/x" } })).toBe("Open a.example");
   });

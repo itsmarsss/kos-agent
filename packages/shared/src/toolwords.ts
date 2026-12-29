@@ -252,7 +252,7 @@ function plain(name: string): string {
 }
 
 /** The arguments that say what a step was done to, in the order a sentence would reach for them; never an id or a handle. */
-const TARGET_KEYS = ["path", "from", "url", "title", "name", "query", "pattern", "command", "text"] as const;
+const TARGET_KEYS = ["path", "from", "url", "title", "name", "query", "pattern", "command", "text", "found"] as const;
 const TARGET_MAX = 80;
 
 /**

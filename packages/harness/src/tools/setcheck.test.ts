@@ -151,7 +151,7 @@ console.log(JSON.stringify({ news: last !== null && last !== now ? "was " + last
     expect(told()).toContain(CHECK_QUOTE_HEAD);
     expect(told()).toContain("was kettles: 3, is kettles: 0");
     expect(lastRun(j.id).status).toBe("ok");
-    expect(runSteps(kernel.workspace.db, lastRun(j.id).id)!.steps[0]!.title).toContain("look-page found: was kettles: 3, is kettles: 0");
+    expect(runSteps(kernel.workspace.db, lastRun(j.id).id)!.steps[0]).toMatchObject({ title: "Look first", detail: "was kettles: 3, is kettles: 0" });
     await tick(j.id);
     expect(asked).toHaveLength(1);
   }, 60_000);
