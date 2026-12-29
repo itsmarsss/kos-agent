@@ -2783,7 +2783,7 @@ export function ChatsPage({
   return (
     <ArtifactOpen.Provider value={artifactOpeners}>
       <div
-        className={`chats ${shut ? "is-collapsed" : ""} ${narrow ? "is-narrow" : ""} ${hasView ? "has-view" : ""} ${project || agent ? "is-project" : ""} ${(project || agent) && panelFits && !panelOpen ? "panel-hidden" : ""} ${(project || agent) && drawer.open ? "is-panel-drawer" : ""} ${resizing ? "is-resizing" : ""}`}
+        className={`chats ${shut ? "is-collapsed" : ""} ${narrow ? "is-narrow" : ""} ${hasView ? "has-view" : ""} ${project || agent ? "is-project" : ""} ${(project || agent) && panelFits && !panelOpen ? "panel-hidden" : ""} ${(project || agent) && drawer.drawn ? "is-panel-drawer" : ""} ${resizing ? "is-resizing" : ""}`}
         ref={root}
         style={{ "--rail-w": `${railW}px`, "--panel-w": `${panelShownW}px` } as CSSProperties}
       >
@@ -3530,7 +3530,7 @@ export function ChatsPage({
           {(project || agent) && <ArtifactStrip {...railProps} />}
         </section>
 
-        {(project || agent) && drawer.open && <div className="chats-panel-backdrop" aria-hidden="true" onClick={drawer.close} />}
+        <AnimatePresence>{(project || agent) && drawer.open && <m.div className="chats-panel-backdrop" aria-hidden="true" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={ease} onClick={drawer.close} />}</AnimatePresence>
         {project && (
           /* Mounted while hidden, so hiding is the column sliding shut rather
              than the panel vanishing; it polls nothing until it is back. */
@@ -3543,7 +3543,7 @@ export function ChatsPage({
             onAskAboutFiles={askAboutFiles}
             onChanged={onChanged}
             hidden={!panelShown}
-            modal={drawer.open}
+            modal={drawer.drawn}
             onClose={drawer.close}
           />
         )}
@@ -3572,7 +3572,7 @@ export function ChatsPage({
             }}
             onControls={setBlobBar}
             hidden={!panelShown}
-            modal={drawer.open}
+            modal={drawer.drawn}
             onClose={drawer.close}
             rail={<ArtifactRail {...railProps} />}
           />
