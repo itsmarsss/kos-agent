@@ -83,7 +83,7 @@ describe.skipIf(!chrome)("artifacts.check in Chrome", () => {
 });
 
 /** A page still loading for 1.5 s with a frame of its own in it that has loaded; then it has the bridge and is complete. */
-const NESTING = `<!doctype html><html><body><script>document.open();document.write("<iframe srcdoc='<p>Inside</p>'></iframe>");setTimeout(function(){document.documentElement.dataset.kind="page";window.kos={};document.close()},1500)</script></body></html>`;
+const NESTING = `<!doctype html><html><body><script>addEventListener("DOMContentLoaded",function(){document.open();document.write("<iframe srcdoc='<p>Inside</p>'></iframe>");setTimeout(function(){document.documentElement.dataset.kind="page";window.kos={};document.close()},1500)})</script></body></html>`;
 
 /** Chrome's word of this kind heard a second late, as from a machine with no time for it. */
 function heardLate(late: (e: CdpEvent) => boolean): { mockRestore(): void } {
