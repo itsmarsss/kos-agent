@@ -487,7 +487,7 @@ function actParts(tool: string, a: Record<string, unknown>, platform: KeyPlatfor
   const parts = list.flatMap((written: unknown) => {
     // A stored call holds what the model wrote: an action written as a line is read as the guard read it.
     const item = actionOf(tool, written);
-        // Not an action at all: shown as it came.
+    // Not an action at all: shown as it came.
     if (!item || typeof item !== "object") return [{ ...words(uncut(item)), raw: item }];
     const action = item as Record<string, unknown>;
     const part = { ...(computer ? computerAction(action, keys) : browserStep(action, keys, targets)), raw: item };

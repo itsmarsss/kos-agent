@@ -250,6 +250,8 @@ export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false,
   };
   // Too big for this surface to have been sent whole: no yes here, only a no and the way to the dashboard.
   const tooLong = view.tooLong === true;
+  // Waiting on the owner, or past its time: plainly off, and still read.
+  const off = lapsed || unread || (asksCode && !codeReady);
   const remembers = !noRemember && view.answer?.remember !== false;
   const always = remembers && !tooLong && !view.cut ? view.always : undefined;
   const yes = labels?.yes ?? view.answer?.yes ?? "Approve";
@@ -345,9 +347,8 @@ export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false,
           />
         </form>
       )}
-      {((args !== undefined && args !== "") || view.detail) && <AskDetails tool={tool} args={args} detail={view.detail} onOpen={() => setReadFor(given)} />}
+      {((args !== undefined && args !== "") || view.detail) && <AskDetails tool={tool} args={args} detail={view.detail} onOpen={() => setReadFor(given)} first={unread && !tooLong} />}
       {meta && <p className="kos-ask-meta">{meta}</p>}
-      {unread && !tooLong && <p className="kos-ask-meta">Open Details to approve.</p>}
       {tooLong && <p className="kos-ask-meta">Too long to show here. Approve it in the dashboard's Inbox.</p>}
       {scope && <MustLine line={scope} className="kos-ask-meta" />}
       {lapse && <MustLine line={lapse} className="kos-ask-meta" />}
@@ -376,7 +377,7 @@ export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false,
           {working("no", no)}
         </button>
         {!tooLong && (
-          <button ref={yesButton} type="button" className="btn btn--primary kos-ask-yes" disabled={busy || lapsed || unconfirmed || unread || (asksCode && !codeReady)} aria-busy={unconfirmed || undefined} title={lapsed ? "This ask has lapsed. Nothing will run." : unread ? "Open Details first" : keyed ? "Approve (Enter)" : undefined} onKeyDown={noRepeat} onClick={() => decide("yes")}>
+          <button ref={yesButton} type="button" className={`btn btn--primary kos-ask-yes${off ? " kos-ask-yes--off" : ""}`} disabled={busy || unconfirmed || off} aria-busy={unconfirmed || undefined} title={lapsed ? "This ask has lapsed. Nothing will run." : unread ? "Open Details first" : keyed ? "Approve (Enter)" : undefined} onKeyDown={noRepeat} onClick={() => decide("yes")}>
             {lapsed ? "Lapsed" : working("yes", yes)}
           </button>
         )}
@@ -398,9 +399,12 @@ function KosWords({ lead, words }: { lead: string; words: string }): ReactElemen
     <p className="kos-ask-said">
       <span>{lead}:</span> “<bdi>{long && !all ? `${text.slice(0, WORDS_MAX - 1).trimEnd()}…` : text}</bdi>”
       {long && (
-        <button type="button" className="ask-value-more" aria-expanded={all} onClick={() => setAll((v) => !v)}>
-          {all ? "Show less" : `Show all, ${charsOf(text)}`}
-        </button>
+        <>
+          {" "}
+          <button type="button" className="ask-value-more" aria-expanded={all} onClick={() => setAll((v) => !v)}>
+            {all ? "Show less" : `Show all, ${charsOf(text)}`}
+          </button>
+        </>
       )}
     </p>
   );
@@ -611,7 +615,7 @@ function parsed(args: string | Record<string, unknown>): { value: unknown; json:
 /** About how long the details take to open, the spring settling. */
 const DETAILS_OPEN_MS = 320;
 
-export function AskDetails({ tool, args, detail, onOpen }: { tool: string; args?: string | Record<string, unknown> | undefined; detail?: string | undefined; onOpen?: () => void }): ReactElement {
+export function AskDetails({ tool, args, detail, first = false, onOpen }: { tool: string; args?: string | Record<string, unknown> | undefined; detail?: string | undefined; first?: boolean; onOpen?: () => void }): ReactElement {
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const scroll = useOverlayScroll<HTMLDivElement>();
@@ -635,6 +639,7 @@ export function AskDetails({ tool, args, detail, onOpen }: { tool: string; args?
   };
   return (
     <div className="ask-details" ref={box}>
+      <div className="ask-details-row">
       <button type="button" className="ask-details-toggle" aria-expanded={open} onClick={() => {
         if (!open) onOpen?.();
         setOpen(!open);
@@ -642,6 +647,9 @@ export function AskDetails({ tool, args, detail, onOpen }: { tool: string; args?
         {open ? <ChevronDown size={12} title="" /> : <ChevronRight size={12} title="" />}
         Details
       </button>
+      {/* On the toggle's own line, over Approve: gone as it opens, it moves nothing. */}
+      {first && <span className="kos-ask-meta">Open Details to approve.</span>}
+      </div>
       <Collapse open={open}>
         <div className="ask-details-body">
           {/* Why it asks in the rule's own words, which the card's face said plainly. */}

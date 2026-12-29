@@ -144,8 +144,9 @@ describe("an approval card drawn from the ask view", () => {
         ["mcp.shop.buy", Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`${i}${long}`, long]))],
         ["shell.run", { command: long, cwd: long }],
         ["computer.end", { x: long }],
+        ["secrets.fill", { secret: long, label: long, intent: long, origin: "https://a.example", fields: Array.from({ length: 12 }, () => ({ field: long, target: "@e1" })) }],
       ];
-      for (const [tool, args] of calls) expect(approvalCard({ id: "72", text: long, tool, args, ...told }).content.length, `${tool} ${bit}`).toBeLessThanOrEqual(1950);
+      for (const [tool, args] of calls) expect(approvalCard({ id: "72", text: long, tool, args, ...told }).content.length, `${tool} ${bit}`).toBeLessThanOrEqual(1900);
       expect(approvalCard({ id: "73", text: long, ...told }).content.length, bit).toBeLessThanOrEqual(1900);
     }
   });

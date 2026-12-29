@@ -252,7 +252,7 @@ export function approvalCard(req: ApprovalRequest, options: { dashboardUrl?: str
   if (text().length > CARD_MAX) small = print;
   const whole = text();
   if (!partial && !headCut && whole.length <= CARD_MAX) return { content: whole };
-  return { content: text(`The whole call is in ${ARGS_FILE}`).slice(0, CARD_MAX + 100), files: [callFile] };
+  return { content: text(`The whole call is in ${ARGS_FILE}`).slice(0, CARD_MAX), files: [callFile] };
 }
 
 /**
@@ -265,18 +265,19 @@ function secretCard(req: ApprovalRequest, view: AskView, said: string[], dashboa
   const fields = secret?.fields.length ? `fills ${secret.fields.map(secretFieldWords).join(", ")}` : undefined;
   const where = secret?.origin ? `On ${hostOf(secret.origin)}` : view.place;
   const link = reachableUrl(dashboardUrl, `#/inbox/${encodeURIComponent(req.id)}`);
-  const lines = [
+  const lines = (account: string[]): string => noPreviews([
     `**${who}** · ${line(secret?.label ?? view.title)}`,
-    ...(where || fields ? [`-# ${literal([where, fields].filter(Boolean).join(" · "))}`] : []),
+    ...(where || fields ? [`-# ${cut(literal([where, fields].filter(Boolean).join(" · ")), 2 * LINE_MAX)}`] : []),
     ...(secret?.warnings ?? []).map((w) => `-# ⚠ ${line(w)}`),
     ...(view.after ? [`⚠ ${line(view.after)}`] : []),
-    ...(view.said ? [`-# KOS says: “${words(view.said)}”`] : []),
-    ...said,
+    ...account,
     // With no address a phone can open, the way there in words.
     link ? "-# A secret's use is decided on the dashboard or a paired device, never here." : `-# A secret's use is decided on the dashboard or a paired device, never here: the dashboard's Inbox, #${req.id}.`,
     smallPrint(req, view.risk, undefined),
-  ];
-  return { content: noPreviews(lines.join("\n")).slice(0, CARD_MAX + 100), secret: true };
+  ].join("\n"));
+  // KOS's own words go first where a card has no room, so where it is decided still stands.
+  const whole = lines([...(view.said ? [`-# KOS says: “${words(view.said)}”`] : []), ...said]);
+  return { content: (whole.length > CARD_MAX ? lines([]) : whole).slice(0, CARD_MAX), secret: true };
 }
 
 function hostOf(origin: string): string {
