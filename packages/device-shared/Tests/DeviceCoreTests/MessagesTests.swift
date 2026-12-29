@@ -21,8 +21,8 @@ struct MessagesTests {
   @Test func readsAWelcome() throws {
     let message = try Inbound.decode(Data(#"{"t":"welcome","name":"Studio","signature":"sig"}"#.utf8))
     #expect(message == .welcome(name: "Studio", signature: "sig", here: nil))
-    let here = try Inbound.decode(Data(#"{"t":"welcome","name":"Studio","signature":"sig","here":"proof"}"#.utf8))
-    #expect(here == .welcome(name: "Studio", signature: "sig", here: "proof"))
+    let here = try Inbound.decode(Data(#"{"t":"welcome","name":"Studio","signature":"sig","here":"proof","chat":true}"#.utf8))
+    #expect(here == .welcome(name: "Studio", signature: "sig", here: "proof", chat: true))
   }
 
   @Test func readsACallAndItsParamsOnceTheMethodIsKnown() throws {

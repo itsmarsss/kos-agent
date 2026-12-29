@@ -114,6 +114,19 @@ struct PhoneTests {
     try await until("the KOS said to be silent") { rig.phone.chat.silent }
   }
 
+  @Test func aKOSThatShowsChatsAndHasNotYetIsStillStarting() async throws {
+    let rig = Rig(paired: Rig.pairing)
+    rig.line.chats = true
+    rig.phone.start()
+    rig.line.onStatus?(.connected(name: "iPhone"))
+    try await until("the wait for the chat") { rig.sleeps.pending == [.seconds(6)] }
+    rig.sleeps.fire()
+    try await until("the KOS said to be starting") { rig.phone.chat.starting }
+    #expect(!rig.phone.chat.silent && rig.phone.chat.headState.link == .connecting)
+    _ = try await rig.line.call("chat.show", #"{"chat":"phone:owner","title":"Groceries","messages":[]}"#)
+    #expect(rig.phone.chat.headState.link == .on)
+  }
+
   @Test func theChatIsDrawnAsKOSShowsIt() async throws {
     let rig = try await Rig.online()
     let reply = try await rig.line.call("chat.show", #"{"chat":"phone:owner","title":"Groceries","messages":[{"role":"you","text":"do we need milk?"},{"role":"kos","text":"Yes."}]}"#)

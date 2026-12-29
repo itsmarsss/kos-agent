@@ -297,8 +297,8 @@ public final class Phone: ObservableObject {
     showing = Task { [weak self] in
       await sleep(within)
       guard !Task.isCancelled, let self, self.chat.online else { return }
-      // On and silent: a KOS from before phones, that cannot talk here.
-      self.chat.silent = true
+      // On and silent: a KOS from before phones, that cannot talk here, or one still starting.
+      self.chat.notShown(chats: self.line?.chats == true)
     }
   }
 

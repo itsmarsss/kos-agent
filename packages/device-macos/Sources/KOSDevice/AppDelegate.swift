@@ -155,6 +155,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     model.actions.openChat = { [unowned self] in chat.open() }
     chat.send = { [unowned self] origin, message in lines[origin]?.send(message) }
     chat.target = { [unowned self] in chatTarget() }
+    chat.shows = { [unowned self] in lines[$0]?.chats == true }
     chat.faceOf = { origin in Self.face(of: origin) }
     chat.isHidden = { [unowned self] bundle in settings.isHidden(bundle) }
     chat.typedFields = { [unowned self] in controller.typedFields }
