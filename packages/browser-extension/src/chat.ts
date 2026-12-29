@@ -1,4 +1,4 @@
-import { ASK, askCame, askLeft, CHAT_COMMANDS, endUndone, parseChatMode, QUEUED_STORY, readStepLine, STEP_MARK, tieAsks, type AskView, type ChatMode, startsChat, type StepAsk, type StoryStep } from "@kos/shared";
+import { ASK, askCame, askLeft, askRisk, CHAT_COMMANDS, endUndone, parseChatMode, QUEUED_STORY, readStepLine, STEP_MARK, tieAsks, type AskView, type ChatMode, startsChat, type StepAsk, type StoryStep } from "@kos/shared";
 
 import type { HeardMark, Words } from "@kos/kit";
 import { keep, frameOf, picturesOf, type Pictured } from "./frames.js";
@@ -69,6 +69,16 @@ export interface Approval extends Partial<Omit<AskView, "title">> {
   reason?: string;
   /** When it lapses if nobody decides, epoch ms. */
   expiresAt?: number;
+}
+
+/**
+ * An ask as the panel's card lays it out: all the host sent, so no warning
+ * and no post is left behind by being left out of a list here. An older
+ * host sends the rule's words alone, and may send no title.
+ */
+export function askShown(approval: Approval): AskView {
+  const risk = approval.risk ?? askRisk(approval.reason);
+  return { ...approval, title: approval.title ?? approval.summary ?? approval.tool, ...(risk ? { risk } : {}) };
 }
 
 /** Something said in the chat's run that is not in its words, kept after the exchange it came in. */

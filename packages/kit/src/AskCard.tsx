@@ -55,8 +55,12 @@ export interface AskCardProps {
   children?: ReactNode;
   /** The surface's own head says who asks and when it lapses (a list's pane): the card starts at its title. */
   headless?: boolean;
-  /** The surface's head already says the title in the same words: the card starts at what it would do. A fixed post is still drawn whole. */
-  untitled?: boolean;
+  /**
+   * What the surface's own head is titled by (a pane's). The card leaves its title out only where the two are the
+   * same words: a head's short name for an ask ("Pay on portal.example.com") never stands in for what a yes does
+   * ("Click the button “Place order”"). A fixed post is still drawn whole.
+   */
+  under?: string;
   /** Given the card's own press, for a surface's keys: it meets every guard a click on the button meets. */
   pressRef?: Ref<AskPress | null>;
 }
@@ -100,7 +104,7 @@ function handFocusOn(next: HTMLElement | null): void {
   });
 }
 
-export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false, onDecide, labels, noRemember = false, bare = false, meta, extra, children, headless = false, untitled = false, pressRef }: AskCardProps): ReactElement {
+export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false, onDecide, labels, noRemember = false, bare = false, meta, extra, children, headless = false, under, pressRef }: AskCardProps): ReactElement {
   const [pressed, setPressed] = useState<"yes" | "always" | "no" | null>(null);
   // Drawn from a read not confirmed yet (Unconfirmed), the card waits: the ask may have been decided since.
   const unconfirmed = useUnconfirmed();
@@ -250,7 +254,7 @@ export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false,
       </div>
       )}
       {/* With steps, they are what is approved: the title says only what they act on, quieter. */}
-      {(!untitled || view.post) && (
+      {(under !== view.title || view.post) && (
         <p className={`kos-ask-title${view.steps ? " kos-ask-title--quiet" : ""}`}>
           <Breakable text={view.post ? "Fixed post" : view.title} />
         </p>

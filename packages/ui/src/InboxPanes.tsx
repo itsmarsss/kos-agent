@@ -147,8 +147,8 @@ export interface AskPaneProps extends PaneBase {
 }
 
 /**
- * An ask, open: the kit's AskCard under the pane's head, which says what it
- * is, who asks and when; then how the keys decide it, or why they do not;
+ * An ask, open: the kit's AskCard under the pane's head, which names it in
+ * KOS's few words and says who asks and when; the card says what it does; then how the keys decide it, or why they do not;
  * then when it lapses. As the page, on a phone, the card keeps its own head,
  * since the bar cuts a long title.
  */
@@ -202,7 +202,7 @@ export function AskPane({ w, mode, chip, onClose, onOpenChat, deciding, onDecide
             onDecide={onDecide}
             bare
             headless
-            untitled
+            under={title}
             pressRef={card}
             extra={
               /* A handoff in the owner's Chrome is theirs already: KOS's window has nothing of it to show. */

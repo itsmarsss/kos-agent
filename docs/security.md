@@ -752,6 +752,8 @@ could have triggered.
 | Dec 28 | steps chip audit | M, injection | A line break in what a call was given (a blob's description, a project's name, a fixed post) put a line of its own in the running story, which reads as a step that ran. | `stepWords` folds all white space, so a step is one line. |
 | Dec 28 | steps chip audit | M, injection | A step's end was read from its result's first words, so a file, page or server answering "The owner denied this" showed a call that ran as one that did not. | The guard says what became of each call (`CallFate`), kept with its result on both engines and sent with its end; words are read only in rows kept before that. |
 | Dec 28 | steps chip audit | M | A queued call the owner had approved and that ran read "Not run" while the chat's other ask waited, so it could be asked for twice. | Told by the ask's own record and the audit; one not known to have run says nothing. |
+| Dec 28 | phone Inbox, consent | H | The Inbox's pane named an ask and never showed what it does when that is one action: "Pay on portal.example.com" with no "Click the button “Place order”", "Look in a table" for a DELETE, "Run a long command" for any long line. The act was in the card's aria-label and, for some, under the folded Details. | The card's title is drawn unless the head has the same words. Tested for every kind of ask in the Inbox, on Overview, in a chat and a build's terminal. |
+| Dec 28 | phone Inbox, consent | M | KOS for Chrome's card left out what its list of fields did not name: a fixed post's own block, why it asks, "After reading", and that no turn waits on it. | It draws all the host sends (`askShown`). Tested. |
 
 ## Connected accounts
 
@@ -1501,6 +1503,11 @@ are held to what a click on the card is held to, and more:
   arguments. The model's purpose is shown only as what KOS says, so a
   purpose that lies cannot rename the act. Titles, reasons, errors and
   suggestions are drawn as text.
+- **A name is not the act.** `askLabel` is short ("Pay on
+  portal.example.com", "Run Python"), so under it the card always draws what
+  a yes does, on lines of its own: `view.title`, its steps, a fixed post. It
+  leaves its title out only where the head has the very same words
+  (`AskCard`'s `under`). `askact.test.tsx` holds every kind of ask to it.
 
 Gaps, with defenses ranked:
 
