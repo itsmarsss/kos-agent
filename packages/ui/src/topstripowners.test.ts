@@ -16,7 +16,6 @@ const kit = join(src, "../../kit/src");
 const GROUND: Record<string, string> = {
   "chats-backdrop": "chats-backdrop",
   "chats-panel-backdrop": "chats-panel-backdrop",
-  "sheet-backdrop": "",
   "modal-backdrop": "modal-backdrop",
   "term-wrap": "term-backdrop",
   "drawer-backdrop": "drawer-dim",
@@ -31,6 +30,7 @@ const GROUND: Record<string, string> = {
 };
 /** Fixed to the whole window, with nothing of their own at its top. */
 const NONE: Record<string, string> = {
+  "sheet-backdrop": "no element has it",
   "modal-wrap": "holds a dialog over its backdrop, drawn by nothing",
   "pal-wrap": "holds the palette over its backdrop, drawn by nothing",
   "preview-wrap": "holds Quick Look over its backdrop, drawn by nothing",
@@ -50,7 +50,7 @@ it("asks each box fixed to the whole window for its ground at the top", () => {
   expect([...covering].sort()).toEqual([...Object.keys(GROUND), ...Object.keys(NONE)].sort());
 });
 
-it.each(Object.values(GROUND).filter(Boolean))("has .%s handed in as the strip's ground", (name) => {
+it.each(Object.values(GROUND))("has .%s handed in as the strip's ground", (name) => {
   const tag = [...code.matchAll(/<(?:m\.)?div\b[^>]*?className=(?:"|\{`)([\w-]+)[^>]*?>/gs)].filter((m) => m[1] === name);
   expect(tag.length).toBeGreaterThan(0);
   for (const [text] of tag) expect(text).toMatch(/ref=\{(topGround|\w+Top)\}/);
