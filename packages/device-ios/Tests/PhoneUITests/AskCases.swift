@@ -21,6 +21,9 @@ enum AskCases {
       risk: "Runs a command that may write", always: "Always allow git",
       alwaysTip: "Approves this, and from now on running git on its own stops asking in the project kos. A chain or a pipe still asks. Undo it in Settings, Permissions.",
       asker: "KOS", expires: expires)),
+    ("refused", .init(
+      id: "111", tool: "shell.run", title: "Run: git push --force-with-lease origin plan", args: #"{"command":"git push --force-with-lease origin plan"}"#, place: "In projects/garden",
+      risk: "Runs a command that may write", asker: "Garden", expires: expires, refused: "This runs a command, so approve it on its card.")),
     ("email", .init(
       id: "103", tool: "mcp.gmail.send_email", title: "Email ana@example.com, bo@example.com: “Friday's launch checklist”",
       args: #"{"to":["ana@example.com","bo@example.com"],"subject":"Friday's launch checklist","body":"Hi both,\n\nHere is the checklist for Friday. Each owner confirms their line by Thursday noon, and we meet at nine to go through anything still open. Each owner confirms their line by Thursday noon, and we meet at nine to go through anything still open. Each owner confirms their…"}"#,

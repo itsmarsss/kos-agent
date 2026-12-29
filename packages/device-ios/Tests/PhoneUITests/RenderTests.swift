@@ -277,7 +277,7 @@ struct RenderTests {
     #expect(pending.detached == words && pending.ask.detached == words)
     try render("approval-inbox-detached", only: ["390"]) {
       SheetOver(height: 0.6) { Tabbed { ChatScreen(phone: Phone.preview()) } } sheet: {
-        AskBody(ask: pending.ask, more: 0) { _, _, _ in }.frame(maxHeight: .infinity, alignment: .top)
+        AskBody(ask: pending.card(), more: 0) { _, _, _ in }.frame(maxHeight: .infinity, alignment: .top)
       }
     }
   }

@@ -226,7 +226,7 @@ struct DecidedRow: View {
 
 extension Routes.Pending {
   /// The ask as the chat's card holds it, to decide in the same sheet.
-  func card(refused: String?) -> ChatModel.Ask {
+  func card(refused: String? = nil) -> ChatModel.Ask {
     .init(
       id: String(id), tool: tool, summary: summary, title: title, args: args, mechanics: mechanics, steps: steps, said: said, place: place,
       risk: risk, why: why, reason: reason, notice: notice, warns: warns ?? false, detail: detail, always: always, alwaysTip: alwaysTip, alwaysNote: alwaysNote, asker: asker, expires: expiresAt?.at, chat: conversationId,
