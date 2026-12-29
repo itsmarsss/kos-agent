@@ -2230,8 +2230,8 @@ a.turn-via:hover { text-decoration: underline; color: var(--muted); }
    panel's border-left is its first, at --panel-w from the right. */
 .chats-gutter--rail { left: calc(var(--rail-w, 240px) - 5px); }
 .chats-gutter--panel { right: calc(var(--panel-w, 300px) - 5px); }
-/* The sidebar's border is the pixel past its padding box. */
-.side-handle { right: -5px; }
+/* The sidebar's border is the pixel past its padding box. There only where the sidebar is a column (below), not as a drawer. */
+.side-handle { display: none; right: -5px; }
 /* Shut, the handle waits at the edge the column folded to, so it can be
    dragged back out from there; where exactly is set with the folded
    states below. (Hidden instead, it would also let go of a drag mid-fold:
@@ -5798,11 +5798,11 @@ input[type="search"]::-webkit-search-decoration { display: none; -webkit-appeara
   }
   /* Its handle reaches over the page's edge, above a chat's head and a page's bar. */
   .side { z-index: 21; }
+  .side-handle { display: block; }
   /* Mid-drag it follows the pointer; easing would make it lag. */
   :root[data-sidebar-dragged] .app { user-select: none; cursor: col-resize; }
   :root[data-sidebar-dragged] :is(.app, .side, .side-label, .side-brand > span:not(.blob), .side-search kbd, .side-health-text) { transition: none; }
 }
-@media (max-width: 860px) { .side-handle { display: none; } }
 
 /* —— a chat's page bar —— */
 /* The two panel toggles: quiet outlines, the open one with its column

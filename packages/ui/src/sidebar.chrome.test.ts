@@ -53,7 +53,7 @@ const fresh = async (width: number, route: string, query = ""): Promise<void> =>
 };
 /** The entries whose words are cut, and the page's own sideways scroll. */
 const cut = (): Promise<string[]> =>
-  value(`[...document.querySelectorAll(".side-label, .side-brand > span:not(.blob), .side .rail-group-title")].filter((e) => e.clientWidth && e.scrollWidth > e.clientWidth).map((e) => e.textContent)`);
+  value(`[...document.querySelectorAll(".side-label, .side-brand > span:not(.blob), .side .rail-group-title")].filter((e) => e.clientWidth && e.scrollWidth > e.clientWidth).map((e) => `+"`${e.textContent}: ${e.scrollWidth} in ${e.clientWidth}`"+`)`);
 const spill = (): Promise<number> => value(`document.documentElement.scrollWidth - innerWidth`);
 
 describe.skipIf(!CHROME)("The sidebar's edge, in a real Chrome", () => {
