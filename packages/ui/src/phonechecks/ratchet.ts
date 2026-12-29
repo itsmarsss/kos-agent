@@ -1,4 +1,5 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 
 /**
  * A ratchet: the violations there are today, written down, and a check that
@@ -67,6 +68,7 @@ export function readJson<T>(file: string, otherwise: T): T {
 }
 
 export function writeJson(file: string, value: unknown): void {
+  mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`);
 }
 
